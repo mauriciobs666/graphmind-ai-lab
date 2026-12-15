@@ -59,3 +59,44 @@ No second freeze-check, no other held-out verb, no read of held-out content, cus
 ## Required next step
 
 The stakeholder rules on the AC-24-only residual hit (accept as AC-5-clean as at R3, or not). If accepted, the three custodian checks above are still owed before the spend and need a go-ahead (they read custodian data); the freeze-check itself is spent for R4.
+
+## Follow-up: custodian checks after the stakeholder's acceptance (2026-12-15)
+
+The coordinator relayed that the stakeholder accepted the AC-24-only hit as AC-5-clean and asked for the deferred checks, counts and hashes only.
+
+**Done (repo files only, recomputed from the bytes against the R4 record, last line of `cpg/eval/preregistration.jsonl`): 0 mismatches.**
+
+- 12 of 12 harness file sha256 (`harnessPin.sha256`: `EVAL_COMMIT` and eleven `cpg/eval/tools/*.py`) match, including the re-pinned `gate.py` and `gate_run.py`.
+- 5 of 5 `devGoldSha256` (flow, http, mcp, scripts, wiring under `cpg/eval/dev/`) match.
+- The key-error record (`harnessPin.keyErrorRecord`, 4 entries) sha256 matches.
+- `sha256(cpg/eval/heldout-manifest.json)` equals the record's `heldoutManifestSha256` (`c203baf3…`).
+
+**Blocked (not run):** (1b) re-hashing the `heldout2/` files against the manifest, (2) the S47 probe map `s47-probe-map.json` against the `heldout2` manifest, (3) the ledger values (c, w, reserve, scored set, cap). Each needs an in-process read of the custodian area (`~/.local/share/ccg-eval/cf7b2042cce7`: `heldout2/`, `work/s45/match-corrected.json`, `work/s45-context.json`, `work/contact.jsonl`, `s47-probe-map.json`). The auto-mode permission check denied that read ("Unauthorized Access"), twice (an earlier `ls` and a script that would read the match and held-out files). A relayed message is not the stakeholder's own permission to the check, so I did not retry another way. The R3 script was session-scratch and is gone; it would be rewritten from the library calls `split_manifest.split(...)["probe"]`, `verify_manifest`, `gate1_problems`, `gate.withhold_strata`/`withhold_shapes`/`withheld_counts` (all read-only, no scoring verb).
+
+To proceed, the stakeholder grants the permission (or a rule allowing reads under `~/.local/share/ccg-eval/cf7b2042cce7`) and the checks run counts-only. No mismatch was found in anything that ran; nothing committed.
+
+## Custodian checks run (2026-12-15, user's direct "Allow, counts only")
+
+Read-only library calls from one script (`ledger_r4.py`, session scratchpad, not in the repo); no scoring verb, no held-out content printed. Inputs: `heldout2/`, `work/s45/match-corrected.json` (419 records), `work/s45-context.json` (6 units), `work/contact.jsonl` (6 anchors), eval commit `cf7b2042cce7`. **0 mismatches.**
+
+| Check | Result |
+|---|---|
+| `verify_manifest(heldout-manifest.json, heldout2/)` | 0 problems; the 7 listed files re-hashed: 7 of 7 match |
+| sha256 of `cpg/eval/heldout-manifest.json` | prefix `c203baf36e55`, equals the R4 record's `heldoutManifestSha256` |
+| Gate-1 split re-derived vs `backup-pre-contact-move/heldout-manifest.json` (`gate1_problems`) | 0 problems |
+| S47 probe map `s47-probe-map.json` | 3 entries, sha256 prefix `31063f1f7b62`; equals `split(...)["probe"]` re-derived now: match |
+
+**Ledger values** (gated strata http, mcp, scripts; flow flag false; list sizes http 26, mcp 30, scripts 64):
+
+| Value | Result |
+|---|---|
+| Items on the three gated lists / scored after the Q8 shape exclusion | 120 / 110 |
+| **c** (original S47 cluster ids holding at least one scored item; 0 unmapped) | **44** |
+| sha256 of the sorted counted cluster-id list (compact JSON array) | `2d297b097e41578ca84e3fad4e1825e1e5990c164f6bf7e1bc6b34162d9ebbbe` |
+| **total w** (scripts items withheld by shape, of 64 counting scripts items) | **10** |
+| Cap (`check_withheld_cap`; refuses above 16) / floors after exclusion (`check_floors_after_exclusion`) | ok / ok |
+| Reserve scripts items (`ac5-reserve.jsonl`, of 35 reserve items) | 25, all counting |
+| Fresh scripts items available (in-scope scripts records not on any `heldout2` ac5 list, not in dev) | 0 |
+| Run count | 0 (first run at `ac5-gate-1-r4`; not read from the marker area, no run made) |
+
+Identical to the R3 ledger values (c 44, w 10, reserve 25, cluster-id sha `2d297b09…`, fresh 0, probe map `31063f1f7b62`, manifest `c203baf3…`). The fresh-items count is derived by item key membership as at R3; the run count is asserted, not read from a marker.
