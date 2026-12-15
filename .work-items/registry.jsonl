@@ -140,3 +140,19 @@
 {"evid":"ec6094b7c6134aea","ts":1795303151937538781,"ev":"new","id":"GAL-F0044","type":"F","parent":null,"home":"coordination-graph","title":"Fast-path budget holds only on an idle machine"}
 {"evid":"9c56385ef8404e4d","ts":1795303390217917950,"ev":"new","id":"GAL-I01-D0003","type":"D","parent":"GAL-I01","home":"falkor-chat","title":"QUERIES §5 channel-scoped full-text variant walks HEAD|NEXT* (thread-depth cost)"}
 {"evid":"59f9fdf0f3ec42e2","ts":1795304032367896365,"ev":"new","id":"GAL-F0045","type":"F","parent":null,"home":"coordination-graph","title":"Test doubles forward `ro_query` to `query` and accept writes"}
+{"evid":"2e6653b4fa6743ec","ts":1795352921635627150,"ev":"new","id":"GAL-F0046","type":"F","parent":null,"home":"repo","slug":"llm-gateway"}
+{"evid":"03b516ca054e4492","ts":1795440415064113545,"ev":"new","id":"GAL-F0047","type":"F","parent":null,"home":"repo","slug":"llm-gateway-usage-stats"}
+{"evid":"615b81821e3240a1","ts":1797376564723070560,"ev":"new","id":"GAL-F0048","type":"F","parent":null,"home":"repo","slug":"anthropic-tools","title":"Anthropic adapter: translate OpenAI-style tool calls"}
+{"evid":"a1dc15744d264693","ts":1797376564759671683,"ev":"new","id":"GAL-F0049","type":"F","parent":null,"home":"repo","slug":"embeddings","title":"Gateway embeddings (FR-14 follow-on)"}
+{"evid":"cbf1270446a14a3e","ts":1797376564795740717,"ev":"new","id":"GAL-F0050","type":"F","parent":null,"home":"repo","slug":"adopter-falkor-chat","title":"falkor-chat adopts the LLM gateway"}
+{"evid":"e17116bcdb8243d1","ts":1797376564831489606,"ev":"new","id":"GAL-F0051","type":"F","parent":null,"home":"repo","slug":"adopter-model-bench","title":"model-bench adopts the LLM gateway"}
+{"evid":"3434005140fc4196","ts":1797376564867174235,"ev":"new","id":"GAL-F0052","type":"F","parent":null,"home":"repo","slug":"adopter-decision-models","title":"decision-models adopts the LLM gateway"}
+{"evid":"484fb134b411481e","ts":1797376564901766611,"ev":"new","id":"GAL-I02-K0092","type":"K","parent":"GAL-I02","home":"repo","slug":"keyholder-log-rotated","title":"keyholder log reads the rotated calls.log.1"}
+{"evid":"eafb2baee8b24350","ts":1797376564936474651,"ev":"new","id":"GAL-I02-K0093","type":"K","parent":"GAL-I02","home":"repo","slug":"ledger-pruning","title":"Prune ledger reservations and rotate-aware call log retention"}
+{"evid":"6e2ee94c8d57466a","ts":1797376564970999486,"ev":"new","id":"GAL-I02-K0094","type":"K","parent":"GAL-I02","home":"repo","slug":"client-copy-sha-pin","title":"Per-copy sha pin for client.py consumers"}
+{"evid":"26e9bfdc6cbb4d28","ts":1797376565006083736,"ev":"new","id":"GAL-I02-K0095","type":"K","parent":"GAL-I02","home":"repo","slug":"client-contract-tests","title":"Client-contract tests: reply call_id/raw, GatewayError refusal class"}
+{"evid":"7aa9f054e7f34c10","ts":1797376565040943365,"ev":"new","id":"GAL-I02-K0096","type":"K","parent":"GAL-I02","home":"repo","slug":"broker-close-reason","title":"Expose close_reason on BrokerClient.Response"}
+{"evid":"999d908b1e7240b8","ts":1797376565075767547,"ev":"new","id":"GAL-I02-K0097","type":"K","parent":"GAL-I02","home":"repo","slug":"holderclient-uid-check","title":"HolderClient constructor uid check (defence in depth)"}
+{"evid":"13933d299f6d42a7","ts":1797376565113044343,"ev":"new","id":"GAL-I02-K0098","type":"K","parent":"GAL-I02","home":"repo","slug":"d14-residuals","title":"Tier-2 runbook residuals: codeok drift check, gitignored venvs"}
+{"evid":"663243f372b442cc","ts":1797376565149840435,"ev":"new","id":"GAL-I02-K0099","type":"K","parent":"GAL-I02","home":"repo","slug":"docker-group-steady-state","title":"Dev host docker-group steady state blocks AC-5 hosted half"}
+{"evid":"f29cf937ba5e4972","ts":1797376565187098006,"ev":"new","id":"GAL-I01-D0004","type":"D","parent":"GAL-I01","home":"repo","slug":"test-hang-15min","title":"Unexplained ~15-minute hang in a combined cpg test run"}

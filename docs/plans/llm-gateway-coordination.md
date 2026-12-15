@@ -88,3 +88,4 @@ No delegate is in flight. Everything built is committed (D14 prep final at `3c63
 1. Human runs `llm-gateway/deploy/RUNBOOK.md` (sudo); first commit/stash the in-flight `cpg/` work, take `SHA` ≥ `3c632f01`; docker-group decision open (blocks AC-5/D14 and step 13c). Paste-back (step 16) routes to `analyst` + `security-expert`.
 2. D11/D12/D13 stay held until `docs/plans/connected-code-graph-coordination.md` records the ccg P1-38 phase exit closed; never close it from here.
 3. Owed: D15 docs (plan §7); `llm-gateway/docs/BACKLOG.md` (items listed above, `wi mint-legacy`); feature close (live spec, `-impl` check, `REVIEW.md`, `HISTORY.md`); milestone freeze list.
+| D15 (backlog + docs check) | `coder` | `a533cf300832a1f99` | accepted (14 items, `wi flush` run; cpg/README gateway row; deviation: ids via `wi new --home repo`) | `llm-gateway/docs/BACKLOG.md`; plan §7 sweep | gate skipped (docs-only, spot-checked by teco) → — | 98k tokens / 21 tool uses |
