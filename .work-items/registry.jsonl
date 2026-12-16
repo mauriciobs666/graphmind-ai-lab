@@ -156,3 +156,4 @@
 {"evid":"13933d299f6d42a7","ts":1797376565113044343,"ev":"new","id":"GAL-I02-K0098","type":"K","parent":"GAL-I02","home":"repo","slug":"d14-residuals","title":"Tier-2 runbook residuals: codeok drift check, gitignored venvs"}
 {"evid":"663243f372b442cc","ts":1797376565149840435,"ev":"new","id":"GAL-I02-K0099","type":"K","parent":"GAL-I02","home":"repo","slug":"docker-group-steady-state","title":"Dev host docker-group steady state blocks AC-5 hosted half"}
 {"evid":"f29cf937ba5e4972","ts":1797376565187098006,"ev":"new","id":"GAL-I01-D0004","type":"D","parent":"GAL-I01","home":"repo","slug":"test-hang-15min","title":"Unexplained ~15-minute hang in a combined cpg test run"}
+{"evid":"9d5f25e086a64b87","ts":1797459440288376800,"ev":"new","id":"GAL-F0053","type":"F","parent":null,"home":"claude","slug":"teco-prompt-split","title":"teco prompt split: resident rules plus hook-injected playbooks"}

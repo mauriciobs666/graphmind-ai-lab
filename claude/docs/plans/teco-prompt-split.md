@@ -1,6 +1,6 @@
 # teco prompt split: resident rules, hook-injected playbooks, pointer playbooks
 
-> **Status:** active · **Owner:** `cobb` · **Tracks:** —
+> **Status:** active · **Owner:** `cobb` · **Tracks:** — · **Item:** `GAL-F0053`
 
 Moves technique depth out of `claude/teco/teco.md` into playbooks delivered at the event that needs them, while every rule that is resident today keeps a resident statement. Evidence: `claude/docs/reviews/teco-split-hook-injection-spike.md` (hooks), `claude/docs/reviews/teco-split-skill-loading-spike.md` (no skills). Gate record: `claude/docs/reviews/teco-prompt-split.md`. Nothing in `teco.md`, hooks, KB registry or catalogs is edited yet.
 

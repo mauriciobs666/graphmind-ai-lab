@@ -1,6 +1,6 @@
 # Review: teco prompt split plan
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** —
+> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Item:** `GAL-F0053`
 
 ## Scope and verdict
 
