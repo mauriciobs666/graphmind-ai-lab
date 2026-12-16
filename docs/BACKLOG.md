@@ -11,7 +11,7 @@
 > Item IDs use the `C-` prefix (distinct from falkor-chat's `K-`); the hundreds digit tracks the
 > milestone the item was opened under (C-2xx = M2, C-3xx = M3).
 > Status: 🔵 proposed · 🟡 in-progress · ⚪ deferred
-> Last reviewed: 2026-11-24.
+> Last reviewed: 2026-12-16.
 
 **Where the component is:** M1…M8 delivered, M8 (kaizen agent/learning-note ontology) closed
 2026-08-22. Each milestone's scope, items and gate trail is one entry in
@@ -27,67 +27,71 @@
 
 The use cases are impact mapping, root-cause analysis,
 code review, test coverage map and security. Requirements: `docs/requirements/connected-code-graph.md`;
-architecture proposal: `docs/plans/connected-code-graph.md`. **Phases P0 and P1 are delivered** (record: `HISTORY.md`, the
-2026-11-24 P1 close entry; per-AC status: `docs/test-reports/connected-code-graph-p1-closure-report.md`). **What remains:
-the P1 close-out unit, then P3 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is
-scheduled last, not descoped), then the Arduino `.ino` slot, which needs P2's C/C++ extractor and gates no phase. The
-close-out unit (stakeholder decision on `docs/reviews/connected-code-graph-p1-impl.md` Q1) is scheduled before P3 and holds:
-scripts and wiring linking (shell exec, URL and script-hop facts, DEF-1), the held-out AC-5 gate, the AC-8 real-component
-run with Q-E, and the AC-24 retry. The feature stays open until P2 is built, and AC-8 closes at P2 exit. The
-whole-component `cpg/` live spec is owed at the feature close after P2 (`analyst` checks it). Owner: `teco`; `architect`
-plans the close-out unit. New item IDs are allocated by `teco` with `wi` at the close.
+architecture proposal: `docs/plans/connected-code-graph.md`. **Phases P0 and P1, and the P1 close-out unit, are delivered**
+(record: `HISTORY.md`, the 2026-12-16 close-out entry and the 2026-11-24 P1 close entry; per-AC status: the 16-row table in
+`docs/test-reports/connected-code-graph-p1-closure-report.md` section 8.1: 5 closed, 8 closed for a stated sub-scope, 3 not
+closed). **What remains: P3 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
+last, not descoped), then the Arduino `.ino` slot, which needs P2's C/C++ extractor and gates no phase. The feature stays open
+until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live spec is owed at the feature close after P2
+(`analyst` checks it), which is also where the `REVIEW.md` additions the close-out reviews proposed are applied. Owner:
+`teco`. New item IDs are allocated by `teco` with `wi` at the close.
 
-**The P1 close-out unit (owner `architect` to plan, `teco` to coordinate; trigger: scheduled before P3).**
+**Carried to P2 (stakeholder decisions 2026-12-15/16; one pointer each in the closure report section 8.3).**
 
-- **Scripts and wiring linking** (`architect`, then `tdd-engineer`): shell exec, URL and script-hop facts, and DEF-1, the
-  shell/Markdown `curl` URL source (AC-1's one dev miss,
-  `docs/test-reports/connected-code-graph-p1-closing-items-report.md` §3.3); closes AC-4 and the AC-2 wiring half (scripts
-  0/49 and wiring 0/7 asked at P1).
-- **Held-out AC-5 gate** (`teco`; trigger: scripts and wiring link): one combined gate over the four strata. Held-out http 26
-  plus mcp 46 is 72 counting items, 3 under 75; the held-out list is unspent
-  (`docs/test-reports/connected-code-graph-p1-heldout-strata-counts-report.md`). Which list the first gate spends is a
-  question for the stakeholder (review Q1).
-- **Gate harness minors** (`tdd-engineer`; trigger: before the gate's preregistration): P5-2 and P5-3
-  (`docs/reviews/connected-code-graph-p1-32b-impl.md`), the stale `STRATA_GATED`/`MIN_COUNTING` and `ac5-gate-1` record,
-  the dev-gold pre-gate probe, the per-kind miss breakdown, a no-workaround rehearsal rerun, and the data-scientist HA-6
-  row in EP §5.2.1 (`docs/plans/connected-code-graph-p1-gate-marker-ml.md` §3).
-- **S1 noise-reduction bar** (`data-scientist`; trigger: before the gate's preregistration): kind-wide, key-scoped or both
-  for the at-least-5x bar (`docs/reviews/connected-code-graph-p1-noise-export-ml.md`).
-- **`ccg-oracle-v5` and a runner test** (`tdd-engineer`; trigger: before any oracle capture in the unit): a roughly
-  20-line `oracle_runner.py` test pinning the per-phase fence and the 16390 exclusion, and its pre-registration record.
-- **AC-24 retry** (`data-scientist`, `qa-engineer`; trigger: the unit's start): not met at P1 (dev 9/12 and 8/12, closure
-  report AC-24 row); a larger-model try, R4b out of sample, the "path line N" span residual; any lower local target is
-  set from that measurement.
-- **AC-8 real-component run and Q-E** (`devops`, `security-expert` advisory; Q-E: `tico` to the stakeholder; trigger: the
-  unit builds a component image and a local-model path reachable from a no-route network): P1-40's four spec §8.1 features
-  (`docs/plans/connected-code-graph-egress-spec3.md` §8.1, `docs/test-reports/connected-code-graph-p1-ac8-report.md` §4).
-- **`raw_query` memory hardening** (`devops`; trigger: before the unit's gate run or any unattended `raw_query` use): set
-  `QUERY_MEM_CAPACITY` (256 MiB recommended) in `cpg/infra/ccg-falkordb.sh up` and its `status` drift check, after
-  confirming the engine's and the build's heaviest queries stay under it; today a raw query can exhaust instance memory, a
-  documented P1 limit (`docs/plans/connected-code-graph-p1-raw-query-memory-graph.md`); per-user limits are P4 (FR-24).
+- **Start of P2** (`qa-engineer`): re-run the P1-42 live driver and P1T-19 on the final engine; the rows marked "vintage"
+  rest on pre-1.3 live evidence. Set the AC-24 a-priori minimum.
+- **AC-5 re-gate on a new blind list** (`teco`; AC-5 is "not met at P1"): the fresh supply is short (23 scorable items
+  against the floor 35, `docs/test-reports/connected-code-graph-p1-regate-feasibility-report.md`). The wiring and flow strata
+  (99 held-out flow items; `python.flowAvailable` false) stay withheld until built; the noise clause and the
+  95%-confirmed clause are unmeasured on held-out.
+- **Scripts engine-change candidates** (`architect`, `tdd-engineer`; trigger: before P2 spends a held-out list), tested
+  nowhere: **C1** (an interpreter word takes the next argument; python modules become call targets; covers up to 4 of the 9
+  held-out misses) and **C2** (helper-argument reading plus a unique-basename tier; covers 2 to 3; fitting risk high)
+  (`docs/plans/connected-code-graph-coordination.md`, ledger 2026-12-15). The miss-triage document
+  `docs/reviews/connected-code-graph-p1-gate-r4-miss-triage.md` is held uncommitted until P2 and is not for builders. The
+  CO-2 ancestor-directory tier (6 true edges lost) is revisited only if a built-family miss comes from it.
+- **Wiring halves of AC-2 and AC-4** (`architect`): a `config` item exists only as the target of a `Link`, so it needs an
+  answer-spec change (`docs/plans/connected-code-graph-p1-closeout.md`).
+- **AC-24 retry, CO-11** (`data-scientist`, `qa-engineer`; deferred past P3, user 2026-12-15): not met at P1 for the local
+  model; a candidate model on a new dev set, then the entry check, without spending the held-out set; the AC-24 held-out item
+  that the freeze-checks contacted is replaced by a fresh draw.
+- **AC-8** (`devops`; Q-E to the stakeholder with it): the fetch, download and hosted-override clauses, the vacuous rows and
+  a full refresh; the real-component run passes (`docs/test-reports/connected-code-graph-p1-ac8-real-report.md`).
+- **CO-10 carries** (`security-expert`, `graph-dba`): M1 (per-role credential files), M2 (production-store hardening), why
+  `LOAD CSV file://` is refused and whether the four-command rename list is the intended boundary, the `model-unavailable`
+  wording, the P-h check not judging tmpfs options (`docs/reviews/connected-code-graph-p1-closeout-co10-security.md`,
+  `docs/reviews/connected-code-graph-p1-closeout-co10.md`).
+- **CO-12 seam findings** (`docs/reviews/connected-code-graph-p1-closeout-co12.md`): wording findings F1, F2, F4, F9 to
+  `cobb` (`claude/teco/teco.md`); plan wording F8 and the AC-10 "reviews" scope gap (F-3) to `tico`; the 54-versus-55
+  broker-decision discrepancy. AC-10's six unobserved behaviours stay flagged.
+- **`raw_query` is unbounded** (`devops`): `QUERY_MEM_CAPACITY` is set (CO-8) but is not a hard limit; a Cartesian-product
+  aggregate still exhausts the store, a documented P1 limit; refusal is P4 (FR-24/FR-25,
+  `docs/reviews/connected-code-graph-p1-closeout-co8-security.md`).
+- **P1 close documents** (`tico`, `teco`): the plan-wording fix of closure report section 5 item 2, `docs/test-plans/connected-code-graph-p1.md`
+  P1-40, `docs/plans/connected-code-graph-p1-closeout.md` (Q5 and Q9 open, expected dev counts), the spec2 section 4
+  mention-cut sentence, the `render/common.py` "distance 2" wording.
+- **Other rows still open**: AC-6 dynamic import (Q-DYN B), AC-9b unbound crossing, AC-17 queue name (branch and stack
+  trace not built), AC-16 omitted items past level 1, AC-25 control half (below), the 9 held-out scripts misses.
 
 **Product and close-document items (trigger: stated per line).**
 
 - **`refresh` strands the store after the swap rename** (`tdd-engineer`; trigger: before `refresh` is used unattended): P5-1
   of `docs/reviews/connected-code-graph-p1-32b-impl.md`; a failure inside `refresh` after `ccg/store/swap.py` renames
   build to live leaves the live key in place with no remedy. Product code, reachable from the MCP `refresh` tool.
-- **P1's own red tests** (`coder`; trigger: the P1 close commit): `test_p1_11b_the_repos_own_mcp_json_names_its_script`
-  (re-baseline or exempt the `ccg` server's `bash -c` launcher) and `test_every_data_file_under_ccg_is_covered_by_a_package_data_glob`
-  (one `pyproject.toml` glob for `ccg/front/prompts` and `ccg/front/grammar`); both are being fixed now. Not P1's: the
-  `test_units` golden. Untraced, owner unverified: the `test_ac8_lib` signal flake, the leaf-harness survivor-tell,
-  `test_scip_parse` x4 (did not reproduce in isolation).
-- **AC-10 observed** (`qa-engineer`; trigger: a live model reachable through the broker): AC-10 closed on review, behaviour
-  unobserved; inspect the first `teco`-coordinated brief on a covered system against the three behaviours.
-- **AC-25 control half** (`architect`; trigger: python flow flips by an accepted re-measurement record, which the
-  close-out unit's plan decides whether to run): V-both ships; the guarded-code rows are not listed
+- **Unattributed red tests** (`coder`; trigger: before the next full-suite run): `test_scip_parse` x4 (did not reproduce in
+  isolation), the `test_ac8_lib` signal flake, the leaf-harness survivor-tell; not P1's: the `test_units` golden. No full suite
+  has run since `e7fdde48` (13 reds, 2026-11-24).
+- **`ccg-oracle-v5` and a runner test** (`tdd-engineer`; trigger: before any oracle capture; CO-7 was not triggered): a
+  roughly 20-line `oracle_runner.py` test pinning the per-phase fence and the 16390 exclusion, and its pre-registration record.
+- **AC-25 control half** (`architect`; trigger: python flow flips by an accepted re-measurement record): V-both ships; the guarded-code rows are not listed
   (`docs/plans/connected-code-graph-p1-flow-fallback-result-ml.md`).
 - **Rule-pack spec rows** (`architect`; trigger: the feature close after P2): `docs/plans/connected-code-graph-p1.md` §11
   (the shell `mcp-call`, `python-http-client` and `ts-mcp-client` rows, the `ownSite`/`urlLike`/`wrapperSite` words).
 - **`skills/joern-cpg/SKILL.md`** (`graph-dba`; trigger: the P1 close commit): the build stage is reused by the `ccg`
   Joern extractor and the `neo4jcsv` path remains for optional `cpg_*` graphs.
 - **Pack and linking work for P2** (`architect`; trigger: the P2 plan): `library_api` linking (Q-DYN B: AC6-DYN-1..3,
-  TW-1), indexer adoption (the corpus measurement and the `ccg-p1-indexer-v1` record), AC-17's queue-name group. For the
-  close-out unit's linking plan if it touches them: a string-only guard for `ts-mcp-client` (a pack-format change), JS
+  TW-1), indexer adoption (the corpus measurement and the `ccg-p1-indexer-v1` record), AC-17's queue-name group. Also:
+  a string-only guard for `ts-mcp-client` (a pack-format change), JS
   `import.meta.env` environment records (AC6-EX-2), the `/api` base-constant join, Python string-constant prompt mentions
   (AC6-PM-3's original shape), a code consumer binding a config URL (AC6-EX-1's original `launch` shape), a receiver check
   for the TypeScript `store.fetch`, AC-9b's wider rule (an unbound crossing into a never-built unit), and one sentence in

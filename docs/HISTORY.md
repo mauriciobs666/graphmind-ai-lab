@@ -5,6 +5,44 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-16 — C-1001 P1 close-out unit delivered, AC-5 closed not met at P1 ✅
+
+The P1 close-out unit (plan `docs/plans/connected-code-graph-p1-closeout.md`; coordinated in
+`docs/plans/connected-code-graph-coordination.md`, entries 2026-11-24 to 2026-12-16) is delivered. **Per-AC status after it
+is the 16-row table in `docs/test-reports/connected-code-graph-p1-closure-report.md` §8.1** (5 closed: AC-1, AC-10, AC-11,
+AC-18, AC-21; 8 closed for a stated sub-scope; 3 not closed: AC-4, AC-5, AC-24); the whole-close review is
+`docs/reviews/connected-code-graph-p1-closeout-impl.md` (approve with suggestions, majors applied). Not restated here.
+
+**Delivered:**
+
+- **CO-1** dev probe and scope ruling (`docs/test-reports/connected-code-graph-p1-closeout-co1-report.md`); **CO-2/CO-2a/CO-2b/CO-2c**
+  scripts resolver and its tiers; **CO-3** the shell and Markdown URL source (DEF-1) and the mention bound (algorithm 1.3,
+  noise fix option A, `docs/reviews/connected-code-graph-p1-noise-fix-impl.md`).
+- **CO-5** gate-harness minors and the harness pin; **CO-6a** the S1 noise-bar record; **CO-6b** the pre-registration
+  records `ac5-gate-1` to `ac5-gate-1-r4`; **CO-6c** the gated-strata reconciliation (http, mcp, scripts gated; wiring and
+  flow withheld).
+- **CO-8** `raw_query` memory cap `QUERY_MEM_CAPACITY` (`docs/reviews/connected-code-graph-p1-closeout-co8-security.md`;
+  not a hard limit).
+- **CO-9** the dev rehearsals and the held-out AC-5 gate run once at R4: verdict `fail` (pooled 101 of 110 scored; http
+  26/26, mcp 30/30, scripts 45/54), `docs/test-reports/connected-code-graph-p1-gate-run-r4-report.md`, freeze-check
+  `docs/test-reports/connected-code-graph-p1-freeze-check-r4-report.md`, rehearsal
+  `docs/test-reports/connected-code-graph-p1-gate-rehearsal-co9-r4-report.md`.
+- **CO-10** the AC-8 real-component run (`docs/test-reports/connected-code-graph-p1-ac8-real-report.md`, reviews
+  `docs/reviews/connected-code-graph-p1-closeout-co10.md` and `-co10-security.md`).
+- **CO-12** the AC-10 observation with a stand-in model, "met with flagged unobserved" (six behaviours unobserved;
+  `docs/test-reports/connected-code-graph-p1-ac10-observation-report.md`, `docs/reviews/connected-code-graph-p1-closeout-co12.md`).
+- The two P1-caused red tests and the `.env` config-extractor red were fixed (closure report §2).
+
+**Not delivered:** CO-4 (wiring) was removed from the plan; CO-7 (oracle fence test) was not triggered; **CO-11** (AC-24
+retry) is deferred past P3.
+
+**Stakeholder decisions** (decision log of `docs/requirements/connected-code-graph.md`, 2026-12-15 and 2026-12-16): AC-5
+closes "not met at P1" and carries to P2, the re-gate on a new blind list being a P2 obligation; CO-11 deferred past P3;
+AC-1 flip to closed and AC-10 "met with flagged unobserved" confirmed; the any-distance hit reading accepted and the
+depth-bound 5-versus-0 left unreconciled; "unchanged" rows accepted on pre-1.3 live evidence, the P1-42 driver and P1T-19
+re-run at the start of P2; the wiring halves of AC-2 and AC-4 go to P2; Q-E carried to P2 with AC-8; the R4 miss-triage
+document stays uncommitted until P2. The AC-2, AC-4 and AC-5 wording was edited to match. Open work: `docs/BACKLOG.md` C-1001.
+
 ## 2026-11-24 — C-1001 P1 close: impact and depends-on over the local store, every client; the open ACs are carried ✅
 
 Phase P1 of the connected code graph (plan index `docs/plans/connected-code-graph-p1.md`, sub-plans
@@ -17,7 +55,7 @@ P1T-20, P1T-38) and `docs/test-reports/connected-code-graph-p1-ac8-report.md` (P
 The whole-phase `analyst` review is `docs/reviews/connected-code-graph-p1-impl.md` (first verdict: needs changes; its
 findings are folded into this entry and the other close documents). The work P1 did not close is a **P1 close-out unit
 scheduled before P3** (stakeholder decision on review Q1): scripts and wiring linking, the held-out AC-5 gate, the AC-8
-real-component run and the AC-24 retry. Open work: `docs/BACKLOG.md` C-1001.
+real-component run and the AC-24 retry. Open work: `docs/BACKLOG.md` C-1001. The close-out unit was delivered: see the 2026-12-16 entry above.
 
 **Stakeholder decisions** (all from the ledger, `docs/plans/connected-code-graph-coordination.md`):
 

@@ -1,6 +1,6 @@
 # Connected code graph — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** C-1001 (M10) · **Last updated:** 2026-11-19
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** C-1001 (M10) · **Last updated:** 2026-12-16
 
 ## Intent
 
@@ -339,10 +339,13 @@ builds them has measured reality. AC-1 to AC-6 exercise impact mapping (FR-11)._
   the storefront affects, then the `salesperson/` code that calls it is listed.
 - AC-2 (MCP + wiring) — When asked about changing a `falkor-chat` MCP tool, then its callers (e.g.
   `kiro/`, `mcp-monitor/` configuration) and the wiring files that connect them are listed.
+  At P1 the MCP half is closed; the wiring half is carried to P2 (decision log 2026-12-16).
 - AC-3 (code→data) — When asked about renaming a FalkorDB label, then every function that reads or
   writes it, in any component, is listed.
 - AC-4 (scripts) — When asked about changing a `cypher-mcp` tool, then the agent/skill scripts and
   hooks under `claude/`/`skills/` that call it are listed.
+  At P1 this is not closed: the held-out run listed 45 of 54 scripts items. It is carried to P2,
+  with its wiring half (decision log 2026-12-15 and 2026-12-16).
 - AC-5 (never miss) — Given a **frozen, blind** list of at least 75 known cross-boundary impacts in
   the proving repo (written before the system sees it, never used for development), every one
   appears in the answer **individually**, with its evidence, as confirmed or possible. At least 95%
@@ -351,6 +354,13 @@ builds them has measured reality. AC-1 to AC-6 exercise impact mapping (FR-11)._
   distance (provisional; ratified or adjusted once the first phase has measured the real ratio). If
   any item is missed, each miss is fixed and the test is re-run on a **new** blind list, never the
   same one.
+  At P1 the gate claims only that the frozen engine listed every counting item of an untouched
+  draw outside the named withheld shapes, with the withheld counts beside it, never "scripts
+  recall"; hits count at any distance from the gold line. Closed **"not met at P1"**: the held-out
+  run at `ac5-gate-1-r4` gave `fail` (101 of 110 scored items; http 26/26, mcp 30/30, scripts
+  45/54); wiring and flow are withheld; the noise clause and the 95%-confirmed clause were not
+  measured on held-out. Carried to P2, where the re-gate on a new blind list is an obligation
+  (`docs/test-reports/connected-code-graph-p1-closure-report.md`, AC-5 row).
 - AC-6 (doubt flagged) — Given planted links of named unprovable kinds (e.g. an address built at
   runtime, a topic read from config), each is shown as *possible* with its reason, and none is
   shown as confirmed.
@@ -810,3 +820,15 @@ None.
 - 2026-11-25 — R3 freeze-check (`ac5-gate-1-r3`) not clean: one hit, on the AC-24 held-out list only, none on any AC-5 list? → **Accepted as AC-5-clean**, a deviation from the record's "no probe literal anywhere" reading; the AC-24 item stays contacted and CO-11 draws a fresh one (AC-5, AC-24); ledger 2026-11-25.
 - 2026-11-25 — Held-out run at R3 refused twice with nothing spent (probe cannot match a later build): what next? → **Fix the probe check** (the probe vouches for a content id excluding the per-build keyed fields; harness side), which needs a new record **R4** (`ac5-gate-1-r4`, supersedes R3), a gated review, a new dev rehearsal and a fresh freeze-check permission (AC-5); `docs/reviews/connected-code-graph-p1-gate-snapshot-rca.md`, ledger 2026-11-25.
 - 2026-12-15 — R4 freeze-check not clean: one hit, same path and hash as at R3, AC-24 only, AC-5 hits 0? → **Accepted as AC-5-clean again**; R3's acceptance is not carried; the AC-24 item stays contacted and CO-11 draws a fresh one (AC-5, AC-24); `docs/test-reports/connected-code-graph-p1-freeze-check-r4-report.md`, ledger 2026-12-15.
+- 2026-12-15 — AC-5 after the R4 held-out run (`fail`: 101 of 110, scripts 45 of 54, 9 misses)? → **Close AC-5 "not met at P1" and carry it to P2**; no fresh draw is spent (a re-gate is not reachable: 23 scorable fresh items against the floor of 35) (AC-5, AC-4); `docs/test-reports/connected-code-graph-p1-gate-run-r4-report.md`, `docs/test-reports/connected-code-graph-p1-regate-feasibility-report.md`, ledger 2026-12-15.
+- 2026-12-15 — CO-11 (the AC-24 retry): when? → **Defer past P3, close P1 now**; AC-24 stays "not met at P1 for the local model" (2026-11-22), and the a-priori minimum is set at the start of P2 (AC-24); ledger 2026-12-15.
+- 2026-12-16 — AC-1 flip from "closed for a stated sub-scope" to closed, on the evidence that DEF-1 is delivered (dev http 18 of 18, held-out http 26 of 26)? → **Confirmed closed**; overturns the 2026-11-24 sub-scope entry for AC-1 (AC-1); `docs/test-reports/connected-code-graph-p1-closure-report.md`.
+- 2026-12-16 — AC-10 as "met with flagged unobserved" after the CO-12 observation with a stand-in model (six behaviours unobserved)? → **Confirmed**; completes the 2026-11-23 Q-4 entry (AC-10); `docs/test-reports/connected-code-graph-p1-ac10-observation-report.md`, `docs/reviews/connected-code-graph-p1-closeout-co12.md`.
+- 2026-12-16 — Does a hit at another distance than the gold's count (the 2026-11-24 reading "awaiting stakeholder objection")? → **Accepted as stated**; the 2026-11-24 entry is no longer pending (AC-5, AC-4).
+- 2026-12-16 — The gate-run `depthBoundCut` 5 against the triage's depth bound 0? → **Left unreconciled, accepted as stated** (AC-5); `docs/test-reports/connected-code-graph-p1-closure-report.md` AC-5 row.
+- 2026-12-16 — Rows resting on pre-1.3 live evidence ("unchanged" rows)? → **Accepted as stated; the P1-42 live driver and P1T-19 are re-run at the start of P2** (AC-6, AC-9, AC-9b, AC-11, AC-16, AC-17, AC-18, AC-21, AC-25); closure report section 8.3.
+- 2026-12-16 — Where do the wiring halves of AC-2 and AC-4 go? → **P2**; replaces "stays open" of the 2026-11-24 wiring entry (AC-2, AC-4).
+- 2026-12-16 — Edit the AC-2, AC-4 and scoped AC-5 wording to say so? → **Yes, confirmed; edited 2026-12-16**, which discharges the 2026-11-24 "AC-5 text not yet edited" entry (AC-2, AC-4, AC-5).
+- 2026-12-16 — The AC-5 re-gate on a new blind list? → **A P2 obligation** (AC-5).
+- 2026-12-16 — Q-E (how AC-8 closes without the fetch path)? → **Carried to P2 with AC-8** (AC-8); the CO-10 real-component run is delivered (`docs/test-reports/connected-code-graph-p1-ac8-real-report.md`).
+- 2026-12-16 — The R4 miss-triage document? → **Held uncommitted until P2** (AC-5, AC-4).
