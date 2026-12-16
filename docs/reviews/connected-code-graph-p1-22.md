@@ -1,6 +1,6 @@
 # Review: P1-22 BFS rows, F-12, depth bound and `unexplored`, version bump (uncommitted) — `cpg/ccg/engine/{bfs,state}.py`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-22)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-22)
 
 ## Scope & verdict
 

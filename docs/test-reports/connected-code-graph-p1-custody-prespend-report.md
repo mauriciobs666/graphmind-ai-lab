@@ -1,6 +1,6 @@
 # ccg P1 AC-5 gate: custody pre-spend housekeeping at R2 (counts and booleans only)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1)
 
 CPG: not applicable — file-level custody housekeeping, no code-level analysis.
 

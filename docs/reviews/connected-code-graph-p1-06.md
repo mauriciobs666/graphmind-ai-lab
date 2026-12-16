@@ -1,6 +1,6 @@
 # C-1001 P1-06 — `Cond.code` literal masking (F-9): gate review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-06)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-06)
 
 **Verdict: needs changes** (one blocker, three majors, all small). Scope: `cpg/extractors/joern/normalize/mask.py` (new), the `assemble_bundle.py` diff (call site, `NORMALIZER_VERSION = "0.3"`), `cpg/tests/test_mask_cond.py` (new), the `tests/slice/test_normalize_equivalence.py` diff (`P1_06_MASKED`, delta `p1-06-mask-cond-code`), against `docs/plans/connected-code-graph-p1-extraction.md` § P1-06 and 5c's delta mechanism. `extract.sc` and other units' files not looked at.
 

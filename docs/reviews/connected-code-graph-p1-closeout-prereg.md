@@ -1,6 +1,6 @@
 # Review: the CO-6b pre-registration record (`ccg-prereg-v1` / `ac5-gate-1`)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out, CO-6b)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out, CO-6b)
 
 **Scope.** The uncommitted last line of `cpg/eval/preregistration.jsonl` (id `ccg-prereg-v1`, stratum `ac5-gate-1`) and its note `docs/plans/connected-code-graph-p1-closeout-prereg.md`, against the committed tree (HEAD `273f9858`), `docs/plans/connected-code-graph-p1-closeout.md` (CO-6b row, §3.5, §7, §9), `docs/plans/connected-code-graph-p1-gate-marker-ml.md` (last section), the ledger `docs/plans/connected-code-graph-coordination.md` and the decision log `docs/requirements/connected-code-graph.md`. No held-out file, no `~/.local/share/ccg-eval/`, no `freeze-check`, no `gate.py run`. Dev gold was read (builder-visible). Not run: the full suite, mutants on `gate.py`/`withheld_shapes.py`.
 

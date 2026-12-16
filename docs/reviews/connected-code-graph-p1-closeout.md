@@ -1,6 +1,6 @@
 # Connected code graph: review of the P1 close-out plan
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out)
 
 CPG: considered, not relevant — the subject is a sequencing/design plan over the `ccg` component; premises were checked in source, dev gold and extractor runs, not through a `cpg_*` graph.
 

@@ -1,6 +1,6 @@
 # Review: P1 close-out harness pin round and the Q8 withheld-shape predicate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out)
 
 ## Scope & verdict
 

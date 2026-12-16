@@ -1,6 +1,6 @@
 # Connected code graph P1 — RCA: scripts 0/49 and wiring 0/11 in the AC-5 gate dress rehearsal
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-37)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-37)
 
 CPG: not applicable — a root-cause analysis of an evaluation result, read from run artifacts, dev gold and the extractor/linker/engine sources; no code-graph query was needed (the rehearsal's own throwaway stores are gone and no live `cpg_*` graph answers this).
 

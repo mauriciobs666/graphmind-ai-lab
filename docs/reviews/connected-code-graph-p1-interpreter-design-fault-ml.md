@@ -1,6 +1,6 @@
 # Connected code graph — methodology review of the P1-35 interpreter design-fault diagnosis
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-35)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-35)
 
 Subject: `docs/plans/connected-code-graph-p1-interpreter-design-fault.md` (architect), read against
 `docs/plans/connected-code-graph-p1-interpreter-model-ml.md`, `docs/plans/connected-code-graph-p1-ml.md` §4.2-§4.3 and

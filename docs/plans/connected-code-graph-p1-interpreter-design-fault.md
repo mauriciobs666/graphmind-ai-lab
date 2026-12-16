@@ -1,6 +1,6 @@
 # Connected code graph — P1-35 interpreter design-fault diagnosis
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P1-35) · **Extends:** `docs/plans/connected-code-graph-p1-interpreter-model-ml.md` · **Reviews:** `docs/reviews/connected-code-graph-p1-interpreter-design-fault-ml.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P1-35) · **Extends:** `docs/plans/connected-code-graph-p1-interpreter-model-ml.md` · **Reviews:** `docs/reviews/connected-code-graph-p1-interpreter-design-fault-ml.md`
 
 States the diagnosis the design-fault trigger of that note's §3 asked for, the prompt-edit unit that follows from it, and its effect on the dev set and the
 `ccg-prereg-ac24-v1` record. The tries, stop rules, fresh-set controls and power figures are in `docs/plans/connected-code-graph-p1-interpreter-model2-ml.md`

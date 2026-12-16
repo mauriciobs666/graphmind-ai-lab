@@ -1,6 +1,6 @@
 # Connected code graph — post-P1-50 rebuild, measurements and fixture-row re-derivation
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-50, P1-49 Done-when 2)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-50, P1-49 Done-when 2)
 
 CPG: considered, not relevant — the subject is the `ccg` build/link pipeline and its stored output over the proving repository; no `cpg_<component>` Joern graph answers it.
 

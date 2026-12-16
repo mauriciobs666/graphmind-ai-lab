@@ -1,6 +1,6 @@
 # Connected code graph P1 — implementation review: the dev-gold probe vouches for a content snapshot id
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-37)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-37)
 
 CPG: not applicable — a harness-only change (`cpg/eval/tools/`, `cpg/tests/`) reviewed by reading the diff against the assembler, linker, at-rest and engine sources and by running/mutating the tests; no `cpg_*` graph answers it.
 

@@ -1,6 +1,6 @@
 # Review: C-1001 P1 unit P1-09 (projection fix and golden sets)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

@@ -1,6 +1,6 @@
 # Connected code graph P1-35 dispatch 1: method gate of the AC-24 smoke harness
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 P1-35 (dispatch 1)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 P1-35 (dispatch 1)
 
 Verdict: **needs changes.** Two items must close before the held-out run (not before the dev run): M1 (the unusable-reply observable makes the ambiguity gate unpassable for one legitimate answer kind) and M2 (the `coreTreeHash`/`packSetHash` recompute EP §12.3 requires is absent). The remaining findings are suggestions. The scorer's core (understood, containment, cap, thresholds, Wilson) matches EP §10.4/§10.5.
 

@@ -1,6 +1,6 @@
 # Connected code graph P1-20 Done run: full refresh of the proving system
 
-> **Status:** active · **Owner:** `devops` · **Tracks:** P1-20 (C-1001 P1)
+> **Status:** archived · **Owner:** `devops` · **Tracks:** P1-20 (C-1001 P1)
 
 Run record of the P1-20 "Done run" (`docs/plans/connected-code-graph-p1-linking.md`, row P1-20: a full refresh of the proving system with wall time and peak RSS recorded, R-4). Every number below was read from the tool's own report, `/usr/bin/time -v`, a sampler, or a query against the loaded graph; a figure not observed is not stated.
 

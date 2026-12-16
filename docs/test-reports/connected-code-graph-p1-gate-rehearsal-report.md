@@ -1,6 +1,6 @@
 # Connected code graph P1 — AC-5 gate harness, dev-anchor dress rehearsal (report)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-32b)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-32b)
 
 Dress rehearsal of `cpg/eval/tools/gate.py` / `gate_run.py` at committed HEAD `86e294e7`, through the real default deps, on throwaway stores, dev anchors only (`cpg/eval/dev/ac5-*.jsonl`). Spec for the ten items: `docs/reviews/connected-code-graph-p1-32b-impl.md`, "Dress rehearsal on dev anchors". Rule text: `docs/plans/connected-code-graph-p1-gate-marker-ml.md`. Counts and verdicts only: no dev gold, id or path is printed here. Rehearsal scripts: `cpg/eval/results/gate-rehearsal/` (`env.sh` holds the session-scratchpad paths they use; `logs/` holds exit codes, timings, stderr and run summaries, all scanned clean).
 

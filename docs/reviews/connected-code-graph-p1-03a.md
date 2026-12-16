@@ -1,6 +1,6 @@
 # Review: C-1001 P1-03a — production prompt-bearing-Markdown globs from the system manifest (implementation)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

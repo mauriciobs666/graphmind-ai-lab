@@ -1,6 +1,6 @@
 # Review: ccg P1-42 AC-level fixture gate (implementation)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-42 (ccg P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-42 (ccg P1)
 
 CPG: considered, not relevant — the subject is test code and a test report over the `ccg` answer/store surface; no `cpg_<component>` Joern graph answers it.
 

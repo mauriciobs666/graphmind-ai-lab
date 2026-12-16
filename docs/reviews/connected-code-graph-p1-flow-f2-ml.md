@@ -1,6 +1,6 @@
 # ccg P1-34 flow re-measurement: F2 omission audit (python)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** P1-34
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** P1-34
 
 **Verdict: F2 not flagged.** Omission rate 0/104 = 0.000 (flag needs > 0.05 with >= 20 valid pairs). No pair is added to the truth.
 

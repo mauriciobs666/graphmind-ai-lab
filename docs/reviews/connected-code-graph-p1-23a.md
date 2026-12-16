@@ -1,6 +1,6 @@
 # Review: P1-23a the `site` hop state (schema enum, V5/V17, tests) (uncommitted) — `cpg/ccg/{answer.py,schemas/answer-v1.schema.json}`, `cpg/tests/test_answer.py`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-23a)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-23a)
 
 ## Scope & verdict
 

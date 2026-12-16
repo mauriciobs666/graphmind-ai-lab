@@ -1,6 +1,6 @@
 # Review: P1-48b follow-up, the indexer wall-clock watchdog
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/plans/connected-code-graph-egress-spec4.md` §1, §2
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/plans/connected-code-graph-egress-spec4.md` §1, §2
 
 ## Scope & verdict
 

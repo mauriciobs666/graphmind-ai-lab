@@ -1,6 +1,6 @@
 # Close-out CO-2 / CO-2a implementation gate (scripts resolver, `recv` record, `;` retry)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out CO-2, CO-2a)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out CO-2, CO-2a)
 
 **Scope.** Commit `b1748405` (read with `git show b1748405:<path>`; a throwaway `git archive` of that sha served for execution, so the in-tree CO-2b edits were not touched). Baseline: `docs/plans/connected-code-graph-p1-closeout.md` §3.1-§3.6 and the CO-2 row; evidence `cpg/eval/results/co2/` and `docs/test-reports/connected-code-graph-p1-closeout-co1-report.md`. Root `REVIEW.md` applied; no component `REVIEW.md` exists for `cpg/` or `docs/`. No held-out or custodian files read; no store or container started.
 

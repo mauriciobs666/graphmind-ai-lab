@@ -1,6 +1,6 @@
 # Review: P1-23d implementation (V-both table, `"1.2"` pin, V18 callee run)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

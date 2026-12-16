@@ -1,6 +1,6 @@
 # Connected code graph — P1 interpreter model after a failed dev entry check
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-35)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-35)
 
 States only the change against `docs/plans/connected-code-graph-p1-ml.md` §4.1 (model) and §4.3
 (dev entry check). Everything not named here stands.

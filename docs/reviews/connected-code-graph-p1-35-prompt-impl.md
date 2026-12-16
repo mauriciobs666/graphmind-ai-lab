@@ -1,6 +1,6 @@
 # Connected code graph: P1-35 prompt-edit unit, implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-35)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-35)
 
 CPG: considered, not relevant — a prompt text, its pins and one harness string; no call-graph question.
 

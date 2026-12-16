@@ -1,6 +1,6 @@
 # Connected code graph P1 — AC-24 dev2 custodian log
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** — (C-1001 P1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** — (C-1001 P1)
 
 Counts-only custodian log for `cpg/eval/dev/ac24-r2.jsonl` (spec: `docs/plans/connected-code-graph-p1-interpreter-model2-ml.md` §4). No question text appears here.
 Custody root: `~/.local/share/ccg-eval/cf7b2042cce7/` (roles `QW-dev2`, `AN1-dev2`, `AN2-dev2`; work files in `work/dev2/`).

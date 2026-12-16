@@ -1,6 +1,6 @@
 # Review: C-1001 P1-08 (`skippedFiles`, jssrc2cpg override probe)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope and verdict
 

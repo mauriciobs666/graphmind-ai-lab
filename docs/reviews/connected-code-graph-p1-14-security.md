@@ -1,6 +1,6 @@
 # C-1001 P1-14 security review: `bindParts` encode (URL parse, host classification, keyed parts, writer gate)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-14)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-14)
 
 **Lens:** code/app security (advisory, not a gate). **Artifact:** uncommitted P1-14 diff: `cpg/ccg/bundle.py` (`parse_bind_url`, `_bind_parts`, `_bind_version`, value-free schema messages), `cpg/ccg/schemas/bundle-v1.schema.json`, `cpg/ccg/valuehash.py` (`host_kind`, `bind_parts`, `bind_parts_usable`, `mount_prefix_hmac`), `cpg/extractors/common/writer_rules.py` (`bind_parts_allowed`, W6/W7, `bind_header_fields`), `cpg/extractors/config/extract.py`, `cpg/tests/test_bindparts.py`. Baseline: `docs/plans/connected-code-graph-p1-extraction.md` § P1-14 and `docs/plans/connected-code-graph-bundle-spec5.md` (§3 parse, §4 host kinds, §6 gate and messages, §7 mount prefix).
 

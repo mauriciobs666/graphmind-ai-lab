@@ -1,6 +1,6 @@
 # Review: P1-46 shell `mcp-call` consumer pack
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

@@ -1,6 +1,6 @@
 # Review: connected code graph, graph model 1.1 for P1 (N-GRAPH)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Pass 1 (2026-11-09)
 

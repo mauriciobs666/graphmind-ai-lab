@@ -1,6 +1,6 @@
 # P1-39c flow-fallback result — reading and decision (`ccg-p1-flow-fallback-v1`)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-39c, answers plan P1-39 (4)) · **Extends:** `docs/plans/connected-code-graph-p1-ml.md` (§3.5, §6.6)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-39c, answers plan P1-39 (4)) · **Extends:** `docs/plans/connected-code-graph-p1-ml.md` (§3.5, §6.6)
 
 Sources: record `ccg-p1-flow-fallback-v1` (+ `-tool`, `-snapshot`) in `cpg/eval/preregistration.jsonl`; result `cpg/eval/results/ccg-p1-flow-fallback-v1.json` (every figure below was read from it, except where marked "computed here"); dev items `cpg/eval/dev/ac5-flow.jsonl` (read only to see which items are unlisted). Nothing was re-run.
 

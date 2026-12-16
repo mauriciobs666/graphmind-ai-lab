@@ -1,6 +1,6 @@
 # Config/Compose/.mcp.json/Kiro/Dockerfile extractors: security review (C-1001 P1-11)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-11)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-11)
 
 Lens: code/app security (advisory, on request; not a gate). Reviewed: uncommitted `cpg/extractors/config/{__init__,formats,launch,extract}.py`,
 against `docs/plans/connected-code-graph-p1-extraction.md` P1-11, `-bundle-spec3.md` §1.6/§1.7/§5.17, `-bundle-spec5.md` §9, the committed

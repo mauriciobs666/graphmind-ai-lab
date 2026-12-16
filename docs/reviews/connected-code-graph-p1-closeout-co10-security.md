@@ -1,6 +1,6 @@
 # Connected code graph P1 close-out CO-10: AC-8 real-component run, security review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1)
 
 Lens: secrets/infra-hardening audit (lens 3), static only. No exploitation attempt, no container started or touched, no service touched, nothing committed. Reviewed against the uncommitted working tree: `cpg/sandbox/ac8/run.sh`, `assertions.py` (P-h), `facts.py` (`confine`), `build_witness.py`, `real-system.yaml`, `real-repos/`, `component/` (Dockerfile, build.sh, provision.py, make_rows.py, drive_mcp.py), the report `docs/test-reports/connected-code-graph-p1-ac8-real-report.md`, and the evidence directory `~/.local/state/ccg-ac8/co10final` (file modes and presence only; no secret value read out). Context read: `docs/plans/connected-code-graph-egress-spec3.md` §8.1, `docs/reviews/connected-code-graph-p1-19b-security.md`. The two earlier reviews named in the brief were not needed beyond that.
 

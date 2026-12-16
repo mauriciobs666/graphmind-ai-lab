@@ -1,6 +1,6 @@
 # Connected code graph — P1 plan, part 3: answer engine, clients, plain language (W0 spec, W3)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P1)
 
 Revised 2026-11-19: V-both ships (P1-23, P1-39 rows) and the flow notice is built by P1-45b, P1-23d, P1-39d and P1-24b, in that order (`-answer-spec2.md` §5, §5.1); `docs/plans/connected-code-graph-p1-flow-fallback-result-ml.md` is the decision's source.
 

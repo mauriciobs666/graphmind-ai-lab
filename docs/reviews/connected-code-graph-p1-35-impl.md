@@ -1,6 +1,6 @@
 # connected-code-graph P1-35 dispatch 1: AC-24 smoke harness (implementation review)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-35 (connected-code-graph P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-35 (connected-code-graph P1)
 
 ## Scope and verdict
 

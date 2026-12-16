@@ -1,6 +1,6 @@
 # Gate review: P1-19 dispatch 2 (ACL users + id-hash fuzz + loader preflight extension)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

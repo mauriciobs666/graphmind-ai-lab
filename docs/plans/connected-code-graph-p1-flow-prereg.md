@@ -1,6 +1,6 @@
 # P1-34 flow re-measurement — pre-registration package (python)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-34 steps 3–4) · **Extends:** `docs/plans/connected-code-graph-p1-ml.md` (§3.1, §3.3, §8) · **Reviews:** `docs/reviews/connected-code-graph-p1-flow-prereg.md`
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-34 steps 3–4) · **Extends:** `docs/plans/connected-code-graph-p1-ml.md` (§3.1, §3.3, §8) · **Reviews:** `docs/reviews/connected-code-graph-p1-flow-prereg.md`
 
 The entered draw (stakeholder decision 2026-11-11). Method rules are cited, not restated: `docs/plans/connected-code-graph-p0-ml.md` §4.4, §6.4, §7.3, §8.4 and Part F;
 `docs/plans/connected-code-graph-p1-ml.md` §3.1, §3.3, Appendix `oc.py`; `docs/reviews/connected-code-graph-p1-09-ml.md` C1, C5, C7, C8, C11 and the core-freeze rule.

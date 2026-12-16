@@ -1,6 +1,6 @@
 # Connected code graph P1-56 — implementation gate and test-plan re-gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-56 (ccg P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-56 (ccg P1)
 
 ## Scope & verdict
 

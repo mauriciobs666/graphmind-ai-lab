@@ -1,6 +1,6 @@
 # Connected code graph: plan gate of P1-51, P1-52, P1-53 (and the revised P1-49 text)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/plans/connected-code-graph-p1-linking.md` (P1-49 revised text, P1-51, P1-52, P1-53), `docs/plans/connected-code-graph-p1.md` §7 rows P1-49, P1-51..53
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/plans/connected-code-graph-p1-linking.md` (P1-49 revised text, P1-51, P1-52, P1-53), `docs/plans/connected-code-graph-p1.md` §7 rows P1-49, P1-51..53
 
 ## Pass 1
 

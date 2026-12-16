@@ -1,6 +1,6 @@
 # Connected code graph P1: closing items P1T-38, P1T-20 and P1T-19 (report)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-38)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-38)
 
 CPG: considered, not relevant — a black-box run of the `ccg` pipeline (build, structured asks, renderers) against a throwaway store; no Joern `cpg_<component>` graph answers it.
 

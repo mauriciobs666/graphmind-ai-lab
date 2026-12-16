@@ -1,6 +1,6 @@
 # Review — P1-14 `bindParts` encode (uncommitted diff)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope and verdict
 

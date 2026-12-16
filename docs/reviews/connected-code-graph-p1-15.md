@@ -1,6 +1,6 @@
 # P1-15 indexer adoption (code part): analyst gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope and verdict
 

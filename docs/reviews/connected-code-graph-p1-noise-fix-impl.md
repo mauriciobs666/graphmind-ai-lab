@@ -1,6 +1,6 @@
 # Connected code graph P1: implementation review of the dev noise fix (option A, mention bound 1)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out, CO-9)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out, CO-9)
 
 **Scope and baseline.** The committed build `7fb9ca06` ("ccg close-out noise fix, option A"), reviewed against `docs/plans/connected-code-graph-p1-noise-fix.md` (§4 rule, §6 steps, §7 tests) and `docs/reviews/connected-code-graph-p1-noise-fix-ml.md`. Files: `cpg/ccg/engine/bfs.py`, `config.py`, docstrings in `flow.py` and `answer_build.py`, tests in `cpg/tests/test_engine_bfs_guards.py`, `test_engine_flow.py`, `test_engine_answer.py`, `test_engine_answer_v18.py`, and `cpg/README.md`. Read root `REVIEW.md`; there is no `cpg/REVIEW.md`. Executed against a `git archive` of HEAD (scratch copy outside the repo, `python -B`), plus the real tree (clean for `cpg/`) for the tests that need the gitignored slice bundles. No held-out reads: only the dev gold `cpg/eval/dev/ac5-*.jsonl` and the saved t2 dev answers. Scratch scripts and results are under the scratchpad `gate/` directory (see Appendix).
 

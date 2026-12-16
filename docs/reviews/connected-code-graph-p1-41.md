@@ -1,6 +1,6 @@
 # Connected code graph — P1-41 fixes (a), (b1), (c2): diff gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-41)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-41)
 
 ## 0. Scope and verdict
 

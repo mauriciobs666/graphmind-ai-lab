@@ -1,6 +1,6 @@
 # Connected code graph P1: AC-8 real-component run report (CO-10)
 
-> **Status:** active · **Owner:** `devops` · **Tracks:** C-1001 (P1) · **Extends:** `docs/test-reports/connected-code-graph-p1-ac8-report.md`
+> **Status:** archived · **Owner:** `devops` · **Tracks:** C-1001 (P1) · **Extends:** `docs/test-reports/connected-code-graph-p1-ac8-report.md`
 
 Run date 2026-12-15 to 2026-12-16 (UTC), host WSL2 (mirrored networking), Docker local engine, `strace` 6.8 (`/usr/bin/strace`, nothing installed). Unit CO-10 of `docs/plans/connected-code-graph-p1-closeout.md`; features (a) to (d) of `docs/plans/connected-code-graph-egress-spec3.md` §8.1 and the "unrun" cause named in `docs/test-reports/connected-code-graph-p1-ac8-report.md` §4. The host-address probes and the `.invalid` DNS lookups (the real P-e resolver) ran under the stakeholder authorisation recorded in that report's §5. Reviews: `docs/reviews/connected-code-graph-p1-closeout-co10.md` (analyst) and `docs/reviews/connected-code-graph-p1-closeout-co10-security.md`. Every figure below was observed in this unit's output. The evidence of record is scenario **`co10final2`** (`~/.local/state/ccg-ac8/co10final2`), run after the review fixes of section 3; the earlier scenario `co10final` (before them) is kept untouched.
 

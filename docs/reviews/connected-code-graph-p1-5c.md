@@ -1,6 +1,6 @@
 # Review: C-1001 P1, step P1-05 follow-up "5c" (non-UTF-8, lambda-decorator delta, `ownedRegions`), implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope and verdict
 

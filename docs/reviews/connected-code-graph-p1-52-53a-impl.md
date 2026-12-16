@@ -1,6 +1,6 @@
 # Connected code graph P1-52 (TS MCP-client pack) and P1-53a (binding pin) — implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-52, P1-53a (ccg P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-52, P1-53a (ccg P1)
 
 ## Pass 1
 

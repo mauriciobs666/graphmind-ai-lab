@@ -1,6 +1,6 @@
 # Connected code graph: P1 close-out unit (before P3)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P1 close-out) · **Extends:** `docs/plans/connected-code-graph-p1.md` · **Reviews:** `docs/reviews/connected-code-graph-p1-closeout.md`, `docs/reviews/connected-code-graph-p1-closeout-ml.md` · **Evidence:** `docs/test-reports/connected-code-graph-p1-closeout-co1-report.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P1 close-out) · **Extends:** `docs/plans/connected-code-graph-p1.md` · **Reviews:** `docs/reviews/connected-code-graph-p1-closeout.md`, `docs/reviews/connected-code-graph-p1-closeout-ml.md` · **Evidence:** `docs/test-reports/connected-code-graph-p1-closeout-co1-report.md`
 
 CPG: not applicable — a sequencing and scoping plan over closure evidence and plan documents; the code seams it names are read from source, the RCA and the two reviews, no graph query was needed.
 

@@ -1,6 +1,6 @@
 # Connected code graph P1 close-out CO-8: QUERY_MEM_CAPACITY security review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** CO-8 (P1 close-out) · **Reviews:** commit `94382dc8` (`cpg/infra/ccg-falkordb.sh`, `cpg/infra/tests/test-ccg-falkordb.sh`, `cpg/README.md`, `cpg/infra/README.md`, `docs/plans/connected-code-graph-p1-raw-query-memory-graph.md`)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** CO-8 (P1 close-out) · **Reviews:** commit `94382dc8` (`cpg/infra/ccg-falkordb.sh`, `cpg/infra/tests/test-ccg-falkordb.sh`, `cpg/README.md`, `cpg/infra/README.md`, `docs/plans/connected-code-graph-p1-raw-query-memory-graph.md`)
 
 **Lens:** secrets/infra-hardening plus attack-surface judgement (advisory; `devops` decides and changes). No CPG applies (shell, config and docs; the engine query set was read directly).
 **Verdict: approve with suggestions.** No blocker. The change is honest about its main limit, but one sentence in the README can still be read as protection, and the "restart" story has one gap worth closing. I implemented nothing.

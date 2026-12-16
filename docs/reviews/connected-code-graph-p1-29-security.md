@@ -1,6 +1,6 @@
 # Connected code graph P1-29 (egress broker core), security advisory review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-29)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-29)
 
 ## Scope & verdict
 

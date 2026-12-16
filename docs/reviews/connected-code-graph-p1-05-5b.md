@@ -1,6 +1,6 @@
 # Review — C-1001 P1-05 dispatch 5b (TS/JS normalizer, blame, bundle writer, `chain()` guard)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-05, 5b)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-05, 5b)
 
 ## Scope & verdict
 

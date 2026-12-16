@@ -1,6 +1,6 @@
 # P1-34 flow re-measurement: U4 first-label barrier (methodology review)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-34 U4) · **Reviews:** `docs/plans/connected-code-graph-p1-flow-prereg.md` §3–§4, `docs/plans/connected-code-graph-p1-flow-extract-pin-ml.md`
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-34 U4) · **Reviews:** `docs/plans/connected-code-graph-p1-flow-prereg.md` §3–§4, `docs/plans/connected-code-graph-p1-flow-extract-pin-ml.md`
 
 ## Verdict: approve with suggestions
 

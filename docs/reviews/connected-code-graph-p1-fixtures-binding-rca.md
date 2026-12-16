@@ -1,6 +1,6 @@
 # RCA: P1 fixture build, bindings do not bind (defect D3)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 CPG: considered, not relevant — the subject is the ccg linker/pack/extractor code and the fixture inputs, read and executed directly; `cpg_*` Joern graphs do not model them.
 

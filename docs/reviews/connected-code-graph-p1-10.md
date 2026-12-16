@@ -1,6 +1,6 @@
 # Review: P1-10 shell extractor (implementation)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/plans/connected-code-graph-p1-extraction.md` P1-10
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/plans/connected-code-graph-p1-extraction.md` P1-10
 
 ## Scope & verdict
 

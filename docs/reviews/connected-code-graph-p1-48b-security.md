@@ -1,6 +1,6 @@
 # Security review: P1-48b runner indexer entries (C-1001 P1)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1)
 
 ## 1. Scope & verdict
 

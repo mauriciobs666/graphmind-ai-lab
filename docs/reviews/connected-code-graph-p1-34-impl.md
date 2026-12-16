@@ -1,6 +1,6 @@
 # ccg P1-34 reconciliation (`-v2` record) — implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-34 steps 3–4)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-34 steps 3–4)
 
 ## Pass 1
 

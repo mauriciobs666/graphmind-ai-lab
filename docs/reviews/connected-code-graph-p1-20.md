@@ -1,6 +1,6 @@
 # Review: P1-20 refresh (uncommitted) — `cpg/ccg/refresh.py`, `sweep_stale_tmp`, `discover_units(commit=)`, `unit_staleness`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-20)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-20)
 
 ## Scope & verdict
 

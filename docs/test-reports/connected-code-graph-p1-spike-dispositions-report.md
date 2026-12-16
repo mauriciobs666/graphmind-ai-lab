@@ -1,6 +1,6 @@
 # Connected code graph P1 - spike dispositions report
 
-> **Status:** active · **Owner:** `coder` · **Tracks:** P1-38 (index D7)
+> **Status:** archived · **Owner:** `coder` · **Tracks:** P1-38 (index D7)
 
 Scope: `git grep -n vertical-slice -- . ':!cpg/spikes/vertical-slice' ':!docs'` (tracked files). Observed: **60 hits in 39 files**
 (`cpg/spikes/vertical-slice/` itself: 20 tracked files, not counted). `docs/` hits (94 lines) are out of scope per the bullet.

@@ -1,6 +1,6 @@
 # Connected code graph — P1 `raw_query` memory controls
 
-> **Status:** active · **Owner:** `graph-dba` · **Tracks:** C-1001 (P1-38)
+> **Status:** archived · **Owner:** `graph-dba` · **Tracks:** C-1001 (P1-38)
 
 Read-only look for the P1-38 exit report (`docs/plans/connected-code-graph-p1-gates.md`, "`raw_query` memory limit"). Configured state is read from `cpg/infra/ccg-falkordb.sh`, `cpg/ccg/store/acl_users.txt` and `cpg/clients/common.py`. Behavior was observed on my own throwaway of `falkordb/falkordb:v4.18.11` (Redis 8.6.3, graph module 41811, port 16410, unauthenticated, 768 MiB container cap, removed afterwards). The running `ccg-falkordb` was not contacted, so its live values are what `ccg-falkordb.sh up` sets, not what I read from it (`status` verifies them).
 

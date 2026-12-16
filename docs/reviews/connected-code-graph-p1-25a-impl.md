@@ -1,6 +1,6 @@
 # Review: P1-25a implementation (clients common code, CLI, `raw_query`)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope and verdict
 

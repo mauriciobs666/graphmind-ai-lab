@@ -1,6 +1,6 @@
 # Review — C-1001 P1 post-P1-05 plan edits (5c, D12, P1-06/08/09 changes)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-05 5c, P1-06, P1-08, P1-09)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-05 5c, P1-06, P1-08, P1-09)
 
 ## Scope & verdict
 

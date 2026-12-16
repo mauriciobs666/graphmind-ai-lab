@@ -1,6 +1,6 @@
 # Connected code graph P1: S36 spot-check redo (custodian counts)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** P1-37 (P1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** P1-37 (P1)
 
 Counts and item numbers only; no item content. Input to the P1-37 gate report (`docs/plans/connected-code-graph-p1-gates.md` P1-37; `docs/plans/connected-code-graph-p1-ml.md` §9 "S36 spot-check"). Protocol: `docs/plans/connected-code-graph-eval-protocol-ml.md` §7.3, §7.4.
 

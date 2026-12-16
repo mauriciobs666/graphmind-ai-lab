@@ -1,6 +1,6 @@
 # Connected code graph, P1-36: noise and runtime-oracle tooling gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-36
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-36
 
 ## Pass 1
 

@@ -1,6 +1,6 @@
 # Connected code graph — P1-04 (Joern extractor port) review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope and verdict
 

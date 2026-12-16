@@ -1,6 +1,6 @@
 # C-1001 P1-07 — writer done-condition (F-10): review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-07)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-07)
 
 ## Scope & verdict
 

@@ -1,6 +1,6 @@
 # Review: P1-11b `.mcp.json` exec-path launch fact (uncommitted diff)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-11b)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-11b)
 
 ## Scope & verdict
 

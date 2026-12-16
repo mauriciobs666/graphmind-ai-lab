@@ -1,6 +1,6 @@
 # Security review: P1-44a (host-bundle `sandboxAuditIds`, provenance lens)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-44a)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-44a)
 
 **Lens:** code/app, provenance (advisory). **Artifact:** the uncommitted P1-44a diff in `cpg/` (`ccg/bundle.py` `HOST_LANGS`/`_s6a`, `ccg/schemas/bundle-v1.schema.json`, `ccg/sandbox_audit.py` `attestation()`/`check_sandbox_ids`, `ccg/assemble/rows.py` `unattested_units`, `tests/test_host_bundle_s6a.py` and the bundle/assemble tests), read against `docs/plans/connected-code-graph-bundle-spec6.md`, `docs/reviews/connected-code-graph-bundle-spec6-security.md` (M1, m2) and egress-spec3 §5.3-§5.4. Root `REVIEW.md` read (no component `REVIEW.md` in `cpg/`). Probes ran on tiny synthetic headers/bundles in the scratchpad `sec-p144a/` with `cpg/.venv/bin/python -I`, `ulimit -v 1500000`, `timeout -s KILL 45`; no tree edits, no DB, no `~/.config/ccg`, no `cpg/.audit`.
 

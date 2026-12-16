@@ -1,6 +1,6 @@
 # Connected code graph — P1 test plan
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/reviews/connected-code-graph-p1-test-plan.md`
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/reviews/connected-code-graph-p1-test-plan.md`
 
 *2026-11-21 (P1-57 Q-DYN B): AC6-DYN-1..3 and TW-1 gate P2 with `library_api` linking, so the P1 rows are 81 of 134 (AC6 8, TW 2); AC-6 reports dynamic import "not met at P1".*
 

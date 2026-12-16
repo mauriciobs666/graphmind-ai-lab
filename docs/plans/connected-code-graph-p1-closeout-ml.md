@@ -1,6 +1,6 @@
 # Connected code graph — P1 close-out: method rulings
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out, CO-9)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out, CO-9)
 
 Method rulings for `docs/plans/connected-code-graph-p1-closeout.md`; the plan owns design and sequence. Sources read: `docs/plans/connected-code-graph-p1-gate-marker-ml.md`, `docs/plans/connected-code-graph-eval-protocol-ml.md` (EP) §2.1, §5.2, §11, `docs/reviews/connected-code-graph-p1-closeout-co2.md` (M3, M5), `docs/test-reports/connected-code-graph-p1-closeout-co1-report.md`, `docs/requirements/connected-code-graph.md` AC-5, `cpg/eval/results/co2c/summary.json`, `cpg/eval/dev/ac5-scripts.jsonl` (all 49 dev script items have a one-hop writer chain). No held-out data and no custodian directory was read; every held-out figure below is a count.
 

@@ -1,6 +1,6 @@
 # Connected code graph — P1-24b (renderers show the flow notice): implementation review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-24b)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-24b)
 
 Scope: uncommitted diff `cpg/ccg/render/{__init__,common,markdown,text}.py`, `cpg/tests/test_render.py`, untracked `cpg/tests/golden/render/answer-notice.{txt,md}`. Baseline: `docs/plans/connected-code-graph-p1-answers.md` `## P1-24b`; `docs/plans/connected-code-graph-answer-spec2.md` §5.1, §8.1; `docs/reviews/connected-code-graph-p1-39-notice.md` (M3, m1). Engine diffs (P1-39d) ignored; no engine test file run. Rendered text read in full for the impact golden, a depends-on document, a zero-item two-language document, a V-both document, and the Markdown of the zero-item one.
 

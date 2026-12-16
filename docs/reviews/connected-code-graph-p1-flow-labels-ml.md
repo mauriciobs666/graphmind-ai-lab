@@ -1,6 +1,6 @@
 # ccg P1-34 python flow labels: transcript check ruling (prereg §2.3)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-34 U5) · **Extends:** `docs/plans/connected-code-graph-p1-flow-prereg.md`
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-34 U5) · **Extends:** `docs/plans/connected-code-graph-p1-flow-prereg.md`
 
 ## Verdict: labels stand with recorded deviation
 

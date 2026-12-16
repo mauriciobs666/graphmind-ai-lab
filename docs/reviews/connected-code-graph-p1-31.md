@@ -1,6 +1,6 @@
 # Review: P1-31 AC-8 part 1 harness (uncommitted) — `cpg/sandbox/ac8/`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-31)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-31)
 
 ## Scope & verdict
 

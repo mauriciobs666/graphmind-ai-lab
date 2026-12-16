@@ -1,6 +1,6 @@
 # Security review: P1-19 dispatch 2 (per-system ACL users, credentials custody, loader preflight)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-19b)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-19b)
 
 **Lens:** code/app security plus secrets custody (advisory; `devops`/`teco` decide). **Reviewed:** uncommitted `cpg/ccg/store/acl.py`, `cpg/ccg/atrest.py` (`write_acl`/`read_acl`, `write_private`, `read_private`), `cpg/ccg/sysname.py`, the preflight edit in `cpg/ccg/store/loader.py`, `cpg/tests/test_acl_unit.py`, `test_acl_live.py`, `test_fuzz_idhash_live.py`, against `docs/plans/connected-code-graph-p1-graph.md` §7 and §8 P1-19 (c).
 

@@ -1,6 +1,6 @@
 # Review: P1-39d implementation (engine flip to V-both `1.2`, the flow notice)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

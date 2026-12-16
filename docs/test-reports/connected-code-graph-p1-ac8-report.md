@@ -1,6 +1,6 @@
 # Connected code graph P1: AC-8 part 1 run report
 
-> **Status:** active · **Owner:** `devops` · **Tracks:** P1-40 (P1) · **Extended by:** `docs/test-reports/connected-code-graph-p1-ac8-real-report.md`
+> **Status:** archived · **Owner:** `devops` · **Tracks:** P1-40 (P1) · **Extended by:** `docs/test-reports/connected-code-graph-p1-ac8-real-report.md`
 
 Run date 2026-11-23, host WSL2, `strace` 6.8 present (`/usr/bin/strace`, nothing installed). The host-address probes (test_ac8.sh cases 3-5) and the `.invalid` DNS lookups were run under the stakeholder's authorisation of 2026-11-23, nothing beyond that file's probes.
 

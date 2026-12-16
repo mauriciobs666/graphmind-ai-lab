@@ -1,6 +1,6 @@
 # Connected code graph — P1-31 (AC-8 part 1 harness): security advisory review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

@@ -1,6 +1,6 @@
 # ccg P1 AC-5 gate: custodian freeze-check at R
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1)
 
 CPG: not applicable — a procedural custodian run of the gate's own pre-spend verb, no code-level analysis.
 

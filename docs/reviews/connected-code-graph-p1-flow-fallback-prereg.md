@@ -1,6 +1,6 @@
 # Review: pre-registration record `ccg-p1-flow-fallback-v1`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-39c)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-39c)
 
 ## Scope & verdict
 

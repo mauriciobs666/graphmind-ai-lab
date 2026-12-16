@@ -1,6 +1,6 @@
 # Indexer wall-clock watchdog: security review (C-1001 P1-48b follow-up)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-48b)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-48b)
 
 Lens: code/app security (advisory, on request; not a gate). Reviewed: uncommitted diff of `cpg/sandbox/offline-run.sh`,
 `cpg/sandbox/tests/test_sandbox.sh`, `cpg/sandbox/tests/mutants.sh`, `cpg/sandbox/README.md` against

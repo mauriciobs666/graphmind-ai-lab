@@ -1,6 +1,6 @@
 # Review: P1-25b implementation (MCP server, AC-16 pin-and-replay, import-boundary test)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope and verdict
 

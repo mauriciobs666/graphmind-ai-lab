@@ -1,6 +1,6 @@
 # Connected code graph P1: AC-5 held-out gate run at R4 (`ac5-gate-1-r4`)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out)
 
 CPG: not applicable — a black-box execution of the committed AC-5 gate harness; no code-level analysis.
 

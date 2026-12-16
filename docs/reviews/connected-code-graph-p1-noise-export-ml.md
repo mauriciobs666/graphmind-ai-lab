@@ -1,6 +1,6 @@
 # Connected code graph, P1-36: methodology review of the noise-export note (rulings F1-F5)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** P1-36 (P1)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** P1-36 (P1)
 
 ## Pass 1
 

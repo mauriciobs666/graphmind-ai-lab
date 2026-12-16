@@ -1,6 +1,6 @@
 # Review — P1-19 dispatch 1 (store loader, swap, DDL)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

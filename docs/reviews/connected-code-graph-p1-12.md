@@ -1,6 +1,6 @@
 # Review: C-1001 P1-12 prompt/Markdown extractor
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-12)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-12)
 
 **Scope.** Unit P1-12 (`coder`, uncommitted, all files new): `cpg/extractors/markdown/{__init__,globs,extract}.py`,
 `cpg/tests/test_markdown_extractor.py`, `cpg/tests/data/markdown/`, report `cpg/.ccg-work/p1-12/REPORT.md`. Baseline: step

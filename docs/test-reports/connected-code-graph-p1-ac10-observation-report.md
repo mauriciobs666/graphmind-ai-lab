@@ -1,6 +1,6 @@
 # Connected code graph P1 — AC-10 observation (CO-12, P1T-39) (report)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out, CO-12)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out, CO-12)
 
 CPG: considered, not relevant — a black-box observation of prompt-level behaviour through the shipped `ccg` CLI and egress broker; no test-gap query was needed.
 

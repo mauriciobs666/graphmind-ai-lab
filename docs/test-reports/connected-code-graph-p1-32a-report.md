@@ -1,6 +1,6 @@
 # C-1001 P1-32a: evaluation verbs, test report
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 P1-32a (P1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 P1-32a (P1)
 
 Scope: the "32a (verbs)" half of P1-32 (`docs/plans/connected-code-graph-p1-gates.md`). 32b (`gate.py`) is out of scope.
 Run date 2026-11-10, working tree on top of `6115edc7` (uncommitted; `teco` commits).

@@ -1,6 +1,6 @@
 # Connected code graph — P1 plan, part 1: extraction (W0 intake, W1)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P1)
 
 Part of `docs/plans/connected-code-graph-p1.md` (the index: decisions D1–D11, the flow gate §5, the obligation
 walk §4, the step index §7). Citations "index D<n>" and "index §<n>" point there. Contracts: bundle

@@ -1,6 +1,6 @@
 # Methodology review: P1 close-out plan (CO-5, CO-6, CO-9, Q2, Q4, Q5)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out)
 
 Reviewed: `docs/plans/connected-code-graph-p1-closeout.md` against EP §12.1/§12.3, `docs/plans/connected-code-graph-p1-ml.md`, `docs/plans/connected-code-graph-p1-gate-marker-ml.md`, `cpg/eval/decisions/ccg-noise-recall-rule-v1.json`. No held-out data or custodian directory read. Rulings and pre-registration text are in the gate-marker note (last section) and `-p1-ml.md` §4.4.
 

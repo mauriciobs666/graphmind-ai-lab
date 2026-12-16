@@ -1,6 +1,6 @@
 # Review: ccg P1 close-out CO-10, AC-8 real-component run
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 **Scope.** The uncommitted CO-10 delivery under `cpg/sandbox/` (`run.sh`, `assertions.py` P-h, `detector.pl` `probe-sources`, `facts.py confine`, `build_witness.py`, `real-system.yaml`, `real-repos/`, `component/*`, the mutant scripts and `test_ac8.sh` section 7), `cpg/tests/test_ac8_{assertions,detector,real}.py`, the `cpg/README.md` row, and `docs/test-reports/connected-code-graph-p1-ac8-real-report.md`. Baseline: spec3 §8.1 (features a to d, P-a..P-g), plan row CO-10, `docs/test-reports/connected-code-graph-p1-ac8-report.md` §4, AC-8 in `docs/requirements/connected-code-graph.md`. Root `REVIEW.md` applied (no `cpg/REVIEW.md`). Evidence read: `~/.local/state/ccg-ac8/co10final` (read-only; I copied it to the session scratchpad for the simulation in F1). Not run, as instructed: `test_ac8.sh`, `run.sh`, any container. Re-run: `cd cpg && .venv/bin/python -m pytest tests/test_ac8_*.py -q`: 397 passed.
 

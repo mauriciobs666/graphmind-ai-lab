@@ -1,6 +1,6 @@
 # Plan gate: ccg P1-05 step 5d, P1-41 rulings (c1)-(c4), P1-49 `python-http-client` pack
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 **Scope.** Uncommitted diffs of `docs/plans/connected-code-graph-p1-extraction.md` (5d), `-p1-gates.md` (P1-41 rulings (b1)(b2)(c1)-(c4)), `-p1-linking.md` (P1-49), `-p1.md` (D13, step index, core-freeze list, §11). Baseline: the repo at HEAD plus the working tree. Joern 4.0.x was run locally on throwaway Python/TS snippets (scratchpad only). No held-out data read; the dev file `cpg/eval/dev/ac5-http.jsonl` was read for item shapes only. `REVIEW.md` read (root only; no component one exists).
 

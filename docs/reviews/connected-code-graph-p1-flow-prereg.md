@@ -1,6 +1,6 @@
 # Review — P1-34 python flow re-measurement pre-registration package
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-34 steps 3–4)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-34 steps 3–4)
 
 **Scope.** `docs/plans/connected-code-graph-p1-flow-prereg.md` (the note), against `docs/plans/connected-code-graph-p1-gates.md` P1-34,
 `docs/plans/connected-code-graph-p1-ml.md` §3, §3.3, §8, `docs/plans/connected-code-graph-p0-ml.md` §6.4, §8.4, `docs/reviews/connected-code-graph-p1-09-ml.md`

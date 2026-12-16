@@ -1,6 +1,6 @@
 # Gate: keyless `candidate_count` fix (ccg engine reader)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — (P1 engine, `candidate_count`)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** — (P1 engine, `candidate_count`)
 
 **Scope.** Uncommitted diff of `cpg/ccg/engine/reader.py` (`candidate_count` text), `cpg/ccg/engine/bfs.py` (docstring), tests `test_engine_flow.py`, `engine_walk_helpers.py` (MemoryReader twin), `test_engine_flow_live.py`, `test_engine_answer.py`, `test_engine_reader.py`, and `docs/plans/connected-code-graph-p1-graph.md` §5 / acceptance (d). Baseline: HEAD, `docs/plans/connected-code-graph-p0-graph.md` D6, `docs/reviews/connected-code-graph-p1-21.md` Pass 2 G1. Concurrent fixture/plan edits ignored. `REVIEW.md` (root) applied; no `cpg/REVIEW.md` exists.
 

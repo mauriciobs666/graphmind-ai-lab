@@ -1,6 +1,6 @@
 # Connected code graph — P1 plan, part 4: egress, gates and phase exit (W0 spec, W4)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P1)
 
 Part of `docs/plans/connected-code-graph-p1.md` (decisions D1–D11, flow gate §5, egress decision §6, obligation walk
 §4, step index §7, risks §10). Contracts: egress `docs/plans/connected-code-graph-egress-spec3.md`, evaluation `-eval-protocol-ml.md` + `-eval-protocol2-ml.md`, fixtures

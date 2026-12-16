@@ -1,6 +1,6 @@
 # Connected code graph P1: dev noise fix after the CO-9 rehearsal at R2 (plan)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P1 close-out, CO-9)
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P1 close-out, CO-9)
 
 CPG: considered, not relevant — a Python walk read directly plus an offline replay of the saved rehearsal answers and labels; no `cpg_*` graph was needed.
 

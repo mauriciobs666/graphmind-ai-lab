@@ -1,6 +1,6 @@
 # P1-34 flow re-measurement: the `extract.sc` pin after P1-05 5d
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-34 steps 3–4) · **Extends:** `docs/plans/connected-code-graph-p1-flow-prereg.md`
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-34 steps 3–4) · **Extends:** `docs/plans/connected-code-graph-p1-flow-prereg.md`
 
 ## Verdict
 

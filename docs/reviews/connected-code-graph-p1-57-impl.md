@@ -1,6 +1,6 @@
 # Connected code graph, P1-57a and P1-57d: implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-57 (57a, 57d)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-57 (57a, 57d)
 
 ## Pass 1
 

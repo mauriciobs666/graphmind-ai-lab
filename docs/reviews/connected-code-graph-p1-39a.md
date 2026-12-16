@@ -1,6 +1,6 @@
 # Review: P1-39a staleness block and stamp (uncommitted) — `cpg/ccg/engine/staleness.py`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-39a)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-39a)
 
 ## Scope & verdict
 

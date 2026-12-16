@@ -1,6 +1,6 @@
 # Review: C-1001 P1-03 (system manifest, unit discovery, sysname), delivered uncommitted
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope and verdict
 

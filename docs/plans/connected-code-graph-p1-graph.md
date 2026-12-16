@@ -1,6 +1,6 @@
 # Connected code graph: graph model 1.1 for P1 (N-GRAPH)
 
-> **Status:** active · **Owner:** `graph-dba` · **Tracks:** C-1001 (P1) · **Version:** 4 · **Extends:** `docs/plans/connected-code-graph-p0-graph.md` · **Reviews:** `docs/reviews/connected-code-graph-p1-graph.md`
+> **Status:** archived · **Owner:** `graph-dba` · **Tracks:** C-1001 (P1) · **Version:** 4 · **Extends:** `docs/plans/connected-code-graph-p0-graph.md` · **Reviews:** `docs/reviews/connected-code-graph-p1-graph.md`
 
 Revision 2026-11-19: §5 gains the path-suffix reads (`file_by_suffix`, `skipped_by_suffix`); §8 P1-21 gains their tests.
 

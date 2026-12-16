@@ -1,6 +1,6 @@
 # ccg P1 AC-5 gate: contacted clusters moved to dev (counts only)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1)
 
 CPG: not applicable — a procedural custodian operation on eval data lists, no code-level analysis.
 

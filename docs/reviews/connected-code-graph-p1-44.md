@@ -1,6 +1,6 @@
 # Review: C-1001 P1-44 — build dispatch by unit kind (implementation)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

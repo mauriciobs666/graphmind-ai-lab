@@ -1,6 +1,6 @@
 # Security review: P1-11b `.mcp.json` exec-path launch fact
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** P1-11b (C-1001)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** P1-11b (C-1001)
 
 **Lens:** code/app security. **Reviewed:** uncommitted `cpg/extractors/common/writer_rules.py` (`mcp_exec_launch_path`), `cpg/extractors/config/launch.py` (`mcp_drafts(exec_launch=)`), `cpg/extractors/config/extract.py`, `p1_11b` tests (155 pass), against `docs/plans/connected-code-graph-p1-extraction.md` P1-11b, `bundle.gate_argv`/`screen_fails`, and `ccg/linker/bind.py` `_script_of`.
 

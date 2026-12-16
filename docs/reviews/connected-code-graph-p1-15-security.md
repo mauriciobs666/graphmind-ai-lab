@@ -1,6 +1,6 @@
 # P1-15 indexer adoption: security review (hostile `.scip`, stager, runner)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 P1-15
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 P1-15
 
 Lens 1 (code/app security), advisory. Baseline: uncommitted `cpg/extractors/indexers/{scip,run}.py`,
 `cpg/extractors/joern/normalize/merge_scip.py`, read against `docs/plans/connected-code-graph-p1-extraction.md` P1-15,

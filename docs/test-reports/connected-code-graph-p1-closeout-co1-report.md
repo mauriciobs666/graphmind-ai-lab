@@ -1,6 +1,6 @@
 # Connected code graph P1 close-out CO-1: dev probe and scope-ruling evidence
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out)
 
 CPG: considered, not relevant — black-box measurement of the connected-code-graph engine against dev gold on a freshly built store; no `cpg_*` graph answers any of it.
 

@@ -1,6 +1,6 @@
 # C-1001 P1-07 security review: writer rules, per-entry HMAC, bundle file-write hardening
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-07)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-07)
 
 **Lens:** code/app security (advisory, not a gate). **Artifact:** uncommitted P1-07 delivery: `cpg/ccg/valuehash.py`, `cpg/extractors/common/writer_rules.py`, `git diff cpg/ccg/bundle.py` (`write_bundle`, `value_grammar_ok`), `cpg/ccg/atrest.py` `hmac_key`, tests `cpg/tests/test_valuehash.py`, `cpg/tests/test_writer_rules.py`. **Baseline:** `docs/plans/connected-code-graph-bundle-spec3.md` §1.6.1/§1.7.4/§1.7.5, `-bundle-spec5.md` §2/§9, plan section P1-07. No `cpg/REVIEW.md` exists; root `REVIEW.md` applied (growth-stops does not apply to a new review; mutation-check line applied in F-6).
 

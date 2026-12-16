@@ -1,6 +1,6 @@
 # Connected code graph P1: freeze-check at R3 (`ac5-gate-1-r3`)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out)
 
 Custodian run of the one authorised `split_manifest.py freeze-check` at R3 = commit `31f60bf9` (2026-11-25). Counts and 12-hex hashes only. Authority: prereg `docs/plans/connected-code-graph-p1-closeout-prereg.md` §4 item 6; template `docs/test-reports/connected-code-graph-p1-freeze-check-report.md`.
 

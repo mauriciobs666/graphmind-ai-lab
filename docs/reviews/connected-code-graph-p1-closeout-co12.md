@@ -1,6 +1,6 @@
 # Connected code graph P1 close-out CO-12 — review of the AC-10 observation (review)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out, CO-12)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out, CO-12)
 
 CPG: considered, not relevant — a review of a prompt-level observation report; no code under change, the claims are checked against transcripts and the rendered text.
 

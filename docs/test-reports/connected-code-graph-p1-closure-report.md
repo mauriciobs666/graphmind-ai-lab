@@ -1,6 +1,6 @@
 # Connected code graph P1: AC-closure table (P1-38, first deliverable)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-38)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-38)
 
 CPG: considered, not relevant — the subject is the AC-closure bookkeeping of the `ccg` P1 phase (documents, reports, reviews and test runs of the `ccg` pipeline); no `cpg_<component>` Joern graph answers it.
 

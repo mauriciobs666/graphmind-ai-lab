@@ -1,6 +1,6 @@
 # C-1001 P1: P1-11 config, Compose, `.mcp.json`, Kiro and Dockerfile extractors — gate review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

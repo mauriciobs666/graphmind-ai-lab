@@ -1,6 +1,6 @@
 # ccg P1-05 step 5d: how many Python call edges does name-link demotion hit, and is a self/cls rule worth P1?
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1)
 
 **Decision served.** `docs/reviews/connected-code-graph-p1-5d-49.md` M3 and open question 3: accept 5d's demotion of every Python `self.m()` to `possible/name-match` with no P1 enclosing-class rule (and with SCIP possibly only listed, P1-15)? Method note, figures as observed in this session's commands; no refresh, no FalkorDB, no `ccg ask`, no held-out data, no tree-mutating git. Scratch scripts are in the session scratchpad, not committed.
 

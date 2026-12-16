@@ -1,6 +1,6 @@
 # Connected code graph — P1-41 RCA: fixture build and query defects
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-41)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-41)
 
 CPG: considered, not relevant — the subject is `ccg`'s own pipeline (extractor, pack runtime, assembler) run on the fixture system; `cpg_<component>` graphs describe other components' code, and the loaded `ccg` graph is the thing under test.
 

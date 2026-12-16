@@ -1,6 +1,6 @@
 # Review: P1-45 answer validator and schema edits (C-1001 P1)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

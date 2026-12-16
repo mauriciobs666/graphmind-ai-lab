@@ -1,6 +1,6 @@
 # Methodology review: P1-05 5d `self`-rule acceptance draw (30 of 511)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** P1-05 (5d)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** P1-05 (5d)
 
 **Scope.** The 30-site hand audit of the `self` rule (`docs/plans/connected-code-graph-p1-extraction.md`, 5d "`self` rule acceptance"), drawn into `cpg/tests/data/p1_05_5d_self_audit_draw.json` at pinned commit `8377c3268e7857e7a71a55d5cfdd030b8df5fa8d` (rule delivered in `69789943`). Read: the plan's 5d text, `docs/reviews/connected-code-graph-p1-5d-49.md` Pass 4 (done-condition 3), my demotion-cost note `docs/reviews/connected-code-graph-p1-5d-ml.md`, `_self_rule` in `cpg/extractors/joern/normalize/assemble_bundle.py`, the draw file. Ground truth: every file read with `git show 8377c32…:<path>` (no checkout). Scripts and outputs are in the session scratchpad only. `REVIEW.md`: root file only (no component one for `cpg/`); growth-stops check applied: this is a new document.
 

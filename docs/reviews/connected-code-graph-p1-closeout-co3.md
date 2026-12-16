@@ -1,6 +1,6 @@
 # Close-out CO-3 implementation gate (curl/wget pack, Markdown inline-span carrier)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out CO-3)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1 close-out CO-3)
 
 **Scope.** Commit `2b61c3c0` (executed on a `git archive` of that sha, committed into a scratch repository so the tests that call `git` can run; the user's tree untouched). Baseline: `docs/plans/connected-code-graph-p1-closeout.md` §3.3, §3.6, §4 CO-3 row. Evidence `cpg/eval/results/co3/`. Root `REVIEW.md` applied (no component `REVIEW.md`). No held-out or custodian data read; the dev gold's four DEF-1 paths are the ones the implementer's own script names.
 

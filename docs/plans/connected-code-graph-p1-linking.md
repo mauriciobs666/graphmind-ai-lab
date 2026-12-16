@@ -1,6 +1,6 @@
 # Connected code graph — P1 plan, part 2: linking, assembly, store, refresh (W2)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P1)
 
 *2026-11-20: P1-51, P1-52 and P1-53 added (post-P1-50 report D1, D2, AC-5 wrapper items; D3 RCA R1-R6); P1-49's typed-verb, wrapper-leaf, f-string-name and Done-when (2) text revised in place; revised after the analyst plan gate (`docs/reviews/connected-code-graph-p1-51-53.md`).*
 

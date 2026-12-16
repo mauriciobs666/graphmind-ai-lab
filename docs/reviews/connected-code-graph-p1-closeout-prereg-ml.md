@@ -1,6 +1,6 @@
 # Connected code graph: methodology review of the `ac5-gate-1` pre-registration record (CO-6b)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out, CO-6b)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out, CO-6b)
 
 Reviewed, uncommitted: the last line of `cpg/eval/preregistration.jsonl` (`ccg-prereg-v1` / `ac5-gate-1`, 12th line, the 11 earlier lines unchanged) and `docs/plans/connected-code-graph-p1-closeout-prereg.md`. Read: root `REVIEW.md` (growth-stops: the note is new, no growth to report); `docs/plans/connected-code-graph-p1-closeout.md` §1-§3.5, §9-§10, CO-6b/CO-9 rows; `docs/plans/connected-code-graph-p1-closeout-ml.md`; `docs/plans/connected-code-graph-p1-ml.md` §5.3, §6.1-§6.2; `docs/plans/connected-code-graph-eval-protocol-ml.md` (EP) §9.4, §11, §12.1; `cpg/eval/tools/gate.py` (scoring and cap code only) and the header of `withheld_shapes.py`. No held-out file and no custodian directory was read. Recomputed: the record's pins (all 12 harness sha256 and the key-error file sha256 match the tree), the Wilson bounds and the `r^c` table (all agree to the printed digits).
 

@@ -1,6 +1,6 @@
 # Connected code graph P1 — AC-5 gate, CO-9 dev rehearsal #1 at record R2 (report)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out, CO-9)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out, CO-9)
 
 CPG: considered, not relevant — a black-box execution of the committed AC-5 gate harness on the dev gold against a throwaway store; no test-gap query was needed.
 

@@ -1,6 +1,6 @@
 # Review: P1-23c grouping, distance, fold and the reverse question (uncommitted) — `cpg/ccg/engine/group.py`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-23c)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-23c)
 
 ## Scope & verdict
 

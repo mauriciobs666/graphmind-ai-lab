@@ -1,6 +1,6 @@
 # Connected code graph P1: whole-phase implementation review (P1-38)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-38)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-38)
 
 ## Scope & verdict
 

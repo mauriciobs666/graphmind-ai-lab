@@ -1,6 +1,6 @@
 # Connected code graph P1 — RCA: the dev-gold probe never matches the gate build's snapshot id
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-37)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-37)
 
 CPG: not applicable — a root-cause analysis of a build identity, read from the rehearsal and gate-run build artifacts, the assembler/atrest sources and a read-only query of the run-2 throwaway store; no `cpg_*` graph answers this.
 

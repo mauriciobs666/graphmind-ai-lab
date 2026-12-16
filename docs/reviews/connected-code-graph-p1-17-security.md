@@ -1,6 +1,6 @@
 # Security review — P1-17 dispatch 2 (binder) and the regex guard
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-17)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P1-17)
 
 ## Scope and verdict
 

@@ -1,6 +1,6 @@
 # P1-27 implementation review: teco impact-answer seam, cpg-analysis §5, `.mcp.json` ccg entry
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 P1-27
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 P1-27
 
 ## Scope & verdict
 

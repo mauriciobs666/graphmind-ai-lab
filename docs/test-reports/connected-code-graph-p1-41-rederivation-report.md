@@ -1,6 +1,6 @@
 # Connected code graph — P1-41 re-derivation of the impact rows (dispatch A)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-41)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1-41)
 
 CPG: considered, not relevant — the subject is the `ccg` answer-engine walk over the fixture manifests, derived from the fixture source and the walk rules; no `cpg_<component>` graph answers it.
 

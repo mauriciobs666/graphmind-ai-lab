@@ -1,6 +1,6 @@
 # Connected code graph: P1 close-out pre-registration text (`ccg-prereg-v1` / `ac5-gate-1-r4`)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out, CO-6b) · **Reviews:** `docs/reviews/connected-code-graph-p1-closeout-prereg.md`, `docs/reviews/connected-code-graph-p1-closeout-prereg-ml.md`, `docs/reviews/connected-code-graph-p1-noise-fix-ml.md`, `docs/reviews/connected-code-graph-p1-noise-fix-impl.md`, `docs/reviews/connected-code-graph-p1-gate-content-id-impl.md`
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out, CO-6b) · **Reviews:** `docs/reviews/connected-code-graph-p1-closeout-prereg.md`, `docs/reviews/connected-code-graph-p1-closeout-prereg-ml.md`, `docs/reviews/connected-code-graph-p1-noise-fix-ml.md`, `docs/reviews/connected-code-graph-p1-noise-fix-impl.md`, `docs/reviews/connected-code-graph-p1-gate-content-id-impl.md`
 
 Human-readable reading of the record in `cpg/eval/preregistration.jsonl` (stratum `ac5-gate-1-r4`, `kind: gate`, the last line). It supersedes `ac5-gate-1-r3` (`31f60bf9`), `-r2` (`67ea5fd4`) and `ac5-gate-1` (`f4ef2239`); all three lines are untouched and none may be run. R3's held-out run was refused twice before the marker, nothing spent (`docs/reviews/connected-code-graph-p1-gate-snapshot-rca.md`); the fix `df350d22` re-pins `gate.py` and `gate_run.py`. Engine, dev gold, manifest, key-errors and the t3 labels are unchanged (`supersededBecause`).
 

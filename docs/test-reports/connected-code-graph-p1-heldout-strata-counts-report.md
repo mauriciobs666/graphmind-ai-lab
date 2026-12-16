@@ -1,6 +1,6 @@
 # Held-out strata counts for the narrowed AC-5 first gate (counts only)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** — (CCG P1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** — (CCG P1)
 
 Counts-only custodian query. No ids, paths, qnames, keys or item content were printed or recorded. Held-out artifacts were read, not modified.
 

@@ -1,6 +1,6 @@
 # Review: P1-32b gate harness (`gate.py`, `gate_run.py`) against its spec
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## 1. Scope and verdict
 

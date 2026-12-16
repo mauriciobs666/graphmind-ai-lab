@@ -1,6 +1,6 @@
 # Connected code graph P1-51a (typed `requests`/`httpx` verb seeds) — implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-51a (ccg P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-51a (ccg P1)
 
 ## Pass 1
 

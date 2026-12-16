@@ -1,6 +1,6 @@
 # Review: P1-23b flow fallback, candidate walks, own/possible split, carry-overs (uncommitted) — `cpg/ccg/engine/{flow,bfs}.py`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-23b)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-23b)
 
 ## Scope & verdict
 

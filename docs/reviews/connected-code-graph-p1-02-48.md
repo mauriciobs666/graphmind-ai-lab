@@ -1,6 +1,6 @@
 # Review: C-1001 P1 units P1-48 (instance, indexer image, throwaway) and P1-02 (bundle-at-rest, key custody)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Pass 1 (2026-11-09)
 

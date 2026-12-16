@@ -1,6 +1,6 @@
 # Connected code graph P1: methodology review of the dev noise fix (option A, mention bound 1)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out, CO-9)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1 close-out, CO-9)
 
 Reviewed, uncommitted: `docs/plans/connected-code-graph-p1-noise-fix.md`. Read: root `REVIEW.md` (growth-stops: the plan is a new document, no growth to report; no component `REVIEW.md` line changes a check here), `docs/test-reports/connected-code-graph-p1-gate-rehearsal-co9-t2-report.md`, `docs/plans/connected-code-graph-p1-closeout-prereg.md` (§3-§6), the t2 labelled dev draws and the architect's scratch (dev data only; no held-out file, no custodian directory). Recomputed with `cpg/eval/tools/noise.py` from the saved frame, sample and labels, plus a parametric draw simulation of my own (scratch under the session scratchpad, not in the repo).
 

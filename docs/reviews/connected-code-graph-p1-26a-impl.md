@@ -1,6 +1,6 @@
 # Connected code graph P1-26 dispatch 1: parsers, resolver, lazy front — implementation review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-26, dispatch 1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-26, dispatch 1)
 
 ## Scope and verdict
 

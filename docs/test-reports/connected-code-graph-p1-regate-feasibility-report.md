@@ -1,6 +1,6 @@
 # Connected code graph P1: AC-5 re-gate feasibility from the custodian root (counts)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P1 close-out)
 
 CPG: not applicable — a custodian count over eval data with read-only library calls; no code-level analysis.
 

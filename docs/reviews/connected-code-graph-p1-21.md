@@ -1,6 +1,6 @@
 # Review: P1-21 reader layer and anchors (uncommitted) — `cpg/ccg/engine/`
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-21)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-21)
 
 ## Scope & verdict
 

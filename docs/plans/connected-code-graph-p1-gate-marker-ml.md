@@ -1,6 +1,6 @@
 # Connected code graph — AC-5 gate harness: once-only marker, resolve preflight, `blocked`, flow stratum (P1-32b)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-32b)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-32b)
 
 Method rulings for the fix round on `cpg/eval/tools/gate.py` / `gate_run.py`, answering the open questions of `docs/reviews/connected-code-graph-p1-32b-impl.md` (§5, §9, ruling (a), B5). Sources: `docs/plans/connected-code-graph-eval-protocol-ml.md` (EP) §12.1 step 7, §6.2 is **not** the contact rule (the contact rule is `docs/plans/connected-code-graph-p1-ml.md` §6.2, with EP §8.1), EP §5.2.1, §3.7; `docs/plans/connected-code-graph-p1-gates.md` P1-32 step 1. No held-out data was read.
 

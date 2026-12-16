@@ -1,6 +1,6 @@
 # Connected code graph — P1 interpreter: revised prompt, fresh dev set, tries and stop rules
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-35) · **Extends:** `docs/plans/connected-code-graph-p1-interpreter-model-ml.md` · **Reviews:** `docs/reviews/connected-code-graph-p1-interpreter-design-fault-ml.md`
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-35) · **Extends:** `docs/plans/connected-code-graph-p1-interpreter-model-ml.md` · **Reviews:** `docs/reviews/connected-code-graph-p1-interpreter-design-fault-ml.md`
 
 States only the change against `docs/plans/connected-code-graph-p1-ml.md` §4.2-§4.3 and `docs/plans/connected-code-graph-p1-interpreter-model-ml.md`,
 for the revised prompt in `docs/plans/connected-code-graph-p1-interpreter-design-fault.md` §4. The earlier note's tries list bound the old prompt hash

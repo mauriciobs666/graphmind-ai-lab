@@ -1,6 +1,6 @@
 # Review: P1-17 dispatch 1, linker matchers and link core
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/plans/connected-code-graph-p1-linking.md` P1-17
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1) · **Reviews:** `docs/plans/connected-code-graph-p1-linking.md` P1-17
 
 ## Scope & verdict
 

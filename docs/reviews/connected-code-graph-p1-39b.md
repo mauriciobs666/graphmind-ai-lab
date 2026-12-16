@@ -1,6 +1,6 @@
 # Review: C-1001 P1-39b, the answer builder (`cpg/ccg/engine/answer_build.py`)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 

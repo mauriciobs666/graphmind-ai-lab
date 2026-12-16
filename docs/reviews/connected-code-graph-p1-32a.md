@@ -1,6 +1,6 @@
 # C-1001 P1-32a (eval verbs): review gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 P1-32a (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 P1-32a (P1)
 
 ## Scope & verdict
 

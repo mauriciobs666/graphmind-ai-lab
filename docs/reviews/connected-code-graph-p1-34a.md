@@ -1,6 +1,6 @@
 # P1-34a tooling gate (flowdraw-p1, s28_metrics p1 mode, flow_decide.py)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-34a)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-34a)
 
 ## Scope and verdict
 

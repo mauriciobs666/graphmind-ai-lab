@@ -1,6 +1,6 @@
 # C-1001 P1-09 — scorer join fixes in `s28_core.resolve_endpoint`: methodology review
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-09, P1-34)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (P1-09, P1-34)
 
 **Verdict: approve with conditions.** The `s28_core` change may merge once conditions C1–C7 hold. The `extract.sc` projection work does not depend on this note and is not blocked by it.
 

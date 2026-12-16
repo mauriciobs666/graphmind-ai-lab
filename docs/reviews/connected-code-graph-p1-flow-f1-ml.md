@@ -1,6 +1,6 @@
 # ccg P1-34 flow re-measurement: Part F1 (pair validity)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** P1-34 (U6)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** P1-34 (U6)
 
 Prereg `docs/plans/connected-code-graph-p1-flow-prereg.md` §2.4; P0-ML Part F (`docs/plans/connected-code-graph-p0-ml.md`). Input: `cpg/spikes/frontend-fitness/labels/python-flow-p1.jsonl` (read only, not edited), its sample, the corpus root `cpg/.ccg-work/corpora/python/src`, and the `flowaud-p1` draw (F1 only; no F2 file opened). Every pair was judged from the source against the brief's definitions (`cpg/spikes/frontend-fitness/flow-brief.template.md`). No Joern, parser, results, facts, or scorer output was read or run.
 

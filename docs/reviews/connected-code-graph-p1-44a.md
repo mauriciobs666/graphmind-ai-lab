@@ -1,6 +1,6 @@
 # Review: P1-44a, host `sandboxAuditIds` (spec6): implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-44a)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-44a)
 
 **Scope.** The uncommitted P1-44a diff in `cpg/` (`ccg/bundle.py` `HOST_LANGS`/`_s6a`; `ccg/schemas/bundle-v1.schema.json` conditional plus `maxItems`; `ccg/sandbox_audit.py` `check_sandbox_ids`/`attestation`; `ccg/assemble/rows.py` `unattested_units`, `classify_bundle` S6a; tests `test_bundle.py`, `test_assemble_rows.py`, new `test_host_bundle_s6a.py`; two README rows), against `docs/plans/connected-code-graph-bundle-spec6.md` (read in full), its two reviews, the P1-44a row of `docs/plans/connected-code-graph-p1-linking.md`, `docs/plans/connected-code-graph-egress-spec3.md` §5.4 and root `REVIEW.md` (no `cpg/REVIEW.md`).
 

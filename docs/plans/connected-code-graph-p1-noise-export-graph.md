@@ -1,6 +1,6 @@
 # Connected code graph, P1-36: store-side inputs of the noise and oracle tooling (graph)
 
-> **Status:** active · **Owner:** `graph-dba` · **Tracks:** P1-36 (P1)
+> **Status:** archived · **Owner:** `graph-dba` · **Tracks:** P1-36 (P1)
 
 Closes the producer gap of `docs/reviews/connected-code-graph-p1-36-impl.md` M2/m2: the oracle's Link set, the
 adjacency snapshot, the naive over-lister, the Q-NC5 dump and the baseline's hit rule. The model is

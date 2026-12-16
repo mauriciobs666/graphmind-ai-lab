@@ -1,6 +1,6 @@
 # Connected code graph P1 close-out: check of the updated closure report (P1-38)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-38)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-38)
 
 CPG: not applicable — a documentation and evidence check of a closure report against reports, reviews and ledger lines; no code-level component.
 

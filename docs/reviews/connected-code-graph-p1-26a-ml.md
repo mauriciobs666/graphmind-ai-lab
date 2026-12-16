@@ -1,6 +1,6 @@
 # Connected code graph P1-26 dispatch 1: methodology review of the deterministic front
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 P1-26 (dispatch 1)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 P1-26 (dispatch 1)
 
 Verdict: **approve with suggestions.** Findings M1 and M2 land before dispatch 2 and before `ccg-prereg-ac24-v1` is committed. M3 is a decision for the stakeholder.
 

@@ -1,6 +1,6 @@
 # Connected code graph, P1-47: runtime-oracle capture gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-47
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-47
 
 ## Pass 1
 

@@ -1,6 +1,6 @@
 # Connected code graph — P1 live QA pass (post P1-51b/52/53a/53b/53c/54)
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** P1-41 (prerequisites P1-51b, P1-52, P1-53a/b/c, P1-54; dispatch B)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** P1-41 (prerequisites P1-51b, P1-52, P1-53a/b/c, P1-54; dispatch B)
 
 *2026-11-21: sections "P1-41 dispatch C" (its 81-row, all-pass verdict supersedes dispatch B's 87-row verdict) and "P1-42" appended. 2026-11-20: section "P1-41 dispatch B" appended; the two sentences of sections 2 and Recommendations that called the census driver unbuilt are rewritten.*
 

@@ -1,6 +1,6 @@
 # Connected code graph P1-55 — implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** P1-55 (ccg P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** P1-55 (ccg P1)
 
 ## Scope & verdict
 

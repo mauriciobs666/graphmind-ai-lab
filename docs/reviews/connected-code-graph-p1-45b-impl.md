@@ -1,6 +1,6 @@
 # Review: P1-45b implementation (schema 1.2, `notices`, V20, 1.1-or-later helper)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1-45b)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1-45b)
 
 ## Scope & verdict
 

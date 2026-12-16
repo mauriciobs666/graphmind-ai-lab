@@ -1,6 +1,6 @@
 # Gate review: P1-18b (unindexable values fail their unit, not the system)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P1)
 
 ## Scope & verdict
 
