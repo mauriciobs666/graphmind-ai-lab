@@ -68,6 +68,10 @@ bullet (rewritten at P1, not P0, per plan §3.13).
 | U31 | `security-expert` | `ab84b68e6ba6ba123` | accepted | P0-49 (S58): `docs/reviews/connected-code-graph-bindvalue.md` (advisory, not a gate; `architect` writes the dispositions) | — → — | — |
 | U32 | `architect` | `a608fdc990e267a09` | gated | `docs/plans/connected-code-graph-bundle-spec2.md` (BS2), `docs/plans/connected-code-graph-egress-spec2.md` (ES2), both v1.0 (Extends; base specs gain Extended-by) | `analyst` `a59627c89761fe5da` + `graph-dba` `a1b169a83b2346418` (BS2 §1.4/1.5/1.6/1.7.5/1.11) + `security-expert` `ab84b68e6ba6ba123` (SA dispositions, bindvalue.md Pass 2) → — | 263k tok / 40 tools |
 | U33 | `architect` | `a8949297bcbfda6be` | accepted (rev 3, 48 steps) | P1 plan index `docs/plans/connected-code-graph-p1.md` + sub-plans `-p1-extraction/-linking/-answers/-gates.md` (39 steps P1-00..P1-38; 2026-11-09, uncommitted, docs-only batching) | `analyst` `a7ffeac8d503f83ea` → Pass 2 **approve with suggestions**, folded (Pass 1 was needs changes, `docs/reviews/connected-code-graph-p1.md`: RV-1/2 blockers, RV-3..12 major) | 315k tok / 91 tools |
+| TD-1 | `tdd-engineer` | `abf3cfcbf4d0c7c96` | in-flight | `docs/test-reports/connected-code-graph-td-red-tests-report.md` (red tests attributed and fixed; path-dependent tests) | `analyst` → — | — |
+| TD-2 | `tdd-engineer` | — | queued | `refresh` swap-rename failure strands the store (after TD-1) | `analyst` → — | — |
+| TD-3 | `tdd-engineer` | — | queued | `oracle_runner.py` fence test and `ccg-oracle-v5` record (after TD-2) | `analyst` → — | — |
+| TD-4 | `coder` | `a3f47319c120c48e7` | accepted | `skills/joern-cpg/` parse error and build-stage note | teco check (trivial) → accepted (script rerun, diff read) | 102k / 12 |
 
 ## Notes
 

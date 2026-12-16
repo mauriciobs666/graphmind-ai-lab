@@ -27,6 +27,10 @@ them rather than hand-running `joern-*` from memory.
 
 ## The pipeline
 
+The `ccg` Joern extractor (`cpg/extractors/joern/`) reuses this skill's Joern build stage
+(`joern-parse`), but runs it itself inside the `cpg/sandbox/` container, not through these
+scripts; the `neo4jcsv` path below remains for the optional `cpg_*` graphs.
+
 One command, end to end (build → export → transform → optional load):
 
 ```bash

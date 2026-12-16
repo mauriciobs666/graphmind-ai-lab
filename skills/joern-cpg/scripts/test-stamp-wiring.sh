@@ -348,8 +348,8 @@ for shape in 'unset CPG_STAMPED_KEYS' 'CPG_STAMPED_KEYS=""'; do
     ' 2>&1)"; sq_rc=$?
   sq_bad=""
   [ "$sq_rc" = 1 ] || sq_bad="expected rc 1, got $sq_rc"
-  case "$sq_out" in *"CPG_STAMPED_KEYS is empty"*) ;; *) sq_bad="${sq_bad:+$sq_bad; }no refusal naming CPG_STAMPED_KEYS" ;; esac
-  case "$sq_out" in *"NOT k IN []"*) sq_bad="${sq_bad:+$sq_bad; }it EMITTED a query with an empty allow-list" ;; esac
+  case "$sq_out" in *"CPG_STAMPED_KEYS is empty"*) ;; *) sq_bad="${sq_bad:+"$sq_bad; "}no refusal naming CPG_STAMPED_KEYS" ;; esac
+  case "$sq_out" in *"NOT k IN []"*) sq_bad="${sq_bad:+"$sq_bad; "}it EMITTED a query with an empty allow-list" ;; esac
   if [ -z "$sq_bad" ]; then
     echo "  PASS  [$shape] refuses to emit a query that would call every property a stray"
   else
