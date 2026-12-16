@@ -15,6 +15,10 @@
 #                   detector's ports accept (P-a's positive control) does not fail the zero-`conn` verdict; assertions.py attributes every one
 #                   to a (component, phase) and counts them against what the probes report sending. A token-less, wrong or replayed nonce
 #                   is a `conn`.
+#   probe-sources   (optional, written by the harness, CO-10 spec3 §8.1 (c)) `<ip> <label>` lines: a connection whose SOURCE ADDRESS is listed is
+#                   a probe record with that label whatever it sends (the fixed-address harness probe container; no nonce travels). The file is read
+#                   again at each classification, so the harness can change the label between phases (atomic rename). An unlisted source with no
+#                   valid nonce is a `conn`.
 #   ready           written once the listeners are up
 # A marker is written once (O_EXCL); a second signal changes nothing. On SIGTERM it drains once more, writes final.marker
 #   {"marker":"final","ts":...,"residue":N} (N: what that drain left unlogged; window.py requires it present and 0) and exits 0 (the harness
@@ -47,6 +51,8 @@ if (open(my $th, '<', "$dir/probe-tokens")) {
   close $th;
 }
 my %used;
+sub source_label { my $ip = shift; open(my $sh, '<', "$dir/probe-sources") or return undef; my $r;
+  while (my $line = <$sh>) { if ($line =~ /^(\S+) ([A-Za-z0-9_.\/-]{1,64})$/ && $1 eq $ip) { $r = $2; last } } close $sh; return $r }
 sub marker { my ($name, $extra) = @_;
   sysopen(my $h, "$dir/$name.marker", O_WRONLY|O_CREAT|O_EXCL, 0600) or return;
   print $h '{"marker":"' . $name . '","ts":"' . ts() . '"' . ($extra // '') . "}\n"; close $h; }
@@ -55,6 +61,7 @@ my %pend;                # fileno => { c, sa, sp, da, dp, t, end, in, first }
 sub finish { my $k = shift; my $p = delete $pend{$k}; $sel->remove($p->{c}); close $p->{c};
   my ($out, $tail) = ($log, '');
   if ($p->{first} =~ /\AAC8PROBE:([0-9a-f]{32,128})\n/ && exists $label{$1} && !$used{$1}++) { ($out, $tail) = ($plog, ',"probe":"' . $label{$1} . '"'); }
+  elsif (defined(my $sl = source_label($p->{sa}))) { ($out, $tail) = ($plog, ',"probe":"' . $sl . '"'); }
   print $out '{"ts":"' . ts($p->{t}) . '","srcAddr":"' . $p->{sa} . '","srcPort":' . $p->{sp} . ',"dstAddr":"' . $p->{da} . '","dstPort":' . $p->{dp}
     . ',"bytesOut":0,"bytesIn":' . $p->{in} . $tail . "}\n"; }
 # one pass: accept everything queued, read what is readable, log what is finished (EOF or HOLD elapsed)

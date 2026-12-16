@@ -227,3 +227,50 @@ def test_the_bytes_a_peer_sent_are_counted_and_the_detector_never_answers(mkdet)
         assert s.recv(10) == b""            # closed without forwarding or answering
     finally:
         s.close()
+
+
+# ------------------------------------------------------------------ CO-10 (c): classification by source address (`probe-sources`)
+
+def _wait_records(det: "Det", name: str, n: int, wait: float = 5) -> list[dict]:
+    end = time.time() + wait
+    while time.time() < end and len(det.records(name)) < n:
+        time.sleep(0.05)
+    return det.records(name)
+
+
+def test_a_listed_source_address_is_a_probe_record_with_the_listed_label_and_no_conn(tmp_path):
+    det = Det(tmp_path)
+    try:
+        (det.dir / "probe-sources").write_text("127.0.0.1 harness/start\n")
+        det.connect(b"no nonce at all")
+        probes = _wait_records(det, "probe.jsonl", 1)
+        assert [p["probe"] for p in probes] == ["harness/start"] and probes[0]["srcAddr"] == "127.0.0.1"
+        assert det.records("conn.jsonl") == []
+    finally:
+        det.proc.kill()
+
+
+def test_an_unlisted_source_without_a_valid_nonce_is_a_conn(tmp_path):
+    det = Det(tmp_path)
+    try:
+        (det.dir / "probe-sources").write_text("127.0.0.2 harness/start\nnot a line\n")
+        det.connect(b"x")
+        conns = _wait_records(det, "conn.jsonl", 1)
+        assert len(conns) == 1 and det.records("probe.jsonl") == []
+    finally:
+        det.proc.kill()
+
+
+def test_the_sources_file_is_read_again_at_each_classification(tmp_path):
+    det = Det(tmp_path)
+    try:
+        (det.dir / "probe-sources").write_text("127.0.0.1 harness/start\n")
+        det.connect(b"a")
+        _wait_records(det, "probe.jsonl", 1)
+        (det.dir / "probe-sources.new").write_text("127.0.0.1 harness/end\n")
+        os.replace(det.dir / "probe-sources.new", det.dir / "probe-sources")
+        det.connect(b"b")
+        labels = [p["probe"] for p in _wait_records(det, "probe.jsonl", 2)]
+        assert labels == ["harness/start", "harness/end"]
+    finally:
+        det.proc.kill()

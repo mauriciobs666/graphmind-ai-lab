@@ -1,0 +1,17 @@
+# The AC-8 real run's system manifest (CO-10): the proving system's name (the plain-language front reads the default manifest's system and repoId,
+# `graphmind-ai-lab`), its real local model entry (LM Studio on the loopback, the one the front names), one local-only and one hosted-default
+# repository (P-f), and the `.invalid` hosted and idp entries the controls use (P-e: nothing non-local can resolve). `path` is relative to the
+# harness's scratch repository root (`real-repos/` is copied there and committed, so the build reads a real git tree).
+schemaVersion: 1
+system: graphmind-ai-lab
+egress:
+  schemaVersion: 1
+  local:
+    - {id: lmstudio, kind: model, endpoint: "http://127.0.0.1:1234", paths: ["/v1/chat/completions", "/api/v0/models"]}
+  outbound:
+    - {id: idp, kind: idp, endpoint: "https://idp.ac8.invalid:443", paths: ["/who"]}
+  hosted:
+    - {id: hosted, kind: model, endpoint: "https://api.ac8.invalid:443", paths: ["/v1/chat/completions"]}
+repos:
+  - {repoId: graphmind-ai-lab, path: local, policy: {egress: local-only}}
+  - {repoId: ac8-hosted, path: hosted, policy: {egress: hosted}}

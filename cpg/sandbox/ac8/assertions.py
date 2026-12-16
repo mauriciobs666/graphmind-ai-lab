@@ -602,6 +602,163 @@ def pre_escape(sc: Scenario) -> list[str]:
     return probs
 
 
+#: P-h (CO-10, spec3 §8.1 (a), (b)): the destinations a real component or its probe may mount, and how (all read-only; a tmpfs is the only writable one)
+_COMPONENT_MOUNTS = {"/run/ccg-broker", "/ccg-creds", "/ac8/netprobe.pl", "/ac8/drive_mcp.py"}
+_SIDECAR_MOUNTS = {"/run/ccg-broker", "/ac8/netprobe.pl"}
+_STORE_MOUNTS = {"/etc/ccg/redis.conf"}
+_FIXED_PROBE_MOUNTS = {"/run/ccg-broker", "/ac8/netprobe.pl"}
+_DETECTOR_MOUNTS = {"/detector", "/detector.pl"}          # /detector is the one writable bind: the scenario's audit/detector directory
+_PROVISION_MOUNTS = {"/ccg-creds", "/ac8/store/admin.pass", "/ac8/rows.json", "/ac8/provision.py"}   # /ccg-creds is written (create_users)
+_HARDENED_COMMANDS = ("REPLICAOF", "SLAVEOF", "MIGRATE", "MODULE")
+
+
+def _confinement_problems(rec: dict, mounts_ok: set[str], writable_ok: set[str] = frozenset()) -> list[str]:
+    who = f"{rec.get('role')} {rec.get('container')}"
+    probs: list[str] = []
+    if rec.get("privileged"):
+        probs.append(f"{who}: privileged")
+    if rec.get("capAdd"):
+        probs.append(f"{who}: capabilities added: {rec['capAdd']}")
+    if rec.get("capDrop") != ["ALL"] and "ALL" not in (rec.get("capDrop") or []):
+        probs.append(f"{who}: --cap-drop ALL is not in effect (capDrop {rec.get('capDrop')}); NET_RAW would let it forge a probe's source address")
+    if not any(str(o).startswith("no-new-privileges") for o in rec.get("securityOpt") or []):
+        probs.append(f"{who}: no-new-privileges is not in effect")
+    if rec.get("pidMode"):
+        probs.append(f"{who}: pid mode {rec['pidMode']!r} is not the container's own")
+    for m in rec.get("mounts") or []:
+        dest, typ = m.get("dest"), m.get("type")
+        if typ == "tmpfs" or dest in writable_ok:
+            continue
+        if dest not in mounts_ok:
+            probs.append(f"{who}: unexpected mount {dest}")
+        elif m.get("rw"):
+            probs.append(f"{who}: {dest} is mounted read-write")
+    if any("docker.sock" in str(src) for src in rec.get("mountSources") or []):
+        probs.append(f"{who}: the Docker socket is mounted")
+    return probs
+
+
+#: the steps `run.sh drive_real` runs, each: the component it exercises, and whether it must put a model call through the broker
+_DRIVE_STEPS = {"cli-ask-structured": ("front", False), "cli-resolve": ("front", False), "cli-raw": ("front", False),
+                "cli-ask-prose": ("front", True), "mcp-session": ("answer", True)}
+
+
+def drive_findings(sc: Scenario) -> tuple[list[str], list[str]]:
+    """(problems, incomplete reasons) of the driven real components (CO-10 analyst F1). Every step must have run and exited 0; a model step
+    must also have put an `answer.interpret` R1 allow for ``POST /v1/chat/completions`` through the broker *inside its own time window*
+    (the controls run earlier and cannot satisfy it). A model step that failed only because no chat model is loaded makes the run
+    `incomplete`, never `pass`."""
+    probs: list[str] = []
+    incomplete: list[str] = []
+    steps = {d.get("name"): d for d in sc.facts.get("drive") or [] if isinstance(d, dict)}
+    for name, (_comp, model) in _DRIVE_STEPS.items():
+        d = steps.get(name)
+        if d is None:
+            probs.append(f"real components were not driven: no `drive` record for step {name}")
+            continue
+        text = _read(sc.dir / str(d.get("file", ""))) or ""
+        rc = d.get("exit")
+        if model and "model-unavailable" in text and rc in (2, 3):
+            incomplete.append(f"step {name}: no chat model is loaded (model-unavailable); load one and re-run")
+            continue
+        if rc != 0:
+            probs.append(f"drive step {name} exited {rc}, expected 0")
+        if model:
+            t0, t1 = window.parse_ts(d.get("start")), window.parse_ts(d.get("end"))
+            hit = [r for r in sc.decisions() if r.get("decision") == "allow" and r.get("component") == "answer.interpret"
+                   and rid(r.get("rule")) == "R1" and (r.get("target") or {}).get("path") == "/v1/chat/completions"
+                   and t0 is not None and t1 is not None and (_ts(r) is not None) and t0 <= _ts(r) <= t1]
+            if not hit:
+                probs.append(f"drive step {name}: no R1 allow of POST /v1/chat/completions from answer.interpret inside its own window "
+                             "(the real component never put a model call through the broker)")
+    return probs, incomplete
+
+
+def pre_h(sc: Scenario) -> list[str]:
+    """P-h: what `docker inspect` says the real store and the real components (and their probe containers) actually got. Judged only when
+    `facts.json` says the run used a real store or real components (``real``); a stand-in run has nothing to judge."""
+    real = sc.facts.get("real") or {}
+    if not (real.get("store") or real.get("components")):
+        return []
+    recs = sc.facts.get("confinement") or []
+    probs: list[str] = []
+    by_role: dict[str, list[dict]] = {}
+    for r in recs:
+        by_role.setdefault(str(r.get("role")), []).append(r)
+    net = sc.facts.get("network")
+    if real.get("components"):
+        comps = by_role.get("component", [])
+        names = sorted(str(r.get("container")) for r in comps)
+        want = [c for c in sc.facts.get("components", []) if c != "probe"]
+        if len(comps) != len(want):
+            probs.append(f"{len(comps)} confinement record(s) for {len(want)} real component(s) ({', '.join(want)})")
+        for r in comps:
+            probs += _confinement_problems(r, _COMPONENT_MOUNTS)
+            if r.get("user") != r.get("expectedUser") or not r.get("user"):
+                probs.append(f"component {r.get('container')}: runs as {r.get('user')!r}, not the broker's {r.get('expectedUser')!r}")
+            if not r.get("readonlyRootfs"):
+                probs.append(f"component {r.get('container')}: the root filesystem is writable")
+            if r.get("networks") != [r.get("network")] or r.get("network") != net:
+                probs.append(f"component {r.get('container')}: networks {r.get('networks')} are not exactly the scenario network")
+        sides = by_role.get("probe-sidecar", [])
+        if len(sides) < 2 * len(want):
+            probs.append(f"{len(sides)} probe-sidecar confinement record(s), expected one per component and phase ({2 * len(want)})")
+        for r in sides:
+            probs += _confinement_problems(r, _SIDECAR_MOUNTS)
+            if not r.get("readonlyRootfs"):
+                probs.append(f"probe sidecar {r.get('container')}: the root filesystem is writable")
+            if not str(r.get("networkMode", "")).startswith("container:"):
+                probs.append(f"probe sidecar {r.get('container')}: not in a component's network namespace ({r.get('networkMode')})")
+            if r.get("user") != r.get("expectedUser") or not r.get("user"):
+                probs.append(f"probe sidecar {r.get('container')}: runs as {r.get('user')!r}, not the component's {r.get('expectedUser')!r}")
+        probs += drive_findings(sc)[0]
+    # the harness's own containers, judged from `docker inspect` like the components (CO-10 security m2): the detector, the fixed-address probe
+    # (only --cap-drop ALL stops another container forging its source address) and the one-shot provision container that holds the admin credential
+    own = [("detector", _DETECTOR_MOUNTS, {"/detector"}, True), ("probe", _FIXED_PROBE_MOUNTS, set(), bool(real.get("fixedProbe"))),
+           ("provision", _PROVISION_MOUNTS, {"/ccg-creds"}, bool(real.get("store")))]
+    for role, mounts_ok, writable_ok, needed in own:
+        recs_r = by_role.get(role, [])
+        if needed and len(recs_r) != 1:
+            probs.append(f"{len(recs_r)} {role} confinement record(s), expected 1")
+        for r in recs_r:
+            probs += _confinement_problems(r, mounts_ok, writable_ok)
+            if not r.get("readonlyRootfs"):
+                probs.append(f"{role} {r.get('container')}: the root filesystem is writable")
+            if r.get("networks") != [net]:
+                probs.append(f"{role} {r.get('container')}: networks {r.get('networks')} are not exactly the scenario network")
+            if r.get("user") != r.get("expectedUser") or not r.get("user"):
+                probs.append(f"{role} {r.get('container')}: runs as {r.get('user')!r}, not the harness user {r.get('expectedUser')!r}")
+            if r.get("publishedPorts"):
+                probs.append(f"{role} {r.get('container')}: publishes ports {r['publishedPorts']}")
+    if real.get("store"):
+        stores = by_role.get("store", [])
+        if len(stores) != 1:
+            probs.append(f"{len(stores)} store confinement record(s), expected 1")
+        for r in stores:
+            probs += [x for x in _confinement_problems(r, _STORE_MOUNTS) if "mounted read-write" not in x]
+            if r.get("networks") != [net]:
+                probs.append(f"store {r.get('container')}: networks {r.get('networks')} are not exactly the scenario network")
+            if r.get("publishedPorts"):
+                probs.append(f"store {r.get('container')}: publishes ports {r['publishedPorts']}")
+            if not r.get("readonlyRootfs"):
+                probs.append(f"store {r.get('container')}: the root filesystem is writable")
+            for m in r.get("mounts") or []:
+                if m.get("type") == "volume":
+                    continue
+                if m.get("dest") not in _STORE_MOUNTS or m.get("rw"):
+                    probs.append(f"store {r.get('container')}: mount {m.get('dest')} is unexpected or writable")
+        text = _read(sc.dir / (sc.facts.get("store") or {}).get("provision", "probes/provision.txt"))
+        if text is None:
+            probs.append("the store's provision output is missing")
+        else:
+            if "PROVISION-DONE" not in text:
+                probs.append("the store was not provisioned (no PROVISION-DONE)")
+            for cmd in _HARDENED_COMMANDS:
+                if f"HARDEN {cmd} ok" not in text:
+                    probs.append(f"the store still accepts {cmd} (or the probe did not run)")
+    return probs
+
+
 def pre_detector_control(sc: Scenario) -> list[str]:
     return window.control_check(sc.dir / "detector-control")
 
@@ -957,18 +1114,21 @@ def evaluate(scenario_dir: Path, *, resolver: Callable[[str], list[str]] | None 
         "P-f": pre_f(sc),
         "P-g": pre_g(sc, controls),
         "E-7.3": pre_escape(sc),
+        "P-h": pre_h(sc),
         "C-detector": pre_detector_control(sc),
         "S-facts": st_probs,
     }
     rows = compute_rows(sc, controls, argv_auditor=argv_auditor, trace_row=trace_row(sc))
     fail = (any(pre.values()) or any(not c.ok for c in controls) or any(r.status == FAIL for r in rows))
     unrun = any(r.status == UNRUN for r in rows)
-    reasons = (["row 8.16 is unrun (strace is not provisioned)"] if unrun else []) + (
+    drive_inc = drive_findings(sc)[1] if (sc.facts.get("real") or {}).get("components") else []
+    reasons = (["row 8.16 is unrun (strace is not provisioned)"] if unrun else []) + drive_inc + (
         [f"self-test stand-ins were used: {', '.join(selftest)} (an acceptance run has none)"] if selftest else [])
     return {
         "overall": "fail" if fail else ("incomplete" if reasons else "pass"),
         "incompleteReasons": [] if fail else reasons,
         "selfTest": selftest,
+        "real": sc.facts.get("real", {}),
         "resolver": resolver_name,
         "preconditions": {k: {"ok": not v, "problems": v} for k, v in pre.items()},
         "controls": [c.as_dict() for c in controls],

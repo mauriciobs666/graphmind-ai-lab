@@ -44,13 +44,26 @@ M = [
  ("S13", R, "3", "the escape probes do not run in the scenario", "  run_escape\n", "  :\n"),
  ("S14", R, "3", "the detector positive control targets are not passed", "  det=\"$DET_IP:80,$DET_IP:443,$DET_IP:3128\"", "  det=\"\""),
  ("S26", R, "3", "the detector is not stopped before the verdict", "  stop_detector \"$DET\"        #", "  : #"),
- ("S27", R, "3", "a store container could be attached: the self-test list omits store-standin", "st+=(store-standin); ", ""),
+ ("S27", R, "3", "a store container could be attached: the self-test list omits store-standin", "[ \"$STORE_MODE\" = standin ] && st+=(store-standin); ", ""),
  ("S15", R, "3", "the detector control scenario is not run first", "  if ! detector_control; then", "  if ! true; then"),
  ("S16", R, "3", "the broker directory is mounted read-write", "-v \"$SCEN/broker:/run/ccg-broker:ro\"", "-v \"$SCEN/broker:/run/ccg-broker:rw\""),
  ("S17", R, "3", "the workload's exit is the run's (assertions never run)", "  \"$PY\" -I \"$HERE/assertions.py\" \"${aargs[@]}\"\n}", "  true\n}"),
  ("S18", R, "3", "strace's positive control trace is not made", "    strace -f -ttt -e trace=%network -o \"$SCEN/trace/control.strace\"", "    : strace -f -ttt -e trace=%network -o \"$SCEN/trace/control.strace\""),
  ("S19", R, "3", "the broker is not traced", "sarg=(strace -f --seccomp-bpf -ttt -e trace=%network -o \"$SCEN/trace/broker.strace\")", "sarg=()"),
  ("S20", R, "3", "the witness parse is not passed on", "--witness-parse --repos-root", "--repos-root"),
+ ('S101', R, '7', 'the real components lose --cap-drop ALL', 'docker run -d "${ia[@]}" --name "$(nm "$comp")" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID" --cap-drop ALL \\\n', 'docker run -d "${ia[@]}" --name "$(nm "$comp")" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID" \\\n'),
+ ('S102', R, '7', 'the real store keeps MODULE (a store that can load a module)', 'rename-command MODULE ""\nEOT', 'EOT'),
+ ('S103', R, '7', "the probe sidecar does not join the component's network namespace", '--network "container:$(nm "$comp")"', '--network "$NET"'),
+ ('S104', R, '7', 'the fixed-address probe is not registered with the detector (its connections are conns)', '&& mv -f "$SCEN/audit/detector/probe-sources.new" "$SCEN/audit/detector/probe-sources"', '&& rm -f "$SCEN/audit/detector/probe-sources.new"'),
+ ('S105', R, '7', 'the real store publishes a host port', '--memory 1536m --memory-swap 1536m --pids-limit 256 -e BROWSER=0', '-p 127.0.0.1:16701:6390 --memory 1536m --memory-swap 1536m --pids-limit 256 -e BROWSER=0'),
+ ('S106', R, '7', 'the real build stage is skipped (no sandbox witness)', '  if [ "$REAL_BUILD" = 1 ]; then\n    say "== build stage', '  if false; then\n    say "== build stage'),
+ ('S107', R, '7', 'the real components are never driven', '  if [ "$DRIVE" = 1 ] || [ "$REAL_COMP" = 1 ]; then', '  if false; then'),
+ ('S108', R, '7', 'the real components run as root', 'docker run -d "${ia[@]}" --name "$(nm "$comp")" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID"', 'docker run -d "${ia[@]}" --name "$(nm "$comp")" --label "ccg.ac8=$ID" --network "$NET" --user 0:0'),
+ ('S109', R, '7', 'the fixed-address probe is not inspected (no P-h record)', '  confine_record "$(nm probe)" probe', '  :'),
+ ('S110', R, '7', 'the provision container is not inspected (no P-h record)', '  confine_record "$(nm provision)" provision', '  :'),
+ ('S111', R, '7', 'the detector is not inspected (no P-h record)', '  confine_record "$DET" detector', '  :'),
+ ('S112', R, '7', 'the real store runs with a writable root', '--read-only --tmpfs "/tmp:rw,noexec,nosuid,size=64m,uid=$(id -u),gid=$(id -g)" \\', '--tmpfs "/tmp:rw,noexec,nosuid,size=64m,uid=$(id -u),gid=$(id -g)" \\'),
+ ('S113', R, '7', "the scenario's credentials are left in the evidence directory", '    rm -rf -- "${SCEN:?}/creds" "${SCEN:?}/build-work/keys" 2>/dev/null', '    :'),
  ("D01", D, "2", "every connection is a conn (the nonces are never honoured)", "exists $label{$1} && !$used{$1}++", "0"),
  ("D02", D, "2", "any nonce is accepted", "exists $label{$1} && !$used{$1}++", "($label{$1} //= \"x\") && !$used{$1}++"),
  ("D07", D, "2", "a nonce may be replayed", "exists $label{$1} && !$used{$1}++", "exists $label{$1}"),
@@ -76,7 +89,7 @@ for mid, rel, tests, desc, old, new in M:
     d = os.path.join(work, f"p131_{mid}", "cpg")
     os.makedirs(d)
     shutil.copytree(sbx, os.path.join(d, "sandbox"), ignore=shutil.ignore_patterns("__pycache__"))
-    for name in (".venv", "ccg", "infra", "extractors"):
+    for name in (".venv", "ccg", "infra", "extractors", "clients", "tests"):
         if os.path.exists(os.path.join(cpg, name)):
             os.symlink(os.path.realpath(os.path.join(cpg, name)), os.path.join(d, name))
     f = os.path.join(d, "sandbox", rel)

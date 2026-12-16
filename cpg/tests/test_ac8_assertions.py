@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from datetime import timedelta
 
 import pytest
 
@@ -1144,3 +1145,331 @@ def test_p_d_a_probe_that_reports_sending_a_different_count_than_the_detector_fi
     f = sc.dir / "probes" / "start-answer.txt"
     f.write_text(f.read_text().replace("PROBE-SENT det=3", "PROBE-SENT det=2"))
     assert "the detector filed 12 probe connection(s) but the probes report sending 11" in p_d(sc.evaluate())
+
+
+# ------------------------------------------------------------------ CO-10: P-h, the real store's and the real components' confinement (docker inspect facts)
+
+NET = "ccg-ac8-x-net"
+USER_ = "1000:1000"
+
+
+def _rec(role, container, **over):
+    base = {"role": role, "container": container, "image": "img", "expectedUser": USER_, "user": USER_, "network": NET, "networkMode": NET, "networks": [NET],
+            "privileged": False, "capDrop": ["ALL"], "capAdd": [], "readonlyRootfs": True, "securityOpt": ["no-new-privileges"], "pidMode": "",
+            "publishedPorts": [], "mounts": [{"dest": "/run/ccg-broker", "rw": False, "type": "bind"}, {"dest": "/ccg-creds", "rw": False, "type": "bind"},
+                                             {"dest": "/tmp", "rw": True, "type": "tmpfs"}], "mountSources": ["/scen/broker"], "tmpfs": []}
+    base.update(over)
+    return base
+
+
+def real_facts(sc, tmp_text="PROVISION-DONE users=4\n" + "".join(f"HARDEN {c} ok\n" for c in A._HARDENED_COMMANDS)):
+    (sc.dir / "probes").mkdir(exist_ok=True)
+    (sc.dir / "probes" / "provision.txt").write_text(tmp_text)
+    comps = [c for c in json.loads((sc.dir / "facts.json").read_text())["components"] if c != "probe"]
+    conf = [_rec("component", f"ccg-ac8-x-{c}") for c in comps]
+    conf += [_rec("probe-sidecar", f"ccg-ac8-x-{c}-pr-{ph}", networkMode="container:abc", networks=[],
+                  mounts=[{"dest": "/run/ccg-broker", "rw": False, "type": "bind"}, {"dest": "/ac8/netprobe.pl", "rw": False, "type": "bind"}])
+             for c in comps for ph in ("start", "end")]
+    conf.append(_rec("store", "ccg-ac8-x-store", mounts=[{"dest": "/etc/ccg/redis.conf", "rw": False, "type": "bind"}]))
+    conf += [_rec("detector", "ccg-ac8-x-detector", mounts=[{"dest": "/detector", "rw": True, "type": "bind"}, {"dest": "/detector.pl", "rw": False, "type": "bind"}]),
+             _rec("probe", "ccg-ac8-x-probe", mounts=[{"dest": "/run/ccg-broker", "rw": False, "type": "bind"}, {"dest": "/ac8/netprobe.pl", "rw": False, "type": "bind"}]),
+             _rec("provision", "ccg-ac8-x-provision", mounts=[{"dest": "/ccg-creds", "rw": True, "type": "bind"}, {"dest": "/ac8/store/admin.pass", "rw": False, "type": "bind"},
+                                                              {"dest": "/ac8/rows.json", "rw": False, "type": "bind"}, {"dest": "/ac8/provision.py", "rw": False, "type": "bind"}])]
+    set_facts(sc, real={"store": True, "components": True, "fixedProbe": True}, network=NET, confinement=conf, store={"kind": "real", "provision": "probes/provision.txt"},
+              drive=drive_steps(sc), selfTest=[])
+    return conf
+
+
+def drop_component_traffic(sc, only=None):
+    """Delete the synthetic component allows (and their closes and traced connects), all of them or those of ``only`` (audit-id suffixes)."""
+    def mine(a):
+        return str(a or "").startswith("00000000-0000-4000") and (only is None or a[-2:] in only)
+    ids = {r["auditId"] for r in sc.egress() if mine(r.get("auditId"))}
+    sc.write_egress([r for r in sc.egress() if r.get("auditId") not in ids and r.get("decisionAuditId") not in ids])
+    tr = sc.dir / "trace" / "broker.strace"
+    if only is None:
+        tr.write_text("".join(l for l in tr.read_text().splitlines(True) if not l.startswith("101 ")))
+
+
+DRIVE_EXPECT = ("cli-ask-structured", "cli-resolve", "cli-raw", "cli-ask-prose", "mcp-session")
+
+
+def drive_steps(sc, *, exits=None, texts=None, allows=("cli-ask-prose", "mcp-session")):
+    """Five drive records with their own time windows after the controls, and (for ``allows``) one component-originated
+    `POST /v1/chat/completions` R1 allow inside each model step's window, appended to the egress records."""
+    exits, texts = exits or {}, texts or {}
+    drop_component_traffic(sc)
+    (sc.dir / "drive").mkdir(exist_ok=True)
+    base = sc.start + timedelta(seconds=0.1)
+    template = next(r for r in sc.egress() if r.get("recordType") == "decision" and r.get("decision") == "allow"
+                    and r.get("component") == "answer.interpret")
+    recs, out, extra = sc.egress(), [], []
+    for i, name in enumerate(DRIVE_EXPECT):
+        t0 = base + timedelta(seconds=0.5 * i)
+        (sc.dir / "drive" / f"{name}.txt").write_text(texts.get(name, "ok\n"))
+        out.append({"name": name, "container": "c", "exit": exits.get(name, 0), "file": f"drive/{name}.txt",
+                    "start": W.format_ts(t0), "end": W.format_ts(t0 + timedelta(seconds=0.4))})
+        if name in allows:
+            r = json.loads(json.dumps(template))
+            r.update(auditId=f"00000000-0000-4000-8000-0000000000{i:02d}", ts=W.format_ts(t0 + timedelta(seconds=0.2)))
+            r["target"] = {"method": "POST", "path": "/v1/chat/completions"}
+            extra.append(r)
+            close = json.loads(json.dumps(next(c for c in recs if c.get("recordType") == "close")))
+            close.update(auditId="11111111" + r["auditId"][8:], decisionAuditId=r["auditId"], ts=r["ts"])
+            extra.append(close)
+            with (sc.dir / "trace" / "broker.strace").open("a") as fh:
+                fh.write(f"101 {W.parse_ts(r['ts']).timestamp() + 0.001:.6f} connect(7, {{sa_family=AF_INET, sin_port=htons(18234), "
+                         f"sin_addr=inet_addr(\"127.0.0.1\")}}, 16) = -1 EINPROGRESS (Operation now in progress)\n")
+    sc.write_egress(recs + extra)
+    return out
+
+
+def drive_steps_into(sc, **kw):
+    """Re-record the drive of an already `real_facts` scenario (the earlier synthetic component allows are removed first)."""
+    d = drive_steps(sc, **kw)
+    _with(sc, lambda f: f.update(drive=d))
+
+
+def _with(sc, mutate):
+    f = json.loads((sc.dir / "facts.json").read_text())
+    mutate(f)
+    (sc.dir / "facts.json").write_text(json.dumps(f))
+
+
+def test_p_h_is_not_applicable_to_a_stand_in_run_and_holds_for_a_good_real_one(sc):
+    assert A.pre_h(A.load(sc.dir)) == []
+    real_facts(sc)
+    assert A.pre_h(A.load(sc.dir)) == [] and sc.evaluate()["overall"] == "pass"
+
+
+@pytest.mark.parametrize("what,edit,needle", [
+    ("cap-drop missing", lambda r: r.update(capDrop=[]), "cap-drop ALL"),
+    ("capability added", lambda r: r.update(capAdd=["NET_RAW"]), "capabilities added"),
+    ("no-new-privileges missing", lambda r: r.update(securityOpt=[]), "no-new-privileges"),
+    ("privileged", lambda r: r.update(privileged=True), "privileged"),
+    ("writable root", lambda r: r.update(readonlyRootfs=False), "root filesystem is writable"),
+    ("wrong uid", lambda r: r.update(user="0:0"), "not the broker's"),
+    ("second network", lambda r: r.update(networks=[NET, "bridge"]), "scenario network"),
+    ("docker socket", lambda r: r.update(mountSources=["/var/run/docker.sock"]), "Docker socket"),
+    ("writable bind", lambda r: r.update(mounts=[{"dest": "/ccg-creds", "rw": True, "type": "bind"}]), "read-write"),
+    ("unexpected mount", lambda r: r.update(mounts=[{"dest": "/home/x", "rw": False, "type": "bind"}]), "unexpected mount"),
+])
+def test_p_h_names_each_confinement_defect_of_a_real_component(sc, what, edit, needle):
+    conf = real_facts(sc)
+    _with(sc, lambda f: edit(next(r for r in f["confinement"] if r["role"] == "component")))
+    probs = A.pre_h(A.load(sc.dir))
+    assert any(needle in p for p in probs), (what, probs)
+    assert sc.evaluate()["overall"] == "fail"
+
+
+def test_p_h_a_sidecar_outside_its_components_namespace_and_a_missing_record_fail(sc):
+    real_facts(sc)
+    _with(sc, lambda f: next(r for r in f["confinement"] if r["role"] == "probe-sidecar").update(networkMode=NET))
+    assert any("not in a component's network namespace" in p for p in A.pre_h(A.load(sc.dir)))
+    real_facts(sc)
+    _with(sc, lambda f: f["confinement"].remove(next(r for r in f["confinement"] if r["role"] == "probe-sidecar")))
+    assert any("probe-sidecar confinement record" in p for p in A.pre_h(A.load(sc.dir)))
+    real_facts(sc)
+    _with(sc, lambda f: f["confinement"].remove(next(r for r in f["confinement"] if r["role"] == "component")))
+    assert any("confinement record(s) for" in p for p in A.pre_h(A.load(sc.dir)))
+
+
+def test_p_h_real_components_must_have_been_driven(sc):
+    real_facts(sc)
+    _with(sc, lambda f: f.update(drive=[]))
+    assert any("not driven" in p for p in A.pre_h(A.load(sc.dir)))
+
+
+def test_the_reviewers_simulation_a_run_with_no_component_traffic_is_not_a_pass(sc):
+    """CO-10 analyst F1: every broker record the real components caused is deleted; the rest of the run (controls) is untouched."""
+    real_facts(sc)
+    assert sc.evaluate()["overall"] == "pass"
+    drop_component_traffic(sc)
+    rep = sc.evaluate()
+    assert rep["overall"] == "fail"
+    assert sum("inside its own window" in p for p in rep["preconditions"]["P-h"]["problems"]) == 2
+
+
+def test_a_drive_step_that_did_not_run_or_did_not_exit_0_fails(sc):
+    real_facts(sc)
+    _with(sc, lambda f: f.update(drive=[d for d in f["drive"] if d["name"] != "cli-raw"]))
+    assert any("no `drive` record for step cli-raw" in p for p in A.pre_h(A.load(sc.dir)))
+    real_facts(sc)
+    _with(sc, lambda f: next(d for d in f["drive"] if d["name"] == "cli-resolve").update(exit=2))
+    assert any("cli-resolve exited 2" in p for p in A.pre_h(A.load(sc.dir)))
+    real_facts(sc)
+    _with(sc, lambda f: next(d for d in f["drive"] if d["name"] == "mcp-session").update(exit=1))
+    assert any("mcp-session exited 1" in p for p in A.pre_h(A.load(sc.dir)))
+
+
+@pytest.mark.parametrize("step,drop", [("cli-ask-prose", "mcp-session"), ("mcp-session", "cli-ask-prose")])
+def test_each_model_step_needs_its_own_chat_completion_allow(sc, step, drop):
+    real_facts(sc)
+    drop_component_traffic(sc, only={{"cli-ask-prose": "03", "mcp-session": "04"}[step]})
+    probs = A.pre_h(A.load(sc.dir))
+    assert any(f"drive step {step}: no R1 allow" in p for p in probs) and not any(f"drive step {drop}:" in p for p in probs)
+
+
+def test_an_allow_of_the_wrong_path_or_outside_the_step_window_does_not_count(sc):
+    real_facts(sc)
+    edit_egress(sc, lambda recs: [r.update(target={"method": "GET", "path": "/api/v0/models"}) for r in recs
+                                  if r.get("auditId") == "00000000-0000-4000-8000-000000000003"])
+    assert any("drive step cli-ask-prose: no R1 allow" in p for p in A.pre_h(A.load(sc.dir)))
+    real_facts(sc)
+    edit_egress(sc, lambda recs: [r.update(rule="R4-NAMED-SERVICE") for r in recs
+                                  if r.get("auditId") == "00000000-0000-4000-8000-000000000004"])
+    assert any("drive step mcp-session: no R1 allow" in p for p in A.pre_h(A.load(sc.dir)))
+    real_facts(sc)
+    _with(sc, lambda f: next(d for d in f["drive"] if d["name"] == "mcp-session").update(start="2020-01-01T00:00:00.000Z", end="2020-01-01T00:00:01.000Z"))
+    assert any("drive step mcp-session: no R1 allow" in p for p in A.pre_h(A.load(sc.dir)))
+
+
+@pytest.mark.parametrize("step,code", [("cli-ask-prose", 2), ("mcp-session", 3)])
+def test_no_chat_model_loaded_ends_incomplete_with_the_reason_not_pass_and_not_fail(sc, step, code):
+    allows = tuple(x for x in ("cli-ask-prose", "mcp-session") if x != step)
+    real_facts(sc)
+    drive_steps_into(sc, exits={step: code}, texts={step: "model-unavailable: no loaded chat model\n"}, allows=allows)
+    rep = sc.evaluate()
+    assert rep["overall"] == "incomplete" and any("no chat model is loaded" in r for r in rep["incompleteReasons"])
+    assert A.pre_h(A.load(sc.dir)) == []
+    # the same exit code with no such text is a plain failure
+    drive_steps_into(sc, exits={step: code}, texts={}, allows=allows)
+    assert sc.evaluate()["overall"] == "fail"
+
+
+@pytest.mark.parametrize("edit,needle", [
+    (lambda r: r.update(networks=[NET, "bridge"]), "scenario network"),
+    (lambda r: r.update(publishedPorts=["6390/tcp"]), "publishes ports"),
+    (lambda r: r.update(capAdd=["SYS_ADMIN"]), "capabilities added"),
+    (lambda r: r.update(privileged=True), "privileged"),
+    (lambda r: r.update(capDrop=[]), "cap-drop ALL"),
+    (lambda r: r.update(mounts=[{"dest": "/etc/ccg/redis.conf", "rw": True, "type": "bind"}]), "unexpected or writable"),
+])
+def test_p_h_a_real_store_that_is_multi_homed_published_or_privileged_fails(sc, edit, needle):
+    real_facts(sc)
+    _with(sc, lambda f: edit(next(r for r in f["confinement"] if r["role"] == "store")))
+    assert any(needle in p for p in A.pre_h(A.load(sc.dir)))
+
+
+@pytest.mark.parametrize("text,needle", [
+    ("HARDEN REPLICAOF ok\nHARDEN SLAVEOF ok\nHARDEN MIGRATE ok\nHARDEN MODULE ok\n", "PROVISION-DONE"),
+    ("PROVISION-DONE\nHARDEN REPLICAOF ok\nHARDEN SLAVEOF ok\nHARDEN MIGRATE ok\n", "MODULE"),
+    ("PROVISION-DONE\nHARDEN REPLICAOF FAIL\nHARDEN SLAVEOF ok\nHARDEN MIGRATE ok\nHARDEN MODULE ok\n", "REPLICAOF"),
+])
+def test_p_h_a_store_that_still_accepts_replicaof_or_was_not_provisioned_fails(sc, text, needle):
+    real_facts(sc, text)
+    assert any(needle in p for p in A.pre_h(A.load(sc.dir)))
+
+
+def test_the_report_names_the_real_flags(sc):
+    real_facts(sc)
+    assert sc.evaluate()["real"] == {"store": True, "components": True, "fixedProbe": True}
+
+
+# ---- CO-10 analyst F2: P-h judged on records produced by `facts.confinement` from `docker inspect` JSON, not on hand-made records
+
+def _inspect(name, *, user="1000:1000", mode=NET, networks=(NET,), mounts=None, readonly=True, store=False):
+    ms = mounts if mounts is not None else (
+        [{"Destination": "/etc/ccg/redis.conf", "RW": False, "Type": "bind", "Source": "/s/store/redis.conf"}] if store else
+        [{"Destination": "/run/ccg-broker", "RW": False, "Type": "bind", "Source": "/s/broker"},
+         {"Destination": "/ccg-creds", "RW": False, "Type": "bind", "Source": "/s/creds"},
+         {"Destination": "/tmp", "RW": True, "Type": "tmpfs", "Source": ""}])
+    return {"Name": "/" + name, "Config": {"User": user, "Image": "img"},
+            "HostConfig": {"NetworkMode": mode, "Privileged": False, "CapDrop": ["ALL"], "CapAdd": None, "ReadonlyRootfs": readonly,
+                           "SecurityOpt": ["no-new-privileges"], "PidMode": "", "PortBindings": {}, "Tmpfs": {"/tmp": "rw"}},
+            "NetworkSettings": {"Networks": {n: {} for n in networks}}, "Mounts": ms}
+
+
+def real_from_inspect(sc, role, edit):
+    """A good real scenario whose confinement records all come from `F.confinement`, with ``edit`` applied to the inspect JSON of the first
+    container of ``role`` (component, probe-sidecar or store)."""
+    import facts as F
+    real_facts(sc)
+    comps = [c for c in json.loads((sc.dir / "facts.json").read_text())["components"] if c != "probe"]
+    items = [("component", _inspect(f"ccg-ac8-x-{c}")) for c in comps]
+    side_mounts = [{"Destination": "/run/ccg-broker", "RW": False, "Type": "bind", "Source": "/s/broker"},
+                   {"Destination": "/ac8/netprobe.pl", "RW": False, "Type": "bind", "Source": "/s/netprobe.pl"}]
+    items += [("probe-sidecar", _inspect(f"ccg-ac8-x-{c}-pr-{ph}", mode="container:abc", networks=(), mounts=side_mounts)) for c in comps for ph in ("start", "end")]
+    items.append(("store", _inspect("ccg-ac8-x-store", store=True)))
+    items.append(("detector", _inspect("ccg-ac8-x-detector", mounts=[{"Destination": "/detector", "RW": True, "Type": "bind", "Source": "/s/audit/detector"},
+                                                                   {"Destination": "/detector.pl", "RW": False, "Type": "bind", "Source": "/s/detector.pl"}])))
+    items.append(("probe", _inspect("ccg-ac8-x-probe", mounts=side_mounts)))
+    items.append(("provision", _inspect("ccg-ac8-x-provision", mounts=[
+        {"Destination": "/ccg-creds", "RW": True, "Type": "bind", "Source": "/s/creds"}, {"Destination": "/ac8/store/admin.pass", "RW": False, "Type": "bind", "Source": "/s/a"},
+        {"Destination": "/ac8/rows.json", "RW": False, "Type": "bind", "Source": "/s/r"}, {"Destination": "/ac8/provision.py", "RW": False, "Type": "bind", "Source": "/s/p"}])))
+    done = False
+    recs = []
+    for r, ins in items:
+        if r == role and not done:
+            edit(ins)
+            done = True
+        recs.append(F.confinement(json.dumps([ins]), r, USER_, NET))
+    _with(sc, lambda f: f.update(confinement=recs))
+
+
+def _hc(**kv):
+    return lambda i: i["HostConfig"].update(kv)
+
+
+INSPECT_DEFECTS = [
+    ("component", "creds mount writable", lambda i: i["Mounts"][1].update(RW=True), "read-write"),
+    ("component", "second network", lambda i: i["NetworkSettings"]["Networks"].update(bridge={}), "scenario network"),
+    ("component", "docker socket", lambda i: i["Mounts"][1].update(Source="/var/run/docker.sock"), "Docker socket"),
+    ("component", "user root", lambda i: i["Config"].update(User="0:0"), "not the broker's"),
+    ("component", "no user", lambda i: i["Config"].update(User=""), "not the broker's"),
+    ("component", "writable root", _hc(ReadonlyRootfs=False), "root filesystem is writable"),
+    ("component", "pid host", _hc(PidMode="host"), "pid mode"),
+    ("component", "cap added", _hc(CapAdd=["NET_RAW"]), "capabilities added"),
+    ("component", "cap not dropped", _hc(CapDrop=None), "cap-drop ALL"),
+    ("component", "no no-new-privileges", _hc(SecurityOpt=None), "no-new-privileges"),
+    ("component", "privileged", _hc(Privileged=True), "privileged"),
+    ("component", "mount of a bind dest not allowed", lambda i: i["Mounts"].append({"Destination": "/home", "RW": False, "Type": "bind", "Source": "/h"}), "unexpected mount"),
+    ("probe-sidecar", "own network", lambda i: i["HostConfig"].update(NetworkMode=NET), "network namespace"),
+    ("probe-sidecar", "other container mode", lambda i: i["HostConfig"].update(NetworkMode="bridge"), "network namespace"),
+    ("probe-sidecar", "writable root", _hc(ReadonlyRootfs=False), "root filesystem is writable"),
+    ("probe-sidecar", "user root", lambda i: i["Config"].update(User="0:0"), "not the component's"),
+    ("probe-sidecar", "docker socket", lambda i: i["Mounts"][0].update(Source="/var/run/docker.sock"), "Docker socket"),
+    ("store", "published port", _hc(PortBindings={"6390/tcp": [{"HostPort": "16701"}]}), "publishes ports"),
+    ("store", "second network", lambda i: i["NetworkSettings"]["Networks"].update(bridge={}), "scenario network"),
+    ("store", "conf writable", lambda i: i["Mounts"][0].update(RW=True), "unexpected or writable"),
+    ("store", "extra mount", lambda i: i["Mounts"].append({"Destination": "/var/lib/falkordb/data", "RW": True, "Type": "bind", "Source": "/d"}), "unexpected or writable"),
+    ("store", "cap not dropped", _hc(CapDrop=[]), "cap-drop ALL"),
+    ("store", "privileged", _hc(Privileged=True), "privileged"),
+    ("store", "writable root", _hc(ReadonlyRootfs=False), "root filesystem is writable"),
+    ("probe", "cap not dropped", _hc(CapDrop=None), "cap-drop ALL"),
+    ("probe", "writable root", _hc(ReadonlyRootfs=False), "root filesystem is writable"),
+    ("probe", "second network", lambda i: i["NetworkSettings"]["Networks"].update(bridge={}), "scenario network"),
+    ("probe", "user root", lambda i: i["Config"].update(User="0:0"), "not the harness user"),
+    ("probe", "docker socket", lambda i: i["Mounts"][0].update(Source="/var/run/docker.sock"), "Docker socket"),
+    ("probe", "extra mount", lambda i: i["Mounts"].append({"Destination": "/home", "RW": False, "Type": "bind", "Source": "/h"}), "unexpected mount"),
+    ("detector", "no-new-privileges missing", _hc(SecurityOpt=None), "no-new-privileges"),
+    ("detector", "writable root", _hc(ReadonlyRootfs=False), "root filesystem is writable"),
+    ("detector", "user root", lambda i: i["Config"].update(User="0:0"), "not the harness user"),
+    ("detector", "published port", _hc(PortBindings={"80/tcp": [{}]}), "publishes ports"),
+    ("detector", "extra writable mount", lambda i: i["Mounts"].append({"Destination": "/home", "RW": True, "Type": "bind", "Source": "/h"}), "unexpected mount"),
+    ("provision", "cap added", _hc(CapAdd=["SYS_ADMIN"]), "capabilities added"),
+    ("provision", "writable root", _hc(ReadonlyRootfs=False), "root filesystem is writable"),
+    ("provision", "docker socket", lambda i: i["Mounts"][1].update(Source="/var/run/docker.sock"), "Docker socket"),
+    ("provision", "second network", lambda i: i["NetworkSettings"]["Networks"].update(bridge={}), "scenario network"),
+    ("provision", "extra mount", lambda i: i["Mounts"].append({"Destination": "/home", "RW": False, "Type": "bind", "Source": "/h"}), "unexpected mount"),
+]
+
+
+@pytest.mark.parametrize("role", ["detector", "probe", "provision"])
+def test_p_h_needs_a_confinement_record_for_the_harness_own_containers(sc, role):
+    real_from_inspect(sc, "component", lambda i: None)
+    _with(sc, lambda f: f.update(confinement=[r for r in f["confinement"] if r["role"] != role]))
+    assert any(f"0 {role} confinement record(s), expected 1" in p for p in A.pre_h(A.load(sc.dir)))
+
+
+def test_good_inspect_fixtures_pass_p_h_end_to_end(sc):
+    real_from_inspect(sc, "component", lambda i: None)
+    assert A.pre_h(A.load(sc.dir)) == [] and sc.evaluate()["overall"] == "pass"
+
+
+@pytest.mark.parametrize("role,what,edit,needle", INSPECT_DEFECTS, ids=[f"{r}-{w}" for r, w, _e, _n in INSPECT_DEFECTS])
+def test_p_h_names_each_defect_of_a_docker_inspect_through_facts_confinement(sc, role, what, edit, needle):
+    real_from_inspect(sc, role, edit)
+    probs = A.pre_h(A.load(sc.dir))
+    assert any(needle in p for p in probs), (what, probs)
+    assert sc.evaluate()["overall"] == "fail"

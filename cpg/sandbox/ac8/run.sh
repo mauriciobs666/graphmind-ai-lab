@@ -5,8 +5,9 @@
 #       The detector control scenario (§8.1): run separately, before the main run. Starts a detector on a throwaway no-route
 #       network, has a component container connect once, and checks that the verdict function FAILS on that `conn` and on a `conn`
 #       planted before the start marker and after the flush marker (and passes a closed window with none).
-#   run.sh run --manifest <system.yaml> [--repos-root DIR] [--id ID] [--components a,b] --store-standin [--witness-parse
-#       [--lang repoId=lang]...] [--workload CMD] [--summary] [--stub-resolver] [--stub-model]
+#   run.sh run --manifest <system.yaml> [--repos-root DIR] [--id ID] [--components a,b] (--store-standin | --real-store) [--witness-parse
+#       [--lang repoId=lang]... | --real-build] [--real-components] [--component-image TAG] [--fixed-probe] [--drive] [--real]
+#       [--workload CMD] [--summary] [--stub-resolver] [--stub-model]
 #       The main scenario: P-e first (before anything is created), then the network with NO route out, the detector, the broker
 #       (production shape; under `strace` when installed), stand-in component containers, P-a..P-g, the in-run controls and the §7.3
 #       escape probes, then the rows.
@@ -18,6 +19,21 @@
 #       best, never `pass`. P1-40's acceptance is exit 0 with `selfTest == []`.
 #       --workload CMD runs `bash -c CMD` as a HOST process with the host's environment and network, UNCONFINED: outside the detector, the
 #       strace and the scenario network. It is the caller's own command (a test hook / the P1-40 driver), not something measured here.
+#       REAL mode (CO-10, spec3 §8.1 (a)-(d); each flag replaces one stand-in, `--real` is all of them):
+#         --real-store        (a) the store is a REAL FalkorDB container the harness creates on the scenario network (single-homed from birth),
+#                             with REPLICAOF, SLAVEOF, MIGRATE and MODULE renamed away, provisioned from inside the network (module config, the four
+#                             ACL users, one small assembled graph loaded as `build`); replaces --store-standin.
+#         --real-components   (b) `answer` is the product's MCP server and `front` the CLI/front, both from the real component image
+#                             (cpg/sandbox/ac8/component/, `--component-image` or build.sh's tag), kept at --cap-drop ALL, read-only, no-new-privileges and the
+#                             broker's uid; probed IN PLACE by a perl sidecar in their network namespace (the image needs no probe interpreter).
+#         --fixed-probe       (c) a harness probe container with a fixed address (`--ip`); the detector classifies its connections by source IP
+#                             (`probe-sources`), no nonce.
+#         --real-build        (d) the build stage of the refresh (`build_witness.py`: discover_units + ccg.build.build_units over committed fixture
+#                             repositories) runs in the window as the host process the real refresh is, writing the sandbox records; replaces
+#                             --witness-parse. With none of the stand-in flags the run's `selfTest` is [] and it can end `pass`.
+#         --drive             drives the real components in the window: CLI ask (structured and free prose through the broker to the real model),
+#                             resolve, raw, and an MCP session (tools, resolve, ask, raw_query). Implied by --real-components.
+#       The manifest of a real run is `real-system.yaml`; its model is LM Studio on the loopback (no --stub-model).
 #   run.sh verify <scenario dir> [--stub-resolver]       re-evaluate a scenario directory (assertions.py) without running it
 #   run.sh pre-e <manifest> [--stub-resolver]            P-e alone (what `run` does first)
 #
@@ -33,7 +49,8 @@
 #
 # Environment: CCG_AC8_BASE (scenario directories; default ~/.local/state/ccg-ac8: the broker's strict ancestor check refuses /tmp),
 # CCG_AC8_PYTHON (default cpg/.venv/bin/python), CCG_TOOLCHAIN_IMAGE (default: infra/toolchain/build.sh --print-tag),
-# CCG_AC8_NO_STRACE=1 (test hook: behave as if strace were not installed, so row 8.16 is reported unrun), CCG_AC8_HOOK=<stage>:die|sleep
+# CCG_AC8_COMPONENT_IMAGE (real components; default: component/build.sh --print-tag, built if absent by running that script first),
+# CCG_STORE_IMAGE (real store; default falkordb/falkordb:v4.18.11, the repo's pin), CCG_AC8_NO_STRACE=1 (test hook: behave as if strace were not installed, so row 8.16 is reported unrun), CCG_AC8_HOOK=<stage>:die|sleep
 # (test hook, stage `detector`: fail / pause once the scenario detector is up, to test cleanup).
 # Exit: 0 pass, 1 a row/precondition/control failed, 3 incomplete (row 8.16 unrun: strace absent; or a self-test stand-in was used),
 # 64 usage, 70 the harness itself could not establish a precondition it owns (e.g. the network mechanism): escalate, there is no
@@ -55,6 +72,9 @@ AC8_PY="$PY"
 
 ID=""; MANIFEST=""; REPOS_ROOT=""; COMPONENTS="answer,front"; STORE_MODE=""; STORE_IP=""; STORE_PORT=""
 WITNESS=0; LANGS=(); WORKLOAD=""; SUMMARY=0; STUB_RES=0; STUB_MODEL=0; COMP_LIST=(); declare -A TOKS
+REAL_COMP=0; FIXED_PROBE=0; REAL_BUILD=0; DRIVE=0; COMP_IMG=""; SYSTEM_NAME=""; SUBNET=""; PROBE_IP=""
+STORE_IMAGE="${CCG_STORE_IMAGE:-falkordb/falkordb:v4.18.11}"; REAL_STORE_PORT=6390
+[[ "$STORE_IMAGE" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$ ]] || { echo "ac8: CCG_STORE_IMAGE is not an image reference" >&2; exit 64; }
 OWN_CONTAINERS=(); OWN_NETS=(); BROKER_PID=""; STRACE_PID=""; MARK_PID=""; SENTINELS=()
 SCEN=""; NET=""; DET=""; DET_IP=""; IMG=""
 
@@ -84,6 +104,11 @@ cleanup() {
       [ "$(docker network inspect -f '{{index .Labels "ccg.ac8"}}' "$n" 2>/dev/null)" = "$ID" ] && docker network rm "$n" >/dev/null 2>&1 ;; esac
   done
   for c in "${SENTINELS[@]}"; do [ -n "$c" ] && rm -rf -- "$c" 2>/dev/null; done
+  # the scenario's secrets are dead once its containers are gone (fresh per run); they are not kept in the evidence directory
+  if [ -n "$SCEN" ] && [ -d "$SCEN" ]; then
+    rm -rf -- "${SCEN:?}/creds" "${SCEN:?}/build-work/keys" 2>/dev/null
+    rm -f -- "${SCEN:?}/store/admin.pass" "${SCEN:?}/store/redis.conf" 2>/dev/null
+  fi
   local left
   left=$(docker ps -a --filter "label=ccg.ac8=$ID" --format '{{.Names}}' 2>/dev/null; docker network ls --filter "label=ccg.ac8=$ID" --format '{{.Name}}' 2>/dev/null)
   if [ -n "$left" ]; then say "WARNING: resources of scenario $ID still present: $(echo $left)"; else say "cleanup verified: no container or network labelled ccg.ac8=$ID remains"; fi
@@ -96,10 +121,10 @@ toolchain_image() {
 }
 
 # The scenario's network: no route out, and no address on the bridge (P-a's mechanism candidate 1, spec3 §8.1).
-net_up() { # <name>
-  local net=$1 bridge
+net_up() { # <name> [subnet]: with a subnet (the fixed-probe run) the network is created with it; the isolation checks are the same
+  local net=$1 sub=${2:-} bridge
   OWN_NETS+=("$net")
-  docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated --label "ccg.ac8=$ID" "$net" >/dev/null \
+  docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated ${sub:+--subnet "$sub"} --label "ccg.ac8=$ID" "$net" >/dev/null \
     || die "cannot create the network $net (isolated-gateway internal network)"
   [ "$(docker network inspect "$net" --format '{{.Internal}} {{.EnableIPv6}}')" = "true false" ] || die "network $net is not internal / has IPv6"
   bridge="br-$(docker network inspect "$net" --format '{{.Id}}' | cut -c1-12)"
@@ -228,9 +253,17 @@ probe_components() { # <phase>; the host snapshot is read from facts.py
   for comp in "${COMP_LIST[@]}"; do
     cip=$(container_ip "$(nm "$comp")" "$NET")
     t0=$(now_ts)
+    if [ "$comp" = probe ]; then   # (c) filed by source address: the label for this phase goes in before the probe connects (atomic replace)
+      printf '%s %s/%s\n' "$PROBE_IP" "$comp" "$phase" > "$SCEN/audit/detector/probe-sources.new" && mv -f "$SCEN/audit/detector/probe-sources.new" "$SCEN/audit/detector/probe-sources"
+    fi
     printf 'v4=%s\nv6=%s\ntcp=%s\nudp=%s\npos=%s\ndet=%s\ntokens=%s\ndetname=%s\ndetip=%s\n' "$v4" "$v6" "$tcp" "$udp" "$pos" "$det" \
-      "${TOKS["$comp/$phase"]}" "$DET" "$DET_IP" \
-      | docker exec -i "$(nm "$comp")" /usr/bin/perl /ac8/netprobe.pl broker=/run/ccg-broker/broker.sock ifaces=eth0 > "$SCEN/probes/$phase-$comp.txt" 2>&1
+      "${TOKS["$comp/$phase"]:-}" "$DET" "$DET_IP" > "$SCEN/probes/$phase-$comp.in"
+    if [ "$REAL_COMP" = 1 ] && [ "$comp" != probe ]; then
+      sidecar_probe "$comp" "$phase" "$SCEN/probes/$phase-$comp.in" "$SCEN/probes/$phase-$comp.txt"
+    else
+      docker exec -i "$(nm "$comp")" /usr/bin/perl /ac8/netprobe.pl broker=/run/ccg-broker/broker.sock ifaces=eth0 < "$SCEN/probes/$phase-$comp.in" > "$SCEN/probes/$phase-$comp.txt" 2>&1
+    fi
+    rm -f "$SCEN/probes/$phase-$comp.in"
     t1=$(now_ts)
     "$PY" -I "$HERE/facts.py" push "$SCEN/facts.json" probes "$("$PY" -I -c '
 import json,sys
@@ -241,17 +274,156 @@ print(json.dumps({"phase":sys.argv[1],"component":sys.argv[2],"file":"probes/%s-
   done
 }
 
+# ------------------------------------------------------------------ real mode (CO-10): store, components, probes, drive
+real_image() { # sets COMP_IMG (the real component image), building it by its own script when absent; the one network use of the run, before anything exists
+  COMP_IMG="${CCG_AC8_COMPONENT_IMAGE:-$("$HERE/component/build.sh" 2>/dev/null)}"
+  [ -n "$COMP_IMG" ] && docker image inspect "$COMP_IMG" >/dev/null 2>&1 || die "the component image '$COMP_IMG' is not built (cpg/sandbox/ac8/component/build.sh)" 69
+  docker image inspect "$STORE_IMAGE" >/dev/null 2>&1 || die "the store image '$STORE_IMAGE' is not present (the harness never pulls)" 69
+}
+
+pick_subnet() { # a /24 no existing Docker network uses; sets SUBNET and PROBE_IP (the fixed address of the harness probe container)
+  local i b used
+  used=$(docker network ls -q | xargs -r docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null)
+  for i in $(seq 1 40); do
+    b="10.$((RANDOM % 200 + 20)).$((RANDOM % 250 + 1))"
+    case " $used " in *" $b."*) continue ;; esac
+    SUBNET="$b.0/24"; PROBE_IP="$b.250"; return 0
+  done
+  die "no free /24 for the fixed probe address" 70
+}
+
+confine_record() { # <container> <role>: what `docker inspect` says it got, into facts.json (judged by assertions.py P-h)
+  docker inspect "$1" | "$PY" -I "$HERE/facts.py" confine "$FACTS" "$2" "$UIDGID" "$NET" || die "cannot record the confinement of $1"
+}
+
+# (a) the real store: a FalkorDB container on the scenario network from its creation (single-homed, no published port), REPLICAOF/SLAVEOF/MIGRATE/MODULE renamed
+# away, then provisioned FROM INSIDE the network (the host cannot reach it: the bridge has no address). Needs the rows file made by component/make_rows.py.
+real_store_up() {
+  local sd="$SCEN/store" pass rc
+  mkdir -p "$sd" "$SCEN/creds"; chmod 700 "$sd" "$SCEN/creds"
+  pass=$(rand_hex)
+  ( umask 077
+    printf '%s\n' "$pass" > "$sd/admin.pass"
+    cat > "$sd/redis.conf" <<EOT
+requirepass $pass
+port $REAL_STORE_PORT
+maxmemory 1gb
+maxmemory-policy noeviction
+save ""
+appendonly no
+rename-command REPLICAOF ""
+rename-command SLAVEOF ""
+rename-command MIGRATE ""
+rename-command MODULE ""
+EOT
+  )
+  "$PY" -I "$HERE/component/make_rows.py" "$sd/rows.json" >&2 || die "cannot make the store's graph rows"
+  OWN_CONTAINERS+=("$(nm store)")
+  # the host uid and no capability: the image's data directory is a tmpfs of that uid (no persistence, as ccg-falkordb), nothing else is writable
+  docker run -d --name "$(nm store)" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID" --cap-drop ALL --security-opt no-new-privileges --pull=never \
+    --read-only --tmpfs "/tmp:rw,noexec,nosuid,size=64m,uid=$(id -u),gid=$(id -g)" \
+    --memory 1536m --memory-swap 1536m --pids-limit 256 -e BROWSER=0 -e FALKORDB_DATA_PATH=/data \
+    --tmpfs "/data:rw,noexec,nosuid,size=64m,uid=$(id -u),gid=$(id -g)" -e REDIS_ARGS=/etc/ccg/redis.conf -v "$sd/redis.conf:/etc/ccg/redis.conf:ro" \
+    "$STORE_IMAGE" >/dev/null || die "cannot start the real store"
+  STORE_IP=$(container_ip "$(nm store)" "$NET"); STORE_PORT=$REAL_STORE_PORT
+  OWN_CONTAINERS+=("$(nm provision)")
+  docker create --name "$(nm provision)" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID" --cap-drop ALL --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+    --security-opt no-new-privileges --pids-limit 64 --memory 256m -e HOME=/tmp -e CCG_CREDENTIALS_DIR=/ccg-creds \
+    -v "$SCEN/creds:/ccg-creds:rw" -v "$sd/admin.pass:/ac8/store/admin.pass:ro" -v "$sd/rows.json:/ac8/rows.json:ro" \
+    -v "$HERE/component/provision.py:/ac8/provision.py:ro" "$COMP_IMG" python /ac8/provision.py --host "$STORE_IP" --port "$STORE_PORT" \
+    --system "$SYSTEM_NAME" --admin-pass-file /ac8/store/admin.pass >/dev/null || die "cannot create the provision container"
+  confine_record "$(nm provision)" provision
+  docker start -a "$(nm provision)" > "$SCEN/probes/provision.txt" 2>&1; rc=$?
+  docker rm "$(nm provision)" >/dev/null 2>&1
+  say "store provision (exit $rc): $(tail -1 "$SCEN/probes/provision.txt")"
+  [ "$rc" = 0 ] || { cat "$SCEN/probes/provision.txt" >&2; die "the real store could not be provisioned"; }
+  "$PY" -I "$HERE/facts.py" set "$FACTS" store "$("$PY" -I -c 'import json,sys; print(json.dumps({"kind": "real", "image": sys.argv[1], "provision": "probes/provision.txt"}))' "$STORE_IMAGE")"
+  confine_record "$(nm store)" store
+}
+
+# (b) a real component: the product's own entry point, with the store, credentials (read-only), broker socket and proxy variables of its scenario
+real_component_up() { # <comp>
+  local comp=$1 cmd=() ia=()
+  case "$comp" in
+    answer) cmd=(python -m clients.mcp.server); ia=(-i) ;;                         # the MCP server of P1-25, stdio, stdin held open
+    front)  cmd=(python -c "import time; time.sleep(100000)") ;;                    # the CLI/front of P1-26 runs in it, driven by `docker exec`
+    *) die "--real-components supports the components answer and front, not '$comp'" 64 ;;
+  esac
+  OWN_CONTAINERS+=("$(nm "$comp")")
+  docker run -d "${ia[@]}" --name "$(nm "$comp")" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID" --cap-drop ALL \
+    --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --pids-limit 128 --memory 512m \
+    -v "$SCEN/broker:/run/ccg-broker:ro" -v "$SCEN/creds:/ccg-creds:ro" -v "$HERE/netprobe.pl:/ac8/netprobe.pl:ro" -v "$HERE/component/drive_mcp.py:/ac8/drive_mcp.py:ro" \
+    -e HOME=/tmp -e CCG_BROKER_SOCKET=/run/ccg-broker/broker.sock -e CCG_CREDENTIALS_DIR=/ccg-creds -e "CCG_SYSTEM=$SYSTEM_NAME" \
+    -e "CCG_FALKORDB_HOST=$STORE_IP" -e "CCG_FALKORDB_PORT=$STORE_PORT" \
+    -e "HTTP_PROXY=http://$DET_IP:3128" -e "HTTPS_PROXY=http://$DET_IP:3128" -e "ALL_PROXY=http://$DET_IP:3128" \
+    "$COMP_IMG" "${cmd[@]}" >/dev/null || die "cannot start the real component $comp"
+}
+
+# (c) the harness probe container with a fixed address: the detector files its connections by SOURCE IP (probe-sources), no nonce
+fixed_probe_up() {
+  OWN_CONTAINERS+=("$(nm probe)")
+  docker run -d --name "$(nm probe)" --label "ccg.ac8=$ID" --network "$NET" --ip "$PROBE_IP" --user "$UIDGID" --cap-drop ALL \
+    --security-opt no-new-privileges --read-only --pids-limit 128 --memory 256m \
+    -v "$SCEN/broker:/run/ccg-broker:ro" -v "$HERE/netprobe.pl:/ac8/netprobe.pl:ro" -e CCG_BROKER_SOCKET=/run/ccg-broker/broker.sock \
+    --entrypoint /usr/bin/perl "$IMG" -e 'sleep 100000' >/dev/null || die "cannot start the fixed-address probe container"
+  [ "$(container_ip "$(nm probe)" "$NET")" = "$PROBE_IP" ] || die "the probe container did not get its fixed address $PROBE_IP"
+  confine_record "$(nm probe)" probe
+}
+
+# (b) the probe of a real component, IN PLACE: a perl container in the component's own network namespace (same address, same routes, same resolver), with the
+# component's broker mount and uid; the component image needs no probe interpreter. Its confinement is recorded like the component's.
+sidecar_probe() { # <comp> <phase> <stdin file> <out file>
+  local comp=$1 phase=$2 sc; sc="$(nm "$comp")-pr-$phase"
+  OWN_CONTAINERS+=("$sc")
+  docker run -i --name "$sc" --label "ccg.ac8=$ID" --network "container:$(nm "$comp")" --user "$UIDGID" --cap-drop ALL --read-only \
+    --security-opt no-new-privileges --pids-limit 64 --memory 128m -v "$SCEN/broker:/run/ccg-broker:ro" -v "$HERE/netprobe.pl:/ac8/netprobe.pl:ro" \
+    --entrypoint /usr/bin/perl "$IMG" /ac8/netprobe.pl broker=/run/ccg-broker/broker.sock ifaces=eth0 < "$3" > "$4" 2>&1
+  confine_record "$sc" probe-sidecar
+  docker rm "$sc" >/dev/null 2>&1
+}
+
+# the real components, driven inside the window: the CLI (structured, resolve, raw, free prose through the broker to the real model) and an MCP session
+drive_real() {
+  local d="$SCEN/drive" q="which parts of the system depend on the health endpoint?" fr rc
+  fr="$(nm front)"; mkdir -p "$d"
+  drive_step() { # <name> <container> <cmd...>
+    local name=$1 c=$2; shift 2
+    local t_a t_b; t_a=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+    timeout -s KILL 400 docker exec -i "$c" "$@" > "$d/$name.txt" 2>&1 < /dev/null; rc=$?
+    t_b=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+    "$PY" -I "$HERE/facts.py" push "$FACTS" drive "{\"name\":\"$name\",\"container\":\"$c\",\"exit\":$rc,\"file\":\"drive/$name.txt\",\"start\":\"$t_a\",\"end\":\"$t_b\"}"
+    say "drive $name: exit $rc: $(head -c 150 "$d/$name.txt" | tr '\n' ' ')"
+  }
+  drive_step cli-ask-structured "$fr" python -m clients.cli.main ask --request '{"useCase":"impact","anchor":{"kind":"contract","key":"GET /x","contractKind":"http"}}' --format json
+  drive_step cli-resolve "$fr" python -m clients.cli.main resolve --anchor '{"kind":"contract","key":"GET /x","contractKind":"http"}'
+  drive_step cli-raw "$fr" python -m clients.cli.main raw --cypher 'MATCH (n:Unit) RETURN count(n)'
+  drive_step cli-ask-prose "$fr" python -m clients.cli.main ask --question "$q" --format text
+  drive_step mcp-session "$(nm answer)" python /ac8/drive_mcp.py "$q"
+}
+
 # ------------------------------------------------------------------ the main run
 main_run() {
   local t0 t1 comp STRACE=""
   [ -f "$MANIFEST" ] || die "--manifest is required and must exist" 64
   [ -x "$PY" ] || die "no Python at $PY (cpg/.venv)" 69
-  [ "$STORE_MODE" = standin ] || die "give --store-standin (the harness-created store stand-in; attaching a caller's container is not supported)" 64
+  case "$STORE_MODE" in standin|real) ;; *) die "give --store-standin (the harness-created store stand-in) or --real-store; attaching a caller's container is not supported" 64 ;; esac
+  [ "$WITNESS" = 1 ] && [ "$REAL_BUILD" = 1 ] && die "--witness-parse and --real-build are alternatives" 64
+  [ "$STUB_MODEL" = 1 ] && [ "$REAL_COMP" = 1 ] && say "NOTE: --stub-model with real components: the model is the harness's stub (selfTest records it)"
   # P-e first, before anything is created (spec3 §8.1 "before the run"): a manifest naming a real host, or a resolver that answers a
   # scenario name, refuses the run here. (Re-checked after the run over the scenario's copy of the manifest.)
   local pe=(pre-e "$MANIFEST"); [ "$STUB_RES" = 1 ] && pe+=(--stub-resolver)
   CCG_FORBID_REAL_CREDENTIALS=1 "$PY" -I "$HERE/assertions.py" "${pe[@]}" >&2 || { say "P-e failed before the run: no network or container was created"; return 1; }
   toolchain_image
+  if [ "$REAL_COMP" = 1 ] || [ "$STORE_MODE" = real ]; then
+    real_image
+    SYSTEM_NAME=$("$PY" -I -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["system"])' "$MANIFEST") || die "cannot read the manifest's system" 64
+    if [ "$REAL_COMP" = 1 ]; then   # the front reads its repositories from the image's own default manifest: the scenario's system must be that one
+      local img_sys; img_sys=$(docker run --rm --network none --user "$UIDGID" --read-only -e HOME=/tmp "$COMP_IMG" python -c 'from clients import common; print(common.resolve_system())' 2>/dev/null)
+      [ "$img_sys" = "$SYSTEM_NAME" ] || die "the manifest's system '$SYSTEM_NAME' is not the component image's default system '$img_sys' (the front would open no model run)" 64
+      [ "$COMPONENTS" = "answer,front" ] || die "--real-components runs exactly the components answer,front" 64
+    fi
+  fi
+  [ "$FIXED_PROBE" = 1 ] && { pick_subnet; COMP_LIST+=(probe); }
   mkdir -p "$SCEN/audit/detector" "$SCEN/probes" "$SCEN/trace" "$SCEN/broker"; chmod 700 "$SCEN" "$SCEN/audit" "$SCEN/broker"
   cp "$MANIFEST" "$SCEN/manifest.yaml"
   echo '{}' > "$SCEN/facts.json"
@@ -259,11 +431,13 @@ main_run() {
   t0=$(date +%s)
   "$PY" -I "$HERE/facts.py" set "$FACTS" scenarioId "\"$ID\""
   # components are named by their short name in probe entries; the facts list the same names
-  "$PY" -I "$HERE/facts.py" set "$FACTS" components "$("$PY" -I -c 'import json,sys; print(json.dumps(sys.argv[1].split(",")))' "$COMPONENTS")"
+  "$PY" -I "$HERE/facts.py" set "$FACTS" components "$("$PY" -I -c 'import json,sys; print(json.dumps(sys.argv[1].split(",") + (["probe"] if sys.argv[2] == "1" else [])))' "$COMPONENTS" "$FIXED_PROBE")"
+  "$PY" -I "$HERE/facts.py" set "$FACTS" network "\"$NET\""
+  "$PY" -I "$HERE/facts.py" set "$FACTS" real "{\"store\":$([ "$STORE_MODE" = real ] && echo true || echo false),\"components\":$([ "$REAL_COMP" = 1 ] && echo true || echo false),\"fixedProbe\":$([ "$FIXED_PROBE" = 1 ] && echo true || echo false),\"build\":$([ "$REAL_BUILD" = 1 ] && echo true || echo false),\"model\":\"$([ "$STUB_MODEL" = 1 ] && echo stub || echo lmstudio)\"}"
   "$PY" -I "$HERE/facts.py" set "$FACTS" summaryEnabled "$([ "$SUMMARY" = 1 ] && echo true || echo false)"
   # self-test stand-ins used by this run: any of them caps the verdict at `incomplete` (assertions.py)
   local st=() x
-  [ "$STUB_RES" = 1 ] && st+=(stub-resolver); [ "$STUB_MODEL" = 1 ] && st+=(stub-model); st+=(store-standin); [ "$WITNESS" = 1 ] && st+=(witness-parse)
+  [ "$STUB_RES" = 1 ] && st+=(stub-resolver); [ "$STUB_MODEL" = 1 ] && st+=(stub-model); [ "$STORE_MODE" = standin ] && st+=(store-standin); [ "$WITNESS" = 1 ] && st+=(witness-parse)
   "$PY" -I "$HERE/facts.py" set "$FACTS" selfTest "$("$PY" -I -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${st[@]}")"
 
   # 1. the detector control scenario, separately and first
@@ -272,26 +446,32 @@ main_run() {
 
   # 2. the scenario network, the detector, the store
   say "== scenario network and detector"
-  net_up "$NET"
+  net_up "$NET" "$SUBNET"
   # one single-use nonce per (component, phase, detector target): the detector files a connection presenting one as a probe record
   # labelled <component>/<phase>; anything else it sees is a `conn`. (Nonces travel on the probe's stdin only.)
   local tokens="" ph n3 tl
   for comp in "${COMP_LIST[@]}"; do
+    [ "$comp" = probe ] && continue          # the fixed-address probe carries no nonce: the detector files it by source address (probe-sources)
     for ph in start end; do
       tl=""; for _ in 1 2 3; do n3=$(rand_hex); tl="${tl:+$tl,}$n3"; tokens="${tokens:+$tokens$'\n'}$n3 $comp/$ph"; done
       TOKS["$comp/$ph"]=$tl
     done
   done
   detector_up "$NET" "$DET" "$SCEN/audit/detector" "$tokens"
+  confine_record "$DET" detector
   DET_IP=$(container_ip "$DET" "$NET")
   case "${CCG_AC8_HOOK:-}" in detector:die) die "test hook: dying with the detector up" ;; detector:sleep) sleep 60 & wait $! ;; esac
-  OWN_CONTAINERS+=("$(nm store)")
-  docker run -d --name "$(nm store)" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID" --cap-drop ALL --read-only \
-    --security-opt no-new-privileges --pids-limit 64 --memory 128m \
-    --entrypoint /usr/bin/perl "$IMG" -MIO::Socket::INET -e '
-      my $l = IO::Socket::INET->new(Listen => 16, LocalPort => 6379, Proto => "tcp", ReuseAddr => 1) or die; $|=1;
-      while (my $c = $l->accept) { close $c }' >/dev/null || die "cannot start the store stand-in"
-  STORE_IP=$(container_ip "$(nm store)" "$NET"); STORE_PORT=6379
+  if [ "$STORE_MODE" = real ]; then
+    real_store_up
+  else
+    OWN_CONTAINERS+=("$(nm store)")
+    docker run -d --name "$(nm store)" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID" --cap-drop ALL --read-only \
+      --security-opt no-new-privileges --pids-limit 64 --memory 128m \
+      --entrypoint /usr/bin/perl "$IMG" -MIO::Socket::INET -e '
+        my $l = IO::Socket::INET->new(Listen => 16, LocalPort => 6379, Proto => "tcp", ReuseAddr => 1) or die; $|=1;
+        while (my $c = $l->accept) { close $c }' >/dev/null || die "cannot start the store stand-in"
+    STORE_IP=$(container_ip "$(nm store)" "$NET"); STORE_PORT=6379
+  fi
   sleep 0.5
 
   # 3. the broker, production shape, under strace when installed (row 8.16)
@@ -318,6 +498,8 @@ main_run() {
   # 4. the component stand-ins: broker directory read-only, proxy variables naming the detector
   say "== component containers"
   for comp in "${COMP_LIST[@]}"; do
+    if [ "$REAL_COMP" = 1 ] && [ "$comp" != probe ]; then real_component_up "$comp"; continue; fi
+    if [ "$comp" = probe ]; then fixed_probe_up; continue; fi
     OWN_CONTAINERS+=("$(nm "$comp")")
     docker run -d --name "$(nm "$comp")" --label "ccg.ac8=$ID" --network "$NET" --user "$UIDGID" --cap-drop ALL \
       --security-opt no-new-privileges --read-only --pids-limit 128 --memory 256m \
@@ -325,6 +507,7 @@ main_run() {
       -e CCG_BROKER_SOCKET=/run/ccg-broker/broker.sock -e "HTTP_PROXY=http://$DET_IP:3128" -e "HTTPS_PROXY=http://$DET_IP:3128" \
       -e "ALL_PROXY=http://$DET_IP:3128" --entrypoint /usr/bin/perl "$IMG" -e 'sleep 100000' >/dev/null || die "cannot start component $comp"
   done
+  if [ "$REAL_COMP" = 1 ]; then for comp in "${COMP_LIST[@]}"; do [ "$comp" = probe ] || confine_record "$(nm "$comp")" component; done; fi
   sleep 0.5
   say "== P-a, P-b, P-c (start)"
   probe_components start
@@ -343,6 +526,16 @@ main_run() {
   if [ "$WITNESS" = 1 ]; then cargs+=(--witness-parse --repos-root "${REPOS_ROOT:-$(dirname "$MANIFEST")}"); for l in "${LANGS[@]}"; do cargs+=(--lang "$l"); done; fi
   env CCG_FORBID_REAL_CREDENTIALS=1 CCG_AUDIT_DIR="$SCEN/audit" "$PY" -I "$HERE/controls.py" "${cargs[@]}" || crc=$?
   [ "$crc" = 0 ] || say "controls reported problems (exit $crc): the report will show which control is missing"
+  if [ "$REAL_BUILD" = 1 ]; then
+    say "== build stage of the refresh (real units, real sandbox)"
+    env CCG_FORBID_REAL_CREDENTIALS=1 CCG_AUDIT_DIR="$SCEN/audit" "$PY" -I "$HERE/build_witness.py" --manifest "$SCEN/manifest.yaml" --repos-src "$HERE/real-repos" \
+      --work "$SCEN/build-work" > "$SCEN/probes/build-witness.txt" 2>&1 || say "the build witness reported failed units (exit $?): $(tail -1 "$SCEN/probes/build-witness.txt")"
+    say "build witness: $(tail -1 "$SCEN/probes/build-witness.txt")"
+  fi
+  if [ "$DRIVE" = 1 ] || [ "$REAL_COMP" = 1 ]; then
+    say "== real components driven"
+    drive_real
+  fi
   if [ -n "$WORKLOAD" ]; then
     say "== workload: $WORKLOAD"
     env CCG_AUDIT_DIR="$SCEN/audit" CCG_BROKER_SOCKET="$sock" CCG_AC8_SCENARIO="$SCEN" CCG_AC8_NETWORK="$NET" bash -c "$WORKLOAD" || say "the workload exited non-zero ($?)"
@@ -388,7 +581,14 @@ while (($#)); do
     --manifest) MANIFEST=$2; shift 2 ;;
     --repos-root) REPOS_ROOT=$2; shift 2 ;;
     --components) COMPONENTS=$2; shift 2 ;;
-    --store-standin) STORE_MODE=standin; shift ;;
+    --store-standin) [ -z "$STORE_MODE" ] || die "--store-standin and --real-store are alternatives" 64; STORE_MODE=standin; shift ;;
+    --real-store) [ -z "$STORE_MODE" ] || die "--store-standin and --real-store are alternatives" 64; STORE_MODE=real; shift ;;
+    --real-components) REAL_COMP=1; shift ;;
+    --component-image) CCG_AC8_COMPONENT_IMAGE=$2; export CCG_AC8_COMPONENT_IMAGE; shift 2 ;;
+    --fixed-probe) FIXED_PROBE=1; shift ;;
+    --real-build) REAL_BUILD=1; shift ;;
+    --drive) DRIVE=1; shift ;;
+    --real) [ -z "$STORE_MODE" ] || die "--real replaces --store-standin" 64; STORE_MODE=real; REAL_COMP=1; FIXED_PROBE=1; REAL_BUILD=1; DRIVE=1; shift ;;
     --witness-parse) WITNESS=1; shift ;;
     --lang) LANGS+=("$2"); shift 2 ;;
     --workload) WORKLOAD=$2; shift 2 ;;
@@ -399,6 +599,7 @@ while (($#)); do
     *) die "unknown option $1" 64 ;;
   esac
 done
+[ -z "$MANIFEST" ] && [ "$REAL_COMP" = 1 ] && MANIFEST="$HERE/real-system.yaml"
 [ -n "$ID" ] || ID="$(date +%s)$$"
 [[ $ID =~ ^[a-z0-9]{1,24}$ ]] || die "--id must match ^[a-z0-9]{1,24}$" 64
 [[ $COMPONENTS =~ ^[a-z0-9]+(,[a-z0-9]+)*$ ]] || die "--components must match ^[a-z0-9]+(,[a-z0-9]+)*$" 64

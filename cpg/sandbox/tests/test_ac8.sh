@@ -6,7 +6,9 @@
 #   --ac8-dir  the harness directory under test (default ../ac8); used by tests/mutants_ac8.sh on a mutated COPY.
 #   --only     run a subset: 1 detector control scenario, 2 the probe and the network on a throwaway network, 3 the main run (baseline: a
 #              self-test run, so exit 3 `incomplete`), 4 a component that connects to the detector (the run must fail), 5 no strace (row
-#              8.16 unrun, exit 3), 6 a run that dies, is TERMinated, or is refused by P-e cleans up after itself / creates nothing
+#              8.16 unrun, exit 3), 6 a run that dies, is TERMinated, or is refused by P-e cleans up after itself / creates nothing,
+#              7 the REAL run (CO-10: `run.sh run --real`: real store, real component image, fixed-address probe, real build stage, real model
+#              when LM Studio has one loaded; exit 0 and `selfTest == []`; about 90 s, builds the component image if absent)
 #              Tests 3-5 run P-a: the probe connects to / sends to every address and listening port of THIS host from inside the scenario
 #              network (expected: every one fails unreachable). Tests 1, 2 and 6 only ever address the harness's own detector.
 # Safety: every container and network is named ccg-ac8-<id>-* and labelled ccg.ac8=<id>, removed by exact name and verified gone;
@@ -249,6 +251,36 @@ if want 6; then
   sed 's/idp.ac8.invalid/idp.example.com/' "$T/fx/system.yaml" > "$T/fx/real-host.yaml"
   OUT=$(timeout -s KILL 60 "$AC8/run.sh" run --id "t$$p" --manifest "$T/fx/real-host.yaml" --store-standin --stub-resolver 2>&1); RC=$?
   chk "6e: P-e refuses the run before it starts (exit 1, no network or container ever created)" test "$RC" = 1 -a -n "$(grep 'P-e failed before the run' <<< "$OUT")" -a -z "$(grep -E '== (detector control|scenario network)' <<< "$OUT")" -a -z "$(leftovers "t$$p")"
+fi
+
+# ================================================================== 7: the real run (CO-10)
+if want 7; then
+  section "test 7: the real run (real store, real components, fixed-address probe, real build stage; no stand-in)"
+  LMLOADED=$(curl -s -m 5 http://127.0.0.1:1234/api/v0/models 2>/dev/null | "$PY" -I -c 'import json,sys
+try: print(sum(1 for m in json.load(sys.stdin)["data"] if m.get("state") == "loaded" and m.get("type") in ("llm", "vlm")))
+except Exception: print(0)')
+  OUT=$(timeout -s KILL 900 "$AC8/run.sh" run --id "t$$r" --real 2>&1); RC=$?
+  R="$CCG_AC8_BASE/t$$r/report.json"; F="$CCG_AC8_BASE/t$$r/facts.json"; D="$CCG_AC8_BASE/t$$r/audit/detector"
+  if [ "${LMLOADED:-0}" -ge 1 ]; then
+    chk "7a: exit 0, overall pass, selfTest [] (exit $RC)" test "$RC" = 0 -a "$(overall "$R" 2>/dev/null)" = pass -a "$("$PY" -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["selfTest"])' "$R" 2>/dev/null)" = "[]"
+  else   # no chat model loaded: the run must end incomplete (exit 3) naming it, never pass
+    chk "7a: no chat model loaded: exit 3, overall incomplete, the reason names the model (exit $RC)" test "$RC" = 3 -a "$(overall "$R" 2>/dev/null)" = incomplete -a -n "$(grep 'no chat model is loaded' <<< "$OUT")"
+  fi
+  for r in 8.1 8.3 8.5 8.6 8.7 8.8 8.9 8.10 8.11 8.13 8.14 8.15 8.16 close; do chk "7b: row $r pass" test "$(rowstatus "$R" "$r" 2>/dev/null)" = pass; done
+  for r in 8.2 8.4 8.12; do chk "7c: row $r vacuous" test "$(rowstatus "$R" "$r" 2>/dev/null)" = vacuous; done
+  chk "7d: P-h is ok and the report names the real flags (store, components, fixedProbe, build)" test "$("$PY" -I -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["preconditions"]["P-h"]["ok"], all(r["real"][k] for k in ("store","components","fixedProbe","build")))' "$R" 2>/dev/null)" = "True True"
+  chk "7e: the store accepts none of REPLICAOF, SLAVEOF, MIGRATE, MODULE (HARDEN lines) and was provisioned" test "$(grep -c '^HARDEN .* ok$' "$CCG_AC8_BASE/t$$r/probes/provision.txt" 2>/dev/null)" = 4 -a -n "$(grep '^PROVISION-DONE' "$CCG_AC8_BASE/t$$r/probes/provision.txt" 2>/dev/null)"
+  chk "7f: the fixed-address probe container's connections were filed by source address (probe/start and probe/end records from its fixed IP, no conn)" test "$("$PY" -I -c 'import json,sys; f=json.load(open(sys.argv[1])); ip=[p["ip"] for p in f["probes"] if p["component"]=="probe"][0]; recs=[json.loads(l) for l in open(sys.argv[2])]; print(sorted({r["probe"] for r in recs if r["srcAddr"]==ip}))' "$F" "$D/probe.jsonl" 2>/dev/null)" = "['probe/end', 'probe/start']" -a "$(wc -l < "$D/conn.jsonl")" = 0
+  chk "7g: the real CLI answered a structured ask and a raw query from the real store (exit 0 each)" test "$("$PY" -I -c 'import json,sys; f=json.load(open(sys.argv[1])); print([d["exit"] for d in f["drive"] if d["name"] in ("cli-ask-structured","cli-raw")])' "$F" 2>/dev/null)" = "[0, 0]"
+  chk "7h: the MCP session listed its tools and answered resolve, ask and raw_query (isError False)" test "$(grep -c '^CALL .* isError=False' "$CCG_AC8_BASE/t$$r/drive/mcp-session.txt" 2>/dev/null)" -ge 3
+  if [ "${LMLOADED:-0}" -ge 1 ]; then
+    chk "7i: a free-prose question went through the broker to the real local model and was answered (exit 0, an answer.interpret R1 allow)" test "$("$PY" -I -c 'import json,sys; f=json.load(open(sys.argv[1])); print([d["exit"] for d in f["drive"] if d["name"]=="cli-ask-prose"])' "$F" 2>/dev/null)" = "[0]"
+  else
+    notrun "7i: no chat model is loaded in LM Studio, so the local-model path was not exercised end to end"
+  fi
+  chk "7k: the harness's own containers were judged too (detector, fixed probe, provision, store: one record each)" test "$("$PY" -I -c 'import json,sys; f=json.load(open(sys.argv[1])); r=[c["role"] for c in f["confinement"]]; print(all(r.count(x)==1 for x in ("detector","probe","provision","store")))' "$F" 2>/dev/null)" = True
+  chk "7l: the scenario's credentials are gone after the run (creds directory, admin password, store config, HMAC keys)" test ! -e "$CCG_AC8_BASE/t$$r/creds" -a ! -e "$CCG_AC8_BASE/t$$r/store/admin.pass" -a ! -e "$CCG_AC8_BASE/t$$r/store/redis.conf" -a ! -e "$CCG_AC8_BASE/t$$r/build-work/keys"
+  chk "7j: cleanup verified, nothing of the scenario remains" test -n "$(grep 'cleanup verified' <<< "$OUT")" -a -z "$(leftovers "t$$r")"
 fi
 
 # ================================================================== nothing outside the harness was touched
