@@ -13,9 +13,7 @@
 > Status: 🔵 proposed · 🟡 in-progress · ⚪ deferred
 > Last reviewed: 2026-12-16.
 
-**Where the component is:** M1…M8 delivered, M8 (kaizen agent/learning-note ontology) closed
-2026-08-22. Each milestone's scope, items and gate trail is one entry in
-[`HISTORY.md`](./HISTORY.md).
+**Where the component is:** what is delivered is the entries of [`HISTORY.md`](./HISTORY.md); what is open is below.
 
 ## Open
 
