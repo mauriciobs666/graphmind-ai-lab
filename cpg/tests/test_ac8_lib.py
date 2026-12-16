@@ -111,8 +111,29 @@ def test_a_signal_cleans_up_once_and_exits_nonzero_without_resuming(tmp_path, si
 
 
 def test_a_second_signal_during_the_cleanup_does_not_cut_it_short_or_run_it_twice(tmp_path):
-    got_rc, log = run_and_signal(tmp_path, signal.SIGTERM, extra=[signal.SIGTERM, signal.SIGINT])
-    assert got_rc == 143 and log == ["cleanup", "cleanup-done"]
+    # The cleanup waits for `release`, so the extra signals arrive during it by construction, not by timing: sent on a timer, a bash not
+    # yet scheduled held TERM and INT pending together and ran the INT trap first (exit 130, not 143).
+    script, log = trap_script(tmp_path, "sleep 30 & wait $!")
+    release = tmp_path / "release"
+    text = script.read_text()
+    held = text.replace("sleep 0.3;", f'while [ ! -e "{release}" ]; do sleep 0.02; done;')
+    assert held != text
+    script.write_text(held)
+    p = subprocess.Popen(["/bin/bash", str(script)], env={"PATH": "/usr/bin:/bin"})
+    _wait_until((tmp_path / "ready").exists)
+    p.send_signal(signal.SIGTERM)
+    _wait_until(lambda: log.exists() and "cleanup" in log.read_text().split())
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        p.send_signal(sig)
+    release.touch()
+    assert p.wait(timeout=20) == 143 and log.read_text().split() == ["cleanup", "cleanup-done"]
+
+
+def _wait_until(cond, timeout=20):
+    end = time.monotonic() + timeout
+    while not cond():
+        assert time.monotonic() < end, "the script never got there"
+        time.sleep(0.02)
 
 
 def test_a_normal_exit_runs_the_cleanup_exactly_once_and_keeps_its_exit_code(tmp_path):

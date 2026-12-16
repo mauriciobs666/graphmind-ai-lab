@@ -978,7 +978,7 @@ V1, V2 = "ccg-p1-flow-python-v1", "ccg-p1-flow-python-v2"
 
 def _prereg_without_v2(tmp_path):
     """A temp copy of the committed record file with any -v2 lines dropped (what the file held before the -v2 append); never the real file."""
-    keep = [l for l in REAL_PREREG.read_text(encoding="utf-8").splitlines() if l.strip() and not json.loads(l)["id"].startswith(V2)]
+    keep = [l for l in REAL_PREREG.read_text(encoding="utf-8").splitlines() if l.strip() and not json.loads(l).get("id", "").startswith(V2)]
     out = tmp_path / "prereg-no-v2.jsonl"
     out.write_text("\n".join(keep) + "\n", encoding="utf-8")
     return out
@@ -989,7 +989,7 @@ def test_the_live_tool_record_id_is_v2():
 
 
 def test_the_committed_v1_line_stays_in_the_record_file_and_is_still_addressable():
-    ids = [json.loads(l)["id"] for l in REAL_PREREG.read_text(encoding="utf-8").splitlines() if l.strip()]
+    ids = [json.loads(l).get("id") for l in REAL_PREREG.read_text(encoding="utf-8").splitlines() if l.strip()]
     assert V1 in ids
     assert sm.load_record(REAL_PREREG, V1)["id"] == V1  # explicitly, as superseded history
 

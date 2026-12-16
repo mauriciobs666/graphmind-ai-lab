@@ -16,7 +16,7 @@ import os
 import pytest
 from loader_helpers import admin_password, skip_or_fail, throwaway_port
 from test_fuzz_idhash_live import HOST, fz  # noqa: F401  (the module-scoped fixture: a throwaway, one system's ACL users)
-from test_indexed import BAD, CODE, _fetch_world, _rows_with_one_bad_unit
+from test_indexed import BAD, CODE, H, HANDLER, _fetch_world, _rows_with_one_bad_unit
 
 from ccg import indexed
 from ccg.store import loader as L
@@ -170,7 +170,10 @@ def test_a_key_over_4096_bytes_drops_its_contract_point_and_the_system_still_loa
     assert rows.dropped["cp-unindexable"] == 1 and rows.dropped["link-cp-unindexable"] == 1
     report = L.load(L.LiveStore(fz.build, fz.system), rows, fz.system)
     g = fz.admin.select_graph(report.build_key)
-    assert g.ro_query("MATCH (c:ContractPoint) RETURN count(c)").result_set == [[1]]            # only the consumer's own point (a short key) is in the graph
-    assert g.ro_query("MATCH (c:ContractPoint) WHERE size(c.keyNorm) > 4096 RETURN count(c)").result_set == [[0]]
+    # No point at all: the provider's long key is unindexable, and the consumer's one opaque segment names nothing, so it is keyless (P1-55).
+    assert rows.dropped["consumer-key-none"] == 1
+    assert g.ro_query("MATCH (c:ContractPoint) RETURN count(c)").result_set == [[0]]
+    assert g.ro_query("MATCH (s:Symbol {symbolId: $id}) RETURN count(s)", {"id": HANDLER}).result_set == [[1]]
+    assert g.ro_query("MATCH (c:CallSite {callSiteId: $id}) RETURN count(c)", {"id": H("cs", "http")}).result_set == [[1]]
     assert all(c[4] == "OPERATIONAL" for c in g.ro_query("CALL db.constraints()").result_set)
     fz.admin.connection.delete(report.build_key)

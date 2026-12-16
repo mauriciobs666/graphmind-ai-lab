@@ -306,8 +306,16 @@ except scip.ScipError as e:
     print("ScipError", e)
 except MemoryError:
     print("MemoryError")
-print("peak_mb", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024)
+# VmHWM, not ru_maxrss: Linux keeps ru_maxrss across execve, so a child of a large pytest process would report its parent's size.
+print("peak_mb", next(int(l.split()[1]) for l in open("/proc/self/status") if l.startswith("VmHWM:")) // 1024)
 """
+
+
+def test_the_peak_reported_is_the_childs_own_not_the_test_processs(tmp_path):
+    ballast = b"x" * 600_000_000
+    out = run_limited(tmp_path, 'raw = b""')
+    del ballast
+    assert int(out[-1].split()[1]) < 300
 
 
 def run_limited(tmp_path, setup: str) -> list[str]:

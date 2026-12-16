@@ -47,12 +47,16 @@ as `rootdir` and ignores this `testpaths`.
 ```bash
 cd cpg
 .venv/bin/python -m pytest                                    # default: -m "not live"
-CCG_FALKORDB_PORT=6390 .venv/bin/python -m pytest -m live     # needs infra/ccg-falkordb.sh up
+
+export CCG_CONFIG_DIR=<scratch dir> CCG_FALKORDB_PORT=<free port>
+infra/ccg-falkordb.sh --throwaway up
+CCG_REQUIRE_LIVE=1 .venv/bin/python -m pytest -m live         # without CCG_REQUIRE_LIVE a missing store is a skip
+infra/ccg-falkordb.sh --throwaway down
 ```
 
 Two markers are registered in `pyproject.toml`:
 
-- `live`: needs Docker, the `ccg-falkordb` instance (port 6390) or Joern. **Deselected by default** (`addopts` carries
+- `live`: needs Docker, a throwaway store or Joern. **Deselected by default** (`addopts` carries
   `-m "not live"`); a command-line `-m` overrides it.
 - `slice`: an equivalence or conformance gate whose oracle is the frozen `spikes/vertical-slice/` code or the gitignored
   `.ccg-work/` artifacts. Selected by default; a skip because the oracle artifact is absent is reported **unrun, never

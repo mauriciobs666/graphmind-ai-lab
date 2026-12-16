@@ -63,7 +63,8 @@ _INIT = _read(CAP_STREAM)[0]
 CAP_ROOT = _INIT["cwd"]
 ROLES_DIR = CAP_ROOT.rsplit("/", 1)[0]
 SESSION = _INIT["session_id"]
-REPO_AGENTS = str(Path(__file__).resolve().parents[2] / "AGENTS.md")
+# A recorded path, like CAP_ROOT (which comes from the capture): the committed derived fixtures embed it, so it must not follow the checkout.
+REPO_AGENTS = "/home/mauricio/prg/graphmind-ai-lab/AGENTS.md"
 KEEP_TYPES = {"agent-setting", "queue-operation", "user", "assistant", "last-prompt", "tools-used", "cost-state"}
 
 

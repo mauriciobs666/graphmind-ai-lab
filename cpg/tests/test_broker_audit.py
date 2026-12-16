@@ -363,8 +363,9 @@ def test_the_default_audit_dir_is_the_codes_own_location_not_the_working_directo
     import sys
     from pathlib import Path
     cpg = Path(__file__).resolve().parent.parent  # written from this test's own location, not from the module
+    # PYTHONPATH: the child must import this checkout's `ccg`, not whichever one the venv's editable install points at
     out = subprocess.run([sys.executable, "-c", "from ccg.broker import audit; print(audit.DEFAULT_AUDIT_DIR)"],
-                         cwd=tmp_path, capture_output=True, text=True, check=True).stdout.strip()
+                         cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(cpg)}, capture_output=True, text=True, check=True).stdout.strip()
     assert out == str(cpg / ".audit")  # imported from another working directory
 
 

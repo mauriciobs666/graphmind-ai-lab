@@ -1,20 +1,20 @@
-"""S17 (P0-14) and P1-19: ``ccg/store/ddl_v1.cypher`` against the live ``ccg-falkordb`` (127.0.0.1:6390).
+"""S17 (P0-14) and P1-19: ``ccg/store/ddl_v1.cypher`` against a live throwaway FalkorDB (``infra/ccg-falkordb.sh --throwaway up``).
 
 Spec: ``docs/plans/connected-code-graph-p0-graph.md`` section 1.6 plus the ``ConfigEntry`` additions of
 ``docs/plans/connected-code-graph-p1-graph.md`` section 4 (both are parsed from the documents, not transcribed).
-Pure tests (parser, static order) run everywhere; the live test is ``-m live`` and skips, with the
-reason, when the instance or its credential is missing. Touches only a fresh
+Pure tests (parser, static order) run everywhere; the live tests are ``-m live`` and take the throwaway named by ``CCG_FALKORDB_PORT``
+with its password in ``CCG_CONFIG_DIR``, as the other live tests do (``loader_helpers``). Touches only a fresh
 ``ccg_p0slice__build_ddl<N>`` key, deleted at the end (R-B)."""
-import os
 import re
 import time
 from pathlib import Path
 
 import pytest
+from loader_helpers import admin_password, skip_or_fail, throwaway_port
 
 from ccg.store import DDL_V1, parse_ddl
 
-HOST, PORT = "127.0.0.1", 6390
+HOST = "127.0.0.1"
 POLL_TIMEOUT_S = 60
 
 PLAN = Path(__file__).resolve().parents[2] / "docs" / "plans" / "connected-code-graph-p0-graph.md"
@@ -101,22 +101,15 @@ def test_static_check_catches_each_mutation():
 
 # --------------------------------------------------------------------------------------- live
 
-def _connect():
-    from falkordb import FalkorDB
-    pw = (Path(os.environ.get("CCG_CONFIG_DIR", Path.home() / ".config" / "ccg")) / "falkordb-admin.pass").read_text().strip()
-    db = FalkorDB(host=HOST, port=PORT, password=pw, socket_timeout=120, socket_connect_timeout=10, retry=None)
-    db.connection.ping()
-    return db
-
-
 @pytest.fixture(scope="module")
 def db():
-    try:
-        return _connect()
-    except FileNotFoundError as exc:
-        pytest.skip(f"ccg-falkordb admin password file not readable ({exc.filename})")
-    except Exception as exc:  # noqa: BLE001 -- any connection failure is "unreachable"
-        pytest.skip(f"ccg-falkordb unreachable at {HOST}:{PORT} ({type(exc).__name__}); start it with cpg/infra/ccg-falkordb.sh up")
+    port = throwaway_port()
+    if port is None:
+        skip_or_fail("no throwaway instance: start one with cpg/infra/ccg-falkordb.sh --throwaway up and export CCG_FALKORDB_PORT and CCG_CONFIG_DIR (a scratch dir)")
+    from falkordb import FalkorDB
+    db = FalkorDB(host=HOST, port=port, password=admin_password(), socket_timeout=120, socket_connect_timeout=10, retry=None)
+    db.connection.ping()
+    return db
 
 
 def fresh_key(db):
