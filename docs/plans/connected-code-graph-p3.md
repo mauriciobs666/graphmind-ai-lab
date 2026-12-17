@@ -379,7 +379,7 @@ decision log.
 | Q | Decision |
 |---|---|
 | Q1 | P3's data links cover the graph database and basic SQL tables; NoSQL, caches, SQL columns, migrations and AC-7's demo packs are deferred to P2 |
-| Q2 | One isolated agent writes the hidden answer key, with the stakeholder's spot-check (S36) |
+| Q2 | One isolated agent writes the hidden answer key; an independent agent spot-checks it in the stakeholder's place (changed by the stakeholder the same day; S36 for this key) |
 | Q3 | For AC-5 every function that reads or writes a label or table is a cross-boundary impact, within one component too |
 | Q4 | One held-out data run, after a passing dry run on development names; a failure is "not met" and re-run on new items at P5. A chain through two unreadable queries is not listed |
 | Q5 | Per-test coverage import for Python only; TypeScript, lcov and Cobertura are deferred to P2 |

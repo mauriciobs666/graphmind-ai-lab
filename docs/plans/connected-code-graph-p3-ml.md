@@ -7,7 +7,7 @@ Step E1 of `docs/plans/connected-code-graph-p3.md` ("plan"). "EP": `docs/plans/c
 - **Question.** Does the engine list every function that reads or writes a named graph label, relationship type or SQL table,
   without burying them in false ones (AC-3, AC-5 data stratum, AC-6)? Is the test map right (AC-14)?
 - **Decisions.** Graph database and basic SQL tables; every reader or writer counts as cross-boundary, in one component or several
-  (Q1, Q3). One isolated writer and the stakeholder's spot-check, no completeness estimate (Q2). Dry run on dev names, one held-out
+  (Q1, Q3). One isolated writer and a spot-check by an independent agent in the stakeholder's place (Q2, as changed 2026-12-17), no completeness estimate. Dry run on dev names, one held-out
   run; a failure is "not met" and is re-run at P5 on new items (Q4).
 
 What the numbers can carry:
@@ -37,7 +37,7 @@ worked on these sites. Names never written stay unused, as candidate new items f
 75: the run happens but closes nothing of AC-5; under 35: no run, the stakeholder is asked. **Residual leak:** builders could infer
 the held-out names as those absent from dev, so builder diagnostics on the proving repo show dev names only, and A1's "118 of 124"
 is a count.
-**Isolation audit**, run by `teco` before A8 and reported as void or clean with counts:
+**Isolation audit**, run by `teco` before A8 and reported as void or clean with counts (the spot-checker's transcript reads only `spot.md` and `ROOT/src` and writes only `spot.md`):
 - Writer transcripts: the spawn prompt matches the §7 block (`teco` records its sha256 at dispatch); `agentType`; the injected
   instructions and `gitStatus` carry no key content or cpg finding; reads only under `ROOT` and of its two repository files (the `git archive` aside); no graph,
   `ingest_document` or knowledge-search call. A finding voids the key before use.
@@ -144,7 +144,7 @@ function or line.
 ```
 
 **Later messages:** `teco` continues the same writer (`SendMessage`) with `SPOT`, `RECHECK` or `DISPUTE <dev item>`; if it cannot be
-continued, a fresh one gets the block plus the message. The **stakeholder** writes the answers in `ROOT/work/spot.md` itself, which
+continued, a fresh one gets the block plus the message. An **independent agent** (no part in the key or the build) writes the answers in `ROOT/work/spot.md`, which
 `teco` does not open. A full re-check is final and unverified, and `teco` tells the stakeholder when one ran. `teco` commits the dev
 items and the manifest. 0 of 20 wrong items still allows an error rate up to 0.161 (1: 0.236; 2: 0.301), so this screens, it does
 not certify. A6 verifies the manifest hashes and refuses held-out paths outside the gate run.

@@ -65,7 +65,7 @@ actually benefits from each one:
   `cpg/` component rather than starting a new one. Plain-language questions (FR-10) are part of the
   first delivery phase. Blind answer keys for evaluation are written by an isolated agent with
   read-only code access and no view of the system's rules or output, spot-checked by the
-  stakeholder.
+  stakeholder (for P3's data-links key, by an independent agent in the stakeholder's place).
 
 ## User stories
 
@@ -835,3 +835,4 @@ None.
 - 2026-12-16 — The R4 miss-triage document? → **Held uncommitted until P2** (AC-5, AC-4).
 - 2026-12-17 — P3 Q3: for AC-5, does every function that reads or writes a data label or table count as a cross-boundary impact, even if all sit in one component? → **Yes, every one counts** (AC-5); `docs/plans/connected-code-graph-p3.md` §6.2.
 - 2026-12-17 — P3 Q4: spend the held-out data list on one run only, after a passing dry run on development names, with no fix and re-run in P3, and leave unlisted an impact that depends on two unreadable queries one after the other? → **Yes**; a failed run is recorded "not met" and re-run on new items at P5. Narrows the 2026-10-22 "Over-list, flag doubt" answer (FR-8) and, for data, defers the fix-and-re-run part of the 2026-10-26 SQ1–SQ8 answer (AC-5); `docs/plans/connected-code-graph-p3.md` §6.2.
+- 2026-12-17 — Do the 25-row spot-check of the P3 data-links hidden answer key? → **"no please, bring up an independent agent (architect?) to analyze and create the golden standard"**: an independent agent does the spot-check in the stakeholder's place, for this key only. Narrows the 2026-10-26 S36 entry ("spot-checked by the stakeholder"), otherwise unchanged (AC-5).
