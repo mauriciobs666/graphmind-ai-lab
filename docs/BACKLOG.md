@@ -73,20 +73,10 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
 
 **Product and close-document items (trigger: stated per line).**
 
-- **`refresh` strands the store after the swap rename** (`tdd-engineer`; trigger: before `refresh` is used unattended): P5-1
-  of `docs/reviews/connected-code-graph-p1-32b-impl.md`; a failure inside `refresh` after `ccg/store/swap.py` renames
-  build to live leaves the live key in place with no remedy. Product code, reachable from the MCP `refresh` tool.
-- **Unattributed red tests** (`coder`; trigger: before the next full-suite run): `test_scip_parse` x4 (did not reproduce in
-  isolation), the `test_ac8_lib` signal flake, the leaf-harness survivor-tell; not P1's: the `test_units` golden. No full suite
-  has run since `e7fdde48` (13 reds, 2026-11-24).
-- **`ccg-oracle-v5` and a runner test** (`tdd-engineer`; trigger: before any oracle capture; CO-7 was not triggered): a
-  roughly 20-line `oracle_runner.py` test pinning the per-phase fence and the 16390 exclusion, and its pre-registration record.
 - **AC-25 control half** (`architect`; trigger: python flow flips by an accepted re-measurement record): V-both ships; the guarded-code rows are not listed
   (`docs/plans/connected-code-graph-p1-flow-fallback-result-ml.md`).
 - **Rule-pack spec rows** (`architect`; trigger: the feature close after P2): `docs/plans/connected-code-graph-p1.md` §11
   (the shell `mcp-call`, `python-http-client` and `ts-mcp-client` rows, the `ownSite`/`urlLike`/`wrapperSite` words).
-- **`skills/joern-cpg/SKILL.md`** (`graph-dba`; trigger: the P1 close commit): the build stage is reused by the `ccg`
-  Joern extractor and the `neo4jcsv` path remains for optional `cpg_*` graphs.
 - **Pack and linking work for P2** (`architect`; trigger: the P2 plan): `library_api` linking (Q-DYN B: AC6-DYN-1..3,
   TW-1), indexer adoption (the corpus measurement and the `ccg-p1-indexer-v1` record), AC-17's queue-name group. Also:
   a string-only guard for `ts-mcp-client` (a pack-format change), JS
@@ -95,11 +85,8 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
   for the TypeScript `store.fetch`, AC-9b's wider rule (an unbound crossing into a never-built unit), and one sentence in
   `extractors/joern/README.md` (D13: the default file filter has no left boundary on `test`/`spec`/`conf`, so `latest.ts`
   is `frontend-ignore`).
-- **Absolute-path-dependent tests** (`tdd-engineer`; trigger: before CI or a second checkout): the default-audit-dir tests in
-  `test_broker_audit.py` and the derived-fixtures tests in `test_eval_tools.py` depend on the checkout's absolute path.
 - **3 `test_no_network.py` failures** (not P1's; owner: the llm-gateway feature's session; trigger: its close):
   `cpg/ccg/gateway/brokertransport.py:27` (llm-gateway D10) imports `BrokerClient` outside P1's import-boundary pin.
-- **`skills/joern-cpg/scripts/test-stamp-wiring.sh` parse error** (`coder`; minor): a tree-sitter parse error.
 - **S10 product defect** (`falkor-chat`/`salesperson` owners; belongs in `falkor-chat/docs/BACKLOG.md` on filing): the
   salesperson JoinScreen posts `displayName ''` after a reset and gets 422; the SPA must resend the name or the server
   accept a language-only re-join (`docs/reviews/connected-code-graph-p1-47-impl.md`). With it, the `falkor-chat`

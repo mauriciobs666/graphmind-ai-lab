@@ -5,6 +5,22 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-17 — C-1001 technical debt cleared after the P1 close ✅
+
+Ledger rows TD-1 to TD-4 of `docs/plans/connected-code-graph-coordination.md`.
+
+- **Red tests** attributed and fixed: test and harness defects, path-dependent tests and stale expectations; no product
+  defect found. The live DDL test no longer targets the shared store
+  (`docs/test-reports/connected-code-graph-td-red-tests-report.md`, `docs/reviews/connected-code-graph-td-red-tests.md`).
+  The 3 `test_no_network.py` failures remain (llm-gateway's).
+- **`refresh`** (P5-1): a failure after the swap rename now says the live graph has been, or may have been, replaced and
+  to run `refresh` again, as `refresh-failed` or `store-auth`. The defect was the report, not a stranded store: a
+  following refresh already succeeded (`docs/reviews/connected-code-graph-td-refresh.md`).
+- **Oracle runner:** tests pin the per-phase fence and the 16390 exclusion; record `ccg-oracle-v5`
+  (`docs/reviews/connected-code-graph-td-oracle.md`).
+- **`joern-cpg` skill:** the `test-stamp-wiring.sh` parse error (a grammar limit; output unchanged) and a note that the
+  `ccg` extractor reuses the `joern-parse` step only.
+
 ## 2026-12-16 — C-1001 P1 close-out unit delivered, AC-5 closed not met at P1 ✅
 
 The P1 close-out unit (plan `docs/plans/connected-code-graph-p1-closeout.md`; coordinated in
