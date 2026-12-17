@@ -1,0 +1,424 @@
+"""P3 step A6: the data-stratum scorer (``eval/tools/data_score.py``; ``-p3-ml.md`` §2, §4). Offline, synthetic keys and answers.
+
+Every held-out path here is synthetic: ``HOME`` points into ``tmp_path`` for every test, so the custodian area is a temporary directory."""
+import hashlib
+import json
+
+import pytest
+
+import gate_helpers as H
+from gate_helpers import G
+
+import data_score as D
+
+A, UNRESOLVED = "label:A", "data:unresolved"
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    h = tmp_path / "home"
+    h.mkdir()
+    monkeypatch.setenv("HOME", str(h))
+    return h
+
+
+def area(home):
+    return home / ".local" / "share" / "ccg-eval" / "p3-000000000000"
+
+
+class W:
+    """A data graph: every function has one call site with a READS or WRITES edge to one data point. Lines 5-20 in every function."""
+
+    def __init__(self):
+        self.snap = H.DictSnapshot()
+        for n in (A, UNRESOLVED, "label:B"):
+            self.snap.add_node("ContractPoint", D.cp_id(n))
+        self.fns = {}
+
+    def fn(self, fname, point=A, etype="READS", path=None, edge=True):
+        i = len(self.fns) + 1
+        sid, cs = f"{i:032x}", f"{i + 1000:032x}"
+        path = path or f"svc/{fname}.py"
+        qname = f"{path}::{fname}"
+        self.snap.add_symbol(sid, qname, 5, 20)
+        self.snap.add_node("CallSite", cs)
+        self.snap.add_edge("HAS_CALL", ("Symbol", sid), ("CallSite", cs))
+        if edge:
+            self.snap.add_edge(etype, ("CallSite", cs), ("ContractPoint", D.cp_id(point)))
+        self.fns[fname] = (sid, cs, qname, etype, point)
+        return fname
+
+    def rec(self, fname, name=A, lines=(10,)):
+        qname = self.fns[fname][2]
+        return {"schema": D.KEY_SCHEMA, "name": name, "lines": list(lines), "access": ["read"], "runtime": False,
+                "impacted": {"type": "symbol", "repoId": "r", "path": qname.split("::")[0], "qname": qname}}
+
+    def item(self, fname, status="confirmed", start=None, distance=1):
+        sid, cs, qname, etype, point = self.fns[fname]
+        chain = [H.hop0("ContractPoint", D.cp_id(start or point)), H.hopn("CallSite", cs, etype, "<-", status, path=qname.split("::")[0], line=10),
+                 H.hopn("Symbol", sid, "HAS_CALL", "<-", status)]
+        return {**H.ans_item(H.sym_subject(sid, qname, 5, 20), chain, status), "distance": distance}
+
+
+def group(members, kind=D.GROUP_KIND):
+    return {"kind": kind, "key": D.cp_id(A), "reason": "runtime-built", "count": len(members), "members": members}
+
+
+def run_of(items=(), groups=(), name=A, **more):
+    req = D.build_request(name)
+    return {"schema": D.RUN_SCHEMA, "snapshotId": H.SNAP, "answers": {name: {"request": req, "answer": H.answer(req, items, groups)}, **more}}
+
+
+def records(path):
+    return D.load_key(path)
+
+
+def write_jsonl(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), encoding="utf-8")
+    return path
+
+
+def key(tmp_path, *recs):
+    return records(write_jsonl(tmp_path / "k.jsonl", list(recs)))
+
+
+def labels_for(tmp_path, rows, real=()):
+    """Label every exported item: real (with a path:line) when its function name is in ``real``."""
+    return write_jsonl(tmp_path / "labels.jsonl", [{"labelId": r["labelId"], "real": r["subject"]["qname"].split("::")[1] in real,
+                                                    "at": "svc/x.py:3"} for r in D.export_for_labels(rows)])
+
+
+# ----------------------------------------------------------------------------- hit rule
+
+@pytest.mark.parametrize("etype", ["READS", "WRITES"])
+def test_a_real_data_hop_hits(tmp_path, etype):
+    w = W()
+    w.fn("f", etype=etype)
+    r = D.score(key(tmp_path, w.rec("f")), run_of([w.item("f")]), w.snap)
+    assert (r["hits"], r["misses"], r["hitsByAskedName"]) == (1, 0, 1)
+
+
+@pytest.mark.parametrize("etype", ["READS", "WRITES"])
+@pytest.mark.parametrize("other_edges", [True, False])
+def test_a_fabricated_data_hop_is_a_miss_even_when_the_graph_holds_none_of_that_type(tmp_path, etype, other_edges):
+    w = W()
+    w.fn("f", etype=etype, edge=False)
+    if other_edges:
+        w.fn("g", etype=etype)
+    r = D.score(key(tmp_path, w.rec("f")), run_of([w.item("f")]), w.snap)
+    assert (r["hits"], r["missReasons"]) == (0, {"no-qualifying-item": 1})
+    assert r["blocking"]["harnessErrors"] == {}
+
+
+def test_the_pinned_gate_replay_is_unchanged():
+    w = W()
+    w.fn("f", edge=False)
+    assert G.replay_chain(w.item("f")["chain"], w.snap) == ("error", "class-D-not-loaded")
+
+
+def test_a_grouped_member_chained_from_unresolved_hits_and_an_ungrouped_one_misses(tmp_path):
+    w = W()
+    w.fn("dyn", point=UNRESOLVED)
+    k = key(tmp_path, w.rec("dyn"))
+    it = w.item("dyn", "possible")
+    grouped = D.score(k, run_of(groups=[group([it])]), w.snap)
+    assert (grouped["hits"], grouped["hitsByUnresolvedGroupOnly"], grouped["hitsByAskedName"]) == (1, 1, 0)
+    assert D.score(k, run_of([it]), w.snap)["misses"] == 1
+    assert D.score(k, run_of(groups=[group([it], "other-possible-callees")]), w.snap)["misses"] == 1
+
+
+def test_a_chain_from_another_named_point_is_a_miss_even_grouped(tmp_path):
+    w = W()
+    w.fn("b", point="label:B")
+    r = D.score(key(tmp_path, w.rec("b")), run_of(groups=[group([w.item("b", "possible")])]), w.snap)
+    assert r["misses"] == 1
+
+
+def test_a_name_that_was_not_asked_an_engine_error_and_a_void_stamp(tmp_path):
+    w = W()
+    w.fn("f")
+    w.fn("b", point="label:B")
+    k = key(tmp_path, w.rec("f"), w.rec("b", "label:B"))
+    r = D.score(k, run_of([w.item("f")]), w.snap)
+    assert r["missReasons"] == {"anchor-not-in-graph": 1}
+    r = D.score(k, run_of([w.item("f")], **{"label:B": {"outcome": "engine-error", "exceptionClass": "ValueError"}}), w.snap)
+    assert r["missReasons"] == {"engine-error": 1}
+    run = run_of([w.item("f")])
+    run["answers"][A]["answer"]["stamp"]["verdictLogOffset"] = 1
+    r = D.score(k, run, w.snap)
+    assert r["blocking"]["voidItems"] == 1 and r["verdict"] == "NO-GO" and r["listed"]["total"] == 0
+
+
+# ----------------------------------------------------------------------------- labels, precision, noise
+
+def noisy_world(possible_false, confirmed_false=0, real_key=1):
+    w = W()
+    keys = [w.fn(f"k{i}") for i in range(real_key)]
+    bad_p = [w.fn(f"p{i}") for i in range(possible_false)]
+    bad_c = [w.fn(f"c{i}") for i in range(confirmed_false)]
+    items = [w.item(f) for f in keys + bad_c] + [w.item(f, "possible") for f in bad_p]
+    return w, keys, items
+
+
+def run_scored(tmp_path, w, keys, items, real=()):
+    k = key(tmp_path, *[w.rec(f) for f in keys])
+    run = run_of(items)
+    lab = labels_for(tmp_path, D.listed_items(k, run, w.snap)[0], real)
+    return D.score(k, run, w.snap, lab)
+
+
+def test_export_carries_no_status_and_no_key_items(tmp_path):
+    w = W()
+    for f, point in (("k", A), ("conf", A), ("poss", UNRESOLVED)):
+        w.fn(f, point=point)
+    k = key(tmp_path, w.rec("k"))
+    run = run_of([w.item("k"), w.item("conf")], [group([w.item("poss", "possible", distance=2)])])
+    out = D.export_for_labels(D.listed_items(k, run, w.snap)[0])
+    assert sorted(r["subject"]["qname"].split("::")[1] for r in out) == ["conf", "poss"]
+    text = json.dumps(out)
+    for leak in ("confirmed", "possible", "status", "reason", "group", "runtime", D.cp_id(A), D.cp_id(UNRESOLVED), "ContractPoint"):
+        assert leak not in text, leak
+    assert {r["distance"] for r in out} == {1, 2} and all(r["chain"][0]["line"] == 10 for r in out)
+    assert [r["labelId"] for r in out] == sorted(r["labelId"] for r in out)
+    a, b = (r["chain"] for r in out)
+    assert [sorted(h) for h in a] == [sorted(h) for h in b]             # a grouped and an ungrouped chain look the same
+
+
+def test_confirmed_precision_counts_every_confirmed_and_noise_pools_wrong_possible(tmp_path):
+    w = W()
+    for f in ("k", "extra", "wrongc", "wrongp1", "wrongp2"):
+        w.fn(f)
+    items = [w.item("k"), w.item("extra", "possible"), w.item("wrongc")]
+    grouped = [group([w.item("wrongp1", "possible", distance=2), w.item("wrongp2", "possible", distance=4)])]
+    k = key(tmp_path, w.rec("k"))
+    run = run_of(items, grouped)
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0], real=("extra",)))
+    assert (r["confirmedPrecision"]["k"], r["confirmedPrecision"]["n"]) == (1, 2)
+    assert r["noise"]["pooled"] == {"wrongPossible": 2, "realListed": 2, "perReal": 1.0}
+    assert r["noise"]["byDistance"]["1"] == {"wrongPossible": 0, "realListed": 2, "perReal": 0.0}
+    assert r["noise"]["byDistance"]["2"]["wrongPossible"] == 1 and r["noise"]["byDistance"]["3+"]["wrongPossible"] == 1
+    assert r["listed"] == {"total": 5, "confirmed": 2, "possible": 3, "inKey": 1, "toLabel": 4, "otherStatus": 0, "realWithoutPathLine": 0}
+    assert r["verdict"] == "NO-GO" and [d["qname"].split("::")[1] for d in r["falseItems"]] == ["wrongc", "wrongp1", "wrongp2"]
+
+
+def test_noise_breaks_down_by_code_set(tmp_path):
+    w = W()
+    for f, p in (("k", None), ("t", "svc/tests/test_t.py"), ("d", "x/docs/d.py"), ("c", "cpg/c.py"), ("s", None)):
+        w.fn(f, path=p)
+    items = [w.item("k")] + [w.item(f, "possible") for f in ("t", "d", "c", "s")]
+    r = run_scored(tmp_path, w, ["k"], items)
+    codes = r["noise"]["byCode"]
+    assert {c: v["wrongPossible"] for c, v in codes.items()} == {"census": 1, "test": 1, "docs": 1, "other": 1}
+    assert codes["census"]["realListed"] == 1
+
+
+def test_an_item_listed_by_two_answers_counts_twice(tmp_path):
+    w = W()
+    w.fn("k")
+    w.fn("kb", point="label:B")
+    k = key(tmp_path, w.rec("k"), w.rec("kb", "label:B"))
+    w.fn("x", point=UNRESOLVED)
+    x = w.item("x", "possible")
+    run = run_of([w.item("k")], [group([x])], **{"label:B": run_of([w.item("kb")], [group([x])], name="label:B")["answers"]["label:B"]})
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))
+    assert r["noise"]["pooled"] == {"wrongPossible": 2, "realListed": 2, "perReal": 1.0}
+
+
+@pytest.mark.parametrize("wrong,expected", [(4, "GO"), (5, "NO-GO")])
+def test_noise_bound_is_four_wrong_possible_per_real(tmp_path, wrong, expected):
+    w, keys, items = noisy_world(wrong)
+    assert run_scored(tmp_path, w, keys, items)["verdict"] == expected
+
+
+@pytest.mark.parametrize("real,expected", [(19, "GO"), (18, "NO-GO")])
+def test_precision_bound_is_95_percent(tmp_path, real, expected):
+    w, keys, items = noisy_world(0, confirmed_false=20 - real, real_key=real)
+    r = run_scored(tmp_path, w, keys, items)
+    assert (r["confirmedPrecision"]["k"], r["confirmedPrecision"]["n"], r["verdict"]) == (real, 20, expected)
+
+
+def test_no_confirmed_item_or_no_labels_is_not_a_go(tmp_path):
+    w = W()
+    w.fn("k")
+    k = key(tmp_path, w.rec("k"))
+    run = run_of([w.item("k", "possible")])
+    assert D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))["verdict"] == "NO-GO"
+    r = D.score(k, run_of([w.item("k")]), w.snap)
+    assert r["verdict"] == "NO-GO" and r["confirmedPrecision"] is None and r["noise"] is None
+
+
+def test_a_miss_is_not_a_go(tmp_path):
+    w, keys, items = noisy_world(0, real_key=2)
+    r = run_scored(tmp_path, w, keys, items[:1])
+    assert r["verdict"] == "NO-GO" and len(r["devMisses"]) == 1
+
+
+def test_a_real_label_without_path_line_is_not_real_and_a_missing_label_is_bad_input(tmp_path):
+    w = W()
+    for f in ("k", "x"):
+        w.fn(f)
+    k = key(tmp_path, w.rec("k"))
+    run = run_of([w.item("k"), w.item("x")])
+    lid = D.export_for_labels(D.listed_items(k, run, w.snap)[0])[0]["labelId"]
+    r = D.score(k, run, w.snap, write_jsonl(tmp_path / "l.jsonl", [{"labelId": lid, "real": True}]))
+    assert r["listed"]["realWithoutPathLine"] == 1 and r["confirmedPrecision"]["k"] == 1
+    with pytest.raises(D.BadInput, match="1 listed items have no label"):
+        D.score(k, run, w.snap, write_jsonl(tmp_path / "l2.jsonl", []))
+
+
+def test_dev_omissions_count_real_distance_one_census_items_and_flag_over_five_percent(tmp_path):
+    w = W()
+    keys = [w.fn(f"k{i}") for i in range(20)]
+    w.fn("om")
+    w.fn("far")
+    items = [w.item(f) for f in keys] + [w.item("om"), w.item("far", distance=2)]
+    r = run_scored(tmp_path, w, keys, items, real=("om", "far"))
+    assert r["devOmissions"] == {"count": 1, "keyItems": 20, "writerRecheckDue": False}
+    w.fn("om2")
+    r = run_scored(tmp_path, w, keys, items + [w.item("om2")], real=("om", "om2"))
+    assert r["devOmissions"] == {"count": 2, "keyItems": 20, "writerRecheckDue": True}
+
+
+def test_key_validation(tmp_path):
+    w = W()
+    w.fn("f")
+    with pytest.raises(D.BadInput, match="repeats"):
+        key(tmp_path, w.rec("f"), w.rec("f"))
+    with pytest.raises(D.BadInput, match="record 1"):
+        key(tmp_path, {**w.rec("f"), "name": "A"})
+    with pytest.raises(D.BadInput, match="record 1"):
+        key(tmp_path, {**w.rec("f"), "lines": []})
+
+
+def test_the_committed_dev_items_load():
+    rows = D.load_key(D.DEV_KEY)
+    assert len(rows) == 90 and len({r["name"] for r in rows}) == 10
+
+
+# ----------------------------------------------------------------------------- the CLI and the held-out refusal
+
+class Env:
+    """A dev key, a synthetic held-out list under the temporary custodian area with its manifest, and a passing dev report."""
+
+    def __init__(self, tmp_path, home):
+        self.w = W()
+        self.w.fn("f")
+        self.w.fn("g")
+        self.tmp = tmp_path
+        self.dev_key = write_jsonl(tmp_path / "dev.jsonl", [self.w.rec("f")])
+        self.root = area(home)
+        self.held = write_jsonl(self.root / "heldout" / "ac5-data.jsonl", [self.w.rec("g")])
+        data = self.held.read_bytes()
+        self.manifest = tmp_path / "manifest.json"
+        self.manifest.write_text(json.dumps({"schema": "ccg-heldout-manifest-v1", "evalCommit": "a" * 40, "splitSeed": "ccg-p3-split-v1",
+                                             "files": [{"name": "ac5-data.jsonl", "sha256": hashlib.sha256(data).hexdigest(),
+                                                        "bytes": len(data), "items": 1, "names": 1}]}))
+
+    def main(self, *argv, ask=None):
+        return D.main([str(a) for a in argv], snapshot=self.w.snap, manifest=self.manifest, dev_key=self.dev_key,
+                      ask=ask or (lambda req: H.answer(req, [self.w.item("f"), self.w.item("g", "possible")])))
+
+    def dev_report(self):
+        t = self.tmp
+        assert self.main("ask", "--key", self.dev_key, "--out", t / "run.json") == 0
+        assert self.main("export", "--key", self.dev_key, "--run", t / "run.json", "--out", t / "items.jsonl") == 0
+        [row] = [json.loads(l) for l in (t / "items.jsonl").read_text().splitlines()]
+        write_jsonl(t / "lab.jsonl", [{"labelId": row["labelId"], "real": False}])
+        assert self.main("score", "--key", self.dev_key, "--run", t / "run.json", "--labels", t / "lab.jsonl", "--out", t / "dev-report.json") == 0
+        return t / "dev-report.json"
+
+
+@pytest.fixture
+def env(tmp_path, home):
+    return Env(tmp_path, home)
+
+
+def refused(env, capsys, *argv, why):
+    assert env.main(*argv) == 2
+    assert why in capsys.readouterr().err
+
+
+def test_held_out_paths_are_refused_outside_the_gate_run(env, capsys):
+    t = env.tmp
+    refused(env, capsys, "ask", "--key", env.held, "--out", t / "r.json", why="custodian area")
+    assert not (t / "r.json").exists()
+    refused(env, capsys, "ask", "--key", env.dev_key, "--out", env.root / "r.json", why="custodian area")
+    for verb, flag in (("export", "--run"), ("score", "--run")):
+        refused(env, capsys, verb, "--key", env.dev_key, flag, env.root / "r.json", "--out", t / "o", why="custodian area")
+    env.dev_report()
+    refused(env, capsys, "score", "--key", env.dev_key, "--run", t / "run.json", "--labels", env.root / "l", "--out", t / "o", why="custodian area")
+
+
+def test_a_symlink_into_the_custodian_area_and_a_copy_of_the_list_are_refused(env, capsys):
+    t = env.tmp
+    (t / "link").symlink_to(env.root)
+    refused(env, capsys, "ask", "--key", t / "link" / "heldout" / "ac5-data.jsonl", "--out", t / "r", why="custodian area")
+    (t / "copy.jsonl").write_bytes(env.held.read_bytes())
+    refused(env, capsys, "ask", "--key", t / "copy.jsonl", "--out", t / "r", why="is the held-out list")
+
+
+def test_the_gate_run_asks_once_and_reports_counts_only(env, capsys):
+    dev = env.dev_report()
+    run, items, report = env.root / "work" / "run.json", env.root / "work" / "items.jsonl", env.tmp / "gate.json"
+    gate = ("--gate-run", "--dev-result", dev)
+    capsys.readouterr()
+    def ask(req):
+        return H.answer(req, [env.w.item("g"), env.w.item("f", "possible")])
+
+    assert env.main("ask", "--key", env.held, "--out", run, *gate, ask=ask) == 0
+    assert env.main("export", "--key", env.held, "--run", run, "--out", items, *gate) == 0
+    [row] = [json.loads(l) for l in items.read_text().splitlines()]
+    lab = write_jsonl(env.root / "work" / "lab.jsonl", [{"labelId": row["labelId"], "real": False}])
+    assert env.main("score", "--key", env.held, "--run", run, "--labels", lab, "--out", report, *gate) == 0
+    doc = json.loads(report.read_text())
+    assert doc["mode"] == "gate" and doc["verdict"] == "GO" and "devMisses" not in doc and "falseItems" not in doc
+    out = capsys.readouterr()
+    for text in (report.read_text(), out.out, out.err):
+        assert "svc/" not in text and "label:A" not in text
+    refused(env, capsys, "ask", "--key", env.held, "--out", env.root / "work" / "again.json", *gate, why="asked once")
+
+
+def test_a_failed_ask_spends_nothing(env):
+    dev = env.dev_report()
+    gate = ("--gate-run", "--dev-result", dev)
+
+    def boom(req):
+        raise ConnectionError("down")
+
+    assert env.main("ask", "--key", env.held, "--out", env.root / "run.json", *gate, ask=boom) == 4
+    assert env.main("ask", "--key", env.held, "--out", env.root / "run.json", *gate) == 0
+
+
+def test_the_gate_run_needs_a_go_dev_report_of_the_dev_items_on_this_build(env, capsys):
+    dev = env.dev_report()
+    out = env.root / "run.json"
+    refused(env, capsys, "ask", "--key", env.held, "--out", out, "--gate-run", why="needs --dev-result")
+    good = json.loads(dev.read_text())
+    for change, why in (({"verdict": "NO-GO"}, "not a GO"), ({"mode": "gate"}, "not a GO"), ({"snapshotId": "other"}, "another snapshot"),
+                        ({"keySha256": "0" * 64}, "committed dev items")):
+        dev.write_text(json.dumps({**good, **change}))
+        refused(env, capsys, "ask", "--key", env.held, "--out", out, "--gate-run", "--dev-result", dev, why=why)
+    assert not out.exists()
+
+
+def test_the_gate_run_verifies_the_manifest_and_keeps_item_outputs_in_the_custodian_area(env, capsys):
+    dev = env.dev_report()
+    gate = ("--gate-run", "--dev-result", dev)
+    refused(env, capsys, "ask", "--key", env.held, "--out", env.tmp / "run.json", *gate, why="under the custodian area")
+    refused(env, capsys, "ask", "--key", env.dev_key, "--out", env.root / "run.json", *gate, why="under the custodian area")
+    env.held.write_bytes(env.held.read_bytes() + b"\n")
+    refused(env, capsys, "ask", "--key", env.held, "--out", env.root / "run.json", *gate, why="differs from the manifest: bytes, sha256")
+
+
+def test_a_run_file_of_another_key_or_snapshot_is_refused(env, capsys):
+    env.dev_report()
+    t = env.tmp
+    other = write_jsonl(t / "other.jsonl", [env.w.rec("g", lines=(11,))])
+    refused(env, capsys, "score", "--key", other, "--run", t / "run.json", "--out", t / "o", why="not the run of this key")
+    env.w.snap.sid = "moved"
+    refused(env, capsys, "score", "--key", env.dev_key, "--run", t / "run.json", "--out", t / "o", why="not the run's")
+
+
+def test_the_module_is_outside_the_p1_harness_pin():
+    assert "cpg/eval/tools/data_score.py" not in G.HARNESS_FILES

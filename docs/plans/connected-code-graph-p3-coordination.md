@@ -25,7 +25,7 @@ Documentation-impact scan: `docs/BACKLOG.md` (C-1001), `docs/HISTORY.md` (entry 
 | E2 | `qa-engineer` | `af73a70da9929472c` | accepted | `cpg/eval/dev/ac5-data.jsonl` (90 items), `cpg/eval/heldout-manifest-p3.json` (93 items, 15 names); E = `afae5365`; spot 25 rows, 0 wrong | E2-SPOT → 0 wrong; isolation audit → one deviation, open: writer's first call listed file names in `cpg/eval` and `cpg/eval/dev` (no content; rule in `-p3-ml.md` §3 says a finding voids the key) — stakeholder 2026-12-17: "keep the answer key"; recorded as a harmless deviation | 260k / 44 |
 | E2-SPOT | `general-purpose` | `a244b1d18159a819b` | accepted | 25 rows answered in `ROOT/work/spot.md`: 20 yes, 5 no, 0 cannot tell; its brief lacked the key's "test code is ignored" clause, told to the writer with `SPOT` (stakeholder 2026-12-17: an independent agent replaces their spot-check) | isolation audit → — | — |
 | A1 | `coder` | `abd01229d444c73a2` | in-flight | query-text resolution in `cpg/extractors/joern/` and the bundle normalizer | `analyst` at A7 → — | — |
-| A6 | `coder` | `a6bc3df2be92cb74e` | in-flight | data-links scorer in `cpg/eval/tools/` | `analyst` at A7 → — | — |
+| A6 | `coder` | `a6bc3df2be92cb74e` | delivered | `cpg/eval/tools/data_score.py`, `cpg/tests/test_data_score.py` (32 pass); live `ask` path not run | `analyst` at A7 → —; A7 judges its "gate run" definition (`--gate-run` + a GO dev report on the same snapshot) | 199k / 29 |
 
 Stakeholder, 2026-12-17: all ten recommendations of plan §6.2 accepted (Q1–Q10; Q7 = data links first), and
 part A approved to start. A1 waits for E2; E2 waits for E1's review.
@@ -35,3 +35,6 @@ A3 brief carries: `parse(text, "cypher"|"sql")` returns triples, `()` for a non-
 relationship types; a fragment after `RETURN n ORDER BY n.x` lists both verbs.
 
 A8 brief carries: the gate report states the writer's listing deviation (E2 row) and that the stakeholder kept the key.
+A5 brief carries (from A6): keyNorm is the name (`label:X`), contract kind `data_entity`; unresolved members sit in a
+`runtime-built-access` group, chained from `data:unresolved`.
+A6 left unbuilt: the held-out "recall without a disputed key error" figure.
