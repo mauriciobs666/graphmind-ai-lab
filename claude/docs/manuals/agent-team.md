@@ -208,6 +208,9 @@ What's worth knowing about each step:
   every doc said to be updated, and may deliberately break the new code to confirm the tests
   notice.
 
+For a closer look at teco, including the playbooks it receives while working, see
+[`teco-coordination.md`](./teco-coordination.md).
+
 ### The coordination ledger
 
 Once a job has **three or more units, any review gate, or any unit that stops to ask you
