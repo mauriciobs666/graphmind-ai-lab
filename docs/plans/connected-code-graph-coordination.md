@@ -70,7 +70,7 @@ bullet (rewritten at P1, not P0, per plan §3.13).
 | U33 | `architect` | `a8949297bcbfda6be` | accepted (rev 3, 48 steps) | P1 plan index `docs/plans/connected-code-graph-p1.md` + sub-plans `-p1-extraction/-linking/-answers/-gates.md` (39 steps P1-00..P1-38; 2026-11-09, uncommitted, docs-only batching) | `analyst` `a7ffeac8d503f83ea` → Pass 2 **approve with suggestions**, folded (Pass 1 was needs changes, `docs/reviews/connected-code-graph-p1.md`: RV-1/2 blockers, RV-3..12 major) | 315k tok / 91 tools |
 | TD-1 | `tdd-engineer` | `abf3cfcbf4d0c7c96` | accepted | `docs/test-reports/connected-code-graph-td-red-tests-report.md` (red tests attributed and fixed; path-dependent tests) | `analyst` `ae7356bde4b4b2933` → approve with suggestions (2 minors, report wording fixed) | 272k / 199 |
 | TD-2 | `tdd-engineer` | `a5d7c678a3ea4e896` | accepted | `refresh` swap-rename failure strands the store (P5-1) | `analyst` `a4505bd03563841d1` → approve with suggestions (F1, F2, F5 applied; F3 at close; F4 skipped) | 180k / 39 |
-| TD-3 | `tdd-engineer` | — | in-flight | `oracle_runner.py` fence test and `ccg-oracle-v5` record | `analyst` → — | — |
+| TD-3 | `tdd-engineer` | `a8a56022e134cbed0` | accepted | `oracle_runner.py` fence test and `ccg-oracle-v5` record | `analyst` `a5ead074a3d9fa3f2` → approve with suggestions (optional assert not taken) | 103k / 12 |
 | TD-4 | `coder` | `a3f47319c120c48e7` | accepted | `skills/joern-cpg/` parse error and build-stage note | teco check (trivial) → accepted (script rerun, diff read) | 102k / 12 |
 
 ## Notes
