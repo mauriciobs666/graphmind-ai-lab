@@ -34,7 +34,7 @@ def test_the_reference_pieces_of_every_non_concatenated_probe_row_equal_the_hand
             row = by_line[call.func.end_lineno]
             assert isinstance(arg, ast.JoinedStr), row["source"]
             if F.is_implicit_concatenation(src, arg):
-                assert row["joern"]["l"] == "<operator>.stringExpressionList"
+                assert row["joern"]["o"] == "cat"                  # `extract.sc` writes an implicit concatenation as `cat`
                 continue
             exp = row["expected"]
             exp = {"template": [], **exp} if exp == {"const": ""} else exp

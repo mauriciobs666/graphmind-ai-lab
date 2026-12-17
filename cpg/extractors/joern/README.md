@@ -112,16 +112,29 @@ resolves through a `ref` instead of an `importRef`. Not read: `export let A = 1,
 Joern writes the pieces of a Python f-string (`formatString`) as raw source text, never quoted (`tests/golden/fstring/probe.json`: `{{lit}}` and
 `\n` arrive as written, a nested format spec is one `formattedValue`, an empty f-string has no pieces). A `lit` child of a `fmt` in a Python file
 is therefore `{"const": <c>}`, not parsed as a literal; the normalizer does not merge adjacent pieces and keeps escapes as source text. Not
-changed: JavaScript/TypeScript templates, `concat`, every other literal, the empty-piece filter, the depth cap. Limit: an implicitly concatenated
-string that holds an f-string (`"p" f"{x}"`, a multi-line message) is one `stringExpressionList` in Joern's output, so its value stays unknown. Size: in `falkor-chat/server` at the oracle
-stage tree, 144 of the 592 f-string call arguments the `ast` reference finds (`fstring_reference.scan`, `is_implicit_concatenation`) are such
-concatenations; the census row of `tests/slice/test_normalize_equivalence.py` pins the 144.
+changed: JavaScript/TypeScript templates, `concat`, every other literal, the empty-piece filter, the depth cap. An implicitly concatenated
+string holding an f-string (`"p" f"{x}"`) is read piece by piece ("Query text" below); the census row of
+`tests/slice/test_normalize_equivalence.py` still pins 144 such arguments in the oracle's stored facts, recorded before that.
 The independent reference is `tests/fstring_reference.py` (stdlib `ast`); the opt-in `CCG_FSTRING_LIVE=1` row of `tests/test_fstring_constants.py`
 re-runs the probe through live Joern.
 
+## Query text (`extract.sc` + `normalize/core.py:Resolver`, P3 A1; python only)
+
+Joern hides three shapes that query text is written in. The script keeps them readable:
+
+- **Implicit concatenation** is one `<operator>.stringExpressionList`: written as `cat`, read as a flat `concat`.
+- **`x.format(..)`** is a call, or (receiver not a name) `BLOCK {tmp = x; tmp.format(..)}`: written as `format`. The normalizer reads the
+  receiver's constant text as a template whose replacement fields are holes; arguments are not substituted.
+- **Class-body constants** are `BLOCK {X = v; cls.X = X}` in `<body>`: emitted as `const` with `via: class`. `self.X`, `cls.X`,
+  `Class.X`, `module.Class.X` and a class body's own names resolve to them. An annotated `X: str = v` is a plain assignment
+  there (`via: body`).
+
+Not read: a base class's constant; a subclass override (`self.X` names the enclosing class's own); a `self.X` that the file also assigns
+(left unresolved), or that is an annotated field of a decorated or derived class; a local variable. Goldens: `tests/golden/query_text/` (`tests/test_query_text.py`).
+
 ### Regenerating the recorded facts
 
-Three artifacts record `extract.sc`'s output and are tied to the script by `sha256(extract.sc)`; a script edit turns their tests red until
+Four artifacts record `extract.sc`'s output and are tied to the script by `sha256(extract.sc)`; a script edit turns their tests red until
 they are regenerated and re-stamped (all runs bounded: `JAVA_OPTS=-Xmx1500m`, `timeout -s KILL 150`, one JVM at a time, no Docker):
 
 - `tests/golden/projection/facts.{python,javascript}.jsonl` + `extract.sc.sha256`: stage the goldens' fixtures (`fixture_text` of each
@@ -130,3 +143,5 @@ they are regenerated and re-stamped (all runs bounded: `JAVA_OPTS=-Xmx1500m`, `t
 - `.ccg-work/p1-09/fixed-{fcs,sp}.facts.jsonl` (gitignored): `joern --script extract.sc --param cpgFile=<slice cpg.bin under
   .ccg-work/vertical-slice/s14a/<tag>/cpg> --param out=<file> --param lang=python|javascript`, and write the hash to `<file>.sha256`.
   Since 5d these files carry `rt` and the export-block `const` facts (the equivalence tests overlay them, see above).
+- `tests/golden/query_text/facts.python.jsonl` + `extract.sc.sha256`: `record()` in `tests/test_query_text.py`; `CCG_QTEXT_LIVE=1`
+  compares.

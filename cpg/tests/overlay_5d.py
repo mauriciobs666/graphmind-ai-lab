@@ -63,12 +63,31 @@ def overlaid_facts(src: Path, tag: str, dst: Path) -> Path:
     return Path(dst)
 
 
+def before_query_text(node):
+    """An expression tree as the script wrote it before P3 A1: a ``cat`` or a ``format`` node was opaque."""
+    if isinstance(node, list):
+        return [before_query_text(x) for x in node]
+    if not isinstance(node, dict):
+        return node
+    if node.get("o") == "cat":
+        return {"o": "unk", "l": "<operator>.stringExpressionList"}
+    if node.get("o") == "format":
+        return {"o": "call", "n": "format"} if node["via"] == "call" else {"o": "unk", "l": "block"}
+    return {k: before_query_text(v) for k, v in node.items()}
+
+
 def strip(records: list[dict], tag: str) -> list[dict]:
     """The raw facts of a live run less the 5d overlay: ``rt`` removed from every ``cs`` fact, the listed ``const`` facts removed
-    (each exactly once). Whatever else differs from the oracle stays a difference."""
+    (each exactly once). P3 A1's additions are undone too: class-body constants removed, ``cat`` and ``format`` nodes made
+    opaque again. Whatever else differs from the oracle stays a difference."""
     listed = collections.Counter(_canon(f) for f in extras()["units"][tag]["constFacts"])
     out = []
     for o in records:
+        if o["k"] == "const" and o.get("via") == "class":
+            continue
+        o = before_query_text(o)
+        if o["k"] == "const" and o.get("via") == "body":
+            o = {k: v for k, v in o.items() if k != "via"}
         if o["k"] == "cs":
             o = {k: v for k, v in o.items() if k != "rt"}
         elif o["k"] == "const" and listed[_canon(o)] > 0:

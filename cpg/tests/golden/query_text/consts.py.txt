@@ -1,0 +1,5 @@
+ALPHA = "MATCH (w:Widget) RETURN w"
+
+
+class Shelf:
+    PICK = "MATCH (s:Shelf) RETURN s"

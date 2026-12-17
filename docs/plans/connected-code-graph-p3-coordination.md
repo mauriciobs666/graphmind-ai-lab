@@ -24,8 +24,9 @@ Documentation-impact scan: `docs/BACKLOG.md` (C-1001), `docs/HISTORY.md` (entry 
 | A2 | `tdd-engineer` | `a700cfed697ef04a6` | delivered | `cpg/ccg/embedded.py`, `cpg/tests/test_embedded.py` (152 pass; full suite 3 known `test_no_network.py` failures, per the delegate) | `analyst` at A7 → —; A7 also judges the implementer's three calls beyond plan §3.1 (partial reads keep triples plus `data:unresolved`; `SET`/`REMOVE`/`DELETE` write bound labels and types; `db.idx.*` reads, `DROP`/`ALTER`/`TRUNCATE` writes) | 132k / 22 |
 | E2 | `qa-engineer` | `af73a70da9929472c` | accepted | `cpg/eval/dev/ac5-data.jsonl` (90 items), `cpg/eval/heldout-manifest-p3.json` (93 items, 15 names); E = `afae5365`; spot 25 rows, 0 wrong | E2-SPOT → 0 wrong; isolation audit → one deviation, open: writer's first call listed file names in `cpg/eval` and `cpg/eval/dev` (no content; rule in `-p3-ml.md` §3 says a finding voids the key) — stakeholder 2026-12-17: "keep the answer key"; recorded as a harmless deviation | 260k / 44 |
 | E2-SPOT | `general-purpose` | `a244b1d18159a819b` | accepted | 25 rows answered in `ROOT/work/spot.md`: 20 yes, 5 no, 0 cannot tell; its brief lacked the key's "test code is ignored" clause, told to the writer with `SPOT` (stakeholder 2026-12-17: an independent agent replaces their spot-check) | isolation audit → — | — |
-| A1 | `coder` | `abd01229d444c73a2` | in-flight | query-text resolution in `cpg/extractors/joern/` and the bundle normalizer | `analyst` at A7 → — | — |
+| A1 | `coder` | `abd01229d444c73a2` | delivered | `cpg/extractors/joern/`, `cpg/tests/test_query_text.py`; `repository.py` calls giving text 4 → 122 of 124 (per the delegate); one known red: `test_self_audit_draw` "extract.sc changed" | `analyst` at A7 → — | 268k / 60 |
 | A6 | `coder` | `a6bc3df2be92cb74e` | delivered | `cpg/eval/tools/data_score.py`, `cpg/tests/test_data_score.py` (32 pass); live `ask` path not run | `analyst` at A7 → —; A7 judges its "gate run" definition (`--gate-run` + a GO dev report on the same snapshot) | 199k / 29 |
+| A3 | `tdd-engineer` | — | queued | `reads`/`writes` facts from packs; `data:unresolved` | `analyst` at A7 → — | — |
 
 Stakeholder, 2026-12-17: all ten recommendations of plan §6.2 accepted (Q1–Q10; Q7 = data links first), and
 part A approved to start. A1 waits for E2; E2 waits for E1's review.
@@ -41,3 +42,7 @@ A6 left unbuilt: the held-out "recall without a disputed key error" figure.
 
 Stakeholder, 2026-12-17: "pause after part A and commit". Finish part A (through A8 and its exit docs), commit, and
 start no unit of B, C or D.
+
+Pin (A1): `cpg/tests/data/p1_05_5d_self_audit_draw.json` is a P1 record. Handled once, after A4a's `extract.sc` change:
+fields unchanged, a `restamps` entry appended (new hash, reason, the same-ids check) and the test accepts original or
+latest restamp. A7 reviews it. A1 limits for A7: base-class constants, locals and subclass `self.X` overrides not read.

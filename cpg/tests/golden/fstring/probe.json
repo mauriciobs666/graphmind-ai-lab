@@ -1,5 +1,5 @@
 {
- "purpose": "Python f-string pieces as Joern 4.0.579 (pysrc2cpg) hands them to the normalizer, one row per probe line of probe_fstrings.py.txt, run through the shipped extract.sc (P1-50 Part B check). `joern` is the recorded `e` of the call's argument 1; `expected` is the bundle element written by hand from the f-string's source text, never produced by the Resolver. Findings: a piece of a formatString is always raw source text, never quoted; `{{` and `}}` arrive as written, inside the text piece; a nested format spec is one formattedValue; an implicitly concatenated string is one stringExpressionList (never a formatString); an empty f-string has no pieces.",
+ "purpose": "Python f-string pieces as Joern 4.0.579 (pysrc2cpg) hands them to the normalizer, one row per probe line of probe_fstrings.py.txt, run through the shipped extract.sc (P1-50 Part B check). `joern` is the recorded `e` of the call's argument 1; `expected` is the bundle element written by hand from the f-string's source text, never produced by the Resolver. Findings: a piece of a formatString is always raw source text, never quoted; `{{` and `}}` arrive as written, inside the text piece; a nested format spec is one formattedValue; an implicitly concatenated string is one stringExpressionList (never a formatString), which `extract.sc` writes as `cat`; an empty f-string has no pieces.",
  "joernVersion": "v4.0.579",
  "probeFile": "probe_fstrings.py.txt",
  "rows": [
@@ -183,11 +183,36 @@
    "line": 11,
    "source": "\"p\" f\"{x}\"",
    "joern": {
-    "o": "unk",
-    "l": "<operator>.stringExpressionList"
+    "o": "cat",
+    "p": [
+     {
+      "o": "lit",
+      "c": "\"p\""
+     },
+     {
+      "o": "fmt",
+      "p": [
+       {
+        "o": "unk",
+        "l": "<operator>.formattedValue"
+       }
+      ]
+     }
+    ]
    },
    "expected": {
-    "unknown": "runtime-built"
+    "concat": [
+     {
+      "const": "p"
+     },
+     {
+      "template": [
+       {
+        "unknown": "runtime-built"
+       }
+      ]
+     }
+    ]
    }
   },
   {
@@ -449,11 +474,36 @@
    "line": 21,
    "source": "f\"{x}\" \"tail\"",
    "joern": {
-    "o": "unk",
-    "l": "<operator>.stringExpressionList"
+    "o": "cat",
+    "p": [
+     {
+      "o": "fmt",
+      "p": [
+       {
+        "o": "unk",
+        "l": "<operator>.formattedValue"
+       }
+      ]
+     },
+     {
+      "o": "lit",
+      "c": "\"tail\""
+     }
+    ]
    },
    "expected": {
-    "unknown": "runtime-built"
+    "concat": [
+     {
+      "template": [
+       {
+        "unknown": "runtime-built"
+       }
+      ]
+     },
+     {
+      "const": "tail"
+     }
+    ]
    }
   },
   {

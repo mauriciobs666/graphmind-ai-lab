@@ -27,6 +27,7 @@
 //
 // Expression trees ("e"): {"o":"lit","c":code} {"o":"name","n":id} {"o":"attr","b":e,"f":field}
 // {"o":"fmt","p":[e..]} {"o":"add","p":[e..]} {"o":"call","n":name} {"o":"unk","l":label}
+// {"o":"cat","p":[e..]} (python implicit string concatenation) {"o":"format","b":receiver,"via":"call"|"block"} (python `x.format(..)`)
 // Every output order is by (line, column, id) or by Joern's AST `order`; nothing depends on the
 // order Joern returns nodes in (normalize.py re-sorts by the spec's keys anyway).
 import io.shiftleft.codepropertygraph.generated.nodes._
@@ -134,6 +135,17 @@ import scala.collection.mutable.ArrayBuffer
     case _ => false
   }
 
+  // ---- python `.format` ----
+  // `x.format(..)` on a name is a plain call; on any other receiver it is lowered to `BLOCK { tmpN = receiver; tmpN.format(..) }`
+  def loweredFormat(b: Block): Option[Expression] = kids(b).collect { case e: Expression => e } match {
+    case List(a: Call, f: Call) if isOp(a) && isAssign(a) && !isOp(f) && f.name == "format" =>
+      (arg(a, 1), arg(f, 0)) match {
+        case (Some(t: Identifier), Some(r: Identifier)) if t.name == r.name && t.name.matches("tmp\\d+") => arg(a, 2)
+        case _ => None
+      }
+    case _ => None
+  }
+
   // ---- expression trees ----
   def ex(e: AstNode, d: Int): ujson.Value = {
     if (d > 6) return ujson.Obj("o" -> "unk", "l" -> "depth")
@@ -149,6 +161,12 @@ import scala.collection.mutable.ArrayBuffer
         ujson.Obj("o" -> "fmt", "p" -> ujson.Arr.from(c.argument.l.sortBy(_.argumentIndex).map(a => ex(a, d + 1))))
       case c: Call if isOp(c) && (opName(c) == "addition") =>
         ujson.Obj("o" -> "add", "p" -> ujson.Arr.from(c.argument.l.sortBy(_.argumentIndex).map(a => ex(a, d + 1))))
+      case c: Call if isOp(c) && opName(c) == "stringExpressionList" =>
+        ujson.Obj("o" -> "cat", "p" -> ujson.Arr.from(c.argument.l.sortBy(_.argumentIndex).map(a => ex(a, d + 1))))
+      case c: Call if lang == "python" && !isOp(c) && c.name == "format" && arg(c, 0).exists(_.isInstanceOf[Identifier]) =>
+        ujson.Obj("o" -> "format", "b" -> ex(arg(c, 0).get, d + 1), "via" -> "call")
+      case b: Block if lang == "python" && loweredFormat(b).isDefined =>
+        ujson.Obj("o" -> "format", "b" -> ex(loweredFormat(b).get, d + 1), "via" -> "block")
       case c: Call if !isOp(c) => ujson.Obj("o" -> "call", "n" -> c.name)
       case c: Call => ujson.Obj("o" -> "unk", "l" -> c.name)
       case b: Block => ujson.Obj("o" -> "unk", "l" -> "block")
@@ -404,8 +422,24 @@ import scala.collection.mutable.ArrayBuffer
       val tops = kids(m.block).collect { case a: Call if isOp(a) && isAssign(a) => a } ++ exported
       tops.foreach { a =>
         (arg(a, 1), arg(a, 2)) match {
+          // an annotated class variable, `X: str = v`, is a plain assignment of `<body>`: marked, so that it reads as a class constant
+          case (Some(t: Identifier), Some(rhs)) if lang == "python" && m.name == "<body>" && decoChain(rhs).isEmpty && !t.name.startsWith("tmp") =>
+            emit(ujson.Obj("k" -> "const", "m" -> m.id, "name" -> t.name, "l" -> line(a), "e" -> ex(rhs, 0), "via" -> "body"))
           case (Some(t: Identifier), Some(rhs)) if decoChain(rhs).isEmpty && !t.name.startsWith("tmp") && !t.name.startsWith("_tmp_") =>
             emit(ujson.Obj("k" -> "const", "m" -> m.id, "name" -> t.name, "l" -> line(a), "e" -> ex(rhs, 0)))
+          case _ =>
+        }
+      }
+      // python class body: each `X = v` is lowered to `BLOCK { X = v; cls.X = X }`; `via` marks the constant as a class one
+      if (lang == "python" && m.name == "<body>") kids(m.block).collect { case b: Block => b }.foreach { b =>
+        kids(b) match {
+          case List(a: Call, k: Call) if isOp(a) && isAssign(a) && isOp(k) && isAssign(k) =>
+            (arg(a, 1), arg(a, 2), arg(k, 1)) match {
+              case (Some(t: Identifier), Some(rhs), Some(f: Call)) if opName(f) == "fieldAccess" && arg(f, 2).flatMap(fieldOf).contains(t.name) &&
+                arg(f, 1).exists { case i: Identifier => i.name == "cls"; case _ => false } && decoChain(rhs).isEmpty =>
+                emit(ujson.Obj("k" -> "const", "m" -> m.id, "name" -> t.name, "l" -> line(a), "e" -> ex(rhs, 0), "via" -> "class"))
+              case _ =>
+            }
           case _ =>
         }
       }

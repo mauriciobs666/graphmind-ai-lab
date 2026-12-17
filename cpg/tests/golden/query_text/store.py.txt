@@ -1,0 +1,89 @@
+from dataclasses import dataclass
+from pkg.consts import ALPHA, Shelf
+from pkg import consts
+
+BASE = "MATCH (g:Gadget)"
+JOINED = BASE + " RETURN g"
+MULTI = (
+    "MATCH (m:Gizmo) "
+    "RETURN m"
+)
+FORMATTED = "MATCH (f:{label}) RETURN f".format(label="Cog")
+
+
+class Store:
+    ONE = "MATCH (a:Sprocket) RETURN a"
+    TWO = (
+        "MATCH (b:Lever) "
+        # a comment between the pieces
+        "RETURN b"
+    )
+    TMPL = "MATCH (c:{kind}) RETURN c"
+    COMBO = ONE + " LIMIT 1"
+    TRIPLE = """
+        MATCH (t:Pulley)
+        RETURN t
+    """
+    TYPED: str = "MATCH (y:Washer) RETURN y"
+    SHADOWED = "MATCH (z:Spring) RETURN z"
+
+    def set_up(self, text):
+        self.SHADOWED = text
+
+    def shapes(self, db, n, kind, tail):
+        db.query(self.ONE)                                          # class-self
+        db.query(Store.TWO)                                         # class-by-name
+        db.query(self.COMBO)                                        # class-from-class
+        db.query(self.TRIPLE)                                       # class-triple
+        db.query(self.TYPED)                                        # class-annotated
+        db.query(Shelf.PICK)                                        # class-imported
+        db.query(consts.Shelf.PICK)                                 # class-module-qualified
+        db.query(ALPHA)                                             # module-imported
+        db.query(MULTI)                                             # module-implicit
+        db.query(JOINED)                                            # module-concat
+        db.query(FORMATTED)                                         # module-format
+        db.query(self.TMPL.format(kind=kind))                       # format-class
+        db.query("MATCH (h:{}) RETURN h".format("Nail"), {})        # format-literal
+        db.query(("MATCH (i:{t}) " "RETURN i").format(t=kind))      # format-implicit
+        db.query(BASE.format())                                     # format-module
+        db.query("MATCH (e:Doc {{n: {v}}}) RETURN e".format(v=n))   # format-braces
+        db.query("MATCH (d:Axle) "                                  # implicit
+                 "RETURN d")
+        db.query("MATCH (e:Bolt) "                                  # implicit-fstring
+                 f"RETURN e LIMIT {n} "
+                 "SKIP 1")
+        db.query("MATCH (j:Screw) " + tail)                         # concat-unknown-tail
+        db.query(BASE + " RETURN g")                                # concat-constant
+        db.query("MATCH (k:Hinge) "                                 # concat-implicit
+                 "WHERE k.x " + "RETURN k")
+        db.query(self.ONE + " LIMIT 2")                             # concat-class
+        db.ro_query(query="MATCH (r:Rivet) "                        # keyword
+                          "RETURN r")
+
+    @classmethod
+    def from_cls(cls, db):
+        db.query(cls.ONE)                                           # class-cls
+
+
+class Child(Store):
+    def negatives(self, db, maker, broken):
+        db.query(self.ONE)                                          # no-inherited
+        db.query(self.SHADOWED)                                     # no-shadowed-base
+        db.query(maker.TEXT.format(1))                              # no-format-unknown
+        db.query("MATCH (n:{ RETURN n".format(broken))              # no-format-invalid
+
+
+class Own:
+    SHADOWED = "MATCH (o:Own) RETURN o"
+
+    def negatives(self, db):
+        self.SHADOWED = db
+        db.query(self.SHADOWED)                                     # no-shadowed
+
+
+@dataclass
+class Row:
+    text: str = "MATCH (r:Row) RETURN r"
+
+    def negatives(self, db):
+        db.query(self.text)                                         # no-dataclass-field

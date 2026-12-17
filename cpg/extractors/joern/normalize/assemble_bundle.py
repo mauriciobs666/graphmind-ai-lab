@@ -415,6 +415,7 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
             consts_names[B.P(s.file)].add(q)
             const_recs.append((s, name, q, lst[0]))
     R = Resolver(B, {}, consts_names)
+    R.class_constants = {q for _, _, q, c in const_recs if c.get("via")}   # python class-body constants
     for f, imps in imports_by_file.items():
         for r in imps:
             for n in r["names"]:
@@ -422,8 +423,15 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
                     continue
                 local = n.get("alias", n["name"])
                 R.alias[f][local] = (r["module"], n["name"], (r.get("_subs") or {}).get(n["name"]), r.get("resolvedPath"))
+    # two passes: `.format` on a constant needs that constant's element first
     for s, name, q, c in const_recs:
-        el = R.element(c["e"], s.file)
+        if c["e"]["o"] != "format":
+            R.scope = s
+            R.texts[q] = R.element(c["e"], s.file)
+    for s, name, q, c in const_recs:
+        R.scope = s
+        el = R.texts.get(q) or R.element(c["e"], s.file)
+        R.texts[q] = el
         if "unknown" in el:
             continue
         records.append({"type": "constant", "id": ids.constant_id(lang, B.repo, q), "qname": q,
@@ -447,7 +455,7 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
         if c["id"] not in cs_info:
             continue
         cid, sid, _ = cs_info[c["id"]]
-        s = S[sid]
+        s = R.scope = S[sid]
         for ar in canonical_args(c["args"]):
             i = int(ar["i"])
             if i == 0 and not ar["an"]:
@@ -467,6 +475,7 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
 
     # decorators: from each scope's own, owner-resolved ``decos`` (never by fullName, which two owners can share)
     for s in scopes.values():
+        R.scope = s.parent                              # a decorator is written in the scope that defines its function
         for name, d in s.decos:
             name = re.sub(r"\s+", "", name)
             args = {}

@@ -10,6 +10,7 @@ import ast
 import hashlib
 import json
 import re
+import string
 import sys
 import unicodedata
 from collections import defaultdict
@@ -264,6 +265,10 @@ class Resolver:
         self.imports = imports_by_file
         self.constants = constants   # path -> {qname}
         self.alias: dict[str, dict[str, tuple]] = defaultdict(dict)  # file -> name -> (module, name, resolved)
+        self.texts: dict[str, dict] = {}      # constant qname -> element: what `.format` on a constant reads its template from
+        self.class_constants: set[str] = set()     # the qnames `self.X`, `Class.X` and a class body's names may resolve to
+        self._self_set: dict[str, set[str]] = {}
+        self.scope: Scope | None = None     # the symbol the expression being read is written in: `self.X`, a class body's own names
         for f, recs in imports_by_file.items():
             for r in recs:
                 for n in r["names"]:
@@ -288,6 +293,69 @@ class Resolver:
             return {"const": unicodedata.normalize("NFC", v)}
         return None
 
+    def assigned_on_self(self, file: str) -> set[str]:
+        """The attribute names an instance of a class of ``file`` can hold its own value under, so that ``self.x`` is not the class
+        constant: assigned as ``self.x`` / ``cls.x``, or an annotated field of a class that is decorated or has a base (a
+        dataclass or model field)."""
+        if file not in self._self_set:
+            names = set()
+            for n in ast.walk(ast.parse(self.B.src.text(file))):
+                if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name):
+                    if n.value.id in ("self", "cls"):
+                        names.add(n.attr)
+                elif isinstance(n, ast.ClassDef) and (n.bases or n.decorator_list):
+                    names |= {a.target.id for a in n.body if isinstance(a, ast.AnnAssign) and isinstance(a.target, ast.Name)}
+            self._self_set[file] = names
+        return self._self_set[file]
+
+    def _constant(self, qname: str, file: str) -> dict | None:
+        """``{ref}`` when ``qname`` is a class-body constant of ``file``, else ``None``."""
+        return {"ref": qname} if qname.startswith(self.B.P(file) + "::") and qname in self.class_constants else None
+
+    def _class_attr(self, base: str, attr: str, file: str) -> dict | None:
+        """``self.X`` / ``cls.X`` (the enclosing class's own constant) and ``LocalClass.X``, python only; a constant of a base
+        class is not looked up, and an override in a subclass is not seen."""
+        if self.B.lang != "python":
+            return None
+        if base not in ("self", "cls"):
+            return self._constant(f"{self.B.P(file)}::{base}.{attr}", file)
+        scope = self.scope
+        while scope is not None and not scope.is_type:
+            scope = scope.parent
+        hit = self._constant(f"{scope.qname}.{attr}", file) if scope is not None else None
+        return hit if hit and attr not in self.assigned_on_self(file) else None
+
+    def _text(self, el: dict, seen: frozenset = frozenset()) -> str | None:
+        """The whole constant text of an element, or ``None``."""
+        if isinstance(el.get("const"), str):
+            return el["const"]
+        if "concat" in el:
+            parts = [self._text(p, seen) for p in el["concat"]]
+            return None if None in parts else "".join(parts)
+        qn = el.get("ref")
+        if qn in self.texts and qn not in seen:
+            return self._text(self.texts[qn], seen | {qn})
+        return None
+
+    def _format(self, e: dict, file: str, depth: int):
+        """``<text>.format(..)`` as a template: the text's replacement fields are holes, the arguments are not substituted."""
+        text = self._text(self.element(e["b"], file, depth + 1))
+        try:
+            parsed = None if text is None else list(string.Formatter().parse(text))
+        except ValueError:
+            parsed = None
+        if parsed is None:
+            return {"unknown": "point-derived" if e["via"] == "call" else "runtime-built"}
+        parts = []
+        for literal, field, _, _ in parsed:
+            if literal:
+                parts.append({"const": literal})
+            if field is not None:
+                parts.append({"unknown": "runtime-built"})
+        if all("const" in p for p in parts):
+            return {"const": "".join(p["const"] for p in parts)}
+        return {"template": parts}
+
     def element(self, e: dict, file: str, depth: int = 1, fmt_piece: bool = False):
         """``fmt_piece``: ``e`` is a direct child of a ``fmt``. In a Python file its text is the raw source text of the f-string's
         constant part (Joern never quotes it), so it is a constant as written and is not parsed as a literal."""
@@ -310,6 +378,9 @@ class Resolver:
                     return {"ref": f"{resolved}::{orig}"}
                 return {"importRef": {"module": module, "name": orig}}
             path = self.B.P(file)
+            scope = self.scope
+            if scope is not None and scope.is_type and self._constant(f"{scope.qname}.{n}", file):
+                return {"ref": f"{scope.qname}.{n}"}                  # a class body sees its own names before the module's
             if f"{path}::{n}" in self.constants.get(path, set()):
                 return {"ref": f"{path}::{n}"}
             if n in ("undefined", "None", "null", "NaN"):
@@ -326,9 +397,21 @@ class Resolver:
                     if resolved and not sub:
                         return {"ref": f"{resolved}::{orig}.{e['f']}"}
                     return {"importRef": {"module": module, "name": f"{orig}.{e['f']}"}}
+                hit = self._class_attr(b["n"], e["f"], file)
+                if hit:
+                    return hit
+            elif b["o"] == "attr" and b["b"]["o"] == "name":        # `module.Class.X`
+                al = self.alias.get(file, {}).get(b["b"]["n"])
+                if al and al[2] and f"{al[2]}::{b['f']}.{e['f']}" in self.class_constants:
+                    return {"ref": f"{al[2]}::{b['f']}.{e['f']}"}
             return {"unknown": "point-derived"}
-        if o in ("fmt", "add"):
-            parts = [self.element(p, file, depth + 1, fmt_piece=o == "fmt") for p in e["p"]]
+        if o == "format":
+            return self._format(e, file, depth)
+        if o in ("fmt", "add", "cat"):
+            pieces = []
+            for p in e["p"]:                                        # implicit concatenation inside `+`: one flat list
+                pieces += p["p"] if o != "fmt" and p["o"] == "cat" else [p]
+            parts = [self.element(p, file, depth + 1, fmt_piece=o == "fmt") for p in pieces]
             parts = [p for p in parts if p != {"const": ""}]
             if not parts:
                 return {"const": ""}
