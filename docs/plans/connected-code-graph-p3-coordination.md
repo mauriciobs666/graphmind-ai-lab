@@ -22,8 +22,10 @@ Documentation-impact scan: `docs/BACKLOG.md` (C-1001), `docs/HISTORY.md` (entry 
 | P3-ANS | `tico` | `a0d765972a6711fcf` | accepted | `docs/requirements/connected-code-graph.md` (decision log, FR-8, AC-5); plan §6.2 folded by `teco` | skipped (two log entries and two one-line edits, diff checked by `teco`) → ok | 69k / 7 |
 | E1 | `data-scientist` | `afd915816b9403a1e` | accepted | `docs/plans/connected-code-graph-p3-ml.md` (+ plan A3, A6 rows) | `analyst` `a7b0b807588b77c53` → pass 2 needs changes, 2 majors closed by exact text, applied by `teco`, no pass 3 (`docs/reviews/connected-code-graph-p3-ml.md`) | 169k; analyst 139k (cumulative) |
 | A2 | `tdd-engineer` | `a700cfed697ef04a6` | delivered | `cpg/ccg/embedded.py`, `cpg/tests/test_embedded.py` (152 pass; full suite 3 known `test_no_network.py` failures, per the delegate) | `analyst` at A7 → —; A7 also judges the implementer's three calls beyond plan §3.1 (partial reads keep triples plus `data:unresolved`; `SET`/`REMOVE`/`DELETE` write bound labels and types; `db.idx.*` reads, `DROP`/`ALTER`/`TRUNCATE` writes) | 132k / 22 |
-| E2 | `qa-engineer` | `af73a70da9929472c` | delivered | `cpg/eval/dev/ac5-data.jsonl` (90 items), `cpg/eval/heldout-manifest-p3.json` (93 items, 15 names); E = `afae5365`; spot 25 rows, 0 wrong | E2-SPOT → 0 wrong; isolation audit → one deviation, open: writer's first call listed file names in `cpg/eval` and `cpg/eval/dev` (no content; rule in `-p3-ml.md` §3 says a finding voids the key) — put to stakeholder 2026-12-17, decide before A8 | 260k / 44 |
+| E2 | `qa-engineer` | `af73a70da9929472c` | accepted | `cpg/eval/dev/ac5-data.jsonl` (90 items), `cpg/eval/heldout-manifest-p3.json` (93 items, 15 names); E = `afae5365`; spot 25 rows, 0 wrong | E2-SPOT → 0 wrong; isolation audit → one deviation, open: writer's first call listed file names in `cpg/eval` and `cpg/eval/dev` (no content; rule in `-p3-ml.md` §3 says a finding voids the key) — stakeholder 2026-12-17: "keep the answer key"; recorded as a harmless deviation | 260k / 44 |
 | E2-SPOT | `general-purpose` | `a244b1d18159a819b` | accepted | 25 rows answered in `ROOT/work/spot.md`: 20 yes, 5 no, 0 cannot tell; its brief lacked the key's "test code is ignored" clause, told to the writer with `SPOT` (stakeholder 2026-12-17: an independent agent replaces their spot-check) | isolation audit → — | — |
+| A1 | `coder` | `abd01229d444c73a2` | in-flight | query-text resolution in `cpg/extractors/joern/` and the bundle normalizer | `analyst` at A7 → — | — |
+| A6 | `coder` | `a6bc3df2be92cb74e` | in-flight | data-links scorer in `cpg/eval/tools/` | `analyst` at A7 → — | — |
 
 Stakeholder, 2026-12-17: all ten recommendations of plan §6.2 accepted (Q1–Q10; Q7 = data links first), and
 part A approved to start. A1 waits for E2; E2 waits for E1's review.
@@ -31,3 +33,5 @@ part A approved to start. A1 waits for E2; E2 waits for E1's review.
 A3 brief carries: `parse(text, "cypher"|"sql")` returns triples, `()` for a non-query, or `UNPARSED` (add both
 `reads` and `writes` on `data:unresolved`). Known limits for A7: `DETACH DELETE n` reports no removed
 relationship types; a fragment after `RETURN n ORDER BY n.x` lists both verbs.
+
+A8 brief carries: the gate report states the writer's listing deviation (E2 row) and that the stakeholder kept the key.
