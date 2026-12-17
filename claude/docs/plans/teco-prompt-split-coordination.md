@@ -1,0 +1,32 @@
+# teco prompt split: coordination
+
+> **Status:** active · **Owner:** `teco` · **Tracks:** — · **Item:** `GAL-F0053`
+
+Build of `claude/docs/plans/teco-prompt-split.md` (plan section numbers below), design gate `claude/docs/reviews/teco-prompt-split.md`. Code chain: each verified unit is committed by explicit path.
+
+| Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
+|---|---|---|---|---|---|---|
+| U1 hook core, wrapper, selectors, test (§9.1) | `cobb` | a17dd9527a4dad238 | accepted | `claude/scripts/inject-playbook.sh`, `claude/teco/hooks/`, `claude/teco/playbooks/selectors.tsv` | `analyst` a12568d9efa958285 → approve with suggestions (pass 2) | 148k / 15 |
+| U2 playbook files (§9.2) | `cobb` | af10ee77274e1bda6 | delivered | `claude/teco/playbooks/*.md` | `analyst`, with U4 → — | 156k / 26 |
+| U3 `ensure-environment.sh` and tests (§9.3) | `cobb` | a55e18ba90b30194a | accepted | `claude/teco/hooks/ensure-environment.sh` | `analyst` a12568d9efa958285 → approve (pass 2) | 133k / 15 |
+| U4 `teco.md` rewrite, coverage probe, mapping check (§9.4) | `cobb` | — | queued | `claude/teco/teco.md` | `analyst` → — | — |
+| U5 KB order, steps 0-4 (§7) | `cobb` | — | queued | `coordination-graph/kb-files.txt`, golden fixtures | `analyst` → — | — |
+| U6 audit check, catalogs, kaizen (§9.6, §8) | `cobb` | — | queued | `claude/scripts/audit-team.sh` | `analyst` → — | — |
+| U7 live verification (§10) | `qa-engineer` | — | queued | `claude/docs/test-reports/teco-prompt-split-report.md` | — → — | — |
+| U8 delete the old techniques file (§7 step 5) | `cobb` | — | queued | — | `analyst` → — | — |
+
+Order: U1, U2, U3 in parallel; U4 needs U1 and U2; U5 needs U4; U6 needs U5; U7 needs U6; U8 needs U7, because §10's red route is decided before the old file goes. Phase 4 (§11) follows over three real coordinations; its decision rules still need the stakeholder's confirmation.
+
+Live-tree note: `~/.claude/agents/teco` is a symlink into this tree, so U3 and U4 edits reach any teco session started afterwards.
+
+## Gate rulings carried forward
+
+The plan has been gated and executed against, so it is not edited; units are briefed with these alongside it. Source: `claude/docs/reviews/teco-prompt-split-impl.md`.
+
+- U4: hook handlers carry no `if` pre-filter (overrides plan §2) and set `timeout: 5`; `teco.md` must name the `ccg-impact-brief` playbook the live stale-CPG report already cites.
+- U4: the §3 coverage probe must allow for pointer-only events, which no `selectors.tsv` row can name; the pointer lines also need the two events U2 found unlisted (K21, K31).
+- U6: the size-budget audit counts only playbooks delivered together.
+- U7: the §10 retry probe passes only if the first reissue passes and leaves no `sibling-*` directory.
+- Follow-up outside this item: `cypher-mcp/server.py`'s unreachable error still suggests `docker start falkordb-dev`.
+- U4: append `|| true` to the registered `PreToolUse` command (no `args`), and in the same change make `audit-team.sh` check 3 strip that suffix (review F7).
+- U6: the size audit covers the `integration-commit` + `ledger` pair as well.
