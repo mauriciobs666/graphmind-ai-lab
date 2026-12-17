@@ -19,6 +19,8 @@ from test_refresh import ALL_UNITS, World, commit, failing, git, uid
 from ccg import refresh as RF
 from ccg import sysname
 from ccg.store import loader as L
+from ccg.store import swap as SW
+from clients.common import Client, RefreshFailed
 
 
 def _target(env):
@@ -76,3 +78,30 @@ def test_a_refresh_that_cannot_assemble_leaves_the_live_graph_untouched(world, e
     with pytest.raises(RF.RefreshError, match="nothing to load"):
         RF.refresh(env.system, **world.kw(_target(env), build=failing(*[(uid(*u), "extract:failed") for u in ALL_UNITS])))
     assert _count(env, env.live, "MATCH (m:Marker) RETURN count(m)") == 1
+
+
+@pytest.mark.live
+@pytest.mark.parametrize("fault", [RuntimeError("replay"), KeyboardInterrupt()], ids=["error", "interrupt"])
+def test_a_client_refresh_that_fails_after_the_rename_says_so_and_the_next_one_recovers(world, env, monkeypatch, fault):
+    real = RF.refresh
+    monkeypatch.setattr(RF, "refresh", lambda system, scope=None, override=None, *, target=None, **kw: real(
+        system, scope, override, **world.kw(target), **kw))
+    client = Client(env.system, host="127.0.0.1", port=env.port)    # its own connections, with the credentials the fixture wrote
+    first = client.refresh()["snapshotId"]
+    commit(world.repo(), {"extra.sh": "#!/bin/sh\n"})
+
+    def replay(conn, key, system):
+        if key == env.live:
+            raise fault
+        return 0
+
+    with monkeypatch.context() as mp:
+        mp.setattr(SW, "replay_verdicts", replay)
+        with pytest.raises(RefreshFailed, match="live graph has been replaced.*run refresh again"):
+            client.refresh()
+
+    def stamp():
+        return env.admin.select_graph(env.live).ro_query("MATCH (s:Snapshot) RETURN s.snapshotId").result_set[0][0]
+
+    assert stamp() != first and not env.admin.connection.exists(sysname.lock_key(env.system))
+    assert client.refresh()["snapshotId"] == stamp()

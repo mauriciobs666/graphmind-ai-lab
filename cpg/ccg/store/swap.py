@@ -28,6 +28,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from redis.exceptions import ResponseError
+
 from ccg.sysname import build_key, check_system_name, live_key, lock_key
 
 #: P0's measured default (``-p0-graph.md`` §6 row 8: worst replay + RENAME + remainder 0.464 s, 3x = 1.39 s -> 2,000 ms). P1-19 dispatch 2
@@ -59,7 +61,8 @@ class SwapResult:
     system: str = ""
     build_key: str = ""
     live_key: str = ""
-    renamed: bool = False
+    #: None: ``RENAME`` was sent and no reply came back (a timeout, a lost connection, an interrupt), so the live key may hold the new graph
+    renamed: bool | None = False
     #: the lock still held by this swap's token right after ``RENAME`` (a loss is reported, never fatal: the rename already happened)
     lock_held_after_rename: bool = False
     released: bool = False
@@ -109,18 +112,22 @@ def _acquire(conn, key: str, token: str, ttl_ms: int, wait_s: float, clock, slee
 
 def swap(build_conn, verdict_conn, system: str, build_id: str, *, ttl_ms: int = LOCK_TTL_MS, wait_s: float = LOCK_WAIT_S,
          timeout: int | None = None, replay: Callable | None = None, hook: Callable[[str], None] | None = None,
-         clock=time.monotonic, sleep=time.sleep) -> SwapResult:
+         clock=time.monotonic, sleep=time.sleep, result: SwapResult | None = None) -> SwapResult:
     """Make the complete build ``build_key(system, build_id)`` the live graph. Returns the phase times; raises :class:`SwapError`.
 
     ``replay(conn, key, system) -> int`` defaults to the module's :func:`replay_verdicts`, looked up at call time. ``hook(name)`` is called at
-    ``locked``, ``before_rename``, ``after_rename`` and ``before_release`` so a test can stall or die there."""
+    ``locked``, ``before_rename``, ``after_rename`` and ``before_release`` so a test can stall or die there.
+
+    ``result``, when given, is the :class:`SwapResult` filled in place and returned: after any raise, an interrupt included, its ``renamed``
+    tells the caller whether the live key was replaced."""
     system = check_system_name(system)
     build, live, lock = build_key(system, build_id), live_key(system), lock_key(system)
     if not isinstance(ttl_ms, int) or ttl_ms <= 0:
         raise ValueError("ttl_ms must be a positive integer")
     replay_fn = replay if replay is not None else replay_verdicts
     note = hook if hook is not None else (lambda name: None)
-    res = SwapResult(system=system, build_key=build, live_key=live, ttl_ms=ttl_ms)
+    res = SwapResult() if result is None else result
+    res.system, res.build_key, res.live_key, res.ttl_ms = system, build, live, ttl_ms
 
     token = secrets.token_hex(16)
     if not _acquire(build_conn.connection, lock, token, ttl_ms, wait_s, clock, sleep):
@@ -139,7 +146,12 @@ def swap(build_conn, verdict_conn, system: str, build_id: str, *, ttl_ms: int = 
         if (held.decode() if isinstance(held, bytes) else held) != token:
             raise SwapError(f"the verdict lock {lock} was lost before RENAME; nothing renamed")
         t0 = clock()
-        build_conn.connection.rename(build, live)            # plain RENAME: the one write the build credential may make to live
+        res.renamed = None                                   # sent from here on: only a reply settles it
+        try:
+            build_conn.connection.rename(build, live)        # plain RENAME: the one write the build credential may make to live
+        except ResponseError:                            # a retried, already-applied RENAME would land here too: keep retries at zero
+            res.renamed = False                             # the server answered and refused it
+            raise
         res.renamed = True
         res.rename_s = clock() - t0
 

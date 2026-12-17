@@ -432,19 +432,34 @@ class Client:
         if scope is not None and (isinstance(scope, str) or not all(isinstance(s, str) for s in scope)):
             raise BadRequest("scope is a list of repoIds")
         from ccg import refresh as refresh_mod                    # lazy: a client that never refreshes loads no broker module (``-egress-spec3.md`` §2.1)
+        from ccg.store.swap import SwapResult
         creds = {role: _credential(self.system, role) for role in ("build", "verdict")}
+        swapped = SwapResult()
         try:
             build_db, verdict_db = (self._connect(self.host, self.port, username=sysname.acl_user(role, self.system), password=creds[role]) for role in ("build", "verdict"))
-            report = refresh_mod.refresh(self.system, scope, target=refresh_mod.Target(L.LiveStore(build_db, self.system), build_db, verdict_db))
-        except (refresh_mod.RefreshError, L.LoadError) as exc:
-            raise RefreshFailed(str(exc)[:200]) from None
-        except Exception as exc:  # noqa: BLE001 - a connection or server failure of the refresh: typed, value-free
-            if _is_auth_failure(exc):
+            report = refresh_mod.refresh(self.system, scope, target=refresh_mod.Target(L.LiveStore(build_db, self.system), build_db, verdict_db),
+                                         swap_result=swapped)
+            return {"system": report.system, "snapshotId": report.snapshot_id, "scope": list(report.scope) if report.scope else None,
+                    "units": [{"unitId": u.unit_id, "repoId": u.repo_id, "language": u.language, "status": u.status, "failReason": u.fail_reason} for u in report.units],
+                    "report": report.lines()}
+        except BaseException as exc:  # noqa: BLE001 - once ``RENAME`` was sent an interrupt too must be told what happened to the live graph
+            if swapped.renamed is not False:
+                raise self._replaced_error(exc, swapped.renamed) from None
+            if not isinstance(exc, Exception):
+                raise
+            if isinstance(exc, (refresh_mod.RefreshError, L.LoadError)):
+                raise RefreshFailed(str(exc)[:200]) from None
+            if _is_auth_failure(exc):                              # a connection or server failure of the refresh: typed, value-free
                 raise _auth_error(self.system, "build or verdict") from None
             raise StoreError(f"the refresh failed against the store ({type(exc).__name__})") from None
-        return {"system": report.system, "snapshotId": report.snapshot_id, "scope": list(report.scope) if report.scope else None,
-                "units": [{"unitId": u.unit_id, "repoId": u.repo_id, "language": u.language, "status": u.status, "failReason": u.fail_reason} for u in report.units],
-                "report": report.lines()}
+
+    def _replaced_error(self, exc: BaseException, renamed: bool | None) -> ClientError:
+        """A refresh that failed after ``RENAME`` (``renamed`` None: after sending it, with no reply): never the old graph, never a success."""
+        state = "has been replaced" if renamed else "may have been replaced"
+        advice = f"the live graph {state}; treat it as unverified and run refresh again"
+        if _is_auth_failure(exc):
+            return StoreAuthError(f"{_auth_error(self.system, 'build or verdict')}; {advice}")
+        return RefreshFailed(f"the refresh failed during or after the swap ({type(exc).__name__}): {advice}")
 
     # (4), (5)
     def raw_query(self, cypher: str, *, timeout_ms: int | None = None) -> dict[str, Any]:

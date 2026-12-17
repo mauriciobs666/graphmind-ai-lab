@@ -396,13 +396,14 @@ def refresh(system: str, scope: Iterable[str] | None = None, override: str | Non
             keys_root: str | Path | None = None, audit_dir: str | Path | None = None, packs: Sequence[str] = DEFAULT_PACKS,
             broker: BrokerClient | None = None, build: Callable[..., BundleResult] | None = None, built_at: str | None = None,
             staleness_mode: str = "files", sweep_older_than_s: float = 3600, clock: Callable[[], float] = time.monotonic,
-            now: float | None = None) -> RefreshReport:
+            now: float | None = None, swap_result: SwapResult | None = None) -> RefreshReport:
     """Rebuild ``system`` from the local clones at their current ``HEAD``, assemble, load and swap; return the :class:`RefreshReport`.
 
     ``manifest`` is the system manifest's path (its ``system`` must equal ``system``); ``repo_root`` resolves each repository's ``path``
     (default: the monorepo root). ``target`` is the store (a refresh without one raises :class:`RefreshError`: the default connection
     from the credentials dir is P1-26's). ``build`` replaces ``build_unit`` (a test's stub); ``now`` fixes the time ``failedAt`` and
-    the sweep's age cut read."""
+    the sweep's age cut read. ``swap_result`` is handed to ``swap``: after any raise or interrupt its ``renamed`` says whether the live graph
+    was replaced (``clients.common.Client.refresh`` reports that to its caller)."""
     system = check_system_name(system)
     if override is not None and override not in OVERRIDES:
         raise ValueError(f"override is one of {OVERRIDES} or None")
@@ -425,7 +426,7 @@ def refresh(system: str, scope: Iterable[str] | None = None, override: str | Non
         report.policy_audit_id = grant.audit_id
     try:
         return _run(report, mf, manifest_path, root, target, work_root, keys_root, audit, packs, build, built_at, staleness_mode,
-                    sweep_older_than_s, clock, now)
+                    sweep_older_than_s, clock, now, swap_result)
     finally:
         if grant is not None:
             try:
@@ -435,7 +436,8 @@ def refresh(system: str, scope: Iterable[str] | None = None, override: str | Non
 
 
 def _run(report: RefreshReport, mf: Manifest, manifest_path: Path, root: Path, target: Target, work_root, keys_root, audit: Path,
-         packs: Sequence[str], build, built_at, staleness_mode: str, sweep_older_than_s: float, clock, now) -> RefreshReport:
+         packs: Sequence[str], build, built_at, staleness_mode: str, sweep_older_than_s: float, clock, now,
+         swap_result: SwapResult | None) -> RefreshReport:
     system = report.system
     scope_ids = report.scope
     failed_at = _rfc3339(now)
@@ -538,7 +540,7 @@ def _run(report: RefreshReport, mf: Manifest, manifest_path: Path, root: Path, t
         report.load = load(target.store, rows, system, drop_stale=True)
     with _Timed(report, "swap", clock):
         report.swap = swap(target.build_conn, target.verdict_conn, system, rows.snapshot["snapshotId"],
-                           timeout=report.load.timeout_max or None)
+                           timeout=report.load.timeout_max or None, result=swap_result)
     # retention (infra README): only after the graph is live, so a failure here is counted, never raised (the report is all the caller has)
     for unit_id, build_id in kept.items():
         try:
