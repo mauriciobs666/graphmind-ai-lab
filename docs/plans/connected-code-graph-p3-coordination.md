@@ -38,3 +38,6 @@ A8 brief carries: the gate report states the writer's listing deviation (E2 row)
 A5 brief carries (from A6): keyNorm is the name (`label:X`), contract kind `data_entity`; unresolved members sit in a
 `runtime-built-access` group, chained from `data:unresolved`.
 A6 left unbuilt: the held-out "recall without a disputed key error" figure.
+
+Stakeholder, 2026-12-17: "pause after part A and commit". Finish part A (through A8 and its exit docs), commit, and
+start no unit of B, C or D.
