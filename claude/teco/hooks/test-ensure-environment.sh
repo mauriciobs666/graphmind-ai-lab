@@ -4,11 +4,11 @@
 #
 # Run it, from anywhere:
 #   claude/teco/hooks/test-ensure-environment.sh             # test the shipped hook
-#   claude/teco/hooks/test-ensure-environment.sh --mutants   # also prove it kills 3 mutants
+#   claude/teco/hooks/test-ensure-environment.sh --mutants   # also prove it kills 22 mutants
 #   HOOK=/path/to/copy.sh claude/teco/hooks/test-ensure-environment.sh   # test a copy
 #   TEST_VERBOSE=1 ...                                           # also print the CPG report
 # Exit: 0 all green (and, with --mutants, every mutant red) · 1 a failure · 2 setup error.
-# Takes ~15s (~1 min with --mutants), mostly four 2s probe timeouts per suite run.
+# Takes ~15s (~5 min with --mutants), mostly four 2s probe timeouts per suite run.
 #
 # Needs: bash, docker, the falkordb image (FALKORDB_IMAGE, default below), redis-cli,
 # git, flock, setsid, python3 (to parse the hook's JSON; the hook itself needs none).
@@ -25,24 +25,28 @@
 #   1. Probe matrix: FalkorDB {PONG, refused, -LOADING, hang, redis-cli missing}
 #      x /health {refused, 200, 503, curl timeout}: which script is launched, and
 #      the message. A refused /health launches the server whatever FalkorDB's state.
+#      Each `additionalContext` line is checked for exactly the shared sentences it
+#      owes (retry, `docker start`, volume, failed start, destructive-step routing),
+#      and `systemMessage` for none of them.
 #   2. Launched environment: with FALKORCHAT_ZZ_SENTINEL and other knobs exported,
 #      the only FALKORCHAT_* the server script sees is FALKORCHAT_WS_ID=agent-team.
-#   3. Lock held by a dummy flock: "already being started", never "has been started",
-#      and nothing launched.
+#   3. Lock held by a dummy flock (server's, then FalkorDB's): "already being
+#      started", never "has been started", and nothing launched.
 #   4. CPG shapes on a real FalkorDB, each classified per
 #      skills/cpg-analysis/references/freshness.md, incl. the two shapes that alone
 #      catch a mistyped MARKER_ORIGIN and a loosened SOURCE_DIRTY test, and an empty
-#      BUILT_AT on a pipeline marker.
+#      BUILT_AT on a pipeline marker. The stale report's next-step wording is pinned.
 #   5. A GRAPH.LIST error reply is reported "could not list graphs", never silence.
 #   6. stdin left open costs at most ~2s (the drain is a bash builtin, no `timeout`).
 # The oracle is per-cell and positive: an expected launch must actually reach the
 # recording stub, an expected silence must be empty stdout, and every non-silent
 # output must parse as the hook's JSON shape.
 #
-# --mutants applies three mutants to COPIES of the hook (the shipped file is never
+# --mutants applies mutants to COPIES of the hook (the shipped file is never
 # edited), checks each sed really changed the copy, and requires each to turn the
 # suite red: MARKER_ORIGIN->MARKER_ORIGN · `!= "false"`->`= "true"` on SOURCE_DIRTY ·
-# a GRAPH.LIST error reply treated as "no graphs".
+# a GRAPH.LIST error reply treated as "no graphs" · and one deletion per sentence
+# and report that carries it (19).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -165,9 +169,9 @@ fixture other_graph         ignored    "CREATE (:CpgBuildInfo {BUILT_AT:'', SOUR
 FAILS=0; OUT=""; SM=""; AC=""; CELL=""; STATE=""
 fail() { echo "  FAIL [$CELL] $*"; FAILS=$((FAILS + 1)); }
 
-run_hook() {  # <path-prefix> [VAR=value ...]; sets OUT, SM, AC; fresh state per cell
+run_hook() {  # <path-prefix> [VAR=value ...]; sets OUT, SM, AC; fresh state per cell unless STATE_PRESET
   local pathpre="$1"; shift
-  STATE="$WORK/state-$RANDOM$RANDOM"; mkdir -p "$STATE"
+  STATE="${STATE_PRESET:-$WORK/state-$RANDOM$RANDOM}"; mkdir -p "$STATE"
   rm -rf "$REC"; mkdir -p "$REC"
   OUT="$(env -i PATH="$pathpre:$SYSBIN" HOME="$WORK/home" XDG_STATE_HOME="$STATE" \
          CLAUDE_PROJECT_DIR="$SB" AGENT_TEAM_PORT="$AGENT_TEAM_TEST_PORT" \
@@ -192,6 +196,30 @@ launched() {  # <server|falkordb>: the hook decided to launch it (synchronous lo
 }
 wait_rec() {  # <file>: the detached launch really ran the script
   local i; for i in $(seq 1 50); do [ -s "$REC/$1" ] && return 0; sleep 0.1; done; return 1
+}
+# the shared sentences, keyed as the hook's reports owe them
+declare -A SENT=(
+  [retry]="Once FalkorDB answers PONG, retry a failed query once: the cypher MCP is expected to recover its connection pool without a session restart (docs/plans/cpg-query-access.md §7.3); if it does not, capture that as a finding."
+  [nostart]="docker start falkordb-dev is not a recovery path (start_falkordb.sh uses docker run --rm)."
+  [volume]="Graphs live in the named volume falkordb-data and survive."
+  [startfail]="If the log shows the start failed, route to devops."
+  [destruct]="Destructive steps (docker rm -f, GRAPH.DELETE, removing a volume, pipeline.sh --reset) are not yours: route them to devops or graph-dba."
+)
+owes() {  # <anchor of one context line> [key ...]: that line carries exactly these
+  local anchor="$1" line k; shift
+  line="$(printf '%s\n' "$AC" | grep -F -- "$anchor")" || { fail "no context line with '$anchor'"; return; }
+  for k in "${!SENT[@]}"; do
+    case " $* " in
+      *" $k "*) printf '%s' "$line" | grep -qF -- "${SENT[$k]}" || fail "'$anchor' line lacks sentence $k" ;;
+      *) printf '%s' "$line" | grep -qF -- "${SENT[$k]}" && fail "'$anchor' line carries unowed sentence $k" ;;
+    esac
+  done
+}
+user_clean() {  # the user-facing systemMessage gets none of them
+  local k
+  for k in "${!SENT[@]}"; do
+    printf '%s' "$SM" | grep -qF -- "${SENT[$k]}" && fail "systemMessage carries sentence $k"
+  done
 }
 has()   { printf '%s' "$SM$AC" | grep -qF -- "$1" || fail "expected '$1' in output"; }
 hasnt() { printf '%s' "$SM$AC" | grep -qF -- "$1" && fail "unexpected '$1' in output"; }
@@ -247,6 +275,20 @@ run_suite() {
         28)  has "curl exit 28" ;;
       esac
       [ "$curl" = 200 ] && [ "$ping" = pong ] && [ -n "$OUT" ] && fail "expected silence, got: $SM"
+      user_clean
+      if [ "$curl" = 7 ]; then
+        local coldk=""; [ "$ping" = refused ] && coldk="retry nostart volume"
+        owes "has been started detached" startfail $coldk
+      fi
+      case "$curl" in
+        503) if [ "$ping" = pong ]; then owes "while FalkorDB answers PONG. It was NOT restarted" destruct
+             else owes "That is expected while FalkorDB is not up" destruct; fi ;;
+        28)  owes "failed with curl exit 28" destruct ;;
+      esac
+      [ "$ping" = refused ] && [ "$curl" != 7 ] && owes "was down and is being started detached" retry nostart volume
+      case "$ping" in
+        loading|hang|missing) owes "could not be confirmed up" nostart destruct ;;
+      esac
     done
   done
 
@@ -264,6 +306,32 @@ run_suite() {
   has "already being started"; hasnt "has been started"; hasnt "starting it in the background"
   STATE="$STATE_PRE"; launched server && fail "launched although the lock was held"
   sleep 0.3; [ -e "$REC/server.env" ] && fail "start_agent_team.sh ran although the lock was held"
+
+  # the same held server lock with FalkorDB refused: that report carries the three
+  # FalkorDB sentences; with FalkorDB up it carries none
+  local ping keys
+  for ping in refused pong; do
+    CELL="lock held, falkordb=$ping"
+    flock "$STATE_PRE/graphmind-ai-lab/agent-team-$AGENT_TEAM_TEST_PORT.lock" sleep 30 & HOLDER_PID=$!
+    sleep 0.3
+    STATE_PRESET="$STATE_PRE" run_hook "$STUBCURL:$STUBREDIS" FALKORDB_PORT="$CELL_FPORT" STUB_PING="$ping" STUB_CURL_RC=7
+    kill "$HOLDER_PID" 2>/dev/null; wait "$HOLDER_PID" 2>/dev/null; HOLDER_PID=""
+    keys=""; [ "$ping" = refused ] && keys="retry nostart volume"
+    user_clean
+    owes "refused /health while another launch holds its start lock" $keys
+  done
+
+  CELL="FalkorDB lock held"
+  local held="$WORK/state-fheld"; mkdir -p "$held/graphmind-ai-lab"
+  flock "$held/graphmind-ai-lab/falkordb-$CELL_FPORT.lock" sleep 30 & HOLDER_PID=$!
+  sleep 0.3
+  STATE_PRESET="$held" run_hook "$STUBCURL:$STUBREDIS" FALKORDB_PORT="$CELL_FPORT" STUB_PING=refused STUB_CURL_RC=0 STUB_HTTP=200
+  kill "$HOLDER_PID" 2>/dev/null; wait "$HOLDER_PID" 2>/dev/null; HOLDER_PID=""
+  user_clean
+  owes "refused the connection while another launch holds its start lock" retry nostart volume
+  hasnt "is being started detached"
+  launched falkordb "$CELL_FPORT" && fail "launched although the lock was held"
+  sleep 0.3; [ -e "$REC/falkordb.args" ] && fail "start_falkordb.sh ran although the lock was held"
 
   # 5. GRAPH.LIST error reply
   CELL="GRAPH.LIST error"
@@ -297,6 +365,9 @@ run_suite() {
   done
   printf '%s' "$AC" | grep -q "cpg_stale: src changed since the build (1 commits" || fail "stale commit count is not 1"
 
+  has 'ask graph-dba to rebuild it (the `ccg-impact-brief` playbook).'
+  hasnt "teco step 3"
+
   CELL="CPG budget spent"
   run_hook "$STUBCURL:$REALREDIS" FALKORDB_PORT="$TEST_FALKORDB_PORT" STUB_CURL_RC=0 STUB_HTTP=200 CPG_BUDGET_SECS=0
   has "time budget spent"
@@ -317,7 +388,7 @@ mutant() {  # <name> <sed expression>
   echo "== mutant $1"
   run_suite "$copy" >"$WORK/mutant-$1.out"; local f=$?
   if [ "$f" -gt 0 ]; then
-    echo "   RED, killed ($f failure(s)):"; sed 's/^/   /' "$WORK/mutant-$1.out"; return 0
+    echo "   RED, killed ($f failure(s)):"; head -n 3 "$WORK/mutant-$1.out" | cut -c1-200 | sed 's/^/   /'; return 0
   fi
   echo "   GREEN, SURVIVED"; return 1
 }
@@ -326,5 +397,33 @@ ok=0
 mutant marker-origin 's/b\.MARKER_ORIGIN/b.MARKER_ORIGN/g' || ok=1
 mutant dirty-true    's/\[ "\$dirty" != "false" \]/[ "$dirty" = "true" ]/' || ok=1
 mutant list-error    's/if ! graph_list_ok "\$lrc" "\$out"; then/if false \&\& ! graph_list_ok "$lrc" "$out"; then/' || ok=1
+# one deletion per new or replaced sentence, in each report that carries it
+del() {  # <name> <line anchor> <text to delete from that line>, both sed BREs
+  mutant "$1" "/$2/s| $3||" || ok=1
+}
+COLD='cold=" \$S_RETRY'
+STARTED='and is being started detached (log: \$FALKOR_LOG)'
+HELD='refused the connection while another launch'
+UNCONF='could not be confirmed up'
+del cold-retry       "$COLD"    '\$S_RETRY'
+del cold-nostart     "$COLD"    '\$S_NOSTART'
+del cold-volume      "$COLD"    '\$S_VOLUME'
+del cold-startfail   'Do not start a second copy\.' 'If the log shows the start failed, route to devops\.'
+del started-retry    "$STARTED" '\$S_RETRY'
+del started-nostart  "$STARTED" '\$S_NOSTART'
+del started-volume   "$STARTED" '\$S_VOLUME'
+del held-retry       "$HELD"    '\$S_RETRY'
+del held-nostart     "$HELD"    '\$S_NOSTART'
+del held-volume      "$HELD"    '\$S_VOLUME'
+SHELD='held=" \$S_RETRY'
+del lockheld-retry   "$SHELD"   '\$S_RETRY'
+del lockheld-nostart "$SHELD"   '\$S_NOSTART'
+del lockheld-volume  "$SHELD"   '\$S_VOLUME'
+del non200-destruct  'It was NOT restarted'          '\$S_DESTRUCT'
+del notup-destruct   'The server was NOT restarted'  '\$S_DESTRUCT'
+del timeout-destruct 'so nothing was started'        '\$S_DESTRUCT'
+del unconf-nostart   "$UNCONF"  '\$S_NOSTART'
+del unconf-destruct  "$UNCONF"  '\$S_DESTRUCT'
+del cpg-playbook     'ask graph-dba to rebuild it'   '(the \\`ccg-impact-brief\\` playbook)'
 [ "$ok" -eq 0 ] && echo "PASS (shipped green, all mutants red)" || echo "FAIL"
 exit "$ok"

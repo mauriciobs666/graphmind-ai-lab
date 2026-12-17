@@ -121,6 +121,12 @@ ctx=()
 say()  { msgs+=("$1"); }   # shown to the user
 tell() { ctx+=("$1"); }    # read by teco
 
+# Sentences several reports share. Model-facing: for `tell` only, never `say`.
+S_RETRY="Once FalkorDB answers PONG, retry a failed query once: the cypher MCP is expected to recover its connection pool without a session restart (docs/plans/cpg-query-access.md §7.3); if it does not, capture that as a finding."
+S_NOSTART="docker start falkordb-dev is not a recovery path (start_falkordb.sh uses docker run --rm)."
+S_VOLUME="Graphs live in the named volume falkordb-data and survive."
+S_DESTRUCT="Destructive steps (docker rm -f, GRAPH.DELETE, removing a volume, pipeline.sh --reset) are not yours: route them to devops or graph-dba."
+
 # Held only on flock's own conflict code; any other failure (flock missing, an
 # unwritable lock file) is not evidence of a launch in flight.
 lock_held() { flock -n -E 75 "$1" true 2>/dev/null; [ "$?" -eq 75 ]; }
@@ -167,37 +173,41 @@ if [ "$rc" -eq 7 ]; then
       down) extra=" FalkorDB was down too; the same script starts it first." ;;
       notready|noprobe) extra=" FalkorDB is not confirmed up ($falkor_detail); the script waits up to 30s for it and gives up harmlessly if it never answers (see the log)." ;;
     esac
+    cold=""
+    [ "$falkor" = down ] && cold=" $S_RETRY $S_NOSTART $S_VOLUME"
     say "ws:agent-team server was down on :$AGENT_TEAM_PORT; starting it in the background (log: $SERVER_LOG).$extra If /mcp then shows falkor-chat-agent-team as failed (startup took longer than the MCP client's ~7s retry window), select it and choose Reconnect once it is up."
-    tell "Environment: the ws:agent-team server on :$AGENT_TEAM_PORT was down and has been started detached (log: $SERVER_LOG).$extra The falkor-chat-agent-team MCP connects by itself only if the server came up within the client's ~7s retry window. If the mcp__falkor-chat-agent-team__* tools are missing or fail when you need them, poll 'curl -sf http://127.0.0.1:$AGENT_TEAM_PORT/health' until 200, then ask the user to run /mcp -> falkor-chat-agent-team -> Reconnect (you cannot reconnect it yourself). Do not start a second copy."
+    tell "Environment: the ws:agent-team server on :$AGENT_TEAM_PORT was down and has been started detached (log: $SERVER_LOG).$extra The falkor-chat-agent-team MCP connects by itself only if the server came up within the client's ~7s retry window. If the mcp__falkor-chat-agent-team__* tools are missing or fail when you need them, poll 'curl -sf http://127.0.0.1:$AGENT_TEAM_PORT/health' until 200, then ask the user to run /mcp -> falkor-chat-agent-team -> Reconnect (you cannot reconnect it yourself). Do not start a second copy. If the log shows the start failed, route to devops.$cold"
   else
     server_launch=2
+    held=""
+    [ "$falkor" = down ] && held=" $S_RETRY $S_NOSTART $S_VOLUME"
     say "ws:agent-team server on :$AGENT_TEAM_PORT is not answering yet, but it is already being started by an earlier launch (log: $SERVER_LOG); nothing new was launched."
-    tell "Environment: the ws:agent-team server on :$AGENT_TEAM_PORT refused /health while another launch holds its start lock, so it is already being started (log: $SERVER_LOG). Nothing new was launched. Poll 'curl -sf http://127.0.0.1:$AGENT_TEAM_PORT/health' until 200; if the log shows the start failed, route to devops. If the mcp__falkor-chat-agent-team__* tools are missing once it is up, ask the user to run /mcp -> falkor-chat-agent-team -> Reconnect."
+    tell "Environment: the ws:agent-team server on :$AGENT_TEAM_PORT refused /health while another launch holds its start lock, so it is already being started (log: $SERVER_LOG). Nothing new was launched. Poll 'curl -sf http://127.0.0.1:$AGENT_TEAM_PORT/health' until 200; if the log shows the start failed, route to devops. If the mcp__falkor-chat-agent-team__* tools are missing once it is up, ask the user to run /mcp -> falkor-chat-agent-team -> Reconnect.$held"
   fi
 elif [ "$rc" -eq 0 ] && [ "$code" != "200" ]; then
   if [ "$falkor" = up ]; then
     say "ws:agent-team server on :$AGENT_TEAM_PORT answers /health with HTTP $code although FalkorDB answers; left untouched (log: $SERVER_LOG)."
-    tell "Environment: the ws:agent-team server on :$AGENT_TEAM_PORT returns HTTP $code from /health while FalkorDB answers PONG. It was NOT restarted (never restart a shared service). If it persists, route to devops."
+    tell "Environment: the ws:agent-team server on :$AGENT_TEAM_PORT returns HTTP $code from /health while FalkorDB answers PONG. It was NOT restarted (never restart a shared service). If it persists, route to devops. $S_DESTRUCT"
   else
-    tell "Environment: the ws:agent-team server on :$AGENT_TEAM_PORT returns HTTP $code from /health. That is expected while FalkorDB is not up (/health is 503 exactly when FalkorDB is unreachable), so it is not a separate problem: re-probe /health once FalkorDB answers PONG, and route to devops only if a non-200 persists after that. The server was NOT restarted."
+    tell "Environment: the ws:agent-team server on :$AGENT_TEAM_PORT returns HTTP $code from /health. That is expected while FalkorDB is not up (/health is 503 exactly when FalkorDB is unreachable), so it is not a separate problem: re-probe /health once FalkorDB answers PONG, and route to devops only if a non-200 persists after that. The server was NOT restarted. $S_DESTRUCT"
   fi
 elif [ "$rc" -ne 0 ]; then
   say "ws:agent-team server on :$AGENT_TEAM_PORT did not answer /health (curl exit $rc); left untouched."
-  tell "Environment: probing http://127.0.0.1:$AGENT_TEAM_PORT/health failed with curl exit $rc (not 'connection refused'), so nothing was started. If it persists, route to devops."
+  tell "Environment: probing http://127.0.0.1:$AGENT_TEAM_PORT/health failed with curl exit $rc (not 'connection refused'), so nothing was started. If it persists, route to devops. $S_DESTRUCT"
 fi
 
 # ── FalkorDB on its own (when the server launch is not already handling it) ──
 if [ "$falkor" = down ] && [ "$server_launch" -eq 0 ]; then
   if launch_detached "$FALKOR_LOCK" "$FALKOR_LOG" "$FC_SCRIPTS/start_falkordb.sh" -d; then
     say "FalkorDB was down on :$FALKORDB_PORT; starting it in the background (log: $FALKOR_LOG)."
-    tell "Environment: FalkorDB on :$FALKORDB_PORT was down and is being started detached (log: $FALKOR_LOG). Re-probe with 'redis-cli -p $FALKORDB_PORT ping' before a unit needs it; a failed bring-up is a devops blocker."
+    tell "Environment: FalkorDB on :$FALKORDB_PORT was down and is being started detached (log: $FALKOR_LOG). Re-probe with 'redis-cli -p $FALKORDB_PORT ping' before a unit needs it; a failed bring-up is a devops blocker. $S_RETRY $S_NOSTART $S_VOLUME"
   else
     say "FalkorDB is down on :$FALKORDB_PORT and already being started by an earlier launch (log: $FALKOR_LOG)."
-    tell "Environment: FalkorDB on :$FALKORDB_PORT refused the connection while another launch holds its start lock, so it is already being started (log: $FALKOR_LOG). Re-probe with 'redis-cli -p $FALKORDB_PORT ping' before a unit needs it; a failed bring-up is a devops blocker."
+    tell "Environment: FalkorDB on :$FALKORDB_PORT refused the connection while another launch holds its start lock, so it is already being started (log: $FALKOR_LOG). Re-probe with 'redis-cli -p $FALKORDB_PORT ping' before a unit needs it; a failed bring-up is a devops blocker. $S_RETRY $S_NOSTART $S_VOLUME"
   fi
 elif [ "$falkor" = notready ] || [ "$falkor" = noprobe ]; then
   say "FalkorDB on :$FALKORDB_PORT is not ready ($falkor_detail); left untouched."
-  tell "Environment: FalkorDB on :$FALKORDB_PORT could not be confirmed up ($falkor_detail). It was not started or restarted. A -LOADING reply clears by itself; re-probe before a unit needs it, and route anything that persists to devops."
+  tell "Environment: FalkorDB on :$FALKORDB_PORT could not be confirmed up ($falkor_detail). It was not started or restarted. A -LOADING reply clears by itself; re-probe before a unit needs it, and route anything that persists to devops. $S_NOSTART $S_DESTRUCT"
 fi
 
 # ── CPG freshness: check and report only (freshness.md is the authority) ────
@@ -291,7 +301,7 @@ cpg_check() {
     local list; list="$(printf '\n- %s' "${stale[@]}")"
     say "CPG freshness, stale (rebuilds belong to graph-dba; none was started):$list"
     tell "CPG freshness at start (report only, nothing rebuilt). STALE:$list
-Before a unit leans on one of these, ask graph-dba to rebuild it (teco step 3)."
+Before a unit leans on one of these, ask graph-dba to rebuild it (the \`ccg-impact-brief\` playbook)."
   fi
   if [ "${#unassessed[@]}" -gt 0 ]; then
     local list; list="$(printf '\n- %s' "${unassessed[@]}")"
