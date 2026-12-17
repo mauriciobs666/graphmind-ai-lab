@@ -395,7 +395,7 @@ def test_lifted_role_is_never_a_link_reason_it_stays_a_consumes_reason():
     import yaml
     from pathlib import Path
     reg = {r["code"]: r for r in yaml.safe_load((Path(__file__).parents[1] / "ccg/registry/reasons.yaml").read_text())}
-    assert reg["lifted-role"]["on"] == ["CONSUMES"]
+    assert reg["lifted-role"]["on"] == ["CONSUMES", "READS", "WRITES"]      # never Link; the data edges since C-1001 P3 §3.1
     b = bundle(sym_in("P", "svc"), sym_in("C", "web"))
     got = one(link(facts([prov("P", "http", "GET /a")], [cons("C", "http", "GET /a", "s1", reason="lifted-role")]), [b]))
     assert got.reason == "key-match"

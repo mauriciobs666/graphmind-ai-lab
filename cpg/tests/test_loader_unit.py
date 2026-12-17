@@ -101,7 +101,7 @@ def test_a_mixed_props_batch_gets_an_empty_map_for_the_row_without_props():
 
 def test_the_loader_tables_equal_the_assemblers_so_no_group_or_label_can_drift():
     assert L.ID_PROP == AR.ID_PROP and L.NODE_ORDER == AR.NODE_ORDER and L.EDGE_ORDER == AR.EDGE_GROUPS
-    assert len(L.EDGE_ORDER) == 34 and ("Symbol", "MOUNTED_BY", "CallSite") in L.EDGE_ORDER
+    assert len(L.EDGE_ORDER) == 36 and ("Symbol", "MOUNTED_BY", "CallSite") in L.EDGE_ORDER
 
 
 # ------------------------------------------------------------------------------------- batching

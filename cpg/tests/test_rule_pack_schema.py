@@ -78,6 +78,8 @@ def seeded_registry() -> dict[str, dict]:
     reg["binding-confirmed"]["on"].append("VIA")  # P1-17: docs/plans/connected-code-graph-p1-graph.md §2 (O-9)
     for code in ("shell-dynamic", "prompt-mention"):  # P1-17 (3), (7): the linker derives them from the site; lifted-role is NOT widened
         reg[code]["on"].append("Link")
+    for code in ("key-match", "lifted-role"):  # C-1001 P3 §3.1: the data edges of a readable name
+        reg[code]["on"] += ["READS", "WRITES"]
     for code in ("test", "frontend-ignore"):  # spec4: "both codes join the §7 registry ... on header.skippedFiles"
         reg[code] = {"status": "none", "on": ["header.skippedFiles"]}
     return reg
@@ -439,7 +441,7 @@ def test_the_pack_file_is_marked_paper(pid):
 
 
 # Packs that are files only, with no block in the rule-pack spec: id -> the files beside `pack.yaml` (P1-46).
-NON_SPEC_PACKS = {"shell-mcp-call": {NEGATIVES_FILE}, "shell-http-client": {NEGATIVES_FILE}, "python-http-client": {NEGATIVES_FILE}, "ts-mcp-client": {NEGATIVES_FILE}}
+NON_SPEC_PACKS = {"shell-mcp-call": {NEGATIVES_FILE}, "shell-http-client": {NEGATIVES_FILE}, "python-http-client": {NEGATIVES_FILE}, "ts-mcp-client": {NEGATIVES_FILE}, "graph-clients": set()}
 
 
 def test_the_packs_directory_holds_exactly_the_seven_spec_packs_and_the_files_only_packs():
@@ -502,8 +504,8 @@ def test_envports_without_excludevars_is_valid():
 
 @pytest.mark.parametrize("edge,kind,expected", [
     ("provides", "topic", "config-derived"), ("provides", "http", "drop"), ("provides", "mcp_tool", "drop"),
-    ("writes", "data_entity", "drop"), ("consumes", "topic", "partial"), ("consumes", "http", "partial"),
-    ("reads", "data_entity", "partial")])
+    ("writes", "data_entity", "runtime-built"), ("consumes", "topic", "partial"), ("consumes", "http", "partial"),
+    ("reads", "data_entity", "runtime-built")])
 def test_default_on_unknown_per_edge_and_kind(edge, kind, expected):
     assert rulepack.default_on_unknown(edge, kind) == expected
 
@@ -1256,7 +1258,7 @@ def test_an_empty_string_where_text_is_required_is_rejected(path):
     ("class-decorator mount with a child", lambda p: p["mounts"][0].update(child={"arg": "a0", "resolves": "factory-call"})),
     ("recordConditions not a boolean", lambda p: p["mounts"][0].update(recordConditions="yes")),
     ("link matcher fuzzy", lambda p: p["link"][0].update(matcher="fuzzy")),
-    ("reason not on a reads of data_entity", lambda p: p["rules"][0]["emit"][4]["reads"].update(reason="key-match")),
+    ("reason not on a reads of data_entity", lambda p: p["rules"][0]["emit"][4]["reads"].update(reason="port-shared")),
     ("a declared kind used under another id", lambda p: p["rules"][0]["emit"][5]["writes"].update(kind="gadget")),
 ], ids=lambda x: x if isinstance(x, str) else "")
 def test_synthetic_malformed_shapes_are_rejected(name, mutate):

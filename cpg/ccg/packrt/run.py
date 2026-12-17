@@ -12,21 +12,24 @@ import json
 import re
 from typing import NamedTuple
 
+from ccg import embedded
 from ccg.packrt.extract import Corpus, Ctx, arg_paths, eval_expr, slot_mode
-from ccg.packrt.httpkey import has_unresolved, is_wholly_unresolved, names_no_literal_segment, normalize_key_parts
+from ccg.packrt.httpkey import UNKNOWN, has_unresolved, is_wholly_unresolved, names_no_literal_segment, normalize_key_parts
 from ccg.packrt.launch import launch_facts
-from ccg.packrt.lift import run_lifting
+from ccg.packrt.lift import lift_text, run_lifting
 from ccg.packrt.match import Hit, UnsupportedSubject, clause_hit, scope_ok
 from ccg.packrt.mount import MountIndex
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
-_EDGES = {"provides": "PROVIDES", "consumes": "CONSUMES"}
+_EDGES = {"provides": "PROVIDES", "consumes": "CONSUMES", "reads": "READS", "writes": "WRITES"}
+_ACCESS = ("READS", "WRITES", "DEFINES")       # the data edges: an unreadable argument of one is a keyless fact, never a drop
 _STRENGTH = {"confirmed": 0, "possible": 1}
 
 
 class PackFacts(NamedTuple):
     """Everything the packs say about the bundles. ``diagnostics`` lists what a rule dropped (spec §1.4: a diagnostic is not a
-    registry code and reaches no graph element)."""
+    registry code and reaches no graph element). ``accesses`` are the data facts (``READS``/``WRITES``/``DEFINES``); a ``None`` key
+    is one whose name cannot be read."""
     providers: list[dict]
     consumers: list[dict]
     mounts: list[dict]
@@ -34,6 +37,7 @@ class PackFacts(NamedTuple):
     launch_facts: list[dict]
     marks: list[dict]
     diagnostics: list[dict]
+    accesses: list[dict] = ()
 
 
 def _canon(x) -> str:
@@ -89,20 +93,63 @@ class _Run:
             for rec, hit, item in self._candidates(rule, liftings):
                 if scope_ok(rule.get("scope"), c.file_id_of(rec), c):
                     self._apply(pack, rule, rec, hit, item, indexes[0] if indexes else None)
+        self._embedded(pack)
         if "launch" in pack:
             self.launch += launch_facts(c, pack)
 
     @staticmethod
     def _refuse_what_is_not_evaluated(pack: dict) -> None:
-        """Refuse, never read as empty or as the first of several: no shipped pack needs these (spec §1.6 ``mounts``, ``embedded``)."""
+        """Refuse, never read as empty or as the first of several: no shipped pack needs these (spec §1.6 ``mounts``)."""
         mounts = pack.get("mounts", ())
         if len(mounts) > 1:
             raise UnsupportedSubject(f"pack {pack['id']!r} declares {len(mounts)} mounts; the P1-16 runtime composes one")
         for d in mounts:
             if d.get("kind", "call") != "call":
                 raise UnsupportedSubject(f"mounts kind {d['kind']!r} is not evaluated by the P1-16 runtime")
-        if pack.get("embedded"):
-            raise UnsupportedSubject("embedded declarations are not evaluated by the P1-16 runtime")
+
+    # -- embedded query text -------------------------------------------------------------------
+    def _embedded(self, pack: dict) -> None:
+        """Every site of the pack's ``embedded`` declarations. Declarations of one language and verb class are alternatives for where
+        one site's text is: the arguments the site passes are read, and a site that passes none of them is read at the first."""
+        c = self.corpus
+        groups: dict[tuple, dict[str, list[str]]] = {}
+        for decl in pack.get("embedded", ()):
+            sites = groups.setdefault((decl["language"], bool(decl.get("readOnly"))), {})
+            for cid in sorted(c.callsites):
+                site = c.callsites[cid]
+                if clause_hit("callsite", decl["call"], site, c) and scope_ok(decl.get("scope"), c.file_id_of(site), c):
+                    sites.setdefault(cid, []).append(decl["arg"])
+        for (language, read_only), sites in groups.items():
+            for cid, paths in sites.items():
+                passed = [p for p in paths if (cid, p) in c.value_sets or any(True for _ in c.flows_into(cid, p))]
+                for path in passed or paths[:1]:
+                    self._query_site(pack, language, read_only, cid, path)
+
+    def _query_site(self, pack: dict, language: str, read_only: bool, cid: str, path: str) -> None:
+        unresolved = {(embedded.KIND, embedded.UNRESOLVED_KEY, a) for a in (embedded.READS, embedded.WRITES)}
+
+        def names(alternatives: list[str]) -> set[tuple]:
+            out: set[tuple] = set()
+            for text in alternatives:
+                parsed = embedded.parse(text, language)
+                out |= unresolved if parsed is embedded.UNPARSED else set(parsed)
+            return out
+
+        for leaf, found, lifted, weak in lift_text(self.corpus, cid, path, names, unresolved):
+            site = self.corpus.callsites[leaf]
+            anchor = self.corpus.symbols[site["symbolId"]]
+            base = self._item(pack, {"id": f"embedded-{language}"}, site, anchor)
+            for kind, key, access in found:
+                if key == embedded.UNRESOLVED_KEY:
+                    if read_only and access == embedded.WRITES:
+                        continue
+                    key, status, reason = None, "possible", "runtime-built"
+                elif weak:
+                    status, reason = "possible", "runtime-built"
+                else:
+                    status, reason = "confirmed", "lifted-role" if lifted else "key-match"
+                self._collapse(base | {"edge": access.upper(), "kind": kind, "key": key, "status": status, "reason": reason,
+                                       "evidence": {}})
 
     def _apply(self, pack, rule, rec, hit, item, mounts: MountIndex | None) -> None:
         c = self.corpus
@@ -129,6 +176,8 @@ class _Run:
         names = _PLACEHOLDER.findall(template)
         slots = {n: eval_expr(rule["extract"][n], ctx) for n in names if n != "mount"}
         modes = {n: slot_mode(rule["extract"][n], self._default_mode(edge, kind)) for n in slots}
+        if edge in _ACCESS:
+            slots = {n: alts or [UNKNOWN] for n, alts in slots.items()}
         variants = mounts.variants(anchor) if "mount" in names and mounts else [None]   # an empty slot gives an empty product: no fact
         for variant in variants:
             mount_alts = mounts.mount_alternatives(variant) if variant else [""]
@@ -139,6 +188,8 @@ class _Run:
     def _default_mode(edge: str, kind: str) -> str:
         if edge == "CONSUMES":
             return "partial"
+        if edge in _ACCESS:
+            return "runtime-built"
         return "config-derived" if kind == "topic" else "drop"
 
     def _one(self, pack, rule, rec, anchor, item, mounts, edge, body, names, modes, variant, combo, slots) -> None:
@@ -226,6 +277,7 @@ class _Run:
             launch_facts=sorted(self.launch, key=_canon),
             marks=sorted(self.marks, key=_canon),
             diagnostics=sorted(self.diagnostics, key=_canon),
+            accesses=sorted((f for f in edges if f["edge"] in _ACCESS), key=lambda f: (order(f), f["edge"])),
         )
 
 

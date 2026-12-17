@@ -1,0 +1,10 @@
+def migrate(db, parts):
+    return db.query(" ".join(parts))
+
+
+def inspect(db, parts):
+    return db.ro_query(build_text(parts))
+
+
+def resolve_later(db, holder):
+    return db.query(holder.text)

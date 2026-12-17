@@ -1,0 +1,15 @@
+# C-1001 P3 A3: the Cypher text a Python client call runs (docs/plans/connected-code-graph-p3.md §3.1).
+# No import gate on purpose: a graph handle is usually injected, so the file that queries it often imports no client, and a site
+# outside the gate would disappear. A `.query(..)` of something else is listed only when its argument cannot be read.
+packFormat: 1
+id: graph-clients
+version: 0.1.0
+kind: data-store
+vocabVersion: "1.0"
+embedded:
+  - {call: {callee: query}, arg: a0, language: cypher, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: query}, arg: kw.q, language: cypher, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: query}, arg: kw.query, language: cypher, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: ro_query}, arg: a0, language: cypher, readOnly: true, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: ro_query}, arg: kw.q, language: cypher, readOnly: true, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: ro_query}, arg: kw.query, language: cypher, readOnly: true, scope: {path: {glob: "**.py"}}}

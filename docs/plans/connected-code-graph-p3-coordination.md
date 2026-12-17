@@ -26,7 +26,9 @@ Documentation-impact scan: `docs/BACKLOG.md` (C-1001), `docs/HISTORY.md` (entry 
 | E2-SPOT | `general-purpose` | `a244b1d18159a819b` | accepted | 25 rows answered in `ROOT/work/spot.md`: 20 yes, 5 no, 0 cannot tell; its brief lacked the key's "test code is ignored" clause, told to the writer with `SPOT` (stakeholder 2026-12-17: an independent agent replaces their spot-check) | isolation audit → — | — |
 | A1 | `coder` | `abd01229d444c73a2` | delivered | `cpg/extractors/joern/`, `cpg/tests/test_query_text.py`; `repository.py` calls giving text 4 → 122 of 124 (per the delegate); one known red: `test_self_audit_draw` "extract.sc changed" | `analyst` at A7 → — | 268k / 60 |
 | A6 | `coder` | `a6bc3df2be92cb74e` | delivered | `cpg/eval/tools/data_score.py`, `cpg/tests/test_data_score.py` (32 pass); live `ask` path not run | `analyst` at A7 → —; A7 judges its "gate run" definition (`--gate-run` + a GO dev report on the same snapshot) | 199k / 29 |
-| A3 | `tdd-engineer` | — | queued | `reads`/`writes` facts from packs; `data:unresolved` | `analyst` at A7 → — | — |
+| A3 | `tdd-engineer` | `ade0599b5faf0a0b8` | delivered | `cpg/packs/graph-clients/`, `cpg/ccg/packrt/`, `assemble/`, loader, registry, schema, tests; known reds: 3 `test_no_network.py`, `test_self_audit_draw`, `test_superset_dev_tool` (`embedded.py` unpinned) | `analyst` at A7 → — | 298k / 24 |
+| A4a-1 | `tdd-engineer` | — | queued | shell and heredoc query sites, Python `execute_command("GRAPH.…")` (gap A3 found), `embedded.py` pin | `analyst` at A7 → — | — |
+| A4a-2 | `tdd-engineer` | — | queued | env reads, `extract.sc` env subscripts, then the draw-record restamp | `analyst` at A7 → — | — |
 
 Stakeholder, 2026-12-17: all ten recommendations of plan §6.2 accepted (Q1–Q10; Q7 = data links first), and
 part A approved to start. A1 waits for E2; E2 waits for E1's review.
@@ -46,3 +48,6 @@ start no unit of B, C or D.
 Pin (A1): `cpg/tests/data/p1_05_5d_self_audit_draw.json` is a P1 record. Handled once, after A4a's `extract.sc` change:
 fields unchanged, a `restamps` entry appended (new hash, reason, the same-ids check) and the test accepts original or
 latest restamp. A7 reviews it. A1 limits for A7: base-class constants, locals and subclass `self.X` overrides not read.
+
+A3 for A7: no import gate on `.query(x)` (may cost precision at A8); a helper given the query by keyword or appending
+to it is left unresolved; a local set then replaced by a parameter loses the literal. A4a is split in two for size.

@@ -405,11 +405,10 @@ def test_a_class_decorator_mount_is_refused_not_a_key_error():
         facts(app_records(), _fastapi_with(mounts=[cls]))
 
 
-def test_a_non_empty_embedded_declaration_is_refused_not_ignored_and_an_empty_one_is_not():
+def test_an_embedded_declaration_adds_accesses_and_changes_no_other_fact():
     emb = {"call": {"callee": "execute"}, "arg": "a0", "language": "sql"}
-    with pytest.raises(UnsupportedSubject, match="embedded"):
-        facts(app_records(), _fastapi_with(embedded=[emb]))
-    assert facts(app_records(), _fastapi_with(embedded=[])).providers == facts(app_records(), FASTAPI).providers
+    with_it, without = facts(app_records(), _fastapi_with(embedded=[emb])), facts(app_records(), _fastapi_with(embedded=[]))
+    assert with_it.providers == without.providers == facts(app_records(), FASTAPI).providers and without.accesses == []
 
 
 def test_the_key_form_of_an_emission_is_carried_on_the_fact_and_defaults_to_literal():

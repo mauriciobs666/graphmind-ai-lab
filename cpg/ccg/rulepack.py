@@ -283,7 +283,7 @@ def default_on_unknown(edge: str, kind: str) -> str:
     """Spec 1.4's per-slot default, with O-16's topic cell: ``provides`` of kind topic degrades to ``config-derived``."""
     if edge == "provides":
         return "config-derived" if kind == "topic" else "drop"
-    return "drop" if edge == "writes" else "partial"
+    return "runtime-built" if edge in ("reads", "writes") else "partial"
 
 
 def implied_reason(mode: str, kind: str) -> str | None:
@@ -432,6 +432,8 @@ class _Checker:
         for slot, expr in slots.items():
             if len(set(_nested_unknown_modes(expr))) > 1:
                 self.err(f"{where}.extract.{slot}", "mixed onUnknown modes in one slot (a slot has one mode)")
+            if "drop" in _nested_unknown_modes(expr) and any(edge in ("READS", "WRITES") for edge, _ in used[slot]):
+                self.err(f"{where}.extract.{slot}", "onUnknown drop on a reads/writes key: an unreadable name is never dropped")
             if "config-derived" in _nested_unknown_modes(expr) and not used[slot]:
                 self.err(f"{where}.extract.{slot}", "onUnknown config-derived on a slot no key uses")
 

@@ -1,0 +1,76 @@
+from falkordb import Graph
+
+LIST_WIDGETS = "MATCH (w:Widget) RETURN w"
+
+
+def run_text(graph, text):
+    return graph.query(text)
+
+
+def report(graph):
+    return run_text(graph, LIST_WIDGETS)
+
+
+def ask(graph):
+    return run_text(graph, input())
+
+
+def orphan(graph, text):
+    return graph.query(text)
+
+
+def either(graph, text, fresh):
+    if fresh:
+        return graph.query(text)
+    return graph.ro_query(text)
+
+
+def pick(graph):
+    return either(graph, "MATCH (p:Pinion) RETURN p", True)
+
+
+def limited(graph, text):
+    return graph.query(text + " LIMIT 1")
+
+
+def first_sprocket(graph):
+    return limited(graph, "MATCH (s:Sprocket) RETURN s")
+
+
+def by_keyword(graph):
+    return run_text(graph, text="MATCH (k:Keyway) RETURN k")
+
+
+class Repo:
+    MAKE = "CREATE (g:Gadget)-[:FITS]->(w:Widget)"
+
+    def __init__(self, g):
+        self.g = g
+
+    def _run(self, text):
+        return self.g.query(text)
+
+    def make(self):
+        return self._run(self.MAKE)
+
+    def literal(self):
+        return self.g.query("MATCH (a:Anvil) RETURN a")
+
+    def read_only(self):
+        return self.g.ro_query("MATCH (b:Bellows) RETURN b")
+
+    def keyword(self):
+        return self.g.query(q="MATCH (c:Crank) DELETE c")
+
+    def labelled(self, kind):
+        return self.g.query(f"MATCH (n:{kind}) RETURN n")
+
+    def formatted(self, kind):
+        text = "MATCH (n:%s) RETURN n" % kind
+        return self.g.query(text)
+
+    def call_formatted(self):
+        return self.formatted("Dowel")
+
+    def not_a_query(self):
+        return self.g.query("div.panel")

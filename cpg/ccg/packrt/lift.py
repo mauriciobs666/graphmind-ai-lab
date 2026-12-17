@@ -73,6 +73,47 @@ def lift_role(corpus: Corpus, seeds: list[tuple[str, str]]) -> dict[tuple, tuple
     return pred
 
 
+def lift_text(corpus: Corpus, cid: str, path: str, names, doubt: set) -> list[tuple[str, set, bool, str | None]]:
+    """Where the query text of argument ``path`` of call ``cid`` is written: ``(callsiteId, found, lifted, weakenedBy)`` per site.
+
+    ``names(alternatives)`` says what a value's texts name. The argument is followed up to the callers while the slot itself
+    names nothing (a pass-through parameter); the first slot whose own text names something is the site, so a pass-through helper
+    is not listed. The site at ``cid`` itself is kept, as ``doubt``, when a branch of the chain ends without accounting for
+    the text: a parameter nobody passes, a call result that cannot be followed, or a caller whose value is no query (the helper builds its text from it).
+    """
+    pred = lift_role(corpus, [(cid, path)])
+    children: dict[tuple, list[tuple]] = defaultdict(list)
+    for node, p in pred.items():
+        if p:
+            children[p[0]].append(node)
+    seed = ("slot", cid, path)
+    out, lost, work = [], False, [seed]
+    while work:
+        node = work.pop()
+        below = sorted(children.get(node, ()))
+        if node[0] == "param":
+            lost = lost or not below
+            work += below
+            continue
+        if below and any(d["def"] in corpus.callsites for d, _ in corpus.flows_into(node[1], node[2])) \
+                and not any(pred[n][1] == "call-ret" for n in below):
+            lost = True                             # part of the value is what a call returns, and that call was not followed
+        alternatives = corpus.slot_alternatives(node[1], node[2]) or []
+        found = names(alternatives)
+        if below and not (found and any(not is_wholly_unresolved(a) for a in alternatives)):
+            work += below
+            continue
+        if not found:
+            if not alternatives:                    # no value record: the argument cannot be read
+                found = doubt
+            else:
+                lost = lost or node != seed
+        out.append((node[1], found, node != seed, weakest(pred, node)))
+    if lost:
+        out.append((cid, doubt, False, None))
+    return out
+
+
 def chain_of(pred: dict, node: tuple) -> list[tuple]:
     """``node`` and its predecessors up to the seed, consumer side first."""
     out, cur = [], node

@@ -63,7 +63,7 @@ NODE_ORDER = ("Repo", "Unit", "File", "Symbol", "Param", "Ret", "Cond", "CallSit
 DEFAULT_STATUS = {"CALLS": {"status": "confirmed", "reason": "resolved-call"},
                   "DATA": {"status": "confirmed", "reason": "intra-flow"}}
 
-#: The closed list of edge groups (``-p1-graph.md`` §4): v1's 29 plus the five of 1.1. A row in any other group is refused.
+#: The closed list of edge groups (``-p1-graph.md`` §4): v1's 29, the five of 1.1 and the data edges (P3 §3.1). A row in any other group is refused.
 EDGE_GROUPS = (
     ("Unit", "IN_REPO", "Repo"), ("Unit", "HAS_FILE", "File"), ("File", "DEFINES", "Symbol"),
     ("Symbol", "HAS_CALL", "CallSite"), ("Symbol", "HAS_PARAM", "Param"), ("Symbol", "HAS_RETURN", "Ret"),
@@ -79,6 +79,7 @@ EDGE_GROUPS = (
     ("Unit", "DEPENDS_ON", "Dependency"), ("Unit", "SKIPS", "SkippedFile"),
     ("Link", "BOUND_BY", "ConfigEntry"), ("ConfigEntry", "LAUNCHES", "File"), ("ConfigEntry", "LAUNCHES", "Unit"),
     ("Symbol", "MOUNTED_BY", "CallSite"), ("Link", "TO_UNIT", "Unit"),
+    ("CallSite", "READS", "ContractPoint"), ("CallSite", "WRITES", "ContractPoint"),
 )
 
 #: ``parentId`` is deliberately absent (D7): it becomes ``depth``.
@@ -100,6 +101,8 @@ _STRENGTH = {"confirmed": 0, "possible": 1}
 _RFC3339_Z = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 MASK = "[#…]"                      # a screen-failing keyPath segment, as stored (p0-graph §1.5 P2-8)
+#: contract kind -> the one point a keyless data access is attached to (P3 §3.1: no query site disappears)
+_UNRESOLVED_POINT = {"data_entity": "data:unresolved"}
 
 
 class BundleRefused(AssembleError):
@@ -504,6 +507,7 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
             b.edge(("Name", n["nameKey"]), "RESOLVES_TO", ("Symbol", sym))
 
     _contracts(b, facts, links, point_label, symbol_ids, entry_ids, unit_index, {p["id"] for p in packs})
+    _accesses(b, facts, point_label)
     _mounts(b, facts, packs, point_label, symbol_ids, sym_unit)
     _launches(b, facts, entry_ids, unit_index)
     _script_calls(b, scripts, script_sites, arg_values, sym_path)
@@ -883,6 +887,27 @@ def _check_link(lk: Any, pack_ids: set) -> None:
         best = min(lk.sites, key=lambda v: (_STRENGTH[v.status], v.site_id, v.consumer_key or ""))
         if lk.reason != best.reason:
             raise AssembleError(f"link {lid}: Link.reason is not the reason of the site that sets the best status")
+
+
+def _accesses(b: _Builder, facts: Any, point_label: dict) -> None:
+    """``(CallSite)-[:READS|WRITES {status, reason}]->(ContractPoint)``, one per (site, edge, key); a keyless access goes to its kind's
+    unresolved point. A ``DEFINES`` fact has no row yet (P3 A4b)."""
+    groups: dict[tuple, list[dict]] = {}
+    for a in facts.accesses:
+        key = a["key"] if a["key"] is not None else _UNRESOLVED_POINT.get(a["kind"])
+        if a["edge"] == "DEFINES":
+            b.drop("defines-not-loaded")
+        elif point_label.get(a["siteId"]) != "CallSite":
+            b.drop("access-site-missing")
+        elif key is None:
+            b.drop("access-key-none")
+        elif indexed.check(key) is not None:
+            b.drop("cp-unindexable")
+        else:
+            groups.setdefault((a["siteId"], a["edge"], a["kind"], key), []).append(a)
+    for (site, edge, kind, key), group in sorted(groups.items()):
+        best = _best(group)
+        b.edge(("CallSite", site), edge, ("ContractPoint", _cp(b, kind, key)), {"status": best["status"], "reason": best["reason"]})
 
 
 def _mounts(b: _Builder, facts: Any, packs: Sequence[Mapping], point_label: dict, symbol_ids: set, sym_unit: dict) -> None:

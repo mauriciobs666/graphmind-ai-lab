@@ -64,7 +64,7 @@ ID_PROP = {
 NODE_ORDER = ("Repo", "Unit", "File", "Symbol", "Param", "Ret", "Cond", "CallSite", "Name", "ContractPoint", "ConfigEntry", "Link",
               "Dependency", "SkippedFile", "Pack")
 
-#: The closed list of edge groups: v1's 29 plus the five of 1.1. A row in any other group fails the build before any write.
+#: The closed list of edge groups: v1's 29, the five of 1.1 and the data edges. A row in any other group fails the build before any write.
 EDGE_ORDER = (
     ("Unit", "IN_REPO", "Repo"), ("Unit", "HAS_FILE", "File"), ("File", "DEFINES", "Symbol"),
     ("Symbol", "HAS_CALL", "CallSite"), ("Symbol", "HAS_PARAM", "Param"), ("Symbol", "HAS_RETURN", "Ret"),
@@ -80,6 +80,7 @@ EDGE_ORDER = (
     ("Unit", "DEPENDS_ON", "Dependency"), ("Unit", "SKIPS", "SkippedFile"),
     ("Link", "BOUND_BY", "ConfigEntry"), ("ConfigEntry", "LAUNCHES", "File"), ("ConfigEntry", "LAUNCHES", "Unit"),
     ("Symbol", "MOUNTED_BY", "CallSite"), ("Link", "TO_UNIT", "Unit"),
+    ("CallSite", "READS", "ContractPoint"), ("CallSite", "WRITES", "ContractPoint"),
 )
 
 SNAPSHOT_STATEMENT = "CREATE (s:Snapshot) SET s = $props"

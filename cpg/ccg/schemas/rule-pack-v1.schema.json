@@ -1200,6 +1200,9 @@
       "cypher"
      ]
     },
+    "readOnly": {
+     "type": "boolean"
+    },
     "scope": {
      "$ref": "#/$defs/scope"
     }

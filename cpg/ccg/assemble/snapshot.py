@@ -29,6 +29,7 @@ BUNDLE_HASH_EXEMPT = ("builtAt", "sandboxAuditIds")
 #: then loaded is missing here, so the list cannot fall behind the import graph.
 ASSEMBLY_CODE: tuple[str, ...] = (
     "ccg/__init__.py",
+    "ccg/embedded.py",
     "ccg/assemble/**/*.py",
     "ccg/linker/**/*.py",
     "ccg/packrt/**/*.py",

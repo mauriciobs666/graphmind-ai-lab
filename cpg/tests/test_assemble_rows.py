@@ -1110,7 +1110,7 @@ def test_an_edge_row_in_a_group_outside_the_closed_list_is_refused():
     rows.edges[("Link", "BOUND_BY", "ConfigEntry")] = [{"s": "a", "t": "b"}]
     R.check_edge_groups(rows)
     for g in (("ConfigEntry", "PROVIDES", "ContractPoint"), ("ConfigEntry", "CONSUMES", "ContractPoint"),
-              ("ConfigEntry", "WRITES", "ContractPoint"), ("CallSite", "READS", "ContractPoint")):
+              ("ConfigEntry", "WRITES", "ContractPoint"), ("CallSite", "DEFINED_BY", "ContractPoint")):
         bad = R.GraphRows(edges={g: [{"s": "a", "t": "b"}]})
         with pytest.raises(R.AssembleError, match=g[1]):
             R.check_edge_groups(bad)
@@ -1252,6 +1252,9 @@ def _planted_drops(tmp_path):
           "unitId": H("unit", "U1"), "target": "t", "path": "compose.yaml"}
     mp = {"fact": "mountPath", "packId": "fastapi", "status": "confirmed", "reason": None, "unitId": H("unit", "U1"), "path": "/mcp",
           "pathMatch": "prefix", "siteId": H("cs", "mcp_mnt"), "line": 88, "conditions": []}
+    def read_(edge="READS", key="label:Widget", site=SITE_A, kind="data_entity"):
+        return PackFacts([], [], [], [], [], [], [], [{"edge": edge, "kind": kind, "key": key, "siteId": site,
+                                                       "status": "confirmed", "reason": "key-match"}])
     bound_lk = mk_link(reason="binding-confirmed", sites=[via(SITE_A, reason="binding-confirmed")],
                        evidence=(bound(SITE_A, 0, GHOST_CE),))
     return {
@@ -1265,8 +1268,12 @@ def _planted_drops(tmp_path):
             [{"type": "controlledBy", "id": H("cb", 4), "point": H("nowhere"), "cond": H("k", "c")}]))],
         "provider-handler-missing": [lambda: build(tmp_path, facts=facts_([prov(GHOST_SYM, "http", "K")]))],
         "provider-key-none": [lambda: build(tmp_path, facts=facts_([prov(HANDLER, "http", None)]))],
+        "defines-not-loaded": [lambda: build(tmp_path, facts=read_("DEFINES"))],
+        "access-site-missing": [lambda: build(tmp_path, facts=read_(site=GHOST_CS))],
+        "access-key-none": [lambda: build(tmp_path, facts=read_(key=None, kind="env_var"))],
         "consumer-site-missing": [lambda: build(tmp_path, facts=facts_(cons_=[cons(CALLER, "http", "K", GHOST_CS)]))],
         "cp-unindexable": [
+            lambda: build(tmp_path, facts=read_(key="K" * 4097)),
             lambda: build(tmp_path, facts=facts_([prov(HANDLER, "http", "K" * 4097)])),
             lambda: build(tmp_path, facts=facts_(cons_=[cons(CALLER, "http", " K", SITE_A)])),
             ],

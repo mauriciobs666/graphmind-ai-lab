@@ -14,8 +14,8 @@
 - {code: verdict-confirmed, status: confirmed, "on": [CALLS, Link, READS, WRITES]}
 - {code: intra-flow, status: confirmed, "on": [DATA]}
 - {code: resolved-receiver, status: confirmed, "on": ["READS field", "WRITES field"]}
-- {code: key-match, status: confirmed, "on": [CONSUMES, Link, PROVIDES]}
-- {code: lifted-role, status: confirmed, "on": [CONSUMES]}
+- {code: key-match, status: confirmed, "on": [CONSUMES, Link, PROVIDES, READS, WRITES]}
+- {code: lifted-role, status: confirmed, "on": [CONSUMES, READS, WRITES]}
 - {code: binding-confirmed, status: confirmed, "on": [Link, VIA]}
 - {code: name-match, status: possible, "on": [CALLS_NAME, callsite]}
 - {code: resolution-unverified, status: possible, "on": ["CALLS_NAME candidates of a resolved site"]}
