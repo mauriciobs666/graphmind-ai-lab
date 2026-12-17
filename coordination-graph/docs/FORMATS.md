@@ -169,10 +169,15 @@ A component `BACKLOG.md` or an agent `kaizen/plan.md`.
   first non-blank line under it; one claim per top-level bullet (`-`, `*`, `+`, `1.`, `1)`) with
   its continuation lines; non-bullet lines are not mirrored and warn. An unknown mode warns and
   reads as `whole`.
+- **`Event:` line.** Delivery metadata of the teco playbooks, not claim text: a section's first
+  non-blank line (after a split marker on its own line) is left out of the body, and so out of every
+  claim and hash, when it starts with exactly `Event: ` at column 0, has text after it, and is
+  followed by a blank line or the end of the section. Any other line starting with the word is kept.
 - **Claim.** `text` (the whole section body, or the bullet with its marker), `claim_hash` =
   sha256 of the text normalised the way falkor-chat does (whitespace collapsed, stripped,
   case-folded; comparable to `Document.textNormalizedHash`), `key` `whole` or `b-<12 hex of the
-  hash>`. `sectionHash` is sha256 of the stripped body.
+  hash>`. `sectionHash` is sha256 of the stripped body. The KB mirror has no parser
+  version: a mapped section is re-read only when its `sectionHash` or mode changes.
 - **Document title.** The heading (`whole`), or `<file stem> — <bullet lead>` for a bullets claim,
   the bullet lead cut so the title stays within 200 characters.
 - **Duplicates.** Two claims anywhere in the registry with the same normalised text are duplicates;

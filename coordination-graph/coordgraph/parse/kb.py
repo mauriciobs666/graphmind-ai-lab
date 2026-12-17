@@ -8,6 +8,9 @@ section's hash and its claims; the REST writes and the sync state live in `kbsyn
 `claim_hash` is `sha256(normalize_text(claim text))` with falkor-chat's own normaliser
 (whitespace-collapse, strip, `casefold`; `falkorchat/update_detection.py`), directly
 comparable to `Document.textNormalizedHash`.
+
+A section's leading `Event:` line is delivery metadata for the playbook hook, not claim text:
+it is left out of the body, so out of every claim and hash.
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ _H2 = re.compile(r"^##\s+(?P<h>.*?)\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _BULLET = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 _WS = re.compile(r"\s+")
+_EVENT = re.compile(r"^Event: \S")
 MODES = ("whole", "bullets")
 
 
@@ -81,6 +85,15 @@ def _split_sections(text: str) -> list[tuple[str, list[str]]]:
     return sections
 
 
+def _without_event_line(lines: list[str]) -> list[str]:
+    """`lines` without the section's `Event:` line: its first non-blank line, `Event: ` at column 0,
+    a paragraph of its own. Anything else that starts with the word is prose."""
+    first = next((i for i, ln in enumerate(lines) if ln.strip()), None)
+    if first is None or not _EVENT.match(lines[first]) or (first + 1 < len(lines) and lines[first + 1].strip()):
+        return lines
+    return lines[:first] + lines[first + 1:]
+
+
 def _bullets(lines: list[str]) -> tuple[list[str], int]:
     """`(bullet texts, count of non-blank lines belonging to no bullet)`."""
     bullets: list[list[str]] = []
@@ -117,6 +130,7 @@ def parse_kb(path: str, raw: bytes) -> KbDoc:
                 mode = marker.group(1)
             else:
                 doc.warnings.append(f"## {heading}: unknown kb-split mode {marker.group(1)!r}")
+        lines = _without_event_line(lines)
         body = "\n".join(lines).strip()
         base_key = _slug(heading)
         n = seen.get(base_key, 0) + 1

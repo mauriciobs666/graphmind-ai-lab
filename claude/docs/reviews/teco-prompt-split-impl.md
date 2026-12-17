@@ -214,3 +214,69 @@ None.
 **Nit · fix: `cobb`, or leave · verified by run on the predicate, inferred for the live flow.** A brief that correctly carries anchor candidates has no accepted token, so the hook holds it until a CPG line or `ccg unavailable` is added, or the denial bound is reached. It predates these fixes. Adding `anchor-(?:ambiguous|unresolved)` to the `ccg-impact-brief` predicate accepts such a brief that names the error (copy: suite and coverage probe green; no cell pins the new token).
 
 The proposed `REVIEW.md` line above is unchanged and awaits `teco`.
+
+## U5: KB route, plan section 7 steps 0-4
+
+**Verdict: needs changes.** No blocker. One major: two stale documents of the old file are still current in the mirror. The file changes are correct.
+
+CPG: not applicable — a KB registry, two JSON fixtures, a stripped Markdown file and KB documents; no code change.
+
+**Scope.** Working-tree diff of `coordination-graph/kb-files.txt`, `claude/teco/coordination-techniques.md`, `kb-golden-45.json`, `kb-claim-manifest.json`, the live `ws:agent-team` mirror (read-only), and the implementer's before/after records (session scratchpad). Step 5 is not reviewed.
+
+**Checks run.** Golden runner against port 8200: output identical to the implementer's after-record. C4 and C-pair distances recomputed against the embedding model. `kb-status`: degraded lines only. `audit-team.sh`: KB registry and mirror checks pass (its two failures are home paths and `coordgraph lint`). `check-mapping.py` (591 sentences), `check-coverage.py`, and the runner, content-loss and split-flag selftests: green. Every document swept for sentences of the old file.
+
+### Findings
+
+**F1. Major · fix: `cobb`, needs the user's approval for the delete · verified by run.** `ef4c32cc11c44747994bb60e62bb5940` and `9b4b886de76f4f74adb686f2d6280c5a` (producer `cobb`, `currentVersion` true) remain. They are claim-split copies of "Mutation-test the green-on-arrival tests" that the mirror never mapped, so `kb-status` and audit check 14 cannot see them, and step 5 will not remove them. `ef4c…` ranks first on C2, above the new expected document (rank 3), and fourth on R1 and G2. Their content is carried by the first two sections of `mutation-testing.md`, reworded.
+Fix: delete both, then rerun the golden run and compare pair by pair. Auto mode denied the delete, so the user decides; no other route. The sweep found no other stale copy. The deleted `6096554928834cdfa3b4087f349a5170` is also carried by the second section.
+
+**F2. Major for the record, not a change to the files · fix: `teco` · verified by run.** C4 went from a floor-applied hit to a miss (0.4134 to 0.4561, floor 0.43), still rank 1. The equal total, 30/39, holds only because R5 gained one sibling in the same run. R5's gain follows from the replaced neighbour documents (inferred), so it is no improvement to set against C4. Ruling below.
+
+**F3. Minor · fix: U6 · verified by reading.** The manifest key `_teco_coordination_techniques` now lists playbook documents, but `check_content_loss.py`'s usage example (line 94) still pairs that key with the stripped file. Drop or repoint the example when step 5 deletes the file. `claude/AGENTS.md` and `claude/README.md` still name the old file (already U6's). The new `_note` says 39 documents at migration; the array it replaced held 38 ids.
+
+### C4: accept, and record it as a regression
+
+- The plan's gate is "the step-0 pass level". As a total it is met (floor-applied 30/39 before and after; top-5 30 to 31). Pair by pair it is not. The record must say which reading was used; do not write "gate passed" alone.
+- Cause, confirmed: without the `Event:` line the mirrored text sits at 0.4146, the old text's distance; with it, 0.4561. Moving the line to the end gives 0.4361, still a miss.
+- The line is not uniformly harmful. Distance with it against without: C1 0.340/0.406, C2 0.321/0.305, C3 0.276/0.281, C4 0.456/0.415, C5 0.365/0.350. Lower is closer. Excluding `Event:` lines in the mirror would be a parser change in `coordination-graph`, a resync of all 42 documents and a second re-point, justified by one pair. I would not do it inside this item.
+- What is lost in practice: an agent asking C4's question now gets nothing under the floor. `teco` still has the rule resident ("Your own rebuttal of a delegate is checked by no gate") and the pointer to `integration-verification.md` before overriding a delegate.
+- Do not raise the floor, reword the C4 situation or re-point C4 elsewhere. File a backlog item: decide whether delivery metadata belongs in mirrored claim text, measured over more than five pairs. No rollback.
+
+If the gate was meant pair by pair, that is the stakeholder's call, and the parser change is the route; rollback would not fix the cause.
+
+### Golden pairs
+
+C1-C5 test what they tested. Each new expected document is the section with the same heading and the same claim as the old one. C2's old target was a `cobb` split claim; the new one is the whole first section, which holds that claim. C2's hit is weaker until F1 is done. C1 missed before and after. D1 and D2 expect ids absent from the mirror (`graph-dba` KB, not this item), so two of the nine misses cannot hit.
+
+### Content and what is solid
+
+The old file is unchanged since the `738e5ec8` baseline the sentence mapping reads, and that check is green with the file stripped. No content loss found beyond the listed drops. The 42 manifest ids all exist and are current, one per playbook section.
+
+### Proposed REVIEW.md lines
+
+Target `REVIEW.md`, *Always check*. Source: U5 F2.
+
+- A before/after gate on a scored set (golden retrieval, benchmark) is compared item by item; an equal total with one item lost and another gained is reported as a regression.
+
+## U5b: `Event:` lines kept out of the mirrored claim text
+
+**Verdict: approve with suggestions.** No blocker or major. The stakeholder chose this over accepting C4; it supersedes my U5 ruling on C4.
+
+CPG: considered, not relevant — a ten-line change to one parser function, traced by reading its callers.
+
+**Scope.** Working-tree diff of `coordination-graph/` without `kb-files.txt`, against the contract: a section's `Event:` line is not mirrored, nothing else about claims changes, files untouched. The shared mirror was read, not written.
+
+**Checks run.** Offline suite: 1248 passed. `test_kb_live.py` on its throwaway stores: 12 passed. Old parser against new over the 20 registered files: 42 of 201 sections change, all in the seven playbooks, each by exactly its one `Event:` line; no warning changes, no duplicate claim. Against the live mirror: exactly those 42 sections differ by hash (`kb-status`: 42 stale), and no current document already carries a new claim's hash, so the resync should not auto-supersede anything. Nine mutants on a copy: six red, three survive (F1).
+
+**No parser-version bump: the implementer is right.** `PARSER_VERSION` gates `:Source` skipping only. `kb-sync` runs every section of every file (`sync_file`) and skips one only when `sectionHash` and mode match; the hash is taken from the stripped body, and the mutant that hashes the full body is red. The hook skips a file whose bytes are unchanged, so it will not do the resync; `HISTORY.md` says so.
+
+### Findings
+
+**F1. Minor · fix: `coder`, `tests/test_kb.py` · verified by run.** Three clauses of the documented rule are unpinned: `^Event:` without the space, `.lstrip()` before the match, and `^Event: ` without the required text all pass. Adding a parametrized test that expects the claim text to equal `body.strip()` for `"Event:no space.\n\nBody."`, `"  Event: indented.\n\nBody."` and `"Event: \n\nBody."` passes on the shipped parser and reddens each of the three.
+
+**F2. Minor · fix: `cobb`, `claude/teco/checks/check-coverage.py`, outside this change · parser side verified by run, checker side by reading.** A hard-wrapped `Event:` line is kept in the claim (by design, to spare prose), so a later rewrap of a playbook would put it back in the index with nothing reporting it: the checker's `^Event: (.+)$` accepts the first line of a wrapped one. All 42 are single-line today. Make the checker require a blank line or section end after the line.
+
+### Still owed before GAL-F0053 closes U5
+
+- Resync, then `kb-status` with no stale line. It replaces all 42 playbook documents, so the C1-C5 expected ids and the manifest ids in the U5 diff must be re-pointed again.
+- Rerun the golden set and compare pair by pair with the step-0 record. C4's text then matches the old text, which measured 0.4146. C1 moves farther (0.340 to 0.406; a miss before and after). R5's gain may revert. None of this is a run result yet.

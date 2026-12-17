@@ -10,7 +10,8 @@ Build of `claude/docs/plans/teco-prompt-split.md` (plan section numbers below), 
 | U2 playbook files (§9.2) | `cobb` | af10ee77274e1bda6 | accepted | `claude/teco/playbooks/*.md` | `analyst` a4e408427ad64fa51, with U4 → approve (pass 2) | 156k / 26 |
 | U3 `ensure-environment.sh` and tests (§9.3) | `cobb` | a55e18ba90b30194a | accepted | `claude/teco/hooks/ensure-environment.sh` | `analyst` a12568d9efa958285 → approve (pass 2) | 133k / 15 |
 | U4 `teco.md` rewrite, coverage probe, mapping check (§9.4) | `cobb` | a0b4989fff252236d | accepted | `claude/teco/teco.md` | `analyst` a4e408427ad64fa51 → approve (pass 2) | 257k / — |
-| U5 KB order, steps 0-4 (§7) | `cobb` | — | queued | `coordination-graph/kb-files.txt`, golden fixtures | `analyst` → — | — |
+| U5 KB order, steps 0-4 (§7) | `cobb` | a71f8ca52d743ba47 | in-flight | `coordination-graph/kb-files.txt`, golden fixtures | `analyst` a9af0d30017c910e9 → needs changes (F1 deletion, approved by the stakeholder) | 186k / 34 |
+| U5b keep `Event:` lines out of mirrored claim text | `tdd-engineer` | a52615b8a98f9f872 | accepted | `coordination-graph/coordgraph/parse/kb.py` | `analyst` a9af0d30017c910e9 → approve with suggestions | 113k / 14 |
 | U6 audit check, catalogs, kaizen (§9.6, §8) | `cobb` | — | queued | `claude/scripts/audit-team.sh` | `analyst` → — | — |
 | U7 live verification (§10) | `qa-engineer` | — | queued | `claude/docs/test-reports/teco-prompt-split-report.md` | — → — | — |
 | U8 delete the old techniques file (§7 step 5) | `cobb` | — | queued | — | `analyst` → — | — |
@@ -32,3 +33,6 @@ The plan has been gated and executed against, so it is not edited; units are bri
 - U6: the size audit covers the `integration-commit` + `ledger` pair as well.
 - Feature close: the U4 review proposes one root `REVIEW.md` line under *Always check* (text in the review), to apply then.
 - U6: two nits from the U2/U4 pass 2 (the `check-coverage.py` docstring; a brief carrying `anchor-*` candidates has no accepted predicate token, optional change).
+- U5 (stakeholder, 2026-12-17): keep `Event:` lines out of mirrored claim text, against the U5 review's advice to accept the C4 regression; delete the two unmapped documents `ef4c32cc…`, `9b4b886d…`. Guard: a golden pair that hits now and misses after U5b goes back to the stakeholder. U5 closes after the resync and golden rerun.
+- U6: the U5 review's F3 (three minors). Feature close: its proposed `REVIEW.md` line too.
+- U6: U5b review F2 (require a blank line or section end after an `Event:` line in `check-coverage.py`).

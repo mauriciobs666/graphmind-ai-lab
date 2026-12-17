@@ -3,6 +3,9 @@ budget and `pending`, the per-section lease with L1-L3, cancel-on-re-edit, dupli
 check, split modes, `needs-resplit`, reconcile, status. Each test names the alternative it rules out."""
 from __future__ import annotations
 
+import hashlib
+from dataclasses import replace
+
 import pytest
 
 from coordgraph import kbsync
@@ -72,6 +75,24 @@ def test_a_whitespace_or_case_only_edit_keeps_the_document_and_updates_the_hash(
     out, doc2 = sync(engine, mirror, ONE.replace("Alpha body.", "ALPHA   body.\n"))
     assert out["Alpha"].status == "synced" and chat.calls == []
     assert row(mirror, doc2, "Alpha")["sectionHash"] == doc2.sections[0].section_hash
+
+
+def test_a_section_mirrored_with_its_event_line_is_reposted_without_it_by_the_next_sync():
+    """The row an earlier parser left: the line in the document and in the section hash. No version stamp."""
+    engine, mirror, chat, _ = make_engine()
+    text = "# T\n\n## Alpha\n\nEvent: x.\n\nAlpha body.\n"
+    doc = kb(text)
+    full = "Event: x.\n\nAlpha body."
+    [s] = doc.sections
+    old = replace(s, body=full, section_hash=hashlib.sha256(full.encode()).hexdigest(),
+                  claims=[replace(s.claims[0], text=full, claim_hash=claim_hash(full))])
+    engine.sync_file(replace(doc, sections=[old]), Context.build([doc], []), [])
+    [before] = chat.current()
+    assert before["text"] == full
+    out, _ = sync(engine, mirror, text)
+    assert out["Alpha"].status == "synced" and chat.deletes() == [before["id"]]
+    assert [d["text"] for d in chat.current()] == ["Alpha body."]
+    assert sync(engine, mirror, text)[0]["Alpha"].status == "unchanged"
 
 
 # --- split modes -------------------------------------------------------------------------------

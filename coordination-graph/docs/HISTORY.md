@@ -2,6 +2,21 @@
 
 > Dated log of actual changes to the `coordination-graph` component. Most recent first.
 
+## 2026-12-17 — A section's `Event:` line is no longer mirrored (GAL-F0053)
+
+The teco playbooks carry an `Event:` line under each heading for the delivery hook and the coverage probe. Mirrored
+with the claim, it pushed a retrieval pair over the distance floor (`claude/docs/reviews/teco-prompt-split-impl.md`,
+U5); the stakeholder chose to drop it from the index rather than accept that. Files on disk are unchanged.
+
+- `parse/kb.py` leaves the line out of the section body, so out of claims, `claim_hash` and `sectionHash`. The rule
+  is in `docs/FORMATS.md` §6: only the section's first line, `Event: ` exactly, as its own paragraph.
+- No version bump: `PARSER_VERSION` does not reach the KB mirror. An affected section's `sectionHash` changes, so
+  `kb-sync` posts the new text and deletes the old document; the others stay `unchanged`. Until then `kb-status`
+  flags the affected sections `stale`. The hook syncs a KB file only when its bytes change, so it will not do this.
+- Offline parse of the 20 registered files, before against after: 42 of 201 sections change, all in the seven
+  `claude/teco/playbooks/` files; no new warning or duplicate claim. The shared mirror was not synced here.
+- Verified: 1251 offline tests (1234 before), 96 live deselected.
+
 ## 2026-11-20 — S8-pre: deliberate shared-instance path; `PARSER_VERSION` 1 -> 2
 
 Pre-work for S8a/S8 (`claude/docs/plans/coordination-graph.md` S8a/S8 rows; graph note v4 §5.5; impl review `## S3b`

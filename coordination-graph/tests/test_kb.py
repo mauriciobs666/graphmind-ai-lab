@@ -1,5 +1,7 @@
 import hashlib
 
+import pytest
+
 from coordgraph.parse.kb import claim_hash, duplicate_claims, normalize_text, parse_kb
 
 KB = """# Techniques
@@ -124,3 +126,54 @@ def test_duplicate_claim_text_across_sections_is_detected_by_normalised_hash():
     dups = duplicate_claims([a, b])
     assert list(dups.values()) == [[("claude/a/kb.md", "A"), ("claude/b/kb.md", "B")]]
     assert duplicate_claims([b]) == {}
+
+
+# --- the leading `Event:` line: delivery metadata, not claim text (GAL-F0053) ------------------
+
+EVENT = "## H\n\nEvent: a `git commit`.\n\nBody one.\n\nBody two.\n"
+
+
+def test_the_leading_event_line_is_not_part_of_the_body_claim_or_hashes():
+    s = kb(EVENT).sections[0]
+    plain = kb("## H\n\nBody one.\n\nBody two.\n").sections[0]
+    assert s.body == "Body one.\n\nBody two."
+    assert (s.claims, s.section_hash) == (plain.claims, plain.section_hash)
+
+
+def test_editing_only_the_event_line_changes_the_file_hash_and_nothing_mirrored():
+    a, b = kb(EVENT), kb(EVENT.replace("a `git commit`", "a ledger write"))
+    assert a.sha256 != b.sha256 and a.sections == b.sections
+
+
+def test_the_event_line_is_dropped_below_a_split_marker_too():
+    d = kb("## H\n<!-- kb-split: bullets -->\n\nEvent: x.\n\n- one\n- two\n")
+    assert [c.text for c in d.sections[0].claims] == ["- one", "- two"] and d.warnings == []
+
+
+def test_a_section_holding_only_an_event_line_has_no_claim():
+    d = kb("## H\n\nEvent: x.\n")
+    assert d.sections[0].claims == [] and any("empty section" in w for w in d.warnings)
+
+
+@pytest.mark.parametrize("body", [
+    "Event: handlers must be idempotent,\nbecause a delivery can repeat.",  # a wrapped paragraph
+    "Lead paragraph.\n\nEvent: a later one.\n\nTail.",  # not the section's first line
+    "Events: two of them.\n\nBody.",
+    "Event-driven code.\n\nBody.",
+    "Event loops block.\n\nBody.",
+    "event: lower case.\n\nBody.",
+    "**Event:** emphasised.\n\nBody.",
+    "```\nEvent: in a fence.\n\n```",
+    "- Event: in a bullet.\n\nBody.",
+])
+def test_prose_that_only_resembles_the_event_line_is_kept(body):
+    assert kb(f"## H\n\n{body}\n").sections[0].claims[0].text == body
+
+
+@pytest.mark.parametrize("body", [
+    "Event:no space.\n\nBody.",
+    "  Event: indented.\n\nBody.",  # not at column 0
+    "Event: \n\nBody.",  # nothing after it
+])
+def test_a_near_miss_of_the_event_line_is_kept(body):
+    assert kb(f"## H\n\n{body}\n").sections[0].claims[0].text == body.strip()
