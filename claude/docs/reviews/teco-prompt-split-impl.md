@@ -280,3 +280,24 @@ CPG: considered, not relevant — a ten-line change to one parser function, trac
 
 - Resync, then `kb-status` with no stale line. It replaces all 42 playbook documents, so the C1-C5 expected ids and the manifest ids in the U5 diff must be re-pointed again.
 - Rerun the golden set and compare pair by pair with the step-0 record. C4's text then matches the old text, which measured 0.4146. C1 moves farther (0.340 to 0.406; a miss before and after). R5's gain may revert. None of this is a run result yet.
+
+### U5 Pass 2 (2026-12-17, after the U5b resync)
+
+**Verdict: approve.** The files and the resynced mirror are right. F1 of pass 1 stays open until the user deletes the two documents; it is not the implementer's to fix.
+
+**Checks run.** `kb-status`: no stale, pending or unmirrored line, degraded only. The 42 manifest ids equal the mapping's playbook ids in order; all are current, fully embedded, without an `Event:` line, and their texts equal the parsed files (29 still `processing`, that is, extraction not finished). C1-C5 each expect the current document of the same heading. Golden set rerun read-only: same scores and hits as `final1.json`.
+
+**Pair by pair, the gate is met.** Every pair has its step-0 hit status, top-5 and floor-applied; totals equal step 0 (30/39, 30/39). Against the pre-resync run two pairs differ: C4 is a hit again (0.4146, floor 0.43) and R5 is a miss again.
+
+| Finding | Disposition |
+|---|---|
+| F1 two stale documents | Open: both still current. C2's new target now ranks first (0.3047), `ef4c…` second (0.3056). |
+| F2 C4 regression | Superseded by U5b: fixed, verified by run. |
+| F3 usage example, catalogs | Open, U6. The `_note`'s "39 documents" stands. |
+| U5b F1, F2 (parser tests, wrapped `Event:` line) | Not rechecked here. |
+
+**R5: accept it; change nothing in this item.** It equals step 0. Its missing sibling, `af28…`, is a `cobb` split claim of a `review-techniques.md` section that no KB section maps, while the mapped `kb-mirror` document `c275…` holds the same text whole. The top five chunks collapse to three documents, and third place goes to a `teco` playbook document (0.3162); before the resync its `Event:` line pushed that neighbour down and let `af28…` in at 0.3641. The pre-resync hit was therefore no improvement. Do not re-point R5 or tune any text now: that would move the baseline the gate compares against.
+
+**Follow-up, outside this item.** The same condition reaches well beyond `teco`: apart from C1-C5, most expected ids in the golden fixture are mapped by no KB section (R5's pair read and confirmed; D1 and D2 are absent altogether; the others not examined). A backlog item for `cobb`: decide what happens to the pre-mirror split documents, and re-point the fixture with them.
+
+**After the delete**, rerun the golden set once, pair by pair. Removing a competitor should not lose a hit (inferred).

@@ -321,7 +321,7 @@
   },
   {
    "id": "C1",
-   "kb": "claude/teco/coordination-techniques.md",
+   "kb": "claude/teco/playbooks/delegate-recovery.md",
    "tags": [
     "a",
     "b-prose"
@@ -329,7 +329,7 @@
    "answer_class": "single",
    "situation": "A delegated subagent reported finishing its file edits and handed back cleanly, no crash, no error — but when I went to verify, the edits weren't actually in the working tree, and there's no git history showing they were ever made and then reverted. How is that even possible, and how would I confirm this happened rather than assume I mis-read the diff?",
    "expected": [
-    "9870c48f9840491d94e4f1d62ca7a3c5"
+    "ce7f6929c5a54090a2ae1bad09961555"
    ],
    "distractors": [],
    "applies": true,
@@ -338,7 +338,7 @@
   },
   {
    "id": "C2",
-   "kb": "claude/teco/coordination-techniques.md",
+   "kb": "claude/teco/playbooks/mutation-testing.md",
    "tags": [
     "a",
     "b-prose"
@@ -346,7 +346,7 @@
    "answer_class": "single",
    "situation": "When mutation-testing a set of tests that are already green on arrival, is deleting the implementation the only mutant worth running, or should a rejected design alternative also count as one?",
    "expected": [
-    "ef4c32cc11c44747994bb60e62bb5940"
+    "50f1f317821b468c82a115f3c63b5d74"
    ],
    "distractors": [],
    "applies": true,
@@ -355,7 +355,7 @@
   },
   {
    "id": "C3",
-   "kb": "claude/teco/coordination-techniques.md",
+   "kb": "claude/teco/playbooks/integration-commit.md",
    "tags": [
     "a",
     "b-prose"
@@ -363,7 +363,7 @@
    "answer_class": "single",
    "situation": "Two concurrent sessions are both about to commit into the same working tree. If our changed files don't overlap, is a plain `git commit -a`-style commit still safe, or do I need to do something more careful?",
    "expected": [
-    "1b0addf5b8354bacaeb0e938d09d7ab6"
+    "d5ecd993eeae458abe14474889d4f5a8"
    ],
    "distractors": [],
    "applies": true,
@@ -372,7 +372,7 @@
   },
   {
    "id": "C4",
-   "kb": "claude/teco/coordination-techniques.md",
+   "kb": "claude/teco/playbooks/integration-verification.md",
    "tags": [
     "a",
     "b-prose"
@@ -380,7 +380,7 @@
    "answer_class": "single",
    "situation": "I couldn't find evidence of something in one place I checked — is that enough to conclude it doesn't exist anywhere, or could it just be that I looked in the wrong place?",
    "expected": [
-    "506f08975c4641508da50fe9b9c585a2"
+    "f753d7f04067421b9056e94a347f391c"
    ],
    "distractors": [],
    "applies": true,
@@ -389,7 +389,7 @@
   },
   {
    "id": "C5",
-   "kb": "claude/teco/coordination-techniques.md",
+   "kb": "claude/teco/playbooks/integration-verification.md",
    "tags": [
     "a",
     "b-prose"
@@ -397,7 +397,7 @@
    "answer_class": "single",
    "situation": "Two independent-seeming checks in a gate both agree with each other. Does agreement between them mean the underlying claim is actually verified, or could my own checking instrument be the thing that's wrong for both?",
    "expected": [
-    "1200232e42074349a6bd6c0cc45e290f"
+    "42a7cfb3872447c89814c367f5297af6"
    ],
    "distractors": [],
    "applies": true,
