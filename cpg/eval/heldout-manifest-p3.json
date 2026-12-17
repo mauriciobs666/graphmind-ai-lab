@@ -1,0 +1,14 @@
+{
+  "evalCommit": "afae5365f08f6d18b942cc10e97fc02985f47901",
+  "files": [
+    {
+      "bytes": 27791,
+      "items": 93,
+      "name": "ac5-data.jsonl",
+      "names": 15,
+      "sha256": "247591678d2de90585cc5a84ad9d9856788cda05a202518cae81c7b2c2c6e118"
+    }
+  ],
+  "schema": "ccg-heldout-manifest-v1",
+  "splitSeed": "ccg-p3-split-v1"
+}
