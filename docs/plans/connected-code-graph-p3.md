@@ -371,56 +371,25 @@ preview whose unit build fails (`stale-kept`, stated); a coverage file for a for
 | A write path over hostile repositories | Code execution on the build host | §3.2's tests and `security-expert` review |
 | `raw_query` has no memory cap; previews add graphs | Store OOM | cap stays 2; rebuild recovers |
 
-### 6.2 Questions for the stakeholder
+### 6.2 Stakeholder decisions (2026-12-17)
 
-Each has a recommendation of "yes" except Q7. "Deferred" below means moved to a named phase, which
-needs no requirements change; dropping it altogether would need one (`tico`).
+No question is open. "Deferred" means moved to a named phase. Q3 and Q4 are also in the requirements
+decision log.
 
-- **Q1. Limit P3's data links to the graph database, plus basic SQL tables?** This repository has two
-  SQL tables and no cache or NoSQL use, so nothing else can be measured here. Leaves open until P2:
-  FR-3 for NoSQL, caches, SQL columns and migrations, and the packs that AC-7's demo system needs.
-  **Recommend yes.** Deferred.
-- **Q2. Have one isolated agent write the hidden answer key, with your spot-check, instead of P1's two
-  writers and completeness estimate?** Your spot-check keeps the rule you set (S36); this departs from
-  the proposal's method, not from the requirements. **Recommend yes.**
-- **Q3. For AC-5, count every function that reads or writes a label or table as a "cross-boundary
-  impact", even if all of them sit in one component?** You have ruled both ways before: HTTP and
-  MCP items always count because they cross a contract; data-flow items count only across
-  components. A label or table is a contract others depend on, so I would treat it like HTTP. If
-  instead only functions outside a name's main component count, 26 qualify, under the floor of 35,
-  and AC-5 cannot be measured for data (149 sit under names used in two or more components, out of
-  373; Python `ast` over `MATCH`/`MERGE`/`CREATE` literals, tests and docs out). **Recommend yes.**
-  A yes needs a decision-log entry in the requirements (`tico`).
-- **Q4. Spend the hidden data list on one run only, with no fix and re-run inside P3?** A dry run
-  on development names must pass first; if it fails, the hidden list is not used and you are asked.
-  If the real run then fails (a miss, or too much noise from queries the system cannot read), it is
-  recorded "not met" and re-run on new items at P5, which defers AC-5's fix-and-re-run clause for
-  data; fewer than 75 items also leaves it open until then. To limit that noise, an impact that
-  depends on two unreadable queries one after the other is not listed, which narrows FR-8 and needs
-  a decision-log entry (`tico`). **Recommend yes.**
-- **Q5. Import per-test coverage for Python only in P3?** A TypeScript project, or a supplied lcov or
-  Cobertura file, gets "runtime data unavailable", so AC-14's "when per-test data is supplied, it is
-  merged" holds for Python only and AC-14 stays open until a re-check at P2's exit. The proposal
-  expected TypeScript and these formats in P3. **Recommend yes.** Deferred to P2.
-- **Q6. Ship P3's test map with the security factor of the risk score empty?** AC-14 names it as one
-  of four factors, so AC-14 stays open and P5 re-checks this factor. The proposal expected a
-  partial factor from rule-pack marks already in P3. **Recommend yes.** Deferred to P5.
-- **Q7. Which gets priority, data links (A) or the impact of an un-merged change (B)?** Both can be
-  built side by side, one writer per shared file. B first gives change impact sooner, not the review
-  answer, which needs A, B and C. Narrows nothing. **Recommend data first.**
-- **Q8. Leave the pull-request adapter out of P3?** It is the optional part of FR-17; no AC needs it.
-  **Recommend yes.** Deferred to P2.
-- **Q9. Leave out the second-author test of the rule-pack format (Kafka)?** It closes no AC, but it was
-  one of the three early warnings you were shown when you put P2 last; without it a format flaw may
-  surface only at P2. **Recommend yes** for cost. Deferred to P2.
-- **Q10. Leave environment variables in shell and TypeScript out until P2?** When a change touches an
-  env variable, the review will not list a shell export, start script or TypeScript file that sets
-  or reads it, which FR-13 asks for. AC-13's planted cases are not env variables, so its gate still
-  runs, but that part of its config element stays open until P2. **Recommend yes.** Deferred.
-
-Q1-Q3 block E1, and through it A1 and A3 onward. Q4 blocks A5 and A8; Q5, C3; Q6, C5b; Q10, D5.
+| Q | Decision |
+|---|---|
+| Q1 | P3's data links cover the graph database and basic SQL tables; NoSQL, caches, SQL columns, migrations and AC-7's demo packs are deferred to P2 |
+| Q2 | One isolated agent writes the hidden answer key, with the stakeholder's spot-check (S36) |
+| Q3 | For AC-5 every function that reads or writes a label or table is a cross-boundary impact, within one component too |
+| Q4 | One held-out data run, after a passing dry run on development names; a failure is "not met" and re-run on new items at P5. A chain through two unreadable queries is not listed |
+| Q5 | Per-test coverage import for Python only; TypeScript, lcov and Cobertura are deferred to P2 |
+| Q6 | The risk score's security factor is empty in P3; deferred to P5 |
+| Q7 | Data links (A) have priority over change preview (B) |
+| Q8 | The pull-request adapter is deferred to P2 |
+| Q9 | The second-author Kafka pack test is deferred to P2 |
+| Q10 | Shell and TypeScript environment variables are deferred to P2 |
 
 ## 7. Ready to implement
 
-Start A2, B2, B3a and C2a now, B1 after B2; E1 after Q1-Q3. Order of exits: A, B, C, D; stop after
+A2, B2, B3a, C2a and E1 can start now, B1 after B2. Order of exits: A, B, C, D; stop after
 any.

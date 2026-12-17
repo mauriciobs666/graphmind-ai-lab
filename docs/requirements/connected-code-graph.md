@@ -1,6 +1,6 @@
 # Connected code graph — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** C-1001 (M10) · **Last updated:** 2026-12-16
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** C-1001 (M10) · **Last updated:** 2026-12-17
 
 ## Intent
 
@@ -122,7 +122,7 @@ actually benefits from each one:
   it is shown as *possible* with that reason.
 - FR-8 — When an impact cannot be proven (e.g. a runtime-built URL, a dynamic import), it is still
   listed, marked as *possible* with the reason for doubt. Missing a real impact is worse than a
-  false alarm.
+  false alarm. An impact that depends on two unreadable queries one after the other is not listed.
   **Status (2026-11-19):** met for impacts the walk can reach by call, link and wiring edges. **Not
   met** for flow-dependent impact (through data values, return values, arguments or control
   conditions) in languages whose flow analysis is off: the shipped fallback lists 9 of 28 on the
@@ -353,7 +353,8 @@ builds them has measured reality. AC-1 to AC-6 exercise impact mapping (FR-11)._
   impact listed (confirmed ones included), pooled across all test answers and also reported by
   distance (provisional; ratified or adjusted once the first phase has measured the real ratio). If
   any item is missed, each miss is fixed and the test is re-run on a **new** blind list, never the
-  same one.
+  same one. For data impacts in P3 there is one held-out run and no fix-and-re-run: a miss is
+  recorded "not met" and re-run on new items at P5.
   At P1 the gate claims only that the frozen engine listed every counting item of an untouched
   draw outside the named withheld shapes, with the withheld counts beside it, never "scripts
   recall"; hits count at any distance from the gold line. Closed **"not met at P1"**: the held-out
@@ -832,3 +833,5 @@ None.
 - 2026-12-16 — The AC-5 re-gate on a new blind list? → **A P2 obligation** (AC-5).
 - 2026-12-16 — Q-E (how AC-8 closes without the fetch path)? → **Carried to P2 with AC-8** (AC-8); the CO-10 real-component run is delivered (`docs/test-reports/connected-code-graph-p1-ac8-real-report.md`).
 - 2026-12-16 — The R4 miss-triage document? → **Held uncommitted until P2** (AC-5, AC-4).
+- 2026-12-17 — P3 Q3: for AC-5, does every function that reads or writes a data label or table count as a cross-boundary impact, even if all sit in one component? → **Yes, every one counts** (AC-5); `docs/plans/connected-code-graph-p3.md` §6.2.
+- 2026-12-17 — P3 Q4: spend the held-out data list on one run only, after a passing dry run on development names, with no fix and re-run in P3, and leave unlisted an impact that depends on two unreadable queries one after the other? → **Yes**; a failed run is recorded "not met" and re-run on new items at P5. Narrows the 2026-10-22 "Over-list, flag doubt" answer (FR-8) and, for data, defers the fix-and-re-run part of the 2026-10-26 SQ1–SQ8 answer (AC-5); `docs/plans/connected-code-graph-p3.md` §6.2.
