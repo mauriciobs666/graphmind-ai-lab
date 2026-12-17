@@ -13,7 +13,7 @@ from gate_helpers import G
 import gate_run as R
 from clients.common import Client, _resolve_anchor, resolution_json
 
-DEV = sorted((Path(__file__).resolve().parents[1] / "eval" / "dev").glob("ac5-*.jsonl"))
+DEV = sorted(f for f in (Path(__file__).resolve().parents[1] / "eval" / "dev").glob("ac5-*.jsonl") if f.name != "ac5-data.jsonl")  # ac5-data.jsonl is P3's data-links format (no "anchor" key), not this P1 ask-semantics set
 REPO = "graphmind-ai-lab"
 
 
