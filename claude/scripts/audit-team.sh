@@ -156,7 +156,8 @@ for a in "${agents[@]}"; do
     else
       failmsg "$a: hook missing or not executable ($hook)"
     fi
-  done < <(awk '/^---$/{f++} f==1 && /command:/{sub(/.*command:[ \t]*/,""); print}' "$src")
+  # a trailing `|| true` (fail-open against a parse error in the wrapper) is not part of the path
+  done < <(awk '/^---$/{f++} f==1 && /command:/{sub(/.*command:[ \t]*/,""); sub(/[ \t]*\|\|[ \t]*true[ \t]*$/,""); print}' "$src")
 
   # 4. orchestrator roster completeness
   if [ "$a" != "$ORCHESTRATOR" ]; then

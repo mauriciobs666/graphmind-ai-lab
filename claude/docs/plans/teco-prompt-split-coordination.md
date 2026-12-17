@@ -7,9 +7,9 @@ Build of `claude/docs/plans/teco-prompt-split.md` (plan section numbers below), 
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
 | U1 hook core, wrapper, selectors, test (§9.1) | `cobb` | a17dd9527a4dad238 | accepted | `claude/scripts/inject-playbook.sh`, `claude/teco/hooks/`, `claude/teco/playbooks/selectors.tsv` | `analyst` a12568d9efa958285 → approve with suggestions (pass 2) | 148k / 15 |
-| U2 playbook files (§9.2) | `cobb` | af10ee77274e1bda6 | delivered | `claude/teco/playbooks/*.md` | `analyst`, with U4 → — | 156k / 26 |
+| U2 playbook files (§9.2) | `cobb` | af10ee77274e1bda6 | accepted | `claude/teco/playbooks/*.md` | `analyst` a4e408427ad64fa51, with U4 → approve (pass 2) | 156k / 26 |
 | U3 `ensure-environment.sh` and tests (§9.3) | `cobb` | a55e18ba90b30194a | accepted | `claude/teco/hooks/ensure-environment.sh` | `analyst` a12568d9efa958285 → approve (pass 2) | 133k / 15 |
-| U4 `teco.md` rewrite, coverage probe, mapping check (§9.4) | `cobb` | — | queued | `claude/teco/teco.md` | `analyst` → — | — |
+| U4 `teco.md` rewrite, coverage probe, mapping check (§9.4) | `cobb` | a0b4989fff252236d | accepted | `claude/teco/teco.md` | `analyst` a4e408427ad64fa51 → approve (pass 2) | 257k / — |
 | U5 KB order, steps 0-4 (§7) | `cobb` | — | queued | `coordination-graph/kb-files.txt`, golden fixtures | `analyst` → — | — |
 | U6 audit check, catalogs, kaizen (§9.6, §8) | `cobb` | — | queued | `claude/scripts/audit-team.sh` | `analyst` → — | — |
 | U7 live verification (§10) | `qa-engineer` | — | queued | `claude/docs/test-reports/teco-prompt-split-report.md` | — → — | — |
@@ -30,3 +30,5 @@ The plan has been gated and executed against, so it is not edited; units are bri
 - Follow-up outside this item: `cypher-mcp/server.py`'s unreachable error still suggests `docker start falkordb-dev`.
 - U4: append `|| true` to the registered `PreToolUse` command (no `args`), and in the same change make `audit-team.sh` check 3 strip that suffix (review F7).
 - U6: the size audit covers the `integration-commit` + `ledger` pair as well.
+- Feature close: the U4 review proposes one root `REVIEW.md` line under *Always check* (text in the review), to apply then.
+- U6: two nits from the U2/U4 pass 2 (the `check-coverage.py` docstring; a brief carrying `anchor-*` candidates has no accepted predicate token, optional change).

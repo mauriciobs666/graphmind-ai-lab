@@ -107,3 +107,110 @@ CPG: not applicable — Bash hook and its test; no CPG covers `claude/`.
 | F1 server lock held, FalkorDB refused | Fixed: my stubbed reproduction now ends the server report with the retry, `docker start` and volume sentences, `systemMessage` unchanged; the new cells also require none of them when FalkorDB answers. Plan section 6 does not yet say this. |
 | F2 `cypher-mcp` error suggests `docker start` | Open, outside this unit. |
 | F3 playbook named before `teco.md` points to it | Open, U4. |
+
+## U2: seven playbooks
+
+**Verdict: approve with suggestions.** The text carries the old techniques faithfully; the delivery gaps below are fixed in `teco.md` or `selectors.tsv`, not in the playbook bodies.
+
+CPG: not applicable — Markdown playbooks and hook configuration; no CPG covers `claude/`.
+
+**Scope.** `claude/teco/playbooks/*.md` (working tree) against both `738e5ec8` baselines and plan sections 3, 5 and 12.
+
+**Checks run.** All seven read whole against the matching baseline sections. Each hook delivery simulated on a copy with the registered command: `integration-commit` (4,197 characters), `ccg-impact-brief` with `mutation-testing` (7,831), `delegate-recovery` (7,036), `integration-commit` with `ledger` (7,554), all under 9,000.
+
+### Findings
+
+**F1. Minor · fix: `cobb` (`teco.md` pointer, or one resident sentence) · verified by run.** `mutation-testing.md` will rarely reach teco. The resident clause makes teco write `mutat`, and a conforming brief passes with no delivery (run: silent); 136 of 140 baseline implementer briefs already conformed (plan section 11). Its two integration-time sections (mutate one argument; "equivalent" is a claim) have only a dispatch event, which is not when they are needed. No rule resident before is lost. Fix: add `at integration, mutating an argument or clearing a surviving mutant` to the pointer and to those sections' `Event:` lines, and allow that second pointer-only event in `check-coverage.py`, which currently requires every `mutation-testing` event to start with `Agent dispatch` (read).
+
+**F2. Nit · fix: `cobb` · verified by reading.** `delegate-recovery.md`, "resume-versus-fresh", says to dispatch fresh once the reasoning is pinned on disk; `teco.md` step 4 says re-dispatch "only on non-resolution". The tension existed before, but both now arrive together. Name it in the resident sentence as the exception, or drop "only".
+
+**What is solid.** Wording is the baseline's, with history moved out; the growth-stops sentence added to `review-gates.md` matches the resident one; no other contradiction with the resident text beyond U4 F1.
+
+## U4: `teco.md` rewrite, hook registration, checks
+
+**Verdict: needs changes.** No blocker. Two majors, each a few sentences in `teco.md`: a resident rule was narrowed, and several resident rules now live only in a playbook that a conforming brief never delivers.
+
+CPG: not applicable — a prompt, hook registration and check scripts; no CPG covers `claude/`.
+
+**Scope.** `claude/teco/teco.md`, `claude/teco/checks/`, `claude/scripts/audit-team.sh` (working tree) against `738e5ec8` `teco.md` and `coordination-techniques.md`, plan sections 3-5, 9 (item 4), 10, 12 and the gate rulings. The old `teco.md` was compared by reading, section by section; meaning was judged by me, not by the mapping check. Not done: no live harness run (U7).
+
+**Checks run.** `check-mapping.py` green (591 sentences), `--mutants` 457/457 red. `check-coverage.py` green, `--mutants` 44/44 red. `test-inject-playbook.sh` 24 cells, 0 failed. Frontmatter parses; description 39 words; `tools:` unchanged. Registered command run through `sh -c` on a copy: broken wrapper rc 0, missing wrapper rc 0. `audit-team.sh` fails on home paths and `coordgraph lint` only; no teco check fails.
+
+### Findings
+
+**F1. Major · fix: `cobb` · verified by reading and run.** Rules resident before are now only in `ccg-impact-brief.md` (against ruling 3), and one sentence pointing there is not enough:
+
+- `anchor-ambiguous`/`anchor-unresolved` are not failures. The resident text now reads "No stamp means no answer: write `ccg unavailable`", and those errors exit 2 with no stamp: a teco without the playbook discards the candidates. "Pass `ambiguous`/`unresolved` candidates on" sits next to it but reads as the exit-0 `interpretation` values. This contradicts the playbook.
+- `bad-request` gets one corrected retry; a refresh failure is reported, never omitted; a unit leaning lightly on a stale graph may proceed, saying which was chosen.
+
+The hook does not cover it: a brief with a `CPG:` line or `ccg unavailable` passes silently (run), including the first one after a compaction, and "before your first such brief" reads as already done.
+Fix: add to the `ccg` bullet "`anchor-ambiguous`/`anchor-unresolved` (exit 2) are not failures: pass `error.detail`'s candidates on; `bad-request` gets one corrected retry; report a failed refresh as the stale view it leaves", and to the CPG bullet the lean-lightly clause; change "before your first such brief" to "whenever its text is not in your context". Update the mapping rows (T174-T176, T186).
+
+**F2. Major · fix: `cobb` · verified by reading.** The audit-clears gate rule is narrowed. Old: flagged items are re-checked, cleared ones never, so "dispatch a re-audit of the **cleared** set explicitly". New: "**after its criterion proves defective**, have the original reviewer re-audit the cleared set". The condition is borrowed from the technique's rationale; the old resident sentence had none. Mapping rows T353/T354 point both sentences at the narrowed one, so the check is green.
+Fix: "**An audit's clears are its untrusted half**: nothing re-runs them by default, so dispatch a re-audit of the cleared set, by the original reviewer."
+
+**F3. Minor · fix: `cobb` · verified by reading.** "Remind each delegate that, for routine ambiguity, it still can't ask questions mid-run" became the description "for routine ambiguity a delegate states its reasoning and makes the call". The duty to put it in the brief is gone; the verbatim clause covers only high-stakes forks. Fix: "Tell each delegate that for routine ambiguity it states its reasoning and makes the call."
+
+**F4. Minor · fix: `cobb` · verified by reading.** Two smaller resident statements are gone. (a) The session-start CPG report only flags and never certifies; step 1 now says silence means "no CPG needs flagging", which can read as fresh (add "that is not 'fresh'; step 3 is authoritative"). (b) What `Cost` records is now only in `ledger.md`; the close-the-loop rule reads it (add "(completion tokens / tool uses)" to the column list).
+
+**F5. Minor · fix: `cobb` · verified by run.** `check-coverage.py`'s docstring claims each hook row has "a matcher that matches what its events name". Only `Agent` role names are checked: replacing the `integration-commit` matcher with `NEVERMATCH` leaves it green. `test-inject-playbook.sh` owns matcher behaviour, so narrow the docstring to what is checked. It also cannot see an event deleted from a playbook and its pointer together, since its expected events come from the playbooks; the mapping check covers that only while it is run.
+
+### Rulings on the implementer's claims
+
+- **Both checks green and red under mutation:** confirmed. Green proves that a sentence exists, not that it states the rule (F2, F3, F4 all pass it).
+- **K4-K6, K9, K11, K12 stated whole in resident text:** confirmed; only examples and rationale were dropped.
+- **One resident sentence is enough for `ccg-impact-brief`:** no (F1).
+- **The coverage probe's own delivery table:** not circular. It is a second declaration of plan section 3, independent of `selectors.tsv`, so a deleted row reddens. Its limits are F5.
+- **The mapping check stays out of the audit:** agreed; any later rewording reddens it. Nothing need run it after this gate. Whether to keep its 182 kB `mapping.tsv` in the tree is `teco`'s call.
+
+### Hook registration
+
+Valid: two `SessionStart` entries, three `PreToolUse` entries, `timeout: 5` and `|| true` on the new one, no `if`. It cannot block teco by failing (run), and its denials are bounded (U1). `audit-team.sh`'s suffix strip passes the teco hooks. U1 F5 and F7 and U3 F3 are now fixed. Catalogs (`claude/README.md`, `claude/AGENTS.md`) still describe the old shape; plan section 9 item 6 gives them to U6.
+
+### The home path at `claude/docs/reviews/teco-prompt-split.md:326`
+
+Yes, fix it in this item: it is this item's own tracked document, and it keeps `audit-team.sh` from being clean, which U6 requires. Genericize the one line (`$HOME/...`); no new pass is needed. Owner: `teco` as a mechanical edit, or `cobb` in U6. The other listed files are not this item's.
+
+### Proposed REVIEW.md lines
+
+Target `REVIEW.md`, *Always check*. Source: U4 F1, F2.
+
+- A change that moves prompt rules into on-demand or hook-delivered files is checked rule by rule for added conditions and lost obligations in the text that stays resident; a predicate-gated delivery that a conforming call skips counts as not delivering.
+
+### Open questions
+
+None.
+
+### U2 Pass 2 (2026-12-17)
+
+**Verdict: approve.** Both findings fixed; the two playbook edits agree with `teco.md`.
+
+| Finding | Disposition |
+|---|---|
+| F1 `mutation-testing.md` has no integration event | Fixed: step 5 carries the pointer, sections 2 and 3 name the event, `check-coverage.py` pins it as pointer-only (47 of 47 mutants red). |
+| F2 resume-versus-fresh against "only on non-resolution" | Fixed: step 4 states the exception and `delegate-recovery.md` points to it; both match the technique. |
+
+### U4 Pass 2 (2026-12-17)
+
+**Verdict: approve.** Both majors and the three minors are fixed; two nits remain, neither blocking.
+
+**Run.** `check-mapping.py --mutants` 462 of 462 red; `check-coverage.py --mutants` 47 of 47 red; `test-inject-playbook.sh` 24 cells, 0 failed. `audit-team.sh` still fails on home paths and `coordgraph lint`, none in this item's files. Changed sentences were judged against the `738e5ec8` baselines, not by the mapping check.
+
+| Finding | Disposition |
+|---|---|
+| F1 `ccg` rules only in the playbook | Fixed: the anchor errors, `bad-request` retry, failed refresh and lean-lightly clause are resident; the read pointer is "whenever its text is not in your context". |
+| F2 audit-clears narrowed | Fixed: unconditional again; rows T353/T354 point at the new sentence. |
+| F3 routine-ambiguity reminder | Fixed. |
+| F4 CPG report never certifies; `Cost` | Fixed, both resident. |
+| F5 `check-coverage.py` docstring | Fixed for matchers. Its new last sentence still overstates (nit below). |
+| Home path in the plan review | Fixed in `11379a9c`. |
+
+**The implementer is right about my F1 fix.** I added a sentence beside "No stamp means no answer" and left that rule unconditional, so the anchor errors, which have no stamp, still fell under it. The new text orders them: anchor errors, then `bad-request`, then "anything else that fails or carries no stamp". That is the baseline's order.
+
+**The further restored conditions are correct**, each checked against the baseline: tell every delegate (kill); brief the implementer to read the contract (reviewer's fix); brief symbol citations; each side's ownership in both briefs; coherent, independent batches (sizing); "once concurrent churn shows"; a dying-session checkpoint; "wholly absent from ledger and active context"; free-text output, "before you accept the unit"; the stopping condition promoted above the findings; freshness evidence in the `graph-dba` brief; "nothing affected"; the answer replaces the CPG line. My first pass missed these. No contradiction found between them, or with the playbooks.
+
+**Nit · fix: `cobb` · verified by run.** `check-coverage.py` says `check-mapping.py` covers an event deleted from a playbook and its pointer. Removing a whole section does redden it; removing only the event from the `Event:` line and the pointer leaves both checks green, because neither line is a mapped sentence. Say "a deleted section". My pass 1 F5 said the same thing too broadly.
+
+**Nit · fix: `cobb`, or leave · verified by run on the predicate, inferred for the live flow.** A brief that correctly carries anchor candidates has no accepted token, so the hook holds it until a CPG line or `ccg unavailable` is added, or the denial bound is reached. It predates these fixes. Adding `anchor-(?:ambiguous|unresolved)` to the `ccg-impact-brief` predicate accepts such a brief that names the error (copy: suite and coverage probe green; no cell pins the new token).
+
+The proposed `REVIEW.md` line above is unchanged and awaits `teco`.
