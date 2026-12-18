@@ -12,7 +12,7 @@ from test_refresh import SYSTEM, FakeBroker, failing, make_target, spies, world 
 from ccg import atrest
 from ccg import refresh as RF
 from clients import common
-from clients.common import Client, RefreshFailed
+from clients.common import Client, RefreshFailed, RefreshRunning
 
 
 def hold(w):
@@ -110,8 +110,9 @@ def test_the_client_path_reports_refresh_running_not_a_build(world, monkeypatch)
     c = Client(SYSTEM, host="127.0.0.1", port=16399, connect=lambda *a, **k: SimpleNamespace())
     fd = hold(world)
     try:
-        with pytest.raises(RefreshFailed, match="^refresh-running"):
+        with pytest.raises(RefreshRunning, match="^refresh-running") as e:
             c.refresh(None)
     finally:
         os.close(fd)
+    assert e.value.code == "refresh-running" and not isinstance(e.value, RefreshFailed)
     assert fakes.store.calls == []

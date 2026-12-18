@@ -262,11 +262,13 @@ class Builder:
     def __init__(self, work, fail=None):
         self.work, self.fail, self.seen = work, fail, []
 
-    def __call__(self, system, change, *, store, work_root):
+    def __call__(self, system, change, *, store, work_root, on_id=None):
         self.seen.append((system, change, work_root))
         if self.fail:
             raise self.fail
         ov = f"ov{change.head or 'patch'}"
+        if on_id:
+            on_id(ov)
         (previews.area(work_root, ov) / ".ccg-work").mkdir(parents=True, exist_ok=True)
         return SimpleNamespace(overlay_id=ov, changed_units=["u1"], base=SimpleNamespace(built=["u1"], reused=["u2", "u3"]),
                                head=SimpleNamespace(built=["u1"], reused=["u2", "u3"]), seconds={"total": 1.23456, "base": 1.0})

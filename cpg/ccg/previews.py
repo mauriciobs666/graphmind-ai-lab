@@ -18,13 +18,43 @@ import json
 import os
 import shutil
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from ccg import sysname
 
 DEFAULT_CAP = 2
 STATE_NAME = "state.json"
+BUILDING, READY = "building", "ready"
+#: a ``building`` entry whose process is gone is orphaned at once; one whose process still runs is given this long (seconds) before it is
+BUILD_GRACE_S = 3600
+#: a ``tmp*`` scratch directory of a build older than this (seconds) belongs to a build that died
+SCRATCH_GRACE_S = 3600
+
+
+class PreviewBusy(RuntimeError):
+    """The cap cannot be held: every recorded preview is being built right now (or this very id is). Nothing was recorded."""
+
+
+@dataclass(frozen=True)
+class Begin:
+    """``current``: the id is recorded ready and unexpired (reuse it, build nothing); ``victims``: ids to retire before anything is loaded; ``changed``: the ready entry's changed units."""
+    current: bool
+    victims: list[str]
+    changed: list[str]
+
+
+def pid_alive(pid: object) -> bool:
+    if type(pid) is not int or pid < 1:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:                                         # EPERM: it exists
+        return True
+    return True
 
 
 BASE_SUFFIX = "-base"
@@ -111,6 +141,83 @@ class Previews:
             live = sorted((i for i in others if i not in victims), key=lambda i: (entries[i].get("lastUsed", 0), i))
             victims += live[:max(0, len(live) + 1 - self.cap)]
             return sorted(victims, key=lambda i: (entries[i].get("lastUsed", 0), i))
+
+    def begin(self, system: str, ov_id: str, *, now: float, ttl_s: int, pid: int | None = None, alive: Callable[[object], bool] = pid_alive) -> Begin:
+        """Record ``ov_id`` as ``building`` BEFORE anything of it is written to the store, and choose the previews to retire so that the cap holds with it counted
+        (``docs/plans/connected-code-graph-p3.md`` §3.2; the cap counts previews, each of which holds a head key and a base key). One lock covers the decision, so two
+        creators never both see room. Victims: every other entry past its expiry, a ``building`` one whose process is gone (or older than :data:`BUILD_GRACE_S`: a crashed
+        build), then least recently used *ready* ones; a build in progress is never evicted, so when only builds in progress remain :class:`PreviewBusy` is raised and
+        nothing is recorded. An id already recorded ready and unexpired is ``current``: it is touched and returned, to be reused as it is. The same id being built by a live
+        process is :class:`PreviewBusy`."""
+        sysname.overlay_key(system, ov_id)
+        with self._locked() as state:
+            entries = self._entries(state, system)
+            mine = entries.get(ov_id)
+            if isinstance(mine, dict) and mine.get("state", READY) == READY and mine.get("expiresAt", 0) > now:
+                mine["lastUsed"] = now
+                return Begin(True, [], list(mine.get("changed", [])))
+
+            def building(e: dict) -> bool:
+                return e.get("state", READY) == BUILDING and now - e.get("createdAt", 0) < BUILD_GRACE_S and alive(e.get("pid"))
+            if isinstance(mine, dict) and building(mine):
+                raise PreviewBusy("this preview is being built by another process")
+            others = [i for i in entries if i != ov_id]
+            victims = [i for i in others if entries[i].get("expiresAt", 0) <= now or (entries[i].get("state", READY) == BUILDING and not building(entries[i]))]
+            rest = [i for i in others if i not in victims]
+            idle = sorted((i for i in rest if not building(entries[i])), key=lambda i: (entries[i].get("lastUsed", 0), i))
+            need = len(rest) + 1 - self.cap
+            if need > len(idle):
+                raise PreviewBusy("every preview of this system is being built; retry when one finishes")
+            victims += idle[:max(0, need)]
+            order = {i: (entries[i].get("lastUsed", 0), i) for i in victims}
+            entries[ov_id] = {"state": BUILDING, "pid": os.getpid() if pid is None else pid, "createdAt": now, "lastUsed": now, "expiresAt": now + ttl_s}
+            return Begin(False, sorted(victims, key=order.__getitem__), [])
+
+    def finish(self, system: str, ov_id: str, *, now: float, changed: list[str]) -> bool:
+        """Mark a ``building`` entry ``ready`` (its expiry runs from ``now``'s begin, as the key's ``EXPIRE`` does). ``False`` when it is no longer recorded."""
+        sysname.overlay_key(system, ov_id)
+        with self._locked() as state:
+            entry = self._entries(state, system).get(ov_id)
+            if not isinstance(entry, dict):
+                return False
+            entry.update({"state": READY, "lastUsed": now, "changed": list(changed)})
+            entry.pop("pid", None)
+            return True
+
+    def abandon(self, system: str, ov_id: str) -> None:
+        """Give up a ``building`` entry whose cleanup failed: it no longer has a live owner, so the next create retires it."""
+        with self._locked() as state:
+            entry = self._entries(state, system).get(ov_id)
+            if isinstance(entry, dict):
+                entry["pid"] = 0
+
+    def recorded(self) -> set[str]:
+        """Every id recorded under any system."""
+        with self._locked() as state:
+            return {i for entries in state.values() if isinstance(entries, dict) for i in entries}
+
+    def orphan_areas(self) -> list[str]:
+        """Area directories under ``<work>/previews`` that no record names (state lost or a forget that never ran); ``tmp*`` scratch directories are not areas."""
+        known = self.recorded()
+        found = []
+        for d in sorted(previews_dir(self.work_root).iterdir()):
+            if not d.is_dir() or d.name.startswith("tmp") or d.name in known:
+                continue
+            try:
+                sysname.overlay_key("x", d.name)
+            except ValueError:
+                continue
+            found.append(d.name)
+        return found
+
+    def sweep_scratch(self, *, now: float, grace_s: float = SCRATCH_GRACE_S) -> list[str]:
+        """Remove ``tmp*`` scratch directories (a killed build's copy of the source's objects) last modified more than ``grace_s`` before ``now``."""
+        gone = []
+        for d in sorted(previews_dir(self.work_root).iterdir()):
+            if d.is_dir() and d.name.startswith("tmp") and now - d.stat().st_mtime > grace_s:
+                shutil.rmtree(d, ignore_errors=True)
+                gone.append(d.name)
+        return gone
 
     def touch(self, system: str, ov_id: str, *, now: float) -> bool:
         """Record a use of ``ov_id``; ``False`` (and no entry made) when it is not recorded."""

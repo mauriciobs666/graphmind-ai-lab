@@ -25,7 +25,7 @@ The CLI (``clients/cli/main.py``) and the MCP server (``clients/mcp/server.py``)
   a larger one, and the raw role cannot read ``TIMEOUT_MAX`` to check. The connection's socket timeout is the limit plus :data:`SOCKET_MARGIN_S`, so the server's own timeout
   answers first; a reply of ``RESULTSET_SIZE`` rows may have been cut short by the server and is a typed error, never presented as complete. A time limit bounds wall time, not memory.
 * **Previews** (P3 B4, ``docs/plans/connected-code-graph-p3.md`` §3.2): :meth:`Client.preview_create` / :meth:`Client.preview_drop` build and remove one as the ``build`` user; a request's ``overlay`` (``ask``) or an
-  ``overlay`` argument (``resolve``, ``raw_query``) reads that preview's graph instead of the live one, and an answer's ``recipe.overlay`` names it. The record (last use, cap of two, expiry) is ``ccg.previews``;
+  ``overlay`` argument (``resolve``, ``raw_query``) reads that preview's graph instead of the live one, and an answer's ``recipe.overlay`` names it. The record (state, last use, cap = the manifest's ``previewCap``, expiry) is ``ccg.previews``, made before the build;
   a preview absent from the store is :class:`PreviewExpired`. A change-anchor ask with an overlay is answered from the preview's base and head graphs (:meth:`Client.ask_change`); the clients print its change report beside the answer.
 * **Identity** (5): the asker is the launching OS user (:func:`asker`). Access control is P4 (FR-24): in P1 ``raw_query`` is open to the local user.
 * **Network** (7): the client opens a socket to FalkorDB only (``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT``, default ``127.0.0.1:6390``; port 6379 is refused).
@@ -135,6 +135,11 @@ class RefreshFailed(ClientError):
     code = "refresh-failed"
 
 
+class RefreshRunning(ClientError):
+    """Another refresh of this system holds the single-flight lock; nothing was run. Scripts match the code (the CLI exits 75)."""
+    code = "refresh-running"
+
+
 class BaseNotBuiltError(ClientError):
     """The live snapshot was not built from the base of a change (a unit's tree at the base, or a patch's old lines, differ from the built ones). ``detail['units']`` names
     the units; refresh the system or build a preview (B3/B4); nothing is answered from the old side."""
@@ -182,6 +187,17 @@ def system_repos(system: str) -> tuple[str, ...]:
     except (ManifestError, OSError):
         return ()
     return tuple(r.repo_id for r in manifest.repos) if manifest.system == system else ()
+
+
+def system_preview_cap(system: str) -> int:
+    """``policy.previewCap`` of the default manifest for ``system``: the smallest over its repositories (the cap bounds memory, so the strictest repository wins), or
+    :data:`previews.DEFAULT_CAP` when that manifest is unusable or names another system."""
+    try:
+        manifest = load_manifest(DEFAULT_MANIFEST)
+    except (ManifestError, OSError):
+        return previews.DEFAULT_CAP
+    caps = [r.policy.preview_cap for r in manifest.repos]
+    return min(caps) if manifest.system == system and caps else previews.DEFAULT_CAP
 
 
 def endpoint(env: Mapping[str, str] | None = None) -> tuple[str, int]:
@@ -409,7 +425,7 @@ class Client:
     def __init__(self, system: str | None = None, *, host: str | None = None, port: int | None = None, env: Mapping[str, str] | None = None,
                  reader_factory: Callable[..., Any] | None = None, connect: Callable[..., Any] | None = None, raw_connect: Callable[..., Any] | None = None,
                  builder: Callable[..., dict] | None = None, front: Callable[..., dict] | None = None,
-                 repo_paths: Callable[[str], Path] | None = None, work_root: str | Path | None = None, preview_cap: int = previews.DEFAULT_CAP,
+                 repo_paths: Callable[[str], Path] | None = None, work_root: str | Path | None = None, preview_cap: int | None = None,
                  preview_builder: Callable[..., Any] | None = None, clock: Callable[[], float] = time.time):
         self.system = resolve_system(system, env)
         env_host, env_port = endpoint(env) if host is None or port is None else (host, port)
@@ -423,7 +439,7 @@ class Client:
         self._front = front
         self._repo_paths = repo_paths or _manifest_repo_path
         self._work_root = Path(work_root) if work_root is not None else atrest.WORK_ROOT
-        self._previews = previews.Previews(self._work_root, cap=preview_cap)
+        self._previews = previews.Previews(self._work_root, cap=system_preview_cap(self.system) if preview_cap is None else preview_cap)
         self._preview_builder = preview_builder
         self._clock = clock
         self._default = None
@@ -647,8 +663,9 @@ class Client:
         """Rebuild the system from its local clones (``ccg.refresh.refresh``) as the ``build`` and ``verdict`` users; ``scope`` is a list of repoIds to rebuild (None: all).
 
         ``trigger`` (one of ``ccg.staleness.TRIGGERS``: ``schedule``, ``ci``, ``staleness``, ``demand``) is recorded in the report. ``if_stale`` (commits, at least 1) first runs
-        ``ccg.refresh.check_stale`` over the work directory and the local heads, and refreshes only when some repository is that far behind (or never built): otherwise it returns
-        ``{"refreshed": false, ...}`` having opened no connection and read no credential. A refresh that ran says so (``"refreshed": true``)."""
+        ``ccg.refresh.check_stale`` (the stored builds are read from the live graph through a read-only engine-role connection, the work directory is only a cache) and refreshes
+        only when some repository is that far behind (or never built): otherwise it returns ``{"refreshed": false, ...}`` having read no ``build``/``verdict`` credential.
+        A refresh that ran says so (``"refreshed": true``). Another refresh of the system in flight is :class:`RefreshRunning` (code ``refresh-running``); nothing was run."""
         if scope is not None and (isinstance(scope, str) or not all(isinstance(s, str) for s in scope)):
             raise BadRequest("scope is a list of repoIds")
         if trigger not in TRIGGERS:
@@ -681,6 +698,8 @@ class Client:
                 raise self._replaced_error(exc, swapped.renamed) from None
             if not isinstance(exc, Exception):
                 raise
+            if isinstance(exc, refresh_mod.RefreshRunning):
+                raise RefreshRunning("refresh-running: another refresh of this system holds the lock; nothing was run") from None
             if isinstance(exc, (refresh_mod.RefreshError, L.LoadError)):
                 raise RefreshFailed(str(exc)[:200]) from None
             if _is_auth_failure(exc):                              # a connection or server failure of the refresh: typed, value-free
@@ -713,20 +732,50 @@ class Client:
         spec = overlay_mod.Change(change["repo"], change["base"], head=change.get("head"),
                                   patch=change["patch"].encode("utf-8") if "patch" in change else None)
         build = self._preview_builder or overlay_mod.build_preview
-        db = None
+        db = store = None
+        recorded: list[str] = []                                    # the id once it is recorded ``building``: everything after that is cleaned up on failure
+        retired: list[str] = []
+        current: list[list[str]] = []
+
+        def on_id(ov_id: str) -> None:
+            """Called by the build the moment the id is known, before a byte of the preview exists: record it, hold the cap, reconcile what a crash left, or stop on a current one."""
+            now = self._clock()
+            begun = self._previews.begin(self.system, ov_id, now=now, ttl_s=overlay_mod.DEFAULT_TTL_S)
+            if begun.current and not self._preview_keys_present(store, ov_id):
+                self._previews.forget(self.system, ov_id)           # recorded but gone from the store: build it again
+                begun = self._previews.begin(self.system, ov_id, now=now, ttl_s=overlay_mod.DEFAULT_TTL_S)
+            if not begun.current:
+                recorded.append(ov_id)
+            retired.extend(v for v in begun.victims if self._retire(store, v))
+            self._reconcile(store, now)
+            if begun.current:
+                current.append(begun.changed)
+                raise overlay_mod.PreviewCurrent(ov_id)
+
+        result = None
         try:
             db = self._connect(self.host, self.port, username=sysname.acl_user("build", self.system), password=_credential(self.system, "build"))
             store = L.LiveStore(db, self.system)
-            result = build(self.system, spec, store=store, work_root=self._work_root)
-            victims = self._previews.register(self.system, result.overlay_id, now=self._clock(), ttl_s=overlay_mod.DEFAULT_TTL_S)
-            retired = [v for v in victims if self._retire(store, v)]
-        except (overlay_mod.PreviewError, ChangeError, ScratchError) as exc:
-            raise BadRequest(f"unusable change: {exc}"[:200]) from None
-        except ClientError:
-            raise
-        except L.LoadError as exc:
-            raise PreviewFailed(str(exc)[:200]) from None
-        except Exception as exc:  # noqa: BLE001 - a build or store failure: typed and value-free
+            try:
+                result = build(self.system, spec, store=store, work_root=self._work_root, on_id=on_id)
+            except overlay_mod.PreviewCurrent as stop:
+                return {"overlay": stop.args[0], "changedUnits": current[0], "built": {"base": 0, "head": 0}, "reused": {"base": 0, "head": 0},
+                        "ttlS": overlay_mod.DEFAULT_TTL_S, "retired": retired, "seconds": {}, "current": True}
+            if not self._previews.finish(self.system, result.overlay_id, now=self._clock(), changed=list(result.changed_units)):
+                raise PreviewFailed("the preview was retired while it was being built (the preview record changed); build it again")
+        except BaseException as exc:  # noqa: BLE001 - the record is made before the build, so every way out (an interrupt too) must undo what was written
+            if recorded and not self._retire(store, recorded[0]):
+                self._previews.abandon(self.system, recorded[0])
+            if not isinstance(exc, Exception):
+                raise
+            if isinstance(exc, (overlay_mod.PreviewError, ChangeError, ScratchError)):
+                raise BadRequest(f"unusable change: {exc}"[:200]) from None
+            if isinstance(exc, ClientError):
+                raise
+            if isinstance(exc, previews.PreviewBusy):
+                raise PreviewFailed(str(exc)[:200]) from None
+            if isinstance(exc, L.LoadError):
+                raise PreviewFailed(str(exc)[:200]) from None
             if _is_auth_failure(exc):
                 raise _auth_error(self.system, "build") from None
             raise PreviewFailed(f"the preview failed ({type(exc).__name__})") from None
@@ -748,6 +797,18 @@ class Client:
         if not self._retire(L.LiveStore(db, self.system), overlay):
             raise StoreError("the preview key could not be removed; it expires on its own")
         return {"overlay": overlay, "dropped": True}
+
+    def _preview_keys_present(self, store, overlay: str) -> bool:
+        try:
+            return all(store.exists(sysname.overlay_key(self.system, i)) for i in (overlay, previews.base_id(overlay)))
+        except Exception:  # noqa: BLE001 - an unreadable store: rebuild rather than trust the record
+            return False
+
+    def _reconcile(self, store, now: float) -> None:
+        """What a crash or a lost record left: an area directory no record names (its two keys are deleted too, best effort: an absent key is a no-op) and a dead build's scratch directory."""
+        for ov_id in self._previews.orphan_areas():
+            self._retire(store, ov_id)
+        self._previews.sweep_scratch(now=time.time())
 
     def _retire(self, store, overlay: str) -> bool:
         """Delete ``overlay``'s key, area and record; ``False`` (record kept, so the next create retries) when the store refused."""

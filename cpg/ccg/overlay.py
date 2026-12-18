@@ -52,6 +52,10 @@ class PreviewError(ValueError):
     """The change cannot be previewed (a malformed change, an unknown repository, another system's manifest). Value-free."""
 
 
+class PreviewCurrent(Exception):
+    """Raised by an ``on_id`` hook: the preview of this id is already built and current, so nothing is built or loaded."""
+
+
 @dataclass(frozen=True)
 class Change:
     """``repo_id`` is the changed repository; ``base`` a revision of it; exactly one of ``head`` (a revision) and ``patch`` (diff bytes applied to ``base``)."""
@@ -186,11 +190,14 @@ def build_preview(system: str, change: Change, *, store, manifest: str | Path = 
                   work_root: str | Path | None = None, keys_root: str | Path | None = None, audit_dir: str | Path | None = None,
                   packs: Sequence[str] = DEFAULT_PACKS, build: Callable[..., BundleResult] | None = None, built_at: str | None = None,
                   ttl_s: int = DEFAULT_TTL_S, now: float | None = None, steps: Steps = Steps(),
-                  clock: Callable[[], float] = time.monotonic) -> PreviewResult:
+                  clock: Callable[[], float] = time.monotonic, on_id: Callable[[str], None] | None = None) -> PreviewResult:
     """Assemble both sides of ``change``, load the head side into ``ccg_<system>__ov_<id>`` through ``store`` and return both sides' rows.
 
     Raises :class:`PreviewError` for a malformed change, ``ccg.change.ChangeError`` for a revision git does not know and
-    ``ccg.gitscratch.ScratchError`` for a patch that does not apply; none of them has touched the store."""
+    ``ccg.gitscratch.ScratchError`` for a patch that does not apply; none of them has touched the store.
+
+    ``on_id(overlay_id)`` is called as soon as the id is known, before any scratch area or store write exists: the caller records the preview there (it may raise
+    :class:`PreviewCurrent` to stop with nothing built, or any error to refuse)."""
     system = sysname.check_system_name(system)
     manifest_path = Path(manifest)
     mf = load_manifest(manifest_path)
@@ -226,6 +233,8 @@ def build_preview(system: str, change: Change, *, store, manifest: str | Path = 
         base_trees = {**other_trees, change.repo_id: _tree(source, base, ".")}
         head_trees = {**other_trees, change.repo_id: head_tree}
         ov_id = overlay_id(system, list(paths), base_trees, head_trees)
+        if on_id is not None:
+            on_id(ov_id)
         area = _area(previews, ov_id)
         common = dict(live=work, area=area, keys_root=keys_root, audit=audit, packs=packs, build=build, built_at=built_at,
                       failed_at=_rfc3339(now), steps=steps, clock=clock)

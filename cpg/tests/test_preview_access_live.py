@@ -47,8 +47,10 @@ def loader_of(env, rows_for):
     """A ``preview_builder`` that loads ``rows_for(n)`` under the build user as ``ccg.overlay`` does, with the TTL ``ttl[0]``."""
     ttl = [3600]
 
-    def build(system, change, *, store, work_root):
+    def build(system, change, *, store, work_root, on_id=None):
         n = int(change.head)
+        if on_id:
+            on_id(f"ov{n}")
         graph, _ = hexify(rows_for(n))
         graph.rows.snapshot = {**snapshot_row(system, f"ov{n}"), "overlayId": f"ov{n}", "overlayChangedUnits": [], "overlayBuiltAt": "2027-01-01T00:00:00Z"}
         L.load_overlay(store, graph.rows, system, f"ov{n}", ttl_s=ttl[0])

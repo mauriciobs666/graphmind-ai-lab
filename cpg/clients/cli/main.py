@@ -6,7 +6,7 @@ Output is canonical JSON on stdout (``ask --format text|markdown`` prints ``ccg.
 module parses arguments, prints, and chooses the exit code (``docs/plans/connected-code-graph-p1-answers.md`` P1-25 (1), (8), (9)):
 
 * ``3`` with ``--fail-on`` given, the document is ``ambiguous`` or ``unresolved`` (output printed; neither success nor tripped: a gate never reads "could not understand or locate" as clean; plan P1-25 (8b)). Without ``--fail-on`` such a document exits 0.
-* ``0`` success; ``1`` ``--fail-on`` tripped (the output is still printed); ``2`` a typed error (``{"error": {"code", "message"}}`` on stderr, nothing on stdout) or a usage error.
+* ``0`` success; ``1`` ``--fail-on`` tripped (the output is still printed); ``2`` a typed error (``{"error": {"code", "message"}}`` on stderr, nothing on stdout) or a usage error; ``75`` a ``refresh`` that found another refresh of the system running (error code ``refresh-running``, printed as any typed error; nothing was run).
 * ``--fail-on possible`` trips when any item (a folded member included) is ``possible``; ``--fail-on any`` when the answer lists any item. A ``notices`` entry never changes the
   code (``-answer-spec2.md`` §5.1, §9 Q-1): the exit code keeps meaning "items of that status exist".
 * The document is validated before it is printed or rendered; an invalid one prints nothing.
@@ -30,9 +30,10 @@ from ccg import answer
 from ccg.render.common import all_items
 from ccg.staleness import TRIGGERS
 from clients import common
-from clients.common import BadRequest, Client, ClientError
+from clients.common import BadRequest, Client, ClientError, RefreshRunning
 
 EXIT_OK, EXIT_FAIL_ON, EXIT_ERROR, EXIT_UNRESOLVED = 0, 1, 2, 3
+EXIT_REFRESH_RUNNING = 75                                  # EX_TEMPFAIL: another refresh of the system holds the lock; nothing was run
 FAIL_ON = ("possible", "any")
 
 
@@ -175,7 +176,7 @@ def main(argv: Sequence[str] | None = None, *, client_factory: Callable[[str | N
         return run(args, client_factory(args.system), out)
     except ClientError as exc:
         err.write(_dump(exc.payload()))
-        return EXIT_ERROR
+        return EXIT_REFRESH_RUNNING if isinstance(exc, RefreshRunning) else EXIT_ERROR
     except answer.AnswerError:
         err.write(_dump({"error": {"code": "invalid-answer", "message": "the answer does not validate; nothing was printed"}}))
         return EXIT_ERROR
