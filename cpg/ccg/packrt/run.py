@@ -16,7 +16,7 @@ from ccg import embedded
 from ccg.packrt.extract import Corpus, Ctx, arg_paths, eval_expr, slot_mode
 from ccg.packrt.httpkey import UNKNOWN, has_unresolved, is_wholly_unresolved, names_no_literal_segment, normalize_key_parts
 from ccg.packrt.launch import launch_facts
-from ccg.packrt.lift import lift_text, run_lifting
+from ccg.packrt.lift import NAME_MATCH, lift_text, run_lifting
 from ccg.packrt.match import Hit, UnsupportedSubject, clause_hit, scope_ok, text_hit
 from ccg.packrt.mount import MountIndex
 
@@ -184,7 +184,7 @@ class _Run:
                         continue
                     key, status, reason = None, "possible", "runtime-built"
                 elif weak:
-                    status, reason = "possible", "runtime-built"
+                    status, reason = "possible", "name-match" if weak == NAME_MATCH else "runtime-built"
                 else:
                     status, reason = "confirmed", "lifted-role" if lifted else "key-match"
                 self._collapse(base | {"edge": access.upper(), "kind": kind, "key": key, "status": status, "reason": reason,

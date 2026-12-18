@@ -16,15 +16,23 @@ from collections import defaultdict
 
 from ccg.packrt.extract import Corpus
 from ccg.keynorm import CONSUMER
-from ccg.packrt.httpkey import VERBS, is_url_like, is_url_like_scheme, is_wholly_unresolved, normalize_key_parts, split_url
+from ccg.packrt.httpkey import UNKNOWN, UNKNOWN_VALUE, VERBS, is_url_like, is_url_like_scheme, is_wholly_unresolved, normalize_key_parts, split_url
 from ccg.packrt.match import clause_hit, scope_ok
 
 _PARAM_PATH = re.compile(r"^p(\d+)(.*)$")
 _RESULT_PATH = re.compile(r"^r(.*)$")
 
 
-def lift_role(corpus: Corpus, seeds: list[tuple[str, str]]) -> dict[tuple, tuple | None]:
-    """Fixpoint of a role from seed ``(callsiteId, argPath)`` slots; returns ``node -> predecessor``."""
+#: ``weakenedBy`` of a chain that crosses a name-linked caller (an unresolved call lifted to a same-class method, :class:`Corpus`)
+#: whose method name the unit defines elsewhere too. Not a ``data`` record id: ``run`` reads it to give the fact ``name-match``.
+NAME_MATCH = "name-match"
+
+
+def lift_role(corpus: Corpus, seeds: list[tuple[str, str]], *, name_linked: bool = False) -> dict[tuple, tuple | None]:
+    """Fixpoint of a role from seed ``(callsiteId, argPath)`` slots; returns ``node -> predecessor``.
+
+    ``name_linked``: an unresolved call that names a method of its own class (``Corpus.name_linked_callers``) is a caller too;
+    when the unit defines that name elsewhere as well, the step is weak (:data:`NAME_MATCH`)."""
     pred: dict[tuple, tuple | None] = {}
     work: list[tuple] = []
     for cid, path in sorted(seeds):
@@ -70,7 +78,15 @@ def lift_role(corpus: Corpus, seeds: list[tuple[str, str]]) -> dict[tuple, tuple
             pm = _PARAM_PATH.match(ppath)
             for caller in corpus.callers_of.get(sym_id, ()):
                 add(("slot", caller["id"], f"a{pm.group(1)}{pm.group(2)}"), node, "caller")
+            for caller, ambiguous in corpus.name_linked_callers.get(sym_id, ()) if name_linked else ():
+                add(("slot", caller["id"], f"a{pm.group(1)}{pm.group(2)}"), node, "caller", None, NAME_MATCH if ambiguous else None)
     return pred
+
+
+def names_nothing(alternative: str) -> bool:
+    """A text of markers only (``prefix + cypher``: two unknown parts) holds no literal character: unknown as a whole, though
+    :func:`is_wholly_unresolved` (exactly one marker) says otherwise. The text of a query is read at the first slot that holds one."""
+    return not alternative.strip(UNKNOWN + UNKNOWN_VALUE)
 
 
 def lift_text(corpus: Corpus, cid: str, path: str, names, doubt: set) -> list[tuple[str, set, bool, str | None]]:
@@ -81,7 +97,7 @@ def lift_text(corpus: Corpus, cid: str, path: str, names, doubt: set) -> list[tu
     is not listed. The site at ``cid`` itself is kept, as ``doubt``, when a branch of the chain ends without accounting for
     the text: a parameter nobody passes, a call result that cannot be followed, or a caller whose value is no query (the helper builds its text from it).
     """
-    pred = lift_role(corpus, [(cid, path)])
+    pred = lift_role(corpus, [(cid, path)], name_linked=True)
     children: dict[tuple, list[tuple]] = defaultdict(list)
     for node, p in pred.items():
         if p:
@@ -100,7 +116,7 @@ def lift_text(corpus: Corpus, cid: str, path: str, names, doubt: set) -> list[tu
             lost = True                             # part of the value is what a call returns, and that call was not followed
         alternatives = corpus.slot_alternatives(node[1], node[2]) or []
         found = names(alternatives)
-        if below and not (found and any(not is_wholly_unresolved(a) for a in alternatives)):
+        if below and not (found and any(not names_nothing(a) for a in alternatives)):
             work += below
             continue
         if not found:

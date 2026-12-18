@@ -83,6 +83,34 @@ class Corpus:
                 self.callers_of[t["symbolId"]].append(c)
         for lst in self.rets_of.values():
             lst.sort()
+        self.name_linked_callers: dict[str, list[tuple[dict, bool]]] = self._name_linked_callers()
+
+    def _name_linked_callers(self) -> dict[str, list[tuple[dict, bool]]]:
+        """``method symbolId -> [(callsite, ambiguous)]``: an *unresolved* Python call whose enclosing method's class defines the
+        called name exactly once is a caller of that method (``self.m(..)`` that the builder's own ``self`` rule left name-linked;
+        the call record keeps no receiver). ``ambiguous``: the unit defines that name as a class member elsewhere too (a subclass, a
+        test double), so the call may run something else. Python only, like the rule it follows."""
+        in_class: dict[tuple[str, str], list[str]] = defaultdict(list)
+        definers: dict[tuple[str | None, str], int] = defaultdict(int)
+        for s in self.symbols.values():
+            parent = self.symbols.get(s.get("parentId"))
+            if s["kind"] in ("method", "accessor") and parent is not None and parent["kind"] == "type":
+                definers[(self.unit_of_file(s["fileId"]), s["name"])] += 1
+                if s["kind"] == "method":
+                    in_class[(parent["id"], s["name"])].append(s["id"])
+        out: dict[str, list[tuple[dict, bool]]] = defaultdict(list)
+        for cid in sorted(self.callsites):
+            c = self.callsites[cid]
+            if c.get("resolution") != "unresolved" or c["targets"]:
+                continue
+            caller = self.symbols.get(c["symbolId"])
+            file = self.files.get(caller["fileId"]) if caller else None
+            if file is None or file.get("lang") != "python" or caller.get("parentId") is None:
+                continue
+            found = in_class.get((caller["parentId"], c["calleeName"]), ())
+            if len(found) == 1:
+                out[found[0]].append((c, definers[(file["unitId"], c["calleeName"])] > 1))
+        return out
 
     # -- where a record lives ------------------------------------------------------------------
     def file_id_of(self, record: dict) -> str | None:

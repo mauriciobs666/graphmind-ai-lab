@@ -28,6 +28,8 @@ ALLOWED = {
     ("run.py", "str", "mount"),           # the `{mount}` slot name of the key template (rule-pack spec 1.5): read in run.py only
     ("run.py", "str", "http"),            # the core contract kind `http` (the key normalizer applies only to it); not a pack's word
     ("run.py", "str", "unresolved"),      # the registry resolution value `unresolved`; a core vocabulary word
+    ("extract.py", "str", "unresolved"),  # the same registry resolution value, read by the name-linked caller index (A8 fix B)
+    ("extract.py", "str", "method"),      # the bundle's symbol kind `method` (schema vocabulary, not a pack's word): the same index
     ("run.py", "name", "unresolved"),     # a local variable holding the key slots that carry the UNKNOWN marker
     ("run.py", "name", "mount"),          # the local that names the `{mount}` slot's value (same slot, same file)
     ("run.py", "str", "partial-key"),     # a registry reason code (`ccg.rulepack.reason_row`), not a pack's word; the pack names it
