@@ -71,6 +71,9 @@
 - When a plan deletes a test helper, check every caller of that helper, including calls made through other helpers, and check it hardest for the tests the plan keeps as guards.
 - When a plan drops a named element, build its close list from an unfiltered grep of the element's name **and** its prose synonyms across the live spec and docstrings. A grep for the field name alone is a bound.
 - When a removal drops several independent elements (a clause and the column it feeds, a field and its stamp), mutate each element alone and name the check each one reddens. A mutant that restores them together proves only that some check catches the pair.
+- A change that moves prompt rules into on-demand or hook-delivered files is checked rule by rule for added conditions and lost obligations in the text that stays resident; a predicate-gated delivery that a conforming call skips counts as not delivering.
+- A before/after gate on a scored set (golden retrieval, benchmark) is compared item by item; an equal total with one item lost and another gained is reported as a regression.
+- A pattern that accepts another program's output is tested on text that program emits (run it, or copy it from the emitting line), never on a hand-written stand-in.
 
 ## Do not report
 

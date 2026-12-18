@@ -146,10 +146,9 @@ flowchart TD
   are delivered again. A teco that was itself delegated has no such signal, so it gets a playbook
   again after many matching actions (40 by default).
 
-> **How proven is this?** As of 2026-12-17 the delivery hook and playbooks are built, reviewed and
-> switched on, but **not yet verified in a live session**. Follow-up checks and catalog updates, the
-> live verification and removal of the old techniques file are still open in
-> `claude/docs/plans/teco-prompt-split-coordination.md`.
+> **How proven is this?** As of 2026-12-17 the delivery hook and playbooks are built, reviewed,
+> switched on and verified in a live session. Whether they save effort over real coordinations has
+> not been measured yet (`claude/docs/plans/teco-prompt-split.md`, section 11).
 
 ## A job from start to finish
 
