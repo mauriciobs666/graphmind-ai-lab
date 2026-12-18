@@ -3,6 +3,12 @@
 > Dated log of delivered changes to the `claude/` component, most recent first. The live spec is
 > `claude/docs/SPEC.md`; per-agent change logs stay in each `claude/<agent>/kaizen/history.md`.
 
+## 2026-12-18 — Three guard and persona defects fixed (devops persona drift, `..` write escapes, exploitation guard)
+
+- **What.** (A) `claude/devops/devops.md` keeps its Claude-only knowledge-base paragraph outside the shared-persona span, so `sync-persona.sh` is a no-op (`e8a4afca`). (B) `guard-doc-writes.sh` and `guard-broad-write.sh` match the `realpath -m` result and escape control characters in linear time (`62af2c8e`; test `claude/scripts/test-guard-path-writes.sh`, 145 cases). (C) `guard-exploitation-approval.sh` is one linear awk pass: any `/dev/tcp` or `/dev/udp` path, verbs found after wrappers, the local-host test on the command's own arguments, and an ask on constructs it cannot model, on its bounds and on engine failure; comments are not stripped (`a49308ae`; test `claude/security-expert/hooks/test-guard-exploitation-approval.sh`, 323 cases including a fuzz against real bash).
+- **Spec sections updated.** `claude/docs/SPEC.md` §2.4, §3.1, §3.2, §4.3, §12.2. Check: `claude/docs/reviews/claude-guard-defects-impl.md` ("Spec check (unit S)", pass 2, approve); security pass 6 in `claude/docs/reviews/claude-guard-defects-security.md`. Ledger: `claude/docs/plans/claude-guard-defects-coordination.md`.
+- **Accepted costs.** A tool name inside a real comment and a few `nc` flag shapes ask (false alarms listed in §4.3); residual silent forms are listed there too.
+
 ## 2026-12-17 — GAL-F0053 built and verified: teco's prompt split into resident rules and hook-delivered playbooks
 
 - **What.** `claude/teco/teco.md` went from 9,123 to about 7,100 words. Its on-demand file

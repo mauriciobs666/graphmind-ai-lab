@@ -172,7 +172,7 @@ needs a fresh, explicit approval every time, local/dev targets only"
 `guard-destructive-ops.sh` — that core's catalog is shared-state-destruction literals
 (`GRAPH.DELETE`, `FLUSHALL`, volume wipes), a different hazard class from the offensive-tool/
 network-exploitation patterns this guard matches (named tools like `sqlmap`/`nmap`/`msfconsole`,
-listener setups, or a network-reaching command with no visible local/dev marker). It's a
+listener setups, or a network client whose own arguments name no local host). It's a
 standalone, agent-owned script with the same mechanics/contract as the shared cores (fail-open,
 `ask`-only, jq→python3 extraction) — extract it into a shared core only if a second
 exploitation-shaped agent is ever added (`security-expert/kaizen/plan.md` K-003). `qa-engineer`

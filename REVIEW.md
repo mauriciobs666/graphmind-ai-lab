@@ -75,6 +75,7 @@
 - A before/after gate on a scored set (golden retrieval, benchmark) is compared item by item; an equal total with one item lost and another gained is reported as a regression.
 - A pattern that accepts another program's output is tested on text that program emits (run it, or copy it from the emitting line), never on a hand-written stand-in.
 - A live spec's description of a command-text or path-pattern guard lists each shape it matches. Check every listed shape by feeding the real script one planted positive per syntactic form (a bare redirect, a wrapper before the verb, the token inside an argument or comment) and one near-miss; a sentence that names the shape but not the regex's conjunction is a finding.
+- A live-spec sentence that says a thing has no test, no check or no automation (`have no committed test suite`, `nothing runs it`) is re-verified against the files the feature added, since a unit that ships a test rarely edits the sentence that denies it.
 
 ## Do not report
 

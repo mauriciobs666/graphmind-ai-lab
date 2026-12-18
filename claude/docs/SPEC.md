@@ -95,7 +95,7 @@ without a human prompt.
 ### 2.4 The shared devops persona
 
 `claude/devops/devops-persona.md` is the source of the persona text that OpenCode's `tank` agent reads
-live (`opencode/agents/tank/README.md`). `devops.md` is meant to hold a
+live (`opencode/agents/tank/README.md`). `devops.md` holds a
 copy between `<!-- SHARED-PERSONA:BEGIN -->` and `<!-- SHARED-PERSONA:END -->`.
 
 `claude/devops/scripts/sync-persona.sh` replaces everything between the two markers with the persona
@@ -103,10 +103,9 @@ file. It refuses (exit 1) when a file is missing or a marker is absent, duplicat
 It does not merge: text added inside the span by hand is removed. Nothing runs it or checks the two
 copies automatically.
 
-**Known drift:** the two differ today. `devops.md` lines 43 to 46 (the paragraph that points at the
-`ws:agent-team` knowledge base) sit inside the markers and are absent from `devops-persona.md`.
-Running the script on a copy of `claude/devops/` deleted exactly those four lines. The paragraph is
-Claude-only, so it does not belong in the shared persona.
+The paragraph in `devops.md` that points at the `ws:agent-team` knowledge base is Claude-only (`tank`
+has no such workspace), so it sits outside the markers, and the span equals `devops-persona.md`:
+running the script changes nothing. A hand edit inside the span is still removed by the next run.
 
 ## 3. Write and Edit guards
 
@@ -140,8 +139,15 @@ directory of `claude/`), `claude/{README,AGENTS,CLAUDE}.md`, `skills/README.md`,
 `coordination-graph/kb-files.txt`. Hook scripts, the other files in `claude/scripts/` and the playbook
 `selectors.tsv` are not on it.
 
-**Limit:** this core compares the path text without normalising it. A path that enters an allowed
-directory and leaves it with `..` (`docs/reviews/../../src/a.py`, `/tmp/../etc/passwd`) is allowed.
+The patterns are matched against the path resolved with `realpath -m` (as in 3.3): `..` and symlinks
+are resolved first, so `docs/reviews/../../src/a.py` and `/tmp/../etc/passwd` give **ask**. A relative
+path resolves against the hook input's `cwd`, else the process working directory. The ask message
+and the allow reason show the path as given, JSON-escaped (`\`, `"` and every control character as
+`\u00XX`, in linear time).
+
+**Limits:** with `realpath` not installed the raw path text is matched and `..` escapes are allowed
+again. The `/tmp/*` allowance assumes Linux or WSL: where `/tmp` is itself a symlink (macOS), a
+resolved `/tmp` path does not match it and asks.
 
 ### 3.2 Broad-implementer guard (deny list)
 
@@ -154,9 +160,12 @@ listed pattern gives **ask**; every other path gives **allow**, in or out of the
 - `cypher-mcp/README.md`, `docs/BACKLOG.md` (every component's)
 
 Hook scripts, `claude/scripts/`, other skills and component live specs outside `claude/` are allowed.
-Matching is textual here too, so `..` can both evade and trigger a listed pattern: `/r/docs/x/../plans/a.md`
-resolves into `docs/plans/` and is allowed, and `/r/docs/plans/../../src/a.py` resolves outside it and asks.
-`$GUARD_BROAD_WRITE_TRACE`, when it names a file, gets a debug trace.
+Patterns are matched against the path resolved with `realpath -m`, relative paths against the hook
+input's `cwd` (else the process working directory): `/r/docs/x/../plans/a.md` resolves into
+`docs/plans/` and asks, and `/r/docs/plans/../../src/a.py` resolves outside it and is allowed. The
+message shows the path as given, JSON-escaped as in 3.1. With `realpath` not installed the raw text
+is matched and `..` can again both evade and trigger a pattern; symlinked system directories
+(macOS `/tmp`) are not special-cased. `$GUARD_BROAD_WRITE_TRACE`, when it names a file, gets a debug trace.
 
 ### 3.3 Repository-bounded guard
 
@@ -204,21 +213,49 @@ guard's **ask**; otherwise it answers **allow**, including for input it cannot p
 ### 4.3 Exploitation-approval guard
 
 `claude/security-expert/hooks/guard-exploitation-approval.sh`, a standalone script. It answers **ask**
-or **none**. It asks on, in this order:
+or **none**, from one linear awk pass over the command text. It asks on:
 
 1. a named offensive tool (`sqlmap`, `msfconsole`, `msfvenom`, `nmap`, `hydra`, `medusa`, `nikto`,
-   `gobuster`, `dirbuster`, `ffuf`, `wpscan`, `searchsploit`, `hashcat`), even against a local target;
-2. `nc`, `ncat` or `netcat` with `-l`, or with `-e`, `-c`, `--exec` or `--sh-exec`;
-3. a `/dev/tcp/` path together with `>&` or `<&`;
-4. `curl`, `wget`, `ssh` or `telnet` at the start of a command (line start, or after `;`, `&&`, `||`,
-   `|`, a backtick or `$(`) when the command text shows no `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`
-   or `host.docker.internal`.
+   `gobuster`, `dirbuster`, `ffuf`, `wpscan`, `searchsploit`, `hashcat`) anywhere in the text,
+   here-document bodies included, even against a local target;
+2. any `/dev/tcp/` or `/dev/udp/` path, with or without a redirect operator;
+3. `nc`, `ncat` or `netcat` (any case) anywhere in the text together with a listener flag (`-l`, or a
+   cluster ending in `l` such as `-vlp`) or a shell flag (`-e`, `-c`, `--exec`, `--sh-exec`) anywhere
+   in the text, not per command;
+4. one simple command whose verb is `curl`, `wget`, `ssh`, `telnet` or `socat`, or `openssl` with an
+   `s_client` argument, unless its own arguments name a local host (`localhost`, `127.0.0.1`, `[::1]`,
+   `0.0.0.0`, `host.docker.internal`, after an optional scheme and `user@`). The text is split into
+   simple commands (quote-aware, on newline `;` `|` `&` parentheses, backtick and `$(`); the verb is
+   found after `VAR=val` words, quotes and backslashes in the word, a path prefix, shell keywords and
+   the wrappers `sudo`, `doas`, `env`, `timeout`, `nice`, `ionice`, `nohup`, `setsid`, `time`, `exec`,
+   `xargs`, `stdbuf`, `watch`, `flock`. Command strings are analysed again to three levels: `-c`
+   arguments of `sh`, `bash`, `zsh`, `dash`, `ksh`, `su`, `script`, `flock -c`, `eval`, `find -exec`,
+   a `sh -c` after any other verb, `$(...)` or backtick substitutions, and the body of a
+   here-document fed to a shell or `/dev/stdin`. A scheme URL naming another host asks even when a
+   local one also appears. `localhost@evil`, `localhost.evil.com`, `?r=localhost` and `Host: localhost`
+   do not count as local;
+5. an analysis that cannot be trusted: a command over 64 KB, over 2000 simple commands, shells nested
+   four or more levels, over 64 wrapper words before the verb, more than 5 s of analysis
+   (`GUARD_AWK_SECONDS`; zero or empty means 5 s), a construct the splitter does not model
+   (unbalanced quote or substitution, a `<<` with no clear delimiter, a second here-document on one
+   line, an unescaped `$(` or backtick in an unquoted here-document body), or a failed engine (awk
+   missing or crashing, `timeout` failing). With neither `jq` nor `python3` every command asks. A
+   payload that is not JSON is read as raw text without these limits and gives **none** when nothing
+   matches.
 
-Known misses and over-matches, each observed by feeding the script input: a `/dev/tcp/` redirect without
-`>&` or `<&` (`exec 3<>/dev/tcp/h/80`, `echo x > /dev/tcp/h/80`, `cat </dev/tcp/h/80`) asks nothing;
-`sudo`, `env`, `timeout 5`, a `VAR=1` prefix or `bash -c '…'` before `curl` asks nothing; item 1 matches
-the tool name anywhere in the text, so `echo hi # nmap` asks; and the local marker also counts anywhere
-in the text, so `curl evil.com # localhost` asks nothing.
+Documented false alarms: a tool name inside a real comment or quoted text (`echo hi # nmap`,
+`grep nmap docs/x`); `curl evil.com # localhost` asks (a word starting with `#` ends the arguments for
+the local test only); an unquoted here-document holding a real backtick or `$(`; two here-documents
+on one line; `${x:-"}"}`; and the flat `nc` matching (`nc -z h 1; ls -l`).
+
+Residual gaps, which a text guard cannot close and which give **none**: variable or alias expansion
+(`$URL`, `c=curl; $c x`), functions, string building, encodings, interpreters (`python -c`), a script
+fed to a shell by pipe or `<<<`, `ssh host 'curl …'` (the remote command is not read), `docker exec …
+curl` without `sh -c`; spoofing the local marker with a bare host next to a local one
+(`curl evil.com localhost`) and proxy or jump-host forms (`curl -x localhost:3128 evil.com`, `ssh -J localhost evil.com`); `--resolve` and `--connect-to` aiming a non-local name at a local address still ask; clients and wrappers not listed
+(`scp`, `rsync`, `aria2c`, `git clone`, language HTTP clients, `coproc`, `chroot`, `nsenter`,
+`parallel`, `env -S`); `nc` without flags; and `nc` forms the flag test misses (`nc.traditional -l`,
+`nc -6l`, a quoted `'nc' -l`, `nc -ve`); a script written by `cat > f <<'EOF'` and run later.
 
 It watches `Bash` only. The rule that every exploitation attempt needs a fresh approval, on any tool,
 and that a delegated `security-expert` returns the request and does not issue the call, is held by its
@@ -471,6 +508,8 @@ The judgment half of a certification is `skills/agent-maintenance/SKILL.md` §4.
 
 | Command | Covers | Needs |
 |---|---|---|
+| `claude/scripts/test-guard-path-writes.sh` | §3.1 and §3.2, through every doc-write and broad-write wrapper: `..`, symlinks, relative paths with `cwd`, JSON escaping, long-path timing, `realpath` missing | `python3` |
+| `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (`OLD_GUARD=<script>` adds a differential run) | §4.3 | `bash`, `awk`, `jq` or `python3` |
 | `claude/teco/hooks/test-inject-playbook.sh [--mutants]` | §6, on sandbox copies | `python3` |
 | `claude/teco/hooks/test-ensure-environment.sh [--mutants]` | §7, against a throwaway FalkorDB and stubs | Docker |
 | `claude/scripts/coordgraph-hook-registered-selftest.sh` | check 15 | `python3` |
@@ -479,5 +518,5 @@ The judgment half of a certification is `skills/agent-maintenance/SKILL.md` §4.
 | `claude/teco/checks/check-mapping.py [--mutants]` (data `mapping.tsv`, splitter `sentences.py`) | every sentence of the prompt at a pinned revision still has its destination or a recorded drop; rewording a destination turns it red | `python3`, git |
 | `claude/cobb/scripts/*_selftest.py` | the §11.3 tools, with `fixtures/` | `python3` |
 
-The guards of §3 to §5 have no committed test suite. Test a guard by piping hook JSON into the real
+The guards of §3.3, §4.1, §4.2 and §5 have no committed test suite. Test such a guard by piping hook JSON into the real
 script, not by retyping its regex (`claude/cobb/TESTING.md`).

@@ -7069,3 +7069,6 @@ G1: failed sync --all source is not retried by the hook (sync writes no failure 
 ## 2026-12-17 — claude/docs/SPEC.md revised against the implementation review (F1-F9)
 
 Revised in place: exploitation guard stated with its observed misses (bare `/dev/tcp/` redirect, wrapper before the verb, markers matched anywhere); check 13 is file-only; the devops persona drift stated as a known limit (`devops.md` lines 43-46 inside the markers, absent from the persona, deleted by a sync run on a copy); `..` stated in both directions for the deny list; `settings.json` allow/ask rules, `|| true` scope, manifest skip rule and the unnamed data files added. No code, script or persona changed.
+
+## 2026-12-18 — Unit S: SPEC §2.4/§3.1/§3.2/§4.3 aligned to guard fixes A, B, C
+- Rewrote the four live-spec sections to current behaviour (persona span equals the persona file; `realpath -m` matching and its remaining limits in both write guards; the exploitation guard's rules, documented false alarms and residual gaps taken from its header). Corrected one phrase each in `claude/README.md` (persona additions sit outside the markers), `claude/AGENTS.md` and `security-expert.md` (guard description). Why: coordination `claude/docs/plans/claude-guard-defects-coordination.md`.

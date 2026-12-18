@@ -78,8 +78,8 @@ design pass, `claude/docs/requirements/security-expert.md`:
   patterns are different hazard classes with different maintainers and different growth rates.
   If `analyst` or the stakeholder judges this wrong (i.e. the two catalogs should have been one
   script from the start), it's a mechanical merge, not a redesign.
-- The exploitation guard's "no visible local marker → ask" rule for `curl`/`wget`/`nc`/`ssh`
-  will false-positive on any legitimate non-exploitation network use (e.g. `curl`ing a project
+- The exploitation guard's rule that a `curl`/`wget`/`ssh`/`telnet`/`socat` command asks unless its
+  own arguments name a local host will false-positive on any legitimate non-exploitation network use (e.g. `curl`ing a project
   doc instead of using `WebFetch`) — accepted deliberately, since over-asking is the stated safe
   failure direction for this specific capability, and the prompt already steers the agent to
   prefer `WebFetch`/`WebSearch` for non-exploitation external lookups.

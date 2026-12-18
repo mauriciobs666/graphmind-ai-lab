@@ -180,3 +180,50 @@ Delta only, scratchpad `.../scratchpad/p4/`; the author's numbers not used. CPG:
 **New behaviours, run.** `command -p -- curl evil.com`, `command -p curl evil.com`, `source /dev/fd/0 <<'EOF'⏎curl evil.com`, `. /dev/fd/0 <<'EOF'…` ask; `python3 - <<'EOF'` stays none; an unquoted `bash <<EOF` with `\$(date)` asks (backslash-with-shell), the quoted-delimiter one does not. Neither jq nor python3: every payload asks, `ls` included (documented hard stop; the other end of the old fail-open). `GUARD_AWK_SECONDS` 0, empty and 1 on `ls`: none (0 and empty now mean the default).
 
 **Suggestions only.** (1) The 4 nc false alarms would go away if the flat check required the word `nc` and the `-…l` flag in one simple command while keeping the lenient flag regex; optional, the cost is 4 in 26,002. (2) Add `nc -6l` and the quoted-verb forms to the header's "stays unmatched" list (HEAD missed them too).
+
+## Spec check (unit S)
+
+> Pass of 2026-12-18. Scope: uncommitted diff of `claude/docs/SPEC.md` (§2.4, §3.1, §3.2, §4.3), one line each in `claude/README.md`, `claude/AGENTS.md`, `claude/security-expert/security-expert.md`, and the dated `claude/cobb/kaizen/history.md` entry, against the shipped scripts at HEAD `a49308ae` (units A, B, C). Root `REVIEW.md` applied; `claude/REVIEW.md` does not exist. CPG: considered, not relevant — shell scripts and prose; no CPG for `claude/`.
+
+**Verdict: needs changes** — one blocker: a contract the shipped diff changed is contradicted by an unchanged live-spec line (§12.2).
+
+### Findings
+
+**S1 — blocker (verified): SPEC §12.2 still says the guards have no test suite.** `claude/docs/SPEC.md:519`: "The guards of §3 to §5 have no committed test suite. Test a guard by piping hook JSON into the real script". Units A–C shipped `claude/scripts/test-guard-path-writes.sh` (145/0, run) and `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (323/0, run), covering §3.1, §3.2 and §4.3; neither is in the §12.2 command table (lines ~510-517) or in any other doc (`grep test-guard` over SPEC/AGENTS/README/`cobb/TESTING.md` finds none). The update touched the guard sections but left this unchanged line, which now contradicts them (root `REVIEW.md`: read the lines left unchanged). Fix: add two rows to the §12.2 table (command, "§3.1, §3.2, plus the path matching of §3.3 only if it does not", needs `bash`, `python3`; "§4.3, differential run with `OLD_GUARD=<script>`") and reword line 519 to "The guards of §3.3, §4.1, §4.2 and §5 have no committed test suite" — after confirming which of those the two scripts really cover (I did not check whether `test-guard-path-writes.sh` exercises `guard-repo-writes.sh`).
+
+**S2 — minor (verified): a documented residual gap is partly not a gap.** §4.3 lists `--resolve` among spoofs that give **none**. `curl --resolve evil.com:80:127.0.0.1 evil.com` and the scheme form both **ask** (the local host appears only as a `--resolve` value); `curl -x localhost:3128 evil.com` and `curl evil.com localhost` give none, as stated. Over-stating a gap is the safe direction, but a reader may skip a test they need: replace `--resolve` by `-x`/`--proxy`, or say "`--resolve` is caught only with a bare host". Same for `--connect-to` (not probed: say so or drop).
+
+**S3 — nit (inferred): history-shaped text left in a plan the spec cites.** `claude/security-expert/kaizen/plan.md:81` still states the old "no visible local marker → ask" rule for `curl`/`wget`/`nc`/`ssh`; `claude/AGENTS.md:178` cites that plan (K-003) only for the extraction decision, so no live doc is wrong. Leave, or one dated line in the plan; not a gate.
+
+### Verified (run against the real scripts, not read)
+
+- **Tests:** 145 passed / 0 failed; 323 passed / 0 failed (the differential line says skipped without `OLD_GUARD`).
+- **§3.1:** `docs/reviews/../../src/a.py` asks, `/tmp/../etc/passwd` asks, `/tmp/x.txt` allows; relative path resolves against hook `cwd`, and with no `cwd` against the process working directory (probed from `claude/`); allow reason and ask message show the path as given, escaped (`a"b\c<0x01><LF>.md` came out `a\"b\\c\u0001\u000a.md`). With `realpath` removed from `PATH`, `docs/reviews/../../src/a.py` is **allowed** (spec limit holds). The macOS `/tmp` symlink limit is inferred from the matching code, not run (Linux only).
+- **§3.2:** `/r/docs/x/../plans/a.md` asks, `/r/docs/plans/../../src/a.py` allows — exactly the verdicts stated; with `realpath` removed the first is allowed again (evade), as stated.
+- **§4.3 bounds:** a 65,536-byte command is analysed, 65,537 asks (over 64 KB, exact); 1,999 simple commands none, 2,001 ask; 63 wrapper words analysed, 65 ask; nesting: `sh -c` ×3 finds the `curl` and asks as network, ×4 and ×5 ask "too complex"; a shim `awk` that sleeps 10 s returns the ask after 5.0 s by default and 1.0 s with `GUARD_AWK_SECONDS=1`; empty and `0` give the default, `abc` asks "could not run"; no `jq` and no `python3` asks; a non-JSON payload with `curl evil.com` gives none.
+- **Five rules / false alarms / gaps (sample of ~60 inputs):** named tool anywhere incl. heredoc body asks; `/dev/tcp` and `/dev/udp` with or without redirect ask; `nc -vlp`, `NC -l` ask, `nc -z h 1; ls -l` asks (flat-matching false alarm) while `ls -l && nc -z h 1` is none; `curl localhost` forms, `[::1]`, `0.0.0.0`, `host.docker.internal`, `user@127.0.0.1` none; `localhost@evil`, `localhost.evil.com`, `?r=localhost`, `Host: localhost`, `curl evil.com # localhost`, `curl http://evil.com http://localhost` ask; `sudo`, `timeout 5`, `X=1`, `time`, `bash -c`, `xargs`, `eval`, `su -c`, `find -exec`, `$(…)`, backtick, `/usr/bin/curl`, `c\url`, `socat`, `openssl s_client`, `docker exec c sh -c`, bare-heredoc to `bash` all ask; unbalanced quote, `${x:-"}"}`, second heredoc, unquoted heredoc with `$(date)` ask; gaps give none: `$c x`, `python -c`, `<<<`/pipe to `sh`, `ssh localhost 'curl …'`, `docker exec c curl`, `parallel`, `env -S`, `scp`, `nc host 80`, `nc -6l`, `nc.traditional -l`, `nc -ve`, `'nc' -l`, `cat > f <<'EOF'` script. Every stated verdict matched.
+- **Stale-wording sweep** (`known drift`, `textual`, `without normalising`, `no visible local`, `Known misses`, `/dev/tcp`, `local marker`, `§3 to §5`) over SPEC, `claude/AGENTS.md`, `claude/README.md`, root `AGENTS.md`/`REVIEW.md`, `security-expert.md`, `cobb/TESTING.md`: no remaining old description except S1 and S3. `security-expert.md:59` and `claude/AGENTS.md:174` match the §4.3 rules. SPEC §2.4 matches `devops/devops.md` (markers at lines 14 and 95; the KB paragraph is outside) — I did not run `sync-persona.sh` (it writes), so "running the script changes nothing" is inferred from the marker positions; a copy-run in the scratchpad is the cheap confirmation.
+
+### Live-spec rules and growth-stops
+
+No change history, version or "as of" language in the changed sections (the words "again"/"no longer" hits at SPEC 108, 149, 167, 231, 306 are behavioural, not historical); numbering kept (§2.4, §3.1, §3.2, §4.3 headings unchanged). Growth: SPEC +61 lines net across the four sections; nearly all is new §4.3 content (rules 2–5, false alarms, residual gaps) for scope the code gained, so it is new scope, not restated history. §3.1 and §3.2 each restate the `realpath -m` rule and the JSON-escaping; §3.2 could cite §3.1 instead of repeating "message shows the path as given, JSON-escaped as in 3.1" (it already does) — fine. `claude/AGENTS.md`: no line over 700 characters (the awk bar is clean); the file is 3,574 words against the ~2,500 smell, but the unit's change is neutral (one phrase replaced), so not attributable here.
+
+### Proposed REVIEW.md lines
+
+Target: root `REVIEW.md`, `## Always check`. Source: S1.
+
+- Addition: "A live-spec sentence that says a thing has no test, no check or no automation (`have no committed test suite`, `nothing runs it`) is re-verified against the files the feature added, since a unit that ships a test rarely edits the sentence that denies it."
+
+Prune: none. The units' earlier reviews' proposals (U-A/U-B/U-C blocks above) are already in root `REVIEW.md` for the guard-shape line (last bullet of `## Always check`); I found nothing further they imply that is missing.
+
+### Spec check (unit S), Pass 2
+
+Delta only; CPG: considered, not relevant.
+
+**Verdict: approve.** No open finding.
+
+- **S1: fixed.** `docs/SPEC.md` §12.2 now has rows for `test-guard-path-writes.sh` (§3.1, §3.2) and `test-guard-exploitation-approval.sh` (§4.3, `OLD_GUARD` differential); line 521 reads "The guards of §3.3, §4.1, §4.2 and §5 have no committed test suite". Re-ran both: 145/0 and 323/0. Rows match what the scripts drive: the path script names only `guard-doc-writes.sh` and `guard-broad-write.sh` (no `guard-repo-writes` reference, so §3.3 correctly stays untested). `grep "no committed test suite"` over SPEC, `claude/AGENTS.md`, `claude/README.md`, `cobb/TESTING.md`: one hit, the corrected line.
+- **S2: fixed.** `curl --resolve evil.com:80:127.0.0.1 evil.com` and `curl --connect-to evil.com:80:localhost:80 evil.com` both ask, as the spec now says; `curl -x localhost:3128 evil.com`, `curl evil.com localhost` and `ssh -J localhost evil.com` give none, as listed as gaps. The edited header comment of the guard still parses (`bash -n`).
+- **S3: fixed.** `security-expert/kaizen/plan.md:81` now states the "arguments name a local host" rule.
+
+**Proposed REVIEW.md line: confirmed**, unchanged (root `REVIEW.md`, `## Always check`): "A live-spec sentence that says a thing has no test, no check or no automation (`have no committed test suite`, `nothing runs it`) is re-verified against the files the feature added, since a unit that ships a test rarely edits the sentence that denies it." No prune.
