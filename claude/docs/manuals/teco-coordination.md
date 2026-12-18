@@ -113,15 +113,11 @@ three blocks, later briefs go through unchecked until the session is compacted o
 
 | Playbook | The brief passes when it contains |
 |---|---|
-| `ccg-impact-brief` | an impact answer's `snapshotId`, or `ccg unavailable: <reason>`, or `CPG: <graph>, built <date>`, or `no CPG found` |
+| `ccg-impact-brief` | an impact answer's `snapshotId` or its printed `Snapshot <id>, verdict log offset <n>` line, or `anchor-ambiguous` / `anchor-unresolved` (with the candidates it returned), or `ccg unavailable: <reason>`, or `CPG: <graph>, built <date>`, or `no CPG found` |
 | `mutation-testing` | a mutation instruction (any wording containing "mutat"). Only checked when the brief is about changing code |
 
 Those phrases are meant to record a fact teco actually obtained, not to be typed to get past the
 check.
-
-**Known gap:** the impact tool's plain-text answer prints `Snapshot <id>`, while the check looks for
-`snapshotId`. So a correct brief that pastes the answer as it is can still be blocked. This needs a
-fix in the hook.
 
 ```mermaid
 flowchart TD
@@ -367,7 +363,7 @@ action. Any other denial is a real permission block.
 
 **The same kind of action was blocked more than once.**
 Possible for the two briefing playbooks, up to three times per session, if a brief lacks what's
-needed (or hits the known `Snapshot` gap above). Actions sent together can also each show a short "sibling" denial.
+needed. Actions sent together can also each show a short "sibling" denial.
 
 **teco says it couldn't get an impact answer.**
 It writes `ccg unavailable: <reason>` into the brief, falls back to a code-graph freshness line and
