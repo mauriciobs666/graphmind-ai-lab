@@ -68,6 +68,7 @@ TOOL_FILES = ("cpg/eval/superset_dev.py", "cpg/tests/test_engine_superset_dev.py
 EXTRA_PIN_FILES = (
     "cpg/ccg/embedded.py",
     "cpg/ccg/engine/__init__.py",
+    "cpg/ccg/pipeline.py",
     "cpg/extractors/__init__.py",
     "cpg/extractors/common/__init__.py",
     "cpg/extractors/common/errors.py",

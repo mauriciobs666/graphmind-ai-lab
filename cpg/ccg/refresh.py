@@ -61,13 +61,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable, Iterable, Sequence
 
-from ccg import atrest, bundle, rulepack
-from ccg.assemble import NotMappedUnit, build_rows, classify_bundle
+from ccg import atrest, bundle
+from ccg.assemble import build_rows, classify_bundle
 from ccg.broker.client import BrokerClient
-from ccg.build import CODE_KINDS, BuildContext, BundleResult, UnknownUnitKind, build_unit, build_units
+from ccg.build import CODE_KINDS, BuildContext, BundleResult, build_units
 from ccg.linker import Binder, link
 from ccg.manifest import Manifest, load_manifest
-from ccg.packrt import run_packs
+from ccg.pipeline import BIND_KEY_CHECK, FRESH, NOT_MAPPED, STALE_KEPT, RefreshError, Steps, UnitReport, assemble_and_load  # noqa: F401 - the status codes, RefreshError and UnitReport stay the refresh's public names
 from ccg.sandbox_audit import default_audit_dir
 from ccg.staleness import FAIL_REASONS, HEAD_NOTE, Staleness, local_head, unit_staleness
 from ccg.store.loader import LoadReport, load
@@ -82,22 +82,11 @@ DEFAULT_PACKS = ("fastapi", "fastmcp", "fetch", "graph-clients", "graph-clients-
 OVERRIDES = ("local", "hosted")
 STAGES = ("sweep", "discover", "build", "resolve", "link", "assemble", "load", "swap")
 
-FRESH, STALE_KEPT, NOT_MAPPED = "fresh", "stale-kept", "not-mapped"
 NEVER_BUILT = "manifest:never-built"
-BIND_KEY_CHECK = "bundle:bind-key-check"
-_MISMATCH_LINE = re.compile(r"bind-key-mismatch ([0-9a-f]{32})")
 _BUILD_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 MEMINFO = "/proc/meminfo"
 SAMPLE_INTERVAL_S = 1.0
 _MAX_FIELD = 120
-
-
-class RefreshError(RuntimeError):
-    """The refresh cannot produce a graph (a misconfiguration, or no unit left to load). Value-free. ``report`` is what was known."""
-
-    def __init__(self, message: str, report: "RefreshReport | None" = None):
-        super().__init__(message)
-        self.report = report
 
 
 @dataclass(frozen=True)
@@ -117,19 +106,6 @@ class Stage:
     #: the host's lowest ``MemAvailable`` seen during the stage and its fall from the stage's start (None: ``/proc/meminfo`` unreadable)
     mem_available_min_kb: int | None = None
     mem_available_drop_kb: int | None = None
-
-
-@dataclass
-class UnitReport:
-    unit_id: str
-    repo_id: str
-    root_path: str
-    language: str
-    status: str
-    built_commit: str | None = None
-    failed_at: str | None = None
-    fail_reason: str | None = None
-    staleness: Staleness | None = None
 
 
 @dataclass
@@ -456,88 +432,41 @@ def _run(report: RefreshReport, mf: Manifest, manifest_path: Path, root: Path, t
     if not units:
         raise RefreshError("the manifest's repositories yield no unit at their heads", report)
 
-    unknown = [0]
-    real = build or build_unit
+    carried: dict = {}
+    kept: dict[str, str] = {}
+    rebuilt_state: dict[str, tuple[str, str, str | None, str | None]] = {}      # what the next scoped refresh carries for a unit rebuilt now
 
-    def one(unit, repo, commit, sys_name, ctx):
-        try:
-            return real(unit, repo, commit, sys_name, ctx)
-        except UnknownUnitKind:                                    # a caller bug, recorded per unit (owner ruling): never aborts the refresh
-            unknown[0] += 1
-            return BundleResult(unit, commit, False, fail_reason="extract:failed")
+    def carried_code() -> list:
+        carried.update({u.unitId: _carry(system, u, work_root, audit, failed_at) for u in units if u.unitId not in in_scope})
+        return [c[1] for u in units if u.language in CODE_KINDS and (c := carried.get(u.unitId)) and c[0] == FRESH]
+
+    def resolve(u: Unit, result: BundleResult | None):
+        status, records, commit, when, reason = (_resolve(system, u, result, work_root, audit, failed_at) if u.unitId in in_scope else carried[u.unitId])
+        if records is not None and u.unitId in in_scope:
+            kept[u.unitId] = commit
+            rebuilt_state[u.unitId] = (status, commit, when, reason)
+        return status, records, commit, when, reason
+
+    def before_load() -> None:
+        for ur in report.units:
+            if ur.built_commit is not None:
+                ur.staleness = unit_staleness(SimpleNamespace(rootPath=ur.root_path, builtCommit=ur.built_commit), report.heads[ur.repo_id],
+                                              repo=repos[ur.repo_id], mode=staleness_mode)
+        for u in rebuilt:                                          # the carry reads the bundle store, so the record is written with it, before the swap; a rebuilt unit overwrites its own (none: no bundle, no state)
+            try:
+                if u.unitId in rebuilt_state:
+                    status, commit, when, reason = rebuilt_state[u.unitId]
+                    atrest.write_unit_state(system, u.unitId, status, commit, when, reason, work_root)
+                else:
+                    atrest.clear_unit_state(system, u.unitId, work_root)
+            except atrest.AtRestError:
+                report.state_errors += 1
 
     ctx = BuildContext(root=work_root, keys_root=keys_root, built_at=built_at, manifest=manifest_path)
-    with _Timed(report, "build", clock):
-        carried = {u.unitId: _carry(system, u, work_root, audit, failed_at) for u in units if u.unitId not in in_scope}
-        carried_code = [c[1] for u in units if u.language in CODE_KINDS and (c := carried.get(u.unitId)) and c[0] == FRESH]
-        built = build_units(rebuilt, repos, report.heads, system, ctx, build=one, carried_code_bundles=carried_code, all_units=units)
-    report.unknown_kind, report.skipped_docs = unknown[0], built.skipped_docs
-    results = {r.unit.unitId: r for r in built.results}
-
-    kept: dict[str, str] = {}
-    records_by_unit: dict[str, list[dict]] = {}
-    unit_reports: dict[str, UnitReport] = {}
-    not_mapped: list[NotMappedUnit] = []
-    stale: dict[str, tuple[str, str]] = {}
-    rebuilt_state: dict[str, tuple[str, str, str | None, str | None]] = {}      # what the next scoped refresh carries for a unit rebuilt now
-    with _Timed(report, "resolve", clock):
-        for u in units:
-            status, records, commit, when, reason = (_resolve(system, u, results.get(u.unitId), work_root, audit, failed_at)
-                                                     if u.unitId in in_scope else carried[u.unitId])
-            ur = UnitReport(u.unitId, u.repoId, u.rootPath, u.language, status, commit, when, reason)
-            unit_reports[u.unitId] = ur
-            if records is None:
-                not_mapped.append(NotMappedUnit(u.unitId, u.repoId, u.rootPath, u.language, reason))
-                continue
-            records_by_unit[u.unitId] = records
-            if u.unitId in in_scope:
-                kept[u.unitId] = commit
-                rebuilt_state[u.unitId] = (status, commit, when, reason)
-            if status == STALE_KEPT:
-                stale[u.unitId] = (when, reason)
-        report.units = [unit_reports[u.unitId] for u in units]
-    if not records_by_unit:
-        raise RefreshError("no unit built and none has a last good bundle: nothing to load", report)
-
-    bundles = [records_by_unit[u.unitId] for u in units if u.unitId in records_by_unit]
-    pack_dir = CPG / "packs"
-    loaded = [rulepack.load_pack(pack_dir / name / "pack.yaml") for name in packs]
-    with _Timed(report, "link", clock):
-        facts = run_packs(bundles, loaded)
-        binder = Binder(facts, bundles, key=atrest.hmac_key(system, keys_root), repos={r.repo_id: r.path for r in mf.repos},
-                        packs=loaded, units=units)
-        links = link(facts, bundles, packs=loaded, bindings=binder)
-    report.link_counts = dict(links.counts)
-    report.bind_key_mismatch = list(links.bind_key_mismatch)
-    for line in report.bind_key_mismatch:                          # (0): the linker's value-free line becomes that unit's failReason
-        m = _MISMATCH_LINE.fullmatch(line)
-        ur = unit_reports.get(m[1]) if m else None
-        if ur is not None and ur.status == FRESH:
-            ur.status, ur.failed_at, ur.fail_reason = STALE_KEPT, failed_at, BIND_KEY_CHECK
-            stale[ur.unit_id] = (failed_at, BIND_KEY_CHECK)
-
-    with _Timed(report, "assemble", clock):
-        rows = build_rows(bundles, links, facts, system=system, packs=loaded, audit_dir=audit, stale=stale, not_mapped=not_mapped)
-    report.unattested_units, report.dropped = list(rows.unattested_units), dict(rows.dropped)
-    report.snapshot_id = rows.snapshot["snapshotId"]
-
-    for ur in report.units:
-        if ur.built_commit is not None:
-            ur.staleness = unit_staleness(SimpleNamespace(rootPath=ur.root_path, builtCommit=ur.built_commit), report.heads[ur.repo_id],
-                                          repo=repos[ur.repo_id], mode=staleness_mode)
-
-    for u in rebuilt:                                              # the carry reads the bundle store, so the record is written with it, before the swap; a rebuilt unit overwrites its own (none: no bundle, no state)
-        try:
-            if u.unitId in rebuilt_state:
-                status, commit, when, reason = rebuilt_state[u.unitId]
-                atrest.write_unit_state(system, u.unitId, status, commit, when, reason, work_root)
-            else:
-                atrest.clear_unit_state(system, u.unitId, work_root)
-        except atrest.AtRestError:
-            report.state_errors += 1
-    del bundles, records_by_unit, facts, binder, links         # the rows are all the load needs (6 GB host)
-    with _Timed(report, "load", clock):
-        report.load = load(target.store, rows, system, drop_stale=True)
+    steps = Steps(build_units=build_units, binder=Binder, link=link, build_rows=build_rows, load=load)   # read here, so a patch of this module's names reaches the stages
+    rows = assemble_and_load(report, mf, units, repos, report.heads, ctx, resolve, target.store, before_load=before_load, rebuild=rebuilt,
+                             carried_code=carried_code, audit=audit, failed_at=failed_at, packs=packs, build=build,
+                             stage=lambda name: _Timed(report, name, clock), steps=steps)
     with _Timed(report, "swap", clock):
         report.swap = swap(target.build_conn, target.verdict_conn, system, rows.snapshot["snapshotId"],
                            timeout=report.load.timeout_max or None, result=swap_result)
