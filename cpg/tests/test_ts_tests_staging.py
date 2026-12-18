@@ -176,3 +176,34 @@ def test_live_typescript_tests_are_in_the_bundle_under_their_real_paths(tmp_path
     callers = {by_id[c["symbolId"]]["path"] for c in records
                if c["type"] == "callsite" and total["id"] in [t["symbolId"] for t in c["targets"]]}
     assert callers == {"src/price.test.ts", "src/__tests__/deep.ts", "tests/e2e/flow.spec.js"}
+
+
+@pytest.mark.live
+@pytest.mark.skipif(os.environ.get("CCG_TSTESTS_LIVE") != "1", reason="UNRUN: set CCG_TSTESTS_LIVE=1 (bounded local Joern)")
+def test_live_a_planted_vitest_test_is_labelled_and_reached_from_the_function_it_calls(tmp_path):
+    """P3 C2b done-condition: the shipped `test-frameworks` pack over the real bundle of a vitest-shaped file labels its anonymous callback
+    `unit` (a helper under `__tests__` `unit`, one under `tests/e2e` `e2e`), and the assembled call edges lead from each to the changed
+    function (`total`), which is no test."""
+    from packrt_helpers import PACKS
+    from test_assemble_rows import audit_dir, build, edges, sbx
+    from ccg.packrt import run_packs
+    from ccg.rulepack import load_pack
+    repo, sha = make_repo(tmp_path / "repo", LIVE_FILES)
+    unit = next(u for u in un.discover_units(repo, manifest_of(), per_file=False) if u.language == "javascript")
+    work = atrest.WORK_ROOT / f"c2b-live-{uuid.uuid4().hex}"
+    try:
+        rf = run.extract_unit(repo, unit, [unit], sha, work)
+        records = bundle.read_bundle(assemble_bundle.build_bundle(unit, rf, repo, sha, system="s", root=work))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    pk = load_pack(PACKS / "test-frameworks" / "pack.yaml")
+    audit = audit_dir(tmp_path, [sbx(i) for i in records[0]["sandboxAuditIds"]])
+    rows = build(tmp_path, bundles=[records], audit_dir=audit, facts=run_packs([records], [pk]), packs=[pk], pack_dirs={"test-frameworks": PACKS / "test-frameworks"})
+    syms = {s["symbolId"]: s for s in rows.nodes["Symbol"]}
+    total = next(s["symbolId"] for s in syms.values() if s["name"] == "total")
+    owner = {e["t"]: e["s"] for e in edges(rows, "Symbol", "HAS_CALL", "CallSite")}
+    callers = {owner[e["s"]] for e in edges(rows, "CallSite", "CALLS", "Symbol") if e["t"] == total}
+    tests = {sid: (syms[sid]["path"], syms[sid]["kind"], syms[sid]["testKind"]) for sid in callers if syms[sid].get("testKind")}
+    assert sorted(tests.values()) == [("src/__tests__/deep.ts", "function", "unit"), ("src/price.test.ts", "lambda", "unit"),
+                                      ("tests/e2e/flow.spec.js", "function", "e2e")]
+    assert syms[total].get("testKind") is None

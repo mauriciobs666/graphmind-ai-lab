@@ -6,6 +6,8 @@ Docs: `docs/plans/connected-code-graph-p3.md` §3.3 (test map) and the C1 row of
 """
 from __future__ import annotations
 
+import pytest
+
 from packrt_helpers import PACKS, call, dec, file_, imp, pack, sym, vs
 from ccg.packrt import run_packs
 from ccg.rulepack import pack_errors
@@ -235,3 +237,32 @@ def test_a_planted_handler_is_reached_from_a_test_that_builds_its_client_and_fro
 def test_the_pack_is_run_by_default():
     from ccg.refresh import DEFAULT_PACKS
     assert PID in DEFAULT_PACKS and (PACKS / PID / "pack.yaml").is_file()
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# P3 C2b: TypeScript/JavaScript tests (vitest, jest, playwright, cypress): every function-like symbol of a test file
+# ---------------------------------------------------------------------------------------------------------------------
+
+def ts_kinds(path, *symbols):
+    """The test kinds over a javascript file and one symbol per `(id, name, kind)`; a vitest callback is an anonymous `lambda`."""
+    recs = [file_("f1", path, lang="javascript")] + [sym(i, n, path=path, kind=k, start=2 + j) for j, (i, n, k) in enumerate(symbols)]
+    return kinds(recs)
+
+
+@pytest.mark.parametrize("path", ["src/price.test.ts", "src/b.spec.tsx", "src/__tests__/c.ts", "src/__tests__/deep/d.js", "test/f.ts",
+                                  "tests/unit/g.ts", "src/i.test.js", "src/a.test.mts", "src/a.spec.cjs", "app/e.test.jsx"])
+def test_every_function_of_a_ts_test_file_is_a_unit_test_and_the_module_and_types_are_not(path):
+    got = ts_kinds(path, ("m", "<module>", "module"), ("l", "<anon>", "lambda"), ("f", "helper", "function"), ("t", "Box", "type"),
+                   ("k", "run", "method"))
+    assert got == {"l": "unit", "f": "unit", "k": "unit"}
+
+
+@pytest.mark.parametrize("path", ["src/price.ts", "src/view.tsx", "src/e2ex/j.ts", "src/test.ts", "tests.ts", "src/testing/a.ts",
+                                  "tests/types.d.ts", "src/a.test.d.ts", "tests/data.json", "src/a.test.ts.map"])
+def test_a_function_outside_a_ts_test_file_is_not_a_test(path):
+    assert ts_kinds(path, ("f", "total", "function"), ("l", "<anon>", "lambda")) == {}
+
+
+@pytest.mark.parametrize("path", ["e2e/flow.ts", "src/e2e/deep/flow.spec.ts", "e2e-beta/x.ts", "cypress/h.cy.ts", "tests/e2e/flow.spec.js"])
+def test_a_ts_test_under_an_e2e_or_cypress_directory_is_e2e(path):
+    assert ts_kinds(path, ("l", "<anon>", "lambda"), ("f", "step", "function")) == {"l": "e2e", "f": "e2e"}
