@@ -20,9 +20,26 @@ FUNCTION = ("function", "")
 SITE = "site"   # a Link reached from a config entry: path is the siteId it binds
 KINDS = ("value", "path", "contract", "key", "end", "site", "function")
 
+#: the one-unreadable-query mark (P3 A5, ``docs/plans/connected-code-graph-p3.md`` §3.1): a state path that ends in it belongs to a chain that has passed through ``data:unresolved``
+#: (or ``env:unresolved``). It is part of the key, so a node also reached another way is expanded in full, and never part of the access path a hop shows (:func:`unmark`).
+MARK = "\x00"
+
 State = tuple[str, str]  # (kind, path)
 Node = tuple[str, str]  # (label, id)
 Key = tuple[str, str, str, str]  # (label, id, state kind, state path)
+
+
+def is_marked(path: str) -> bool:
+    return path.endswith(MARK)
+
+
+def unmark(path: str) -> str:
+    """``path`` without the one-unreadable-query mark."""
+    return path[:-len(MARK)] if path.endswith(MARK) else path
+
+
+def mark(path: str) -> str:
+    return path if path.endswith(MARK) else path + MARK
 
 
 def path_state(path: str) -> State:

@@ -1,0 +1,269 @@
+"""C-1001 P3 step A5, the walk half: ``READS``/``WRITES`` rows and the doubt rules (``docs/plans/connected-code-graph-p3.md`` §3.1, ``-graph.md`` §6.2).
+
+Worlds are in readable invented names over ``tests/engine_walk_helpers.G``. ``F(name)`` is a function with call sites; ``Access`` edges go from a call site to a
+contract point of kind ``data_entity`` (or ``env_var``). A literal access is ``confirmed``; a site whose query text or name is unreadable sits on the
+``data:unresolved`` / ``env:unresolved`` point, ``possible``/``runtime-built`` (``ccg/assemble/rows.py``)."""
+from __future__ import annotations
+
+import pytest
+from engine_walk_helpers import G, MemoryReader
+
+from ccg.engine import bfs, config
+from ccg.engine import state as S
+
+POSSIBLE = ("possible", "runtime-built")
+DATA, ENV = "data_entity", "env_var"
+
+
+class World:
+    """A graph with the named data points (``label:A``...) and functions that read or write them. A function has one call site per access."""
+
+    def __init__(self, flow=True):
+        self.g = G(flow=flow)
+        self.n = 0
+        for name in ("A", "B", "C"):
+            self.g.cp(f"cp{name}", f"label:{name}", kind=DATA)
+        self.g.cp("cpU", "data:unresolved", kind=DATA)
+        self.g.cp("envX", "env:X", kind=ENV)
+        self.g.cp("envY", "env:Y", kind=ENV)
+        self.g.cp("envU", "env:unresolved", kind=ENV)
+
+    def fn(self, name, *accesses):
+        """``accesses``: ``("reads"|"writes", cp id[, "possible"])``; one call site each. Returns the function's id."""
+        self.g.sym(name, path=f"svc/{name}.py")
+        for access in accesses:
+            verb, cp, *rest = access
+            self.n += 1
+            cs = self.g.site(f"cs{self.n}_{name}", name, line=3 + self.n, callee=f"q{self.n}", path=f"svc/{name}.py")
+            status, reason = POSSIBLE if rest else ("confirmed", "key-match")
+            (self.g.reads if verb == "reads" else self.g.writes)(cs, cp, status, reason)
+        return name
+
+    def site_of(self, name, i=1):
+        return sorted(c["callSiteId"] for c in self.g.rows.nodes["CallSite"] if c["callSiteId"].endswith("_" + name))[i - 1]
+
+    def reader(self):
+        return MemoryReader(self.g)
+
+    def impact(self, anchor, **kw):
+        return self.listing(anchor, "impact", **kw)
+
+    def depends(self, anchor, **kw):
+        return self.listing(anchor, "depends-on", **kw)
+
+    def listing(self, anchor, column, anchor_cp=None, **kw):
+        w = bfs.walk(self.reader(), anchor, column=column, anchor_cp=anchor_cp, **kw)
+        return w, {i.id: i for i in w.items()}
+
+
+def brief(items):
+    return {k: (i.status, i.reason, i.distance) for k, i in items.items()}
+
+
+def edges(item):
+    return [(s["edge"]["type"], s["edge"]["dir"]) if s["edge"] else None for s in item.chain]
+
+
+# ---------------------------------------------------------------------------------------------
+# B1's four assertions (proposal §5.1), on the shared-state rows.
+# ---------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def abc():
+    w = World()
+    w.fn("W", ("writes", "cpA"))
+    w.fn("W2", ("writes", "cpA"))
+    w.fn("R", ("reads", "cpA"))
+    return w
+
+
+def test_a_changed_writer_lists_its_reader_and_no_other_writer(abc):
+    _, items = abc.impact(("Symbol", "W"))
+    assert brief(items) == {"R": ("confirmed", None, 1)}
+    assert edges(items["R"]) == [None, ("HAS_CALL", "->"), ("WRITES", "->"), ("READS", "<-"), ("HAS_CALL", "<-")]
+    assert [s["node"][0] for s in items["R"].chain] == ["Symbol", "CallSite", "ContractPoint", "CallSite", "Symbol"]
+
+
+def test_the_root_cause_question_from_the_reader_lists_the_writers(abc):
+    _, items = abc.depends(("Symbol", "R"))
+    assert brief(items) == {"W": ("confirmed", None, 1), "W2": ("confirmed", None, 1)}
+    assert edges(items["W"]) == [None, ("HAS_CALL", "->"), ("READS", "->"), ("WRITES", "<-"), ("HAS_CALL", "<-")]
+
+
+def test_renaming_the_entity_lists_its_reader_and_its_writers(abc):
+    _, items = abc.impact(("ContractPoint", "cpA"), anchor_cp=(DATA, "label:A"))
+    assert brief(items) == {"R": ("confirmed", None, 1), "W": ("confirmed", None, 1), "W2": ("confirmed", None, 1)}
+
+
+def test_a_point_anchor_without_its_kind_walks_no_unresolved_root():
+    w = World()
+    w.fn("R", ("reads", "cpA"))
+    w.fn("RD", ("reads", "cpU", "possible"))
+    _, items = w.impact(("ContractPoint", "cpA"))
+    assert set(items) == {"R"}
+
+
+# ---------------------------------------------------------------------------------------------
+# Doubt: no query site disappears.
+# ---------------------------------------------------------------------------------------------
+
+def test_a_literal_writer_lists_an_unresolved_reader_possible_and_chained_from_the_unresolved_point():
+    w = World()
+    w.fn("WL", ("writes", "cpA"))
+    w.fn("RD", ("reads", "cpU", "possible"))
+    _, items = w.impact(("Symbol", "WL"))
+    assert brief(items) == {"RD": ("possible", "runtime-built", 1)}
+    assert items["RD"].chain[0]["node"] == ("ContractPoint", "cpU")
+    assert edges(items["RD"]) == [None, ("READS", "<-"), ("HAS_CALL", "<-")]
+
+
+def test_an_unresolved_writer_lists_the_readers_of_every_point_possible():
+    w = World()
+    w.fn("WD", ("writes", "cpU", "possible"))
+    w.fn("RL", ("reads", "cpA"))
+    w.fn("RB", ("reads", "cpB"))
+    _, items = w.impact(("Symbol", "WD"))
+    assert brief(items) == {"RL": ("possible", "runtime-built", 1), "RB": ("possible", "runtime-built", 1)}
+    assert items["RL"].chain[0]["node"][0] == "ContractPoint" and items["RL"].chain[0]["node"][1] in ("cpA",)
+
+
+def test_depends_on_mirrors_the_unresolved_reader_reaching_every_writer():
+    w = World()
+    w.fn("RD", ("reads", "cpU", "possible"))
+    w.fn("WL", ("writes", "cpA"))
+    w.fn("WB", ("writes", "cpB"))
+    _, items = w.depends(("Symbol", "RD"))
+    assert brief(items) == {"WL": ("possible", "runtime-built", 1), "WB": ("possible", "runtime-built", 1)}
+
+
+def test_depends_on_mirrors_a_literal_reader_reaching_the_unresolved_writers():
+    w = World()
+    w.fn("RL", ("reads", "cpA"))
+    w.fn("WL", ("writes", "cpA"))
+    w.fn("WD", ("writes", "cpU", "possible"))
+    _, items = w.depends(("Symbol", "RL"))
+    assert brief(items) == {"WL": ("confirmed", None, 1), "WD": ("possible", "runtime-built", 1)}
+    assert items["WD"].chain[0]["node"] == ("ContractPoint", "cpU")
+
+
+def planted_chain_world():
+    """A literal writer WA of label A with a literal reader RA, an unknown-verb unresolved site U (on both the reads and the writes of the unresolved point) that
+    also writes literal label C, a reader RC of C, and a literal reader RB of the unrelated label B."""
+    w = World()
+    w.fn("WA", ("writes", "cpA"))
+    w.fn("RA", ("reads", "cpA"))
+    w.g.sym("U", path="svc/U.py")
+    cs = w.g.site("cs_U", "U", line=4, callee="run", path="svc/U.py")
+    w.g.reads(cs, "cpU", *POSSIBLE)
+    w.g.writes(cs, "cpU", *POSSIBLE)
+    w.g.writes(cs, "cpC")
+    w.fn("RC", ("reads", "cpC"))
+    w.fn("RB", ("reads", "cpB"))
+    return w
+
+
+@pytest.mark.parametrize("anchor, anchor_cp", [(("Symbol", "WA"), None), (("ContractPoint", "cpA"), (DATA, "label:A"))])
+def test_the_site_and_the_reader_of_what_it_writes_are_listed_and_the_unrelated_reader_is_not(anchor, anchor_cp):
+    w = planted_chain_world()
+    _, items = w.impact(anchor, anchor_cp=anchor_cp)
+    assert "RB" not in items
+    assert items["U"].status == "possible" and items["U"].reason == "runtime-built"
+    assert items["RC"].status == "possible" and items["RC"].distance == 2
+    assert items["RA"].status == "confirmed"
+
+
+def test_a_chain_never_passes_through_the_unresolved_point_twice_in_impact():
+    w = planted_chain_world()
+    wk, items = w.impact(("Symbol", "WA"))
+    assert all([s["node"] for s in i.chain].count(("ContractPoint", "cpU")) <= 1 for i in items.values())
+    assert "RB" not in items                       # U writes into the unresolved point, which would list every reader
+
+
+def test_a_chain_never_reads_from_the_unresolved_point_twice_in_depends_on():
+    w = World()
+    w.fn("R0", ("reads", "cpU", "possible"))
+    w.g.sym("V", path="svc/V.py")
+    cs = w.g.site("cs_V", "V", line=4, callee="run", path="svc/V.py")
+    w.g.writes(cs, "cpA")
+    w.g.reads(cs, "cpU", *POSSIBLE)
+    w.fn("WZ", ("writes", "cpC"))
+    wk, items = w.depends(("Symbol", "R0"))
+    assert "V" in items                            # reached as the writer of A once through the unresolved reader
+    cpu_hops = lambda i: [s["node"] for s in i.chain].count(("ContractPoint", "cpU"))
+    assert all(cpu_hops(i) <= 1 for i in items.values())
+
+
+def test_the_mark_is_part_of_the_state_so_a_site_reached_another_way_is_expanded_in_full():
+    w = World()
+    w.g.sym("F", path="svc/F.py")
+    cs = w.g.site("cs_F", "F", line=4, callee="run", path="svc/F.py")
+    w.g.reads(cs, "cpA")                           # literal: reached unmarked from label A
+    w.g.reads(cs, "cpU", *POSSIBLE)                # and unreadable: reached marked from the unresolved root
+    wk, items = w.impact(("ContractPoint", "cpA"), anchor_cp=(DATA, "label:A"))
+    keys = [k for k in wk.visited if k[:2] == ("CallSite", "cs_F")]
+    assert sorted(S.is_marked(k[3]) for k in keys) == [False, True]
+    assert items["F"].status == "confirmed"        # the best chain is the unmarked one
+
+
+def test_calls_and_readable_data_hops_continue_after_an_unresolved_site():
+    w = World(flow=False)
+    w.g.sym("Caller", path="svc/Caller.py")
+    w.fn("RD", ("reads", "cpU", "possible"))
+    w.g.site("cs_call", "Caller", line=9, callee="RD", path="svc/Caller.py")
+    w.g.calls("cs_call", "RD")
+    w.fn("WL", ("writes", "cpA"))
+    _, items = w.impact(("Symbol", "WL"), bound=3)
+    assert items["Caller"].status == "possible" and items["Caller"].distance == 2
+
+
+# ---------------------------------------------------------------------------------------------
+# Environment values.
+# ---------------------------------------------------------------------------------------------
+
+def env_world():
+    w = World()
+    w.g.entry("e_x", key_path="environment.X", path="compose.yaml")
+    w.g.entry("e_y", key_path="environment.Y", path="compose.yaml")
+    w.g.writes("e_x", "envX", label="ConfigEntry")
+    w.g.writes("e_y", "envY", label="ConfigEntry")
+    w.fn("RX", ("reads", "envX"))
+    w.fn("RY", ("reads", "envY"))
+    w.fn("RU", ("reads", "envU", "possible"))
+    return w
+
+
+def test_a_changed_env_entry_lists_its_reader_and_the_unresolved_reader():
+    w = env_world()
+    _, items = w.impact(("ConfigEntry", "e_x"))
+    assert brief(items) == {"RX": ("confirmed", None, 1), "RU": ("possible", "runtime-built", 1)}
+
+
+def test_an_env_answer_for_the_name_lists_its_writer_reader_and_the_unresolved_reader():
+    w = env_world()
+    _, items = w.impact(("ContractPoint", "envX"), anchor_cp=(ENV, "env:X"))
+    assert brief(items) == {"RX": ("confirmed", None, 1), "e_x": ("confirmed", None, 1), "RU": ("possible", "runtime-built", 1)}
+    assert items["e_x"].kind == "config"
+
+
+def test_the_reader_of_a_name_reaches_its_entry_and_the_unresolved_reader_reaches_every_entry():
+    w = env_world()
+    _, mine = w.depends(("Symbol", "RX"))
+    assert brief(mine) == {"e_x": ("confirmed", None, 1)}
+    _, unresolved = w.depends(("Symbol", "RU"))
+    assert brief(unresolved) == {"e_x": ("possible", "runtime-built", 1), "e_y": ("possible", "runtime-built", 1)}
+
+
+# ---------------------------------------------------------------------------------------------
+# The definition: algorithm 1.4.
+# ---------------------------------------------------------------------------------------------
+
+def test_the_shipped_walk_is_algorithm_1_4_and_1_3_is_still_the_p1_definition():
+    assert bfs.algorithm_version() == "1.4"
+    assert bfs.fingerprint(bfs.definition()) == "ac6c270c095dc745bc80c0b9c870d394"
+    assert bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=config.MENTION_BOUND)) == "1.3"
+
+
+def test_the_unresolved_rules_are_part_of_the_definition():
+    d = bfs.definition()
+    assert "doubt" in d and d["doubt"] == bfs.DOUBT_RULE
+    assert {r["id"] for r in d["rows"]} >= {"writer_sites", "reads_in:value", "reads_in:contract", "writes_in:CallSite:contract", "reads_out", "writes_in:CallSite:dep"}

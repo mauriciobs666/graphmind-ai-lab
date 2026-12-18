@@ -73,6 +73,17 @@ for _lab in ("CallSite", "Ret", "Cond"):
 for _lab in ("CallSite", "Ret", "Cond", "Param"):
     EXPECTED[f"controlled_out:{_lab}"] = (f"UNWIND $ids AS i MATCH (p:{_lab} {{{POINT_ID[_lab]}: i}})-[:CONTROLLED_BY]->(k:Cond) RETURN i, k.pointId, k.line, k.code")
 
+# the data reads of P3 A5 (``docs/plans/connected-code-graph-p3.md`` §3.1), pinned as literals apart from the P1 set
+EXPECTED.update({
+    "reads_in": "UNWIND $ids AS i MATCH (c:CallSite)-[e:READS]->(cp:ContractPoint {cpId: i}) RETURN i, c.callSiteId, c.repoId, c.unitId, c.path, c.line, c.calleeName, e.status, e.reason",
+    "reads_out": "UNWIND $ids AS i MATCH (c:CallSite {callSiteId: i})-[e:READS]->(cp:ContractPoint) RETURN i, cp.cpId, cp.kind, cp.keyNorm, e.status, e.reason",
+    "writer_sites": "UNWIND $ids AS i MATCH (s:Symbol {symbolId: i})-[:HAS_CALL]->(p:CallSite)-[:WRITES]->(:ContractPoint) RETURN DISTINCT i, p.callSiteId, p.line, p.calleeName",
+    "writes_in:CallSite": "UNWIND $ids AS i MATCH (c:CallSite)-[e:WRITES]->(cp:ContractPoint {cpId: i}) RETURN i, c.callSiteId, c.repoId, c.unitId, c.path, c.line, c.calleeName, e.status, e.reason",
+    "writes_in:ConfigEntry": "UNWIND $ids AS i MATCH (c:ConfigEntry)-[e:WRITES]->(cp:ContractPoint {cpId: i}) RETURN i, c.entryId, c.repoId, c.unitId, c.path, c.line, c.keyPath, e.status, e.reason",
+    "writes_out:CallSite": "UNWIND $ids AS i MATCH (c:CallSite {callSiteId: i})-[e:WRITES]->(cp:ContractPoint) RETURN i, cp.cpId, cp.kind, cp.keyNorm, e.status, e.reason",
+    "writes_out:ConfigEntry": "UNWIND $ids AS i MATCH (c:ConfigEntry {entryId: i})-[e:WRITES]->(cp:ContractPoint) RETURN i, cp.cpId, cp.kind, cp.keyNorm, e.status, e.reason",
+})
+
 NAME_RE = re.compile(r"^[a-z_]+(:[A-Za-z]+)?$")
 PARAMS_OF = {"anchor": {"repo", "path", "qname", "name", "key", "kind"}}
 

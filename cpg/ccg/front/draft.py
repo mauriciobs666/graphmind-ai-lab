@@ -14,6 +14,9 @@ BUILT_USE_CASE = "impact"
 UNBUILT_USE_CASES = ("root-cause", "code-review", "test-coverage", "security")
 DIRECTIONS = ("impact", "depends-on")
 KIND_HINTS = ("symbol", "file", "line", "route", "tool", "server", "other")
+#: ``label``, ``relationship``, ``table`` and ``env`` (P3 A5) are the deterministic parsers' only: a span ``label Widget`` names the data point ``label:Widget``. The interpreter's prompt and
+#: grammar keep :data:`KIND_HINTS`, so a model never writes one.
+DATA_HINTS = ("label", "relationship", "table", "env")
 MAX_GROUPS = 3
 MAX_SPANS = 3
 
@@ -26,7 +29,7 @@ class Span:
     def __post_init__(self):
         if not isinstance(self.text, str) or not self.text:
             raise ValueError("a span's text is a non-empty string")
-        if self.kind_hint not in KIND_HINTS:
+        if self.kind_hint not in KIND_HINTS and self.kind_hint not in DATA_HINTS:
             raise ValueError(f"kindHint is one of {list(KIND_HINTS)}")
 
 

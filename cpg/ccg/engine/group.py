@@ -50,6 +50,11 @@ MIN_RESOLVED_SITES = 60
 
 GROUP_KIND = "other-possible-callees"
 GROUP_REASON = "resolution-unverified"
+#: the group of the sites whose query text or name is unreadable (P3 A5, ``docs/plans/connected-code-graph-p3.md`` §3.1): every item whose chain starts at a root the doubt rules seeded
+#: (``bfs.DOUBT_RULE``: the unresolved point of its kind, or a point an unreadable access reaches), not at the walk's anchor. One group per answer, keyed by the anchor's id, never folded by
+#: a language; a member is ``possible`` by its first hop.
+UNRESOLVED_GROUP_KIND = "runtime-built-access"
+UNRESOLVED_GROUP_REASON = "runtime-built"
 
 _LABEL = {"symbol": "Symbol", "config": "ConfigEntry", "unit": "Unit"}
 
@@ -227,13 +232,24 @@ def _place(item: bfs.Item, facts: Mapping[Node, Mapping[str, Any]], units: Mappi
     return Placed(item, repo, unit, ref.root, path, line)
 
 
-def group_items(items: Iterable[bfs.Item], facts: Mapping[Node, Mapping[str, Any]], units: Mapping[str, UnitRef], fold_languages: Collection[str] = frozenset()) -> Listing:
+def through_unresolved(item: bfs.Item, anchor: Node) -> bool:
+    """Whether the item hangs on an unreadable access: its chain starts at a root of the doubt rules, never at the walk's own anchor (``possible`` by its first hop)."""
+    return item.status == "possible" and item.chain[0]["node"] != anchor
+
+
+def group_items(items: Iterable[bfs.Item], facts: Mapping[Node, Mapping[str, Any]], units: Mapping[str, UnitRef], fold_languages: Collection[str] = frozenset(),
+                anchor: Node | None = None) -> Listing:
     """Order ``items`` (a walk's :meth:`~ccg.engine.bfs.Walk.items`, with its ``facts``) by the §6 rule and fold the other candidates of the resolved call sites whose
-    language is in ``fold_languages``. ``units`` maps every unit id of :func:`needed_units` to its :class:`UnitRef`. A fold moves items into groups and drops none."""
+    language is in ``fold_languages``. ``units`` maps every unit id of :func:`needed_units` to its :class:`UnitRef`. A fold moves items into groups and drops none.
+    With ``anchor`` (the walk's), the items :func:`through_unresolved` form one ``runtime-built-access`` group keyed by the anchor's id, every member a full item."""
     placed = [_place(i, facts, units) for i in items]
     plain: list[Placed] = []
     folded: dict[str, list[Placed]] = {}
+    doubtful: list[Placed] = []
     for p in placed:
+        if anchor is not None and through_unresolved(p.item, anchor):
+            doubtful.append(p)
+            continue
         site = candidate_site(p.item) if fold_languages else None
         if site is not None and _folds_site(site, facts, units, fold_languages):
             folded.setdefault(site, []).append(p)
@@ -241,6 +257,8 @@ def group_items(items: Iterable[bfs.Item], facts: Mapping[Node, Mapping[str, Any
             plain.append(p)
     plain.sort(key=Placed.sort_key)
     groups = tuple(FoldGroup(GROUP_KIND, key, GROUP_REASON, tuple(sorted(members, key=Placed.sort_key))) for key, members in sorted(folded.items()))
+    if doubtful:
+        groups += (FoldGroup(UNRESOLVED_GROUP_KIND, anchor[1], UNRESOLVED_GROUP_REASON, tuple(sorted(doubtful, key=Placed.sort_key))),)
     return Listing(tuple(plain), groups)
 
 
@@ -267,11 +285,11 @@ def unit_refs(reader: Reader, ids: Iterable[str]) -> dict[str, UnitRef]:
 
 
 def listing(reader: Reader, anchor: Node, state: tuple[str, str] | None = None, *, question: str = "impact", fold_languages: Collection[str] = frozenset(),
-            bound: int | None = None, table=None) -> Listing:
+            bound: int | None = None, table=None, anchor_cp: tuple[str, str] | None = None) -> Listing:
     """Walk ``question``'s column from ``anchor`` and return the grouped listing. ``question`` is a key of :data:`QUESTIONS`; the reverse question is ``"depends-on"``."""
     if question not in QUESTIONS:
         raise ValueError(f"unknown question {question!r}")
-    w = bfs.walk(reader, anchor, state, column=QUESTIONS[question], bound=bound, table=table)
+    w = bfs.walk(reader, anchor, state, column=QUESTIONS[question], bound=bound, table=table, anchor_cp=anchor_cp)
     items = w.items()
     refs = unit_refs(reader, needed_units(items, w.facts, folding=bool(fold_languages)))
-    return group_items(items, w.facts, refs, fold_languages)
+    return group_items(items, w.facts, refs, fold_languages, anchor=anchor)

@@ -52,6 +52,8 @@ RESOLVER_VERSION = "1.0"
 CAP = 5
 #: the contract kind a span's ``kindHint`` names
 CONTRACT_KINDS = {"route": "http", "tool": "mcp_tool"}
+#: the data hints (P3 A5): hint -> (contract kind, the keyNorm prefix, whether the name is lower-cased: unquoted SQL names are, ``ccg.embedded``). The span is ``<word> <name>``.
+DATA_KINDS = {"label": ("data_entity", "label:", False), "relationship": ("data_entity", "rel:", False), "table": ("data_entity", "table:", True), "env": ("env_var", "env:", False)}
 #: words of a server span that name no server ("the falkor-chat MCP server")
 SERVER_NOISE = frozenset({"mcp", "server", "servidor", "the", "o", "do", "da", "de"})
 
@@ -325,6 +327,10 @@ def _group(reader, repos: Sequence[str], spans: Sequence[Span]) -> _Found:
     for hint, kind in CONTRACT_KINDS.items():
         if (key := _first(spans, hint)) is not None:
             return _contract(reader, key, kind, server)
+    for hint, (kind, prefix, lower) in DATA_KINDS.items():
+        if (text := _first(spans, hint)) is not None:
+            name = text.split(None, 1)[1].strip() if len(text.split(None, 1)) == 2 else text
+            return _contract(reader, prefix + (name.lower() if lower else name), kind, server)
     symbol, file, line = _first(spans, "symbol"), _first(spans, "file"), _first(spans, "line")
     if symbol is not None:
         return _symbol(reader, repos, symbol, file, server)
@@ -389,7 +395,7 @@ def refuse_unbuilt(draft: Draft, question: str) -> tuple[str, ...]:
 def _names_something(spans: Sequence[Span]) -> bool:
     """Whether a group carries a span the asker could have meant as a thing to find (a symbol, route, tool, or a line): only such a group that finds nothing is an unfound
     name. A group of ``other``/``server`` spans, or a plain file (mapped, with no config entries), names nothing to find and is ignored beside a resolving group."""
-    return any(s.kind_hint in ("symbol", "route", "tool", "line") for s in spans)
+    return any(s.kind_hint in ("symbol", "route", "tool", "line", *DATA_KINDS) for s in spans)
 
 
 def resolve_draft(reader, draft: Draft, question: str, repos: Sequence[str]) -> Outcome:

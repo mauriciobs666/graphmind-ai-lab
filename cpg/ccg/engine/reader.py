@@ -109,6 +109,18 @@ _DEPENDS_ON = {
     "to_unit_out": "UNWIND $ids AS i MATCH (l:Link {linkId: i})-[:TO_UNIT]->(u:Unit) RETURN i, u.unitId, u.repoId, u.rootPath, u.buildStatus",
 }
 
+#: the data reads (C-1001 P3 A5; ``-p3.md`` §3.1): ``READS``/``WRITES`` from a call site (or, for a writer, a config entry that sets an environment value) to a contract point, and the
+#: one site read that finds a function's writing call sites. The edge's status and reason are the access's own (a literal access is ``confirmed``, a site on the unresolved point ``possible``).
+_DATA = {
+    "reads_in": "UNWIND $ids AS i MATCH (c:CallSite)-[e:READS]->(cp:ContractPoint {cpId: i}) RETURN i, c.callSiteId, c.repoId, c.unitId, c.path, c.line, c.calleeName, e.status, e.reason",
+    "reads_out": "UNWIND $ids AS i MATCH (c:CallSite {callSiteId: i})-[e:READS]->(cp:ContractPoint) RETURN i, cp.cpId, cp.kind, cp.keyNorm, e.status, e.reason",
+    "writer_sites": "UNWIND $ids AS i MATCH (s:Symbol {symbolId: i})-[:HAS_CALL]->(p:CallSite)-[:WRITES]->(:ContractPoint) RETURN DISTINCT i, p.callSiteId, p.line, p.calleeName",
+    "writes_in:CallSite": "UNWIND $ids AS i MATCH (c:CallSite)-[e:WRITES]->(cp:ContractPoint {cpId: i}) RETURN i, c.callSiteId, c.repoId, c.unitId, c.path, c.line, c.calleeName, e.status, e.reason",
+    "writes_in:ConfigEntry": "UNWIND $ids AS i MATCH (c:ConfigEntry)-[e:WRITES]->(cp:ContractPoint {cpId: i}) RETURN i, c.entryId, c.repoId, c.unitId, c.path, c.line, c.keyPath, e.status, e.reason",
+    "writes_out:CallSite": "UNWIND $ids AS i MATCH (c:CallSite {callSiteId: i})-[e:WRITES]->(cp:ContractPoint) RETURN i, cp.cpId, cp.kind, cp.keyNorm, e.status, e.reason",
+    "writes_out:ConfigEntry": "UNWIND $ids AS i MATCH (c:ConfigEntry {entryId: i})-[e:WRITES]->(cp:ContractPoint) RETURN i, cp.cpId, cp.kind, cp.keyNorm, e.status, e.reason",
+}
+
 _EVIDENCE = {
     "lifted_of": "UNWIND $pairs AS q MATCH (l:Link {linkId: q[0]})-[r:LIFTED_VIA]->(t) WHERE r.siteId = q[1] RETURN q[0], q[1], r.ord, labels(t)[0], coalesce(t.callSiteId, t.symbolId), t.repoId, t.unitId, t.path, r.line, r.urlPath, r.verbPath, r.viaSiteId, r.viaLine, coalesce(t.calleeName, t.qname) ORDER BY q[0], q[1], r.ord",
     "bound_out": "UNWIND $pairs AS q MATCH (l:Link {linkId: q[0]})-[b:BOUND_BY]->(e:ConfigEntry) WHERE b.siteId = q[1] RETURN q[0], q[1], b.ord, e.entryId, e.repoId, e.unitId, e.path, e.line, e.keyPath, e.launchKind, e.protocol, e.port, e.envVar, e.mountPath, e.service, e.argv0, b.port, b.portOrigin, b.packId ORDER BY q[0], q[1], b.ord",
@@ -135,7 +147,7 @@ def _templated() -> dict[str, str]:
 
 
 #: name -> Cypher text. The closed table: nothing outside it is ever sent (the tests replace an entry to prove the read-time lint; production code never does).
-QUERIES: dict[str, str] = {**_ANCHORS, **_IMPACT, **_DEPENDS_ON, **_EVIDENCE, **_templated()}
+QUERIES: dict[str, str] = {**_ANCHORS, **_IMPACT, **_DEPENDS_ON, **_DATA, **_EVIDENCE, **_templated()}
 
 _NAME_RE = re.compile(r"\A[a-z_]+(:[A-Za-z]+)?\Z")
 

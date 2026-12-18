@@ -46,7 +46,7 @@ def summary_input(doc: dict) -> str:
     for u in doc["staleness"]["units"]:
         states[u["buildStatus"]] = states.get(u["buildStatus"], 0) + 1
     lines += [f"units {s}: {n}" for s, n in sorted(states.items())]
-    lines += [f"notice {n['code']}: {', '.join(n['langs'])}" for n in doc.get("notices", [])]
+    lines += [f"notice {n['code']}: {', '.join(n['langs'])}" if "langs" in n else f"notice {n['code']}" for n in doc.get("notices", [])]
     note = c.reach_note(doc)
     if note:
         lines.append(note)

@@ -23,8 +23,10 @@ from test_engine_bfs_rows import caller_chain, contract_graph, depends_graph, wi
 PINNED_1_1 = "5cf047c14e43da44d0363707d3036080"
 #: ``bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS))``: computed once from the record of the V-both table (53 rows, ``DEFAULT_DEPTH_BOUND``), then pinned as a literal (P1-23d)
 PINNED_1_2 = "39e7ab0280ea38fcba30754caa2595b0"
-#: ``bfs.fingerprint(bfs.definition())``: the V-both table with ``depthBound`` 2 and ``mentionBound`` 1 and ``mentionReasons`` (the mention bound, ``docs/plans/connected-code-graph-p1-noise-fix.md`` §4), pinned as a literal
+#: ``bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1))``: the V-both table with ``depthBound`` 2 and ``mentionBound`` 1 and ``mentionReasons`` (the mention bound, ``docs/plans/connected-code-graph-p1-noise-fix.md`` §4), pinned as a literal
 PINNED_1_3 = "67939d6475b8f414b0489e17a053e0a5"
+#: the data rows and the doubt rules (P3 A5, ``docs/plans/connected-code-graph-p3.md`` §3.1)
+PINNED_1_4 = "ac6c270c095dc745bc80c0b9c870d394"
 
 
 # --------------------------------------------------------------------------- the level guard (a cycle that escapes the visited set raises, never loops)
@@ -277,7 +279,7 @@ def test_a_row_field_changed_in_the_table_changes_the_walk():
 def test_the_walk_reads_only_names_the_row_table_names():
     r = MemoryReader(contract_graph())
     bfs.walk(r, ("ContractPoint", "cp1"))
-    table_reads = {row.read for row in bfs.ROWS} | {"on_in", "via_in", "owner_of:CallSite", "owner_of:Param", "owner_of:Ret", "owner_of:Cond", "units"}
+    table_reads = {row.read for row in bfs.ROWS} | {row.read for row in bfs.DATA_ROWS} | {"on_in", "via_in", "owner_of:CallSite", "owner_of:Param", "owner_of:Ret", "owner_of:Cond", "units"}
     assert set(r.names()) <= table_reads
 
 
@@ -310,14 +312,15 @@ def test_the_definition_record_holds_the_table_the_identifiers_and_the_bound():
     d = bfs.definition()
     assert d["id"] == "bfs-v1" and d["costOrder"] == "possible,distance,length,own-possible,stable-key" and d["depthBound"] == 2
     assert d["flowFallback"] == "unit-flag-gates,function-state,labelled-exit-rows" and d["unexplored"] == "distinct-stored-edges,state-at-bound,increment-1,once"
-    assert [r["id"] for r in d["rows"]] == [r.id for r in bfs.SHIPPED_ROWS] and len(d["rows"]) == len(bfs.ROWS) + 4         # the default record is the V-both table's
+    assert [r["id"] for r in d["rows"]] == [r.id for r in bfs.DEFAULT_ROWS] and len(d["rows"]) == len(bfs.ROWS) + 4 + len(bfs.DATA_ROWS)         # the default record is the V-both table plus the data rows
     assert [r["id"] for r in bfs.definition(bfs.ROWS)["rows"]] == [r.id for r in bfs.ROWS]
     assert {k for r in d["rows"] for k in r} == {"id", "column", "src", "kinds", "read", "adapter", "edge", "dir", "to", "inc", "where", "gate", "labelled", "item"}     # no field no code reads
-    assert d["items"]["impact"] == [["ConfigEntry", "BOUND_BY", "->", "*", "config"],
+    assert d["items"]["impact"] == [["ConfigEntry", "BOUND_BY", "->", "*", "config"], ["ConfigEntry", "WRITES", "<-", "*", "config"],
                                     ["Symbol", "HAS_CALL", "<-", "*", "symbol"], ["Symbol", "HAS_COND", "<-", "*", "symbol"], ["Symbol", "HAS_PARAM", "<-", "*", "symbol"],
                                     ["Symbol", "HAS_RETURN", "<-", "*", "symbol"]]
-    assert d["items"]["depends-on"] == [["Symbol", "CALLS", "->", "*", "symbol"], ["Symbol", "CALLS_NAME", "->", "*", "symbol"], ["Symbol", "TO", "->", "*", "symbol"],
-                                        ["Unit", "TO_UNIT", "->", "*", "unit"]]
+    assert d["items"]["depends-on"] == [["ConfigEntry", "WRITES", "<-", "*", "config"], ["Symbol", "CALLS", "->", "*", "symbol"], ["Symbol", "CALLS_NAME", "->", "*", "symbol"],
+                                        ["Symbol", "HAS_CALL", "<-", "*", "symbol"], ["Symbol", "TO", "->", "*", "symbol"], ["Unit", "TO_UNIT", "->", "*", "unit"]]
+    assert d["doubt"] == bfs.DOUBT_RULE and "doubt" not in bfs.definition(bfs.SHIPPED_ROWS)
 
 
 def test_the_fingerprint_is_tuple_id_over_the_canonical_json_of_the_record():
@@ -326,11 +329,12 @@ def test_the_fingerprint_is_tuple_id_over_the_canonical_json_of_the_record():
 
 
 def test_the_shipped_definition_maps_to_one_version_pinned_as_a_literal():
-    assert bfs.ALGORITHM_VERSIONS == {"1.1": PINNED_1_1, "1.2": PINNED_1_2, "1.3": PINNED_1_3}
-    assert bfs.fingerprint(bfs.definition()) == PINNED_1_3 != PINNED_1_2 == bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS))   # the default walk is the V-both table with the mention bound
+    assert bfs.ALGORITHM_VERSIONS == {"1.1": PINNED_1_1, "1.2": PINNED_1_2, "1.3": PINNED_1_3, "1.4": PINNED_1_4}
+    assert bfs.fingerprint(bfs.definition()) == PINNED_1_4 != PINNED_1_3 != PINNED_1_2 == bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS))   # the default walk adds the data rows and the doubt rules
+    assert bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1)) == PINNED_1_3                                   # the P1 definition keeps its published version
     assert bfs.fingerprint(bfs.definition(bfs.ROWS)) == PINNED_1_1 != PINNED_1_2                                     # the caller-only table keeps its published version
-    assert bfs.algorithm_version() == "1.3" and run(caller_chain(1), ("Symbol", "S0")).version() == "1.3"
-    assert run(caller_chain(1), ("Symbol", "S0")).table == bfs.SHIPPED_ROWS
+    assert bfs.algorithm_version() == "1.4" and run(caller_chain(1), ("Symbol", "S0")).version() == "1.4"
+    assert run(caller_chain(1), ("Symbol", "S0")).table == bfs.DEFAULT_ROWS
     assert bfs.algorithm_version(bfs.definition(bfs.ROWS)) == "1.1" and run(caller_chain(1), ("Symbol", "S0"), table=bfs.ROWS).version() == "1.1"
 
 
@@ -364,7 +368,7 @@ def test_the_level_guard_and_the_chunk_sizes_are_not_part_of_the_definition(monk
     monkeypatch.setattr(config, "LEVEL_GUARD", 10)
     monkeypatch.setattr(config, "CHUNK", 7)
     monkeypatch.setattr(config, "RESULTSET_SIZE", 77)
-    assert bfs.algorithm_version() == "1.3"
+    assert bfs.algorithm_version() == "1.4"
 
 
 def test_a_walk_with_an_explicit_bound_other_than_the_default_names_no_version():
@@ -515,14 +519,17 @@ def test_the_mention_reasons_are_read_from_config_at_the_call(monkeypatch):
 def test_the_definition_names_the_mention_bound_only_for_the_shipped_default():
     assert bfs.definition()["mentionBound"] == 1
     assert "mentionBound" not in bfs.definition(bfs.SHIPPED_ROWS) and "mentionBound" not in bfs.definition(bfs.ROWS)
-    assert bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1) == bfs.definition()
+    assert bfs.definition(bfs.DEFAULT_ROWS, mention_bound=1, doubt=True) == bfs.definition()
+    assert bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1)) == "1.3"
 
 
-def test_the_shipped_walk_is_algorithm_1_3_and_an_explicit_table_keeps_its_published_version():
-    assert bfs.algorithm_version() == "1.3" and run(caller_chain(1), ("Symbol", "S0")).version() == "1.3"
+def test_the_shipped_walk_is_algorithm_1_4_and_an_explicit_table_keeps_its_published_version():
+    assert bfs.algorithm_version() == "1.4" and run(caller_chain(1), ("Symbol", "S0")).version() == "1.4"
     assert run(caller_chain(1), ("Symbol", "S0"), table=bfs.ROWS).version() == "1.1"
-    assert run(caller_chain(1), ("Symbol", "S0"), mention_bound=None).version() == "1.2"
     assert run(caller_chain(1), ("Symbol", "S0"), table=bfs.SHIPPED_ROWS).version() == "1.2"
+    assert run(caller_chain(1), ("Symbol", "S0"), table=bfs.SHIPPED_ROWS, mention_bound=1).version() == "1.3"
+    with pytest.raises(bfs.WalkError):                                   # the default table without its mention bound is no published definition
+        run(caller_chain(1), ("Symbol", "S0"), mention_bound=None).version()
     assert bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS)) == "1.2" and bfs.algorithm_version(bfs.definition(bfs.ROWS)) == "1.1"
 
 

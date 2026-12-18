@@ -401,11 +401,12 @@ def build_answer(reader: Reader, anchor: Any, *, question: str = "impact", measu
     node, request_anchor, anchor_facts = _anchor_parts(anchor)
     stamp0 = ST.stamp(reader)
     _verify_anchor(reader, anchor)
-    w = bfs.walk(reader, node, None, column=group.QUESTIONS[question], table=table)
+    w = bfs.walk(reader, node, None, column=group.QUESTIONS[question], table=table,
+                 anchor_cp=(anchor.kind, anchor.key_norm) if isinstance(anchor, A.ContractAnchor) else None)
     walked = w.items()
     folds = group.fold_languages(FOLD_MEASURED if measured is None else measured)
     refs = group.unit_refs(reader, group.needed_units(walked, w.facts, folding=bool(folds)))
-    listing = group.group_items(walked, w.facts, refs, folds)
+    listing = group.group_items(walked, w.facts, refs, folds, anchor=node)
     placed = list(listing.items) + [m for g in listing.groups for m in g.members]
     facts = {k: dict(v) for k, v in w.facts.items()}
     facts[node] = {**facts.get(node, {}), **anchor_facts}
@@ -421,7 +422,7 @@ def build_answer(reader: Reader, anchor: Any, *, question: str = "impact", measu
     if stamp != stamp0:
         _fail("the snapshot changed during the build")
     doc = {
-        "answerSchemaVersion": "1.2",
+        "answerSchemaVersion": "1.3",
         "interpretation": {"status": "resolved", "request": {"useCase": "impact", "direction": question, "anchors": [request_anchor]}},
         "recipe": {"algorithm": {"id": "bfs-v1", "version": _version(w, table)},
                    "queries": reader.recipe_queries(), "guards": {"visitedSeedsAnchor": True, "levelGuard": config.LEVEL_GUARD}},
@@ -431,8 +432,10 @@ def build_answer(reader: Reader, anchor: Any, *, question: str = "impact", measu
         "groups": groups,
         "depthBound": {"bound": w.bound, "unexplored": w.unexplored},
     }
-    if flow_langs:
-        doc["notices"] = [{"code": "flow-not-enumerated", "langs": sorted(flow_langs)}]
+    notices = ([{"code": "flow-not-enumerated", "langs": sorted(flow_langs)}] if flow_langs else []) \
+        + ([{"code": answer.UNREADABLE_NOTICE}] if any(g["kind"] == answer.UNRESOLVED_GROUP for g in groups) else [])
+    if notices:
+        doc["notices"] = notices
     doc = clean(doc)
     try:
         answer.validate(doc)

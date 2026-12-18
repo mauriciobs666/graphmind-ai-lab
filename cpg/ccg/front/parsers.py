@@ -13,7 +13,8 @@ Anchors recognized, each one span group whose spans are verbatim substrings of t
 * ``path::symbol`` (a ``file`` and a ``symbol`` span);
 * ``path:line`` (one ``line`` span; ``:col`` after it is ignored) and ``path line N`` / ``path linha N`` (a ``file`` and a ``line`` span);
 * a qualified name ``A.b`` (dotted identifiers, the last segment not a file extension) or a call form ``name()`` (``symbol``);
-* a file path alone (``file``).
+* a file path alone (``file``);
+* a data point, ``label X``, ``relationship X``, ``table x`` or ``env X`` (one span over both words, ``kindHint`` the first word; P3 A5).
 
 The parser is token-based (whitespace tokens, surrounding punctuation stripped), so no pattern backtracks over the whole question.
 """
@@ -38,6 +39,9 @@ NOT_ANCHORS = frozenset({"node.js", "vue.js", "next.js", "nuxt.js", "react.js", 
 UNBUILT_WORDS = {"root cause": "root-cause", "rca": "root-cause", "code review": "code-review", "review": "code-review",
                  "test coverage": "test-coverage", "coverage": "test-coverage", "security": "security"}
 LINE_WORDS = ("line", "linha", "l")
+#: the words that name a data point when a plain name follows (``kindHint`` is the word itself, lower-cased)
+DATA_WORDS = ("label", "relationship", "table", "env")
+_DATA_NAME = re.compile(r"[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*")
 SCOPE_KEYS = ("scope", "repo", "repoid", "repository", "repositório")
 MAX_TOKEN = 512                     # a longer token is never an anchor
 
@@ -132,6 +136,9 @@ class _Parse:
                 self.take(i, i + 1)
             elif self._scope(i, t, nxt):
                 pass
+            elif t.text.lower() in DATA_WORDS and nxt is not None and i + 1 not in self.used and self._data_name(nxt.text):
+                self.groups.append(Group((self.span(t.start, nxt.end, t.text.lower()),)))
+                self.take(i, i + 1)
             elif "::" in t.text:
                 path, _, sym = t.text.partition("::")
                 sym = sym.removesuffix("()")
@@ -153,6 +160,11 @@ class _Parse:
             elif _is_qname(t.text) or _CALL_RE.fullmatch(t.text):
                 self.groups.append(Group((self.span(t.start, t.start + len(t.text.removesuffix("()")), "symbol"),)))
                 self.take(i)
+
+    @staticmethod
+    def _data_name(text: str) -> bool:
+        """A plain identifier (dots for a schema-qualified table): never a file path, a direction word or an anchor of another form."""
+        return len(text) <= MAX_TOKEN and bool(_DATA_NAME.fullmatch(text)) and not is_path(text) and text.lower() not in DIRECTION_WORDS and text.lower() not in DATA_WORDS
 
     def _scope(self, i: int, t: _Tok, nxt: _Tok | None) -> bool:
         m = _SCOPE_RE.fullmatch(t.text)

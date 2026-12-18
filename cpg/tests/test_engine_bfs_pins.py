@@ -41,6 +41,8 @@ STATUS_SOURCE = {
     "data_in": "the DATA edge", "data_out": "the DATA edge", "controlled_in": "confirmed", "controlled_out": "confirmed", "link_in": "the Link", "via_in": "the VIA edge",
     "consumes_in": "the CONSUMES edge", "provides_in": "the PROVIDES edge", "provides_out": "the PROVIDES edge", "bound_in": "the Link", "owner_of": "confirmed",
     "has_out": "confirmed", "via_out": "the VIA edge", "to_out": "the Link", "to_unit_out": "possible/target-not-mapped (literal)", "bound_of_link": "the Link",
+    # P3 A5: the data rows (site_in reads a call site's READS/WRITES edge, cp_out the edge to a point, entry_in a config entry's WRITES edge; writer_sites is confirmed: HAS_CALL)
+    "site_in": "the READS or WRITES edge", "cp_out": "the READS or WRITES edge", "entry_in": "the WRITES edge", "has_writer": "confirmed",
 }
 
 

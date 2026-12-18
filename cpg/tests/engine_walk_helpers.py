@@ -108,6 +108,14 @@ class G:
     def bound(self, lid, eid, site, ord=0, **p):
         self.edge("Link", "BOUND_BY", "ConfigEntry", lid, eid, siteId=site, ord=ord, **p)
 
+    def reads(self, cid, cpid, status="confirmed", reason="key-match"):
+        """``(CallSite)-[:READS]->(ContractPoint)`` (P3 A3): a literal reader is ``confirmed``, an unresolved one ``possible``/``runtime-built``."""
+        self.edge("CallSite", "READS", "ContractPoint", cid, cpid, status=status, reason=reason)
+
+    def writes(self, src, cpid, status="confirmed", reason="key-match", label="CallSite"):
+        """``(CallSite|ConfigEntry)-[:WRITES]->(ContractPoint)``."""
+        self.edge(label, "WRITES", "ContractPoint", src, cpid, status=status, reason=reason)
+
 
 class MemoryReader:
     """A ``Reader`` over ``G.rows``: the same names, parameters and columns as ``CypherReader``, rows in the same total order. Records every call. Edges are
@@ -165,6 +173,9 @@ class MemoryReader:
         self.calls.append((name, dict(params or {})))
         if name not in QUERIES:
             raise ReaderError("unknown query")
+        if name in ("cp_by_key", "cp_keys"):      # the two reads the walk makes by a parameter other than ``ids`` (P3 A5 seeds)
+            rows = self._cp_by_key(params["key"]) if name == "cp_by_key" else self._cp_keys(params["kind"])
+            return sorted((tuple(r) for r in rows), key=_row_key)
         fn = getattr(self, "_q_" + name.replace(":", "_"), None)
         if fn is None:
             raise NotImplementedError(f"MemoryReader has no {name}")
@@ -313,6 +324,43 @@ class MemoryReader:
 
     def _q_owner_of_Cond(self, i):
         return self._owner("Cond", i)
+
+    # -- P3 A5: the data reads (``READS``/``WRITES``)
+    def _q_reads_in(self, i):
+        return [(i, *self._site_row(c), p.get("status"), p.get("reason")) for c, p in self.into("CallSite", "READS", "ContractPoint", i)]
+
+    def _q_writes_in_CallSite(self, i):
+        return [(i, *self._site_row(c), p.get("status"), p.get("reason")) for c, p in self.into("CallSite", "WRITES", "ContractPoint", i)]
+
+    def _q_writes_in_ConfigEntry(self, i):
+        out = []
+        for e, p in self.into("ConfigEntry", "WRITES", "ContractPoint", i):
+            n = self.n("ConfigEntry", e)
+            out.append((i, e, n.get("repoId"), n.get("unitId"), n.get("path"), n.get("line"), n.get("keyPath"), p.get("status"), p.get("reason")))
+        return out
+
+    def _cp_out(self, label, etype, i):
+        return [(i, cp, self.n("ContractPoint", cp).get("kind"), self.n("ContractPoint", cp).get("keyNorm"), p.get("status"), p.get("reason"))
+                for cp, p in self.outof(label, etype, "ContractPoint", i)]
+
+    def _q_reads_out(self, i):
+        return self._cp_out("CallSite", "READS", i)
+
+    def _q_writes_out_CallSite(self, i):
+        return self._cp_out("CallSite", "WRITES", i)
+
+    def _q_writes_out_ConfigEntry(self, i):
+        return self._cp_out("ConfigEntry", "WRITES", i)
+
+    def _q_writer_sites(self, i):
+        return [(i, c, self.n("CallSite", c).get("line"), self.n("CallSite", c).get("calleeName")) for c, _ in self.outof("Symbol", "HAS_CALL", "CallSite", i)
+                if self.outof("CallSite", "WRITES", "ContractPoint", c)]
+
+    def _cp_by_key(self, key):
+        return [(c["cpId"], c.get("kind"), c.get("keyNorm")) for c in self._nodes.get("ContractPoint", {}).values() if c.get("keyNorm") == key]
+
+    def _cp_keys(self, kind):
+        return [(c["cpId"], c.get("keyNorm")) for c in self._nodes.get("ContractPoint", {}).values() if c.get("kind") == kind]
 
     # -- depends-on
     def _q_calls_out(self, i):

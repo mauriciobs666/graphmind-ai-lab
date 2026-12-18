@@ -36,7 +36,7 @@ Not built here (named, never half-built):
     "N unknown", which the builder refuses), ``staleness`` and the stamp are ``ccg.engine.answer_build`` (P1-39b) and ``ccg.engine.staleness`` (P1-39a); the ``site`` hop schema landed in P1-23a.
   * **Rows of graph note §6.2 not walked in P1** (the plan's "as written" is narrowed to these four, each on purpose): depends-on ``BOUND_BY ->`` (a ``Link`` is left only by
     ``TO ->``/``TO_UNIT ->``, spec2 §3.3 V5), depends-on ``CONSUMES ->`` (no item kind carries it), ``VIA ->`` in ``arg(i)`` state (needs ``paramMap``, not stored,
-    ``-p1-graph.md`` G12), and from a ``Param``, ``<-`` then ``CALLS <-`` (P5's RCA). Also not walked: ``READS``/``WRITES``, ``DEFINED_BY``, ``LAUNCHES``, ``RAN``,
+    ``-p1-graph.md`` G12), and from a ``Param``, ``<-`` then ``CALLS <-`` (P5's RCA). Also not walked: ``DEFINED_BY`` (P3 A5 walks ``READS``/``WRITES``, :data:`DATA_ROWS`), ``LAUNCHES``, ``RAN``,
     ``DEPENDS_ON``/``FROM_DEP`` (no P1 hop; ``-answer-spec2.md`` §3), ``MOUNTED_BY``.
   * **The ``arg(i)`` summary is context-insensitive** (accepted for P1, plan P1-22 (4)): a function reached through a ``Ret`` lists every caller of it as a resolved
     ``CALLS <-`` hop, not only the call site the change entered by. Pinned by ``test_a_changed_argument_enters_the_callee_and_its_ret_summary_reaches_the_other_callers``
@@ -63,6 +63,13 @@ COLUMNS = (IMPACT, DEPENDS_ON)
 COST_ORDER = "possible,distance,length,own-possible,stable-key"
 FLOW_FALLBACK = "unit-flag-gates,function-state,labelled-exit-rows"
 UNEXPLORED_RULE = "distinct-stored-edges,state-at-bound,increment-1,once"
+#: the doubt rules of the data rows (C-1001 P3 A5, ``docs/plans/connected-code-graph-p3.md`` §3.1): a data point reached by a write (impact) or a read (depends-on) also roots the
+#: unresolved point of its kind (``unresolved-root``); the unresolved point reached the same way roots every other point of the kind (``every-point``; its first hop is ``possible``); a
+#: chain that has passed through the unresolved point never reaches it again (``one-per-chain``). The seeds are walk code, not rows, so this identifier is part of the definition.
+DOUBT_RULE = "unresolved-root,every-point,one-per-chain"
+#: contract kind -> the keyNorm of its unresolved point (``ccg.assemble.rows``). A name still unreadable is a keyless access: the point holds every such site.
+UNRESOLVED = {"data_entity": "data:unresolved", "env_var": "env:unresolved"}
+UNRESOLVED_NAMES = frozenset(UNRESOLVED.values())
 
 _OWNER = {"CallSite": "HAS_CALL", "Param": "HAS_PARAM", "Ret": "HAS_RETURN", "Cond": "HAS_COND"}
 _OWNER_EDGES = frozenset(_OWNER.values())
@@ -181,6 +188,30 @@ def _build_rows() -> tuple[Row, ...]:
     return tuple(impact + depends)
 
 
+def _build_data_rows() -> tuple[Row, ...]:
+    """The ``READS``/``WRITES`` rows of graph note §6.2 (P3 A5). Shared state is one hop of distance 1, counted on the reading side in impact (the writer's own hop is 0) and on the
+    writing side in depends-on; a writer reaches readers, never other writers; after the first shared-state hop the walk continues in ``value``."""
+    def R(id, column, src, kinds, read, adapter, edge, dir, dst, to, inc):
+        return Row(id, column, src, kinds, read, adapter, edge, dir, to, inc)
+
+    return (
+        # impact: a changed function reaches the points its call sites write, a changed value at a call site (or a config entry's value) the points it writes; a point reached by a
+        # write lists its readers (and not its other writers); the anchor point lists both
+        R("writer_sites", IMPACT, "Symbol", ("value",), "writer_sites", "has_writer", "HAS_CALL", "->", "CallSite", "value", 0),
+        R("writes_out:CallSite", IMPACT, "CallSite", ("value", "path"), "writes_out:CallSite", "cp_out", "WRITES", "->", "ContractPoint", "value", 0),
+        R("writes_out:ConfigEntry", IMPACT, "ConfigEntry", ("value",), "writes_out:ConfigEntry", "cp_out", "WRITES", "->", "ContractPoint", "value", 0),
+        R("reads_in:value", IMPACT, "ContractPoint", ("value",), "reads_in", "site_in", "READS", "<-", "CallSite", "value", 1),
+        R("reads_in:contract", IMPACT, "ContractPoint", ("contract",), "reads_in", "site_in", "READS", "<-", "CallSite", "value", 1),
+        R("writes_in:CallSite:contract", IMPACT, "ContractPoint", ("contract",), "writes_in:CallSite", "site_in", "WRITES", "<-", "CallSite", "contract", 1),
+        R("writes_in:ConfigEntry:contract", IMPACT, "ContractPoint", ("contract",), "writes_in:ConfigEntry", "entry_in", "WRITES", "<-", "ConfigEntry", "end", 1),
+        # depends-on: a function's call sites read points; a point reached by a read lists its writers (the function holding the site, or the config entry)
+        R("reads_out", DEPENDS_ON, "CallSite", ("value",), "reads_out", "cp_out", "READS", "->", "ContractPoint", "value", 0),
+        R("writes_in:CallSite:dep", DEPENDS_ON, "ContractPoint", ("value",), "writes_in:CallSite", "site_in", "WRITES", "<-", "CallSite", "end", 1),
+        R("writes_in:ConfigEntry:dep", DEPENDS_ON, "ContractPoint", ("value",), "writes_in:ConfigEntry", "entry_in", "WRITES", "<-", "ConfigEntry", "end", 1),
+        R("owner:CallSite:dep", DEPENDS_ON, "CallSite", ("end",), "owner_of:CallSite", "owner_of", "HAS_CALL", "<-", "Symbol", "end", 0),
+    )
+
+
 #: the caller-only row table (published ``algorithm.version`` 1.1; the as-built candidate of ``flow.candidate_table``)
 ROWS: tuple[Row, ...] = _build_rows()
 
@@ -199,6 +230,10 @@ V_BOTH_ROWS: tuple[Row, ...] = (
 #: the V-both table (``algorithm.version`` 1.2 as an explicit ``table``; the default walk adds the mention bound and is 1.3): the table P1 ships, the default of :func:`walk` and :func:`definition`
 SHIPPED_ROWS: tuple[Row, ...] = ROWS + V_BOTH_ROWS
 
+#: the data rows (P3 A5), and the table the default walk reads: the V-both table plus the data rows, with the mention bound and the doubt rules (``algorithm.version`` 1.4)
+DATA_ROWS: tuple[Row, ...] = _build_data_rows()
+DEFAULT_ROWS: tuple[Row, ...] = SHIPPED_ROWS + DATA_ROWS
+
 
 #: the default of ``mention_bound`` (a sentinel, not a bound): the shipped table (``table=None``) takes ``config.MENTION_BOUND``, an explicit table takes none
 _SHIPPED_MENTION = object()
@@ -210,15 +245,18 @@ def _mention_bound(table: Sequence[Row] | None, mention_bound: Any) -> int | Non
     return mention_bound
 
 
-def definition(table: Sequence[Row] | None = None, *, bound: int | None = None, mention_bound: Any = _SHIPPED_MENTION) -> dict[str, Any]:
+def definition(table: Sequence[Row] | None = None, *, bound: int | None = None, mention_bound: Any = _SHIPPED_MENTION, doubt: bool | None = None) -> dict[str, Any]:
     """The walk definition record (``-answer-spec2.md`` §1.2): the table plus one identifier per part that is code, the depth bound (index D3) and, when the walk has one,
     the mention bound and class (``mentionBound``, ``mentionReasons``: ``config.MENTION_BOUND`` and the sorted ``config.MENTION_REASONS`` for the shipped table, none for an explicit one, so ``definition(ROWS)`` is ``1.1`` and
-    ``definition(SHIPPED_ROWS)`` is ``1.2``)."""
-    rows = SHIPPED_ROWS if table is None else tuple(table)
+    ``definition(SHIPPED_ROWS)`` is ``1.2``). The default table is :data:`DEFAULT_ROWS` and carries the doubt rules (``doubt``, :data:`DOUBT_RULE`; ``1.4``); ``definition(SHIPPED_ROWS,
+    mention_bound=config.MENTION_BOUND)`` is the P1 definition ``1.3``. ``doubt`` defaults to whether the table is the default one."""
+    rows = DEFAULT_ROWS if table is None else tuple(table)
     mb = _mention_bound(table, mention_bound)
-    return {**{"id": "bfs-v1", "rows": [r.record() for r in rows], "items": {c: sorted([*k, v] for k, v in _ITEM_RULES[c].items()) for c in COLUMNS},
+    with_doubt = table is None if doubt is None else doubt
+    return {**{"id": "bfs-v1", "rows": [r.record() for r in rows], "items": {c: sorted([*k, v] for k, v in (_item_rules(c) if with_doubt else _ITEM_RULES[c]).items()) for c in COLUMNS},
             "extraReads": {k: list(v) for k, v in sorted(EXTRA_READS.items())}, "costOrder": COST_ORDER, "flowFallback": FLOW_FALLBACK, "unexplored": UNEXPLORED_RULE,
-            "depthBound": config.DEFAULT_DEPTH_BOUND if bound is None else bound}, **({} if mb is None else {"mentionBound": mb, "mentionReasons": sorted(config.MENTION_REASONS)})}
+            "depthBound": config.DEFAULT_DEPTH_BOUND if bound is None else bound}, **({} if mb is None else {"mentionBound": mb, "mentionReasons": sorted(config.MENTION_REASONS)}),
+            **({"doubt": DOUBT_RULE} if with_doubt else {})}
 
 
 def fingerprint(record: Mapping[str, Any]) -> str:
@@ -226,11 +264,11 @@ def fingerprint(record: Mapping[str, Any]) -> str:
     return _ids.tuple_id(["walkDefinition", json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True)])
 
 
-#: ``recipe.algorithm.version`` -> the pinned fingerprint of the definition that version names. ``1.1`` is ``definition(ROWS)`` (caller-only), ``1.2`` is ``definition(SHIPPED_ROWS)`` (V-both, P1-23d), ``1.3`` is ``definition()`` (V-both plus the mention bound, ``docs/plans/connected-code-graph-p1-noise-fix.md``). P1-22 pinned ``1.1`` first; P1-23 re-pinned it (the
+#: ``recipe.algorithm.version`` -> the pinned fingerprint of the definition that version names. ``1.1`` is ``definition(ROWS)`` (caller-only), ``1.2`` is ``definition(SHIPPED_ROWS)`` (V-both, P1-23d), ``1.3`` is ``definition(SHIPPED_ROWS, mention_bound=config.MENTION_BOUND)`` (V-both plus the mention bound, ``docs/plans/connected-code-graph-p1-noise-fix.md``), ``1.4`` is ``definition()`` (the data rows and the doubt rules, P3 A5). P1-22 pinned ``1.1`` first; P1-23 re-pinned it (the
 #: flag gates, the ``function`` state and its labelled rows, ``flow:r``, ``Row.item``; the V-both-only item rules left the shipped record) because no answer carrying ``1.1`` has been emitted on ``main``: the
 #: builder (P1-39b, ``ccg.engine.answer_build``) is the first thing that emits it: from its first commit on ``main`` ``1.1`` is published and a change is ``1.2`` (``-answer-spec2.md`` §1.2).
 ALGORITHM_VERSIONS: dict[str, str] = {"1.1": "5cf047c14e43da44d0363707d3036080", "1.2": "39e7ab0280ea38fcba30754caa2595b0",
-                                    "1.3": "67939d6475b8f414b0489e17a053e0a5"}
+                                    "1.3": "67939d6475b8f414b0489e17a053e0a5", "1.4": "ac6c270c095dc745bc80c0b9c870d394"}
 
 
 def algorithm_version(record: Mapping[str, Any] | None = None) -> str:
@@ -539,11 +577,30 @@ def _bound_of_link(reader, row, ids, facts):
     return out
 
 
+def _has_writer(reader, row, ids, facts):
+    """``writer_sites``: the call sites of a function that write a point (P3 A5): ``(function, site, line, calleeName)``."""
+    n = row.read
+    return [Step(_s(n, r[0]), "CallSite", _s(n, r[1]), facts=_facts(line=_i(n, r[2], none=True), name=_s(n, r[3], none=True))) for r in _rows(reader, n, ids, 4)]
+
+
+def _entry_in(reader, row, ids, facts):
+    """``writes_in:ConfigEntry``: ``(point, entry, repo, unit, path, line, keyPath, status, reason)``; a config entry that sets an environment value (P3 A5)."""
+    n = row.read
+    out = []
+    for r in _rows(reader, n, ids, 9):
+        st, rs = _status(n, r[7], r[8])
+        out.append(Step(_s(n, r[0]), "ConfigEntry", _s(n, r[1]), st, rs,
+                        facts=_facts(repo=_s(n, r[2], none=True), unit=_s(n, r[3], none=True), path=_s(n, r[4], none=True), line=_i(n, r[5], none=True), keyPath=_s(n, r[6], none=True))))
+    return out
+
+
 ADAPTERS: dict[str, Adapter] = {
     "calls_in": _calls_in, "name_in": _name_in, "calls_out": _calls_out, "name_out": _name_out, "data_in": _data, "data_out": _data,
     "controlled_in": _controlled_in, "controlled_out": _controlled_out, "link_in": _link_in, "via_in": _via_in, "consumes_in": _consumes_in,
     "provides_in": _provides_in, "provides_out": _provides_out, "bound_in": _bound_in, "owner_of": _owner_of, "has_out": _has_out, "via_out": _via_out,
     "to_out": _to_out, "to_unit_out": _to_unit_out, "bound_of_link": _bound_of_link,
+    # P3 A5: the data rows read a site as ``calls_in`` does (its columns are the same), a point as ``provides_out`` does
+    "site_in": _calls_in, "cp_out": _provides_out, "has_writer": _has_writer, "entry_in": _entry_in,
 }
 
 
@@ -608,6 +665,7 @@ class Entry:
     edge: Edge | None
     key: Key
     cuts: frozenset = frozenset()
+    doubt: bool = False    # a root seeded for "every point" (P3 A5): its first hop is ``possible``/``runtime-built`` whatever the stored edge says
 
     @property
     def pred_key(self) -> Key | None:
@@ -623,7 +681,7 @@ def _chain(entry: Entry) -> list[dict]:
     steps: list[dict] = []
     cur: Entry | None = entry
     while cur is not None:
-        steps.append({"node": (cur.key[0], cur.key[1]), "state": (cur.key[2], cur.key[3]), "edge": cur.edge.as_dict() if cur.edge else None})
+        steps.append({"node": (cur.key[0], cur.key[1]), "state": (cur.key[2], S.unmark(cur.key[3])), "edge": cur.edge.as_dict() if cur.edge else None})
         cur = cur.pred
     steps.reverse()
     return steps
@@ -666,6 +724,18 @@ _ITEM_RULES: dict[str, dict[tuple[str, str, str, str], str]] = {
 }
 
 
+#: the item rules the data rows add (P3 A5): a writer config entry is an item (impact from an environment name; depends-on from its reader), and the function holding the writing call site
+#: a reader reached (depends-on)
+_DATA_ITEM_RULES: dict[str, dict[tuple[str, str, str, str], str]] = {
+    IMPACT: {("ConfigEntry", "WRITES", "<-", "*"): "config"},
+    DEPENDS_ON: {("Symbol", "HAS_CALL", "<-", "*"): "symbol", ("ConfigEntry", "WRITES", "<-", "*"): "config"},
+}
+
+
+def _item_rules(column: str) -> dict[tuple[str, str, str, str], str]:
+    return {**_ITEM_RULES[column], **_DATA_ITEM_RULES[column]}
+
+
 @dataclass
 class Walk:
     """The result. ``arrivals`` holds, per state, every arrival no other arrival dominates (``-answer-spec2.md`` §4.1); ``best`` the lexicographic minimum of them,
@@ -683,6 +753,7 @@ class Walk:
     facts: dict[Node, dict[str, Any]]
     units: dict[str, flow.UnitInfo]   # the flag and language of every unit the walk's gates read
     mention_bound: int | None = None  # the bound the walk applied to a mention hop, none when it applied none
+    doubt: bool = False               # whether the walk applied the doubt rules (P3 A5), true for the default table
 
     @property
     def unexplored(self) -> int:
@@ -691,7 +762,7 @@ class Walk:
 
     def version(self) -> str:
         """The ``algorithm.version`` of the definition this walk ran, or :class:`WalkError` when no version maps to it."""
-        return algorithm_version(definition(self.table, bound=self.bound, mention_bound=self.mention_bound))
+        return algorithm_version(definition(self.table, bound=self.bound, mention_bound=self.mention_bound, doubt=self.doubt))
 
     def flow_langs(self, reader: Reader, facts: Mapping[Node, Mapping[str, Any]]) -> frozenset[str]:
         """The ``Unit.language`` values of the flag-false units hosting a visited code node, the anchor included (``-answer-spec2.md`` §5.1).
@@ -720,7 +791,7 @@ class Walk:
     def items(self) -> list[Item]:
         """One item per reached thing of the column: listed when some chain within the bound reaches it, on the best such chain; the anchor is never an item, however a
         cycle re-enters it."""
-        rules = _ITEM_RULES[self.column]
+        rules = _item_rules(self.column)
         picked: dict[tuple[str, str], tuple[tuple, Entry, str]] = {}
         for k in sorted(self.arrivals):
             if k[:2] == self.anchor[:2]:
@@ -854,7 +925,7 @@ def _unit_id(facts: Mapping[Node, dict[str, Any]], label: str, ident: str) -> st
 
 
 def _expand(reader: Reader, by_group: Mapping[tuple[str, str], Sequence[Row]], entries: Sequence[Entry], facts: dict[Node, dict[str, Any]],
-            units: flow.Units | None = None) -> list[_Move]:
+            units: flow.Units | None = None, doubt: bool = False) -> list[_Move]:
     """Every (arrival, row, step) the rows allow from ``entries``, before the bound: the row semantics, shared with the oracle of ``tests/slice``.
 
     A row with a ``gate`` is asked only of the sources whose unit's flag opens it, and followed only to the steps whose arriving unit's does (``ccg.engine.flow``); a
@@ -870,9 +941,9 @@ def _expand(reader: Reader, by_group: Mapping[tuple[str, str], Sequence[Row]], e
         for row in by_group.get((label, kind), ()):
             use = list(group)
             if row.where == "arg-path":
-                use = [e for e in use if S.is_arg_path(e.key[3])]
+                use = [e for e in use if S.is_arg_path(S.unmark(e.key[3]))]
             if row.where == "callee-state":
-                use = [e for e in use if e.key[3] == "callee"]
+                use = [e for e in use if S.unmark(e.key[3]) == "callee"]
             if not use:
                 continue
             needs_src = row.gate in flow.SRC_GATES or row.labelled
@@ -908,20 +979,97 @@ def _expand(reader: Reader, by_group: Mapping[tuple[str, str], Sequence[Row]], e
                 if row.labelled:
                     status, reason = flow.labelled_edge(step.status, step.reason, flow.labelled_lang(src_info, dst_info))
                 edge = Edge(row.edge, row.dir, status, reason, row.item)
+                arrives_unresolved = doubt and step.label == "ContractPoint" and step.facts.get("name") in UNRESOLVED_NAMES
                 for e in src[step.src]:
-                    if row.where == "match-path" and not S.data_edge_matches((e.key[2], e.key[3]), step.from_path or ""):
+                    path = S.unmark(e.key[3])
+                    marked = S.is_marked(e.key[3])
+                    if row.where == "match-path" and not S.data_edge_matches((e.key[2], path), step.from_path or ""):
                         continue
-                    if row.where == "site-match" and step.id != e.key[3]:
+                    if row.where == "site-match" and step.id != path:
                         continue
-                    to_state = _to_state(row, step, e.key, dst_info)
-                    if to_state is not None:
-                        out.append(_Move(e, row, step, to_state, edge, status == "possible", own_possible))
+                    if arrives_unresolved and marked:
+                        continue       # one unreadable query per chain: a chain that has passed through the unresolved point is not followed into it again
+                    to_state = _to_state(row, step, (*e.key[:3], path), dst_info)
+                    if to_state is None:
+                        continue
+                    if doubt and (marked or arrives_unresolved):
+                        to_state = (to_state[0], S.mark(to_state[1]))
+                    mv_edge, mv_possible, mv_own = edge, status == "possible", own_possible
+                    if e.doubt and not mv_possible:        # a root seeded for "every point": the first hop is a guess, said as one
+                        mv_edge, mv_possible, mv_own = Edge(row.edge, row.dir, "possible", "runtime-built", row.item), True, True
+                    out.append(_Move(e, row, step, to_state, mv_edge, mv_possible, mv_own))
     return out
 
 
+class _Doubt:
+    """The unresolved roots of one walk (P3 A5, :data:`DOUBT_RULE`): where a data point reached by a write (impact) or a read (depends-on) also roots the unresolved point of its kind,
+    and where the unresolved point so reached roots every other point of the kind. A root is an entry with no predecessor, so an item's chain starts at it (the answer lets a
+    ``runtime-built-access`` member start at a data point, ``ccg.answer`` V4). Each read is made once per walk, through ``reader.read``."""
+
+    def __init__(self, reader: Reader, facts: dict[Node, dict[str, Any]], column: str):
+        self.reader, self.facts = reader, facts
+        self.arrival = ("WRITES", "->") if column == IMPACT else ("READS", "->")
+        self._unresolved: dict[str, tuple[str, str] | None] = {}
+        self._all: dict[str, list[tuple[str, str]]] = {}
+
+    def unresolved(self, kind: str) -> tuple[str, str] | None:
+        """``(cpId, keyNorm)`` of the unresolved point of ``kind``, ``None`` when the graph holds none."""
+        if kind not in self._unresolved:
+            name = UNRESOLVED[kind]
+            rows = [r for r in self.reader.read("cp_by_key", {"key": name}) if len(r) == 3 and r[1] == kind and r[2] == name and isinstance(r[0], str)]
+            self._unresolved[kind] = (rows[0][0], name) if rows else None
+        return self._unresolved[kind]
+
+    def points(self, kind: str) -> list[tuple[str, str]]:
+        """Every point of ``kind`` but its unresolved one: ``(cpId, keyNorm)``, in order."""
+        if kind not in self._all:
+            skip = UNRESOLVED[kind]
+            self._all[kind] = [(r[0], r[1]) for r in self.reader.read("cp_keys", {"kind": kind}) if len(r) == 2 and isinstance(r[0], str) and r[1] != skip]
+        return self._all[kind]
+
+    def _root(self, cp: tuple[str, str], kind: str, state: State, cost: Cost, doubt: bool) -> Entry:
+        _merge(self.facts, ("ContractPoint", cp[0]), {"kind": kind, "name": cp[1]})
+        return Entry(cost, None, None, ("ContractPoint", cp[0], state[0], S.mark(state[1])), doubt=doubt)
+
+    def anchor_roots(self, anchor: Node, state: State, anchor_cp: tuple[str, str] | None) -> list[Entry]:
+        """The impact of a data point lists every site on its kind's unresolved point (readers and writers): the root in the anchor's own state."""
+        if anchor_cp is None or anchor[0] != "ContractPoint" or anchor_cp[0] not in UNRESOLVED or anchor_cp[1] == UNRESOLVED[anchor_cp[0]]:
+            return []
+        u = self.unresolved(anchor_cp[0])
+        return [] if u is None or self.arrival[0] != "WRITES" else [self._root(u, anchor_cp[0], state, (0, 0, 0, 0), False)]
+
+    def seeds(self, e: Entry) -> list[Entry]:
+        """The roots an arrival adds: none unless ``e`` is a data point reached by this column's shared-state hop in ``value`` state."""
+        if e.edge is None or (e.edge.type, e.edge.dir) != self.arrival or e.key[0] != "ContractPoint" or e.key[2] != "value":
+            return []
+        f = self.facts.get(("ContractPoint", e.key[1]), {})
+        kind, name = f.get("kind"), f.get("name")
+        if kind not in UNRESOLVED:
+            return []
+        cost: Cost = (0, e.cost[1], e.cost[2], 0)
+        if name == UNRESOLVED[kind]:
+            return [self._root(p, kind, S.VALUE, cost, True) for p in self.points(kind)]
+        u = self.unresolved(kind)
+        return [] if u is None or S.is_marked(e.key[3]) else [self._root(u, kind, S.VALUE, cost, False)]
+
+
+def _keep(kept: dict[Key, list[Entry]], new: Entry) -> bool:
+    """Add ``new`` to the arrivals of its state unless one dominates it; drops the arrivals it dominates. ``True`` when it was kept."""
+    mine = kept.setdefault(new.key, [])
+    if any(_dominates(a, new) for a in mine):
+        return False
+    mine[:] = [a for a in mine if not _dominates(new, a)]
+    mine.append(new)
+    return True
+
+
 def walk(reader: Reader, anchor: Node, state: State | None = None, *, column: str = IMPACT, bound: int | None = None, table: Sequence[Row] | None = None,
-         level_guard: int | None = None, mention_bound: Any = _SHIPPED_MENTION) -> Walk:
-    """Level-synchronous BFS from ``anchor`` in ``state`` over ``table`` (the shipped :data:`SHIPPED_ROWS` by default).
+         level_guard: int | None = None, mention_bound: Any = _SHIPPED_MENTION, anchor_cp: tuple[str, str] | None = None) -> Walk:
+    """Level-synchronous BFS from ``anchor`` in ``state`` over ``table`` (the default :data:`DEFAULT_ROWS` by default).
+
+    **The doubt rules** (the default table only; :data:`DOUBT_RULE`): a data point reached by a write (impact) or a read (depends-on) also roots the unresolved point of its kind, the unresolved
+    point so reached roots every other point of the kind, and a chain through the unresolved point never passes through it again (the mark, ``ccg.engine.state.MARK``, is part of the
+    state). ``anchor_cp`` is ``(kind, keyNorm)`` of a contract-point anchor, which the walk cannot read from its id: a data point anchored in impact roots the unresolved point of its kind.
 
     ``bound`` defaults to ``config.DEFAULT_DEPTH_BOUND`` and ``level_guard`` to ``config.LEVEL_GUARD``; a walk that needs more levels raises :class:`WalkError`
     rather than looping or truncating. A variant ``table`` is walked as given; only the shipped one has a version (:meth:`Walk.version`).
@@ -942,8 +1090,9 @@ def walk(reader: Reader, anchor: Node, state: State | None = None, *, column: st
     state = _default_state(anchor[0]) if state is None and isinstance(anchor, tuple) and anchor else state
     _check_request(anchor, state, column, bound, level_guard)
     mention_bound = _mention_bound(table, mention_bound)
-    rows_table = SHIPPED_ROWS if table is None else tuple(table)
+    rows_table = DEFAULT_ROWS if table is None else tuple(table)
     by_group = _group_rows(rows_table, column)
+    doubt = table is None
 
     start: Key = (anchor[0], anchor[1], state[0], state[1])
     root = Entry((0, 0, 0, 0), None, None, start)
@@ -951,6 +1100,10 @@ def walk(reader: Reader, anchor: Node, state: State | None = None, *, column: st
     facts: dict[Node, dict[str, Any]] = {}
     units = flow.Units(reader)
     frontier: list[Entry] = [root]
+    seeder = _Doubt(reader, facts, column) if doubt else None
+    for seed in seeder.anchor_roots(anchor, state, anchor_cp) if seeder else ():
+        if _keep(kept, seed):
+            frontier.append(seed)
     sizes: list[int] = []
     level = 0
     while frontier:
@@ -960,7 +1113,7 @@ def walk(reader: Reader, anchor: Node, state: State | None = None, *, column: st
         sizes.append(len(frontier))
         cuts: dict[int, set[tuple[str, str, str]]] = {}
         cands: dict[Key, list[tuple]] = {}
-        for mv in _expand(reader, by_group, frontier, facts, units):
+        for mv in _expand(reader, by_group, frontier, facts, units, doubt):
             base = mv.frm.cost
             limit = bound if mention_bound is None or mv.edge.reason not in config.MENTION_REASONS else min(bound, mention_bound)
             if base[1] + mv.row.inc > limit:
@@ -976,15 +1129,16 @@ def walk(reader: Reader, anchor: Node, state: State | None = None, *, column: st
         for key in sorted(cands):
             for cost, _, _, frm, edge in sorted(cands[key], key=lambda c: c[:3]):
                 new = Entry(cost, frm, edge, key)
-                mine = kept.setdefault(key, [])
-                if any(_dominates(a, new) for a in mine):
-                    continue
-                mine[:] = [a for a in mine if not _dominates(new, a)]
-                mine.append(new)
-                nxt.append(new)
+                if _keep(kept, new):
+                    nxt.append(new)
+        if seeder is not None:
+            for e in [x for x in nxt if any(y is x for y in kept[x.key])]:
+                for seed in seeder.seeds(e):
+                    if _keep(kept, seed):
+                        nxt.append(seed)
         frontier = [e for e in nxt if any(x is e for x in kept[e.key])]
     visited = set(kept)
     _owner_join(reader, facts, visited)
     best = {k: min(lst, key=lambda e: (e.cost, _stable(e.pred_key), e.edge.sort_key() if e.edge else ())) for k, lst in kept.items()}
     cut = frozenset().union(*(e.cuts for lst in kept.values() for e in lst))
-    return Walk(start, column, bound, rows_table, level, sizes, visited, kept, best, cut, facts, units.info, mention_bound)
+    return Walk(start, column, bound, rows_table, level, sizes, visited, kept, best, cut, facts, units.info, mention_bound, doubt)

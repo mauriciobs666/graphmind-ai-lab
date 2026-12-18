@@ -36,7 +36,7 @@ from ccg.front.resolve import RESOLVER_VERSION, NotBuiltAsk, Outcome, refuse_unb
 
 __all__ = ["Answered", "Front", "ModelError", "NotBuiltAsk", "RESOLVER_VERSION", "asking_document"]
 
-ANSWER_SCHEMA_VERSION = "1.2"
+ANSWER_SCHEMA_VERSION = "1.3"
 
 
 def asking_document(reader, outcome: Outcome) -> dict[str, Any]:

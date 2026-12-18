@@ -80,7 +80,7 @@ def _asking_shape(doc):
     assert doc["items"] == [] and doc["groups"] == [] and doc["staleness"] == {"units": []} and doc["depthBound"] == {"unexplored": 0}
     assert doc["recipe"] == {"algorithm": {"id": "bfs-v1", "version": bfs.algorithm_version()}, "queries": [],
                              "guards": {"visitedSeedsAnchor": True, "levelGuard": config.LEVEL_GUARD}}
-    assert doc["stamp"]["snapshotId"] == SNAP and doc["answerSchemaVersion"] == "1.2" and "provenance" not in doc["interpretation"]
+    assert doc["stamp"]["snapshotId"] == SNAP and doc["answerSchemaVersion"] == "1.3" and "provenance" not in doc["interpretation"]
     assert answer.is_canonical(answer.dumps(doc))
 
 

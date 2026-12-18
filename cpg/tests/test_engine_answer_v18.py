@@ -102,18 +102,18 @@ def population():
 
 
 def test_every_shipped_table_document_over_every_world_anchor_column_and_flag_builds_and_validates_v17_to_v20(population):
-    """The shipped table is V-both (``table=None``): every document is ``"1.2"`` at algorithm ``1.2`` and validates under V20 and V18's ``"1.2"`` rules; the caller-only table, passed
-    explicitly, builds and validates as well (a ``"1.2"`` document with the ``1.1`` record's version), so nothing but V-flow and V-union is ever refused."""
+    """The shipped table is V-both (``table=None``): every document is ``"1.3"`` at algorithm ``1.4`` and validates under V20 and V18's ``"1.2"`` rules; the caller-only table, passed
+    explicitly, builds and validates as well (a ``"1.3"`` document with the ``1.1`` record's version), so nothing but V-flow and V-union is ever refused."""
     docs, refused = population
     shipped = [d for d in docs if d[2] == SHIPPED]
     assert len(shipped) > 300 and len([d for d in docs if d[2] == "as-built"]) == len(shipped)
     assert [r for r in refused if r[2] in (SHIPPED, "as-built")] == []
     for *_, doc in shipped:
         answer.validate(doc)
-        assert doc == answer.canonicalize(doc) and doc["answerSchemaVersion"] == "1.2"
+        assert doc == answer.canonicalize(doc) and doc["answerSchemaVersion"] == "1.3"
     for *_, doc in [d for d in docs if d[2] == "as-built"]:
         answer.validate(doc)
-        assert doc["answerSchemaVersion"] == "1.2"
+        assert doc["answerSchemaVersion"] == "1.3"
 
 
 def test_a_candidate_table_refuses_exactly_where_v18_does_not_define_its_added_hops_and_nowhere_else(population):
@@ -169,7 +169,7 @@ def test_a_candidate_table_lists_at_least_what_the_caller_only_one_does_and_the_
 
 def test_a_document_carries_the_version_its_walk_definition_maps_to_and_candidate_version_only_when_none_does(population):
     docs, _ = population
-    want = {SHIPPED: "1.3", "as-built": "1.1", "V-flow": AB.CANDIDATE_VERSION, "V-union": AB.CANDIDATE_VERSION}
+    want = {SHIPPED: "1.4", "as-built": "1.1", "V-flow": AB.CANDIDATE_VERSION, "V-union": AB.CANDIDATE_VERSION}
     assert {d[2] for d in docs} == set(want)
     for name, flag, table, question, a, doc in docs:
         assert doc["recipe"]["algorithm"]["version"] == want[table]

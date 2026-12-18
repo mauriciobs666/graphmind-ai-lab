@@ -53,6 +53,11 @@ FLOW_NOTICE_TEXT = (
     "it followed call, link and wiring edges. "
     "An item's absence here is not evidence that no such effect exists."
 )
+#: The unreadable-query notice (P3 A5, ``-p3.md`` §3.1): an answer that lists a ``runtime-built-access`` group says what its members are and that the walk stops at a second unreadable query.
+UNREADABLE_NOTICE_TEXT = (
+    "Some queries could not be read, so which data they touch is not known; they are listed as possible. "
+    "A chain that passes through two unreadable queries is not followed."
+)
 #: Words the notice never uses (spec2 §5.1), matched case-insensitively as whole words; ``incomplete`` and ``unsafe`` pass.
 FLOW_NOTICE_BANNED = re.compile(
     r"\b(?:safe|complete|exhaustive|full|guarantee|guaranteed|no impact|all impacts|none|nothing)\b", re.IGNORECASE)
@@ -205,7 +210,7 @@ def flow_notice_lines(doc: dict) -> list[str]:
     the plain-language summary (P1-26) is followed by exactly these lines, never by a model's restatement.
     """
     # ``replace``, not ``format``: a name is substituted as plain text and never read as a format field.
-    return [FLOW_NOTICE_TEXT.replace("{langs}", _lang_list(n["langs"])) for n in doc.get("notices", [])]
+    return [FLOW_NOTICE_TEXT.replace("{langs}", _lang_list(n["langs"])) if n["code"] == "flow-not-enumerated" else UNREADABLE_NOTICE_TEXT for n in doc.get("notices", [])]
 
 
 def _lang_list(langs: list[str]) -> str:
