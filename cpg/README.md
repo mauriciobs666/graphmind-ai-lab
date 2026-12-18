@@ -166,7 +166,7 @@ CCG_SYSTEM=graphmind-ai-lab .venv/bin/python -m clients.cli.main refresh --trigg
 - **Refresh triggers** (`docs/plans/connected-code-graph-p3.md` §3.2, AC-9a; `ccg/refresh.py` `TRIGGERS`, `check_stale`, `refresh(..., trigger=)`; `ccg/staleness.py` `TRIGGERS`): four, `schedule` (a clock), `ci` (a pipeline event), `staleness`
   (a commit threshold) and `demand` (a person, agent or `teco`; the default). The trigger is recorded in the report (`trigger <name>` line, `"trigger"` and `"refreshed": true` in the CLI JSON). `--if-stale N` first reads the
   work directory's stored bundles and each clone's `HEAD` (no store, no credential, no fetch): it refreshes when any repository's most-behind unit is N or more commits behind or a unit has no stored build, else prints
-  `{"refreshed": false, "threshold", "behind": {repoId: n}, ...}` and exits 0; `--if-stale` alone is the `staleness` trigger, with `--trigger` the named one. The `infra/` cron line and CI step (a later `devops` unit) are
+  `{"refreshed": false, "threshold", "behind": {repoId: n}, ...}` and exits 0; `--if-stale` alone is the `staleness` trigger, with `--trigger` the named one. The cron wrapper `infra/ccg-refresh-cron.sh` and CI script `infra/ccg-refresh-ci.sh` (locked, store-guarded, `infra/README.md` "Refresh triggers") are
   one command each: `refresh --trigger schedule --if-stale N`, `refresh --trigger ci`. The MCP `refresh` tool has no trigger argument yet (it is `demand`). Tests: `tests/test_refresh_triggers.py`.
 - The same operations are the MCP tools `ask`, `resolve`, `refresh`, `raw_query` and `preview` of the `ccg` server in the
   repo-root `.mcp.json` (`CCG_SYSTEM`, `CCG_FALKORDB_HOST`, `CCG_FALKORDB_PORT`; Claude-Code-only wiring).

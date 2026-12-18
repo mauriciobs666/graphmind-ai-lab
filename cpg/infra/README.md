@@ -150,6 +150,37 @@ It also covers positive controls, the case where `down` must count the keys of t
 removes, the `status` drift checks (including the P1 steady state), `reset-p0`'s check after the
 flush, `up`'s module config, and every `--throwaway` refusal, port pick and race described above.
 
+## Refresh triggers (cron and CI)
+
+Two entry points run the CLI's `refresh` (P3 B5, `docs/plans/connected-code-graph-p3.md` §3.2); both
+source `ccg-refresh-common.sh`, which refuses port 6379 and any store but `127.0.0.1:6390`
+(`$CCG_FALKORDB_HOST`/`PORT` unset or equal to it; exit 64), takes the lock `flock -n` on
+`$CCG_REFRESH_LOCK` (default `~/.local/state/ccg/refresh.lock`; held means exit 75, skipped, nothing run)
+and passes no secret (the CLI reads its credential from the key files). Exit codes are the CLI's own.
+
+- `ccg-refresh-cron.sh [--threshold N]` runs `refresh --trigger schedule --if-stale N` (N from
+  `$CCG_REFRESH_THRESHOLD`, default 10) and appends timestamped start/end lines and the output to
+  `$CCG_REFRESH_LOG` (default `~/.local/state/ccg/refresh-schedule.log`). Below the threshold it is a
+  no-op that touches no store. A crontab line, **documented, not installed**:
+
+  ```cron
+  17 * * * *  CCG_SYSTEM=graphmind-ai-lab /home/<user>/prg/graphmind-ai-lab/cpg/infra/ccg-refresh-cron.sh
+  ```
+
+  cron mails a non-zero exit; a skipped overlap (75) is also non-zero by design, so it is visible.
+- `ccg-refresh-ci.sh` runs `refresh --trigger ci`, output to the job log. No CI service is configured
+  in this repo; a workflow step, documented only (the runner needs the clones, the venv and a reachable
+  `ccg-falkordb`):
+
+  ```yaml
+  - name: Refresh the connected code graph
+    env: { CCG_SYSTEM: graphmind-ai-lab }
+    run: cpg/infra/ccg-refresh-ci.sh
+  ```
+
+Test: `cpg/infra/tests/test-ccg-refresh.sh` (a stub in place of the CLI via `$CCG_REFRESH_CMD`; the
+lock-held, failure-exit, threshold and store-refusal cases; no store, Docker or cron).
+
 ## Connecting
 
 ```bash
