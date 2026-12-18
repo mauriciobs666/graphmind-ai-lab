@@ -618,10 +618,10 @@ def test_the_default_walk_and_definition_are_the_v_both_table_with_the_mention_b
     """P1-39d flips the default to V-both (P1-23d added the table and the pin); the mention bound makes the default ``1.3``, the explicit V-both table stays ``1.2``."""
     assert bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1) != bfs.definition() and bfs.definition(bfs.SHIPPED_ROWS) != bfs.definition(bfs.ROWS)
     assert bfs.definition()["mentionBound"] == 1
-    assert bfs.algorithm_version() == "1.4" and bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1)) == "1.3" and bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS)) == "1.2"
+    assert bfs.algorithm_version() == "1.5" and bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1)) == "1.3" and bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS)) == "1.2"
     assert bfs.algorithm_version(bfs.definition(bfs.ROWS)) == "1.1"
     g = callee_reach_graph()
-    assert run(g, ("Param", "pF")).table == bfs.DEFAULT_ROWS and run(g, ("Param", "pF")).version() == "1.4"
+    assert run(g, ("Param", "pF")).table == bfs.DEFAULT_ROWS and run(g, ("Param", "pF")).version() == "1.5"
     assert run(g, ("Param", "pF"), table=bfs.ROWS).version() == "1.1"
 
 

@@ -88,7 +88,7 @@ def listed(doc, ids_):
 def test_a_label_answer_lists_its_readers_and_writers_and_the_unreadable_sites_in_one_group_with_the_notice():
     doc, ids_ = build(cp_anchor, "cpA")
     answer.validate(doc)
-    assert doc["answerSchemaVersion"] == "1.3" and doc["recipe"]["algorithm"] == {"id": "bfs-v1", "version": "1.4"}
+    assert doc["answerSchemaVersion"] == "1.3" and doc["recipe"]["algorithm"] == {"id": "bfs-v1", "version": "1.5"}
     assert listed(doc, ids_) == ({"WA", "RA"}, {"runtime-built-access": {"U", "RC"}})
     (group,) = doc["groups"]
     assert (group["reason"], group["key"], group["count"]) == ("runtime-built", ids_["cpA"], 2)

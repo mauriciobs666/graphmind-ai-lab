@@ -347,11 +347,11 @@ def test_the_reader_of_a_name_reaches_its_entry_and_the_unresolved_reader_reache
 
 
 # ---------------------------------------------------------------------------------------------
-# The definition: algorithm 1.4.
+# The definition: algorithm 1.5.
 # ---------------------------------------------------------------------------------------------
 
-def test_the_shipped_walk_is_algorithm_1_4_and_1_3_is_still_the_p1_definition():
-    assert bfs.algorithm_version() == "1.4"
+def test_the_shipped_walk_is_algorithm_1_5_and_1_3_is_still_the_p1_definition():
+    assert bfs.algorithm_version() == "1.5"
     assert bfs.fingerprint(bfs.definition()) == "6565aad1cef8a314a5407e604509fb5f"
     assert bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=config.MENTION_BOUND)) == "1.3"
 

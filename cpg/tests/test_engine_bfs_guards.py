@@ -26,7 +26,9 @@ PINNED_1_2 = "39e7ab0280ea38fcba30754caa2595b0"
 #: ``bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1))``: the V-both table with ``depthBound`` 2 and ``mentionBound`` 1 and ``mentionReasons`` (the mention bound, ``docs/plans/connected-code-graph-p1-noise-fix.md`` §4), pinned as a literal
 PINNED_1_3 = "67939d6475b8f414b0489e17a053e0a5"
 #: the data rows and the doubt rules (P3 A5, ``docs/plans/connected-code-graph-p3.md`` §3.1)
-PINNED_1_4 = "6565aad1cef8a314a5407e604509fb5f"
+PINNED_1_4 = "ac6c270c095dc745bc80c0b9c870d394"
+#: 1.4 plus the ``flow-dependent`` demotion (P3 A8 stage 2a, ``bfs._expand``); 1.4 stays pinned: P3 runs 1 and 2 are on record under it
+PINNED_1_5 = "6565aad1cef8a314a5407e604509fb5f"
 
 
 # --------------------------------------------------------------------------- the level guard (a cycle that escapes the visited set raises, never loops)
@@ -329,11 +331,11 @@ def test_the_fingerprint_is_tuple_id_over_the_canonical_json_of_the_record():
 
 
 def test_the_shipped_definition_maps_to_one_version_pinned_as_a_literal():
-    assert bfs.ALGORITHM_VERSIONS == {"1.1": PINNED_1_1, "1.2": PINNED_1_2, "1.3": PINNED_1_3, "1.4": PINNED_1_4}
-    assert bfs.fingerprint(bfs.definition()) == PINNED_1_4 != PINNED_1_3 != PINNED_1_2 == bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS))   # the default walk adds the data rows and the doubt rules
+    assert bfs.ALGORITHM_VERSIONS == {"1.1": PINNED_1_1, "1.2": PINNED_1_2, "1.3": PINNED_1_3, "1.4": PINNED_1_4, "1.5": PINNED_1_5}
+    assert bfs.fingerprint(bfs.definition()) == PINNED_1_5 != PINNED_1_4 != PINNED_1_3 != PINNED_1_2 == bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS))   # the default walk adds the data rows and the doubt rules
     assert bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1)) == PINNED_1_3                                   # the P1 definition keeps its published version
     assert bfs.fingerprint(bfs.definition(bfs.ROWS)) == PINNED_1_1 != PINNED_1_2                                     # the caller-only table keeps its published version
-    assert bfs.algorithm_version() == "1.4" and run(caller_chain(1), ("Symbol", "S0")).version() == "1.4"
+    assert bfs.algorithm_version() == "1.5" and run(caller_chain(1), ("Symbol", "S0")).version() == "1.5"
     assert run(caller_chain(1), ("Symbol", "S0")).table == bfs.DEFAULT_ROWS
     assert bfs.algorithm_version(bfs.definition(bfs.ROWS)) == "1.1" and run(caller_chain(1), ("Symbol", "S0"), table=bfs.ROWS).version() == "1.1"
 
@@ -368,7 +370,7 @@ def test_the_level_guard_and_the_chunk_sizes_are_not_part_of_the_definition(monk
     monkeypatch.setattr(config, "LEVEL_GUARD", 10)
     monkeypatch.setattr(config, "CHUNK", 7)
     monkeypatch.setattr(config, "RESULTSET_SIZE", 77)
-    assert bfs.algorithm_version() == "1.4"
+    assert bfs.algorithm_version() == "1.5"
 
 
 def test_a_walk_with_an_explicit_bound_other_than_the_default_names_no_version():
@@ -523,8 +525,8 @@ def test_the_definition_names_the_mention_bound_only_for_the_shipped_default():
     assert bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1)) == "1.3"
 
 
-def test_the_shipped_walk_is_algorithm_1_4_and_an_explicit_table_keeps_its_published_version():
-    assert bfs.algorithm_version() == "1.4" and run(caller_chain(1), ("Symbol", "S0")).version() == "1.4"
+def test_the_shipped_walk_is_algorithm_1_5_and_an_explicit_table_keeps_its_published_version():
+    assert bfs.algorithm_version() == "1.5" and run(caller_chain(1), ("Symbol", "S0")).version() == "1.5"
     assert run(caller_chain(1), ("Symbol", "S0"), table=bfs.ROWS).version() == "1.1"
     assert run(caller_chain(1), ("Symbol", "S0"), table=bfs.SHIPPED_ROWS).version() == "1.2"
     assert run(caller_chain(1), ("Symbol", "S0"), table=bfs.SHIPPED_ROWS, mention_bound=1).version() == "1.3"

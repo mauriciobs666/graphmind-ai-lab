@@ -99,7 +99,7 @@ def test_a_direct_caller_builds_a_valid_resolved_1_3_answer_whose_chain_is_the_w
 def test_the_recipe_names_the_shipped_definition_the_guards_and_every_query_the_build_ran():
     g, ids_ = caller_world()
     doc, reader = built(g, ids_, sym_anchor, "A")
-    assert doc["recipe"]["algorithm"] == {"id": "bfs-v1", "version": "1.4"}                  # the shipped table: V-both, the mention bound, the data rows and the doubt rules
+    assert doc["recipe"]["algorithm"] == {"id": "bfs-v1", "version": "1.5"}                  # the shipped table: V-both, the mention bound, the data rows and the doubt rules
     assert doc["recipe"]["guards"] == {"visitedSeedsAnchor": True, "levelGuard": config.LEVEL_GUARD}
     assert doc["recipe"]["queries"] == sorted(reader.recipe_queries(), key=lambda q: q["name"])
     names = {q["name"] for q in doc["recipe"]["queries"]}
@@ -1126,7 +1126,7 @@ def test_the_builder_emits_schema_1_3_and_algorithm_1_4_for_the_default_table_an
     for question in ("impact", "depends-on"):
         g, ids_ = caller_world(flow=False)
         doc, _ = built(g, ids_, sym_anchor, "A", question=question)
-        assert doc["answerSchemaVersion"] == "1.3" and doc["recipe"]["algorithm"] == {"id": "bfs-v1", "version": "1.4"}
+        assert doc["answerSchemaVersion"] == "1.3" and doc["recipe"]["algorithm"] == {"id": "bfs-v1", "version": "1.5"}
         answer.validate(doc)
 
 
@@ -1295,7 +1295,7 @@ def test_a_mention_cut_is_a_valid_1_3_answer_whose_unexplored_count_the_render_s
     g, ids_ = _callee_world(("possible", "prompt-mention"))
     doc, _ = built(g, ids_, sym_anchor, "A")
     answer.validate(doc)
-    assert doc["recipe"]["algorithm"] == {"id": "bfs-v1", "version": "1.4"}
+    assert doc["recipe"]["algorithm"] == {"id": "bfs-v1", "version": "1.5"}
     assert {subject_id(i) for i in doc["items"]} == {ids_["C"]}                  # ``B`` is not listed: the mention hop was cut
     assert doc["depthBound"]["bound"] == 2 and doc["depthBound"]["unexplored"] == 1
     assert "Reach stopped at distance 2 with 1 unexplored edges." in render_text(doc)

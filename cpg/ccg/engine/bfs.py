@@ -236,7 +236,7 @@ V_BOTH_ROWS: tuple[Row, ...] = (
 #: the V-both table (``algorithm.version`` 1.2 as an explicit ``table``; the default walk adds the mention bound and is 1.3): the table P1 ships, the default of :func:`walk` and :func:`definition`
 SHIPPED_ROWS: tuple[Row, ...] = ROWS + V_BOTH_ROWS
 
-#: the data rows (P3 A5), and the table the default walk reads: the V-both table plus the data rows, with the mention bound and the doubt rules (``algorithm.version`` 1.4)
+#: the data rows (P3 A5), and the table the default walk reads: the V-both table plus the data rows, with the mention bound and the doubt rules and the ``flow-dependent`` demotion (``algorithm.version`` 1.5)
 DATA_ROWS: tuple[Row, ...] = _build_data_rows()
 DEFAULT_ROWS: tuple[Row, ...] = SHIPPED_ROWS + DATA_ROWS
 
@@ -254,7 +254,7 @@ def _mention_bound(table: Sequence[Row] | None, mention_bound: Any) -> int | Non
 def definition(table: Sequence[Row] | None = None, *, bound: int | None = None, mention_bound: Any = _SHIPPED_MENTION, doubt: bool | None = None) -> dict[str, Any]:
     """The walk definition record (``-answer-spec2.md`` §1.2): the table plus one identifier per part that is code, the depth bound (index D3) and, when the walk has one,
     the mention bound and class (``mentionBound``, ``mentionReasons``: ``config.MENTION_BOUND`` and the sorted ``config.MENTION_REASONS`` for the shipped table, none for an explicit one, so ``definition(ROWS)`` is ``1.1`` and
-    ``definition(SHIPPED_ROWS)`` is ``1.2``). The default table is :data:`DEFAULT_ROWS` and carries the doubt rules (``doubt``, :data:`DOUBT_RULE`; ``1.4``); ``definition(SHIPPED_ROWS,
+    ``definition(SHIPPED_ROWS)`` is ``1.2``). The default table is :data:`DEFAULT_ROWS` and carries the doubt rules (``doubt``, :data:`DOUBT_RULE`, and ``flowDependent``, :data:`FLOW_DEPENDENT_RULE`; ``1.5``); ``definition(SHIPPED_ROWS,
     mention_bound=config.MENTION_BOUND)`` is the P1 definition ``1.3``. ``doubt`` defaults to whether the table is the default one."""
     rows = DEFAULT_ROWS if table is None else tuple(table)
     mb = _mention_bound(table, mention_bound)
@@ -270,11 +270,12 @@ def fingerprint(record: Mapping[str, Any]) -> str:
     return _ids.tuple_id(["walkDefinition", json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True)])
 
 
-#: ``recipe.algorithm.version`` -> the pinned fingerprint of the definition that version names. ``1.1`` is ``definition(ROWS)`` (caller-only), ``1.2`` is ``definition(SHIPPED_ROWS)`` (V-both, P1-23d), ``1.3`` is ``definition(SHIPPED_ROWS, mention_bound=config.MENTION_BOUND)`` (V-both plus the mention bound, ``docs/plans/connected-code-graph-p1-noise-fix.md``), ``1.4`` is ``definition()`` (the data rows and the doubt rules, P3 A5). P1-22 pinned ``1.1`` first; P1-23 re-pinned it (the
+#: ``recipe.algorithm.version`` -> the pinned fingerprint of the definition that version names. ``1.1`` is ``definition(ROWS)`` (caller-only), ``1.2`` is ``definition(SHIPPED_ROWS)`` (V-both, P1-23d), ``1.3`` is ``definition(SHIPPED_ROWS, mention_bound=config.MENTION_BOUND)`` (V-both plus the mention bound, ``docs/plans/connected-code-graph-p1-noise-fix.md``), ``1.4`` is the data rows and the doubt rules (P3 A5) before the ``flow-dependent`` demotion (published by P3 runs 1 and 2; its definition is no longer reproducible, the pin is its record), ``1.5`` is ``definition()`` (1.4 plus the demotion, P3 A8 stage 2a). P1-22 pinned ``1.1`` first; P1-23 re-pinned it (the
 #: flag gates, the ``function`` state and its labelled rows, ``flow:r``, ``Row.item``; the V-both-only item rules left the shipped record) because no answer carrying ``1.1`` has been emitted on ``main``: the
 #: builder (P1-39b, ``ccg.engine.answer_build``) is the first thing that emits it: from its first commit on ``main`` ``1.1`` is published and a change is ``1.2`` (``-answer-spec2.md`` §1.2).
 ALGORITHM_VERSIONS: dict[str, str] = {"1.1": "5cf047c14e43da44d0363707d3036080", "1.2": "39e7ab0280ea38fcba30754caa2595b0",
-                                    "1.3": "67939d6475b8f414b0489e17a053e0a5", "1.4": "6565aad1cef8a314a5407e604509fb5f"}
+                                    "1.3": "67939d6475b8f414b0489e17a053e0a5", "1.4": "ac6c270c095dc745bc80c0b9c870d394",
+                                    "1.5": "6565aad1cef8a314a5407e604509fb5f"}
 
 
 def algorithm_version(record: Mapping[str, Any] | None = None) -> str:
