@@ -15,6 +15,7 @@ Build of `claude/docs/plans/teco-prompt-split.md` (plan section numbers below), 
 | U6 audit check, catalogs, kaizen (§9.6, §8) | `cobb` | afa4c4cd1fc925bda | accepted | `claude/scripts/audit-team.sh` | `analyst` a49eba7bd66c01db1 → approve with suggestions (pass 2; F6 fixed) | — |
 | U7 live verification (§10) | `qa-engineer` | aab8df6b1f6ed3f8e | accepted | `claude/docs/test-reports/teco-prompt-split-report.md` (TP-16 A, B, C pass; N2 not reproduced) | — → — | — |
 | U8 delete the old techniques file (§7 step 5) | `cobb` | ae2dea0576940ab74 | accepted | `coordination-graph/kb-files.txt` (file deleted, line removed) | `analyst` a81608e6738153f36 → approve with suggestions (F3 fixed by teco) | 131k / 19 |
+| U9 measurement method note (§11 rules) | `data-scientist` | ad0f8bc9e36ddc8bf | accepted | `claude/docs/plans/teco-prompt-split-ml.md` | `analyst` a0308f579ede58ab7 → approve (pass 3) | — |
 
 Order: U1, U2, U3 in parallel; U4 needs U1 and U2; U5 needs U4; U6 needs U5; U7 needs U6; U8 needs U7, because §10's red route is decided before the old file goes. Phase 4 (§11) follows over three real coordinations; its decision rules still need the stakeholder's confirmation.
 
@@ -41,6 +42,7 @@ The plan has been gated and executed against, so it is not edited; units are bri
 - U8 review F1 (plan §1.4): the connected-code-graph ledger still owes a note that the path cited by `cpg/eval/dev/ac5-http.jsonl` line 1 and `ac5-scripts.jsonl` line 23 was dissolved; not written while another session has that ledger uncommitted.
 - U8 review F2 (`architect`, outside this item): `docs/plans/agent-reading-cost.md` §"docs-only commit-once rule" still lists the deleted file; the text is now in `claude/teco/playbooks/delegate-recovery.md` and `integration-commit.md`.
 - 2026-12-17: the three proposed `REVIEW.md` lines (U4, U5, U6 reviews) applied to root `REVIEW.md` ahead of the close; integrity: three proposed, three added, no prune. The close proper (spec, `HISTORY.md`) waits for Phase 4.
+- §11 decision rules: stakeholder accepted them as written (2026-12-17). `data-scientist` (ad0f8bc9e36ddc8bf), asked in parallel, returned "needs changes" afterwards; stakeholder chose its revision (2026-12-17), U9. Measurement not started.
 - Follow-up outside this item (`cobb`): most golden expected ids outside C1-C5 are not mapped by any KB section (U5 pass 2).
 - Before U7 (stakeholder, 2026-12-17): the `ccg-impact-brief` predicate must accept the renderers' `Snapshot <id>, verdict log offset` line; then remove the known-gap note in `claude/docs/manuals/teco-coordination.md` (a parallel session's manual; that edit was asked for by the stakeholder). Fixed in the U6 fix round.
 - Plan section 11 (ruling, the plan is not edited): a `ccg-impact-brief` brief also conforms with the rendered `Snapshot <32 hex>, verdict log offset <n>` line, `anchor-ambiguous` or `anchor-unresolved`.
