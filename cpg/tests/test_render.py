@@ -447,6 +447,21 @@ def test_every_gloss_belongs_to_a_registry_or_engine_reason_code():
     assert set(render_common.REASON_GLOSS) <= registry | set(answer.ENGINE_REASON_CODES)
 
 
+def test_every_engine_reason_code_has_a_gloss():
+    assert set(answer.ENGINE_REASON_CODES) <= set(render_common.REASON_GLOSS)
+
+
+@BOTH
+def test_flow_dependent_is_glossed_where_it_is_printed(render):
+    d = b_possible()
+    for h in chain_of(d):
+        if h.get("reason") == "name-match":
+            h["reason"] = "flow-dependent"
+    d["items"][0]["reason"] = "flow-dependent"
+    out = render(d)
+    assert "flow-dependent (one call reads this name and writes another, and no flow shows the one reaches the other)" in out
+
+
 @BOTH
 def test_a_code_without_a_gloss_prints_as_the_bare_code(render):
     d = b_possible()

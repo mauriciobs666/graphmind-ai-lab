@@ -165,8 +165,14 @@ def request(anchor_ids: list[str], direction: str = "impact") -> dict:
     return {"useCase": "impact", "direction": direction, "anchors": [{"type": "contract", "cpId": a} for a in anchor_ids]}
 
 
+def _walk_version() -> str:
+    from ccg.engine import bfs
+    return bfs.algorithm_version()
+
+
 def answer(req: dict, items=(), groups=(), snapshot_id: str = SNAP, status: str = "resolved", **kw) -> dict:
     doc = {"answerSchemaVersion": "1.1", "interpretation": {"status": status, **({"request": req} if status == "resolved" else {})},
+           "recipe": {"algorithm": {"id": "bfs-v1", "version": _walk_version()}},
            "stamp": stamp(snapshot_id), "items": list(items), "groups": list(groups), "depthBound": {"unexplored": 0}}
     doc.update(kw)
     return doc

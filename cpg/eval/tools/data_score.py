@@ -284,6 +284,10 @@ def answer_state(run: Mapping, name: str) -> tuple[str, str]:
     bad = G.check_stamp(entry["answer"], run["snapshotId"])
     if bad:
         return "void", ",".join(bad)
+    from ccg.engine import bfs
+    asked = ((entry["answer"].get("recipe") or {}).get("algorithm") or {}).get("version")        # A8: an answer from another walk is not this walk's answer
+    if asked != bfs.algorithm_version():
+        return "void", f"algorithm-version:{asked if isinstance(asked, str) and asked else 'absent'}"
     want = build_request(name)
     echo = G.check_request_echo(entry["answer"], want)
     if echo["state"] != "ok":
@@ -301,7 +305,7 @@ def score_items(records: Sequence[Mapping], run: Mapping, snap) -> tuple[dict, G
             items[rec["itemId"]] = {"outcome": "error", "reason": detail}
             continue
         if state == "void":
-            items[rec["itemId"]] = {"outcome": "void", "reason": "stamp"}
+            items[rec["itemId"]] = {"outcome": "void", "reason": "algorithm-version" if detail.startswith("algorithm-version:") else "stamp"}
             continue
         if state != "ok":
             if state == "request-unequal":

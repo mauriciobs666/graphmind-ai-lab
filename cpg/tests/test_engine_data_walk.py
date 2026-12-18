@@ -298,6 +298,38 @@ def test_a_generic_helper_shared_by_unrelated_callers_joins_nothing():
     assert items["H"].reason == "runtime-built"
 
 
+def _symbol_anchored_world(via_link):
+    """``F`` is the changed function; ``C`` has ONE site that reaches ``F`` (a resolved call, or a ``Link`` for ``F`` as provider) and also writes B; ``RB`` reads B."""
+    w = World()
+    w.fn("RB", ("reads", "cpB"))
+    w.g.sym("F", path="svc/F.py")
+    w.g.sym("C", path="svc/C.py")
+    w.g.site("cs_C", "C", line=3, callee="F", path="svc/C.py")
+    if via_link:
+        w.g.link("L1", provider="F")
+        w.g.via("cs_C", "L1")
+    else:
+        w.g.calls("cs_C", "F")
+    w.g.writes("cs_C", "cpB")
+    return w
+
+
+@pytest.mark.parametrize("via_link, arrival", [(False, [("CALLS", "<-")]), (True, [("TO", "<-"), ("VIA", "<-")])])
+def test_documented_limit_a_symbol_anchored_call_then_write_site_is_still_confirmed_at_distance_2(via_link, arrival):
+    """A8 F1, a DOCUMENTED LIMIT, not a verdict: the flow-dependent demotion covers the READS-then-WRITES join only (``_JOIN_ROWS``). A site reached by ``CALLS <-`` or
+    ``VIA <-`` that also writes a name keeps its write hop ``confirmed``; widening that is a new walk version (1.6), not made here."""
+    _, items = _symbol_anchored_world(via_link).impact(("Symbol", "F"))
+    assert (items["RB"].status, items["RB"].reason, items["RB"].distance) == ("confirmed", None, 2)
+    assert edges(items["RB"])[1:] == [*arrival, ("WRITES", "->"), ("READS", "<-"), ("HAS_CALL", "<-")]
+    assert all(s["edge"]["status"] == "confirmed" for s in items["RB"].chain if s["edge"])
+
+
+def test_the_join_rule_needs_the_default_table_a_table_given_explicitly_has_no_doubt_rules():
+    """M4 guard: the demotion sits behind ``doubt`` (the default table), so a table passed to ``walk`` that holds the same data rows does not pick it up."""
+    _, items = join_world().impact(("Symbol", "W"), table=bfs.DEFAULT_ROWS)
+    assert (items["RB"].status, items["RB"].reason) == ("confirmed", None)
+
+
 def test_a_confirmed_link_hop_stays_confirmed():
     w = World()
     w.g.sym("Provider", path="svc/P.py")

@@ -136,6 +136,23 @@ def test_a_chain_from_another_named_point_is_a_miss_even_grouped(tmp_path):
     assert r["misses"] == 1
 
 
+def test_an_answer_asked_under_another_walk_version_is_void_not_scored(tmp_path):
+    """A8 F2: a rescore must not credit answers the current walk did not produce (an old run file would show the old figures under the new fingerprint)."""
+    w = W()
+    w.fn("f")
+    k = key(tmp_path, w.rec("f"))
+    run = run_of([w.item("f")])
+    assert D.answer_state(run, A) == ("ok", "")
+    run["answers"][A]["answer"]["recipe"]["algorithm"]["version"] = "1.4"
+    state, detail = D.answer_state(run, A)
+    assert state == "void" and detail == "algorithm-version:1.4"
+    r = D.score(k, run, w.snap)
+    assert r["blocking"]["voidItems"] == 1 and r["verdict"] == "NO-GO" and r["listed"]["total"] == 0
+    assert D.score_items(k, run, w.snap)[0][k[0]["itemId"]] == {"outcome": "void", "reason": "algorithm-version"}
+    del run["answers"][A]["answer"]["recipe"]                                   # no recipe names no version: refused too
+    assert D.answer_state(run, A) == ("void", "algorithm-version:absent")
+
+
 def test_a_name_that_was_not_asked_an_engine_error_and_a_void_stamp(tmp_path):
     w = W()
     w.fn("f")

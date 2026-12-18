@@ -277,7 +277,7 @@ def registry_status(code: str, registry_path: Path | str | None = None) -> str |
 
 
 def check_engine_codes_disjoint(registry_path: Path | str | None = None) -> None:
-    """§10.3: an engine code must not also be a registry code (no engine code is minted since P1-22 retired the one entry)."""
+    """§10.3: an engine code must not also be a registry code (``flow-dependent``, A8 stage 2a, is the one engine code)."""
     reg = _registry(str(registry_path or REGISTRY_PATH))
     clash = sorted(set(ENGINE_REASON_CODES) & set(reg))
     if clash:
