@@ -193,6 +193,13 @@ def test_a_keyless_data_access_is_on_data_unresolved(tmp_path):
     assert edge["t"] == data_point(rows, "data:unresolved") and edge["p"] == {"status": "possible", "reason": "runtime-built"}
 
 
+def test_an_environment_read_with_no_name_is_on_env_unresolved(tmp_path):
+    rows = build(tmp_path, access("READS", None, status="possible", reason="runtime-built", kind="env_var"))
+    (edge,) = AR.edges(rows, "CallSite", "READS", "ContractPoint")
+    (node,) = [n for n in rows.nodes["ContractPoint"] if n["cpId"] == edge["t"]]
+    assert (node["kind"], node["keyNorm"]) == ("env_var", "env:unresolved")
+
+
 @pytest.mark.parametrize("order", [1, -1], ids=["weak-first", "weak-last"])
 def test_two_accesses_of_one_name_at_one_site_keep_the_stronger(tmp_path, order):
     pair = [access("READS", "label:Widget", status="possible", reason="runtime-built"), access("READS", "label:Widget")]
@@ -202,7 +209,7 @@ def test_two_accesses_of_one_name_at_one_site_keep_the_stronger(tmp_path, order)
 
 def test_what_cannot_be_loaded_is_counted(tmp_path):
     rows = build(tmp_path, access("READS", "label:Widget", site="f" * 32), access("DEFINES", "table:orders"),
-                 access("READS", None, kind="env_var"))
+                 access("READS", None, kind="config_key"))
     assert {k: rows.dropped.get(k) for k in ("access-site-missing", "defines-not-loaded", "access-key-none")} == {
         "access-site-missing": 1, "defines-not-loaded": 1, "access-key-none": 1}
     assert not AR.edges(rows, "CallSite", "READS", "ContractPoint")

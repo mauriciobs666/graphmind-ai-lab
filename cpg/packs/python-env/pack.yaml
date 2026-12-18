@@ -1,0 +1,18 @@
+# C-1001 P3 A4a: the environment names Python code reads (docs/plans/connected-code-graph-p3.md §3.1 "Env values"). Names only.
+# The argument is followed through helpers as a query text is (packrt/lift.py); a name that stays unreadable is on `env:unresolved`.
+# The externalTarget is what tells the process environment from a `.get` of some mapping; no import gate, so none is missed.
+# A subscript `os.environ["X"]` reaches the `__getitem__` declaration because extractors/joern/extract.sc emits it as a call.
+packFormat: 1
+id: python-env
+version: 0.1.0
+kind: framework
+vocabVersion: "1.0"
+embedded:
+  - {call: {callee: getenv, externalTarget: "os.py:<module>.getenv"}, arg: a0, language: env-name, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: getenv, externalTarget: "os.py:<module>.getenv"}, arg: kw.key, language: env-name, scope: {path: {glob: "**.py"}}}
+  - call:
+      callee: [get, pop, setdefault, __getitem__]
+      externalTarget: {regex: "os\\.py:<module>\\.(environ|<member>\\(environ\\))\\.(get|pop|setdefault|__getitem__)"}
+    arg: a0
+    language: env-name
+    scope: {path: {glob: "**.py"}}

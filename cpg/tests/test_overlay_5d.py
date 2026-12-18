@@ -117,3 +117,12 @@ def test_the_extras_file_is_self_consistent():
         assert "selfByJoernNarrowing" not in u                 # P1-50: the `self` rule's expectation is the independent `ast` reference alone
     assert len(e["units"]["fcs"]["sites"]) == 1479
     assert len(e["units"]["sp"]["constFacts"]) == 8 and len(e["units"]["sp"]["constRecords"]) == 3
+
+
+def test_the_overlay_removes_the_environment_read_call_sites_and_nothing_else(tmp_path):
+    """P3 A4a: `os.environ["X"]` adds a `cs` fact the slice's script never wrote; any other extra `cs` fact stays a difference."""
+    base = {"k": "cs", "id": "1", "m": "1", "name": "f"}
+    env = {"k": "cs", "id": "2", "m": "1", "name": "<operator>.indexAccess", "mfn": "os.py:<module>.environ.__getitem__"}
+    other = {"k": "cs", "id": "3", "m": "1", "name": "<operator>.indexAccess", "mfn": "elsewhere"}
+    listed = [dict(f) for f in O.extras()["units"]["sp"]["constFacts"]]
+    assert O.strip([base, env, other, *listed], "sp") == [base, other]

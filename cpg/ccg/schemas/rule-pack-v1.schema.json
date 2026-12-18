@@ -1218,7 +1218,8 @@
     "language": {
      "enum": [
       "sql",
-      "cypher"
+      "cypher",
+      "env-name"
      ]
     },
     "readOnly": {

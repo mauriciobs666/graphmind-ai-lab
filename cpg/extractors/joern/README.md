@@ -132,9 +132,18 @@ Joern hides three shapes that query text is written in. The script keeps them re
 Not read: a base class's constant; a subclass override (`self.X` names the enclosing class's own); a `self.X` that the file also assigns
 (left unresolved), or that is an annotated field of a decorated or derived class; a local variable. Goldens: `tests/golden/query_text/` (`tests/test_query_text.py`).
 
+## Environment reads (P3 A4a; `packs/python-env`)
+
+`os.environ["X"]` is an operator call to Joern, so the script writes it as a `cs` fact of its own (`mfn`
+`os.py:<module>.environ.__getitem__`, callee `__getitem__`, the key as `a0`; `normalize/` places it at the mapping's name). It is a call
+site and nothing else: no def, no `controlledBy` point. A written or deleted target is not a read. Joern gives a subscript key no reaching
+definition, so only a never-assigned parameter gets one (the helper pass-through). A name put together in the method (`+`, f-string,
+`%`, augmented assignment) gets no data record, for `.get`/`getenv` too: the projection is transparent to operators, and the caller's
+text would be reported as the name.
+
 ### Regenerating the recorded facts
 
-Four artifacts record `extract.sc`'s output and are tied to the script by `sha256(extract.sc)`; a script edit turns their tests red until
+These artifacts record `extract.sc`'s output and are tied to the script by `sha256(extract.sc)`; a script edit turns their tests red until
 they are regenerated and re-stamped (all runs bounded: `JAVA_OPTS=-Xmx1500m`, `timeout -s KILL 150`, one JVM at a time, no Docker):
 
 - `tests/golden/projection/facts.{python,javascript}.jsonl` + `extract.sc.sha256`: stage the goldens' fixtures (`fixture_text` of each
@@ -143,5 +152,9 @@ they are regenerated and re-stamped (all runs bounded: `JAVA_OPTS=-Xmx1500m`, `t
 - `.ccg-work/p1-09/fixed-{fcs,sp}.facts.jsonl` (gitignored): `joern --script extract.sc --param cpgFile=<slice cpg.bin under
   .ccg-work/vertical-slice/s14a/<tag>/cpg> --param out=<file> --param lang=python|javascript`, and write the hash to `<file>.sha256`.
   Since 5d these files carry `rt` and the export-block `const` facts (the equivalence tests overlay them, see above).
+- `tests/golden/{query_sites,env_reads}/facts.python.jsonl` + `extract.sc.sha256`: `extract.sc` over the directory's `*.py.txt`, staged
+  under the names its test gives them (`CCG_QSITES_LIVE=1`, `CCG_ENVREADS_LIVE=1` compare).
+- `tests/data/p1_05_5d_self_audit_draw.json`: its fields are the P1 draw; parse the Python units afresh at its `builtCommit` and, only if
+  ids and per-unit counts are the same, append a `restamps` entry (`tests/test_self_audit_draw.py`), else redraw.
 - `tests/golden/query_text/facts.python.jsonl` + `extract.sc.sha256`: `record()` in `tests/test_query_text.py`; `CCG_QTEXT_LIVE=1`
   compares.

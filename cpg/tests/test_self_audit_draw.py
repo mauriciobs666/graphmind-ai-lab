@@ -33,8 +33,22 @@ def test_the_population_is_the_sum_of_the_per_unit_counts():
 def test_the_draw_names_the_commit_the_script_and_the_normalizer_it_was_rebuilt_with():
     assert re.fullmatch(r"[0-9a-f]{40}", DRAW["builtCommit"])
     assert DRAW["normalizerVersion"] == assemble_bundle.NORMALIZER_VERSION
-    assert DRAW["extractScriptSha256"] == hashlib.sha256(run.EXTRACT_SC.read_bytes()).hexdigest(), \
-        "extract.sc changed since the draw: rebuild the population and redraw (ids are content hashes)"
+    stamps = [DRAW["extractScriptSha256"]] + [r["extractScriptSha256"] for r in DRAW.get("restamps", ())][-1:]
+    assert hashlib.sha256(run.EXTRACT_SC.read_bytes()).hexdigest() in stamps, \
+        "extract.sc changed since the draw and its latest restamp: recompute the population at builtCommit (ids are content hashes); "\
+        "the same ids and counts add a `restamps` entry, other ones need a redraw"
+
+
+def test_a_restamp_records_a_check_that_found_the_drawn_population_unchanged():
+    """A restamp is not a new hash alone: it holds what a fresh parse at `builtCommit` gave, and that must be the record's."""
+    assert DRAW["restamps"]
+    for r in DRAW["restamps"]:
+        assert re.fullmatch(r"[0-9a-f]{64}", r["extractScriptSha256"]) and r["reason"].strip()
+        check = r["check"]
+        assert check["builtCommit"] == DRAW["builtCommit"] and check["normalizerVersion"] == DRAW["normalizerVersion"]
+        assert check["population"] == DRAW["population"]
+        assert check["populationIdsSha256"] == hashlib.sha256("\n".join(DRAW["populationIds"]).encode()).hexdigest()
+        assert check["units"] == {k: {f: u[f] for f in ("selfResolved", "nameLinkedDemoted")} for k, u in DRAW["units"].items()}
 
 
 def test_every_drawn_row_is_a_self_call_to_a_method_of_the_enclosing_class():

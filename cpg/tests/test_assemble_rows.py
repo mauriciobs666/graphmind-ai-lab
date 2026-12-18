@@ -1270,7 +1270,7 @@ def _planted_drops(tmp_path):
         "provider-key-none": [lambda: build(tmp_path, facts=facts_([prov(HANDLER, "http", None)]))],
         "defines-not-loaded": [lambda: build(tmp_path, facts=read_("DEFINES"))],
         "access-site-missing": [lambda: build(tmp_path, facts=read_(site=GHOST_CS))],
-        "access-key-none": [lambda: build(tmp_path, facts=read_(key=None, kind="env_var"))],
+        "access-key-none": [lambda: build(tmp_path, facts=read_(key=None, kind="config_key"))],
         "consumer-site-missing": [lambda: build(tmp_path, facts=facts_(cons_=[cons(CALLER, "http", "K", GHOST_CS)]))],
         "cp-unindexable": [
             lambda: build(tmp_path, facts=read_(key="K" * 4097)),

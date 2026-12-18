@@ -23,6 +23,8 @@ from pathlib import Path
 
 CPG = Path(__file__).resolve().parent.parent
 EXTRAS_FILE = CPG / "tests" / "data" / "p1_05_5d_extras.json"
+#: the `mfn` `extract.sc` gives the call site it writes for `os.environ["X"]` (P3 A4a)
+ENV_GETITEM = "os.py:<module>.environ.__getitem__"
 
 
 @lru_cache(maxsize=1)
@@ -79,11 +81,13 @@ def before_query_text(node):
 def strip(records: list[dict], tag: str) -> list[dict]:
     """The raw facts of a live run less the 5d overlay: ``rt`` removed from every ``cs`` fact, the listed ``const`` facts removed
     (each exactly once). P3 A1's additions are undone too: class-body constants removed, ``cat`` and ``format`` nodes made
-    opaque again. Whatever else differs from the oracle stays a difference."""
+    opaque again. P3 A4a's environment-read call sites are removed. Whatever else differs from the oracle stays a difference."""
     listed = collections.Counter(_canon(f) for f in extras()["units"][tag]["constFacts"])
     out = []
     for o in records:
         if o["k"] == "const" and o.get("via") == "class":
+            continue
+        if o["k"] == "cs" and o.get("mfn") == ENV_GETITEM:
             continue
         o = before_query_text(o)
         if o["k"] == "const" and o.get("via") == "body":

@@ -200,7 +200,7 @@ ENUMS = {
     ("how",): {"app"},                            # §1.6 roots
     ("resolves",): {"factory-call"},              # §1.6 mounts.child
     ("mountKind",): {"class-decorator"},          # §1.6
-    ("language",): {"sql", "cypher"},             # §1.6 embedded
+    ("language",): {"sql", "cypher", "env-name"},             # §1.6 embedded
     ("companion",): {"verb"},                     # §1.6 liftings.companions.role
     ("fileRole",): {"primary", "example", "doc"},  # spec §5.2 File.role
     ("emitStatus",): {"confirmed", "possible", "none"},

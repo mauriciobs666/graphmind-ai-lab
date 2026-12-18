@@ -102,7 +102,7 @@ _RFC3339_Z = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z
 _VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 MASK = "[#…]"                      # a screen-failing keyPath segment, as stored (p0-graph §1.5 P2-8)
 #: contract kind -> the one point a keyless data access is attached to (P3 §3.1: no query site disappears)
-_UNRESOLVED_POINT = {"data_entity": "data:unresolved"}
+_UNRESOLVED_POINT = {"data_entity": "data:unresolved", "env_var": "env:unresolved"}
 
 
 class BundleRefused(AssembleError):

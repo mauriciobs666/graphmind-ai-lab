@@ -44,6 +44,8 @@ def callee_name(c: dict) -> str:
     if c["name"] == "<operator>.new":
         m = re.match(r"\s*new\s+([A-Za-z_$][\w$.]*)", c["code"])
         return m.group(1).split(".")[-1] if m else "<dynamic>"
+    if c["name"] == "<operator>.indexAccess":        # an environment read, the one subscript extract.sc emits
+        return "__getitem__"
     return c["name"] or "<dynamic>"
 
 
@@ -62,6 +64,13 @@ def locate_callees(B: Builder, file: str, calls: list[dict]):
         if off < 0 or off > len(lines[ln - 1]):
             off = 0
         text = text[off:]
+        if grp[0]["name"] == "<operator>.indexAccess":       # no `name(` in the source: the mapping's last identifier
+            m = re.match(r"[\w.\s]*?(\w+)\s*\[", text)
+            for c in grp:
+                before = text[:m.start(1)] if m else ""
+                dl = before.count("\n")
+                pos[c["id"]] = (ln + dl, (len(before) - (before.rfind("\n") + 1)) + (off if dl == 0 else 0))
+            continue
         pat = re.compile(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])" +
                          ("" if grp[0]["name"] == "<operator>.new" else r"\s*(?:\?\.)?\s*(?:<[^()]*?>)?\s*\("))
         hits = [m for m in pat.finditer(text)]

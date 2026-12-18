@@ -1,0 +1,148 @@
+import os
+import os as _os
+from os import environ, getenv
+
+TOP = os.environ["ORCHARD_TOP"]
+KEY_NAME = "ORCHARD_CONST"
+
+
+def _env_int(name, default):
+    return int(os.environ.get(name, default))
+
+
+def _env_sub(name):
+    return os.environ[name]
+
+
+def lifted():
+    return _env_int("ORCHARD_X", 1)
+
+
+def lifted_sub():
+    return _env_sub("ORCHARD_SUB")
+
+
+def subscript():
+    return os.environ["ORCHARD_Y"]
+
+
+def constant_name():
+    return os.environ.get(KEY_NAME)
+
+
+def unreadable(name):
+    return os.environ[name]
+
+
+def built(suffix):
+    return os.getenv(f"ORCHARD_{suffix}")
+
+
+def bare():
+    return os.getenv("ORCHARD_A"), getenv("ORCHARD_B"), _os.getenv("ORCHARD_C")
+
+
+def mapping():
+    return environ.get("ORCHARD_D"), environ["ORCHARD_E"]
+
+
+def taking():
+    return os.environ.pop("ORCHARD_F", None), os.environ.setdefault("ORCHARD_G", "")
+
+
+def keyword():
+    return os.getenv(key="ORCHARD_H")
+
+
+def renamed():
+    from os import environ as env_map
+    held = os.environ
+    return env_map["ORCHARD_I"], held["ORCHARD_J"], held.get("ORCHARD_K")
+
+
+def augmented():
+    os.environ["ORCHARD_AUG"] += ":x"
+
+
+def guarded():
+    if os.environ["ORCHARD_IF"]:
+        return [os.environ["ORCHARD_COMP"] for _ in range(1)]
+
+
+def defaulted():
+    return os.getenv("ORCHARD_DFL", "quiet-value")
+
+
+def constant_sub():
+    return os.environ[KEY_NAME]
+
+
+def prefixed_get(n):
+    key = "ORCHARD_" + n
+    return os.environ.get(key)
+
+
+def prefixing_get():
+    return prefixed_get("LEAF")
+
+
+def prefixed_sub(n):
+    key = "ORCHARD_" + n
+    return os.environ[key]
+
+
+def prefixing_sub():
+    return prefixed_sub("LEAF")
+
+
+def reassigned(name):
+    name = name.lower()
+    return os.environ[name]
+
+
+def reassigning():
+    return reassigned("ORCHARD_LOW")
+
+
+def joined(a, b):
+    return os.getenv(a + b)
+
+
+def joining():
+    return joined("ORCHARD", "_PAIR")
+
+
+def grown(n):
+    key = n
+    key += "_MORE"
+    return os.environ.get(key)
+
+
+def growing():
+    return grown("ORCHARD_BASE")
+
+
+def relayed(name):
+    held = name
+    return os.environ.get(held)
+
+
+def relaying():
+    return relayed("ORCHARD_RELAY")
+
+
+def spliced(stem):
+    return os.environ["%s_KNOT" % stem]
+
+
+def splicing():
+    return spliced("ORCHARD")
+
+
+def writes_only():
+    os.environ["ORCHARD_W"] = "1"
+    del os.environ["ORCHARD_V"]
+
+
+def not_env(table, environ):
+    return table["ORCHARD_NO"], table.get("ORCHARD_NO2"), environ["ORCHARD_NO3"]

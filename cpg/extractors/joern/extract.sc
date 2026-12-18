@@ -193,6 +193,26 @@ import scala.collection.mutable.ArrayBuffer
   def isCallSite(c: Call): Boolean =
     !decoSkip.contains(c.id) && ((!isOp(c) && c.name.nonEmpty) || c.name == "<operator>.new")
 
+  // A read of the process environment by subscript, `os.environ["X"]` (python): an operator call to Joern, emitted as a call site
+  // `__getitem__` with the key as `a0` (packs/python-env). The mapping is known by its type (`from os import environ [as e]`,
+  // `held = os.environ`) or by the access `<os>.environ`, which Joern leaves untyped. A written or deleted target is no read.
+  val ENV_GETITEM = "os.py:<module>.environ.__getitem__"
+  val ENV_TYPES = Set("os.py:<module>.environ", "os.py:<module>.<member>(environ)")
+  def isEnvMapping(e: Expression): Boolean = e match {
+    // a parameter is not the process environment by its name alone: WSGI's `environ` picks up the import's type
+    case i: Identifier => ENV_TYPES.contains(sp(i, "TYPE_FULL_NAME")) && !i._refOut.l.exists(_.label == "METHOD_PARAMETER_IN")
+    case c: Call if isOp(c) && opName(c) == "fieldAccess" =>
+      arg(c, 2).flatMap(fieldOf).contains("environ") &&
+        arg(c, 1).exists { case i: Identifier => i.name == "os" || sp(i, "TYPE_FULL_NAME") == "os.py:<module>"; case _ => false }
+    case _ => false
+  }
+  def isEnvRead(c: Call): Boolean = lang == "python" && c.name == "<operator>.indexAccess" && arg(c, 1).exists(isEnvMapping) &&
+    (c.astParent match {
+      case p: Call if p.name == "<operator>.assignment" => !arg(p, 1).exists(_.id == c.id)
+      case p: Call if p.name == "<operator>.delete" => false
+      case _ => true
+    })
+
   // R3 recognizer (closed, per language; the source text is not available here, so a call is recognised by the lowering shape
   // and never by "its name is absent from the source"): the iterator-protocol call the frontend writes for a `for` /
   // comprehension header. python: `__iter__` / `__next__` whose code starts with its receiver and either the receiver is a
@@ -379,6 +399,9 @@ import scala.collection.mutable.ArrayBuffer
     curFull = m.fullName
     curOwn = body.map(_.id).toSet
     val callSites = body.collect { case c: Call if isCallSite(c) => c }
+    // environment reads by subscript: call sites with their own data records, neither defs (`defsOf` still walks through them)
+    // nor controlledBy points
+    val envReads = body.collect { case c: Call if isEnvRead(c) => c }
     val returns = body.collect { case r: Return => r }
     val csIds = callSites.map(_.id).toSet
     val retIds = returns.map(_.id).toSet
@@ -392,6 +415,15 @@ import scala.collection.mutable.ArrayBuffer
 
     returns.foreach { r =>
       emit(ujson.Obj("k" -> "r", "m" -> m.id, "id" -> r.id, "l" -> line(r), "c" -> col(r)))
+    }
+
+    envReads.foreach { c =>
+      val key = arg(c, 2).toList.flatMap(k => usePositions(k, Nil).map { case (fs, ee) =>
+        ujson.Obj("i" -> 1, "an" -> "", "f" -> ujson.Arr.from(fs), "e" -> ex(ee, 0))
+      })
+      emit(ujson.Obj("k" -> "cs", "m" -> m.id, "id" -> c.id, "name" -> c.name, "mfn" -> ENV_GETITEM,
+        "l" -> line(c), "c" -> col(c), "code" -> code(c).take(2000), "dt" -> c.dispatchType,
+        "in" -> ujson.Arr(), "out" -> ujson.Arr(ENV_GETITEM), "args" -> ujson.Arr.from(key)))
     }
 
     callSites.foreach { c =>
@@ -472,10 +504,38 @@ import scala.collection.mutable.ArrayBuffer
         emit(o)
       }
     }
+    // ---- the name argument of an environment read ----
+    // A name put together here (`p + n`, f-string, `%`, `k += x`) is not the caller's text, although the projection is transparent
+    // to operators: such an argument gets no data record, so it stays unreadable (`env:unresolved`) and is not lifted.
+    val assignments: Map[String, List[Call]] = body.collect { case a: Call if isOp(a) && isAssign(a) => a }
+      .groupBy(a => arg(a, 1) match { case Some(t: Identifier) => t.name; case _ => "" })
+    def builtText(e: Expression, seen: Set[String]): Boolean = e match {
+      case i: Identifier => !seen(i.name) && assignments.getOrElse(i.name, Nil).exists(a =>
+        a.name != "<operator>.assignment" || arg(a, 2).exists(r => builtText(r, seen + i.name)))
+      case c: Call if isOp(c) => Set("addition", "formatString", "modulo").contains(opName(c))
+      case _ => false
+    }
+    val ENV_CALL = "os\\.py:<module>\\.(getenv|(environ|<member>\\(environ\\))\\.(get|pop|setdefault))"
+    def isEnvName(c: Call, a: Expression): Boolean = lang == "python" && c.methodFullName.matches(ENV_CALL) &&
+      (a.argumentName.contains("key") || (a.argumentIndex == 1 && !a.argumentName.exists(_.nonEmpty)))
+
+    envReads.foreach { c =>
+      arg(c, 2).filterNot(k => builtText(k, Set.empty)).foreach {
+        // Joern's data flow gives the key of a subscript no reaching definition. The one case restored here is the pass-through: a
+        // parameter the method never assigns. Any other variable key stays unreadable.
+        case i: Identifier if !assignments.contains(i.name) => ps.find(p => i._refOut.l.exists(_.id == p.id)).foreach { p =>
+          dataRaw += 1
+          emit(ujson.Obj("k" -> "d", "m" -> m.id, "uk" -> "cs", "uid" -> c.id, "th" -> "a0", "tf" -> ujson.Arr(),
+            "h" -> ("p" + p.index), "ff" -> ujson.Arr(), "dk" -> "p", "did" -> m.id, "di" -> p.index))
+        }
+        case k => usePositions(k, Nil, true).foreach { case (fs, ee) => emitData("cs", c.id, "a0", fs, ee) }
+      }
+    }
     callSites.foreach { c =>
       c.argument.l.filter(isArg).sortBy(a => (a.argumentIndex, a.id)).foreach { a =>
         val head = if (a.argumentName.exists(_.nonEmpty)) "kw." + a.argumentName.get else if (a.argumentIndex == 0) "recv" else "a" + (a.argumentIndex - 1)
-        usePositions(a, Nil, true).foreach { case (fs, ee) => emitData("cs", c.id, head, fs, ee) }
+        usePositions(a, Nil, true).filterNot(_ => isEnvName(c, a) && builtText(a, Set.empty))
+          .foreach { case (fs, ee) => emitData("cs", c.id, head, fs, ee) }
       }
     }
     returns.foreach { r =>
