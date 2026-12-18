@@ -13,7 +13,7 @@ Build of `claude/docs/plans/teco-prompt-split.md` (plan section numbers below), 
 | U5 KB order, steps 0-4 (§7) | `cobb` | a71f8ca52d743ba47 | accepted | `coordination-graph/kb-files.txt`, golden fixtures | `analyst` a9af0d30017c910e9 → approve (pass 2) | 186k / 34 |
 | U5b keep `Event:` lines out of mirrored claim text | `tdd-engineer` | a52615b8a98f9f872 | accepted | `coordination-graph/coordgraph/parse/kb.py` | `analyst` a9af0d30017c910e9 → approve with suggestions | 113k / 14 |
 | U6 audit check, catalogs, kaizen (§9.6, §8) | `cobb` | afa4c4cd1fc925bda | accepted | `claude/scripts/audit-team.sh` | `analyst` a49eba7bd66c01db1 → approve with suggestions (pass 2; F6 fixed) | — |
-| U7 live verification (§10) | `qa-engineer` | — | queued | `claude/docs/test-reports/teco-prompt-split-report.md` | — → — | — |
+| U7 live verification (§10) | `qa-engineer` | aab8df6b1f6ed3f8e | paused | ⏸ "please run the interactive cells (TP-16 in `claude/docs/test-reports/teco-prompt-split-report.md`): `/clear` and `/compact` re-arm, `ask` under a deny" (relayed 2026-12-17) | — → — | — |
 | U8 delete the old techniques file (§7 step 5) | `cobb` | — | queued | — | `analyst` → — | — |
 
 Order: U1, U2, U3 in parallel; U4 needs U1 and U2; U5 needs U4; U6 needs U5; U7 needs U6; U8 needs U7, because §10's red route is decided before the old file goes. Phase 4 (§11) follows over three real coordinations; its decision rules still need the stakeholder's confirmation.
