@@ -29,7 +29,7 @@ from typing import Any, Protocol
 from ccg import indexed
 from ccg.indexed import INDEXED_PROPS, INDEXED_VALUE_MAX_BYTES, INDEX_TRIMMED_CHARS  # noqa: F401  (re-exported: the loader's public names)
 from ccg.store import parse_ddl
-from ccg.sysname import build_key, check_system_name, live_key
+from ccg.sysname import build_key, check_system_name, live_key, overlay_key
 
 BATCH_MAX = 20_000                  # p0-graph §4, §6 row 14: the hard ceiling measured is 100,000 and is never a target
 SOCKET_TIMEOUT_S = 300              # writes ignore TIMEOUT; a client timeout abandons the answer, not the work
@@ -110,6 +110,26 @@ def owned_build_key(system: str, key: str) -> str:
     raise LoadError(f"refusing key {key!r}: not owned by the loader of system {system!r} (only its build keys are)")
 
 
+def owned_overlay_key(system: str, key: str) -> str:
+    """``key`` if it is a preview (overlay) key of ``system`` (formed by ``ccg.sysname``), else :class:`LoadError`. Same round trip as
+    :func:`owned_build_key`; a build key, the live key and any other system's key are not owned."""
+    prefix = live_key(system) + "__ov_"
+    if isinstance(key, str) and key.startswith(prefix) and len(key) > len(prefix):
+        try:
+            if overlay_key(system, key[len(prefix):]) == key:
+                return key
+        except ValueError:
+            pass
+    raise LoadError(f"refusing key {key!r}: not owned by the loader of system {system!r} (only its build and overlay keys are)")
+
+
+def _owned_key(system: str, key: str) -> str:
+    try:
+        return owned_build_key(system, key)
+    except LoadError:
+        return owned_overlay_key(system, key)
+
+
 # ---------------------------------------------------------------------------------------------
 # Statements.
 # ---------------------------------------------------------------------------------------------
@@ -180,7 +200,8 @@ def connect(host: str, port: int, *, username: str | None, password: str, socket
 
 
 class LiveStore:
-    """The store over one falkordb-py client (``connect``). Every key goes through :func:`owned_build_key` BEFORE the connection is used."""
+    """The store over one falkordb-py client (``connect``). Every key goes through :func:`owned_build_key` or :func:`owned_overlay_key` BEFORE the
+    connection is used: the live key is never reachable."""
 
     def __init__(self, db, system: str):
         self.system = check_system_name(system)
@@ -191,7 +212,7 @@ class LiveStore:
         return self.db.connection
 
     def _own(self, key: str) -> str:
-        return owned_build_key(self.system, key)
+        return _owned_key(self.system, key)
 
     def timeout_max(self) -> int:
         return int(self.conn.execute_command("GRAPH.CONFIG", "GET", "TIMEOUT_MAX")[1])
@@ -219,6 +240,11 @@ class LiveStore:
         """``DEL`` of a build key: the removal the build credential holds (``+del`` on ``…__build_*``); ``GRAPH.DELETE`` is granted to nobody."""
         key = self._own(key)
         self.conn.delete(key)
+
+    def expire(self, key: str, seconds: int) -> None:
+        """``EXPIRE`` of a build or overlay key (``+expire`` on both patterns of the build role)."""
+        key = self._own(key)
+        self.conn.expire(key, int(seconds))
 
     def used_memory(self) -> int:
         return int(self.conn.info("memory")["used_memory"])
@@ -258,6 +284,15 @@ class LoadReport:
     unattested_units: list[str] = field(default_factory=list)
 
 
+def _scalar(value) -> bool:
+    return value is None or isinstance(value, (str, int, float, bool))
+
+
+def _storable(value) -> bool:
+    """A node property the database holds: a scalar, or a list of scalars (a map or a nested list is not)."""
+    return _scalar(value) or (isinstance(value, list) and all(_scalar(v) for v in value))
+
+
 def _preflight(rows, system: str) -> None:
     """Everything refusable without a store: runs before the first call, so a refusal writes and reads nothing."""
     snap = rows.snapshot
@@ -267,6 +302,9 @@ def _preflight(rows, system: str) -> None:
         raise LoadError(f"the :Snapshot row's systemId is not this load's system {system!r}")
     if snap.get("graphModelVersion") != GRAPH_MODEL_VERSION:
         raise LoadError(f"the :Snapshot row's graphModelVersion is not {GRAPH_MODEL_VERSION!r}")
+    for prop, value in snap.items():
+        if not _storable(value):
+            raise LoadError(f"the :Snapshot row's {prop} is not a value the database stores (a string, number, boolean, or a list of them)")
     unknown_nodes = sorted(set(rows.nodes) - set(NODE_ORDER))
     if unknown_nodes:
         raise LoadError(f"node labels with no load statement: {unknown_nodes}")
@@ -323,13 +361,15 @@ def poll_constraints(store: Store, key: str, *, expected: int, interval: float =
 
 
 def _load_build(store: Store, rows, build: str, report: LoadReport, timeout: int | None, batch_size: int, poll_interval: float,
-                poll_timeout: float, sleep, clock, measure_memory: bool) -> None:
+                poll_timeout: float, sleep, clock, measure_memory: bool, ttl_s: int | None = None) -> None:
     if measure_memory:
         report.used_memory["before"] = store.used_memory()  # type: ignore[attr-defined]
     t0 = clock()
     for stmt in index_statements():
         store.query(build, stmt, None, timeout)
     report.seconds["indexes"] = clock() - t0
+    if ttl_s is not None:       # the key exists from its first index: expire it before any row, so a killed load leaves a key that goes away
+        store.expire(build, ttl_s)  # type: ignore[attr-defined]
 
     t0 = clock()
     for label in NODE_ORDER:
@@ -374,6 +414,39 @@ def _load_build(store: Store, rows, build: str, report: LoadReport, timeout: int
     report.edge_total = sum(report.edges.values())
 
 
+def _check_load_args(batch_size) -> None:
+    if not isinstance(batch_size, int) or not 1 <= batch_size <= BATCH_MAX:
+        raise ValueError(f"batch_size must be 1..{BATCH_MAX}, got {batch_size!r}")
+
+
+def _run_load(store: Store, rows, system: str, target: str, report: LoadReport | None, *, drop_stale: bool, batch_size: int, poll_interval: float,
+              poll_timeout: float, sleep, clock, measure_memory: bool, ttl_s: int | None = None) -> LoadReport:
+    report = report if report is not None else LoadReport()
+    report.system, report.build_key, report.live_key = system, target, live_key(system)
+    report.snapshot_id, report.dropped = rows.snapshot["snapshotId"], dict(rows.dropped)
+    report.unattested_units = list(rows.unattested_units)
+
+    report.timeout_max = int(store.timeout_max())
+    timeout = report.timeout_max or None  # explicit and <= TIMEOUT_MAX whenever the cap is nonzero (p0-graph §4)
+    report.query_timeout_used = timeout is not None
+    if store.exists(target):
+        if not drop_stale:
+            raise LoadError(f"{target} already exists (an interrupted load?); rerun with drop_stale")
+        store.delete(target)
+    t0 = clock()
+    try:
+        _load_build(store, rows, target, report, timeout, batch_size, poll_interval, poll_timeout, sleep, clock, measure_memory, ttl_s)
+    except BaseException:
+        try:
+            if store.exists(target):
+                store.delete(target)
+        except Exception:  # noqa: BLE001 -- cleanup is best effort and must not mask the failure that caused it
+            pass
+        raise
+    report.seconds["total"] = clock() - t0
+    return report
+
+
 def load(store: Store, rows, system: str, report: LoadReport | None = None, *, drop_stale: bool = False, batch_size: int = BATCH_MAX,
          poll_interval: float = 0.25, poll_timeout: float = CONSTRAINT_POLL_TIMEOUT_S, sleep=time.sleep, clock=time.monotonic,
          measure_memory: bool = False) -> LoadReport:
@@ -383,31 +456,24 @@ def load(store: Store, rows, system: str, report: LoadReport | None = None, *, d
     A failure after the key exists removes it and re-raises; ``measure_memory`` needs a store with ``used_memory()`` (the report's
     ``used_memory`` before the first index and after the last constraint is ``OPERATIONAL``)."""
     system = check_system_name(system)
-    if not isinstance(batch_size, int) or not 1 <= batch_size <= BATCH_MAX:
-        raise ValueError(f"batch_size must be 1..{BATCH_MAX}, got {batch_size!r}")
+    _check_load_args(batch_size)
     _preflight(rows, system)
     build = build_key(system, rows.snapshot["snapshotId"])
-    report = report if report is not None else LoadReport()
-    report.system, report.build_key, report.live_key = system, build, live_key(system)
-    report.snapshot_id, report.dropped = rows.snapshot["snapshotId"], dict(rows.dropped)
-    report.unattested_units = list(rows.unattested_units)
+    return _run_load(store, rows, system, build, report, drop_stale=drop_stale, batch_size=batch_size, poll_interval=poll_interval,
+                     poll_timeout=poll_timeout, sleep=sleep, clock=clock, measure_memory=measure_memory)
 
-    report.timeout_max = int(store.timeout_max())
-    timeout = report.timeout_max or None  # explicit and <= TIMEOUT_MAX whenever the cap is nonzero (p0-graph §4)
-    report.query_timeout_used = timeout is not None
-    if store.exists(build):
-        if not drop_stale:
-            raise LoadError(f"{build} already exists (an interrupted load?); rerun with drop_stale")
-        store.delete(build)
-    t0 = clock()
-    try:
-        _load_build(store, rows, build, report, timeout, batch_size, poll_interval, poll_timeout, sleep, clock, measure_memory)
-    except BaseException:
-        try:
-            if store.exists(build):
-                store.delete(build)
-        except Exception:  # noqa: BLE001 -- cleanup is best effort and must not mask the failure that caused it
-            pass
-        raise
-    report.seconds["total"] = clock() - t0
-    return report
+
+def load_overlay(store: Store, rows, system: str, overlay_id: str, *, ttl_s: int, report: LoadReport | None = None, batch_size: int = BATCH_MAX,
+                 poll_interval: float = 0.25, poll_timeout: float = CONSTRAINT_POLL_TIMEOUT_S, sleep=time.sleep, clock=time.monotonic) -> LoadReport:
+    """Load ``rows`` (a preview's head side) into ``overlay_key(system, overlay_id)`` and set its ``EXPIRE`` to ``ttl_s`` seconds, once, as soon as the key
+    exists (``docs/plans/connected-code-graph-p3.md`` §3.2: not renewed). The sequence is :func:`load`'s. An overlay of the same id is a rebuild of the
+    same change: it is removed first. Never swaps and never touches the live key; ``report.build_key`` is the overlay key written. ``rows.snapshot`` may
+    carry the preview's stamp properties (``ccg.overlay``): flat values only."""
+    system = check_system_name(system)
+    if type(ttl_s) is not int or ttl_s < 1:
+        raise ValueError(f"ttl_s must be a positive integer number of seconds, got {ttl_s!r}")
+    _check_load_args(batch_size)
+    key = overlay_key(system, overlay_id)
+    _preflight(rows, system)
+    return _run_load(store, rows, system, key, report, drop_stale=True, batch_size=batch_size, poll_interval=poll_interval,
+                     poll_timeout=poll_timeout, sleep=sleep, clock=clock, measure_memory=False, ttl_s=ttl_s)
