@@ -358,3 +358,135 @@ def resolve_config(reader: Reader, repo: str, path: str, key_path: str | None = 
     if not hits:
         return Resolution("unresolved", detail="no-such-key")
     return _decide(hits, via="keyPath")
+
+
+# ---------------------------------------------------------------------------------------------
+# Change anchors (P3 B1, ``docs/plans/connected-code-graph-p3.md`` §3.2): the symbols a diff changes, on the live snapshot.
+# ---------------------------------------------------------------------------------------------
+
+class BaseNotBuilt(AnchorError):
+    """A changed unit is not what the live snapshot was built from (the base commit's tree of the unit, or a patch's old lines, differ from the built ones).
+    ``units`` is ``((unitId, rootPath), ...)``. Refresh the system or build a preview; nothing is answered from the old side."""
+
+    def __init__(self, units: tuple[tuple[str, str], ...]):
+        super().__init__("the live snapshot was not built from the base of this change; refresh or build a preview (no preview was used)")
+        self.units = units
+
+
+@dataclass(frozen=True)
+class NotMapped:
+    """Changed lines the graph does not own: ``state`` is ``no-symbol`` (a mapped file, lines owned by no symbol: ``lines``), ``not mapped`` (a skipped file, with
+    ``reason``), ``not found`` (a path the graph does not hold) or ``binary``."""
+    path: str
+    state: str
+    reason: str | None = None
+    lines: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class NewCode:
+    """Text the base does not have, listed and not analysed without a preview: a whole ``file`` (``count`` lines) or ``lines`` (``count`` inserted after ``after_line``)."""
+    path: str
+    kind: str
+    after_line: int
+    count: int
+
+
+@dataclass(frozen=True)
+class ChangeResolution:
+    anchors: tuple[SymbolAnchor, ...] = ()                 # every symbol the change meets, deleted ones included, by symbol id
+    deleted: tuple[SymbolAnchor, ...] = ()                 # the anchors whose every line the change removed
+    not_mapped: tuple[NotMapped, ...] = ()
+    new: tuple[NewCode, ...] = ()
+
+
+def _owner_lines(sym: _Sym) -> tuple[tuple[int, int], ...]:
+    return sym.regions if sym.regions else ((sym.start, sym.end),)
+
+
+def _owners(syms: list[_Sym], line: int) -> list[_Sym]:
+    """The symbols that own ``line``: by owned region, else (a symbol without regions) by span; the narrowest span when several."""
+    hits = [s for s in syms if any(a <= line <= b for a, b in _owner_lines(s))]
+    if len(hits) > 1:
+        width = min(s.end - s.start for s in hits)
+        hits = [s for s in hits if s.end - s.start == width]
+    return hits
+
+
+def _enclosing(syms: list[_Sym], after: int) -> list[_Sym]:
+    """The symbols text inserted between old lines ``after`` and ``after + 1`` lands inside: both lines owned by it, else both in its span (narrowest)."""
+    both = [s for s in syms if any(a <= after and after + 1 <= b for a, b in _owner_lines(s))]
+    if not both:
+        both = [s for s in syms if s.start <= after and after + 1 <= s.end]
+    if len(both) > 1:
+        width = min(s.end - s.start for s in both)
+        both = [s for s in both if s.end - s.start == width]
+    return both
+
+
+def resolve_change(reader: Reader, repo: str, files, matches) -> ChangeResolution:
+    """The anchors, the deleted symbols, the lines no symbol owns and the new text of ``files`` (``ccg.change.FileChange`` list, old side) in ``repo``, on the live snapshot.
+
+    ``matches(rootPath, builtCommit, files_of_the_unit) -> bool`` is the snapshot-match rule (``ccg.change.unit_matches`` / ``patch_matches``), asked once per changed
+    unit; a ``False`` or a unit with no recorded commit raises :class:`BaseNotBuilt` before anything is answered. Added files are listed ``new`` and match against
+    nothing. Deleted symbols are anchors too (the old side is what the snapshot holds).
+    """
+    repo = _repo(repo)
+    _ensure_repo(reader, repo)
+    anchors_by_id: dict[str, SymbolAnchor] = {}
+    deleted: dict[str, SymbolAnchor] = {}
+    not_mapped: list[NotMapped] = []
+    new: list[NewCode] = []
+    per_unit: dict[str, list] = {}
+    work: list[tuple[Any, list[_Sym], str | None, str]] = []
+    for f in files:
+        if f.old_path is None:
+            new.append(NewCode(f.new_path, "file", 0, sum(n for _, n in f.inserts)))
+            continue
+        path = _text(f.old_path, "path")
+        state, unit, reason = _lookup(reader, repo, path)
+        if state != "mapped":
+            not_mapped.append(NotMapped(path, state, reason, tuple(f.removed)))
+            continue
+        if f.binary:
+            not_mapped.append(NotMapped(path, "binary"))
+            continue
+        if not (f.removed or f.inserts):
+            continue
+        per_unit.setdefault(unit or "", []).append(f)
+        work.append((f, [_parse_symbol(r) for r in reader.read("symbols_of_file", {"repo": repo, "path": path})], unit, path))
+    if per_unit:
+        rows = {r[0]: r for r in (_row("units", r, "?" * 10) for r in reader.read("units", {"ids": sorted(per_unit)}))}
+        bad = []
+        for unit, fs in sorted(per_unit.items()):
+            row = rows.get(unit)
+            root, built = (row[2], row[5]) if row else (None, None)
+            if not isinstance(root, str) or not isinstance(built, str) or not matches(root, built, fs):
+                bad.append((unit, root if isinstance(root, str) else ""))
+        if bad:
+            raise BaseNotBuilt(tuple(bad))
+    for f, syms, unit, path in work:
+        removed = set(f.removed)
+        unowned: list[int] = []
+        for line in sorted(removed):
+            owners = _owners(syms, line)
+            if not owners:
+                unowned.append(line)
+            for s in owners:
+                anchors_by_id[s.symbol_id] = _anchor_of(s, repo, path, unit)
+        for after, count in f.inserts:
+            if after in removed or after + 1 in removed:
+                continue                                       # part of a replaced run: the removed lines already anchor it
+            inside = _enclosing(syms, after)
+            if inside:
+                for s in inside:
+                    anchors_by_id[s.symbol_id] = _anchor_of(s, repo, path, unit)
+            else:
+                new.append(NewCode(path, "lines", after, count))
+        if unowned:
+            not_mapped.append(NotMapped(path, "no-symbol", None, tuple(unowned)))
+        for s in syms:
+            if all(line in removed for line in range(s.start, s.end + 1)) and s.symbol_id in anchors_by_id:
+                deleted[s.symbol_id] = anchors_by_id[s.symbol_id]
+    return ChangeResolution(tuple(a for _, a in sorted(anchors_by_id.items())), tuple(a for _, a in sorted(deleted.items())),
+                            tuple(sorted(not_mapped, key=lambda n: (n.path, n.state))), tuple(sorted(new, key=lambda n: (n.path, n.after_line))))

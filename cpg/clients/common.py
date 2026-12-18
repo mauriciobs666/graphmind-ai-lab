@@ -41,6 +41,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from ccg import answer, atrest, sysname
+from ccg import change as change_mod
 from ccg.engine import anchors as A
 from ccg.engine import config
 from ccg.engine.answer_build import build_answer
@@ -129,6 +130,17 @@ class RefreshFailed(ClientError):
     code = "refresh-failed"
 
 
+class BaseNotBuiltError(ClientError):
+    """The live snapshot was not built from the base of a change (a unit's tree at the base, or a patch's old lines, differ from the built ones). ``detail['units']`` names
+    the units; refresh the system or build a preview (B3/B4); nothing is answered from the old side."""
+    code = "base-not-built"
+
+
+class NoChangedSymbols(ClientError):
+    """A change that meets no analysed symbol: there is nothing to walk. ``ask_change`` reports what it found (new, not mapped); ``ask`` has no answer to return."""
+    code = "no-changed-symbols"
+
+
 # --------------------------------------------------------------------------------------------- system, endpoint, identity
 
 def resolve_system(explicit: str | None = None, env: Mapping[str, str] | None = None) -> str:
@@ -180,6 +192,15 @@ def asker() -> str:
         return pwd.getpwuid(uid).pw_name
     except KeyError:
         return f"uid:{uid}"
+
+
+def _manifest_repo_path(repo_id: str) -> Path:
+    """The local clone of ``repo_id``: the default manifest's repository path under the monorepo root (as ``ccg.refresh`` resolves it). ``KeyError`` for an unknown id."""
+    manifest = load_manifest(DEFAULT_MANIFEST)
+    for r in manifest.repos:
+        if r.repo_id == repo_id:
+            return DEFAULT_MANIFEST.parent.parent.parent / r.path
+    raise KeyError(repo_id)
 
 
 # --------------------------------------------------------------------------------------------- request parsing
@@ -329,7 +350,8 @@ class Client:
 
     def __init__(self, system: str | None = None, *, host: str | None = None, port: int | None = None, env: Mapping[str, str] | None = None,
                  reader_factory: Callable[..., Any] | None = None, connect: Callable[..., Any] | None = None, raw_connect: Callable[..., Any] | None = None,
-                 builder: Callable[..., dict] | None = None, front: Callable[..., dict] | None = None):
+                 builder: Callable[..., dict] | None = None, front: Callable[..., dict] | None = None,
+                 repo_paths: Callable[[str], Path] | None = None):
         self.system = resolve_system(system, env)
         env_host, env_port = endpoint(env) if host is None or port is None else (host, port)
         self.host, self.port = host or env_host, port or env_port
@@ -340,6 +362,7 @@ class Client:
         self._raw_connect = raw_connect or _open_raw
         self._builder = builder or build_answer
         self._front = front
+        self._repo_paths = repo_paths or _manifest_repo_path
         self._default = None
         self._default_lock = threading.Lock()
 
@@ -381,6 +404,11 @@ class Client:
             doc = self._ask_front(question, cache_bypass)
         else:
             use_case, spec = parse_request(request)
+            if spec.get("kind") == "change":
+                doc = self.ask_change(request)["answer"]
+                if doc is None:
+                    raise NoChangedSymbols("the change meets no analysed symbol; ask_change reports what it found")
+                return doc
             try:
                 res = _resolve_anchor(self._reader(), spec)
                 if res.status != "resolved":
@@ -393,6 +421,71 @@ class Client:
         except answer.AnswerError as exc:
             raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
         return doc
+
+    def ask_change(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        """``{"answer", "change"}`` for a ``change`` anchor (P3 B1, no preview): the answer of every symbol the change meets (the old side, on the live snapshot, one walk
+        each, merged: ``ccg.answer.merge_answers``; ``None`` when no analysed symbol is met) and the report (``base``, ``head``, ``anchors``, ``deleted``, ``new``,
+        ``notMapped``, ``preview``: ``"none"``). A snapshot that is not what the change is a change of is :class:`BaseNotBuiltError`."""
+        use_case, spec = parse_request(request)
+        if spec.get("kind") != "change":
+            raise BadRequest("ask_change takes a change anchor")
+        repo, files, base, head, matches = self._change_input(spec)
+        try:
+            res = A.resolve_change(self._reader(), repo, files, matches)
+        except A.BaseNotBuilt as exc:
+            raise BaseNotBuiltError(str(exc), detail={"units": [{"unitId": u, "rootPath": r} for u, r in exc.units]}) from None
+        except A.AnchorError as exc:
+            raise BadRequest(f"unusable anchor: {exc}"[:200]) from None
+        except ReaderError as exc:
+            raise StoreError(str(exc)) from None
+        report = {"preview": "none", "base": base, "head": head, "anchors": [anchor_json(a) for a in res.anchors], "deleted": [anchor_json(a) for a in res.deleted],
+                  "new": [{"path": n.path, "kind": n.kind, "afterLine": n.after_line, "count": n.count} for n in res.new],
+                  "notMapped": [{"path": n.path, "state": n.state, **({"reason": n.reason} if n.reason else {}), **({"lines": list(n.lines)} if n.lines else {})}
+                                for n in res.not_mapped]}
+        if not res.anchors:
+            return {"answer": None, "change": report}
+        try:
+            docs = [self._builder(self._reader(), a, question=use_case) for a in res.anchors]
+            doc = answer.merge_answers(docs)
+        except ReaderError as exc:
+            raise StoreError(str(exc)) from None
+        except answer.AnswerError as exc:
+            raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
+        return {"answer": doc, "change": report}
+
+    def _change_input(self, spec: Mapping[str, Any]):
+        """``(repo, files, base sha | None, head sha | None, matches)`` of a change anchor: a range (``base``, ``head``; ``mergeBase`` takes the merge base of the two as the
+        base, a branch) or a ``patch``. Bad input is :class:`BadRequest`."""
+        keys = set(spec) - {"kind"}
+        range_keys, patch_keys = {"repo", "base", "head"}, {"repo", "patch"}
+        if keys >= range_keys and keys <= range_keys | {"mergeBase"}:
+            mode = "range"
+        elif keys == patch_keys:
+            mode = "patch"
+        else:
+            raise BadRequest("a change anchor holds repo and base and head (and optionally mergeBase), or repo and patch")
+        repo = spec["repo"]
+        if not isinstance(repo, str):
+            raise BadRequest("repo is a string")
+        try:
+            path = self._repo_paths(repo)
+        except (KeyError, ManifestError, OSError):
+            raise BadRequest("the repo has no local clone in the system manifest") from None
+        try:
+            if mode == "patch":
+                if not isinstance(spec["patch"], str):
+                    raise BadRequest("patch is the text of a unified diff")
+                files = change_mod.parse_diff(spec["patch"])
+                return repo, files, None, None, lambda root, built, fs: all(change_mod.patch_matches(path, built, f) for f in fs)
+            merge = spec.get("mergeBase", False)
+            if not isinstance(merge, bool):
+                raise BadRequest("mergeBase is a boolean")
+            head = change_mod.resolve_commit(path, spec["head"])
+            base = change_mod.merge_base(path, spec["base"], head) if merge else change_mod.resolve_commit(path, spec["base"])
+            files = change_mod.range_changes(path, base, head)
+            return repo, files, base, head, lambda root, built, fs: change_mod.unit_matches(path, base, built, root)
+        except change_mod.ChangeError as exc:
+            raise BadRequest(f"unusable change: {exc}"[:200]) from None
 
     def _default_front(self):
         """``ccg.front.Front`` over the system's repoIds, building over a fresh engine reader per answer (``recipe.queries`` lists the walk's reads only, AC-16).

@@ -1851,7 +1851,7 @@ REQUIRED = {
     "Hop": "kind id state", "Lifted": "ord siteId kind id repo unit path line urlPath name",
     "Bound": "ord entryId repo unit path line", "Bound.keyPath": "keyPath", "Bound.launch": "launch",
     "UnitSubject": "type unitId", "Launch": "launchKind", "Group": "kind key reason count members",
-    "Notice": "code langs",
+    "Notice": "code",
 }
 REQUIRED_PAIRS = [(loc, f) for loc, fields in REQUIRED.items() for f in fields.split()]
 
@@ -1883,6 +1883,7 @@ def test_the_conditionally_required_fields_are_required_under_their_condition():
     rejects(b_mixed(), lambda d: d["interpretation"].pop("request"), "required")
     rejects(b_unres(), lambda d: d["interpretation"].pop("lookups"), "required")
     rejects(golden(), lambda d: d["depthBound"].update(unexplored=1), "required")
+    rejects(b_notice(), lambda d: d["notices"][0].pop("langs"), "required")     # the flow notice names its languages; the unreadable-query notice names none (P3 A5)
 
 
 PATTERNED = {  # class: (bad value, [(location, field)])
@@ -1959,7 +1960,7 @@ ENUMS = {  # location -> field -> allowed values (spec §3-§5)
     ("Bound", "portOrigin"): "explicit env-default compose pack-default",
     ("Hop", "dir"): "<- ->", ("Hop", "status"): "confirmed possible", ("Hop", "state"): "value path function contract key end site",
     ("Item", "status"): "confirmed possible", ("Item", "directness"): "direct indirect",
-    ("Notice", "code"): "flow-not-enumerated",
+    ("Notice", "code"): "flow-not-enumerated two-unreadable-queries-not-followed",
     ("Group", "kind"): "other-possible-callees runtime-built-access", ("Group", "reason"): "resolution-unverified runtime-built",
 }
 
@@ -2442,11 +2443,11 @@ def _prov(d: dict) -> dict:
     return d["interpretation"]["provenance"]
 
 
-def test_the_1_1_bases_validate_and_the_version_set_is_exactly_1_0_1_1_and_1_2():
+def test_the_1_1_bases_validate_and_the_version_set_is_exactly_1_0_to_1_3():
     for build in (b_11, b_prov_11, b_chain, b_wire, b_dep, b_dep_11, b_unit):
         validate(build())
-    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2")  # P1-45b moved this pin (spec2 §8.1)
-    for bad in ("1.3", "1", "2.0", "1.1.0", 11):
+    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3")  # P1-45b moved this pin (spec2 §8.1), P3 A5 added 1.3
+    for bad in ("1.4", "1", "2.0", "1.1.0", 11):
         rejects(b_11(), lambda d, bad=bad: d.update(answerSchemaVersion=bad), "schema")
     assert golden()["answerSchemaVersion"] == "1.0"
 
@@ -2960,14 +2961,14 @@ def _b_flow_two_langs() -> dict:
     return d
 
 
-def test_v20_the_1_2_bases_validate_and_1_3_is_rejected():
+def test_v20_the_1_2_bases_validate_and_1_4_is_rejected():
     validate(b_12())
     validate(b_notice())
     validate(_b_flow_two_langs() | {"notices": [{"code": "flow-not-enumerated", "langs": ["javascript", "python"]}]})
     validate(golden())
     for build in (b_11, b_flow, b_dflow, b_unit, b_chain, b_wire):
         validate(build())
-    rejects(b_12(), lambda d: d.update(answerSchemaVersion="1.3"), "schema")
+    rejects(b_12(), lambda d: d.update(answerSchemaVersion="1.4"), "schema")
 
 
 def test_notices_is_optional_and_the_1_2_base_without_it_validates():

@@ -249,7 +249,7 @@ def test_render_answer_validates_before_any_renderer_runs(monkeypatch):
 def test_the_notice_is_in_the_returned_document_and_in_every_form():
     g, _, reader = world(flow=False)
     doc = client_over(reader).ask(req(g))
-    assert doc["answerSchemaVersion"] == "1.2" and doc["notices"] == [{"code": "flow-not-enumerated", "langs": ["python"]}]
+    assert doc["answerSchemaVersion"] == "1.3" and doc["notices"] == [{"code": "flow-not-enumerated", "langs": ["python"]}]
     assert json.loads(common.render_answer(doc, "json"))["notices"] == doc["notices"]
     lines = flow_notice_lines(doc)
     assert lines and all(line in common.render_answer(doc, "text") for line in lines)

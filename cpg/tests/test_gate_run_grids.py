@@ -274,7 +274,7 @@ def test_grid2_every_redis_exception_class():
 
 
 CLIENT_ERROR_RUN_WIDE = {"NoCredentials", "StoreAuthError", "ModelUnavailable", "NotBuilt"}
-CLIENT_ERROR_PLACED = {"ClientError", "BadRequest", "AnchorNotResolved", "StoreError", "RawRefused", "ResultTooLarge", "RefreshFailed"}
+CLIENT_ERROR_PLACED = {"ClientError", "BadRequest", "AnchorNotResolved", "StoreError", "RawRefused", "ResultTooLarge", "RefreshFailed", "BaseNotBuiltError", "NoChangedSymbols"}
 
 
 def client_error_classes():

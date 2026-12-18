@@ -67,13 +67,27 @@ ARRAY_RULES = {
 IDENTITY_KEYS = frozenset({"qname", "path", "keyPath", "calleeName", "keyNorm", "name", "rootPath", "urlPath", "verbPath", "accessPath", "paths"})
 SUBJECT_ID = {"symbol": "symbolId", "config": "entryId", "unit": "unitId"}
 #: spec2 §1.1: the labels the validator accepts, against one schema; V17-V20 say what each label may carry.
-ANSWER_SCHEMA_VERSIONS = ("1.0", "1.1", "1.2")
+ANSWER_SCHEMA_VERSIONS = ("1.0", "1.1", "1.2", "1.3")
 #: spec2 §1.1: V17's bound, V18, V19, the ``facts_bytes`` projection and the hop flag hold from this label on (the labels after ``"1.0"``).
 _FROM_1_1 = frozenset(ANSWER_SCHEMA_VERSIONS[1:])
+#: the labels that carry ``notices`` and the callee run of V18 (``"1.2"``, and ``"1.3"`` which extends it)
+_FROM_1_2 = frozenset(ANSWER_SCHEMA_VERSIONS[2:])
 #: spec2 §5.1: the one ``Notice.code`` of P1 (the schema's enum is the source; V20 reads it by name).
 FLOW_NOTICE = "flow-not-enumerated"
 #: spec2 §3 (V19): edge types that no hop of a 1.1-or-later document may carry (the schema's enum keeps them: removal is major).
 PROHIBITED_EDGE_TYPES = frozenset({"DEFINED_BY", "LAUNCHES", "DEPENDS_ON", "FROM_DEP"})
+#: P3 A5 (``docs/plans/connected-code-graph-p3.md`` §3.1, §3.5): schema ``"1.3"`` is the label of the answers that walk the data rows: a ``runtime-built-access`` member may start at a data point (V4),
+#: the unreadable-query notice rides exactly the answers that list that group (V20) and ``DEFINED_BY`` is released from V19. A ``READS``/``WRITES`` hop and the group were always in the schema, so
+#: no earlier label rejects them.
+UNRESOLVED_GROUP = "runtime-built-access"
+UNREADABLE_NOTICE = "two-unreadable-queries-not-followed"
+#: the contract kinds a ``runtime-built-access`` member may start at: the unresolved point of the kind, or (a reader or writer of the unresolved point reaching every point) any point of it
+DATA_KINDS = frozenset({"data_entity", "env_var"})
+
+
+def prohibited_edge_types(version: str) -> frozenset[str]:
+    """The edge types no hop of a ``version`` document may carry (V19): ``DEFINED_BY`` is released from ``"1.3"``."""
+    return PROHIBITED_EDGE_TYPES - {"DEFINED_BY"} if version == "1.3" else PROHIBITED_EDGE_TYPES
 #: spec2 §5 (V18), per column (``request.direction``): the ``(edgeType, dir)`` rows that enter the ``function`` state (to a
 #: ``Symbol``), and the closed list of labelled rows that leave it. A hop on a labelled row is ``possible``.
 FUNCTION_ENTRY = {
@@ -529,7 +543,8 @@ def canonicalize(doc: dict) -> dict:
     d["groups"].sort(key=lambda g: (g["kind"], g["key"]))
     if "notices" in d:
         for n in d["notices"]:
-            n["langs"].sort()
+            if "langs" in n:
+                n["langs"].sort()
         d["notices"].sort(key=lambda n: n["code"])
     return d
 
@@ -709,11 +724,12 @@ def _check_hops(where: str, item: dict, direction: str, v11: bool) -> None:  # V
             _fail("V6", w, "a possible hop always says why (FR-8)")
 
 
-def _check_item_rules(where: str, item: dict, anchors: dict[str, str]) -> None:  # V4, V7
+def _check_item_rules(where: str, item: dict, anchors: dict[str, str], data_member: bool = False) -> None:  # V4, V7
     chain = item["chain"]
     subject = item["subject"]
     first = chain[0]
-    if anchors.get(first["id"]) != first["kind"]:
+    # a ``"1.3"`` ``runtime-built-access`` member starts at a data point (the unresolved one, or the point an unreadable reader or writer reaches): its chain is real stored edges from there
+    if anchors.get(first["id"]) != first["kind"] and not (data_member and first["kind"] == "ContractPoint" and first.get("contractKind") in DATA_KINDS):
         _fail("V4", f"{where}.chain[0]", "hop 0 is not an anchor of the request (id and kind)")
     if chain[-1]["id"] != subject[SUBJECT_ID[subject["type"]]]:
         _fail("V4", f"{where}.chain[-1]", "the last hop is not the subject")
@@ -868,8 +884,11 @@ _BOUND_1_1_FIELDS = ("launch", "port", "portOrigin", "packId")
 def _check_labels(doc: dict) -> None:  # V17
     """Version labels (spec2 §7.2): a ``"1.0"`` document carries no 1.1 construct; a resolved ``"1.1"`` or ``"1.2"`` one is
     bounded at >= 2; a ``"1.0"`` or ``"1.1"`` one carries no ``notices``."""
-    if doc["answerSchemaVersion"] != "1.2" and "notices" in doc:
+    if doc["answerSchemaVersion"] not in _FROM_1_2 and "notices" in doc:
         _fail("V17", "notices", "notices is a 1.2 field")
+    if doc["answerSchemaVersion"] != "1.3" and any(n["code"] == UNREADABLE_NOTICE for n in doc.get("notices", [])):     # P3 A5
+        _fail("V17", "notices", "the unreadable-query notice is a 1.3 field")
+
     if is_1_1_or_later(doc):
         if doc["interpretation"]["status"] == "resolved" and doc["depthBound"].get("bound", 0) < 2:
             _fail("V17", "depthBound.bound", "a resolved 1.1-or-later answer records a depth bound of at least 2 (spec2 §4.1)")
@@ -910,7 +929,7 @@ def _check_flow_rows(doc: dict) -> None:  # V18
         return
     column = doc["interpretation"].get("request", {}).get("direction", "impact")
     entry, rows = FUNCTION_ENTRY[column], FLOW_ROWS[column]
-    runs = doc["answerSchemaVersion"] == "1.2"
+    runs = doc["answerSchemaVersion"] in _FROM_1_2
     lang = {u["unitId"]: u["lang"] for u in doc["staleness"]["units"]}
     for where, it in _all_items(doc):
         chain = it["chain"]
@@ -947,13 +966,14 @@ def _check_prohibited_edges(doc: dict) -> None:  # V19
         return
     for where, it in _all_items(doc):
         for i, hop in enumerate(it["chain"]):
-            if hop.get("edgeType") in PROHIBITED_EDGE_TYPES:
+            if hop.get("edgeType") in prohibited_edge_types(doc["answerSchemaVersion"]):
                 _fail("V19", f"{where}.chain[{i}].edgeType", f"{hop['edgeType']} is on no 1.1-or-later hop (spec2 §3)")
 
 
 def _check_notices(doc: dict) -> None:  # V20
-    """Spec2 §5.1 (a)-(c), ``"1.2"`` only: ``notices`` rides a resolved answer, one per code, and covers every labelled language."""
-    if doc["answerSchemaVersion"] != "1.2":
+    """Spec2 §5.1 (a)-(c), ``"1.2"`` and ``"1.3"``: ``notices`` rides a resolved answer, one per code, and covers every labelled language. (d), ``"1.3"``: the unreadable-query notice
+    rides exactly the answers that list a ``runtime-built-access`` group (P3 A5)."""
+    if doc["answerSchemaVersion"] not in _FROM_1_2:
         return
     notices = doc.get("notices", [])
     if notices and doc["interpretation"]["status"] != "resolved":
@@ -961,6 +981,8 @@ def _check_notices(doc: dict) -> None:  # V20
     codes = [n["code"] for n in notices]
     if len(codes) != len(set(codes)):
         _fail("V20", "notices", "(b) one Notice per code")
+    if doc["answerSchemaVersion"] == "1.3" and (UNREADABLE_NOTICE in codes) != any(g["kind"] == UNRESOLVED_GROUP for g in doc["groups"]):
+        _fail("V20", "notices", f"(d) {UNREADABLE_NOTICE} rides exactly the answers that list a {UNRESOLVED_GROUP} group")
     covered = {lang for n in notices if n["code"] == FLOW_NOTICE for lang in n["langs"]}
     for where, it in _all_items(doc):
         for i, hop in enumerate(it["chain"]):
@@ -996,9 +1018,11 @@ def validate(doc: dict) -> None:
     _check_interpretation(doc)
     anchors = {_anchor_id(a): ANCHOR_HOP_KIND[a["type"]] for a in doc["interpretation"].get("request", {}).get("anchors", [])}
     direction = doc["interpretation"].get("request", {}).get("direction", "impact")
+    data_members = {f"groups[{g}].members[{m}]" for g, grp in enumerate(doc["groups"]) for m in range(len(grp["members"]))
+                    if grp["kind"] == UNRESOLVED_GROUP} if doc["answerSchemaVersion"] == "1.3" else set()
     for where, it in _all_items(doc):
         _check_hops(where, it, direction, is_1_1_or_later(doc))
-        _check_item_rules(where, it, anchors)
+        _check_item_rules(where, it, anchors, where in data_members)
     _check_groups(doc)
     _check_staleness(doc)
     _check_depth(doc)
@@ -1013,3 +1037,71 @@ def validate(doc: dict) -> None:
     _check_flow_rows(doc)
     _check_prohibited_edges(doc)
     _check_notices(doc)
+
+
+def merge_answers(docs: list[dict]) -> dict:
+    """One answer from the answers of several anchors of one snapshot and one question (P3 B1: the symbols a change touches, one walk each).
+
+    Same stamp, schema label, direction, algorithm and guards are required (:class:`AnswerError` otherwise). ``request.anchors`` is every walk's anchor. A subject several
+    walks reach is listed once: the item of the lowest distance (a listed item before a folded member, then the smaller anchor id); another walk's anchor is never an item (V13). A group keeps only the members that
+    were kept (``count`` follows; an empty group goes). ``staleness`` is the units of the kept items, ``recipe.queries`` the union by name, ``depthBound.unexplored``
+    the sum (an upper bound: a node two walks leave unexplored counts twice), ``notices`` the union by code. The result is canonical and validated."""
+    if not docs:
+        _fail("merge", "docs", "nothing to merge")
+    first = docs[0]
+    request0 = first["interpretation"]["request"]
+    for d in docs[1:]:
+        r = d["interpretation"]["request"]
+        same = (d["stamp"] == first["stamp"] and d["answerSchemaVersion"] == first["answerSchemaVersion"] and r["direction"] == request0["direction"]
+                and d["recipe"]["algorithm"] == first["recipe"]["algorithm"] and d["recipe"]["guards"] == first["recipe"]["guards"]
+                and d["depthBound"].get("bound") == first["depthBound"].get("bound"))
+        if not same:
+            _fail("merge", "docs", "the answers are of different snapshots, questions or walk definitions")
+    anchor_ids = {_anchor_id(a) for d in docs for a in d["interpretation"]["request"]["anchors"]}
+    best: dict[str, tuple[tuple[int, int, int], dict]] = {}
+    for d in docs:
+        for rank, group in ((0, [d["items"]]), (1, [g["members"] for g in d["groups"]])):
+            for members in group:
+                for it in members:
+                    sid = it["subject"][SUBJECT_ID[it["subject"]["type"]]]
+                    key = (rank, it["distance"], it["chain"][0]["id"])
+                    if sid in anchor_ids:
+                        continue                                   # another walk's anchor: asked about, never an item (V13)
+                    if sid not in best or key < best[sid][0]:
+                        best[sid] = (key, it)
+    kept = best
+    groups: dict[tuple[str, str], dict] = {}
+    for d in docs:
+        for g in d["groups"]:
+            members = [m for m in g["members"] if kept.get(m["subject"][SUBJECT_ID[m["subject"]["type"]]], (None, None))[1] is m]
+            if members:
+                into = groups.setdefault((g["kind"], g["key"]), {**g, "members": []})
+                into["members"] += members
+    for g in groups.values():
+        g["count"] = len(g["members"])
+    items = [it for d in docs for it in d["items"] if kept.get(it["subject"][SUBJECT_ID[it["subject"]["type"]]], (None, None))[1] is it]
+    need: set[str] = set()
+    for it in items + [m for g in groups.values() for m in g["members"]]:
+        need |= _units_of(it)
+    units = {u["unitId"]: u for d in docs for u in d["staleness"]["units"] if u["unitId"] in need}
+    queries = {q["name"]: q for d in docs for q in d["recipe"]["queries"]}
+    notices: dict[str, dict] = {}
+    for d in docs:
+        for n in d.get("notices", []):
+            into = notices.setdefault(n["code"], {k: v for k, v in n.items() if k != "langs"})
+            if "langs" in n:                                       # the unreadable-query notice (1.3) names no language
+                into["langs"] = sorted(set(into.get("langs", ())) | set(n["langs"]))
+    merged = copy.deepcopy(first)
+    merged["interpretation"]["request"]["anchors"] = [a for d in docs for a in d["interpretation"]["request"]["anchors"]]
+    merged["recipe"]["queries"] = list(queries.values())
+    merged["staleness"] = {**first["staleness"], "units": list(units.values())}
+    merged["items"], merged["groups"] = items, list(groups.values())
+    unexplored = sum(d["depthBound"].get("unexplored", 0) for d in docs)
+    merged["depthBound"] = {**first["depthBound"], "unexplored": unexplored}
+    if notices:
+        merged["notices"] = list(notices.values())
+    else:
+        merged.pop("notices", None)
+    merged = canonicalize(merged)
+    validate(merged)
+    return merged
