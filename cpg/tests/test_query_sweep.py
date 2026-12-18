@@ -125,7 +125,7 @@ def test_the_recorded_facts_are_what_the_shipped_script_writes_now(tmp_path):
 
 # -- the exception list and the sweep over the repository ---------------------------------------------------------------------------
 
-REASONS = ("names no label, type or table:", "not a graph or database command:", "pass-through helper:")
+REASONS = ("names no label, type or table:", "not a graph or database command:", "schema metadata only:", "pass-through helper:")
 
 
 def exceptions() -> list[dict]:
@@ -153,6 +153,7 @@ def test_every_query_site_of_the_repository_has_a_fact_or_an_exception():
 LIMIT_PATTERNS = {
     "an alias of a query method": (r"^\s*\w+\s*=\s*[A-Za-z0-9_.]+\.(ro_)?query\s*(#.*)?$|^\s*\w+\s*=\s*[A-Za-z0-9_.]+\.execute(_command|many|script)?\s*(#.*)?$", "*.py"),
     "getattr naming a query method": (r"getattr\([^)]*[\"'](ro_)?query[\"']|getattr\([^)]*[\"']execute(_command|many|script)?[\"']", "*.py"),
+    "a query method handed to a thread or executor": (r"(to_thread|run_in_executor)\(.*\.(ro_)?(query|execute(_command|many|script)?)\b", "*.py"),
     "call_procedure": (r"\.call_procedure\(", "*.py"),
     "a query command inside bash -c, ssh or python -c": (r"\b(bash|sh|python3?)\b.*\s-c\s.*(GRAPH\.(RO_)?(QUERY|PROFILE)|\.(ro_)?query\()|\bssh\b.*GRAPH\.(RO_)?(QUERY|PROFILE)", "*.sh"),
 }
@@ -179,7 +180,7 @@ def test_a_named_limit_shape_has_no_occurrence_in_the_built_scope(name):
 
 def test_the_limit_guard_sees_a_planted_occurrence(tmp_path):
     repo = tmp_path
-    (repo / "a.py").write_text("run = g.query\nx = getattr(g, 'ro_query')\nk = g.call_procedure('p')\n", encoding="utf-8")
+    (repo / "a.py").write_text("await asyncio.to_thread(self._db.execute, q)\nrun = g.query\nx = getattr(g, 'ro_query')\nk = g.call_procedure('p')\n", encoding="utf-8")
     (repo / "b.sh").write_text('ssh host "redis-cli GRAPH.QUERY g q"\n', encoding="utf-8")
     (repo / "c.sh").write_text('bash -c "redis-cli GRAPH.RO_QUERY g q"\npython3 -c "g.query(1)"\n', encoding="utf-8")
     env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}

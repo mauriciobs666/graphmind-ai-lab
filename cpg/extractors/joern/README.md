@@ -182,8 +182,9 @@ they are regenerated and re-stamped (all runs bounded: `JAVA_OPTS=-Xmx1500m`, `t
 `tests/test_query_sweep.py` lists every call of `query`, `ro_query`, `execute_command`, `execute`, `executemany` or `executescript` (Markdown
 mentions excluded) that no pack gave a fact, and holds the list to `tests/data/query_site_exceptions.yaml` (a reason and a count each). A
 starred or variable verb of `execute_command` is read as `data:unresolved` (`argAfter.unreadable`). These shapes are **accepted limits**, none
-of them given a fact; the census holds none of the first four (a guard in the same test file, `LIMIT_PATTERNS`), and two accepted test-spy aliases are listed:
+of them given a fact; the census holds none of these first shapes (a guard in the same test file, `LIMIT_PATTERNS`), and two accepted test-spy aliases are listed:
 
+- a query method handed on, `asyncio.to_thread(self._db.execute, sql)` or `run_in_executor`: the call is `to_thread`, whose argument is the method, not a text.
 - an alias of a query method (`run = g.query; run("...")`): Joern names the call `run`, not `query`; `getattr(g, "query")(...)`: the call is the
   builtin's; `g.call_procedure(...)`: the procedure name is no query text. Fixing them needs the receiver's type, which Joern does not give here.
 - shell `bash -c "redis-cli GRAPH.QUERY ..."`, `ssh h "redis-cli ..."`, `python3 -c "g.query(...)"`: the text is inside a string, never a command of
@@ -192,3 +193,7 @@ of them given a fact; the census holds none of the first four (a guard in the sa
   means a new `extract.sc` fact, so a restamp of the five recorded fact sets and of the P1 draw. Not done: the name is nearly always read next.
 - env, the whole mapping: `dict(os.environ)`, `env=os.environ`, `m = os.environ` as a parameter default then `m.get("E")`: the mapping is handed on,
   no single name is read, and a read through the parameter is not followed. Neither gets `env:unresolved`.
+
+**Depth-1 pass-through.** A helper whose query text is its parameter has no fact of its own; the call that passes a readable text carries it. When that
+caller passes *its own* parameter, the site is lost two levels deep (such sites are in the exception list; the ones seen are test or evidence code). The
+sweep's exception list has 72 entries (`sites` counts calls) and two accepted aliases.
