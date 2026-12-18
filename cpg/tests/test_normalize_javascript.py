@@ -5,7 +5,7 @@ Plan: `docs/plans/connected-code-graph-p1-extraction.md` § P1-05 behaviours (1)
 `-bundle-spec4.md` §2) and §5.7. Two kinds of test: hand-written facts and Babel nodes for each rule (expected values written by
 hand), and one **real-shape golden**: the raw facts, source and astgen AST of one salesperson file
 (`tests/fixtures/normalize_js/`, copied out of the stored slice run) whose expected records are the stored slice bundle's
-own, minus `lastChanged*` (those need history; the whole-bundle comparison is in `tests/slice/`).
+own, minus `lastChanged*` and `changeCount` (those need history; the whole-bundle comparison is in `tests/slice/`).
 """
 from __future__ import annotations
 
@@ -451,7 +451,7 @@ def expected():
 
 
 def strip_history(r):
-    return {k: v for k, v in r.items() if not k.startswith("lastChanged")}
+    return {k: v for k, v in r.items() if not k.startswith(("lastChanged", "changeCount"))}
 
 
 def test_a_real_typescript_file_yields_the_records_the_slice_stored_for_it(golden):

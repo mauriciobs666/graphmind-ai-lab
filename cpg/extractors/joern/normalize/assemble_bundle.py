@@ -187,7 +187,8 @@ def _blame_regions(s, ls: int, le: int) -> list[tuple[int, int]]:
 
 # -- assembly --------------------------------------------------------------------------------
 def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_dir, repo, commit: str,
-             audit_ids, extract_script, built_at: str | None = None, skipped=None) -> tuple[list[dict], dict]:
+             audit_ids, extract_script, built_at: str | None = None, skipped=None,
+             change_window_days: int = blame_mod.CHANGE_WINDOW_DAYS) -> tuple[list[dict], dict]:
     """The header and the records of one unit's bundle, plus a measurement report.
 
     ``facts`` is ``core.load_facts``' result, ``stage`` the staged unit, ``astgen_dir`` the Babel ASTs (JS/TS; ``None``
@@ -198,7 +199,9 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
     ``report["selfResolvedSites"]``). ``report["nameLinkCounts"]`` holds ``nameLinkedDemoted`` (sites that lost a target) and
     ``selfResolved``; they are not header ``counts``, whose keys the bundle schema closes.
     ``builtAt`` (exempt from determinism, spec3 §8.5) defaults to now. ``skipped`` is ``header.skippedFiles`` (P1-08, repo-relative
-    paths, computed by ``build_bundle``): written exactly when non-empty, and each listed path is dropped from the files."""
+    paths, computed by ``build_bundle``): written exactly when non-empty, and each listed path is dropped from the files.
+    **``changeCount``** (P3 §3.3) of each symbol is ``blame.change_count`` over the same lines as ``lastChanged*``, with a window of
+    ``change_window_days`` days back from the built commit's committer time (default ``blame.CHANGE_WINDOW_DAYS``)."""
     if not blame_mod.is_commit_id(commit):
         raise BuildError(f"the built commit {commit!r} is not a commit id (40 or 64 lowercase hex digits)")
     B = Builder(lang, unit_root, repo_id, facts, Source(Path(stage)))       # asserts CPython 3.12 first
@@ -244,6 +247,7 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
 
     # blame: from the source repository, outside the sandbox (BF12)
     blames = {f: blame_mod.blame(Path(repo), commit, B.P(f)) for f in files}
+    since = blame_mod.commit_time(Path(repo), commit) - change_window_days * 86400
 
     # symbols
     cond_by_scope = defaultdict(list)
@@ -265,7 +269,8 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
                "fileId": file_ids[s.file], "path": B.P(s.file), "kind": s.kind,
                "name": sym_name(s), "nameNorm": name_norm(sym_name(s)),
                "lineStart": ls, "lineEnd": le, "fingerprint": fingerprint(B, s),
-               "complexity": 1 + len(cond_by_scope[s.sid]), "lastChangedAt": at, "lastChangedCommit": commit_id}
+               "complexity": 1 + len(cond_by_scope[s.sid]), "lastChangedAt": at, "lastChangedCommit": commit_id,
+               "changeCount": blame_mod.change_count(per, times, _blame_regions(s, ls, le), since)}
         if s.parent is not None and s.kind != "module":
             rec["parentId"] = s.parent.sid
         if s.owned:

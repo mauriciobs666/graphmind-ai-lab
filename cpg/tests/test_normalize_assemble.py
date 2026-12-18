@@ -338,6 +338,31 @@ def test_a_file_with_blamed_lines_never_takes_the_fallback(history):
     assert report["blameFallbackFiles"] == ["e.py"]
 
 
+def change_counts(history, **kw):
+    path, commits, _ = history
+    records, _ = assemble_bundle.assemble(lang="python", unit_root=".", repo_id="r", facts=empty_and_h_facts(), stage=path, astgen_dir=None,
+                                          repo=path, commit=commits[2], audit_ids=[UUID], extract_script=joern_run.EXTRACT_SC,
+                                          built_at=BUILT_AT, **kw)
+    return {r["path"]: r["changeCount"] for r in of(records, "symbol")}
+
+
+def test_change_count_is_the_distinct_in_window_commits_among_the_blamed_lines(history):
+    """h.py: line 1 blamed to c1 (Jan 1), line 2 to c2 (Feb 1), line 3 to c3 (Mar 1, the built commit); the window runs back from c3's time.
+    Golden counts: the default 90 days holds all three; 30 days (from Jan 30) drops c1; 0 days keeps only c3. e.py has no blamed line: 0."""
+    assert change_counts(history) == {"h.py": 3, "e.py": 0}
+    assert change_counts(history, change_window_days=30) == {"h.py": 2, "e.py": 0}
+    assert change_counts(history, change_window_days=0) == {"h.py": 1, "e.py": 0}
+
+
+def test_change_count_counts_a_commit_once_however_many_lines_it_wrote():
+    per, times = {1: "c", 2: "c", 3: "d"}, {"c": 100, "d": 50}
+    assert blame.change_count(per, times, [(1, 3)], since=0) == 2
+    assert blame.change_count(per, times, [(1, 2)], since=100) == 1            # the window start is inclusive
+    assert blame.change_count(per, times, [(3, 3)], since=51) == 0
+    assert blame.change_count(per, times, [(1, 1), (2, 2)], since=0) == 1      # span plus a region of the same commit
+    assert blame.change_count(per, times, [(7, 9)], since=0) == 0              # lines past the blame are not counted
+
+
 def patched_scopes(monkeypatch, **attrs):
     real = python.build_scopes
 

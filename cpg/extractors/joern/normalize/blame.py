@@ -18,6 +18,7 @@ from ccg import gitsafe
 
 COMMIT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")           # a SHA-1 or a SHA-256 object id, lowercase
 _HDR = re.compile(r"^(" + COMMIT_ID.pattern + r") \d+ (\d+)(?: \d+)?$")
+CHANGE_WINDOW_DAYS = 90                                             # default window of ``change_count``, back from the built commit's time
 GIT_TIMEOUT = 300                                                   # seconds; a hostile or huge history must not hang a build
 
 
@@ -103,6 +104,35 @@ def last_changed(per_line, times, regions):
     if best is None:
         raise ValueError("no blame for span")
     return _stamp(-best[0]), best[1]
+
+
+def commit_time(repo: Path, commit: str) -> int:
+    """The committer epoch of ``commit``: the instant a change window ends at (the build's clock is the built commit's, never the
+    wall clock, so the same commit gives the same count tomorrow)."""
+    _check(commit)
+    out = git(repo, "show", "-s", "--no-show-signature", "--format=%ct", commit).decode("ascii", "replace").split()
+    if len(out) != 1 or not out[0].isdigit():
+        raise HistoryError(f"cannot read the commit time of {commit[:12]}")
+    return int(out[0])
+
+
+def change_count(per_line, times, regions, since: int) -> int:
+    """The change count of a symbol (P3 §3.3): the number of **distinct commits committed at or after** ``since`` (an epoch) among
+    the blamed lines of ``regions`` (the span plus ``ownedRegions``, as for ``last_changed``).
+
+    What it counts, and why this reading: blame names, per line, the commit that last wrote it, so a commit that touched the symbol
+    but whose lines were all rewritten later is not seen. The figure is a **lower bound** on the changes in the window (the plan's
+    own word), the one history can give without walking ``git log -L`` per symbol. The window is set by the caller: the plan leaves
+    the per-codebase setting open, so ``CHANGE_WINDOW_DAYS`` is the default, counted back from the built commit's time. A symbol
+    with no blamed line (an empty file's ``<module>``) counts 0."""
+    seen: set[str] = set()
+    top = max(per_line, default=0)
+    for a, b in regions:
+        for ln in range(max(a, 1), min(b, top) + 1):
+            c = per_line.get(ln)
+            if c is not None and times[c] >= since:
+                seen.add(c)
+    return len(seen)
 
 
 def path_last_commit(repo: Path, commit: str, repo_path: str):

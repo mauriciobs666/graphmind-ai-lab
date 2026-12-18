@@ -90,7 +90,7 @@ EDGE_GROUPS = (
 
 #: ``parentId`` is deliberately absent (D7): it becomes ``depth``.
 _SYMBOL_PROPS = ("kind", "name", "nameNorm", "qname", "path", "lineStart", "lineEnd", "fingerprint",
-                 "lastChangedAt", "lastChangedCommit", "complexity", "lang", "signature")
+                 "lastChangedAt", "lastChangedCommit", "changeCount", "complexity", "lang", "signature")
 _LAUNCH_PROPS = (("protocol", "protocol"), ("port", "port"), ("envVar", "envVar"), ("mountPath", "mountPath"),
                  ("service", "service"), ("command", "argv0"))
 #: The arguments whose value sets the script resolver reads: ``recv`` is the computed command word of a shell site, ``a0``..``a3`` the

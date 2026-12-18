@@ -447,6 +447,20 @@ def _name_linked_and_fstring_constants(header, records):
     return _name_linked_edits(header, records) + _fstring_edits(header, records)
 
 
+def without_change_count(data: bytes) -> bytes:
+    """A written bundle minus the symbols' ``changeCount`` (P3 C5a). The stored slice bundles predate the field and it is history-derived
+    (a count of blamed commits in a window, like ``lastChanged*``), so the comparison with them leaves it out; its golden counts are
+    ``tests/test_normalize_assemble.py::test_change_count_*`` and run-to-run equality is the live tier's."""
+    out = []
+    for ln in data.split(b"\n")[:-1]:
+        r = json.loads(ln)
+        if r.get("type") == "symbol":
+            r.pop("changeCount", None)
+            ln = bundle.canonical_line(r).rstrip(b"\n")
+        out.append(ln)
+    return b"".join(x + b"\n" for x in out)
+
+
 def apply_deltas(lines: list[bytes], deltas=None) -> tuple[list[bytes], dict[str, int]]:
     """``lines`` (a stored bundle, header first) through ``deltas`` (default: ``DELTAS``); returns the expected canonical
     lines and, per delta name, how many records it touched."""
@@ -481,7 +495,7 @@ def written(request, tmp_path_factory):
     raw = raw_of(tag, header["builtCommit"], header["sandboxAuditIds"])
     path = assemble_bundle.build_bundle(raw.unit, raw, REPO, header["builtCommit"], system="slice", root=work,
                                         built_at=header["builtAt"], extract_script=SLICE_SCRIPT)
-    return tag, path.read_bytes(), path
+    return tag, without_change_count(path.read_bytes()), path
 
 
 @pytest.mark.slice
@@ -508,7 +522,7 @@ def test_whole_bundle_is_identical_with_the_ported_extract_script_but_for_its_ha
     script.write_bytes(run.EXTRACT_SC.read_bytes())           # script while the test runs cannot split the hash from what was built
     path = assemble_bundle.build_bundle(raw.unit, raw, REPO, header["builtCommit"], system="slice", root=tmp_path,
                                         built_at=header["builtAt"], extract_script=script)
-    got, want = path.read_bytes().split(b"\n")[:-1], expected_lines(tag)
+    got, want = without_change_count(path.read_bytes()).split(b"\n")[:-1], expected_lines(tag)
     gh, wh = json.loads(got[0]), json.loads(want[0])
     assert gh["tools"].pop("extractScriptHash") == hashlib.sha256(script.read_bytes()).hexdigest()
     assert wh["tools"].pop("extractScriptHash") == hashlib.sha256(SLICE_SCRIPT.read_bytes()).hexdigest()
@@ -675,7 +689,7 @@ def test_without_the_overlay_the_stored_facts_demote_nothing(tmp_path):
     report: dict = {}
     path = assemble_bundle.build_bundle(raw.unit, raw, REPO, header["builtCommit"], system="slice", root=tmp_path,
                                         built_at=header["builtAt"], extract_script=SLICE_SCRIPT, report=report)
-    got = path.read_bytes().split(b"\n")[:-1]
+    got = without_change_count(path.read_bytes()).split(b"\n")[:-1]
     fstring_only = ("p1-50-fstring-only", "0.7", _fstring_edits)             # a facts file without `rt` still gets Part B: the pieces do not depend on it
     deltas_before_5d = [d for d in DELTAS if d[1] != "0.7"] + [fstring_only]
     want = apply_deltas(stored_lines("fcs"), deltas_before_5d)[0]

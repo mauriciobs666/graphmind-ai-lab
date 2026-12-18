@@ -401,6 +401,8 @@ def _spec_fields(rtype: str) -> tuple[set[str], set[str], dict[str, list[str]]]:
         if rtype == "configEntry":  # spec5 §5.1 adds one optional row
             for cells in _table_rows(_section(r"5\.1 ", SPEC5_TEXT)):
                 (req if cells[2].startswith("yes") else opt).update(_ticks(cells[0]))
+        if rtype == "symbol":  # P3 C5a adds one optional field after the frozen specs (docs/plans/connected-code-graph-p3.md §3.3, §3.5)
+            opt.add("changeCount")
     return req, opt, enums
 
 
@@ -1113,6 +1115,9 @@ def _sym(**f):
     (lambda: _sym(ownedRegions=[]), False),
     (lambda: _sym(ownedRegions=[[1, 2, 3]]), False),
     (lambda: _sym(complexity=0), False),
+    (lambda: _sym(changeCount=0), True),
+    (lambda: _sym(changeCount=-1), False),
+    (lambda: _sym(changeCount="3"), False),
     (lambda: _sym(lineStart=0), False),
     (lambda: _sym(contentHash=H64), False),
     (lambda: _sym(fingerprint=H64[:63] + "\n"), False),       # no trailing-newline slip

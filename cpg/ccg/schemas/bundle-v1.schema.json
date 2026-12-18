@@ -1066,6 +1066,10 @@
     },
     "lastChangedCommit": {
      "$ref": "#/$defs/hex40"
+    },
+    "changeCount": {
+     "type": "integer",
+     "minimum": 0
     }
    },
    "allOf": [
