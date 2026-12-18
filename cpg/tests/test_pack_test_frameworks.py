@@ -1,0 +1,237 @@
+"""C-1001 P3 C1: the `test-frameworks` pack (`cpg/packs/test-frameworks/`): which symbols are tests and of what kind, and the HTTP
+consumer lifting for a Starlette/FastAPI `TestClient` (which `python-http-client` does not cover).
+
+Docs: `docs/plans/connected-code-graph-p3.md` §3.3 (test map) and the C1 row of §4.3. Records are word-id fixtures
+(`packrt_helpers`), the way the other pack tests plant them; the assembly half is `test_assemble_tests.py`.
+"""
+from __future__ import annotations
+
+from packrt_helpers import PACKS, call, dec, file_, imp, pack, sym, vs
+from ccg.packrt import run_packs
+from ccg.rulepack import pack_errors
+
+PID = "test-frameworks"
+VERBS = ("get", "post", "put", "patch", "delete")
+TC = "fastapi/testclient.py:<module>.TestClient"
+
+
+def kinds(records) -> dict[str, str]:
+    """anchor symbol id -> the test kind the pack gives it."""
+    return {t["anchorId"]: t["kind"] for t in run_packs([records], [pack(PID)]).tests}
+
+
+def py_file(path, *imports, fid="f1"):
+    return [file_(fid, path)] + [imp(fid, m) for m in imports]
+
+
+def consumers(records):
+    return [(c["key"], c["anchorId"], c["status"]) for c in run_packs([records], [pack(PID)]).consumers]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the pack as a file
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_the_pack_is_valid_and_is_a_test_framework_pack():
+    p = pack(PID)
+    assert pack_errors(p, dirname=PID) == []
+    assert p["kind"] == "test-framework"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# pytest: which symbols are tests
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_a_pytest_function_in_a_test_file_is_a_unit_test():
+    recs = py_file("tests/test_api.py") + [sym("t", "test_health", path="tests/test_api.py")]
+    assert kinds(recs) == {"t": "unit"}
+
+
+def test_both_pytest_file_name_patterns_and_a_root_level_file_collect():
+    for path in ("test_x.py", "pkg/test_x.py", "x_test.py", "pkg/tests/x_test.py"):
+        recs = py_file(path) + [sym("t", "test_a", path=path)]
+        assert kinds(recs) == {"t": "unit"}, path
+
+
+def test_a_test_named_function_outside_a_test_file_is_not_a_test():
+    recs = py_file("api/app.py") + [sym("t", "test_connection", path="api/app.py")]
+    assert kinds(recs) == {}
+
+
+def test_a_helper_in_a_test_file_is_not_a_test():
+    recs = py_file("tests/test_api.py") + [sym("h", "make_client", path="tests/test_api.py")]
+    assert kinds(recs) == {}
+
+
+def test_a_test_method_of_a_class_is_a_unit_test_and_its_class_is_not():
+    recs = py_file("tests/test_api.py") + [sym("c", "TestApi", path="tests/test_api.py", kind="type"),
+                                          sym("m", "test_ok", path="tests/test_api.py", kind="method", parent="c")]
+    assert kinds(recs) == {"m": "unit"}
+
+
+def test_a_file_like_test_py_names_no_test_file():
+    recs = py_file("tests/helpers.py") + [sym("t", "test_x", path="tests/helpers.py")]
+    assert kinds(recs) == {}
+
+
+def test_a_method_whose_parent_is_no_type_is_not_a_test():
+    recs = py_file("tests/test_api.py") + [sym("f", "outer", path="tests/test_api.py"),
+                                          sym("m", "test_ok", path="tests/test_api.py", kind="method", parent="f")]
+    assert kinds(recs) == {}
+    assert kinds(py_file("tests/test_api.py") + [sym("m", "test_ok", path="tests/test_api.py", kind="method")]) == {}
+
+
+def symbol_pack(clause):
+    return {"packFormat": 1, "id": "p", "version": "0.1.0", "kind": "test-framework", "vocabVersion": "1.0",
+            "rules": [{"id": "r", "match": {"symbol": clause}, "emit": [{"test": {"kind": "unit"}}]}]}
+
+
+def test_the_symbol_clause_holds_only_when_every_field_it_names_holds():
+    recs = (py_file("a.py") + [sym("c", "Box", path="a.py", kind="type"), sym("m", "run", path="a.py", kind="method", parent="c"),
+                              sym("f", "run", path="a.py", qname="a.py::elsewhere.run")])
+    def hit(clause):
+        return sorted(t["anchorId"] for t in run_packs([recs], [symbol_pack(clause)]).tests)
+    assert hit({"name": "run"}) == ["f", "m"]
+    assert hit({"name": "run", "kind": "method"}) == ["m"]
+    assert hit({"name": "run", "kind": ["method", "type"]}) == ["m"]
+    assert hit({"name": "run", "parentKind": "type"}) == ["m"]
+    assert hit({"name": "run", "qname": "a.py::elsewhere.run"}) == ["f"]
+    assert hit({"kind": "type"}) == ["c"]
+    assert hit({"name": "run", "qname": "a.py::nowhere"}) == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# pytest: the kind
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_a_test_under_an_e2e_directory_is_e2e():
+    recs = py_file("tests/e2e/test_flow.py") + [sym("t", "test_flow", path="tests/e2e/test_flow.py")]
+    assert kinds(recs) == {"t": "e2e"}
+
+
+def test_the_integration_marker_makes_an_integration_test():
+    for name in ("pytest.mark.integration", "mark.integration"):
+        recs = py_file("tests/test_db.py") + [sym("t", "test_db", path="tests/test_db.py"), dec("d", "t", name)]
+        assert kinds(recs) == {"t": "integration"}, name
+
+
+def test_the_e2e_marker_makes_an_e2e_test():
+    recs = py_file("tests/test_db.py") + [sym("t", "test_db", path="tests/test_db.py"), dec("d", "t", "pytest.mark.e2e")]
+    assert kinds(recs) == {"t": "e2e"}
+
+
+def test_the_strongest_evidence_wins_whatever_the_rule_order():
+    recs = py_file("tests/e2e/test_db.py") + [sym("t", "test_db", path="tests/e2e/test_db.py"), dec("d", "t", "pytest.mark.integration")]
+    assert kinds(recs) == {"t": "e2e"}
+
+
+def test_an_unrelated_marker_leaves_a_unit_test_a_unit_test():
+    recs = py_file("tests/test_db.py") + [sym("t", "test_db", path="tests/test_db.py"), dec("d", "t", "pytest.mark.slow"),
+                                         dec("d2", "t", "pytest.mark.parametrize", ("a0", "x"))]
+    assert kinds(recs) == {"t": "unit"}
+
+
+def test_a_marker_on_a_non_test_function_makes_no_test():
+    recs = py_file("tests/test_db.py") + [sym("t", "helper", path="tests/test_db.py"), dec("d", "t", "pytest.mark.integration")]
+    assert kinds(recs) == {}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# shell tests, by path
+# ---------------------------------------------------------------------------------------------------------------------
+
+def shell_script(path, sid="s"):
+    return [file_("fs", path, lang="shell"), sym(sid, path.rsplit("/", 1)[-1], fid="fs", path=path, kind="script")]
+
+
+def test_a_shell_script_named_test_star_is_a_test():
+    assert kinds(shell_script("scripts/test_ping.sh")) == {"s": "unit"}
+    assert kinds(shell_script("test-all.sh")) == {"s": "unit"}
+
+
+def test_a_shell_script_not_named_test_is_not_a_test():
+    assert kinds(shell_script("scripts/run.sh")) == {}
+    assert kinds(shell_script("scripts/latest.sh")) == {}
+
+
+def test_a_shell_test_under_an_e2e_directory_is_e2e():
+    assert kinds(shell_script("e2e/test_all.sh")) == {"s": "e2e"}
+
+
+def test_a_function_inside_a_shell_test_is_not_itself_a_test():
+    recs = shell_script("scripts/test_ping.sh") + [sym("fn", "check", fid="fs", path="scripts/test_ping.sh", parent="s")]
+    assert kinds(recs) == {"s": "unit"}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the TestClient consumer lifting
+# ---------------------------------------------------------------------------------------------------------------------
+
+def client_file(*imports):
+    return py_file("tests/test_api.py", *imports) + [sym("t", "test_items", path="tests/test_api.py")]
+
+
+def test_a_typed_test_client_verb_with_a_path_is_a_consumer_of_each_verb():
+    for verb in VERBS:
+        recs = client_file("fastapi.testclient") + [call("c1", "t", verb, resolution="external", external=f"{TC}.{verb}"), vs("c1", "a0", "/items")]
+        assert consumers(recs) == [(f"{verb.upper()} /items", "t", "confirmed")], verb
+
+
+def test_a_verb_on_the_test_client_returned_by_a_constructor_is_a_consumer():
+    recs = client_file("fastapi.testclient") + [
+        call("c1", "t", "post", resolution="external", external=f"{TC}.__init__.<returnValue>.post"), vs("c1", "a0", "/jobs")]
+    assert consumers(recs) == [("POST /jobs", "t", "confirmed")]
+
+
+def test_a_starlette_test_client_is_typed_the_same_way():
+    recs = client_file("starlette.testclient") + [
+        call("c1", "t", "get", resolution="external", external="starlette/testclient.py:<module>.TestClient.get"), vs("c1", "a0", "/items")]
+    assert consumers(recs) == [("GET /items", "t", "confirmed")]
+
+
+def test_an_untyped_verb_with_a_path_in_a_file_importing_the_test_client_is_a_consumer():
+    """A client taken from a fixture (`def test_x(client)`) has no type: the file's import of the test client is the gate."""
+    for module in ("fastapi.testclient", "starlette.testclient"):
+        for verb in VERBS:
+            recs = client_file(module) + [call("c1", "t", verb, resolution="unresolved"), vs("c1", "a0", "/items")]
+            assert consumers(recs) == [(f"{verb.upper()} /items", "t", "confirmed")], (module, verb)
+
+
+def test_an_untyped_verb_in_a_file_that_imports_no_test_client_is_not_a_consumer():
+    recs = client_file("os") + [call("c1", "t", "get", resolution="unresolved"), vs("c1", "a0", "/items")]
+    assert consumers(recs) == []
+
+
+def test_an_untyped_verb_whose_argument_is_no_path_is_not_a_consumer():
+    for arg in ("timeout", "items", "key"):
+        recs = client_file("fastapi.testclient") + [call("c1", "t", "get", resolution="unresolved"), vs("c1", "a0", arg)]
+        assert consumers(recs) == [], arg
+
+
+def test_a_resolved_get_in_a_file_importing_the_test_client_is_not_a_seed():
+    recs = client_file("fastapi.testclient") + [sym("m", "get", path="tests/test_api.py", start=40),
+                                               call("c1", "t", "get", resolution="resolved", targets=("m",)), vs("c1", "a0", "/items")]
+    assert consumers(recs) == []
+
+
+def test_a_typed_non_test_client_verb_is_not_a_consumer():
+    recs = client_file("fastapi.testclient") + [call("c1", "t", "get", resolution="external", external="__builtin.dict.get"), vs("c1", "a0", "/items")]
+    assert consumers(recs) == []
+
+
+def test_a_planted_handler_is_reached_from_a_test_that_builds_its_client_and_from_one_that_takes_it_from_a_fixture():
+    """One file: `test_builds` makes the client itself (typed verb); `test_fixture` takes `client` from a fixture (untyped verb). Both are
+    consumers of the handler's key, anchored at their own test symbol, and both are tests."""
+    recs = (py_file("tests/test_items.py", "fastapi.testclient")
+            + [sym("fx", "client", path="tests/test_items.py"), dec("df", "fx", "pytest.fixture"),
+               sym("t1", "test_builds", path="tests/test_items.py", start=10), sym("t2", "test_fixture", path="tests/test_items.py", start=20),
+               call("c1", "t1", "get", resolution="external", external=f"{TC}.get"), vs("c1", "a0", "/items/7"),
+               call("c2", "t2", "get", resolution="unresolved"), vs("c2", "a0", "/items/7")])
+    facts = run_packs([recs], [pack(PID)])
+    assert sorted((c["key"], c["anchorId"]) for c in facts.consumers) == [("GET /items/7", "t1"), ("GET /items/7", "t2")]
+    assert {t["anchorId"] for t in facts.tests} == {"t1", "t2"}
+
+
+def test_the_pack_is_run_by_default():
+    from ccg.refresh import DEFAULT_PACKS
+    assert PID in DEFAULT_PACKS and (PACKS / PID / "pack.yaml").is_file()

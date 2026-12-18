@@ -107,6 +107,10 @@ MASK = "[#…]"                      # a screen-failing keyPath segment, as stor
 _UNRESOLVED_POINT = {"data_entity": "data:unresolved", "env_var": "env:unresolved"}
 #: ``configEntry.format`` -> the keyPath shape of an entry that sets an environment variable; ``None`` is any segment, the last one
 #: the variable's name (P3 §3.1; the shapes are ``extractors.config.formats``' derivations)
+#: the decorators that make a function a pytest fixture, and the rank of the test kinds (the strongest of two stands)
+_FIXTURE_DECORATORS = frozenset({"fixture", "pytest.fixture", "pytest_asyncio.fixture"})
+_TEST_RANK = {"unit": 0, "integration": 1, "e2e": 2}
+_NOT_A_FIXTURE_REQUEST = frozenset({"self", "cls"})
 _ENV_SETTERS = {"compose": ("services", None, "environment", None), "dockerfile": ("ENV", None), "env": (None,),
                 "mcp-json": ("mcpServers", None, "env", None)}
 
@@ -341,6 +345,12 @@ class _Builder:
     def drop(self, reason: str, n: int = 1) -> None:
         self.rows.dropped[reason] = self.rows.dropped.get(reason, 0) + n
 
+    def name_edge(self, site_id: str, lang: str, name: str) -> None:
+        """``CallSite -CALLS_NAME-> Name``: the one place a ``nameKey`` is formed (through the hash, whatever the name's length)."""
+        nk = ids.name_key(lang, name)
+        self.node("Name", {"nameKey": nk, "lang": lang, "name": name})
+        self.edge(("CallSite", site_id), "CALLS_NAME", ("Name", nk))
+
     def define(self, kind: str, key: str, props: dict, status: str, reason: str) -> None:
         """One definition of ``key``; of several in one file (one entry id), the first line, then the stronger status, stands."""
         entries = self.schema.setdefault((kind, key), {})
@@ -450,6 +460,9 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
     scripts: dict[str, dict[str, str]] = {}                       # repoId -> path -> symbolId of the shell ``<script>`` symbol
     script_sites: list[tuple[str, str, dict]] = []                # (repoId, unit language, callsite) of the sites with no resolved target
     arg_values: dict[tuple[str, str], list] = {}                  # (callSiteId, arg) -> values, for the paths ``_site_path`` reads
+    symbols: dict[str, dict] = {}                                 # symbolId -> its record, for the fixture wiring
+    decorators: dict[str, list[dict]] = {}                        # symbolId -> its decorators
+    params_of: dict[str, list[dict]] = {}                         # symbolId -> its params
 
     # pass 1: index every point, symbol and config entry, so edges find both ends whichever bundle holds them
     for records in ordered:
@@ -474,6 +487,13 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
                 entry_ids.add(r["id"])
             if t == "callsite":
                 sites[r["id"]] = (header["unit"]["repoId"], header["unitId"], r["symbolId"], r["line"])
+            elif t == "symbol":
+                symbols[r["id"]] = r
+            elif t == "decorator":
+                decorators.setdefault(r["targetId"], []).append(r)
+            elif t == "param":
+                params_of.setdefault(r["symbolId"], []).append(r)
+    test_kind = _test_kinds(b, facts, symbol_ids)
     depths = _symbol_depths(parents)
 
     # pass 2: nodes and the edges that follow from one record
@@ -511,7 +531,7 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
                 {"repoId": repo_id, "unitId": unit_id, "path": skipped["path"], "reason": skipped["reason"]})
             b.edge(("Unit", unit_id), "SKIPS", ("SkippedFile", skipped["path"]))
         for r in records:
-            _record(b, r, unit_id, repo_id, point_label, symbol_ids, sym_lang, sym_path, depths)
+            _record(b, r, unit_id, repo_id, point_label, symbol_ids, sym_lang, sym_path, depths, test_kind)
     unit_index = {u["unitId"] for u in rows.nodes["Unit"]}
     for nm in sorted(not_mapped, key=lambda n: n.unit_id):
         b.node("Repo", {"repoId": nm.repo_id})
@@ -521,12 +541,15 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
         unit_index.add(nm.unit_id)
         unit_rows.append([nm.unit_id, "not-mapped", "", flow.get(nm.language, False), nm.fail_reason])
 
+    _fixture_sites(b, symbols, sym_unit, decorators, params_of, test_kind)
+
     # Name -> every symbol of that language and name (graph note §6.1 item 6)
     for n in rows.nodes.get("Name", ()):
         for sym in sorted(by_name.get((n["lang"], n["name"]), ())):
             b.edge(("Name", n["nameKey"]), "RESOLVES_TO", ("Symbol", sym))
 
     _contracts(b, facts, links, point_label, symbol_ids, entry_ids, unit_index, {p["id"] for p in packs})
+    _integration_by_link(b)
     _accesses(b, facts, point_label, sites, sym_path)
     _schema(b)
     _mounts(b, facts, packs, point_label, symbol_ids, sym_unit)
@@ -696,7 +719,7 @@ def _script_calls(b: _Builder, scripts: Mapping[str, Mapping[str, str]], sites: 
 
 
 def _record(b: _Builder, r: dict, unit_id: str, repo_id: str, point_label: dict, symbol_ids: set, sym_lang: dict, sym_path: dict,
-            depths: dict) -> None:
+            depths: dict, test_kind: Mapping[str, str] = {}) -> None:
     t = r["type"]
     if t == "file":
         b.rows.files[unit_id] += 1
@@ -709,6 +732,7 @@ def _record(b: _Builder, r: dict, unit_id: str, repo_id: str, point_label: dict,
         props = {"symbolId": r["id"], "repoId": r["repoId"], "unitId": unit_id}
         props.update({k: r.get(k) for k in _SYMBOL_PROPS})
         props["depth"] = depths[r["id"]]
+        props["testKind"] = test_kind.get(r["id"])
         if r.get("ownedRegions"):
             props["ownedRegions"] = _flatten_regions(r["ownedRegions"])
         b.node("Symbol", props)
@@ -734,9 +758,7 @@ def _record(b: _Builder, r: dict, unit_id: str, repo_id: str, point_label: dict,
             b.edge(("CallSite", r["id"]), "CALLS", ("Symbol", target["symbolId"]), _non_default("CALLS", r["status"], r["reason"]),
                    key=(r["status"], r["reason"]))
         if r["calleeName"] != "<dynamic>":                          # a <dynamic> site gets no CALLS_NAME (D11)
-            nk = ids.name_key(sym_lang[sid], r["calleeName"])
-            b.node("Name", {"nameKey": nk, "lang": sym_lang[sid], "name": r["calleeName"]})
-            b.edge(("CallSite", r["id"]), "CALLS_NAME", ("Name", nk))
+            b.name_edge(r["id"], sym_lang[sid], r["calleeName"])
     elif t == "dependency":
         b.node("Dependency", {"depId": r["depId"], "ecosystem": r["ecosystem"], "package": r["package"]})
         b.edge(("Unit", unit_id), "DEPENDS_ON", ("Dependency", r["depId"]),
@@ -772,6 +794,122 @@ def _record(b: _Builder, r: dict, unit_id: str, repo_id: str, point_label: dict,
         props = {"entryId": r["id"], "repoId": repo_id, "unitId": unit_id, "path": r["path"], "line": r["line"], "launchKind": r["kind"]}
         props.update({dst: r[src] for src, dst in _LAUNCH_PROPS if r.get(src) is not None})
         b.node("ConfigEntry", props)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the test map (P3 §3.3): `testKind`, pytest fixtures wired by parameter name, a unit test that reaches across a link
+# ---------------------------------------------------------------------------------------------------------------------
+def _test_kinds(b: _Builder, facts: Any, symbol_ids: set) -> dict[str, str]:
+    """``symbolId`` -> the strongest ``testKind`` the packs gave it. A test fact for a symbol the snapshot does not hold is counted, not written."""
+    kinds: dict[str, str] = {}
+    for t in getattr(facts, "tests", ()):
+        sid, kind = t["anchorId"], t["kind"]
+        if sid not in symbol_ids:
+            b.drop("test-not-in-snapshot")
+        elif sid not in kinds or _TEST_RANK[kind] > _TEST_RANK[kinds[sid]]:
+            kinds[sid] = kind
+    return kinds
+
+
+def _const_args(dec: Mapping, prefix: str) -> list:
+    """The constant values of the decorator's arguments ``prefix`` names: ``"a"`` every positional one (in order), else the one path."""
+    paths = [a for a in dec["args"] if (a["arg"].startswith("a") and a["arg"][1:].isdigit() if prefix == "a" else a["arg"] == prefix)]
+    paths.sort(key=lambda a: (len(a["arg"]), a["arg"]))
+    return [v["const"] for a in paths for v in a["values"] if "const" in v]
+
+
+def _fixture_decorator(decs: Sequence[Mapping]) -> Mapping | None:
+    return next((d for d in decs if d["name"] in _FIXTURE_DECORATORS), None)
+
+
+def _fixture_scopes(path: str) -> list[str]:
+    """The files whose fixtures a test file sees, nearest first: itself, then the ``conftest.py`` of its directory and of each one above it."""
+    out, d = [path], posixpath.dirname(path)
+    while True:
+        conftest = posixpath.join(d, "conftest.py")
+        if conftest not in out:
+            out.append(conftest)
+        if not d:
+            return out
+        d = posixpath.dirname(d)
+
+
+def _requests(sym: Mapping, decs: Sequence[Mapping], params: Sequence[Mapping], autouse: Sequence[str], is_test: bool) -> list[tuple[str, int]]:
+    """``(fixture name, line)`` a test or fixture asks for: its parameters (but a name ``parametrize`` supplies), a ``usefixtures`` mark, and, for a
+    test, the autouse fixtures in scope. One entry per name."""
+    shadowed = {n.strip() for d in decs if d["name"].rsplit(".", 1)[-1] == "parametrize" for v in _const_args(d, "a0") if isinstance(v, str)
+                for n in v.split(",")}
+    out: dict[str, int] = {}
+    for p in sorted(params, key=lambda p: p["index"]):
+        if p["name"] not in _NOT_A_FIXTURE_REQUEST and p["name"] not in shadowed:
+            out.setdefault(p["name"], p["line"])
+    for d in decs:
+        if d["name"].rsplit(".", 1)[-1] == "usefixtures":
+            for v in _const_args(d, "a"):
+                if isinstance(v, str):
+                    out.setdefault(v, d["line"])
+    if is_test:
+        for name in autouse:
+            out.setdefault(name, sym["lineStart"])
+    return list(out.items())
+
+
+def _fixture_sites(b: _Builder, symbols: Mapping[str, Mapping], sym_unit: Mapping[str, str], decorators: Mapping[str, Sequence[Mapping]],
+                   params_of: Mapping[str, Sequence[Mapping]], test_kind: Mapping[str, str]) -> None:
+    """Pytest wires a fixture by the name of a parameter of a test or of another fixture. Each such request that names a fixture in scope
+    (the file, then ``conftest.py`` files up the tree; the nearest file holding the name wins, a fixture never answers its own request) is a
+    call site of the requester with a ``CALLS`` edge to the fixture and the usual ``CALLS_NAME`` edge: the reverse walk then reaches the
+    requester from whatever the fixture calls. Two fixtures of the name in the nearest file are both ``possible``."""
+    by_file: dict[tuple[str, str], dict[str, list[str]]] = {}
+    autouse: dict[tuple[str, str], list[str]] = {}
+    fixtures: dict[str, str] = {}                                   # fixture symbolId -> the name it is requested by
+    for sid in sorted(symbols):
+        sym = symbols[sid]
+        if sym["lang"] != "python" or (dec := _fixture_decorator(decorators.get(sid, ()))) is None:
+            continue
+        renamed = next((v for v in _const_args(dec, "kw.name") if isinstance(v, str)), None)
+        name = fixtures[sid] = renamed or sym["name"]
+        where = (sym["repoId"], sym["path"])
+        by_file.setdefault(where, {}).setdefault(name, []).append(sid)
+        if any(str(v).lower() == "true" for v in _const_args(dec, "kw.autouse")):
+            autouse.setdefault(where, []).append(name)
+    for sid in sorted({*fixtures, *test_kind}):
+        sym = symbols[sid]
+        if sym["lang"] != "python":
+            continue
+        scopes = [(sym["repoId"], path) for path in _fixture_scopes(sym["path"])]
+        in_scope_autouse = sorted({n for s in scopes for n in autouse.get(s, ())}) if sid in test_kind else []
+        for name, line in _requests(sym, decorators.get(sid, ()), params_of.get(sid, ()), in_scope_autouse, sid in test_kind):
+            found = next((c for s in scopes if (c := [f for f in by_file.get(s, {}).get(name, ()) if f != sid])), None)
+            if not found:
+                continue
+            cid = ids.tuple_id(["fixtureUse", sid, name])
+            b.node("CallSite", {"callSiteId": cid, "repoId": sym["repoId"], "unitId": sym_unit[sid], "path": sym["path"], "line": line, "calleeName": name})
+            b.edge(("Symbol", sid), "HAS_CALL", ("CallSite", cid))
+            status, reason = ("confirmed", "resolved-call") if len(found) == 1 else ("possible", "name-match")
+            for target in found:
+                b.edge(("CallSite", cid), "CALLS", ("Symbol", target), _non_default("CALLS", status, reason), key=(status, reason))
+            b.name_edge(cid, "python", name)
+
+
+def _integration_by_link(b: _Builder) -> None:
+    """A unit test whose static reach (``CALLS`` edges) crosses a ``Link`` is an integration test: the symbols that own a linked call site
+    and everything that calls them, transitively. Run once over the reverse call graph, so it costs the same however many tests ask."""
+    rows = b.rows
+    owner = {e["t"]: e["s"] for e in rows.edges.get(("Symbol", "HAS_CALL", "CallSite"), ())}
+    callers: dict[str, set[str]] = {}
+    for e in rows.edges.get(("CallSite", "CALLS", "Symbol"), ()):
+        callers.setdefault(e["t"], set()).add(owner[e["s"]])
+    crossing: set[str] = set()
+    todo = [owner[e["s"]] for e in rows.edges.get(("CallSite", "VIA", "Link"), ()) if e["s"] in owner]
+    while todo:
+        sid = todo.pop()
+        if sid not in crossing:
+            crossing.add(sid)
+            todo += callers.get(sid, ())
+    for n in rows.nodes.get("Symbol", ()):
+        if n.get("testKind") == "unit" and n["symbolId"] in crossing:
+            n["testKind"] = "integration"
 
 
 def _cp(b: _Builder, kind: str, key: str) -> str:

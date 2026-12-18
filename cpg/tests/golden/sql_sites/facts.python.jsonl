@@ -1,0 +1,672 @@
+{"k":"m","id":"107374182400","name":"<module>","full":"depot.py:<module>","file":"depot.py","l":1,"le":114,"c":1,"pk":"NAMESPACE_BLOCK","pid":"137438953473","pfull":"depot.py:<global>","code":""}
+{"k":"cs","m":"107374182400","id":"30064771073","name":"import","mfn":"<unknownFullName>","l":1,"c":1,"code":"import sqlite3","dt":"DYNAMIC_DISPATCH","in":[],"out":[],"args":[{"i":1,"an":"","f":[],"e":{"o":"lit","c":""}},{"i":2,"an":"","f":[],"e":{"o":"lit","c":"sqlite3"}}],"rt":"LOCAL"}
+{"k":"const","m":"107374182400","name":"input","l":1,"e":{"o":"unk","l":"TYPE_REF"}}
+{"k":"const","m":"107374182400","name":"sqlite3","l":1,"e":{"o":"call","n":"import"}}
+{"k":"const","m":"107374182400","name":"SCHEMA","l":3,"e":{"o":"lit","c":"\"\"\"\nCREATE TABLE IF NOT EXISTS sqlcrates (id INTEGER PRIMARY KEY, bin TEXT);\nCREATE TABLE IF NOT EXISTS sqlpallets (id INTEGER PRIMARY KEY, crate INTEGER);\n\"\"\""}}
+{"k":"const","m":"107374182400","name":"LIST_CRATES","l":7,"e":{"o":"lit","c":"\"SELECT id FROM sqlcrates WHERE bin = ?\""}}
+{"k":"const","m":"107374182400","name":"CLEAR","l":8,"e":{"o":"lit","c":"\"DELETE FROM sqlpallets\""}}
+{"k":"m","id":"107374182401","name":"<body>","full":"depot.py:<module>.Depot.<body>","file":"depot.py","l":11,"le":69,"c":1,"pk":"TYPE_DECL","pid":"167503724546","pfull":"depot.py:<module>.Depot","code":""}
+{"k":"p","m":"107374182401","i":0,"name":"cls","l":11,"c":1,"code":"cls"}
+{"k":"m","id":"107374182402","name":"__init__","full":"depot.py:<module>.Depot.__init__","file":"depot.py","l":12,"le":16,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182402","i":0,"name":"self","l":12,"c":18,"code":"self"}
+{"k":"p","m":"107374182402","i":1,"name":"path","l":12,"c":24,"code":"path"}
+{"k":"cs","m":"107374182402","id":"30064771079","name":"connect","mfn":"sqlite3.py:<module>.connect","l":13,"c":20,"code":"sqlite3.connect(path)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"sqlite3"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"path"}}],"rt":"sqlite3.py:<module>"}
+{"k":"cs","m":"107374182402","id":"30064771085","name":"executescript","mfn":"sqlite3.py:<module>.connect.<returnValue>.executescript","l":14,"c":9,"code":"self._db.executescript(SCHEMA)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.executescript"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp0"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"SCHEMA"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182402","uk":"cs","uid":"30064771079","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182402","di":1}
+{"k":"d","m":"107374182402","uk":"cs","uid":"30064771085","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182402","di":0}
+{"k":"m","id":"107374182421","name":"__init__<metaClassAdapter>","full":"depot.py:<module>.Depot.__init__<metaClassAdapter>","file":"depot.py","l":12,"le":16,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182421","i":0,"name":"cls","l":12,"c":5,"code":"cls"}
+{"k":"p","m":"107374182421","i":1,"name":"self","l":12,"c":18,"code":"self"}
+{"k":"p","m":"107374182421","i":2,"name":"path","l":12,"c":24,"code":"path"}
+{"k":"r","m":"107374182421","id":"141733920781","l":12,"c":5}
+{"k":"cs","m":"107374182421","id":"30064771193","name":"depot.py:<module>.Depot.__init__","mfn":"depot.py:<module>.Depot.__init__","l":12,"c":5,"code":"__init__(self, path)","dt":"STATIC_DISPATCH","in":[{"id":"107374182402","full":"depot.py:<module>.Depot.__init__"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"path"}}]}
+{"k":"d","m":"107374182421","uk":"cs","uid":"30064771193","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182421","di":1}
+{"k":"d","m":"107374182421","uk":"cs","uid":"30064771193","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182421","di":2}
+{"k":"d","m":"107374182421","uk":"r","uid":"141733920781","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771193"}
+{"k":"m","id":"107374182419","name":"<metaClassCallHandler>","full":"depot.py:<module>.Depot.<metaClassCallHandler>","file":"depot.py","l":12,"le":12,"c":18,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182419","i":1,"name":"path","l":12,"c":24,"code":"path"}
+{"k":"r","m":"107374182419","id":"141733920779","l":12,"c":18}
+{"k":"m","id":"107374182420","name":"<fakeNew>","full":"depot.py:<module>.Depot.<fakeNew>","file":"depot.py","l":12,"le":12,"c":18,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182420","i":0,"name":"cls","l":12,"c":18,"code":"cls"}
+{"k":"p","m":"107374182420","i":1,"name":"path","l":12,"c":24,"code":"path"}
+{"k":"r","m":"107374182420","id":"141733920780","l":12,"c":18}
+{"k":"cs","m":"107374182420","id":"30064771192","name":"__init__","mfn":"depot.py:<module>.Depot.__init__","l":12,"c":18,"code":"cls.__init__(__newInstance, path)","dt":"DYNAMIC_DISPATCH","in":[{"id":"107374182402","full":"depot.py:<module>.Depot.__init__"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"cls"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"__newInstance"}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"path"}}],"rt":"ANY"}
+{"k":"d","m":"107374182420","uk":"cs","uid":"30064771192","th":"recv","tf":[],"h":"p0","ff":[],"dk":"p","did":"107374182420","di":0}
+{"k":"d","m":"107374182420","uk":"cs","uid":"30064771192","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182420","di":1}
+{"k":"m","id":"107374182403","name":"count","full":"depot.py:<module>.Depot.count","file":"depot.py","l":16,"le":19,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182403","i":0,"name":"self","l":16,"c":15,"code":"self"}
+{"k":"r","m":"107374182403","id":"141733920768","l":17,"c":9}
+{"k":"cs","m":"107374182403","id":"30064771091","name":"execute","mfn":"<unknownFullName>","l":17,"c":16,"code":"self._db.execute(\"SELECT COUNT(*) FROM sqlcrates WHERE id > ?\", (1,))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp2"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT COUNT(*) FROM sqlcrates WHERE id > ?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182403","id":"30064771094","name":"fetchone","mfn":"sqlite3.py:<module>.connect.<returnValue>.execute.fetchone","l":17,"c":16,"code":"self._db.execute(\"SELECT COUNT(*) FROM sqlcrates WHERE id > ?\", (1,)).fetchone()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.execute.fetchone"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp1"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.execute"}
+{"k":"d","m":"107374182403","uk":"cs","uid":"30064771091","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182403","di":0}
+{"k":"d","m":"107374182403","uk":"cs","uid":"30064771094","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771091"}
+{"k":"d","m":"107374182403","uk":"r","uid":"141733920768","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771094"}
+{"k":"m","id":"107374182427","name":"count<metaClassAdapter>","full":"depot.py:<module>.Depot.count<metaClassAdapter>","file":"depot.py","l":16,"le":19,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182427","i":0,"name":"cls","l":16,"c":5,"code":"cls"}
+{"k":"p","m":"107374182427","i":1,"name":"self","l":16,"c":15,"code":"self"}
+{"k":"r","m":"107374182427","id":"141733920787","l":16,"c":5}
+{"k":"cs","m":"107374182427","id":"30064771199","name":"depot.py:<module>.Depot.count","mfn":"depot.py:<module>.Depot.count","l":16,"c":5,"code":"count(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182403","full":"depot.py:<module>.Depot.count"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182427","uk":"cs","uid":"30064771199","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182427","di":1}
+{"k":"d","m":"107374182427","uk":"r","uid":"141733920787","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771199"}
+{"k":"m","id":"107374182404","name":"total","full":"depot.py:<module>.Depot.total","file":"depot.py","l":19,"le":27,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182404","i":0,"name":"self","l":19,"c":15,"code":"self"}
+{"k":"r","m":"107374182404","id":"141733920769","l":25,"c":9}
+{"k":"cs","m":"107374182404","id":"30064771101","name":"execute","mfn":"<unknownFullName>","l":20,"c":15,"code":"self._db.execute(\"SELECT COALESCE(SUM(id),0) FROM sqlcrates \" \"WHERE bin='a'\", ())","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp4"}},{"i":1,"an":"","f":[],"e":{"o":"cat","p":[{"o":"lit","c":"\"SELECT COALESCE(SUM(id),0) FROM sqlcrates \""},{"o":"lit","c":"\"WHERE bin='a'\""}]}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182404","id":"30064771104","name":"fetchone","mfn":"sqlite3.py:<module>.connect.<returnValue>.execute.fetchone","l":20,"c":15,"code":"self._db.execute(\"SELECT COALESCE(SUM(id),0) FROM sqlcrates \" \"WHERE bin='a'\", ()).fetchone()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.execute.fetchone"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp3"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.execute"}
+{"k":"d","m":"107374182404","uk":"cs","uid":"30064771101","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182404","di":0}
+{"k":"d","m":"107374182404","uk":"cs","uid":"30064771104","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771101"}
+{"k":"d","m":"107374182404","uk":"r","uid":"141733920769","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771104"}
+{"k":"m","id":"107374182436","name":"total<metaClassAdapter>","full":"depot.py:<module>.Depot.total<metaClassAdapter>","file":"depot.py","l":19,"le":27,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182436","i":0,"name":"cls","l":19,"c":5,"code":"cls"}
+{"k":"p","m":"107374182436","i":1,"name":"self","l":19,"c":15,"code":"self"}
+{"k":"r","m":"107374182436","id":"141733920796","l":19,"c":5}
+{"k":"cs","m":"107374182436","id":"30064771208","name":"depot.py:<module>.Depot.total","mfn":"depot.py:<module>.Depot.total","l":19,"c":5,"code":"total(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182404","full":"depot.py:<module>.Depot.total"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182436","uk":"cs","uid":"30064771208","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182436","di":1}
+{"k":"d","m":"107374182436","uk":"r","uid":"141733920796","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771208"}
+{"k":"m","id":"107374182405","name":"listed","full":"depot.py:<module>.Depot.listed","file":"depot.py","l":27,"le":30,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182405","i":0,"name":"self","l":27,"c":16,"code":"self"}
+{"k":"r","m":"107374182405","id":"141733920770","l":28,"c":9}
+{"k":"cs","m":"107374182405","id":"30064771111","name":"execute","mfn":"<unknownFullName>","l":28,"c":16,"code":"self._db.execute(LIST_CRATES, (\"a\",))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp6"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"LIST_CRATES"}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182405","id":"30064771114","name":"fetchall","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.fetchall","l":28,"c":16,"code":"self._db.execute(LIST_CRATES, (\"a\",)).fetchall()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.fetchall"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp5"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.execute"}
+{"k":"d","m":"107374182405","uk":"cs","uid":"30064771111","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182405","di":0}
+{"k":"d","m":"107374182405","uk":"cs","uid":"30064771114","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771111"}
+{"k":"d","m":"107374182405","uk":"r","uid":"141733920770","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771114"}
+{"k":"m","id":"107374182429","name":"listed<metaClassAdapter>","full":"depot.py:<module>.Depot.listed<metaClassAdapter>","file":"depot.py","l":27,"le":30,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182429","i":0,"name":"cls","l":27,"c":5,"code":"cls"}
+{"k":"p","m":"107374182429","i":1,"name":"self","l":27,"c":16,"code":"self"}
+{"k":"r","m":"107374182429","id":"141733920789","l":27,"c":5}
+{"k":"cs","m":"107374182429","id":"30064771201","name":"depot.py:<module>.Depot.listed","mfn":"depot.py:<module>.Depot.listed","l":27,"c":5,"code":"listed(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182405","full":"depot.py:<module>.Depot.listed"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182429","uk":"cs","uid":"30064771201","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182429","di":1}
+{"k":"d","m":"107374182429","uk":"r","uid":"141733920789","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771201"}
+{"k":"m","id":"107374182406","name":"clear","full":"depot.py:<module>.Depot.clear","file":"depot.py","l":30,"le":33,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182406","i":0,"name":"self","l":30,"c":15,"code":"self"}
+{"k":"cs","m":"107374182406","id":"30064771119","name":"execute","mfn":"<unknownFullName>","l":31,"c":9,"code":"self._db.execute(CLEAR)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp7"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"CLEAR"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182406","uk":"cs","uid":"30064771119","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182406","di":0}
+{"k":"m","id":"107374182425","name":"clear<metaClassAdapter>","full":"depot.py:<module>.Depot.clear<metaClassAdapter>","file":"depot.py","l":30,"le":33,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182425","i":0,"name":"cls","l":30,"c":5,"code":"cls"}
+{"k":"p","m":"107374182425","i":1,"name":"self","l":30,"c":15,"code":"self"}
+{"k":"r","m":"107374182425","id":"141733920785","l":30,"c":5}
+{"k":"cs","m":"107374182425","id":"30064771197","name":"depot.py:<module>.Depot.clear","mfn":"depot.py:<module>.Depot.clear","l":30,"c":5,"code":"clear(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182406","full":"depot.py:<module>.Depot.clear"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182425","uk":"cs","uid":"30064771197","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182425","di":1}
+{"k":"d","m":"107374182425","uk":"r","uid":"141733920785","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771197"}
+{"k":"m","id":"107374182407","name":"add","full":"depot.py:<module>.Depot.add","file":"depot.py","l":33,"le":36,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182407","i":0,"name":"self","l":33,"c":13,"code":"self"}
+{"k":"p","m":"107374182407","i":1,"name":"rows","l":33,"c":19,"code":"rows"}
+{"k":"cs","m":"107374182407","id":"30064771124","name":"executemany","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.executemany","l":34,"c":9,"code":"self._db.executemany(\"INSERT INTO sqlcrates(id, bin) VALUES (?, ?)\", rows)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.executemany"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp8"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"INSERT INTO sqlcrates(id, bin) VALUES (?, ?)\""}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"rows"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182407","uk":"cs","uid":"30064771124","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182407","di":0}
+{"k":"d","m":"107374182407","uk":"cs","uid":"30064771124","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182407","di":1}
+{"k":"m","id":"107374182423","name":"add<metaClassAdapter>","full":"depot.py:<module>.Depot.add<metaClassAdapter>","file":"depot.py","l":33,"le":36,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182423","i":0,"name":"cls","l":33,"c":5,"code":"cls"}
+{"k":"p","m":"107374182423","i":1,"name":"self","l":33,"c":13,"code":"self"}
+{"k":"p","m":"107374182423","i":2,"name":"rows","l":33,"c":19,"code":"rows"}
+{"k":"r","m":"107374182423","id":"141733920783","l":33,"c":5}
+{"k":"cs","m":"107374182423","id":"30064771195","name":"depot.py:<module>.Depot.add","mfn":"depot.py:<module>.Depot.add","l":33,"c":5,"code":"add(self, rows)","dt":"STATIC_DISPATCH","in":[{"id":"107374182407","full":"depot.py:<module>.Depot.add"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"rows"}}]}
+{"k":"d","m":"107374182423","uk":"cs","uid":"30064771195","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182423","di":1}
+{"k":"d","m":"107374182423","uk":"cs","uid":"30064771195","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182423","di":2}
+{"k":"d","m":"107374182423","uk":"r","uid":"141733920783","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771195"}
+{"k":"m","id":"107374182408","name":"stamp","full":"depot.py:<module>.Depot.stamp","file":"depot.py","l":36,"le":39,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182408","i":0,"name":"self","l":36,"c":15,"code":"self"}
+{"k":"cs","m":"107374182408","id":"30064771128","name":"_finish","mfn":"depot.py:<module>.Depot._finish","l":37,"c":9,"code":"self._finish(\"UPDATE sqlpallets SET crate=? WHERE id=?\", (1,2))","dt":"DYNAMIC_DISPATCH","in":[{"id":"107374182409","full":"depot.py:<module>.Depot._finish"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"UPDATE sqlpallets SET crate=? WHERE id=?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"ANY"}
+{"k":"d","m":"107374182408","uk":"cs","uid":"30064771128","th":"recv","tf":[],"h":"p0","ff":[],"dk":"p","did":"107374182408","di":0}
+{"k":"m","id":"107374182435","name":"stamp<metaClassAdapter>","full":"depot.py:<module>.Depot.stamp<metaClassAdapter>","file":"depot.py","l":36,"le":39,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182435","i":0,"name":"cls","l":36,"c":5,"code":"cls"}
+{"k":"p","m":"107374182435","i":1,"name":"self","l":36,"c":15,"code":"self"}
+{"k":"r","m":"107374182435","id":"141733920795","l":36,"c":5}
+{"k":"cs","m":"107374182435","id":"30064771207","name":"depot.py:<module>.Depot.stamp","mfn":"depot.py:<module>.Depot.stamp","l":36,"c":5,"code":"stamp(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182408","full":"depot.py:<module>.Depot.stamp"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182435","uk":"cs","uid":"30064771207","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182435","di":1}
+{"k":"d","m":"107374182435","uk":"r","uid":"141733920795","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771207"}
+{"k":"m","id":"107374182409","name":"_finish","full":"depot.py:<module>.Depot._finish","file":"depot.py","l":39,"le":42,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182409","i":0,"name":"self","l":39,"c":17,"code":"self"}
+{"k":"p","m":"107374182409","i":1,"name":"sql","l":39,"c":23,"code":"sql"}
+{"k":"p","m":"107374182409","i":2,"name":"params","l":39,"c":28,"code":"params"}
+{"k":"cs","m":"107374182409","id":"30064771133","name":"execute","mfn":"<unknownFullName>","l":40,"c":9,"code":"self._db.execute(sql, params)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp9"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"sql"}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"params"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182409","uk":"cs","uid":"30064771133","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182409","di":0}
+{"k":"d","m":"107374182409","uk":"cs","uid":"30064771133","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182409","di":1}
+{"k":"d","m":"107374182409","uk":"cs","uid":"30064771133","th":"a1","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182409","di":2}
+{"k":"m","id":"107374182422","name":"_finish<metaClassAdapter>","full":"depot.py:<module>.Depot._finish<metaClassAdapter>","file":"depot.py","l":39,"le":42,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182422","i":0,"name":"cls","l":39,"c":5,"code":"cls"}
+{"k":"p","m":"107374182422","i":1,"name":"self","l":39,"c":17,"code":"self"}
+{"k":"p","m":"107374182422","i":2,"name":"sql","l":39,"c":23,"code":"sql"}
+{"k":"p","m":"107374182422","i":3,"name":"params","l":39,"c":28,"code":"params"}
+{"k":"r","m":"107374182422","id":"141733920782","l":39,"c":5}
+{"k":"cs","m":"107374182422","id":"30064771194","name":"depot.py:<module>.Depot._finish","mfn":"depot.py:<module>.Depot._finish","l":39,"c":5,"code":"_finish(self, sql, params)","dt":"STATIC_DISPATCH","in":[{"id":"107374182409","full":"depot.py:<module>.Depot._finish"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"sql"}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"params"}}]}
+{"k":"d","m":"107374182422","uk":"cs","uid":"30064771194","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182422","di":1}
+{"k":"d","m":"107374182422","uk":"cs","uid":"30064771194","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182422","di":2}
+{"k":"d","m":"107374182422","uk":"cs","uid":"30064771194","th":"a1","tf":[],"h":"p3","ff":[],"dk":"p","did":"107374182422","di":3}
+{"k":"d","m":"107374182422","uk":"r","uid":"141733920782","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771194"}
+{"k":"m","id":"107374182410","name":"keyword","full":"depot.py:<module>.Depot.keyword","file":"depot.py","l":42,"le":45,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182410","i":0,"name":"self","l":42,"c":17,"code":"self"}
+{"k":"r","m":"107374182410","id":"141733920771","l":43,"c":9}
+{"k":"cs","m":"107374182410","id":"30064771138","name":"execute","mfn":"<unknownFullName>","l":43,"c":16,"code":"self._db.execute(sql = \"SELECT id FROM sqlpallets\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":-1,"an":"sql","f":[],"e":{"o":"lit","c":"\"SELECT id FROM sqlpallets\""}},{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp10"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182410","uk":"cs","uid":"30064771138","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182410","di":0}
+{"k":"d","m":"107374182410","uk":"r","uid":"141733920771","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771138"}
+{"k":"m","id":"107374182428","name":"keyword<metaClassAdapter>","full":"depot.py:<module>.Depot.keyword<metaClassAdapter>","file":"depot.py","l":42,"le":45,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182428","i":0,"name":"cls","l":42,"c":5,"code":"cls"}
+{"k":"p","m":"107374182428","i":1,"name":"self","l":42,"c":17,"code":"self"}
+{"k":"r","m":"107374182428","id":"141733920788","l":42,"c":5}
+{"k":"cs","m":"107374182428","id":"30064771200","name":"depot.py:<module>.Depot.keyword","mfn":"depot.py:<module>.Depot.keyword","l":42,"c":5,"code":"keyword(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182410","full":"depot.py:<module>.Depot.keyword"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182428","uk":"cs","uid":"30064771200","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182428","di":1}
+{"k":"d","m":"107374182428","uk":"r","uid":"141733920788","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771200"}
+{"k":"m","id":"107374182411","name":"concat","full":"depot.py:<module>.Depot.concat","file":"depot.py","l":45,"le":48,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182411","i":0,"name":"self","l":45,"c":16,"code":"self"}
+{"k":"r","m":"107374182411","id":"141733920772","l":46,"c":9}
+{"k":"cs","m":"107374182411","id":"30064771144","name":"execute","mfn":"<unknownFullName>","l":46,"c":16,"code":"self._db.execute(\"SELECT id FROM sqlcrates\" + \" WHERE bin='z'\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp11"}},{"i":1,"an":"","f":[],"e":{"o":"add","p":[{"o":"lit","c":"\"SELECT id FROM sqlcrates\""},{"o":"lit","c":"\" WHERE bin='z'\""}]}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182411","uk":"cs","uid":"30064771144","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182411","di":0}
+{"k":"d","m":"107374182411","uk":"r","uid":"141733920772","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771144"}
+{"k":"m","id":"107374182426","name":"concat<metaClassAdapter>","full":"depot.py:<module>.Depot.concat<metaClassAdapter>","file":"depot.py","l":45,"le":48,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182426","i":0,"name":"cls","l":45,"c":5,"code":"cls"}
+{"k":"p","m":"107374182426","i":1,"name":"self","l":45,"c":16,"code":"self"}
+{"k":"r","m":"107374182426","id":"141733920786","l":45,"c":5}
+{"k":"cs","m":"107374182426","id":"30064771198","name":"depot.py:<module>.Depot.concat","mfn":"depot.py:<module>.Depot.concat","l":45,"c":5,"code":"concat(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182411","full":"depot.py:<module>.Depot.concat"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182426","uk":"cs","uid":"30064771198","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182426","di":1}
+{"k":"d","m":"107374182426","uk":"r","uid":"141733920786","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771198"}
+{"k":"m","id":"107374182412","name":"named","full":"depot.py:<module>.Depot.named","file":"depot.py","l":48,"le":51,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182412","i":0,"name":"self","l":48,"c":15,"code":"self"}
+{"k":"p","m":"107374182412","i":1,"name":"table","l":48,"c":21,"code":"table"}
+{"k":"r","m":"107374182412","id":"141733920773","l":49,"c":9}
+{"k":"cs","m":"107374182412","id":"30064771151","name":"execute","mfn":"<unknownFullName>","l":49,"c":16,"code":"self._db.execute(f\"SELECT id FROM {table}\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp12"}},{"i":1,"an":"","f":[],"e":{"o":"fmt","p":[{"o":"lit","c":"SELECT id FROM "},{"o":"unk","l":"<operator>.formattedValue"}]}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182412","uk":"cs","uid":"30064771151","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182412","di":0}
+{"k":"d","m":"107374182412","uk":"cs","uid":"30064771151","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182412","di":1}
+{"k":"d","m":"107374182412","uk":"r","uid":"141733920773","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771151"}
+{"k":"m","id":"107374182430","name":"named<metaClassAdapter>","full":"depot.py:<module>.Depot.named<metaClassAdapter>","file":"depot.py","l":48,"le":51,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182430","i":0,"name":"cls","l":48,"c":5,"code":"cls"}
+{"k":"p","m":"107374182430","i":1,"name":"self","l":48,"c":15,"code":"self"}
+{"k":"p","m":"107374182430","i":2,"name":"table","l":48,"c":21,"code":"table"}
+{"k":"r","m":"107374182430","id":"141733920790","l":48,"c":5}
+{"k":"cs","m":"107374182430","id":"30064771202","name":"depot.py:<module>.Depot.named","mfn":"depot.py:<module>.Depot.named","l":48,"c":5,"code":"named(self, table)","dt":"STATIC_DISPATCH","in":[{"id":"107374182412","full":"depot.py:<module>.Depot.named"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"table"}}]}
+{"k":"d","m":"107374182430","uk":"cs","uid":"30064771202","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182430","di":1}
+{"k":"d","m":"107374182430","uk":"cs","uid":"30064771202","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182430","di":2}
+{"k":"d","m":"107374182430","uk":"r","uid":"141733920790","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771202"}
+{"k":"m","id":"107374182413","name":"prefixed","full":"depot.py:<module>.Depot.prefixed","file":"depot.py","l":51,"le":54,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182413","i":0,"name":"self","l":51,"c":18,"code":"self"}
+{"k":"p","m":"107374182413","i":1,"name":"table","l":51,"c":24,"code":"table"}
+{"k":"r","m":"107374182413","id":"141733920774","l":52,"c":9}
+{"k":"cs","m":"107374182413","id":"30064771157","name":"execute","mfn":"<unknownFullName>","l":52,"c":16,"code":"self._db.execute(\"SELECT id FROM \" + table)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp13"}},{"i":1,"an":"","f":[],"e":{"o":"add","p":[{"o":"lit","c":"\"SELECT id FROM \""},{"o":"name","n":"table"}]}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182413","uk":"cs","uid":"30064771157","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182413","di":0}
+{"k":"d","m":"107374182413","uk":"cs","uid":"30064771157","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182413","di":1}
+{"k":"d","m":"107374182413","uk":"r","uid":"141733920774","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771157"}
+{"k":"m","id":"107374182433","name":"prefixed<metaClassAdapter>","full":"depot.py:<module>.Depot.prefixed<metaClassAdapter>","file":"depot.py","l":51,"le":54,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182433","i":0,"name":"cls","l":51,"c":5,"code":"cls"}
+{"k":"p","m":"107374182433","i":1,"name":"self","l":51,"c":18,"code":"self"}
+{"k":"p","m":"107374182433","i":2,"name":"table","l":51,"c":24,"code":"table"}
+{"k":"r","m":"107374182433","id":"141733920793","l":51,"c":5}
+{"k":"cs","m":"107374182433","id":"30064771205","name":"depot.py:<module>.Depot.prefixed","mfn":"depot.py:<module>.Depot.prefixed","l":51,"c":5,"code":"prefixed(self, table)","dt":"STATIC_DISPATCH","in":[{"id":"107374182413","full":"depot.py:<module>.Depot.prefixed"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"table"}}]}
+{"k":"d","m":"107374182433","uk":"cs","uid":"30064771205","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182433","di":1}
+{"k":"d","m":"107374182433","uk":"cs","uid":"30064771205","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182433","di":2}
+{"k":"d","m":"107374182433","uk":"r","uid":"141733920793","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771205"}
+{"k":"m","id":"107374182414","name":"verb_unknown","full":"depot.py:<module>.Depot.verb_unknown","file":"depot.py","l":54,"le":57,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182414","i":0,"name":"self","l":54,"c":22,"code":"self"}
+{"k":"p","m":"107374182414","i":1,"name":"verb","l":54,"c":28,"code":"verb"}
+{"k":"r","m":"107374182414","id":"141733920775","l":55,"c":9}
+{"k":"cs","m":"107374182414","id":"30064771164","name":"execute","mfn":"<unknownFullName>","l":55,"c":16,"code":"self._db.execute(f\"{verb} FROM sqlcrates\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp14"}},{"i":1,"an":"","f":[],"e":{"o":"fmt","p":[{"o":"unk","l":"<operator>.formattedValue"},{"o":"lit","c":" FROM sqlcrates"}]}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182414","uk":"cs","uid":"30064771164","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182414","di":0}
+{"k":"d","m":"107374182414","uk":"cs","uid":"30064771164","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182414","di":1}
+{"k":"d","m":"107374182414","uk":"r","uid":"141733920775","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771164"}
+{"k":"m","id":"107374182437","name":"verb_unknown<metaClassAdapter>","full":"depot.py:<module>.Depot.verb_unknown<metaClassAdapter>","file":"depot.py","l":54,"le":57,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182437","i":0,"name":"cls","l":54,"c":5,"code":"cls"}
+{"k":"p","m":"107374182437","i":1,"name":"self","l":54,"c":22,"code":"self"}
+{"k":"p","m":"107374182437","i":2,"name":"verb","l":54,"c":28,"code":"verb"}
+{"k":"r","m":"107374182437","id":"141733920797","l":54,"c":5}
+{"k":"cs","m":"107374182437","id":"30064771209","name":"depot.py:<module>.Depot.verb_unknown","mfn":"depot.py:<module>.Depot.verb_unknown","l":54,"c":5,"code":"verb_unknown(self, verb)","dt":"STATIC_DISPATCH","in":[{"id":"107374182414","full":"depot.py:<module>.Depot.verb_unknown"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"verb"}}]}
+{"k":"d","m":"107374182437","uk":"cs","uid":"30064771209","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182437","di":1}
+{"k":"d","m":"107374182437","uk":"cs","uid":"30064771209","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182437","di":2}
+{"k":"d","m":"107374182437","uk":"r","uid":"141733920797","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771209"}
+{"k":"m","id":"107374182415","name":"opaque","full":"depot.py:<module>.Depot.opaque","file":"depot.py","l":57,"le":60,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182415","i":0,"name":"self","l":57,"c":16,"code":"self"}
+{"k":"p","m":"107374182415","i":1,"name":"text","l":57,"c":22,"code":"text"}
+{"k":"r","m":"107374182415","id":"141733920776","l":58,"c":9}
+{"k":"cs","m":"107374182415","id":"30064771169","name":"execute","mfn":"<unknownFullName>","l":58,"c":16,"code":"self._db.execute(text)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp15"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"text"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182415","uk":"cs","uid":"30064771169","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182415","di":0}
+{"k":"d","m":"107374182415","uk":"cs","uid":"30064771169","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182415","di":1}
+{"k":"d","m":"107374182415","uk":"r","uid":"141733920776","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771169"}
+{"k":"m","id":"107374182432","name":"opaque<metaClassAdapter>","full":"depot.py:<module>.Depot.opaque<metaClassAdapter>","file":"depot.py","l":57,"le":60,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182432","i":0,"name":"cls","l":57,"c":5,"code":"cls"}
+{"k":"p","m":"107374182432","i":1,"name":"self","l":57,"c":16,"code":"self"}
+{"k":"p","m":"107374182432","i":2,"name":"text","l":57,"c":22,"code":"text"}
+{"k":"r","m":"107374182432","id":"141733920792","l":57,"c":5}
+{"k":"cs","m":"107374182432","id":"30064771204","name":"depot.py:<module>.Depot.opaque","mfn":"depot.py:<module>.Depot.opaque","l":57,"c":5,"code":"opaque(self, text)","dt":"STATIC_DISPATCH","in":[{"id":"107374182415","full":"depot.py:<module>.Depot.opaque"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"text"}}]}
+{"k":"d","m":"107374182432","uk":"cs","uid":"30064771204","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182432","di":1}
+{"k":"d","m":"107374182432","uk":"cs","uid":"30064771204","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182432","di":2}
+{"k":"d","m":"107374182432","uk":"r","uid":"141733920792","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771204"}
+{"k":"m","id":"107374182416","name":"asked","full":"depot.py:<module>.Depot.asked","file":"depot.py","l":60,"le":63,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182416","i":0,"name":"self","l":60,"c":15,"code":"self"}
+{"k":"r","m":"107374182416","id":"141733920777","l":61,"c":9}
+{"k":"cs","m":"107374182416","id":"30064771175","name":"execute","mfn":"<unknownFullName>","l":61,"c":16,"code":"self._db.execute(input())","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp16"}},{"i":1,"an":"","f":[],"e":{"o":"call","n":"input"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182416","id":"30064771171","name":"input","mfn":"__builtin.input","l":61,"c":33,"code":"input()","dt":"DYNAMIC_DISPATCH","in":[],"out":["__builtin.input"],"args":[],"rt":"LOCAL"}
+{"k":"d","m":"107374182416","uk":"cs","uid":"30064771175","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182416","di":0}
+{"k":"d","m":"107374182416","uk":"cs","uid":"30064771175","th":"a0","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771171"}
+{"k":"d","m":"107374182416","uk":"r","uid":"141733920777","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771175"}
+{"k":"m","id":"107374182424","name":"asked<metaClassAdapter>","full":"depot.py:<module>.Depot.asked<metaClassAdapter>","file":"depot.py","l":60,"le":63,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182424","i":0,"name":"cls","l":60,"c":5,"code":"cls"}
+{"k":"p","m":"107374182424","i":1,"name":"self","l":60,"c":15,"code":"self"}
+{"k":"r","m":"107374182424","id":"141733920784","l":60,"c":5}
+{"k":"cs","m":"107374182424","id":"30064771196","name":"depot.py:<module>.Depot.asked","mfn":"depot.py:<module>.Depot.asked","l":60,"c":5,"code":"asked(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182416","full":"depot.py:<module>.Depot.asked"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182424","uk":"cs","uid":"30064771196","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182424","di":1}
+{"k":"d","m":"107374182424","uk":"r","uid":"141733920784","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771196"}
+{"k":"m","id":"107374182417","name":"script","full":"depot.py:<module>.Depot.script","file":"depot.py","l":63,"le":66,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182417","i":0,"name":"self","l":63,"c":16,"code":"self"}
+{"k":"p","m":"107374182417","i":1,"name":"script","l":63,"c":22,"code":"script"}
+{"k":"cs","m":"107374182417","id":"30064771180","name":"executescript","mfn":"sqlite3.py:<module>.connect.<returnValue>.executescript","l":64,"c":9,"code":"self._db.executescript(script)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.executescript"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp17"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"script"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182417","uk":"cs","uid":"30064771180","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182417","di":0}
+{"k":"d","m":"107374182417","uk":"cs","uid":"30064771180","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182417","di":1}
+{"k":"m","id":"107374182434","name":"script<metaClassAdapter>","full":"depot.py:<module>.Depot.script<metaClassAdapter>","file":"depot.py","l":63,"le":66,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182434","i":0,"name":"cls","l":63,"c":5,"code":"cls"}
+{"k":"p","m":"107374182434","i":1,"name":"self","l":63,"c":16,"code":"self"}
+{"k":"p","m":"107374182434","i":2,"name":"script","l":63,"c":22,"code":"script"}
+{"k":"r","m":"107374182434","id":"141733920794","l":63,"c":5}
+{"k":"cs","m":"107374182434","id":"30064771206","name":"depot.py:<module>.Depot.script","mfn":"depot.py:<module>.Depot.script","l":63,"c":5,"code":"script(self, script)","dt":"STATIC_DISPATCH","in":[{"id":"107374182417","full":"depot.py:<module>.Depot.script"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"script"}}]}
+{"k":"d","m":"107374182434","uk":"cs","uid":"30064771206","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182434","di":1}
+{"k":"d","m":"107374182434","uk":"cs","uid":"30064771206","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182434","di":2}
+{"k":"d","m":"107374182434","uk":"r","uid":"141733920794","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771206"}
+{"k":"m","id":"107374182418","name":"not_sql","full":"depot.py:<module>.Depot.not_sql","file":"depot.py","l":66,"le":69,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>","code":""}
+{"k":"p","m":"107374182418","i":0,"name":"self","l":66,"c":17,"code":"self"}
+{"k":"r","m":"107374182418","id":"141733920778","l":67,"c":9}
+{"k":"cs","m":"107374182418","id":"30064771185","name":"execute","mfn":"<unknownFullName>","l":67,"c":16,"code":"self._db.execute(\"vacuum_now\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp18"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"vacuum_now\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182418","uk":"cs","uid":"30064771185","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182418","di":0}
+{"k":"d","m":"107374182418","uk":"r","uid":"141733920778","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771185"}
+{"k":"m","id":"107374182431","name":"not_sql<metaClassAdapter>","full":"depot.py:<module>.Depot.not_sql<metaClassAdapter>","file":"depot.py","l":66,"le":69,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>","code":""}
+{"k":"p","m":"107374182431","i":0,"name":"cls","l":66,"c":5,"code":"cls"}
+{"k":"p","m":"107374182431","i":1,"name":"self","l":66,"c":17,"code":"self"}
+{"k":"r","m":"107374182431","id":"141733920791","l":66,"c":5}
+{"k":"cs","m":"107374182431","id":"30064771203","name":"depot.py:<module>.Depot.not_sql","mfn":"depot.py:<module>.Depot.not_sql","l":66,"c":5,"code":"not_sql(self)","dt":"STATIC_DISPATCH","in":[{"id":"107374182418","full":"depot.py:<module>.Depot.not_sql"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}}]}
+{"k":"d","m":"107374182431","uk":"cs","uid":"30064771203","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182431","di":1}
+{"k":"d","m":"107374182431","uk":"r","uid":"141733920791","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771203"}
+{"k":"m","id":"107374182438","name":"local","full":"depot.py:<module>.local","file":"depot.py","l":70,"le":75,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182438","i":1,"name":"path","l":70,"c":11,"code":"path"}
+{"k":"r","m":"107374182438","id":"141733920798","l":73,"c":5}
+{"k":"cs","m":"107374182438","id":"30064771213","name":"connect","mfn":"sqlite3.py:<module>.connect","l":71,"c":12,"code":"sqlite3.connect(path)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"sqlite3"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"path"}}],"rt":"sqlite3.py:<module>"}
+{"k":"cs","m":"107374182438","id":"30064771216","name":"execute","mfn":"sqlite3.py:<module>.connect.<returnValue>.execute","l":72,"c":5,"code":"conn.execute(\"SELECT id FROM sqllocal\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"conn"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT id FROM sqllocal\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182438","uk":"cs","uid":"30064771213","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182438","di":1}
+{"k":"d","m":"107374182438","uk":"cs","uid":"30064771216","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771213"}
+{"k":"d","m":"107374182438","uk":"r","uid":"141733920798","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771213"}
+{"k":"m","id":"107374182439","name":"cursor_read","full":"depot.py:<module>.cursor_read","file":"depot.py","l":76,"le":82,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182439","i":1,"name":"conn","l":76,"c":17,"code":"conn"}
+{"k":"r","m":"107374182439","id":"141733920799","l":80,"c":5}
+{"k":"cs","m":"107374182439","id":"30064771219","name":"cursor","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor","l":77,"c":11,"code":"conn.cursor()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"conn"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182439","id":"30064771222","name":"execute","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","l":78,"c":5,"code":"cur.execute(\"SELECT id FROM sqlcursor\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"cur"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT id FROM sqlcursor\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>"}
+{"k":"cs","m":"107374182439","id":"30064771226","name":"executemany","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.executemany","l":79,"c":5,"code":"cur.executemany(\"UPDATE sqlcursor SET id=?\", [(1,)])","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.executemany"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"cur"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"UPDATE sqlcursor SET id=?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.listLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>"}
+{"k":"d","m":"107374182439","uk":"cs","uid":"30064771219","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182439","di":1}
+{"k":"d","m":"107374182439","uk":"cs","uid":"30064771222","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771219"}
+{"k":"d","m":"107374182439","uk":"cs","uid":"30064771226","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771219"}
+{"k":"d","m":"107374182439","uk":"r","uid":"141733920799","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771219"}
+{"k":"m","id":"107374182440","name":"migrate","full":"depot.py:<module>.migrate","file":"depot.py","l":83,"le":86,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182440","i":1,"name":"conn","l":83,"c":13,"code":"conn"}
+{"k":"cs","m":"107374182440","id":"30064771229","name":"executescript","mfn":"sqlite3.py:<module>.connect.<returnValue>.executescript","l":84,"c":5,"code":"conn.executescript(\"CREATE TABLE sqlmigrated (id INTEGER); INSERT INTO sqlmigrated VALUES (1);\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.executescript"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"conn"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"CREATE TABLE sqlmigrated (id INTEGER); INSERT INTO sqlmigrated VALUES (1);\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182440","uk":"cs","uid":"30064771229","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182440","di":1}
+{"k":"m","id":"107374182441","name":"fetch","full":"depot.py:<module>.fetch","file":"depot.py","l":87,"le":91,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182441","i":1,"name":"db","l":87,"c":17,"code":"db"}
+{"k":"c","m":"107374182441","id":"30064771232","l":89,"c":22,"code":"cur.fetchall()","lab":"CALL"}
+{"k":"c","m":"107374182441","id":"30064771243","l":88,"c":16,"code":"__exit__()","lab":"CALL"}
+{"k":"r","m":"107374182441","id":"141733920800","l":89,"c":9}
+{"k":"cs","m":"107374182441","id":"30064771234","name":"execute","mfn":"<unknownFullName>","l":88,"c":16,"code":"db.execute(\"SELECT id FROM sqlasync\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"db"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT id FROM sqlasync\""}}],"rt":"ANY"}
+{"k":"cs","m":"107374182441","id":"30064771232","name":"fetchall","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.fetchall","l":89,"c":22,"code":"cur.fetchall()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.fetchall"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"cur"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>"}
+{"k":"d","m":"107374182441","uk":"cs","uid":"30064771234","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182441","di":1}
+{"k":"d","m":"107374182441","uk":"r","uid":"141733920800","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771232"}
+{"k":"d","m":"107374182441","uk":"c","uid":"30064771232","th":"","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771232"}
+{"k":"cb","m":"107374182441","pk":"c","pid":"30064771243","cond":"30064771243"}
+{"k":"cb","m":"107374182441","pk":"c","pid":"30064771243","cond":"30064771243"}
+{"k":"cb","m":"107374182441","pk":"c","pid":"30064771243","cond":"30064771243"}
+{"k":"m","id":"107374182442","name":"awaited","full":"depot.py:<module>.awaited","file":"depot.py","l":92,"le":97,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182442","i":1,"name":"db","l":92,"c":19,"code":"db"}
+{"k":"cs","m":"107374182442","id":"30064771246","name":"execute","mfn":"<unknownFullName>","l":93,"c":11,"code":"db.execute(\"INSERT INTO sqlawaited VALUES (1)\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"db"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"INSERT INTO sqlawaited VALUES (1)\""}}],"rt":"ANY"}
+{"k":"cs","m":"107374182442","id":"30064771250","name":"executemany","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.executemany","l":94,"c":11,"code":"db.executemany(\"INSERT INTO sqlawaited VALUES (?)\", [(1,)])","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.executemany"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"db"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"INSERT INTO sqlawaited VALUES (?)\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.listLiteral"}}],"rt":"ANY"}
+{"k":"cs","m":"107374182442","id":"30064771252","name":"executescript","mfn":"sqlite3.py:<module>.connect.<returnValue>.executescript","l":95,"c":11,"code":"db.executescript(\"DROP TABLE sqlawaited\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.executescript"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"db"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"DROP TABLE sqlawaited\""}}],"rt":"ANY"}
+{"k":"d","m":"107374182442","uk":"cs","uid":"30064771246","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182442","di":1}
+{"k":"d","m":"107374182442","uk":"cs","uid":"30064771250","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182442","di":1}
+{"k":"d","m":"107374182442","uk":"cs","uid":"30064771252","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182442","di":1}
+{"k":"m","id":"107374182443","name":"keyed","full":"depot.py:<module>.keyed","file":"depot.py","l":98,"le":103,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182443","i":1,"name":"cur","l":98,"c":11,"code":"cur"}
+{"k":"cs","m":"107374182443","id":"30064771255","name":"execute","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","l":99,"c":5,"code":"cur.execute(operation = \"SELECT id FROM sqlkeyed\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute"],"args":[{"i":-1,"an":"operation","f":[],"e":{"o":"lit","c":"\"SELECT id FROM sqlkeyed\""}},{"i":0,"an":"","f":[],"e":{"o":"name","n":"cur"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>"}
+{"k":"cs","m":"107374182443","id":"30064771257","name":"execute","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","l":100,"c":5,"code":"cur.execute(query = \"DELETE FROM sqlkeyed\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute"],"args":[{"i":-1,"an":"query","f":[],"e":{"o":"lit","c":"\"DELETE FROM sqlkeyed\""}},{"i":0,"an":"","f":[],"e":{"o":"name","n":"cur"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>"}
+{"k":"cs","m":"107374182443","id":"30064771259","name":"execute","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","l":101,"c":5,"code":"cur.execute(statement = \"UPDATE sqlstated SET id=1\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute"],"args":[{"i":-1,"an":"statement","f":[],"e":{"o":"lit","c":"\"UPDATE sqlstated SET id=1\""}},{"i":0,"an":"","f":[],"e":{"o":"name","n":"cur"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>"}
+{"k":"d","m":"107374182443","uk":"cs","uid":"30064771255","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182443","di":1}
+{"k":"d","m":"107374182443","uk":"cs","uid":"30064771257","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182443","di":1}
+{"k":"d","m":"107374182443","uk":"cs","uid":"30064771259","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182443","di":1}
+{"k":"m","id":"107374182444","name":"joined","full":"depot.py:<module>.joined","file":"depot.py","l":104,"le":108,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182444","i":1,"name":"cur","l":104,"c":12,"code":"cur"}
+{"k":"cs","m":"107374182444","id":"30064771262","name":"execute","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","l":105,"c":5,"code":"cur.execute(\"SELECT a.id FROM sqlleft a JOIN sqlright b ON a.id = b.id\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"cur"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT a.id FROM sqlleft a JOIN sqlright b ON a.id = b.id\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>"}
+{"k":"cs","m":"107374182444","id":"30064771264","name":"execute","mfn":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","l":106,"c":5,"code":"cur.execute(\"UPDATE sqltarget SET id = 1\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"cur"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"UPDATE sqltarget SET id = 1\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>"}
+{"k":"d","m":"107374182444","uk":"cs","uid":"30064771262","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182444","di":1}
+{"k":"d","m":"107374182444","uk":"cs","uid":"30064771264","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182444","di":1}
+{"k":"m","id":"107374182445","name":"not_a_database","full":"depot.py:<module>.not_a_database","file":"depot.py","l":109,"le":112,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182445","i":1,"name":"executor","l":109,"c":20,"code":"executor"}
+{"k":"p","m":"107374182445","i":2,"name":"job","l":109,"c":30,"code":"job"}
+{"k":"r","m":"107374182445","id":"141733920801","l":110,"c":5}
+{"k":"cs","m":"107374182445","id":"30064771267","name":"execute","mfn":"<unknownFullName>","l":110,"c":12,"code":"executor.execute(\"div.panel\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"executor"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"div.panel\""}}],"rt":"ANY"}
+{"k":"d","m":"107374182445","uk":"cs","uid":"30064771267","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182445","di":1}
+{"k":"d","m":"107374182445","uk":"r","uid":"141733920801","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771267"}
+{"k":"m","id":"107374182446","name":"not_sql_job","full":"depot.py:<module>.not_sql_job","file":"depot.py","l":113,"le":114,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>","code":""}
+{"k":"p","m":"107374182446","i":1,"name":"executor","l":113,"c":17,"code":"executor"}
+{"k":"p","m":"107374182446","i":2,"name":"job","l":113,"c":27,"code":"job"}
+{"k":"r","m":"107374182446","id":"141733920802","l":114,"c":5}
+{"k":"cs","m":"107374182446","id":"30064771270","name":"execute","mfn":"<unknownFullName>","l":114,"c":12,"code":"executor.execute(job)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"executor"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"job"}}],"rt":"ANY"}
+{"k":"d","m":"107374182446","uk":"cs","uid":"30064771270","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182446","di":1}
+{"k":"d","m":"107374182446","uk":"cs","uid":"30064771270","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182446","di":2}
+{"k":"d","m":"107374182446","uk":"r","uid":"141733920802","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771270"}
+{"k":"m","id":"107374182447","name":"<module>","full":"shelf.py:<module>","file":"shelf.py","l":1,"le":80,"c":1,"pk":"NAMESPACE_BLOCK","pid":"137438953474","pfull":"shelf.py:<global>","code":""}
+{"k":"cs","m":"107374182447","id":"30064771273","name":"import","mfn":"<unknownFullName>","l":1,"c":1,"code":"import sqlite3","dt":"DYNAMIC_DISPATCH","in":[],"out":[],"args":[{"i":1,"an":"","f":[],"e":{"o":"lit","c":""}},{"i":2,"an":"","f":[],"e":{"o":"lit","c":"sqlite3"}}],"rt":"LOCAL"}
+{"k":"cs","m":"107374182447","id":"30064771275","name":"import","mfn":"<unknownFullName>","l":2,"c":1,"code":"import threading","dt":"DYNAMIC_DISPATCH","in":[],"out":[],"args":[{"i":1,"an":"","f":[],"e":{"o":"lit","c":""}},{"i":2,"an":"","f":[],"e":{"o":"lit","c":"threading"}}],"rt":"LOCAL"}
+{"k":"const","m":"107374182447","name":"int","l":1,"e":{"o":"unk","l":"TYPE_REF"}}
+{"k":"const","m":"107374182447","name":"sqlite3","l":1,"e":{"o":"call","n":"import"}}
+{"k":"const","m":"107374182447","name":"threading","l":2,"e":{"o":"call","n":"import"}}
+{"k":"const","m":"107374182447","name":"_LAYOUT","l":4,"e":{"o":"lit","c":"\"\"\"\nCREATE TABLE IF NOT EXISTS sqlshelf (id INTEGER PRIMARY KEY, amount INTEGER, state TEXT);\n\"\"\""}}
+{"k":"m","id":"107374182448","name":"<body>","full":"shelf.py:<module>.Shelf.<body>","file":"shelf.py","l":9,"le":80,"c":1,"pk":"TYPE_DECL","pid":"167503724595","pfull":"shelf.py:<module>.Shelf","code":""}
+{"k":"p","m":"107374182448","i":0,"name":"cls","l":9,"c":1,"code":"cls"}
+{"k":"m","id":"107374182449","name":"__init__","full":"shelf.py:<module>.Shelf.__init__","file":"shelf.py","l":12,"le":18,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>","code":""}
+{"k":"p","m":"107374182449","i":0,"name":"self","l":12,"c":18,"code":"self"}
+{"k":"p","m":"107374182449","i":1,"name":"path","l":12,"c":24,"code":"path"}
+{"k":"cs","m":"107374182449","id":"30064771279","name":"Lock","mfn":"threading.py:<module>.Lock.__init__","l":13,"c":23,"code":"threading.Lock()","dt":"DYNAMIC_DISPATCH","in":[],"out":["threading.py:<module>.Lock.__init__"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"threading"}}],"rt":"threading.py:<module>"}
+{"k":"cs","m":"107374182449","id":"30064771283","name":"connect","mfn":"sqlite3.py:<module>.connect","l":14,"c":20,"code":"sqlite3.connect(path)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"sqlite3"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"path"}}],"rt":"sqlite3.py:<module>"}
+{"k":"cs","m":"107374182449","id":"30064771289","name":"execute","mfn":"<unknownFullName>","l":15,"c":9,"code":"self._db.execute(\"PRAGMA journal_mode=WAL\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp0"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"PRAGMA journal_mode=WAL\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182449","id":"30064771293","name":"executescript","mfn":"sqlite3.py:<module>.connect.<returnValue>.executescript","l":16,"c":9,"code":"self._db.executescript(_LAYOUT)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.executescript"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp1"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"_LAYOUT"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182449","uk":"cs","uid":"30064771283","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182449","di":1}
+{"k":"d","m":"107374182449","uk":"cs","uid":"30064771289","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182449","di":0}
+{"k":"d","m":"107374182449","uk":"cs","uid":"30064771293","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182449","di":0}
+{"k":"m","id":"107374182459","name":"__init__<metaClassAdapter>","full":"shelf.py:<module>.Shelf.__init__<metaClassAdapter>","file":"shelf.py","l":12,"le":18,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182459","i":0,"name":"cls","l":12,"c":5,"code":"cls"}
+{"k":"p","m":"107374182459","i":1,"name":"self","l":12,"c":18,"code":"self"}
+{"k":"p","m":"107374182459","i":2,"name":"path","l":12,"c":24,"code":"path"}
+{"k":"r","m":"107374182459","id":"141733920808","l":12,"c":5}
+{"k":"cs","m":"107374182459","id":"30064771443","name":"shelf.py:<module>.Shelf.__init__","mfn":"shelf.py:<module>.Shelf.__init__","l":12,"c":5,"code":"__init__(self, path)","dt":"STATIC_DISPATCH","in":[{"id":"107374182449","full":"shelf.py:<module>.Shelf.__init__"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"path"}}]}
+{"k":"d","m":"107374182459","uk":"cs","uid":"30064771443","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182459","di":1}
+{"k":"d","m":"107374182459","uk":"cs","uid":"30064771443","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182459","di":2}
+{"k":"d","m":"107374182459","uk":"r","uid":"141733920808","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771443"}
+{"k":"m","id":"107374182457","name":"<metaClassCallHandler>","full":"shelf.py:<module>.Shelf.<metaClassCallHandler>","file":"shelf.py","l":12,"le":12,"c":18,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182457","i":1,"name":"path","l":12,"c":24,"code":"path"}
+{"k":"r","m":"107374182457","id":"141733920806","l":12,"c":18}
+{"k":"m","id":"107374182458","name":"<fakeNew>","full":"shelf.py:<module>.Shelf.<fakeNew>","file":"shelf.py","l":12,"le":12,"c":18,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182458","i":0,"name":"cls","l":12,"c":18,"code":"cls"}
+{"k":"p","m":"107374182458","i":1,"name":"path","l":12,"c":24,"code":"path"}
+{"k":"r","m":"107374182458","id":"141733920807","l":12,"c":18}
+{"k":"cs","m":"107374182458","id":"30064771442","name":"__init__","mfn":"shelf.py:<module>.Shelf.__init__","l":12,"c":18,"code":"cls.__init__(__newInstance, path)","dt":"DYNAMIC_DISPATCH","in":[{"id":"107374182449","full":"shelf.py:<module>.Shelf.__init__"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"cls"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"__newInstance"}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"path"}}],"rt":"ANY"}
+{"k":"d","m":"107374182458","uk":"cs","uid":"30064771442","th":"recv","tf":[],"h":"p0","ff":[],"dk":"p","did":"107374182458","di":0}
+{"k":"d","m":"107374182458","uk":"cs","uid":"30064771442","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182458","di":1}
+{"k":"m","id":"107374182450","name":"window_total","full":"shelf.py:<module>.Shelf.window_total","file":"shelf.py","l":18,"le":25,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>","code":""}
+{"k":"p","m":"107374182450","i":0,"name":"self","l":18,"c":22,"code":"self"}
+{"k":"p","m":"107374182450","i":1,"name":"since","l":18,"c":28,"code":"since"}
+{"k":"r","m":"107374182450","id":"141733920803","l":23,"c":9}
+{"k":"cs","m":"107374182450","id":"30064771299","name":"execute","mfn":"<unknownFullName>","l":19,"c":15,"code":"self._db.execute(\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf WHERE ts > ?\", (since,))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp3"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf WHERE ts > ?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182450","id":"30064771302","name":"fetchone","mfn":"sqlite3.py:<module>.connect.<returnValue>.execute.fetchone","l":19,"c":15,"code":"self._db.execute(\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf WHERE ts > ?\", (since,)).fetchone()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.execute.fetchone"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp2"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.execute"}
+{"k":"cs","m":"107374182450","id":"30064771305","name":"int","mfn":"__builtin.int<meta>","l":23,"c":16,"code":"int(row[0])","dt":"DYNAMIC_DISPATCH","in":[],"out":["__builtin.int<meta>"],"args":[{"i":1,"an":"","f":[],"e":{"o":"unk","l":"<operator>.indexAccess"}}],"rt":"LOCAL"}
+{"k":"d","m":"107374182450","uk":"cs","uid":"30064771299","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182450","di":0}
+{"k":"d","m":"107374182450","uk":"cs","uid":"30064771299","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182450","di":1}
+{"k":"d","m":"107374182450","uk":"cs","uid":"30064771302","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771299"}
+{"k":"d","m":"107374182450","uk":"cs","uid":"30064771305","th":"a0","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771302"}
+{"k":"d","m":"107374182450","uk":"r","uid":"141733920803","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771305"}
+{"k":"m","id":"107374182466","name":"window_total<metaClassAdapter>","full":"shelf.py:<module>.Shelf.window_total<metaClassAdapter>","file":"shelf.py","l":18,"le":25,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182466","i":0,"name":"cls","l":18,"c":5,"code":"cls"}
+{"k":"p","m":"107374182466","i":1,"name":"self","l":18,"c":22,"code":"self"}
+{"k":"p","m":"107374182466","i":2,"name":"since","l":18,"c":28,"code":"since"}
+{"k":"r","m":"107374182466","id":"141733920815","l":18,"c":5}
+{"k":"cs","m":"107374182466","id":"30064771450","name":"shelf.py:<module>.Shelf.window_total","mfn":"shelf.py:<module>.Shelf.window_total","l":18,"c":5,"code":"window_total(self, since)","dt":"STATIC_DISPATCH","in":[{"id":"107374182450","full":"shelf.py:<module>.Shelf.window_total"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"since"}}]}
+{"k":"d","m":"107374182466","uk":"cs","uid":"30064771450","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182466","di":1}
+{"k":"d","m":"107374182466","uk":"cs","uid":"30064771450","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182466","di":2}
+{"k":"d","m":"107374182466","uk":"r","uid":"141733920815","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771450"}
+{"k":"m","id":"107374182451","name":"run_total","full":"shelf.py:<module>.Shelf.run_total","file":"shelf.py","l":25,"le":32,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>","code":""}
+{"k":"p","m":"107374182451","i":0,"name":"self","l":25,"c":19,"code":"self"}
+{"k":"p","m":"107374182451","i":1,"name":"run_id","l":25,"c":25,"code":"run_id"}
+{"k":"r","m":"107374182451","id":"141733920804","l":30,"c":9}
+{"k":"cs","m":"107374182451","id":"30064771311","name":"execute","mfn":"<unknownFullName>","l":26,"c":15,"code":"self._db.execute(\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf WHERE bucket='run' AND run_id=?\", (run_id,))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp5"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf WHERE bucket='run' AND run_id=?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182451","id":"30064771314","name":"fetchone","mfn":"sqlite3.py:<module>.connect.<returnValue>.execute.fetchone","l":26,"c":15,"code":"self._db.execute(\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf WHERE bucket='run' AND run_id=?\", (run_id,)).fetchone()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.execute.fetchone"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp4"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.execute"}
+{"k":"cs","m":"107374182451","id":"30064771317","name":"int","mfn":"__builtin.int<meta>","l":30,"c":16,"code":"int(row[0])","dt":"DYNAMIC_DISPATCH","in":[],"out":["__builtin.int<meta>"],"args":[{"i":1,"an":"","f":[],"e":{"o":"unk","l":"<operator>.indexAccess"}}],"rt":"LOCAL"}
+{"k":"d","m":"107374182451","uk":"cs","uid":"30064771311","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182451","di":0}
+{"k":"d","m":"107374182451","uk":"cs","uid":"30064771311","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182451","di":1}
+{"k":"d","m":"107374182451","uk":"cs","uid":"30064771314","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771311"}
+{"k":"d","m":"107374182451","uk":"cs","uid":"30064771317","th":"a0","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771314"}
+{"k":"d","m":"107374182451","uk":"r","uid":"141733920804","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771317"}
+{"k":"m","id":"107374182464","name":"run_total<metaClassAdapter>","full":"shelf.py:<module>.Shelf.run_total<metaClassAdapter>","file":"shelf.py","l":25,"le":32,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182464","i":0,"name":"cls","l":25,"c":5,"code":"cls"}
+{"k":"p","m":"107374182464","i":1,"name":"self","l":25,"c":19,"code":"self"}
+{"k":"p","m":"107374182464","i":2,"name":"run_id","l":25,"c":25,"code":"run_id"}
+{"k":"r","m":"107374182464","id":"141733920813","l":25,"c":5}
+{"k":"cs","m":"107374182464","id":"30064771448","name":"shelf.py:<module>.Shelf.run_total","mfn":"shelf.py:<module>.Shelf.run_total","l":25,"c":5,"code":"run_total(self, run_id)","dt":"STATIC_DISPATCH","in":[{"id":"107374182451","full":"shelf.py:<module>.Shelf.run_total"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"run_id"}}]}
+{"k":"d","m":"107374182464","uk":"cs","uid":"30064771448","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182464","di":1}
+{"k":"d","m":"107374182464","uk":"cs","uid":"30064771448","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182464","di":2}
+{"k":"d","m":"107374182464","uk":"r","uid":"141733920813","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771448"}
+{"k":"m","id":"107374182452","name":"reserve","full":"shelf.py:<module>.Shelf.reserve","file":"shelf.py","l":32,"le":59,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>","code":""}
+{"k":"p","m":"107374182452","i":0,"name":"self","l":32,"c":17,"code":"self"}
+{"k":"p","m":"107374182452","i":1,"name":"amount","l":32,"c":23,"code":"amount"}
+{"k":"p","m":"107374182452","i":2,"name":"run_id","l":32,"c":31,"code":"run_id"}
+{"k":"c","m":"107374182452","id":"30064771366","l":57,"c":20,"code":"rowid + released + used","lab":"CALL"}
+{"k":"c","m":"107374182452","id":"30064771375","l":33,"c":14,"code":"__exit__()","lab":"CALL"}
+{"k":"c","m":"107374182452","id":"30064771355","l":52,"c":17,"code":"rowid = int(cur.lastrowid)","lab":"CALL"}
+{"k":"c","m":"107374182452","id":"30064771333","l":39,"c":20,"code":"run_id is not None","lab":"CALL"}
+{"k":"r","m":"107374182452","id":"141733920805","l":57,"c":13}
+{"k":"cs","m":"107374182452","id":"30064771322","name":"execute","mfn":"<unknownFullName>","l":34,"c":13,"code":"self._db.execute(\"BEGIN IMMEDIATE\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp6"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"BEGIN IMMEDIATE\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182452","id":"30064771327","name":"execute","mfn":"<unknownFullName>","l":36,"c":28,"code":"self._db.execute(\"SELECT COUNT(*) FROM sqlshelf WHERE released_ts > ?\", (1,))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp8"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT COUNT(*) FROM sqlshelf WHERE released_ts > ?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182452","id":"30064771330","name":"fetchone","mfn":"sqlite3.py:<module>.connect.<returnValue>.execute.fetchone","l":36,"c":28,"code":"self._db.execute(\"SELECT COUNT(*) FROM sqlshelf WHERE released_ts > ?\", (1,)).fetchone()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.execute.fetchone"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp7"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.execute"}
+{"k":"cs","m":"107374182452","id":"30064771339","name":"execute","mfn":"<unknownFullName>","l":40,"c":28,"code":"self._db.execute(\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf \" \"WHERE bucket='run' AND run_id=?\", (run_id,))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp10"}},{"i":1,"an":"","f":[],"e":{"o":"cat","p":[{"o":"lit","c":"\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf \""},{"o":"lit","c":"\"WHERE bucket='run' AND run_id=?\""}]}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182452","id":"30064771342","name":"fetchone","mfn":"sqlite3.py:<module>.connect.<returnValue>.execute.fetchone","l":40,"c":28,"code":"self._db.execute(\"SELECT COALESCE(SUM(amount),0) FROM sqlshelf \" \"WHERE bucket='run' AND run_id=?\", (run_id,)).fetchone()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.execute.fetchone"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp9"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.execute"}
+{"k":"cs","m":"107374182452","id":"30064771351","name":"execute","mfn":"<unknownFullName>","l":47,"c":23,"code":"self._db.execute(\"INSERT INTO sqlshelf(ts, run_id, amount, state) \" \"VALUES (?,?,?, 'open')\", (1,run_id,amount))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp11"}},{"i":1,"an":"","f":[],"e":{"o":"cat","p":[{"o":"lit","c":"\"INSERT INTO sqlshelf(ts, run_id, amount, state) \""},{"o":"lit","c":"\"VALUES (?,?,?, 'open')\""}]}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182452","id":"30064771354","name":"int","mfn":"__builtin.int<meta>","l":52,"c":25,"code":"int(cur.lastrowid)","dt":"DYNAMIC_DISPATCH","in":[],"out":["__builtin.int<meta>"],"args":[{"i":1,"an":"","f":[],"e":{"o":"attr","b":{"o":"name","n":"cur"},"f":"lastrowid"}}],"rt":"LOCAL"}
+{"k":"cs","m":"107374182452","id":"30064771359","name":"execute","mfn":"<unknownFullName>","l":54,"c":17,"code":"self._db.execute(\"ROLLBACK\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp12"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"ROLLBACK\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182452","id":"30064771364","name":"execute","mfn":"<unknownFullName>","l":56,"c":13,"code":"self._db.execute(\"COMMIT\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp13"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"COMMIT\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771322","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182452","di":0}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771327","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182452","di":0}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771330","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771327"}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771339","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182452","di":0}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771339","th":"a1","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182452","di":2}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771342","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771339"}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771351","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182452","di":0}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771351","th":"a1","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182452","di":2}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771351","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182452","di":1}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771354","th":"a0","tf":[],"h":"r","ff":["lastrowid"],"dk":"cs","did":"30064771351"}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771359","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182452","di":0}
+{"k":"d","m":"107374182452","uk":"cs","uid":"30064771364","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182452","di":0}
+{"k":"d","m":"107374182452","uk":"r","uid":"141733920805","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771354"}
+{"k":"d","m":"107374182452","uk":"r","uid":"141733920805","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771330"}
+{"k":"d","m":"107374182452","uk":"r","uid":"141733920805","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771342"}
+{"k":"d","m":"107374182452","uk":"c","uid":"30064771366","th":"","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771354"}
+{"k":"d","m":"107374182452","uk":"c","uid":"30064771366","th":"","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771330"}
+{"k":"d","m":"107374182452","uk":"c","uid":"30064771366","th":"","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771342"}
+{"k":"d","m":"107374182452","uk":"c","uid":"30064771355","th":"","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771354"}
+{"k":"d","m":"107374182452","uk":"c","uid":"30064771333","th":"","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182452","di":2}
+{"k":"cb","m":"107374182452","pk":"c","pid":"30064771375","cond":"30064771375"}
+{"k":"cb","m":"107374182452","pk":"c","pid":"30064771375","cond":"30064771375"}
+{"k":"cb","m":"107374182452","pk":"c","pid":"30064771375","cond":"30064771375"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771342","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771342","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771342","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771342","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771342","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"cb","m":"107374182452","pk":"cs","pid":"30064771339","cond":"30064771333"}
+{"k":"m","id":"107374182463","name":"reserve<metaClassAdapter>","full":"shelf.py:<module>.Shelf.reserve<metaClassAdapter>","file":"shelf.py","l":32,"le":59,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182463","i":0,"name":"cls","l":32,"c":5,"code":"cls"}
+{"k":"p","m":"107374182463","i":1,"name":"self","l":32,"c":17,"code":"self"}
+{"k":"p","m":"107374182463","i":2,"name":"amount","l":32,"c":23,"code":"amount"}
+{"k":"p","m":"107374182463","i":3,"name":"run_id","l":32,"c":31,"code":"run_id"}
+{"k":"r","m":"107374182463","id":"141733920812","l":32,"c":5}
+{"k":"cs","m":"107374182463","id":"30064771447","name":"shelf.py:<module>.Shelf.reserve","mfn":"shelf.py:<module>.Shelf.reserve","l":32,"c":5,"code":"reserve(self, amount, run_id)","dt":"STATIC_DISPATCH","in":[{"id":"107374182452","full":"shelf.py:<module>.Shelf.reserve"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"amount"}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"run_id"}}]}
+{"k":"d","m":"107374182463","uk":"cs","uid":"30064771447","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182463","di":1}
+{"k":"d","m":"107374182463","uk":"cs","uid":"30064771447","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182463","di":2}
+{"k":"d","m":"107374182463","uk":"cs","uid":"30064771447","th":"a1","tf":[],"h":"p3","ff":[],"dk":"p","did":"107374182463","di":3}
+{"k":"d","m":"107374182463","uk":"r","uid":"141733920812","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771447"}
+{"k":"m","id":"107374182453","name":"settle","full":"shelf.py:<module>.Shelf.settle","file":"shelf.py","l":59,"le":62,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>","code":""}
+{"k":"p","m":"107374182453","i":0,"name":"self","l":59,"c":16,"code":"self"}
+{"k":"p","m":"107374182453","i":1,"name":"rid","l":59,"c":22,"code":"rid"}
+{"k":"p","m":"107374182453","i":2,"name":"tokens","l":59,"c":27,"code":"tokens"}
+{"k":"cs","m":"107374182453","id":"30064771379","name":"_conclude","mfn":"shelf.py:<module>.Shelf._conclude","l":60,"c":9,"code":"self._conclude(\"UPDATE sqlshelf SET amount=?, state='settled' WHERE id=?\", (tokens,rid))","dt":"DYNAMIC_DISPATCH","in":[{"id":"107374182456","full":"shelf.py:<module>.Shelf._conclude"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"UPDATE sqlshelf SET amount=?, state='settled' WHERE id=?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"ANY"}
+{"k":"d","m":"107374182453","uk":"cs","uid":"30064771379","th":"recv","tf":[],"h":"p0","ff":[],"dk":"p","did":"107374182453","di":0}
+{"k":"d","m":"107374182453","uk":"cs","uid":"30064771379","th":"a1","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182453","di":2}
+{"k":"d","m":"107374182453","uk":"cs","uid":"30064771379","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182453","di":1}
+{"k":"m","id":"107374182465","name":"settle<metaClassAdapter>","full":"shelf.py:<module>.Shelf.settle<metaClassAdapter>","file":"shelf.py","l":59,"le":62,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182465","i":0,"name":"cls","l":59,"c":5,"code":"cls"}
+{"k":"p","m":"107374182465","i":1,"name":"self","l":59,"c":16,"code":"self"}
+{"k":"p","m":"107374182465","i":2,"name":"rid","l":59,"c":22,"code":"rid"}
+{"k":"p","m":"107374182465","i":3,"name":"tokens","l":59,"c":27,"code":"tokens"}
+{"k":"r","m":"107374182465","id":"141733920814","l":59,"c":5}
+{"k":"cs","m":"107374182465","id":"30064771449","name":"shelf.py:<module>.Shelf.settle","mfn":"shelf.py:<module>.Shelf.settle","l":59,"c":5,"code":"settle(self, rid, tokens)","dt":"STATIC_DISPATCH","in":[{"id":"107374182453","full":"shelf.py:<module>.Shelf.settle"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"rid"}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"tokens"}}]}
+{"k":"d","m":"107374182465","uk":"cs","uid":"30064771449","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182465","di":1}
+{"k":"d","m":"107374182465","uk":"cs","uid":"30064771449","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182465","di":2}
+{"k":"d","m":"107374182465","uk":"cs","uid":"30064771449","th":"a1","tf":[],"h":"p3","ff":[],"dk":"p","did":"107374182465","di":3}
+{"k":"d","m":"107374182465","uk":"r","uid":"141733920814","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771449"}
+{"k":"m","id":"107374182454","name":"keep","full":"shelf.py:<module>.Shelf.keep","file":"shelf.py","l":62,"le":65,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>","code":""}
+{"k":"p","m":"107374182454","i":0,"name":"self","l":62,"c":14,"code":"self"}
+{"k":"p","m":"107374182454","i":1,"name":"rid","l":62,"c":20,"code":"rid"}
+{"k":"cs","m":"107374182454","id":"30064771383","name":"_conclude","mfn":"shelf.py:<module>.Shelf._conclude","l":63,"c":9,"code":"self._conclude(\"UPDATE sqlshelf SET state='kept' WHERE id=?\", (rid,))","dt":"DYNAMIC_DISPATCH","in":[{"id":"107374182456","full":"shelf.py:<module>.Shelf._conclude"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"UPDATE sqlshelf SET state='kept' WHERE id=?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"ANY"}
+{"k":"d","m":"107374182454","uk":"cs","uid":"30064771383","th":"recv","tf":[],"h":"p0","ff":[],"dk":"p","did":"107374182454","di":0}
+{"k":"d","m":"107374182454","uk":"cs","uid":"30064771383","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182454","di":1}
+{"k":"m","id":"107374182461","name":"keep<metaClassAdapter>","full":"shelf.py:<module>.Shelf.keep<metaClassAdapter>","file":"shelf.py","l":62,"le":65,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182461","i":0,"name":"cls","l":62,"c":5,"code":"cls"}
+{"k":"p","m":"107374182461","i":1,"name":"self","l":62,"c":14,"code":"self"}
+{"k":"p","m":"107374182461","i":2,"name":"rid","l":62,"c":20,"code":"rid"}
+{"k":"r","m":"107374182461","id":"141733920810","l":62,"c":5}
+{"k":"cs","m":"107374182461","id":"30064771445","name":"shelf.py:<module>.Shelf.keep","mfn":"shelf.py:<module>.Shelf.keep","l":62,"c":5,"code":"keep(self, rid)","dt":"STATIC_DISPATCH","in":[{"id":"107374182454","full":"shelf.py:<module>.Shelf.keep"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"rid"}}]}
+{"k":"d","m":"107374182461","uk":"cs","uid":"30064771445","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182461","di":1}
+{"k":"d","m":"107374182461","uk":"cs","uid":"30064771445","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182461","di":2}
+{"k":"d","m":"107374182461","uk":"r","uid":"141733920810","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771445"}
+{"k":"m","id":"107374182455","name":"release","full":"shelf.py:<module>.Shelf.release","file":"shelf.py","l":65,"le":78,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>","code":""}
+{"k":"p","m":"107374182455","i":0,"name":"self","l":65,"c":17,"code":"self"}
+{"k":"p","m":"107374182455","i":1,"name":"rid","l":65,"c":23,"code":"rid"}
+{"k":"c","m":"107374182455","id":"68719477075","l":69,"c":16,"code":"released","lab":"IDENTIFIER"}
+{"k":"c","m":"107374182455","id":"30064771421","l":66,"c":14,"code":"__exit__()","lab":"CALL"}
+{"k":"cs","m":"107374182455","id":"30064771388","name":"execute","mfn":"<unknownFullName>","l":67,"c":13,"code":"self._db.execute(\"BEGIN IMMEDIATE\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp18"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"BEGIN IMMEDIATE\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182455","id":"30064771393","name":"execute","mfn":"<unknownFullName>","l":68,"c":24,"code":"self._db.execute(\"SELECT COUNT(*) FROM sqlshelf WHERE released_ts > ?\", (1,))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp20"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"SELECT COUNT(*) FROM sqlshelf WHERE released_ts > ?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182455","id":"30064771396","name":"fetchone","mfn":"sqlite3.py:<module>.connect.<returnValue>.execute.fetchone","l":68,"c":24,"code":"self._db.execute(\"SELECT COUNT(*) FROM sqlshelf WHERE released_ts > ?\", (1,)).fetchone()","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.execute.fetchone"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp19"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>.execute"}
+{"k":"cs","m":"107374182455","id":"30064771403","name":"execute","mfn":"<unknownFullName>","l":70,"c":17,"code":"self._db.execute(\"UPDATE sqlshelf SET state='kept' WHERE id=?\", (rid,))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp21"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"UPDATE sqlshelf SET state='kept' WHERE id=?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182455","id":"30064771408","name":"execute","mfn":"<unknownFullName>","l":72,"c":17,"code":"self._db.execute(\"UPDATE sqlshelf SET state='released' WHERE id=?\", (rid,))","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp22"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"UPDATE sqlshelf SET state='released' WHERE id=?\""}},{"i":2,"an":"","f":[],"e":{"o":"unk","l":"<operator>.tupleLiteral"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"cs","m":"107374182455","id":"30064771412","name":"execute","mfn":"<unknownFullName>","l":76,"c":13,"code":"self._db.execute(\"COMMIT\")","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp23"}},{"i":1,"an":"","f":[],"e":{"o":"lit","c":"\"COMMIT\""}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182455","uk":"cs","uid":"30064771388","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182455","di":0}
+{"k":"d","m":"107374182455","uk":"cs","uid":"30064771393","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182455","di":0}
+{"k":"d","m":"107374182455","uk":"cs","uid":"30064771396","th":"recv","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771393"}
+{"k":"d","m":"107374182455","uk":"cs","uid":"30064771403","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182455","di":0}
+{"k":"d","m":"107374182455","uk":"cs","uid":"30064771403","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182455","di":1}
+{"k":"d","m":"107374182455","uk":"cs","uid":"30064771408","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182455","di":0}
+{"k":"d","m":"107374182455","uk":"cs","uid":"30064771408","th":"a1","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182455","di":1}
+{"k":"d","m":"107374182455","uk":"cs","uid":"30064771412","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182455","di":0}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771408","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771408","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771403","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771408","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771408","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771408","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771403","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771403","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771403","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771408","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771403","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771403","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771403","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771403","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771408","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"cs","pid":"30064771408","cond":"68719477075"}
+{"k":"cb","m":"107374182455","pk":"c","pid":"30064771421","cond":"30064771421"}
+{"k":"cb","m":"107374182455","pk":"c","pid":"30064771421","cond":"30064771421"}
+{"k":"cb","m":"107374182455","pk":"c","pid":"30064771421","cond":"30064771421"}
+{"k":"m","id":"107374182462","name":"release<metaClassAdapter>","full":"shelf.py:<module>.Shelf.release<metaClassAdapter>","file":"shelf.py","l":65,"le":78,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182462","i":0,"name":"cls","l":65,"c":5,"code":"cls"}
+{"k":"p","m":"107374182462","i":1,"name":"self","l":65,"c":17,"code":"self"}
+{"k":"p","m":"107374182462","i":2,"name":"rid","l":65,"c":23,"code":"rid"}
+{"k":"r","m":"107374182462","id":"141733920811","l":65,"c":5}
+{"k":"cs","m":"107374182462","id":"30064771446","name":"shelf.py:<module>.Shelf.release","mfn":"shelf.py:<module>.Shelf.release","l":65,"c":5,"code":"release(self, rid)","dt":"STATIC_DISPATCH","in":[{"id":"107374182455","full":"shelf.py:<module>.Shelf.release"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"rid"}}]}
+{"k":"d","m":"107374182462","uk":"cs","uid":"30064771446","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182462","di":1}
+{"k":"d","m":"107374182462","uk":"cs","uid":"30064771446","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182462","di":2}
+{"k":"d","m":"107374182462","uk":"r","uid":"141733920811","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771446"}
+{"k":"m","id":"107374182456","name":"_conclude","full":"shelf.py:<module>.Shelf._conclude","file":"shelf.py","l":78,"le":80,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>","code":""}
+{"k":"p","m":"107374182456","i":0,"name":"self","l":78,"c":19,"code":"self"}
+{"k":"p","m":"107374182456","i":1,"name":"sql","l":78,"c":25,"code":"sql"}
+{"k":"p","m":"107374182456","i":2,"name":"params","l":78,"c":30,"code":"params"}
+{"k":"c","m":"107374182456","id":"30064771435","l":79,"c":14,"code":"__exit__()","lab":"CALL"}
+{"k":"cs","m":"107374182456","id":"30064771426","name":"execute","mfn":"<unknownFullName>","l":80,"c":13,"code":"self._db.execute(sql, params)","dt":"DYNAMIC_DISPATCH","in":[],"out":["sqlite3.py:<module>.connect.<returnValue>.cursor.<returnValue>.execute","sqlite3.py:<module>.connect.<returnValue>.execute"],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"tmp28"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"sql"}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"params"}}],"rt":"sqlite3.py:<module>.connect.<returnValue>"}
+{"k":"d","m":"107374182456","uk":"cs","uid":"30064771426","th":"recv","tf":[],"h":"p0","ff":["_db"],"dk":"p","did":"107374182456","di":0}
+{"k":"d","m":"107374182456","uk":"cs","uid":"30064771426","th":"a0","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182456","di":1}
+{"k":"d","m":"107374182456","uk":"cs","uid":"30064771426","th":"a1","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182456","di":2}
+{"k":"cb","m":"107374182456","pk":"c","pid":"30064771435","cond":"30064771435"}
+{"k":"cb","m":"107374182456","pk":"c","pid":"30064771435","cond":"30064771435"}
+{"k":"cb","m":"107374182456","pk":"c","pid":"30064771435","cond":"30064771435"}
+{"k":"m","id":"107374182460","name":"_conclude<metaClassAdapter>","full":"shelf.py:<module>.Shelf._conclude<metaClassAdapter>","file":"shelf.py","l":78,"le":80,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>","code":""}
+{"k":"p","m":"107374182460","i":0,"name":"cls","l":78,"c":5,"code":"cls"}
+{"k":"p","m":"107374182460","i":1,"name":"self","l":78,"c":19,"code":"self"}
+{"k":"p","m":"107374182460","i":2,"name":"sql","l":78,"c":25,"code":"sql"}
+{"k":"p","m":"107374182460","i":3,"name":"params","l":78,"c":30,"code":"params"}
+{"k":"r","m":"107374182460","id":"141733920809","l":78,"c":5}
+{"k":"cs","m":"107374182460","id":"30064771444","name":"shelf.py:<module>.Shelf._conclude","mfn":"shelf.py:<module>.Shelf._conclude","l":78,"c":5,"code":"_conclude(self, sql, params)","dt":"STATIC_DISPATCH","in":[{"id":"107374182456","full":"shelf.py:<module>.Shelf._conclude"}],"out":[],"args":[{"i":0,"an":"","f":[],"e":{"o":"name","n":"self"}},{"i":1,"an":"","f":[],"e":{"o":"name","n":"sql"}},{"i":2,"an":"","f":[],"e":{"o":"name","n":"params"}}]}
+{"k":"d","m":"107374182460","uk":"cs","uid":"30064771444","th":"recv","tf":[],"h":"p1","ff":[],"dk":"p","did":"107374182460","di":1}
+{"k":"d","m":"107374182460","uk":"cs","uid":"30064771444","th":"a0","tf":[],"h":"p2","ff":[],"dk":"p","did":"107374182460","di":2}
+{"k":"d","m":"107374182460","uk":"cs","uid":"30064771444","th":"a1","tf":[],"h":"p3","ff":[],"dk":"p","did":"107374182460","di":3}
+{"k":"d","m":"107374182460","uk":"r","uid":"141733920809","th":"ret","tf":[],"h":"r","ff":[],"dk":"cs","did":"30064771444"}
+{"k":"t","id":"167503724544","name":"ANY","full":"ANY","file":"N/A","l":1,"c":1,"pk":"NAMESPACE_BLOCK","pid":"137438953472","pfull":"<global>"}
+{"k":"t","id":"167503724593","name":"<module>","full":"depot.py:<module>","file":"depot.py","l":1,"c":1,"pk":"NAMESPACE_BLOCK","pid":"137438953473","pfull":"depot.py:<global>"}
+{"k":"t","id":"167503724545","name":"Depot<meta>","full":"depot.py:<module>.Depot<meta>","file":"depot.py","l":11,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724546","name":"Depot","full":"depot.py:<module>.Depot","file":"depot.py","l":11,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724564","name":"<body>","full":"depot.py:<module>.Depot.<body>","file":"depot.py","l":11,"c":1,"pk":"TYPE_DECL","pid":"167503724546","pfull":"depot.py:<module>.Depot"}
+{"k":"t","id":"167503724547","name":"__init__","full":"depot.py:<module>.Depot.__init__","file":"depot.py","l":12,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724567","name":"__init__<metaClassAdapter>","full":"depot.py:<module>.Depot.__init__<metaClassAdapter>","file":"depot.py","l":12,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724565","name":"<metaClassCallHandler>","full":"depot.py:<module>.Depot.<metaClassCallHandler>","file":"depot.py","l":12,"c":18,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724566","name":"<fakeNew>","full":"depot.py:<module>.Depot.<fakeNew>","file":"depot.py","l":12,"c":18,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724548","name":"count","full":"depot.py:<module>.Depot.count","file":"depot.py","l":16,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724573","name":"count<metaClassAdapter>","full":"depot.py:<module>.Depot.count<metaClassAdapter>","file":"depot.py","l":16,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724549","name":"total","full":"depot.py:<module>.Depot.total","file":"depot.py","l":19,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724582","name":"total<metaClassAdapter>","full":"depot.py:<module>.Depot.total<metaClassAdapter>","file":"depot.py","l":19,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724550","name":"listed","full":"depot.py:<module>.Depot.listed","file":"depot.py","l":27,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724575","name":"listed<metaClassAdapter>","full":"depot.py:<module>.Depot.listed<metaClassAdapter>","file":"depot.py","l":27,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724551","name":"clear","full":"depot.py:<module>.Depot.clear","file":"depot.py","l":30,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724571","name":"clear<metaClassAdapter>","full":"depot.py:<module>.Depot.clear<metaClassAdapter>","file":"depot.py","l":30,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724552","name":"add","full":"depot.py:<module>.Depot.add","file":"depot.py","l":33,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724569","name":"add<metaClassAdapter>","full":"depot.py:<module>.Depot.add<metaClassAdapter>","file":"depot.py","l":33,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724553","name":"stamp","full":"depot.py:<module>.Depot.stamp","file":"depot.py","l":36,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724581","name":"stamp<metaClassAdapter>","full":"depot.py:<module>.Depot.stamp<metaClassAdapter>","file":"depot.py","l":36,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724554","name":"_finish","full":"depot.py:<module>.Depot._finish","file":"depot.py","l":39,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724568","name":"_finish<metaClassAdapter>","full":"depot.py:<module>.Depot._finish<metaClassAdapter>","file":"depot.py","l":39,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724555","name":"keyword","full":"depot.py:<module>.Depot.keyword","file":"depot.py","l":42,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724574","name":"keyword<metaClassAdapter>","full":"depot.py:<module>.Depot.keyword<metaClassAdapter>","file":"depot.py","l":42,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724556","name":"concat","full":"depot.py:<module>.Depot.concat","file":"depot.py","l":45,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724572","name":"concat<metaClassAdapter>","full":"depot.py:<module>.Depot.concat<metaClassAdapter>","file":"depot.py","l":45,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724557","name":"named","full":"depot.py:<module>.Depot.named","file":"depot.py","l":48,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724576","name":"named<metaClassAdapter>","full":"depot.py:<module>.Depot.named<metaClassAdapter>","file":"depot.py","l":48,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724558","name":"prefixed","full":"depot.py:<module>.Depot.prefixed","file":"depot.py","l":51,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724579","name":"prefixed<metaClassAdapter>","full":"depot.py:<module>.Depot.prefixed<metaClassAdapter>","file":"depot.py","l":51,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724559","name":"verb_unknown","full":"depot.py:<module>.Depot.verb_unknown","file":"depot.py","l":54,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724583","name":"verb_unknown<metaClassAdapter>","full":"depot.py:<module>.Depot.verb_unknown<metaClassAdapter>","file":"depot.py","l":54,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724560","name":"opaque","full":"depot.py:<module>.Depot.opaque","file":"depot.py","l":57,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724578","name":"opaque<metaClassAdapter>","full":"depot.py:<module>.Depot.opaque<metaClassAdapter>","file":"depot.py","l":57,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724561","name":"asked","full":"depot.py:<module>.Depot.asked","file":"depot.py","l":60,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724570","name":"asked<metaClassAdapter>","full":"depot.py:<module>.Depot.asked<metaClassAdapter>","file":"depot.py","l":60,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724562","name":"script","full":"depot.py:<module>.Depot.script","file":"depot.py","l":63,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724580","name":"script<metaClassAdapter>","full":"depot.py:<module>.Depot.script<metaClassAdapter>","file":"depot.py","l":63,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724563","name":"not_sql","full":"depot.py:<module>.Depot.not_sql","file":"depot.py","l":66,"c":5,"pk":"METHOD","pid":"107374182401","pfull":"depot.py:<module>.Depot.<body>"}
+{"k":"t","id":"167503724577","name":"not_sql<metaClassAdapter>","full":"depot.py:<module>.Depot.not_sql<metaClassAdapter>","file":"depot.py","l":66,"c":5,"pk":"TYPE_DECL","pid":"167503724545","pfull":"depot.py:<module>.Depot<meta>"}
+{"k":"t","id":"167503724584","name":"local","full":"depot.py:<module>.local","file":"depot.py","l":70,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724585","name":"cursor_read","full":"depot.py:<module>.cursor_read","file":"depot.py","l":76,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724586","name":"migrate","full":"depot.py:<module>.migrate","file":"depot.py","l":83,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724587","name":"fetch","full":"depot.py:<module>.fetch","file":"depot.py","l":87,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724588","name":"awaited","full":"depot.py:<module>.awaited","file":"depot.py","l":92,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724589","name":"keyed","full":"depot.py:<module>.keyed","file":"depot.py","l":98,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724590","name":"joined","full":"depot.py:<module>.joined","file":"depot.py","l":104,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724591","name":"not_a_database","full":"depot.py:<module>.not_a_database","file":"depot.py","l":109,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724592","name":"not_sql_job","full":"depot.py:<module>.not_sql_job","file":"depot.py","l":113,"c":1,"pk":"METHOD","pid":"107374182400","pfull":"depot.py:<module>"}
+{"k":"t","id":"167503724615","name":"<module>","full":"shelf.py:<module>","file":"shelf.py","l":1,"c":1,"pk":"NAMESPACE_BLOCK","pid":"137438953474","pfull":"shelf.py:<global>"}
+{"k":"t","id":"167503724594","name":"Shelf<meta>","full":"shelf.py:<module>.Shelf<meta>","file":"shelf.py","l":9,"c":1,"pk":"METHOD","pid":"107374182447","pfull":"shelf.py:<module>"}
+{"k":"t","id":"167503724595","name":"Shelf","full":"shelf.py:<module>.Shelf","file":"shelf.py","l":9,"c":1,"pk":"METHOD","pid":"107374182447","pfull":"shelf.py:<module>"}
+{"k":"t","id":"167503724604","name":"<body>","full":"shelf.py:<module>.Shelf.<body>","file":"shelf.py","l":9,"c":1,"pk":"TYPE_DECL","pid":"167503724595","pfull":"shelf.py:<module>.Shelf"}
+{"k":"t","id":"167503724596","name":"__init__","full":"shelf.py:<module>.Shelf.__init__","file":"shelf.py","l":12,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>"}
+{"k":"t","id":"167503724607","name":"__init__<metaClassAdapter>","full":"shelf.py:<module>.Shelf.__init__<metaClassAdapter>","file":"shelf.py","l":12,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724605","name":"<metaClassCallHandler>","full":"shelf.py:<module>.Shelf.<metaClassCallHandler>","file":"shelf.py","l":12,"c":18,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724606","name":"<fakeNew>","full":"shelf.py:<module>.Shelf.<fakeNew>","file":"shelf.py","l":12,"c":18,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724597","name":"window_total","full":"shelf.py:<module>.Shelf.window_total","file":"shelf.py","l":18,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>"}
+{"k":"t","id":"167503724614","name":"window_total<metaClassAdapter>","full":"shelf.py:<module>.Shelf.window_total<metaClassAdapter>","file":"shelf.py","l":18,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724598","name":"run_total","full":"shelf.py:<module>.Shelf.run_total","file":"shelf.py","l":25,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>"}
+{"k":"t","id":"167503724612","name":"run_total<metaClassAdapter>","full":"shelf.py:<module>.Shelf.run_total<metaClassAdapter>","file":"shelf.py","l":25,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724599","name":"reserve","full":"shelf.py:<module>.Shelf.reserve","file":"shelf.py","l":32,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>"}
+{"k":"t","id":"167503724611","name":"reserve<metaClassAdapter>","full":"shelf.py:<module>.Shelf.reserve<metaClassAdapter>","file":"shelf.py","l":32,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724600","name":"settle","full":"shelf.py:<module>.Shelf.settle","file":"shelf.py","l":59,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>"}
+{"k":"t","id":"167503724613","name":"settle<metaClassAdapter>","full":"shelf.py:<module>.Shelf.settle<metaClassAdapter>","file":"shelf.py","l":59,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724601","name":"keep","full":"shelf.py:<module>.Shelf.keep","file":"shelf.py","l":62,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>"}
+{"k":"t","id":"167503724609","name":"keep<metaClassAdapter>","full":"shelf.py:<module>.Shelf.keep<metaClassAdapter>","file":"shelf.py","l":62,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724602","name":"release","full":"shelf.py:<module>.Shelf.release","file":"shelf.py","l":65,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>"}
+{"k":"t","id":"167503724610","name":"release<metaClassAdapter>","full":"shelf.py:<module>.Shelf.release<metaClassAdapter>","file":"shelf.py","l":65,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"t","id":"167503724603","name":"_conclude","full":"shelf.py:<module>.Shelf._conclude","file":"shelf.py","l":78,"c":5,"pk":"METHOD","pid":"107374182448","pfull":"shelf.py:<module>.Shelf.<body>"}
+{"k":"t","id":"167503724608","name":"_conclude<metaClassAdapter>","full":"shelf.py:<module>.Shelf._conclude<metaClassAdapter>","file":"shelf.py","l":78,"c":5,"pk":"TYPE_DECL","pid":"167503724594","pfull":"shelf.py:<module>.Shelf<meta>"}
+{"k":"f","name":"N/A"}
+{"k":"f","name":"depot.py"}
+{"k":"f","name":"shelf.py"}
+{"k":"stats","loadMs":"622","projectionMs":"36","totalMs":"807","methods":67,"cdgRaw":57,"cdgSelf":12,"dataRaw":188,"cbRewritten":14,"cbRewrites":[["107374182441","c","30064771243","30064771232",[]],["107374182441","c","30064771243","30064771232",[]],["107374182441","r","141733920800","30064771232",[]],["107374182441","c","30064771243","30064771232",[]],["107374182452","c","30064771375","30064771366",[]],["107374182452","c","30064771375","30064771366",[]],["107374182452","c","30064771375","30064771366",[]],["107374182452","r","141733920805","30064771366",[]],["107374182452","cs","30064771359","30064771355",[]],["107374182452","cs","30064771359","30064771355",[]],["107374182452","cs","30064771359","30064771355",[]],["107374182452","cs","30064771359","30064771355",[]],["107374182452","cs","30064771359","30064771355",[]],["107374182452","cs","30064771359","30064771355",[]]],"histogram":{"1-10ms":9,"<1ms":58}}

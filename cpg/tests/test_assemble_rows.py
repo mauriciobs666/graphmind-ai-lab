@@ -1288,6 +1288,7 @@ def _planted_drops(tmp_path):
         "link-cp-unindexable": [lambda: build(tmp_path, links=links_of(mk_link(key="K" * 4097)), facts=facts_())],
         "consumer-key-none": [lambda: build(tmp_path, facts=facts_(cons_=[cons(CALLER, "http", None, SITE_A)]))],
         "link-param-map": [lambda: build(tmp_path, links=links_of(mk_link(param_map={"a": "b"})), facts=http_facts())],
+        "test-not-in-snapshot": [lambda: build(tmp_path, facts=PackFacts([], [], [], [], [], [], [], tests=[{"packId": "test-frameworks", "ruleId": "pytest-function", "anchorId": GHOST_SYM, "qname": "ghost", "path": "t.py", "siteId": GHOST_SYM, "line": 1, "kind": "unit"}]))],
         "via-site-missing": [lambda: build(tmp_path, links=links_of(mk_link(sites=[via(SITE_A), via(GHOST_CS)])), facts=http_facts())],
         "lifted-hop-missing": [
             lambda: build(tmp_path, links=links_of(mk_link(evidence=(lifted(SITE_A, 0, ident=GHOST_CS),))), facts=http_facts()),

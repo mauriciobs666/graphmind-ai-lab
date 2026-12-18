@@ -15,7 +15,7 @@ __all__ = ["Hit", "UnsupportedSubject", "clause_hit", "path_hit", "scope_ok", "t
 
 
 class UnsupportedSubject(NotImplementedError):
-    """A rule names a subject this runtime does not evaluate (``config``, ``launch``, ``symbol``, ``marker``, ``query``...)."""
+    """A rule names a subject this runtime does not evaluate (``config``, ``launch``, ``marker``, ``query``...)."""
 
 
 class Hit:
@@ -165,8 +165,21 @@ def _listed(v) -> list:
     return v if isinstance(v, list) else [v]
 
 
+def _symbol_hit(clause: dict, symbol: dict, corpus: Corpus) -> Hit | None:
+    """The ``symbol`` clause (spec §5.3) on a ``symbol`` record: every named field must hold; the hit carries the name matcher's groups."""
+    if "kind" in clause and symbol["kind"] not in _listed(clause["kind"]):
+        return None
+    if "qname" in clause and not text_hit(clause["qname"], symbol["qname"]):
+        return None
+    if "parentKind" in clause:
+        parent = corpus.symbols.get(symbol.get("parentId"))
+        if parent is None or parent["kind"] not in _listed(clause["parentKind"]):
+            return None
+    return text_hit(clause["name"], symbol["name"]) if "name" in clause else Hit(symbol["name"])
+
+
 def clause_hit(subject: str, clause: dict, record: dict, corpus: Corpus) -> Hit | None:
-    """Does the ``decorator`` or ``callsite`` ``clause`` hold on ``record``? The returned :class:`Hit` carries the regex
+    """Does the ``decorator``, ``callsite`` or ``symbol`` ``clause`` hold on ``record``? The returned :class:`Hit` carries the regex
     groups of the clause's ``name`` (decorator) or ``callee`` (callsite) matcher."""
     if subject == "decorator":
         if "form" in clause and record["form"] not in _listed(clause["form"]):
@@ -187,6 +200,10 @@ def clause_hit(subject: str, clause: dict, record: dict, corpus: Corpus) -> Hit 
         if "externalTarget" in clause and not text_hit(clause["externalTarget"], record.get("externalTarget", "")):
             return None
         if "target" in clause and not any(text_hit(clause["target"], t["qname"]) for t in record["targets"]):
+            return None
+    elif subject == "symbol":
+        hit = _symbol_hit(clause, record, corpus)
+        if not hit:
             return None
     else:
         raise UnsupportedSubject(f"match subject {subject!r} is not evaluated by the P1-16 runtime")

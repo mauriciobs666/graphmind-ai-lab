@@ -1,0 +1,112 @@
+# C-1001 P3 C1: the test map's Python and shell half (docs/plans/connected-code-graph-p3.md §3.3). Not in the rule-pack spec:
+# `status: paper` is the only value the v1 format allows, not a claim that no runtime exists.
+# Tests. `test` gives a symbol label `Test` and `testKind`; a symbol several rules name takes the strongest kind (e2e over integration
+# over unit). Static reach across a `Link` also makes a unit test an integration test: that is the assembler's (`ccg.assemble.rows`).
+#   pytest: a `test*` function or method in a file pytest collects (`test_*.py`, `*_test.py`); `e2e` by a path segment or marker,
+#   `integration` by marker. Shell: a script named `test*.sh` (its `script` symbol; `e2e` under an `e2e` directory).
+# TestClient consumer (the HTTP verb calls of a Starlette/FastAPI `TestClient`, which `python-http-client` does not cover). A typed
+# verb is `external` `fastapi/testclient.py:<module>.TestClient.<verb>` (or `TestClient.__init__.<returnValue>.<verb>`, the `starlette`
+# path alike), the second seed of each verb is untyped, a client that came from a fixture: the file's import of a test client gates
+# it, as `python-http-client`'s seeds are gated by `requests`/`httpx`, and `urlLike` keeps `d.get("key")` out. A client that a
+# `conftest.py` builds and a file never imports is not seen (plan §6, risk row "dynamic test wiring").
+packFormat: 1
+id: test-frameworks
+version: 0.1.0
+kind: test-framework
+vocabVersion: "1.0"
+status: paper
+link: [{kind: http, matcher: path-template}]
+liftings:
+  - id: tc-get
+    role: {kind: http, slot: url}
+    seeds:
+      - {call: {callee: get, externalTarget: {glob: "**testclient.py:**TestClient**"}}, arg: a0}
+      - {call: {callee: get, resolution: [unresolved]}, arg: a0, scope: {imports: [{module: {prefix: fastapi.testclient}}, {module: {prefix: starlette.testclient}}]}}
+    ownSite: true
+    wrapperSite: true
+    urlLike: true
+  - id: tc-post
+    role: {kind: http, slot: url}
+    seeds:
+      - {call: {callee: post, externalTarget: {glob: "**testclient.py:**TestClient**"}}, arg: a0}
+      - {call: {callee: post, resolution: [unresolved]}, arg: a0, scope: {imports: [{module: {prefix: fastapi.testclient}}, {module: {prefix: starlette.testclient}}]}}
+    ownSite: true
+    wrapperSite: true
+    urlLike: true
+  - id: tc-put
+    role: {kind: http, slot: url}
+    seeds:
+      - {call: {callee: put, externalTarget: {glob: "**testclient.py:**TestClient**"}}, arg: a0}
+      - {call: {callee: put, resolution: [unresolved]}, arg: a0, scope: {imports: [{module: {prefix: fastapi.testclient}}, {module: {prefix: starlette.testclient}}]}}
+    ownSite: true
+    wrapperSite: true
+    urlLike: true
+  - id: tc-patch
+    role: {kind: http, slot: url}
+    seeds:
+      - {call: {callee: patch, externalTarget: {glob: "**testclient.py:**TestClient**"}}, arg: a0}
+      - {call: {callee: patch, resolution: [unresolved]}, arg: a0, scope: {imports: [{module: {prefix: fastapi.testclient}}, {module: {prefix: starlette.testclient}}]}}
+    ownSite: true
+    wrapperSite: true
+    urlLike: true
+  - id: tc-delete
+    role: {kind: http, slot: url}
+    seeds:
+      - {call: {callee: delete, externalTarget: {glob: "**testclient.py:**TestClient**"}}, arg: a0}
+      - {call: {callee: delete, resolution: [unresolved]}, arg: a0, scope: {imports: [{module: {prefix: fastapi.testclient}}, {module: {prefix: starlette.testclient}}]}}
+    ownSite: true
+    wrapperSite: true
+    urlLike: true
+rules:
+  - id: get
+    match: {lifted: {lifting: tc-get}}
+    extract: {url: {lifted: url}, verb: {literal: GET}}
+    emit: [{consumes: {kind: http, key: "{verb} {url}"}}]
+  - id: post
+    match: {lifted: {lifting: tc-post}}
+    extract: {url: {lifted: url}, verb: {literal: POST}}
+    emit: [{consumes: {kind: http, key: "{verb} {url}"}}]
+  - id: put
+    match: {lifted: {lifting: tc-put}}
+    extract: {url: {lifted: url}, verb: {literal: PUT}}
+    emit: [{consumes: {kind: http, key: "{verb} {url}"}}]
+  - id: patch
+    match: {lifted: {lifting: tc-patch}}
+    extract: {url: {lifted: url}, verb: {literal: PATCH}}
+    emit: [{consumes: {kind: http, key: "{verb} {url}"}}]
+  - id: delete
+    match: {lifted: {lifting: tc-delete}}
+    extract: {url: {lifted: url}, verb: {literal: DELETE}}
+    emit: [{consumes: {kind: http, key: "{verb} {url}"}}]
+  - id: pytest-function
+    match: {symbol: {kind: function, name: {glob: "test*"}}}
+    scope: {path: {regex: '(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py'}}
+    emit: [{test: {kind: unit}}]
+  - id: pytest-function-e2e-path
+    match: {symbol: {kind: function, name: {glob: "test*"}}}
+    scope: {path: {regex: '(?:.*/)?e2e/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py'}}
+    emit: [{test: {kind: e2e}}]
+  - id: pytest-method
+    match: {symbol: {kind: method, name: {glob: "test*"}, parentKind: type}}
+    scope: {path: {regex: '(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py'}}
+    emit: [{test: {kind: unit}}]
+  - id: pytest-method-e2e-path
+    match: {symbol: {kind: method, name: {glob: "test*"}, parentKind: type}}
+    scope: {path: {regex: '(?:.*/)?e2e/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py'}}
+    emit: [{test: {kind: e2e}}]
+  - id: pytest-marker-integration
+    match: {decorator: {name: {regex: '(?:pytest\.)?mark\.integration'}, target: {kind: [function, method], name: {glob: "test*"}}}}
+    scope: {path: {regex: '(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py'}}
+    emit: [{test: {kind: integration}}]
+  - id: pytest-marker-e2e
+    match: {decorator: {name: {regex: '(?:pytest\.)?mark\.e2e'}, target: {kind: [function, method], name: {glob: "test*"}}}}
+    scope: {path: {regex: '(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py'}}
+    emit: [{test: {kind: e2e}}]
+  - id: shell-script
+    match: {symbol: {kind: script}}
+    scope: {path: {regex: '(?:.*/)?test[^/]*\.sh'}}
+    emit: [{test: {kind: unit}}]
+  - id: shell-script-e2e-path
+    match: {symbol: {kind: script}}
+    scope: {path: {regex: '(?:.*/)?e2e/(?:.*/)?test[^/]*\.sh'}}
+    emit: [{test: {kind: e2e}}]

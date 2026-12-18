@@ -78,7 +78,7 @@ from ccg.units import Unit, discover_units
 CPG = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = CPG / "ccg" / "system.yaml"
 #: Every pack ``run_packs`` runs (``paper-inhouse-bus`` has a ``query`` subject it refuses): the plan leaves the set to the caller.
-DEFAULT_PACKS = ("fastapi", "fastmcp", "fetch", "graph-clients", "graph-clients-shell", "infra-signatures", "kafka", "python-env", "python-http-client", "severity-rules", "shell-http-client", "shell-mcp-call", "ts-mcp-client")
+DEFAULT_PACKS = ("fastapi", "fastmcp", "fetch", "graph-clients", "graph-clients-shell", "graph-clients-sql", "infra-signatures", "kafka", "python-env", "python-http-client", "severity-rules", "shell-http-client", "shell-mcp-call", "test-frameworks", "ts-mcp-client")
 OVERRIDES = ("local", "hosted")
 STAGES = ("sweep", "discover", "build", "resolve", "link", "assemble", "load", "swap")
 

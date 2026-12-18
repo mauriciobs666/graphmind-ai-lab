@@ -1,0 +1,80 @@
+import sqlite3
+import threading
+
+_LAYOUT = """
+CREATE TABLE IF NOT EXISTS sqlshelf (id INTEGER PRIMARY KEY, amount INTEGER, state TEXT);
+"""
+
+
+class Shelf:
+    """The shapes of a small ledger: reads, a transaction of several statements, outcomes through one helper."""
+
+    def __init__(self, path):
+        self._mutex = threading.Lock()
+        self._db = sqlite3.connect(path)
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.executescript(_LAYOUT)
+
+    def window_total(self, since):
+        row = self._db.execute(
+            "SELECT COALESCE(SUM(amount),0) FROM sqlshelf WHERE ts > ?",
+            (since,),
+        ).fetchone()
+        return int(row[0])
+
+    def run_total(self, run_id):
+        row = self._db.execute(
+            "SELECT COALESCE(SUM(amount),0) FROM sqlshelf WHERE bucket='run' AND run_id=?",
+            (run_id,),
+        ).fetchone()
+        return int(row[0])
+
+    def reserve(self, amount, run_id):
+        with self._mutex:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                released = self._db.execute(
+                    "SELECT COUNT(*) FROM sqlshelf WHERE released_ts > ?", (1,)
+                ).fetchone()[0]
+                if run_id is not None:
+                    used = self._db.execute(
+                        "SELECT COALESCE(SUM(amount),0) FROM sqlshelf "
+                        "WHERE bucket='run' AND run_id=?",
+                        (run_id,),
+                    ).fetchone()[0]
+                else:
+                    used = 0
+                cur = self._db.execute(
+                    "INSERT INTO sqlshelf(ts, run_id, amount, state) "
+                    "VALUES (?,?,?, 'open')",
+                    (1, run_id, amount),
+                )
+                rowid = int(cur.lastrowid)
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+            self._db.execute("COMMIT")
+            return rowid + released + used
+
+    def settle(self, rid, tokens):
+        self._conclude("UPDATE sqlshelf SET amount=?, state='settled' WHERE id=?", (tokens, rid))
+
+    def keep(self, rid):
+        self._conclude("UPDATE sqlshelf SET state='kept' WHERE id=?", (rid,))
+
+    def release(self, rid):
+        with self._mutex:
+            self._db.execute("BEGIN IMMEDIATE")
+            released = self._db.execute("SELECT COUNT(*) FROM sqlshelf WHERE released_ts > ?", (1,)).fetchone()[0]
+            if released:
+                self._db.execute("UPDATE sqlshelf SET state='kept' WHERE id=?", (rid,))
+            else:
+                self._db.execute(
+                    "UPDATE sqlshelf SET state='released' WHERE id=?",
+                    (rid,),
+                )
+            self._db.execute("COMMIT")
+
+    def _conclude(self, sql, params):
+        with self._mutex:
+            self._db.execute(sql, params)

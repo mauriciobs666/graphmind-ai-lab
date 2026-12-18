@@ -1,0 +1,23 @@
+# C-1001 P3 B1: the SQL text a Python database call runs (docs/plans/connected-code-graph-p3.md §3.1, Q1: basic SQL tables).
+# Same shape as `graph-clients`: no import gate (a connection is usually injected, so the file that runs the SQL imports no driver)
+# and the callee is matched by name, so `self._db`, a local `conn` and a cursor are all read; a `.execute(..)` of something else
+# is listed only when its argument cannot be read (`data:unresolved`, never a drop).
+# Call kinds: `execute`, `executemany`, `executescript` (DB-API / sqlite3 / aiosqlite / psycopg); the text is the first argument or
+# the keyword a driver names it by (`sql`, `query`, `statement`, `operation`); `executescript` takes it positionally only.
+packFormat: 1
+id: graph-clients-sql
+version: 0.1.0
+kind: data-store
+vocabVersion: "1.0"
+embedded:
+  - {call: {callee: execute}, arg: a0, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: execute}, arg: kw.sql, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: execute}, arg: kw.query, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: execute}, arg: kw.statement, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: execute}, arg: kw.operation, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: executemany}, arg: a0, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: executemany}, arg: kw.sql, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: executemany}, arg: kw.query, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: executemany}, arg: kw.statement, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: executemany}, arg: kw.operation, language: sql, scope: {path: {glob: "**.py"}}}
+  - {call: {callee: executescript}, arg: a0, language: sql, scope: {path: {glob: "**.py"}}}

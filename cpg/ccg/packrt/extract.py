@@ -86,7 +86,9 @@ class Corpus:
 
     # -- where a record lives ------------------------------------------------------------------
     def file_id_of(self, record: dict) -> str | None:
-        """The file of a decorator (its target symbol's) or a callsite (its enclosing symbol's)."""
+        """The file of a decorator (its target symbol's), a callsite (its enclosing symbol's) or a symbol (its own)."""
+        if record["type"] == "symbol":
+            return record["fileId"]
         owner = record.get("targetId") or record.get("symbolId")
         sym = self.symbols.get(owner)
         return sym["fileId"] if sym else None

@@ -27,12 +27,13 @@ _ENV = "env-name"                              # the `embedded` language whose t
 _ENV_KIND, _ENV_UNRESOLVED = "env_var", "env:unresolved"
 ENV_NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _STRENGTH = {"confirmed": 0, "possible": 1}
+_TEST_RANK = {"unit": 0, "integration": 1, "e2e": 2}     # a symbol several rules call a test is the strongest of their kinds (e2e over integration over unit)
 
 
 class PackFacts(NamedTuple):
     """Everything the packs say about the bundles. ``diagnostics`` lists what a rule dropped (spec §1.4: a diagnostic is not a
     registry code and reaches no graph element). ``accesses`` are the data facts (``READS``/``WRITES``/``DEFINES``); a ``None`` key
-    is one whose name cannot be read."""
+    is one whose name cannot be read. ``tests`` are the symbols a ``test`` emission names, one per symbol, each with its ``kind``."""
     providers: list[dict]
     consumers: list[dict]
     mounts: list[dict]
@@ -41,6 +42,7 @@ class PackFacts(NamedTuple):
     marks: list[dict]
     diagnostics: list[dict]
     accesses: list[dict] = ()
+    tests: list[dict] = ()
 
 
 def _parse_env_name(text: str):
@@ -62,6 +64,7 @@ class _Run:
         self.launch: list[dict] = []
         self.marks: list[dict] = []
         self.diagnostics: list[dict] = []
+        self.tests: dict[str, dict] = {}
 
     # -- candidates ----------------------------------------------------------------------------
     def _candidates(self, rule: dict, liftings: dict[str, list[dict]]):
@@ -78,6 +81,10 @@ class _Run:
                 for cid in sorted(c.callsites):
                     if hit := clause_hit("callsite", body, c.callsites[cid], c):
                         yield c.callsites[cid], hit, None
+            elif subject == "symbol":
+                for sid in sorted(c.symbols):
+                    if hit := clause_hit("symbol", body, c.symbols[sid], c):
+                        yield c.symbols[sid], hit, None
             elif subject == "lifted":
                 for item in liftings[body["lifting"]]:
                     if item["resolved"] and item["leaf"]:
@@ -179,7 +186,7 @@ class _Run:
 
     def _apply(self, pack, rule, rec, hit, item, mounts: MountIndex | None) -> None:
         c = self.corpus
-        anchor = c.symbols[rec.get("targetId") or rec["symbolId"]]
+        anchor = c.symbols[rec.get("targetId") or rec.get("symbolId") or rec["id"]]
         ctx = Ctx(c, rec, hit, anchor, None if item is None else {
             "url": [a for a in item["alternatives"] if not is_wholly_unresolved(a)], "verb": item["verbs"] or []})
         for emit in rule["emit"]:
@@ -187,14 +194,21 @@ class _Run:
             if name == "mark":
                 self.marks.append(self._item(pack, rule, rec, anchor) | {
                     "as": body["as"], "class": body["class"], "status": "confirmed", "reason": None})
+            elif name == "test":
+                self._test(self._item(pack, rule, rec, anchor), body["kind"])
             elif name in _EDGES:
                 self._emit_edge(pack, rule, rec, anchor, ctx, item, mounts, _EDGES[name], body)
             else:
                 raise UnsupportedSubject(f"emission {name!r} is not produced by the P1-16 runtime")
 
+    def _test(self, item: dict, kind: str) -> None:
+        old = self.tests.get(item["anchorId"])
+        if old is None or _TEST_RANK[kind] > _TEST_RANK[old["kind"]]:
+            self.tests[item["anchorId"]] = item | {"kind": kind}
+
     def _item(self, pack, rule, rec, anchor) -> dict:
         return {"packId": pack["id"], "ruleId": rule["id"], "anchorId": anchor["id"], "qname": anchor["qname"],
-                "path": anchor["path"], "siteId": rec["id"], "line": rec["line"]}
+                "path": anchor["path"], "siteId": rec["id"], "line": rec.get("line", rec.get("lineStart"))}
 
     # -- one emission --------------------------------------------------------------------------
     def _emit_edge(self, pack, rule, rec, anchor, ctx, item, mounts, edge, body) -> None:
@@ -303,6 +317,7 @@ class _Run:
             launch_facts=sorted(self.launch, key=_canon),
             marks=sorted(self.marks, key=_canon),
             diagnostics=sorted(self.diagnostics, key=_canon),
+            tests=sorted(self.tests.values(), key=lambda t: (t["anchorId"], t["packId"], t["ruleId"])),
             accesses=sorted((f for f in edges if f["edge"] in _ACCESS), key=lambda f: (order(f), f["edge"])),
         )
 

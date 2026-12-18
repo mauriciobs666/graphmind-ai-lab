@@ -98,6 +98,15 @@ def mine(bundles, packs, p1, audit_dir):
     return R.build_rows(bundles, ls, f, system="p0slice", packs=packs, audit_dir=audit_dir)
 
 
+@pytest.fixture(scope="module")
+def plain(bundles, packs, p1, audit_dir):
+    """``mine`` with the pytest fixture wiring (P3 C1) switched off: the slice's own row set, which the oracle predates."""
+    f, ls = http_only(*p1)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(R, "_fixture_sites", lambda *a, **k: None)
+        return R.build_rows(bundles, ls, f, system="p0slice", packs=packs, audit_dir=audit_dir)
+
+
 def test_the_oracle_is_the_recorded_slice(oracle):
     _, rows = oracle
     assert rows.node_count() + 1 == RECORDED_NODES and rows.edge_count() == RECORDED_EDGES
@@ -108,7 +117,8 @@ def oracle_mounted_pairs(facts) -> int:
     return len({(p["handlerId"], s["siteId"]) for p in facts["providers"] for m in p["mounts"] for s in m["sites"]})
 
 
-def test_only_the_stated_deltas_separate_the_two_row_sets(oracle, mine):
+def test_only_the_stated_deltas_separate_the_two_row_sets(oracle, plain):
+    mine = plain
     facts, o = oracle
     mounted = oracle_mounted_pairs(facts)
     assert mounted == 99                                                    # the slice's recorded provider mount chains
@@ -122,7 +132,8 @@ def test_only_the_stated_deltas_separate_the_two_row_sets(oracle, mine):
     assert o.dropped == {}
 
 
-def test_node_and_edge_identities_are_equal_group_by_group(oracle, mine):
+def test_node_and_edge_identities_are_equal_group_by_group(oracle, plain):
+    mine = plain
     _, o = oracle
     for label, rs in o.nodes.items():
         idp = R.ID_PROP.get(label)
@@ -130,6 +141,20 @@ def test_node_and_edge_identities_are_equal_group_by_group(oracle, mine):
         assert sorted(map(key, rs)) == sorted(map(key, mine.nodes[label])), label
     for group, rs in o.edges.items():
         assert Counter((r["s"], r["t"]) for r in rs) == Counter((r["s"], r["t"]) for r in mine.edges[group]), group
+
+
+def test_the_fixture_wiring_adds_only_fixture_call_sites_and_their_names(plain, mine):
+    """P3 C1: what separates the full build from the slice's row set is call sites named for a requested fixture, each with its
+    ``HAS_CALL``, ``CALLS`` and ``CALLS_NAME`` edge and its ``Name`` (with ``RESOLVES_TO``)."""
+    extra = {k: len(mine.nodes.get(k, ())) - len(plain.nodes.get(k, ())) for k in mine.nodes}
+    assert {k: v for k, v in extra.items() if v} == {"CallSite": extra["CallSite"], "Name": extra["Name"]}
+    assert 0 < extra["CallSite"] and 0 <= extra["Name"] <= extra["CallSite"]
+    have = {r["callSiteId"] for r in plain.nodes["CallSite"]}
+    new = [r for r in mine.nodes["CallSite"] if r["callSiteId"] not in have]
+    assert len(new) == extra["CallSite"]
+    grown = {k: len(mine.edges.get(k, ())) - len(plain.edges.get(k, ())) for k in mine.edges}
+    assert {k[1] for k, v in grown.items() if v} <= {"HAS_CALL", "CALLS", "CALLS_NAME", "RESOLVES_TO"}
+    assert grown[("Symbol", "HAS_CALL", "CallSite")] == len(new)
 
 
 def test_node_and_edge_properties_equal_the_oracles_except_the_stated_additions(oracle, mine):

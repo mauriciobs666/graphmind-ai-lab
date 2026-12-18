@@ -1,0 +1,114 @@
+import sqlite3
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sqlcrates (id INTEGER PRIMARY KEY, bin TEXT);
+CREATE TABLE IF NOT EXISTS sqlpallets (id INTEGER PRIMARY KEY, crate INTEGER);
+"""
+LIST_CRATES = "SELECT id FROM sqlcrates WHERE bin = ?"
+CLEAR = "DELETE FROM sqlpallets"
+
+
+class Depot:
+    def __init__(self, path):
+        self._db = sqlite3.connect(path)
+        self._db.executescript(SCHEMA)
+
+    def count(self):
+        return self._db.execute("SELECT COUNT(*) FROM sqlcrates WHERE id > ?", (1,)).fetchone()
+
+    def total(self):
+        row = self._db.execute(
+            "SELECT COALESCE(SUM(id),0) FROM sqlcrates "
+            "WHERE bin='a'",
+            (),
+        ).fetchone()
+        return row
+
+    def listed(self):
+        return self._db.execute(LIST_CRATES, ("a",)).fetchall()
+
+    def clear(self):
+        self._db.execute(CLEAR)
+
+    def add(self, rows):
+        self._db.executemany("INSERT INTO sqlcrates(id, bin) VALUES (?, ?)", rows)
+
+    def stamp(self):
+        self._finish("UPDATE sqlpallets SET crate=? WHERE id=?", (1, 2))
+
+    def _finish(self, sql, params):
+        self._db.execute(sql, params)
+
+    def keyword(self):
+        return self._db.execute(sql="SELECT id FROM sqlpallets")
+
+    def concat(self):
+        return self._db.execute("SELECT id FROM sqlcrates" + " WHERE bin='z'")
+
+    def named(self, table):
+        return self._db.execute(f"SELECT id FROM {table}")
+
+    def prefixed(self, table):
+        return self._db.execute("SELECT id FROM " + table)
+
+    def verb_unknown(self, verb):
+        return self._db.execute(f"{verb} FROM sqlcrates")
+
+    def opaque(self, text):
+        return self._db.execute(text)
+
+    def asked(self):
+        return self._db.execute(input())
+
+    def script(self, script):
+        self._db.executescript(script)
+
+    def not_sql(self):
+        return self._db.execute("vacuum_now")
+
+
+def local(path):
+    conn = sqlite3.connect(path)
+    conn.execute("SELECT id FROM sqllocal")
+    return conn
+
+
+def cursor_read(conn):
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM sqlcursor")
+    cur.executemany("UPDATE sqlcursor SET id=?", [(1,)])
+    return cur
+
+
+def migrate(conn):
+    conn.executescript("CREATE TABLE sqlmigrated (id INTEGER); INSERT INTO sqlmigrated VALUES (1);")
+
+
+async def fetch(db):
+    async with db.execute("SELECT id FROM sqlasync") as cur:
+        return await cur.fetchall()
+
+
+async def awaited(db):
+    await db.execute("INSERT INTO sqlawaited VALUES (1)")
+    await db.executemany("INSERT INTO sqlawaited VALUES (?)", [(1,)])
+    await db.executescript("DROP TABLE sqlawaited")
+
+
+def keyed(cur):
+    cur.execute(operation="SELECT id FROM sqlkeyed")
+    cur.execute(query="DELETE FROM sqlkeyed")
+    cur.execute(statement="UPDATE sqlstated SET id=1")
+
+
+def joined(cur):
+    cur.execute("SELECT a.id FROM sqlleft a JOIN sqlright b ON a.id = b.id")
+    cur.execute("UPDATE sqltarget SET id = 1")
+
+
+def not_a_database(executor, job):
+    return executor.execute("div.panel")
+
+
+def not_sql_job(executor, job):
+    return executor.execute(job)
