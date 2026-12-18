@@ -1,6 +1,6 @@
 # C-1001 P3 M4: query sites (calls of query, ro_query, execute_command, execute, executemany, executescript) that have no READS/WRITES/DEFINES
 # fact, with the reason (tests/test_query_sweep.py; the sweep over a build's stored bundles lists the rest, and `sites` counts them).
-# 72 entries (a function and callee each, `sites` counts the calls) plus 2 aliases below. Closed reason kinds: `names no label, type or
+# 68 entries (a function and callee each, `sites` counts the calls) plus 2 aliases below. Closed reason kinds: `names no label, type or
 # table:` · `not a graph or database command:` · `schema metadata only:` · `pass-through helper:` (the text is a parameter, so the call that
 # passes a readable one carries the fact; two levels deep it is lost). Anything else is a drop: fix the pack or name the limit in
 # extractors/joern/README.md.
@@ -235,31 +235,16 @@ exceptions:
   callee: ro_query
   sites: 1
   why: 'pass-through helper: the text is its parameter, so the call that passes a readable text carries the fact; a caller that passes its own parameter drops the site (depth-1 limit)'
-- file: falkor-chat/scripts/embedding_migration.py
-  function: _count_unmigrated
-  callee: ro_query
-  sites: 1
-  why: 'pass-through helper: the text is its parameter, so the call that passes a readable text carries the fact; a caller that passes its own parameter drops the site (depth-1 limit)'
-- file: falkor-chat/scripts/embedding_migration.py
-  function: _read_unmigrated_batch
-  callee: ro_query
-  sites: 1
-  why: 'pass-through helper: the text is its parameter, so the call that passes a readable text carries the fact; a caller that passes its own parameter drops the site (depth-1 limit)'
-- file: falkor-chat/scripts/embedding_migration.py
-  function: _rebuild_vector_index
-  callee: query
-  sites: 1
-  why: 'pass-through helper: the text is its parameter, so the call that passes a readable text carries the fact; a caller that passes its own parameter drops the site (depth-1 limit)'
-- file: falkor-chat/scripts/embedding_migration.py
-  function: _write_embedding
-  callee: query
-  sites: 1
-  why: 'pass-through helper: the text is its parameter, so the call that passes a readable text carries the fact; a caller that passes its own parameter drops the site (depth-1 limit)'
 - file: falkor-chat/server/falkorchat/repository.py
   function: Repository.ping
   callee: ro_query
   sites: 1
   why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/falkorchat/repository.py
+  function: Repository.read_index_dimension
+  callee: ro_query
+  sites: 1
+  why: 'names no label, type or table: `CALL db.indexes()` introspection; the label and property are query parameters, not text'
 - file: falkor-chat/server/falkorchat/repository.py
   function: Repository.run_readonly_query
   callee: ro_query
@@ -270,11 +255,6 @@ exceptions:
   callee: ro_query
   sites: 1
   why: 'names no label, type or table: `RETURN 1`'
-- file: falkor-chat/server/tests/conftest.py
-  function: rebuild_vector_indexes
-  callee: query
-  sites: 1
-  why: 'pass-through helper: the text is its parameter, so the call that passes a readable text carries the fact; a caller that passes its own parameter drops the site (depth-1 limit)'
 - file: falkor-chat/server/tests/eval/conftest.py
   function: _falkordb_reachable
   callee: ro_query

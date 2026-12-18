@@ -196,4 +196,4 @@ of them given a fact; the census holds none of these first shapes (a guard in th
 
 **Depth-1 pass-through.** A helper whose query text is its parameter has no fact of its own; the call that passes a readable text carries it. When that
 caller passes *its own* parameter, the site is lost two levels deep (such sites are in the exception list; the ones seen are test or evidence code). The
-sweep's exception list has 72 entries (`sites` counts calls) and two accepted aliases.
+sweep's exception list has 68 entries (`sites` counts calls) and two accepted aliases.

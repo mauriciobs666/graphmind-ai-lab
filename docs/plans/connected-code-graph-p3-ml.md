@@ -18,7 +18,7 @@ What the numbers can carry:
 ## 2. Item and hit rule
 **Item** = (name, function), recorded once however many sites it has. A name is `label:<Name>`, `rel:<TYPE>` or `table:<name>`. The
 function is the innermost named one that supplies the query text and sends it, directly or through a helper; a helper that only
-passes on text or a name it was given is not one, nor is a function that only builds and returns query text. The item is then the function that takes that text from the builder and sends it, directly or through a helper. Where a function holds
+passes on text or a name it was given is not one, nor is a function that only builds and returns query text. The item is then the function that takes that text from the builder and sends it, directly or through a helper. A Python program held in a string and handed to an interpreter's `-c` is read like a shell heredoc: its query sites belong to the function that launches it. Where a function holds
 the template and its caller passes the name, **the holder is the item**; the caller is reached as its caller, at distance 2. A
 module-level query constant belongs to the functions that execute it. Top-level code is `path::<module>` (`<script>` for shell).
 Creating an index or table is not an item.
@@ -43,7 +43,7 @@ worked on these sites. Names never written stay unused, as candidate new items f
 ## 4. Dry run, noise labels and the gate (A8)
 **Labels.** Every listed item counts, folded or not, once per answer that lists it; an item in the key for that name is real. Every
 other one is **wrong unless labelled real** by the labeller: its own dispatch, an agent that wrote none of the code and not the key,
-given items, chains and sites **without** their `confirmed`/`possible` status. Labelled: every census-code item (the gate), every `confirmed` item, and a hash-drawn 30 functions per other code set; an unlabelled other `possible` item counts wrong, so its figures are upper bounds. By the distance the system reports (EP §11.4):
+given items, chains and sites **without** their `confirmed`/`possible` status. Labelled: every census-code item listed by name (the gate), every `confirmed` item, and a hash-drawn 30 functions per other code set and 30 census group members (the export lists only these rows; labels are keyed by name, path, qname and line, and reused after a rebuild); an unlabelled other `possible` item counts wrong, so its figures are upper bounds. By the distance the system reports (EP §11.4):
 - **Distance 1:** real only if the function is an item under §2 for that name, in any code set; a pass-through is wrong.
 - **Distance 2 or more:** real if some execution exists in which renaming the name in the store, with no query updated, changes the
   item's inputs or whether it runs.
@@ -57,11 +57,10 @@ Each "real" label records the `path:line` where the name enters, else not real; 
 - **Group-only share (gated):** a real item is *group-only* in an answer when only the group lists it (listed both ways it is by-name at its
   higher status). Pooled over answers (sum, not max): `g` = group-only hits on key rows with `"runtime": false`, `n` = real key items;
   **gate `20*g <= n`** (integers; at most 4 of 90 dev items, 3 of 75). Group-only hits on `"runtime": true` rows (6 of 90 dev, 3 names) are
-  reported, not gated, so a faithful build fails only by reaching name-path misses through the group. Report: `groupCensusSize` (census
-  group functions in the gate build's store at E, all languages, no cap), members listed per answer and set and their fraction of it, `g`, `n`.
+  reported, not gated, so a faithful build fails only by reaching name-path misses through the group. Report: `groupSeeds` (census functions owning an unreadable access), `setFunctions` (functions of each code set in the store at E, by the scorer's `code_set`, top-level code included), members listed per answer and set with their fraction of `setFunctions`, the union over answers, `g`, `n`.
 - **Dev omissions:** real distance-1 census items absent from the key, a lower bound; above 5 percent of dev items, the writer re-checks both sides unseen before the held-out run.
 **Go/no-go for the held-out run.** A6's scorer on E2's dev items, on the gate build, shows **zero dev misses, confirmed precision at
-least 0.95, census-code wrong-possible at most 4 per real (group excluded), and `20*g <= n`.** Dev runs may repeat after fixes; builders receive only dev misses, dev-name false items and counts. A disputed dev miss goes to the key writer as that one item, with no engine output; only the writer edits `ac5-data.jsonl`, and the report counts corrections.
+least 0.95, census-code wrong-possible at most 4 per real (group excluded), and `20*g <= n`.** Thresholds are fixed as of the first dry run and are never changed after a dev result. Dev runs may repeat after fixes, each counted in the report; a fix is a general shape with a planted row written first, never a name or file; a dev pass says nothing of generality. Builders receive only dev misses, dev-name false items and counts. A group-only hit is judged by one rule: the engine is wrong if a reader of that function and its module constants can state the name without running code; otherwise the key's `runtime` flag is, and the writer reviews the flag of every group-only row, set either way, unseen by engine output, flips counted. A disputed dev miss goes to the key writer as that one item, with no engine output; only the writer edits `ac5-data.jsonl`, and the report counts corrections.
 The held-out run is made once, on the build that passed, with no code change between. A failed dry run leaves the list unspent: AC-5 data is "not measured" and the stakeholder is asked. A passed one does not predict a held-out pass.
 **Held-out verdict:** every item listed, and the same thresholds. A suspected key error follows EP §12.1 step 2: the stakeholder
 confirms it, and recall is shown both as run, which is the verdict, and without it. The report has counts and hashes only, plus the
