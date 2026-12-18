@@ -1,0 +1,17 @@
+# C-1001 P3 A4a: the Cypher text a shell command runs (docs/plans/connected-code-graph-p3.md §3.1 "Shell").
+packFormat: 1
+id: graph-clients-shell
+version: 0.1.0
+kind: data-store
+vocabVersion: "1.0"
+# Any command word (`redis-cli`, `$R`, `"${RCLI[@]}"`, `timeout 4 $R`, `docker exec ...`): the verb is an argument, also as a
+# parameter default, and the text is two arguments after it (verb, graph, query). The wrappers around it are lifted by the runtime.
+# A Python heredoc's `query`/`ro_query` calls reach this declaration as such a command (extractors/shell/extract.py).
+# No `scope`: `callKind: command` exists only in shell, and an extensionless script has no path to gate on.
+embedded:
+  - call: {callKind: command}
+    argAfter:
+      value: {regex: "GRAPH\\.(QUERY|RO_QUERY|PROFILE)", ignoreCase: true}
+      offset: 2
+      readOnly: {regex: "GRAPH\\.RO_QUERY", ignoreCase: true}
+    language: cypher

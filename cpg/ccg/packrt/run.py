@@ -17,7 +17,7 @@ from ccg.packrt.extract import Corpus, Ctx, arg_paths, eval_expr, slot_mode
 from ccg.packrt.httpkey import UNKNOWN, has_unresolved, is_wholly_unresolved, names_no_literal_segment, normalize_key_parts
 from ccg.packrt.launch import launch_facts
 from ccg.packrt.lift import lift_text, run_lifting
-from ccg.packrt.match import Hit, UnsupportedSubject, clause_hit, scope_ok
+from ccg.packrt.match import Hit, UnsupportedSubject, clause_hit, scope_ok, text_hit
 from ccg.packrt.mount import MountIndex
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
@@ -114,16 +114,30 @@ class _Run:
         c = self.corpus
         groups: dict[tuple, dict[str, list[str]]] = {}
         for decl in pack.get("embedded", ()):
-            sites = groups.setdefault((decl["language"], bool(decl.get("readOnly"))), {})
             for cid in sorted(c.callsites):
                 site = c.callsites[cid]
                 if clause_hit("callsite", decl["call"], site, c) and scope_ok(decl.get("scope"), c.file_id_of(site), c):
-                    sites.setdefault(cid, []).append(decl["arg"])
+                    for path, read_only in self._text_args(decl, cid):
+                        groups.setdefault((decl["language"], read_only), {}).setdefault(cid, []).append(path)
         for (language, read_only), sites in groups.items():
             for cid, paths in sites.items():
                 passed = [p for p in paths if (cid, p) in c.value_sets or any(True for _ in c.flows_into(cid, p))]
                 for path in passed or paths[:1]:
                     self._query_site(pack, language, read_only, cid, path)
+
+    def _text_args(self, decl: dict, cid: str):
+        """``(argument path, is it read-only)`` for each place ``decl`` says the query text of call ``cid`` is."""
+        after = decl.get("argAfter")
+        if after is None:
+            yield decl["arg"], bool(decl.get("readOnly"))
+            return
+        i = 0
+        while (values := self.corpus.value_sets.get((cid, f"a{i}"))) is not None:
+            if any("const" in v and text_hit(after["value"], str(v["const"])) for v in values):
+                read_only = "readOnly" in after and all(
+                    "const" in v and text_hit(after["readOnly"], str(v["const"])) for v in values)
+                yield f"a{i + after['offset']}", read_only
+            i += 1
 
     def _query_site(self, pack: dict, language: str, read_only: bool, cid: str, path: str) -> None:
         unresolved = {(embedded.KIND, embedded.UNRESOLVED_KEY, a) for a in (embedded.READS, embedded.WRITES)}

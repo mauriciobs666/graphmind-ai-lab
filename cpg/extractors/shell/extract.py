@@ -14,8 +14,9 @@ walk is an explicit-stack loop, nesting deeper than ``MAX_DEPTH`` and a file ove
 per-command arguments, the expansion-resolution depth and the records per file are capped. A name that leaves
 ``unit_root`` (``..``, an absolute name, a symlink out), a file that is not regular and bytes that are not UTF-8
 (index D12) raise ``SourceRefused``: the unit fails, nothing is skipped silently. A file tree-sitter cannot parse
-cleanly is a warning (``warnings``) and keeps its ``<script>`` symbol with no calls; a ``;`` inside a ``${...}`` word, which the grammar
-rejects and bash does not, is hidden for one more parse (``_hide_expansion_semicolons``).
+cleanly is a warning (``warnings``) and keeps its ``<script>`` symbol with no calls, apart from one unreadable query site per
+line that names a query command (``unparsed``); a ``;`` inside a ``${...}`` word and a ``<>`` redirect, which the grammar
+rejects and bash does not, are hidden for one more parse.
 
 **What is modelled** (everything else is a recorded limit, README):
 
@@ -34,11 +35,15 @@ rejects and bash does not, is hidden for one more parse (``_hide_expansion_semic
   assignment(s) of a variable in the same scope, a ``ref`` to a once-assigned script-level variable (``constant``), or
   an ``unknown``. A literal that fails the token screen (``bundle.screen_fails``) and the value assigned to a
   variable whose name fails the name rule, or that follows a flag whose name does, is withheld as ``unknown``.
+- *Python heredocs.* Each ``query``/``ro_query`` call of a heredoc body (``ast``, never run) is a call site of kind
+  ``command`` named for the method, with ``a0`` the verb (``GRAPH.QUERY``/``GRAPH.RO_QUERY``), ``a1`` unknown and ``a2`` the
+  query text: a literal, concatenation, f-string, ``%``/``.format`` template or a name bound exactly once.
 - *Flow.* ``data`` records (use = the call site, ``a<i>``; def = a ``param`` ``p<k>`` or an inner call site ``r``) for an
   argument whose value comes from a positional parameter or a command substitution, through assignments.
 """
 from __future__ import annotations
 
+import ast
 import bisect
 import hashlib
 import json
@@ -80,6 +85,9 @@ _REDIRECTS = frozenset({"file_redirect", "heredoc_redirect", "herestring_redirec
 _CONDITIONAL = frozenset({
     "if_statement", "elif_clause", "else_clause", "case_statement", "case_item", "while_statement", "for_statement",
     "c_style_for_statement", "list", "pipeline", "subshell", "command_substitution", "process_substitution"})
+_PY_QUERY_CALL = re.compile(r"\.(ro_)?query\(")   # in a heredoc that does not parse as Python
+_QUERY_NAMED = re.compile(r"(?i:GRAPH\.(?:RO_QUERY|QUERY|PROFILE))\b|\.(?:ro_)?query\(")   # in a file with no tree
+MAX_PY_DEPTH = 64                   # nesting of one query text expression in a Python heredoc
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _POSITIONAL = re.compile(r"[1-9][0-9]*")
 _DEFAULT_OPS = frozenset({":-", "-", ":=", "="})
@@ -289,6 +297,7 @@ class _Scope:
     def __init__(self, sym_id: str, qname: str, is_script: bool, body: Node, line: int):
         self.sym_id, self.qname, self.is_script, self.body, self.line = sym_id, qname, is_script, body, line
         self.commands: list[Node] = []
+        self.heredocs: list[Node] = []             # `heredoc_redirect` nodes
         self.defs: dict[str, list[_Def]] = {}
         self.starts: dict[str, list[int]] = {}
         self.pmax = 0               # highest numbered positional the scope mentions
@@ -408,6 +417,8 @@ class _FileExtractor:
             if t == "command":
                 sc.commands.append(n)
                 self._read_defs(sc, n, cond)
+            elif t == "heredoc_redirect":
+                sc.heredocs.append(n)
             elif t == "variable_assignment" and parent != "command":
                 self._assign_def(sc, n, cond)
             elif t == "declaration_command":
@@ -423,6 +434,7 @@ class _FileExtractor:
             child_cond = cond or t in _CONDITIONAL
             stack.extend((c, child_cond, t) for c in reversed(n.children))
         sc.commands.sort(key=lambda n: n.start_byte)
+        sc.heredocs.sort(key=lambda n: n.start_byte)
         for name, defs in sc.defs.items():
             defs.sort(key=lambda d: d.start)
             sc.starts[name] = [d.start for d in defs]
@@ -668,6 +680,30 @@ class _FileExtractor:
         for cmd, rec in sites:
             if rec["calleeName"] == "eval" and not self._eval_sites(sc, cmd, counts):
                 break
+        for redirect in sc.heredocs:                  # after every written command and `eval` site, for the same reason
+            if not self._heredoc_sites(sc, redirect, counts):
+                break
+
+    def _heredoc_sites(self, sc: _Scope, redirect: Node, counts: dict[str, int]) -> bool:
+        """One call site per ``query``/``ro_query`` call of a Python heredoc (P3 §3.1), shaped as the command the shell pack
+        matches: ``a0`` the verb, ``a1`` the graph (not read), ``a2`` the query text. The body is parsed with ``ast``, never run.
+        A body that does not parse but holds ``.query(`` gives a site with no text: no query site disappears.
+        Returns False when the record cap stopped the file."""
+        body = next((c for c in redirect.named_children if c.type == "heredoc_body"), None)
+        if body is None:
+            return True
+        start = self.data.rfind(b"\n", 0, body.start_byte) + 1
+        text = self.data[start:body.end_byte].decode("utf-8")
+        if redirect.children[0].type == "<<-":
+            text = re.sub(r"(?m)^\t+", "", text)
+        for attr, line, values in _python_queries(text):
+            if len(self.records) + 4 > MAX_RECORDS:
+                if not self.cap_warned:
+                    self.warn("record-cap", redirect.start_point.row + 1, f"more than {MAX_RECORDS} records; the rest dropped")
+                    self.cap_warned = True
+                return False
+            self._query_site(sc.sym_id, attr, body.start_point.row + line, values, counts)
+        return True
 
     def _lead(self, n: Node, data: bytes) -> tuple[str, bool]:
         """(the literal text a word starts with, whether the whole word is that literal): the text up to the first
@@ -774,6 +810,38 @@ class _FileExtractor:
                                      "values": self._values(p.alts, mask)})
         return True
 
+    def _query_site(self, sym_id: str, name: str, line: int, text: dict | None, counts: dict[str, int]) -> None:
+        """A query call that no command node is, written as the command the shell pack matches (see the module doc)."""
+        k = counts.get(name, 0)
+        counts[name] = k + 1
+        cs = ids.callsite_id(sym_id, name, k)
+        self.records.append({"type": "callsite", "id": cs, "symbolId": sym_id, "calleeName": name, "ordinal": k,
+                             "callKind": "command", "line": line, "resolution": "unresolved", "targets": [],
+                             "status": "possible", "reason": "name-match"})
+        verb = "GRAPH.RO_QUERY" if name == "ro_query" else "GRAPH.QUERY"
+        args = [({"const": verb},), (_UNKNOWN,)] + ([] if text is None else [(text,)])
+        for i, alts in enumerate(args):
+            arg = f"a{i}"
+            self.records.append({"type": "valueSet", "id": ids.value_set_id(cs, arg), "callSiteId": cs, "arg": arg,
+                                 "values": self._values(alts, False)})
+
+    def unparsed(self) -> list[dict]:
+        """The records of a file with no syntax tree: its ``<script>`` symbol and, so that no query site disappears, one
+        site with no text for each line that names a query command (comment lines apart)."""
+        script = self.script_symbol()
+        self.records = [self.file_record(), script]
+        counts: dict[str, int] = {}
+        for n, line in enumerate(self.lines, 1):
+            found = [] if line.lstrip().startswith("#") else [m.group() for m in _QUERY_NAMED.finditer(line)]
+            if not found:
+                continue
+            if len(self.records) + 3 > MAX_RECORDS:
+                self.warn("record-cap", n, f"more than {MAX_RECORDS} records; the rest dropped")
+                break
+            read_only = all("ro_query" in f.lower() for f in found)
+            self._query_site(script["id"], "ro_query" if read_only else "query", n, None, counts)
+        return self.records
+
     def _targets(self, name: str) -> list[dict]:
         """The in-file definitions of function ``name`` (the first ``MAX_ALTERNATIVES`` of a redefined one), by symbolId."""
         if name not in self.targets:
@@ -841,6 +909,83 @@ class _FileExtractor:
             rec["reason"] = "shell-dynamic"
 
 
+# --- the query calls of a Python heredoc -----------------------------------------------------------------
+
+def _python_queries(text: str) -> list[tuple[str, int, dict | None]]:
+    """``(name, line in text, query text element or None)`` for each ``query``/``ro_query`` call of ``text``, in source order."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return [("ro_query" if m.group(1) else "query", text.count("\n", 0, m.start()) + 1, None)
+                for m in _PY_QUERY_CALL.finditer(text)]
+    bindings: dict[str, int] = {}
+    assigned: dict[str, ast.expr] = {}
+    calls: list[tuple[str, ast.Call]] = []
+    for n in ast.walk(tree):
+        bound = None
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            bound = n.id
+        elif isinstance(n, ast.arg):
+            bound = n.arg
+        elif isinstance(n, ast.alias):
+            bound = n.asname or n.name.split(".")[0]
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)):
+            bound = n.name
+        elif isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+            for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                if isinstance(t, ast.Name):
+                    assigned[t.id] = n.value
+        elif isinstance(n, ast.Call):
+            f = n.func
+            name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
+            if name in ("query", "ro_query"):
+                calls.append((name, n))
+        if bound is not None:
+            bindings[bound] = bindings.get(bound, 0) + 1
+    once = {k: v for k, v in assigned.items() if bindings.get(k) == 1}
+    out = []
+    for name, call in sorted(calls, key=lambda c: (c[1].lineno, c[1].col_offset)):
+        arg = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg in ("q", "query")), None)
+        out.append((name, call.lineno, None if arg is None else _element(_py_pieces(arg, once, 0))))
+    return out
+
+
+def _py_pieces(n: ast.expr, once: dict[str, ast.expr], depth: int) -> list:
+    """The text of expression ``n`` as literal strings and ``None`` for each part that is not statically known."""
+    if depth > MAX_PY_DEPTH:
+        return [None]
+    if isinstance(n, ast.Constant) and isinstance(n.value, str):
+        return [n.value]
+    if isinstance(n, ast.JoinedStr):
+        return [p for v in n.values for p in _py_pieces(v, once, depth + 1)]
+    if isinstance(n, ast.FormattedValue):
+        return _py_pieces(n.value, once, depth + 1)
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+        return _py_pieces(n.left, once, depth + 1) + _py_pieces(n.right, once, depth + 1)
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod):      # `%s` stays in the text, where the parser reads it
+        return _py_pieces(n.left, once, depth + 1)
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "format":
+        return _py_pieces(n.func.value, once, depth + 1)          # `{}` stays in the text too
+    if isinstance(n, ast.Name) and n.id in once:
+        return _py_pieces(once[n.id], once, depth + 1)
+    return [None]
+
+
+def _element(pieces: list) -> dict:
+    """One value element for ``pieces``: adjacent literals are joined."""
+    out: list[dict] = []
+    for p in pieces:
+        if p is None:
+            out.append(_UNKNOWN)
+        elif out and "const" in out[-1]:
+            out[-1] = {"const": out[-1]["const"] + _nfc(p)}
+        else:
+            out.append({"const": _nfc(p)})
+    if len(out) > MAX_TEMPLATE_PARTS:
+        return {"unknown": "value-set-cap"}
+    return out[0] if len(out) == 1 else {"template": out} if out else {"const": ""}
+
+
 # --- the entry point ------------------------------------------------------------------------------------
 
 History = Callable[[str, list[tuple[int, int]]], tuple[str, str]]
@@ -873,7 +1018,7 @@ def extract_shell(unit_root: str | os.PathLike, files: Iterable[str], *, repo_id
         tree = _parse(data)
         if tree is None:
             fx.warn("parse-timeout", None, f"tree-sitter gave up after {PARSE_TIMEOUT_SECONDS} s")
-            out += [fx.file_record(), fx.script_symbol()]
+            out += fx.unparsed()
             continue
         depth, bad = _scan(tree.root_node)
         if bad is not None and b"${" in data and b";" in data:      # a ";" inside "${...}" fails the grammar, not bash: one more parse
@@ -881,12 +1026,17 @@ def extract_shell(unit_root: str | os.PathLike, files: Iterable[str], *, repo_id
             if retry is not None and _scan(retry.root_node)[1] is None:
                 tree = retry
                 depth, bad = _scan(tree.root_node)
+        if bad is not None and b"<>" in data:                       # `3<>f` fails the grammar, not bash: one more parse
+            retry = _parse(_hide_expansion_semicolons(data).replace(b"<>", b"> "))
+            if retry is not None and _scan(retry.root_node)[1] is None:
+                tree = retry
+                depth, bad = _scan(tree.root_node)
         if depth > MAX_DEPTH:
             fx.warn("too-deep", None, f"syntax tree nesting {depth} is over {MAX_DEPTH}")
-            out += [fx.file_record(), fx.script_symbol()]
+            out += fx.unparsed()
         elif bad is not None:
             fx.warn("parse-error", bad.start_point.row + 1, "the file does not parse cleanly; no calls extracted")
-            out += [fx.file_record(), fx.script_symbol()]
+            out += fx.unparsed()
         else:
             out += fx.run(tree.root_node)
     return out

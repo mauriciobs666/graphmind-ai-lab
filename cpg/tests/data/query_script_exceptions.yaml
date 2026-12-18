@@ -1,0 +1,4 @@
+# C-1001 P3 A4a: scripts that name a query command and hold no query site (tests/test_expected_scripts.py). A7 reviews every entry.
+exceptions:
+  - file: skills/joern-cpg/scripts/test-stamp-wiring.sh
+    why: "comment or string only: the commands appear in comments, `case` patterns, quoted expected messages and test-table heredocs; it runs no query"

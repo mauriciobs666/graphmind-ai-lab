@@ -17,7 +17,7 @@ The ``-tool`` line (appended by the implementer once, before phase A; one line p
 
     {"id": "ccg-p1-flow-fallback-v1-tool",
      "sha256":    {<the 3 TOOL_FILES: this module, the live test, the offline test>: <sha256 hex>},
-     "extraPins": {<the 25 EXTRA_PIN_FILES: the build path's imported files the record's builderFiles omits, and the DEFAULT_PACKS YAML>: <sha256 hex>}}
+     "extraPins": {<the 28 EXTRA_PIN_FILES: the build path's imported files the record's builderFiles omits, and the DEFAULT_PACKS YAML>: <sha256 hex>}}
 
 Each map must hold exactly its constant's paths, every file must exist and match; a missing or extra key, or a differing byte, refuses (exit 2).
 
@@ -63,9 +63,10 @@ RECORD_PATH = "cpg/eval/preregistration.jsonl"
 EVAL_COMMIT_PATH = "cpg/eval/EVAL_COMMIT"
 #: the files the ``-tool`` line's ``sha256`` pins: the module, the live test that drives it and the offline refusal proof
 TOOL_FILES = ("cpg/eval/superset_dev.py", "cpg/tests/test_engine_superset_dev.py", "cpg/tests/test_superset_dev_tool.py")
-#: what the record's ``builderFiles`` does not pin but the build imports or reads (the ``-tool`` line's ``extraPins``): the 14 files an unfiltered ``sys.modules`` sweep
-#: of the build path adds (``ccg.refresh``/``build``/``assemble``/``linker``/``packrt``/``store.*``/``engine.*``, ``extractors.joern.run``), and the ``DEFAULT_PACKS`` YAML
+#: what the record's ``builderFiles`` does not pin but the build imports or reads (the ``-tool`` line's ``extraPins``): the files an unfiltered ``sys.modules`` sweep
+#: of the build path adds (``ccg.embedded``/``ccg.refresh``/``build``/``assemble``/``linker``/``packrt``/``store.*``/``engine.*``, ``extractors.joern.run``), and the ``DEFAULT_PACKS`` YAML
 EXTRA_PIN_FILES = (
+    "cpg/ccg/embedded.py",
     "cpg/ccg/engine/__init__.py",
     "cpg/extractors/__init__.py",
     "cpg/extractors/common/__init__.py",

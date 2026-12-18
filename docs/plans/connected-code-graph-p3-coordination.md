@@ -27,7 +27,7 @@ Documentation-impact scan: `docs/BACKLOG.md` (C-1001), `docs/HISTORY.md` (entry 
 | A1 | `coder` | `abd01229d444c73a2` | delivered | `cpg/extractors/joern/`, `cpg/tests/test_query_text.py`; `repository.py` calls giving text 4 → 122 of 124 (per the delegate); one known red: `test_self_audit_draw` "extract.sc changed" | `analyst` at A7 → — | 268k / 60 |
 | A6 | `coder` | `a6bc3df2be92cb74e` | delivered | `cpg/eval/tools/data_score.py`, `cpg/tests/test_data_score.py` (32 pass); live `ask` path not run | `analyst` at A7 → —; A7 judges its "gate run" definition (`--gate-run` + a GO dev report on the same snapshot) | 199k / 29 |
 | A3 | `tdd-engineer` | `ade0599b5faf0a0b8` | delivered | `cpg/packs/graph-clients/`, `cpg/ccg/packrt/`, `assemble/`, loader, registry, schema, tests; known reds: 3 `test_no_network.py`, `test_self_audit_draw`, `test_superset_dev_tool` (`embedded.py` unpinned) | `analyst` at A7 → — | 298k / 24 |
-| A4a-1 | `tdd-engineer` | — | queued | shell and heredoc query sites, Python `execute_command("GRAPH.…")` (gap A3 found), `embedded.py` pin | `analyst` at A7 → — | — |
+| A4a-1 | `tdd-engineer` | `a26a6115f051a26b2` | delivered | `cpg/packs/graph-clients-shell/`, heredoc sites, `execute_command` facts, `embedded.py` pin; expected scripts 27: 26 with a fact, 1 excepted; known reds: 3 `test_no_network.py`, `test_self_audit_draw` | `analyst` at A7 → — (incl. the exception list; `execute_command` with unreadable verb, `python -c` and piped `redis-cli` not read) | — |
 | A4a-2 | `tdd-engineer` | — | queued | env reads, `extract.sc` env subscripts, then the draw-record restamp | `analyst` at A7 → — | — |
 
 Stakeholder, 2026-12-17: all ten recommendations of plan §6.2 accepted (Q1–Q10; Q7 = data links first), and

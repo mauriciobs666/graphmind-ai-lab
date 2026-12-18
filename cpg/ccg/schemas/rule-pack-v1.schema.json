@@ -1194,6 +1194,27 @@
     "arg": {
      "$ref": "#/$defs/argPath"
     },
+    "argAfter": {
+     "description": "the query text is `offset` arguments after the positional argument whose value matches `value`; the site is read-only when every value that argument can take matches `readOnly`.",
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "value": {
+       "$ref": "#/$defs/matcher"
+      },
+      "offset": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "readOnly": {
+       "$ref": "#/$defs/matcher"
+      }
+     },
+     "required": [
+      "value",
+      "offset"
+     ]
+    },
     "language": {
      "enum": [
       "sql",
@@ -1209,8 +1230,19 @@
    },
    "required": [
     "call",
-    "arg",
     "language"
+   ],
+   "oneOf": [
+    {
+     "required": [
+      "arg"
+     ]
+    },
+    {
+     "required": [
+      "argAfter"
+     ]
+    }
    ]
   },
   "launch": {
