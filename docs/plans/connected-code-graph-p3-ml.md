@@ -14,8 +14,7 @@ What the numbers can carry:
 - 75/75 gives a Wilson lower bound of 0.951 on recall, 35/35 gives 0.901, **if items were independent**. They cluster by name and
   file; 10/10 names gives only 0.722. Claim "listed every item of this draw", not a recall rate.
 - The supply is mostly one file (plan §2.3): no claim of generality across codebases.
-- SQL (2 tables, 11 functions) and names spanning components: counts reported, no conclusion.
-- One writer: recall is against **its** list.
+- SQL (2 tables, 11 functions) and names spanning components: counts reported, no conclusion. One writer: recall is against **its** list.
 ## 2. Item and hit rule
 **Item** = (name, function), recorded once however many sites it has. A name is `label:<Name>`, `rel:<TYPE>` or `table:<name>`. The
 function is the innermost named one that supplies the query text and sends it, directly or through a helper; a helper that only
@@ -29,7 +28,7 @@ Creating an index or table is not an item.
 `confirmed` or `possible`, individually, folded groups expanded), and H3 with one change: the chain starts at the asked data point,
 or at `data:unresolved` for an item in the `runtime-built-access` group. A6 moves `READS` and `WRITES` to replayed (EP §5.2.1 lists
 them as deferred). Engine errors and stamp checks: EP HA-4, HA-6. **Always report** hits split into *by the asked name* and *by the
-unresolved group only*. The second is recall bought with noise the gate does not count; the group cap in §4 is its counterweight.
+unresolved group only*. The second is recall bought with noise the gate does not count; the group-only share in §4 is its counterweight.
 ## 3. Key method, split and isolation (E2)
 `teco` names **E** after this note passes review, before any A step that reads the proving repo's query sites; the gate build is of
 the repository **at E**. The key method, split and spot-check are the brief in §7. No development-contact rule: no builder has
@@ -54,15 +53,16 @@ Each "real" label records the `path:line` where the name enters, else not real; 
 - **Noise (gated)** = wrong `possible` census-code items / real census-code items listed (confirmed included), pooled over answers,
   census code being non-test, non-`docs/` code (shell included), and items reached through the `runtime-built-access` group left out of
   both counts. Tests, `docs/` code, `cpg/`/`deprecated/` code and the group are **reported, not gated**, each by distance band (1, 2, 3 or
-  more) and as an upper bound, beside the pooled figure of every set. **Group cap (gated):** the census-code members listed in one
-  answer never exceed the census-code unresolved functions at E, and the report gives the member count per answer and per set.
-- **Dev omissions:** real distance-1 census items absent from the key, a lower bound; above 5 percent of dev items, the writer
-  re-checks both sides unseen before the held-out run.
+  more) and as an upper bound, beside the pooled figure of every set.
+- **Group-only share (gated):** a real item is *group-only* in an answer when only the group lists it (listed both ways it is by-name at its
+  higher status). Pooled over answers (sum, not max): `g` = group-only hits on key rows with `"runtime": false`, `n` = real key items;
+  **gate `20*g <= n`** (integers; at most 4 of 90 dev items, 3 of 75). Group-only hits on `"runtime": true` rows (6 of 90 dev, 3 names) are
+  reported, not gated, so a faithful build fails only by reaching name-path misses through the group. Report: `groupCensusSize` (census
+  group functions in the gate build's store at E, all languages, no cap), members listed per answer and set and their fraction of it, `g`, `n`.
+- **Dev omissions:** real distance-1 census items absent from the key, a lower bound; above 5 percent of dev items, the writer re-checks both sides unseen before the held-out run.
 **Go/no-go for the held-out run.** A6's scorer on E2's dev items, on the gate build, shows **zero dev misses, confirmed precision at
-least 0.95, and census-code wrong-possible at most 4 per real (group excluded; cap held).** Dev runs may repeat after fixes; builders receive only dev misses, dev-name false items and counts. A disputed dev miss goes to the key writer as that one item, with no engine output; only the writer
-edits `ac5-data.jsonl`, and the report counts corrections.
-The held-out run is made once, on the build that passed, with no code change between. A failed dry run leaves the list unspent: AC-5
-data is "not measured" and the stakeholder is asked. A passed one does not predict a held-out pass.
+least 0.95, census-code wrong-possible at most 4 per real (group excluded), and `20*g <= n`.** Dev runs may repeat after fixes; builders receive only dev misses, dev-name false items and counts. A disputed dev miss goes to the key writer as that one item, with no engine output; only the writer edits `ac5-data.jsonl`, and the report counts corrections.
+The held-out run is made once, on the build that passed, with no code change between. A failed dry run leaves the list unspent: AC-5 data is "not measured" and the stakeholder is asked. A passed one does not predict a held-out pass.
 **Held-out verdict:** every item listed, and the same thresholds. A suspected key error follows EP §12.1 step 2: the stakeholder
 confirms it, and recall is shown both as run, which is the verdict, and without it. The report has counts and hashes only, plus the
 stakeholder's or a second labeller's recheck of 20 labels (EP §11.4). After the run the list is spent and never counts again.

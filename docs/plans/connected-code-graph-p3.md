@@ -336,7 +336,7 @@ its "After" column.
 | AC | Measured | Data | Pass |
 |---|---|---|---|
 | AC-3 | functions listed for a rename of a label or type | planted: cross-repository reader and writer, shell reader and wrapper, dynamic-only file; held-out names (E2) | zero missed; unreadable sites listed `possible` |
-| AC-5 data | each (name, function) item listed with its chain | E2 held-out: target 75, floor 35, at least 10 names; one run | every item listed; confirmed precision at least 0.95; census-code wrong-possible at most 4 per real, group excluded, census members of the group listed in one answer at most 28 (tests, `docs/` and the group are reported, not gated), also by distance band. A miss is "not met". Under 75 items closes nothing of AC-5 |
+| AC-5 data | each (name, function) item listed with its chain | E2 held-out: target 75, floor 35, at least 10 names; one run | every item listed; confirmed precision at least 0.95; census-code wrong-possible at most 4 per real, group excluded, group-only hits on non-runtime real items at most 5% of real items (tests, `docs/` and the group are reported, not gated), also by distance band. A miss is "not met". Under 75 items closes nothing of AC-5 |
 | AC-6 | runtime-built query or label | at least 3 planted shapes, one in a file naming no label | all `possible`/`runtime-built`, none `confirmed` |
 | AC-19 | impact of an un-merged change | planted change in `fx-svc` against `fx-web`, `fx-job`, with the live snapshot at another commit | every expected item in another repository listed; live snapshot unchanged |
 | AC-17 | branch starting point | planted branch | answered without naming component or graph |
