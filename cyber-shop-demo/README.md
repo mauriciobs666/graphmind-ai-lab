@@ -11,6 +11,10 @@ the cart persists in `localStorage`. Separate from `salesperson/` (`/shop`).
 
 Pages (hash routes): `#/` front page · `#/products[?cat=drones&sort=price-asc]` · `#/product/<id>` · `#/cart`.
 
+## Screenshots
+
+`screenshots/` holds every view at 1440×900 (`pc-*`) and 390×844 (`phone-*`), plus the phone menu open (`phone-08`, `phone-09`). Regenerate by driving `index.html` with Playwright; they are full-page captures except the two menu shots.
+
 ## Tests
 
 `node --test tests/*.test.js` (Node 18+) — cart logic and catalogue integrity.

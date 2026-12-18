@@ -394,6 +394,22 @@
     cartCount.classList.add("bump");
   }
 
+  /* Phone menu: the nav is a disclosure under the header at <= 720px. */
+  var menuBtn = document.getElementById("menu-btn");
+  var siteNav = document.getElementById("site-nav");
+  function setMenu(open, returnFocus) {
+    menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    siteNav.classList.toggle("is-open", open);
+    if (!open && returnFocus) menuBtn.focus();
+  }
+  menuBtn.addEventListener("click", function () {
+    setMenu(menuBtn.getAttribute("aria-expanded") !== "true");
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && menuBtn.getAttribute("aria-expanded") === "true") setMenu(false, true);
+  });
+  window.addEventListener("hashchange", function () { setMenu(false); });
+
   window.addEventListener("hashchange", route);
   persist();
   route();

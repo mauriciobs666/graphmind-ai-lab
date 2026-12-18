@@ -288,14 +288,17 @@ h1:focus, main:focus { outline: none; }
 
 /* ---------- phone ---------- */
 @media (max-width: 720px) {
-  :root { --header-h: 108px; --cut: 12px; }
-  .site-header__inner { flex-wrap: wrap; row-gap: 0; padding-block: 0.5rem 0; justify-content: space-between; min-height: 0; }
+  :root { --header-h: 64px; --cut: 12px; }
+  .site-header__inner { gap: 0.6rem; min-height: var(--header-h); }
+  .brand { margin-right: auto; }
   .brand__word { font-size: 1.15rem; }
-  .cart-link { padding: 0.45rem 0.7rem; }
-  .nav { order: 3; width: 100%; margin: 0 calc(var(--gutter) * -1); padding-inline: var(--gutter); overflow-x: auto; scrollbar-width: none; }
-  .nav::-webkit-scrollbar { display: none; }
-  .nav ul { width: max-content; }
-  .nav a { padding: 0.7rem 0.7rem; font-size: 0.82rem; }
+  .cart-link { padding: 0.5rem 0.7rem; }
+  .menu-btn { display: inline-grid; }
+  .nav { display: none; position: absolute; left: 0; right: 0; top: 100%; margin: 0; background: #06070c; border-bottom: 1px solid var(--line-strong); padding: 0.5rem var(--gutter) 1rem; box-shadow: 0 24px 40px rgba(0, 0, 0, 0.6); }
+  .nav.is-open { display: block; animation: rise 0.2s ease-out both; }
+  .nav ul { flex-direction: column; gap: 0; }
+  .nav a { padding: 0.95rem 0.25rem; font-size: 1rem; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; padding-left: 0.75rem; }
+  .nav a[aria-current] { border-bottom-color: var(--line); border-left-color: var(--cyan); }
   .hero { padding-top: 1.5rem; }
   .hero__copy { gap: 1.1rem; }
   .actions .btn { flex: 1 1 auto; }
@@ -323,3 +326,11 @@ h1:focus, main:focus { outline: none; }
 .detail__art .frame { --cut: 28px; clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); border: 0; }
 .detail__art { position: relative; }
 .cart-link__count[hidden] { display: none; }
+
+/* hamburger button: only shown on phones */
+.menu-btn { display: none; place-items: center; width: 2.75rem; height: 2.75rem; background: none; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--text); cursor: pointer; }
+.menu-btn:hover { border-color: var(--cyan); }
+.menu-btn__close { display: none; }
+.menu-btn[aria-expanded="true"] .menu-btn__open { display: none; }
+.menu-btn[aria-expanded="true"] .menu-btn__close { display: inline; }
+@media (max-width: 720px) { .menu-btn { display: inline-grid; } }
