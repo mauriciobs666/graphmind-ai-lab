@@ -301,3 +301,98 @@ CPG: considered, not relevant — a ten-line change to one parser function, trac
 **Follow-up, outside this item.** The same condition reaches well beyond `teco`: apart from C1-C5, most expected ids in the golden fixture are mapped by no KB section (R5's pair read and confirmed; D1 and D2 are absent altogether; the others not examined). A backlog item for `cobb`: decide what happens to the pre-mirror split documents, and re-point the fixture with them.
 
 **After the delete**, rerun the golden set once, pair by pair. Removing a competitor should not lose a hit (inferred).
+
+## U6: audit check 16, gate nits, catalogs, kaizen
+
+**Verdict: needs changes.** No blocker. Two majors: the live hook holds a brief that pastes the `ccg` answer as the playbook says to (a U1 defect on a line this unit edited), and check 16 passes a `selectors.tsv` that silently stops delivery. The `anchor-*` token is not too loose.
+
+CPG: considered, not relevant — hook configuration, check scripts and Markdown; the one `ccg` renderer line was read directly.
+
+**Scope.** Working-tree diff of the 13 files in the brief, against plan sections 8 and 9 (item 6) and the gate rulings naming U6. `claude/docs/manuals/` and `cpg/` belong to other sessions; `cpg/ccg/render/` was read only. No live hook run.
+
+**Checks run.** `check-teco-playbooks.py --mutants` 11 of 11 red. `check-coverage.py` green, `--mutants` 89 of 89. `check-mapping.py` green (591 sentences). `test-inject-playbook.sh --mutants` 20 of 20 killed; with the `anchor-*` alternative removed on a copy, one cell is red. The new `check_content_loss.py` usage example run with `--live`: clean, 19 claims. `audit-team.sh`: check 16 passes; it fails on home paths (files under `cpg/`) and `coordgraph lint` (`falkor-chat/docs/BACKLOG.md`), neither in this unit.
+
+### Findings
+
+**F1. Major · fix: `cobb`, before U7 · verified by run.** The `ccg-impact-brief` predicate looks for `snapshotId`, but `cpg/ccg/render/text.py:27` and `markdown.py:27` print `Snapshot <id>, verdict log offset <n>.`; only the JSON form says `snapshotId`. The playbook prescribes `--format text` pasted verbatim, so the correct brief is denied (run: a brief carrying that line is held). No past dispatch in the local transcripts carries the line yet. The suite cannot see it: it feeds a hand-written `snapshotId: 4f2a`. Reported by the stakeholder from a parallel session; also M2 of `claude/docs/reviews/teco-coordination-manual.md`.
+
+Predicate: keep `snapshotId` and add `\bsnapshot [0-9a-f]{32}, verdict log offset \d+` (the pattern is under `(?i)`). The id is 32 hex characters by `cpg/ccg/schemas/answer-v1.schema.json`. Run on a copy: the rendered line passes, "take a snapshot of the repo" is still held, 24 cells green. Do not accept `Snapshot <anything>`.
+
+Change with it:
+
+- `claude/teco/playbooks/selectors.tsv`: the predicate.
+- `claude/scripts/inject-playbook.sh`: the denial's token list names the `Snapshot <id>, verdict log offset <n>.` line.
+- `claude/teco/hooks/test-inject-playbook.sh`: a pass cell with the line exactly as rendered, a held cell for "snapshot" in prose, and the new token in the denial-text cell. The first must go red on the old predicate.
+- `claude/teco/playbooks/ccg-impact-brief.md`, "its stamp (`snapshotId`)": name the printed line. Re-sync the mirror and run `check-mapping.py`.
+- Plan section 11's "conforming" regex (and section 3's row): the plan is not edited, so record the new pattern, with `anchor-(ambiguous|unresolved)`, as a gate ruling in the coordination ledger. Without it the measurement counts correct briefs as non-conforming.
+- `claude/docs/manuals/teco-coordination.md` (`tico`): remove the "Known gap" paragraph once fixed, and add the `Snapshot` line and `anchor-*` to the table row.
+- `teco.md`: no change; it names no token.
+
+**F2. Major · fix: `cobb` · verified by run.** Check 16 compiles only the tool regex. Four planted rows leave it at rc 0 while the hook silently delivers less:
+
+| Planted in `selectors.tsv` | Lost |
+|---|---|
+| bad matcher regex, `integration-commit` row | the commit delivery (`re.search` is outside the per-row `try`, so the error ends the whole run) |
+| bad predicate regex, `ccg-impact-brief` row | that playbook |
+| bad scope regex, `mutation-testing` row | that playbook |
+| tool regex `Bsh` | that row |
+
+Its docstring says a bad row is where this check sees a fault, and the hook is fail-open. Fix: compile columns 2, 3, 5 and 6 (skipping `-`), require the tool regex to full-match one of `TOOLS`, and add one mutant for each of the four. The first two were run as a patch on a copy: all four plants give rc 1, the real tree rc 0.
+
+**F3. Minor · fix: `cobb` · verified by reading the hook.** The new `claude/AGENTS.md` bullet says the hook denies "that call once" and "checks nothing". For the two predicate classes it checks the brief and denies up to three counted times, plus siblings (`COUNTED_MAX`, `verdict`). This file is always loaded. The bullet also restates the script header ("silent for any other agent", "fail-open"), against root `AGENTS.md`'s cite-the-home rule. Fix: "delivers a playbook at the tool call that needs it, by denying the call with the playbook as the reason (a predicate class is held until the brief carries its token, within a bound)", then the wrapper, selectors, contract and test pointers; drop "It checks nothing".
+
+**F4. Minor · fix: `cobb` (`teco.md` and the playbook) · verified by run and reading.** `anchor-unresolved` can come with no candidates (`unknown-name`; one past dispatch in the transcripts reports exactly that). Such a brief now passes with no impact answer and no CPG line. `teco.md` says to pass candidates on, and there are none. Fix: add "with no candidates it counts as no answer: write `ccg unavailable` and add the CPG line". The denial text's "with the candidates" is not something the predicate checks.
+
+**F5. Nit · fix: `cobb`.** `claude/README.md`: "One hook is not a guard: ... Another is ... `SessionStart` hook, [...] (...), brings FalkorDB" says one, then another, and lacks "which" before "brings".
+
+**For U8.** Besides `coordination-graph/kb-files.txt:18`, `claude/cobb/scripts/flag_split_candidates.py:117` has a usage example that runs on the file to be deleted.
+
+### Rulings asked
+
+- **Is the `anchor-*` token too loose?** No. Of 181 dispatches to the four roles in local transcripts, 6 mention `anchor-ambiguous`/`anchor-unresolved` and 4 would pass only because of it; the excerpts of all 4 report a real `ccg` result. A brief that merely discusses the error codes would pass, but the same already holds for `snapshotId`, and the hook is a reminder, not a gate. F4 is the one real gap.
+- **Catalog statements:** true against the tree (teco's frontmatter hooks and matchers, seven playbooks, the pointer lines, six guard cores) except F3 and F5. `claude/docs/manuals/agent-team.md` needs no change for the old file's name.
+- **Context-file convention:** no line in `claude/AGENTS.md` is over 700 characters. It grows from 3,472 to 3,579 words, already over the ~2,500 smell; F3's trim is the cheap part to give back.
+
+### Gate items carried to U6
+
+Both size-budget pairs (7,436 and 7,313 characters), the U2/U4 nits, the U5 F3 minors (the manifest's 38 matches the old array) and U5b F2 are done. `wc -w`: `teco.md` 9,123 to 7,098; old techniques file 5,752, playbooks 5,344. The kaizen entries' figures match.
+
+### What is solid
+
+The checker measures bodies the way the hook does and groups by shared tool, so a new row joins the budget without an edit. The new `check-coverage.py` rule and its mutants do what U5b F2 asked, and its docstring now claims only what is checked.
+
+### Proposed REVIEW.md lines
+
+Target `REVIEW.md`, *Always check*. Source: U6 F1.
+
+- A pattern that accepts another program's output is tested on text that program emits (run it, or copy it from the emitting line), never on a hand-written stand-in.
+
+### Open questions
+
+None.
+
+### U6 Pass 2 (2026-12-17)
+
+**Verdict: approve with suggestions.** F1-F5 are fixed. One new wording finding in the F4 sentence.
+
+**Run.** `test-inject-playbook.sh --mutants`: 26 cells green, 22 of 22 mutants red. `check-teco-playbooks.py --mutants` 15 of 15; `check-coverage.py --mutants` 89 of 89; `check-mapping.py --mutants` 462 of 462. `audit-team.sh`: checks 14 and 16 pass; the two failures are the same as in pass 1. Real renderer output: `render_text` and `render_markdown` over `cpg/tests/golden/answer-ac1.json`, fed to the registered wrapper. A live `ask` was not possible (`ccg` store not reachable; not started).
+
+| Finding | Disposition |
+|---|---|
+| F1 rendered stamp line held | Fixed: both rendered answers pass, whole and stamp line alone, with no `snapshotId` in either; "take a snapshot of the repo" is held. Both new mutants (old predicate, any "snapshot") are red. |
+| F2 check 16 misses bad rows | Fixed: my four plants now give rc 1 (the hook still loses the delivery, as expected), the real tree rc 0. |
+| F3 "once", "checks nothing" | Fixed: the bullet states the hold and drops the restated header facts. `claude/AGENTS.md` is 3,569 words. |
+| F4 no candidates | Fixed in `teco.md` and the playbook; wording below (F6). The predicate still passes a brief that only names `anchor-unresolved` (run), accepted: the resident sentence now tells teco to add `ccg unavailable` and the CPG line. |
+| F5 README sentence | Fixed. |
+| U8 usage example, section 11 regex | Both recorded as rulings in the coordination ledger. |
+
+**Manifest ids.** `38d01471…` and `45d78365…` became `7b219b02005040ceb60d368a87e5e444` ("Get the `ccg` impact answer ...") and `31f4fc4040444a29b1ac900f012b3f68` ("`ccg` errors: ..."): the two edited sections, at the same positions. Both new documents are current and ready, the old two are gone, no tracked file outside `reviews/` cites an old id, and audit check 14 reports no stale section.
+
+**The fixes against each other:** the denial's token list, the predicate, the playbook's stamp bullet and the ledger ruling name the same forms. The added text fits the budget (Agent pair 7,627 of 9,000).
+
+**F6. Minor · fix: `cobb` · verified by reading.** The F4 sentence, in `teco.md` and in the playbook, reads "An error that carries no candidates counts as no answer". A `bad-request` carries none either, and the next sentence gives it one corrected retry, so the two conflict. Say "Either of these two with no candidates counts as no answer". A playbook edit needs a re-sync and another manifest id.
+
+**Still open, not U6's code:**
+
+- `claude/docs/manuals/teco-coordination.md` still shows the gap (table row, "Known gap" paragraph, and the "known `Snapshot` gap" clause near line 370). The row also needs the `anchor-*` forms. `tico`, per the ledger.
+- The two stale documents of U5 F1 (`ef4c32cc…`, `9b4b886d…`) are still current (read from `ws:agent-team`).

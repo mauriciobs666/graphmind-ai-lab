@@ -26,7 +26,8 @@ clones); a refresh failure is reported as the stale view it leaves, never omitte
 Exit 0 with a stamp: put the text in the brief **verbatim**, never re-summarised:
 
 - the answer;
-- its **stamp** (`snapshotId`);
+- its **stamp**: the printed `Snapshot <id>, verdict log offset <n>.` line (`snapshotId` in
+  `--format json`);
 - a **staleness note**: the "Code views used" lines as the renderer prints them (`fresh`, `stale,
   the build failed at …; the view kept is from …` — name those units as stale views — or `not
   mapped, never built`); if no views are listed, write `staleness: no code views listed`;
@@ -43,7 +44,8 @@ Event: `Agent` dispatch to `architect`, `coder`, `tdd-engineer`, `frontend-engin
 
 Two typed errors (exit 2, JSON on stderr) are not failures: `anchor-ambiguous` and
 `anchor-unresolved` carry the candidates in `error.detail`; pass them to the specialist, never a
-guessed pick. `bad-request` gets one corrected retry, then counts as below. Anything else — a
+guessed pick. Either of these two with no candidates counts as no answer: write
+`ccg unavailable: <code>` and add the CPG line. `bad-request` gets one corrected retry, then counts as below. Anything else — a
 non-zero exit, any other typed error (`store-error`, `not-built`, …), no JSON (missing `.venv`,
 timeout, garbled output) or no stamp — means no impact answer exists: do not dispatch on a
 stamp-less impact answer and do not stall on it; write `ccg unavailable: <code or reason>` in the

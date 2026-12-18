@@ -99,6 +99,10 @@
 #      coordination-graph/docs/hook-settings.md — an expected, named finding,
 #      not a fault of this script. The shared instance is only ever READ here
 #      (routine commands under the standing confirmation).
+#  16. teco's playbooks can be delivered (scripts/check-teco-playbooks.py, whose
+#      docstring is the contract): the hook is fail-open, so a bad selectors.tsv
+#      row, a missing or unregistered file or an over-budget body is otherwise
+#      silent.
 #
 # Exit 0 = all PASS; exit 1 = at least one FAIL.
 # Origin: 2026-07-09 teco interface review — teco's roster had silently missed
@@ -483,6 +487,16 @@ else
   failmsg "coordination-graph hook NOT REGISTERED correctly ($(printf '%s' "$hook_out" | tr '\n' ';' | sed 's/;$//')) — the stakeholder applies coordination-graph/docs/hook-settings.md; until then edits are not mirrored and every ledger/backlog edit must be synced by hand (coordgraph sync <file>)"
 fi
 [ -e "$CG/.state/disabled" ] && note "coordination-graph hook kill switch present (coordination-graph/.state/disabled) — the hook exits 0 without syncing"
+
+# 16. teco playbooks (claude/docs/plans/teco-prompt-split.md section 9).
+echo
+pb_out="$(python3 "$CL/scripts/check-teco-playbooks.py" --root "$ROOT" 2>&1)"; pb_rc=$?
+if [ "$pb_rc" -eq 0 ]; then
+  pass "teco playbooks: $pb_out"
+else
+  failmsg "teco playbooks cannot all be delivered:"
+  printf '%s\n' "$pb_out" | sed 's/^/        /'
+fi
 
 echo
 if [ "$fail" -eq 0 ]; then

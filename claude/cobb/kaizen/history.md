@@ -2,6 +2,14 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-17 — teco prompt split U6: playbook audit check, gate nits, catalogs (GAL-F0053)
+
+- **What:** `scripts/check-teco-playbooks.py` (audit check 16): every playbook named in `selectors.tsv` or by a `teco.md` path, or present in the directory, exists, is in `kb-files.txt`, has `##` sections and fits 9,000 characters, as does each set sharing a tool; `selectors.tsv` rows have six columns. `check-coverage.py` rejects a wrapped `Event:` line and its docstring states what `check-mapping.py` really covers. `ccg-impact-brief` accepts a brief naming an anchor error. `check_content_loss.py`'s usage example no longer points at the retired file; the manifest note's document count is 38. `claude/README.md` and `AGENTS.md` describe the playbooks, the delivery core and teco's hooks.
+- **Why:** plan `claude/docs/plans/teco-prompt-split.md` section 9 item 6 and the gate rulings naming U6.
+- **Observed:** `check-teco-playbooks.py --mutants` 11 of 11 red; `check-coverage.py --mutants` 89 of 89; `test-inject-playbook.sh --mutants` 20 of 20.
+- **Gate fixes (same day, U6 review F1-F5):** the predicate passes the printed `Snapshot` line (32 hex and offset; prose "snapshot" still held), with a test cell that also pins the format to the two renderer sources; check 16 compiles all four regex columns and requires a hooked tool (`--mutants` 15 of 15); `AGENTS.md`'s hook bullet states the hold and drops the restated header facts; README sentence repaired. A test of a pattern over another program's output must use that program's text.
+- **Plan items:** — (teco K-016).
+
 ## 2026-11-21 — coordination-graph S10 gate M3: audit check 15 aligned to the hookreg golden table
 
 - **What:** `claude/scripts/coordgraph-hook-registered.py` rewritten as its own stdlib port of `coordination-graph/coordgraph/hookreg.py` (the authority; no import): usage is now `<repo-root> [<settings>...]` (project first, local last; default the two project files). It requires `type: command` (absent = command), no `if`, the command to run `<root>/coordination-graph/hooks/post-tool-sync.sh` exactly (direct: existing + exec bit; `bash`/`sh <path>`: existing file; absolute or `$CLAUDE_PROJECT_DIR`; relative, `echo`, `bash -c`, env/`timeout` prefix, `.bak`, other checkout, `..` do not count), matchers as exact name list (`|`/`,`, spaces) or regex full-match, `disableAllHooks` (last file setting the key wins). `audit-team.sh` check 15 passes `$ROOT`. Selftest rewritten: the exact `hook-settings.md` block (+6 broken variants) plus all 57 cases of `coordination-graph/tests/fixtures/hook-settings-cases.json`, each materialised in a temp root; optional `$1` tests a checker copy.

@@ -5,6 +5,6 @@
 integration-commit	Bash	\bgit\s+(?:(?:-[cC]\s+(?:[^\s"']|"[^"]*"|'[^']*')+|-[pP]|--(?:git-dir|work-tree|namespace)\s+(?!-)(?:[^\s"']|"[^"]*"|'[^']*')+|--[\w-]+(?:=(?:[^\s"']|"[^"]*"|'[^']*')+)?)\s+)*commit\b	git commit	-	-
 ledger	Bash	^(?=[\s\S]*-coordination\.md)[\s\S]*?(?:\bsed\s+(?:-\S+\s+)*(?:-[a-zA-Z]*i|--in-place)|>>|\btee\b|\bcat\s*>|\bpython[0-9.]*\b[\s\S]*?(?:write|open\s*\([^)]*,\s*(?:mode\s*=\s*)?["'](?:[wax]|r\+))|(?<![-=<>0-9&])>\|?\s*["']?[^\s"'|;&<>()]*-coordination\.md)	ledger write	-	-
 ledger	Edit|Write	-coordination\.md$	ledger write	-	-
-ccg-impact-brief	Agent	^(architect|coder|tdd-engineer|frontend-engineer)$	Agent dispatch	(?i)snapshotId|ccg unavailable|CPG: [^\s,]+, built\b|no CPG found	-
+ccg-impact-brief	Agent	^(architect|coder|tdd-engineer|frontend-engineer)$	Agent dispatch	(?i)snapshotId|\bsnapshot [0-9a-f]{32}, verdict log offset \d+|ccg unavailable|anchor-(?:ambiguous|unresolved)|CPG: [^\s,]+, built\b|no CPG found	-
 mutation-testing	Agent	^(coder|tdd-engineer|frontend-engineer)$	Agent dispatch	(?i)mutat	(?i)\b(implement|refactor|fix(es)? (a |the )?(defect|bug)|failing (reproduction )?test|strict tdd|test-first|suite green|pytest|new (module|function|test))\b|\b[\w./-]+\.(py|ts|tsx|js|sh|sql|cypher|go|rs)\b
 delegate-recovery	SendMessage	.*	SendMessage	-	-

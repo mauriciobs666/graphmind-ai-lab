@@ -2,6 +2,22 @@
 
 > Dated log of actual changes to the `teco` agent. Most recent first.
 
+## 2026-12-17 — Prompt split: rules resident, technique in seven playbooks (GAL-F0053)
+
+- **What:** `teco.md` rewritten (`wc -w`: 9,123 at `738e5ec8` to 7,117). The on-demand file `coordination-techniques.md` (5,752 w) is replaced by `playbooks/*.md` (5,344 w), delivered by the `inject-playbook.sh` deny-once hook or read at the step of `teco.md` that names them; the old file is stripped and is deleted in a later unit. Audit check 16 (`scripts/check-teco-playbooks.py`) guards deliverability. The `ccg-impact-brief` predicate also accepts the renderers' `Snapshot <id>, verdict log offset <n>.` line (it looked only for the JSON key, so a pasted text answer was held) and a brief that names `anchor-ambiguous`/`anchor-unresolved`; plan section 11's "conforming" regex counts neither. An anchor error with no candidates is now stated, in prompt and playbook, to count as no answer.
+- **Why:** the prompt was the team's heaviest and editing could not shrink it further (K-016). Spec `claude/docs/plans/teco-prompt-split.md`; gates `claude/docs/reviews/teco-prompt-split-impl.md`.
+- **Plan items:** K-016.
+- **Dropped, not rehomed** (the `DROP` rows of `checks/mapping.tsv`, baseline `738e5ec8`): the top pointer block and every "Full technique ... in `coordination-techniques.md`" tail; the old file's header and origin note; the why of the summarising-unit clause (a cheap model otherwise returns a confident, fabricated figure; the clause stays); `ensure-environment.sh` internals (its header is the contract) and the note that the `cypher` MCP needs nothing; the narratives below.
+- **Moved here from the prompts** (plan section 8):
+  - "Since <date>" annotations: `tico` has coordinated its own docs-only chains since 2026-09-01.
+  - The mirror-hook rule said "a context where it is unverified until the S0 probe".
+  - Close-condition example: measured on `kaizen_team`, 11 of 29 entries had a null `PRODUCED.sessionId`, so that field alone cannot say whose refill entry it is.
+  - Ledger anchor incident: a later unit's row was inserted using an earlier row's start prefix as the anchor, matched uniquely in the wrong place, and was caught by a pipes-per-row count before commit.
+  - "One dated line, not a narrative": a delegate satisfied it with 150 words on one line. The tempting explanation, that the document's house style outranked the brief, did not survive measurement.
+  - Mutation verdict re-derivation (2026-11-07): read from the current `modelbench/report.py` (`ReplicateGroup`, `_pack_content_reason`); the replicate-2 report output was not re-run.
+  - Classifier incident (2026-09-18, `docs/reviews/mcp-json-edit-bypass-incident.md`): a `devops` delegate's `Edit` on `.mcp.json` was denied `[Self-Modification]`; after it was reported, `teco`'s user-approved `git commit` of the verified diff was denied `[Auto-Mode Bypass]`. The block was on the file, not the tool or caller; a direct out-of-session write by the user resolved it.
+- **Learned:** stripping a registered file and running `kb-sync` (plan section 7 step 2) removes only the documents the mirror mapped to its sections. Two claim-split copies it never mapped (`ef4c32cc…`, `9b4b886d…`) stayed current, one ranked first on a golden pair, and `kb-status` and audit check 14 cannot see them: they needed manual deletion. When retiring a mirrored file, search the workspace for its sentences too.
+
 ## 2026-11-21 — coordination-graph S9: graph-resume, ledger-edit, proposal and delivery-heading rules
 
 - **What:** three short additions — step 1 resumes a coordination via `coordgraph unit`/`inflight` (relay the sync header; the file wins on a drift row); step 2's ledger paragraph gains "a ledger edit is done only when the hook reports no failure, else run `coordgraph sync <ledger>` yourself" plus the optional `Item`/`Needs` columns; a Documentation-curation bullet covers requesting (never applying) a milestone proposal, the three planning facts on a new backlog item (`Depends on`, `Priority`, `Touches`) and the `<ID> delivered`/`closed` history heading. Offsetting trims: step 5's re-verify bullet condensed (230 -> 153 words), the fencing-note bullet, a `Cost` clause and a drift-tell sentence. Net +33 words (9,089 -> 9,122 body+frontmatter by `wc -w`).

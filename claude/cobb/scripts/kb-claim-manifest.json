@@ -147,11 +147,11 @@
     }
   },
   "_teco_coordination_techniques": {
-   "_note": "GAL-F0053 U5: claude/teco/coordination-techniques.md (39 documents from 37 headings at migration, 40 sections when retired) replaced by the 42 `##` sections of the seven claude/teco/playbooks/*.md files, one document each, in path then section order. documentIds below are the playbook documents; the retired ids are in this file's git history.",
+   "_note": "GAL-F0053 U5: claude/teco/coordination-techniques.md (38 documents from 37 headings at migration, 40 sections when retired) replaced by the 42 `##` sections of the seven claude/teco/playbooks/*.md files, one document each, in path then section order. documentIds below are the playbook documents; the retired ids are in this file's git history.",
    "documentIds": [
     "8e4c830cda8e4990a22b025cfb7fb95d",
-    "38d014718ea04dab817ca1f69d83875b",
-    "45d78365cc0740ed81979a8aee7e3a33",
+    "7b219b02005040ceb60d368a87e5e444",
+    "7aadf5ac27e149288630c30e1d252bfa",
     "4f9fc0222fbc4eec981256a5f85a9995",
     "66110f45edd84366a53aa2ec3639a827",
     "4be9a598fe894b218c00b6faab0abfdd",

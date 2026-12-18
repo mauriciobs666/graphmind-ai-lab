@@ -159,6 +159,11 @@ COMMIT = bash("git commit -m x -- a.md")
 LEDGER = edit("/r/docs/plans/x-coordination.md")
 CCG_OK = "CPG: cpg_x, built 2026-01-01, fresh."
 CODE = "Implement the retry, suite green."       # code change, neither clause
+# The stamp line of the `ccg` renderers, format copied from the emitting line
+# (cpg/ccg/render/text.py and markdown.py); the cell below holds them to it.
+STAMP_SOURCE = ("f\"Snapshot {doc['stamp']['snapshotId']}, verdict log offset "
+                "{doc['stamp']['verdictLogOffset']}.\"")
+RENDERED = "Snapshot %s, verdict log offset %d." % ("0123456789abcdef" * 2, 17)
 BOTH = CODE + " no CPG found"                    # ccg satisfied, mutation missing
 CONFORMING = CODE + " no CPG found. Mutation-test it."
 
@@ -190,7 +195,8 @@ def denial_carries_heading_and_own_wording(new):
         assert ("(held until the brief contains " in r.reason) == predicate
         assert ("(delivered once):" in r.reason) != predicate
     r = new().call(*agent("architect", CODE))
-    for token in ("snapshotId", "ccg unavailable: <reason>", "CPG: <graph>, built <date>", "no CPG found"):
+    for token in ("Snapshot <id>, verdict log offset <n>.", "snapshotId", "ccg unavailable: <reason>", "anchor-ambiguous", "anchor-unresolved",
+                  "CPG: <graph>, built <date>", "no CPG found"):
         assert token in r.reason, "token %s not named" % token
 
 @cell
@@ -247,12 +253,29 @@ def selectors_match_each_write_shape(new):
 @cell
 def conforming_brief_passes_with_no_denial_or_marker(new):
     env = new()
-    for token in ("snapshotId: 4f2a", "ccg unavailable: not-built", CCG_OK, "No CPG found"):
+    for token in ("snapshotId: 4f2a", "ccg unavailable: not-built", "anchor-ambiguous: pick one of these",
+                  "anchor-unresolved; candidates below", CCG_OK, "No CPG found"):
         expect(env.call(*agent("architect", token)), "pass")
     for brief in (CONFORMING, CODE + " snapshotId 1. MUTATE the argument."):
         expect(env.call(*agent("coder", brief)), "pass")
     assert env.markers() == []
     expect(env.call(*agent("architect", "CPG: fresh, I think")), "counted", ["ccg-impact-brief"])
+
+@cell
+def rendered_stamp_line_passes(new):
+    for name in ("text.py", "markdown.py"):
+        source = load(os.path.join(CLAUDE, "..", "cpg", "ccg", "render", name))
+        assert STAMP_SOURCE in source, "%s no longer prints this stamp line" % name
+    env = new()
+    for brief in (RENDERED, "Impact answer:\n\n" + RENDERED + "\nCode views used:"):
+        expect(env.call(*agent("architect", brief)), "pass")
+    assert env.markers() == []
+
+@cell
+def snapshot_in_prose_is_held(new):
+    for brief in ("Take a snapshot of the repo first.", "Snapshot <id>, verdict log offset <n>.",
+                  "Snapshot 4f2a, verdict log offset 3."):
+        expect(new().call(*agent("architect", brief)), "counted", ["ccg-impact-brief"])
 
 @cell
 def no_code_brief_has_no_mutation_hold(new):
@@ -544,6 +567,11 @@ def mutants():
         ("wrapper execs the core",
          ("wrapper", '"$here/../../scripts/inject-playbook.sh" teco "$here/../playbooks"\nexit 0\n',
           'exec "$here/../../scripts/inject-playbook.sh" teco "$here/../playbooks"\n')),
+        ("stamp predicate back to the JSON key only",
+         tsv_row("ccg-impact-brief", 4, lambda s: s.replace(
+             r"|\bsnapshot [0-9a-f]{32}, verdict log offset \d+", ""))),
+        ("stamp predicate takes any snapshot",
+         tsv_row("ccg-impact-brief", 4, lambda s: s.replace("(?i)", "(?i)snapshot|", 1))),
         ("commit selector back to -C only",
          tsv_row("integration-commit", 2, r"\bgit\s+(-C\s+\S+\s+)?commit\b")),
         ("delivered bodies use the size budget",

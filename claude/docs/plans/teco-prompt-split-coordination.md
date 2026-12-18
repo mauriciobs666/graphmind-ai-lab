@@ -12,7 +12,7 @@ Build of `claude/docs/plans/teco-prompt-split.md` (plan section numbers below), 
 | U4 `teco.md` rewrite, coverage probe, mapping check (§9.4) | `cobb` | a0b4989fff252236d | accepted | `claude/teco/teco.md` | `analyst` a4e408427ad64fa51 → approve (pass 2) | 257k / — |
 | U5 KB order, steps 0-4 (§7) | `cobb` | a71f8ca52d743ba47 | accepted | `coordination-graph/kb-files.txt`, golden fixtures | `analyst` a9af0d30017c910e9 → approve (pass 2) | 186k / 34 |
 | U5b keep `Event:` lines out of mirrored claim text | `tdd-engineer` | a52615b8a98f9f872 | accepted | `coordination-graph/coordgraph/parse/kb.py` | `analyst` a9af0d30017c910e9 → approve with suggestions | 113k / 14 |
-| U6 audit check, catalogs, kaizen (§9.6, §8) | `cobb` | — | queued | `claude/scripts/audit-team.sh` | `analyst` → — | — |
+| U6 audit check, catalogs, kaizen (§9.6, §8) | `cobb` | afa4c4cd1fc925bda | accepted | `claude/scripts/audit-team.sh` | `analyst` a49eba7bd66c01db1 → approve with suggestions (pass 2; F6 fixed) | — |
 | U7 live verification (§10) | `qa-engineer` | — | queued | `claude/docs/test-reports/teco-prompt-split-report.md` | — → — | — |
 | U8 delete the old techniques file (§7 step 5) | `cobb` | — | queued | — | `analyst` → — | — |
 
@@ -38,3 +38,6 @@ The plan has been gated and executed against, so it is not edited; units are bri
 - U6: U5b review F2 (require a blank line or section end after an `Event:` line in `check-coverage.py`).
 - U5 closed: stakeholder accepted R5 missing (same as the step-0 run). Still open: the stakeholder's manual deletion of `ef4c32cc…` and `9b4b886d…`, then one more golden rerun compared pair by pair.
 - Follow-up outside this item (`cobb`): most golden expected ids outside C1-C5 are not mapped by any KB section (U5 pass 2).
+- Before U7 (stakeholder, 2026-12-17): the `ccg-impact-brief` predicate must accept the renderers' `Snapshot <id>, verdict log offset` line; then remove the known-gap note in `claude/docs/manuals/teco-coordination.md` (a parallel session's manual; that edit was asked for by the stakeholder). Fixed in the U6 fix round.
+- Plan section 11 (ruling, the plan is not edited): a `ccg-impact-brief` brief also conforms with the rendered `Snapshot <32 hex>, verdict log offset <n>` line, `anchor-ambiguous` or `anchor-unresolved`.
+- U8: `flag_split_candidates.py:117` has a usage example on the file to be deleted (U6 review).

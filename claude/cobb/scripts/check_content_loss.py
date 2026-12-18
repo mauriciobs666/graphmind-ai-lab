@@ -91,8 +91,8 @@ USAGE
     python3 check_content_loss.py claude/graph-dba/falkordb-reference.md --dump /tmp/docs.json
 
     # Irregular flat-key entry, whole file:
-    python3 check_content_loss.py claude/teco/coordination-techniques.md \\
-        --manifest-flat-key _teco_coordination_techniques --live
+    python3 check_content_loss.py claude/tdd-engineer/guard-testing-techniques.md \\
+        --manifest-flat-key _tdd_engineer_guard_testing_techniques --live
 
     # Fully manual re-check (e.g. re-verifying guard-testing-techniques.md's 19 stuck documents --
     # the exact case named in this tool's own usage note):

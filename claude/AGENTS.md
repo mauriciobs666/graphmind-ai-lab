@@ -46,7 +46,8 @@ This directory (`claude/`) holds custom Claude Code subagents.
 Roster — behavior source is always `<name>/<name>.md`, kaizen at `<name>/kaizen/`; what each
 does and when to use it lives in the injected descriptions and [`README.md`](./README.md):
 
-`teco` (coordinator; carries an on-demand knowledge base: `coordination-techniques.md`) · `tico` (product owner, project explainer, user-manual curator; **interactive**: `claude --agent tico`;
+`teco` (coordinator; carries seven on-demand playbooks, `teco/playbooks/*.md`, delivered by its hook or read at a
+named step of `teco.md`) · `tico` (product owner, project explainer, user-manual curator; **interactive**: `claude --agent tico`;
 since 2026-08-29 may proactively initiate a single-topic specialist consult — review-shaped or
 fast-track Q&A, across `architect`/`analyst`/`graph-dba`/`data-scientist`/`qa-engineer`/
 `security-expert`/`devops`, never implementers — announced then proceeded, not offered; since
@@ -85,7 +86,7 @@ approval every time) ·
 
 ## Hook machinery
 
-**Six shared cores**, all under `scripts/`, all thin-wrapped per agent via frontmatter
+**Six shared guard cores and one delivery core** (`inject-playbook.sh`), all under `scripts/`, all thin-wrapped per agent via frontmatter
 `hooks:` → `$HOME/.claude/agents/<name>/hooks/<script>.sh` (resolves through the deployment
 symlink):
 
@@ -148,6 +149,11 @@ symlink):
   identity for the rest of the thread. `ask`-only, no allow branch, same fail-open/jq→python3
   contract as the other cores. Extracted from `teco`'s standalone script when `tico` gained the same `Agent`+`SendMessage` shape
   (`claude/docs/requirements/tico-specialist-collaboration.md`); the shared hazard is that combination, not orchestrator status.
+- **`scripts/inject-playbook.sh`** — not a guard: delivers a playbook at the tool call that needs
+  it, by denying the call with the playbook as the reason (a predicate class is held until the
+  brief carries its token, within a bound). One wrapper (`teco/hooks/inject-playbook.sh`),
+  triggers in `teco/playbooks/selectors.tsv`, contract in the core's header. Test:
+  `teco/hooks/test-inject-playbook.sh`; deliverability: `scripts/audit-team.sh` check 16.
 
 **One project-settings hook class** sits beside those frontmatter cores: `coordination-graph/hooks/post-tool-sync.sh`,
 registered by the stakeholder in `.claude/settings.json` (never a frontmatter hook, never agent-edited;
@@ -155,7 +161,7 @@ registered by the stakeholder in `.claude/settings.json` (never a frontmatter ho
 `Write|Edit|Bash`. It mirrors an edited coordination or KB file into the graph and exits 2 when the sync
 failed. Settings hooks reach every agent, subagents included, but not every context is proven to fire them, so an agent that sees no hook report runs `coordgraph sync <file>` itself (`skills/coordination-graph/SKILL.md`). Registration state: `scripts/audit-team.sh` check 15.
 
-Each agent named above carries one or two
+Each agent named above carries its
 `PreToolUse` hooks under a single frontmatter `hooks:` block — one hook per agent is the common
 case, not a hard rule. `security-expert`'s `Write|Edit` guard
 (`security-expert/hooks/guard-review-doc-writes.sh`) is a normal thin wrapper over
@@ -171,21 +177,23 @@ standalone, agent-owned script with the same mechanics/contract as the shared co
 `ask`-only, jq→python3 extraction) — extract it into a shared core only if a second
 exploitation-shaped agent is ever added (`security-expert/kaizen/plan.md` K-003). `qa-engineer`
 carries two: its `Bash` destructive-ops guard alongside the `Write|Edit` doc-write guard above.
-`teco` and `tico` each also carry two: alongside their `Write|Edit` guard, an `Agent|Task`
+`teco` and `tico` each carry, alongside their `Write|Edit` guard, an `Agent|Task`
 dispatch guard (`teco/hooks/guard-agent-dispatch.sh`, `tico/hooks/guard-tico-agent-dispatch.sh`)
-thin-wrapping the shared `scripts/guard-agent-dispatch.sh` core described above; `teco` also
-carries a non-guard `SessionStart` hook, `teco/hooks/ensure-environment.sh` (also teco's step-1
-probe), that brings FalkorDB and the `ws:agent-team` server up and reports CPG freshness (contract
-in its header). `tdd-engineer`
+thin-wrapping the shared `scripts/guard-agent-dispatch.sh` core described above. `teco` also
+carries the playbook hook (`PreToolUse` on `Bash|SendMessage|Agent|Edit|Write`, plus `SessionStart`
+on `compact|clear` to re-arm delivery) and a non-guard `SessionStart` hook,
+`teco/hooks/ensure-environment.sh` (also teco's step-1 probe), that brings FalkorDB and the
+`ws:agent-team` server up and reports CPG freshness (contract in its header). `tdd-engineer`
 and `coder` also carry two each (since 2026-09-11): their `Write|Edit` `guard-broad-write.sh`
 wrapper, alongside a `Bash` `guard-broad-bash.sh` wrapper closing the gap where `acceptEdits`
 covers file edits but not Bash.
 
 **Git-commit authority is prompt-level, not hook-enforced — except the no-footer rule below,
-which is a native settings.json deny rule, not a hook.** No `PreToolUse` hook matches `git
-commit` (the destructive-ops guards match Bash command patterns like `GRAPH.DELETE`, not
-versioning commands), so the staging/grant/race discipline below is entirely self-discipline,
-backstopped only by `scripts/audit-team.sh` check 8. The policy has two layers:
+which is a native settings.json deny rule, not a hook.** No `PreToolUse` hook checks a `git
+commit`: the destructive-ops guards match Bash command patterns like `GRAPH.DELETE`, not
+versioning commands, and `teco`'s playbook hook holds its first commit only to deliver text. So
+the staging/grant/race discipline below is entirely self-discipline, backstopped only by
+`scripts/audit-team.sh` check 8. The policy has two layers:
 
 - **Standing broad grants — `tico` and `teco` only, unconditioned on invocation mode.** `teco` may
   commit any coordinated specialist's already-verified deliverable **by explicit path** (its

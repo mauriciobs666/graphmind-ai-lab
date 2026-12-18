@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Coverage probe of the teco playbooks (plan s3).
 
-Each `##` section of a playbook names its event(s) on an `Event:` line. Every
+Each `##` section of a playbook names its event(s) on one `Event:` line, ended
+by a blank line or the section (coordgraph keeps only that line out of the
+mirrored text, so a wrapped one would be indexed). Every
 such event must be listed on a teco.md pointer line
 
     Playbook `claude/teco/playbooks/<name>.md` at: <event>; <event>; ...
@@ -13,12 +15,14 @@ predicate behaviour is checked here: test-inject-playbook.sh owns that.
 Events of pointer playbooks, delegate-recovery's pointer events and the
 POINTER_ONLY events have no row.
 
-The expected events are read from the playbooks, so an event deleted from a
-playbook and its pointer together is seen only if it is in POINTER_ONLY;
-check-mapping.py covers the rest, for the sentences it maps, while it is run.
+The expected events are read from the playbooks, so one event deleted from a
+playbook's `Event:` line and its pointer together is seen only if it is in
+POINTER_ONLY: neither line is a sentence check-mapping.py maps. That check does
+see a deleted section, while it is run.
 
     check-coverage.py [--root DIR]
-    check-coverage.py --mutants      delete each event from either place; each must go red
+    check-coverage.py --mutants      delete each event from either place, wrap each Event
+                                   line; each must go red
 """
 import argparse
 import glob
@@ -102,6 +106,9 @@ def check(books, teco, selectors):
             if not m:
                 errors.append("%s: section without an Event line: %s" % (name, title))
                 continue
+            rest = section[m.end():]
+            if rest.strip() and not rest.startswith("\n\n"):
+                errors.append("%s: Event line not followed by a blank line: %s" % (name, title))
             for raw in m.group(1).split(";"):
                 event = clean(raw)
                 seen.add((name, event))
@@ -124,7 +131,12 @@ def check(books, teco, selectors):
 
 
 def mutants(books, teco, selectors):
-    """(label, mutated inputs) for every way of deleting one event from either place."""
+    """(label, mutated inputs): one event deleted from either place, one Event line wrapped."""
+    for name, text in books.items():
+        for m in re.finditer(r"^Event: .+$", text, flags=re.M):
+            cut = dict(books)
+            cut[name] = text[:m.end()] + "\nwrapped" + text[m.end():]
+            yield ("%s: wrap %s" % (name, m.group(0)[:60]), (cut, teco, selectors))
     lines = teco.split("\n")
     for i, line in enumerate(lines):
         m = POINTER.match(line)

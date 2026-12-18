@@ -64,7 +64,9 @@ TEXT = {
         "Revise the brief with the stamped `ccg` answer, the `CPG:` line or "
         "`ccg unavailable: <reason>`, then re-dispatch. A token states a fact you obtained "
         "(`ccg unavailable` only if the answer was not obtained); it is not a way past the check.",
-        "`snapshotId`, `ccg unavailable: <reason>`, `CPG: <graph>, built <date>` or `no CPG found`"),
+        "the answer's `Snapshot <id>, verdict log offset <n>.` line or `snapshotId`, "
+        "`ccg unavailable: <reason>`, `anchor-ambiguous`/`anchor-unresolved` (only with candidates "
+        "to pass on), `CPG: <graph>, built <date>` or `no CPG found`"),
     "mutation-testing": (
         "Add the mutation clause to the brief, then re-dispatch.",
         "`mutat`"),

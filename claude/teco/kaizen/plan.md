@@ -2,7 +2,7 @@
 
 > Forward-looking backlog for the `teco` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-09-07
+> Last reviewed: 2026-12-17
 
 ## Active
 
@@ -10,105 +10,12 @@
 ### K-016 — consolidate teco.md + split rare-path rules into an on-demand knowledge base
 
 - **Added:** 2026-08-21
-- **Status:** 🔵 proposed · **Priority:** high
-- **Rationale:** an in-depth analysis (2026-08-21, stakeholder-requested) found `teco.md` at
-  ~4.7k words — the team's heaviest prompt, regrowing after two slimming passes because each
-  kaizen distillation appends another incident-derived bullet. Steps 3–4 now carry several
-  same-family rules ("don't trust a claim — verify it": stale placeholder results, fabricated
-  haiku numbers, self-reported recoveries, stale message state, unverified docs) that could merge
-  into one principle with sub-cases. The 2026-07-11 rationale for giving teco no on-demand
-  knowledge base ("teco uses its whole body every run") no longer holds: incoming-message
-  misrouting/staleness handling, the milestone-close freeze, and CPG freshness are rare-path
-  rules paid for on every spawn.
-- **Proposed change:** a dedicated `cobb` pass — (1) merge the verify-family bullets; (2) create
-  `claude/teco/coordination-techniques.md` (the `analyst`/`qa-engineer`/`graph-dba` on-demand-KB
-  pattern) and move the rare-path rules there with prompt-side one-line pointers; (3) re-run the
-  §7 lint on the slimmed prompt. Stakeholder chose "dedicated pass" over doing it inside the
-  2026-08-21 session (which already touched the prompt in several places).
-- **Notes:** the same analysis's distillation-side counterweight — apply §5's "every session pays
-  for it" bar more aggressively when the suggested home is teco's always-loaded prompt — belongs
-  to `cobb`'s procedure, worth raising in the same pass.
-- **2026-08-24 (C1 pass-2 lint, `cobb`) — K-016 is now the *only* remaining lever.** Prompt-waste
-  C1 passes 1+2 took `teco.md` 5,948 → 5,343 w by editorial means (class 5/6/7). A mechanical
-  repeated-phrase scan over the result finds well under 200 w of cross-line restatement left, and
-  cobb can name only ~115 w of further defensible class-7 cuts. **The editorial floor with every
-  rule intact is ~5,200–5,250 w** — the file is ~60 distinct rules at ~85 w each, not a narrative
-  file. Anything below that requires moving rules out of always-loaded context, i.e. this item.
-  Caveat for whoever executes it: the strongest KB candidate by word count is the paused-unit /
-  stop-and-ask protocol (~380 w, step 4), but it is a **reactive** protocol — teco must recognize
-  the trigger to know to load the file, so only the mechanics (two-hop chain, resume addressing)
-  can move; the trigger and ledger shape must stay inline. Same test applies to the
-  misrouting/staleness rules already named above.
+- **Status:** 🟡 in-progress (GAL-F0053) · **Priority:** high
+- **Where it stands:** split built — rules resident in `teco.md` (7,117 w by `wc -w`, from 9,123), technique in seven hook-or-pointer playbooks. Unit state: `claude/docs/plans/teco-prompt-split-coordination.md`.
+- **Remains:** live verification (plan `claude/docs/plans/teco-prompt-split.md` section 10); deletion of the stripped `coordination-techniques.md`; feature close, including the reviews' proposed `REVIEW.md` lines; then the measurement and its decision rules (section 11) and the re-arm count (section 13). Candidate: a `feature-close` playbook for the documentation-curation text.
+- **Constraint for later slimming:** the body is still far over the audit's 2,500 w advisory line, and what is resident is rules; cutting further means delivering more of them by event, which is what section 11 has to justify first. New technique from distillation goes to a playbook by default.
 
-- **2026-09-07 (kaizen chunk B distillation, `cobb`) — the ledger moved against K-016 again.**
-  `teco.md` is now **6,388 w** (5,343 w at the 2026-08-24 measurement above): the 2026-09-06
-  environment-readiness change spent ~370 w (K-017 recovers most of it), chunk A spent one clause,
-  and chunk B spent ~340 w across six promotions. Four of the six were deliberately folded into
-  existing sentences rather than added as bullets, and two of those extended lines already past the
-  700-char smell — the *"Close the loop on the same delegate"* bullet is now **1,447 ch** and the
-  Documentation-curation unfiltered-sweep bullet **1,029 ch**. Both are prime candidates for the
-  consolidation half of this item: the first is the largest member of the verify-family this item
-  already proposes merging, and it now carries four distinct sub-rules. The new step-5 bullet
-  *"Your own rebuttal of a delegate's report is the least-checked claim"* is a **fifth** member of
-  that same family and was placed adjacent to it on purpose, so the merge is a local edit when this
-  item is worked.
-
-- **2026-09-07 (kaizen chunk C distillation, `cobb`) — K-016 is now the blocking item, and the
-  ceiling of the "sharpen in place, never append" technique has been reached.** `teco.md` is
-  **6,908 w** with **21** lines past the 700-char smell (6,388 w / 17 lines before this pass).
-  Chunk C dispositioned thirteen entries as **six** statements, five of them word-replacements
-  inside existing sentences and only one a new bullet — the most disciplined promotion shape
-  available — and the file still grew **520 w**, because eleven of the thirteen were coordination
-  doctrine with no cheaper home than this prompt. That is the finding: **at this density, further
-  distillation chunks cannot be absorbed editorially.** Chunk D (thirteen more 2026-09-07 entries,
-  same doctrine class) lands next, and at least two of them (`b2d7f309`, `f3c81a92`) are already
-  covered by sentences this pass rewrote — evidence that the *content* is converging even as the
-  word count does not.
-  - **Concrete first move for whoever executes this item, now that the merge targets are named.**
-    Three of the four lines that crossed the smell in chunk C are the same family K-016 already
-    proposes merging, and they are now adjacent enough to merge locally: step 5's *"Close the loop
-    on the same delegate"* (**1,312 ch**, shortened this pass by deduplicating its `SendMessage`-
-    first clause into step 4), *"Your own rebuttal…"* (826 ch), *"Re-verify every summarized number,
-    and every new identifier"* and *"Verify a self-reported recovery independently"*. All four are
-    instances of one rule — **a delegate's claim, and your own rebuttal of it, are both unchecked
-    until you check them** — with four sub-cases. Merging them is a single edit to one contiguous
-    block, not a restructure of the file.
-  - **The strongest KB-extraction candidate has changed.** The 2026-08-24 note named the paused-unit
-    protocol and ruled most of it un-movable (reactive trigger). The better candidate now is
-    **step 3's dispatch mechanics** — the three-axis serialization rule, the step-table sizing rule,
-    the `subagent_type` rule, the fencing note, model routing, CPG freshness (~700 w across lines
-    95-102, four of them past the smell). Unlike the paused-unit protocol these are **proactive**:
-    teco loads them at decomposition time, at a point in the workflow it always reaches, so a
-    one-line "before dispatching, read `coordination-techniques.md` §Dispatch" carries no
-    recognition problem. That makes the extraction safe in a way the earlier candidate was not.
-
-- **2026-09-07 (kaizen chunk D distillation, `cobb`) — the `teco` graph is now empty, and the only
-  lever that saved words was refusing the destination.** `teco.md` is **7,318 w** with **22** lines
-  past the 700-char smell (6,909 w / 21 before this pass). Chunk D dispositioned fourteen entries
-  with **zero new bullets** — eleven in-place word replacements, one merged entry routed to
-  `skills/agent-standards/claude-code.md`, one discard, and **four entries kept out of the prompt
-  entirely** by `MENTIONS`-tagging them to the agent whose discipline they belong to
-  (`f6b820ae`/`a8f3c521`/`b2d64f19` → `tdd-engineer`, `b2d64f19`/`f3a91c47` → `analyst`). The file
-  still grew 409 w. **Ledger across the three chunks: 5,343 w (2026-08-24 editorial floor) → 6,388
-  → 6,908 → 7,318.** The distillation-side counterweight this item already names — apply §5's
-  "every session pays for it" bar aggressively — was applied for the first time as an actual
-  *rejection* (`f3a91c47` was drafted into step 2 and then removed), and it is worth ~55 w per
-  entry it catches. That is not enough on its own; the consolidation half of this item is what is
-  left.
-  - **Two merge targets from chunk C's list are now larger, and one is new.** Step 5's
-    verify-family — *"Close the loop on the same delegate"*, *"Your own rebuttal…"* (which now also
-    carries the independence-of-method rule), *"Re-verify every summarized number, and every new
-    identifier"*, *"Verify a self-reported recovery independently"* — is unchanged as the primary
-    target and one member got longer. New this pass: **step 3's Dispatch axis (c)** now carries
-    both the collision test and the split-the-claim remedy, and step 4's transient-failure bullet
-    now carries the abnormal-termination tree check; both are candidates for the
-    `coordination-techniques.md` §Dispatch extraction already named above.
-  - **A promotion-shape finding worth carrying into the extraction.** Nine of the fourteen entries
-    were true coordination doctrine with no cheaper home. Chunk C called that the ceiling of
-    editorial technique; chunk D confirms it and adds the one thing that does help — a destination
-    other than the prompt. After K-016 creates `coordination-techniques.md`, that destination
-    exists for teco's *own* doctrine too, and the next distillation chunk should route to it by
-    default rather than to the prompt.
+> Summary: Split teco's prompt into resident rules and event-delivered playbooks, then verify and measure the delivery
 
 ### K-017 — a `devops`-owned `ensure-services.sh`, so the trigger costs one line
 
