@@ -1,0 +1,56 @@
+def alias(g):
+    run = g.query
+    return run("MATCH (n:Lab01) RETURN n")
+
+
+def via_getattr(g):
+    return getattr(g, "query")("MATCH (n:Lab01) RETURN n")
+
+
+def starred(g, parts):
+    return g.execute_command(*parts)
+
+
+def variable_verb(g, verb, q):
+    return g.execute_command(verb, "gr", q)
+
+
+def forwarded(g, verb, q):
+    return g.execute_command(verb, "gr", q)
+
+
+def calls_forwarded(g):
+    return forwarded(g, "GRAPH.QUERY", "MATCH (n:Lab02) RETURN n")
+
+
+def other_verb(r):
+    return r.execute_command("SET", "k", "v")
+
+
+def procedure(g):
+    return g.call_procedure("db.labels")
+
+
+def known(g):
+    return g.execute_command("GRAPH.QUERY", "gr", "MATCH (n:Lab03) RETURN n")
+
+
+def starred_query(g, args):
+    return g.query(*args)
+
+
+def sql_starred(db, args):
+    return db.execute(*args)
+
+
+def sql_known(db):
+    db.executemany("INSERT INTO shelf_a (x) VALUES (?)", [(1,)])
+    return db.executescript("CREATE TABLE shelf_b (x INT)")
+
+
+def ping(g):
+    return g.query("RETURN 1")
+
+
+def gadget_ro(g, text):
+    return g.ro_query(text)

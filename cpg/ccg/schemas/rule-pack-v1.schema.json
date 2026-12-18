@@ -1208,6 +1208,10 @@
       },
       "readOnly": {
        "$ref": "#/$defs/matcher"
+      },
+      "unreadable": {
+       "description": "when no argument matches and the first one is no constant (absent, as in a starred call, or a name with no readable value), the site is kept on the unresolved point instead of dropped.",
+       "type": "boolean"
       }
      },
      "required": [

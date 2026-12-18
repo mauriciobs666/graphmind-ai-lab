@@ -1,0 +1,375 @@
+# C-1001 P3 M4: query sites (calls of query, ro_query, execute_command, execute, executemany, executescript) that have no READS/WRITES/DEFINES
+# fact, with the reason (tests/test_query_sweep.py; the sweep over a build's stored bundles lists the rest, and `sites` counts them).
+# Closed reason kinds: `names no label, type or table:` · `not a graph or database command:` · `pass-through helper:` (the text is a
+# parameter, so the call that passes it carries the fact). Anything else is a drop: fix the pack or name the limit in
+# extractors/joern/README.md.
+exceptions:
+- file: coordination-graph/coordgraph/store.py
+  function: bootstrap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONSTRAINT (no query text)'
+- file: coordination-graph/coordgraph/store.py
+  function: existing_schema
+  callee: query
+  sites: 2
+  why: 'names no label, type or table: `CALL db.*()` procedure'
+- file: coordination-graph/coordgraph/views.py
+  function: ro
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: coordination-graph/tests/test_kb_live.py
+  function: test_contract_the_observation_reads_find_the_schema_falkor_chat_wrote
+  callee: ro_query
+  sites: 3
+  why: 'names no label, type or table: `CALL db.*()` procedure'
+- file: coordination-graph/tests/test_propose_cli.py
+  function: ProposeGraph.ro_query
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: coordination-graph/tests/test_sync_live.py
+  function: rows
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: coordination-graph/tests/test_sync_live.py
+  function: test_a_read_view_on_an_absent_key_fails_and_does_not_create_it
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: KEYS (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/build.py
+  function: build_deep.<anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/build.py
+  function: build_fan.<anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/multi_seed_bisect.py
+  function: cap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/multi_seed_bisect.py
+  function: ok
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/pass2/bisect_bounded.py
+  function: <module>
+  callee: execute_command
+  sites: 2
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/pass2/build_p2.py
+  function: build_deep.<anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/pass2/build_p2.py
+  function: build_fan.<anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/pass2/build_r5.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/pass2/compare.py
+  function: cap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/pass2/order.py
+  function: <module>
+  callee: execute_command
+  sites: 2
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/writes.py
+  function: <module>
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/writes.py
+  function: run
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/writes2.py
+  function: <module>
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/analyst/writes3.py
+  function: <module>
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/build_deep.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/build_deep_finish.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/build_synth.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/graph-dba-r2/build_cov.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/graph-dba-r2/build_tpc.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/graph-dba-r2/coverage.py
+  function: cap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/graph-dba-r2/coverage.py
+  function: run
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/graph-dba-r2/equivalence.py
+  function: <module>
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/graph-dba-r4/plans_and_latency.py
+  function: explain
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.EXPLAIN (plans a query, never runs it)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/measure_deep.py
+  function: cap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/measure_deep.py
+  function: ok
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/measure_other.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/measure_other.py
+  function: cap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/measure_parts.py
+  function: cap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/measure_parts.py
+  function: ok
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/measure_qmc.py
+  function: run
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/measure_qmc.py
+  function: set_cap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/queue_probe.py
+  function: info
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.INFO (no query text)'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/u12/f1_barrier_probe.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/u12/live_proof.py
+  function: <anon>#1
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/u12/live_proof.py
+  function: run
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/graph-config-defaults-evidence/u12/live_proof.py
+  function: setcap
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONFIG (no query text)'
+- file: falkor-chat/docs/reviews/workflow-input-cas-evidence/aba_harness.py
+  function: <module>
+  callee: execute_command
+  sites: 1
+  why: 'not a graph or database command: GRAPH.CONSTRAINT (no query text)'
+- file: falkor-chat/docs/reviews/workflow-input-cas-evidence/aba_harness.py
+  function: q
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/docs/reviews/workflow-input-cas-evidence/aba_harness.py
+  function: ro
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/scripts/embedding_migration.py
+  function: _count_unmigrated
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/scripts/embedding_migration.py
+  function: _read_unmigrated_batch
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/scripts/embedding_migration.py
+  function: _rebuild_vector_index
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/scripts/embedding_migration.py
+  function: _write_embedding
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/server/falkorchat/repository.py
+  function: Repository.ping
+  callee: ro_query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/falkorchat/repository.py
+  function: Repository.run_readonly_query
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/server/tests/conftest.py
+  function: _falkordb_reachable
+  callee: ro_query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/tests/conftest.py
+  function: rebuild_vector_indexes
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/server/tests/eval/conftest.py
+  function: _falkordb_reachable
+  callee: ro_query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/tests/eval/run_nlq_golden_set_eval.py
+  function: _falkordb_reachable
+  callee: query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/tests/test_ac5_chat_grounding_live.py
+  function: _falkordb_reachable
+  callee: query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/tests/test_create_workspace_script.py
+  function: _falkordb_reachable
+  callee: ro_query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/tests/test_querygen_live.py
+  function: _falkordb_reachable
+  callee: query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/tests/test_repository.py
+  function: _probe
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/server/tests/test_repository.py
+  function: _raw
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/server/tests/test_repository.py
+  function: test_read_snapshot_structure_none_when_graph_key_fully_deleted
+  callee: query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: falkor-chat/server/tests/test_storefront.py
+  function: _probe
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: falkor-chat/server/tests/test_workflow_live.py
+  function: _falkordb_reachable
+  callee: query
+  sites: 1
+  why: 'names no label, type or table: `RETURN 1`'
+- file: llm-gateway/src/llmgateway/ledger.py
+  function: Ledger.__init__
+  callee: execute
+  sites: 1
+  why: 'names no label, type or table: SQLite `PRAGMA`/transaction control'
+- file: llm-gateway/src/llmgateway/ledger.py
+  function: Ledger._finish
+  callee: execute
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the site that passes it carries the fact'
+- file: llm-gateway/src/llmgateway/ledger.py
+  function: Ledger.release
+  callee: execute
+  sites: 3
+  why: 'names no label, type or table: SQLite `PRAGMA`/transaction control'
+- file: llm-gateway/src/llmgateway/ledger.py
+  function: Ledger.reserve
+  callee: execute
+  sites: 3
+  why: 'names no label, type or table: SQLite `PRAGMA`/transaction control'
+- file: llm-gateway/src/llmgateway/records.py
+  function: RecordStore._init
+  callee: execute
+  sites: 2
+  why: 'names no label, type or table: SQLite `PRAGMA`/transaction control'
+- file: llm-gateway/src/llmgateway/records.py
+  function: RecordStore.columns
+  callee: execute
+  sites: 1
+  why: 'names no label, type or table: SQLite `PRAGMA`/transaction control'
+- file: llm-gateway/tests/test_records.py
+  function: test_concurrent_processes_lose_nothing
+  callee: execute
+  sites: 1
+  why: 'names no label, type or table: SQLite `PRAGMA`/transaction control'
+- file: llm-gateway/tests/test_records.py
+  function: test_reopen_keeps_rows_and_rejects_a_newer_schema
+  callee: execute
+  sites: 1
+  why: 'names no label, type or table: SQLite `PRAGMA`/transaction control'
+# An alias of a query method (`real_query = g.query`) is no call of the method, so the sweep cannot see it: the guard in
+# tests/test_query_sweep.py holds the census to these lines (the `text` is the stripped line), each with its reason.
+aliases:
+- file: coordination-graph/tests/test_store.py
+  text: real_query = g.query
+  why: 'a test spy forwards its parameter to the fake graph; the real query sites are in coordination-graph/coordgraph/store.py'
+- file: coordination-graph/tests/test_store.py
+  text: orig = db.execute_command
+  why: 'a test spy forwards its arguments to the recording fake; the real call is coordination-graph/coordgraph/store.py bootstrap'

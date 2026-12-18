@@ -194,9 +194,20 @@ def test_execute_command_with_an_unreadable_text_is_unresolved(verb, edges, text
     assert command(verb, "g", text) == [(e, None, "possible") for e in edges]
 
 
-@pytest.mark.parametrize("verb", ["GRAPH.CONFIG", "GRAPH.CONSTRAINT", "CLIENT", {"unknown": "point-derived"}])
+@pytest.mark.parametrize("verb", ["GRAPH.CONFIG", "GRAPH.CONSTRAINT", "CLIENT"])
 def test_execute_command_with_no_query_verb_gives_nothing(verb):
     assert command(verb, "g", "CREATE (:Crank)") == []
+
+
+@pytest.mark.parametrize("verb", [{"unknown": "point-derived"}, None], ids=["unknown", "absent"])
+def test_execute_command_with_an_unreadable_verb_is_unresolved(verb):
+    """`execute_command(verb, k, q)` and `execute_command(*parts)` are query sites whose command cannot be told."""
+    assert command(verb, "g", "CREATE (:Crank)") == [("READS", None, "possible"), ("WRITES", None, "possible")]
+
+
+def test_only_the_python_declaration_keeps_an_unreadable_verb():
+    """A shell command with a variable word (`echo $x`) is no query site, so the shell pack does not ask for it."""
+    assert all("unreadable" not in d["argAfter"] for d in SHELL["embedded"])
 
 
 # -- the format -------------------------------------------------------------------------------------------------------------------

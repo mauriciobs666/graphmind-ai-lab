@@ -25,6 +25,7 @@ _EDGES = {"provides": "PROVIDES", "consumes": "CONSUMES", "reads": "READS", "wri
 _ACCESS = ("READS", "WRITES", "DEFINES")       # the data edges: an unreadable argument of one is a keyless fact, never a drop
 _ENV = "env-name"                              # the `embedded` language whose text is an environment variable's name, not a query
 _ENV_KIND, _ENV_UNRESOLVED = "env_var", "env:unresolved"
+_UNREAD_PATH = "unread"                       # an argument path with no value record: the text is unreadable (`unreadable` in `argAfter`)
 ENV_NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _STRENGTH = {"confirmed": 0, "possible": 1}
 _TEST_RANK = {"unit": 0, "integration": 1, "e2e": 2}     # a symbol several rules call a test is the strongest of their kinds (e2e over integration over unit)
@@ -146,13 +147,18 @@ class _Run:
         if after is None:
             yield decl["arg"], bool(decl.get("readOnly"))
             return
-        i = 0
+        i, hit, first = 0, False, None
         while (values := self.corpus.value_sets.get((cid, f"a{i}"))) is not None:
+            first = values if i == 0 else first
             if any("const" in v and text_hit(after["value"], str(v["const"])) for v in values):
                 read_only = "readOnly" in after and all(
                     "const" in v and text_hit(after["readOnly"], str(v["const"])) for v in values)
                 yield f"a{i + after['offset']}", read_only
+                hit = True
             i += 1
+        # the command word (the first argument) is no constant: absent (a starred call) or a name with no readable value
+        if not hit and after.get("unreadable") and (first is None or any("const" not in v for v in first)):
+            yield _UNREAD_PATH, False
 
     def _query_site(self, pack: dict, language: str, read_only: bool, cid: str, path: str) -> None:
         if language == _ENV:

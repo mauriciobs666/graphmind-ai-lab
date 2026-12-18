@@ -176,3 +176,19 @@ they are regenerated and re-stamped (all runs bounded: `JAVA_OPTS=-Xmx1500m`, `t
   ids and per-unit counts are the same, append a `restamps` entry (`tests/test_self_audit_draw.py`), else redraw.
 - `tests/golden/query_text/facts.python.jsonl` + `extract.sc.sha256`: `record()` in `tests/test_query_text.py`; `CCG_QTEXT_LIVE=1`
   compares.
+
+## Query sites that stay without a fact (P3 M4)
+
+`tests/test_query_sweep.py` lists every call of `query`, `ro_query`, `execute_command`, `execute`, `executemany` or `executescript` (Markdown
+mentions excluded) that no pack gave a fact, and holds the list to `tests/data/query_site_exceptions.yaml` (a reason and a count each). A
+starred or variable verb of `execute_command` is read as `data:unresolved` (`argAfter.unreadable`). These shapes are **accepted limits**, none
+of them given a fact; the census holds none of the first four (a guard in the same test file, `LIMIT_PATTERNS`), and two accepted test-spy aliases are listed:
+
+- an alias of a query method (`run = g.query; run("...")`): Joern names the call `run`, not `query`; `getattr(g, "query")(...)`: the call is the
+  builtin's; `g.call_procedure(...)`: the procedure name is no query text. Fixing them needs the receiver's type, which Joern does not give here.
+- shell `bash -c "redis-cli GRAPH.QUERY ..."`, `ssh h "redis-cli ..."`, `python3 -c "g.query(...)"`: the text is inside a string, never a command of
+  its own. A script holding one is still caught by `tests/test_expected_scripts.py` unless it has another site.
+- env, name presence: `"X" in os.environ` and `name in os.environ` (two `git grep` hits outside tests today: `falkorchat/config.py`, `modelconfig.py`) are no call to Joern; giving them a fact
+  means a new `extract.sc` fact, so a restamp of the five recorded fact sets and of the P1 draw. Not done: the name is nearly always read next.
+- env, the whole mapping: `dict(os.environ)`, `env=os.environ`, `m = os.environ` as a parameter default then `m.get("E")`: the mapping is handed on,
+  no single name is read, and a read through the parameter is not followed. Neither gets `env:unresolved`.

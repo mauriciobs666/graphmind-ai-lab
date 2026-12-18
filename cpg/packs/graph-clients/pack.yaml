@@ -13,11 +13,13 @@ embedded:
   - {call: {callee: ro_query}, arg: a0, language: cypher, readOnly: true, scope: {path: {glob: "**.py"}}}
   - {call: {callee: ro_query}, arg: kw.q, language: cypher, readOnly: true, scope: {path: {glob: "**.py"}}}
   - {call: {callee: ro_query}, arg: kw.query, language: cypher, readOnly: true, scope: {path: {glob: "**.py"}}}
-  # `execute_command("GRAPH.…", graph, text)`: the verb is an argument, so the text is two after it.
+  # `execute_command("GRAPH.…", graph, text)`: the verb is an argument, so the text is two after it. A verb that is no constant
+  # (starred, a variable) leaves the site on `data:unresolved`; a constant that is another command (`SET`, `GRAPH.CONFIG`) is no query.
   - call: {callee: execute_command}
     argAfter:
       value: {regex: "GRAPH\\.(QUERY|RO_QUERY|PROFILE)", ignoreCase: true}
       offset: 2
       readOnly: {regex: "GRAPH\\.RO_QUERY", ignoreCase: true}
+      unreadable: true                  # `execute_command(*parts)`, `execute_command(verb, key, text)`: `data:unresolved`, never a drop
     language: cypher
     scope: {path: {glob: "**.py"}}
