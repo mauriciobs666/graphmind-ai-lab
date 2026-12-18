@@ -97,4 +97,39 @@ Target `REVIEW.md`, heading "Always check" (source: B-1, M-4):
 ## Open questions
 
 1. B-1 (a) or (b)? (a) adds a unit before B6's gate; (b) narrows what B6 gates. Needs `teco`/stakeholder.
-2. M-4: may the staleness check read the live graph (engine credential), or must it stay credential-free (the B5 code half chose the latter)? If credential-free is required, a marker file written by the swap is the alternative.
+2. M-4: may the staleness check read the live graph (engine credential), or must it stay credential-free (the B5 code half chose the latter)? If credential-free is required, a marker file written by the swap is the alternative. (Pass 2: B8 chose the engine read; accepted, see M-4.)
+
+## Pass 2
+
+Fixes `d8502e87` (B7), `7c9541dc` (B8), `439f5f11` (B9), read against the tree. Run: 283 passed on the 13 B test files (change, anchors, sides, clients_change(+preview), report surfaces, merge, preview_access, preview_lifecycle, refresh_lock, refresh_triggers, overlay_preview, loader_overlay_unit); `infra/tests/test-ccg-refresh.sh` 42 passed. Mutants I ran by monkeypatching, each turning a named test red: `_single_flight` as a no-op (`test_a_refresh_while_another_holds_the_lock_is_typed_and_does_nothing`); `Previews` cap + 1 (`test_the_cap_is_applied_before_the_new_preview_loads_anything`); `_retire` without the `-base` key (`test_a_failure_after_the_head_load_retires_both_keys_area_and_record`); `_reconcile` as a no-op (`test_a_lost_record_with_an_area_and_keys_is_reconciled_at_the_next_create`). No live store used.
+
+**Verdict: needs changes** (0 blockers, 2 majors, 2 minors, all produced by the fixes).
+
+Dispositions:
+- B-1: fixed for ranges (head and base graphs each matched; planted change answered with the live snapshot at a third commit; live key never opened, `test_a_planted_change_is_answered_from_both_sides...`). Open for patches and for recipe replay: N-1, N-2.
+- M-1: fixed (CLI and MCP print `{"answer","change"}`; `NoChangedSymbols.detail.change`). Output shape for a change request differs from an answer: accepted, pinned by `test_change_report_surfaces.py`; D2 changes it again (1.4), one line in the README.
+- M-2: fixed (`-U0` insert matches only an empty file; rename-only entry deletes the old path's symbols, lists the new path). Pure rename verified by old-path existence only: acceptable, since a moved file changes every symbol of it whatever its content.
+- M-3: fixed (recorded `building` before the first write, cap before load, orphan areas and scratch reconciled, `current` reuse, `abandon`); one new defect, N-3.
+- M-4: fixed and accepted (graph read through the engine role, a wiped or unreadable graph is stale, an unbuilt unit alone does not trip the threshold; tests plant each). A new code unit alone stays unbuilt until some built unit lags by the threshold: acceptable, state it in the README.
+- M-5: fixed (`flock` inside `refresh`, close-on-exec, per system; `RefreshRunning` to the typed `refresh-running`, CLI exit 75, scripts map it). Checked against B9: the client branch for `RefreshRunning` precedes the `RefreshFailed` mapping and the lock-held test passes. Minor: the script greps stderr for `refresh-running` on any non-zero exit.
+- M-6: fixed (status in the key; tests in both orders).
+- M-7: fixed, minimum over repositories accepted (the cap bounds memory; the strictest wins).
+- Known limits judged: (i) cap 2 now bounds four graphs: acceptable only if recorded; owner = plan §6.1 risk row and the B6 QA gate, which records `used_memory` with two previews on a real-size system next to the build seconds. (ii) A lost `state.json` with no area left: the keys wait for the 24 h `EXPIRE`: acceptable, README line. (iii) A patch preview's head side is not matchable: not acceptable as it stands, N-1.
+
+New findings:
+
+**N-1. A patch is answered against a preview of a different change on the same base.** (executed)
+`_change_input` returns `head_matches = lambda root, built, fs: True` for a patch, so only the base graph is checked. With the planted world of `tests/test_clients_change_preview.py` (preview for `c1..c2`, which removes `D`), a patch cut from `c1..c3` (a different edit of the same file) asked with `overlay=<that preview>` was answered (`anchors: [m.A/head]`, `preview` named), while the range `c1..c3` on the same overlay raised `BaseNotBuiltError`. The head symbols and lines come from a graph that does not contain the patch; nothing says so.
+Done when: the preview's stamp carries what identifies its head (the head tree id, or the sha256 of the patch it was built from) and a patch ask compares it (computing the tree from the patch needs the scratch path, so the digest is simpler), refusing `base-not-built` on mismatch. Test: the case above red-to-green; mutant `head_matches = True` turns it red.
+
+**N-2. A merged preview answer cannot be replayed: its recipe names one of the two graphs.** (executed)
+`merge_answers(docs, sides=True)` keeps `docs[0]`'s recipe; on the planted change the answer lists `job.CD` (reached from the deleted `D`, only in the `-base` graph) and `recipe.overlay` is the head id alone. Replaying `CD`'s chain with `raw_query(overlay=<head id>)` cannot derive it, which is FR-19 and the B4 replay claim, broken for exactly the deleted-symbol case B-1 asked for.
+Done when: the recipe names every graph its queries ran on (an `overlays` list, or the base id beside the head's, in the answer schema, which then belongs with D2's 1.4 if 1.3 cannot take it), or each item states its graph; test: a planted change with one head-side and one base-side item, replayed with `replay_chains`, both derive, each only on its own graph.
+
+**N-3 (minor). `sweep_scratch` is blind to a live build.** (executed)
+`Previews.sweep_scratch` removes any `tmp*` directory older than 3600 s by mtime with a `building` entry of a live pid recorded and no check against it (probe: recorded alive build, directory aged 2 h: swept). A patch preview builds base then head (about 30 min each at full size), and the head side reads the scratch repository, so another client's `create` after the first hour deletes it under the build. It also uses `time.time()`, not the injected clock.
+Done when: the sweep skips scratch directories while any `building` entry with a live pid exists, or the build touches its scratch directory; test with a recorded alive build and an aged directory.
+
+**N-4 (minor).** `check_overlay` accepts `<id>-base`; `preview drop <id>-base` deletes the base key of `<id>` and leaves its head key and record (the next `create` rebuilds it, an ask in between gets `preview-expired`). Refuse an id ending in `-base` in `check_overlay` for `drop`. The base key's `EXPIRE` is set before the head load, so it expires minutes before the head key: a change ask fails in the last minutes of a preview; set both from the same instant.
+
+**Stopping condition.** No Pass 3 is needed if N-1 and N-2 have the tests above (red under their stated mutants) and N-3 its test, and the targeted files of this pass still pass; I will check only those and `git diff` of the files each touches. If that diff shows a change outside `change.py`/`common.py` (`_change_input`, `ask_change`), `answer.py` recipe/schema, `previews.py`, then a defect is new and a Pass 3 reads that file; otherwise stop. The fixes so far produced four defects across three commits, all in the seams between B7, B9 and the patch path; none in B8.
