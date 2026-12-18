@@ -307,6 +307,11 @@ class Env:
         self.w.fn("g")
         self.tmp = tmp_path
         self.dev_key = write_jsonl(tmp_path / "dev.jsonl", [self.w.rec("f")])
+        self.tree = tmp_path / "tree"
+        for rel in ("ccg/engine/bfs.py", "ccg/answer.py", "clients/common.py", "eval/tools/gate.py"):
+            (self.tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.tree / rel).write_text("x = 1\n")
+        self.git = ("head0", True)
         self.root = area(home)
         self.held = write_jsonl(self.root / "heldout" / "ac5-data.jsonl", [self.w.rec("g")])
         data = self.held.read_bytes()
@@ -316,7 +321,8 @@ class Env:
                                                         "bytes": len(data), "items": 1, "names": 1}]}))
 
     def main(self, *argv, ask=None):
-        return D.main([str(a) for a in argv], snapshot=self.w.snap, manifest=self.manifest, dev_key=self.dev_key,
+        return D.main([str(a) for a in argv], snapshot=self.w.snap, manifest=self.manifest, dev_key=self.dev_key, root=self.tree,
+                      git_state=lambda: self.git,
                       ask=ask or (lambda req: H.answer(req, [self.w.item("f"), self.w.item("g", "possible")])))
 
     def dev_report(self):
@@ -422,3 +428,192 @@ def test_a_run_file_of_another_key_or_snapshot_is_refused(env, capsys):
 
 def test_the_module_is_outside_the_p1_harness_pin():
     assert "cpg/eval/tools/data_score.py" not in G.HARNESS_FILES
+
+
+# ----------------------------------------------------------------------------- review A7: M1, M2, M3
+
+def test_the_dev_report_records_a_fingerprint_of_the_ask_path(env):
+    fp = json.loads(env.dev_report().read_text())["fingerprint"]
+    assert fp == D.fingerprint(env.tree, lambda: env.git) and fp["files"] == 4 and fp["head"] == "head0" and fp["cleanTree"] is True
+
+
+@pytest.mark.parametrize("change", ["engine-byte", "new-file", "head", "dirty"])
+def test_the_gate_run_refuses_a_changed_ask_path_between_the_dev_report_and_the_run(env, capsys, change):
+    dev = env.dev_report()
+    if change == "engine-byte":
+        (env.tree / "ccg/engine/bfs.py").write_text("x = 2\n")
+    elif change == "new-file":
+        (env.tree / "ccg/engine/new.py").write_text("")
+    elif change == "head":
+        env.git = ("head1", True)
+    else:
+        env.git = ("head0", False)
+    refused(env, capsys, "ask", "--key", env.held, "--out", env.root / "run.json", "--gate-run", "--dev-result", dev, why="differs from the dev report's")
+    assert not (env.root / "run.json").exists()
+
+
+def test_the_fingerprint_ignores_bytecode(env):
+    before = D.fingerprint(env.tree, lambda: env.git)
+    (env.tree / "ccg/engine/__pycache__").mkdir()
+    (env.tree / "ccg/engine/__pycache__/bfs.cpython-312.pyc").write_bytes(b"\0")
+    assert D.fingerprint(env.tree, lambda: env.git) == before
+
+
+def gate_world(env):
+    dev = env.dev_report()
+    gate = ("--gate-run", "--dev-result", dev)
+    run, rep = env.root / "work" / "run.json", env.tmp / "gate.json"
+    ask = lambda req: H.answer(req, [env.w.item("f"), env.w.item("g", "possible")])        # noqa: E731 - the held-out key is g: a possible hit
+    assert env.main("ask", "--key", env.held, "--out", run, *gate, ask=ask) == 0
+    return gate, run, rep
+
+
+def test_a_disputed_miss_leaves_the_verdict_and_raises_the_second_figure(env, capsys):
+    env.w.fn("h")
+    extra = write_jsonl(env.root / "heldout" / "ac5-data.jsonl", [env.w.rec("g"), env.w.rec("h")])
+    data = extra.read_bytes()
+    env.manifest.write_text(json.dumps({**json.loads(env.manifest.read_text()), "files": [
+        {"name": "ac5-data.jsonl", "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "items": 2, "names": 1}]}))
+    gate, run, rep = gate_world(env)
+    hid = D.load_key(env.held)[1]["itemId"]
+    disputed = env.root / "work" / "disputed.txt"
+    disputed.write_text(hid + "\n")
+    per = env.root / "work" / "per-item.jsonl"
+    capsys.readouterr()
+    assert env.main("score", "--key", env.held, "--run", run, "--out", rep, "--disputed", disputed, "--per-item", per, *gate) == 1
+    doc = json.loads(rep.read_text())
+    assert doc["recall"]["asRun"]["k"] == 1 and doc["recall"]["asRun"]["n"] == 2 and doc["recall"]["disputed"] == 1
+    assert (doc["recall"]["withoutDisputed"]["k"], doc["recall"]["withoutDisputed"]["n"]) == (1, 1)
+    assert doc["recall"]["withoutDisputed"]["s"] > doc["recall"]["asRun"]["s"] and doc["verdict"] == "NO-GO"
+    out = capsys.readouterr()
+    assert hid not in rep.read_text() + out.out + out.err
+    assert hid in per.read_text()
+    refused(env, capsys, "score", "--key", env.held, "--run", run, "--out", rep, "--disputed", env.tmp / "d.txt", *gate, why="under the custodian area")
+
+
+def test_a_disputed_id_that_is_not_an_item_is_bad_input_without_the_id(env, capsys):
+    gate, run, rep = gate_world(env)
+    disputed = env.root / "work" / "disputed.txt"
+    disputed.write_text("deadbeef\n")
+    assert env.main("score", "--key", env.held, "--run", run, "--out", rep, "--disputed", disputed, *gate) == 4
+    assert "deadbeef" not in capsys.readouterr().err
+
+
+def blocked(tmp_path, w, run):
+    k = key(tmp_path, w.rec("f"))
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))
+    return r["verdict"], r["reasons"]
+
+
+def test_a_harness_error_blocks_a_go(tmp_path):
+    w = W()
+    w.fn("f")
+    bad = w.item("f")
+    bad["chain"][1]["edgeType"] = "NOT_AN_EDGE"
+    verdict, why = blocked(tmp_path, w, run_of([bad]))
+    assert verdict == "NO-GO" and "blocked: harnessErrors" in why
+
+
+def test_a_void_item_blocks_a_go(tmp_path):
+    w = W()
+    w.fn("f")
+    run = run_of([w.item("f")])
+    run["answers"][A]["answer"]["stamp"]["verdictLogHash"] = "0" * 32
+    verdict, why = blocked(tmp_path, w, run)
+    assert verdict == "NO-GO" and "blocked: voidItems" in why
+
+
+def test_an_engine_defect_blocks_a_go_that_is_otherwise_a_hit(tmp_path):
+    w = W()
+    w.fn("f")
+    it = w.item("f")
+    it["subject"]["qname"] = "svc/other.py::other"                                       # the span is intact: still a hit on the snapshot's values
+    k = key(tmp_path, w.rec("f"))
+    run = run_of([it])
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))
+    assert (r["hits"], r["verdict"], r["reasons"]) == (1, "NO-GO", ["blocked: defects"]) and r["blocking"]["defects"] == {"subject-qname": 1}
+
+
+def test_group_members_are_counted_per_answer_and_per_class(tmp_path):
+    w = W()
+    for f in ("k", "r", "x", "y"):
+        w.fn(f)
+    members = [w.item(f, "possible") for f in ("r", "x", "y")]
+    k = key(tmp_path, w.rec("k"))
+    run = run_of([w.item("k")], [group(members)])
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0], real=("r",)))
+    assert r["groupMembers"] == {"censusCap": 28, "censusMax": 3, "byCodePerAnswer": {A: {"census": 3}}, "total": 3, "byKind": {D.GROUP_KIND: 3}, "perAnswer": {A: 3}, "byLabel": {"real": 1, "wrong": 2}}
+    assert D.score(k, run, w.snap, gate_run=True)["groupMembers"]["perAnswer"] == [3]
+
+
+def test_the_gate_run_needs_a_clean_tree_even_when_the_dev_report_was_made_on_the_same_dirty_one(env, capsys):
+    env.git = ("head0", False)
+    dev = env.dev_report()
+    refused(env, capsys, "ask", "--key", env.held, "--out", env.root / "run.json", "--gate-run", "--dev-result", dev, why="clean tree")
+
+
+# ----------------------------------------------------------------------------- the noise gate is census code only (stakeholder decision)
+
+def census_noise_world(tmp_path, census_wrong, test_wrong=0, docs_wrong=0, group_wrong=100):
+    w = W()
+    w.fn("k")
+    names = {}
+    for kind, n, p in (("c", census_wrong, None), ("t", test_wrong, "svc/tests/test_{}.py"), ("d", docs_wrong, "x/docs/{}.py"), ("g", group_wrong, "svc/tests/test_{}.py")):
+        for i in range(n):
+            f = f"{kind}{i}"
+            w.fn(f, path=p.format(f) if p else None, point=UNRESOLVED if kind == "g" else A)
+            names[f] = kind
+    direct = [w.item(f, "possible") for f, kd in names.items() if kd in "ctd"]
+    members = [w.item(f, "possible") for f, kd in names.items() if kd == "g"]
+    k = key(tmp_path, w.rec("k"))
+    run = run_of([w.item("k")] + direct, [group(members)] if members else [])
+    return D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))
+
+
+def test_wrong_possible_in_tests_docs_and_a_big_group_do_not_fail_the_gate_but_are_reported(tmp_path):
+    r = census_noise_world(tmp_path, census_wrong=4, test_wrong=20, docs_wrong=20)
+    assert r["verdict"] == "GO" and r["reasons"] == []
+    codes = r["noise"]["byCode"]
+    assert (codes["census"]["wrongPossible"], codes["test"]["wrongPossible"], codes["docs"]["wrongPossible"]) == (4, 120, 20)
+    assert r["noise"]["pooled"]["wrongPossible"] == 144 and r["noise"]["byDistance"]["1"]["wrongPossible"] == 144
+    assert r["noise"]["gated"] == {"wrongPossible": 4, "realListed": 1, "perReal": 4.0}
+    assert r["groupMembers"]["total"] == 100 and r["groupMembers"]["byKind"] == {D.GROUP_KIND: 100}
+
+
+def test_a_census_code_excess_above_four_per_real_fails_the_gate_even_with_nothing_elsewhere(tmp_path):
+    r = census_noise_world(tmp_path, census_wrong=5, group_wrong=0)
+    assert r["verdict"] == "NO-GO" and r["reasons"] == ["wrong-possible 5 is over 4 per 1 real (census code)"]
+
+
+def group_world(tmp_path, census_members, real=()):
+    w = W()
+    w.fn("k")
+    names = [f"m{i}" for i in range(census_members)]
+    for f in names:
+        w.fn(f, point=UNRESOLVED)
+    k = key(tmp_path, w.rec("k"))
+    run = run_of([w.item("k")], [group([w.item(f, "possible") for f in names])])
+    return D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0], real))
+
+
+@pytest.mark.parametrize("members,expected", [(28, "GO"), (29, "NO-GO")])
+def test_the_group_census_cap_edge_is_28_per_answer(tmp_path, members, expected):
+    r = group_world(tmp_path, members)
+    assert r["verdict"] == expected and r["groupMembers"]["censusCap"] == 28 and r["groupMembers"]["censusMax"] == members
+    assert (r["reasons"] == []) if expected == "GO" else ("29 census-code group members in one answer is over 28" in r["reasons"])
+
+
+def test_a_group_reached_census_item_is_left_out_of_both_gated_counts_and_reported(tmp_path):
+    r = group_world(tmp_path, 3, real=("m0",))
+    assert r["noise"]["gated"] == {"wrongPossible": 0, "realListed": 1, "perReal": 0.0}          # the key item only: the real group member is not in the denominator
+    assert r["noise"]["reported"]["group"]["all"] == {"wrongPossible": 2, "realListed": 1, "perReal": 2.0}
+    assert r["noise"]["reported"]["group"]["byDistance"]["1"]["wrongPossible"] == 2
+
+
+def test_the_reported_sets_carry_a_distance_band_breakdown(tmp_path):
+    w = W()
+    for f, p in (("k", None), ("t", "svc/tests/test_t.py"), ("d", "x/docs/d.py"), ("c", "cpg/c.py")):
+        w.fn(f, path=p)
+    r = run_scored(tmp_path, w, ["k"], [w.item("k")] + [w.item(f, "possible", distance=2) for f in "tdc"])
+    rep = r["noise"]["reported"]
+    assert [rep[k]["byDistance"]["2"]["wrongPossible"] for k in ("test", "docs", "other")] == [1, 1, 1] and rep["group"]["all"]["wrongPossible"] == 0

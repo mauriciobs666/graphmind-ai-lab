@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -58,6 +59,7 @@ GROUP_KIND = "runtime-built-access"
 DATA_EDGES = ("READS", "WRITES")
 DEV_KEY = _CPG / "eval" / "dev" / "ac5-data.jsonl"
 MANIFEST = _CPG / "eval" / "heldout-manifest-p3.json"
+GROUP_CENSUS_CAP = 28                       # census-code members of the unresolved group listed in any one answer: the census-code unresolved functions at the key commit
 MAX_NOISE_PER_REAL = 4                      # pooled wrong-possible per real listed
 MIN_PRECISION_PCT = 95                      # confirmed precision
 OMISSION_PCT = 5                            # dev omissions above this: the key writer re-checks
@@ -180,9 +182,36 @@ def guard(key: Path, others: Sequence[Path | None], *, gate_run: bool, dev_resul
     return dev
 
 
-def require_dev_result(dev: Mapping | None, snapshot_id: str, dev_key: Path) -> None:
+#: what the question and the answer pass through, beyond what ``snapshotId`` hashes (``ccg/assemble/snapshot.py``): a change here is a change of the build
+FINGERPRINT_PATHS = ("ccg/engine", "ccg/answer.py", "ccg/front", "clients", "eval/tools/data_score.py", "eval/tools/gate.py", "eval/tools/gate_run.py",
+                     "eval/tools/match_keys.py")
+
+
+def _git_state(root: Path) -> tuple[str, bool]:
+    """``(HEAD, whether cpg/ has no uncommitted change)``, read-only git."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout
+    return git("rev-parse", "HEAD").strip(), not git("status", "--porcelain", "--", ".").strip()
+
+
+def fingerprint(root: Path | None = None, git_state: Callable[[], tuple[str, bool]] | None = None) -> dict:
+    """sha256 over the ask path's files (names and bytes, ``__pycache__`` aside), HEAD and a clean-tree flag for ``cpg/``."""
+    root = Path(root or _CPG)
+    h = hashlib.sha256()
+    files = sorted({f for rel in FINGERPRINT_PATHS for f in ([root / rel] if (root / rel).is_file() else (root / rel).rglob("*"))
+                    if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"})
+    for f in files:
+        h.update(f"{f.relative_to(root).as_posix()}\0{hashlib.sha256(f.read_bytes()).hexdigest()}\n".encode())
+    head, clean = (git_state or (lambda: _git_state(root)))()
+    return {"sha256": h.hexdigest(), "files": len(files), "head": head, "cleanTree": clean}
+
+
+def require_dev_result(dev: Mapping | None, snapshot_id: str, dev_key: Path, now: Mapping | None = None) -> None:
     if dev is None:
         return
+    if now is not None and (not now["cleanTree"] or dev.get("fingerprint") != now):
+        raise G.Refusal("the ask path, HEAD or tree state differs from the dev report's: the held-out run is made on the build that passed, "
+                        "from a clean tree")
     if dev.get("keySha256") != sha_file(dev_key):
         raise G.Refusal("the dev report is not of the committed dev items")
     if dev.get("snapshotId") != snapshot_id:
@@ -304,7 +333,9 @@ def listed_items(records: Sequence[Mapping], run: Mapping, snap) -> tuple[list[d
     for name in sorted(by_name):
         if answer_state(run, name)[0] != "ok":
             continue
-        for x in G.candidates(run["answers"][name]["answer"]):
+        ans = run["answers"][name]["answer"]
+        cands = [(x, None) for x in ans.get("items") or []] + [(m, g.get("kind")) for g in ans.get("groups") or [] for m in g.get("members") or []]
+        for x, gkind in cands:
             status = x.get("status")
             if status not in G.STATUSES:
                 other += 1
@@ -319,7 +350,7 @@ def listed_items(records: Sequence[Mapping], run: Mapping, snap) -> tuple[list[d
             real = snap.symbol(subj.get("symbolId")) if subj.get("type") == "symbol" else None
             in_key = any([G._h1(x, r, snap, acc) for r in by_name[name]])       # noqa: SLF001 - H1 on the snapshot's values
             rows[(name, sid)] = {"name": name, "subjectId": sid, "status": status, "distance": x.get("distance"),
-                                 "subject": real if real is not None else subj, "chain": x.get("chain") or [], "inKey": in_key,
+                                 "subject": real if real is not None else subj, "chain": x.get("chain") or [], "inKey": in_key, "group": gkind,
                                  "labelId": hashlib.sha256(f"{name}|{sid}".encode()).hexdigest()[:16]}
     return list(rows.values()), acc, other
 
@@ -375,38 +406,79 @@ def _noise(rows: Sequence[Mapping]) -> dict:
     return {"wrongPossible": wrong, "realListed": real, "perReal": round(wrong / real, 3) if real else None}
 
 
+def _by_band(rows: Sequence[Mapping]) -> dict:
+    bands = defaultdict(list)
+    for r in rows:
+        bands[_band(r["distance"])].append(r)
+    return {"all": _noise(rows), "byDistance": {k: _noise(v) for k, v in sorted(bands.items())}}
+
+
 def figures(rows: Sequence[Mapping]) -> dict:
-    """Confirmed precision and pooled wrong-possible per real listed over ``rows`` (each carries ``real``), with the §4 breakdowns."""
+    """Confirmed precision and the noise figures over ``rows`` (each carries ``real``, ``group``). Gated: wrong-possible per real over census code reached
+    outside a group. Reported only: tests, ``docs/``, ``cpg/``/``deprecated/`` and the group, each by distance band, and pooled."""
     confirmed = [r for r in rows if r["status"] == "confirmed"]
     bands, codes = defaultdict(list), defaultdict(list)
     for r in rows:
         bands[_band(r["distance"])].append(r)
         codes[code_set(r["subject"].get("path"))].append(r)
+    reported = {k: _by_band(codes.get(k, [])) for k in ("test", "docs", "other")}
+    reported["group"] = _by_band([r for r in rows if r["group"]])
     return {"confirmedPrecision": wilson(sum(1 for r in confirmed if r["real"]), len(confirmed)),
-            "noise": {"pooled": _noise(rows),
+            "noise": {"gated": _noise([r for r in rows if not r["group"] and code_set(r["subject"].get("path")) == "census"]),
+                      "pooled": _noise(rows),
                       "byDistance": {k: _noise(v) for k, v in sorted(bands.items())},
-                      "byCode": {k: _noise(v) for k, v in sorted(codes.items())}}}
+                      "byCode": {k: _noise(v) for k, v in sorted(codes.items())},
+                      "reported": reported}}
 
 
-def verdict(items: Mapping, fig: Mapping | None, blocking: Mapping) -> tuple[str, list[str]]:
-    """GO: zero misses, confirmed precision >= 0.95, pooled wrong-possible <= 4 per real, nothing blocked. Exact integer comparisons."""
+def group_census_max(rows: Sequence[Mapping]) -> int:
+    """Most census-code group members listed by any one answer."""
+    per = Counter(r["name"] for r in rows if r["group"] and code_set(r["subject"].get("path")) == "census")
+    return max(per.values(), default=0)
+
+
+def verdict(items: Mapping, fig: Mapping | None, blocking: Mapping, group_census: int = 0) -> tuple[str, list[str]]:
+    """GO: zero misses, confirmed precision >= 0.95, wrong-possible <= 4 per real over census code outside the group, at most GROUP_CENSUS_CAP census-code group members per answer (the rest is reported, not gated), nothing blocked. Exact integer comparisons."""
     why = []
     misses = sum(1 for o in items.values() if o["outcome"] != "hit")
     if misses:
         why.append(f"{misses} items not hit")
     why += [f"blocked: {k}" for k, v in sorted(blocking.items()) if v]
+    if group_census > GROUP_CENSUS_CAP:
+        why.append(f"{group_census} census-code group members in one answer is over {GROUP_CENSUS_CAP}")
     if fig is None:
         why.append("no labels: precision and noise are not measured")
     else:
-        p, n = fig["confirmedPrecision"], fig["noise"]["pooled"]
+        p, n = fig["confirmedPrecision"], fig["noise"]["gated"]
         if not p["n"] or p["k"] * 100 < MIN_PRECISION_PCT * p["n"]:
             why.append(f"confirmed precision {p['k']}/{p['n']} is under 0.95")
         if n["wrongPossible"] > MAX_NOISE_PER_REAL * n["realListed"]:
-            why.append(f"wrong-possible {n['wrongPossible']} is over 4 per {n['realListed']} real")
+            why.append(f"wrong-possible {n['wrongPossible']} is over 4 per {n['realListed']} real (census code)")
     return ("NO-GO" if why else "GO"), why
 
 
-def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | None = None, *, gate_run: bool = False) -> dict:
+def group_members(run: Mapping, rows: Sequence[Mapping], gate_run: bool) -> dict:
+    """Members of folded groups: per answer (names only in a dev report), per group kind and, once labelled, real or wrong."""
+    per, kinds = {}, Counter()
+    for name, e in run["answers"].items():
+        if answer_state(run, name)[0] == "ok":
+            gs = e["answer"].get("groups") or []
+            per[name] = sum(len(g.get("members") or []) for g in gs)
+            kinds.update({g.get("kind"): len(g.get("members") or []) for g in gs})
+    grouped = [r for r in rows if r["group"] and "real" in r]
+    by_code: dict[str, Counter] = defaultdict(Counter)
+    for r in rows:
+        if r["group"]:
+            by_code[r["name"]][code_set(r["subject"].get("path"))] += 1
+    codes = {n: dict(sorted(c.items())) for n, c in sorted(by_code.items())}
+    return {"censusCap": GROUP_CENSUS_CAP, "censusMax": group_census_max(rows), "byCodePerAnswer": list(codes.values()) if gate_run else codes,
+            "total": sum(per.values()), "byKind": dict(sorted(kinds.items())),
+            "perAnswer": sorted(per.values()) if gate_run else dict(sorted(per.items())),
+            "byLabel": {"real": sum(1 for r in grouped if r["real"]), "wrong": sum(1 for r in grouped if not r["real"])} if any("real" in r for r in rows) else None}
+
+
+def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | None = None, *, gate_run: bool = False,
+          disputed: Sequence[str] = (), fp: Mapping | None = None) -> dict:
     items, acc = score_items(records, run, snap)
     rows, list_acc, other = listed_items(records, run, snap)
     defects = Counter(acc.defects)
@@ -422,6 +494,13 @@ def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | No
         n = sum(1 for r in rows if not r["inKey"] and r["real"] and _band(r["distance"]) == "1" and code_set(r["subject"].get("path")) == "census")
         omissions = {"count": n, "keyItems": len(records), "writerRecheckDue": n * 100 > OMISSION_PCT * len(records)}
     hits = [o for o in items.values() if o["outcome"] == "hit"]
+    unknown = sum(1 for d in set(disputed) if d not in items)
+    if unknown:
+        raise BadInput(f"disputed: {unknown} ids are not items of the key")
+    kept = [i for i in items if i not in set(disputed)]
+    recall = {"asRun": wilson(len(hits), len(records)),
+              "withoutDisputed": wilson(sum(1 for i in kept if items[i]["outcome"] == "hit"), len(kept)) if disputed else None,
+              "disputed": len(set(disputed))}
     by_kind: dict[str, Counter] = defaultdict(Counter)
     components = defaultdict(set)
     for r in records:
@@ -431,10 +510,10 @@ def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | No
         k = by_kind[r["name"].partition(":")[0]]
         k["items"] += 1
         k["hits"] += items[r["itemId"]]["outcome"] == "hit"
-    why_verdict, why = verdict(items, fig, blocking)
+    why_verdict, why = verdict(items, fig, blocking, group_census_max(rows))
     doc = {"schema": REPORT_SCHEMA, "mode": "gate" if gate_run else "dev", "snapshotId": run["snapshotId"],
            "names": len(components), "items": len(records), "hits": len(hits), "misses": len(records) - len(hits),
-           "recall": wilson(len(hits), len(records)),
+           "recall": recall,
            "hitsByAskedName": sum(1 for o in hits if o["by"] == "asked-name"),
            "hitsByUnresolvedGroupOnly": sum(1 for o in hits if o["by"] == "unresolved-group"),
            "missReasons": dict(sorted(Counter(o["reason"] for o in items.values() if o["outcome"] != "hit").items())),
@@ -445,7 +524,8 @@ def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | No
                       "possible": sum(1 for r in rows if r["status"] == "possible"), "inKey": sum(1 for r in rows if r["inKey"]),
                       "toLabel": sum(1 for r in rows if not r["inKey"]), "otherStatus": other, "realWithoutPathLine": refused_labels},
            "confirmedPrecision": fig and fig["confirmedPrecision"], "noise": fig and fig["noise"], "devOmissions": omissions,
-           "blocking": blocking, "verdict": why_verdict, "reasons": why}
+           "groupMembers": group_members(run, rows, gate_run), "fingerprint": fp, "blocking": blocking, "verdict": why_verdict, "reasons": why}
+    doc["_perItem"] = [{"itemId": r["itemId"], "name": r["name"], "qname": r["impacted"]["qname"], **items[r["itemId"]]} for r in records]
     if not gate_run:                                    # what builders may see: dev misses and dev-name false items
         doc["devMisses"] = sorted(({"name": r["name"], "qname": r["impacted"]["qname"], **items[r["itemId"]]}
                                    for r in records if items[r["itemId"]]["outcome"] != "hit"), key=lambda d: (d["name"], d["qname"]))
@@ -487,7 +567,8 @@ def _live(a) -> tuple[Any, Callable[[dict], Mapping] | None]:
     return snap, inner
 
 
-def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = None, manifest: Path | None = None, dev_key: Path | None = None) -> int:
+def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = None, manifest: Path | None = None, dev_key: Path | None = None,
+         root: Path | None = None, git_state: Callable[[], tuple[str, bool]] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for verb in ("ask", "export", "score"):
@@ -498,6 +579,8 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
             p.add_argument("--run", required=True)
         if verb == "score":
             p.add_argument("--labels")
+            p.add_argument("--disputed", help="itemIds (one per line), under the custodian area in the gate run: a recall figure without them is added")
+            p.add_argument("--per-item", help="every key item's outcome, with its id (under the custodian area in the gate run)")
         p.add_argument("--gate-run", action="store_true")
         p.add_argument("--dev-result")
         p.add_argument("--host", default="127.0.0.1")
@@ -508,17 +591,20 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
     key, out = Path(a.key), Path(a.out)
     run_path = Path(a.run) if a.cmd != "ask" else None
     labels = Path(a.labels) if a.cmd == "score" and a.labels else None
+    disputed_path = Path(a.disputed) if a.cmd == "score" and a.disputed else None
+    per_item = Path(a.per_item) if a.cmd == "score" and a.per_item else None
     try:
         report_out = out if a.cmd == "score" else None
         dev = guard(key, (run_path, labels, report_out), gate_run=a.gate_run, dev_result=Path(a.dev_result) if a.dev_result else None,
-                    manifest=manifest, item_outputs=() if a.cmd == "score" else (out,))
+                    manifest=manifest, item_outputs=tuple(p for p in (disputed_path, per_item) if p) if a.cmd == "score" else (out,))
         records, key_sha = load_key(key), sha_file(key)
         run = _load_run(run_path, key_sha) if run_path else None
         if snapshot is None or (a.cmd == "ask" and ask is None):
             live_snap, live_ask = _live(a)
             snapshot, ask = snapshot or live_snap, ask or live_ask
         live_id = snapshot.snapshot_id()
-        require_dev_result(dev, live_id, dev_key)
+        fp = fingerprint(root, git_state)
+        require_dev_result(dev, live_id, dev_key, fp if a.gate_run else None)
         if run is not None and run["snapshotId"] != live_id:
             raise G.Refusal("the store's snapshot is not the run's")
         if a.cmd == "ask":
@@ -535,7 +621,11 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
             _write(out, "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
             print(json.dumps({"toLabel": len(rows)}, sort_keys=True))
             return 0
-        doc = score(records, run, snapshot, labels, gate_run=a.gate_run)
+        disputed = [l.strip() for l in disputed_path.read_text(encoding="utf-8").splitlines() if l.strip()] if disputed_path else []
+        doc = score(records, run, snapshot, labels, gate_run=a.gate_run, disputed=disputed, fp=fp)
+        rows = doc.pop("_perItem")
+        if per_item:
+            _write(per_item, "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
         doc.update(keySha256=key_sha, runSha256=sha_file(run_path), labelsSha256=sha_file(labels) if labels else None)
         _write(out, json.dumps(doc, sort_keys=True, indent=1) + "\n")
         print(json.dumps({k: doc[k] for k in ("mode", "verdict", "reasons", "items", "hits", "misses", "listed")}, sort_keys=True))
