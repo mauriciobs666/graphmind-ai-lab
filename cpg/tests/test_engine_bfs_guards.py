@@ -26,7 +26,7 @@ PINNED_1_2 = "39e7ab0280ea38fcba30754caa2595b0"
 #: ``bfs.fingerprint(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=1))``: the V-both table with ``depthBound`` 2 and ``mentionBound`` 1 and ``mentionReasons`` (the mention bound, ``docs/plans/connected-code-graph-p1-noise-fix.md`` §4), pinned as a literal
 PINNED_1_3 = "67939d6475b8f414b0489e17a053e0a5"
 #: the data rows and the doubt rules (P3 A5, ``docs/plans/connected-code-graph-p3.md`` §3.1)
-PINNED_1_4 = "ac6c270c095dc745bc80c0b9c870d394"
+PINNED_1_4 = "6565aad1cef8a314a5407e604509fb5f"
 
 
 # --------------------------------------------------------------------------- the level guard (a cycle that escapes the visited set raises, never loops)

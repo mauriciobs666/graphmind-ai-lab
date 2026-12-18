@@ -1464,9 +1464,10 @@ def test_v15_recomputes_for_every_extension_that_determines_the_language(path, l
     rejects(b_mixed(), lambda d: anchor(d, "python" if lang != "python" else "go"), "V15")
 
 
-def test_the_engine_reason_code_exception_is_retired_and_the_disjointness_check_still_guards_a_future_code(tmp_path, monkeypatch):
-    """``function-level-continuation`` retired with the ``arg(i)``/``Ret`` rows (P1-22, carry-over C6): the engine mints no reason code of its own."""
-    assert answer.ENGINE_REASON_CODES == {}
+def test_the_engine_reason_code_exception_holds_flow_dependent_only_and_the_disjointness_check_still_guards_a_future_code(tmp_path, monkeypatch):
+    """``function-level-continuation`` retired with the ``arg(i)``/``Ret`` rows (P1-22, carry-over C6); A8 stage 2a mints ``flow-dependent`` (a ``possible`` code)."""
+    assert answer.ENGINE_REASON_CODES == {"flow-dependent": "possible"}
+    assert answer.registry_status("flow-dependent") == "possible"
     answer.check_engine_codes_disjoint()
     planted = tmp_path / "reasons.yaml"
     shutil.copy(answer.REGISTRY_PATH, planted)
@@ -1474,7 +1475,7 @@ def test_the_engine_reason_code_exception_is_retired_and_the_disjointness_check_
     with planted.open("a") as f:
         f.write('- {code: engine-only-code, status: possible, "on": [CALLS]}\n')
     answer.check_engine_codes_disjoint(planted)                                  # no engine code, so no clash
-    monkeypatch.setattr(answer, "ENGINE_REASON_CODES", {"engine-only-code": "possible"})
+    monkeypatch.setitem(answer.ENGINE_REASON_CODES, "engine-only-code", "possible")
     with pytest.raises(AnswerError, match="engine-only-code"):                  # the check itself still fires when an engine code is also a registry code
         answer.check_engine_codes_disjoint(planted)
 
@@ -2663,8 +2664,8 @@ def test_algorithm_version_pin_is_only_the_pattern():
     rejects(b_11(), lambda d: d["recipe"]["algorithm"].update(version="1.1.0"), "schema")
 
 
-def test_engine_reason_codes_are_empty_after_the_function_level_retirement():
-    assert answer.ENGINE_REASON_CODES == {}
+def test_engine_reason_codes_are_flow_dependent_alone_after_the_function_level_retirement():
+    assert answer.ENGINE_REASON_CODES == {"flow-dependent": "possible"}
 
 
 def _set_hop(d: dict, item: int, i: int, *, status: str | None = None, reason: str | None = None, **fields) -> None:

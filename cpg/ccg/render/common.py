@@ -31,6 +31,7 @@ REASON_GLOSS = {
     "name-match": "matched by name only, the callee is not resolved",
     "resolution-unverified": "another possible callee of a call that already resolves",
     "runtime-built": "the key is built at run time",
+    "flow-dependent": "one query reads this name and writes another, and no flow shows the one reaches the other",
     "target-not-mapped": "the target is in a unit that was never built",
     "example-config": "taken from an example configuration",
     "prompt-mention": "a mention in a prompt",

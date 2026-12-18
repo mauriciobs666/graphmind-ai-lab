@@ -36,10 +36,10 @@ REGISTRY_PATH = HERE / "registry" / "reasons.yaml"
 
 #: §4.2: the verdict-log hash while the offset is 0 (P4 owns the chaining rule for offset > 0).
 EMPTY_VERDICT_LOG_HASH = ids.tuple_id(["verdictLog"])
-#: §10.3: engine-minted reason codes that are not in the registry (a decided exception to spec3 §7.1); code -> status. Empty since P1-22: the one entry,
-#: ``function-level-continuation``, retired with the ``arg(i)``/``Ret`` rows (``-answer-spec2.md`` §1.2, carry-over C6). The mechanism stays so a later minor can
-#: mint one under §10.3's disjointness rule.
-ENGINE_REASON_CODES: dict[str, str] = {}
+#: §10.3: engine-minted reason codes that are not in the registry (a decided exception to spec3 §7.1); code -> status. ``function-level-continuation`` retired with the
+#: ``arg(i)``/``Ret`` rows (``-answer-spec2.md`` §1.2, carry-over C6); ``flow-dependent`` (A8 stage 2a, ``ccg.engine.bfs.FLOW_DEPENDENT``) is the walk's hop through a call site
+#: that reads one name and writes another, which python flow cannot tie together. Never in the registry (the disjointness check, §10.3).
+ENGINE_REASON_CODES: dict[str, str] = {"flow-dependent": "possible"}
 #: §7.2's data fields (``<$defs name>.<property>``); equals what the schema marks ``x-ccg-data`` (tested both ways).
 DATA_FIELDS = frozenset({
     "AnchorSymbol.qname", "AnchorSymbol.path", "AnchorSymbol.signature", "AnchorContract.keyNorm",

@@ -67,6 +67,12 @@ UNEXPLORED_RULE = "distinct-stored-edges,state-at-bound,increment-1,once"
 #: unresolved point of its kind (``unresolved-root``); the unresolved point reached the same way roots every other point of the kind (``every-point``; its first hop is ``possible``); a
 #: chain that has passed through the unresolved point never reaches it again (``one-per-chain``). The seeds are walk code, not rows, so this identifier is part of the definition.
 DOUBT_RULE = "unresolved-root,every-point,one-per-chain"
+#: A8 stage 2a (``docs/plans/connected-code-graph-p3-a8-diagnosis.md``, ``-p3-ml.md`` §4): python flow is unavailable, so a call site that reads one name and writes another does not show the
+#: data goes from the one to the other. In impact, the ``WRITES ->`` leaving a call site the walk reached by a ``READS <-`` is ``possible``/:data:`FLOW_DEPENDENT`; a chain takes its weakest hop.
+#: (The twin, a ``READS ->`` leaving a site reached by a ``WRITES <-``, is a state the depends-on rows never make: that arrival is in ``end``.) Part of the default definition (``flowDependent``).
+FLOW_DEPENDENT = "flow-dependent"
+FLOW_DEPENDENT_RULE = "reads-then-writes-at-one-site"
+_JOIN_ROWS = {"writes_out:CallSite": "READS"}      # row id -> the type of the edge the walk must have arrived by for the row's hop to be flow-dependent
 #: contract kind -> the keyNorm of its unresolved point (``ccg.assemble.rows``). A name still unreadable is a keyless access: the point holds every such site.
 UNRESOLVED = {"data_entity": "data:unresolved", "env_var": "env:unresolved"}
 UNRESOLVED_NAMES = frozenset(UNRESOLVED.values())
@@ -256,7 +262,7 @@ def definition(table: Sequence[Row] | None = None, *, bound: int | None = None, 
     return {**{"id": "bfs-v1", "rows": [r.record() for r in rows], "items": {c: sorted([*k, v] for k, v in (_item_rules(c) if with_doubt else _ITEM_RULES[c]).items()) for c in COLUMNS},
             "extraReads": {k: list(v) for k, v in sorted(EXTRA_READS.items())}, "costOrder": COST_ORDER, "flowFallback": FLOW_FALLBACK, "unexplored": UNEXPLORED_RULE,
             "depthBound": config.DEFAULT_DEPTH_BOUND if bound is None else bound}, **({} if mb is None else {"mentionBound": mb, "mentionReasons": sorted(config.MENTION_REASONS)}),
-            **({"doubt": DOUBT_RULE} if with_doubt else {})}
+            **({"doubt": DOUBT_RULE, "flowDependent": FLOW_DEPENDENT_RULE} if with_doubt else {})}
 
 
 def fingerprint(record: Mapping[str, Any]) -> str:
@@ -268,7 +274,7 @@ def fingerprint(record: Mapping[str, Any]) -> str:
 #: flag gates, the ``function`` state and its labelled rows, ``flow:r``, ``Row.item``; the V-both-only item rules left the shipped record) because no answer carrying ``1.1`` has been emitted on ``main``: the
 #: builder (P1-39b, ``ccg.engine.answer_build``) is the first thing that emits it: from its first commit on ``main`` ``1.1`` is published and a change is ``1.2`` (``-answer-spec2.md`` §1.2).
 ALGORITHM_VERSIONS: dict[str, str] = {"1.1": "5cf047c14e43da44d0363707d3036080", "1.2": "39e7ab0280ea38fcba30754caa2595b0",
-                                    "1.3": "67939d6475b8f414b0489e17a053e0a5", "1.4": "ac6c270c095dc745bc80c0b9c870d394"}
+                                    "1.3": "67939d6475b8f414b0489e17a053e0a5", "1.4": "6565aad1cef8a314a5407e604509fb5f"}
 
 
 def algorithm_version(record: Mapping[str, Any] | None = None) -> str:
@@ -995,6 +1001,8 @@ def _expand(reader: Reader, by_group: Mapping[tuple[str, str], Sequence[Row]], e
                     if doubt and (marked or arrives_unresolved):
                         to_state = (to_state[0], S.mark(to_state[1]))
                     mv_edge, mv_possible, mv_own = edge, status == "possible", own_possible
+                    if doubt and e.edge is not None and _JOIN_ROWS.get(row.id) == e.edge.type:   # a site that reads one name and writes another: no flow shows the one reaches the other
+                        mv_edge, mv_possible, mv_own = Edge(row.edge, row.dir, "possible", FLOW_DEPENDENT, row.item), True, True
                     if e.doubt and not mv_possible:        # a root seeded for "every point": the first hop is a guess, said as one
                         mv_edge, mv_possible, mv_own = Edge(row.edge, row.dir, "possible", "runtime-built", row.item), True, True
                     out.append(_Move(e, row, step, to_state, mv_edge, mv_possible, mv_own))

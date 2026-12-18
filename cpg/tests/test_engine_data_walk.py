@@ -217,6 +217,99 @@ def test_calls_and_readable_data_hops_continue_after_an_unresolved_site():
 
 
 # ---------------------------------------------------------------------------------------------
+# A8 stage 2a: a data hop that continues through a site that reads one name and writes another is flow-dependent.
+# ---------------------------------------------------------------------------------------------
+
+FLOW_DEPENDENT = ("possible", "flow-dependent")
+
+
+def join_world(flow=True):
+    """``W`` writes A, ``J`` has ONE call site that reads A and writes B (one query that matches A and creates B), ``RB`` reads B, ``RA`` reads A, ``Split`` has two
+    sites (one reads A, one writes B), ``Caller`` calls ``RB`` through a resolved call."""
+    w = World(flow=flow)
+    w.fn("W", ("writes", "cpA"))
+    w.fn("RA", ("reads", "cpA"))
+    w.fn("RB", ("reads", "cpB"))
+    w.g.sym("J", path="svc/J.py")
+    cs = w.g.site("cs_J", "J", line=4, callee="run", path="svc/J.py")
+    w.g.reads(cs, "cpA")
+    w.g.writes(cs, "cpB")
+    w.g.sym("Split", path="svc/Split.py")
+    w.g.reads(w.g.site("cs_S1", "Split", line=4, callee="q", path="svc/Split.py"), "cpA")
+    w.g.writes(w.g.site("cs_S2", "Split", line=6, callee="q", path="svc/Split.py"), "cpB")
+    w.g.sym("Caller", path="svc/Caller.py")
+    w.g.site("cs_call", "Caller", line=3, callee="RB", path="svc/Caller.py")
+    w.g.calls("cs_call", "RB")
+    return w
+
+
+@pytest.mark.parametrize("anchor, anchor_cp", [(("Symbol", "W"), None), (("ContractPoint", "cpA"), (DATA, "label:A"))])
+def test_a_reader_of_what_a_site_reads_and_another_name_it_writes_is_flow_dependent_not_confirmed(anchor, anchor_cp):
+    _, items = join_world().impact(anchor, anchor_cp=anchor_cp)
+    assert items["J"].status == "confirmed" and items["J"].distance == 1           # the site reads A: a first hop stays confirmed
+    assert (items["RB"].status, items["RB"].reason, items["RB"].distance) == (*FLOW_DEPENDENT, 2)
+    assert edges(items["RB"])[-4:] == [("READS", "<-"), ("WRITES", "->"), ("READS", "<-"), ("HAS_CALL", "<-")]
+    wrote = [s for s in items["RB"].chain if s["edge"] and s["edge"]["type"] == "WRITES"][-1]      # the site's own write (with a Symbol anchor, W's write comes first)
+    assert wrote["edge"]["status"] == "possible" and wrote["edge"]["reason"] == "flow-dependent"
+
+
+def test_two_sites_of_one_function_do_not_join_a_read_to_a_write():
+    _, items = join_world().impact(("Symbol", "W"))
+    assert "Split" in items and items["Split"].status == "confirmed" and items["Split"].distance == 1
+    assert items["RB"].reason == "flow-dependent"          # reached through J only: Split's second site is not a continuation
+
+
+def test_a_chain_through_the_flow_dependent_hop_keeps_the_first_possible_reason_on_to_its_callers():
+    _, items = join_world(flow=False).impact(("Symbol", "W"), bound=3)       # the call into a flag-false reader is its own possible hop, a later one
+    assert (items["Caller"].status, items["Caller"].reason, items["Caller"].distance) == (*FLOW_DEPENDENT, 3)
+
+
+def test_a_writer_reached_without_a_read_is_still_confirmed():
+    w = join_world()
+    _, items = w.impact(("Symbol", "J"))               # a changed function reaches what its own sites write: no read before it
+    assert (items["RB"].status, items["RB"].reason, items["RB"].distance) == ("confirmed", None, 1)
+    _, items = w.impact(("ContractPoint", "cpB"), anchor_cp=(DATA, "label:B"))
+    assert items["RB"].status == "confirmed" and items["J"].status == "confirmed"
+
+
+def test_a_resolved_call_hop_and_a_read_with_no_write_after_it_stay_confirmed():
+    w = World()
+    w.g.sym("F", path="svc/F.py")
+    w.g.sym("C1", path="svc/C1.py")
+    w.g.site("cs_C1", "C1", line=3, callee="F", path="svc/C1.py")
+    w.g.calls("cs_C1", "F")
+    w.g.reads("cs_C1", "cpA")                                  # C1's call site also reads A: a read with no write after it
+    _, items = w.impact(("Symbol", "F"))
+    assert brief(items) == {"C1": ("confirmed", None, 1)}
+    _, items = w.impact(("ContractPoint", "cpA"), anchor_cp=(DATA, "label:A"))
+    assert brief(items) == {"C1": ("confirmed", None, 1)}
+
+
+def test_a_generic_helper_shared_by_unrelated_callers_joins_nothing():
+    """The lift puts a constant query's names on the caller's site; the helper's own site is the unreadable one, so two callers of one helper never join."""
+    w = World()
+    w.fn("C1", ("reads", "cpA"))
+    w.fn("C2", ("writes", "cpB"))
+    w.fn("RB", ("reads", "cpB"))
+    w.fn("H", ("reads", "cpU", "possible"), ("writes", "cpU", "possible"))
+    _, items = w.impact(("ContractPoint", "cpA"), anchor_cp=(DATA, "label:A"))
+    assert items["C1"].status == "confirmed" and items["C1"].reason is None
+    assert "C2" not in items and "RB" not in items
+    assert items["H"].reason == "runtime-built"
+
+
+def test_a_confirmed_link_hop_stays_confirmed():
+    w = World()
+    w.g.sym("Provider", path="svc/P.py")
+    w.g.sym("Consumer", path="svc/C.py")
+    w.g.site("cs_c", "Consumer", line=3, callee="get", path="svc/C.py")
+    w.g.link("L1", provider="Provider")
+    w.g.via("cs_c", "L1")
+    _, items = w.impact(("Symbol", "Provider"))
+    assert brief(items) == {"Consumer": ("confirmed", None, 1)}
+
+
+# ---------------------------------------------------------------------------------------------
 # Environment values.
 # ---------------------------------------------------------------------------------------------
 
@@ -259,7 +352,7 @@ def test_the_reader_of_a_name_reaches_its_entry_and_the_unresolved_reader_reache
 
 def test_the_shipped_walk_is_algorithm_1_4_and_1_3_is_still_the_p1_definition():
     assert bfs.algorithm_version() == "1.4"
-    assert bfs.fingerprint(bfs.definition()) == "ac6c270c095dc745bc80c0b9c870d394"
+    assert bfs.fingerprint(bfs.definition()) == "6565aad1cef8a314a5407e604509fb5f"
     assert bfs.algorithm_version(bfs.definition(bfs.SHIPPED_ROWS, mention_bound=config.MENTION_BOUND)) == "1.3"
 
 
