@@ -8,8 +8,8 @@ snippet's ``query``/``ro_query`` calls (``shell.extract._python_queries``, the h
 
 The shape is stated by syntax, never by a file or a name of the constant. ``<python>`` is ``sys.executable``, a literal
 ``python``/``python3``/``python3.12`` (any directory), a path joined to one, or a name/attribute (also inside ``str(...)``) whose last
-identifier is ``py``/``python`` or ends or starts with it after ``_`` (``py``, ``venv_python``, ``CYPHER_MCP_VENV_PYTHON``): the value of a
-variable is not known statically. Not covered, by design: a literal text inline in the argv, ``-c`` text on stdin or in other
+identifier is exactly ``py``/``python`` or ends with ``_py``/``_python``, any case (``py``, ``venv_python``, ``CYPHER_MCP_VENV_PYTHON``; not
+``python_path``, ``python_version``): the value of a variable is not known statically, so this form is a name guess (``ruby_py`` passes it too). Not covered, by design: a literal text inline in the argv, ``-c`` text on stdin or in other
 shapes, ``sh -c``/``bash -c``, an aliased ``subprocess`` import, a launch outside a function.
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from extractors.shell.extract import _py_pieces
 
 LAUNCHERS = frozenset({"run", "Popen", "check_output", "check_call", "call"})
 _PY_LITERAL = re.compile(r"python(\d+(\.\d+)*)?(\.exe)?")
-_PY_IDENT = re.compile(r"(?i)(^|_)py(thon)?\d*($|_)")
+_PY_IDENT = re.compile(r"(?i)(.*_)?py(thon)?")      # the whole identifier: `py`, `python`, `venv_python`; not `python_path`
 MAX_SOURCE_BYTES = 4_000_000
 
 
@@ -43,7 +43,7 @@ def is_python_interpreter(n: ast.expr) -> bool:
     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("str", "Path", "fspath") and len(n.args) == 1:
         return is_python_interpreter(n.args[0])
     ident = _last_identifier(n)
-    return ident is not None and bool(_PY_IDENT.search(ident))
+    return ident is not None and bool(_PY_IDENT.fullmatch(ident))
 
 
 def _argv(call: ast.Call) -> ast.expr | None:

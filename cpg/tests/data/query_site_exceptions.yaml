@@ -1,10 +1,20 @@
 # C-1001 P3 M4: query sites (calls of query, ro_query, execute_command, execute, executemany, executescript) that have no READS/WRITES/DEFINES
 # fact, with the reason (tests/test_query_sweep.py; the sweep over a build's stored bundles lists the rest, and `sites` counts them).
-# 68 entries (a function and callee each, `sites` counts the calls) plus 2 aliases below. Closed reason kinds: `names no label, type or
+# 70 entries (a function and callee each, `sites` counts the calls) plus 2 aliases below. Closed reason kinds: `names no label, type or
 # table:` · `not a graph or database command:` · `schema metadata only:` · `pass-through helper:` (the text is a parameter, so the call that
 # passes a readable one carries the fact; two levels deep it is lost). Anything else is a drop: fix the pack or name the limit in
 # extractors/joern/README.md.
 exceptions:
+- file: coordination-graph/coordgraph/kbsync.py
+  function: KbSync._q
+  callee: query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the facts are on its callers (`_abort`, `_acquire`, `_adopt`, `_finish_one`, `_read`, `_release`, `_renew`, `_swap`, `_sync_locked`), which pass readable texts (depth-1 limit)'
+- file: coordination-graph/coordgraph/kbsync.py
+  function: Observer._rows
+  callee: ro_query
+  sites: 1
+  why: 'pass-through helper: the text is its parameter, so the facts are on its callers (`current_by_hash`, `describe`, `observe`, `produced_by`), which pass readable texts (depth-1 limit)'
 - file: coordination-graph/coordgraph/store.py
   function: bootstrap
   callee: execute_command

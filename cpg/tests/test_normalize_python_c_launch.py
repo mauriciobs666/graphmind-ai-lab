@@ -88,6 +88,9 @@ def test_each_listed_subprocess_launch_counts(tmp_path, call):
     '[py, "-I", "-c", SNIP]',                 # interpreter flags before -c
     '[str(CYPHER_MCP_VENV_PYTHON), "-c", SNIP]',
     '[venv / "bin" / "python", "-c", SNIP]',
+    '[PY, "-c", SNIP]',
+    '[venv_py, "-c", SNIP]',
+    '[self.venv_python, "-c", SNIP]',
 ])
 def test_the_interpreter_and_argv_spellings_that_count(tmp_path, argv):
     assert len(query_sites(build(tmp_path, src(f"return subprocess.run({argv})")))) == 2
@@ -100,7 +103,11 @@ def test_the_argv_may_be_given_as_the_args_keyword(tmp_path):
 @pytest.mark.parametrize("argv", [
     '["sh", "-c", SNIP]',
     '["bash", "-c", SNIP]',
-    '[shell, "-c", SNIP]',                    # a variable with no interpreter name
+    '[shell, "-c", SNIP]',
+    '[python_path, "-c", SNIP]',              # a name that merely starts with python
+    '[python_version, "-c", SNIP]',
+    '[pyenv, "-c", SNIP]',
+    '[copy, "-c", SNIP]',                    # a variable with no interpreter name
     '[py, "-m", SNIP]',                       # not -c
     '[py, SNIP, "-c"]',                       # the constant is not the -c argument
     '[py, "-c", "g.query(\'MATCH (n:Chunk) RETURN n\')"]',   # inline text, not a constant: not this shape
@@ -166,3 +173,19 @@ def test_the_helper_returns_the_reference_line_and_the_text_of_each_launch():
 
 def test_a_text_that_is_not_python_source_gives_no_launch():
     assert python_c_launches("def (:\n") == []
+
+
+@pytest.mark.parametrize("head", [
+    'SNIP = "g.query(1)"\nSNIP = "import json"\n',                    # bound twice: which text is launched is unknown
+    'SNIP = "g.query(1)"\nSNIP += "x"\n',
+    'SNIP = build_text()\n',                                          # not static
+    'SNIP = "g.query(1)" + os.environ["X"]\n',                        # one part is not static
+])
+def test_a_constant_that_is_rebound_or_not_static_gives_nothing(tmp_path, head):
+    assert query_sites(build(tmp_path, src('return subprocess.run([py, "-c", SNIP])', head))) == []
+
+
+def test_a_name_bound_once_inside_the_text_is_folded(tmp_path):
+    head = 'Q = "MATCH (n:Chunk) RETURN n"\nSNIP = "g.query(\'" + Q + "\')"\n'
+    sites = query_sites(build(tmp_path, src('return subprocess.run([py, "-c", SNIP])', head)))
+    assert [v for *_, v, _r in sites] == [[{"const": "MATCH (n:Chunk) RETURN n"}]]

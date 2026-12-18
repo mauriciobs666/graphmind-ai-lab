@@ -190,7 +190,8 @@ def _blame_regions(s, ls: int, le: int) -> list[tuple[int, int]]:
 def _python_c_sites(B: Builder, files: list[str], records: list[dict], S: dict) -> None:
     """Rule D (P3 A8): the ``query``/``ro_query`` calls of a Python program that a function hands to a Python interpreter as its
     ``-c`` argument (``launched.python_c_launches``), as call sites of the innermost function holding the reference line, at that
-    line. Each is ``unresolved``/``possible``/``name-match`` with ``a0`` the folded text (none when the snippet does not parse, so
+    line. Each call site is ``unresolved``/``possible``/``name-match``; the pack's *fact* does not read that status (a readable text that names a
+    label gives a ``confirmed`` fact), so a launch whose interpreter is only a name guess (``launched.is_python_interpreter``) is as strong as a sure one with ``a0`` the folded text (none when the snippet does not parse, so
     no site disappears). The ordinal continues the function's own same-named call sites, so the ids stay unique and deterministic."""
     spans: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
     for r in records:

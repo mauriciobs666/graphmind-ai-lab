@@ -23,16 +23,17 @@ _PARAM_PATH = re.compile(r"^p(\d+)(.*)$")
 _RESULT_PATH = re.compile(r"^r(.*)$")
 
 
-#: ``weakenedBy`` of a chain that crosses a name-linked caller (an unresolved call lifted to a same-class method, :class:`Corpus`)
-#: whose method name the unit defines elsewhere too. Not a ``data`` record id: ``run`` reads it to give the fact ``name-match``.
+#: ``weakenedBy`` of a chain that crosses a name-linked caller (an unresolved call lifted to a same-class method, :class:`Corpus`).
+#: Not a ``data`` record id: ``run`` reads it to give the fact ``name-match``.
 NAME_MATCH = "name-match"
 
 
-def lift_role(corpus: Corpus, seeds: list[tuple[str, str]], *, name_linked: bool = False) -> dict[tuple, tuple | None]:
+def lift_role(corpus: Corpus, seeds: list[tuple[str, str]], *, name_linked: frozenset | None = None) -> dict[tuple, tuple | None]:
     """Fixpoint of a role from seed ``(callsiteId, argPath)`` slots; returns ``node -> predecessor``.
 
-    ``name_linked``: an unresolved call that names a method of its own class (``Corpus.name_linked_callers``) is a caller too;
-    when the unit defines that name elsewhere as well, the step is weak (:data:`NAME_MATCH`)."""
+    ``name_linked`` (``None``: off): an unresolved call that names a method of its own class (``Corpus.name_linked_callers``) is a
+    caller too, and the step is weak (:data:`NAME_MATCH`: the call keeps no receiver). Its value is the call sites that are no
+    caller: those that are themselves a seed (their text is read where they stand)."""
     pred: dict[tuple, tuple | None] = {}
     work: list[tuple] = []
     for cid, path in sorted(seeds):
@@ -78,8 +79,9 @@ def lift_role(corpus: Corpus, seeds: list[tuple[str, str]], *, name_linked: bool
             pm = _PARAM_PATH.match(ppath)
             for caller in corpus.callers_of.get(sym_id, ()):
                 add(("slot", caller["id"], f"a{pm.group(1)}{pm.group(2)}"), node, "caller")
-            for caller, ambiguous in corpus.name_linked_callers.get(sym_id, ()) if name_linked else ():
-                add(("slot", caller["id"], f"a{pm.group(1)}{pm.group(2)}"), node, "caller", None, NAME_MATCH if ambiguous else None)
+            for caller in corpus.name_linked_callers.get(sym_id, ()) if name_linked is not None else ():
+                if caller["id"] not in name_linked:
+                    add(("slot", caller["id"], f"a{pm.group(1)}{pm.group(2)}"), node, "caller", None, NAME_MATCH)
     return pred
 
 
@@ -89,15 +91,15 @@ def names_nothing(alternative: str) -> bool:
     return not alternative.strip(UNKNOWN + UNKNOWN_VALUE)
 
 
-def lift_text(corpus: Corpus, cid: str, path: str, names, doubt: set) -> list[tuple[str, set, bool, str | None]]:
+def lift_text(corpus: Corpus, cid: str, path: str, names, doubt: set, seed_sites: frozenset = frozenset()) -> list[tuple[str, set, bool, str | None]]:
     """Where the query text of argument ``path`` of call ``cid`` is written: ``(callsiteId, found, lifted, weakenedBy)`` per site.
 
     ``names(alternatives)`` says what a value's texts name. The argument is followed up to the callers while the slot itself
     names nothing (a pass-through parameter); the first slot whose own text names something is the site, so a pass-through helper
     is not listed. The site at ``cid`` itself is kept, as ``doubt``, when a branch of the chain ends without accounting for
-    the text: a parameter nobody passes, a call result that cannot be followed, or a caller whose value is no query (the helper builds its text from it).
+    the text (``seed_sites``: the pack's own query sites, never taken as name-linked callers): a parameter nobody passes, a call result that cannot be followed, or a caller whose value is no query (the helper builds its text from it).
     """
-    pred = lift_role(corpus, [(cid, path)], name_linked=True)
+    pred = lift_role(corpus, [(cid, path)], name_linked=seed_sites)
     children: dict[tuple, list[tuple]] = defaultdict(list)
     for node, p in pred.items():
         if p:

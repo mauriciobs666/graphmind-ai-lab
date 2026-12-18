@@ -135,6 +135,7 @@ class _Run:
                 if clause_hit("callsite", decl["call"], site, c) and scope_ok(decl.get("scope"), c.file_id_of(site), c):
                     for path, read_only in self._text_args(decl, cid):
                         groups.setdefault((decl["language"], read_only), {}).setdefault(cid, []).append(path)
+        self._embedded_sites = frozenset(cid for sites in groups.values() for cid in sites)
         for (language, read_only), sites in groups.items():
             for cid, paths in sites.items():
                 passed = [p for p in paths if (cid, p) in c.value_sets or any(True for _ in c.flows_into(cid, p))]
@@ -174,7 +175,7 @@ class _Run:
                 out |= unresolved if parsed is embedded.UNPARSED else set(parsed)
             return out
 
-        for leaf, found, lifted, weak in lift_text(self.corpus, cid, path, names, unresolved):
+        for leaf, found, lifted, weak in lift_text(self.corpus, cid, path, names, unresolved, self._embedded_sites):
             site = self.corpus.callsites[leaf]
             anchor = self.corpus.symbols[site["symbolId"]]
             base = self._item(pack, {"id": f"embedded-{language}"}, site, anchor)

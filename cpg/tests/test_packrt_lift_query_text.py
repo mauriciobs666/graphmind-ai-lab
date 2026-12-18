@@ -5,8 +5,9 @@ through the shipped `graph-clients` pack; every label is synthetic.
 
 A: a text with no literal character (markers only: `prefix + cypher`, two unknown parts) is wholly unresolved, so the climb to the
    callers goes on instead of stopping at the helper.
-B: an unresolved call that names a method defined once in the caller's own class counts as a caller for lifting: `confirmed`
-   when the unit holds no other definer of the name, `possible`/`name-match` when it holds another (a subclass, a test double).
+B: an unresolved call that names a method defined once in the caller's own class counts as a caller for lifting. The call record
+   keeps no receiver (`other.run(..)` looks like `self.run(..)`), so the lifted fact is always `possible`/`name-match`, never
+   `confirmed`. A call that is itself one of the pack's query sites is no such caller (its text is read where it stands).
 """
 from __future__ import annotations
 
@@ -96,17 +97,46 @@ def double_in_another_file():
                 qname="tests/double.py::Dbl._rows")]
 
 
-def test_an_unresolved_call_to_the_only_definer_in_its_own_class_lifts_as_confirmed():
+def test_an_unresolved_call_to_the_only_definer_in_its_own_class_lifts_as_possible_name_match():
     got = by_function(run(observer_unit()))
-    assert got == {"Obs.observe": {("READS", "label:Widget", "confirmed", "lifted-role")}}
+    assert got == {"Obs.observe": {("READS", "label:Widget", "possible", "name-match")}}
 
 
-def test_another_definer_in_the_unit_weakens_the_lifted_fact_to_possible_name_match():
+def test_a_call_on_another_receiver_is_never_confirmed_by_the_name_link():
+    """`other.run("...")` in a class that defines `run` once: the record is the same as `self.run(..)`, and `other` is no `Store`."""
+    recs = [
+        file_("f1", "store.py"), sym("Store", "Store", kind="type"),
+        sym("run", "run", parent="Store", kind="method", qname="store.py::Store.run", start=5),
+        sym("go", "go", parent="Store", kind="method", qname="store.py::Store.go", start=20),
+        param("run-p0", "run", 0, "text"),
+        call("rq", "run", "ro_query", line=6), vs("rq", "a0", UNK), data("rq", "run-p0", "a0", "p0"),
+        call("oc", "go", "run", line=22), vs("oc", "a0", "MATCH (f:Foo) RETURN f"),
+    ]
+    assert by_function(run(recs)) == {"Store.go": {("READS", "label:Foo", "possible", "name-match")}}
+
+
+def test_a_call_that_is_itself_a_query_site_is_no_name_linked_caller():
+    """A same-class method named `query` and a site `query(TEXT)` in a sibling (a launched `-c` snippet's site has this shape): the
+    site's text is read at the site, and the `query` method's own doubt is not cleared by it."""
+    recs = [
+        file_("f1", "store.py"), sym("Syn", "Syn", kind="type"),
+        sym("q", "query", parent="Syn", kind="method", qname="store.py::Syn.query", start=5),
+        sym("launch", "launch", parent="Syn", kind="method", qname="store.py::Syn.launch", start=20),
+        param("q-p0", "q", 0, "text"),
+        call("rq", "q", "ro_query", line=6), vs("rq", "a0", UNK), data("rq", "q-p0", "a0", "p0"),
+        call("sq", "launch", "query", line=22), vs("sq", "a0", WIDGET),
+    ]
+    got = by_function(run(recs))
+    assert got["Syn.launch"] == {("READS", "label:Widget", "confirmed", "key-match")}
+    assert got["Syn.query"] == {("READS", None, "possible", "runtime-built")}
+
+
+def test_another_definer_in_the_unit_leaves_the_lifted_fact_possible_name_match():
     got = by_function(run(observer_unit(extra=double_in_another_file())))
     assert got == {"Obs.observe": {("READS", "label:Widget", "possible", "name-match")}}
 
 
-def test_a_subclass_override_in_the_same_file_weakens_it_too():
+def test_a_subclass_override_in_the_same_file_leaves_it_possible_name_match_too():
     extra = [sym("Sub", "Sub", kind="type"), sym("sub-rows", "_rows", parent="Sub", kind="method", qname="store.py::Sub._rows", start=40)]
     assert by_function(run(observer_unit(extra=extra))) == {"Obs.observe": {("READS", "label:Widget", "possible", "name-match")}}
 

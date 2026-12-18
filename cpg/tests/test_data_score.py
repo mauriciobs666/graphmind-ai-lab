@@ -787,3 +787,14 @@ def test_the_reported_sets_carry_a_distance_band_breakdown(tmp_path):
     r = run_scored(tmp_path, w, ["k"], [w.item("k")] + [w.item(f, "possible", distance=2) for f in "tdc"])
     rep = r["noise"]["reported"]
     assert [rep[k]["byDistance"]["2"]["wrongPossible"] for k in ("test", "docs", "other")] == [1, 1, 1] and rep["group"]["all"]["wrongPossible"] == 0
+
+
+def test_every_census_item_listed_by_name_is_exported_whatever_the_draw_cap(tmp_path):
+    k, run, w = draw_world(tmp_path, census=45, per_set=0, group_census=0)
+    names = [r["subject"]["qname"].split("::")[1] for r in exported(D.listed_items(k, run, w.snap)[0])]
+    assert sum(1 for n in names if n.startswith("c")) == 45                                     # more than the 30 drawn from any other set
+
+
+def test_two_items_that_differ_only_by_line_get_different_label_ids():
+    at = lambda line: D._label_id("label:A", {"path": "svc/a.py", "qname": "svc/a.py::f", "lineStart": line}, "sym")      # noqa: E731, SLF001
+    assert at(5) != at(6) and at(5) == at(5)

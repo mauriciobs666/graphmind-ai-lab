@@ -205,6 +205,6 @@ Tests: `tests/test_normalize_python_c_launch.py`. The normalizer version is not 
   no single name is read, and a read through the parameter is not followed. Neither gets `env:unresolved`.
 
 **Depth-1 pass-through.** A helper whose query text is its parameter has no fact of its own; the call that passes a readable text carries it (also a helper whose text is only unknown parts, `prefix + cypher`, and the unresolved `self.helper(TEXT)` of a method of the
-same class: `possible`/`name-match` when another class of the unit defines the name; `ccg/packrt/lift.py`). When that
+same class: always `possible`/`name-match` (no receiver is kept); `ccg/packrt/lift.py`). When that
 caller passes *its own* parameter, the site is lost two levels deep (such sites are in the exception list; the ones seen are test or evidence code). The
-sweep's exception list has 68 entries (`sites` counts calls) and two accepted aliases.
+sweep's exception list has 70 entries (`sites` counts calls) and two accepted aliases.
