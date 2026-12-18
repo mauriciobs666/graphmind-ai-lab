@@ -100,8 +100,9 @@ copy between `<!-- SHARED-PERSONA:BEGIN -->` and `<!-- SHARED-PERSONA:END -->`.
 
 `claude/devops/scripts/sync-persona.sh` replaces everything between the two markers with the persona
 file. It refuses (exit 1) when a file is missing or a marker is absent, duplicated or out of order.
-It does not merge: text added inside the span by hand is removed. Nothing runs it or checks the two
-copies automatically.
+It does not merge: text added inside the span by hand is removed. Nothing runs it automatically;
+audit check 19 (§12.1) compares the span with the source without writing, and fails on a differing span
+or a marker that is absent, duplicated or out of order.
 
 The paragraph in `devops.md` that points at the `ws:agent-team` knowledge base is Claude-only (`tank`
 has no such workspace), so it sits outside the markers, and the span equals `devops-persona.md`:
@@ -501,6 +502,7 @@ Nothing here runs in CI; each is run by hand.
 | 16 | a teco playbook cannot be delivered (`claude/scripts/check-teco-playbooks.py`: bad row, missing or unregistered file, no `##` section, over budget) |
 | 17 | `claude/scripts/test-guard-path-writes.sh` exits non-zero, reports a failure, or does not report exactly 145 passes |
 | 18 | `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (run without `OLD_GUARD`) exits non-zero, reports a failure, or does not report exactly 323 passes |
+| 19 | the span between the `SHARED-PERSONA` markers in `claude/devops/devops.md` differs from `claude/devops/devops-persona.md`, or a marker is absent, duplicated or out of order, or either file is missing (§2.4; read-only, never runs `sync-persona.sh`) |
 
 Checks 17 and 18 run the guard test scripts of §12.2 and take about 70 seconds together; `AUDIT_SKIP_GUARD_TESTS=1` skips both with a `NOTE`. Check 14 reads the shared coordination graph; check 13 reads files and the work-item registry only. Checks 7 and 13 cover the whole repository, so
 the audit can fail for a reason outside `claude/`. Checks 4, 5 and 8 are text presence, not accuracy.

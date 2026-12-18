@@ -110,6 +110,12 @@
 #      non-zero exit, a `failed=` count above 0, or a pass count other than the
 #      expected one (a silently shrunk suite). OLD_GUARD is unset for 18 (it adds a
 #      differential run that is not part of the audit).
+#  19. shared devops persona — the span between the SHARED-PERSONA markers in
+#      devops/devops.md must equal devops/devops-persona.md byte for byte, and the
+#      markers must be present once each, begin before end (the conditions
+#      devops/scripts/sync-persona.sh refuses on). Read-only: it compares, never
+#      runs the sync script. AUDIT_PERSONA_TARGET / AUDIT_PERSONA_SOURCE override
+#      the two files (test seam).
 #
 # Exit 0 = all PASS; exit 1 = at least one FAIL.
 # Origin: 2026-07-09 teco interface review — teco's roster had silently missed
@@ -525,6 +531,30 @@ if [ "${AUDIT_SKIP_GUARD_TESTS:-}" = "1" ]; then
 else
   run_guard_test "check 17 doc/broad write guards (test-guard-path-writes.sh)" 145 "$CL/scripts/test-guard-path-writes.sh"
   run_guard_test "check 18 exploitation-approval guard (test-guard-exploitation-approval.sh)" 323 "$CL/security-expert/hooks/test-guard-exploitation-approval.sh"
+fi
+
+# 19. shared devops persona drift. Marker logic mirrors devops/scripts/sync-persona.sh;
+#     this only compares (the script writes). Span = lines strictly between the markers.
+persona_check() { # <target> <source>; prints a message, returns 0 clean / 1 drift
+  local t="$1" src="$2" bm='<!-- SHARED-PERSONA:BEGIN -->' em='<!-- SHARED-PERSONA:END -->' bc ec bl el
+  [ -f "$src" ] || { echo "persona source missing: $src"; return 1; }
+  [ -f "$t" ] || { echo "target missing: $t"; return 1; }
+  bc=$(grep -cF -- "$bm" "$t" || true); ec=$(grep -cF -- "$em" "$t" || true)
+  [ "$bc" -eq 1 ] || { echo "expected exactly one BEGIN marker, found $bc"; return 1; }
+  [ "$ec" -eq 1 ] || { echo "expected exactly one END marker, found $ec"; return 1; }
+  bl=$(grep -nF -- "$bm" "$t" | cut -d: -f1); el=$(grep -nF -- "$em" "$t" | cut -d: -f1)
+  [ "$bl" -lt "$el" ] || { echo "BEGIN (line $bl) must come before END (line $el)"; return 1; }
+  # adjacent markers = empty span (sed 'N,N-1p' would print the END line, so special-case it)
+  if { [ "$el" -eq $((bl+1)) ] || sed -n "$((bl+1)),$((el-1))p" "$t"; } | cmp -s - "$src"; then
+    echo "marked span equals the persona source"; return 0
+  fi
+  echo "marked span differs from the persona source (run claude/devops/scripts/sync-persona.sh; hand edits inside the span are lost)"; return 1
+}
+echo
+if pc_out="$(persona_check "${AUDIT_PERSONA_TARGET:-$CL/devops/devops.md}" "${AUDIT_PERSONA_SOURCE:-$CL/devops/devops-persona.md}")"; then
+  pass "check 19 devops persona: $pc_out"
+else
+  failmsg "check 19 devops persona: $pc_out"
 fi
 
 echo

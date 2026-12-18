@@ -3,6 +3,11 @@
 > Dated log of delivered changes to the `claude/` component, most recent first. The live spec is
 > `claude/docs/SPEC.md`; per-agent change logs stay in each `claude/<agent>/kaizen/history.md`.
 
+## 2026-12-18 — Guard test scripts and persona drift wired into the audit; `claude/AGENTS.md` "Hook machinery" trimmed
+
+- **What.** `claude/scripts/audit-team.sh` runs both guard test scripts as checks 17 and 18 (exact case counts; `AUDIT_SKIP_GUARD_TESTS=1` skips them) and compares the `devops.md` persona span with `devops-persona.md` read-only as check 19. `claude/AGENTS.md` "Hook machinery" is now a wrapper-to-core list with pointers into the spec plus the commit policy (3,574 to 2,092 words).
+- **Spec sections updated.** `claude/docs/SPEC.md` §2.4, §12.1, §12.2. Check: `claude/docs/reviews/claude-hook-machinery-trim.md` (approve with suggestions, suggestions applied).
+
 ## 2026-12-18 — Three guard and persona defects fixed (devops persona drift, `..` write escapes, exploitation guard)
 
 - **What.** (A) `claude/devops/devops.md` keeps its Claude-only knowledge-base paragraph outside the shared-persona span, so `sync-persona.sh` is a no-op (`e8a4afca`). (B) `guard-doc-writes.sh` and `guard-broad-write.sh` match the `realpath -m` result and escape control characters in linear time (`62af2c8e`; test `claude/scripts/test-guard-path-writes.sh`, 145 cases). (C) `guard-exploitation-approval.sh` is one linear awk pass: any `/dev/tcp` or `/dev/udp` path, verbs found after wrappers, the local-host test on the command's own arguments, and an ask on constructs it cannot model, on its bounds and on engine failure; comments are not stripped (`a49308ae`; test `claude/security-expert/hooks/test-guard-exploitation-approval.sh`, 323 cases including a fuzz against real bash).
