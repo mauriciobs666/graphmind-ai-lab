@@ -14,14 +14,17 @@ paces `retry-due` 60 s ahead and leaves the failure state), so a caller cannot t
 from a settled one. What remains: decide the exit status for a refusal (`hook-sync` exits 2 for the
 same case) and pin it in `coordination-graph/docs/DESIGN.md` §8.4.
 
-### GAL-F0036 — CLI surface for `identity.resolve_need` and `needs_status`
+### GAL-F0003 — Cross-initiative coordination
 
 - **Status:** 🔵 proposed — defaulted; owner confirms status
 
-Need resolution (`met` / `unmet` / `unresolvable` for a unit's `Needs` cell) exists only as library code
-in `coordgraph/identity.py`; no subcommand or view calls it. What remains: a command or view that
-reports a unit's needs status, as `claude/docs/plans/coordination-graph3.md` §3.4 and cross-initiative
-AC-3/AC-4 (`docs/requirements/cross-initiative-coordination.md`) assume.
+Planned in `docs/plans/cross-initiative-coordination.md` (requirements `docs/requirements/cross-initiative-coordination.md`); of it only
+the per-unit needs classification is built (`unit --needs`, `docs/DESIGN.md` §6.2). What remains is §3.2 to §3.5: `Touches` parsing
+(`parse/touches.py`), the overlap predicate (`overlap.py`), the `ready` view (`coordgraph ready`, one slice: the ready-now list and
+its overlap flags), `coordgraph overlaps`, the Coordinations block in `inflight`, and the extra `lint` checks.
+
+- 2026-12-18: the `ready` view must reconcile `docs/plans/cross-initiative-coordination.md` §3.4 (an unresolvable need wins over unmet) with
+  `identity.needs_status`, where an unmet need wins (one unmet and one unresolvable need read `blocked`); stakeholder chose unmet wins.
 
 ### GAL-F0037 — Engine cleanup for KB sections of files dropped from `kb-files.txt`
 

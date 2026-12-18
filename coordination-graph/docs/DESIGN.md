@@ -114,8 +114,7 @@ string no longer joins a qualified reference: legacy IDs are written qualified o
 **The sync header's `Registry:` line** reports the registry's item count, the last event date and
 the unflushed journal events, or `Registry: unavailable — identities compared as written` (§4.6).
 
-**Need resolution** (`identity.resolve_need`, a library contract over fetched rows; no CLI command
-calls it). A `Needs` token is `met`, `unmet` or `unresolvable`; a need never copies status:
+**Need resolution** (`identity.resolve_need`, a contract over fetched rows; `unit --needs` is its reader, §6.2). A `Needs` token is `met`, `unmet` or `unresolvable`; a need never copies status:
 
 - a task ID: units whose `itemId` is a candidate; exactly one unit: `accepted` is met, `unknown` is
   unresolvable (the reason carries the raw cell), anything else unmet; several units are
@@ -134,8 +133,9 @@ win (every repeat of that key); only when none exists do `unitLabel` matches cou
 property carries the `~n` suffix, so a trailing `~<digits>` is removed before the query (a key that
 itself ends in `~n` is matched exactly first).
 
-A unit's `Needs` cell as a whole: absent or malformed is `not-recorded` (never ready); any unmet need
-blocks; otherwise any unresolvable need is `unresolvable`; else `ready`.
+A unit's `Needs` cell as a whole (`identity.needs_status`): absent or malformed is `not-recorded` (never ready); any
+unmet need makes it `blocked`, even beside an unresolvable one (unmet wins); otherwise any unresolvable need makes it
+`unresolvable`; else `ready`.
 
 ## 4. Sync, rebuild, parity, drift, the sync header
 
@@ -249,7 +249,7 @@ and `--confirm GRAPHKEY` (§7). `bootstrap`, `sync`, `rebuild`, `drift`, `query`
 | `rebuild` | §4.4; prints the outcomes `failed`/`deleted`, the per-status counts, orphans and the parity verdict |
 | `drift [PATH...]` | prints the header; exit 1 when any covered file differs |
 | `query CYPHER [--covers PATH...]` | `GRAPH.RO_QUERY` of the given Cypher under the header (drift limited to `--covers` when given), then a tab-separated header row and rows; a write is refused by the read-only call |
-| `inflight [--waiting]`, `unit SLUG_OR_ID [UNIT]`, `planned COMPONENT_OR_AGENT [--all]`, `propose COMPONENT_OR_AGENT [--per-milestone N]` | §6 |
+| `inflight [--waiting]`, `unit SLUG_OR_ID [UNIT] [--needs]`, `planned COMPONENT_OR_AGENT [--all]`, `propose COMPONENT_OR_AGENT [--per-milestone N]` | §6 |
 | `kb-sync [-v] [--detach-finish] [PATH...]`, `kb-status [--ids ID...]`, `kb-reconcile`, `kb-finish [--once]` | §9 |
 | `hook-sync [--first-run [--stamp-at EPOCH]] [PATH...]`, `retry-failed` | §8 (called by the hook script, not by hand) |
 
@@ -267,7 +267,7 @@ PATH arguments may be absolute (made repo-relative) or repo-relative.
 | `drift` | no drift | drift, or a failure | |
 | `query` | ok | failure | |
 | `inflight` | ok | failure | |
-| `unit`, `planned` | something found | nothing found, or a failure | |
+| `unit` (also with `--needs`), `planned` | something found | nothing found, or a failure | |
 | `kb-sync`, `kb-finish`, `kb-reconcile` | settled | the command could not run | a section pending, refused or failed (`kb-reconcile`: any result to review) |
 | `kb-status` | nothing flagged (`coarse`/`degraded` are informational) | could not run | anything flagged |
 | `hook-sync` | synced, or nothing to do | | a file failed or is pending, or the guard refused |
@@ -296,7 +296,7 @@ up** (requirements with `docStatus` `Interviewing` or `Ready for design` with no
 slug and none whose `Source.itemId` is a candidate of the requirement's `Item:`, resolved in the
 requirement's component scope). `--waiting` prints only the stakeholder section.
 
-### 6.2 `unit SLUG_OR_ID [UNIT]`
+### 6.2 `unit SLUG_OR_ID [UNIT] [--needs]`
 
 Finds units by the ledger slug (always) united by `key` with, when the argument has an ID shape, the
 ledgers whose `Source.itemId` is a candidate and the units whose `itemId` is a candidate (task ID).
@@ -306,6 +306,20 @@ deliverable clipped to 600 characters, and for a paused unit the question and `a
 archived ledger's units show only key, label and status. More than one hit ends with `<n> rows
 match; cite one by its key or by task ID`. An ID argument that does not resolve prints a note with
 its state and reason and never guesses. No hit: `no unit matches ...`, exit 1.
+
+**`--needs`** adds, under each unit found, the unit's needs status (§3, need resolution); without the flag the output is
+unchanged and no needs read runs. The lines are `needs: <state>` with `<state>` one of `ready`, `blocked`, `unresolvable`
+or `not-recorded` (precedence as in §3: unmet wins over unresolvable), then one line per token, tab-separated: the token,
+`met`, `unmet` or `unresolvable`, and the reason when it is not `met` (`y:U1<TAB>unmet<TAB>y:U1: queued`). A `not-recorded`
+unit lists what is missing instead (`needs not recorded`, or the parser's reason for a malformed cell). Needs
+are read per unit from the graph; a token's own lookups run through `GRAPH.RO_QUERY` only. The referring unit's
+**component** qualifies a bare legacy ID token when it is resolved (§3). A bare unit label is looked up in the referring ledger
+by its path; a `<ledger-slug>:<unit>` token by slug alone, with no component filter, so the same slug in two components reads
+`ambiguous`; a task ID and a feature ID by their candidate sets across all ledgers. A unit of an archived ledger keeps no
+`Needs` in the graph, so it reads `not-recorded`; but when a *needed* unit has status `unknown` and the graph keeps no status cell for it (an archived ledger), its raw
+status cell, shown in the reason, is re-read from that ledger's file, which must resolve inside the repo root (a path escaping it, or a missing
+file or row, loses the cell text only). A failed read prints one line (`unit: <reason>`) and exits 1. This is the per-unit
+classification only: the ready-now list and the overlap flags are not part of the view.
 
 ### 6.3 `planned COMPONENT_OR_AGENT [--all]`
 

@@ -65,6 +65,7 @@ Edit fires no event**. Other permission modes and teammate sessions are unverifi
 |---|---|
 | What is in flight / waiting on the stakeholder / open "needs changes" / unpicked requirements | `coordgraph inflight [--waiting]` |
 | One unit's status, owner, deliverable, question | `coordgraph unit <ledger-slug\|ID> [<unit>]` |
+| Whether a unit's `Needs` are met (`ready` / `blocked` / `unresolvable` / `not-recorded`, each token `met`/`unmet`/`unresolvable` with its reason; an unmet need outranks an unresolvable one) | `coordgraph unit <ledger-slug\|ID> [<unit>] --needs` (no cross-ledger ready-now list yet) |
 | What is planned for a component or agent | `coordgraph planned <component\|agent> [--all]` |
 | Propose milestones for a backlog | `coordgraph propose <component\|agent> [--per-milestone N]` (read-only) |
 | Anything else (ad-hoc Cypher) | `coordgraph query '<cypher>' [--covers PATH…]` — not raw `mcp__cypher__query`, so the header and drift flag still apply |

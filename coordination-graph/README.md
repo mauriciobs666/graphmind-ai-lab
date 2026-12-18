@@ -66,7 +66,7 @@ Every store-backed command takes `--graph KEY` (default `COORDGRAPH_KEY`, itself
 | `drift [PATH...]` | Print the sync header; exit 1 when any covered file differs from the graph. |
 | `query CYPHER [--covers PATH...]` | Read-only Cypher (`GRAPH.RO_QUERY`) under the sync header; `--covers` limits the drift check to those files. |
 | `inflight [--waiting]` | Open coordinations, questions waiting, verdicts, requirements; `--waiting` is the stakeholder questions only. |
-| `unit SLUG_OR_ID [UNIT]` | One unit's (or every unit's) status, agent, deliverable, question, by ledger slug or work-item ID; UNIT is a key or label (`U3`, `U32~2`). |
+| `unit SLUG_OR_ID [UNIT] [--needs]` | One unit's (or every unit's) status, agent, deliverable, question, by ledger slug or work-item ID; UNIT is a key or label (`U3`, `U32~2`). `--needs` adds each unit's needs status (`ready`, `blocked`, `unresolvable`, `not-recorded`) with a `met`/`unmet`/`unresolvable` line and reason per `Needs` token (unmet wins over unresolvable); the ready-now list across ledgers is not built. |
 | `planned COMPONENT_OR_AGENT [--all]` | Open backlog items of one component or agent; `--all` lists deferred/rejected in full. |
 | `propose COMPONENT_OR_AGENT [--per-milestone N]` | Read-only milestone proposal (default 6 items per milestone); never takes effect on its own. |
 

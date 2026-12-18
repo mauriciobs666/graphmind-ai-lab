@@ -290,7 +290,9 @@ def render_inflight(view: Inflight, flagged: set[tuple[str, str]], waiting: bool
                      + _section("Requirements not yet picked up", reqs))
 
 
-def render_unit(arg: str, unit_ref: str | None, lookup: UnitLookup, flagged: set[tuple[str, str]]) -> str:
+def render_unit(arg: str, unit_ref: str | None, lookup: UnitLookup, flagged: set[tuple[str, str]],
+                needs: Mapping | None = None) -> str:
+    """`needs` (from `unit --needs`, `{key: UnitNeeds}`) adds a needs block under each unit; absent, no change."""
     out = list(lookup.notes)
     if not lookup.hits:
         what = f"{arg} {unit_ref}" if unit_ref else arg
@@ -304,6 +306,10 @@ def render_unit(arg: str, unit_ref: str | None, lookup: UnitLookup, flagged: set
         out.append(f"  {h.unit_key}\t{h.key}" + _flag(flagged, h.path, h.key))
         out.append(f"    status: {h.status}" + ("" if _same_status(h.status_text, h.status)
                                                else f" [{_clip(h.status_text, 200)}]"))
+        if needs is not None:
+            from .needs_view import render_needs  # noqa: PLC0415 - read side only, deliberately lazy
+
+            out.extend(render_needs(needs[h.key]))
         if h.doc_status == "archived":
             out.append("    (archived ledger: only key, label and status are kept)")
             continue
@@ -380,7 +386,13 @@ def inflight_cmd(args) -> int:
 def unit_cmd(args) -> int:
     def body(graph, identity):
         lookup = find_units(graph, identity, args.ref, getattr(args, "unit", None))
-        return lambda flagged: (render_unit(args.ref, getattr(args, "unit", None), lookup, flagged),
+        needs = None
+        if getattr(args, "needs", False):
+            from .config import Config  # noqa: PLC0415
+            from .needs_view import file_cell_reader, needs_for  # noqa: PLC0415 - read side only
+
+            needs = needs_for(graph, identity, lookup.hits, file_cell_reader(Config.from_env().repo_root))
+        return lambda flagged: (render_unit(args.ref, getattr(args, "unit", None), lookup, flagged, needs),
                                 0 if lookup.hits else 1)
 
     return _run("unit", args, body)
@@ -405,6 +417,8 @@ def register(sub) -> None:
     un = sub.add_parser("unit", help="one unit's status, agent, deliverable, question; by slug or ID")
     un.add_argument("ref", metavar="SLUG_OR_ID")
     un.add_argument("unit", nargs="?", metavar="UNIT", help="unit key or label (U3, U32~2); omit for every unit")
+    un.add_argument("--needs", action="store_true",
+                    help="also report each unit's Needs cell: ready / blocked / unresolvable / not-recorded")
     pl = sub.add_parser("planned", help="open backlog items of one component or agent")
     pl.add_argument("scope", metavar="COMPONENT_OR_AGENT")
     pl.add_argument("--all", action="store_true", help="list deferred/rejected records in full")

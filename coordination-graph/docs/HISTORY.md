@@ -2,6 +2,25 @@
 
 > Dated log of actual changes to the `coordination-graph` component. Most recent first.
 
+## 2026-12-18 — `unit --needs` reports each unit's needs status (GAL-F0036 delivered)
+
+Need resolution (`identity.resolve_need`, `needs_status`) was library code with no command that called it. `coordgraph unit
+SLUG_OR_ID [UNIT] --needs` now prints, under each unit, `needs: ready|blocked|unresolvable|not-recorded` and one line per `Needs`
+token (`met`/`unmet`/`unresolvable` with the reason). Spec: `docs/DESIGN.md` §3 (need resolution, aggregate precedence), §5
+(command table, exit codes) and §6.2; `README.md` (command table); `skills/coordination-graph/SKILL.md`. Review:
+`coordination-graph/docs/reviews/needs-status-view.md` (approve with suggestions; its F3 to F5 are applied and F6 partly: the archived-unit text still reads `needs not recorded` and the reason line still repeats the token).
+
+- `coordgraph/needs_view.py` (read side, imported lazily, so the sync path never loads it) and the flag in `views.py`; default
+  `unit` output is byte-identical. Lookups run through `GRAPH.RO_QUERY` only; a read failure is one
+  line and exit 1.
+- Decision (stakeholder): an unmet need outranks an unresolvable one, so one of each reads `blocked`. `docs/plans/cross-initiative-coordination.md`
+  §3.4 says the opposite for the unbuilt `ready` view; that is carried on GAL-F0003 in `docs/BACKLOG.md`, which now holds the item.
+- Scope: this is the per-unit needs classification of AC-3 and AC-4 of `docs/requirements/cross-initiative-coordination.md`. The
+  ready-now list and the overlap flags (`coordgraph ready`) are not delivered and stay open under GAL-F0003; the ACs are not closed
+  as a whole.
+- Verified: 1296 offline tests pass, 111 live deselected (`tests/test_needs_view.py`: 33). `tests/test_needs_view_live.py -m live`
+  on the ephemeral container: 15 passed.
+
 ## 2026-12-18 — `kb-status` shows the retry budget of a `failed-doc` line (GAL-F0039 delivered)
 
 `retryCount` and `lastRetryAt` were stored on `:KbSection` but `kb-status` printed neither, so a section's remaining
