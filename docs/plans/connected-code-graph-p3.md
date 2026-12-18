@@ -369,7 +369,7 @@ preview whose unit build fails (`stale-kept`, stated); a coverage file for a for
 | TS renaming or callback labelling does not work | TS tests stay "not mapped" | C2b's stop condition; AC-14 then stays open for TS |
 | Preview builds are slow (a full build once took 29.5 min) | Slow review dispatch | reuse matching bundles; B1 answers without a preview; B6 records the time |
 | A write path over hostile repositories | Code execution on the build host | §3.2's tests and `security-expert` review |
-| `raw_query` has no memory cap; previews add graphs | Store OOM | cap stays 2; rebuild recovers |
+| `raw_query` has no memory cap; previews add graphs, two each (head and `-base`) | Store OOM; cap 2 bounds four graphs | cap stays 2; rebuild recovers; B6 records `used_memory` with two previews |
 
 ### 6.2 Stakeholder decisions (2026-12-17)
 
