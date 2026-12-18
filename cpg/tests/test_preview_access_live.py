@@ -227,3 +227,39 @@ def test_a_change_ask_on_a_preview_answers_both_sides_for_other_repositories_and
     is_error, text = mcp(client, "ask", {"request": request})
     assert not is_error and text == out
     assert count() == before
+
+
+def test_a_mixed_change_answer_replays_each_item_on_its_own_graph_through_the_two_overlays_of_its_recipe(env, tmp_path):
+    """B6 N-2: ``job.CD`` (reached from the deleted ``D``) exists only in the preview's base graph, ``web.CA`` (from the changed ``A``) in its head graph. The recipe names both graphs
+    (``overlay``, ``baseOverlay``); the head-side item derives on the head graph; the base-side item derives on the base graph and not on the head."""
+    import copy
+
+    from test_change import Repo
+    from test_clients_change_preview import OV, planted_commits, world as two_side_world
+
+    repo = Repo(tmp_path / "clone")
+    c0, c1, c2 = planted_commits(repo)
+    store = L.LiveStore(env.build_db, env.system)
+    for ov_id, built, present, tag in ((previews.base_id(OV), c1, True, "base"), (OV, c2, False, "head")):
+        g, _ = two_side_world(built, deleted_present=present)
+        g.rows.snapshot = {**snapshot_row(env.system, tag), "overlayId": ov_id, "overlayChangedUnits": [], "overlayBuiltAt": "2027-01-01T00:00:00Z"}
+        L.load_overlay(store, g.rows, env.system, ov_id, ttl_s=3600)
+        env.cleanup_keys.append(sysname.overlay_key(env.system, ov_id))
+    client = Client(env.system, host=HOST, port=env.port, work_root=tmp_path / "work", repo_paths=lambda repo_id: repo.path)
+    doc = client.ask_change({"useCase": "impact", "anchor": {"kind": "change", "repo": "repo-a", "base": c1, "head": c2}, "overlay": OV})["answer"]
+    recipe = doc["recipe"]
+    assert (recipe["overlay"], recipe["baseOverlay"]) == (OV, previews.base_id(OV))
+
+    def derives(item, graph):
+        """Does ``item``'s chain replay on ``graph``? (``replay_chains`` over a document that holds only that item and the anchor it starts from.)"""
+        sub = copy.deepcopy(doc)
+        sub["items"], sub["groups"] = [item], []
+        sub["interpretation"]["request"]["anchors"] = [a for a in doc["interpretation"]["request"]["anchors"] if a.get("symbolId") == item["chain"][0]["id"]]
+        try:
+            replay_chains(sub, lambda text: client.raw_query(text, overlay=graph)["rows"])
+        except Underivable:
+            return False
+        return True
+    where = {i["subject"]["qname"]: (derives(i, recipe["overlay"]), derives(i, recipe["baseOverlay"])) for i in doc["items"]}
+    assert where["web.CA"][0] is True                                                   # the head-side item derives on the head graph (A is unchanged in the base, so it derives there too)
+    assert where["job.CD"] == (False, True)                                              # the deleted symbol's consumer derives only on the base graph: the head id alone could not replay it

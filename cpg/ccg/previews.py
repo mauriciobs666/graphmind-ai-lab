@@ -173,16 +173,34 @@ class Previews:
             entries[ov_id] = {"state": BUILDING, "pid": os.getpid() if pid is None else pid, "createdAt": now, "lastUsed": now, "expiresAt": now + ttl_s}
             return Begin(False, sorted(victims, key=order.__getitem__), [])
 
-    def finish(self, system: str, ov_id: str, *, now: float, changed: list[str]) -> bool:
-        """Mark a ``building`` entry ``ready`` (its expiry runs from ``now``'s begin, as the key's ``EXPIRE`` does). ``False`` when it is no longer recorded."""
+    def finish(self, system: str, ov_id: str, *, now: float, changed: list[str], ttl_s: int | None = None, patch_sha: str | None = None) -> bool:
+        """Mark a ``building`` entry ``ready``. ``ttl_s`` restarts its expiry at ``now`` (the keys' ``EXPIRE`` is reset at the end of the build); ``patch_sha`` is the sha256 of the patch the
+        preview was built from, kept so a patch ask can be held against it (:meth:`patch_sha`). ``False`` when it is no longer recorded."""
         sysname.overlay_key(system, ov_id)
         with self._locked() as state:
             entry = self._entries(state, system).get(ov_id)
             if not isinstance(entry, dict):
                 return False
             entry.update({"state": READY, "lastUsed": now, "changed": list(changed)})
+            if ttl_s is not None:
+                entry["expiresAt"] = now + ttl_s
+            if patch_sha is not None:
+                entry["patchSha"] = patch_sha
             entry.pop("pid", None)
             return True
+
+    def patch_sha(self, system: str, ov_id: str) -> str | None:
+        """The sha256 of the patch ``ov_id`` was built from; ``None`` for a preview built from a range, an unrecorded one, or a record that lost it."""
+        with self._locked() as state:
+            entry = self._entries(state, system).get(ov_id)
+            sha = entry.get("patchSha") if isinstance(entry, dict) else None
+            return sha if isinstance(sha, str) else None
+
+    def building_elsewhere(self, except_id: str | None = None, *, alive: Callable[[object], bool] = pid_alive) -> bool:
+        """Is a build recorded ``building`` with a live process, other than ``except_id``, under any system?"""
+        with self._locked() as state:
+            return any(i != except_id and e.get("state", READY) == BUILDING and alive(e.get("pid"))
+                       for entries in state.values() if isinstance(entries, dict) for i, e in entries.items() if isinstance(e, dict))
 
     def abandon(self, system: str, ov_id: str) -> None:
         """Give up a ``building`` entry whose cleanup failed: it no longer has a live owner, so the next create retires it."""
@@ -210,9 +228,12 @@ class Previews:
             found.append(d.name)
         return found
 
-    def sweep_scratch(self, *, now: float, grace_s: float = SCRATCH_GRACE_S) -> list[str]:
-        """Remove ``tmp*`` scratch directories (a killed build's copy of the source's objects) last modified more than ``grace_s`` before ``now``."""
+    def sweep_scratch(self, *, now: float, grace_s: float = SCRATCH_GRACE_S, except_id: str | None = None) -> list[str]:
+        """Remove ``tmp*`` scratch directories (a killed build's copy of the source's objects) last modified more than ``grace_s`` before ``now``, unless a build other than
+        ``except_id`` is recorded ``building`` with a live process: its scratch directory (a patch preview's head side reads it) cannot be told from a dead build's, so none is swept."""
         gone = []
+        if self.building_elsewhere(except_id):
+            return gone
         for d in sorted(previews_dir(self.work_root).iterdir()):
             if d.is_dir() and d.name.startswith("tmp") and now - d.stat().st_mtime > grace_s:
                 shutil.rmtree(d, ignore_errors=True)

@@ -93,8 +93,24 @@ def planted(repo):
     return planted_commits(repo)
 
 
-def client(store, repo):
-    return Client(SYSTEM, host="127.0.0.1", port=16399, reader_factory=store.factory, repo_paths=lambda repo_id: repo.path)
+def client(store, repo, work=None):
+    return Client(SYSTEM, host="127.0.0.1", port=16399, reader_factory=store.factory, repo_paths=lambda repo_id: repo.path, work_root=work)
+
+
+def patch_of(repo, a, b):
+    import subprocess
+    return subprocess.run(["git", "-C", str(repo.path), "diff", a, b], check=True, capture_output=True, text=True, env=repo.env).stdout
+
+
+def record_patch_preview(c, patch):
+    """What ``preview_create`` records for a preview built from ``patch``: the id as ready, with the patch's digest."""
+    import hashlib
+    c._previews.begin(SYSTEM, OV, now=1.0, ttl_s=10 ** 9)
+    assert c._previews.finish(SYSTEM, OV, now=1.0, changed=[], patch_sha=hashlib.sha256(patch.encode()).hexdigest())
+
+
+def patch_request(patch):
+    return {"useCase": "impact", "anchor": {"kind": "change", "repo": "repo-a", "patch": patch}, "overlay": OV}
 
 
 def ask(c, base, head, **kw):
@@ -157,23 +173,59 @@ def test_ask_returns_the_same_answer_and_a_change_with_nothing_met_carries_its_r
     assert e.value.detail["change"]["preview"] == OV
 
 
-def test_a_patch_is_answered_on_the_preview_like_the_range_it_was_cut_from(repo, planted):
-    import subprocess
+def test_a_patch_is_answered_on_the_preview_like_the_range_it_was_cut_from(repo, planted, tmp_path):
     c0, c1, c2 = planted
-    patch = subprocess.run(["git", "-C", str(repo.path), "diff", c1, c2], check=True, capture_output=True, text=True, env=repo.env).stdout
+    patch = patch_of(repo, c1, c2)
     store = Store(c1, c2, c0)
-    c = client(store, repo)
-    by_patch = c.ask_change({"useCase": "impact", "anchor": {"kind": "change", "repo": "repo-a", "patch": patch}, "overlay": OV})
+    c = client(store, repo, tmp_path / "work")
+    record_patch_preview(c, patch)
+    by_patch = c.ask_change(patch_request(patch))
     by_range = ask(c, c1, c2)
     assert answer.dumps(by_patch["answer"]) == answer.dumps(by_range["answer"]) and None not in store.opened
     assert by_patch["change"]["base"] is None and by_patch["change"]["preview"] == OV
 
 
-def test_a_patch_whose_old_lines_are_not_the_previews_base_is_refused(repo, planted):
-    import subprocess
+def test_a_patch_whose_old_lines_are_not_the_previews_base_is_refused(repo, planted, tmp_path):
     c0, c1, c2 = planted
-    patch = subprocess.run(["git", "-C", str(repo.path), "diff", c1, c2], check=True, capture_output=True, text=True, env=repo.env).stdout
+    patch = patch_of(repo, c1, c2)
     store = Store(c1, c2, c0)
     store.base, _ = world(c2, deleted_present=True)                                         # the preview's base graph was built from the head commit
+    c = client(store, repo, tmp_path / "work")
+    record_patch_preview(c, patch)
     with pytest.raises(BaseNotBuiltError):
-        client(store, repo).ask_change({"useCase": "impact", "anchor": {"kind": "change", "repo": "repo-a", "patch": patch}, "overlay": OV})
+        c.ask_change(patch_request(patch))
+
+
+def test_a_different_patch_of_the_same_base_is_not_answered_against_the_preview_of_another_patch(repo, planted, tmp_path):
+    """N-1: the head side of a patch cannot be matched against the graph, so the preview must be the one built from this very patch."""
+    c0, c1, c2 = planted
+    c3 = repo.commit({"svc/m.py": edit(M_V1, 7, "another edit")})                          # a different change on the same base
+    built_from, asked = patch_of(repo, c1, c2), patch_of(repo, c1, c3)
+    store = Store(c1, c2, c0)
+    c = client(store, repo, tmp_path / "work")
+    record_patch_preview(c, built_from)
+    with pytest.raises(BaseNotBuiltError, match="not built from this patch"):
+        c.ask_change(patch_request(asked))
+    assert store.opened == []                                                               # refused before any graph was read
+
+
+def test_a_patch_ask_on_a_preview_built_from_a_range_or_not_recorded_is_refused(repo, planted, tmp_path):
+    c0, c1, c2 = planted
+    patch = patch_of(repo, c1, c2)
+    c = client(Store(c1, c2, c0), repo, tmp_path / "work")
+    with pytest.raises(BaseNotBuiltError):                                                  # not recorded at all
+        c.ask_change(patch_request(patch))
+    c._previews.begin(SYSTEM, OV, now=1.0, ttl_s=10 ** 9)
+    c._previews.finish(SYSTEM, OV, now=1.0, changed=[])                                     # recorded, built from a range
+    with pytest.raises(BaseNotBuiltError):
+        c.ask_change(patch_request(patch))
+
+
+def test_a_mixed_change_answer_names_both_graphs_in_its_recipe(repo, planted, tmp_path):
+    """N-2: ``CD`` is reached from the deleted ``D`` (base graph only), ``CA`` from the changed ``A`` (head graph): the recipe names both graphs. The replay of each item on
+    its own graph is live: ``tests/test_preview_access_live.py``."""
+    c0, c1, c2 = planted
+    out = ask(client(Store(c1, c2, c0), repo, tmp_path / "work"), c1, c2)
+    assert out["answer"]["recipe"]["overlay"] == OV and out["answer"]["recipe"]["baseOverlay"] == OV_BASE
+    answer.validate(out["answer"])
+

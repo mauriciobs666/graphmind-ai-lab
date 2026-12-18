@@ -195,7 +195,8 @@ def test_the_head_side_is_loaded_into_one_overlay_key_with_the_stamp_and_an_expi
     base_key = sysname.overlay_key(SYSTEM, previews.base_id(res.overlay_id))
     assert res.base_key == base_key and base_key != key
     assert {c[1] for c in store.calls if len(c) > 1 and isinstance(c[1], str)} == {key, base_key}       # the head graph and its base companion, nothing else
-    assert sorted(store.ops("expire")) == sorted([("expire", key, 3600), ("expire", base_key, 3600)])
+    assert sorted(store.ops("expire")) == sorted([("expire", key, 3600), ("expire", base_key, 3600)] * 2)
+    assert [c for c in store.calls if c[0] == "expire"][-2:] == [("expire", base_key, 3600), ("expire", key, 3600)]      # both set again at the end, from one instant
     snap = store.queries()[-1][3]["props"]
     assert snap["overlayId"] == res.overlay_id and snap["overlayBuiltAt"] == BUILT_AT
     assert snap["overlayBaseSnapshotId"] == res.base.rows.snapshot["snapshotId"] != snap["snapshotId"]

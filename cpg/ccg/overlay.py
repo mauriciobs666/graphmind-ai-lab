@@ -257,6 +257,8 @@ def build_preview(system: str, change: Change, *, store, manifest: str | Path = 
     except BaseException:
         store.delete(sysname.overlay_key(system, base_id))
         raise
+    store.expire(sysname.overlay_key(system, base_id), ttl_s)          # one instant for both: the base key was loaded first and would otherwise expire minutes before the head
+    store.expire(sysname.overlay_key(system, ov_id), ttl_s)
     base_side.report.load = base_report
     head_side.report.load = report
     seconds["load"] = clock() - t1

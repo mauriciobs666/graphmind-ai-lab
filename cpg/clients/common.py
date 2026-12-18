@@ -35,6 +35,7 @@ The CLI (``clients/cli/main.py``) and the MCP server (``clients/mcp/server.py``)
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import pwd
@@ -538,6 +539,11 @@ class Client:
         overlay = check_overlay(request.get("overlay"))
         repo, files, base, head, base_matches, head_matches = self._change_input(spec)
         if overlay is not None:
+            if "patch" in spec:                                      # a patch's head side cannot be matched against a graph: the preview must be the one built from this very patch
+                built = self._previews.patch_sha(self.system, overlay)
+                if built is None or built != hashlib.sha256(spec["patch"].encode("utf-8")).hexdigest():
+                    raise BaseNotBuiltError("the preview was not built from this patch (a patch is held against the preview it was created from); build a preview of it",
+                                            detail={"units": []})
             return self._ask_change_on_preview(use_case, overlay, repo, files, base, head, base_matches, head_matches)
         matches = base_matches
         try:
@@ -747,7 +753,7 @@ class Client:
             if not begun.current:
                 recorded.append(ov_id)
             retired.extend(v for v in begun.victims if self._retire(store, v))
-            self._reconcile(store, now)
+            self._reconcile(store, now, keep=ov_id)
             if begun.current:
                 current.append(begun.changed)
                 raise overlay_mod.PreviewCurrent(ov_id)
@@ -761,7 +767,8 @@ class Client:
             except overlay_mod.PreviewCurrent as stop:
                 return {"overlay": stop.args[0], "changedUnits": current[0], "built": {"base": 0, "head": 0}, "reused": {"base": 0, "head": 0},
                         "ttlS": overlay_mod.DEFAULT_TTL_S, "retired": retired, "seconds": {}, "current": True}
-            if not self._previews.finish(self.system, result.overlay_id, now=self._clock(), changed=list(result.changed_units)):
+            patch_sha = hashlib.sha256(change["patch"].encode("utf-8")).hexdigest() if "patch" in change else None
+            if not self._previews.finish(self.system, result.overlay_id, now=self._clock(), changed=list(result.changed_units), ttl_s=overlay_mod.DEFAULT_TTL_S, patch_sha=patch_sha):
                 raise PreviewFailed("the preview was retired while it was being built (the preview record changed); build it again")
         except BaseException as exc:  # noqa: BLE001 - the record is made before the build, so every way out (an interrupt too) must undo what was written
             if recorded and not self._retire(store, recorded[0]):
@@ -788,6 +795,8 @@ class Client:
         overlay = check_overlay(overlay)
         if overlay is None:
             raise BadRequest("drop takes a preview id")
+        if overlay.endswith(previews.BASE_SUFFIX):                  # a preview is one thing: dropping its base graph's id drops the preview
+            overlay = overlay[:-len(previews.BASE_SUFFIX)]
         try:
             db = self._connect(self.host, self.port, username=sysname.acl_user("build", self.system), password=_credential(self.system, "build"))
         except Exception as exc:  # noqa: BLE001
@@ -804,11 +813,11 @@ class Client:
         except Exception:  # noqa: BLE001 - an unreadable store: rebuild rather than trust the record
             return False
 
-    def _reconcile(self, store, now: float) -> None:
+    def _reconcile(self, store, now: float, keep: str | None = None) -> None:
         """What a crash or a lost record left: an area directory no record names (its two keys are deleted too, best effort: an absent key is a no-op) and a dead build's scratch directory."""
         for ov_id in self._previews.orphan_areas():
             self._retire(store, ov_id)
-        self._previews.sweep_scratch(now=time.time())
+        self._previews.sweep_scratch(now=now, except_id=keep)
 
     def _retire(self, store, overlay: str) -> bool:
         """Delete ``overlay``'s key, area and record; ``False`` (record kept, so the next create retries) when the store refused."""

@@ -1048,7 +1048,7 @@ def merge_answers(docs: list[dict], *, sides: bool = False) -> dict:
     the sum (an upper bound: a node two walks leave unexplored counts twice), ``notices`` the union by code. The result is canonical and validated.
 
     ``sides=True`` (a preview's two graphs, P3 B6 B-1): the stamp may differ (the head's and the base's snapshot); the merged answer carries ``docs[0]``'s stamp and recipe
-    (put the head's first), every other check holds."""
+    (put the head's first), every other check holds. When the docs ran on two graphs the recipe names the first as ``overlay`` and the second as ``baseOverlay``."""
     if not docs:
         _fail("merge", "docs", "nothing to merge")
     first = docs[0]
@@ -1097,6 +1097,9 @@ def merge_answers(docs: list[dict], *, sides: bool = False) -> dict:
     merged = copy.deepcopy(first)
     merged["interpretation"]["request"]["anchors"] = [a for d in docs for a in d["interpretation"]["request"]["anchors"]]
     merged["recipe"]["queries"] = list(queries.values())
+    graphs = list(dict.fromkeys(d["recipe"]["overlay"] for d in docs if "overlay" in d["recipe"]))
+    if len(graphs) > 1:                                          # a preview's two graphs (``sides``): the recipe names both, an item derives on the one it came from
+        merged["recipe"]["overlay"], merged["recipe"]["baseOverlay"] = graphs[0], graphs[1]
     merged["staleness"] = {**first["staleness"], "units": list(units.values())}
     merged["items"], merged["groups"] = items, list(groups.values())
     unexplored = sum(d["depthBound"].get("unexplored", 0) for d in docs)

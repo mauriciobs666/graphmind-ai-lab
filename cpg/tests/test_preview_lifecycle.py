@@ -57,7 +57,7 @@ class Builder:
         self.store, self.hook, self.runs = store, hook, 0
 
     def __call__(self, system, change, *, store, work_root, on_id=None):
-        ov = f"ov{change.head}"
+        ov = f"ov{change.head or 'patch'}"
         on_id(ov)
         self.runs += 1
         previews.area(work_root, ov).mkdir(parents=True, exist_ok=True)
@@ -231,6 +231,20 @@ def test_a_dead_builds_scratch_directory_is_swept_and_a_fresh_one_is_not(tmp_pat
     assert not old.exists() and fresh.exists()
 
 
+def test_a_scratch_directory_is_not_swept_while_another_live_build_is_recorded(tmp_path):
+    """N-3: a patch preview's head side reads its scratch directory for as long as its build runs; its directory is not told from a dead build's, so none is swept then."""
+    c, _, _ = make(tmp_path)
+    c._previews.begin(SYSTEM, "ovother", now=time.time(), ttl_s=3600)           # a live build (this process's pid) of another preview
+    old = previews.previews_dir(tmp_path / "work") / "tmpold2"
+    old.mkdir()
+    os.utime(old, (1, 1))
+    create(c, "h1")
+    assert old.exists()
+    c._previews.abandon(SYSTEM, "ovother")                                      # its owner is gone: now it is a dead build's
+    create(c, "h2")
+    assert not old.exists()
+
+
 def test_a_same_id_create_of_a_current_preview_returns_it_and_deletes_nothing(tmp_path):
     c, store, builder = make(tmp_path)
     create(c, "h1")
@@ -259,6 +273,33 @@ def test_a_current_preview_with_only_one_of_its_two_graphs_is_built_again(tmp_pa
     builder.runs = 0
     create(c, "h1")
     assert builder.runs == 1 and key("ovh1-base") in store.keys
+
+
+def test_dropping_the_base_graphs_id_drops_the_whole_preview(tmp_path):
+    """N-4: ``<id>-base`` is the second graph of the preview ``<id>``, not a preview of its own."""
+    c, store, _ = make(tmp_path)
+    create(c, "h1")
+    out = c.preview_drop("ovh1-base")
+    assert out == {"overlay": "ovh1", "dropped": True}
+    assert store.keys == set() and c._previews.ids(SYSTEM) == [] and not previews.area(tmp_path / "work", "ovh1").exists()
+
+
+def test_a_preview_created_from_a_patch_records_the_patchs_digest_and_one_from_a_range_does_not(tmp_path):
+    import hashlib
+    c, _, _ = make(tmp_path)
+    text = "--- a/x\n+++ b/x\n"
+    c.preview_create({"repo": "r1", "base": "b0", "patch": text})
+    assert c._previews.patch_sha(SYSTEM, "ovpatch") == hashlib.sha256(text.encode()).hexdigest()
+    create(c, "h1")
+    assert c._previews.patch_sha(SYSTEM, "ovh1") is None
+
+
+def test_a_finished_preview_expires_from_the_end_of_its_build(tmp_path):
+    ticks = iter([100.0, 5000.0, 5001.0, 5002.0, 5003.0, 5004.0])
+    c, _, _ = make(tmp_path)
+    c._clock = lambda: next(ticks)
+    create(c, "h1")
+    assert entry(c, "ovh1")["expiresAt"] == 5000.0 + 24 * 3600
 
 
 # ------------------------------------------------------------------------------------------------------------------ M-7
