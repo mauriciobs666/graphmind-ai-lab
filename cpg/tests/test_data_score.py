@@ -3,6 +3,7 @@
 Every held-out path here is synthetic: ``HOME`` points into ``tmp_path`` for every test, so the custodian area is a temporary directory."""
 import hashlib
 import json
+from collections import Counter
 
 import pytest
 
@@ -542,7 +543,7 @@ def test_group_members_are_counted_per_answer_and_per_class(tmp_path):
     k = key(tmp_path, w.rec("k"))
     run = run_of([w.item("k")], [group(members)])
     r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0], real=("r",)))
-    assert r["groupMembers"] == {"groupCensusSize": None, "byCodePerAnswer": {A: {"census": {"members": 3, "fraction": None}}}, "total": 3, "byKind": {D.GROUP_KIND: 3}, "perAnswer": {A: 3}, "byLabel": {"real": 1, "wrong": 2}}
+    assert r["groupMembers"] == {"groupSeeds": None, "setFunctions": None, "unionOverAnswers": {"census": 3}, "unionCensusFraction": None, "byCodePerAnswer": {A: {"census": {"members": 3, "fraction": None}}}, "total": 3, "byKind": {D.GROUP_KIND: 3}, "perAnswer": {A: 3}, "byLabel": {"real": 1, "wrong": 2}}
     assert D.score(k, run, w.snap, gate_run=True)["groupMembers"]["perAnswer"] == [3]
 
 
@@ -636,18 +637,116 @@ def test_group_only_hits_on_runtime_key_items_are_reported_not_gated(tmp_path):
     assert r["groupOnly"] == {"g": 0, "n": 10, "runtimeFalse": 0, "runtimeTrue": 3} and r["verdict"] == "GO"
 
 
-def test_the_group_census_size_is_reported_with_members_per_answer_and_code_set_as_a_fraction_of_it(tmp_path):
+SETS = {"census": 4, "test": 2, "docs": 5, "other": 1}
+
+
+def test_group_members_are_reported_per_answer_and_set_as_a_fraction_of_the_set_functions_and_a_distinct_union(tmp_path):
     w = W()
     w.fn("k")
+    w.fn("kb", point="label:B")
     for f, p in (("c1", None), ("c2", None), ("t", "svc/tests/test_t.py")):
         w.fn(f, point=UNRESOLVED, path=p)
-    k = key(tmp_path, w.rec("k"))
-    run = run_of([w.item("k")], [group([w.item(f, "possible") for f in ("c1", "c2", "t")])])
-    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]), group_census_size=4)
+    k = key(tmp_path, w.rec("k"), w.rec("kb", "label:B"))
+    other = run_of([w.item("kb")], [group([w.item("c1", "possible")])], name="label:B")["answers"]["label:B"]
+    run = run_of([w.item("k")], [group([w.item(f, "possible") for f in ("c1", "c2", "t")])], **{"label:B": other})
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]), group_seeds=33, set_functions=SETS)
     gm = r["groupMembers"]
-    assert gm["groupCensusSize"] == 4 and "censusCap" not in gm and not hasattr(D, "GROUP_CENSUS_CAP")
-    assert gm["byCodePerAnswer"] == {A: {"census": {"members": 2, "fraction": 0.5}, "test": {"members": 1, "fraction": 0.25}}}
-    assert D.score(k, run, w.snap)["groupMembers"]["groupCensusSize"] is None
+    assert gm["groupSeeds"] == 33 and gm["setFunctions"] == SETS and "groupCensusSize" not in gm and "censusCap" not in gm
+    assert gm["byCodePerAnswer"] == {A: {"census": {"members": 2, "fraction": 0.5}, "test": {"members": 1, "fraction": 0.5}},
+                                     "label:B": {"census": {"members": 1, "fraction": 0.25}}}
+    assert gm["unionOverAnswers"] == {"census": 2, "test": 1} and gm["unionCensusFraction"] == 0.5          # c1 is listed twice and counted once
+    bare = D.score(k, run, w.snap)["groupMembers"]
+    assert bare["groupSeeds"] is None and bare["setFunctions"] is None and bare["byCodePerAnswer"][A]["census"]["fraction"] is None
+    assert bare["unionCensusFraction"] is None
+
+
+def test_set_functions_are_parsed_from_four_counts():
+    assert D.parse_set_functions("census=4,test=2,docs=5,other=1") == SETS
+    for bad in ("census=4", "census=4,test=2,docs=5,other=x", "census=4,test=2,docs=5,other=1,extra=1", "census=-1,test=2,docs=5,other=1"):
+        with pytest.raises(D.BadInput):
+            D.parse_set_functions(bad)
+
+
+def draw_world(tmp_path, census=3, per_set=35, group_census=35):
+    """Unlisted-by-name census items, ``per_set`` non-key items in each other set, ``group_census`` census members of the group, one confirmed test item."""
+    w = W()
+    w.fn("k")
+    items, members = [w.item("k")], []
+    for i in range(census):
+        items.append(w.item(w.fn(f"c{i}"), "possible"))
+    for kind, p in (("t", "svc/tests/test_{}.py"), ("d", "x/docs/{}.py"), ("o", "cpg/{}.py")):
+        for i in range(per_set):
+            f = f"{kind}{i}"
+            w.fn(f, path=p.format(f))
+            items.append(w.item(f, "possible"))
+    w.fn("tc", path="svc/tests/test_tc.py")
+    items.append(w.item("tc", "confirmed"))
+    for i in range(group_census):
+        w.fn(f"g{i}", point=UNRESOLVED)
+        members.append(w.item(f"g{i}", "possible"))
+    k = key(tmp_path, w.rec("k"))
+    return k, run_of(items, [group(members)]), w
+
+
+def exported(rows):
+    return D.export_for_labels(rows)
+
+
+def test_the_export_is_every_census_item_by_name_every_confirmed_and_a_draw_of_thirty_per_other_set_and_thirty_group_members(tmp_path):
+    k, run, w = draw_world(tmp_path)
+    rows = D.listed_items(k, run, w.snap)[0]
+    out = exported(rows)
+    by_set = Counter(D.code_set(r["subject"]["path"]) for r in out)
+    names = [r["subject"]["qname"].split("::")[1] for r in out]
+    assert sum(1 for n in names if n.startswith("c")) == 3 and "tc" in names                      # census by name, and the confirmed test item
+    assert sum(1 for n in names if n.startswith("g")) == 30                                      # not the 35
+    assert [sum(1 for n in names if n.startswith(c)) for c in "tdo"] == [31, 30, 30]               # the draw, plus tc for tests
+    assert by_set["census"] == 33 and len(out) == 3 + 31 + 30 + 30 + 30
+    assert exported(rows) == out and exported(list(reversed(rows))) == out                        # deterministic, whatever the row order
+
+
+def test_the_draw_is_the_first_thirty_by_label_hash(tmp_path):
+    k, run, w = draw_world(tmp_path, census=0, per_set=40, group_census=0)
+    rows = D.listed_items(k, run, w.snap)[0]
+    docs = sorted((r["labelId"] for r in rows if D.code_set(r["subject"].get("path")) == "docs" and not r["inKey"]))
+    assert [r["labelId"] for r in exported(rows) if r["subject"]["path"].startswith("x/docs")] == docs[:30]
+
+
+def test_an_unexported_item_is_not_an_error_and_counts_as_wrong_in_the_reported_figures(tmp_path):
+    k, run, w = draw_world(tmp_path)
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))
+    assert r["labelled"] == {"exported": 124, "unexported": 20, "extraLabels": 0}
+    rep = r["noise"]["reported"]
+    assert (rep["test"]["all"]["wrongPossible"], rep["docs"]["all"]["wrongPossible"], rep["other"]["all"]["wrongPossible"]) == (35, 35, 35)   # upper bounds
+    assert r["noise"]["gated"]["wrongPossible"] == 3 and r["groupMembers"]["byLabel"] is not None
+
+
+def test_an_exported_item_without_a_label_is_bad_input(tmp_path):
+    k, run, w = draw_world(tmp_path, census=2, per_set=0, group_census=0)
+    rows = D.listed_items(k, run, w.snap)[0]
+    lab = write_jsonl(tmp_path / "short.jsonl", [{"labelId": r["labelId"], "real": False} for r in D.export_for_labels(rows)][:-1])
+    with pytest.raises(D.BadInput, match="have no label"):
+        D.score(k, run, w.snap, lab)
+
+
+def test_a_labels_file_may_hold_labels_for_more_rows_than_the_export_and_the_extra_are_counted(tmp_path):
+    k, run, w = draw_world(tmp_path, census=2, per_set=0, group_census=0)
+    rows = D.listed_items(k, run, w.snap)[0]
+    labels = [{"labelId": r["labelId"], "real": False} for r in D.export_for_labels(rows)] + [{"labelId": "f" * 16, "real": True, "at": "a.py:1"}]
+    r = D.score(k, run, w.snap, write_jsonl(tmp_path / "more.jsonl", labels))
+    assert r["labelled"] == {"exported": 3, "unexported": 0, "extraLabels": 1}
+
+
+def test_a_label_id_survives_a_rebuild_that_renumbers_the_symbols(tmp_path):
+    def ids(dummies):
+        w = W()
+        for i in range(dummies):
+            w.fn(f"dummy{i}")
+        w.fn("k")
+        w.fn("x")
+        k = key(tmp_path, w.rec("k"))
+        return sorted(r["labelId"] for r in D.listed_items(k, run_of([w.item("k"), w.item("x", "possible")]), w.snap)[0])
+    assert ids(0) == ids(3)
 
 
 def test_an_item_listed_both_ways_is_by_name_and_keeps_its_wrong_possible_gating(tmp_path):

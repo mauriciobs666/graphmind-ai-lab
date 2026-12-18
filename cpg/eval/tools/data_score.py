@@ -12,10 +12,14 @@ This module is not imported by ``gate.py`` or ``gate_run.py``, so it is outside 
 Verbs::
 
   ask    --key K --out RUN  --port P            one impact question per name of the key -> the run file
-  export --key K --run RUN --out ITEMS --port P the listed items that are not in the key, for the labeller (no confirmed/possible status)
-  score  --key K --run RUN --out REPORT --port P [--labels L]   recall, confirmed precision, noise, verdict
+  export --key K --run RUN --out ITEMS --port P the items to label (``to_label``: census-code items listed by name, confirmed ones, a draw of 30 per other
+                                                set and of the group's census-code members), no confirmed/possible status
+  score  --key K --run RUN --out REPORT --port P [--labels L] [--group-seeds N] [--set-functions census=N,test=N,docs=N,other=N]
+                                                recall, confirmed precision, noise, verdict; the counts are the runner's, from the gate build's store
 
-The labels file is JSON lines ``{"labelId", "real": true|false, "at": "path:line"}``; ``real`` without ``at`` is not real.
+The labels file is JSON lines ``{"labelId", "real": true|false, "at": "path:line"}``; ``real`` without ``at`` is not real. ``labelId`` hashes the name,
+path, qname and line, so a file labelled on an earlier build is reusable: an exported row needs a label, a label for a row not exported is ignored
+and counted, and an unexported row is not real (a ``possible`` one counts as wrong in the reported figures, an upper bound).
 
 **Held-out data.** Any path under the custodian area, and the held-out list under any other path, is refused unless this is the gate run:
 ``--gate-run --dev-result REPORT``, where REPORT is a ``GO`` dev report of the committed dev items on the same snapshot. In the gate run the key
@@ -324,6 +328,12 @@ def score_items(records: Sequence[Mapping], run: Mapping, snap) -> tuple[dict, G
     return items, acc
 
 
+def _label_id(name: str, subject: Mapping, sid: str) -> str:
+    """Keyed by name, path, qname and line, so a label outlives a rebuild that renumbers the symbols."""
+    key = [name, subject.get("path"), subject.get("qname"), subject.get("lineStart")]
+    return hashlib.sha256(("|".join(map(str, key)) if subject.get("qname") else f"{name}|{sid}").encode()).hexdigest()[:16]
+
+
 def listed_items(records: Sequence[Mapping], run: Mapping, snap) -> tuple[list[dict], G.Acc, int]:
     """Every item every answer lists (groups expanded), once per answer: ``{name, subjectId, status, distance, subject, chain, inKey, labelId}``.
     ``-> (rows, what the snapshot checks listed, entries with another status)``."""
@@ -351,15 +361,34 @@ def listed_items(records: Sequence[Mapping], run: Mapping, snap) -> tuple[list[d
             in_key = any([G._h1(x, r, snap, acc) for r in by_name[name]])       # noqa: SLF001 - H1 on the snapshot's values
             rows[(name, sid)] = {"name": name, "subjectId": sid, "status": status, "distance": x.get("distance"),
                                  "subject": real if real is not None else subj, "chain": x.get("chain") or [], "inKey": in_key, "group": gkind,
-                                 "labelId": hashlib.sha256(f"{name}|{sid}".encode()).hexdigest()[:16]}
+                                 "labelId": _label_id(name, real if real is not None else subj, sid)}
     return list(rows.values()), acc, other
 
 
+DRAW = 30                                   # per other code set, and of the group's census-code members
+
+
+def to_label(rows: Sequence[Mapping]) -> list[Mapping]:
+    """The rows a labeller sees: every census-code item listed by name, every ``confirmed`` item outside the key, a hash-drawn ``DRAW`` of each other
+    code set and of the group's census-code members (the first ``DRAW`` of the rest by label id: deterministic whatever the row order)."""
+    cand = sorted((r for r in rows if not r["inKey"]), key=lambda r: r["labelId"])
+    chosen = {r["labelId"] for r in cand if r["status"] == "confirmed" or (not r["group"] and code_set(r["subject"].get("path")) == "census")}
+    pools: dict[str, list[str]] = defaultdict(list)
+    for r in cand:
+        if r["labelId"] in chosen:
+            continue
+        code = code_set(r["subject"].get("path"))
+        pools["group" if r["group"] and code == "census" else code].append(r["labelId"])
+    for ids in pools.values():
+        chosen.update(ids[:DRAW])
+    return [r for r in cand if r["labelId"] in chosen]
+
+
 def export_for_labels(rows: Sequence[Mapping]) -> list[dict]:
-    """The listed items that are not in the key, for the labeller. Nothing that tells ``confirmed`` from ``possible``: no status or reason, no
+    """The listed items to label (``to_label``). Nothing that tells ``confirmed`` from ``possible``: no status or reason, no
     group, no starting point of the chain, and an order that is the hash of the id."""
     out = []
-    for r in sorted((r for r in rows if not r["inKey"]), key=lambda r: r["labelId"]):
+    for r in to_label(rows):
         subject = {k: r["subject"][k] for k in ("qname", "path", "lineStart", "lineEnd", "ownedRegions", "keyPath") if k in r["subject"]}
         chain = [{k: h[k] for k in ("kind", "path", "line", "edgeType", "dir") if isinstance(h, dict) and k in h}
                  for h in r["chain"][1:]]
@@ -368,7 +397,8 @@ def export_for_labels(rows: Sequence[Mapping]) -> list[dict]:
 
 
 def read_labels(path: Path, rows: Sequence[Mapping]) -> tuple[dict[str, bool], int]:
-    """``labelId -> real`` for every exported item; a missing label is bad input. -> ``(labels, real labels refused for lack of path:line)``."""
+    """``labelId -> real``; an exported item without a label is bad input, a label for an item that is not exported is ignored and counted.
+    -> ``(labels, real labels refused for lack of path:line)``."""
     got: dict[str, bool] = {}
     refused = 0
     for n, r in enumerate(_jsonl(path, "labels"), 1):
@@ -378,7 +408,7 @@ def read_labels(path: Path, rows: Sequence[Mapping]) -> tuple[dict[str, bool], i
         if real and not (isinstance(r.get("at"), str) and _AT.match(r["at"])):
             real, refused = False, refused + 1
         got[lid] = real
-    missing = sum(1 for r in rows if not r["inKey"] and r["labelId"] not in got)
+    missing = sum(1 for r in to_label(rows) if r["labelId"] not in got)
     if missing:
         raise BadInput(f"labels: {missing} listed items have no label")
     return got, refused
@@ -451,9 +481,24 @@ def verdict(items: Mapping, fig: Mapping | None, blocking: Mapping, group_only: 
     return ("NO-GO" if why else "GO"), why
 
 
-def group_members(run: Mapping, rows: Sequence[Mapping], gate_run: bool, census_size: int | None = None) -> dict:
-    """Members of folded groups: per answer (names only in a dev report), per group kind, per code set with their fraction of the group's census size
-    and, once labelled, real or wrong. A function an answer also lists by name is not a group member (``listed_items``)."""
+SETS = ("census", "test", "docs", "other")
+
+
+def parse_set_functions(text: str) -> dict[str, int]:
+    """``census=N,test=N,docs=N,other=N`` (the functions of each code set in the gate build's store, counted with ``code_set``) -> ``{set: N}``."""
+    try:
+        got = {k: int(v) for k, _, v in (p.partition("=") for p in text.split(","))}
+    except ValueError:
+        raise BadInput("set-functions: not census=N,test=N,docs=N,other=N") from None
+    if sorted(got) != sorted(SETS) or any(v < 0 for v in got.values()):
+        raise BadInput("set-functions: not census=N,test=N,docs=N,other=N")
+    return got
+
+
+def group_members(run: Mapping, rows: Sequence[Mapping], gate_run: bool, group_seeds: int | None = None,
+                  set_functions: Mapping[str, int] | None = None) -> dict:
+    """Members of folded groups, none of it gated: per answer (names only in a dev report), per group kind, per code set with their share of the set's
+    functions, the distinct members over all answers per set and, once labelled, real or wrong. A function an answer also lists by name is not a member."""
     per, kinds = {}, Counter()
     for name, e in run["answers"].items():
         if answer_state(run, name)[0] == "ok":
@@ -462,12 +507,17 @@ def group_members(run: Mapping, rows: Sequence[Mapping], gate_run: bool, census_
             kinds.update({g.get("kind"): len(g.get("members") or []) for g in gs})
     grouped = [r for r in rows if r["group"] and "real" in r]
     by_code: dict[str, Counter] = defaultdict(Counter)
+    union: dict[str, set] = defaultdict(set)
     for r in rows:
         if r["group"]:
-            by_code[r["name"]][code_set(r["subject"].get("path"))] += 1
-    codes = {n: {c: {"members": k, "fraction": round(k / census_size, 3) if census_size else None} for c, k in sorted(cs.items())}
-             for n, cs in sorted(by_code.items())}
-    return {"groupCensusSize": census_size, "byCodePerAnswer": list(codes.values()) if gate_run else codes,
+            code = code_set(r["subject"].get("path"))
+            by_code[r["name"]][code] += 1
+            union[code].add((r["subject"].get("path"), r["subject"].get("qname"), r["subject"].get("lineStart")))
+    frac = lambda k, code: round(k / set_functions[code], 3) if set_functions and set_functions.get(code) else None        # noqa: E731
+    codes = {n: {c: {"members": k, "fraction": frac(k, c)} for c, k in sorted(cs.items())} for n, cs in sorted(by_code.items())}
+    unions = {c: len(v) for c, v in sorted(union.items())}
+    return {"groupSeeds": group_seeds, "setFunctions": dict(set_functions) if set_functions else None, "byCodePerAnswer": list(codes.values()) if gate_run else codes,
+            "unionOverAnswers": unions, "unionCensusFraction": frac(unions.get("census", 0), "census"),
             "total": sum(per.values()), "byKind": dict(sorted(kinds.items())),
             "perAnswer": sorted(per.values()) if gate_run else dict(sorted(per.items())),
             "byLabel": {"real": sum(1 for r in grouped if r["real"]), "wrong": sum(1 for r in grouped if not r["real"])} if any("real" in r for r in rows) else None}
@@ -482,18 +532,21 @@ def group_only_hits(records: Sequence[Mapping], items: Mapping, rows: Sequence[M
 
 
 def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | None = None, *, gate_run: bool = False,
-          disputed: Sequence[str] = (), fp: Mapping | None = None, group_census_size: int | None = None) -> dict:
+          disputed: Sequence[str] = (), fp: Mapping | None = None, group_seeds: int | None = None, set_functions: Mapping[str, int] | None = None) -> dict:
     items, acc = score_items(records, run, snap)
     rows, list_acc, other = listed_items(records, run, snap)
     defects = Counter(acc.defects)
     defects.update({k: v for k, v in list_acc.defects.items() if k not in defects})
     blocking = {"harnessErrors": dict(acc.harness_errors), "defects": dict(defects),
                 "voidItems": sum(1 for o in items.values() if o["outcome"] == "void")}
-    fig, omissions, refused_labels = None, None, 0
+    fig, omissions, refused_labels, labelled = None, None, 0, None
     if labels_path is not None:
         labels, refused_labels = read_labels(labels_path, rows)
+        asked = {r["labelId"] for r in to_label(rows)}
+        labelled = {"exported": len(asked), "unexported": sum(1 for r in rows if not r["inKey"] and r["labelId"] not in asked),
+                    "extraLabels": sum(1 for lid in labels if lid not in asked)}
         for r in rows:
-            r["real"] = r["inKey"] or labels[r["labelId"]]
+            r["real"] = r["inKey"] or (r["labelId"] in asked and labels[r["labelId"]])          # unexported: not real, so wrong when possible (upper bound)
         fig = figures(rows)
         n = sum(1 for r in rows if not r["inKey"] and r["real"] and _band(r["distance"]) == "1" and code_set(r["subject"].get("path")) == "census")
         omissions = {"count": n, "keyItems": len(records), "writerRecheckDue": n * 100 > OMISSION_PCT * len(records)}
@@ -529,7 +582,7 @@ def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | No
                       "possible": sum(1 for r in rows if r["status"] == "possible"), "inKey": sum(1 for r in rows if r["inKey"]),
                       "toLabel": sum(1 for r in rows if not r["inKey"]), "otherStatus": other, "realWithoutPathLine": refused_labels},
            "confirmedPrecision": fig and fig["confirmedPrecision"], "noise": fig and fig["noise"], "devOmissions": omissions,
-           "groupMembers": group_members(run, rows, gate_run, group_census_size), "groupOnly": group_only, "fingerprint": fp, "blocking": blocking, "verdict": why_verdict, "reasons": why}
+           "groupMembers": group_members(run, rows, gate_run, group_seeds, set_functions), "groupOnly": group_only, "labelled": labelled, "fingerprint": fp, "blocking": blocking, "verdict": why_verdict, "reasons": why}
     doc["_perItem"] = [{"itemId": r["itemId"], "name": r["name"], "qname": r["impacted"]["qname"], **items[r["itemId"]]} for r in records]
     if not gate_run:                                    # what builders may see: dev misses and dev-name false items
         doc["devMisses"] = sorted(({"name": r["name"], "qname": r["impacted"]["qname"], **items[r["itemId"]]}
@@ -585,7 +638,8 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
         if verb == "score":
             p.add_argument("--labels")
             p.add_argument("--disputed", help="itemIds (one per line), under the custodian area in the gate run: a recall figure without them is added")
-            p.add_argument("--group-census-size", type=int, help="census-code group functions, all languages, counted on the gate build's store (reported, not gated)")
+            p.add_argument("--group-seeds", type=int, help="functions of the census set with a READS/WRITES edge to data:unresolved, counted on the gate build's store (reported)")
+            p.add_argument("--set-functions", help="census=N,test=N,docs=N,other=N: the functions of each code set in the gate build's store (reported)")
             p.add_argument("--per-item", help="every key item's outcome, with its id (under the custodian area in the gate run)")
         p.add_argument("--gate-run", action="store_true")
         p.add_argument("--dev-result")
@@ -628,7 +682,8 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
             print(json.dumps({"toLabel": len(rows)}, sort_keys=True))
             return 0
         disputed = [l.strip() for l in disputed_path.read_text(encoding="utf-8").splitlines() if l.strip()] if disputed_path else []
-        doc = score(records, run, snapshot, labels, gate_run=a.gate_run, disputed=disputed, fp=fp, group_census_size=a.group_census_size)
+        doc = score(records, run, snapshot, labels, gate_run=a.gate_run, disputed=disputed, fp=fp, group_seeds=a.group_seeds,
+                    set_functions=parse_set_functions(a.set_functions) if a.set_functions else None)
         rows = doc.pop("_perItem")
         if per_item:
             _write(per_item, "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
