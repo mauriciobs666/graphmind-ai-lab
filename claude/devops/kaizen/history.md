@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `devops` agent. Most recent first.
 
+## 2026-12-17 — KB-retrieval paragraph moved out of the shared-persona span
+
+- **What:** the `ws:agent-team` knowledge-base retrieval paragraph (4 lines) moved from inside the `SHARED-PERSONA` markers of `devops.md` to the top of `## Claude Code specifics`, text unchanged. On a scratch copy, `sync-persona.sh` before the move changed `devops.md` (diff exit 1, deleting those 4 lines); after it, no change (diff exit 0).
+- **Why:** the paragraph was never in `devops-persona.md`, so the next sync would have deleted it, and `claude/README.md` calls the span a byte-identical copy. The persona is read live by OpenCode's `tank`, which has no `ws:agent-team`, so it stays Claude-only (`claude/docs/reviews/claude-spec-impl.md` F3).
+- **Plan items:** none.
+
 ## 2026-11-09 — plan.md: K-004 narrowed (review-only)
 
 - **What:** K-004 said the frontmatter hook uses an absolute repo path. It has used `$HOME/.claude/agents/devops/hooks/guard-destructive-ops.sh` since the 2026-07-10 team-wide change. Rewritten to the two points that remain (jq/python3 fallback, fixed pattern list).

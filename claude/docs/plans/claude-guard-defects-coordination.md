@@ -8,7 +8,7 @@ Documentation impact: when a fix lands, the limit it removes leaves `claude/docs
 
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
-| A devops persona drift (`devops.md` lines 43-46 sit inside the shared markers but not in the persona) | `cobb` | ac9da7ed3c72a8828 | in-flight | `claude/devops/devops.md` | `analyst` → — | — |
+| A devops persona drift (`devops.md` lines 43-46 sit inside the shared markers but not in the persona) | `cobb` | ac9da7ed3c72a8828 | accepted | `claude/devops/devops.md` | `analyst` aadbbc03118a7d653 → approve | — |
 | B `..` path escapes in the doc-write and broad-write guard cores, with committed tests | `tdd-engineer` | a7c5958fa7abfdf30 | in-flight | `claude/scripts/guard-doc-writes.sh`, `claude/scripts/guard-broad-write.sh`, `claude/scripts/test-guard-path-writes.sh` | `analyst` → — | — |
 | C exploitation-approval guard misses (and over-matches), with committed tests | `tdd-engineer` | addb0804ace8c3e6d | in-flight | `claude/security-expert/hooks/guard-exploitation-approval.sh`, its test script | `analyst` + `security-expert` → — | — |
 | S spec and doc update for A, B, C | `cobb` | — | queued | `claude/docs/SPEC.md` and the docs named above | `analyst` → — | — |
