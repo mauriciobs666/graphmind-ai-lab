@@ -22,6 +22,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +33,8 @@ MAX_PATCH_BYTES = 32 * 1024 * 1024
 MAX_COPY_BYTES = 8 * 1024 ** 3
 MAX_ENTRIES = 1_000_000                # directory entries walked in objects/ and refs/
 MAX_DEPTH = 32
+COPY_DEADLINE = 600                    # seconds for the whole copy
+MAX_HEADER_BYTES = 64 * 1024           # of a base commit object read for its date
 MAX_WRITE_BYTES = 1024 ** 3            # per file a git call writes (RLIMIT_FSIZE)
 
 IDENTITY = ("ccg-preview", "ccg-preview@invalid")
@@ -76,7 +79,7 @@ def scratch_commit(source, base: str, patch: bytes, dest) -> ScratchCommit:
     if len(patch) > MAX_PATCH_BYTES:
         raise ScratchError(f"the patch is larger than {MAX_PATCH_BYTES} bytes")
     gitsafe.check_repository(source)
-    git_dir = gitsafe._git_dir(source)
+    git_dir = gitsafe.git_dir(source)
     if git_dir is None:
         raise gitsafe.UnsafeRepository("the source is not a git repository")
     dest = Path(dest)
@@ -131,6 +134,11 @@ def _wanted(parts: tuple[str, ...]) -> bool:
 class _Copy:
     def __init__(self, dest: Path) -> None:
         self.dest, self.entries, self.bytes = dest, 0, 0
+        self.until = time.monotonic() + COPY_DEADLINE
+
+    def tick(self) -> None:
+        if time.monotonic() > self.until:
+            raise gitsafe.GitTimeout(f"the copy of the source ran past {COPY_DEADLINE} s")
 
     def walk(self, parent: int, parts: tuple[str, ...]) -> None:
         """Copy the entry ``parts[-1]`` of the directory ``parent``; a missing one is nothing to copy."""
@@ -150,6 +158,7 @@ class _Copy:
         try:
             for name in os.listdir(fd):
                 self.entries += 1
+                self.tick()
                 if self.entries > MAX_ENTRIES:
                     raise ScratchError(f"the source is larger than {MAX_ENTRIES} entries")
                 self.walk(fd, (*parts, name))
@@ -165,6 +174,7 @@ class _Copy:
             out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as sink:
                 while chunk := source.read(1 << 20):
+                    self.tick()
                     self.bytes += len(chunk)
                     if self.bytes > MAX_COPY_BYTES:
                         raise ScratchError(f"the source is larger than {MAX_COPY_BYTES} bytes")
@@ -182,7 +192,13 @@ def _copy_store(git_dir: Path, dest: Path) -> None:
     copy = _Copy(dest)
     fd = _open(git_dir, None, os.O_DIRECTORY)
     try:
-        for name in ("packed-refs", "shallow", "refs", "objects"):         # refs before the objects they name
+        for name, want in (("packed-refs", stat.S_ISREG), ("shallow", stat.S_ISREG), ("refs", stat.S_ISDIR), ("objects", stat.S_ISDIR)):
+            try:                                                           # refs before the objects they name
+                mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
+            except FileNotFoundError:
+                continue
+            if not want(mode) and not stat.S_ISLNK(mode):
+                raise gitsafe.UnsafeRepository("an entry of the git directory is not of the type git writes it as")
             copy.walk(fd, (name,))
     finally:
         os.close(fd)
@@ -191,7 +207,7 @@ def _copy_store(git_dir: Path, dest: Path) -> None:
 # --- the commit ---------------------------------------------------------------------------------------------------------
 
 
-def _run(repo: Path, env: dict, *args: str, stdin: bytes = b"") -> bytes:
+def _run(repo: Path, env: dict, *args: str, stdin: bytes = b"", read: int = -1) -> bytes:
     def limit() -> None:
         resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_WRITE_BYTES, MAX_WRITE_BYTES))
 
@@ -205,16 +221,16 @@ def _run(repo: Path, env: dict, *args: str, stdin: bytes = b"") -> bytes:
         err.seek(0)
         if done.returncode:
             raise subprocess.CalledProcessError(done.returncode, done.args, out.read(), err.read(65536))
-        return out.read()
+        return out.read(read)
 
 
 def _commit(repo: Path, base: str, patch: bytes) -> ScratchCommit:
     env = gitsafe.environment()                                           # no ``GIT_*`` of the caller
     env.update(GIT_DIR=str(repo.resolve()), GIT_INDEX_FILE=str(repo.resolve() / "ccg-index"), LC_ALL="C")
 
-    def run(*args: str, stdin: bytes = b"") -> bytes:
+    def run(*args: str, stdin: bytes = b"", read: int = -1) -> bytes:
         try:
-            return _run(repo, env, *args, stdin=stdin)
+            return _run(repo, env, *args, stdin=stdin, read=read)
         except subprocess.CalledProcessError as e:
             raise ScratchError(f"git {args[0]} failed on the scratch copy") from e
 
@@ -222,7 +238,7 @@ def _commit(repo: Path, base: str, patch: bytes) -> ScratchCommit:
         full = run("rev-parse", "--verify", "--end-of-options", base + "^{commit}").decode().strip()
     except ScratchError as e:
         raise UnknownBase("the base is not a commit of the source") from e
-    header = run("cat-file", "commit", full).split(b"\n\n", 1)[0]
+    header = run("cat-file", "commit", full, read=MAX_HEADER_BYTES).split(b"\n\n", 1)[0]
     date = _DATE.search(header)
     if date is None:
         raise ScratchError("the base commit has no readable committer date")

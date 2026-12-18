@@ -659,3 +659,51 @@ def test_a_timeout_during_the_last_blob_fails_the_stage_instead_of_staging_a_tru
     with pytest.raises(run.StageError, match="timed out"):
         run.stage_unit(repo, sha, u, [], dest)
     assert not list(dest.rglob("a.py"))
+
+
+# --- the git directory is found per directory in git's order: `.git`, then "this is a git directory", then the parent ------------
+
+
+def _bare(path: Path) -> Path:
+    (path / "objects").mkdir(parents=True)
+    (path / "refs").mkdir()
+    (path / "HEAD").write_text("ref: refs/heads/main\n")
+    return path
+
+
+def test_a_bare_repository_under_a_dot_git_file_resolves_to_itself(tmp_path):
+    (tmp_path / ".git").write_text("gitdir: /nowhere\n")
+    bare = _bare(tmp_path / "scratch")
+    assert gitsafe.git_dir(bare) == bare.resolve()
+    gitsafe.check_repository(bare)                               # the parent's redirect is not this repository's
+
+
+def test_a_bare_repository_under_a_worktree_resolves_to_itself_not_to_the_worktrees_dot_git(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "objects" / "info").mkdir(parents=True)
+    (tmp_path / ".git" / "objects" / "info" / "alternates").write_text("/x\n")
+    bare = _bare(tmp_path / "nested.git")
+    assert gitsafe.git_dir(bare) == bare.resolve()
+    gitsafe.check_repository(bare)
+
+
+def test_a_dot_git_directory_wins_over_bare_looking_entries_in_the_same_directory(tmp_path):
+    (tmp_path / ".git").mkdir()
+    _bare(tmp_path)
+    assert gitsafe.git_dir(tmp_path) == (tmp_path / ".git").resolve()
+
+
+def test_a_dot_git_file_beside_bare_looking_entries_is_still_refused(tmp_path):
+    _bare(tmp_path)
+    (tmp_path / ".git").write_text("gitdir: /nowhere\n")
+    with pytest.raises(gitsafe.UnsafeRepository):
+        gitsafe.git_dir(tmp_path)
+
+
+def test_a_subdirectory_of_a_worktree_and_a_non_repository_resolve_as_before(tmp_path):
+    (tmp_path / "w" / ".git").mkdir(parents=True)
+    (tmp_path / "w" / "d").mkdir()
+    assert gitsafe.git_dir(tmp_path / "w" / "d") == (tmp_path / "w" / ".git").resolve()
+    (tmp_path / "plain").mkdir()
+    assert gitsafe.git_dir(tmp_path / "plain") is None
+    assert gitsafe._git_dir is gitsafe.git_dir

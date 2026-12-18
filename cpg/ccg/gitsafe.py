@@ -106,9 +106,10 @@ def command(repo, *args: str) -> list[str]:
     return [*argv, "-C", str(repo), *args]
 
 
-def _git_dir(repo) -> Path | None:
-    """The git directory git would discover from ``repo`` (a work tree's ``.git``, found upward as git does), or ``repo`` itself when it is a
-    bare repository; ``None`` when neither (git then fails on its own). A ``.git`` that is not a directory is refused."""
+def git_dir(repo) -> Path | None:
+    """The git directory git discovers from ``repo``, decided per directory in git's own order: ``.git`` (a symlink or file is refused;
+    a directory is the answer), else the directory itself when it is a git directory (``HEAD``, ``objects/``, ``refs/``: a bare
+    repository), else the parent. ``None`` when no directory is either (git then fails on its own)."""
     here = Path(repo).resolve()
     for d in (here, *here.parents):
         dot = d / ".git"
@@ -116,14 +117,17 @@ def _git_dir(repo) -> Path | None:
             raise UnsafeRepository(".git is not a directory (a gitdir redirect)")
         if dot.is_dir():
             return dot
-    if (here / "HEAD").is_file() and (here / "objects").is_dir():
-        return here
+        if (d / "HEAD").is_file() and (d / "objects").is_dir() and (d / "refs").is_dir():
+            return d
     return None
+
+
+_git_dir = git_dir                                                  # the name callers used before it was public
 
 
 def check_repository(repo) -> None:
     """``UnsafeRepository`` for a repository that redirects or rewrites its own storage or history (see the module docstring)."""
-    gd = _git_dir(repo)
+    gd = git_dir(repo)
     for rel in _REDIRECTS if gd else ():
         if os.path.lexists(gd / rel):
             raise UnsafeRepository(f"the repository has {rel}")

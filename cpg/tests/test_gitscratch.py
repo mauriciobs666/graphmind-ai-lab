@@ -510,3 +510,77 @@ def test_every_git_call_has_the_hardened_argv_and_a_private_environment(source, 
         assert env["GIT_DIR"] == str(made.repo.resolve()) and env["GIT_INDEX_FILE"].startswith(str(made.repo.resolve()))
         assert "GIT_SSH_COMMAND" not in env and "GIT_CONFIG_COUNT" not in env
         assert env["GIT_ALLOW_PROTOCOL"] == "none" and env["GIT_NO_LAZY_FETCH"] == "1" and env["GIT_CONFIG_GLOBAL"] == os.devnull
+
+
+# --- security review: nested bare source, wrong-typed entries, copy deadline, write limit --------------------------------------
+
+
+def test_a_bare_source_under_a_worktree_is_copied_not_the_worktrees_repository(tmp_path):
+    outer = tmp_path / "outer"
+    outer_base = _make(outer)
+    _g(tmp_path, "clone", "-q", "--bare", str(outer), str(outer / "nested.git"))
+    (outer / "x").write_text("x")
+    _g(outer, "add", "x")
+    _g(outer, "commit", "-q", "-m", "only in the outer repository")
+    only_outer = _g(outer, "rev-parse", "HEAD").decode().strip()
+    made = gitscratch.scratch_commit(outer / "nested.git", outer_base, PATCH, tmp_path / "scratch")
+    assert "a.py" in _files(made)
+    with pytest.raises(gitscratch.UnknownBase):                                  # the outer repository's own commit is not in the source
+        gitscratch.scratch_commit(outer / "nested.git", only_outer, PATCH, tmp_path / "scratch2")
+
+
+def test_a_scratch_under_a_dot_git_file_is_readable(source, tmp_path):
+    src, base = source
+    (tmp_path / "wt").mkdir()
+    (tmp_path / "wt" / ".git").write_text("gitdir: /nowhere\n")
+    made = gitscratch.scratch_commit(src, base, PATCH, tmp_path / "wt" / "scratch")
+    assert "new.py" in _files(made)
+
+
+@pytest.mark.parametrize("name,kind", [("refs", "file"), ("objects", "file"), ("packed-refs", "dir"), ("shallow", "dir")])
+def test_a_top_level_entry_of_the_wrong_type_is_refused_typed(source, tmp_path, name, kind):
+    src, base = source
+    path = src / ".git" / name
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+    path.mkdir() if kind == "dir" else path.write_text("x")
+    with pytest.raises(gitsafe.UnsafeRepository) as e:
+        gitscratch.scratch_commit(src, base, PATCH, tmp_path / "scratch")
+    assert str(tmp_path) not in str(e.value)
+    assert not os.path.lexists(tmp_path / "scratch")
+
+
+def test_the_copy_has_a_deadline(source, tmp_path, monkeypatch):
+    src, base = source
+    monkeypatch.setattr(gitscratch, "COPY_DEADLINE", -1)
+    with pytest.raises(gitsafe.GitTimeout):
+        gitscratch.scratch_commit(src, base, PATCH, tmp_path / "scratch")
+    assert not os.path.lexists(tmp_path / "scratch")
+
+
+def test_a_git_call_cannot_write_a_file_past_the_write_limit(source, tmp_path, monkeypatch):
+    src, base = source
+    marker = tmp_path / "wrote"
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "git"
+    fake.write_text(f"#!{sys.executable}\nimport signal\nsignal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+                    f"try:\n    open({str(marker)!r}, 'wb').write(b'x' * 5000)\n    print('written')\nexcept OSError as e:\n    print('refused')\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(gitscratch, "MAX_WRITE_BYTES", 1000)
+    with pytest.raises(gitscratch.ScratchError):
+        gitscratch.scratch_commit(src, base, PATCH, tmp_path / "scratch")
+    assert marker.stat().st_size == 1000                                           # cut at the limit, not 5000
+
+
+def test_a_huge_commit_object_is_not_read_whole_into_the_process(source, tmp_path, monkeypatch):
+    src, base = source
+    body = _g(src, "cat-file", "commit", base) + b"\n" + b"m" * 300_000
+    fat = _g(src, "hash-object", "-t", "commit", "-w", "--literally", "--stdin", stdin=body).decode().strip()
+    got = []
+    real = gitscratch._run
+    monkeypatch.setattr(gitscratch, "_run", lambda *a, **kw: got.append(len(out := real(*a, **kw))) or out)
+    made = gitscratch.scratch_commit(src, fat, _new_file("n"), tmp_path / "scratch")           # the date is in the header: still read
+    assert made.base == fat and max(got) <= gitscratch.MAX_HEADER_BYTES
