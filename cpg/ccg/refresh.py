@@ -51,6 +51,9 @@ module opens no connection of its own.
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
+import fcntl
+import os
 import re
 import resource
 import threading
@@ -70,6 +73,7 @@ from ccg.manifest import Manifest, load_manifest
 from ccg.pipeline import BIND_KEY_CHECK, FRESH, NOT_MAPPED, STALE_KEPT, RefreshError, Steps, UnitReport, assemble_and_load  # noqa: F401 - the status codes, RefreshError and UnitReport stay the refresh's public names
 from ccg.sandbox_audit import default_audit_dir
 from ccg.staleness import FAIL_REASONS, HEAD_NOTE, TRIGGERS, Staleness, local_head, unit_staleness
+from ccg.store import loader as L
 from ccg.store.loader import LoadReport, load
 from ccg.store.swap import SwapResult, swap
 from ccg.sysname import check_system_name
@@ -88,6 +92,31 @@ _BUILD_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 MEMINFO = "/proc/meminfo"
 SAMPLE_INTERVAL_S = 1.0
 _MAX_FIELD = 120
+
+
+class RefreshRunning(RefreshError):
+    """Another refresh of this system holds the work directory's single-flight lock; nothing was run (the scripts exit 75). The message begins ``refresh-running``."""
+
+
+def lock_name(system: str) -> str:
+    return f"refresh-{check_system_name(system)}.lock"
+
+
+@contextmanager
+def _single_flight(system: str, work_root):
+    """``flock`` (non-blocking) on ``<work>/refresh-<system>.lock`` for the whole refresh, so every entry (CLI, MCP, the cron and CI scripts) shares it: two builds in one work directory
+    would load and ``drop_stale`` the same build key. The descriptor is close-on-exec (a child must not keep it held); closing it, or the process dying, releases it."""
+    root = Path(work_root) if work_root is not None else atrest.WORK_ROOT
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    fd = os.open(root / lock_name(system), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RefreshRunning("refresh-running: another refresh of this system holds the lock; nothing was run") from None
+        yield
+    finally:
+        os.close(fd)
 
 
 @dataclass(frozen=True)
@@ -358,26 +387,51 @@ def _carry(system: str, unit: Unit, root, audit_dir: Path, failed_at: str):
 
 @dataclass(frozen=True)
 class StaleCheck:
-    """The staleness trigger's decision: ``behind`` is, per ``repoId``, how many commits the local head has that the repository's **most behind** unit's stored build lacks
-    (``None``: a unit never built, or a built commit the clone does not have: stale whatever the threshold). ``stale`` is any ``None`` or a count at or above ``threshold``."""
+    """The staleness trigger's decision: ``behind`` is, per ``repoId``, how many commits the local head has that the repository's **most behind built** unit's build in the live graph lacks
+    (``None``: the repository has no built unit in the graph, or a built commit the clone does not have: stale whatever the threshold). A unit the graph does not hold alone says nothing.
+    ``graph_readable`` False: the store could not be read, so nothing is known and the check is stale. ``stale`` is that, any ``None``, or a count at or above ``threshold``."""
     threshold: int
     behind: dict[str, int | None]
+    graph_readable: bool = True
 
     @property
     def stale(self) -> bool:
-        return any(n is None or n >= self.threshold for n in self.behind.values())
+        return not self.graph_readable or any(n is None or n >= self.threshold for n in self.behind.values())
 
     def lines(self) -> list[str]:
         shown = ", ".join(f"{safe_text(r)} {'unbuilt' if n is None else n}" for r, n in sorted(self.behind.items()))
-        return [f"staleness check: {'stale' if self.stale else 'fresh'} (threshold {self.threshold} commit(s); {safe_text(HEAD_NOTE)})", f"commits behind: {shown}"]
+        head = f"staleness check: {'stale' if self.stale else 'fresh'} (threshold {self.threshold} commit(s); {safe_text(HEAD_NOTE)})"
+        return [head, "live graph unreadable: treated as stale" if not self.graph_readable else f"commits behind: {shown}"]
+
+
+def _engine_reader(system: str):
+    """The engine's own read-only reader of the live graph (``ccg_engine_<system>``, no credential beyond it) at ``$CCG_FALKORDB_HOST``/``PORT`` (default ``127.0.0.1:6390``; 6379 never)."""
+    from ccg.engine.reader import CypherReader, ReaderError
+    host = os.environ.get("CCG_FALKORDB_HOST") or "127.0.0.1"
+    port = int(os.environ.get("CCG_FALKORDB_PORT") or 6390)
+    if port == L.FORBIDDEN_PORT:
+        raise ReaderError(f"port {L.FORBIDDEN_PORT} is falkordb-dev; ccg never connects to it")
+    return CypherReader.for_system(system, host, port)
+
+
+def _graph_builds(system: str, unit_ids: Iterable[str], reader) -> dict[str, str] | None:
+    """``{unitId: builtCommit}`` of the units the live graph holds as built (one ``units`` read); None when the graph could not be read. A row of any other shape, or without a
+    full object id, is a unit that is not built: the store is untrusted input and is never repaired."""
+    try:
+        rows = (reader if reader is not None else _engine_reader(system)).read("units", {"ids": sorted(set(unit_ids))})
+    except Exception:  # noqa: BLE001 - an unreachable, refusing or empty store (redis errors are not ReaderErrors): the answer is "stale", never a traceback
+        return None
+    return {row[0]: row[5] for row in rows if len(row) == 10 and isinstance(row[0], str) and isinstance(row[5], str) and _FULL_ID.fullmatch(row[5])}
 
 
 def check_stale(system: str, threshold: int, *, manifest: str | Path = DEFAULT_MANIFEST, repo_root: str | Path | None = None,
-                work_root: str | Path | None = None) -> StaleCheck:
-    """Is ``system``'s stored build ``threshold`` or more commits behind the local heads? Reads the manifest, each clone's ``HEAD`` and the work directory's stored
-    bundles (the newest stored build of a unit is its built commit); touches no store and builds nothing, so the staleness trigger can skip a refresh with no credentials.
+                work_root: str | Path | None = None, reader=None) -> StaleCheck:
+    """Is ``system``'s **live graph** ``threshold`` or more commits behind the local heads? Reads the manifest, each clone's ``HEAD`` and, read-only, each unit's ``builtCommit`` from the
+    live graph (``reader``: an object with ``read(name, params)``; default the engine's reader, :func:`_engine_reader`); builds nothing and writes nothing. An unreadable store is stale
+    (``graph_readable`` False), a wiped one too (no unit built). ``work_root`` is accepted for the callers that pass it and is not read: the graph, not the work directory, says what is built.
 
-    Per repository the worst unit counts (``git rev-list --count built..head``, the ``commits`` rule of :func:`ccg.staleness.unit_staleness`)."""
+    Per repository the worst built unit counts (``git rev-list --count built..head``, the ``commits`` rule of :func:`ccg.staleness.unit_staleness`); a unit the graph holds no build of does
+    not count, so one file added since the last refresh is one commit, not a full rebuild; a repository with no built unit at all is ``None``."""
     if isinstance(threshold, bool) or not isinstance(threshold, int) or threshold < 1:
         raise ValueError("threshold is an integer of at least 1 (commits)")
     system = check_system_name(system)
@@ -392,16 +446,17 @@ def check_stale(system: str, threshold: int, *, manifest: str | Path = DEFAULT_M
         units = discover_units(root, mf, commit=heads)
     except (gitsafe.GitError, ValueError):
         raise RefreshError("a repository's head or tree could not be read for the staleness check") from None
-    behind: dict[str, int | None] = {rid: 0 for rid in repos}
+    built = _graph_builds(system, (u.unitId for u in units), reader)
+    if built is None:
+        return StaleCheck(threshold, {rid: None for rid in repos}, graph_readable=False)
+    counts: dict[str, list[int | None]] = {rid: [] for rid in repos}
     for u in units:
-        builds = _stored_builds(system, u.unitId, work_root)
-        n: int | None = None
-        if builds and _FULL_ID.fullmatch(builds[0]):
-            st = unit_staleness(SimpleNamespace(rootPath=u.rootPath, builtCommit=builds[0]), heads[u.repoId], repo=repos[u.repoId], mode="commits")
-            n = st.commits_behind if st.basis == "commits" else None
-        cur = behind[u.repoId]
-        behind[u.repoId] = None if (n is None or cur is None) else max(cur, n)
-    return StaleCheck(threshold, behind)
+        commit_id = built.get(u.unitId)
+        if commit_id is None:
+            continue
+        st = unit_staleness(SimpleNamespace(rootPath=u.rootPath, builtCommit=commit_id), heads[u.repoId], repo=repos[u.repoId], mode="commits")
+        counts[u.repoId].append(st.commits_behind if st.basis == "commits" else None)
+    return StaleCheck(threshold, {rid: (None if not c or None in c else max(c)) for rid, c in counts.items()})
 
 
 def _scope_ids(manifest: Manifest, scope: Iterable[str] | None) -> tuple[str, ...] | None:
@@ -432,7 +487,8 @@ def refresh(system: str, scope: Iterable[str] | None = None, override: str | Non
     from the credentials dir is P1-26's). ``build`` replaces ``build_unit`` (a test's stub); ``now`` fixes the time ``failedAt`` and
     the sweep's age cut read. ``swap_result`` is handed to ``swap``: after any raise or interrupt its ``renamed`` says whether the live graph
     was replaced (``clients.common.Client.refresh`` reports that to its caller). ``trigger`` (one of :data:`TRIGGERS`) is recorded in the report and
-    changes nothing else; whether to refresh at all is the caller's (:func:`check_stale`)."""
+    changes nothing else; whether to refresh at all is the caller's (:func:`check_stale`). One refresh per system and work directory at a time: a second raises
+    :class:`RefreshRunning` before doing anything."""
     system = check_system_name(system)
     if trigger not in TRIGGERS:
         raise ValueError(f"trigger is one of {TRIGGERS}")
@@ -450,20 +506,21 @@ def refresh(system: str, scope: Iterable[str] | None = None, override: str | Non
     root = Path(repo_root) if repo_root is not None else CPG.parent
     audit = Path(audit_dir) if audit_dir is not None else default_audit_dir()
 
-    grant = None
-    if override is not None:                                       # first: a refused or absent broker stops the refresh before any work
-        client = broker or BrokerClient()
-        grant = client.open_run("refresh", system, list(scope_ids) if scope_ids else "*", override)
-        report.policy_audit_id = grant.audit_id
-    try:
-        return _run(report, mf, manifest_path, root, target, work_root, keys_root, audit, packs, build, built_at, staleness_mode,
-                    sweep_older_than_s, clock, now, swap_result)
-    finally:
-        if grant is not None:
-            try:
-                client.close_run(grant.token)
-            except Exception:  # noqa: BLE001 - an unreachable broker must not replace the error (or the report) the run produced
-                pass
+    with _single_flight(system, work_root):                         # before the broker run and any work: a refresh that cannot start leaves no record
+        grant = None
+        if override is not None:                                   # first: a refused or absent broker stops the refresh before any work
+            client = broker or BrokerClient()
+            grant = client.open_run("refresh", system, list(scope_ids) if scope_ids else "*", override)
+            report.policy_audit_id = grant.audit_id
+        try:
+            return _run(report, mf, manifest_path, root, target, work_root, keys_root, audit, packs, build, built_at, staleness_mode,
+                        sweep_older_than_s, clock, now, swap_result)
+        finally:
+            if grant is not None:
+                try:
+                    client.close_run(grant.token)
+                except Exception:  # noqa: BLE001 - an unreachable broker must not replace the error (or the report) the run produced
+                    pass
 
 
 def _run(report: RefreshReport, mf: Manifest, manifest_path: Path, root: Path, target: Target, work_root, keys_root, audit: Path,

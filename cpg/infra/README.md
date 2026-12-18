@@ -154,14 +154,15 @@ flush, `up`'s module config, and every `--throwaway` refusal, port pick and race
 
 Two entry points run the CLI's `refresh` (P3 B5, `docs/plans/connected-code-graph-p3.md` §3.2); both
 source `ccg-refresh-common.sh`, which refuses port 6379 and any store but `127.0.0.1:6390`
-(`$CCG_FALKORDB_HOST`/`PORT` unset or equal to it; exit 64), takes the lock `flock -n` on
-`$CCG_REFRESH_LOCK` (default `~/.local/state/ccg/refresh.lock`; held means exit 75, skipped, nothing run)
-and passes no secret (the CLI reads its credential from the key files). Exit codes are the CLI's own.
+(`$CCG_FALKORDB_HOST`/`PORT` unset or equal to it; exit 64) and passes no secret (the CLI reads its
+credential from the key files). The single-flight lock is **inside `ccg.refresh`** (`<work>/refresh-<system>.lock`,
+shared with the CLI and the MCP tool): the CLI's `refresh-running` error is exit 75, skipped, nothing run.
+Other exit codes are the CLI's own.
 
 - `ccg-refresh-cron.sh [--threshold N]` runs `refresh --trigger schedule --if-stale N` (N from
   `$CCG_REFRESH_THRESHOLD`, default 10) and appends timestamped start/end lines and the output to
   `$CCG_REFRESH_LOG` (default `~/.local/state/ccg/refresh-schedule.log`). Below the threshold it is a
-  no-op that touches no store. A crontab line, **documented, not installed**:
+  no-op that only reads the live graph (read-only, as the engine's role). A crontab line, **documented, not installed**:
 
   ```cron
   17 * * * *  CCG_SYSTEM=graphmind-ai-lab /home/<user>/prg/graphmind-ai-lab/cpg/infra/ccg-refresh-cron.sh
@@ -178,8 +179,9 @@ and passes no secret (the CLI reads its credential from the key files). Exit cod
     run: cpg/infra/ccg-refresh-ci.sh
   ```
 
-Test: `cpg/infra/tests/test-ccg-refresh.sh` (a stub in place of the CLI via `$CCG_REFRESH_CMD`; the
-lock-held, failure-exit, threshold and store-refusal cases; no store, Docker or cron).
+Test: `cpg/infra/tests/test-ccg-refresh.sh` (a stub in place of the CLI via `$CCG_REFRESH_CMD`, plus
+`refresh_cli_harness.py`, the real CLI path over a fake store for the lock-held case; failure-exit,
+threshold and store-refusal cases; no store, Docker or cron).
 
 ## Connecting
 

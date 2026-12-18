@@ -2,14 +2,14 @@
 # Guards shared by both refresh-trigger entry points (docs/plans/connected-code-graph-p3.md §3.2, B5).
 #
 #   ccg_refresh_guard   refuse a store other than the configured ccg store (127.0.0.1:6390; 6379 never)
-#   ccg_refresh_run     lock (flock -n), run the refresh command, keep its exit code
+#   ccg_refresh_run     run the refresh command, keep its exit code; a refresh already running (the lock lives in
+#                       ccg.refresh, shared with the CLI and the MCP tool) is exit 75, skipped
 #
 # Environment (no secrets here: the CLI reads its credential from the key files, never from argv/env):
 #   CCG_FALKORDB_HOST / CCG_FALKORDB_PORT   must be unset or 127.0.0.1|localhost / 6390
 #   CCG_SYSTEM                              passed through to the CLI
 #   CCG_REFRESH_CMD     command words run before the refresh args (default: <cpg>/.venv/bin/python -m
 #                       clients.cli.main). A test seam: tests point it at a stub.
-#   CCG_REFRESH_LOCK    lock file (default ${XDG_STATE_HOME:-$HOME/.local/state}/ccg/refresh.lock)
 
 CCG_STORE_PORT=6390
 CPG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,18 +27,20 @@ ccg_refresh_guard() {
   esac
 }
 
-# ccg_refresh_run <refresh args...>; exit codes: the command's own; 75 lock held (skipped); 64 refused.
+# ccg_refresh_run <refresh args...>; exit codes: the command's own; 75 another refresh holds the lock (skipped); 64 refused.
+# The single-flight lock is taken inside `ccg.refresh` (<work>/refresh-<system>.lock), so a person's or teco's refresh and a
+# tick exclude each other; the CLI reports it as an error whose message begins "refresh-running", which this maps to 75.
 ccg_refresh_run() {
-  local lock="${CCG_REFRESH_LOCK:-${XDG_STATE_HOME:-$HOME/.local/state}/ccg/refresh.lock}"
   local -a cmd
   if [ -n "${CCG_REFRESH_CMD:-}" ]; then read -r -a cmd <<<"$CCG_REFRESH_CMD"
   else cmd=("$CPG_DIR/.venv/bin/python" -m clients.cli.main); fi
-  mkdir -p "$(dirname "$lock")"
-  exec 9>"$lock"
-  if ! flock -n 9; then
-    echo "skipped: another refresh holds $lock" >&2; return 75
+  local errf rc=0
+  errf="$(mktemp)"
+  (cd "$CPG_DIR" && "${cmd[@]}" refresh "$@") 2>"$errf" || rc=$?
+  cat "$errf" >&2
+  if [ "$rc" -ne 0 ] && grep -q 'refresh-running' "$errf"; then
+    echo "skipped: another refresh is running" >&2; rc=75
   fi
-  local rc=0
-  (cd "$CPG_DIR" && "${cmd[@]}" refresh "$@") || rc=$?
+  rm -f "$errf"
   return "$rc"
 }

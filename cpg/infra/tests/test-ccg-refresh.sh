@@ -10,11 +10,12 @@ cat >"$TMP/stub" <<'S'
 #!/usr/bin/env bash
 echo "stub $*" >>"$STUB_LOG"
 [ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
+[ -n "${STUB_ERR:-}" ] && echo "$STUB_ERR" >&2
 exit "${STUB_RC:-0}"
 S
 chmod +x "$TMP/stub"
-export CCG_REFRESH_CMD="$TMP/stub" STUB_LOG="$TMP/calls" CCG_REFRESH_LOG="$TMP/log" CCG_REFRESH_LOCK="$TMP/lock"
-unset CCG_FALKORDB_HOST CCG_FALKORDB_PORT STUB_RC STUB_SLEEP
+export CCG_REFRESH_CMD="$TMP/stub" STUB_LOG="$TMP/calls" CCG_REFRESH_LOG="$TMP/log"
+unset CCG_FALKORDB_HOST CCG_FALKORDB_PORT STUB_RC STUB_SLEEP STUB_ERR
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1: got '$2' want '$3'"; fi; }
 reset() { rm -f "$TMP/calls" "$TMP/log"; : >"$TMP/calls"; }
@@ -36,15 +37,31 @@ reset; STUB_RC=2 "$INFRA/ccg-refresh-cron.sh" >/dev/null 2>&1; ok cron-fail $? 2
 grep -q "end exit=2" "$TMP/log"; ok cron-fail-log $? 0
 reset; STUB_RC=3 "$INFRA/ccg-refresh-ci.sh" >/dev/null 2>&1; ok ci-fail $? 3
 
-# lock held: a second run is skipped (75) and the stub is not called
-reset; STUB_SLEEP=3 "$INFRA/ccg-refresh-ci.sh" >/dev/null 2>&1 & bg=$!
-for _ in $(seq 50); do [ -s "$TMP/calls" ] && break; sleep 0.1; done
-"$INFRA/ccg-refresh-cron.sh" >/dev/null 2>&1; ok cron-locked $? 75
-"$INFRA/ccg-refresh-ci.sh" >/dev/null 2>&1; ok ci-locked $? 75
-ok locked-one-call "$(calls)" "stub refresh --trigger ci|"
-grep -q "skipped" "$TMP/log"; ok locked-log $? 0
-wait "$bg"; ok bg-rc $? 0
-reset; "$INFRA/ccg-refresh-ci.sh" >/dev/null 2>&1; ok lock-released $? 0
+# the single-flight lock lives in ccg.refresh (not here): the CLI's typed "refresh-running" error is the scripts' exit 75, and any other failure is not
+RUNNING='{"error":{"code":"refresh-failed","message":"refresh-running: another refresh of this system holds the lock; nothing was run"}}'
+for s in ccg-refresh-cron.sh ccg-refresh-ci.sh; do
+  reset; STUB_RC=2 STUB_ERR="$RUNNING" "$INFRA/$s" >/dev/null 2>"$TMP/err"; ok "locked $s" $? 75
+  grep -q "skipped" "$TMP/err" "$TMP/log" 2>/dev/null; ok "locked-says-skipped $s" $? 0
+done
+reset; STUB_RC=2 STUB_ERR="$RUNNING" "$INFRA/ccg-refresh-cron.sh" >/dev/null 2>&1; grep -q "end exit=75" "$TMP/log"; ok locked-log $? 0
+reset; STUB_RC=2 STUB_ERR='{"error":{"code":"store-error","message":"the store is not reachable"}}' "$INFRA/ccg-refresh-ci.sh" >/dev/null 2>&1; ok other-failure-stays $? 2
+reset; STUB_RC=0 STUB_ERR="$RUNNING" "$INFRA/ccg-refresh-ci.sh" >/dev/null 2>&1; ok running-text-on-success-is-not-skipped $? 0
+
+# the REAL CLI path (CLI -> Client.refresh -> ccg.refresh.refresh; fake store, nothing is built): another holder of the lock file is exit 75,
+# a free lock lets the refresh start (the harness stops it right after, exit 2, never 75)
+WORK="$TMP/work"; mkdir -p "$WORK"; LOCKF="$WORK/refresh-graphmind-ai-lab.lock"
+export CCG_SYSTEM=graphmind-ai-lab CCG_TEST_WORK="$WORK" CCG_REFRESH_CMD="$INFRA/../.venv/bin/python $HERE/refresh_cli_harness.py"
+flock "$LOCKF" sleep 6 & holder=$!
+for _ in $(seq 50); do [ -e "$LOCKF" ] && break; sleep 0.1; done
+sleep 0.3
+for s in ccg-refresh-cron.sh ccg-refresh-ci.sh; do
+  rm -f "$TMP/log"; "$INFRA/$s" >/dev/null 2>"$TMP/err"; ok "real-locked $s" $? 75
+  grep -q "refresh-running" "$TMP/err" "$TMP/log" 2>/dev/null; ok "real-locked-message $s" $? 0
+done
+pkill -P "$holder" 2>/dev/null; kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+"$INFRA/ccg-refresh-ci.sh" >/dev/null 2>&1; ok real-free-lock-runs $? 2
+ok real-lock-released-after-run "$(flock -n "$LOCKF" echo free)" free
+export CCG_REFRESH_CMD="$TMP/stub"; unset CCG_SYSTEM CCG_TEST_WORK
 
 # store guards: 6379, another port, another host: refused, stub never called
 for env in "CCG_FALKORDB_PORT=6379" "CCG_FALKORDB_PORT=16390" "CCG_FALKORDB_PORT=6391" "CCG_FALKORDB_HOST=10.0.0.5"; do

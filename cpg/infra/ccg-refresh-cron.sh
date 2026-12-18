@@ -2,8 +2,8 @@
 set -euo pipefail
 # ccg-refresh-cron.sh — the `schedule` refresh trigger, one command for cron:
 #   refresh --trigger schedule --if-stale N
-# Refreshes only when a repository is N+ commits past its stored build; otherwise a no-op that
-# touches no store. Never overlaps itself (flock), appends to a log, and exits non-zero on any
+# Refreshes only when a repository is N+ commits past the live graph's build (or the graph is
+# unreadable); otherwise a no-op that only reads the graph. Never overlaps a refresh (the lock is in ccg.refresh), appends to a log, and exits non-zero on any
 # failure so cron sees it (75 = a refresh already running, skipped; 64 = refused store).
 #
 # Usage: ccg-refresh-cron.sh [--threshold N]      (N from $CCG_REFRESH_THRESHOLD, default 10)
