@@ -75,3 +75,4 @@ A7-B1 SQL query-site pack `a51e2674a1d38eadf`; A7-M1/M2/M3 scorer fixes (+ the n
 C1 `a1f580b6af1c3c5e1`; B3b `a69c02954db6f5c75`; note revision (census-code noise gate) `data-scientist` `adf33b22080ef393b`.
 Stakeholder decision (A7 B2): the noise bound is gated on census code only; plan §5 AC-5 row and a requirements decision-log entry updated.
 Open after these: A7 M4 (Python/shell/env shape sweep, after the SQL pack), then A8.
+Note revision delivered (`data-scientist`, 149 lines): gated noise = census code only, items reached through the unreadable-query group excluded from both counts, plus a gated cap of 28 census members of that group per answer (new, beyond the stakeholder's wording; relayed to the scorer `ae5d6a359202406e5`). Open question to the stakeholder: shell outside `docs/` and tests counts as census (22 unresolved shell scripts gated).

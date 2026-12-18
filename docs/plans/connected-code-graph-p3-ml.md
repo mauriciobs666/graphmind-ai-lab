@@ -29,14 +29,12 @@ Creating an index or table is not an item.
 `confirmed` or `possible`, individually, folded groups expanded), and H3 with one change: the chain starts at the asked data point,
 or at `data:unresolved` for an item in the `runtime-built-access` group. A6 moves `READS` and `WRITES` to replayed (EP §5.2.1 lists
 them as deferred). Engine errors and stamp checks: EP HA-4, HA-6. **Always report** hits split into *by the asked name* and *by the
-unresolved group only*. The second is recall bought with noise; the noise bound is its only counterweight.
+unresolved group only*. The second is recall bought with noise the gate does not count; the group cap in §4 is its counterweight.
 ## 3. Key method, split and isolation (E2)
 `teco` names **E** after this note passes review, before any A step that reads the proving repo's query sites; the gate build is of
 the repository **at E**. The key method, split and spot-check are the brief in §7. No development-contact rule: no builder has
 worked on these sites. Names never written stay unused, as candidate new items for P5 if nothing is tuned on them. Held-out under
-75: the run happens but closes nothing of AC-5; under 35: no run, the stakeholder is asked. **Residual leak:** builders could infer
-the held-out names as those absent from dev, so builder diagnostics on the proving repo show dev names only, and A1's "118 of 124"
-is a count.
+75: the run happens but closes nothing of AC-5; under 35: no run, the stakeholder is asked. **Residual leak:** builders could infer the held-out names as those absent from dev, so builder diagnostics on the proving repo show dev names only, and A1's "118 of 124" is a count.
 **Isolation audit**, run by `teco` before A8 and reported as void or clean with counts (the spot-checker's transcript reads only `spot.md` and `ROOT/src` and writes only `spot.md`):
 - Writer transcripts: the spawn prompt matches the §7 block (`teco` records its sha256 at dispatch); `agentType`; the injected
   instructions and `gitStatus` carry no key content or cpg finding; reads only under `ROOT` and of its two repository files (the `git archive` aside); no graph,
@@ -46,25 +44,26 @@ is a count.
 ## 4. Dry run, noise labels and the gate (A8)
 **Labels.** Every listed item counts, folded or not, once per answer that lists it; an item in the key for that name is real. Every
 other one is **wrong unless labelled real** by the labeller: its own dispatch, an agent that wrote none of the code and not the key,
-given items, chains and sites **without** their `confirmed`/`possible` status. By the distance the system reports (EP §11.4):
-- **Distance 1:** real only if the function is an item under §2 for that name, in census, test and `docs/` code alike. A function
-  that only passes on text or a name it was given is wrong.
+given items, chains and sites **without** their `confirmed`/`possible` status. Labelled: every census-code item (the gate), every `confirmed` item, and a hash-drawn 30 functions per other code set; an unlabelled other `possible` item counts wrong, so its figures are upper bounds. By the distance the system reports (EP §11.4):
+- **Distance 1:** real only if the function is an item under §2 for that name, in any code set; a pass-through is wrong.
 - **Distance 2 or more:** real if some execution exists in which renaming the name in the store, with no query updated, changes the
   item's inputs or whether it runs.
-Each "real" label records the `path:line` where the name enters, else not real. One judgement per site serves all answers.
+Each "real" label records the `path:line` where the name enters, else not real; one judgement per site serves all answers.
 - **Confirmed precision** = real / listed, over **every** listed `confirmed` item, all code sets and distances; all are labelled,
-  none sampled. Wilson interval.
-- **Noise** = wrong `possible` / all real listed (confirmed included), pooled over answers. Both reports also give it by distance
-  band (1, 2, 3 or more), by census / test / `docs/` code, and for census code alone; only the pooled figure is gated.
-- **Dev omissions:** real distance-1 census items absent from the key, a lower bound. Above 5 percent of dev items, the writer
-  re-checks both sides without being shown them, before the held-out run.
+  none sampled; Wilson interval.
+- **Noise (gated)** = wrong `possible` census-code items / real census-code items listed (confirmed included), pooled over answers,
+  census code being non-test, non-`docs/` code (shell included), and items reached through the `runtime-built-access` group left out of
+  both counts. Tests, `docs/` code, `cpg/`/`deprecated/` code and the group are **reported, not gated**, each by distance band (1, 2, 3 or
+  more) and as an upper bound, beside the pooled figure of every set. **Group cap (gated):** the census-code members listed in one
+  answer never exceed the census-code unresolved functions at E, and the report gives the member count per answer and per set.
+- **Dev omissions:** real distance-1 census items absent from the key, a lower bound; above 5 percent of dev items, the writer
+  re-checks both sides unseen before the held-out run.
 **Go/no-go for the held-out run.** A6's scorer on E2's dev items, on the gate build, shows **zero dev misses, confirmed precision at
-least 0.95, and pooled wrong-possible at most 4 per real.** Dev runs may repeat after fixes. Builders receive only dev misses,
-dev-name false items and counts. A disputed dev miss goes to the key writer as that one item, with no engine output; only the writer
+least 0.95, and census-code wrong-possible at most 4 per real (group excluded; cap held).** Dev runs may repeat after fixes; builders receive only dev misses, dev-name false items and counts. A disputed dev miss goes to the key writer as that one item, with no engine output; only the writer
 edits `ac5-data.jsonl`, and the report counts corrections.
 The held-out run is made once, on the build that passed, with no code change between. A failed dry run leaves the list unspent: AC-5
 data is "not measured" and the stakeholder is asked. A passed one does not predict a held-out pass.
-**Held-out verdict:** every item listed, and the same two thresholds. A suspected key error follows EP §12.1 step 2: the stakeholder
+**Held-out verdict:** every item listed, and the same thresholds. A suspected key error follows EP §12.1 step 2: the stakeholder
 confirms it, and recall is shown both as run, which is the verdict, and without it. The report has counts and hashes only, plus the
 stakeholder's or a second labeller's recheck of 20 labels (EP §11.4). After the run the list is spent and never counts again.
 **AC-3** passes on the planted rows (plan §5) and zero misses on the held-out names.
