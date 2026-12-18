@@ -542,7 +542,7 @@ def test_group_members_are_counted_per_answer_and_per_class(tmp_path):
     k = key(tmp_path, w.rec("k"))
     run = run_of([w.item("k")], [group(members)])
     r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0], real=("r",)))
-    assert r["groupMembers"] == {"censusCap": 28, "censusMax": 3, "byCodePerAnswer": {A: {"census": 3}}, "total": 3, "byKind": {D.GROUP_KIND: 3}, "perAnswer": {A: 3}, "byLabel": {"real": 1, "wrong": 2}}
+    assert r["groupMembers"] == {"groupCensusSize": None, "byCodePerAnswer": {A: {"census": {"members": 3, "fraction": None}}}, "total": 3, "byKind": {D.GROUP_KIND: 3}, "perAnswer": {A: 3}, "byLabel": {"real": 1, "wrong": 2}}
     assert D.score(k, run, w.snap, gate_run=True)["groupMembers"]["perAnswer"] == [3]
 
 
@@ -585,7 +585,7 @@ def test_a_census_code_excess_above_four_per_real_fails_the_gate_even_with_nothi
     assert r["verdict"] == "NO-GO" and r["reasons"] == ["wrong-possible 5 is over 4 per 1 real (census code)"]
 
 
-def group_world(tmp_path, census_members, real=()):
+def group_world(tmp_path, census_members=3, real=()):
     w = W()
     w.fn("k")
     names = [f"m{i}" for i in range(census_members)]
@@ -596,11 +596,82 @@ def group_world(tmp_path, census_members, real=()):
     return D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0], real))
 
 
-@pytest.mark.parametrize("members,expected", [(28, "GO"), (29, "NO-GO")])
-def test_the_group_census_cap_edge_is_28_per_answer(tmp_path, members, expected):
-    r = group_world(tmp_path, members)
-    assert r["verdict"] == expected and r["groupMembers"]["censusCap"] == 28 and r["groupMembers"]["censusMax"] == members
-    assert (r["reasons"] == []) if expected == "GO" else ("29 census-code group members in one answer is over 28" in r["reasons"])
+def g_world(tmp_path, fillers, group_a=0, group_b=0, runtime_true=0):
+    """``fillers`` key items hit by name; ``group_a``/``group_b`` key items hit only through the group of answer A / label:B (the first ``runtime_true`` of A
+    carry ``runtime: true``). ``n`` is the number of key items."""
+    w = W()
+    fill = [w.fn(f"f{i}") for i in range(fillers)]
+    ga = [w.fn(f"ga{i}", point=UNRESOLVED) for i in range(group_a)]
+    gb = [w.fn(f"gb{i}", point=UNRESOLVED) for i in range(group_b)]
+    recs = [w.rec(f) for f in fill] + [{**w.rec(f), "runtime": i < runtime_true} for i, f in enumerate(ga)] + [w.rec(f, name="label:B") for f in gb]
+    k = key(tmp_path, *recs)
+    other = run_of([], [group([w.item(f, "possible") for f in gb])], name="label:B")["answers"]["label:B"] if gb else None
+    run = run_of([w.item(f) for f in fill], [group([w.item(f, "possible") for f in ga])] if ga else [], **({"label:B": other} if other else {}))
+    return D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))
+
+
+GATE_REASON = "group-only hits"
+
+
+def over(r):
+    return any(GATE_REASON in x for x in r["reasons"])
+
+
+@pytest.mark.parametrize("fillers,group_a,expected", [(19, 1, "GO"), (18, 1, "NO-GO"), (38, 2, "GO"), (37, 2, "NO-GO"), (27, 3, "NO-GO")])
+def test_group_only_hits_on_non_runtime_key_items_are_bounded_at_five_percent_of_the_key(tmp_path, fillers, group_a, expected):
+    r = g_world(tmp_path, fillers, group_a)
+    n = fillers + group_a
+    assert r["groupOnly"]["g"] == group_a and r["groupOnly"]["n"] == n
+    assert r["verdict"] == expected and over(r) == (expected == "NO-GO")        # 20*g == n passes, 20*g == n+1 fails
+
+
+def test_group_only_hits_of_two_answers_are_summed_not_maxed(tmp_path):
+    r = g_world(tmp_path, 37, group_a=1, group_b=1)                     # n = 39: one per answer passes a max, two in all fail
+    assert r["groupOnly"]["g"] == 2 and over(r)
+    assert not over(g_world(tmp_path, 38, group_a=1, group_b=1))
+
+
+def test_group_only_hits_on_runtime_key_items_are_reported_not_gated(tmp_path):
+    r = g_world(tmp_path, 7, group_a=3, runtime_true=3)
+    assert r["groupOnly"] == {"g": 0, "n": 10, "runtimeFalse": 0, "runtimeTrue": 3} and r["verdict"] == "GO"
+
+
+def test_the_group_census_size_is_reported_with_members_per_answer_and_code_set_as_a_fraction_of_it(tmp_path):
+    w = W()
+    w.fn("k")
+    for f, p in (("c1", None), ("c2", None), ("t", "svc/tests/test_t.py")):
+        w.fn(f, point=UNRESOLVED, path=p)
+    k = key(tmp_path, w.rec("k"))
+    run = run_of([w.item("k")], [group([w.item(f, "possible") for f in ("c1", "c2", "t")])])
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]), group_census_size=4)
+    gm = r["groupMembers"]
+    assert gm["groupCensusSize"] == 4 and "censusCap" not in gm and not hasattr(D, "GROUP_CENSUS_CAP")
+    assert gm["byCodePerAnswer"] == {A: {"census": {"members": 2, "fraction": 0.5}, "test": {"members": 1, "fraction": 0.25}}}
+    assert D.score(k, run, w.snap)["groupMembers"]["groupCensusSize"] is None
+
+
+def test_an_item_listed_both_ways_is_by_name_and_keeps_its_wrong_possible_gating(tmp_path):
+    w = W()
+    w.fn("k")
+    w.fn("x", point=UNRESOLVED)
+    k = key(tmp_path, w.rec("k"))
+    run = run_of([w.item("k"), w.item("x", "possible")], [group([w.item("x", "possible")])])
+    r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))
+    assert r["noise"]["gated"] == {"wrongPossible": 1, "realListed": 1, "perReal": 1.0}
+    assert r["noise"]["reported"]["group"]["all"]["wrongPossible"] == 0 and r["groupMembers"]["byCodePerAnswer"] == {}
+
+
+def test_an_item_possible_via_the_group_and_confirmed_by_name_is_by_name_and_enters_confirmed_precision(tmp_path):
+    w = W()
+    w.fn("k")
+    w.fn("x", point=UNRESOLVED)
+    k = key(tmp_path, w.rec("k"))
+    for items, groups in (([w.item("k"), w.item("x", "confirmed")], [group([w.item("x", "possible")])]),
+                          ([w.item("k"), w.item("x", "possible")], [group([w.item("x", "confirmed")])])):
+        run = run_of(items, groups)
+        r = D.score(k, run, w.snap, labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]))
+        assert (r["confirmedPrecision"]["k"], r["confirmedPrecision"]["n"]) == (1, 2)      # x is confirmed, by name, and wrong
+        assert r["noise"]["reported"]["group"]["all"] == {"wrongPossible": 0, "realListed": 0, "perReal": None}
 
 
 def test_a_group_reached_census_item_is_left_out_of_both_gated_counts_and_reported(tmp_path):

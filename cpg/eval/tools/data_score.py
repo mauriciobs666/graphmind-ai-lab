@@ -59,7 +59,7 @@ GROUP_KIND = "runtime-built-access"
 DATA_EDGES = ("READS", "WRITES")
 DEV_KEY = _CPG / "eval" / "dev" / "ac5-data.jsonl"
 MANIFEST = _CPG / "eval" / "heldout-manifest-p3.json"
-GROUP_CENSUS_CAP = 28                       # census-code members of the unresolved group listed in any one answer: the census-code unresolved functions at the key commit
+MAX_GROUP_ONLY_PCT = 5                      # group-only hits on non-runtime key items, pooled over answers, as a percentage of the key
 MAX_NOISE_PER_REAL = 4                      # pooled wrong-possible per real listed
 MIN_PRECISION_PCT = 95                      # confirmed precision
 OMISSION_PCT = 5                            # dev omissions above this: the key writer re-checks
@@ -431,21 +431,15 @@ def figures(rows: Sequence[Mapping]) -> dict:
                       "reported": reported}}
 
 
-def group_census_max(rows: Sequence[Mapping]) -> int:
-    """Most census-code group members listed by any one answer."""
-    per = Counter(r["name"] for r in rows if r["group"] and code_set(r["subject"].get("path")) == "census")
-    return max(per.values(), default=0)
-
-
-def verdict(items: Mapping, fig: Mapping | None, blocking: Mapping, group_census: int = 0) -> tuple[str, list[str]]:
-    """GO: zero misses, confirmed precision >= 0.95, wrong-possible <= 4 per real over census code outside the group, at most GROUP_CENSUS_CAP census-code group members per answer (the rest is reported, not gated), nothing blocked. Exact integer comparisons."""
+def verdict(items: Mapping, fig: Mapping | None, blocking: Mapping, group_only: Mapping | None = None) -> tuple[str, list[str]]:
+    """GO: zero misses, confirmed precision >= 0.95, wrong-possible <= 4 per real over census code outside the group, group-only hits on non-runtime key items (pooled) at most 5% of the key, i.e. 20*g <= n (the rest is reported, not gated), nothing blocked. Exact integer comparisons."""
     why = []
     misses = sum(1 for o in items.values() if o["outcome"] != "hit")
     if misses:
         why.append(f"{misses} items not hit")
     why += [f"blocked: {k}" for k, v in sorted(blocking.items()) if v]
-    if group_census > GROUP_CENSUS_CAP:
-        why.append(f"{group_census} census-code group members in one answer is over {GROUP_CENSUS_CAP}")
+    if group_only and group_only["g"] * 100 > MAX_GROUP_ONLY_PCT * group_only["n"]:
+        why.append(f"{group_only['g']} group-only hits on non-runtime key items is over 5% of {group_only['n']} key items")
     if fig is None:
         why.append("no labels: precision and noise are not measured")
     else:
@@ -457,8 +451,9 @@ def verdict(items: Mapping, fig: Mapping | None, blocking: Mapping, group_census
     return ("NO-GO" if why else "GO"), why
 
 
-def group_members(run: Mapping, rows: Sequence[Mapping], gate_run: bool) -> dict:
-    """Members of folded groups: per answer (names only in a dev report), per group kind and, once labelled, real or wrong."""
+def group_members(run: Mapping, rows: Sequence[Mapping], gate_run: bool, census_size: int | None = None) -> dict:
+    """Members of folded groups: per answer (names only in a dev report), per group kind, per code set with their fraction of the group's census size
+    and, once labelled, real or wrong. A function an answer also lists by name is not a group member (``listed_items``)."""
     per, kinds = {}, Counter()
     for name, e in run["answers"].items():
         if answer_state(run, name)[0] == "ok":
@@ -470,15 +465,24 @@ def group_members(run: Mapping, rows: Sequence[Mapping], gate_run: bool) -> dict
     for r in rows:
         if r["group"]:
             by_code[r["name"]][code_set(r["subject"].get("path"))] += 1
-    codes = {n: dict(sorted(c.items())) for n, c in sorted(by_code.items())}
-    return {"censusCap": GROUP_CENSUS_CAP, "censusMax": group_census_max(rows), "byCodePerAnswer": list(codes.values()) if gate_run else codes,
+    codes = {n: {c: {"members": k, "fraction": round(k / census_size, 3) if census_size else None} for c, k in sorted(cs.items())}
+             for n, cs in sorted(by_code.items())}
+    return {"groupCensusSize": census_size, "byCodePerAnswer": list(codes.values()) if gate_run else codes,
             "total": sum(per.values()), "byKind": dict(sorted(kinds.items())),
             "perAnswer": sorted(per.values()) if gate_run else dict(sorted(per.items())),
             "byLabel": {"real": sum(1 for r in grouped if r["real"]), "wrong": sum(1 for r in grouped if not r["real"])} if any("real" in r for r in rows) else None}
 
 
+def group_only_hits(records: Sequence[Mapping], items: Mapping, rows: Sequence[Mapping]) -> dict:
+    """Key items hit only through the group (no answer lists them by name), by the key's ``runtime`` flag, over all answers: ``g`` is the non-runtime ones."""
+    only = {(r["name"], r["subject"].get("qname")) for r in rows if r["group"]}
+    mine = [r for r in records if items[r["itemId"]].get("by") == "unresolved-group" and (r["name"], r["impacted"]["qname"]) in only]
+    runtime = sum(1 for r in mine if r.get("runtime"))
+    return {"g": len(mine) - runtime, "n": len(records), "runtimeFalse": len(mine) - runtime, "runtimeTrue": runtime}
+
+
 def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | None = None, *, gate_run: bool = False,
-          disputed: Sequence[str] = (), fp: Mapping | None = None) -> dict:
+          disputed: Sequence[str] = (), fp: Mapping | None = None, group_census_size: int | None = None) -> dict:
     items, acc = score_items(records, run, snap)
     rows, list_acc, other = listed_items(records, run, snap)
     defects = Counter(acc.defects)
@@ -510,7 +514,8 @@ def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | No
         k = by_kind[r["name"].partition(":")[0]]
         k["items"] += 1
         k["hits"] += items[r["itemId"]]["outcome"] == "hit"
-    why_verdict, why = verdict(items, fig, blocking, group_census_max(rows))
+    group_only = group_only_hits(records, items, rows)
+    why_verdict, why = verdict(items, fig, blocking, group_only)
     doc = {"schema": REPORT_SCHEMA, "mode": "gate" if gate_run else "dev", "snapshotId": run["snapshotId"],
            "names": len(components), "items": len(records), "hits": len(hits), "misses": len(records) - len(hits),
            "recall": recall,
@@ -524,7 +529,7 @@ def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | No
                       "possible": sum(1 for r in rows if r["status"] == "possible"), "inKey": sum(1 for r in rows if r["inKey"]),
                       "toLabel": sum(1 for r in rows if not r["inKey"]), "otherStatus": other, "realWithoutPathLine": refused_labels},
            "confirmedPrecision": fig and fig["confirmedPrecision"], "noise": fig and fig["noise"], "devOmissions": omissions,
-           "groupMembers": group_members(run, rows, gate_run), "fingerprint": fp, "blocking": blocking, "verdict": why_verdict, "reasons": why}
+           "groupMembers": group_members(run, rows, gate_run, group_census_size), "groupOnly": group_only, "fingerprint": fp, "blocking": blocking, "verdict": why_verdict, "reasons": why}
     doc["_perItem"] = [{"itemId": r["itemId"], "name": r["name"], "qname": r["impacted"]["qname"], **items[r["itemId"]]} for r in records]
     if not gate_run:                                    # what builders may see: dev misses and dev-name false items
         doc["devMisses"] = sorted(({"name": r["name"], "qname": r["impacted"]["qname"], **items[r["itemId"]]}
@@ -580,6 +585,7 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
         if verb == "score":
             p.add_argument("--labels")
             p.add_argument("--disputed", help="itemIds (one per line), under the custodian area in the gate run: a recall figure without them is added")
+            p.add_argument("--group-census-size", type=int, help="census-code group functions, all languages, counted on the gate build's store (reported, not gated)")
             p.add_argument("--per-item", help="every key item's outcome, with its id (under the custodian area in the gate run)")
         p.add_argument("--gate-run", action="store_true")
         p.add_argument("--dev-result")
@@ -622,7 +628,7 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
             print(json.dumps({"toLabel": len(rows)}, sort_keys=True))
             return 0
         disputed = [l.strip() for l in disputed_path.read_text(encoding="utf-8").splitlines() if l.strip()] if disputed_path else []
-        doc = score(records, run, snapshot, labels, gate_run=a.gate_run, disputed=disputed, fp=fp)
+        doc = score(records, run, snapshot, labels, gate_run=a.gate_run, disputed=disputed, fp=fp, group_census_size=a.group_census_size)
         rows = doc.pop("_perItem")
         if per_item:
             _write(per_item, "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
