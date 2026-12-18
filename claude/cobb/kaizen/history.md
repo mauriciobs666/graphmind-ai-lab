@@ -2,6 +2,11 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-17 — first live spec for `claude/`
+
+- **What:** `claude/docs/SPEC.md` written from the shipped code and agent definitions; `claude/AGENTS.md` names it.
+- **Why:** stakeholder request; root `AGENTS.md` live-spec rule. Not yet checked against the code by `analyst`.
+
 ## 2026-12-17 — teco prompt split U8: old techniques file deleted, references swept (GAL-F0053)
 
 - **What:** `claude/teco/coordination-techniques.md` deleted and unregistered. `scripts/flag_split_candidates.py` (usage example now a playbook; calibration text marked as measured on a retired file) and `scripts/check_content_loss_selftest.py` (one docstring) no longer read as if it exists. History, gated documents, the frozen claim manifest and `cpg/eval` data keep their references.
@@ -7060,3 +7065,7 @@ Authored `coordination-graph/docs/hook-settings.md` (PostToolUse + PostToolUseFa
 ## 2026-11-21 — hook-settings.md gate fixes (S8 Pass 2)
 
 G1: failed sync --all source is not retried by the hook (sync writes no failure state) — go-live rewritten to re-run until drift clean. G2: kill switch set before registering, removed last (composes with stamp-first). G3: one command form. Added first-run guard-refusal 15-min window.
+
+## 2026-12-17 — claude/docs/SPEC.md revised against the implementation review (F1-F9)
+
+Revised in place: exploitation guard stated with its observed misses (bare `/dev/tcp/` redirect, wrapper before the verb, markers matched anywhere); check 13 is file-only; the devops persona drift stated as a known limit (`devops.md` lines 43-46 inside the markers, absent from the persona, deleted by a sync run on a copy); `..` stated in both directions for the deny list; `settings.json` allow/ask rules, `|| true` scope, manifest skip rule and the unnamed data files added. No code, script or persona changed.

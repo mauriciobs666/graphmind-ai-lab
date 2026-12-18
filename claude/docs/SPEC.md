@@ -1,0 +1,483 @@
+# claude/ — live specification
+
+> **Status:** active · **Owner:** `cobb` · **Tracks:** —
+
+What the `claude/` component does, at its contracts. It states current behaviour only.
+
+Facts with a home elsewhere are cited, not repeated: the agent catalog (what each agent does and when
+to use it) is `claude/README.md`; each agent's behaviour is its own `claude/<name>/<name>.md`; skill
+contracts are under `skills/`; the coordination graph is `coordination-graph/README.md`.
+
+Paths below are from the repository root unless they start with `$HOME`.
+
+## 1. What ships
+
+| Kind | Files | Spec |
+|---|---|---|
+| Agent definitions (13) | `claude/<name>/<name>.md` | §2 |
+| Per-agent hook wrappers | `claude/<name>/hooks/*.sh` | §3 to §7 |
+| Shared hook cores | `claude/scripts/guard-*.sh`, `claude/scripts/inject-playbook.sh` | §3 to §6 |
+| Teco playbooks and triggers | `claude/teco/playbooks/` | §6 |
+| Knowledge bases | the files registered in `coordination-graph/kb-files.txt` (beside each definition), `claude/knowledge/` | §11 |
+| Knowledge-base tooling | `claude/cobb/scripts/` | §11, §12 |
+| Persona sync | `claude/devops/devops-persona.md`, `claude/devops/scripts/sync-persona.sh` | §2.4 |
+| Audit and tests | `claude/scripts/`, `claude/teco/checks/`, `claude/teco/hooks/test-*.sh` | §12 |
+| Maintenance records | `claude/<name>/kaizen/{plan,history}.md`, other notes in agent folders (for example `claude/cobb/TESTING.md`) | §11 |
+| Manuals | `claude/docs/manuals/` (agent team, team knowledge base, teco coordination) | end-user text, not contract |
+| Process documents | the other kinds under `claude/docs/` | root `AGENTS.md` conventions |
+
+## 2. Agent definitions and deployment
+
+### 2.1 Definition format
+
+One folder per agent. The folder name, the file name and the frontmatter `name` are the same. The file
+is a Claude Code subagent: YAML frontmatter plus a Markdown system prompt. The frontmatter keys in use
+are `name`, `description`, `permissionMode`, and optionally `tools` and `hooks`.
+
+- `description` is the routing signal. Where two specialists' scopes border, each names the other
+  (the pairs are `BOUNDARY_PAIRS` in `claude/scripts/audit-team.sh`).
+- Every agent sets `permissionMode: acceptEdits`.
+- No agent pins a `model`.
+- An agent with a `tools:` line gets only those tools; one without inherits the session's tools.
+
+The roster is the catalog table in `claude/README.md`. Per agent, the harness-level contract is:
+
+| Agent | `tools:` line | `Write`/`Edit` guard | `Bash` guard | Other hooks |
+|---|---|---|---|---|
+| `teco` | yes | repository-bounded | none | dispatch, playbooks, environment |
+| `tico` | yes | repository-bounded | none | dispatch |
+| `architect` | yes | `docs/plans/` | none | |
+| `analyst` | yes | `docs/reviews/` | none | |
+| `data-scientist` | yes | `docs/plans/`, `docs/reviews/` | none | |
+| `security-expert` | yes | `docs/reviews/` | exploitation approval | |
+| `cobb` | no | topic list | none | |
+| `coder` | no | deny list | broad implementer | |
+| `tdd-engineer` | no | deny list | broad implementer | |
+| `qa-engineer` | no | test documents allowed, rest untouched | destructive operations | |
+| `devops` | no | none | destructive operations | |
+| `graph-dba` | no | none | destructive operations | |
+| `frontend-engineer` | no | none | none | |
+
+`tico` is meant to run as the main session (`claude --agent tico`). `teco` runs either way (§9).
+
+### 2.2 Deployment
+
+Each agent folder is symlinked by hand into `$HOME/.claude/agents/<name>` (`claude/README.md`,
+"Deployment"; audit check 2). There is no install script, and edits in the repository are live.
+Deployment is user-scoped, so the agents are available in every project. Hook commands are written as
+`$HOME/.claude/agents/<name>/hooks/<script>.sh`; each wrapper resolves the symlink to find its shared
+core in `claude/scripts/`. In another repository:
+
+- the repository-bounded guard uses that repository as its boundary;
+- the path-pattern guards apply the same patterns, because they match text, not this repository;
+- teco's environment hook does nothing (§7).
+
+The doc-fetch allowlist for `cobb` is personal user-scope settings, described in `claude/README.md`.
+
+### 2.3 Settings the component relies on
+
+`.claude/settings.json` of this repository (not part of `claude/`, and applied only in this
+repository) carries:
+
+- three `permissions.deny` patterns that block a `git commit`, `gh pr create` or `gh pr edit` whose
+  command text contains a session link, which is how the no-attribution-footer rule is enforced. The
+  match is on the whole command text, so a mere mention is blocked too;
+- `permissions.ask` entries for destructive command shapes and for `Edit(**/docs/BACKLOG.md)`;
+- `permissions.allow` for `Bash`, `Edit(**)` and `mcp__cypher__query`, so in this repository a guard's
+  **none** (§3) resolves to allow, apart from the ask rules above;
+- the coordination-graph post-edit hook (§10).
+
+Harness behaviour the hooks depend on (frontmatter hooks firing for delegates and in main-session
+mode, settings rules outranking hooks, permission classification of delegated calls) is recorded in
+`skills/agent-standards/claude-code.md`. A hook `allow` does not guarantee that a delegated call runs
+without a human prompt.
+
+### 2.4 The shared devops persona
+
+`claude/devops/devops-persona.md` is the source of the persona text that OpenCode's `tank` agent reads
+live (`opencode/agents/tank/README.md`). `devops.md` is meant to hold a
+copy between `<!-- SHARED-PERSONA:BEGIN -->` and `<!-- SHARED-PERSONA:END -->`.
+
+`claude/devops/scripts/sync-persona.sh` replaces everything between the two markers with the persona
+file. It refuses (exit 1) when a file is missing or a marker is absent, duplicated or out of order.
+It does not merge: text added inside the span by hand is removed. Nothing runs it or checks the two
+copies automatically.
+
+**Known drift:** the two differ today. `devops.md` lines 43 to 46 (the paragraph that points at the
+`ws:agent-team` knowledge base) sit inside the markers and are absent from `devops-persona.md`.
+Running the script on a copy of `claude/devops/` deleted exactly those four lines. The paragraph is
+Claude-only, so it does not belong in the shared persona.
+
+## 3. Write and Edit guards
+
+All are `PreToolUse` hooks on `Write|Edit`. A decision is one of **allow**, **ask** (human approval)
+or **none** (no output, so the normal permission flow decides). No guard answers `deny`, and every
+guard invocation with hook input exits 0 (run bare, `guard-doc-writes.sh`,
+`guard-broad-write.sh` and `guard-agent-dispatch.sh` exit 1). Each extracts `tool_input.file_path` with `jq`, else `python3`; with no path extracted
+(unparseable input, or neither tool installed) the decision is **none**.
+
+In the path patterns, `*` matches any characters including `/`, so `docs/plans/*` covers any depth and
+a leading `*/` accepts any absolute prefix, in any repository.
+
+### 3.1 Document-scoped guard (allow list)
+
+Core `claude/scripts/guard-doc-writes.sh`. A listed pattern or `/tmp/*` gives **allow**. Anything else
+gives **ask**, or **none** where the wrapper passes `pass`.
+
+| Agent | Allowed besides `/tmp/*` | Otherwise |
+|---|---|---|
+| `architect` | `docs/plans/*` | ask |
+| `analyst` | `docs/reviews/*` | ask |
+| `security-expert` | `docs/reviews/*` | ask |
+| `data-scientist` | `docs/plans/*`, `docs/reviews/*` | ask |
+| `qa-engineer` | `docs/test-plans/*`, `docs/test-reports/*` | none |
+| `cobb` | the list below | ask |
+
+`cobb`'s list: `claude/*/*.md` (which, by the `*` rule, is every Markdown file at any depth under a
+directory of `claude/`), `claude/{README,AGENTS,CLAUDE}.md`, `skills/README.md`,
+`skills/{agent-maintenance,agent-standards,agent-kb-retrieval,coordination-graph}/*`,
+`cypher-mcp/README.md`, `claude/scripts/audit-team.sh`, `claude/cobb/scripts/*`,
+`coordination-graph/kb-files.txt`. Hook scripts, the other files in `claude/scripts/` and the playbook
+`selectors.tsv` are not on it.
+
+**Limit:** this core compares the path text without normalising it. A path that enters an allowed
+directory and leaves it with `..` (`docs/reviews/../../src/a.py`, `/tmp/../etc/passwd`) is allowed.
+
+### 3.2 Broad-implementer guard (deny list)
+
+Core `claude/scripts/guard-broad-write.sh`, for `coder` and `tdd-engineer`, with identical lists. A
+listed pattern gives **ask**; every other path gives **allow**, in or out of the repository:
+
+- `docs/{plans,reviews,requirements,manuals,test-plans,test-reports}/*`
+- `claude/*/*.md`, `claude/*/kaizen/*`, `claude/{README,AGENTS,CLAUDE}.md`
+- `skills/README.md`, `skills/agent-maintenance/*`, `skills/agent-standards/*`
+- `cypher-mcp/README.md`, `docs/BACKLOG.md` (every component's)
+
+Hook scripts, `claude/scripts/`, other skills and component live specs outside `claude/` are allowed.
+Matching is textual here too, so `..` can both evade and trigger a listed pattern: `/r/docs/x/../plans/a.md`
+resolves into `docs/plans/` and is allowed, and `/r/docs/plans/../../src/a.py` resolves outside it and asks.
+`$GUARD_BROAD_WRITE_TRACE`, when it names a file, gets a debug trace.
+
+### 3.3 Repository-bounded guard
+
+Core `claude/scripts/guard-repo-writes.sh`, for `teco` and `tico`. The root is the git top level of
+`$CLAUDE_PROJECT_DIR` (else the hook input `cwd`), or that directory itself outside git. Path and root
+are both resolved with `realpath -m`, so `..` and symlinks cannot escape.
+
+| Resolved path | Decision |
+|---|---|
+| inside `<root>/.git/` | ask |
+| inside the root | allow (any file, including `.claude/`) |
+| under `/tmp/` | allow |
+| elsewhere | ask |
+
+An orchestrator's frontmatter hooks also see its delegates' calls, so this `allow` covers a delegate's
+in-repository write; the delegate's own guard still applies and the strictest answer wins. What `teco`
+and `tico` may author is held by their prompts, not by this hook.
+
+## 4. Bash guards
+
+All are `PreToolUse` hooks on `Bash`. They match the command text (newlines and repeated spaces
+collapsed), extracted with `jq` or `python3`; if neither yields a command, the raw input is scanned
+instead. Exit status is always 0. They are pattern matches, not a sandbox.
+
+### 4.1 Destructive-operations guard
+
+Core `claude/scripts/guard-destructive-ops.sh`, for `devops`, `graph-dba` and `qa-engineer`. It
+answers **ask** (naming the agent) or **none**; it never allows. Matched, case-insensitively:
+
+- `docker volume rm|prune`, `docker system prune`
+- `docker rm -f` / `--force` (also `docker container rm`)
+- `docker compose down` or `docker-compose down` with `-v` or `--volumes`
+- `FLUSHALL`, `FLUSHDB`, `GRAPH.DELETE`
+- `pipeline.sh` together with `--reset`, in either order (the script runs a graph delete internally)
+
+A mention of one of these in an argument also asks. Anything else, including `rm -rf`, `git reset`
+and `git push --force`, is not matched.
+
+### 4.2 Broad-implementer Bash guard
+
+Core `claude/scripts/guard-broad-bash.sh`, for `coder` and `tdd-engineer`. It relays the destructive
+guard's **ask**; otherwise it answers **allow**, including for input it cannot parse.
+`$GUARD_BROAD_BASH_TRACE` enables a debug trace.
+
+### 4.3 Exploitation-approval guard
+
+`claude/security-expert/hooks/guard-exploitation-approval.sh`, a standalone script. It answers **ask**
+or **none**. It asks on, in this order:
+
+1. a named offensive tool (`sqlmap`, `msfconsole`, `msfvenom`, `nmap`, `hydra`, `medusa`, `nikto`,
+   `gobuster`, `dirbuster`, `ffuf`, `wpscan`, `searchsploit`, `hashcat`), even against a local target;
+2. `nc`, `ncat` or `netcat` with `-l`, or with `-e`, `-c`, `--exec` or `--sh-exec`;
+3. a `/dev/tcp/` path together with `>&` or `<&`;
+4. `curl`, `wget`, `ssh` or `telnet` at the start of a command (line start, or after `;`, `&&`, `||`,
+   `|`, a backtick or `$(`) when the command text shows no `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`
+   or `host.docker.internal`.
+
+Known misses and over-matches, each observed by feeding the script input: a `/dev/tcp/` redirect without
+`>&` or `<&` (`exec 3<>/dev/tcp/h/80`, `echo x > /dev/tcp/h/80`, `cat </dev/tcp/h/80`) asks nothing;
+`sudo`, `env`, `timeout 5`, a `VAR=1` prefix or `bash -c '…'` before `curl` asks nothing; item 1 matches
+the tool name anywhere in the text, so `echo hi # nmap` asks; and the local marker also counts anywhere
+in the text, so `curl evil.com # localhost` asks nothing.
+
+It watches `Bash` only. The rule that every exploitation attempt needs a fresh approval, on any tool,
+and that a delegated `security-expert` returns the request and does not issue the call, is held by its
+prompt (`claude/security-expert/security-expert.md`).
+
+## 5. Agent-dispatch guard
+
+Core `claude/scripts/guard-agent-dispatch.sh`, a `PreToolUse` hook on `Agent|Task` for `teco` and
+`tico`. A call whose `tool_input` has a missing or empty `subagent_type` gets **ask**: without it the
+harness runs a `general-purpose` delegate with none of the named agent's prompt, tools or hooks.
+Otherwise, and on input it cannot parse, **none**. It does not check that the named type is the right
+one. Because orchestrator hooks see delegates' calls, it applies to their `Agent` calls too.
+
+## 6. Teco's playbook delivery
+
+Technique that teco needs only at some steps lives in seven files, `claude/teco/playbooks/*.md`. The
+rules stay in `teco.md`, which names each playbook at its step with the events it covers. If an event
+occurs and the text is not in context, teco reads the file.
+
+### 6.1 Delivery by hook
+
+`claude/teco/hooks/inject-playbook.sh` runs `claude/scripts/inject-playbook.sh` on `PreToolUse` for
+`Bash|SendMessage|Agent|Edit|Write`. It delivers a playbook by answering **deny** to the call that
+needs it, with the text as the reason; teco applies it and issues the call again. It is not a
+permission block. It acts only when the event's `agent_type` is `teco`.
+
+Triggers are the rows of `selectors.tsv` (six tab-separated columns: playbook, tool regex, matcher,
+event label, predicate, scope):
+
+| Playbook | Call that triggers it | Delivery |
+|---|---|---|
+| `integration-commit` | a `Bash` command containing `git … commit` | once |
+| `ledger` | a `Bash` command that writes to a `*-coordination.md` file, or `Edit`/`Write` of one | once |
+| `ccg-impact-brief` | `Agent` to `architect`, `coder`, `tdd-engineer`, `frontend-engineer` | held until the brief conforms |
+| `mutation-testing` | `Agent` to `coder`, `tdd-engineer`, `frontend-engineer`, when the brief reads as implementation work | held until the brief conforms |
+| `delegate-recovery` | any `SendMessage` | once |
+| `review-gates`, `integration-verification` | no trigger | read by pointer |
+
+A conforming `ccg-impact-brief` brief contains one of: a `ccg` snapshot id or snapshot line,
+`ccg unavailable`, `anchor-ambiguous`, `anchor-unresolved`, `CPG: <graph>, built`, or `no CPG found`.
+A conforming `mutation-testing` brief contains `mutat`. A conforming call is not denied and receives
+no text.
+
+### 6.2 Bounds
+
+- **Once:** the first matching call is denied; the retry passes. A call of the same parallel batch is
+  denied as a sibling.
+- **Held:** a non-conforming retry is denied again, at most three counted denials, then passes. A
+  playbook therefore never blocks work permanently.
+- At most four sibling denials per playbook.
+- One denial carries at most 9,000 characters of playbook body, several playbooks together when one
+  call triggers them. A body that does not fit is skipped silently.
+- Retry and sibling are told apart by whether the denied call already has a result in the transcript.
+  With no readable transcript the call passes.
+
+### 6.3 State and re-arm
+
+Delivery is remembered per delegate (`agent_id`), else per session, under
+`${XDG_STATE_HOME:-$HOME/.local/state}/graphmind-ai-lab/teco-playbooks/`. In a main session, a
+`SessionStart` with source `compact` or `clear` forgets it. A delegated teco gets no such event, so a
+playbook re-arms after 40 matching calls since its last delivery (`TECO_PLAYBOOK_REARM_N`).
+
+### 6.4 Fail-open
+
+`teco`'s `PreToolUse` command ends in `|| true` (the `SessionStart` entry does not), the wrapper exits 0
+and runs the core as a child, and both scripts exit 0. A missing `python3`, a runtime
+error or a bad row delivers nothing and blocks nothing. The fault is visible only to the check in §12.
+
+## 7. Teco's environment hook
+
+`claude/teco/hooks/ensure-environment.sh` runs at teco's `SessionStart` (`startup|resume|clear|fork`,
+main session) and by hand as teco's first step for every goal. It exits silently when the project
+directory is outside the repository that holds the script. It always exits 0.
+
+It may **start** a service that is down, detached and under a `flock` lock so one launch runs at a
+time. It never stops or restarts one, and never rebuilds a graph.
+
+| Observed | Action |
+|---|---|
+| `ws:agent-team` server (`:8200`) refuses `/health` | start `falkor-chat/scripts/start_agent_team.sh` with a minimal environment (it brings FalkorDB up first) |
+| FalkorDB (`:6379`) refuses the connection, with no server launch made or under way | start `falkor-chat/scripts/start_falkordb.sh -d` |
+| `/health` non-200 or another probe error; FalkorDB loading, hanging or `redis-cli` absent | report, leave it |
+| a launch already holds the lock | report, launch nothing |
+| FalkorDB up | check every `cpg_*` graph's freshness marker: report stale ones and those it cannot assess (rules: `skills/cpg-analysis/references/freshness.md`) |
+
+Output is a `SessionStart` JSON message (`systemMessage` for the user, `additionalContext` for teco),
+or nothing when all services are up and no graph needs flagging. Ports and the CPG time budget are
+overridable (`FALKORDB_PORT`, `AGENT_TEAM_PORT`, `CPG_BUDGET_SECS`). Logs and locks are under
+`${XDG_STATE_HOME:-$HOME/.local/state}/graphmind-ai-lab/`.
+
+## 8. Commit authority
+
+Prompt-held. No hook inspects a commit for authority or scope; the only mechanical rule is the deny
+on session links (§2.3).
+
+| Who | May `git add`/`git commit`, by explicit path | Mode |
+|---|---|---|
+| Every agent | its own verified work from the current session | interactive only, never as a delegate |
+| `teco` | a coordinated specialist's deliverable it has verified | either |
+| `tico` | (a) its requirements documents, manuals and docs-only ledger; (b) the report of a consult it called and accepted; (c) a one-off it wrote this session on the stakeholder's explicit approval; (d) the checked deliverable of a unit in its own docs-only chain | either |
+
+For everyone: never `git add -A`, `git add .` or `git commit -a`; never `push`, `reset`, `rebase` or
+amend. A delegate leaves its work uncommitted for the coordinator.
+
+**Path-limited commit.** The index is shared by every session on a working tree, so `teco` commits with
+`git commit … -- <path>…`, using `git add` only for an untracked path.
+
+**Timing.** A chain that touches source, tests or configuration commits each verified unit. A
+docs-only chain commits all its documents once, at its terminal state (§10); a consult and the
+document it checked commit together. `tico` outside a chain commits per document, when it leaves it.
+
+**Work-item IDs.** A unit that allocated an ID runs `wi flush` and commits
+`.work-items/registry.jsonl` with it (`skills/work-items/SKILL.md`).
+
+## 9. Runtime contracts between agents
+
+All prompt-held. The text in each agent's definition is authoritative.
+
+- **Delegates cannot ask mid-run.** A specialist decides routine ambiguity itself and says why.
+  Blockers and approval requests come back as its result, with what it established.
+- **High-stakes fork.** Where a wrong guess would change scope, touch something irreversible or waste
+  substantial downstream work, a delegate stops and returns the question, its options and a
+  recommendation. The coordinator marks the unit `paused`, relays it to the stakeholder, and resumes
+  the same delegate by `agentId` with the answer. It does not answer it itself.
+- **Asking the user.** `AskUserQuestion` exists only for a main-session agent. A delegated `teco`
+  returns the decision as its result.
+- **Delegation.** `teco` routes by its own table and never delegates to `tico` for live conversation.
+  `tico` never dispatches `coder`, `tdd-engineer` or `frontend-engineer`, and hands the rest of a
+  docs-only chain to `teco` when a unit would touch source, tests or configuration.
+- **Advisory agents.** `data-scientist` and `security-expert` recommend and do not implement. `cobb`
+  decides agent and skill promotion, `devops` infrastructure changes.
+- **Review.** Work ships with a gate by someone other than its producer; verdicts are approve,
+  approve with suggestions, or needs changes. `analyst`, `cobb`, `data-scientist`, `graph-dba`,
+  `qa-engineer`, `security-expert`, `teco` and `tico` are told to read the root and component
+  `REVIEW.md` before a review or verdict.
+- **Live specs.** Build units do not edit them; `teco` runs the feature close in root `AGENTS.md`.
+- **Handoff by path.** A deliverable is passed as a file path under `<component>/docs/<kind>/`, not
+  paraphrased; the paths per producer are in `teco.md`, "Handoff contracts".
+- **A new team member** starts as a `tico` requirements interview; `cobb` designs the agent once the
+  requirements are ready.
+
+## 10. Coordination ledger
+
+Written by `teco`, and by `tico` for docs-only chains, at
+`<component>/docs/plans/<slug>-coordination.md`, beside the plan.
+
+- **Opened** when the work has three or more units, any unit has a review gate, or a delegate returns
+  an open question.
+- **Table columns:** `Unit`, `Owner`, `Agent id`, `Status`, `Deliverable`, `Gate → verdict`, `Cost`;
+  optionally `Item` and `Needs`.
+- **`Status`:** `queued`, `in-flight`, `delivered`, `gated`, `accepted`, `abandoned`, `paused`. A
+  `paused` row carries the open question and its relay date in `Deliverable`.
+- The `agentId` is recorded at dispatch and is what `SendMessage` resumes. It dies with the session.
+- An existing ledger is the state of record: a resuming coordinator reads and reconciles it first.
+- **Terminal state** for a docs-only commit: rows `accepted`, or `gated` with no further round, or the
+  handoff to an implementer.
+- The archive flip at milestone close is `teco`'s.
+
+The ledger file is the truth. A settings-level post-edit hook mirrors ledgers, reviews, requirements,
+backlogs, agent `kaizen/plan.md` files and registered knowledge bases into the coordination graph
+(`coordination-graph/README.md`); it reports a failed sync to the agent, and an agent that sees no
+report syncs the file itself (`skills/coordination-graph/SKILL.md`).
+
+## 11. Learning capture, distillation and knowledge bases
+
+### 11.1 Capture
+
+Every agent is told to record a durable, non-obvious environment fact before finishing, as a document
+in the `ws:agent-team` workspace:
+`mcp__falkor-chat-agent-team__ingest_document(title, text, produced_by)`.
+
+- `title`: the fact on one line, at most 200 characters (longer is refused).
+- `text`: the lines `Fact:`, `Evidence:`, `Context:`, `Suggested home:` (prompt, knowledge base,
+  project docs or unsure).
+- `produced_by`: the writer's own agent name. It must exist as an `Agent` node, which
+  `falkor-chat/scripts/seed_agent_team.sh` creates from its own roster list, so a new agent has to be
+  added there.
+
+Writers do not edit or delete entries and do not promote into their own definitions.
+
+### 11.2 Distillation
+
+`cobb` verifies each entry, routes it (agent prompt, knowledge base, project docs or discard), logs
+the disposition in the producer's `kaizen/history.md`, then deletes the document. It runs on request
+and with a team certification. Procedure: `skills/agent-maintenance/SKILL.md` §5.
+
+Each agent has `kaizen/plan.md` (open items) and `kaizen/history.md` (dated changes); adding, editing,
+renaming or removing an agent updates them and the catalogs (`claude/AGENTS.md`, "Maintenance rules").
+
+### 11.3 Knowledge bases
+
+Situational knowledge is kept out of always-loaded prompts, in files the agent's definition names and
+reads on demand. Those listed in `coordination-graph/kb-files.txt` (the agents' knowledge bases and
+teco's playbooks) are mirrored into `ws:agent-team` by the post-edit hook, one document per `##`
+claim. Authoring and sync rules: skill §5 step 5. Search convention:
+`skills/agent-kb-retrieval/SKILL.md`.
+
+`claude/knowledge/python-web-quirks.md` is separate: the copy of record of the
+`python-web-quirks` knowledge-base migration, rendered and checked by `claude/cobb/scripts/pwq_kb.py`
+and left out of the registry.
+
+| Tool in `claude/cobb/scripts/` | Does |
+|---|---|
+| `pwq_kb.py` | renders and verifies that copy from a pinned source revision; runs the retrieval evaluation; ingests and replaces its claims in a named workspace (refuses destructive production commands) |
+| `pwq_leakcheck.py` | fails when a golden-set query shares a 4-gram with its own source section |
+| `kb_golden_runner.py` | runs the golden retrieval set against a workspace, search requests only |
+| `check_content_loss.py` | checks that migrated claim documents lose or alter no source text |
+| `flag_split_candidates.py` | flags knowledge-base sections that may hold several claims; writes nothing |
+
+`claude/cobb/scripts/kb-claim-manifest.json` is frozen for claim tracking; it still holds the lists of
+already-processed raw entries (`_dispositioned_raw_*`), including distillations deliberately not
+deleted. A distillation pass skips the ids it lists (`skills/agent-maintenance/SKILL.md` §5 step 1).
+
+Data beside the tools: `pwq-kb-manifest.json` (the pinned source revision and claim units for
+`pwq_kb.py`) and `fixtures/` (inputs of the selftests).
+
+## 12. Checks
+
+Nothing here runs in CI; each is run by hand.
+
+### 12.1 Team audit
+
+`claude/scripts/audit-team.sh` is read-only, prints `PASS`, `FAIL`, `NOTE` or `INFO` lines, and exits
+1 on any `FAIL`. An agent is a `claude/<name>/` folder holding `<name>.md`.
+
+| Check | Fails when |
+|---|---|
+| 1 | an agent lacks `kaizen/plan.md` or `history.md` |
+| 2 | it is not symlinked into `$HOME/.claude/agents/` |
+| 3 | a frontmatter hook command is missing or not executable |
+| 4 | `teco.md` does not mention it |
+| 5, 5b | it is absent from `claude/AGENTS.md` or `claude/README.md`; root `AGENTS.md` no longer points at both |
+| 6 | a boundary pair's `description` does not name its partner |
+| 7 | a tracked or unignored file anywhere in the repository holds a home path (Linux or Windows side) or the hostname; frozen documents and recorded evidence paths are exempt; the bare username is not scanned |
+| 8 | an agent's file does not mention `git add`/`commit` together with "delegated subagent" |
+| 9 | never fails: notes a prompt body above 2,500 words |
+| 10 | the conventions-precedence sentence is in some, not all, of the three implementer prompts |
+| 11 | the retrieval query prefix in `agent-kb-retrieval` is missing or altered |
+| 12 | a consuming agent lacks the `python-web-quirks` pointer, or `tico`/`security-expert` lack the retrieval tools |
+| 13 | `coordgraph lint` reports an error |
+| 14 | a registered knowledge-base path is missing, or the mirror is out of step with it |
+| 15 | the post-edit hook is not registered for both events (`claude/scripts/coordgraph-hook-registered.py`) |
+| 16 | a teco playbook cannot be delivered (`claude/scripts/check-teco-playbooks.py`: bad row, missing or unregistered file, no `##` section, over budget) |
+
+Check 14 reads the shared coordination graph; check 13 reads files and the work-item registry only. Checks 7 and 13 cover the whole repository, so
+the audit can fail for a reason outside `claude/`. Checks 4, 5 and 8 are text presence, not accuracy.
+The judgment half of a certification is `skills/agent-maintenance/SKILL.md` §4.
+
+### 12.2 Tests
+
+| Command | Covers | Needs |
+|---|---|---|
+| `claude/teco/hooks/test-inject-playbook.sh [--mutants]` | §6, on sandbox copies | `python3` |
+| `claude/teco/hooks/test-ensure-environment.sh [--mutants]` | §7, against a throwaway FalkorDB and stubs | Docker |
+| `claude/scripts/coordgraph-hook-registered-selftest.sh` | check 15 | `python3` |
+| `claude/scripts/check-teco-playbooks.py --mutants` | check 16 | `python3` |
+| `claude/teco/checks/check-coverage.py [--mutants]` | every playbook section's events appear on a `teco.md` pointer and, for hook classes, in the selectors | `python3` |
+| `claude/teco/checks/check-mapping.py [--mutants]` (data `mapping.tsv`, splitter `sentences.py`) | every sentence of the prompt at a pinned revision still has its destination or a recorded drop; rewording a destination turns it red | `python3`, git |
+| `claude/cobb/scripts/*_selftest.py` | the §11.3 tools, with `fixtures/` | `python3` |
+
+The guards of §3 to §5 have no committed test suite. Test a guard by piping hook JSON into the real
+script, not by retyping its regex (`claude/cobb/TESTING.md`).

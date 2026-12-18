@@ -1,6 +1,6 @@
 # Claude agents — context for AI agents working here
 
-This directory (`claude/`) holds custom Claude Code subagents.
+This directory (`claude/`) holds custom Claude Code subagents. **Live spec:** `claude/docs/SPEC.md`.
 
 - **Layout** — one folder per agent: `<name>/<name>.md` (Markdown + YAML frontmatter) plus
   `<name>/kaizen/{plan,history}.md`. There is **no `inbox.md`**, and `audit-team.sh` check 1
