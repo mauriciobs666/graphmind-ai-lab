@@ -11,8 +11,8 @@ Code units, in two kinds:
   nearest enclosing unit of its language.
 - **fallback units**: a ``.py``/``.pyi`` or JS/TS file under no manifest unit of its language is rooted at its
   highest ancestor directory that holds no manifest unit of that language below it (see ``_fallback_root``; ``.`` for
-  a file at the repo root), one unit per (root, language). A javascript file the skip classifier calls a test
-  (``is_test_path``, shared with ``extractors/joern/skipped.py``) makes no fallback unit: the frontend ignores it, so it alone fails the content check.
+  a file at the repo root), one unit per (root, language). A test file counts like any source: the Joern extractor stages it
+  under a name the frontend accepts (``extractors/joern/run.py``, P3 C2a), so a unit of only tests parses.
 
 Only python and javascript have code units in P1; other languages (Java, Go, ...) are P2's. With ``per_file`` (the
 default) each shell, config and Markdown file is also a unit of its own, ``rootPath`` being the file, for the non-Joern
@@ -51,7 +51,7 @@ MANIFEST_FILES = {
 _SOURCE_EXT = {".py": "python", ".pyi": "python"} | {
     e: "javascript" for e in (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 }
-_CONFIG_EXT = {".json", ".yaml", ".yml", ".toml"}
+_CONFIG_EXT = {".json", ".yaml", ".yml", ".toml", ".sql", ".env"}       # ``.sql``: schema entries; ``x.env``: an env file
 _SHELLS = frozenset({"sh", "bash", "zsh"})
 _COMMIT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 MAX_SHEBANG_BLOB_BYTES = 1 << 20       # an extensionless blob over this is never fetched to look for a shebang
@@ -187,7 +187,7 @@ def classify_file(rel: str, first_line: Callable[[], bytes]) -> str | None:
         return "shell"
     if ext == ".md":
         return "markdown"
-    if ext in _CONFIG_EXT or name == ".env" or name.startswith((".env.", "Dockerfile")):
+    if ext in _CONFIG_EXT or name == ".env" or name.startswith((".env.", "Dockerfile")) or name.endswith(".Dockerfile"):
         return "config"
     if not ext and _shebang_is_shell(first_line()):
         return "shell"
@@ -260,15 +260,6 @@ def is_test_path(dirs: list[str], base: str) -> bool:
     return any(base.endswith(f".{kind}.{ext}") for kind in ("test", "spec") for ext in JS_TEST_EXTENSIONS)
 
 
-def _is_skipped_test(path: str, lang: str) -> bool:
-    """A javascript file the skip classifier calls a test: the frontend ignores it, so it alone is no unit (a fallback unit of
-    only such files fails its content check). Python has no test files in v1 (``skipped_files``), so it is never skipped here."""
-    if lang != "javascript":
-        return False
-    *dirs, base = path.split("/")
-    return is_test_path(dirs, base)
-
-
 def _repo_units(root: Path, repo: Repo, per_file: bool, commit: str | None = None, report: Counter | None = None) -> list[Unit]:
     repo_root = root / repo.path
     excluded = _excluder(repo)
@@ -283,7 +274,7 @@ def _repo_units(root: Path, repo: Repo, per_file: bool, commit: str | None = Non
     # Coverage is judged against manifest roots only, so the result never depends on file order.
     for f in files:
         lang = _SOURCE_EXT.get(posixpath.splitext(f)[1].lower())
-        if lang and not any(l == lang and _under(d, f) for d, l in manifest_roots) and not _is_skipped_test(f, lang):
+        if lang and not any(l == lang and _under(d, f) for d, l in manifest_roots):
             roots.add((_fallback_root(f, lang, manifest_roots), lang))
     found = {(d, lang) for d, lang in roots}
     if per_file:

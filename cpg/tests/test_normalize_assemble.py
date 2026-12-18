@@ -1088,7 +1088,7 @@ def ts_facts_for(names):
 
 WEB_FILES = {"web/src/a.ts": TS_SRC, "web/e2e/x.ts": TS_SRC, "web/src/i18n/y.ts": TS_SRC, "web/src/c.test.ts": TS_SRC,
              "web/README.md": "docs\n"}
-WEB_SKIPPED = [{"path": "web/e2e/x.ts", "reason": "test"}, {"path": "web/src/c.test.ts", "reason": "test"},
+WEB_SKIPPED = [{"path": "web/src/c.test.ts", "reason": "test"},
                {"path": "web/src/i18n/y.ts", "reason": "frontend-ignore"}]
 
 
@@ -1116,18 +1116,17 @@ def build_web(tmp_path, **kw):
     return bundle.read_bundle(written), report
 
 
-def test_build_bundle_lists_test_shaped_and_unparsed_sources_in_the_header_of_a_non_root_unit(tmp_path):
+def test_build_bundle_lists_only_the_unparsed_sources_in_the_header_of_a_non_root_unit(tmp_path):
     records, report = build_web(tmp_path)
     assert records[0]["skippedFiles"] == WEB_SKIPPED
-    assert report["skippedFiles"] == 3
+    assert report["skippedFiles"] == 2
 
 
-def test_a_parsed_test_shaped_file_gets_no_file_record_symbol_or_point(tmp_path):
+def test_a_parsed_test_file_is_in_the_bundle_under_its_real_path(tmp_path):
     records, report = build_web(tmp_path)
-    assert [r["path"] for r in of(records, "file")] == ["web/src/a.ts"]
-    assert of(records, "symbol") and all("src/a.ts" in r["qname"] for r in of(records, "symbol"))
-    assert not any("x.ts" in r["qname"] for r in of(records, "symbol"))
-    assert report["filesParsed"] == 1
+    assert sorted(r["path"] for r in of(records, "file")) == ["web/e2e/x.ts", "web/src/a.ts"]
+    assert any(r["qname"].startswith("web/e2e/x.ts::") for r in of(records, "symbol"))
+    assert report["filesParsed"] == 2
 
 
 def test_the_parsed_names_are_rebased_to_repo_relative_before_the_skip_decision(tmp_path):
@@ -1162,7 +1161,16 @@ def test_no_condition_return_or_constant_of_a_dropped_file_reaches_the_bundle(tm
     extra = [{"k": "c", "m": x_method, "id": "9001", "l": 1, "c": 1, "code": "a", "lab": "CALL"},
              {"k": "r", "m": x_method, "id": "9002", "l": 1, "c": 1},
              {"k": "const", "m": x_method, "name": "K", "l": 1, "e": {"o": "lit", "c": "1"}}]
-    records, _ = build_web(tmp_path, extra=extra)
+    path = tmp_path / "repo"
+    commit = git_repo(path, WEB_FILES)
+    facts = ts_facts_for(["src/a.ts", "e2e/x.ts"])
+    for r in extra:
+        facts[r["k"]].append(r)
+    records, _ = assemble_bundle.assemble(
+        lang="javascript", unit_root="web", repo_id="r", facts=facts, stage=path / "web", astgen_dir=None, repo=path,
+        commit=commit, audit_ids=[UUID], extract_script=joern_run.EXTRACT_SC, built_at=BUILT_AT,
+        skipped=[{"path": "web/e2e/x.ts", "reason": "test"}])
+    assert [r["path"] for r in of(records, "file")] == ["web/src/a.ts"]
     for kind in ("cond", "ret", "constant"):
         assert of(records, kind) == [], kind
 
@@ -1197,8 +1205,7 @@ def test_a_root_unit_through_build_bundle_has_unprefixed_keys_and_the_same_skips
     work.mkdir(mode=0o700)
     written = assemble_bundle.build_bundle(unit, raw, path, commit, system="sys1", root=work, built_at=BUILT_AT)
     records = bundle.read_bundle(written)
-    assert records[0]["skippedFiles"] == [{"path": "e2e/x.ts", "reason": "test"},
-                                          {"path": "src/i18n/y.ts", "reason": "frontend-ignore"}]
-    assert [r["path"] for r in of(records, "file")] == ["src/a.ts"]
-    assert not any("x.ts" in r["qname"] or "./" in r["qname"] for r in of(records, "symbol"))
+    assert records[0]["skippedFiles"] == [{"path": "src/i18n/y.ts", "reason": "frontend-ignore"}]
+    assert sorted(r["path"] for r in of(records, "file")) == ["e2e/x.ts", "src/a.ts"]
+    assert not any("./" in r["qname"] for r in of(records, "symbol"))
     assert not any(str(v).startswith("./") for r in records for v in r.values() if isinstance(v, str))

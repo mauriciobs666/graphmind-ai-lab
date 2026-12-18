@@ -3,8 +3,8 @@
 Plan: ``docs/plans/connected-code-graph-p1-extraction.md`` § P1-08; rule: ``docs/plans/connected-code-graph-bundle-spec4.md`` §1.
 The table is language x file kind x location x override, written out by hand (never derived from the function under
 test) and checked for completeness: a missing cell fails. Every cell asserts that the path is listed exactly once with
-one reason, or not at all. The "no ``file`` record" half of each cell is the writer's job (the caller drops a listed
-path's record); the validator's own check of that is exercised at the end.
+one reason, or not at all. A parsed file is never listed, a test included (P3 C2a: TS tests are in the bundle); the
+validator's own check that a listed path has no ``file`` record is exercised at the end.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ for _loc in LOCATIONS:
             EXPECTED[("javascript", _kind, _loc, _ov)] = None
 for _ov in OVERRIDES:                                        # the only cells with an answer: JS under the root
     EXPECTED[("javascript", "prod-parsed", "under-root", _ov)] = None
-    EXPECTED[("javascript", "test-parsed", "under-root", _ov)] = "test"
+    EXPECTED[("javascript", "test-parsed", "under-root", _ov)] = None
     EXPECTED[("javascript", "test-unparsed", "under-root", _ov)] = "test"          # precedence over frontend-ignore
 EXPECTED[("javascript", "prod-unparsed", "under-root", False)] = "frontend-ignore"
 EXPECTED[("javascript", "prod-unparsed", "under-root", True)] = "raises"
@@ -90,22 +90,22 @@ def _only(path: str, parsed: bool, unit: Unit = JS, override: bool = False):
 @pytest.mark.parametrize("ext", JS_TEST_EXTENSIONS)
 @pytest.mark.parametrize("kind", ("test", "spec"))
 @pytest.mark.parametrize("parsed", (True, False))
-def test_every_test_basename_form_is_test_whether_or_not_parsed(ext, kind, parsed):
+def test_every_test_basename_form_is_listed_as_test_only_when_unparsed(ext, kind, parsed):
     p = f"web/src/a.{kind}.{ext}"
-    assert _only(p, parsed) == [{"path": p, "reason": "test"}]
+    assert _only(p, parsed) == ([] if parsed else [{"path": p, "reason": "test"}])
 
 
 @pytest.mark.parametrize("seg", ("e2e", "__tests__"))
 @pytest.mark.parametrize("parsed", (True, False))
 def test_a_directory_segment_below_the_root_is_test(seg, parsed):
     p = f"web/src/{seg}/a.ts"
-    assert _only(p, parsed) == [{"path": p, "reason": "test"}]
+    assert _only(p, parsed) == ([] if parsed else [{"path": p, "reason": "test"}])
 
 
 def test_the_root_itself_named_e2e_is_not_a_test_segment():
     unit = Unit("u", "r", "web/e2e", "javascript")
     assert _only("web/e2e/src/a.ts", True, unit) == []
-    assert _only("web/e2e/src/e2e/a.ts", True, unit) == [{"path": "web/e2e/src/e2e/a.ts", "reason": "test"}]
+    assert _only("web/e2e/src/e2e/a.ts", False, unit) == [{"path": "web/e2e/src/e2e/a.ts", "reason": "test"}]
     assert _only("web/e2e/src/a.ts", False, unit) == [{"path": "web/e2e/src/a.ts", "reason": "frontend-ignore"}]
 
 
@@ -119,7 +119,7 @@ def test_near_misses_of_the_pattern_are_not_test(rel):
 
 def test_test_pattern_applies_at_the_repo_root_unit():
     unit = Unit("u", "r", ".", "javascript")
-    assert _only("e2e/a.ts", True, unit) == [{"path": "e2e/a.ts", "reason": "test"}]
+    assert _only("e2e/a.ts", False, unit) == [{"path": "e2e/a.ts", "reason": "test"}]
     assert _only("src/a.ts", False, unit) == [{"path": "src/a.ts", "reason": "frontend-ignore"}]
 
 
@@ -180,7 +180,6 @@ def test_mixed_population_one_entry_per_listed_file():
     }
     assert skipped_files(JS, parsed, False) == [
         {"path": "web/e2e/a.ts", "reason": "test"},
-        {"path": "web/src/app.test.ts", "reason": "test"},
         {"path": "web/src/i18n/format.test.ts", "reason": "test"},
         {"path": "web/src/i18n/format.ts", "reason": "frontend-ignore"},
     ]
@@ -193,7 +192,7 @@ def test_override_on_errors_name_the_files():
 
 def test_override_on_with_everything_parsed_or_test_is_fine():
     parsed = {"web/src/i18n/format.ts": True, "web/src/a.test.ts": False, "web/src/b.ts": True}
-    assert skipped_files(JS, parsed, True) == [{"path": "web/src/a.test.ts", "reason": "test"}]
+    assert skipped_files(JS, parsed, True) == [{"path": "web/src/a.test.ts", "reason": "test"}]    # unparsed test: no contradiction
 
 
 def test_empty_population_gives_an_empty_list_so_the_header_omits_the_field():
@@ -218,14 +217,14 @@ def _validator(unit: Unit, files: list[str]) -> _Semantics:
 
 def test_the_validator_accepts_what_the_extractor_lists():
     parsed = {"web/src/app.ts": True, "web/src/app.test.ts": True, "web/src/i18n/format.ts": False,
-              "web/src/i18n/format.spec.ts": False, "web/e2e/a.ts": False, "web/__tests__/b.ts": True}
+              "web/src/i18n/format.spec.ts": False, "web/e2e/a.ts": False, "web/__tests__/b.ts": False}
     got = skipped_files(JS, parsed, False)
-    assert len(got) == 5
+    assert len(got) == 4
     _validator(JS, ["web/src/app.ts"])._skipped_files(got)
 
 
 def test_the_validator_rejects_a_listed_path_that_keeps_a_file_record():
-    got = skipped_files(JS, {"web/src/app.test.ts": True}, False)
+    got = skipped_files(JS, {"web/src/app.test.ts": False}, False)
     with pytest.raises(BundleError, match="has a file record"):
         _validator(JS, ["web/src/app.test.ts"])._skipped_files(got)
 

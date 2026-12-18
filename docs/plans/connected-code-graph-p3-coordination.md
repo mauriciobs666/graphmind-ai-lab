@@ -33,7 +33,7 @@ Documentation-impact scan: `docs/BACKLOG.md` (C-1001), `docs/HISTORY.md` (entry 
 | A5 | `tdd-engineer` | `ac9a028607890e499` | in-flight | walk and answer for data points and env (`engine/bfs.py`, `reader.py`, `answer.py`, `front/parsers.py`) | `analyst` at A7 → — | — |
 | B3a | `tdd-engineer` | `a311a50e6bc9cc5ff` | in-flight | `cpg/ccg/gitscratch.py`, hostile-repository tests | `security-expert` → — | — |
 | B2 | `coder` | `ab18d6b69ad49d7c7` | in-flight | `cpg/ccg/pipeline.py`, `refresh.py` (no behaviour change) | `analyst` at B6 → — | — |
-| C2a | `coder` | `a508d85d04cf20342` | in-flight | TypeScript tests staged under real paths | `analyst` at C6 → — | — |
+| C2a | `coder` | `a508d85d04cf20342` | delivered | TypeScript tests staged under real paths (`extractors/joern/run.py`, `skipped.py`, `ccg/units.py`, 30 tests, live Joern pass); mapping done in `run.py`, not the normalizer; full suite 4 red (3 known + 1 fixed); P1 fixture-gate rows `fixtures/system1/expected/fx-web.yaml` SK-1..4,6,8,14..17 still expect the old behaviour — being updated | `analyst` at C6 → — | 192k / 57 |
 
 Stakeholder, 2026-12-17: all ten recommendations of plan §6.2 accepted (Q1–Q10; Q7 = data links first), and
 part A approved to start. A1 waits for E2; E2 waits for E1's review.

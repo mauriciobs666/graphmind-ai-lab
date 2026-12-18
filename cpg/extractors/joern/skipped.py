@@ -1,8 +1,8 @@
 """``header.skippedFiles`` for one unit (C-1001 P1-08).
 
 Rule: ``docs/plans/connected-code-graph-bundle-spec4.md`` §1; plan: ``docs/plans/connected-code-graph-p1-extraction.md``
-§ P1-08. A *source file* of the unit has no ``file`` record by design (``test``) or by fallback (``frontend-ignore``);
-this module only decides which of the two, or neither. It never reads the file system and never writes a record: the
+§ P1-08. A *source file* of the unit has no ``file`` record when the frontend gave it none: ``test`` (the closed test pattern)
+or ``frontend-ignore`` (any other); this module only decides which of the two, or neither. It never reads the file system and never writes a record: the
 caller passes every candidate source path and whether the frontend produced a ``file`` for it, and drops the ``file``
 record (and everything under it) of each path returned.
 
@@ -55,9 +55,10 @@ def skipped_files(unit: Unit, parsed: Mapping[str, bool], override: bool) -> lis
 
     ``parsed`` maps every candidate path (repo-relative POSIX) to whether the frontend gave it a ``file``. A path not
     strictly below ``unit.rootPath``, under a vendored directory, a declaration file (``.d.ts``, ``.pyi``) or not a
-    source file of the unit's language is in neither list. Only ``javascript`` units have entries in v1: a source file
-    matching the closed ``test`` pattern is ``test`` whether or not it was parsed (precedence over ``frontend-ignore``);
-    any other unparsed one is ``frontend-ignore``. A Python or other-language file is never listed.
+    source file of the unit's language is in neither list. Only ``javascript`` units have entries in v1, and only for
+    unparsed files (a parsed test is in the bundle like any source, P3 C2a): one matching the closed ``test`` pattern is
+    ``test`` (precedence over ``frontend-ignore``), any other ``frontend-ignore``. A Python or other-language file is
+    never listed.
 
     With ``override`` true an unparsed non-test source raises ``ValueError``: the override was supposed to bring it in.
     """
@@ -72,9 +73,11 @@ def skipped_files(unit: Unit, parsed: Mapping[str, bool], override: bool) -> lis
         *dirs, base = rel.split("/")
         if any(d in DEFAULT_VENDORED for d in dirs) or not _is_source(base, unit.language):
             continue
+        if parsed[path]:
+            continue
         if _is_test(dirs, base):
             out.append({"path": path, "reason": "test"})
-        elif not parsed[path]:
+        else:
             if override:
                 contradicted.append(path)
             else:
@@ -102,8 +105,7 @@ def candidate_sources(stage: str | Path, unit_root: str) -> list[str]:
 def parsed_map(stage: str | Path, unit_root: str, parsed_paths: Iterable[str]) -> dict[str, bool]:
     """The ``parsed`` argument of ``skipped_files``: every ``candidate_sources`` path -> False, then each repo-relative
     path in ``parsed_paths`` (the files the frontend gave a ``file``) -> True. A parsed path is added even when the walk
-    would not return it: ``jssrc2cpg`` emits a ``FILE`` for an empty ``.ts`` (README), and a parsed file the ``test``
-    pattern matches must still be listed so its record is dropped."""
+    would not return it: ``jssrc2cpg`` emits a ``FILE`` for an empty ``.ts`` (README)."""
     out = dict.fromkeys(candidate_sources(stage, unit_root), False)
     for p in parsed_paths:
         out[p] = True

@@ -13,12 +13,16 @@ Plan: ``docs/plans/connected-code-graph-p1-extraction.md`` § P1-04. Per unit, e
 4. **astgen**  javascript only: the Babel ASTs the normalizer reads for imports and type end lines;
 5. **extract** ``extract.sc``: the raw facts JSONL.
 
+``jssrc2cpg`` ignores test files and test directories, so for a javascript unit steps 2-5 see them under other names
+(``_tests_renamed``); the raw facts and astgen's output are mapped back to the real paths before ``extract_unit`` returns.
+
 ``extract_unit`` returns the raw-facts path and the ``sandboxAuditIds`` of the bundle's inputs, in invocation order
 (parse, astgen, extract; the content check is a record of its own and not an input). It writes no bundle.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import os
 import shutil
@@ -31,10 +35,10 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, Iterator, Sequence
 
 from ccg import atrest, gitsafe
-from ccg.units import Unit
+from ccg.units import Unit, is_test_path
 
 HERE = Path(__file__).resolve().parent
 CPG = HERE.parent.parent
@@ -244,6 +248,76 @@ def stage_unit(repo: str | Path, commit: str, unit: Unit, exclude: Sequence[str]
     return n
 
 
+# --- test files the frontend would ignore -----------------------------------------------------------------------
+
+#: inserted before the extension of a test file and after the first character of a test directory's name (a name merely
+#: extended, ``__tests____ccgt__``, still holds the ignored ``__tests__``). ``jssrc2cpg`` 4.0.579 ignores by
+#: path (``.*[.-]test\\.js``, ``(test|spec|..)\\.(ts|..)$``, ``tests/.*``, ``e2e/.*``, ...) with no override (README).
+TEST_MARK = "-ccgt-"
+#: directory names that hold tests: the frontend's ignored ones and the ``TEST_DIRS`` of ``ccg.units``.
+TEST_DIR_NAMES = frozenset({"test", "tests", "__tests__", "e2e", "e2e-beta", "cypress"})
+
+
+def is_test_source(dirs: Sequence[str], base: str) -> bool:
+    """A javascript or TypeScript test file: a source (not a declaration file) below a ``TEST_DIR_NAMES`` segment of the
+    unit, or one ``ccg.units.is_test_path`` calls a test."""
+    if base.endswith((".d.ts", ".d.mts", ".d.cts")) or Path(base).suffix not in LANGUAGES["javascript"][1] | {".mts", ".cts"}:
+        return False
+    return any(d in TEST_DIR_NAMES for d in dirs) or is_test_path(list(dirs), base)
+
+
+def _hide_tests(stage: Path, renames: list[tuple[Path, Path]]) -> None:
+    """Rename the staged test files, and the test directories that hold one, to names the frontend accepts, appending
+    ``(real, staged)`` to ``renames`` in the order done. Bottom-up, so a path is still real when it is classified."""
+    holds_test: set[Path] = set()
+
+    def rename(path: Path, new_name: str) -> None:
+        target = path.with_name(new_name)
+        os.rename(path, target)
+        renames.append((path, target))
+
+    for dirpath, dirs, names in os.walk(stage, topdown=False):
+        here = Path(dirpath)
+        if any(TEST_MARK in n for n in (*dirs, *names)):
+            raise StageError(f"a staged path below {here.relative_to(stage).as_posix()!r} holds the reserved text {TEST_MARK!r}")
+        parts = here.relative_to(stage).parts
+        for name in sorted(names):
+            p = here / name
+            if is_test_source(parts, name) and not p.is_symlink():
+                rename(p, p.stem + TEST_MARK + p.suffix)
+                holds_test.add(here)
+        for name in sorted(dirs):
+            d = here / name
+            if d in holds_test:
+                holds_test.add(here)
+                if name in TEST_DIR_NAMES:
+                    rename(d, name[0] + TEST_MARK + name[1:])
+
+
+@contextlib.contextmanager
+def _tests_renamed(stage: Path, language: str) -> Iterator[bool]:
+    """For a javascript unit, the stage with its tests renamed for the duration of the block; the real names come back
+    whatever happens in it. Yields whether anything was renamed (the outputs then need ``_restore_names``)."""
+    renames: list[tuple[Path, Path]] = []
+    try:
+        if language == "javascript":
+            _hide_tests(stage, renames)
+        yield bool(renames)
+    finally:
+        for real, staged in reversed(renames):
+            os.rename(staged, real)
+
+
+def _restore_names(facts: Path, astgen_dir: Path) -> None:
+    """Map the renamed test paths back in what the normalizer reads: every string of the raw facts (a file name, a
+    ``fullName``, a type name derived from a path) and the file names of astgen's ASTs."""
+    facts.write_bytes(facts.read_bytes().replace(TEST_MARK.encode(), b""))
+    for dirpath, dirs, names in os.walk(astgen_dir, topdown=False):
+        for name in (*names, *dirs):
+            if TEST_MARK in name:
+                os.rename(Path(dirpath, name), Path(dirpath, name.replace(TEST_MARK, "")))
+
+
 # --- the runner argv of each stage -------------------------------------------------------------------------------
 
 
@@ -389,41 +463,44 @@ def extract_unit(repo: str | Path, unit: Unit, units: Iterable[Unit], commit: st
         if c.rc != 0:
             raise exit_error(c)(f"unit {unit.repoId}:{unit.rootPath}: {stage_name} exited {c.rc} (see {work / (stage_name + '.log')})")
 
-    # 2. parse
-    before = set(os.listdir(cpg_dir))
-    need_ok("parse", go("parse", parse_argv(runner, stage, cpg_dir, unit.repoId, lang)))
-    cpg_file = _new_with_suffix(cpg_dir, before, ".cpg.bin")
-    parse_id = _stem(cpg_file, ".cpg.bin")
-
-    # 3. content check (D15): the stage has >= 1 non-empty source file, so zero non-external METHODs is a failed parse.
-    c = go("contentcheck", content_check_argv(runner, stage, cpg_dir, unit.repoId, cpg_file.name))
-    check_txt = work / "contentcheck.txt"
-    check_txt.write_bytes(c.stdout)
-    out_text = c.stdout.decode("utf-8", "replace")
-    if c.rc != 0:
-        # Only the check's own verdict line may claim an empty CPG; any other non-zero is a runner failure.
-        if f"CONTENT /out/{cpg_file.name}=EMPTY" in out_text.splitlines():
-            raise EmptyCpgError(f"unit {unit.repoId}:{unit.rootPath}: the parse produced a CPG with no non-external METHOD "
-                                f"although the unit has {stage_files} non-empty {lang} source files (R11, H12); see {check_txt}")
-        raise exit_error(c)(f"unit {unit.repoId}:{unit.rootPath}: content-check exited {c.rc} without a CONTENT=EMPTY verdict "
-                          f"(runner or script failure, not an empty CPG); see {check_txt}")
-    if f"CONTENT /out/{cpg_file.name}=ok" not in out_text.splitlines():
-        raise RunnerError(f"unit {unit.repoId}:{unit.rootPath}: content-check printed no CONTENT=ok line; see {check_txt}")
-
-    # 4. astgen (javascript)
-    ids = [parse_id]
-    astgen_dir = None
-    if lang == "javascript":
+    with _tests_renamed(stage, lang) as renamed:
+        # 2. parse
         before = set(os.listdir(cpg_dir))
-        need_ok("astgen", go("astgen", astgen_argv(runner, stage, cpg_dir, unit.repoId)))
-        astgen_dir = _new_with_suffix(cpg_dir, before, ".astgen")
-        ids.append(_stem(astgen_dir, ".astgen"))
+        need_ok("parse", go("parse", parse_argv(runner, stage, cpg_dir, unit.repoId, lang)))
+        cpg_file = _new_with_suffix(cpg_dir, before, ".cpg.bin")
+        parse_id = _stem(cpg_file, ".cpg.bin")
 
-    # 5. extract
-    before = set(os.listdir(cpg_dir))
-    need_ok("extract", go("extract", extract_argv(runner, stage, cpg_dir, unit.repoId, cpg_file.name, lang)))
-    facts = _new_with_suffix(cpg_dir, before, ".facts.jsonl")
-    ids.append(_stem(facts, ".facts.jsonl"))
+        # 3. content check (D15): the stage has >= 1 non-empty source file, so zero non-external METHODs is a failed parse.
+        c = go("contentcheck", content_check_argv(runner, stage, cpg_dir, unit.repoId, cpg_file.name))
+        check_txt = work / "contentcheck.txt"
+        check_txt.write_bytes(c.stdout)
+        out_text = c.stdout.decode("utf-8", "replace")
+        if c.rc != 0:
+            # Only the check's own verdict line may claim an empty CPG; any other non-zero is a runner failure.
+            if f"CONTENT /out/{cpg_file.name}=EMPTY" in out_text.splitlines():
+                raise EmptyCpgError(f"unit {unit.repoId}:{unit.rootPath}: the parse produced a CPG with no non-external METHOD "
+                                    f"although the unit has {stage_files} non-empty {lang} source files (R11, H12); see {check_txt}")
+            raise exit_error(c)(f"unit {unit.repoId}:{unit.rootPath}: content-check exited {c.rc} without a CONTENT=EMPTY verdict "
+                              f"(runner or script failure, not an empty CPG); see {check_txt}")
+        if f"CONTENT /out/{cpg_file.name}=ok" not in out_text.splitlines():
+            raise RunnerError(f"unit {unit.repoId}:{unit.rootPath}: content-check printed no CONTENT=ok line; see {check_txt}")
+
+        # 4. astgen (javascript)
+        ids = [parse_id]
+        astgen_dir = None
+        if lang == "javascript":
+            before = set(os.listdir(cpg_dir))
+            need_ok("astgen", go("astgen", astgen_argv(runner, stage, cpg_dir, unit.repoId)))
+            astgen_dir = _new_with_suffix(cpg_dir, before, ".astgen")
+            ids.append(_stem(astgen_dir, ".astgen"))
+
+        # 5. extract
+        before = set(os.listdir(cpg_dir))
+        need_ok("extract", go("extract", extract_argv(runner, stage, cpg_dir, unit.repoId, cpg_file.name, lang)))
+        facts = _new_with_suffix(cpg_dir, before, ".facts.jsonl")
+        ids.append(_stem(facts, ".facts.jsonl"))
+    if renamed:
+        _restore_names(facts, astgen_dir)
     return RawFacts(unit, sha, facts, tuple(ids), stage, cpg_dir, astgen_dir, check_txt, stage_files)
 
 

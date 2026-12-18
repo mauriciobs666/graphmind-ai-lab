@@ -28,14 +28,32 @@ empty-`targets` call sites (`formatCurrency`, `useLocale`, `formatDate`) stay un
   any parsed path the walk skipped.
 - **Label.** `frontend-ignore` means "a source with no `file` record from the frontend": it also covers a file astgen
   failed to parse, not only a default-ignore match.
-- **Consequences.** `run.py` has no override flag. The writer passes `override=False`. A staged-copy rename is
-  not an escape (it changes `qname`s). Any other path under the folder list above (`docs/`, `examples/`, `dist/`,
+- **Consequences.** `run.py` has no override flag. The writer passes `override=False`. A staged-copy rename of a
+  *production* file is not an escape (it changes `qname`s; test files are the exception below). Any other path under the folder list above (`docs/`, `examples/`, `dist/`,
   `build/`, `cypress/`...) is a frontend-ignored production file too: `skipped_files` lists whatever the frontend did
   not parse, it does not hard-code the i18n names. Re-run the probe on a `jssrc2cpg` upgrade.
 
+## Test files under renamed paths (P3 C2a)
+
+The frontend ignores test files by path (`(conf|test|spec|[.-]min|\.d)\.(js|..|tsx)$`, `.*[.-]spec\.js`, the folder segments `test`, `tests`,
+`e2e`, `e2e-beta`, `cypress`; a directory named `__tests____ccgt__` was dropped in a live probe, so the name is matched as a substring), so `extract_unit` stages a javascript unit's tests under other names for
+steps 2-5 and maps them back before it returns (`run._tests_renamed`, `_restore_names`):
+
+- **What is renamed.** A JS/TS source (not a declaration file) below a `TEST_DIR_NAMES` segment of the unit, or one `ccg.units.is_test_path` calls a
+  test: `a.test.ts` becomes `a.test-ccgt-.ts` (`TEST_MARK` before the extension), `tests/` becomes `t-ccgt-ests/` (after the first character: an
+  extended `__tests____ccgt__` still holds `__tests__`). A real path that already holds `-ccgt-` fails the stage (`StageError`).
+- **Map back.** The marker is removed from every string of the raw facts (file names, `fullName`s, path-derived type names) and from astgen's output
+  file names; the stage returns to its real names, also when a step fails. The normalizer and everything after it see real paths only, so a test
+  file's `file` record, symbols and imports carry them and `skipped_files` lists only what the frontend did not parse.
+- **Limits.** An import *into* a test file or directory from another file (`../tests/util`) does not resolve in Joern (it sees the renamed path); a
+  test's own imports of production code resolve as before. A production file whose name ends in `test`/`spec` (`latest.ts`) is still
+  `frontend-ignore`. Files under `test/`, `tests/`, `cypress/` that are not named as tests enter the bundle too, as plain sources (C2b labels them).
+  The Python stage is not renamed; the indexers (`extractors/indexers/run.py`) stage by `stage_unit`, so they see real names.
+- `tests/test_ts_tests_staging.py` (`CCG_TSTESTS_LIVE=1`: the real runner and normalizer over a planted repository).
+
 **`skipped.py`.** `parsed_map(stage, unit_root, parsed_paths)` (walk: `candidate_sources`) builds `parsed`; `skipped_files(unit, parsed, override)`: `parsed` maps every candidate source path of the unit
 (repo-relative POSIX) to whether the frontend gave it a `file`. Only `javascript` units have entries: `test`
-(closed pattern, parsed or not; wins over `frontend-ignore`) or `frontend-ignore` (any other unparsed source).
+(closed pattern; wins over `frontend-ignore`) or `frontend-ignore` (any other source), each only when unparsed: a parsed test is in the bundle.
 Declaration files (`.d.ts`, `.d.mts`, `.d.cts`, `.pyi`), vendored paths, non-sources and paths outside `rootPath`
 are listed in neither. `override=True` asserts the frontend parsed every non-test source; an unparsed one raises
 `ValueError` rather than being listed. The caller drops the `file` record of every listed path and writes

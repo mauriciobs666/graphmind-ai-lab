@@ -434,7 +434,8 @@ def test_the_fixture_system_yields_its_units():
     assert got == {
         ("fx-svc", ".", "python"), ("fx-svc", "common", "python"), ("fx-svc", "legacy", "python"),
         ("fx-svc", "tools", "python"), ("fx-web", "app", "javascript"),
-        ("fx-job", ".", "python"),  # fx-web/scripts/build.test.ts (SK-8) is a test outside `app`: no fallback unit
+        ("fx-job", ".", "python"),
+        ("fx-web", "scripts", "javascript"),  # fx-web/scripts/build.test.ts (SK-8) is a test outside `app`: a fallback unit since P3 C2a
     }
 
 
@@ -605,23 +606,18 @@ def test_discover_units_excludes_and_counts_a_non_utf8_commit_path_without_raisi
     assert un.discover_units(tmp_path, manifest_of(("r", "r")), commit=run("rev-parse", "HEAD")) == units       # no report is fine too
 
 
-# --- a test-classified file makes no fallback unit (RCA p1-41 (b1); `ccg.units.is_test_path`, shared with `extractors/joern/skipped.py`) ----------------
+# --- a test file is a source like any other (P3 C2a: the Joern extractor stages it under a name the frontend accepts) ----------------
 
 TEST_FILES = ["scripts/build.test.ts", "scripts/build.spec.tsx", "scripts/x.test.mjs", "e2e/login.ts", "tools/__tests__/a.js", "tools/__tests__/deep/b.js"]
 
 
 @pytest.mark.parametrize("orphan", TEST_FILES)
-def test_an_orphan_test_file_beside_a_manifest_unit_makes_no_fallback_unit(tmp_path, orphan):
+def test_an_orphan_test_file_beside_a_manifest_unit_makes_a_fallback_unit(tmp_path, orphan):
     got = code(tmp_path, {"app/package.json": "{}", "app/main.ts": "", orphan: ""})
-    assert got == [("app", "javascript")]
+    assert got == sorted([("app", "javascript"), (un._fallback_root(orphan, "javascript", {("app", "javascript")}), "javascript")])
 
 
-def test_an_orphan_non_test_source_still_makes_a_fallback_unit(tmp_path):
-    got = code(tmp_path, {"app/package.json": "{}", "scripts/build.ts": ""})
-    assert got == [("app", "javascript"), ("scripts", "javascript")]
-
-
-def test_a_test_file_does_not_hide_a_non_test_sibling_from_the_fallback(tmp_path):
+def test_a_test_file_and_a_non_test_sibling_make_one_fallback_unit(tmp_path):
     got = code(tmp_path, {"scripts/build.test.ts": "", "scripts/build.ts": ""})
     assert got == [("scripts", "javascript")]
 
@@ -631,12 +627,12 @@ def test_a_manifest_unit_with_no_source_at_all_is_still_a_unit(tmp_path):
     assert code(tmp_path, {"app/package.json": "{}"}) == [("app", "javascript")]
 
 
-def test_a_repo_of_only_orphan_test_files_has_no_code_unit(tmp_path):
-    assert code(tmp_path, {"scripts/build.test.ts": ""}) == []
+def test_a_repo_of_only_orphan_test_files_has_a_code_unit(tmp_path):
+    assert code(tmp_path, {"scripts/build.test.ts": ""}) == [("scripts", "javascript")]
 
 
-def test_a_file_under_a_test_directory_is_a_test_whatever_its_name(tmp_path):
-    assert code(tmp_path, {"app/package.json": "{}", "__tests__/helper.js": ""}) == [("app", "javascript")]
+def test_a_file_under_a_test_directory_below_a_manifest_unit_stays_in_that_unit(tmp_path):
+    assert code(tmp_path, {"app/package.json": "{}", "app/__tests__/helper.js": ""}) == [("app", "javascript")]
 
 
 def test_a_dot_test_python_file_is_no_javascript_test(tmp_path):
