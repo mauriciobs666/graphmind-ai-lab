@@ -187,13 +187,24 @@ of them given a fact; the census holds none of these first shapes (a guard in th
 - a query method handed on, `asyncio.to_thread(self._db.execute, sql)` or `run_in_executor`: the call is `to_thread`, whose argument is the method, not a text.
 - an alias of a query method (`run = g.query; run("...")`): Joern names the call `run`, not `query`; `getattr(g, "query")(...)`: the call is the
   builtin's; `g.call_procedure(...)`: the procedure name is no query text. Fixing them needs the receiver's type, which Joern does not give here.
-- shell `bash -c "redis-cli GRAPH.QUERY ..."`, `ssh h "redis-cli ..."`, `python3 -c "g.query(...)"`: the text is inside a string, never a command of
-  its own. A script holding one is still caught by `tests/test_expected_scripts.py` unless it has another site.
+- shell `bash -c "redis-cli GRAPH.QUERY ..."`, `ssh h "redis-cli ..."`, `python3 -c "g.query(...)"` in a shell script: the text is inside a string, never a command of
+  its own. A script holding one is still caught by `tests/test_expected_scripts.py` unless it has another site. (A *Python* function that
+  launches a Python snippet is not a limit: below.)
+- a Python launch whose `-c` text is inline in the argv, or a snippet handed on stdin or built at run time: only the constant-in-`-c` shape below is read.
+
+**Python `-c` launches (rule D, P3 A8).** `normalize/launched.py` reads, with `ast`, a function's `subprocess.run|Popen|check_output|check_call|call`
+whose argv is `[<python>, <-flags>, "-c", CONST]`, `CONST` a module string constant bound once with a statically known text; `<python>` is
+`sys.executable`, a literal `python[3[.N]]`, a path joined to one, or a name whose last word is `py`/`python` (a variable's value is not known).
+`assemble` gives each `query`/`ro_query` call of that text (the shell heredoc reader, `_python_queries`) to the innermost function holding the
+reference, as an `unresolved`/`possible`/`name-match` call site at the reference line, `a0` the folded text (none when the text does not parse); its
+ordinal continues the function's own same-named calls. `sh -c`, a constant never launched by `-c`, and a launch outside a function give nothing.
+Tests: `tests/test_normalize_python_c_launch.py`. The normalizer version is not bumped (no stored slice bundle has such a launch).
 - env, name presence: `"X" in os.environ` and `name in os.environ` (two `git grep` hits outside tests today: `falkorchat/config.py`, `modelconfig.py`) are no call to Joern; giving them a fact
   means a new `extract.sc` fact, so a restamp of the five recorded fact sets and of the P1 draw. Not done: the name is nearly always read next.
 - env, the whole mapping: `dict(os.environ)`, `env=os.environ`, `m = os.environ` as a parameter default then `m.get("E")`: the mapping is handed on,
   no single name is read, and a read through the parameter is not followed. Neither gets `env:unresolved`.
 
-**Depth-1 pass-through.** A helper whose query text is its parameter has no fact of its own; the call that passes a readable text carries it. When that
+**Depth-1 pass-through.** A helper whose query text is its parameter has no fact of its own; the call that passes a readable text carries it (also a helper whose text is only unknown parts, `prefix + cypher`, and the unresolved `self.helper(TEXT)` of a method of the
+same class: `possible`/`name-match` when another class of the unit defines the name; `ccg/packrt/lift.py`). When that
 caller passes *its own* parameter, the site is lost two levels deep (such sites are in the exception list; the ones seen are test or evidence code). The
 sweep's exception list has 68 entries (`sites` counts calls) and two accepted aliases.

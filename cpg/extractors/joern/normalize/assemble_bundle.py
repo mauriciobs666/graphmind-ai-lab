@@ -21,9 +21,10 @@ from pathlib import Path
 
 from ccg import atrest, bundle, ids
 from ccg.units import Unit
+from extractors.shell.extract import _python_queries
 
 from . import blame as blame_mod
-from . import javascript, python
+from . import javascript, launched, python
 from .core import (FIELD_CAP, Builder, Resolver, Source, collapse, fingerprint, import_symbol_id, kw_head, lang_files,
                    load_facts, name_norm, owned_regions, path_from, repo_relative, sha256, span_start, sym_name)
 from .mask import mask_cond_code
@@ -186,6 +187,38 @@ def _blame_regions(s, ls: int, le: int) -> list[tuple[int, int]]:
 
 
 # -- assembly --------------------------------------------------------------------------------
+def _python_c_sites(B: Builder, files: list[str], records: list[dict], S: dict) -> None:
+    """Rule D (P3 A8): the ``query``/``ro_query`` calls of a Python program that a function hands to a Python interpreter as its
+    ``-c`` argument (``launched.python_c_launches``), as call sites of the innermost function holding the reference line, at that
+    line. Each is ``unresolved``/``possible``/``name-match`` with ``a0`` the folded text (none when the snippet does not parse, so
+    no site disappears). The ordinal continues the function's own same-named call sites, so the ids stay unique and deterministic."""
+    spans: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    for r in records:
+        if r["type"] == "symbol" and r["kind"] not in ("module", "type"):
+            spans[r["path"]].append((r["lineStart"], r["lineEnd"], r["id"]))
+    taken: dict[tuple[str, str], int] = {}
+    for r in records:
+        if r["type"] == "callsite":
+            key = (r["symbolId"], r["calleeName"])
+            taken[key] = max(taken.get(key, -1), r["ordinal"])
+    new: list[dict] = []
+    for f in files:
+        text = B.src.text(f)
+        for line, snippet in launched.python_c_launches(text):
+            inside = [t for t in spans.get(B.P(f), []) if t[0] <= line <= t[1]]
+            if not inside:
+                continue
+            sid = min(inside, key=lambda t: (t[1] - t[0], t[0]))[2]
+            for name, _, element in _python_queries(snippet):
+                taken[(sid, name)] = k = taken.get((sid, name), -1) + 1
+                cid = ids.callsite_id(sid, name, k)
+                new.append({"type": "callsite", "id": cid, "symbolId": sid, "calleeName": name, "ordinal": k, "callKind": "call",
+                            "line": line, "resolution": "unresolved", "targets": [], "status": "possible", "reason": "name-match"})
+                if element is not None:
+                    new.append({"type": "valueSet", "id": ids.value_set_id(cid, "a0"), "callSiteId": cid, "arg": "a0", "values": [element]})
+    records.extend(new)
+
+
 def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_dir, repo, commit: str,
              audit_ids, extract_script, built_at: str | None = None, skipped=None,
              change_window_days: int = blame_mod.CHANGE_WINDOW_DAYS) -> tuple[list[dict], dict]:
@@ -397,6 +430,8 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
                     else:
                         rec.update(resolution="unresolved", targets=[], status="possible", reason="name-match")
                 records.append(rec)
+    if lang == "python":
+        _python_c_sites(B, files, records, S)
     report["nameLinked"] = name_linked
     report["selfResolvedSites"] = sorted(self_sites)
     report["nameLinkCounts"] = {"nameLinkedDemoted": len(name_linked), "selfResolved": len(self_sites)}
