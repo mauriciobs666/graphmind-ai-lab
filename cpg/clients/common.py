@@ -24,6 +24,9 @@ The CLI (``clients/cli/main.py``) and the MCP server (``clients/mcp/server.py``)
   ``GRAPH.QUERY`` or ``GRAPH.PROFILE``). A time limit is sent on every call (default ``ccg.engine.config.QUERY_TIMEOUT_MS``, the pinned instance's ``TIMEOUT_MAX``); the server refuses
   a larger one, and the raw role cannot read ``TIMEOUT_MAX`` to check. The connection's socket timeout is the limit plus :data:`SOCKET_MARGIN_S`, so the server's own timeout
   answers first; a reply of ``RESULTSET_SIZE`` rows may have been cut short by the server and is a typed error, never presented as complete. A time limit bounds wall time, not memory.
+* **Previews** (P3 B4, ``docs/plans/connected-code-graph-p3.md`` §3.2): :meth:`Client.preview_create` / :meth:`Client.preview_drop` build and remove one as the ``build`` user; a request's ``overlay`` (``ask``) or an
+  ``overlay`` argument (``resolve``, ``raw_query``) reads that preview's graph instead of the live one, and an answer's ``recipe.overlay`` names it. The record (last use, cap of two, expiry) is ``ccg.previews``;
+  a preview absent from the store is :class:`PreviewExpired`. A change-anchor ask with an overlay is ``not-built`` (D2).
 * **Identity** (5): the asker is the launching OS user (:func:`asker`). Access control is P4 (FR-24): in P1 ``raw_query`` is open to the local user.
 * **Network** (7): the client opens a socket to FalkorDB only (``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT``, default ``127.0.0.1:6390``; port 6379 is refused).
 * **Store failures are typed and value-free:** an unreachable store is ``store-error`` naming the exception type only; a refused credential (the driver's
@@ -36,16 +39,17 @@ import json
 import os
 import pwd
 import threading
+import time
 from pathlib import Path
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from ccg import answer, atrest, sysname
+from ccg import answer, atrest, previews, sysname
 from ccg import change as change_mod
 from ccg.engine import anchors as A
 from ccg.engine import config
 from ccg.engine.answer_build import build_answer
-from ccg.engine.reader import CypherReader, ReaderError
+from ccg.engine.reader import CypherReader, GraphMissing, ReaderError
 from ccg.manifest import ManifestError, load_manifest
 from ccg.render import render_markdown, render_text
 from ccg.store import acl
@@ -136,6 +140,16 @@ class BaseNotBuiltError(ClientError):
     code = "base-not-built"
 
 
+class PreviewExpired(ClientError):
+    """The preview is not in the store: its ``EXPIRE`` passed, it was dropped or retired, or it was never created. Build it again (``preview`` create)."""
+    code = "preview-expired"
+
+
+class PreviewFailed(ClientError):
+    """A preview could not be built or loaded (``detail`` is empty: the message names the failure class, never a path or a value read)."""
+    code = "preview-failed"
+
+
 class NoChangedSymbols(ClientError):
     """A change that meets no analysed symbol: there is nothing to walk. ``ask_change`` reports what it found (new, not mapped); ``ask`` has no answer to return."""
     code = "no-changed-symbols"
@@ -209,11 +223,11 @@ def parse_request(request: Any) -> tuple[str, dict[str, Any]]:
     """``(use case, anchor spec)`` of a structured request, strictly: unknown keys, use cases and anchor kinds are errors (never ignored, never defaulted)."""
     if not isinstance(request, Mapping):
         raise BadRequest("a structured request is an object")
-    unknown = set(request) - {"useCase", "anchor"}
+    unknown = set(request) - {"useCase", "anchor", "overlay"}
     if "scope" in unknown:
         raise NotBuilt("a request scope is not built in this phase")
     if unknown:
-        raise BadRequest("a structured request holds useCase and anchor only")
+        raise BadRequest("a structured request holds useCase, anchor and optionally overlay only")
     use_case = request.get("useCase")
     if not isinstance(use_case, str):
         raise BadRequest("useCase is a string")
@@ -223,6 +237,17 @@ def parse_request(request: Any) -> tuple[str, dict[str, Any]]:
     if not isinstance(spec, Mapping):
         raise BadRequest("anchor is an object")
     return use_case, dict(spec)
+
+
+def check_overlay(overlay: Any) -> str | None:
+    """``overlay`` (a preview id) as given, ``None`` for none; anything that is not an overlay-id token is :class:`BadRequest`."""
+    if overlay is None:
+        return None
+    try:
+        sysname.overlay_key("x", overlay)
+    except ValueError:
+        raise BadRequest("overlay is a preview id (alphanumerics with single '-' separators)") from None
+    return overlay
 
 
 def _resolve_anchor(reader, spec: Mapping[str, Any]) -> A.Resolution:
@@ -351,7 +376,8 @@ class Client:
     def __init__(self, system: str | None = None, *, host: str | None = None, port: int | None = None, env: Mapping[str, str] | None = None,
                  reader_factory: Callable[..., Any] | None = None, connect: Callable[..., Any] | None = None, raw_connect: Callable[..., Any] | None = None,
                  builder: Callable[..., dict] | None = None, front: Callable[..., dict] | None = None,
-                 repo_paths: Callable[[str], Path] | None = None):
+                 repo_paths: Callable[[str], Path] | None = None, work_root: str | Path | None = None, preview_cap: int = previews.DEFAULT_CAP,
+                 preview_builder: Callable[..., Any] | None = None, clock: Callable[[], float] = time.time):
         self.system = resolve_system(system, env)
         env_host, env_port = endpoint(env) if host is None or port is None else (host, port)
         self.host, self.port = host or env_host, port or env_port
@@ -363,15 +389,36 @@ class Client:
         self._builder = builder or build_answer
         self._front = front
         self._repo_paths = repo_paths or _manifest_repo_path
+        self._work_root = Path(work_root) if work_root is not None else atrest.WORK_ROOT
+        self._previews = previews.Previews(self._work_root, cap=preview_cap)
+        self._preview_builder = preview_builder
+        self._clock = clock
         self._default = None
         self._default_lock = threading.Lock()
 
-    def _engine_reader(self, system: str, host: str, port: int):
-        return CypherReader.for_system(system, host, port)
+    def _engine_reader(self, system: str, host: str, port: int, overlay: str | None = None):
+        return CypherReader.for_system(system, host, port, overlay=overlay)
 
-    def _reader(self):
+    def _reader(self, overlay: str | None = None):
+        """A fresh reader of the live graph, or of preview ``overlay`` (probed: an absent preview is :class:`PreviewExpired`; a use is recorded for the cap)."""
+        reader = self._open_reader(overlay)
+        if overlay is not None:
+            try:
+                found = reader.read("snapshot")
+            except GraphMissing:
+                raise PreviewExpired("the preview is not in the store: expired, dropped, retired or never created") from None
+            except ReaderError as exc:
+                raise StoreError(str(exc)) from None
+            if not found:
+                raise PreviewExpired("the preview is not in the store: expired, dropped, retired or never created")
+            self._previews.touch(self.system, overlay, now=self._clock())
+            reader = self._open_reader(overlay)                  # the probe's read is not a read of the walk: the recipe lists the walk's only
+        return reader
+
+    def _open_reader(self, overlay: str | None):
+        kw = {} if overlay is None else {"overlay": overlay}
         try:
-            return self._reader_factory(self.system, self.host, self.port)
+            return self._reader_factory(self.system, self.host, self.port, **kw)
         except ReaderError as exc:
             raise StoreError(str(exc)) from None
         except (atrest.AtRestError, acl.AclError, FileNotFoundError) as exc:
@@ -382,12 +429,13 @@ class Client:
             raise StoreError(f"the store is not reachable ({type(exc).__name__})") from None
 
     # (2)
-    def resolve(self, anchor: Mapping[str, Any]) -> dict[str, Any]:
-        """The candidates of ``anchor`` with their ids (code location, symbol name or qname, contract point, config entry), whatever their number."""
+    def resolve(self, anchor: Mapping[str, Any], *, overlay: str | None = None) -> dict[str, Any]:
+        """The candidates of ``anchor`` with their ids (code location, symbol name or qname, contract point, config entry), whatever their number; in preview ``overlay`` when given."""
         if not isinstance(anchor, Mapping):
             raise BadRequest("anchor is an object")
+        overlay = check_overlay(overlay)
         try:
-            return resolution_json(_resolve_anchor(self._reader(), anchor))
+            return resolution_json(_resolve_anchor(self._reader(overlay), anchor))
         except ReaderError as exc:
             raise StoreError(str(exc)) from None
 
@@ -404,16 +452,19 @@ class Client:
             doc = self._ask_front(question, cache_bypass)
         else:
             use_case, spec = parse_request(request)
+            overlay = check_overlay(request.get("overlay"))
             if spec.get("kind") == "change":
+                if overlay is not None:
+                    raise NotBuilt("a change ask on a preview is not built yet; ask it without overlay (the live snapshot) or name a symbol of the preview")
                 doc = self.ask_change(request)["answer"]
                 if doc is None:
                     raise NoChangedSymbols("the change meets no analysed symbol; ask_change reports what it found")
                 return doc
             try:
-                res = _resolve_anchor(self._reader(), spec)
+                res = _resolve_anchor(self._reader(overlay), spec)
                 if res.status != "resolved":
                     raise AnchorNotResolved(f"the anchor is {res.status}; resolve it to pick one candidate", status=res.status, detail=resolution_json(res))
-                doc = self._builder(self._reader(), res.anchors[0], question=use_case)     # a fresh reader: ``recipe.queries`` lists the walk's reads, not the resolver's (it is in ``facts_bytes``, AC-16)
+                doc = self._builder(self._reader(overlay), res.anchors[0], question=use_case)     # a fresh reader: ``recipe.queries`` lists the walk's reads, not the resolver's (it is in ``facts_bytes``, AC-16)
             except ReaderError as exc:
                 raise StoreError(str(exc)) from None
         try:
@@ -429,6 +480,8 @@ class Client:
         use_case, spec = parse_request(request)
         if spec.get("kind") != "change":
             raise BadRequest("ask_change takes a change anchor")
+        if check_overlay(request.get("overlay")) is not None:
+            raise NotBuilt("a change ask on a preview is not built yet; ask it without overlay (the live snapshot) or name a symbol of the preview")
         repo, files, base, head, matches = self._change_input(spec)
         try:
             res = A.resolve_change(self._reader(), repo, files, matches)
@@ -554,11 +607,77 @@ class Client:
             return StoreAuthError(f"{_auth_error(self.system, 'build or verdict')}; {advice}")
         return RefreshFailed(f"the refresh failed during or after the swap ({type(exc).__name__}): {advice}")
 
+    # P3 B4: the preview lifecycle
+    def preview_create(self, change: Mapping[str, Any]) -> dict[str, Any]:
+        """Build and load a preview of ``change`` (``{"repo", "base", "head"}`` or ``{"repo", "base", "patch"}``: ``patch`` is the text of a unified diff applied to ``base``) as the
+        ``build`` user, and record it. Returns ``{"overlay", "changedUnits", "built", "reused", "ttlS", "retired", "seconds"}``; ``retired`` lists the previews dropped to stay
+        within the cap (expired ones, then the least recently used). The id is the argument of ``overlay`` in ``ask`` and ``raw_query``."""
+        if not isinstance(change, Mapping):
+            raise BadRequest("a preview change is an object")
+        keys = set(change)
+        if keys not in ({"repo", "base", "head"}, {"repo", "base", "patch"}):
+            raise BadRequest("a preview change holds repo and base and exactly one of head and patch")
+        if not all(isinstance(change[k], str) and change[k] for k in keys):
+            raise BadRequest("repo, base, head and patch are non-empty strings")
+        from ccg import overlay as overlay_mod                      # lazy, as refresh: the build path loads the broker modules
+        from ccg.change import ChangeError
+        from ccg.gitscratch import ScratchError
+        spec = overlay_mod.Change(change["repo"], change["base"], head=change.get("head"),
+                                  patch=change["patch"].encode("utf-8") if "patch" in change else None)
+        build = self._preview_builder or overlay_mod.build_preview
+        db = None
+        try:
+            db = self._connect(self.host, self.port, username=sysname.acl_user("build", self.system), password=_credential(self.system, "build"))
+            store = L.LiveStore(db, self.system)
+            result = build(self.system, spec, store=store, work_root=self._work_root)
+            victims = self._previews.register(self.system, result.overlay_id, now=self._clock(), ttl_s=overlay_mod.DEFAULT_TTL_S)
+            retired = [v for v in victims if self._retire(store, v)]
+        except (overlay_mod.PreviewError, ChangeError, ScratchError) as exc:
+            raise BadRequest(f"unusable change: {exc}"[:200]) from None
+        except ClientError:
+            raise
+        except L.LoadError as exc:
+            raise PreviewFailed(str(exc)[:200]) from None
+        except Exception as exc:  # noqa: BLE001 - a build or store failure: typed and value-free
+            if _is_auth_failure(exc):
+                raise _auth_error(self.system, "build") from None
+            raise PreviewFailed(f"the preview failed ({type(exc).__name__})") from None
+        return {"overlay": result.overlay_id, "changedUnits": list(result.changed_units), "built": {"base": len(result.base.built), "head": len(result.head.built)},
+                "reused": {"base": len(result.base.reused), "head": len(result.head.reused)}, "ttlS": overlay_mod.DEFAULT_TTL_S, "retired": retired,
+                "seconds": {k: round(v, 3) for k, v in sorted(result.seconds.items())}}
+
+    def preview_drop(self, overlay: str) -> dict[str, Any]:
+        """Remove preview ``overlay``: its key (if the store still has it), its bundle area and its record. Dropping an id that is gone is not an error."""
+        overlay = check_overlay(overlay)
+        if overlay is None:
+            raise BadRequest("drop takes a preview id")
+        try:
+            db = self._connect(self.host, self.port, username=sysname.acl_user("build", self.system), password=_credential(self.system, "build"))
+        except Exception as exc:  # noqa: BLE001
+            if _is_auth_failure(exc):
+                raise _auth_error(self.system, "build") from None
+            raise StoreError(f"the store is not reachable ({type(exc).__name__})") from None
+        if not self._retire(L.LiveStore(db, self.system), overlay):
+            raise StoreError("the preview key could not be removed; it expires on its own")
+        return {"overlay": overlay, "dropped": True}
+
+    def _retire(self, store, overlay: str) -> bool:
+        """Delete ``overlay``'s key, area and record; ``False`` (record kept, so the next create retries) when the store refused."""
+        try:
+            store.delete(sysname.overlay_key(self.system, overlay))
+        except Exception:  # noqa: BLE001 - the key's EXPIRE bounds it anyway
+            return False
+        previews.remove_area(self._work_root, overlay)
+        self._previews.forget(self.system, overlay)
+        return True
+
     # (4), (5)
-    def raw_query(self, cypher: str, *, timeout_ms: int | None = None) -> dict[str, Any]:
-        """``GRAPH.RO_QUERY`` of ``cypher`` on the live graph as ``ccg_raw_<system>``, with a time limit (default ``config.QUERY_TIMEOUT_MS``). A write is refused by the database."""
+    def raw_query(self, cypher: str, *, timeout_ms: int | None = None, overlay: str | None = None) -> dict[str, Any]:
+        """``GRAPH.RO_QUERY`` of ``cypher`` on the live graph, or on preview ``overlay`` when given (its id as an answer's ``recipe.overlay`` names it), as ``ccg_raw_<system>``,
+        with a time limit (default ``config.QUERY_TIMEOUT_MS``). A write is refused by the database; a preview that is not in the store is :class:`PreviewExpired`."""
         if not isinstance(cypher, str) or not cypher.strip():
             raise BadRequest("cypher is a non-empty string")
+        overlay = check_overlay(overlay)
         timeout_ms = config.QUERY_TIMEOUT_MS if timeout_ms is None else timeout_ms
         if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or timeout_ms < 1:
             raise BadRequest("the time limit is a positive integer number of milliseconds")
@@ -566,14 +685,19 @@ class Client:
         try:
             db = self._raw_connect(self.host, self.port, username=sysname.acl_user("raw", self.system), password=password,
                                    socket_timeout=timeout_ms / 1000 + SOCKET_MARGIN_S)
-            result = db.select_graph(sysname.live_key(self.system)).ro_query(cypher, None, timeout_ms)
+            key = sysname.live_key(self.system) if overlay is None else sysname.overlay_key(self.system, overlay)
+            result = db.select_graph(key).ro_query(cypher, None, timeout_ms)
         except ClientError:
             raise
         except Exception as exc:  # noqa: BLE001 - the server's refusal arrives as whatever the driver raises; it is classified below, never swallowed
+            if overlay is not None and "empty key" in str(exc).lower():
+                raise PreviewExpired("the preview is not in the store: expired, dropped, retired or never created") from None
             raise self._raw_error(exc, timeout_ms) from None
+        if overlay is not None:
+            self._previews.touch(self.system, overlay, now=self._clock())
         if len(result.result_set) >= config.RESULTSET_SIZE:
             raise ResultTooLarge(f"the reply filled RESULTSET_SIZE ({config.RESULTSET_SIZE}) and may be truncated; narrow the query or add LIMIT")
-        return {"asker": asker(), "system": self.system, "timeoutMs": timeout_ms, "columns": [h[1] for h in result.header],
+        return {"asker": asker(), "system": self.system, **({"overlay": overlay} if overlay is not None else {}), "timeoutMs": timeout_ms, "columns": [h[1] for h in result.header],
                 "rows": [[_plain(c) for c in row] for row in result.result_set]}
 
     def _raw_error(self, exc: Exception, timeout_ms: int) -> ClientError:

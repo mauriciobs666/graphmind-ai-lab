@@ -36,6 +36,10 @@ class ReaderError(RuntimeError):
     """A refusal or a failed read. The message names the query and the failure class, never a value read from the graph."""
 
 
+class GraphMissing(ReaderError):
+    """The graph key does not exist (the server says "empty key"): an overlay whose ``EXPIRE`` passed, was dropped or never built (C-1001 P3 B4); on the live key, no build yet."""
+
+
 class GraphDataError(ReaderError):
     """A row the graph returned does not have the shape its query promises. The store is untrusted input: a malformed row is refused, never repaired."""
 
@@ -273,9 +277,10 @@ class Reader(Protocol):
 
 
 class CypherReader:
-    """The live reader over one falkordb-py client: ``GRAPH.RO_QUERY`` on ``live_key(system)``, as whatever credential the client holds (``ccg_engine_<s>``)."""
+    """The reader over one falkordb-py client: ``GRAPH.RO_QUERY`` on ``live_key(system)``, or, given ``overlay`` (a preview id, C-1001 P3 B4), on
+    ``overlay_key(system, overlay)``; as whatever credential the client holds (``ccg_engine_<s>``). ``overlay`` is on the reader, so the answer's recipe names it."""
 
-    def __init__(self, db, system: str, *, timeout_ms: int | None = None):
+    def __init__(self, db, system: str, *, timeout_ms: int | None = None, overlay: str | None = None):
         try:
             self.system = sysname.check_system_name(system)
         except sysname.SystemNameError as exc:
@@ -284,11 +289,16 @@ class CypherReader:
         if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or timeout_ms < 1:
             raise ReaderError("the query timeout is a positive integer number of milliseconds")
         self._timeout_ms = timeout_ms
-        self._graph = db.select_graph(sysname.live_key(self.system))
+        self.overlay = overlay
+        try:
+            key = sysname.live_key(self.system) if overlay is None else sysname.overlay_key(self.system, overlay)
+        except ValueError:
+            raise ReaderError("invalid overlay id") from None
+        self._graph = db.select_graph(key)
         self._ran: dict[str, str] = {}
 
     @classmethod
-    def for_system(cls, system: str, host: str, port: int, *, timeout_ms: int | None = None) -> CypherReader:
+    def for_system(cls, system: str, host: str, port: int, *, timeout_ms: int | None = None, overlay: str | None = None) -> CypherReader:
         """Connect as ``ccg_engine_<system>`` with the password ``ccg.store.acl.read_credentials`` returns (``CCG_CREDENTIALS_DIR``). Port 6379 is refused."""
         try:
             sysname.check_system_name(system)
@@ -299,7 +309,7 @@ class CypherReader:
             db = L.connect(host, port, username=sysname.acl_user("engine", system), password=password)
         except L.LoadError as exc:
             raise ReaderError(str(exc)) from None
-        return cls(db, system, timeout_ms=timeout_ms)
+        return cls(db, system, timeout_ms=timeout_ms, overlay=overlay)
 
     # -- the one read path ------------------------------------------------------------------------
     def _once(self, name: str, text: str, params: dict[str, Any]) -> list[tuple]:
@@ -311,6 +321,8 @@ class CypherReader:
             msg = str(exc).lower()
             if "timed out" in msg:
                 raise ReadTimeout(f"query {name!r} timed out after {self._timeout_ms} ms") from None
+            if "empty key" in msg:
+                raise GraphMissing(f"query {name!r}: the graph does not exist") from None
             if "timeout_max" in msg:
                 raise ReaderError(f"query {name!r}: the timeout of {self._timeout_ms} ms exceeds the server's TIMEOUT_MAX") from None
             raise ReaderError(f"query {name!r} failed ({type(exc).__name__})") from None

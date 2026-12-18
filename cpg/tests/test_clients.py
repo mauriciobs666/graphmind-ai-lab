@@ -870,14 +870,14 @@ class FullRecorder(Recorder):
         return {"rows": []}
 
 
-def test_the_mcp_server_lists_exactly_the_four_tools_with_their_arguments():
+def test_the_mcp_server_lists_exactly_the_five_tools_with_their_arguments():
     import asyncio
     from clients.mcp import server as S
     tools = {t.name: t for t in asyncio.run(S.build_server().list_tools())}
-    assert sorted(tools) == ["ask", "raw_query", "refresh", "resolve"]
+    assert sorted(tools) == ["ask", "preview", "raw_query", "refresh", "resolve"]
     props = {n: sorted(t.inputSchema["properties"]) for n, t in tools.items()}
-    assert props == {"ask": ["cacheBypass", "question", "request", "system"], "resolve": ["anchor", "system"], "refresh": ["scope", "system"],
-                     "raw_query": ["cypher", "system", "timeoutMs"]}
+    assert props == {"ask": ["cacheBypass", "question", "request", "system"], "resolve": ["anchor", "overlay", "system"], "refresh": ["scope", "system"],
+                     "raw_query": ["cypher", "overlay", "system", "timeoutMs"], "preview": ["change", "drop", "system"]}
     assert tools["resolve"].inputSchema["required"] == ["anchor"] and tools["raw_query"].inputSchema["required"] == ["cypher"]
     assert "required" not in tools["ask"].inputSchema
 
@@ -1000,7 +1000,7 @@ def test_the_stdio_server_starts_serves_the_tools_and_answers_typed_errors_end_t
                 return names, q, raw
 
     names, q, raw = asyncio.run(asyncio.wait_for(session(), 60))
-    assert names == ["ask", "raw_query", "refresh", "resolve"]
+    assert names == ["ask", "preview", "raw_query", "refresh", "resolve"]
     assert q.isError and json.loads(q.content[0].text)["error"]["code"] == "not-built"
     assert raw.isError and json.loads(raw.content[0].text)["error"]["code"] in ("store-error", "no-credentials")
 

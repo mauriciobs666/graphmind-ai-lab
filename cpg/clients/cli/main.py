@@ -1,4 +1,4 @@
-"""The ``ccg`` command line (C-1001 P1-25a): ``ask``, ``resolve``, ``refresh``, ``raw``.
+"""The ``ccg`` command line (C-1001 P1-25a): ``ask``, ``resolve``, ``refresh``, ``raw``, and (P3 B4) ``preview create|drop``.
 
     cd cpg && .venv/bin/python -m clients.cli.main ask --request '{"useCase": "impact", "anchor": {"kind": "symbol", "repo": "r", "qname": "m.py::A"}}'
 
@@ -10,6 +10,9 @@ module parses arguments, prints, and chooses the exit code (``docs/plans/connect
 * ``--fail-on possible`` trips when any item (a folded member included) is ``possible``; ``--fail-on any`` when the answer lists any item. A ``notices`` entry never changes the
   code (``-answer-spec2.md`` §5.1, §9 Q-1): the exit code keeps meaning "items of that status exist".
 * The document is validated before it is printed or rendered; an invalid one prints nothing.
+* **Previews** (P3 B4, ``docs/plans/connected-code-graph-p3.md`` §3.2): ``preview create --repo R --base B (--head H | --patch FILE)`` builds one and prints its id (``--patch -`` reads
+  standard input); ``preview drop ID`` removes it. ``ask --overlay ID`` (it sets the request's ``overlay`` field), ``resolve --overlay ID`` and ``raw --overlay ID`` read that preview
+  instead of the live graph; a preview that is gone is the typed error ``preview-expired``.
 """
 from __future__ import annotations
 
@@ -52,6 +55,22 @@ def _text_arg(value: str) -> str:
     return sys.stdin.read() if value == "-" else value
 
 
+def _overlay(args: argparse.Namespace) -> dict[str, str]:
+    """``{"overlay": id}`` when ``--overlay`` was given, else nothing: the live-graph call is the P1 call, unchanged."""
+    return {} if args.overlay is None else {"overlay": args.overlay}
+
+
+def _read_patch(path: str) -> str:
+    """The text of a diff file (``-``: standard input); an unreadable or non-UTF-8 file is a typed bad request, never a traceback."""
+    try:
+        if path == "-":
+            return sys.stdin.read()
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        raise BadRequest("the patch file cannot be read as UTF-8 text") from None
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ccg", description="Connected code graph client (P1: impact and depends-on over the local store).")
     p.add_argument("--system", help="system name (default: $CCG_SYSTEM, else the default manifest's)")
@@ -62,15 +81,28 @@ def _parser() -> argparse.ArgumentParser:
     src.add_argument("--question", help="plain-language question; until the interpreter is built, name the anchor (path:line, path::symbol, 'VERB /route', A.b), "
                                         "optionally with 'impact' or 'depends-on'")
     ask.add_argument("--cache-bypass", action="store_true", help="plain-language ask: neither read nor write the interpretation cache (no effect on a structured request; the cache is in memory, so a one-process CLI ask never hits it, only the MCP server's long-lived process does)")
+    ask.add_argument("--overlay", help="ask a preview (its id from 'preview create'), not the live graph; structured request only")
     ask.add_argument("--format", choices=common.FORMATS, default="json")
     ask.add_argument("--fail-on", choices=FAIL_ON, help="exit 1 when the answer lists a possible item / any item")
     res = sub.add_parser("resolve", help="list the candidates of an anchor, with their ids")
     res.add_argument("--anchor", required=True, help="anchor as JSON ('-': stdin)")
+    res.add_argument("--overlay", help="resolve in a preview, not the live graph")
     ref = sub.add_parser("refresh", help="rebuild the system from its local clones")
     ref.add_argument("--scope", nargs="+", metavar="REPO_ID", help="repoIds to rebuild (default: all)")
     raw = sub.add_parser("raw", help="read-only Cypher as the ccg_raw_<system> credential (GRAPH.RO_QUERY)")
     raw.add_argument("--cypher", required=True, help="query text ('-': stdin)")
     raw.add_argument("--timeout-ms", type=int, help="time limit; the server refuses one above its TIMEOUT_MAX")
+    raw.add_argument("--overlay", help="read a preview (the id an answer's recipe.overlay names), not the live graph")
+    prev = sub.add_parser("preview", help="build or drop a preview: both sides of a change assembled, the head side loaded into its own graph")
+    psub = prev.add_subparsers(dest="preview_command", required=True)
+    pc = psub.add_parser("create", help="build a preview of a change; prints its id")
+    pc.add_argument("--repo", required=True, help="the changed repository's repoId")
+    pc.add_argument("--base", required=True, help="the base revision of --repo")
+    head = pc.add_mutually_exclusive_group(required=True)
+    head.add_argument("--head", help="the head revision of --repo")
+    head.add_argument("--patch", metavar="FILE", help="a unified diff applied to --base ('-': stdin)")
+    pd = psub.add_parser("drop", help="remove a preview")
+    pd.add_argument("id", help="the preview id")
     return p
 
 
@@ -80,17 +112,34 @@ def _dump(value: Any) -> str:
 
 def run(args: argparse.Namespace, client: Client, out: TextIO) -> int:
     if args.command == "ask":
-        doc = client.ask(_json(_text_arg(args.request), "the request") if args.request is not None else None, question=args.question, cache_bypass=args.cache_bypass)
+        request = _json(_text_arg(args.request), "the request") if args.request is not None else None
+        if args.overlay is not None:
+            if not isinstance(request, dict):
+                raise BadRequest("--overlay goes with a structured --request")
+            if request.get("overlay", args.overlay) != args.overlay:
+                raise BadRequest("--overlay and the request's overlay differ")
+            request = {**request, "overlay": args.overlay}
+        doc = client.ask(request, question=args.question, cache_bypass=args.cache_bypass)
         out.write(common.render_answer(doc, args.format))
         if args.fail_on and doc.get("interpretation", {}).get("status") in ("ambiguous", "unresolved"):
             return EXIT_UNRESOLVED
         return EXIT_FAIL_ON if fail_on_tripped(doc, args.fail_on) else EXIT_OK
     if args.command == "resolve":
-        out.write(_dump(client.resolve(_json(_text_arg(args.anchor), "the anchor"))))
+        out.write(_dump(client.resolve(_json(_text_arg(args.anchor), "the anchor"), **_overlay(args))))
     elif args.command == "refresh":
         out.write(_dump(client.refresh(args.scope)))
+    elif args.command == "preview":
+        if args.preview_command == "drop":
+            out.write(_dump(client.preview_drop(args.id)))
+        else:
+            change = {"repo": args.repo, "base": args.base}
+            if args.head is not None:
+                change["head"] = args.head
+            else:
+                change["patch"] = _read_patch(args.patch)
+            out.write(_dump(client.preview_create(change)))
     else:
-        out.write(_dump(client.raw_query(_text_arg(args.cypher), timeout_ms=args.timeout_ms)))
+        out.write(_dump(client.raw_query(_text_arg(args.cypher), timeout_ms=args.timeout_ms, **_overlay(args))))
     return EXIT_OK
 
 

@@ -555,7 +555,8 @@ TOOL_FLAGS = ("--allowedTools", "--allowed-tools", "--tools")
 # The ccg tools' parameters (index D6: ask, resolve, refresh, raw_query) name graph objects, never files. Any
 # other parameter name fails closed until it is reviewed and added here.
 SAFE_TOOL_PARAMS = {"request", "anchor", "system", "scope", "cypher", "depth", "depth_bound", "use_case",
-                    "question", "cacheBypass", "timeoutMs"}   # P1-25b: free text, a boolean, an integer; none names a file
+                    "question", "cacheBypass", "timeoutMs",   # P1-25b: free text, a boolean, an integer; none names a file
+                    "overlay", "change", "drop"}   # P3 B4 (reviewed): a preview id; {repo id, revisions, diff text}; a preview id. The build reads the manifest's repositories only, never a path the caller names
 # Exact string values of the `.mcp.json` `ccg` entry reviewed in P1-27 that carry a path-like character: the `bash -c`
 # launch string (a fixed path under the repo's `cpg/`, no credential, no argument from the model) and the loopback
 # FalkorDB host. Changing the entry means changing this set: a review event.

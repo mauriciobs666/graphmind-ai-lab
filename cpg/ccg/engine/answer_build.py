@@ -432,6 +432,8 @@ def build_answer(reader: Reader, anchor: Any, *, question: str = "impact", measu
         "groups": groups,
         "depthBound": {"bound": w.bound, "unexplored": w.unexplored},
     }
+    if getattr(reader, "overlay", None) is not None:                       # P3 B4: a preview's answer names the preview its queries ran on (``recipe.overlay``, FR-19)
+        doc["recipe"]["overlay"] = reader.overlay
     notices = ([{"code": "flow-not-enumerated", "langs": sorted(flow_langs)}] if flow_langs else []) \
         + ([{"code": answer.UNREADABLE_NOTICE}] if any(g["kind"] == answer.UNRESOLVED_GROUP for g in groups) else [])
     if notices:

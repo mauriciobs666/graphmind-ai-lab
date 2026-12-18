@@ -160,4 +160,4 @@ def test_cli_request_resolves_through_the_same_function_ask_uses():
     import inspect
     from clients import common
     src = inspect.getsource(common.Client.ask)
-    assert "_resolve_anchor(self._reader(), spec)" in src and _resolve_anchor is common._resolve_anchor and callable(resolution_json)
+    assert "_resolve_anchor(self._reader(overlay), spec)" in src and _resolve_anchor is common._resolve_anchor and callable(resolution_json)

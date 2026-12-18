@@ -1,4 +1,4 @@
-"""The ``ccg`` MCP server (C-1001 P1-25b): stdio, the four tools ``ask``, ``resolve``, ``refresh``, ``raw_query``.
+"""The ``ccg`` MCP server (C-1001 P1-25b, P3 B4): stdio, the five tools ``ask``, ``resolve``, ``refresh``, ``raw_query``, ``preview``.
 
     cd cpg && .venv/bin/python -m clients.mcp.server
 
@@ -8,6 +8,8 @@ as the CLI's ``--system`` does. A configuration the client refuses stops the ser
 
 Each tool is a thin wrapper over :class:`clients.common.Client` (one per system, kept for the server's life: the interpretation cache of the plain-language front lives in it) (``docs/plans/connected-code-graph-p1-answers.md`` P1-25 (1)-(9)); no rule is re-implemented here:
 
+* **Previews** (P3 B4): ``preview`` creates (``change``: ``{repo, base, head | patch}``) or drops (``drop``: the id) one; ``ask`` reads one through its request's ``overlay`` field, ``resolve``
+  and ``raw_query`` through an ``overlay`` argument. A preview that is gone is the typed error ``preview-expired``.
 * ``ask`` returns the canonical answer bytes (``ccg.answer.dumps``) as its one text content, validated first (``render_answer``), so ``notices`` is in it (``-answer-spec2.md`` §5.1).
 * ``resolve``, ``refresh`` and ``raw_query`` return :func:`clients.common.dump_json` of the client's result: the bytes the CLI prints, without its newline.
 * A typed failure is a tool error (``isError``) whose one text content is the CLI's error payload ``{"error": {"code", "message", "detail"?}}``; an invalid answer is
@@ -34,7 +36,8 @@ from clients.common import Client, ClientError
 NAME = "ccg"
 INSTRUCTIONS = ("Connected code graph (P1): impact and depends-on answers over the local store. ask takes a structured request {useCase, anchor} "
                 "(useCase impact or depends-on); resolve lists an anchor's candidates; refresh rebuilds the system; raw_query runs read-only Cypher as the "
-                "ccg_raw_<system> role. Results are canonical JSON; errors are {\"error\": {code, message}}.")
+                "ccg_raw_<system> role; preview builds a preview of a change (or drops one), which ask (request field overlay), resolve and raw_query (argument overlay) "
+                "then read instead of the live graph. Results are canonical JSON; errors are {\"error\": {code, message}}.")
 
 ClientFactory = Callable[[str | None], Client]
 #: the most systems whose client the server keeps (a tool's ``system`` argument is caller-chosen); past it the least recently used goes. The interpretation cache each client holds is
@@ -64,6 +67,11 @@ class _Clients:
             return client
 
 
+def _overlay_kw(overlay: Any) -> dict[str, Any]:
+    """``{"overlay": value}`` only when the caller sent one: the live-graph call keeps the P1 call shape (the client validates the value)."""
+    return {} if overlay is None else {"overlay": overlay}
+
+
 def _ok(text: str) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=text)], isError=False)
 
@@ -85,7 +93,7 @@ def _call(produce: Callable[[], str]) -> CallToolResult:
 
 
 def build_server(client_factory: ClientFactory = Client) -> FastMCP:
-    """The FastMCP server whose four tools use ``client_factory(system)`` (default: ``Client``, configured from the environment), built once per system and kept
+    """The FastMCP server whose five tools use ``client_factory(system)`` (default: ``Client``, configured from the environment), built once per system and kept
     (:class:`_Clients`)."""
     server = FastMCP(NAME, instructions=INSTRUCTIONS)
     client_factory = _Clients(client_factory)
@@ -98,10 +106,10 @@ def build_server(client_factory: ClientFactory = Client) -> FastMCP:
         return _call(lambda: common.render_answer(client_factory(system).ask(request, question=question, cache_bypass=cacheBypass), "json"))
 
     @server.tool()
-    def resolve(anchor: Any, system: Any = None) -> CallToolResult:
+    def resolve(anchor: Any, overlay: Any = None, system: Any = None) -> CallToolResult:
         """List the candidates of an anchor with their ids. The anchor is {"kind": "symbol", "repo", "qname"}, {"kind": "name", "name", "repo"?},
-        {"kind": "location", "repo", "path", "line"? | "symbol"?}, {"kind": "contract", "key", "contractKind"?} or {"kind": "config", "repo", "path", "keyPath"?}."""
-        return _call(lambda: common.dump_json(client_factory(system).resolve(anchor)))
+        {"kind": "location", "repo", "path", "line"? | "symbol"?}, {"kind": "contract", "key", "contractKind"?} or {"kind": "config", "repo", "path", "keyPath"?}. overlay (optional) is a preview id: resolve in it, not in the live graph."""
+        return _call(lambda: common.dump_json(client_factory(system).resolve(anchor, **_overlay_kw(overlay))))
 
     @server.tool()
     def refresh(scope: Any = None, system: Any = None) -> CallToolResult:
@@ -109,10 +117,23 @@ def build_server(client_factory: ClientFactory = Client) -> FastMCP:
         return _call(lambda: common.dump_json(client_factory(system).refresh(scope)))
 
     @server.tool()
-    def raw_query(cypher: Any, timeoutMs: Any = None, system: Any = None) -> CallToolResult:  # noqa: N803 - camelCase like every request field
+    def raw_query(cypher: Any, timeoutMs: Any = None, overlay: Any = None, system: Any = None) -> CallToolResult:  # noqa: N803 - camelCase like every request field
         """Read-only Cypher (GRAPH.RO_QUERY) on the live graph as the ccg_raw_<system> role; the database refuses a write. timeoutMs defaults to the pinned
-        TIMEOUT_MAX and the server refuses a larger one; a time limit bounds wall time, not memory. Available to the local OS user in P1 (access control is P4)."""
-        return _call(lambda: common.dump_json(client_factory(system).raw_query(cypher, timeout_ms=timeoutMs)))
+        TIMEOUT_MAX and the server refuses a larger one; a time limit bounds wall time, not memory. Available to the local OS user in P1 (access control is P4). overlay (optional) is a preview id, the one an answer's
+        recipe.overlay names: the query then runs on that preview's graph, not the live one (replaying a preview answer's recipe)."""
+        return _call(lambda: common.dump_json(client_factory(system).raw_query(cypher, timeout_ms=timeoutMs, **_overlay_kw(overlay))))
+
+    @server.tool()
+    def preview(change: Any = None, drop: Any = None, system: Any = None) -> CallToolResult:
+        """Build or drop a preview (exactly one argument). change is {"repo", "base", "head"} or {"repo", "base", "patch"} (patch: the text of a unified diff applied to base):
+        both sides are assembled in full and the head side is loaded into its own graph; the result holds its id, to pass as ask's request field overlay (or resolve's and
+        raw_query's argument). The build can take many minutes. At most two previews are kept per system: a third retires the least recently used. drop is a preview id."""
+        def run() -> str:
+            if (change is None) == (drop is None):
+                raise common.BadRequest("preview takes change (create) or drop, one of them")
+            client = client_factory(system)
+            return common.dump_json(client.preview_create(change) if change is not None else client.preview_drop(drop))
+        return _call(run)
 
     return server
 
