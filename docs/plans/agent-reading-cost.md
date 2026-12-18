@@ -83,7 +83,7 @@ config-gated branch at `IngestionPipeline`'s single production construction site
   - `claude/AGENTS.md`: the "docs-only coordination chain commits once" paragraph;
   - `claude/teco/teco.md`: the "delegate's edits can vanish" bullet's batching exception,
     "Commit what you verified", and "The grant";
-  - `claude/teco/coordination-techniques.md`: "A delegate's edits can vanish mid-run";
+  - `claude/teco/playbooks/delegate-recovery.md`: "A delegate's edits can vanish mid-run with no platform failure and no git trail at all"; `claude/teco/playbooks/integration-commit.md`;
   - `claude/tico/tico.md`: the consult rule, "Coordinating a docs-only chain", and "Commit at
     document boundaries";
   - `claude/docs/manuals/agent-team.md`: the two "docs-only chain" answers.
