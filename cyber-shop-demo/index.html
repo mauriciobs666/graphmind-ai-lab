@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07080d">
+  <title>Synthwire — hardware for the night shift</title>
+  <meta name="description" content="Synthwire is a design demo of a cyber hardware shop: keyboards, headphones, watches and drones.">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="brand" href="#/" aria-label="Synthwire, home">
+        <svg class="brand__mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+          <path d="M4 22 12 8l5 9 4-6 7 11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="12" cy="8" r="2.4" fill="var(--magenta)"/>
+        </svg>
+        <span class="brand__word">SYNTH<b>WIRE</b></span>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <ul role="list">
+          <li><a href="#/products" data-nav="all">All gear</a></li>
+          <li><a href="#/products?cat=audio" data-nav="audio">Audio</a></li>
+          <li><a href="#/products?cat=keyboards" data-nav="keyboards">Keyboards</a></li>
+          <li><a href="#/products?cat=wearables" data-nav="wearables">Wearables</a></li>
+          <li><a href="#/products?cat=drones" data-nav="drones">Drones</a></li>
+        </ul>
+      </nav>
+
+      <a class="cart-link" href="#/cart" data-nav="cart" aria-label="Cart, 0 items">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+          <path d="M3 4h2.4l2.2 11h10.6l2-8H7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="9.5" cy="19.5" r="1.5" fill="currentColor"/><circle cx="17" cy="19.5" r="1.5" fill="currentColor"/>
+        </svg>
+        <span class="cart-link__text">Cart</span>
+        <span id="cart-count" class="cart-link__count" hidden>0</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1"><noscript><p class="container page">Synthwire needs JavaScript to show its sample catalogue.</p></noscript></main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <p class="brand__word brand__word--sm">SYNTH<b>WIRE</b></p>
+      <p class="site-footer__note">A design demo. Sample products, no backend, no payments. Photographs are CC0 — see <code>SOURCES.md</code>.</p>
+    </div>
+  </footer>
+
+  <div id="live" class="sr-only" role="status" aria-live="polite"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/cart.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
