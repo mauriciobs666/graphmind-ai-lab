@@ -85,6 +85,7 @@ BUNDLE_SOURCES: dict[str, tuple[tuple[str, str, str], ...]] = {
     "dependency": (("Dependency", "depId", "depId"),),
     "configEntry": (("ConfigEntry", "entryId", "id"), ("ConfigEntry", "path", "path")),
     "launchFact": (("ConfigEntry", "entryId", "id"), ("ConfigEntry", "path", "path")),
+    "schemaEntry": (("SchemaEntry", "entryId", "id"),),
 }
 #: header fields outside ``BUNDLE_SOURCES``' flat shape: ``unit.repoId`` (-> ``Repo.repoId``, ``SkippedFile.repoId``) and ``skippedFiles[].path``.
 HEADER_REPO = ("Repo", "repoId")

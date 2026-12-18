@@ -51,7 +51,7 @@ def test_the_sequence_is_indexes_nodes_edges_constraints_polled_then_snapshot_la
     assert last["index"] < first["node"] <= last["node"] < first["edge"] <= last["edge"] < first["constraint"]
     assert last["constraint"] < first["poll"] <= last["poll"] < first["snapshot"]
     assert kinds[-1] == "snapshot" and kinds.count("snapshot") == 1          # :Snapshot last, once
-    assert kinds.count("index") == 20 and kinds.count("constraint") == 12   # p1-graph §4: 20 indexes, 12 constraints
+    assert kinds.count("index") == 21 and kinds.count("constraint") == 13   # p1-graph §4 and P3's SchemaEntry
     assert report.build_key == _build_key(rows) and report.snapshot_id == rows.snapshot["snapshotId"]
 
 
@@ -66,8 +66,8 @@ def test_every_store_key_is_the_systems_build_key_and_nothing_else_is_ever_touch
 def test_the_ddl_order_inside_the_load_indexes_before_the_matching_constraint():
     store, _, _ = _load()
     idx = [re.fullmatch(r"CREATE INDEX FOR \(n:(\w+)\) ON \(n\.(\w+)\)", c[2]).groups() for c in store.queries() if c[2].startswith("CREATE INDEX")]
-    assert ("ConfigEntry", "entryId") in idx and ("ConfigEntry", "path") in idx and len(set(idx)) == 20
-    assert set(store.constraints_made) <= set(idx) and len(store.constraints_made) == 12
+    assert ("ConfigEntry", "entryId") in idx and ("ConfigEntry", "path") in idx and len(set(idx)) == 21
+    assert set(store.constraints_made) <= set(idx) and len(store.constraints_made) == 13
     assert ("ConfigEntry", "entryId") in store.constraints_made
 
 
@@ -101,7 +101,7 @@ def test_a_mixed_props_batch_gets_an_empty_map_for_the_row_without_props():
 
 def test_the_loader_tables_equal_the_assemblers_so_no_group_or_label_can_drift():
     assert L.ID_PROP == AR.ID_PROP and L.NODE_ORDER == AR.NODE_ORDER and L.EDGE_ORDER == AR.EDGE_GROUPS
-    assert len(L.EDGE_ORDER) == 36 and ("Symbol", "MOUNTED_BY", "CallSite") in L.EDGE_ORDER
+    assert len(L.EDGE_ORDER) == 38 and ("Symbol", "MOUNTED_BY", "CallSite") in L.EDGE_ORDER
 
 
 # ------------------------------------------------------------------------------------- batching
@@ -170,7 +170,7 @@ def test_a_missing_created_count_fails_closed():
 
 def test_constraints_are_polled_until_operational():
     store, _, report = _load(FakeStore(pending_polls=3), poll_interval=0, sleep=lambda s: None)
-    assert len(store.ops("constraints")) == 4 and len(report.constraints) == 12
+    assert len(store.ops("constraints")) == 4 and len(report.constraints) == 13
     assert all(c["status"] == "OPERATIONAL" for c in report.constraints)
 
 
@@ -199,7 +199,7 @@ def _refused(rows, match, system=SYSTEM):
 
 
 @pytest.mark.parametrize("group", [("CallSite", "PROVIDES", "ContractPoint"), ("ConfigEntry", "PROVIDES", "ContractPoint"),
-                                   ("ConfigEntry", "CONSUMES", "ContractPoint"), ("ConfigEntry", "WRITES", "ContractPoint"),
+                                   ("ConfigEntry", "CONSUMES", "ContractPoint"), ("ConfigEntry", "READS", "ContractPoint"),
                                    ("Symbol", "READS", "ContractPoint"), ("Symbol", "WRITES", "Param"), ("Unit", "NEW_EDGE", "Repo"),
                                    ("Link", "LAUNCHES", "ConfigEntry")])
 def test_a_row_in_an_edge_group_outside_the_closed_list_fails_before_any_call(group):
@@ -211,8 +211,8 @@ def test_a_row_in_an_edge_group_outside_the_closed_list_fails_before_any_call(gr
 def test_an_unknown_node_label_fails_before_any_call():
     rows = tiny_rows(SYSTEM)
     # a row that HAS unitId and path: only the unknown-label check can refuse it (the id-property check would not), else it is dropped silently
-    rows.nodes["SchemaEntry"] = [{"unitId": "u", "path": "p"}]
-    _refused(rows, r"node labels with no load statement.*SchemaEntry")
+    rows.nodes["CoverageRun"] = [{"unitId": "u", "path": "p"}]
+    _refused(rows, r"node labels with no load statement.*CoverageRun")
 
 
 def test_a_label_injection_in_an_edge_group_is_a_closed_list_failure_not_cypher():
@@ -446,7 +446,7 @@ def test_a_lone_surrogate_in_an_indexed_value_is_a_load_error_not_a_unicode_erro
 
 def test_the_bounded_properties_are_exactly_the_ddl_indexes():
     from ccg.store import parse_ddl
-    assert L.INDEXED_PROPS == {(s[1], s[2]) for s in parse_ddl() if s[0] == "index"} and len(L.INDEXED_PROPS) == 20
+    assert L.INDEXED_PROPS == {(s[1], s[2]) for s in parse_ddl() if s[0] == "index"} and len(L.INDEXED_PROPS) == 21
 
 
 @pytest.mark.parametrize("ws", [" ", "\t", "\n", "\v", "\f", "\r"])

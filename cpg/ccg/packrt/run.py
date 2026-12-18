@@ -25,8 +25,7 @@ _EDGES = {"provides": "PROVIDES", "consumes": "CONSUMES", "reads": "READS", "wri
 _ACCESS = ("READS", "WRITES", "DEFINES")       # the data edges: an unreadable argument of one is a keyless fact, never a drop
 _ENV = "env-name"                              # the `embedded` language whose text is an environment variable's name, not a query
 _ENV_KIND, _ENV_UNRESOLVED = "env_var", "env:unresolved"
-_ENV_NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
-_LOST_KEYS = (embedded.UNRESOLVED_KEY, _ENV_UNRESOLVED)
+ENV_NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _STRENGTH = {"confirmed": 0, "possible": 1}
 
 
@@ -46,7 +45,7 @@ class PackFacts(NamedTuple):
 
 def _parse_env_name(text: str):
     """What an argument's text names when it is an environment variable's name; unreadable when it is not one whole name."""
-    return ((_ENV_KIND, f"env:{text}", embedded.READS),) if _ENV_NAME.fullmatch(text) else embedded.UNPARSED
+    return ((_ENV_KIND, f"env:{text}", embedded.READS),) if ENV_NAME.fullmatch(text) else embedded.UNPARSED
 
 
 def _canon(x) -> str:
@@ -167,7 +166,7 @@ class _Run:
             anchor = self.corpus.symbols[site["symbolId"]]
             base = self._item(pack, {"id": f"embedded-{language}"}, site, anchor)
             for kind, key, access in found:
-                if key in _LOST_KEYS:
+                if key in (embedded.UNRESOLVED_KEY, _ENV_UNRESOLVED):        # read at run time: `ccg.embedded` imports this package
                     if read_only and access == embedded.WRITES:
                         continue
                     key, status, reason = None, "possible", "runtime-built"

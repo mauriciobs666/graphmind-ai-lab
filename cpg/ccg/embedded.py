@@ -19,6 +19,7 @@ clause that names no entity at all (``MATCH (n)``) is on :data:`UNRESOLVED_KEY`.
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from typing import NamedTuple
 
 from ccg.packrt.httpkey import UNKNOWN, UNKNOWN_VALUE
@@ -402,6 +403,8 @@ class _Sql:
         self.out = out
         self.used: set[int] = set()  # unreadable pieces already accounted for as table names
         self.ctes: set[str] = set()
+        self.op: str | None = None  # set while the names of a schema statement are read
+        self.objects: list[tuple[str | None, str, int]] = []  # (key or None when unreadable, op, offset)
         self.closing: dict[int, int] = {}
         opened = []
         for i, t in enumerate(toks):
@@ -442,6 +445,8 @@ class _Sql:
             unreadable = unreadable or UNKNOWN in name or UNKNOWN_VALUE in name
         else:
             name = t.text.lower()
+        if self.op:
+            self.objects.append((None if unreadable else f"table:{name}", self.op, t.start))
         if unreadable:
             self.out.add((KIND, UNRESOLVED_KEY, WRITES if access == DEFINES else access))
         elif not (access == READS and (name in self.ctes or _at(self.toks, i + 1).text == "(")):
@@ -512,10 +517,20 @@ class _Sql:
                     j += 2
                 self.table(self.skip(j, "ONLY"), WRITES)
             elif word == "CREATE":
+                self.op = "create"
                 self.create(i + 1)
+                self.op = None
             elif word in ("ALTER", "DROP") and self.word(self.skip(i + 1, "MATERIALIZED")) in ("TABLE", "VIEW"):
                 j = self.skip(i + 1, "MATERIALIZED") + 1
+                self.op = word.lower()
+                if word == "ALTER" and any(self.word(k) == "RENAME" and self.word(k + 1) == "TO" for k in range(j, len(self.toks))):
+                    self.op = "rename"
                 self.tables(self.skip(j, "IF", "EXISTS"), WRITES)
+                if self.op == "rename":
+                    for k in range(j, len(self.toks)):
+                        if self.word(k) == "RENAME" and self.word(k + 1) == "TO":
+                            self.table(k + 2, WRITES)
+                self.op = None
             elif word == "TRUNCATE":
                 self.tables(self.skip(i + 1, "TABLE"), WRITES)
 
@@ -539,6 +554,22 @@ _LANGUAGES = {  # language: (opens like a query, clause words that make a text w
     "cypher": (_is_query_cypher, _PATTERN | _ITEMS | {"RETURN", "UNWIND", "CALL", "DROP"}, _Cypher),
     "sql": (_is_query_sql, frozenset({"SELECT", "INSERT", "UPDATE", "DELETE", "FROM", "JOIN"}), _Sql),
 }
+
+
+def schema_objects(text: str) -> list[tuple[str | None, str, int]]:
+    """``(key, op, line)`` for every table, view or indexed table an SQL script creates, alters, drops or renames, in order.
+
+    ``op`` is ``create``, ``alter``, ``drop`` or ``rename``; ``key`` is ``table:<name>``, or ``None`` when the name (or, after an
+    unterminated quote, the rest of the script) cannot be read."""
+    toks = _tokenize(text, "sql")
+    newlines = [m.start() for m in re.finditer("\n", text)]
+    found: list[tuple[str | None, str, int]] = []
+    for statement in _statements(toks):
+        reader = _Sql(statement, set())
+        reader.run()
+        found += reader.objects
+    found += [(None, "create", t.start) for t in toks if t.kind == "open"]
+    return [(key, op, bisect_right(newlines, at) + 1) for key, op, at in sorted(found, key=lambda o: o[2])]
 
 
 def parse(text: str, language: str):

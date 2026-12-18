@@ -1026,7 +1026,7 @@ def test_built_tree_is_the_git_tree_id_of_the_unit_root(tmp_path, ctx_for, lang,
 
 
 MODULES = {"shell": ["extractors/common/errors.py", "extractors/common/writer_rules.py", "extractors/shell/extract.py"],
-           "config": ["extractors/common/errors.py", "extractors/common/writer_rules.py", "extractors/config/extract.py",
+           "config": ["ccg/embedded.py", "ccg/keynorm.py", "ccg/packrt/httpkey.py", "extractors/common/errors.py", "extractors/common/writer_rules.py", "extractors/config/extract.py",
                       "extractors/config/formats.py", "extractors/config/launch.py"],
            "markdown": ["ccg/globs.py", "extractors/common/writer_rules.py", "extractors/markdown/extract.py", "extractors/markdown/globs.py"]}
 

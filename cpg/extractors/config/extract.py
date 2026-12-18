@@ -1,4 +1,6 @@
-"""Config extractor entry point (C-1001 P1-11, F-6): files in, ``configEntry`` and ``launchFact`` records out.
+"""Config extractor entry point (C-1001 P1-11, F-6): files in, ``configEntry``, ``launchFact`` and ``schemaEntry`` records out.
+
+A ``.sql`` file gives one ``schemaEntry`` per table it creates, alters, drops or renames (P3 §3.1), the first statement winning.
 
 Plan: `docs/plans/connected-code-graph-p1-extraction.md` § P1-11; spec: `-bundle-spec3.md` §1.6, §1.7, §5.17.
 
@@ -24,6 +26,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from ccg import ids
+from ccg.embedded import schema_objects
 from extractors.common import writer_rules as wr
 from extractors.common.errors import SourceRefused
 
@@ -77,18 +80,21 @@ def extract_config(repo_id: str, files: Mapping[str, bytes] | Iterable[tuple[str
     report: Counter = Counter()
     skipped: list[dict] = []
     texts: dict[str, str] = {}
-    rows: dict[str, F.FormatRow] = {}
+    rows: dict[str, F.FormatRow | None] = {}      # None: an SQL script
     sizes: dict[str, int] = {}
     for path, raw in items:
         _clean_path(path)
         row = F.classify(path)
-        if row is None:
+        if row is None and not F.is_sql(path):
             report["ignoredFiles"] += 1
             continue
         texts[path] = _decode(path, raw)                          # D12: a non-UTF-8 file refuses the unit, before any output
         rows[path], sizes[path] = row, len(raw)
+    scripts = [p for p, row in rows.items() if row is None]
     trees: dict[str, F.Node] = {}
     for path, row in rows.items():
+        if row is None:
+            continue
         if sizes[path] > F.MAX_BYTES:
             skipped.append({"path": path, "reason": "oversize"})
             continue
@@ -115,11 +121,17 @@ def extract_config(repo_id: str, files: Mapping[str, bytes] | Iterable[tuple[str
             del result.roles[path]
             skipped.append({"path": path, "reason": "memory"})
             report["memoryErrors"] += 1
+    for path in scripts:
+        if sizes[path] > F.MAX_BYTES:
+            skipped.append({"path": path, "reason": "oversize"})
+            continue
+        result.roles[path] = file_role(path)
+        result.records += _schema_entries(repo_id, path, texts[path], report)
     result.header_fields = wr.bind_header_fields(key, result.records)
-    report["files"] = len(trees)
+    report["files"] = len(trees) + sum(p in result.roles for p in scripts)
     report["skippedFiles"] = len(skipped)
     result.report = {**{k: report[k] for k in ("files", "ignoredFiles", "skippedFiles", "configEntries", "launchFacts",
-                                                "unencodableEntries", "droppedEntries", "truncatedFiles", "memoryErrors")},
+                                                "schemaEntries", "unnamedSchemaObjects", "unencodableEntries", "droppedEntries", "truncatedFiles", "memoryErrors")},
                      "skipped": skipped}
     return result
 
@@ -160,6 +172,23 @@ def _file_records(repo_id, path, fmt, tree, text, key, declared, result, report)
     result.records += entries.values()
     report["configEntries"] += len(entries)
     result.records += _launch_facts(repo_id, path, drafts, key, declared, report)
+
+
+def _schema_entries(repo_id: str, path: str, text: str, report: Counter) -> list[dict]:
+    out: dict[str, dict] = {}
+    for key, op, line in schema_objects(text):
+        if key is None:
+            report["unnamedSchemaObjects"] += 1
+        elif not wr.encodable(key):
+            report["unencodableEntries"] += 1
+        elif key not in out:                                      # one id per (path, object)
+            if len(out) == F.MAX_ENTRIES:
+                report["truncatedFiles"] += 1
+                break
+            out[key] = {"type": "schemaEntry", "id": ids.schema_entry_id(repo_id, path, key), "path": path, "line": line,
+                        "objectKey": key, "op": op}
+    report["schemaEntries"] += len(out)
+    return list(out.values())
 
 
 def _format_drafts(fmt: str, tree: F.Node, text: str) -> list[L.Draft]:

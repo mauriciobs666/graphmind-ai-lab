@@ -29,6 +29,10 @@ Documentation-impact scan: `docs/BACKLOG.md` (C-1001), `docs/HISTORY.md` (entry 
 | A3 | `tdd-engineer` | `ade0599b5faf0a0b8` | delivered | `cpg/packs/graph-clients/`, `cpg/ccg/packrt/`, `assemble/`, loader, registry, schema, tests; known reds: 3 `test_no_network.py`, `test_self_audit_draw`, `test_superset_dev_tool` (`embedded.py` unpinned) | `analyst` at A7 → — | 298k / 24 |
 | A4a-1 | `tdd-engineer` | `a26a6115f051a26b2` | delivered | `cpg/packs/graph-clients-shell/`, heredoc sites, `execute_command` facts, `embedded.py` pin; expected scripts 27: 26 with a fact, 1 excepted; known reds: 3 `test_no_network.py`, `test_self_audit_draw` | `analyst` at A7 → — (incl. the exception list; `execute_command` with unreadable verb, `python -c` and piped `redis-cli` not read) | — |
 | A4a-2 | `tdd-engineer` | `acf1aa36c1dc3ea82` | delivered | `cpg/packs/python-env/`, subscript reads in `extract.sc`, draw-record restamp (379 ids, per the delegate); `test_self_audit_draw` green again; known reds: 3 `test_no_network.py`; full suite not rerun after its last test fix | `analyst` at A7 → — (incl. `language: env-name` deviation; same literal-from-built-name check for A3 query text; `"X" in os.environ` and a passed mapping not read; Docker tier and JS live comparison not run) | 290k / 52 |
+| A4b | `coder` | `a9613a46f04be4657` | delivered | `SchemaEntry` and `DEFINED_BY`, env `WRITES` (`rows.py`, `embedded.py`, `extractors/config/`, DDL, loader); `ccg/units.py` hunk (`.sql`, `.env`, `.Dockerfile`) commits with C2a (mixed file); its own suite shows 125 red, none its diff: 53 `test_gitscratch` (B3a unfinished), 69 `test_superset_dev_tool` (B2/C2a pins unfinished), 3 known | `analyst` at A7 → — (incl. bare compose `- NAME` now a write, changing a pinned P1 test expectation; lazy import in `packrt/run.py`) | 303k / 73 |
+| B3a | `tdd-engineer` | `a311a50e6bc9cc5ff` | in-flight | `cpg/ccg/gitscratch.py`, hostile-repository tests | `security-expert` → — | — |
+| B2 | `coder` | `ab18d6b69ad49d7c7` | in-flight | `cpg/ccg/pipeline.py`, `refresh.py` (no behaviour change) | `analyst` at B6 → — | — |
+| C2a | `coder` | `a508d85d04cf20342` | in-flight | TypeScript tests staged under real paths | `analyst` at C6 → — | — |
 
 Stakeholder, 2026-12-17: all ten recommendations of plan §6.2 accepted (Q1–Q10; Q7 = data links first), and
 part A approved to start. A1 waits for E2; E2 waits for E1's review.
@@ -51,3 +55,7 @@ latest restamp. A7 reviews it. A1 limits for A7: base-class constants, locals an
 
 A3 for A7: no import gate on `.query(x)` (may cost precision at A8); a helper given the query by keyword or appending
 to it is left unresolved; a local set then replaced by a parameter loses the literal. A4a is split in two for size.
+Stakeholder, 2026-12-17 (later): "no need to pause anymore, we already passed the limit and reset" — the pause after
+part A is lifted; B, C and D proceed in the plan's order.
+Stakeholder, 2026-12-17 (later): "do the entire phase if possible" — run A to D without stopping at increment ends;
+stop only for a decision that is theirs or a blocker.

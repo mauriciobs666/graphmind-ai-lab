@@ -713,7 +713,7 @@ def parse_dockerfile(text: str) -> Node:
 
 def parse_compose(text: str) -> Node:
     """YAML, then list-form ``environment`` (``- K=V``) becomes a map keyed by ``K`` (the name is read from inside the value; the
-    value is what follows the first ``=``). An entry with no ``=`` names a host variable and carries no value: dropped."""
+    value is what follows the first ``=``). An entry with no ``=`` passes the host variable through: keyed by it, the value empty."""
     root = parse_yaml(text)
     services = child_node(root, "services")
     if services is None or services.kind != "m" or services.alias_of is not None:
@@ -725,7 +725,7 @@ def parse_compose(text: str) -> Node:
             if k == "environment" and env.kind == "l" and env.alias_of is None and merged is None:
                 items = []
                 for el in env.items:
-                    if el.kind == "s" and el.alias_of is None and "=" in el.text:
+                    if el.kind == "s" and el.alias_of is None and el.text:
                         name, _, value = el.text.partition("=")
                         items.append((name, scalar(value, el.line), None))
                 svc.items[i] = (k, mapping(env.line, items), None)
@@ -774,6 +774,11 @@ def is_compose(path: str) -> bool:
 def is_dockerfile(path: str) -> bool:
     b = _base(path)
     return b == "Dockerfile" or b.startswith("Dockerfile.") or b.endswith(".Dockerfile")
+
+
+def is_sql(path: str) -> bool:
+    """A schema script: not a ``FORMATS`` row, since it yields ``schemaEntry`` records and no ``configEntry``."""
+    return path.lower().endswith(".sql")
 
 
 def is_env(path: str) -> bool:

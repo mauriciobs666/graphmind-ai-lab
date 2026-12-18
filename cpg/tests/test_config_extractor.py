@@ -329,10 +329,11 @@ def test_a_secret_flag_value_in_an_argv_is_redacted_by_the_gate():
 
 # --- compose ---------------------------------------------------------------------------------------------------
 
-def test_compose_list_environment_splits_on_the_first_equals_and_drops_bare_names():
+def test_compose_list_environment_splits_on_the_first_equals_and_keeps_bare_names_valueless():
     r = run({"compose.yaml": "services:\n  a:\n    environment:\n      - X_URL=http://localhost:1/\n      - Y=a=b\n      - BARE\n"})
     e = entries(r, "compose.yaml")
-    assert set(e) == {"services.a.environment.X_URL", "services.a.environment.Y"}
+    assert set(e) == {"services.a.environment.X_URL", "services.a.environment.Y", "services.a.environment.BARE"}
+    assert e["services.a.environment.BARE"]["valueHash"] == _independent_hash(e["services.a.environment.BARE"]["id"], "")
     assert binds(r, "compose.yaml") == {"services.a.environment.X_URL": "http://localhost:1/"}
     assert e["services.a.environment.Y"]["valueHash"] == _independent_hash(e["services.a.environment.Y"]["id"], "a=b")
 
@@ -704,6 +705,7 @@ def test_render_key_path_forms():
 
 def test_report_holds_counts_and_paths_never_values(repo1):
     assert set(repo1.report) == {"files", "ignoredFiles", "skippedFiles", "configEntries", "launchFacts", "unencodableEntries",
+                                 "schemaEntries", "unnamedSchemaObjects",
                                  "droppedEntries", "truncatedFiles", "memoryErrors", "skipped"}
     assert repo1.report["configEntries"] == sum(r["type"] == "configEntry" for r in repo1.records)
     assert repo1.report["launchFacts"] == sum(r["type"] == "launchFact" for r in repo1.records)

@@ -34,6 +34,7 @@ from ccg import bundle, ids, indexed
 from ccg.assemble import snapshot as SN
 from ccg.assemble.snapshot import AssembleError
 from ccg.keynorm import PROVIDER, mask_http_segments
+from ccg.packrt.run import ENV_NAME
 from ccg.rulepack import load_yaml
 from ccg.sandbox_audit import attestation, check_sandbox_ids, default_audit_dir
 from ccg.staleness import FAIL_REASONS
@@ -53,10 +54,10 @@ SUPPORTED_MAJOR, SUPPORTED_MINOR = 1, 1
 ID_PROP = {
     "Repo": "repoId", "Unit": "unitId", "File": "fileId", "Symbol": "symbolId", "CallSite": "callSiteId",
     "Param": "pointId", "Ret": "pointId", "Cond": "pointId", "Name": "nameKey", "ContractPoint": "cpId", "ConfigEntry": "entryId",
-    "Link": "linkId", "Dependency": "depId", "Pack": "packId",
+    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId",
 }
 #: ``SkippedFile`` has no id property (p0-graph §1.3): matched by ``(unitId, path)``.
-NODE_ORDER = ("Repo", "Unit", "File", "Symbol", "Param", "Ret", "Cond", "CallSite", "Name", "ContractPoint", "ConfigEntry", "Link",
+NODE_ORDER = ("Repo", "Unit", "File", "Symbol", "Param", "Ret", "Cond", "CallSite", "Name", "ContractPoint", "ConfigEntry", "SchemaEntry", "Link",
               "Dependency", "SkippedFile", "Pack")
 
 #: D8: a reader coalesces an absent ``status`` / ``reason`` to these, so only a non-default is stored.
@@ -80,6 +81,7 @@ EDGE_GROUPS = (
     ("Link", "BOUND_BY", "ConfigEntry"), ("ConfigEntry", "LAUNCHES", "File"), ("ConfigEntry", "LAUNCHES", "Unit"),
     ("Symbol", "MOUNTED_BY", "CallSite"), ("Link", "TO_UNIT", "Unit"),
     ("CallSite", "READS", "ContractPoint"), ("CallSite", "WRITES", "ContractPoint"),
+    ("ConfigEntry", "WRITES", "ContractPoint"), ("ContractPoint", "DEFINED_BY", "SchemaEntry"),
 )
 
 #: ``parentId`` is deliberately absent (D7): it becomes ``depth``.
@@ -103,6 +105,10 @@ _VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 MASK = "[#…]"                      # a screen-failing keyPath segment, as stored (p0-graph §1.5 P2-8)
 #: contract kind -> the one point a keyless data access is attached to (P3 §3.1: no query site disappears)
 _UNRESOLVED_POINT = {"data_entity": "data:unresolved", "env_var": "env:unresolved"}
+#: ``configEntry.format`` -> the keyPath shape of an entry that sets an environment variable; ``None`` is any segment, the last one
+#: the variable's name (P3 §3.1; the shapes are ``extractors.config.formats``' derivations)
+_ENV_SETTERS = {"compose": ("services", None, "environment", None), "dockerfile": ("ENV", None), "env": (None,),
+                "mcp-json": ("mcpServers", None, "env", None)}
 
 
 class BundleRefused(AssembleError):
@@ -328,9 +334,20 @@ class _Builder:
         self.rows = GraphRows()
         self.seen_nodes: dict[str, set] = {}
         self.seen_edges: set = set()
+        #: (contract kind, key) -> entry id -> the ``SchemaEntry`` props and the edge's status and reason
+        self.schema: dict[tuple[str, str], dict[str, tuple[dict, str, str]]] = {}
+        self.example_files: set[tuple[str, str]] = set()           # (unitId, path) of the files whose role is ``example``
 
     def drop(self, reason: str, n: int = 1) -> None:
         self.rows.dropped[reason] = self.rows.dropped.get(reason, 0) + n
+
+    def define(self, kind: str, key: str, props: dict, status: str, reason: str) -> None:
+        """One definition of ``key``; of several in one file (one entry id), the first line, then the stronger status, stands."""
+        entries = self.schema.setdefault((kind, key), {})
+        new = (props, status, reason)
+        old = entries.get(props["entryId"])
+        if old is None or (props["line"], _STRENGTH[status]) < (old[0]["line"], _STRENGTH[old[1]]):
+            entries[props["entryId"]] = new
 
     def node(self, label: str, props: dict) -> bool:
         ident = props[ID_PROP[label]]
@@ -428,6 +445,7 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
     sym_unit: dict[str, str] = {}
     by_name: dict[tuple[str, str], list[str]] = {}
     parents: dict[str, str | None] = {}
+    sites: dict[str, tuple[str, str, str, int]] = {}               # callSiteId -> (repoId, unitId, symbolId, line)
     entry_ids: set[str] = set()
     scripts: dict[str, dict[str, str]] = {}                       # repoId -> path -> symbolId of the shell ``<script>`` symbol
     script_sites: list[tuple[str, str, dict]] = []                # (repoId, unit language, callsite) of the sites with no resolved target
@@ -454,6 +472,8 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
                 point_label[r["id"]] = {"param": "Param", "ret": "Ret", "cond": "Cond", "callsite": "CallSite"}[t]
             elif t in ("configEntry", "launchFact"):
                 entry_ids.add(r["id"])
+            if t == "callsite":
+                sites[r["id"]] = (header["unit"]["repoId"], header["unitId"], r["symbolId"], r["line"])
     depths = _symbol_depths(parents)
 
     # pass 2: nodes and the edges that follow from one record
@@ -507,7 +527,8 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
             b.edge(("Name", n["nameKey"]), "RESOLVES_TO", ("Symbol", sym))
 
     _contracts(b, facts, links, point_label, symbol_ids, entry_ids, unit_index, {p["id"] for p in packs})
-    _accesses(b, facts, point_label)
+    _accesses(b, facts, point_label, sites, sym_path)
+    _schema(b)
     _mounts(b, facts, packs, point_label, symbol_ids, sym_unit)
     _launches(b, facts, entry_ids, unit_index)
     _script_calls(b, scripts, script_sites, arg_values, sym_path)
@@ -679,6 +700,8 @@ def _record(b: _Builder, r: dict, unit_id: str, repo_id: str, point_label: dict,
     t = r["type"]
     if t == "file":
         b.rows.files[unit_id] += 1
+        if r["role"] == "example":
+            b.example_files.add((unit_id, r["path"]))
         b.node("File", {"fileId": r["id"], "repoId": r["repoId"], "unitId": unit_id, "path": r["path"], "kind": r["kind"],
                         "role": r["role"], "lang": r["lang"], "contentHash": r["contentHash"]})
         b.edge(("Unit", unit_id), "HAS_FILE", ("File", r["id"]))
@@ -740,6 +763,11 @@ def _record(b: _Builder, r: dict, unit_id: str, repo_id: str, point_label: dict,
     elif t == "configEntry":                                        # G1: no format, bindValue, example, bindParts
         b.node("ConfigEntry", {"entryId": r["id"], "repoId": r["repoId"], "unitId": unit_id, "path": r["path"], "line": r["line"],
                                "keyPath": _mask_key_path(r["keyPath"]), "valueHash": r["valueHash"]})
+        _env_write(b, r)
+    elif t == "schemaEntry":
+        status, reason = ("possible", "example-config") if (unit_id, r["path"]) in b.example_files else ("confirmed", "key-match")
+        b.define("data_entity", r["objectKey"], {"entryId": r["id"], "repoId": repo_id, "unitId": unit_id, "path": r["path"],
+                                                  "line": r["line"]}, status, reason)
     elif t == "launchFact":                                         # G2: exactly one of keyPath and launchKind; no args/default/origin
         props = {"entryId": r["id"], "repoId": repo_id, "unitId": unit_id, "path": r["path"], "line": r["line"], "launchKind": r["kind"]}
         props.update({dst: r[src] for src, dst in _LAUNCH_PROPS if r.get(src) is not None})
@@ -889,20 +917,58 @@ def _check_link(lk: Any, pack_ids: set) -> None:
             raise AssembleError(f"link {lid}: Link.reason is not the reason of the site that sets the best status")
 
 
-def _accesses(b: _Builder, facts: Any, point_label: dict) -> None:
+def _env_write(b: _Builder, r: dict) -> None:
+    """``(ConfigEntry)-[:WRITES]->(env:<NAME>)`` for an entry that sets an environment variable. Only the name is used, read from the
+    ``keyPath``; a name that is not one (a list left unkeyed, an odd key) or that fails the token screen is counted, never stored."""
+    shape = _ENV_SETTERS.get(r["format"])
+    if shape is None:
+        return
+    segs = bundle._keypath_segments(r["keyPath"])                   # noqa: SLF001 - the one keyPath grammar (§5.17)
+    if len(segs) != len(shape) or any(want is not None and want != text for want, (_, text) in zip(shape, segs)):
+        return
+    kind, name = segs[-1]
+    if kind != "name" or not ENV_NAME.fullmatch(name):
+        b.drop("env-name-unreadable")
+    elif bundle.screen_fails(name):
+        b.drop("env-name-screened")
+    elif indexed.check(f"env:{name}") is not None:
+        b.drop("cp-unindexable")
+    else:
+        status, reason = ("possible", "example-config") if r["example"] else ("confirmed", "key-match")
+        b.edge(("ConfigEntry", r["id"]), "WRITES", ("ContractPoint", _cp(b, "env_var", f"env:{name}")),
+               {"status": status, "reason": reason})
+
+
+def _schema(b: _Builder) -> None:
+    """``(ContractPoint)-[:DEFINED_BY {ord, status, reason}]->(SchemaEntry)``; ``ord`` by (path, line)."""
+    for (kind, key), entries in sorted(b.schema.items()):
+        if indexed.check(key) is not None:
+            b.drop("cp-unindexable")
+            continue
+        cid = _cp(b, kind, key)
+        for ordinal, (props, status, reason) in enumerate(sorted(entries.values(), key=lambda e: (e[0]["path"], e[0]["line"], e[0]["entryId"]))):
+            b.node("SchemaEntry", props)
+            b.edge(("ContractPoint", cid), "DEFINED_BY", ("SchemaEntry", props["entryId"]),
+                   {"ord": ordinal, "status": status, "reason": reason})
+
+
+def _accesses(b: _Builder, facts: Any, point_label: dict, sites: Mapping, sym_path: Mapping) -> None:
     """``(CallSite)-[:READS|WRITES {status, reason}]->(ContractPoint)``, one per (site, edge, key); a keyless access goes to its kind's
-    unresolved point. A ``DEFINES`` fact has no row yet (P3 A4b)."""
+    unresolved point. A ``DEFINES`` fact is a schema entry of its site's file (:func:`_schema`), not an edge from the site."""
     groups: dict[tuple, list[dict]] = {}
     for a in facts.accesses:
         key = a["key"] if a["key"] is not None else _UNRESOLVED_POINT.get(a["kind"])
-        if a["edge"] == "DEFINES":
-            b.drop("defines-not-loaded")
-        elif point_label.get(a["siteId"]) != "CallSite":
+        if point_label.get(a["siteId"]) != "CallSite":
             b.drop("access-site-missing")
         elif key is None:
             b.drop("access-key-none")
         elif indexed.check(key) is not None:
             b.drop("cp-unindexable")
+        elif a["edge"] == "DEFINES":
+            repo_id, unit_id, symbol, line = sites[a["siteId"]]
+            path = sym_path[symbol]
+            b.define(a["kind"], key, {"entryId": ids.schema_entry_id(repo_id, path, key), "repoId": repo_id, "unitId": unit_id,
+                                      "path": path, "line": line}, a["status"], a["reason"])
         else:
             groups.setdefault((a["siteId"], a["edge"], a["kind"], key), []).append(a)
     for (site, edge, kind, key), group in sorted(groups.items()):

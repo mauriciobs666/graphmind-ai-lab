@@ -84,7 +84,7 @@ def test_the_verdict_never_carries_the_value():
 
 def test_the_property_list_is_read_from_the_ddl_and_the_loader_uses_that_object():
     ddl = {(s[1], s[2]) for s in parse_ddl() if s[0] == "index"}
-    assert indexed.INDEXED_PROPS == ddl and len(ddl) == 20
+    assert indexed.INDEXED_PROPS == ddl and len(ddl) == 21
     assert L.INDEXED_PROPS is indexed.INDEXED_PROPS and L.INDEXED_VALUE_MAX_BYTES is indexed.INDEXED_VALUE_MAX_BYTES
     assert L.INDEX_TRIMMED_CHARS is indexed.INDEX_TRIMMED_CHARS and indexed.INDEX_TRIMMED_CHARS == frozenset(WS)
     for label, prop in ddl:
@@ -110,7 +110,10 @@ def test_a_new_ddl_index_nobody_mapped_fails_the_import_instead_of_going_uncheck
 # ------------------------------------------------------------------------------------------------------------------ the assembler, per bundle
 
 def _bundles():
-    return copy.deepcopy(world())
+    """``world()`` plus a ``schemaEntry`` record in its first unit, which the shared world does not hold."""
+    b = copy.deepcopy(world())
+    b[0].append({"type": "schemaEntry", "id": H("se", 1), "path": "db/s.sql", "line": 1, "objectKey": "table:widgets", "op": "create"})
+    return b
 
 
 def _plant(records, rtype, field, value, nth=0):
@@ -133,12 +136,13 @@ EXPECTED_SOURCES = [
     ("callsite", "id", "CallSite", "callSiteId"), ("dependency", "depId", "Dependency", "depId"),
     ("configEntry", "id", "ConfigEntry", "entryId"), ("configEntry", "path", "ConfigEntry", "path"),
     ("launchFact", "id", "ConfigEntry", "entryId"), ("launchFact", "path", "ConfigEntry", "path"),
+    ("schemaEntry", "id", "SchemaEntry", "entryId"),
 ]
 
 
 def test_the_bundle_source_table_is_exactly_the_literal_table():
     got = sorted((t, f, lbl, p) for t, rows in indexed.BUNDLE_SOURCES.items() for lbl, p, f in rows)
-    assert got == sorted(EXPECTED_SOURCES) and len(EXPECTED_SOURCES) == 15
+    assert got == sorted(EXPECTED_SOURCES) and len(EXPECTED_SOURCES) == 16
     assert (indexed.HEADER_REPO, indexed.HEADER_SKIPPED, indexed.HEADER_SKIPPED_REPO) == (("Repo", "repoId"), ("SkippedFile", "path"), ("SkippedFile", "repoId"))
 
 
@@ -166,6 +170,8 @@ def _record_branches():
         for n in (x for st in node.body for x in ast.walk(st)):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "node" and isinstance(n.args[0], ast.Constant):
                 labels.add(n.args[0].value)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "define":    # written by ``_schema``
+                labels.add("SchemaEntry")
             if isinstance(n, ast.Dict):
                 for k, v in zip(n.keys, n.values):
                     if isinstance(k, ast.Constant) and field_of(v) is not None:

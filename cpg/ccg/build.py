@@ -308,7 +308,8 @@ def _config_records(ctx: BuildContext, repo: Path, sha: str, tree, unit: Unit, f
     records = list(result.records)
     for path in files:                                                   # a file with no records still gets its File
         role = result.roles.get(path) or config_file_role(path)
-        records.append(_file_record(unit, path, data[path], "config", role, "config"))
+        kind = "schema" if config_formats.is_sql(path) else "config"
+        records.append(_file_record(unit, path, data[path], kind, role, "config"))
     report["skippedFiles"] += result.report.get("skippedFiles", 0)
     return records
 
@@ -335,7 +336,8 @@ def _markdown_records(ctx: BuildContext, repo: Path, tree, unit: Unit, files: li
 _EXTRACTOR_MODULES = {                       # every module whose logic a host bundle's records depend on (cpg-relative paths)
     "shell": ("extractors/shell/extract.py", "extractors/common/writer_rules.py", "extractors/common/errors.py"),
     "config": ("extractors/config/extract.py", "extractors/config/formats.py", "extractors/config/launch.py",
-               "extractors/common/writer_rules.py", "extractors/common/errors.py"),
+               "extractors/common/writer_rules.py", "extractors/common/errors.py",
+               "ccg/embedded.py", "ccg/packrt/httpkey.py", "ccg/keynorm.py"),     # the SQL reader and what it imports
     "markdown": ("extractors/markdown/extract.py", "extractors/markdown/globs.py", "ccg/globs.py",      # the matcher and classify live in ccg
                  "extractors/common/writer_rules.py"),
 }

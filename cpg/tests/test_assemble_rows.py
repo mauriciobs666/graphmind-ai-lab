@@ -458,7 +458,7 @@ def test_the_world_counts_every_node_and_edge_group(tmp_path):
     rows = build(tmp_path)
     assert {k: len(v) for k, v in rows.nodes.items()} == {
         "Repo": 1, "Unit": 2, "File": 3, "Symbol": 6, "Param": 1, "Ret": 1, "Cond": 1, "CallSite": 7, "Name": 5, "Dependency": 1,
-        "ConfigEntry": 6, "Pack": 1}
+        "ConfigEntry": 6, "ContractPoint": 1, "Pack": 1}      # the point the compose ``environment`` entry writes
     e = {k: len(v) for k, v in rows.edges.items()}
     assert e[("CallSite", "CALLS", "Symbol")] == 1
     assert e[("CallSite", "CALLS_NAME", "Name")] == 6               # every call site but the <dynamic> one
@@ -466,7 +466,7 @@ def test_the_world_counts_every_node_and_edge_group(tmp_path):
     assert e[("Symbol", "HAS_CALL", "CallSite")] == 7 and e[("Unit", "DEPENDS_ON", "Dependency")] == 1
     assert ("Cond", "CONTROLLED_BY", "Cond") not in e                # the cond -> cond self-edge is dropped (G-4)
     assert rows.dropped == {"controlled-by-self-edge": 1}
-    assert rows.node_count() == 35                  # the sum of the table above; the Snapshot node is separate
+    assert rows.node_count() == 36                  # the sum of the table above; the Snapshot node is separate
 
 
 def test_calls_name_pin_a_site_without_targets_has_calls_name_and_resolves_to_every_symbol_of_that_name(tmp_path):
@@ -600,7 +600,8 @@ def test_contract_points_links_and_their_edges(tmp_path):
     ev = (lifted(SITE_A, 0), lifted(SITE_A, 1, kind="symbol", ident=CALLER, line=30, viaSiteId=SITE_A, viaLine=31, verbPath="p0.m"))
     rows = build(tmp_path, links=links_of(mk_link(evidence=ev)), facts=http_facts())
     cp = ids.contract_point_id("http", "GET /items/{}")
-    assert rows.nodes["ContractPoint"] == [{"cpId": cp, "kind": "http", "key": "GET /items/{}", "keyNorm": "GET /items/{}"}]
+    assert [n for n in rows.nodes["ContractPoint"] if n["kind"] != "env_var"] == [
+        {"cpId": cp, "kind": "http", "key": "GET /items/{}", "keyNorm": "GET /items/{}"}]
     assert rows.nodes["Link"] == [{"linkId": H("link", "L1"), "kind": "http", "status": "confirmed", "reason": "key-match", "matcher": "exact"}]
     assert edges(rows, "Symbol", "PROVIDES", "ContractPoint") == [{"s": HANDLER, "t": cp, "p": {"status": "confirmed", "reason": "key-match"}}]
     assert edges(rows, "CallSite", "CONSUMES", "ContractPoint") == [{"s": SITE_A, "t": cp, "p": {"status": "confirmed", "reason": "lifted-role"}}]
@@ -979,8 +980,8 @@ def test_every_edge_group_is_in_the_closed_list(tmp_path):
                ("Link", "TO", "Symbol"), ("Link", "ON", "ContractPoint"), ("Link", "LIFTED_VIA", "CallSite"),
                ("Link", "LIFTED_VIA", "Symbol"), ("Unit", "DEPENDS_ON", "Dependency"), ("Unit", "SKIPS", "SkippedFile"),
                ("Link", "BOUND_BY", "ConfigEntry"), ("ConfigEntry", "LAUNCHES", "File"), ("ConfigEntry", "LAUNCHES", "Unit"),
-               ("Symbol", "MOUNTED_BY", "CallSite"), ("Link", "TO_UNIT", "Unit")}
-    assert set(rows.edges) <= allowed and len(allowed) == 34
+               ("Symbol", "MOUNTED_BY", "CallSite"), ("Link", "TO_UNIT", "Unit"), ("ConfigEntry", "WRITES", "ContractPoint")}
+    assert set(rows.edges) <= allowed and len(allowed) == 35
     assert ("Link", "BOUND_BY", "ConfigEntry") in rows.edges
 
 
@@ -996,7 +997,7 @@ def test_a_config_entry_provider_is_refused_with_its_group_named(tmp_path):
 def test_keyless_provider_and_consumer_have_no_contract_point_and_are_counted(tmp_path):
     f = PackFacts([prov(HANDLER, "http", None)], [cons(CALLER, "http", None, SITE_A)], [], [], [], [], [])
     rows = build(tmp_path, facts=f)
-    assert "ContractPoint" not in rows.nodes
+    assert {n["kind"] for n in rows.nodes["ContractPoint"]} == {"env_var"}      # the world's compose entry, nothing else
     assert rows.dropped["provider-key-none"] == 1 and rows.dropped["consumer-key-none"] == 1
 
 
@@ -1110,7 +1111,7 @@ def test_an_edge_row_in_a_group_outside_the_closed_list_is_refused():
     rows.edges[("Link", "BOUND_BY", "ConfigEntry")] = [{"s": "a", "t": "b"}]
     R.check_edge_groups(rows)
     for g in (("ConfigEntry", "PROVIDES", "ContractPoint"), ("ConfigEntry", "CONSUMES", "ContractPoint"),
-              ("ConfigEntry", "WRITES", "ContractPoint"), ("CallSite", "DEFINED_BY", "ContractPoint")):
+              ("ConfigEntry", "READS", "ContractPoint"), ("CallSite", "DEFINED_BY", "ContractPoint")):
         bad = R.GraphRows(edges={g: [{"s": "a", "t": "b"}]})
         with pytest.raises(R.AssembleError, match=g[1]):
             R.check_edge_groups(bad)
@@ -1252,6 +1253,9 @@ def _planted_drops(tmp_path):
           "unitId": H("unit", "U1"), "target": "t", "path": "compose.yaml"}
     mp = {"fact": "mountPath", "packId": "fastapi", "status": "confirmed", "reason": None, "unitId": H("unit", "U1"), "path": "/mcp",
           "pathMatch": "prefix", "siteId": H("cs", "mcp_mnt"), "line": 88, "conditions": []}
+    def env_(key_path):
+        return {"type": "configEntry", "id": H("ce", 9), "repoId": REPO, "path": "compose.yaml", "line": 12, "format": "compose",
+                "keyPath": key_path, "valueHash": "6" * 64, "example": False}
     def read_(edge="READS", key="label:Widget", site=SITE_A, kind="data_entity"):
         return PackFacts([], [], [], [], [], [], [], [{"edge": edge, "kind": kind, "key": key, "siteId": site,
                                                        "status": "confirmed", "reason": "key-match"}])
@@ -1268,7 +1272,8 @@ def _planted_drops(tmp_path):
             [{"type": "controlledBy", "id": H("cb", 4), "point": H("nowhere"), "cond": H("k", "c")}]))],
         "provider-handler-missing": [lambda: build(tmp_path, facts=facts_([prov(GHOST_SYM, "http", "K")]))],
         "provider-key-none": [lambda: build(tmp_path, facts=facts_([prov(HANDLER, "http", None)]))],
-        "defines-not-loaded": [lambda: build(tmp_path, facts=read_("DEFINES"))],
+        "env-name-unreadable": [lambda: build(tmp_path, bundles=_with([env_("services.web.environment[0]")], 1))],
+        "env-name-screened": [lambda: build(tmp_path, bundles=_with([env_("services.web.environment.MIIEvQIBADANBgkqhkiG9w0BAQEF")], 1))],
         "access-site-missing": [lambda: build(tmp_path, facts=read_(site=GHOST_CS))],
         "access-key-none": [lambda: build(tmp_path, facts=read_(key=None, kind="config_key"))],
         "consumer-site-missing": [lambda: build(tmp_path, facts=facts_(cons_=[cons(CALLER, "http", "K", GHOST_CS)]))],
@@ -1276,6 +1281,9 @@ def _planted_drops(tmp_path):
             lambda: build(tmp_path, facts=read_(key="K" * 4097)),
             lambda: build(tmp_path, facts=facts_([prov(HANDLER, "http", "K" * 4097)])),
             lambda: build(tmp_path, facts=facts_(cons_=[cons(CALLER, "http", " K", SITE_A)])),
+            lambda: build(tmp_path, bundles=_with([env_("services.web.environment." + "N" + "_N" * 2100)], 1)),
+            lambda: build(tmp_path, bundles=_with([{"type": "schemaEntry", "id": H("se", 1), "path": "db/s.sql", "line": 1,
+                                                    "objectKey": "K" * 4097, "op": "create"}])),
             ],
         "link-cp-unindexable": [lambda: build(tmp_path, links=links_of(mk_link(key="K" * 4097)), facts=facts_())],
         "consumer-key-none": [lambda: build(tmp_path, facts=facts_(cons_=[cons(CALLER, "http", None, SITE_A)]))],

@@ -200,6 +200,17 @@ def test_an_environment_read_with_no_name_is_on_env_unresolved(tmp_path):
     assert (node["kind"], node["keyNorm"]) == ("env_var", "env:unresolved")
 
 
+def test_a_definition_in_a_query_is_a_schema_entry_of_its_file_never_an_edge_from_the_site(tmp_path):
+    weak = access("DEFINES", "table:orders", status="possible", reason="runtime-built")
+    rows = build(tmp_path, weak, access("DEFINES", "table:orders"), access("DEFINES", "table:orders", site=AR.SITE_B))
+    (edge,) = AR.edges(rows, "ContractPoint", "DEFINED_BY", "SchemaEntry")
+    (entry,) = rows.nodes["SchemaEntry"]
+    assert edge == {"s": data_point(rows, "table:orders"), "t": entry["entryId"],
+                    "p": {"ord": 0, "status": "confirmed", "reason": "key-match"}}
+    assert entry["entryId"] == ids.schema_entry_id(entry["repoId"], entry["path"], "table:orders")
+    assert not AR.edges(rows, "CallSite", "READS", "ContractPoint") and not AR.edges(rows, "CallSite", "WRITES", "ContractPoint")
+
+
 @pytest.mark.parametrize("order", [1, -1], ids=["weak-first", "weak-last"])
 def test_two_accesses_of_one_name_at_one_site_keep_the_stronger(tmp_path, order):
     pair = [access("READS", "label:Widget", status="possible", reason="runtime-built"), access("READS", "label:Widget")]
@@ -208,8 +219,7 @@ def test_two_accesses_of_one_name_at_one_site_keep_the_stronger(tmp_path, order)
 
 
 def test_what_cannot_be_loaded_is_counted(tmp_path):
-    rows = build(tmp_path, access("READS", "label:Widget", site="f" * 32), access("DEFINES", "table:orders"),
-                 access("READS", None, kind="config_key"))
-    assert {k: rows.dropped.get(k) for k in ("access-site-missing", "defines-not-loaded", "access-key-none")} == {
-        "access-site-missing": 1, "defines-not-loaded": 1, "access-key-none": 1}
+    rows = build(tmp_path, access("READS", "label:Widget", site="f" * 32), access("READS", None, kind="config_key"))
+    assert {k: rows.dropped.get(k) for k in ("access-site-missing", "access-key-none")} == {
+        "access-site-missing": 1, "access-key-none": 1}
     assert not AR.edges(rows, "CallSite", "READS", "ContractPoint")
