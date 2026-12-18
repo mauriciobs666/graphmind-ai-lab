@@ -53,11 +53,13 @@ class Store:
 class Builder:
     """Stands for ``build_preview``: ``on_id`` first, then the base key, the area, the head key (``hook(stage)`` runs between), as the real build orders them."""
 
+    fixed_id = None                                               # a range and a patch of one change get the same id (it is derived from the trees)
+
     def __init__(self, store, hook=None):
         self.store, self.hook, self.runs = store, hook, 0
 
     def __call__(self, system, change, *, store, work_root, on_id=None):
-        ov = f"ov{change.head or 'patch'}"
+        ov = self.fixed_id or f"ov{change.head or 'patch'}"
         on_id(ov)
         self.runs += 1
         previews.area(work_root, ov).mkdir(parents=True, exist_ok=True)
@@ -292,6 +294,25 @@ def test_a_preview_created_from_a_patch_records_the_patchs_digest_and_one_from_a
     assert c._previews.patch_sha(SYSTEM, "ovpatch") == hashlib.sha256(text.encode()).hexdigest()
     create(c, "h1")
     assert c._previews.patch_sha(SYSTEM, "ovh1") is None
+
+
+def test_a_create_in_the_other_change_form_replaces_the_preview_instead_of_returning_it(tmp_path):
+    """QA D-1: a range and a patch of one change share an id; a preview built from one is not what the other form is asked against, so it is built again (both old keys removed first)."""
+    c, store, builder = make(tmp_path)
+    builder.fixed_id = "ovsame"
+    deleted = []
+    orig = store.delete
+    store.delete = lambda k: (deleted.append(k), orig(k))
+    text = "--- a/x\n+++ b/x\n"
+    create(c, "h1")
+    out = c.preview_create({"repo": "r1", "base": "b0", "patch": text})
+    assert "current" not in out and builder.runs == 2
+    assert deleted == [key("ovsame"), key("ovsame-base")] and store.keys == {key("ovsame"), key("ovsame-base")}
+    assert c._previews.patch_sha(SYSTEM, "ovsame") is not None and c._previews.ids(SYSTEM) == ["ovsame"]
+    assert c.preview_create({"repo": "r1", "base": "b0", "patch": text})["current"] is True        # the same form again: current
+    out = create(c, "h1")                                                                        # back to the range form: built again, the patch digest gone
+    assert "current" not in out and builder.runs == 3 and c._previews.patch_sha(SYSTEM, "ovsame") is None
+    assert create(c, "h1")["current"] is True
 
 
 def test_a_finished_preview_expires_from_the_end_of_its_build(tmp_path):

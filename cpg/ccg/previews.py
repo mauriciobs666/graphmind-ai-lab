@@ -39,10 +39,11 @@ class PreviewBusy(RuntimeError):
 
 @dataclass(frozen=True)
 class Begin:
-    """``current``: the id is recorded ready and unexpired (reuse it, build nothing); ``victims``: ids to retire before anything is loaded; ``changed``: the ready entry's changed units."""
+    """``current``: the id is recorded ready and unexpired (reuse it, build nothing); ``victims``: ids to retire before anything is loaded; ``changed``: the ready entry's changed units; ``replaced``: the id was recorded ready in the other change form (range vs patch), so its two graphs and area are to be removed and it is built again."""
     current: bool
     victims: list[str]
     changed: list[str]
+    replaced: bool = False
 
 
 def pid_alive(pid: object) -> bool:
@@ -142,20 +143,23 @@ class Previews:
             victims += live[:max(0, len(live) + 1 - self.cap)]
             return sorted(victims, key=lambda i: (entries[i].get("lastUsed", 0), i))
 
-    def begin(self, system: str, ov_id: str, *, now: float, ttl_s: int, pid: int | None = None, alive: Callable[[object], bool] = pid_alive) -> Begin:
+    def begin(self, system: str, ov_id: str, *, now: float, ttl_s: int, pid: int | None = None, alive: Callable[[object], bool] = pid_alive, patch_sha: str | None = None) -> Begin:
         """Record ``ov_id`` as ``building`` BEFORE anything of it is written to the store, and choose the previews to retire so that the cap holds with it counted
         (``docs/plans/connected-code-graph-p3.md`` §3.2; the cap counts previews, each of which holds a head key and a base key). One lock covers the decision, so two
         creators never both see room. Victims: every other entry past its expiry, a ``building`` one whose process is gone (or older than :data:`BUILD_GRACE_S`: a crashed
         build), then least recently used *ready* ones; a build in progress is never evicted, so when only builds in progress remain :class:`PreviewBusy` is raised and
         nothing is recorded. An id already recorded ready and unexpired is ``current``: it is touched and returned, to be reused as it is. The same id being built by a live
-        process is :class:`PreviewBusy`."""
+        process is :class:`PreviewBusy`. ``patch_sha`` is the form the caller builds in (``None``: a range); an unexpired ready entry of the other form is ``replaced``, not ``current``."""
         sysname.overlay_key(system, ov_id)
         with self._locked() as state:
             entries = self._entries(state, system)
             mine = entries.get(ov_id)
+            replaced = False
             if isinstance(mine, dict) and mine.get("state", READY) == READY and mine.get("expiresAt", 0) > now:
-                mine["lastUsed"] = now
-                return Begin(True, [], list(mine.get("changed", [])))
+                if mine.get("patchSha") == patch_sha:               # the same change in the same form (a range and a patch of one change share an id but are asked differently)
+                    mine["lastUsed"] = now
+                    return Begin(True, [], list(mine.get("changed", [])))
+                replaced = True
 
             def building(e: dict) -> bool:
                 return e.get("state", READY) == BUILDING and now - e.get("createdAt", 0) < BUILD_GRACE_S and alive(e.get("pid"))
@@ -171,7 +175,7 @@ class Previews:
             victims += idle[:max(0, need)]
             order = {i: (entries[i].get("lastUsed", 0), i) for i in victims}
             entries[ov_id] = {"state": BUILDING, "pid": os.getpid() if pid is None else pid, "createdAt": now, "lastUsed": now, "expiresAt": now + ttl_s}
-            return Begin(False, sorted(victims, key=order.__getitem__), [])
+            return Begin(False, sorted(victims, key=order.__getitem__), [], replaced)
 
     def finish(self, system: str, ov_id: str, *, now: float, changed: list[str], ttl_s: int | None = None, patch_sha: str | None = None) -> bool:
         """Mark a ``building`` entry ``ready``. ``ttl_s`` restarts its expiry at ``now`` (the keys' ``EXPIRE`` is reset at the end of the build); ``patch_sha`` is the sha256 of the patch the

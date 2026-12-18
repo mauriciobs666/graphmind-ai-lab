@@ -743,15 +743,21 @@ class Client:
         retired: list[str] = []
         current: list[list[str]] = []
 
+        patch_sha = hashlib.sha256(change["patch"].encode("utf-8")).hexdigest() if "patch" in change else None
+
         def on_id(ov_id: str) -> None:
             """Called by the build the moment the id is known, before a byte of the preview exists: record it, hold the cap, reconcile what a crash left, or stop on a current one."""
             now = self._clock()
-            begun = self._previews.begin(self.system, ov_id, now=now, ttl_s=overlay_mod.DEFAULT_TTL_S)
+            begun = self._previews.begin(self.system, ov_id, now=now, ttl_s=overlay_mod.DEFAULT_TTL_S, patch_sha=patch_sha)
             if begun.current and not self._preview_keys_present(store, ov_id):
                 self._previews.forget(self.system, ov_id)           # recorded but gone from the store: build it again
-                begun = self._previews.begin(self.system, ov_id, now=now, ttl_s=overlay_mod.DEFAULT_TTL_S)
+                begun = self._previews.begin(self.system, ov_id, now=now, ttl_s=overlay_mod.DEFAULT_TTL_S, patch_sha=patch_sha)
             if not begun.current:
                 recorded.append(ov_id)
+            if begun.replaced:                                      # the same change was built in the other form: its two graphs and area go, the id is built again
+                for k in (ov_id, previews.base_id(ov_id)):
+                    store.delete(sysname.overlay_key(self.system, k))
+                previews.remove_area(self._work_root, ov_id)
             retired.extend(v for v in begun.victims if self._retire(store, v))
             self._reconcile(store, now, keep=ov_id)
             if begun.current:
@@ -767,7 +773,6 @@ class Client:
             except overlay_mod.PreviewCurrent as stop:
                 return {"overlay": stop.args[0], "changedUnits": current[0], "built": {"base": 0, "head": 0}, "reused": {"base": 0, "head": 0},
                         "ttlS": overlay_mod.DEFAULT_TTL_S, "retired": retired, "seconds": {}, "current": True}
-            patch_sha = hashlib.sha256(change["patch"].encode("utf-8")).hexdigest() if "patch" in change else None
             if not self._previews.finish(self.system, result.overlay_id, now=self._clock(), changed=list(result.changed_units), ttl_s=overlay_mod.DEFAULT_TTL_S, patch_sha=patch_sha):
                 raise PreviewFailed("the preview was retired while it was being built (the preview record changed); build it again")
         except BaseException as exc:  # noqa: BLE001 - the record is made before the build, so every way out (an interrupt too) must undo what was written
