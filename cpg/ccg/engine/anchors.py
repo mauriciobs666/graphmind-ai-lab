@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import dataclasses
 from dataclasses import dataclass
 from typing import Any
 
@@ -429,7 +430,8 @@ def resolve_change(reader: Reader, repo: str, files, matches) -> ChangeResolutio
 
     ``matches(rootPath, builtCommit, files_of_the_unit) -> bool`` is the snapshot-match rule (``ccg.change.unit_matches`` / ``patch_matches``), asked once per changed
     unit; a ``False`` or a unit with no recorded commit raises :class:`BaseNotBuilt` before anything is answered. Added files are listed ``new`` and match against
-    nothing. Deleted symbols are anchors too (the old side is what the snapshot holds).
+    nothing. Deleted symbols are anchors too (the old side is what the snapshot holds). A pure rename entry (a patch's ``rename from``/``rename to`` with no hunk) makes every
+    symbol of the old path deleted and lists the new path as ``renamed-file`` (a range is read with ``--no-renames``: there it is a deleted and an added file).
     """
     repo = _repo(repo)
     _ensure_repo(reader, repo)
@@ -451,7 +453,7 @@ def resolve_change(reader: Reader, repo: str, files, matches) -> ChangeResolutio
         if f.binary:
             not_mapped.append(NotMapped(path, "binary"))
             continue
-        if not (f.removed or f.inserts):
+        if not (f.removed or f.inserts or f.whole or f.renamed_only):
             continue
         per_unit.setdefault(unit or "", []).append(f)
         work.append((f, [_parse_symbol(r) for r in reader.read("symbols_of_file", {"repo": repo, "path": path})], unit, path))
@@ -466,6 +468,12 @@ def resolve_change(reader: Reader, repo: str, files, matches) -> ChangeResolutio
         if bad:
             raise BaseNotBuilt(tuple(bad))
     for f, syms, unit, path in work:
+        if f.whole or f.renamed_only:                          # a moved file (or the head view of one): every symbol of it changed
+            for s in syms:
+                anchors_by_id[s.symbol_id] = deleted[s.symbol_id] = _anchor_of(s, repo, path, unit)
+            if f.renamed_only:
+                new.append(NewCode(f.new_path, "renamed-file", 0, 0))
+            continue
         removed = set(f.removed)
         unowned: list[int] = []
         for line in sorted(removed):
@@ -490,3 +498,48 @@ def resolve_change(reader: Reader, repo: str, files, matches) -> ChangeResolutio
                 deleted[s.symbol_id] = anchors_by_id[s.symbol_id]
     return ChangeResolution(tuple(a for _, a in sorted(anchors_by_id.items())), tuple(a for _, a in sorted(deleted.items())),
                             tuple(sorted(not_mapped, key=lambda n: (n.path, n.state))), tuple(sorted(new, key=lambda n: (n.path, n.after_line))))
+
+
+@dataclass(frozen=True)
+class SidedResolution:
+    """A change read on a preview's two graphs. ``head``: anchors to walk on the head graph (a symbol met by added lines, or met on the base and still in the head, with its head
+    lines). ``base``: anchors to walk on the base graph (met there, gone from the head: deleted or moved symbols). ``added``: head symbols every line of which is new.
+    ``not_mapped`` are old lines of the base graph, ``not_mapped_head`` new lines of the head graph. ``deleted`` is ``base``."""
+    head: tuple[SymbolAnchor, ...] = ()
+    base: tuple[SymbolAnchor, ...] = ()
+    added: tuple[SymbolAnchor, ...] = ()
+    not_mapped: tuple[NotMapped, ...] = ()
+    not_mapped_head: tuple[NotMapped, ...] = ()
+
+    @property
+    def deleted(self) -> tuple[SymbolAnchor, ...]:
+        return self.base
+
+
+def _head_view(f) -> Any:
+    """``f`` as the head graph sees it: the file at its new path, the added lines as the changed ones (a moved file whole)."""
+    return dataclasses.replace(f, old_path=f.new_path, removed=f.added, inserts=(), old_lines=(), added=(), whole=f.renamed_only)
+
+
+def resolve_change_sides(base_reader: Reader, head_reader: Reader, repo: str, files, base_matches, head_matches) -> SidedResolution:
+    """The anchors of ``files`` (``ccg.change.FileChange`` list) on a preview: old-side lines on ``base_reader``, added (new-side) lines on ``head_reader``
+    (``docs/plans/connected-code-graph-p3.md`` §3.2 "With preview"). Each side is matched on its own graph (``base_matches``, ``head_matches``: :func:`resolve_change`'s
+    ``matches``); a mismatch on either raises :class:`BaseNotBuilt` before anything is answered. A symbol the base meets is walked on the head when the head still has it
+    (by id, at its path or among the head's changed symbols) and on the base otherwise."""
+    files = list(files)
+    base = resolve_change(base_reader, repo, files, base_matches)
+    head = resolve_change(head_reader, repo, [_head_view(f) for f in files if f.new_path is not None and (f.added or f.renamed_only or f.binary)], head_matches)
+    heads: dict[str, SymbolAnchor] = {a.symbol_id: a for a in head.anchors}
+    gone: list[SymbolAnchor] = []
+    here: dict[str, dict[str, _Sym]] = {}
+    for a in base.anchors:
+        if a.symbol_id in heads:
+            continue
+        if a.path is not None and a.path not in here:
+            here[a.path] = {s.symbol_id: s for s in (_parse_symbol(r) for r in head_reader.read("symbols_of_file", {"repo": _repo(repo), "path": a.path}))}
+        sym = here.get(a.path or "", {}).get(a.symbol_id)
+        if sym is None:
+            gone.append(a)
+        else:
+            heads[a.symbol_id] = _anchor_of(sym, a.repo_id, a.path or "", a.unit_id)
+    return SidedResolution(tuple(a for _, a in sorted(heads.items())), tuple(sorted(gone, key=lambda a: a.symbol_id)), head.deleted, base.not_mapped, head.not_mapped)

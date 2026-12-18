@@ -271,3 +271,52 @@ def test_a_patch_to_a_file_the_built_commit_does_not_have_does_not_match_unless_
     assert change.patch_matches(repo.path, built, f) is False
     (g,) = change.parse_diff("--- /dev/null\n+++ b/n.py\n@@ -0,0 +1 @@\n+a\n")
     assert change.patch_matches(repo.path, built, g) is True
+
+
+# ------------------------------------------------------------------------------------------------------------------ B6 M-2: a patch that shows no old line cannot vouch for the snapshot
+
+BLOB = "a\nb\nc\nd\ne\n"
+INSERT_U0 = "--- a/m.py\n+++ b/m.py\n@@ -3,0 +4 @@\n+X\n"                         # inserts after old line 3, shows no old line
+INSERT_U3 = "--- a/m.py\n+++ b/m.py\n@@ -1,5 +1,6 @@\n a\n b\n c\n+X\n d\n e\n"   # the same insertion with its context
+
+
+def test_an_insert_only_patch_with_no_context_is_unverifiable_even_against_a_blob_that_shares_nothing(repo):
+    built = repo.commit({"m.py": "totally\ndifferent\ntext\nhere\nnow\n"})
+    (u0,) = change.parse_diff(INSERT_U0)
+    assert u0.old_lines == () and u0.inserts == ((3, 1),)
+    assert change.patch_matches(repo.path, built, u0) is False                  # was ``all([])``: True
+
+
+def test_the_same_insertion_with_context_is_checked_against_the_blob(repo):
+    built = repo.commit({"m.py": BLOB})
+    (u3,) = change.parse_diff(INSERT_U3)
+    assert change.patch_matches(repo.path, built, u3) is True
+    moved = repo.commit({"m.py": "z\n" + BLOB})                                  # the file moved on: line 1-3 are not a, b, c
+    assert change.patch_matches(repo.path, moved, u3) is False
+
+
+def test_an_insertion_into_an_empty_built_file_is_verifiable(repo):
+    built = repo.commit({"m.py": ""})
+    (f,) = change.parse_diff("--- a/m.py\n+++ b/m.py\n@@ -0,0 +1 @@\n+X\n")
+    assert change.patch_matches(repo.path, built, f) is True
+    built2 = repo.commit({"m.py": "not empty\n"})
+    assert change.patch_matches(repo.path, built2, f) is False
+
+
+RENAME_ONLY = "diff --git a/old.py b/new.py\nsimilarity index 100%\nrename from old.py\nrename to new.py\n"
+
+
+def test_a_pure_rename_entry_is_read_and_matches_when_the_old_path_is_in_the_built_commit(repo):
+    built = repo.commit({"old.py": "a\n"})
+    (f,) = change.parse_diff(RENAME_ONLY)
+    assert (f.old_path, f.new_path, f.removed, f.inserts, f.old_lines) == ("old.py", "new.py", (), (), ())
+    assert change.patch_matches(repo.path, built, f) is True
+    elsewhere = repo.commit({"x.py": "a\n"}, delete=["old.py"])
+    assert change.patch_matches(repo.path, elsewhere, f) is False
+
+
+def test_the_new_side_line_numbers_of_added_lines_are_kept():
+    (f,) = change.parse_diff(DIFF.split("diff --git a/gone.py")[0])
+    assert f.added == (4, 5, 12, 13)                                            # new4 and new4b replace old 4; two lines at new 12 and 13
+    files = by_path(change.parse_diff(DIFF))
+    assert files["fresh.py"].added == (1, 2) and files["gone.py"].added == ()

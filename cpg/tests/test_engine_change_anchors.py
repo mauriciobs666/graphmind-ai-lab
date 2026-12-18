@@ -175,3 +175,26 @@ def test_an_unknown_repo_is_an_error_before_any_read():
 def test_no_files_changed_is_an_empty_resolution():
     res = resolve(reader(), [])
     assert (res.anchors, res.new, res.not_mapped, res.deleted) == ((),) * 4
+
+
+# ------------------------------------------------------------------------------------------------------------------ B6 M-2: a pure rename is not dropped
+
+def test_a_renamed_file_with_no_changed_line_walks_its_old_symbols_as_deleted_and_lists_the_new_path_as_new():
+    (rn,) = change.parse_diff("diff --git a/m.py b/moved.py\nsimilarity index 100%\nrename from m.py\nrename to moved.py\n")
+    asked = []
+    res = resolve(reader(), [rn], matches=lambda root, built, files: asked.append([f.path for f in files]) or True)
+    assert qnames(res) == ["m.f", "m.f.inner", "m.g"] and sorted(a.qname for a in res.deleted) == ["m.f", "m.f.inner", "m.g"]
+    assert [(n.path, n.kind) for n in res.new] == [("moved.py", "renamed-file")]
+    assert asked == [["m.py"]]                                                  # the unit's match is still asked, with the rename entry
+
+
+def test_a_pure_rename_of_a_file_whose_unit_is_not_the_built_one_is_refused():
+    (rn,) = change.parse_diff("diff --git a/m.py b/moved.py\nsimilarity index 100%\nrename from m.py\nrename to moved.py\n")
+    with pytest.raises(A.BaseNotBuilt):
+        resolve(reader(), [rn], matches=lambda *a: False)
+
+
+def test_a_rename_of_an_unmapped_file_is_not_mapped():
+    (rn,) = change.parse_diff("diff --git a/README.md b/DOC.md\nsimilarity index 100%\nrename from README.md\nrename to DOC.md\n")
+    res = resolve(reader(), [rn])
+    assert res.anchors == () and [(n.path, n.state) for n in res.not_mapped] == [("README.md", "not found")]

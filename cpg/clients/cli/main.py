@@ -138,8 +138,12 @@ def run(args: argparse.Namespace, client: Client, out: TextIO) -> int:
             if request.get("overlay", args.overlay) != args.overlay:
                 raise BadRequest("--overlay and the request's overlay differ")
             request = {**request, "overlay": args.overlay}
-        doc = client.ask(request, question=args.question, cache_bypass=args.cache_bypass)
-        out.write(common.render_answer(doc, args.format))
+        if common.is_change_request(request):                      # P3 B6: the change report beside the answer
+            doc, report = client.ask_with_change(request)
+            out.write(common.render_change_ask(doc, report, args.format))
+        else:
+            doc = client.ask(request, question=args.question, cache_bypass=args.cache_bypass)
+            out.write(common.render_answer(doc, args.format))
         if args.fail_on and doc.get("interpretation", {}).get("status") in ("ambiguous", "unresolved"):
             return EXIT_UNRESOLVED
         return EXIT_FAIL_ON if fail_on_tripped(doc, args.fail_on) else EXIT_OK

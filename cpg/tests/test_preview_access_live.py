@@ -194,3 +194,34 @@ def test_the_real_build_through_the_client_loads_a_preview_the_raw_role_reads_by
     assert client.preview_drop(out["overlay"])["dropped"] and client._previews.ids(env.system) == []
     with pytest.raises(PreviewExpired):
         client.raw_query("RETURN 1", overlay=out["overlay"])
+
+
+def test_a_change_ask_on_a_preview_answers_both_sides_for_other_repositories_and_never_touches_the_live_graph(env, tmp_path):
+    """B6 B-1 (AC-19 shape) on a real store: the live graph is at a third commit; the preview's two graphs (head ``<id>``, base ``<id>-base``) are loaded by the build user as
+    ``ccg.overlay.build_preview`` does (the build from git is B3b's); the change anchor + overlay is answered through the CLI and the MCP server over the real engine."""
+    from test_change import Repo
+    from test_clients_change_preview import M_V1, M_V2, OV, planted_commits, world as two_side_world
+
+    repo = Repo(tmp_path / "clone")
+    c0, c1, c2 = planted_commits(repo)
+    live_g, _ = two_side_world(c0, deleted_present=True)
+    live_g.rows.snapshot = snapshot_row(env.system, "live")
+    report = L.load(L.LiveStore(env.build_db, env.system), live_g.rows, env.system)
+    env.admin.connection.rename(report.build_key, env.live)
+    store = L.LiveStore(env.build_db, env.system)
+    for ov_id, built, present, tag in ((previews.base_id(OV), c1, True, "base"), (OV, c2, False, "head")):
+        g, _ = two_side_world(built, deleted_present=present)
+        g.rows.snapshot = {**snapshot_row(env.system, tag), "overlayId": ov_id, "overlayChangedUnits": [], "overlayBuiltAt": "2027-01-01T00:00:00Z"}
+        L.load_overlay(store, g.rows, env.system, ov_id, ttl_s=3600)
+        env.cleanup_keys.append(sysname.overlay_key(env.system, ov_id))
+    client = Client(env.system, host=HOST, port=env.port, work_root=tmp_path / "work", repo_paths=lambda repo_id: repo.path)
+    count = lambda: env.admin.select_graph(env.live).ro_query("MATCH (n) RETURN count(n)").result_set + env.admin.select_graph(env.live).ro_query("MATCH ()-[r]->() RETURN count(r)").result_set    # noqa: E731
+    before = count()
+    request = {"useCase": "impact", "anchor": {"kind": "change", "repo": "repo-a", "base": c1, "head": c2}, "overlay": OV}
+    code, out, err = run_cli(client, ["ask", "--request", json.dumps(request)])
+    assert code == 0, err
+    doc = json.loads(out)
+    assert callers(doc["answer"]) == ["job.CD", "web.CA"] and [d["qname"] for d in doc["change"]["deleted"]] == ["m.D"] and doc["change"]["preview"] == OV
+    is_error, text = mcp(client, "ask", {"request": request})
+    assert not is_error and text == out
+    assert count() == before

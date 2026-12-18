@@ -26,7 +26,7 @@ The CLI (``clients/cli/main.py``) and the MCP server (``clients/mcp/server.py``)
   answers first; a reply of ``RESULTSET_SIZE`` rows may have been cut short by the server and is a typed error, never presented as complete. A time limit bounds wall time, not memory.
 * **Previews** (P3 B4, ``docs/plans/connected-code-graph-p3.md`` §3.2): :meth:`Client.preview_create` / :meth:`Client.preview_drop` build and remove one as the ``build`` user; a request's ``overlay`` (``ask``) or an
   ``overlay`` argument (``resolve``, ``raw_query``) reads that preview's graph instead of the live one, and an answer's ``recipe.overlay`` names it. The record (last use, cap of two, expiry) is ``ccg.previews``;
-  a preview absent from the store is :class:`PreviewExpired`. A change-anchor ask with an overlay is ``not-built`` (D2).
+  a preview absent from the store is :class:`PreviewExpired`. A change-anchor ask with an overlay is answered from the preview's base and head graphs (:meth:`Client.ask_change`); the clients print its change report beside the answer.
 * **Identity** (5): the asker is the launching OS user (:func:`asker`). Access control is P4 (FR-24): in P1 ``raw_query`` is open to the local user.
 * **Network** (7): the client opens a socket to FalkorDB only (``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT``, default ``127.0.0.1:6390``; port 6379 is refused).
 * **Store failures are typed and value-free:** an unreachable store is ``store-error`` naming the exception type only; a refused credential (the driver's
@@ -152,7 +152,7 @@ class PreviewFailed(ClientError):
 
 
 class NoChangedSymbols(ClientError):
-    """A change that meets no analysed symbol: there is nothing to walk. ``ask_change`` reports what it found (new, not mapped); ``ask`` has no answer to return."""
+    """A change that meets no analysed symbol: there is nothing to walk. ``detail["change"]`` is the report of what it found (new, not mapped, ...)."""
     code = "no-changed-symbols"
 
 
@@ -315,6 +315,38 @@ def render_answer(doc: dict, fmt: str) -> str:
     raise BadRequest(f"format is one of {list(FORMATS)}")
 
 
+def is_change_request(request: Any) -> bool:
+    """A structured request whose anchor is a ``change`` (its clients print the change report beside the answer)."""
+    return isinstance(request, Mapping) and isinstance(request.get("anchor"), Mapping) and request["anchor"].get("kind") == "change"
+
+
+def render_change_report(report: Mapping[str, Any], fmt: str) -> str:
+    """The change report as ``text`` or ``markdown``: the preview used (or ``no preview used``), then one heading per part (Changed symbols, Deleted, New, Not mapped)."""
+    mark = "## " if fmt == "markdown" else ""
+    used = f"preview {report['preview']}" if report.get("preview") not in (None, "none") else "no preview used"
+    where = ", ".join(f"{k} {report[k][:12]}" for k in ("base", "head") if report.get(k))
+    out = [f"{mark}Change ({used}{'; ' + where if where else ''})", ""]
+    sym = lambda a: f"{a['qname']} ({a.get('path')}:{a.get('lineStart')}){' [' + a['side'] + ']' if a.get('side') else ''}"       # noqa: E731
+    parts = (("Changed symbols", [sym(a) for a in report.get("anchors", [])]), ("Deleted", [sym(a) for a in report.get("deleted", [])]),
+             ("Added", [sym(a) for a in report.get("added", [])]),
+             ("New, not analysed without a preview", [f"{n['path']} ({n['kind']}, {n['count']} lines{', after line ' + str(n['afterLine']) if n['afterLine'] else ''})"
+                                                      for n in report.get("new", [])]),
+             ("Not mapped", [f"{n['path']}: {n['state']}{' (' + n['reason'] + ')' if n.get('reason') else ''}{' lines ' + ','.join(map(str, n['lines'])) if n.get('lines') else ''}"
+                             f"{' [' + n['side'] + ']' if n.get('side') else ''}" for n in report.get("notMapped", [])]))
+    for title, rows in parts:
+        if rows:
+            out += [f"{mark}{title}", *(f"- {r}" for r in rows), ""]
+    return "\n".join(out)
+
+
+def render_change_ask(doc: dict, report: Mapping[str, Any], fmt: str) -> str:
+    """A change ask's output: ``json`` is ``{"answer": <the canonical answer bytes>, "change": <the report>}``; ``text``/``markdown`` the answer's rendering, then the report's."""
+    body = render_answer(doc, fmt)
+    if fmt == "json":
+        return '{"answer":' + body + ',"change":' + dump_json(dict(report)) + "}"
+    return body.rstrip("\n") + "\n\n" + render_change_report(report, fmt)
+
+
 # --------------------------------------------------------------------------------------------- the raw connection (the only one a client opens)
 
 def _open_raw(host: str, port: int, *, username: str, password: str, socket_timeout: float = config.QUERY_TIMEOUT_MS / 1000 + SOCKET_MARGIN_S):
@@ -455,12 +487,7 @@ class Client:
             use_case, spec = parse_request(request)
             overlay = check_overlay(request.get("overlay"))
             if spec.get("kind") == "change":
-                if overlay is not None:
-                    raise NotBuilt("a change ask on a preview is not built yet; ask it without overlay (the live snapshot) or name a symbol of the preview")
-                doc = self.ask_change(request)["answer"]
-                if doc is None:
-                    raise NoChangedSymbols("the change meets no analysed symbol; ask_change reports what it found")
-                return doc
+                return self.ask_with_change(request)[0]
             try:
                 res = _resolve_anchor(self._reader(overlay), spec)
                 if res.status != "resolved":
@@ -474,16 +501,29 @@ class Client:
             raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
         return doc
 
+    def ask_with_change(self, request: Mapping[str, Any]) -> tuple[dict, dict]:
+        """``(answer, change report)`` of a ``change`` anchor; a change that meets no analysed symbol is :class:`NoChangedSymbols` and its ``detail["change"]`` is the report. The
+        clients print both, side by side, until schema 1.4 folds the report into the answer (D2)."""
+        out = self.ask_change(request)
+        if out["answer"] is None:
+            raise NoChangedSymbols("the change meets no analysed symbol; the report says what it found", detail={"change": out["change"]})
+        return out["answer"], out["change"]
+
     def ask_change(self, request: Mapping[str, Any]) -> dict[str, Any]:
-        """``{"answer", "change"}`` for a ``change`` anchor (P3 B1, no preview): the answer of every symbol the change meets (the old side, on the live snapshot, one walk
-        each, merged: ``ccg.answer.merge_answers``; ``None`` when no analysed symbol is met) and the report (``base``, ``head``, ``anchors``, ``deleted``, ``new``,
-        ``notMapped``, ``preview``: ``"none"``). A snapshot that is not what the change is a change of is :class:`BaseNotBuiltError`."""
+        """``{"answer", "change"}`` for a ``change`` anchor (P3 B1): the answer of every symbol the change meets (one walk each, merged: ``ccg.answer.merge_answers``; ``None`` when no
+        analysed symbol is met) and the report (``base``, ``head``, ``anchors``, ``deleted``, ``new``, ``notMapped``, ``preview``).
+
+        Without ``overlay`` the old side is walked on the live snapshot (``preview``: ``"none"``); a snapshot that is not what the change is a change of is
+        :class:`BaseNotBuiltError`. With ``overlay`` (a preview of this change) the old-side lines are mapped on the preview's base graph and the added lines on its head graph, a
+        symbol the head lost is walked on the base, the rest on the head; the live key is never read; the report adds ``added`` and a ``side`` per anchor and per not-mapped entry."""
         use_case, spec = parse_request(request)
         if spec.get("kind") != "change":
             raise BadRequest("ask_change takes a change anchor")
-        if check_overlay(request.get("overlay")) is not None:
-            raise NotBuilt("a change ask on a preview is not built yet; ask it without overlay (the live snapshot) or name a symbol of the preview")
-        repo, files, base, head, matches = self._change_input(spec)
+        overlay = check_overlay(request.get("overlay"))
+        repo, files, base, head, base_matches, head_matches = self._change_input(spec)
+        if overlay is not None:
+            return self._ask_change_on_preview(use_case, overlay, repo, files, base, head, base_matches, head_matches)
+        matches = base_matches
         try:
             res = A.resolve_change(self._reader(), repo, files, matches)
         except A.BaseNotBuilt as exc:
@@ -507,8 +547,36 @@ class Client:
             raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
         return {"answer": doc, "change": report}
 
+    def _ask_change_on_preview(self, use_case, overlay, repo, files, base, head, base_matches, head_matches) -> dict[str, Any]:
+        base_ov = previews.base_id(overlay)
+        try:
+            head_reader, base_reader = self._reader(overlay), self._reader(base_ov)
+            res = A.resolve_change_sides(base_reader, head_reader, repo, files, base_matches, head_matches)
+        except A.BaseNotBuilt as exc:
+            raise BaseNotBuiltError("the preview was not built from this change (a unit's tree or a patch's old lines differ); build a preview of it",
+                                    detail={"units": [{"unitId": u, "rootPath": r} for u, r in exc.units]}) from None
+        except A.AnchorError as exc:
+            raise BadRequest(f"unusable anchor: {exc}"[:200]) from None
+        except ReaderError as exc:
+            raise StoreError(str(exc)) from None
+        side = lambda a, s: {**anchor_json(a), "side": s}                                          # noqa: E731
+        not_mapped = [{"path": n.path, "state": n.state, **({"reason": n.reason} if n.reason else {}), **({"lines": list(n.lines)} if n.lines else {}), "side": s}
+                      for s, group in (("base", res.not_mapped), ("head", res.not_mapped_head)) for n in group]
+        report = {"preview": overlay, "base": base, "head": head, "anchors": [side(a, "head") for a in res.head] + [side(a, "base") for a in res.base],
+                  "deleted": [anchor_json(a) for a in res.deleted], "added": [anchor_json(a) for a in res.added], "new": [], "notMapped": not_mapped}
+        if not (res.head or res.base):
+            return {"answer": None, "change": report}
+        try:
+            docs = [self._builder(self._reader(overlay), a, question=use_case) for a in res.head] + [self._builder(self._reader(base_ov), a, question=use_case) for a in res.base]
+            doc = answer.merge_answers(docs, sides=True)
+        except ReaderError as exc:
+            raise StoreError(str(exc)) from None
+        except answer.AnswerError as exc:
+            raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
+        return {"answer": doc, "change": report}
+
     def _change_input(self, spec: Mapping[str, Any]):
-        """``(repo, files, base sha | None, head sha | None, matches)`` of a change anchor: a range (``base``, ``head``; ``mergeBase`` takes the merge base of the two as the
+        """``(repo, files, base sha | None, head sha | None, base_matches, head_matches)`` of a change anchor: a range (``base``, ``head``; ``mergeBase`` takes the merge base of the two as the
         base, a branch) or a ``patch``. Bad input is :class:`BadRequest`."""
         keys = set(spec) - {"kind"}
         range_keys, patch_keys = {"repo", "base", "head"}, {"repo", "patch"}
@@ -530,14 +598,15 @@ class Client:
                 if not isinstance(spec["patch"], str):
                     raise BadRequest("patch is the text of a unified diff")
                 files = change_mod.parse_diff(spec["patch"])
-                return repo, files, None, None, lambda root, built, fs: all(change_mod.patch_matches(path, built, f) for f in fs)
+                return repo, files, None, None, lambda root, built, fs: all(change_mod.patch_matches(path, built, f) for f in fs), lambda root, built, fs: True
             merge = spec.get("mergeBase", False)
             if not isinstance(merge, bool):
                 raise BadRequest("mergeBase is a boolean")
             head = change_mod.resolve_commit(path, spec["head"])
             base = change_mod.merge_base(path, spec["base"], head) if merge else change_mod.resolve_commit(path, spec["base"])
             files = change_mod.range_changes(path, base, head)
-            return repo, files, base, head, lambda root, built, fs: change_mod.unit_matches(path, base, built, root)
+            return (repo, files, base, head, lambda root, built, fs: change_mod.unit_matches(path, base, built, root),
+                    lambda root, built, fs: change_mod.unit_matches(path, head, built, root))
         except change_mod.ChangeError as exc:
             raise BadRequest(f"unusable change: {exc}"[:200]) from None
 
@@ -684,6 +753,7 @@ class Client:
         """Delete ``overlay``'s key, area and record; ``False`` (record kept, so the next create retries) when the store refused."""
         try:
             store.delete(sysname.overlay_key(self.system, overlay))
+            store.delete(sysname.overlay_key(self.system, previews.base_id(overlay)))
         except Exception:  # noqa: BLE001 - the key's EXPIRE bounds it anyway
             return False
         previews.remove_area(self._work_root, overlay)

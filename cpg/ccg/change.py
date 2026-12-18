@@ -37,13 +37,22 @@ class ChangeError(ValueError):
 @dataclass(frozen=True)
 class FileChange:
     """One file of a diff, old side only. ``removed``: old line numbers removed or replaced (sorted). ``inserts``: ``(after old line, count)``, ``0`` = before line 1.
-    ``old_lines``: ``(old line number, text)`` of every old line the diff shows."""
+    ``old_lines``: ``(old line number, text)`` of every old line the diff shows. ``added``: the *new*-side line numbers of the lines the diff adds (what a preview, which holds the
+    head side, maps). ``whole``: every line of ``old_path`` counts as changed (built by the head-side mapping of a renamed file, never by the parsers)."""
     old_path: str | None
     new_path: str | None
     removed: tuple[int, ...] = ()
     inserts: tuple[tuple[int, int], ...] = ()
     old_lines: tuple[tuple[int, str], ...] = ()
     binary: bool = False
+    added: tuple[int, ...] = ()
+    whole: bool = False
+
+    @property
+    def renamed_only(self) -> bool:
+        """A path moved with no line changed (``rename from``/``rename to`` and nothing else)."""
+        return (self.old_path is not None and self.new_path is not None and self.old_path != self.new_path
+                and not (self.removed or self.inserts or self.added or self.binary))
 
     @property
     def status(self) -> str:
@@ -109,9 +118,11 @@ class _File:
         self.removed: list[int] = []
         self.inserts: dict[int, int] = {}
         self.old_lines: dict[int, str] = {}
+        self.added: list[int] = []
 
     def freeze(self) -> FileChange:
-        return FileChange(self.old, self.new, tuple(sorted(set(self.removed))), tuple(sorted(self.inserts.items())), tuple(sorted(self.old_lines.items())), self.binary)
+        return FileChange(self.old, self.new, tuple(sorted(set(self.removed))), tuple(sorted(self.inserts.items())), tuple(sorted(self.old_lines.items())), self.binary,
+                          tuple(sorted(set(self.added))))
 
 
 def _git_header(line: str, f: _File) -> None:
@@ -190,7 +201,7 @@ def parse_diff(text: str | bytes) -> list[FileChange]:
             new_n = int(m[4]) if m[4] is not None else 1
             if old_n == 0:
                 old_start += 1                                     # an insertion after line N is written ``-N,0``: the next old line is N+1
-            i = _hunk(lines, i + 1, cur, old_start, old_n, new_n)
+            i = _hunk(lines, i + 1, cur, old_start, old_n, new_n, int(m[3]))
             continue
         elif cur is not None and not cur.seen_old and line.startswith("rename from "):
             cur.old = _path(line[len("rename from "):], prefixed=False)
@@ -209,8 +220,8 @@ def parse_diff(text: str | bytes) -> list[FileChange]:
     return files
 
 
-def _hunk(lines: list[str], i: int, f: _File, old_line: int, old_n: int, new_n: int) -> int:
-    """Consume one hunk's body from ``lines[i]`` (its ``old_n`` old and ``new_n`` new lines); return the index after it."""
+def _hunk(lines: list[str], i: int, f: _File, old_line: int, old_n: int, new_n: int, new_line: int) -> int:
+    """Consume one hunk's body from ``lines[i]`` (its ``old_n`` old and ``new_n`` new lines, the new side starting at ``new_line``); return the index after it."""
     while old_n > 0 or new_n > 0:
         if i >= len(lines):
             raise ChangeError("a hunk ends before its line counts say")
@@ -223,7 +234,7 @@ def _hunk(lines: list[str], i: int, f: _File, old_line: int, old_n: int, new_n: 
             tag, body = " ", ""
         if tag == " " and old_n > 0 and new_n > 0:
             f.old_lines[old_line] = body
-            old_line, old_n, new_n = old_line + 1, old_n - 1, new_n - 1
+            old_line, old_n, new_n, new_line = old_line + 1, old_n - 1, new_n - 1, new_line + 1
         elif tag == "-" and old_n > 0:
             f.old_lines[old_line] = body
             f.removed.append(old_line)
@@ -231,7 +242,8 @@ def _hunk(lines: list[str], i: int, f: _File, old_line: int, old_n: int, new_n: 
         elif tag == "+" and new_n > 0:
             after = old_line - 1
             f.inserts[after] = f.inserts.get(after, 0) + 1
-            new_n -= 1
+            f.added.append(new_line)
+            new_n, new_line = new_n - 1, new_line + 1
         else:
             raise ChangeError("a hunk line does not fit its header")
         i += 1
@@ -300,7 +312,10 @@ def unit_matches(repo, base: str, built_commit: str, root: str) -> bool:
 
 
 def patch_matches(repo, built_commit: str, f: FileChange) -> bool:
-    """The old side of ``f`` is the built blob's: every old line the diff shows (context and removed) is the line at that number. A file the patch adds matches."""
+    """The old side of ``f`` is the built blob's: every old line the diff shows (context and removed) is the line at that number. A file the patch adds matches.
+
+    A change that shows no old line vouches for nothing: an insertion with no context (``-U0``) matches only an empty built file (an insertion position is a line number into
+    a file that may have moved), and a pure rename (no line of the entry) matches when the old path is in the built commit."""
     if f.old_path is None:
         return True
     if not isinstance(built_commit, str) or not _SHA.match(built_commit):
@@ -309,5 +324,7 @@ def patch_matches(repo, built_commit: str, f: FileChange) -> bool:
         blob = gitsafe.git(repo, "cat-file", "blob", f"{built_commit}:{f.old_path}", max_output=MAX_DIFF_BYTES)
     except (subprocess.CalledProcessError, gitsafe.GitError):
         return False
+    if not f.old_lines:
+        return not blob if f.inserts else True
     have = blob.decode("utf-8", "surrogateescape").split("\n")
     return all(0 < n <= len(have) and have[n - 1].rstrip("\r") == text.rstrip("\r") for n, text in f.old_lines)

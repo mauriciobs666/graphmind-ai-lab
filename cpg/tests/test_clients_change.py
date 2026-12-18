@@ -194,3 +194,13 @@ def test_a_repo_without_a_local_clone_is_a_bad_request(repo, two_commits):
     c = Client(SYSTEM, host="127.0.0.1", port=16399, reader_factory=lambda s, h, p: ChangeReader(g), repo_paths=lambda r: (_ for _ in ()).throw(KeyError(r)))
     with pytest.raises(BadRequest):
         c.ask_change(range_request(c1, c2))
+
+
+def test_an_insert_only_patch_with_no_context_is_refused_not_trusted_as_line_numbers(repo, two_commits):
+    c1, c2 = two_commits
+    g, _ = world(c1)
+    u0 = "--- a/svc/m.py\n+++ b/svc/m.py\n@@ -5,0 +6 @@\n+inserted\n"                   # -U0: no old line to hold against the built blob
+    with pytest.raises(BaseNotBuiltError):
+        client(g, repo).ask_change({"useCase": "impact", "anchor": {"kind": "change", "repo": "repo-a", "patch": u0}})
+    u3 = subprocess.run(["git", "-C", str(repo.path), "diff", "-U3", c1, c2], check=True, capture_output=True, text=True, env=repo.env).stdout
+    assert client(g, repo).ask_change({"useCase": "impact", "anchor": {"kind": "change", "repo": "repo-a", "patch": u3}})["answer"] is not None

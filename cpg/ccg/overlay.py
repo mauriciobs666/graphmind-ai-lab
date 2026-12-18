@@ -14,7 +14,7 @@ live graph is at neither of them.
   drop (B4) removes. The scratch repository lives under ``<work>/previews/tmp*`` and is removed in every case.
 * **Overlay.** The head rows load through ``loader.load_overlay`` into ``overlay_key(system, id)`` with ``EXPIRE`` set once; ``id`` is
   ``tuple_id(["overlay", system, repoId, baseTree, headTree, ...])`` over every repository (sorted), so one change names one key and a rebuild replaces it.
-  The base rows stay in memory (``PreviewResult.base``): the delta of ``docs/plans/connected-code-graph-p3.md`` §3.4 reads them. The ``:Snapshot`` node
+  The base side is loaded too, into the companion key ``overlay_key(system, previews.base_id(id))`` (the engine reads only graph keys: a deleted symbol and its old-side callers are there, first, so a head key implies a base key); the rows also stay in memory (``PreviewResult.base``) for the delta of ``docs/plans/connected-code-graph-p3.md`` §3.4. The ``:Snapshot`` node
   carries the stamp as flat properties: ``overlayId``, ``overlayBaseSnapshotId`` (the base side's snapshot id), ``overlayChangedUnits`` (unit ids whose
   built tree differs between the sides, or that exist on one side only) and ``overlayBuiltAt``.
 
@@ -37,6 +37,7 @@ from ccg.build import CODE_KINDS, BuildContext, BundleResult
 from ccg.change import resolve_commit
 from ccg.gitscratch import scratch_commit
 from ccg.manifest import Manifest, load_manifest
+from ccg.previews import base_id as _base_id
 from ccg.pipeline import FRESH, NOT_MAPPED, STALE_KEPT, Steps, assemble
 from ccg.refresh import CPG, DEFAULT_MANIFEST, DEFAULT_PACKS, NEVER_BUILT, RefreshReport, _code_of, _gate, _rfc3339, _stored_builds
 from ccg.sandbox_audit import default_audit_dir
@@ -75,6 +76,7 @@ class SideResult:
 class PreviewResult:
     overlay_id: str
     key: str
+    base_key: str
     base: SideResult
     head: SideResult
     changed_units: list[str]
@@ -238,8 +240,16 @@ def build_preview(system: str, change: Change, *, store, manifest: str | Path = 
     head_side.rows.snapshot.update({
         "overlayId": ov_id, "overlayBaseSnapshotId": base_side.rows.snapshot["snapshotId"], "overlayChangedUnits": changed, "overlayBuiltAt": built_at})
     t1 = clock()
-    report = loader.load_overlay(store, head_side.rows, system, ov_id, ttl_s=ttl_s)
+    base_id = _base_id(ov_id)
+    base_side.rows.snapshot.update({"overlayId": base_id, "overlayBuiltAt": built_at})
+    base_report = loader.load_overlay(store, base_side.rows, system, base_id, ttl_s=ttl_s)          # first: a preview that has a head key has its base
+    try:
+        report = loader.load_overlay(store, head_side.rows, system, ov_id, ttl_s=ttl_s)
+    except BaseException:
+        store.delete(sysname.overlay_key(system, base_id))
+        raise
+    base_side.report.load = base_report
     head_side.report.load = report
     seconds["load"] = clock() - t1
     seconds["total"] = clock() - t0
-    return PreviewResult(ov_id, sysname.overlay_key(system, ov_id), base_side, head_side, changed, report, seconds)
+    return PreviewResult(ov_id, sysname.overlay_key(system, ov_id), sysname.overlay_key(system, base_id), base_side, head_side, changed, report, seconds)

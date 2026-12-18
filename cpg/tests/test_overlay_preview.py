@@ -13,7 +13,7 @@ import pytest
 from loader_helpers import FakeStore
 from test_refresh import ENV, FILES, SYSTEM, World, commit, git, make_target, uid
 
-from ccg import ids, overlay, sysname
+from ccg import ids, overlay, previews, sysname
 from ccg import refresh as RF
 from ccg import build as B
 from ccg.change import ChangeError
@@ -192,8 +192,10 @@ def test_the_head_side_is_loaded_into_one_overlay_key_with_the_stamp_and_an_expi
     res = overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **{**kw(world), "store": store})
     key = sysname.overlay_key(SYSTEM, res.overlay_id)
     assert res.key == key and res.load.build_key == key and len(res.overlay_id) == 32
-    assert {c[1] for c in store.calls if len(c) > 1 and isinstance(c[1], str)} == {key}
-    assert store.ops("expire") == [("expire", key, 3600)]
+    base_key = sysname.overlay_key(SYSTEM, previews.base_id(res.overlay_id))
+    assert res.base_key == base_key and base_key != key
+    assert {c[1] for c in store.calls if len(c) > 1 and isinstance(c[1], str)} == {key, base_key}       # the head graph and its base companion, nothing else
+    assert sorted(store.ops("expire")) == sorted([("expire", key, 3600), ("expire", base_key, 3600)])
     snap = store.queries()[-1][3]["props"]
     assert snap["overlayId"] == res.overlay_id and snap["overlayBuiltAt"] == BUILT_AT
     assert snap["overlayBaseSnapshotId"] == res.base.rows.snapshot["snapshotId"] != snap["snapshotId"]
@@ -268,3 +270,31 @@ def test_a_load_failure_after_the_build_still_removes_the_scratch_directory(worl
         overlay.build_preview(SYSTEM, overlay.Change("r2", c1, patch=raw_diff(world.repo("r2"), c1, c2)), **{**kw(world), "store": store})
     assert not list((world.work / "previews").glob("*/*scratch*")) and not list((world.work / "previews").glob("tmp*"))
     assert store.ops("delete")
+
+
+# ---------------------------------------------------------------------------------------------- B6 B-1: the base side is persisted beside the head
+
+def test_the_base_side_is_loaded_into_a_companion_overlay_key_so_the_engine_can_read_deleted_symbols(world):
+    c0, c1, c2 = two_commits(world)
+    store = ExpStore()
+    res = overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **{**kw(world), "store": store})
+    base_key = sysname.overlay_key(SYSTEM, previews.base_id(res.overlay_id))
+    loads = [c for c in store.calls if len(c) > 1 and c[1] == base_key]
+    assert loads, "nothing was written to the base companion key"
+    base_snapshot = next(q for q in store.queries() if q[1] == base_key and q[3] and "props" in q[3])[3]["props"]
+    assert base_snapshot["snapshotId"] == res.base.rows.snapshot["snapshotId"] != res.head.rows.snapshot["snapshotId"]
+    assert base_snapshot["overlayId"] == previews.base_id(res.overlay_id)
+    assert store.queries()[-1][3]["props"]["overlayId"] == res.overlay_id                  # the head is loaded last: a half-built preview has no head key
+
+
+def test_a_head_load_failure_removes_the_base_companion_too(world):
+    from loader_helpers import fail_at
+    c0, c1, c2 = two_commits(world)
+    probe = ExpStore()
+    ok = overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **{**kw(world), "store": probe})
+    base_queries = len([c for c in probe.calls if c[0] == "query" and c[1] == ok.base_key])
+    store = ExpStore(fail_on=fail_at(base_queries + 2))                                  # the second query of the head's load
+    with pytest.raises(Exception):
+        overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **{**kw(world), "store": store})
+    last_write = max(i for i, c in enumerate(store.calls) if c[0] == "query" and c[1] == ok.base_key)
+    assert any(c[:2] == ("delete", ok.base_key) for c in store.calls[last_write + 1:]), "the base companion outlived the failed preview"

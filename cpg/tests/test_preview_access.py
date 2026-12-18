@@ -216,13 +216,13 @@ def test_a_malformed_overlay_is_a_bad_request_before_any_store_call(tmp_path, ba
     assert opened.opened == []
 
 
-def test_a_change_ask_on_a_preview_is_refused_not_answered_from_the_live_graph(tmp_path):
+def test_a_change_ask_on_a_preview_whose_input_cannot_be_read_opens_no_graph_at_all(tmp_path):      # answered from both sides since B6 B-1: tests/test_clients_change_preview.py
     g, _, _ = world(flow=False)
     c, opened = client(tmp_path, g, present={OV[0]})
     request = {"useCase": "impact", "anchor": {"kind": "change", "repo": g.repo, "base": "a", "head": "b"}, "overlay": OV[0]}
-    with pytest.raises(NotBuilt):
+    with pytest.raises(BadRequest):                                          # this client has no clone of the repository
         c.ask(request)
-    with pytest.raises(NotBuilt):
+    with pytest.raises(BadRequest):
         c.ask_change(request)
     assert opened.opened == []
 
@@ -305,7 +305,7 @@ def test_the_third_preview_retires_the_least_recently_used_one_its_key_its_area_
     c._previews.touch(SYSTEM, "ovh1", now=5000)                         # h1 was used after h2 was created: h2 is the oldest idle
     out = c.preview_create({"repo": "r1", "base": "b0", "head": "h3"})
     assert out["retired"] == ["ovh2"]
-    assert db.connection.deleted == [sysname.overlay_key(SYSTEM, "ovh2")]
+    assert db.connection.deleted == [sysname.overlay_key(SYSTEM, "ovh2"), sysname.overlay_key(SYSTEM, "ovh2-base")]
     assert sorted(c._previews.ids(SYSTEM)) == ["ovh1", "ovh3"]
     assert not previews.area(tmp_path / "work", "ovh2").exists() and previews.area(tmp_path / "work", "ovh1").exists()
 
@@ -322,7 +322,7 @@ def test_drop_removes_key_area_and_record_and_a_gone_preview_is_not_an_error(tmp
     c, db, _ = creator(tmp_path)
     c.preview_create({"repo": "r1", "base": "b0", "head": "h1"})
     assert c.preview_drop("ovh1") == {"overlay": "ovh1", "dropped": True}
-    assert db.connection.deleted == [sysname.overlay_key(SYSTEM, "ovh1")] and c._previews.ids(SYSTEM) == []
+    assert db.connection.deleted == [sysname.overlay_key(SYSTEM, "ovh1"), sysname.overlay_key(SYSTEM, "ovh1-base")] and c._previews.ids(SYSTEM) == []
     assert not previews.area(tmp_path / "work", "ovh1").exists()
     assert c.preview_drop("ovh1")["dropped"] is True
     with pytest.raises(BadRequest):

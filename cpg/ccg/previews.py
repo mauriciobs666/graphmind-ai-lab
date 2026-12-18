@@ -27,6 +27,16 @@ DEFAULT_CAP = 2
 STATE_NAME = "state.json"
 
 
+BASE_SUFFIX = "-base"
+
+
+def base_id(ov_id: str) -> str:
+    """The id of the companion graph that holds a preview's *base* side (``ccg_<s>__ov_<id>-base``, ``docs/plans/connected-code-graph-p3.md`` §3.2 "With preview"): a change ask
+    reads deleted symbols and old-side callers there, since the engine reads only graph keys. It is created, retired and expires with ``ov_id``."""
+    sysname.overlay_key("x", ov_id)
+    return ov_id + BASE_SUFFIX
+
+
 def previews_dir(work_root: Path) -> Path:
     """``<work>/previews``, created 0700: the scratch areas and the state file live here (``ccg.overlay`` writes its areas into the same directory)."""
     d = Path(work_root) / "previews"

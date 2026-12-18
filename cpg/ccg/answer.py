@@ -1039,32 +1039,35 @@ def validate(doc: dict) -> None:
     _check_notices(doc)
 
 
-def merge_answers(docs: list[dict]) -> dict:
+def merge_answers(docs: list[dict], *, sides: bool = False) -> dict:
     """One answer from the answers of several anchors of one snapshot and one question (P3 B1: the symbols a change touches, one walk each).
 
     Same stamp, schema label, direction, algorithm and guards are required (:class:`AnswerError` otherwise). ``request.anchors`` is every walk's anchor. A subject several
-    walks reach is listed once: the item of the lowest distance (a listed item before a folded member, then the smaller anchor id); another walk's anchor is never an item (V13). A group keeps only the members that
+    walks reach is listed once: the item of the lowest distance (a listed item before a folded member, a ``confirmed`` one before a ``possible`` one, then the smaller anchor id); another walk's anchor is never an item (V13). A group keeps only the members that
     were kept (``count`` follows; an empty group goes). ``staleness`` is the units of the kept items, ``recipe.queries`` the union by name, ``depthBound.unexplored``
-    the sum (an upper bound: a node two walks leave unexplored counts twice), ``notices`` the union by code. The result is canonical and validated."""
+    the sum (an upper bound: a node two walks leave unexplored counts twice), ``notices`` the union by code. The result is canonical and validated.
+
+    ``sides=True`` (a preview's two graphs, P3 B6 B-1): the stamp may differ (the head's and the base's snapshot); the merged answer carries ``docs[0]``'s stamp and recipe
+    (put the head's first), every other check holds."""
     if not docs:
         _fail("merge", "docs", "nothing to merge")
     first = docs[0]
     request0 = first["interpretation"]["request"]
     for d in docs[1:]:
         r = d["interpretation"]["request"]
-        same = (d["stamp"] == first["stamp"] and d["answerSchemaVersion"] == first["answerSchemaVersion"] and r["direction"] == request0["direction"]
+        same = ((sides or d["stamp"] == first["stamp"]) and d["answerSchemaVersion"] == first["answerSchemaVersion"] and r["direction"] == request0["direction"]
                 and d["recipe"]["algorithm"] == first["recipe"]["algorithm"] and d["recipe"]["guards"] == first["recipe"]["guards"]
                 and d["depthBound"].get("bound") == first["depthBound"].get("bound"))
         if not same:
             _fail("merge", "docs", "the answers are of different snapshots, questions or walk definitions")
     anchor_ids = {_anchor_id(a) for d in docs for a in d["interpretation"]["request"]["anchors"]}
-    best: dict[str, tuple[tuple[int, int, int], dict]] = {}
+    best: dict[str, tuple[tuple, dict]] = {}
     for d in docs:
         for rank, group in ((0, [d["items"]]), (1, [g["members"] for g in d["groups"]])):
             for members in group:
                 for it in members:
                     sid = it["subject"][SUBJECT_ID[it["subject"]["type"]]]
-                    key = (rank, it["distance"], it["chain"][0]["id"])
+                    key = (rank, it["distance"], it["status"] != "confirmed", it["chain"][0]["id"])
                     if sid in anchor_ids:
                         continue                                   # another walk's anchor: asked about, never an item (V13)
                     if sid not in best or key < best[sid][0]:
