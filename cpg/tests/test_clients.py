@@ -656,7 +656,7 @@ class Recorder:
     def __init__(self):
         self.calls = []
 
-    def refresh(self, scope=None):
+    def refresh(self, scope=None, **kw):
         self.calls.append(("refresh", scope))
         return {"ok": True}
 

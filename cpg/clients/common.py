@@ -52,6 +52,7 @@ from ccg.engine.answer_build import build_answer
 from ccg.engine.reader import CypherReader, GraphMissing, ReaderError
 from ccg.manifest import ManifestError, load_manifest
 from ccg.render import render_markdown, render_text
+from ccg.staleness import TRIGGERS
 from ccg.store import acl
 from ccg.store import loader as L
 
@@ -573,21 +574,39 @@ class Client:
             raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
 
     # (3)
-    def refresh(self, scope: Sequence[str] | None = None) -> dict[str, Any]:
-        """Rebuild the system from its local clones (``ccg.refresh.refresh``) as the ``build`` and ``verdict`` users; ``scope`` is a list of repoIds to rebuild (None: all)."""
+    def refresh(self, scope: Sequence[str] | None = None, *, trigger: str = "demand", if_stale: int | None = None) -> dict[str, Any]:
+        """Rebuild the system from its local clones (``ccg.refresh.refresh``) as the ``build`` and ``verdict`` users; ``scope`` is a list of repoIds to rebuild (None: all).
+
+        ``trigger`` (one of ``ccg.staleness.TRIGGERS``: ``schedule``, ``ci``, ``staleness``, ``demand``) is recorded in the report. ``if_stale`` (commits, at least 1) first runs
+        ``ccg.refresh.check_stale`` over the work directory and the local heads, and refreshes only when some repository is that far behind (or never built): otherwise it returns
+        ``{"refreshed": false, ...}`` having opened no connection and read no credential. A refresh that ran says so (``"refreshed": true``)."""
         if scope is not None and (isinstance(scope, str) or not all(isinstance(s, str) for s in scope)):
             raise BadRequest("scope is a list of repoIds")
+        if trigger not in TRIGGERS:
+            raise BadRequest(f"trigger is one of {list(TRIGGERS)}")
+        if if_stale is not None and (isinstance(if_stale, bool) or not isinstance(if_stale, int) or if_stale < 1):
+            raise BadRequest("if_stale is a whole number of commits, at least 1")
         from ccg import refresh as refresh_mod                    # lazy: a client that never refreshes loads no broker module (``-egress-spec3.md`` §2.1)
         from ccg.store.swap import SwapResult
+        extra: dict[str, Any] = {}
+        if if_stale is not None:
+            try:
+                check = refresh_mod.check_stale(self.system, if_stale)
+            except (refresh_mod.RefreshError, ValueError, OSError) as exc:
+                raise RefreshFailed(f"the staleness check failed ({type(exc).__name__})") from None
+            extra = {"threshold": if_stale, "behind": check.behind}
+            if not check.stale:
+                return {"system": self.system, "trigger": trigger, "refreshed": False, "snapshotId": None, "scope": list(scope) if scope else None, "units": [],
+                        **extra, "report": [f"refresh {_safe(self.system)}: skipped, nothing is {if_stale} commit(s) behind", *check.lines()]}
         creds = {role: _credential(self.system, role) for role in ("build", "verdict")}
         swapped = SwapResult()
         try:
             build_db, verdict_db = (self._connect(self.host, self.port, username=sysname.acl_user(role, self.system), password=creds[role]) for role in ("build", "verdict"))
             report = refresh_mod.refresh(self.system, scope, target=refresh_mod.Target(L.LiveStore(build_db, self.system), build_db, verdict_db),
-                                         swap_result=swapped)
+                                         swap_result=swapped, trigger=trigger)
             return {"system": report.system, "snapshotId": report.snapshot_id, "scope": list(report.scope) if report.scope else None,
                     "units": [{"unitId": u.unit_id, "repoId": u.repo_id, "language": u.language, "status": u.status, "failReason": u.fail_reason} for u in report.units],
-                    "report": report.lines()}
+                    "trigger": report.trigger, "refreshed": True, **extra, "report": report.lines()}
         except BaseException as exc:  # noqa: BLE001 - once ``RENAME`` was sent an interrupt too must be told what happened to the live graph
             if swapped.renamed is not False:
                 raise self._replaced_error(exc, swapped.renamed) from None

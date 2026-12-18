@@ -910,7 +910,7 @@ def test_every_repository_controlled_string_is_one_short_printable_ascii_token(n
     rep.dropped = {name: 1}
     rep.policy_audit_id = name
     lines = rep.lines()
-    assert all(_printable_ascii(ln) and len(ln) < 1000 for ln in lines) and len(lines) == 7
+    assert all(_printable_ascii(ln) and len(ln) < 1000 for ln in lines) and len(lines) == 8   # the trigger line (P3 B5) is the eighth
 
 
 def test_safe_text_escapes_and_caps():

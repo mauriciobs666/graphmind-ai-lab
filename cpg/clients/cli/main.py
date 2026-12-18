@@ -13,6 +13,10 @@ module parses arguments, prints, and chooses the exit code (``docs/plans/connect
 * **Previews** (P3 B4, ``docs/plans/connected-code-graph-p3.md`` §3.2): ``preview create --repo R --base B (--head H | --patch FILE)`` builds one and prints its id (``--patch -`` reads
   standard input); ``preview drop ID`` removes it. ``ask --overlay ID`` (it sets the request's ``overlay`` field), ``resolve --overlay ID`` and ``raw --overlay ID`` read that preview
   instead of the live graph; a preview that is gone is the typed error ``preview-expired``.
+* **Refresh triggers** (P3 B5, §3.2; FR-7, AC-9a): ``refresh --trigger schedule|ci|staleness|demand`` records what started the refresh (``demand``, the default, is a person, an agent or ``teco``;
+  a cron line passes ``schedule``, a CI step ``ci``); ``refresh --if-stale N`` refreshes only when some repository's local head is N or more commits past its stored build (or a unit was never built)
+  and otherwise prints ``"refreshed": false`` with the per-repository ``behind`` counts and exits 0 without reading a credential or opening a connection. ``--if-stale`` alone means the ``staleness``
+  trigger. Scripts read ``refreshed``, ``trigger`` and ``report`` from the JSON; the exit code is the usual 0 / 2.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ from typing import Any, TextIO
 
 from ccg import answer
 from ccg.render.common import all_items
+from ccg.staleness import TRIGGERS
 from clients import common
 from clients.common import BadRequest, Client, ClientError
 
@@ -71,6 +76,17 @@ def _read_patch(path: str) -> str:
         raise BadRequest("the patch file cannot be read as UTF-8 text") from None
 
 
+def _commits(text: str) -> int:
+    """``--if-stale`` value: a whole number of commits, at least 1."""
+    try:
+        n = int(text)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise argparse.ArgumentTypeError("a whole number of commits, at least 1")
+    return n
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ccg", description="Connected code graph client (P1: impact and depends-on over the local store).")
     p.add_argument("--system", help="system name (default: $CCG_SYSTEM, else the default manifest's)")
@@ -89,6 +105,9 @@ def _parser() -> argparse.ArgumentParser:
     res.add_argument("--overlay", help="resolve in a preview, not the live graph")
     ref = sub.add_parser("refresh", help="rebuild the system from its local clones")
     ref.add_argument("--scope", nargs="+", metavar="REPO_ID", help="repoIds to rebuild (default: all)")
+    ref.add_argument("--trigger", choices=TRIGGERS, help="what started this refresh, recorded in its report (default: staleness with --if-stale, else demand)")
+    ref.add_argument("--if-stale", type=_commits, metavar="COMMITS", help="refresh only when some repository's local head is at least COMMITS commits past its stored build, or "
+                                                                           "a unit was never built; otherwise print {\"refreshed\": false, ...} and exit 0, touching no store")
     raw = sub.add_parser("raw", help="read-only Cypher as the ccg_raw_<system> credential (GRAPH.RO_QUERY)")
     raw.add_argument("--cypher", required=True, help="query text ('-': stdin)")
     raw.add_argument("--timeout-ms", type=int, help="time limit; the server refuses one above its TIMEOUT_MAX")
@@ -127,7 +146,8 @@ def run(args: argparse.Namespace, client: Client, out: TextIO) -> int:
     if args.command == "resolve":
         out.write(_dump(client.resolve(_json(_text_arg(args.anchor), "the anchor"), **_overlay(args))))
     elif args.command == "refresh":
-        out.write(_dump(client.refresh(args.scope)))
+        trigger = args.trigger or ("staleness" if args.if_stale is not None else "demand")
+        out.write(_dump(client.refresh(args.scope, trigger=trigger, if_stale=args.if_stale)))
     elif args.command == "preview":
         if args.preview_command == "drop":
             out.write(_dump(client.preview_drop(args.id)))

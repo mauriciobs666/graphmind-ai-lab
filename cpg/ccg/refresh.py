@@ -61,7 +61,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable, Iterable, Sequence
 
-from ccg import atrest, bundle
+from ccg import atrest, bundle, gitsafe
 from ccg.assemble import build_rows, classify_bundle
 from ccg.broker.client import BrokerClient
 from ccg.build import CODE_KINDS, BuildContext, BundleResult, build_units
@@ -69,7 +69,7 @@ from ccg.linker import Binder, link
 from ccg.manifest import Manifest, load_manifest
 from ccg.pipeline import BIND_KEY_CHECK, FRESH, NOT_MAPPED, STALE_KEPT, RefreshError, Steps, UnitReport, assemble_and_load  # noqa: F401 - the status codes, RefreshError and UnitReport stay the refresh's public names
 from ccg.sandbox_audit import default_audit_dir
-from ccg.staleness import FAIL_REASONS, HEAD_NOTE, Staleness, local_head, unit_staleness
+from ccg.staleness import FAIL_REASONS, HEAD_NOTE, TRIGGERS, Staleness, local_head, unit_staleness
 from ccg.store.loader import LoadReport, load
 from ccg.store.swap import SwapResult, swap
 from ccg.sysname import check_system_name
@@ -83,6 +83,7 @@ OVERRIDES = ("local", "hosted")
 STAGES = ("sweep", "discover", "build", "resolve", "link", "assemble", "load", "swap")
 
 NEVER_BUILT = "manifest:never-built"
+_FULL_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _BUILD_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 MEMINFO = "/proc/meminfo"
 SAMPLE_INTERVAL_S = 1.0
@@ -136,6 +137,8 @@ class RefreshReport:
     #: ``auditId`` of the broker run's ``policy`` record, when an override opened a run (None otherwise)
     policy_audit_id: str | None = None
     snapshot_id: str | None = None
+    #: which of :data:`TRIGGERS` started this refresh
+    trigger: str = "demand"
 
     def of(self, status: str) -> list[UnitReport]:
         return [u for u in self.units if u.status == status]
@@ -159,6 +162,7 @@ class RefreshReport:
                f"({t(self.head_note)})",
                f"swept {self.swept} stale temp file(s); unknownKind {self.unknown_kind}; skippedDocs {self.skipped_docs}; undecodablePaths {self.undecodable_paths}; pruned {self.pruned}; "
                f"prune errors {self.prune_errors}; state errors {self.state_errors}"]
+        out.insert(1, f"trigger {t(self.trigger)}")
         out += [f"{t(u.status)} {t(u.unit_id)} {t(u.language)} {t(u.root_path)} {t(u.fail_reason or '')}".rstrip()
                 for u in self.units if u.status != FRESH]
         out += [f"unattested {len(self.unattested_units)}: {', '.join(t(i) for i in self.unattested_units)}" if self.unattested_units
@@ -352,6 +356,54 @@ def _carry(system: str, unit: Unit, root, audit_dir: Path, failed_at: str):
 # --- the entry point ------------------------------------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class StaleCheck:
+    """The staleness trigger's decision: ``behind`` is, per ``repoId``, how many commits the local head has that the repository's **most behind** unit's stored build lacks
+    (``None``: a unit never built, or a built commit the clone does not have: stale whatever the threshold). ``stale`` is any ``None`` or a count at or above ``threshold``."""
+    threshold: int
+    behind: dict[str, int | None]
+
+    @property
+    def stale(self) -> bool:
+        return any(n is None or n >= self.threshold for n in self.behind.values())
+
+    def lines(self) -> list[str]:
+        shown = ", ".join(f"{safe_text(r)} {'unbuilt' if n is None else n}" for r, n in sorted(self.behind.items()))
+        return [f"staleness check: {'stale' if self.stale else 'fresh'} (threshold {self.threshold} commit(s); {safe_text(HEAD_NOTE)})", f"commits behind: {shown}"]
+
+
+def check_stale(system: str, threshold: int, *, manifest: str | Path = DEFAULT_MANIFEST, repo_root: str | Path | None = None,
+                work_root: str | Path | None = None) -> StaleCheck:
+    """Is ``system``'s stored build ``threshold`` or more commits behind the local heads? Reads the manifest, each clone's ``HEAD`` and the work directory's stored
+    bundles (the newest stored build of a unit is its built commit); touches no store and builds nothing, so the staleness trigger can skip a refresh with no credentials.
+
+    Per repository the worst unit counts (``git rev-list --count built..head``, the ``commits`` rule of :func:`ccg.staleness.unit_staleness`)."""
+    if isinstance(threshold, bool) or not isinstance(threshold, int) or threshold < 1:
+        raise ValueError("threshold is an integer of at least 1 (commits)")
+    system = check_system_name(system)
+    manifest_path = Path(manifest)
+    mf = load_manifest(manifest_path)
+    if mf.system != system:
+        raise RefreshError("the manifest's system is not the system being checked")
+    root = Path(repo_root) if repo_root is not None else CPG.parent
+    repos = {r.repo_id: root / r.path for r in mf.repos}
+    try:
+        heads = {rid: local_head(path) for rid, path in repos.items()}
+        units = discover_units(root, mf, commit=heads)
+    except (gitsafe.GitError, ValueError):
+        raise RefreshError("a repository's head or tree could not be read for the staleness check") from None
+    behind: dict[str, int | None] = {rid: 0 for rid in repos}
+    for u in units:
+        builds = _stored_builds(system, u.unitId, work_root)
+        n: int | None = None
+        if builds and _FULL_ID.fullmatch(builds[0]):
+            st = unit_staleness(SimpleNamespace(rootPath=u.rootPath, builtCommit=builds[0]), heads[u.repoId], repo=repos[u.repoId], mode="commits")
+            n = st.commits_behind if st.basis == "commits" else None
+        cur = behind[u.repoId]
+        behind[u.repoId] = None if (n is None or cur is None) else max(cur, n)
+    return StaleCheck(threshold, behind)
+
+
 def _scope_ids(manifest: Manifest, scope: Iterable[str] | None) -> tuple[str, ...] | None:
     """The sorted ``repoId`` tuple to rebuild (None: all); a ``str`` or empty scope is a ``ValueError``, an undeclared id a ``RefreshError``."""
     if scope is None:
@@ -372,15 +424,18 @@ def refresh(system: str, scope: Iterable[str] | None = None, override: str | Non
             keys_root: str | Path | None = None, audit_dir: str | Path | None = None, packs: Sequence[str] = DEFAULT_PACKS,
             broker: BrokerClient | None = None, build: Callable[..., BundleResult] | None = None, built_at: str | None = None,
             staleness_mode: str = "files", sweep_older_than_s: float = 3600, clock: Callable[[], float] = time.monotonic,
-            now: float | None = None, swap_result: SwapResult | None = None) -> RefreshReport:
+            now: float | None = None, swap_result: SwapResult | None = None, trigger: str = "demand") -> RefreshReport:
     """Rebuild ``system`` from the local clones at their current ``HEAD``, assemble, load and swap; return the :class:`RefreshReport`.
 
     ``manifest`` is the system manifest's path (its ``system`` must equal ``system``); ``repo_root`` resolves each repository's ``path``
     (default: the monorepo root). ``target`` is the store (a refresh without one raises :class:`RefreshError`: the default connection
     from the credentials dir is P1-26's). ``build`` replaces ``build_unit`` (a test's stub); ``now`` fixes the time ``failedAt`` and
     the sweep's age cut read. ``swap_result`` is handed to ``swap``: after any raise or interrupt its ``renamed`` says whether the live graph
-    was replaced (``clients.common.Client.refresh`` reports that to its caller)."""
+    was replaced (``clients.common.Client.refresh`` reports that to its caller). ``trigger`` (one of :data:`TRIGGERS`) is recorded in the report and
+    changes nothing else; whether to refresh at all is the caller's (:func:`check_stale`)."""
     system = check_system_name(system)
+    if trigger not in TRIGGERS:
+        raise ValueError(f"trigger is one of {TRIGGERS}")
     if override is not None and override not in OVERRIDES:
         raise ValueError(f"override is one of {OVERRIDES} or None")
     if target is None:
@@ -391,7 +446,7 @@ def refresh(system: str, scope: Iterable[str] | None = None, override: str | Non
         raise RefreshError("the manifest's system is not the system being refreshed")
     scope_ids = _scope_ids(full, scope)
     mf = full
-    report = RefreshReport(system, scope=scope_ids)
+    report = RefreshReport(system, scope=scope_ids, trigger=trigger)
     root = Path(repo_root) if repo_root is not None else CPG.parent
     audit = Path(audit_dir) if audit_dir is not None else default_audit_dir()
 

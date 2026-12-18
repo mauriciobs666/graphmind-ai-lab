@@ -16,6 +16,9 @@ from ccg import gitsafe
 HEAD_NOTE = "head is the local clone's"
 _COMMIT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 MODES = ("files", "commits")
+#: What started a refresh (FR-7, AC-9a; P3 B5): a clock (``schedule``), a pipeline event (``ci``), a commit threshold (``staleness``, ``ccg.refresh.check_stale``), or a
+#: person, agent or ``teco`` (``demand``, the default). A report records it; it changes nothing about the build.
+TRIGGERS = ("schedule", "ci", "staleness", "demand")
 
 FAIL_REASONS: tuple[str, ...] = (
     "manifest:never-built",
