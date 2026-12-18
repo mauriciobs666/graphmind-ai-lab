@@ -103,6 +103,13 @@
 #      docstring is the contract): the hook is fail-open, so a bad selectors.tsv
 #      row, a missing or unregistered file or an over-budget body is otherwise
 #      silent.
+#  17-18. guard test scripts, run for real (skip both with AUDIT_SKIP_GUARD_TESTS=1):
+#      17: scripts/test-guard-path-writes.sh (145 cases, ~15 s) — guard-doc-writes.sh
+#      and guard-broad-write.sh; 18: security-expert/hooks/test-guard-exploitation-
+#      approval.sh (323 cases, ~55 s) — guard-exploitation-approval.sh. FAIL on a
+#      non-zero exit, a `failed=` count above 0, or a pass count other than the
+#      expected one (a silently shrunk suite). OLD_GUARD is unset for 18 (it adds a
+#      differential run that is not part of the audit).
 #
 # Exit 0 = all PASS; exit 1 = at least one FAIL.
 # Origin: 2026-07-09 teco interface review — teco's roster had silently missed
@@ -496,6 +503,28 @@ if [ "$pb_rc" -eq 0 ]; then
 else
   failmsg "teco playbooks cannot all be delivered:"
   printf '%s\n' "$pb_out" | sed 's/^/        /'
+fi
+
+# 17-18. guard test scripts. Slow (~70 s together): AUDIT_SKIP_GUARD_TESTS=1 skips both.
+run_guard_test() { # <label> <expected passes> <script>
+  local label="$1" want="$2" script="$3"
+  local out rc p f
+  out="$(env -u OLD_GUARD bash "$script" 2>&1)"; rc=$?
+  p="$(printf '%s\n' "$out" | sed -n 's/.*passed=\([0-9]*\) failed=\([0-9]*\).*/\1/p' | tail -1)"
+  f="$(printf '%s\n' "$out" | sed -n 's/.*passed=\([0-9]*\) failed=\([0-9]*\).*/\2/p' | tail -1)"
+  if [ "$rc" -eq 0 ] && [ "$f" = "0" ] && [ "$p" = "$want" ]; then
+    pass "$label: $p cases passed"
+  else
+    failmsg "$label: exit $rc, passed=${p:-?} failed=${f:-?} (expected passed=$want failed=0); last lines:"
+    printf '%s\n' "$out" | tail -8 | sed 's/^/        /'
+  fi
+}
+echo
+if [ "${AUDIT_SKIP_GUARD_TESTS:-}" = "1" ]; then
+  note "guard test scripts (checks 17-18) skipped: AUDIT_SKIP_GUARD_TESTS=1"
+else
+  run_guard_test "check 17 doc/broad write guards (test-guard-path-writes.sh)" 145 "$CL/scripts/test-guard-path-writes.sh"
+  run_guard_test "check 18 exploitation-approval guard (test-guard-exploitation-approval.sh)" 323 "$CL/security-expert/hooks/test-guard-exploitation-approval.sh"
 fi
 
 echo

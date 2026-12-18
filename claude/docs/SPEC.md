@@ -499,8 +499,10 @@ Nothing here runs in CI; each is run by hand.
 | 14 | a registered knowledge-base path is missing, or the mirror is out of step with it |
 | 15 | the post-edit hook is not registered for both events (`claude/scripts/coordgraph-hook-registered.py`) |
 | 16 | a teco playbook cannot be delivered (`claude/scripts/check-teco-playbooks.py`: bad row, missing or unregistered file, no `##` section, over budget) |
+| 17 | `claude/scripts/test-guard-path-writes.sh` exits non-zero, reports a failure, or does not report exactly 145 passes |
+| 18 | `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (run without `OLD_GUARD`) exits non-zero, reports a failure, or does not report exactly 323 passes |
 
-Check 14 reads the shared coordination graph; check 13 reads files and the work-item registry only. Checks 7 and 13 cover the whole repository, so
+Checks 17 and 18 run the guard test scripts of §12.2 and take about 70 seconds together; `AUDIT_SKIP_GUARD_TESTS=1` skips both with a `NOTE`. Check 14 reads the shared coordination graph; check 13 reads files and the work-item registry only. Checks 7 and 13 cover the whole repository, so
 the audit can fail for a reason outside `claude/`. Checks 4, 5 and 8 are text presence, not accuracy.
 The judgment half of a certification is `skills/agent-maintenance/SKILL.md` §4.
 
@@ -508,8 +510,8 @@ The judgment half of a certification is `skills/agent-maintenance/SKILL.md` §4.
 
 | Command | Covers | Needs |
 |---|---|---|
-| `claude/scripts/test-guard-path-writes.sh` | §3.1 and §3.2, through every doc-write and broad-write wrapper: `..`, symlinks, relative paths with `cwd`, JSON escaping, long-path timing, `realpath` missing | `python3` |
-| `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (`OLD_GUARD=<script>` adds a differential run) | §4.3 | `bash`, `awk`, `jq` or `python3` |
+| `claude/scripts/test-guard-path-writes.sh` | §3.1 and §3.2, through every doc-write and broad-write wrapper: `..`, symlinks, relative paths with `cwd`, JSON escaping, long-path timing, `realpath` missing; run by audit check 17 | `python3` |
+| `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (`OLD_GUARD=<script>` adds a differential run; the audit leaves it unset) | §4.3; run by audit check 18 | `bash`, `awk`, `jq` or `python3` |
 | `claude/teco/hooks/test-inject-playbook.sh [--mutants]` | §6, on sandbox copies | `python3` |
 | `claude/teco/hooks/test-ensure-environment.sh [--mutants]` | §7, against a throwaway FalkorDB and stubs | Docker |
 | `claude/scripts/coordgraph-hook-registered-selftest.sh` | check 15 | `python3` |
