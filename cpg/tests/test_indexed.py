@@ -84,7 +84,7 @@ def test_the_verdict_never_carries_the_value():
 
 def test_the_property_list_is_read_from_the_ddl_and_the_loader_uses_that_object():
     ddl = {(s[1], s[2]) for s in parse_ddl() if s[0] == "index"}
-    assert indexed.INDEXED_PROPS == ddl and len(ddl) == 21
+    assert indexed.INDEXED_PROPS == ddl and len(ddl) == 22
     assert L.INDEXED_PROPS is indexed.INDEXED_PROPS and L.INDEXED_VALUE_MAX_BYTES is indexed.INDEXED_VALUE_MAX_BYTES
     assert L.INDEX_TRIMMED_CHARS is indexed.INDEX_TRIMMED_CHARS and indexed.INDEX_TRIMMED_CHARS == frozenset(WS)
     for label, prop in ddl:

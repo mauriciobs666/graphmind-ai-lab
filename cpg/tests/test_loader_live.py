@@ -188,9 +188,9 @@ def test_a_full_load_under_the_build_credential_writes_every_group_and_the_ddl_s
     for r in g.ro_query("CALL db.indexes()").result_set:
         assert r[6] == "NODE" and r[7] == "OPERATIONAL" and all(r[2][p] == ["RANGE"] for p in r[1]), r
         idx |= {(r[0], p) for p in r[1]}
-    assert idx == EXPECTED_INDEX_PAIRS and len(idx) == 20
+    assert idx == EXPECTED_INDEX_PAIRS and len(idx) == 22
     cons = g.ro_query("CALL db.constraints()").result_set
-    assert {(c[1], c[2][0]) for c in cons} == EXPECTED_CONSTRAINT_PAIRS and len(cons) == 12 and all(c[4] == "OPERATIONAL" for c in cons)
+    assert {(c[1], c[2][0]) for c in cons} == EXPECTED_CONSTRAINT_PAIRS and len(cons) == 14 and all(c[4] == "OPERATIONAL" for c in cons)
     assert report.timeout_max == 10000 and report.query_timeout_used and report.node_total == rows.node_count() + 1
     env.cleanup_keys.append(bkey)
 

@@ -1245,6 +1245,11 @@ def _script_world(*script_paths, callee="<dynamic>", recv_tail="/scripts/t.sh"):
     return world() + [u3]
 
 
+def _cov_run(commit, files=None, unparsed=0):
+    from importers.coveragepy import Run
+    return Run(REPO, commit, "2026-11-02T09:30:00Z", "coverage.py", "d" * 64, files or {}, unparsed)
+
+
 def _planted_drops(tmp_path):
     """reason -> one planter per ``drop(...)`` call site of that reason; each returns ``build`` rows with exactly the planted input."""
     def facts_(prov_=(), cons_=(), mounts=(), launch=()):
@@ -1303,6 +1308,11 @@ def _planted_drops(tmp_path):
         "launch-entry-missing": [lambda: build(tmp_path, facts=facts_(launch=[lu | {"launchId": GHOST_CE}]))],
         "launch-unit-missing": [lambda: build(tmp_path, facts=facts_(launch=[lu | {"unitId": H("unit", "ghost")}]))],
         "duplicate-": [lambda: build(tmp_path, bundles=_with([file_rec("a", "svc/a.py")]))],
+        # the coverage merge (P3 C3); the behaviours are `test_coverage_rows.py`'s, these only reach each call site once
+        "coverage-run-stale": [lambda: build(tmp_path, coverage=[_cov_run("9" * 40)])],
+        "coverage-context-unmapped": [lambda: build(tmp_path, coverage=[_cov_run("a" * 40, unparsed=1)])],
+        "coverage-file-unmapped": [lambda: build(tmp_path, coverage=[_cov_run("a" * 40, {"nowhere.py": {}})])],
+        "duplicate-coverage-run": [lambda: build(tmp_path, coverage=[_cov_run("a" * 40)] * 2)],
     }
 
 

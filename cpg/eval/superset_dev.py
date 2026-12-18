@@ -82,6 +82,8 @@ EXTRA_PIN_FILES = (
     "cpg/extractors/markdown/globs.py",
     "cpg/extractors/shell/__init__.py",
     "cpg/extractors/shell/extract.py",
+    "cpg/importers/__init__.py",
+    "cpg/importers/coveragepy/__init__.py",
     "cpg/packs/fastapi/pack.yaml",
     "cpg/packs/fastmcp/pack.yaml",
     "cpg/packs/fetch/pack.yaml",

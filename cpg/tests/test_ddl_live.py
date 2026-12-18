@@ -45,8 +45,8 @@ def parse_p1_additions(text):
 
 _BASE_IDX, _BASE_CON = parse_plan_table(PLAN.read_text())
 _P1_IDX, _P1_CON = parse_p1_additions(PLAN_P1.read_text())
-#: loaded since P3 (``connected-code-graph-graph.md`` section 3.4; P3 plan section 4, "Store")
-_P3_IDX = _P3_CON = {("SchemaEntry", "entryId")}
+#: loaded since P3 (``connected-code-graph-graph.md`` section 3.4; P3 plan section 4, "Store"; ``CoverageRun`` is C3, section 3.3)
+_P3_IDX = _P3_CON = {("SchemaEntry", "entryId"), ("CoverageRun", "runId")}
 EXPECTED_INDEX_PAIRS, EXPECTED_CONSTRAINT_PAIRS = _BASE_IDX | _P1_IDX | _P3_IDX, _BASE_CON | _P1_CON | _P3_CON
 EXPECTED_CONSTRAINTS = dict(EXPECTED_CONSTRAINT_PAIRS)
 
@@ -76,7 +76,7 @@ def static_problems(stmts):
 def test_ddl_file_matches_section_1_6_statically():
     assert static_problems(parse_ddl()) == []
     stmts = parse_ddl()
-    assert sum(s[0] == "index" for s in stmts) == 21 and sum(s[0] == "constraint" for s in stmts) == 13
+    assert sum(s[0] == "index" for s in stmts) == 22 and sum(s[0] == "constraint" for s in stmts) == 14
 
 
 def test_ddl_header_documents_order_and_apply_protocol():
@@ -194,7 +194,7 @@ def run_against(db, stmts, *, load=True):
 
 @pytest.mark.live
 def test_ddl_applies_to_empty_key_indexes_match_table_and_constraints_reach_operational(db):
-    assert len(run_against(db, parse_ddl())) == 21
+    assert len(run_against(db, parse_ddl())) == 22
 
 
 def _mutant(name):
@@ -292,7 +292,7 @@ class _RecDb:
 def test_every_statement_carries_the_timeout_when_timeout_max_is_nonzero(timeout_max):
     db = _RecDb()
     apply_ddl(db, "ccg_p0slice__build_ddl1", parse_ddl(), between=lambda q: q("CREATE (:Unit {unitId: 'u'})"), timeout_max=timeout_max)
-    assert len(db.calls) == 21 + 1 + 1 and len(db.raw) == 13  # indexes, the load query, one poll; constraints are raw commands
+    assert len(db.calls) == 22 + 1 + 1 and len(db.raw) == 14  # indexes, the load query, one poll; constraints are raw commands
     assert {t for _, t in db.calls} == ({1000} if timeout_max else {None})
 
 
@@ -319,6 +319,6 @@ def test_parser_accepts_whole_line_comments_and_blank_lines():
 def test_plan_table_parse_is_the_spec_not_a_transcription():
     assert len(_BASE_IDX) == 18 and len(_BASE_CON) == 11
     assert _P1_IDX == {("ConfigEntry", "entryId"), ("ConfigEntry", "path")} and _P1_CON == {("ConfigEntry", "entryId")}
-    assert len(EXPECTED_INDEX_PAIRS) == 21 and len(EXPECTED_CONSTRAINT_PAIRS) == 13
+    assert len(EXPECTED_INDEX_PAIRS) == 22 and len(EXPECTED_CONSTRAINT_PAIRS) == 14
     assert ("Dependency", "depId") in EXPECTED_INDEX_PAIRS and ("Dependency", "depId") in EXPECTED_CONSTRAINT_PAIRS
     assert ("SkippedFile", "repoId") in EXPECTED_INDEX_PAIRS and ("Cond", "pointId") in EXPECTED_CONSTRAINT_PAIRS

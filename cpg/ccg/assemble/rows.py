@@ -26,7 +26,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import jsonschema
 
@@ -39,6 +39,9 @@ from ccg.rulepack import load_yaml
 from ccg.sandbox_audit import attestation, check_sandbox_ids, default_audit_dir
 from ccg.staleness import FAIL_REASONS
 from ccg.sysname import check_system_name
+
+if TYPE_CHECKING:
+    from importers.coveragepy import Run
 
 __all__ = ["AssembleError", "BundleRefused", "EDGE_GROUPS", "GraphRows", "ID_PROP", "NODE_ORDER", "NotMappedUnit", "build_rows",
            "canonical_rows", "check_edge_groups", "classify_bundle", "find_step_8a_definitions", "load_flow_availability", "load_flow_rows"]
@@ -54,11 +57,11 @@ SUPPORTED_MAJOR, SUPPORTED_MINOR = 1, 1
 ID_PROP = {
     "Repo": "repoId", "Unit": "unitId", "File": "fileId", "Symbol": "symbolId", "CallSite": "callSiteId",
     "Param": "pointId", "Ret": "pointId", "Cond": "pointId", "Name": "nameKey", "ContractPoint": "cpId", "ConfigEntry": "entryId",
-    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId",
+    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId", "CoverageRun": "runId",
 }
 #: ``SkippedFile`` has no id property (p0-graph §1.3): matched by ``(unitId, path)``.
 NODE_ORDER = ("Repo", "Unit", "File", "Symbol", "Param", "Ret", "Cond", "CallSite", "Name", "ContractPoint", "ConfigEntry", "SchemaEntry", "Link",
-              "Dependency", "SkippedFile", "Pack")
+              "Dependency", "SkippedFile", "Pack", "CoverageRun")
 
 #: D8: a reader coalesces an absent ``status`` / ``reason`` to these, so only a non-default is stored.
 DEFAULT_STATUS = {"CALLS": {"status": "confirmed", "reason": "resolved-call"},
@@ -82,6 +85,7 @@ EDGE_GROUPS = (
     ("Symbol", "MOUNTED_BY", "CallSite"), ("Link", "TO_UNIT", "Unit"),
     ("CallSite", "READS", "ContractPoint"), ("CallSite", "WRITES", "ContractPoint"),
     ("ConfigEntry", "WRITES", "ContractPoint"), ("ContractPoint", "DEFINED_BY", "SchemaEntry"),
+    ("Symbol", "RAN", "Symbol"),
 )
 
 #: ``parentId`` is deliberately absent (D7): it becomes ``depth``.
@@ -397,7 +401,7 @@ def _check_fail(unit_id: str, failed_at: Any, reason: Any) -> None:
 def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, system: str, packs: Sequence[Mapping],
                audit_dir: Path | None = None, pack_dirs: Mapping[str, Path] | None = None,
                stale: Mapping[str, tuple[str | None, Any]] | None = None, not_mapped: Iterable[NotMappedUnit] = (),
-               flow_registry: Path | None = None, code_root: Path | None = None) -> GraphRows:
+               flow_registry: Path | None = None, code_root: Path | None = None, coverage: Sequence["Run"] = ()) -> GraphRows:
     """Graph rows for ``bundles`` (each a bundle's records, header first), the linker's ``links`` (:class:`ccg.linker.Links`) and the
     pack runtime's ``facts`` (:class:`ccg.packrt.PackFacts`).
 
@@ -408,7 +412,9 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
 
     ``bundles`` are ``bundle.read_bundle`` output: ``classify_bundle`` checks the header only, so a malformed record body (a record
     without a required key) is not refused with a typed error but raises the raw ``KeyError``/``TypeError`` of the access (its text names
-    a key, never a value). ``read_bundle`` is the one validator of record bodies; every caller reads bundles through it."""
+    a key, never a value). ``read_bundle`` is the one validator of record bodies; every caller reads bundles through it.
+
+    ``coverage`` are the runs ``importers.coveragepy.read_run`` produced: :func:`_coverage` merges a fresh one and lists a stale one (P3 §3.3)."""
     system = check_system_name(system)
     packs = sorted(packs, key=lambda p: p["id"])
     pack_dirs = {p["id"]: PACKS_DIR / p["id"] for p in packs} | dict(pack_dirs or {})
@@ -550,6 +556,7 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
 
     _contracts(b, facts, links, point_label, symbol_ids, entry_ids, unit_index, {p["id"] for p in packs})
     _integration_by_link(b)
+    _coverage(b, coverage, symbols, test_kind, parents, depths, repo_head)
     _accesses(b, facts, point_label, sites, sym_path)
     _schema(b)
     _mounts(b, facts, packs, point_label, symbol_ids, sym_unit)
@@ -910,6 +917,90 @@ def _integration_by_link(b: _Builder) -> None:
     for n in rows.nodes.get("Symbol", ()):
         if n.get("testKind") == "unit" and n["symbolId"] in crossing:
             n["testKind"] = "integration"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# runtime coverage (P3 §3.3): `CoverageRun` nodes and `Test -RAN {runId}-> Symbol`
+# ---------------------------------------------------------------------------------------------------------------------
+def _owned(sym: Mapping) -> list[tuple[int, int]]:
+    """The line ranges a symbol owns: its ``ownedRegions`` (the lines its nested symbols do not hold), else its whole span."""
+    regions = sym.get("ownedRegions") or [[sym["lineStart"], sym["lineEnd"]]]
+    return [(a, b) for a, b in regions]
+
+
+def _coverage(b: _Builder, runs: Sequence["Run"], symbols: Mapping[str, Mapping], test_kind: Mapping[str, str], parents: Mapping[str, str | None],
+              depths: Mapping[str, int], repo_head: Mapping[str, str]) -> None:
+    """Merge each coverage run into the rows. A run whose commit is the built commit of its repository is ``merged``: every executed line maps to
+    the innermost symbol that owns it, every context to the one ``Test`` it names, and each (test, symbol) pair becomes a ``RAN`` edge tagged with
+    the run id. A run at any other commit, or of a repository the snapshot does not hold, is ``stale``: its node is written, nothing else. What a
+    merged run could not place (a context that is no ``Test`` or not a node id; a file with no symbol) is counted on its node and in ``dropped``.
+    Lines of a test are never its own coverage: a ``Test`` is not the target of an edge."""
+    if not runs:
+        return
+    tests: dict[tuple[str, str], dict[str, list[str]]] = {}
+    owners: dict[tuple[str, str], list[tuple[int, int, int, str]]] = {}
+    for sid in sorted(symbols):
+        sym = symbols[sid]
+        where = (sym["repoId"], sym["path"])
+        if sid in test_kind:
+            tests.setdefault(where, {}).setdefault(sym["name"], []).append(sid)
+        else:
+            owners.setdefault(where, []).extend((lo, hi, depths[sid], sid) for lo, hi in _owned(sym))
+
+    def chain(sid: str) -> list[str]:
+        out, cur = [], parents.get(sid)
+        while cur in symbols and len(out) < 64:
+            out.append(symbols[cur]["name"])
+            cur = parents.get(cur)
+        return out[::-1]
+
+    def resolve(repo: str, key: tuple) -> str | None:
+        path, classes, name = key
+        found = tests.get((repo, path), {}).get(name, [])
+        if classes:
+            found = [t for t in found if chain(t)[-len(classes):] == list(classes)]
+        return found[0] if len(found) == 1 else None
+
+    done: set[str] = set()
+    for run in sorted(runs, key=lambda r: (r.repo_id, r.commit, r.collected_at, r.tool, r.report_hash)):
+        rid = ids.tuple_id(["coverageRun", run.repo_id, run.commit, run.collected_at, run.tool, run.report_hash])
+        if rid in done:
+            b.drop("duplicate-coverage-run")
+            continue
+        done.add(rid)
+        head = repo_head.get(run.repo_id)
+        node = {"runId": rid, "repoId": run.repo_id, "commit": run.commit, "collectedAt": run.collected_at, "tool": run.tool,
+                "status": "merged" if head == run.commit else "stale", "builtCommit": head}
+        if node["status"] == "stale":
+            b.drop("coverage-run-stale")
+            b.node("CoverageRun", node)
+            continue
+        keys = {k for lines in run.files.values() for ks in lines.values() for k in ks}
+        who = {k: resolve(run.repo_id, k) for k in keys}
+        unmapped_contexts = sum(1 for t in who.values() if t is None) + run.unparsed
+        pairs: set[tuple[str, str]] = set()
+        unmapped_files = 0
+        for path in sorted(run.files):
+            where = (run.repo_id, path)
+            if where not in owners and where not in tests:
+                unmapped_files += 1
+                continue
+            spans = sorted(owners.get(where, ()))
+            for line in sorted(run.files[path]):
+                hit = [(-d, sid) for lo, hi, d, sid in spans if lo <= line <= hi]
+                if not hit:
+                    continue
+                target = min(hit)[1]
+                pairs.update((t, target) for k in run.files[path][line] if (t := who[k]) is not None)
+        for t, target in sorted(pairs):
+            b.edge(("Symbol", t), "RAN", ("Symbol", target), {"runId": rid}, key=(rid,))
+        if unmapped_contexts:
+            b.drop("coverage-context-unmapped", unmapped_contexts)
+        if unmapped_files:
+            b.drop("coverage-file-unmapped", unmapped_files)
+        node.update({"contextsMapped": sum(1 for t in who.values() if t is not None), "contextsUnmapped": unmapped_contexts,
+                     "filesUnmapped": unmapped_files, "edges": len(pairs)})
+        b.node("CoverageRun", node)
 
 
 def _cp(b: _Builder, kind: str, key: str) -> str:

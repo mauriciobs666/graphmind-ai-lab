@@ -94,7 +94,7 @@ HEADER_SKIPPED_REPO = ("SkippedFile", "repoId")
 #: indexed properties a bundle does not carry as a field: ids formed from hashes by the assembler or the linker (``Name.nameKey``: the hash of the
 #: callee name, so its source ``calleeName`` is only checked for being valid Unicode, which ``ids.name_key`` needs), and the linker's / pack runtime's
 #: ``Link.linkId`` and ``ContractPoint.cpId``/``keyNorm`` (the pack's key, raw; checked by the loader's backstop only).
-NOT_IN_A_BUNDLE = frozenset({("Name", "nameKey"), ("Link", "linkId"), ("ContractPoint", "cpId"), ("ContractPoint", "keyNorm")})
+NOT_IN_A_BUNDLE = frozenset({("Name", "nameKey"), ("Link", "linkId"), ("ContractPoint", "cpId"), ("ContractPoint", "keyNorm"), ("CoverageRun", "runId")})
 
 _mapped = {(lbl, prop) for rows in BUNDLE_SOURCES.values() for lbl, prop, _ in rows} | {HEADER_REPO, HEADER_SKIPPED, HEADER_SKIPPED_REPO}
 if _mapped | NOT_IN_A_BUNDLE != INDEXED_PROPS or _mapped & NOT_IN_A_BUNDLE:

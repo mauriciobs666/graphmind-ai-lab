@@ -6,7 +6,7 @@ between assembly and load (the refresh writes its unit-state records there; a pr
 never swaps, never writes a unit-state record and never prunes: those are the caller's. It imports no ``extractors`` module (``build`` does) and no broker.
 
 It fills the :class:`~ccg.refresh.RefreshReport` it is given (``units``, ``unknown_kind``, ``skipped_docs``, ``link_counts``, ``bind_key_mismatch``,
-``unattested_units``, ``dropped``, ``snapshot_id``, ``load``) and appends the stage names it runs through ``stage``, so a failure leaves the report as far as it got.
+``unattested_units``, ``dropped``, ``snapshot_id``, ``load``) and reads each repository's ``coverage`` key (:func:`read_coverage`) and appends the stage names it runs through ``stage``, so a failure leaves the report as far as it got.
 :class:`Steps` carries the collaborators a caller may replace (a test's spy): ``ccg.refresh`` passes its own module attributes at every call.
 """
 from __future__ import annotations
@@ -26,6 +26,7 @@ from ccg.packrt import run_packs
 from ccg.staleness import Staleness
 from ccg.store.loader import load
 from ccg.units import Unit
+from importers import coveragepy
 
 if TYPE_CHECKING:
     from ccg.refresh import RefreshReport
@@ -59,6 +60,29 @@ class UnitReport:
     failed_at: str | None = None
     fail_reason: str | None = None
     staleness: Staleness | None = None
+
+
+def read_coverage(mf: Manifest, checkouts: Mapping[str, Path], report: "RefreshReport | None" = None) -> list:
+    """The runs the manifest's per-repository ``coverage`` keys name, read by the importer (P3 §3.3; ``importers.coveragepy``). A file that cannot be read,
+    leaves its checkout through a link, or is refused by the importer stops the build with a value-free :class:`RefreshError` (a stated input that is
+    wrong is not skipped)."""
+    runs = []
+    for repo in mf.repos:
+        cov = repo.coverage
+        if cov is None:
+            continue
+        root = Path(checkouts[repo.repo_id]).resolve()
+        paths = []
+        for rel in (cov.report, cov.sidecar):
+            p = (root / rel).resolve()
+            if root != p and root not in p.parents:
+                raise RefreshError(f"coverage ({repo.repo_id}): {rel!r} is outside the checkout", report)
+            paths.append(p)
+        try:
+            runs.append(coveragepy.read_run(paths[0], paths[1], repo_id=repo.repo_id, fmt=cov.format))
+        except coveragepy.CoverageError as exc:
+            raise RefreshError(f"coverage ({repo.repo_id}): {exc}", report) from None
+    return runs
 
 
 @dataclass(frozen=True)
@@ -132,7 +156,9 @@ def assemble(report: "RefreshReport", mf: Manifest, units: Sequence[Unit], check
             stale[ur.unit_id] = (failed_at, BIND_KEY_CHECK)
 
     with stage("assemble"):
-        rows = steps.build_rows(bundles, links, facts, system=system, packs=loaded, audit_dir=audit, stale=stale, not_mapped=not_mapped)
+        coverage = read_coverage(mf, checkouts, report)
+        extra = {"coverage": coverage} if coverage else {}
+        rows = steps.build_rows(bundles, links, facts, system=system, packs=loaded, audit_dir=audit, stale=stale, not_mapped=not_mapped, **extra)
     report.unattested_units, report.dropped = list(rows.unattested_units), dict(rows.dropped)
     report.snapshot_id = rows.snapshot["snapshotId"]
     return rows

@@ -6,7 +6,8 @@ Plan: ``docs/plans/connected-code-graph-p1-extraction.md`` § P1-03. Egress sect
 A manifest is one YAML file: ``schemaVersion``, ``system`` (checked by ``ccg.sysname``), ``egress`` (the system's
 only allow-list), and ``repos``, each with ``repoId``, ``path``, optional ``exclusions`` and a mandatory
 ``policy.egress``. An optional top-level ``promptBearingMarkdown`` holds the prompt-bearing Markdown globs (validated by
-``ccg.globs.check_block``, exposed as ``Manifest.prompt_markdown``). ``groupings`` (P2) and a repository's ``remote`` (git
+``ccg.globs.check_block``, exposed as ``Manifest.prompt_markdown``). A repository's optional ``coverage`` (``report``, ``sidecar``: paths inside it; ``format`` only ``coveragepy-json``, any other is refused with the code
+``coverage-format-unsupported``; P3 C3) is read as :class:`Coverage`. ``groupings`` (P2) and a repository's ``remote`` (git
 fetch, deferred) are refused with their own messages. S6 (the local endpoint is on this machine) is the broker's check, not this module's.
 """
 from __future__ import annotations
@@ -49,6 +50,18 @@ class Policy:
     preview_cap: int = DEFAULT_PREVIEW_CAP
 
 
+COVERAGE_FORMAT = "coveragepy-json"       # the one format the importer reads (``importers.coveragepy.FORMAT``); lcov and Cobertura are P2's
+UNSUPPORTED_COVERAGE = "coverage-format-unsupported"
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """A repository's ``coverage`` key: the report and its sidecar, paths inside the repository (P3 §3.3)."""
+    report: str
+    sidecar: str
+    format: str = COVERAGE_FORMAT
+
+
 @dataclass(frozen=True)
 class Repo:
     repo_id: str
@@ -56,6 +69,7 @@ class Repo:
     policy: Policy
     exclusion_paths: tuple[str, ...] = ()
     content_check_files: tuple[str, ...] = ()
+    coverage: Coverage | None = None
 
 
 @dataclass(frozen=True)
@@ -292,6 +306,14 @@ def load_manifest_text(text: str) -> Manifest:
         for p in paths + files:
             _check_relative(p, "exclusion")
         pol = raw["policy"]
+        coverage = None
+        if "coverage" in raw:
+            cov = raw["coverage"]
+            if cov.get("format", COVERAGE_FORMAT) != COVERAGE_FORMAT:
+                raise ManifestError(f"{UNSUPPORTED_COVERAGE}: only {COVERAGE_FORMAT} is read (lcov and Cobertura are not supported)", (UNSUPPORTED_COVERAGE,))
+            for key in ("report", "sidecar"):
+                _check_relative(cov[key], f"coverage {key}")
+            coverage = Coverage(cov["report"], cov["sidecar"])
         repos.append(
             Repo(
                 repo_id=repo_id,
@@ -304,6 +326,7 @@ def load_manifest_text(text: str) -> Manifest:
                 ),
                 exclusion_paths=paths,
                 content_check_files=files,
+                coverage=coverage,
             )
         )
     return Manifest(system=system, repos=tuple(repos), egress=doc["egress"], prompt_markdown=prompt_markdown)

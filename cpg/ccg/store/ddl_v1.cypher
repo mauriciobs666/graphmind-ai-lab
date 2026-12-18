@@ -1,7 +1,8 @@
 // ddl_v1.cypher -- the index and constraint set of the connected-code-graph store, model 1.1.
 // Spec: docs/plans/connected-code-graph-p0-graph.md section 1.6 (D10, S-1) and 1.3 (SkippedFile), plus
 // docs/plans/connected-code-graph-p1-graph.md section 4 (ConfigEntry) and
-// connected-code-graph-graph.md section 3.4 (SchemaEntry, P3).
+// connected-code-graph-graph.md section 3.4 (SchemaEntry, P3), and
+// docs/plans/connected-code-graph-p3.md section 3.3 (CoverageRun, P3 C3).
 // This file IS the DDL; cpg/tests/test_ddl_live.py checks it against both tables.
 //
 // Engine: falkordb v4.18.11. Two statement kinds, one per ';', comments are '//' lines:
@@ -26,7 +27,7 @@
 // Mark/Finding/LogTemplate id indexes, READS/WRITES/DISMISSED linkId relationship
 // indexes, full-text index. SkippedFile has indexes only, no constraint (section 1.3).
 
-// ---- PART 1: indexes (21), empty key, before the load -------------------------------------
+// ---- PART 1: indexes (22), empty key, before the load -------------------------------------
 CREATE INDEX FOR (n:Repo) ON (n.repoId);
 CREATE INDEX FOR (n:Unit) ON (n.unitId);
 CREATE INDEX FOR (n:File) ON (n.fileId);
@@ -48,8 +49,9 @@ CREATE INDEX FOR (n:Dependency) ON (n.depId);
 CREATE INDEX FOR (n:ConfigEntry) ON (n.entryId);
 CREATE INDEX FOR (n:ConfigEntry) ON (n.path);
 CREATE INDEX FOR (n:SchemaEntry) ON (n.entryId);
+CREATE INDEX FOR (n:CoverageRun) ON (n.runId);
 
-// ---- PART 2: UNIQUE constraints (13), after the load, polled to OPERATIONAL ---------------
+// ---- PART 2: UNIQUE constraints (14), after the load, polled to OPERATIONAL ---------------
 GRAPH.CONSTRAINT CREATE <key> UNIQUE NODE Unit PROPERTIES 1 unitId;
 GRAPH.CONSTRAINT CREATE <key> UNIQUE NODE File PROPERTIES 1 fileId;
 GRAPH.CONSTRAINT CREATE <key> UNIQUE NODE Symbol PROPERTIES 1 symbolId;
@@ -63,3 +65,4 @@ GRAPH.CONSTRAINT CREATE <key> UNIQUE NODE Link PROPERTIES 1 linkId;
 GRAPH.CONSTRAINT CREATE <key> UNIQUE NODE Dependency PROPERTIES 1 depId;
 GRAPH.CONSTRAINT CREATE <key> UNIQUE NODE ConfigEntry PROPERTIES 1 entryId;
 GRAPH.CONSTRAINT CREATE <key> UNIQUE NODE SchemaEntry PROPERTIES 1 entryId;
+GRAPH.CONSTRAINT CREATE <key> UNIQUE NODE CoverageRun PROPERTIES 1 runId;

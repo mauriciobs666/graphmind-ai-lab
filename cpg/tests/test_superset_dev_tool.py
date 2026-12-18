@@ -1316,7 +1316,7 @@ def test_every_cpg_file_the_build_path_imports_or_reads_is_pinned_by_the_record_
     assert packs <= set(sd.EXTRA_PIN_FILES) and len(packs) == 13
     assert set(sd.EXTRA_PIN_FILES) <= imported | packs, "an extra pin the build neither imports nor reads"
     assert not set(sd.EXTRA_PIN_FILES) & pinned and all((sd.REPO / f).is_file() for f in sd.EXTRA_PIN_FILES)
-    assert len(sd.EXTRA_PIN_FILES) == 29 and len(set(sd.EXTRA_PIN_FILES)) == 29 and all((sd.REPO / f).is_file() for f in sd.TOOL_FILES) and len(sd.TOOL_FILES) == 3
+    assert len(sd.EXTRA_PIN_FILES) == 31 and len(set(sd.EXTRA_PIN_FILES)) == 31 and all((sd.REPO / f).is_file() for f in sd.TOOL_FILES) and len(sd.TOOL_FILES) == 3
 
 
 def test_the_docstring_states_the_tool_line_shape():

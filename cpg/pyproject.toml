@@ -67,7 +67,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["ccg*", "extractors*", "clients*"]
+include = ["ccg*", "extractors*", "clients*", "importers*"]
 
 # Non-package data dirs a normal (non-editable) install would otherwise drop (S10, S17, …).
 [tool.setuptools.package-data]

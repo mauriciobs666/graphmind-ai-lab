@@ -59,10 +59,10 @@ def _ident(name: str) -> str:
 ID_PROP = {
     "Repo": "repoId", "Unit": "unitId", "File": "fileId", "Symbol": "symbolId", "CallSite": "callSiteId",
     "Param": "pointId", "Ret": "pointId", "Cond": "pointId", "Name": "nameKey", "ContractPoint": "cpId", "ConfigEntry": "entryId",
-    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId",
+    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId", "CoverageRun": "runId",
 }
 NODE_ORDER = ("Repo", "Unit", "File", "Symbol", "Param", "Ret", "Cond", "CallSite", "Name", "ContractPoint", "ConfigEntry", "SchemaEntry", "Link",
-              "Dependency", "SkippedFile", "Pack")
+              "Dependency", "SkippedFile", "Pack", "CoverageRun")
 
 #: The closed list of edge groups: v1's 29, the five of 1.1 and the data edges. A row in any other group fails the build before any write.
 EDGE_ORDER = (
@@ -82,6 +82,7 @@ EDGE_ORDER = (
     ("Symbol", "MOUNTED_BY", "CallSite"), ("Link", "TO_UNIT", "Unit"),
     ("CallSite", "READS", "ContractPoint"), ("CallSite", "WRITES", "ContractPoint"),
     ("ConfigEntry", "WRITES", "ContractPoint"), ("ContractPoint", "DEFINED_BY", "SchemaEntry"),
+    ("Symbol", "RAN", "Symbol"),
 )
 
 SNAPSHOT_STATEMENT = "CREATE (s:Snapshot) SET s = $props"
