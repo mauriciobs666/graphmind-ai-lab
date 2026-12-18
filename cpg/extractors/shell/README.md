@@ -71,7 +71,7 @@ parse time 20 s. Walks use an explicit stack.
 | Condition | Outcome |
 |---|---|
 | name is empty, absolute, not normalized, a symlink out of `unit_root`, not a regular file; over `MAX_FILE_BYTES`; not UTF-8 | `SourceRefused`: the unit fails, nothing is skipped (index D12) |
-| tree-sitter reports an error/missing node; nesting over `MAX_DEPTH`; parse timeout | warning (`parse-error`, `too-deep`, `parse-timeout`), the file keeps its `file` and `<script>` symbol and has no calls |
+| tree-sitter reports an error/missing node; nesting over `MAX_DEPTH`; parse timeout | warning (`parse-error`, `too-deep`, `parse-timeout`), the file keeps its `file` and `<script>` symbol and no calls but the unreadable query sites below |
 | record cap reached | warning `record-cap`; the remaining commands of the file are dropped |
 
 Warnings go to the `warnings` list as `{path, code, line, detail}`; the shell `skippedFiles` enum does not apply.
@@ -79,11 +79,14 @@ Warnings go to the `warnings` list as `{path, code, line, detail}`; the shell `s
 ## Not modelled (limits)
 
 - **One tree-sitter ERROR discards every function and call in the file** (architect-accepted limit): the file keeps its `file` and
-  `<script>` symbol and one `parse-error` warning. On `git ls-files '*.sh'` that is 5 of 113 files (about 4.4%):
-  `claude/teco/hooks/test-ensure-environment.sh`, `cpg/eval/headless/tests/test_launcher.sh`, `cpg/sandbox/offline-run.sh`,
-  `cpg/sandbox/tests/test_sandbox.sh`, `skills/joern-cpg/scripts/test-stamp-wiring.sh`; the causes are `(( 0$(...) ))`,
-  `<>/dev/tcp` and `<<<`. (A `;` inside a `${...}` word, the cause in `test-stamp-wiring.sh`, is handled: a file the first parse rejects is parsed
-  once more with those `;` hidden, same length, and every text is still read from the original bytes.) An error-tolerant extractor is a P2 backlog item.
+  `<script>` symbol, one `parse-error` warning and one unreadable query site per line that names a query command. On
+  `git ls-files '*.sh'` that is 6 of 178 files (`cpg/eval/headless/tests/test_launcher.sh`, `cpg/sandbox/ac8/argv_audit.sh`,
+  `cpg/sandbox/offline-run.sh`, `cpg/sandbox/tests/test_sandbox.sh`, `cpg/tests/data/shell/broken.sh`,
+  `llm-gateway/deploy/install.sh`). Two grammar gaps are handled by one more parse with the same length, every text still read
+  from the original bytes: a `;` inside a `${...}` word and a `<>` redirect. An error-tolerant extractor is a P2 backlog item.
+- **Python heredocs.** Every heredoc body is read with `ast` whatever command takes it; each `query`/`ro_query` call is a
+  `command` call site named for the method (`a0` the verb, `a2` the text). A body that does not parse and holds `.query(`
+  gives a site with no text. `python -c '...'` strings and query text piped to `redis-cli` on stdin are not read.
 
 - No `cond`/`ret` records, so `complexity` is 1 (spec4 §2: 1 + own `cond` records).
 - `shift`, `set --`, `getopts`, `$#`, arrays, `declare -n`, `export -f`, functions defined by `eval` and `bash -c` strings (an `eval` string's commands are call sites only).
