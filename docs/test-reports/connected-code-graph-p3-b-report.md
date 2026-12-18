@@ -78,3 +78,25 @@ Not covered: a real-size system's seconds and memory (fixture scale only); `fx-l
 ## Artifacts and cleanup
 
 Plan `docs/test-plans/connected-code-graph-p3-b.md`; this report. Scratch harness and raw outputs under `/tmp/claude-1000/s/545725601446/scratchpad/` (`qa/` copy, `*.json`, `*.out`, driver scripts). The throwaway `ccg-falkordb-tw-17555` was stopped and removed by name (`--throwaway down` reported "stopped and removed"); no other store, port or container was addressed; nothing was installed in cron; nothing was committed; `git status` shows no change under `cpg/`.
+
+## Re-check (D-1 fix `074f2c1d`)
+
+Re-run on a fresh throwaway (`ccg-falkordb-tw-17556`, stopped and removed afterwards; no other store addressed), the scratch copy refreshed from the tracked `cpg/` tree at `074f2c1d` (manifest and port constant as before), live build `refresh` exit 0, real 2m22.773s; live graph nodes 1416, edges 2151, snapshot `20b6444a59d4fd14dd0abe3bdec0fbfa`, unchanged after every step below. Same `planted` change, base H2 `0b94a3d`. "11/11" is the AC-19 expected set of the first run.
+
+| Step (CLI) | Observed |
+|---|---|
+| A1 `preview create --head planted` | built (base 1, head 2), total 34.326 s, overlay `a4f42042bc2e850fe495a5ea556c41b4` |
+| A1 range ask; branch ask (`mergeBase`) | 11/11; 11/11 |
+| A1 patch ask on the range-built preview | exit 2 `base-not-built` "the preview was not built from this patch ... build a preview of it" |
+| A2 `preview create --patch` (other form) | rebuilt, not `current` (built base 1, head 2, total 34.106 s), same id |
+| A2 patch ask | 11/11 |
+| A2 range ask and branch ask on the patch-built preview | both exit 2 `base-not-built` "the preview was not built from this change (a unit's tree or a patch's old lines differ)", units `31d8...` and `7b2b...` |
+| B1 `preview create --head` on the patch-built preview | rebuilt (total 34.735 s) |
+| B1 range ask; branch ask | 11/11; 11/11 |
+| B1 patch ask on the range-built preview | exit 2 `base-not-built` (patch form) |
+| B2 `preview create --patch` again | rebuilt; patch ask 11/11 |
+| Same-form create repeated | `"current":true`, built 0/0 |
+
+Store keys after the sequence: `ccg_qab6`, `ccg_qab6__ov_a4f4...` and its `-base` only (no leftover graphs).
+
+**Verdict: D-1 fixed.** Both directions: a create in the other form rebuilds and the next ask in that form is answered 11/11; no dead end. **The range ask against a patch-built preview is refused** (A2, exit 2 `base-not-built`), reproduced here (the builder could not): a patch's head side is a scratch commit that the range check cannot match. This is the behaviour the README states, not a defect. **README check:** the sentence "a change ask in a form other than the recorded one is `base-not-built` until then" matches all four observed cross-form asks (patch ask on range-built, range and branch ask on patch-built, patch ask after B1); no edit needed. The one-form-at-a-time consequence (a range ask and a patch ask cannot both be served from one id without a create in between) is as documented.
