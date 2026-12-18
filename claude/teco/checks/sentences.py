@@ -2,6 +2,8 @@
 import re
 import subprocess
 
+# Both baselines are read from git at BASE, never from the working tree: the K file has since
+# been deleted.
 BASE = "738e5ec8"
 BASELINES = {"T": "claude/teco/teco.md", "K": "claude/teco/coordination-techniques.md"}
 

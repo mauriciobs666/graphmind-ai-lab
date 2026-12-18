@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-17 — teco prompt split U8: old techniques file deleted, references swept (GAL-F0053)
+
+- **What:** `claude/teco/coordination-techniques.md` deleted and unregistered. `scripts/flag_split_candidates.py` (usage example now a playbook; calibration text marked as measured on a retired file) and `scripts/check_content_loss_selftest.py` (one docstring) no longer read as if it exists. History, gated documents, the frozen claim manifest and `cpg/eval` data keep their references.
+- **Why:** plan `claude/docs/plans/teco-prompt-split.md` section 7 step 5.
+- **Plan items:** — (teco K-016).
+
 ## 2026-12-17 — teco prompt split U6: playbook audit check, gate nits, catalogs (GAL-F0053)
 
 - **What:** `scripts/check-teco-playbooks.py` (audit check 16): every playbook named in `selectors.tsv` or by a `teco.md` path, or present in the directory, exists, is in `kb-files.txt`, has `##` sections and fits 9,000 characters, as does each set sharing a tool; `selectors.tsv` rows have six columns. `check-coverage.py` rejects a wrapped `Event:` line and its docstring states what `check-mapping.py` really covers. `ccg-impact-brief` accepts a brief naming an anchor error. `check_content_loss.py`'s usage example no longer points at the retired file; the manifest note's document count is 38. `claude/README.md` and `AGENTS.md` describe the playbooks, the delivery core and teco's hooks.

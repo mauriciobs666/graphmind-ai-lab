@@ -14,7 +14,7 @@ Build of `claude/docs/plans/teco-prompt-split.md` (plan section numbers below), 
 | U5b keep `Event:` lines out of mirrored claim text | `tdd-engineer` | a52615b8a98f9f872 | accepted | `coordination-graph/coordgraph/parse/kb.py` | `analyst` a9af0d30017c910e9 → approve with suggestions | 113k / 14 |
 | U6 audit check, catalogs, kaizen (§9.6, §8) | `cobb` | afa4c4cd1fc925bda | accepted | `claude/scripts/audit-team.sh` | `analyst` a49eba7bd66c01db1 → approve with suggestions (pass 2; F6 fixed) | — |
 | U7 live verification (§10) | `qa-engineer` | aab8df6b1f6ed3f8e | accepted | `claude/docs/test-reports/teco-prompt-split-report.md` (TP-16 A, B, C pass; N2 not reproduced) | — → — | — |
-| U8 delete the old techniques file (§7 step 5) | `cobb` | ae2dea0576940ab74 | in-flight | — | `analyst` → — | — |
+| U8 delete the old techniques file (§7 step 5) | `cobb` | ae2dea0576940ab74 | accepted | `coordination-graph/kb-files.txt` (file deleted, line removed) | `analyst` a81608e6738153f36 → approve with suggestions (F3 fixed by teco) | 131k / 19 |
 
 Order: U1, U2, U3 in parallel; U4 needs U1 and U2; U5 needs U4; U6 needs U5; U7 needs U6; U8 needs U7, because §10's red route is decided before the old file goes. Phase 4 (§11) follows over three real coordinations; its decision rules still need the stakeholder's confirmation.
 
@@ -37,6 +37,9 @@ The plan has been gated and executed against, so it is not edited; units are bri
 - U6: the U5 review's F3 (three minors). Feature close: its proposed `REVIEW.md` line too.
 - U6: U5b review F2 (require a blank line or section end after an `Event:` line in `check-coverage.py`).
 - U5 closed: stakeholder accepted R5 missing (same as the step-0 run). Still open: the stakeholder's manual deletion of `ef4c32cc…` and `9b4b886d…`, then one more golden rerun compared pair by pair.
+- U5 rerun done after both documents were gone (404): 45 of 45 pairs identical to the step-0 record and to the pre-delete run (30/39 floor hits).
+- U8 review F1 (plan §1.4): the connected-code-graph ledger still owes a note that the path cited by `cpg/eval/dev/ac5-http.jsonl` line 1 and `ac5-scripts.jsonl` line 23 was dissolved; not written while another session has that ledger uncommitted.
+- U8 review F2 (`architect`, outside this item): `docs/plans/agent-reading-cost.md` §"docs-only commit-once rule" still lists the deleted file; the text is now in `claude/teco/playbooks/delegate-recovery.md` and `integration-commit.md`.
 - Follow-up outside this item (`cobb`): most golden expected ids outside C1-C5 are not mapped by any KB section (U5 pass 2).
 - Before U7 (stakeholder, 2026-12-17): the `ccg-impact-brief` predicate must accept the renderers' `Snapshot <id>, verdict log offset` line; then remove the known-gap note in `claude/docs/manuals/teco-coordination.md` (a parallel session's manual; that edit was asked for by the stakeholder). Fixed in the U6 fix round.
 - Plan section 11 (ruling, the plan is not edited): a `ccg-impact-brief` brief also conforms with the rendered `Snapshot <32 hex>, verdict log offset <n>` line, `anchor-ambiguous` or `anchor-unresolved`.

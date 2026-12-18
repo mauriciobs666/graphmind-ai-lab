@@ -12,7 +12,7 @@
 - **Added:** 2026-08-21
 - **Status:** 🟡 in-progress (GAL-F0053) · **Priority:** high
 - **Where it stands:** split built — rules resident in `teco.md` (7,117 w by `wc -w`, from 9,123), technique in seven hook-or-pointer playbooks. Unit state: `claude/docs/plans/teco-prompt-split-coordination.md`.
-- **Remains:** live verification (plan `claude/docs/plans/teco-prompt-split.md` section 10); deletion of the stripped `coordination-techniques.md`; feature close, including the reviews' proposed `REVIEW.md` lines; then the measurement and its decision rules (section 11) and the re-arm count (section 13). Candidate: a `feature-close` playbook for the documentation-curation text.
+- **Remains:** feature close (plan `claude/docs/plans/teco-prompt-split.md`), including the reviews' proposed `REVIEW.md` lines; then the measurement and its decision rules (section 11) and the re-arm count (section 13). Candidate: a `feature-close` playbook for the documentation-curation text.
 - **Constraint for later slimming:** the body is still far over the audit's 2,500 w advisory line, and what is resident is rules; cutting further means delivering more of them by event, which is what section 11 has to justify first. New technique from distillation goes to a playbook by default.
 
 > Summary: Split teco's prompt into resident rules and event-delivered playbooks, then verify and measure the delivery

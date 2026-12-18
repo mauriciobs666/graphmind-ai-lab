@@ -396,3 +396,37 @@ None.
 
 - `claude/docs/manuals/teco-coordination.md` still shows the gap (table row, "Known gap" paragraph, and the "known `Snapshot` gap" clause near line 370). The row also needs the `anchor-*` forms. `tico`, per the ledger.
 - The two stale documents of U5 F1 (`ef4c32cc…`, `9b4b886d…`) are still current (read from `ws:agent-team`).
+
+## U8: the old techniques file deleted (plan section 7 step 5)
+
+**Verdict: approve with suggestions.** Nothing that runs depends on the deleted file. F1 and F2 are records owed before feature close, not changes to this diff.
+
+CPG: not applicable — no impact graph requested for this unit; no CPG covers `claude/`.
+
+**Scope.** The uncommitted change to the eight paths of the U8 brief, against `HEAD` 56cb994d. Other dirty files were not reviewed.
+
+**Checks run.**
+
+- Unfiltered sweep of the repo (all extensions, `.git` excluded) for `coordination-techniques`, plus a prose-synonym grep outside `docs/`. No agent prompt, hook, selector, setting, skill, manual or registry names the file.
+- `check-mapping.py --mutants`: 591 sentences green, 462 deletions, 0 survived. The old file's sentences come from `git show 738e5ec8` (an ancestor of `HEAD`), and a destination pointing at the missing file would read as an empty set and fail.
+- `check-coverage.py --mutants`: green, 89 mutants, 0 survived. `check-teco-playbooks.py`: green.
+- `audit-team.sh`: FAIL, only on the two known items (11 home-path lines, all under `cpg/`; `falkor-chat/docs/BACKLOG.md:169`). Checks 14 (19 registered paths, mirror clean) and 16 pass.
+- `flag_split_candidates.py` selftest 3/3 and the new usage example runs; `check_content_loss_selftest.py` 26/26.
+- `cpg/tests/test_gate_run_ask_semantics.py` and `test_withheld_shapes.py`, which read the dev lists that cite the old file: 329 passed. `coordination-graph/tests/test_kb*.py`: 127 passed, 12 deselected.
+- `ws:agent-team`: `ef4c32cc…` and `9b4b886d…` are now absent (positive control `8e4c830c…` returned current and ready).
+
+**Left referencing it, correctly:** `checks/{sentences.py,mapping.tsv}` (baseline and DROP rows), the path-keyed entries of `kb-claim-manifest.json`, the provenance clause at `claude/analyst/review-techniques.md:1746` (a mirrored claim; editing it forces a re-sync for no gain), kaizen files, `coordination-graph/docs/HISTORY.md`, gated documents, and `cpg/eval` gold lists and results (plan section 1.4; `eval/results/co3/co3_dev.py` is a recorded one-off that would not find the file if re-run).
+
+### Findings
+
+**F1. Minor · fix: `teco` · verified by grep.** Plan section 1.4 rules that the `cpg/eval` files stay and that "the ccg ledger gets a note that the cited path was dissolved". I found no such note in `docs/plans/connected-code-graph*coordination*.md`, `docs/BACKLOG.md` or `docs/HISTORY.md`. Without it, a later eval run at a commit after this deletion meets two dev gold consumers that no longer exist, with no explanation. Fix: add the note, naming `ac5-http.jsonl` line 1 (`GET /health`) and `ac5-scripts.jsonl` line 23 (`mcp_tool query`).
+
+**F2. Minor · fix: `teco`, then `architect` · verified by reading.** `docs/plans/agent-reading-cost.md` is `active`, its ledger shows only design units, and section 1 (line 86) still lists `claude/teco/coordination-techniques.md` "A delegate's edits can vanish mid-run" as a home of the docs-only commit-once rule, which unit C4 retargets. That text now sits in `claude/teco/playbooks/delegate-recovery.md:78` (also `integration-commit.md:17`). Not editing the plan here is right (split plan section 1.5), but an implementer of C4 would miss both homes. Fix: record the two new homes in that plan's ledger, for the next plan revision.
+
+**F3. Nit · fix: `cobb` · verified by run.** `flag_split_candidates.py:89` says the run against the retired file, "before its retirement", flagged 2/37 sections. That is its 37-section state (`6f4cf023`, `6d834f0d`); the last version flags 3/40, the third being "Environment readiness". Say "at its 37-section state".
+
+**F4. Nit · fix: none needed · verified by query and grep.** A `:KbFile` node for the deleted path remains in the `coordination` graph, with no sections; `kbsync.py` deletes only `:KbSection` nodes. I saw no check that flags it.
+
+The comment in `sentences.py`, the docstring edit in the selftest and the three kaizen edits are true. One looseness: cobb's history entry lists what keeps references and leaves out the `review-techniques.md` clause and `claude/teco/checks/`.
+
+The ledger still reads "Still open: the stakeholder's manual deletion" of the two documents. They are gone; I found no record there of the golden rerun that was to follow, so record it or run it before close.

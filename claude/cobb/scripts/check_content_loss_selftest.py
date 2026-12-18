@@ -298,7 +298,7 @@ def check_rewrapped_claim_still_locates() -> None:
     """Positive case: a claim built from a real source bullet but re-wrapped at a DIFFERENT
     column than the source's own hard-wrap (same words, different newline placement) must still
     locate cleanly. This is the real defect shape `build_normalized` exists to fix
-    (`coordination-techniques.md`, live data) -- without it, this case regresses to NOT_FOUND."""
+    (seen in live data, in teco's since-retired techniques file) -- without it, this case regresses to NOT_FOUND."""
     sections, claims_by_heading, store = build_baseline()
     body = sections[BULLET_HEADING]
     claims = list(claims_by_heading[BULLET_HEADING])

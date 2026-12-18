@@ -23,18 +23,19 @@ THE THREE SIGNALS, AND WHY THEY'RE DETECTED THIS WAY
 1. **Word count** — `len(body.split())` over the section body (everything between one `## `
    heading and the next, or EOF), a plain mechanical count, code fences included.
 
-2. **Sub-header/enumerated-check count** — this repo's existing dense KBs
-   (`claude/analyst/review-techniques.md`, `claude/teco/coordination-techniques.md`) mark a
-   distinct sub-point one of three ways, and all three are counted as one signal:
+2. **Sub-header/enumerated-check count** — the dense KBs this was built against
+   (`claude/analyst/review-techniques.md`, and teco's `coordination-techniques.md`, retired
+   2026-12-17 in favour of `claude/teco/playbooks/`) mark a distinct sub-point one of three ways,
+   and all three are counted as one signal:
      - a bullet or numbered list item opening with a bold run, e.g.
        `1. **Keyword-set completeness.**` or `- **Deletion, not modification, is the mutation.**`
      - a paragraph whose own first token is a bold run used as an inline pseudo-header, e.g.
        `**Same blindness, AST flavour.** A guard that walks one function for...`
      - an explicit small-number-plus-noun cue in running prose, e.g. "**Two checks** for a
-       multi-shape...", "Three shapes it takes:", "two axes" — `claude/teco/coordination-
-       techniques.md` bundles its multi-claim sections this way (flowing prose, no markdown
-       structure at all) rather than with bold/list markers, so a tool that only looked for
-       markdown bold/list syntax would be blind to that file's entire convention. This cue regex
+       multi-shape...", "Three shapes it takes:", "two axes" — the retired teco file bundled its
+       multi-claim sections this way (flowing prose, no markdown structure at all) rather than
+       with bold/list markers, so a tool that only looked for markdown bold/list syntax would
+       have been blind to that file's entire convention. This cue regex
        is deliberately narrow (a small number word/digit followed by one of a fixed set of nouns:
        shapes, checks, flavo(u)rs, cases, claims, kinds, axes, questions, reasons, ways) — it will
        under-count prose enumerations phrased some fourth way, which is an accepted, named
@@ -56,7 +57,7 @@ A section is flagged when EITHER:
       independent of length. This is what catches `review-techniques.md`'s "Two checks for a
       multi-shape authorization/security-gate function" (322 words — under the 500-word floor,
       but structurally two enumerated, independently-actionable checks) and
-      `coordination-techniques.md`'s "Mutation-test the green-on-arrival tests" (379 words, no
+      the retired `coordination-techniques.md`'s "Mutation-test the green-on-arrival tests" (379 words, no
       bold markers at all, but an explicit "Two shapes..." cue plus a bold lead-in) — both are
       exactly the shape Recommendation 2 describes, and both would be missed by a word-count-only
       rule.
@@ -85,16 +86,17 @@ verified sub-claims... running well past 1,500 words") — a broad flag set here
 correctly reflecting a genuinely dense file, not over-triggering; cobb's judgment pass is exactly
 the step that turns this candidate list into real split boundaries.
 
-Run against `claude/teco/coordination-techniques.md` (flagged in the plan's §3 Track 0 note as
-having "a handful of sections... still bundle 2-3 separable claims"): flags 2/37 sections
+Run against the since-retired `claude/teco/coordination-techniques.md`, at its 37-section state
+(flagged in the plan's §3 Track 0 note as having "a handful of sections... still bundle 2-3
+separable claims"): flagged 2/37 sections
 ("Mutation-test the green-on-arrival tests", "Verifying which files are actually yours before an
 integration commit: the three-way diff check") — both independently read, on inspection, as
 bundling multiple separable claims (the first: backup-verification-by-chaining, argument-level
 mutation, and the invented-name/uniform-stub blind spots; the second: three distinct diagnostic
-readings of a three-way diff). This file's much lower flag rate versus `review-techniques.md` is
-real, not a tuning artifact: its prevailing convention is flowing prose with almost no markdown
+readings of a three-way diff). That file's much lower flag rate versus `review-techniques.md` was
+real, not a tuning artifact: its prevailing convention was flowing prose with almost no markdown
 bold/list structure and (per a direct count) exactly one literal "Origin:" mention in the whole
-file — so the tool has far less structural signal to work with there, and a handful of hits is the
+file — so the tool had far less structural signal to work with there, and a handful of hits was the
 expected, not an inflated, result.
 
 LIMITATIONS (named, not hidden)
@@ -114,7 +116,7 @@ USAGE
     python3 flag_split_candidates.py FILE [FILE ...]
     python3 flag_split_candidates.py claude/*/*.md
     python3 flag_split_candidates.py --only-flagged claude/analyst/review-techniques.md
-    python3 flag_split_candidates.py --format plain claude/teco/coordination-techniques.md
+    python3 flag_split_candidates.py --format plain claude/teco/playbooks/review-gates.md
 
 File arguments are plain paths — shell globbing (`claude/*/*.md`) does the filtering; this script
 never globs on its own, so the caller (cobb) always controls exactly which confirmed KB files are
@@ -137,7 +139,7 @@ SUBHEADER_RE = re.compile(r"^(?:[-*]\s+|\d+\.\s+)?\*\*", re.MULTILINE)
 
 # A small-number-word-or-digit followed (within a short span) by one of a fixed
 # set of enumeration nouns -- the prose-only equivalent of a bold/list sub-header,
-# needed for a file like coordination-techniques.md that has almost no markdown
+# needed for a flowing-prose file that has almost no markdown
 # structure at all. See the module docstring's signal-2 discussion.
 ENUM_CUE_RE = re.compile(
     r"\b(two|three|four|five|2|3|4|5)\b[^.\n]{0,40}\b"

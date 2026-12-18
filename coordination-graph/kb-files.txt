@@ -15,7 +15,6 @@ claude/qa-engineer/qa-testing-techniques.md
 claude/tdd-engineer/estimator-test-fixtures.md
 claude/tdd-engineer/guard-testing-techniques.md
 claude/tdd-engineer/test-design-techniques.md
-claude/teco/coordination-techniques.md
 claude/teco/playbooks/ccg-impact-brief.md
 claude/teco/playbooks/delegate-recovery.md
 claude/teco/playbooks/integration-commit.md

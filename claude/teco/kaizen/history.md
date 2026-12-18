@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `teco` agent. Most recent first.
 
+## 2026-12-17 — Old techniques file deleted (GAL-F0053 U8)
+
+- **What:** `claude/teco/coordination-techniques.md`, stripped to its title since U5, is deleted and unregistered from `coordination-graph/kb-files.txt`, after live verification passed (plan `claude/docs/plans/teco-prompt-split.md` section 7 step 5). `checks/sentences.py` still reads its baseline from git at `738e5ec8`.
+- **Why:** nothing delivers or reads it; the playbooks replace it.
+- **Plan items:** K-016.
+
 ## 2026-12-17 — Prompt split: rules resident, technique in seven playbooks (GAL-F0053)
 
 - **What:** `teco.md` rewritten (`wc -w`: 9,123 at `738e5ec8` to 7,117). The on-demand file `coordination-techniques.md` (5,752 w) is replaced by `playbooks/*.md` (5,344 w), delivered by the `inject-playbook.sh` deny-once hook or read at the step of `teco.md` that names them; the old file is stripped and is deleted in a later unit. Audit check 16 (`scripts/check-teco-playbooks.py`) guards deliverability. The `ccg-impact-brief` predicate also accepts the renderers' `Snapshot <id>, verdict log offset <n>.` line (it looked only for the JSON key, so a pasted text answer was held) and a brief that names `anchor-ambiguous`/`anchor-unresolved`; plan section 11's "conforming" regex counts neither. An anchor error with no candidates is now stated, in prompt and playbook, to count as no answer.

@@ -1,1 +1,0 @@
-# Coordination techniques — on-demand
