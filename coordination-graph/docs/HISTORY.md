@@ -2,6 +2,20 @@
 
 > Dated log of actual changes to the `coordination-graph` component. Most recent first.
 
+## 2026-12-18 — `kb-status` shows the retry budget of a `failed-doc` line (GAL-F0039 delivered)
+
+`retryCount` and `lastRetryAt` were stored on `:KbSection` but `kb-status` printed neither, so a section's remaining
+retry budget showed only in the `kb-sync` outcome detail. Spec: `docs/DESIGN.md` §9 (`kb-status` bullet),
+`docs/FORMATS.md` §9 (Retry) and `README.md` (command table). Review: `coordination-graph/docs/reviews/kb-status-retry-counts.md`
+(approve with suggestions, all applied).
+
+- `kbsync.py` `_failed_doc_note` builds the detail and `status(retry_max=...)` takes the bound; `commands_kb.py` passes
+  `cfg.kb_retry_max`. No retry decision changes: only the printed line does.
+- Text: `(no retry yet; limit N)`, `(retry n of N, last <UTC>)` below the limit, `no longer retries it (...); edit the
+  section to start over` at or above it, the count alone when there is no timestamp, `(retry count unreadable)` for a
+  bad field. A `degraded` line carries no count.
+- Verified: 1290 offline tests pass, 105 live deselected.
+
 ## 2026-12-17 — A section's `Event:` line is no longer mirrored (GAL-F0053)
 
 The teco playbooks carry an `Event:` line under each heading for the delivery hook and the coverage probe. Mirrored

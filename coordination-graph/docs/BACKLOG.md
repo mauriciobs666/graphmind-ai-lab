@@ -42,14 +42,6 @@ read a document as unsearchable; an already-superseded document that is failed b
 `degraded`; once the hook is registered, a section held by the retry bound reports "not synced" on every
 edit of its file. What remains: decide and fix each, or record it as accepted.
 
-### GAL-F0039 — `kb-status` does not show retry counts
-
-- **Status:** 🔵 proposed — defaulted; owner confirms status
-
-`retryCount` and `lastRetryAt` are stored on `:KbSection` but `kb-status` prints neither, so the
-remaining retry budget of a `failed-doc` section is visible only in the `kb-sync` outcome detail.
-What remains: print them on `failed-doc` lines.
-
 ### GAL-F0040 — Discovery classes a role-suffixed topic slug as a ledger
 
 - **Status:** 🔵 proposed — defaulted; owner confirms status

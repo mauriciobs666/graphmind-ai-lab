@@ -284,7 +284,8 @@ Written into the mirror graph (not into falkor-chat).
   `pendingMode`, `pendingDocumentIds`, `pendingClaimHashes`, `pendingClaimTitles`,
   `pendingKeepHashes` (hashes of unchanged old claims that survive the swap).
 - **Retry.** `retryCount`, `lastRetryAt` (epoch ms): the failed-document re-submissions since the
-  last successful swap; cleared by the swap, kept by a give-up.
+  last successful swap; cleared by the swap, kept by a give-up. `kb-status` prints both on a `failed-doc`
+  line (`docs/DESIGN.md` §9).
 
 ## 10. Hook state files
 

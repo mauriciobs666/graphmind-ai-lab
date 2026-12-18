@@ -827,13 +827,34 @@ class StatusReport:
         return f"KB mirror: last sync {when}"
 
 
+def _failed_doc_note(row: dict, retry_max: int) -> str:
+    """The detail of a `failed-doc` line: why it is listed and the section's retry budget (attempts used of the
+    maximum, when the last was, UTC). At the limit `kb-sync` stops: only an edit or a success resets the count."""
+    head = "document failed and is not searchable; `kb-sync` "
+    try:
+        count = int(row.get("retryCount") or 0)
+        last = row.get("lastRetryAt")
+        when = ""
+        if last:
+            when = f", last {datetime.fromtimestamp(int(last) / 1000, UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}"
+    except (ValueError, TypeError, OSError, OverflowError):  # a hand-edited counter must not hide the other lines
+        return head + "retries it (retry count unreadable)"
+    if not count:
+        return head + f"retries it (no retry yet; limit {retry_max})"
+    if count >= retry_max:
+        return head + f"no longer retries it (retry {count} of {retry_max}{when}); edit the section to start over"
+    return head + f"retries it (retry {count} of {retry_max}{when})"
+
+
 def status(docs: list[KbDoc], rows: list[dict], last_sync_ms: int | None,
-           ids: Iterable[str] | None = None, obs: dict[str, Obs] | None = None) -> StatusReport:
+           ids: Iterable[str] | None = None, obs: dict[str, Obs] | None = None,
+           retry_max: int = RETRY_MAX) -> StatusReport:
     """Flags (a) a returned id whose section's file text no longer matches its synced hash, or is pending;
     (b) any unmirrored section; (c) duplicate claims (plan 3.5). With `ids`, (a) and the coarse note cover only
     the sections holding one of them; (b), (c) and an id mapped by no section are always listed. With `obs` (one
     `Observer.observe` over every mapped id) a synced section's `failed` document is listed: `degraded` when
-    still searchable (extraction failed; never retried), `failed-doc` when not (`kb-sync` retries it)."""
+    still searchable (extraction failed; never retried), `failed-doc` when not (`kb-sync` retries it; the line
+    ends with the section's retry budget against `retry_max`)."""
     report = StatusReport(last_sync_ms)
     wanted = None if ids is None else set(ids)
     by_key = {r["key"]: r for r in rows}
@@ -865,7 +886,7 @@ def status(docs: list[KbDoc], rows: list[dict], last_sync_ms: int | None,
                 for o in bad:
                     kind = "degraded" if o.ready else "failed-doc"
                     note = ("extraction failed, still searchable" if o.ready
-                            else "document failed and is not searchable; `kb-sync` retries it")
+                            else _failed_doc_note(row, retry_max))
                     report.lines.append(StatusLine(kind, doc.path, s.heading, f"{o.id}: {note}"))
             elif row.get("needsResplit") and relevant:
                 report.lines.append(StatusLine("coarse", doc.path, s.heading,

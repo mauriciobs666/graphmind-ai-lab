@@ -128,7 +128,8 @@ def kb_status_cmd(args) -> int:
         files = engine._q(kbsync.READ_FILES)  # noqa: SLF001 - one read, no reason for a second API
         last = max((int(r[2]) for r in files if r[2] is not None), default=None)
         mapped = sorted({i for r in rows for i in (r.get("documentIds") or [])})
-        report = kbsync.status(docs, rows, last, args.ids or None, engine.observer.observe(mapped))
+        report = kbsync.status(docs, rows, last, args.ids or None, engine.observer.observe(mapped),
+                               retry_max=cfg.kb_retry_max)
     except Exception as exc:  # noqa: BLE001
         return _fail("kb-status", exc)
     print(report.header())

@@ -290,3 +290,18 @@ def test_the_engine_carries_the_configured_retry_bounds(monkeypatch):
     monkeypatch.setenv("COORDGRAPH_KB_RETRY_RUN_CAP", "5")
     eng = commands_kb._engine(Config.from_env(), type("Db", (), {"select_graph": lambda s, k: None})(), None)
     assert (eng.retry_max, eng.retry_backoff_ms, eng.retry_run_cap) == (7, 12_000, 5)
+
+
+def test_kb_status_failed_doc_line_uses_the_configured_retry_maximum(repo, monkeypatch, capsys):
+    root, mirror, chat = repo
+    (root / "coordination-graph" / "kb-files.txt").write_text("kb/a.md\n")
+    cli.main(["kb-sync"])
+    [d] = chat.current()
+    chat.failed.add(d["id"])
+    chat.held.add(d["id"])
+    for s in mirror.sections.values():
+        s["retryCount"], s["lastRetryAt"] = 1, 1_700_000_000_000
+    monkeypatch.setenv("COORDGRAPH_KB_RETRY_MAX", "9")
+    capsys.readouterr()
+    assert cli.main(["kb-status"]) == 2
+    assert "(retry 1 of 9, last 2023-11-14T22:13:20Z)" in capsys.readouterr().out

@@ -535,6 +535,13 @@ written with producer `kb-mirror`.
   `unregistered` (a mapped section whose heading or file is not in the registry) and `unmapped-id`
   (an `--ids` value no section maps). With `--ids`, `stale`, `pending`, `coarse` and the failed
   kinds cover only the sections holding one of them.
+  A `failed-doc` line ends with the section's retry budget, read from `retryCount`/`lastRetryAt`
+  (`docs/FORMATS.md` §9) against `COORDGRAPH_KB_RETRY_MAX`, the last retry in UTC:
+  `` `kb-sync` retries it (no retry yet; limit <max>) ``, `` `kb-sync` retries it (retry <n> of <max>, last
+  <YYYY-MM-DDTHH:MM:SSZ>) `` below the limit, and at or above it `` `kb-sync` no longer retries it (retry <n> of
+  <max>, last <time>); edit the section to start over ``. A count with no timestamp prints without the
+  `, last` part; an unreadable counter prints `` (retry count unreadable) `` and never fails the command. A
+  `degraded` line carries no count (it is never retried).
 - **Ephemeral rehearsal.** `kb-*` refuse a non-loopback `COORDGRAPH_KB_URL` and port 8200 in
   ephemeral mode; a rehearsal points `COORDGRAPH_KB_URL` at a scratch falkor-chat and
   `COORDGRAPH_FALKORDB_PORT` / `COORDGRAPH_EPHEMERAL_PORT` at the ephemeral container.

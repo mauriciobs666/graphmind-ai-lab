@@ -934,3 +934,66 @@ def test_a_zero_budget_still_submits_and_reports_pending_never_blocks(budget):
     chat.hold_new = True
     out, _ = sync(engine, mirror, ONE)
     assert out["Alpha"].status == "pending" and clock.t == 0 and len(chat.docs) == 1
+
+
+# --- kb-status shows the retry budget of a failed-document line (GAL-F0039) ------------------------
+
+def failed_doc_line(retry_count=None, last_retry_at=None, **status_kw):
+    engine, mirror, chat, _, doc, old, _ = failed_section(embedded=False)
+    r = row(mirror, doc, "Alpha")
+    if retry_count is not None:
+        r["retryCount"], r["lastRetryAt"] = retry_count, last_retry_at
+    obs = engine.observer.observe([old])
+    [line] = status([doc], list(mirror.sections.values()), 1, obs=obs, **status_kw).lines
+    return line, old
+
+
+def test_a_failed_doc_line_shows_attempts_used_of_the_maximum_and_when_the_last_one_was():
+    line, old = failed_doc_line(2, 1_700_000_000_000)  # 2023-11-14T22:13:20Z
+    assert line.kind == "failed-doc"
+    assert line.detail.endswith("(retry 2 of 3, last 2023-11-14T22:13:20Z)") and line.detail.startswith(old)
+
+
+def test_a_failed_doc_line_with_no_retry_yet_says_so_and_still_shows_the_limit():
+    line, _ = failed_doc_line()
+    assert line.detail.endswith("(no retry yet; limit 3)")
+
+
+def test_the_maximum_shown_is_the_configured_one_not_the_constant():
+    line, _ = failed_doc_line(1, 1_700_000_000_000, retry_max=7)
+    assert "(retry 1 of 7, last " in line.detail
+    line, _ = failed_doc_line(retry_max=5)
+    assert "limit 5)" in line.detail
+
+
+def test_a_failed_doc_line_at_the_limit_says_kb_sync_no_longer_retries_and_what_resets_it():
+    d = failed_doc_line(3, 1_700_000_000_000)[0].detail
+    assert d.endswith("`kb-sync` no longer retries it (retry 3 of 3, last 2023-11-14T22:13:20Z); edit the section to start over")
+    assert "`kb-sync` retries it" not in d  # no self-contradiction
+    below = failed_doc_line(2, 1_700_000_000_000)[0].detail
+    assert "no longer" not in below and "start over" not in below and "`kb-sync` retries it (retry 2 of 3" in below
+
+
+def test_a_count_above_the_maximum_is_shown_as_is_and_counts_as_spent():
+    # the maximum may have been lowered after the attempts were made: the stored count is the truth
+    d = failed_doc_line(7, 1_700_000_000_000)[0].detail
+    assert "(retry 7 of 3, last 2023-11-14T22:13:20Z)" in d and "no longer retries" in d
+
+
+def test_a_count_without_a_last_retry_time_prints_the_count_only():
+    for last in (None, 0):
+        d = failed_doc_line(2, last)[0].detail
+        assert d.endswith("retries it (retry 2 of 3)")
+
+
+@pytest.mark.parametrize("count,last", [("abc", 1_700_000_000_000), (2, "x"), (2, 10**20), ([1], 5)])
+def test_an_unreadable_retry_field_gives_a_short_note_and_never_fails_the_status(count, last):
+    line, old = failed_doc_line(count, last)
+    assert line.kind == "failed-doc" and line.detail.endswith("retries it (retry count unreadable)")
+
+
+def test_a_degraded_line_carries_no_retry_count():
+    engine, mirror, chat, _, doc, old, _ = failed_section(embedded=True)
+    row(mirror, doc, "Alpha")["retryCount"] = 2
+    [line] = status([doc], list(mirror.sections.values()), 1, obs=engine.observer.observe([old])).lines
+    assert line.kind == "degraded" and "retry" not in line.detail.replace("never retried", "")
