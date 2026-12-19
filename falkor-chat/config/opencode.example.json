@@ -21,17 +21,6 @@
       "models": {
         "google/gemma-3n-e4b": { "name": "Gemma 3n-e4b (LAN)" }
       }
-    },
-    "openai": {
-      "npm": "@ai-sdk/openai",
-      "name": "OpenAI",
-      "options": {
-        "baseURL": "https://api.openai.com/v1",
-        "apiKey": "{env:OPENAI_API_KEY}"
-      },
-      "models": {
-        "gpt-4o-mini": { "name": "GPT-4o mini" }
-      }
     }
   }
 }

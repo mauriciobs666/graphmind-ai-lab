@@ -118,9 +118,10 @@ A few things worth knowing:
   whether or not anything actually routes to it.** This happens at real server startup and
   identically in any script that builds the same resolver offline. A provider block left in the
   shared file with an unresolved `{env:...}`/`{file:...}` reference fails startup by name even if
-  no default, role, or workflow step currently names that provider — including the shipped
-  example's `openai` block (`config/opencode.example.json`), whose `{env:OPENAI_API_KEY}` must
-  resolve even for a deployment that only ever calls the local `lmstudio` provider. Delete or
+  no default, role, or workflow step currently names that provider — including the `openai`
+  block of the shipped cloud example (`config/opencode.cloud.example.json`, kept apart from
+  `config/opencode.example.json` for this reason), whose `{env:OPENAI_API_KEY}` must resolve
+  even for a deployment that only ever calls the local `lmstudio` provider. Delete or
   comment out a provider you're not using yet, or give it a real credential — don't leave it
   half-declared.
 - **The `models` map under a provider is informational, not an allow-list.** You can call any

@@ -664,6 +664,21 @@ Gotchas that a green `pytest` run does not surface:
   `StepRun.startedAt`, since that field is stamped by the *executor's* clock, not the services
   clock — the test must construct `WorkflowExecutor` with the identical clock callable too, or the
   injection only half-takes.
+- **`trace=True` on a run writes nothing unless the executor was built with a tracer.**
+  `WorkflowExecutor.__init__` sets `self._tracer = tracer or _NULL_TRACER` and the drive loop uses it only
+  when `run["trace"]` is set (`executor.py`), so an ad-hoc in-process harness that constructs
+  `WorkflowExecutor(...)` without `tracer=GraphTracer(repo)` and starts the run with `trace=True` gets no
+  `TraceEvent`s and `repo.read_trace(...)` returns `[]`, with no error anywhere. This is **not** a REST
+  property: `app.py` wires the production executor with `tracer=GraphTracer(repo)` and
+  `POST /workflow-runs` accepts `trace: true`.
+- **`tests/test_services.py` cannot catch a Cypher regression in a `repository.py` write.** Its `FakeRepo`
+  re-implements the repository's semantics in plain Python (e.g. the `coalesce()`-per-field `upsert_profile`
+  comment), so a green run says nothing about the real query. Mutation-test a repository write against
+  `tests/test_repository.py`.
+- **`tests/test_salesperson_scaffold.py` mirrors the def's tool list by hand.** Its module-level `_SCHEMAS`
+  dict is read by `StubRegistry.schema()` as a bare `_SCHEMAS[name]`, so a tool added to
+  `proof_defs.SALESPERSON_DEF["config"]["tools"]` without a matching entry fails those tests with a
+  `KeyError` at run time, not at collection.
 
 **Verifying a claimed test count safely:** `pytest --collect-only -q` reports the suite's test
 count with no FalkorDB connection and no writes — the correct way to check a plan's or review's
@@ -706,7 +721,10 @@ count with no FalkorDB connection and no writes — the correct way to check a p
   §1.8; OpenCode's own `@ai-sdk/openai` has a default, this seam has none). It fails only at
   resolution (`ModelConfigError: ... no options.baseURL ...`). Any example
   or fixture file authored for this seam should be re-**resolved** once via `ModelGateway.resolve`,
-  not just parsed, before being called documented or shipped.
+  not just parsed, before being called documented or shipped. Every provider in the file is built at
+  `ModelGateway.from_env()` and its `{env:}`/`{file:}` references substituted whether or not anything
+  routes to it, so a provider block with an unset variable fails startup by name; this is why the hosted
+  `openai` block lives apart in `config/opencode.cloud.example.json`.
 - **`start_server.sh` runs uvicorn with `--reload` by default, watching the whole `falkor-chat/`
   tree — writing or editing ANY file there during a live acceptance pass (including your own
   `docs/test-plans/`/`docs/test-reports/` files) restarts the worker process and silently kills
@@ -724,6 +742,27 @@ count with no FalkorDB connection and no writes — the correct way to check a p
   empty**, so an explicit empty string is treated the same as never setting the variable at all.
   For a reload-free acceptance pass, pass any real, non-empty uvicorn arg string (e.g.
   `UVICORN_ARGS="--timeout-keep-alive 5"`) — never an empty override.
+- **`POST /workflow-runs/{runId}/input` takes the action nested, as `{"input": {...}}`, and a flat body
+  fails with a misleading error.** `SubmitWorkflowInputIn.input` defaults to `{}` and extra keys are not
+  forbidden, so `{"action": "fulfill"}` parses as an empty input and answers `400
+  WorkflowInputRejectedError: no input submitted — an empty input cannot advance a parked run`
+  (`services.submit_workflow_input`). That reads like a workflow-state defect; check the body nesting first.
+- **A run started by an `@mention` is untraced, a REST-started one can be traced.** `app.py` builds
+  `WorkflowTrigger(...)` without `trace=` (default `False`) and `config.py` has no trace setting, so the
+  trigger path writes no `TraceEvent`s and leaves only `Message.toolsUsed` (tool names, no arguments). To
+  ground-truth tool-call arguments, start the run with `POST /workflow-runs` and `trace: true`, then read
+  `GET /workflow-runs/{runId}/trace`; use an in-process harness only when the pass must exercise the
+  `@mention` trigger itself.
+- **One LM Studio instance JIT-loads one model at a time, so a live batch driver must settle each document
+  before posting the next.** Embed (embedding model) and extract (generation model) jobs from different
+  documents in flight together thrash the swap and fail with `ProviderCallError … {"error":"Model is
+  unloaded."}`; the document ends `failed` with no entities. `scripts/seed_nlq_eval_corpus.py` is
+  deliberately sequential for this reason.
+- **A green `scripts/test_queries.sh` is not evidence the code matches `QUERIES.md`.** The script never
+  runs `falkorchat` or `pytest`: it re-types each query as its own shell string and sends it through
+  `redis-cli`, so it checks a transcription against the live dialect. Change a query in `repository.py`
+  and `QUERIES.md` together and the script keeps asserting the old text and stays green. Check queries
+  against the code, never against each other.
 
 ### 1.8 The model-resolution seam
 
