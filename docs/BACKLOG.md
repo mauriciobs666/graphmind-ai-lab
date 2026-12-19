@@ -11,7 +11,7 @@
 > Item IDs use the `C-` prefix (distinct from falkor-chat's `K-`); the hundreds digit tracks the
 > milestone the item was opened under (C-2xx = M2, C-3xx = M3).
 > Status: 🔵 proposed · 🟡 in-progress · ⚪ deferred
-> Last reviewed: 2026-12-16.
+> Last reviewed: 2026-12-18.
 
 **Where the component is:** what is delivered is the entries of [`HISTORY.md`](./HISTORY.md); what is open is below.
 
@@ -28,7 +28,7 @@ code review, test coverage map and security. Requirements: `docs/requirements/co
 architecture proposal: `docs/plans/connected-code-graph.md`. **Phases P0 and P1, and the P1 close-out unit, are delivered**
 (record: `HISTORY.md`, the 2026-12-16 close-out entry and the 2026-11-24 P1 close entry; per-AC status: the 16-row table in
 `docs/test-reports/connected-code-graph-p1-closure-report.md` section 8.1: 5 closed, 8 closed for a stated sub-scope, 3 not
-closed). **What remains: P3 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
+closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **What remains: P3 increments B to D, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
 last, not descoped), then the Arduino `.ino` slot, which needs P2's C/C++ extractor and gates no phase. The feature stays open
 until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live spec is owed at the feature close after P2
 (`analyst` checks it), which is also where the `REVIEW.md` additions the close-out reviews proposed are applied. Owner:
@@ -70,6 +70,50 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
   mention-cut sentence, the `render/common.py` "distance 2" wording.
 - **Other rows still open**: AC-6 dynamic import (Q-DYN B), AC-9b unbound crossing, AC-17 queue name (branch and stack
   trace not built), AC-16 omitted items past level 1, AC-25 control half (below), the 9 held-out scripts misses.
+
+**Carried from P3 increment A (the data gate; each line: Depends on · Priority · Touches).**
+
+- **AC-5 data re-run at P5** (`teco`, `data-scientist`, `qa-engineer`; Depends on: the miss-class rule below and a fresh key on
+  names not yet used; Priority: high, AC-5 data stays not closed until it passes; Touches: `cpg/eval/heldout-manifest-p3.json`
+  successor, `cpg/eval/preregistration.jsonl`). The held-out list of P3 is spent; the re-run uses unused names, one
+  `ask --gate-run`. Two procedure rules, both from the failed run: **a written pre-spend check that every item's file is
+  readable by the labeller** (the P3 writer's export left out every `docs/` directory, so 115 held-out `docs/` rows were
+  unreadable and confirmed precision read 141/227 = 0.621; relabelled, 224/227 = 0.987,
+  `docs/test-reports/connected-code-graph-p3-a-report.md` Stage 2b), and **`ask --gate-run`, not `score`, writes the one-run
+  marker and spends the list**.
+- **Engine rule for the held-out miss class** (`architect`, `tdd-engineer`; Depends on: nothing; Priority: high, judged at the P5
+  re-run; Touches: `cpg/ccg/packrt/`, `cpg/ccg/embedded.py`). Both misses (91/93) were a query-text constant defined in
+  one module, imported by another and passed to a pass-through helper that sends it: the graph has the call edge, no `READS`
+  edge reaches the caller, and no dev item has the shape. A general rule is wanted, measured on the dev set first and
+  judged on the P5 key, not fitted to the spent one.
+- **`DEFINED_BY` has no walker** (`architect`; Depends on: a requirement for it; Priority: low; Touches: `cpg/ccg/engine/bfs.py`
+  rows, answer schema V19, `cpg/eval/tools/gate.py`, which types it class X). Stored by P3 A, never a hop; not a hole against AC-3
+  or AC-5 (`docs/reviews/connected-code-graph-p3-a-impl.md`, minor m1).
+- **Old P1 gate records pin algorithms 1.2 and 1.3** (`qa-engineer`; Depends on: the P1 gate being re-run on a new list;
+  Priority: low; Touches: `cpg/eval/preregistration.jsonl` P1 records). The shipped walk is 1.5, so the P1 gate-mode
+  `observed` check was already unequal before 1.5; 1.4 stays pinned as a record only
+  (`docs/reviews/connected-code-graph-p3-a8-flow-impl.md`, "What was checked").
+- **`cpg/eval/superset_dev.py` pins are stale** (`tdd-engineer`; Depends on: nothing; Priority: medium, a known red;
+  Touches: `cpg/eval/superset_dev.py`, `cpg/tests/test_superset_dev_tool.py`). Its P1 engine-file pins differ from the files (53
+  of 91 at the A8 flow review) and the test `test_every_cpg_file_the_build_path_imports_or_reads_is_pinned_by_the_record_or_the_tool_line`
+  fails because `cpg/extractors/joern/normalize/launched.py` is unpinned.
+- **Join-isolation spike findings F8 and F9** (`tdd-engineer`; Depends on: a decision to wire the scanner, which changes the
+  snapshotId and needs a rebuild; Priority: low; Touches: `cpg/spikes/join-isolation/`). F8 (open, pinned `xfail`): a literal
+  `SKIP`/`LIMIT` on rows still multiplied by an optional read is reported isolated; F9 (minor): the mandatory-`MATCH` break in
+  `_iso_sweep` is untested. The scanner measured 756/177 = 4.271 against the noise limit 4
+  (`docs/plans/connected-code-graph-p3-a8-join.md`, `docs/reviews/connected-code-graph-p3-a8-join.md`).
+- **Symbol-anchored `CALLS <-`/`VIA <-` chains stay `confirmed` at distance 2** (`data-scientist`, `qa-engineer`; Depends on:
+  nothing; Priority: medium; Touches: `cpg/ccg/engine/bfs.py` `_JOIN_ROWS`, `cpg/tests/test_engine_data_walk.py`). The
+  `flow-dependent` demotion fires only on a `READS <-` arrival and was measured on name-anchored dev items; a site reached by
+  `CALLS <-` or `VIA <-` that also writes a name is not demoted, a documented-limit test pins it. Measure the symbol-anchored
+  population before relying on its precision (`docs/reviews/connected-code-graph-p3-a8-flow-impl.md`, F1).
+- **AC-17 "without naming a component"** (requirement owner `tico`; Depends on: the stakeholder; Priority: medium; Touches:
+  `docs/requirements/connected-code-graph.md` AC-17). A change anchor requires `repo`; the B6 gate left the ruling open
+  (`docs/plans/connected-code-graph-p3-coordination.md`, B6 gate entry).
+- **Shell `python -c` and similar launches are not read** (`architect`; Depends on: nothing; Priority: low; Touches:
+  `cpg/packs/graph-clients-shell/`, `cpg/tests/test_query_sweep.py`). Accepted limits of the P3 sweep: `bash -c`, `ssh`, shell
+  `python -c`, `call_procedure`, getattr and alias calls, env `in os.environ` and `dict(os.environ)`; rule D covers the
+  Python-side `-c` launch only (coordination ledger, A7 M4 and A4a-1 rows).
 
 **Product and close-document items (trigger: stated per line).**
 

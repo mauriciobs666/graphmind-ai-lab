@@ -5,6 +5,56 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-18 — C-1001 P3 increment A (code to data) delivered; the AC-5 data gate recorded NO-GO, AC-5 data not closed
+
+Increment A of `docs/plans/connected-code-graph-p3.md`; units, gates and agent ids in
+`docs/plans/connected-code-graph-p3-coordination.md`; the gate run in `docs/test-reports/connected-code-graph-p3-a-report.md`
+(Stage 2b sections); the implementation review in `docs/reviews/connected-code-graph-p3-a-impl.md`.
+
+**Delivered:**
+
+- **Data in the graph.** Query text is read from Python, shell (including heredocs and `execute_command`) and SQL sites
+  (`cpg/ccg/embedded.py`, packs `graph-clients`, `graph-clients-shell`, `python-env`, the SQL pack); `SchemaEntry` nodes and
+  `DEFINED_BY` edges from `.sql` and query-site `CREATE`; environment `WRITES`; unreadable query text is a `data:unresolved`
+  point, grouped as `runtime-built-access`. The walk gained data rows (algorithm 1.4, answer schema 1.3) and the anchors
+  `label X`, `relationship X`, `table x`, `env X`. `DEFINED_BY` is stored, not walked.
+- **Dev set and key.** 90 dev items and a held-out key of 93 items over 15 names (`cpg/eval/dev/ac5-data.jsonl`,
+  `cpg/eval/heldout-manifest-p3.json`); the data-stratum scorer `cpg/eval/tools/data_score.py` (`ask`/`export`/`score`).
+- **Flow-dependent demotion (algorithm 1.5, A8).** A data chain through a call site that reads one name and writes another
+  is `possible` with the reason `flow-dependent`, because python flow is unavailable: 559 confirmed items at distance 2
+  became possible (confirmed 208, all at distance 1). The scorer refuses an answer asked under another walk version.
+  The rule covers the `READS <-` then `WRITES ->` join only; a symbol-anchored `CALLS <-`/`VIA <-` arrival is not demoted
+  (pinned by `tests/test_engine_data_walk.py`; `docs/reviews/connected-code-graph-p3-a8-flow-impl.md`).
+- **Scorer `--waive`.** `score --waive noise=<ref>:<num>/<den>:<labels sha256>` records a stakeholder waiver of the census-noise
+  gate as `GO-WAIVED` on a dev score; procedural, never with `--gate-run` (`docs/reviews/connected-code-graph-p3-a8-waiver.md`).
+- **Join-isolation spike, unwired.** `cpg/spikes/join-isolation/` keeps the scanner that would stop a read and a write joined
+  across unlinked query segments; measured at 756/177 = 4.271 against the limit 4 and not adopted
+  (`docs/plans/connected-code-graph-p3-a8-join.md`); analyst finding F8 open (pinned `xfail`), F9 open.
+- **Dry-run fixes before the run.** Rule D (a string constant passed as `-c` to a Python interpreter launch), lifting
+  fixes A and B, `groupSeeds`/`setFunctions` in the scorer, the sweep exception list at 70 entries
+  (`docs/plans/connected-code-graph-p3-a8-diagnosis.md`).
+
+**The held-out run (2026-12-18, HEAD `4d19b179`, one `ask --gate-run`, no `--waive`): NO-GO.** The dev dry run was re-made as
+`GO-WAIVED` (run 4: recall 90/90, confirmed precision 207/208 = 0.995, census noise 771/177 = 4.356 waived by the stakeholder,
+limit stays 4). Held-out figures, as the report states them:
+
+| Threshold | Figure | Result |
+|---|---|---|
+| Every item listed | 91/93 | not met |
+| Confirmed precision at least 0.95 | 141/227 = 0.621 | not met |
+| Census wrong-possible per real at most 4 | 475/138 = 3.442 (bootstrap 2.24 to 4.42; probably overstated) | under 4 as scored |
+| Group-only `20*g <= n` | g = 2, n = 93 | met |
+
+Both misses are one cause class: a query-text constant imported from another module and passed to a pass-through helper, so no
+`READS` edge reaches the caller; no engine rule covers it and no dev item has the shape. The confirmed-precision miss is the
+export: the key writer's export left out every `docs/` directory, so the labeller could not read 115 held-out `docs/` rows
+and they counted wrong (confirmed `docs/` rows 0/85; census 83/83, tests 58/59). **Secondary, not the gate:** with the
+`docs/` rows relabelled by a fresh labeller, confirmed precision is 224/227 = 0.987 (Wilson 0.962 to 0.995). The held-out list
+is spent; no fix-and-rerun inside P3. **AC-5 data is not closed.** Re-run at P5 on unused names:
+`docs/BACKLOG.md` C-1001.
+
+`cpg/README.md` carries the walk, scorer and spike lines.
+
 ## 2026-12-17 — C-1001 technical debt cleared after the P1 close ✅
 
 Ledger rows TD-1 to TD-4 of `docs/plans/connected-code-graph-coordination.md`.

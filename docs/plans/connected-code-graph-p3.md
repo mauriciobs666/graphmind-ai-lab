@@ -150,7 +150,7 @@ Upper bounds from text matching, not engine output.
 - **Walk.** Rows per graph note §6.2: the contract column lists readers and writers; from a writer,
   reach goes to readers, never to other writers; depends-on goes reader to point to writers. The
   unresolved hops above are rows of the same table.
-  Algorithm `1.4`; answer schema 1.3; V19 releases `DEFINED_BY`. Schema numbers here and in §3.5
+  Algorithm `1.5`; answer schema 1.3; V19 releases `DEFINED_BY`. Schema numbers here and in §3.5
   assume A lands before B; each change takes the next free number.
 - **Plain language.** `front/parsers.py` accepts `label X`, `relationship X`, `table x`, `env X`.
 
@@ -233,7 +233,7 @@ Upper bounds from text matching, not engine output.
 | Interface | Change | Increment |
 |---|---|---|
 | Pack runtime, `PackFacts`, lifting | `reads`, `writes`, `embedded`, `test`; `accesses` | A, C |
-| Walk | data rows (1.4); unbounded test column | A, C |
+| Walk | data rows (1.5); unbounded test column | A, C |
 | Answer schema | 1.3 (data hops), 1.4 (change, sections, overlay stamp) | A, B-D |
 | Request | anchor kind `change`; `overlay`; `showExisting`; three use cases | B-D |
 | Bundle schema, manifest | symbol `changeCount`; `coverage` | C |
@@ -270,7 +270,7 @@ strings only.
 | A3 Python facts | `tdd-engineer` | A1, A2 | `ccg/packrt/run.py`, `packs/graph-clients/pack.yaml`, `ccg/assemble/rows.py` (`READS`/`WRITES`, `data:unresolved`), `ccg/refresh.py:DEFAULT_PACKS`, `ccg/packrt/lift.py` | a `reads` emission yields its edge; every planted query site, incl. a dynamic-only file, is an edge or unresolved; a planted Python pass-through helper given a module-constant query lists its caller, `confirmed`, and not itself | A1, A2 |
 | A4a shell and env reads | `tdd-engineer` | A3, §3.1 | `packs/graph-clients-shell/pack.yaml`, `packs/python-env/pack.yaml`, `ccg/packrt/lift.py`, `extractors/shell/extract.py`, `extractors/joern/extract.sc` (env subscripts), `ccg/refresh.py:DEFAULT_PACKS` | planted reader, wrapper, variable command word, defaulted verb, `GRAPH.PROFILE` and Python heredoc are listed; planted `_env_int("X", 1)` and `os.environ["Y"]` give `READS` `env:X`, `env:Y`, and `os.environ[name]` is on `env:unresolved`; the expected-scripts check below passes | A3 |
 | A4b schema and env writers | `coder` | A3 | `ccg/units.py`, `extractors/config/`, `ccg/assemble/rows.py` (`DEFINED_BY`, env `WRITES`), `ccg/store/ddl_v1.cypher` | fixture `schema.sql`, an index statement and a Compose `environment` give their edges | A4a |
-| A5 walk and answer | `tdd-engineer` | A4b, graph note §6.2 | `ccg/engine/bfs.py`, `reader.py`, `ccg/answer.py` + answer schema, `front/parsers.py` | B1's four assertions (proposal §5.1) pass; a planted literal writer lists a planted dynamic reader and a planted dynamic writer lists a literal reader, both `possible`, and depends-on mirrors both; with a literal writer of label A (which also has a literal reader), an unknown-verb unresolved site that also writes literal label C, a reader of C and a literal reader of unrelated label B, impact of A's writer and of `label:A` list the site and C's reader and not B's reader; unresolved group and the two-query notice present in data answers, the `env:unresolved` site in env answers; 1.4 pinned | A4b |
+| A5 walk and answer | `tdd-engineer` | A4b, graph note §6.2 | `ccg/engine/bfs.py`, `reader.py`, `ccg/answer.py` + answer schema, `front/parsers.py` | B1's four assertions (proposal §5.1) pass; a planted literal writer lists a planted dynamic reader and a planted dynamic writer lists a literal reader, both `possible`, and depends-on mirrors both; with a literal writer of label A (which also has a literal reader), an unknown-verb unresolved site that also writes literal label C, a reader of C and a literal reader of unrelated label B, impact of A's writer and of `label:A` list the site and C's reader and not B's reader; unresolved group and the two-query notice present in data answers, the `env:unresolved` site in env answers; 1.5 pinned | A4b |
 | A6 scorer | `coder` | E1 | `eval/tools/` (reuse `gate.py`, `match_keys.py`) | on a synthetic key and answer, a fabricated `READS` or `WRITES` hop scores a miss; a `runtime-built-access` group member chained from `data:unresolved` scores a hit and an ungrouped item so chained a miss; it exports the items to label without their `confirmed`/`possible` status; from a labels file it returns confirmed precision over all listed `confirmed` items and pooled wrong-possible per real listed, with the breakdowns of `-p3-ml.md` section 4; held-out paths are refused outside the gate run | E1 |
 | A7 review | `analyst` | A1-A6 diff | one review | verdict not "needs changes" | A5, A6 |
 | A8 gate | `qa-engineer` | A7, E2 | AC-3 and AC-6 fixture rows; E1's dev dry run on the gate build; only if it passes, one data-stratum run on that build; report in `docs/test-reports/` | §5 verdicts recorded; on a failed dry run the held-out list is unspent, AC-5 data is "not measured" and the stakeholder is asked | A7 |
