@@ -105,7 +105,7 @@ def patch_of(repo, a, b):
 def record_patch_preview(c, patch):
     """What ``preview_create`` records for a preview built from ``patch``: the id as ready, with the patch's digest."""
     import hashlib
-    c._previews.begin(SYSTEM, OV, now=1.0, ttl_s=10 ** 9)
+    c._previews.begin(SYSTEM, OV, now=1.0, ttl_s=10 ** 12)
     assert c._previews.finish(SYSTEM, OV, now=1.0, changed=[], patch_sha=hashlib.sha256(patch.encode()).hexdigest())
 
 
@@ -209,6 +209,51 @@ def test_a_different_patch_of_the_same_base_is_not_answered_against_the_preview_
     assert store.opened == []                                                               # refused before any graph was read
 
 
+def record_patch_preview_ttl(c, patch, ttl_s):
+    """As :func:`record_patch_preview` with a real expiry: the record's ``expiresAt`` is ``1.0 + ttl_s`` (the graph's keys carry the same ``EXPIRE``)."""
+    import hashlib
+    c._previews.begin(SYSTEM, OV, now=1.0, ttl_s=ttl_s)
+    assert c._previews.finish(SYSTEM, OV, now=1.0, changed=[], ttl_s=ttl_s, patch_sha=hashlib.sha256(patch.encode()).hexdigest())
+
+
+def clocked(store, repo, work, now):
+    return Client(SYSTEM, host="127.0.0.1", port=16399, reader_factory=store.factory, repo_paths=lambda repo_id: repo.path, work_root=work, clock=lambda: now)
+
+
+@pytest.mark.parametrize("use_case", ["impact", "review"])
+def test_a_different_patch_on_a_record_past_its_expiry_is_expired_not_base_not_built(repo, planted, tmp_path, use_case):
+    """D5-2 residual: the record still exists with another patch's digest but its overlay has expired (the keys' ``EXPIRE`` is the record's ``expiresAt``): ``preview-expired``,
+    decided from the record, with no graph read."""
+    c0, c1, c2 = planted
+    c3 = repo.commit({"svc/m.py": edit(M_V1, 7, "another edit")})
+    store = Store(c1, c2, c0)
+    c = clocked(store, repo, tmp_path / "work", now=1000.0)
+    record_patch_preview_ttl(c, patch_of(repo, c1, c2), ttl_s=100)                        # expired at 101
+    with pytest.raises(PreviewExpired):
+        c.ask_change({**patch_request(patch_of(repo, c1, c3)), "useCase": use_case})
+    assert store.opened == []
+
+
+def test_a_different_patch_on_a_record_before_its_expiry_is_still_base_not_built_and_reads_nothing(repo, planted, tmp_path):
+    c0, c1, c2 = planted
+    c3 = repo.commit({"svc/m.py": edit(M_V1, 7, "another edit")})
+    store = Store(c1, c2, c0)
+    c = clocked(store, repo, tmp_path / "work", now=50.0)
+    record_patch_preview_ttl(c, patch_of(repo, c1, c2), ttl_s=100)
+    with pytest.raises(BaseNotBuiltError, match="not built from this patch"):
+        c.ask_change(patch_request(patch_of(repo, c1, c3)))
+    assert store.opened == []
+
+
+def test_the_same_patch_on_a_record_past_its_expiry_is_still_decided_by_the_graph(repo, planted, tmp_path):
+    """The expiry shortcut is only for a digest that does not match; a matching digest is answered whenever the graph is there (the record's clock is not the store's)."""
+    c0, c1, c2 = planted
+    patch = patch_of(repo, c1, c2)
+    c = clocked(Store(c1, c2, c0), repo, tmp_path / "work", now=1000.0)
+    record_patch_preview_ttl(c, patch, ttl_s=100)
+    assert c.ask_change(patch_request(patch))["answer"] is not None
+
+
 @pytest.mark.parametrize("use_case", ["impact", "review"])
 def test_a_patch_ask_on_an_overlay_that_is_gone_is_expired_not_base_not_built(repo, planted, tmp_path, use_case):
     """D5-2: a dropped, retired or never provisioned overlay is ``preview-expired`` for a patch anchor as for every other ask (the digest check must not hide it)."""
@@ -226,7 +271,7 @@ def test_a_patch_ask_on_a_preview_built_from_a_range_or_not_recorded_is_refused(
     c = client(Store(c1, c2, c0), repo, tmp_path / "work")
     with pytest.raises(BaseNotBuiltError):                                                  # not recorded at all
         c.ask_change(patch_request(patch))
-    c._previews.begin(SYSTEM, OV, now=1.0, ttl_s=10 ** 9)
+    c._previews.begin(SYSTEM, OV, now=1.0, ttl_s=10 ** 12)
     c._previews.finish(SYSTEM, OV, now=1.0, changed=[])                                     # recorded, built from a range
     with pytest.raises(BaseNotBuiltError):
         c.ask_change(patch_request(patch))

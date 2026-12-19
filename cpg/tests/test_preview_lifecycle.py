@@ -373,3 +373,12 @@ def test_other_refresh_failures_still_exit_2(monkeypatch):
     monkeypatch.setattr(refresh_mod, "refresh", lambda *a, **k: (_ for _ in ()).throw(refresh_mod.RefreshError("no unit left")))
     code, _, err = run_cli(["refresh"], Client(SYSTEM, host="127.0.0.1", port=16399, connect=lambda *a, **k: SimpleNamespace()))
     assert code == 2 and json.loads(err)["error"]["code"] == "refresh-failed"
+
+
+def test_a_record_is_expired_exactly_from_its_recorded_expiry_and_an_unrecorded_id_never_is(tmp_path):
+    p = previews.Previews(tmp_path)
+    p.begin(SYSTEM, "aaaa1111", now=10.0, ttl_s=100)
+    assert p.expired(SYSTEM, "aaaa1111", now=109.0) is False
+    assert p.expired(SYSTEM, "aaaa1111", now=110.0) is True and p.expired(SYSTEM, "aaaa1111", now=500.0) is True
+    assert p.expired(SYSTEM, "bbbb2222", now=500.0) is False                                  # not recorded: the graph answers for it, not the record
+    assert p.expired("other", "aaaa1111", now=500.0) is False                                 # a record of another system is not this system's

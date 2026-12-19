@@ -108,6 +108,20 @@ def test_a_definer_that_stays_in_head_keeps_the_point():
     assert delta.compute(base, head).nodes == []
 
 
+def test_a_table_whose_only_definer_is_removed_while_a_writer_and_a_reader_remain_is_not_removed():
+    """O-1 (decided, not a gap): the point is provided by its writers as well as its definers (plan 3.4), so losing the ``CREATE TABLE`` alone is no removed point. A definer
+    removal reports as a broken contract only with the writers gone too: a table is also created by a migration or an ORM that no pack reads, so "no definer in head" is the common state
+    of a healthy table and would be a false break on every schema edit."""
+    key = "table:orders"
+    writer = ("data_entity", key, "CallSite", "w1", "WRITES")
+    base = rows_with([("data_entity", key)], [writer], [consumed("data_entity", key)], callsites=("site-a", "w1"))
+    base.edges[("ContractPoint", "DEFINED_BY", "SchemaEntry")] = [{"s": cp("data_entity", key), "t": "schema-1", "p": {"ord": 0}}]
+    head = rows_with([("data_entity", key)], [writer], [consumed("data_entity", key)], callsites=("site-a", "w1"))          # the definer is gone, the writer and the reader stay
+    assert delta.compute(base, head).nodes == []
+    gone_too = rows_with([("data_entity", key)], [], [consumed("data_entity", key)], callsites=("site-a", "w1"))               # control: the writer goes as well
+    assert removed_ids(delta.compute(base, gone_too)) == {ids.tuple_id(["removed", "data_entity", key])}
+
+
 def test_a_writing_call_site_is_a_provider_not_a_consumer():
     key = "label:Order"
     base = rows_with([("data_entity", key)], [provided("data_entity", key)], [])

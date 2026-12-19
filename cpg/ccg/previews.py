@@ -200,6 +200,14 @@ class Previews:
             sha = entry.get("patchSha") if isinstance(entry, dict) else None
             return sha if isinstance(sha, str) else None
 
+    def expired(self, system: str, ov_id: str, *, now: float) -> bool:
+        """Whether ``ov_id`` is recorded and its recorded expiry has passed: the keys' ``EXPIRE`` was set to that expiry, so the overlay graph is gone with no read of the store. ``False`` for an
+        unrecorded id (the graph, not the record, answers for it) and for a record that lost its expiry."""
+        with self._locked() as state:
+            entry = self._entries(state, system).get(ov_id)
+            expires = entry.get("expiresAt") if isinstance(entry, dict) else None
+            return isinstance(expires, (int, float)) and expires <= now
+
     def building_elsewhere(self, except_id: str | None = None, *, alive: Callable[[object], bool] = pid_alive) -> bool:
         """Is a build recorded ``building`` with a live process, other than ``except_id``, under any system?"""
         with self._locked() as state:

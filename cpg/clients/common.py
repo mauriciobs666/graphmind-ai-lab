@@ -636,6 +636,8 @@ class Client:
                 if built is None:
                     self._reader(overlay)                            # a preview that is gone (dropped, retired, never built) is expired, whatever the anchor
                 if built is None or built != hashlib.sha256(spec["patch"].encode("utf-8")).hexdigest():
+                    if self._previews.expired(self.system, overlay, now=self._clock()):          # the record outlived its graph (the keys' EXPIRE): decided without a read
+                        raise PreviewExpired("the preview is not in the store: expired, dropped, retired or never created")
                     raise BaseNotBuiltError("the preview was not built from this patch (a patch is held against the preview it was created from); build a preview of it",
                                             detail={"units": []})
             return self._ask_change_on_preview(use_case, overlay, repo, files, base, head, base_matches, head_matches, show_existing=request.get("showExisting", False))
