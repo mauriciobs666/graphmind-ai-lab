@@ -119,3 +119,121 @@ Covered: the AC-3 and AC-6 shapes of the ml note section 5 end to end (extractio
 - The dev report must be redone after F-1's fix (HEAD moves); a re-score costs seconds (`ask` 1m50s, `export` and `score` a few seconds each), the build does not need repeating if the engine is unchanged, but if F-2 is fixed by an engine change the gate build must be repeated (33 minutes).
 - F-4 and F-5 should be settled by the data-scientist before the labeller starts.
 - The sweep's exception list was not shown to hold on a build of E. Why it differs (a build-dependent fact, or a list written against another build) was not determined here; the builder should rebuild the sweep on this bundle set (`A8/eng/cpg/.ccg-work/bundles/graphmind-ai-lab`, kept in scratch) to find out.
+
+## Rerun (2026-12-18, fixed engine, stage 1 again)
+
+Brief: re-run stage 1 on the fixed engine (rule D `launched.py`, packrt fixes A and B, scorer `--group-seeds` and `--set-functions`, sweep list of 70 entries). The first run above is unchanged. `R` = `/tmp/claude-1000/s/545725601446/scratchpad/a8/r2`.
+
+**Tree state.** The run started at HEAD `5d5a4010153723017949becc4590e7c6e2914562` with a clean `cpg/` (the engine copy was archived from it). **HEAD moved to `a49308ae42bc9bb17b8d755d1f89a38c9615902b` while the build ran** (an unrelated commit by someone else, "claude guard defects unit C", 5 files outside `cpg/`); `git diff 5d5a4010 HEAD -- cpg` is empty, so the engine is byte-identical, but the unlabelled score report's fingerprint carries the new HEAD (`cleanTree` true). I committed nothing. If HEAD moves again before the held-out gate, the dev score must be re-run (seconds).
+
+**Build (fresh throwaway `ccg-falkordb-tw-17602`, own config and credential dirs; the old `ccg-falkordb-tw-17601` was stopped and removed by name first, its scratch kept in `A8`).** Same driver and same clone at E `afae5365f08f6d18b942cc10e97fc02985f47901`. snapshotId **`77db7149477874e1fe2a3acf154f2b07`**; `seconds` **1990.496** (35m32.8s wall; was 1872.424); 1354 units, all fresh (same split by language). Stage seconds: build 1117.15, resolve 338.70, link 469.79, assemble 11.70, load 11.84. Peak RSS 1823756 KB; host `MemAvailable` low-water 1901668 KB. Census: nodes **544703** (was 544699), edges **533565** (was 533505), READS **6684** (6648), WRITES **3911** (3895).
+
+**Sweep:** `CCG_SWEEP_BUNDLES=R/eng/cpg/.ccg-work/bundles/graphmind-ai-lab`, `tests/test_query_sweep.py`: **23 passed, 1 deselected (live-Joern test), green, nothing unrun.** Difference against the exception list (same script as before): unaccounted sites none, stale entries none, count differences none. (F-1 closed.)
+
+**Dry run** (`ask` 1m56.6s; `score --group-seeds 37 --set-functions census=4085,test=11454,docs=238,other=0`):
+- **Dev misses: 0.** Recall **90 of 90** (Wilson 0.959 to 1.0); by the asked name 81, by the unresolved group only 9; label 54/54, rel 30/30, table 6/6; names spanning components 36/36. The earlier miss, `label:Chunk` at `CypherFetcher._run`, is a **hit by the asked name, `confirmed`, distance 1** (previously absent from the answer).
+- **`g` = 4** on non-runtime rows (was 6), n = 90, so `20*g <= n` holds (80 <= 90); group-only hits on `runtime: true` rows 5 (was 6). The 9 group-only items: `embedding_migration.py` `_read_unmigrated_batch`, `_write_embedding`, `_count_unmigrated` on `label:Chunk`; `coordgraph/store.py::replace_source` and `coordgraph/sync.py::orphan_sweep` on `label:Item`, `label:Source` and `rel:HAS_ITEM`. It sits exactly on the limit (one more would fail).
+- Verdict without labels: NO-GO only because "no labels: precision and noise are not measured"; no other reason.
+- **Status changes among the 90 key items** (best status of the item in the answer, old run against new): 2. `label:Chunk` `_run`: absent to `confirmed` (above); `rel:HAS_ITEM` `salesperson/scripts/cart_outcome_analysis.py::analyse`: `possible` (group, distance 2) to `confirmed` (distance 1). Two more items moved from group-only to by-the-asked-name with the same or better status (`label:Chunk` 53889dc8fe484566 and a63aa02989b7595f; `rel:HAS_ITEM` 9c1486d3d86da207). No key item got worse.
+
+Counts, previous run in brackets:
+
+| Count | Now | Before |
+|---|---|---|
+| Listed items | 17995 | 18006 |
+| confirmed / possible | 767 / 17228 | 760 / 17246 |
+| In key | 90 | 89 |
+| Confirmed, census, not in key | 187 | 182 |
+| Confirmed, docs / test, not in key | 152 / 349 | 152 / 349 |
+| Possible, census, by the asked name, not in key | 692 | 613 |
+| Possible, census, group members, not in key | 3250 | 3248 |
+| Possible, docs, by name / group | 377 / 1291 | 372 / 1296 |
+| Possible, test, by name / group | 1540 / 10067 | 1308 / 10397 |
+| Census possible, by name or group, not in key | 3942 | 3861 |
+| Census by the asked name by distance (1 / 2) | 80 / 880 | 77 / 795 |
+| **Export file lines (rows to label)** | **1470** | 17917 |
+| Group members in all answers | 14617 | 14953 |
+
+Group figures: `groupSeeds` **37** census-code owners of an unreadable access (was 33; by set: census 37, docs 52, test 89, all 178). `setFunctions` I counted on the store with the scorer's `code_set`, from `Symbol` rows of kinds function, method, constructor, accessor, module and script (module and script are the top-level code; `type`, `document` and `lambda` left out): census 4085, test 11454, docs 238, other 0; with `lambda` added it would be 4322 / 12697 / 273 / 0 (a judgement: lambdas fold into the nearest named function in the ml note, so I used the first). Report: `unionOverAnswers` census 397, docs 182, test 1117; `unionCensusFraction` 0.097 (census members listed per answer 276 for `label:Chunk`, fraction 0.068 of the census functions; the fractions are now proportions below 1, F-4 closed in effect). Census members per answer is no longer the figure of the earlier run because that report counted a different thing; compare only the union.
+
+**The three Pass-3 limits.** (1) Possible census facts from the name-linked lift: **30** `READS`/`WRITES` edges (19 `READS`, 11 `WRITES`), status `possible`, reason `name-match`, all in census code (none in `docs/` or tests); `runtime-built` possible edges to `data:unresolved`: 70 `READS`, 72 `WRITES` in census code. (2) Confirmed census edges with reason `lifted-role`: 760 `READS`, 455 `WRITES` (key-match: 316 and 126): lifts by role are still `confirmed`, as the brief's "name-linked" fix does not cover them. Whether any of the 692 census by-name `possible` items (79 more than before) trace to the 30 `name-match` edges was not traced here; the labeller's verdict on them will show it. (3) Dev items that changed status: the 2 above, both upward.
+
+**Files** (scratch): run `R/dry/run.json` sha256 `2ce891ba82b703558af73b00def318a25e5e052a8d0edc707cd7067fa78bc697`; export for the labeller (1470 lines) `R/dry/items-for-labeller.jsonl` sha256 `a1f7a1f1ae888e8279c7a5da18e1aa7d44b8917da2dbe61d81dbedf6ac5419f7`; unlabelled score `R/dry/score-unlabelled.json` sha256 `28c4ffe48cda6b72fd73951d633c2db6b3c26eb0086fcbc5eb815074679ae218`; per-item `R/dry/per-item.jsonl` sha256 `66f4fd161467b0fcfc003310e51d09d45b761a1e487eced862edd8f26427415e`; counts `R/dry/counts.txt`; edge census `R/lift.out`; sweep diff `R/sweepdiff.out`.
+
+**Deviations.** The store `ccg-falkordb-tw-17602` is left running for stage 2 (same reason as before; stop with `CCG_FALKORDB_PORT=17602 CCG_CONFIG_DIR=R/cfg cpg/infra/ccg-falkordb.sh --throwaway down`). The scorer ran from the real `cpg/` at the moved HEAD (above). `--set-functions` counting rule is mine (above). The `counts.py` helper ran against port 17602. Stopped before labels; nothing else changed.
+
+## Stage 2a (dev, labelled)
+
+Same dev run (`R/dry/run.json`, snapshot `77db7149477874e1fe2a3acf154f2b07`, store `ccg-falkordb-tw-17602`) scored with the labels `R/label/labels-merged.jsonl` (1470 lines, sha256 `805fbb3428178964417247e9cdb7a8acec16745bbb71c80390dba87a533e29e5`; 231 labelled real, all 1470 exported labelIds present, 0 extra) and `--group-seeds 37 --set-functions census=4085,test=11454,docs=238,other=0`. **HEAD moved again, to `a06a4dcbc4f49e5009e5cf56b7e7d7a823e72a0b`** (two unrelated commits: audit-team.sh checks, claude guard SPEC); `git diff 5d5a4010 HEAD -- cpg` is empty and `cpg/` is clean, so I scored at the new HEAD; the report's fingerprint is `a06a4dcb`, `cleanTree` true, files 32, same fingerprint sha256 as before. Score report: `R/dry/score-labelled.json` sha256 `31b19a58142c0d8e25633f8214cde913e96f203f6bad727559672a73de841d06`. Nothing committed; no held-out run.
+
+**Verdict: NO-GO.** Reason given by the scorer: `confirmed precision 211/767 is under 0.95`.
+
+| Check | Figure | Threshold | |
+|---|---|---|---|
+| Recall of the dev key | 90 of 90 (Wilson 0.959 to 1.0); dev misses 0; dev omissions 0 | zero misses | pass |
+| Confirmed precision | **211 / 767 = 0.275**, Wilson 0.245 to 0.308 | at least 0.95 | **fail** |
+| Census-code wrong-possible per real, pooled, group excluded | 593 / 180 = **3.294** | at most 4 | pass |
+| Group-only `g` | 4 (n = 90; 5 more on runtime rows, not gated) | `20*g <= n` | pass (80 <= 90) |
+
+Census wrong-possible per answer (wrong possible / real, by the asked name, group excluded; not gated per answer): `label:Chunk` 81/48 = 1.69; `label:Item` 160/14 = 11.43; `label:Source` 85/25 = 3.40; `label:StepRun` 55/21 = 2.62; `label:TraceEvent` 14/9 = 1.56; `rel:HAS_ITEM` 72/24 = 3.00; `rel:HAS_STEP_RUN` 51/13 = 3.92; `rel:PRODUCED` 54/4 = 13.50; `rel:START` 17/12 = 1.42; `table:reservations` 4/10 = 0.40 (my computation from the same labels and listing; the sums equal the pooled 593 and 180).
+
+**Why precision fails (counts only).** Confirmed items listed 767; labelled or key real 211; **marked not real 556: census 187, `docs/` 108, tests 261.** All 187 census confirmed-not-real are at distance 2 (by name: `label:Chunk` 39, `label:StepRun` 39, `rel:HAS_STEP_RUN` 32, `rel:HAS_ITEM` 28, `label:TraceEvent` 22, `rel:START` 16, `label:Source` 11); the sampled chains start with a `READS` hop at a generic helper line (for example `repository.py` 4590) and then a `WRITES` hop. The 211 real confirmed are 79 census (the key items) + 88 tests + 44 `docs/`. Real labels (231) by set and distance: census distance 2 or more 99, census distance 1 0; tests distance 1 84, distance 2 or more 4; `docs/` distance 1 44, distance 2 or more 0. So the labellers found no distance-1 confirmed item outside the key to be unreal and no distance-1 census item outside the key to be real (dev omissions 0); every confirmed false item is a distance-2 reach. The labellers' note applies: distance-2 rows were judged by pattern, so these figures are conservative (precision a lower bound, noise an upper bound); the recheck decides how conservative. Reaching 0.95 would need 729 of 767 real, that is 518 of the 556 judged not real would have to flip.
+
+**Reported, not gated** (wrong-possible per real; real listed in brackets):
+- Pooled, all code sets: 17118 / 321 = 53.327. By code set: census 3843 / 189 = 20.333 (this includes the group), `docs/` 1668 / 44 = 37.909, tests 11607 / 88 = 131.898, `cpg/`/`deprecated/` none listed.
+- By distance, pooled: distance 1 1610 / 217 = 7.419; distance 2 or more 15508 / 104 = 149.115 (`docs/`: distance 1 423 / 44 = 9.614, distance 2 or more 1245 wrong, 0 real; tests: distance 1 861 / 84 = 10.25, distance 2 or more 10746 / 4 = 2686.5).
+- The group: 14608 wrong / 9 real = 1623.111 (distance 1 1610 / 9 = 178.889; distance 2 or more 12998 wrong, 0 real). Group members per answer, census code (fraction of 4085): `label:Chunk` 276 (0.068), `label:Item` 321 (0.079), `label:Source` 322 (0.079), `label:StepRun` 305 (0.075), `label:TraceEvent` 357 (0.087), `rel:HAS_ITEM` 306 (0.075), `rel:HAS_STEP_RUN` 317 (0.078), `rel:PRODUCED` 337 (0.082), `rel:START` 337 (0.082), `table:reservations` 381 (0.093). `groupSeeds` 37. Union over the 10 answers: census 397, `docs/` 182, tests 1117; `unionCensusFraction` 0.097.
+
+Unlabelled items count as wrong in the scorer (labelled 1470, unexported 16435), so every figure above for the non-census sets is an upper bound by construction.
+
+Stopped before any held-out run; the store `ccg-falkordb-tw-17602` is still up.
+
+## Stage 2a run 3
+
+Facts only; no verdict. Run 3 is a new `ask` of the same 10 dev names at HEAD `876e9096abf6b72049e7871b2d5ab90821a6d54f` (clean `cpg/`; fingerprint sha256 `96ff2047ca4e27876bd88f054da0730bc5526ab740cbc17be1239e46556ef8bb`) on the unchanged store `ccg-falkordb-tw-17602`, snapshot `77db7149477874e1fe2a3acf154f2b07` (checked before the ask; no rebuild). Runs 1 and 2 stay on record under the earlier engine and fingerprint. Files in `/tmp/claude-1000/s/545725601446/scratchpad/a8/r3/dry/`.
+
+- Items listed 17995 (run 2: 17995): confirmed **208** (767), possible **17787** (17228), 90 in key.
+- Export (`--group-seeds 37 --set-functions census=4085,test=11454,docs=238,other=0`): **1086** rows (1470). Of these, **1085** have a labelId already in `r2/label/labels-merged.jsonl` and **1** is new.
+- Exported rows at distance 2 or more: census 893, docs 19, tests 30.
+- Unlabelled score: recall 90 of 90 (Wilson 0.959 to 1.0), dev misses 0, g = 4 of n = 90 (5 more on runtime rows). The scorer's only reason is that no labels were given.
+- sha256: run `860f026246e68249a2cba8cb5c02e1d936bfc0845b8b920a9bceb6b77075131c`, export `cf6b784252fac8331c8cca8d5aa65016bbfe55bb929dcbcb1483cf01b132db51`, unlabelled score `8ad7c455b0d2d1056606d59ccbf51994c0dfd9ce9790221b4ef8aa0e1b55ad42`. Labels were not applied; the held-out gate was not run.
+
+## Stage 2a run 4
+
+Labelled dev score at HEAD `50ef2c7c376d1dbb858af8e74155db3d1580dec5` (clean `cpg/` at start and end; fingerprint sha256 `27beb8f95c7d3940e52a496844a1c4e50ef042f2a087e4f04ee45154edbf9302`), store `ccg-falkordb-tw-17602`, snapshot `77db7149477874e1fe2a3acf154f2b07` (checked, unchanged). Runs 1 to 3 stay on record under their own engines. Files in `/tmp/claude-1000/s/545725601446/scratchpad/a8/r4/dry/`.
+
+**Labels.** `r3/label/labels-merged3.jsonl` (sha256 `86f48924d855a12d2925f23c7b429fd6b05ca8ddb6c7ec4f35d4918a2480a32b`, 1086 labels, 224 real). One procedure: the hand-read relabel, with flips both ways (32 real to not real, 29 not real to real, over 962 relabelled rows; 20 of 20 controls stayed real); 18 unsure rows count as not real. Labels, thresholds and the scorer were not edited. All 10 answers carry `recipe.algorithm` `{"id": "bfs-v1", "version": "1.5"}`; no answer is void. The re-export has 1086 rows, every labelId has a label in merged3, 0 new, 0 labels unused (`extraLabels` 0).
+
+**Scorer line, as reported: `NO-GO`, reason `wrong-possible 771 is over 4 per 177 real (census code)`.** (The scorer's own reason list has no other entry.)
+
+| Check | Figure | Threshold | |
+|---|---|---|---|
+| Recall | 90/90 (Wilson 0.959 to 1.0); dev misses 0; dev omissions 0 | zero misses | pass |
+| Confirmed precision | **207/208 = 0.995**, Wilson 0.973 to 0.999 | at least 0.95 | pass |
+| Census wrong-possible per real, pooled, group excluded | **771/177 = 4.356** | at most 4 | **fail** |
+| Group-only g | 4 of n = 90 (5 more on runtime rows) | `20*g <= n` | pass (80 <= 90) |
+
+Confirmed precision (real/listed, Wilson): all 207/208 (0.973 to 0.999); census 79/79 (0.954 to 1.0); tests 84/85 (0.936 to 0.998); docs 44/44 (0.920 to 1.0). By distance: distance 1 207/208, distance 2 or more 0/0 (no confirmed item is at distance 2 or more, every set). The one confirmed not-real item is a test-code item at distance 1.
+
+Census wrong-possible per answer (wrong/real, by the asked name, group excluded): `label:Chunk` 123/38; `label:Item` 162/12; `label:Source` 94/24; `label:StepRun` 96/19; `label:TraceEvent` 37/8; `rel:HAS_ITEM` 98/26; `rel:HAS_STEP_RUN` 84/12; `rel:PRODUCED` 54/5; `rel:START` 19/23; `table:reservations` 4/10 (sums 771 and 177).
+
+Listed 17995: confirmed 208, possible 17787. By reason: confirmed (no reason) 208; possible items `name-match` 731, `flow-unavailable:python` 1307, `flow-unavailable:shell` 357, `flow-dependent` 451, `resolution-unverified` 233; group members `runtime-built` 14667, `name-match` 41.
+
+Real labels (224) by set and distance: census distance 2 or more 96, tests distance 1 84, docs distance 1 44 (plus the 90 key items, 79 census distance 1 among them).
+
+Reported, not gated (wrong-possible per real): pooled 17680/314 = 56.306; census 4033/186 = 21.683 (includes the group); docs 1776/44 = 40.364; tests 11871/84 = 141.321; distance 1 1699/217 = 7.829; distance 2 or more 15981/97 = 164.753 (docs 1299 wrong / 0 real, tests 10985 / 0); the group 14699/9 = 1633.222 (distance 1 1699/9). Group members per answer, census: 283, 321, 325, 305, 357, 306, 317, 336, 340, 381 (fractions 0.069 to 0.093 of 4085); `groupSeeds` 37; union over answers census 397, docs 182, tests 1117; `unionCensusFraction` 0.097. Unexported items count as wrong (16819).
+
+**Before and after.**
+
+| Gate | Run 2 (labels of stage 2a first pass) | Run 3 (unlabelled) | Run 4 |
+|---|---|---|---|
+| Confirmed listed | 767 | 208 | 208 |
+| Confirmed precision | 211/767 = 0.275 | not scored | 207/208 = 0.995 |
+| Census wrong-possible per real | 593/180 = 3.294 | not scored | 771/177 = 4.356 |
+| Recall / g | 90/90, g = 4 | 90/90, g = 4 | 90/90, g = 4 |
+| Possible listed | 17228 | 17787 | 17787 |
+| Export rows | 1470 | 1086 | 1086 |
+
+The run file of run 4 is byte-identical to run 3's (same sha256). The census wrong-possible rose from 593 to 771 while real fell from 180 to 177: the demotion moved distance-2 census rows from confirmed to possible, and the relabel judged most of them not real.
+
+Files: run `860f026246e68249a2cba8cb5c02e1d936bfc0845b8b920a9bceb6b77075131c`; export `cf6b784252fac8331c8cca8d5aa65016bbfe55bb929dcbcb1483cf01b132db51`; score `050a0bfa0336e677e4ffbd20bde9c390d48794d3d2302c2f39ff3e96804842fb`; per-item `66f4fd161467b0fcfc003310e51d09d45b761a1e487eced862edd8f26427415e`; analysis `an.txt`. No held-out run; nothing committed.

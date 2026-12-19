@@ -46,13 +46,13 @@ other one is **wrong unless labelled real** by the labeller: its own dispatch, a
 given items, chains and sites **without** their `confirmed`/`possible` status. Labelled: every census-code item listed by name (the gate), every `confirmed` item, and a hash-drawn 30 functions per other code set and 30 census group members (the export lists only these rows; labels are keyed by name, path, qname and line, and reused after a rebuild); an unlabelled other `possible` item counts wrong, so its figures are upper bounds. By the distance the system reports (EP §11.4):
 - **Distance 1:** real only if the function is an item under §2 for that name, in any code set; a pass-through is wrong.
 - **Distance 2 or more:** real if some execution exists in which renaming the name in the store, with no query updated, changes the
-  item's inputs or whether it runs.
+  item's inputs or whether it runs: the subject calls an item of that name and uses its result, or reads data an item of that name writes (one function hop each). The printed chain is not judged. Every gated row is read one by one by one procedure; a pattern label does not count, and first-pass-real rows are mixed blind into the pool as controls.
 Each "real" label records the `path:line` where the name enters, else not real; one judgement per site serves all answers.
 - **Confirmed precision** = real / listed, over **every** listed `confirmed` item, all code sets and distances; all are labelled,
-  none sampled; Wilson interval.
+  none sampled; Wilson interval, also by code set and distance band. At distance 2 or more `confirmed` needs every hop name-specific and flow-free: a chain that reads one name and writes another inside one function is flow-dependent, so `possible`.
 - **Noise (gated)** = wrong `possible` census-code items / real census-code items listed (confirmed included), pooled over answers,
   census code being non-test, non-`docs/` code (shell included), and items reached through the `runtime-built-access` group left out of
-  both counts. Tests, `docs/` code, `cpg/`/`deprecated/` code and the group are **reported, not gated**, each by distance band (1, 2, 3 or
+  both counts. A row the walk drops by a proved-isolation rule is not listed, so is not counted; the report gives dropped rows by site and reason (the diff of two walks on one store), the real ones among them, and the ratio with and without the drop. Tests, `docs/` code, `cpg/`/`deprecated/` code and the group are **reported, not gated**, each by distance band (1, 2, 3 or
   more) and as an upper bound, beside the pooled figure of every set.
 - **Group-only share (gated):** a real item is *group-only* in an answer when only the group lists it (listed both ways it is by-name at its
   higher status). Pooled over answers (sum, not max): `g` = group-only hits on key rows with `"runtime": false`, `n` = real key items;
