@@ -5736,6 +5736,8 @@ from four orders to three (m-ML-1); `test_z_95_matches_the_inverse_normal_cdf` r
 pinned literal is one ULP from `NormalDist().inv_cdf(0.975)` and must not be tightened to `==`
 (n-ML-3).
 
+*Correction (2026-12-18): "one ULP" above should read **two ULPs** — measured `(_Z_95 - inv_cdf(0.975)) / math.ulp(inv_cdf(0.975)) == 2.0`; the delta `4.44e-16` and the "do not tighten to `==`" conclusion stand.*
+
 **One finding declined, with its reason.** n-ML-1 asked for the floor and the MDD to share a
 denominator (`observable_floor` divides by the unfloored `n_effective`; `min_detectable_difference`
 floors first). Unifying them would make one of the two anti-conservative: Rule 3's principle is to

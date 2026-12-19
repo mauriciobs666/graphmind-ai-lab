@@ -104,7 +104,7 @@ def test_z_95_matches_the_inverse_normal_cdf() -> None:
     **The tolerance is deliberate and must not be tightened to `==`** (review n-ML-3): the pinned
     literal is the 16-significant-digit *decimal* of that double, not the double itself, so
     `_Z_95 = 1.959963984540054` and `NormalDist().inv_cdf(0.975) = 1.9599639845400536` differ by
-    4.44e-16 — one ULP. The fixtures are untouched by it either way (total float error against the
+    4.44e-16 — two ULPs. The fixtures are untouched by it either way (total float error against the
     60-digit truth is <= 1.44e-16), but a future "tighten the tolerances" pass turning this into an
     equality would fail in a module nobody changed.
     """

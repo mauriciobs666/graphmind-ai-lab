@@ -903,3 +903,23 @@ def test_u3_exhausted_fallback_chain_carries_kind_and_causes_in_order(call):
     assert str(exc) == (
         "all models in fallback chain failed: a/one: first boom; b/two: second boom"
     )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "architect K-004: the JSON probe's `tool_calls` envelope branch runs before the "
+        "K-035 `_BARE_CALL_OPEN` guard, so `x({\"tool_calls\": [...]})` dispatches the "
+        "*inner* call `y` and loses the written call `x` (the `tool_calls` analogue of "
+        "the K-035 name/action/tool shadowing). Pinned, not fixed."
+    ),
+)
+def test_chat_recovers_a_bare_call_whose_argument_key_is_tool_calls():
+    result = _chat_content(
+        'x({"tool_calls": [{"function": {"name": "y", "arguments": "{}"}}]})'
+    )
+
+    assert [c.name for c in result.tool_calls] == ["x"]
+    assert result.tool_calls[0].arguments == {
+        "tool_calls": [{"function": {"name": "y", "arguments": "{}"}}]
+    }

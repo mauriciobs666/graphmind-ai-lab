@@ -28,6 +28,8 @@ recall@10 at 37/38, so the pack can detect a materially *worse* embedder but can
 the ceiling means new queries, several with |R| ≥ 3, each human-verified per FR-19 — new golden
 data, which is why it is not in first delivery.
 
+Note: `37/38` is the **mean** of continuous per-query `recall@10` fractions (`recall_at_10 = 0.9736842105263158` in `retrieval_baseline.json`), not a binary 37-of-38 hit-rate; it reads as one only because just 2 of the 38 items (`gr-15`, `gr-34`) have more than one relevant document.
+
 ### GAL-F0015 — `tools/exec.py`'s `order_by` sort raises an uncaught `TypeError` on a `None`-valued sort key
 
 - **Status:** 🔵 proposed — defaulted; owner confirms status
