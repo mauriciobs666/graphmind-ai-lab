@@ -59,7 +59,7 @@ def test_a_path_that_leaves_the_checkout_through_a_symlink_is_refused(tmp_path):
         pipeline.read_coverage(manifest((Coverage("link.json", ".cov/s.json"),)), co)
 
 
-def _assemble(tmp_path, monkeypatch, mf, co, **kw):
+def _assemble(tmp_path, monkeypatch, mf, co, heads=None, **kw):
     seen = {}
     monkeypatch.setattr(pipeline.atrest, "hmac_key", lambda *a, **k: b"k")
     monkeypatch.setattr(pipeline, "run_packs", lambda bundles, packs: None)
@@ -69,7 +69,7 @@ def _assemble(tmp_path, monkeypatch, mf, co, **kw):
                            build_rows=lambda bundles, links, facts, **kw: seen.update(kw) or SimpleNamespace(
                                unattested_units=[], dropped={}, snapshot={"snapshotId": "s"}))
     report = SimpleNamespace(system="shop")
-    pipeline.assemble(report, mf, [unit], co, {"repo1": COMMIT}, BuildContext(), lambda u, r: ("fresh", [{"type": "header"}], COMMIT, None, None),
+    pipeline.assemble(report, mf, [unit], co, heads or {"repo1": COMMIT}, BuildContext(), lambda u, r: ("fresh", [{"type": "header"}], COMMIT, None, None),
                       audit=tmp_path, failed_at="2026-11-02T00:00:00Z", packs=[], steps=steps, **kw)
     return seen
 
@@ -77,6 +77,13 @@ def _assemble(tmp_path, monkeypatch, mf, co, **kw):
 def test_assemble_passes_the_runs_to_build_rows(tmp_path, monkeypatch):
     seen = _assemble(tmp_path, monkeypatch, manifest((Coverage(".cov/c.json", ".cov/s.json"),)), checkout(tmp_path))
     assert [r.commit for r in seen["coverage"]] == [COMMIT]
+
+
+def test_assemble_passes_the_commits_it_builds_at_as_the_repository_heads(tmp_path, monkeypatch):
+    """D-8: a patch preview's head is the scratch commit, which almost no bundle header carries (they are reused at the base)."""
+    scratch = "d" * 40                                             # differs from the commit the unit's bundle reports (COMMIT)
+    seen = _assemble(tmp_path, monkeypatch, manifest((Coverage(".cov/c.json", ".cov/s.json"),)), checkout(tmp_path), heads={"repo1": scratch})
+    assert seen["repo_heads"] == {"repo1": scratch}
 
 
 def test_assemble_adds_no_coverage_argument_when_no_repository_names_one(tmp_path, monkeypatch):

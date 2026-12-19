@@ -39,8 +39,8 @@ def world(*extra):
         *extra)
 
 
-def merge(tmp_path, runs, bundles=None, tests=(("test_one", "unit"), ("test_two", "unit"))):
-    return build(tmp_path, bundles=world() if bundles is None else bundles, facts=planted_tests(*tests), coverage=runs)
+def merge(tmp_path, runs, bundles=None, tests=(("test_one", "unit"), ("test_two", "unit")), **kw):
+    return build(tmp_path, bundles=world() if bundles is None else bundles, facts=planted_tests(*tests), coverage=runs, **kw)
 
 
 def ran(rows):
@@ -193,3 +193,46 @@ def test_the_run_id_does_not_include_the_roots(tmp_path):
     (n,) = rows.nodes["CoverageRun"]
     assert n["runId"] == ids.tuple_id(["coverageRun", REPO, BUILT, "2026-11-02T09:30:00Z", "coverage.py 7.6.1", "d" * 64])
     assert rows.dropped["duplicate-coverage-run"] == 1 and n["measuredRoots"] == ["svc"]
+
+
+# D-8: a patch preview reuses almost every bundle (built at the base commit); the repository head is the commit the side is built at, not the first header met.
+PATCHED = "c" * 40
+
+
+def reused_and_patched():
+    """U1: a reused bundle at the base commit `BUILT`, with the symbols; U2: the one unit built at the scratch commit `PATCHED`."""
+    return [*world(), [header("U2", "svc2", "python", commit=PATCHED)]]
+
+
+def test_a_run_at_the_base_commit_is_stale_when_the_repository_head_is_the_patched_commit_though_most_units_are_reused_at_the_base(tmp_path):
+    rows = merge(tmp_path, [run({SRC: {3: [key("test_one")]}})], bundles=reused_and_patched(), repo_heads={REPO: PATCHED})
+    n = node(rows)
+    assert n["status"] == "stale" and n["builtCommit"] == PATCHED and ran(rows) == []
+    assert by(rows, "Repo", "repoId")[REPO]["headCommit"] == PATCHED
+
+
+def test_a_run_at_the_base_commit_stays_merged_when_the_repository_head_is_the_base_commit(tmp_path):
+    rows = merge(tmp_path, [run({SRC: {3: [key("test_one")]}})], bundles=reused_and_patched(), repo_heads={REPO: BUILT})
+    assert node(rows)["status"] == "merged" and len(ran(rows)) == 1
+
+
+def test_a_run_at_the_patched_commit_is_merged_on_the_side_whose_head_is_that_commit(tmp_path):
+    rows = merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, commit=PATCHED)], bundles=reused_and_patched(), repo_heads={REPO: PATCHED})
+    assert node(rows)["status"] == "merged"
+
+
+def test_a_repository_the_heads_do_not_name_keeps_the_first_fresh_header_as_its_head(tmp_path):
+    rows = merge(tmp_path, [run({SRC: {3: [key("test_one")]}})], repo_heads={"other": PATCHED})
+    assert node(rows)["status"] == "merged"
+
+
+def test_a_run_of_a_repository_the_snapshot_holds_no_unit_of_stays_stale_though_the_heads_name_it(tmp_path):
+    rows = merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, repo="other", commit=PATCHED)], repo_heads={"other": PATCHED})
+    assert node(rows)["status"] == "stale" and node(rows).get("builtCommit") is None and ran(rows) == []
+
+
+def test_a_repository_whose_units_are_all_stale_kept_keeps_the_commit_they_were_built_at_so_a_run_at_the_local_head_is_stale(tmp_path):
+    old = [[header("U1", "svc", "python", commit="5" * 40), *[file_rec(f, p) for f, p in FILES.items()], sym("plain", "src"), sym("test_one", "t")]]
+    rows = build(tmp_path, bundles=old, facts=planted_tests("test_one"), stale={H("unit", "U1"): ("2026-11-02T01:02:03Z", "extract:timeout")},
+                 coverage=[run({SRC: {3: [key("test_one")]}}, commit=PATCHED)], repo_heads={REPO: PATCHED})
+    assert node(rows)["status"] == "stale" and by(rows, "Repo", "repoId")[REPO]["headCommit"] == "5" * 40

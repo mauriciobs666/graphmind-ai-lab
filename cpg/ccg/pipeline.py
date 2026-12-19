@@ -184,6 +184,7 @@ def assemble(report: "RefreshReport", mf: Manifest, units: Sequence[Unit], check
     with stage("assemble"):
         coverage = read_coverage(mf, checkouts if coverage_roots is None else coverage_roots, report)
         extra = {"coverage": coverage} if coverage else {}
+        extra["repo_heads"] = dict(commits)
         rows = steps.build_rows(bundles, links, facts, system=system, packs=loaded, audit_dir=audit, stale=stale, not_mapped=not_mapped, **extra)
     report.unattested_units, report.dropped = list(rows.unattested_units), dict(rows.dropped)
     report.snapshot_id = rows.snapshot["snapshotId"]

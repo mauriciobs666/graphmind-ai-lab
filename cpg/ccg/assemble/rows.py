@@ -407,7 +407,8 @@ def _check_fail(unit_id: str, failed_at: Any, reason: Any) -> None:
 def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, system: str, packs: Sequence[Mapping],
                audit_dir: Path | None = None, pack_dirs: Mapping[str, Path] | None = None,
                stale: Mapping[str, tuple[str | None, Any]] | None = None, not_mapped: Iterable[NotMappedUnit] = (),
-               flow_registry: Path | None = None, code_root: Path | None = None, coverage: Sequence["Run"] = ()) -> GraphRows:
+               flow_registry: Path | None = None, code_root: Path | None = None, coverage: Sequence["Run"] = (),
+               repo_heads: Mapping[str, str] | None = None) -> GraphRows:
     """Graph rows for ``bundles`` (each a bundle's records, header first), the linker's ``links`` (:class:`ccg.linker.Links`) and the
     pack runtime's ``facts`` (:class:`ccg.packrt.PackFacts`).
 
@@ -420,6 +421,8 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
     without a required key) is not refused with a typed error but raises the raw ``KeyError``/``TypeError`` of the access (its text names
     a key, never a value). ``read_bundle`` is the one validator of record bodies; every caller reads bundles through it.
 
+    ``repo_heads`` maps a ``repoId`` to the commit its side is built at (``Repo.headCommit``, the commit a coverage run must equal to be merged); a repository it
+    does not name, or whose units are all stale-kept, takes the builtCommit of its first fresh unit header, which is wrong when most bundles are reused at an older commit (a patch preview).
     ``coverage`` are the runs ``importers.coveragepy.read_run`` produced: :func:`_coverage` merges a fresh one and lists a stale one (P3 §3.3)."""
     system = check_system_name(system)
     packs = sorted(packs, key=lambda p: p["id"])
@@ -509,12 +512,14 @@ def build_rows(bundles: Sequence[Sequence[dict]], links: Any, facts: Any, *, sys
     depths = _symbol_depths(parents)
 
     # pass 2: nodes and the edges that follow from one record
-    repo_head: dict[str, str] = {}
+    repo_head: dict[str, str] = {}      # the commit the side is built at when the caller says so (a patch preview: the scratch commit, which only the rebuilt units carry), else the first header met
     for fresh_first in (True, False):
         for records in ordered:
             h = records[0]
             if (h["unitId"] not in stale) == fresh_first:
                 repo_head.setdefault(h["unit"]["repoId"], h["builtCommit"])
+    fresh_repos = {records[0]["unit"]["repoId"] for records in ordered if records[0]["unitId"] not in stale}
+    repo_head.update({r: c for r, c in (repo_heads or {}).items() if r in fresh_repos})   # all-stale-kept: the rows are the older build, keep its commit
     unit_rows: list[list] = []
     audit_ids: list[str] = []
     max_minor = 0
