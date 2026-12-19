@@ -2,7 +2,7 @@
 
 > Forward-looking backlog for the `architect` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-09-07
+> Last reviewed: 2026-12-18 (K-005 closed)
 
 ## Active
 
@@ -31,29 +31,6 @@
   distillation pass 2 unit U7.
 
 > Summary: Undocumented `llm.py` probe-order collision: a bare call whose sole argument is a `tool_calls` list
-
-### K-005 — Warn in `falkor-chat/AGENTS.md` that `ws:acme` is populated, not scratch
-
-- **Added:** 2026-09-07
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Rationale:** `config.WS_ID` defaults to `acme` (`server/falkorchat/config.py:16`) and `ws:acme`
-  is the served demo tenant, not an empty graph. Live label counts re-read 2026-09-07: 544 Entity,
-  87 Chunk, 78 StepRun, 52 Message, 29 Document, 29 Step, 21 WorkflowRun, 13 TraceEvent, 11
-  WorkflowDefSnapshot, 2 Channel, 2 Thread, 1 Agent, 1 ReadCursor, 1 User. Any script or design
-  that reads `$FALKORCHAT_WS_ID` without pinning it operates on that data. `docs/SERVER.md` §1.3
-  documents the *tenancy decision* ("there is no `FALKORCHAT_DEMO_WS`, and there never will be")
-  and `AGENTS.md` mentions `ws:acme` only in passing (the burned-`v6` note); neither warns that the
-  default target is populated.
-- **Proposed change:** one row/clause in `falkor-chat/AGENTS.md`'s scripts section stating that the
-  default `$FALKORCHAT_WS_ID` (`acme`) is the populated demo tenant and that any destructive or
-  seeding script must pin a workspace explicitly. `falkor-chat/AGENTS.md` is outside `cobb`'s write
-  remit — route via `teco` to whoever owns that context file.
-- **Notes:** from `kaizen_team` entry `b7d5e214-0a93-4c68-9f37-1e4c8a06b2d9` (2026-09-02), U7. That
-  entry's second half — a test-design corollary — was `MENTIONS`-tagged to `qa-engineer` in the
-  same pass, so the node survives for `qa-engineer`'s own distillation.
-
-> Summary: `ws:acme` is a populated live workspace, not a scratch graph — not warned about in `falkor-chat/AGENTS.md`
 
 ## Parking lot / ideas
 

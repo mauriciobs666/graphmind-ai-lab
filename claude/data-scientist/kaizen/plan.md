@@ -7,14 +7,6 @@
 ## Active
 
 
-### K-001 — First-run shakedown: a real method note + a real methodology review
-
-- **Added:** 2026-07-09
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Rationale:** The prompt is untested against a live run. Likely weak spots: whether the method note stays at method altitude (vs. drifting into the architect's sequencing), whether every recommendation actually ships with an evaluation design, and whether the `-ml.md` naming + hook behave as intended in both doc homes (`docs/plans/`, `docs/reviews/`).
-- **Proposed change:** Delegate (a) a real method question from this lab — e.g. an embedding/chunking strategy or retrieval-eval design for `falkor-chat`'s GraphRAG layer — and (b) a methodology review of an existing plan with ML content; assess deliverables against the prompt's own structures; fold findings back.
-
 ### K-002 — Perishable model/embedding landscape reference
 
 - **Added:** 2026-07-09

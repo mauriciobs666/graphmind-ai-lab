@@ -2,7 +2,7 @@
 
 > Forward-looking backlog for the `teco` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-12-17
+> Last reviewed: 2026-12-18 (K-017 closed)
 
 ## Active
 
@@ -16,31 +16,6 @@
 - **Constraint for later slimming:** the body is still far over the audit's 2,500 w advisory line, and what is resident is rules; cutting further means delivering more of them by event, which is what section 11 has to justify first. New technique from distillation goes to a playbook by default.
 
 > Summary: Split teco's prompt into resident rules and event-delivered playbooks, then verify and measure the delivery
-
-### K-017 — a `devops`-owned `ensure-services.sh`, so the trigger costs one line
-
-- **Added:** 2026-09-06
-- **Status:** 🔵 proposed · **Priority:** medium
-- **Rationale:** the 2026-09-06 environment-readiness change (history) added 370 words of
-  always-loaded prompt, most of which is *mechanics* — which probe, which script, why not
-  `docker start`, which volume holds the data, which ops are destructive. Mechanics are exactly
-  what belongs in a script: deterministic, testable, and reusable by `graph-dba`, `qa-engineer`
-  and `devops`, all of whom hit the same stack. What must stay in the prompt is only the
-  **policy** (when to probe, that a missing service is teco's to fix, that a stale CPG is a
-  `graph-dba` unit) — roughly one line plus the CPG clause.
-- **Proposed change:** `devops` authors an idempotent `ensure-services.sh` (probe → start FalkorDB
-  if down → re-probe → report status, non-destructive by construction, never touching a graph or a
-  volume); `cobb` then replaces the mechanics paragraph in `teco.md` with the trigger and the
-  script path. Net effect on K-016's ledger: recovers most of the 370 words this change spent.
-- **Why not done in the same pass (2026-09-06):** the script is **ops tooling, not an agent
-  artifact** — `devops` owns "automation scripts" by its own description, and `claude/scripts/` is
-  not in `cobb`'s `PreToolUse` allowlist, so cobb writing it would have meant leaning on a
-  human-approval escalation for something outside its remit. Filed rather than forced.
-- **Sequencing note:** independent of K-016 but lands in the same file; if both are worked, do
-  K-017 first — it is a mechanical extraction, and K-016's editorial floor should be measured on
-  the post-extraction text, not before it.
-
-> Summary: Move the environment-readiness bring-up mechanics into a `devops`-owned idempotent script, leaving a one-line trigger in `teco.md`
 
 ## Parking lot / ideas
 

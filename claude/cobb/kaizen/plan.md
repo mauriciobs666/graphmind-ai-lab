@@ -2,7 +2,7 @@
 
 > Forward-looking backlog for the `cobb` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-10-30
+> Last reviewed: 2026-12-18 (backlog reconcile; K-019, K-026, K-031-33, K-052, K-055, K-060 not re-reviewed)
 
 ## Active
 
@@ -38,14 +38,6 @@ Item 4 of the "Broader team-verbosity reduction" diagnosis (surfaced 2026-08-19;
 
 Identifier-leak cleanup delivered (U1–U3, `claude/docs/plans/identifier-leak-cleanup-coordination.md`; `audit-team.sh` check 7 and the full audit pass 2026-11-09). Still open: (a) the **upstream** fix — specialists keep pasting absolute paths/command output into deliverables, so the durable fix is brief/prompt guidance to write repo-relative paths; (b) flip the coordination doc's `Status:` (still `active`) to `archived` via `teco`.
 
-### K-057 — The end-user team manual `claude/docs/manuals/agent-team.md` is not in
-
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Added:** 2026-10-20
-
-**The end-user team manual `claude/docs/manuals/agent-team.md` is not in `claude/AGENTS.md`'s add/edit/rename/remove update rule** (source, `kaizen/{plan,history}.md`, `README.md` catalog, roster), so team changes never prompt a manual update: it went stale from 2026-08-20 to 2026-10-20 (wrong commit authority, missing `security-expert`, paused units, tico consults/coordination, `ws:agent-team`) until tico rewrote it (commit `44dada09`). Fix: add a "flag `tico` when the change alters user-visible team behavior (roster, who-calls-whom, approvals, commit authority, tracking)" clause to the rule — flag rather than edit, since manuals are tico-owned — and consider an `audit-team.sh` check that every roster agent name appears in the manual.
-
 ### K-059 — `audit-team.sh` checks 2/3 print the expanded `$HOME` path in their PASS lines
 
 - **Status:** 🔵 proposed
@@ -62,13 +54,14 @@ Identifier-leak cleanup delivered (U1–U3, `claude/docs/plans/identifier-leak-c
 
 **`agent-maintenance` §5's "New claim" step writes its manifest entry only *after* `ingest_document`**, so an interruption between the two leaves no `"pending"` entry, and recovery never examines that claim. A rerun can then ingest a second, untracked copy. The gap predates the title-length work and has nothing to do with titles. It was found while fixing review F5 (`claude/docs/reviews/capture-title-limit.md`). Possible fix: write the entry (recorded `title`, `verified: "pending"`, no `documentId`) before the ingest, and let the pending-at-start recovery treat a missing id as its `None` branch, whose title sweep already resolves cases (a) and (b).
 
-### K-063 — Raw-learnings distillation is closed
+### K-063 — Raw-learnings housekeeping left after distillation
 
 - **Status:** 🔵 proposed
 - **Priority:** low
 - **Added:** 2026-11-06
 
-Raw-learnings distillation is closed: 0 raw `Fact:` entries in `ws:agent-team` are unswept apart from `d88545b5` (the Mermaid check, closed: `kaizen/history.md` 2026-11-09); every swept id is under a `_dispositioned_raw_distillation{3,4,5,6}` manifest key in `claude/cobb/scripts/kb-claim-manifest.json` (re-run the §5 step 1 query to confirm). Open: (1) the user's delete of the dispositioned raw documents, none cited by id in a repo document except the distillation 5 reports naming `98a4de01`; `480ef825`, `a1d388f4`, `a93905a6` are cited by model-bench fixtures and plans and must stay. (2) 5 entries of distillation 3 lost attribution (`u1`); which client writes without `produced_by` is unknown. (3) `skills/python-web-quirks/SKILL.md` `description:` is 973 characters, within the 1024 limit in `skills/README.md` (rewritten to its triggers in `3fcb171c`); nothing left to do. (4) `2885564b` is documented (`falkor-chat/docs/SERVER.md` line 430, `DESIGN.md` line 638); only `DESIGN.md` line 501 is silent, an optional cross-reference. (5) The user's delete of the superseded KB claims `fd27e4a9` and `9bdc41de` (replaced by `d9efef15`, `424a70a2`; `docs/reviews/team-learnings-followups-sweep.md`). (6) Of the six failed raw documents from distillation 4, three lack chunk embeddings (`4b9c6680`, `15de3552`, `2cc6debd`) and cannot be re-embedded without a falkor-chat repair path (backlog K-102); the other three are fully embedded and need a root cause.
+Distillation of the raw `Fact:` entries is done: every swept id sits under a `_dispositioned_raw_distillation{3,4,5,6}` key in `claude/cobb/scripts/kb-claim-manifest.json` (re-run the §5 step 1 query to confirm the count of unswept entries before relying on this). What remains is housekeeping that is not cobb's to finish alone: (1) the user's delete of the dispositioned raw documents; none is cited by id in a repo document except `98a4de01` (named by the distillation 5 reports), while `480ef825`, `a1d388f4` and `a93905a6` are cited by model-bench fixtures and plans and must stay. (2) Five distillation-3 entries lost attribution (`u1`); which client writes without `produced_by` is unknown. (3) The user's delete of the superseded KB claims `fd27e4a9` and `9bdc41de` (replaced by `d9efef15`, `424a70a2`; `docs/reviews/team-learnings-followups-sweep.md`). (4) Of the six failed raw documents from distillation 4, three lack chunk embeddings (`4b9c6680`, `15de3552`, `2cc6debd`) and cannot be re-embedded without a falkor-chat repair path (backlog K-102); the other three are fully embedded and need a root cause. (5) Optional: one cross-reference in `falkor-chat/docs/DESIGN.md` near line 501 for `2885564b`, whose behavior is already documented at `SERVER.md` line 430 and `DESIGN.md` line 638. Not re-verified against the live graph on 2026-12-18; the former sub-item on `skills/python-web-quirks/SKILL.md` `description:` length is closed (973 characters by `yaml.safe_load`, limit 1024).
+
 
 ### GAL-I02-K0001 — Capture `38cd49cddb004207a5c7abd10181a4eb`
 
@@ -142,86 +135,15 @@ Capture `38cd49cddb004207a5c7abd10181a4eb` (architect; BackgroundTasks runs one 
 
 > Summary: Dog-food the frontmatter cobb teaches: evaluate adding `memory: project` for a persistent cross-session drift/verified-date store (distinct from kaizen).
 
-### K-020 — Correct the cypher MCP server's FalkorDB-unreachable advice
-
-- **Added:** 2026-09-06
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Rationale:** `cypher-mcp/server.py:878-882` tells the agent that hits a connection failure to
-  `Start it (falkor-chat/scripts/start_falkordb.sh, or docker start falkordb-dev) and retry.` The
-  second half is unworkable. `falkor-chat/scripts/start_falkordb.sh:48-63` passes `--rm` in both
-  its detached and foreground branches (live-confirmed: `docker inspect falkordb-dev --format
-  '{{.HostConfig.AutoRemove}}'` → `true`), so the container is removed on exit and there is
-  nothing to `docker start`. The only other launch path, `falkor-chat/compose.yaml`, declares no
-  `container_name:`, so its engine is `falkor-chat-falkordb-1` — also never `falkordb-dev`. An
-  agent that follows the message verbatim gets `Error: No such container` and may conclude the
-  environment is broken rather than simply re-running the script.
-- **Proposed change:** drop the `, or docker start falkordb-dev` clause from the error string,
-  leaving `Start it (falkor-chat/scripts/start_falkordb.sh -d) and retry.` One line, one file.
-- **Notes:** Surfaced by kaizen entry `c1f9a4d2-7b3e-4a86-9c05-2f8d61e0b774` (distilled 2026-09-06,
-  see `history.md`). **Not cobb's to fix** — `cypher-mcp/server.py` is component code, outside
-  the topic remit; dispatch an implementer through `teco`. Two adjacent sites deliberately left
-  alone: `docs/plans/cpg-query-access.md:626` specifies the same wording but is `Status: archived`
-  (archived documents are not amended), and `cypher-mcp/README.md` already points at the script,
-  never at `docker start`.
-
-> Summary: `cypher-mcp/server.py:881`'s FalkorDB-unreachable message advises `docker start falkordb-dev`, which cannot work — no launch path in this repo leaves a stopped container by that name. Out of cobb's write remit (component code); route to an implementer via `teco`.
-
-### K-021 — the producer-write authorizer validates Cypher shape but not `entryId` shape
+### K-021 — `cypher-mcp` still authorizes `KaizenEntry` writes to a graph that no longer exists
 
 - **Added:** 2026-09-07
-- **Status:** 🔵 proposed · **Priority:** medium
-- **Trigger:** the 2026-09-07 chunk-B distillation of `teco` (U17) found
-  `9f2b6c07-3e51-4a88-b174-c6d90e melhor` in `kaizen_team` — `fact`, `evidence` and `context` all
-  the literal string `PLACEHOLDER`, and an `entryId` that is a truncated uuid4 with the Portuguese
-  word `melhor` appended after a **literal space** (37 chars). It had sat there since 2026-09-02.
-  The `cypher-mcp` write authorizer validates the *Cypher shape* of a producer-write (the
-  `MERGE (:Agent)` + `CREATE (…)-[:PRODUCED]->(…:KaizenEntry)` form, with a matching `agentId`) and
-  nothing about the values written.
+- **Status:** 🔵 proposed · **Priority:** low
+- **Fact:** `kaizen_team` is retired and deleted; raw capture is `mcp__falkor-chat-agent-team__ingest_document` into `ws:agent-team`, whose ids the server assigns. The original ask, validating `entryId` shape in the producer-write authorizer, had no other purpose than that graph and is moot. What is still true in `cypher-mcp/server.py`: the producer-write (`MERGE (:Agent)` + `CREATE (...)-[:PRODUCED]->(...:KaizenEntry {...})`), the legacy author-write, and the curator `MENTIONS`-write/edge-resolve/`entryId`-clear shapes are all still authorized (tool description and `SERVER_INSTRUCTIONS`, lines ~133-157, `_CURATOR_CLEAR_RE` ~304), and `SERVER_INSTRUCTIONS` still advertises `kaizen_team` and "the team's kaizen working memory" to every client.
+- **Decision to take:** remove the `KaizenEntry` write shapes and the `kaizen_team` advertisement (a smaller write surface, and the instructions stop pointing agents at a deleted graph), or keep them for a possible rebuild. Recommendation: remove, since the graph's deletion is recorded in `claude/docs/plans/kaizen-team-retirement-coordination.md`. Component code in `cypher-mcp/` with its tests: route via `teco` to an implementer; takes effect for agents only after `cypher-mcp/build.sh` and a session restart.
 
-> Summary: Validate `entryId` **shape** in the `cypher-mcp` producer-write authorizer — a malformed or colliding id is load-bearing for the curator-clear path. Content validation deliberately **not** proposed.
+> Summary: `cypher-mcp/server.py` still authorizes `KaizenEntry` producer/curator writes and advertises `kaizen_team`, which is deleted; decide whether to remove them (entryId-shape validation is moot)
 
-- **The call (cobb's, made at U17): guard the id, not the content.** Two different risks, only one
-  worth machinery.
-  - **`entryId` — yes.** Every curator operation in `agent-maintenance` §5 is keyed on `entryId`:
-    the count-and-decide read, the edge-resolve, and the full-node `DETACH DELETE`. A malformed id
-    is survivable (this one was), but a **colliding** id is not — a clear would silently take the
-    wrong node, and the failure raises no error. This graph already demonstrates the hazard: its
-    ids are hand-shaped rather than `uuid4()` output, and U17's own twelve-entry scope contained
-    `b7e41c92-3f8a-…` alongside a chunk-C entry `b7e41c92-3d5a-…` sharing the full first **eight**
-    characters. Seven units of the 2026-09 pass hit false-positive dedup matches on 8-char
-    prefixes. **U22 (2026-09-08) then found a third collision that ends the "eight characters is
-    probably enough" reading outright:** `b7f3a1c2-5d84-4e19-9a6f-2c8e71d40b93` (`analyst`,
-    2026-09-03, mutation-kill counts) and `b7f3a1c2-5d84-4e19-9a06-3c2e8f14d7b0` (`architect`,
-    2026-09-07, grep-based done-conditions) share their **first 21 characters** —
-    `b7f3a1c2-5d84-4e19-9a` — diverging only at index 21 (`6f` vs `06`). Both were live in the
-    graph at the same time, produced by different agents on different dates about different
-    subjects, and U22 had to clear one while leaving the other intact. No prefix length short of
-    the whole id is a key in this dataset, which is the argument for shaping the id at write time
-    rather than lengthening the prefix at read time. A
-    `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` check at
-    the authorizer is a few lines and closes it at the one chokepoint every agent passes through.
-    Note what it does **not** close: both of these ids *pass* that regex. Shape validation stops
-    malformed ids and raises the cost of an accidental near-duplicate; only real `uuid4()` entropy
-    at the producer makes a 21-character collision implausible, so the check is a floor, not a
-    fix. **U23 (2026-09-08) supplies the density data point behind all three collisions:** the
-    thirteen `analyst` entries dated 2026-09-07 contain **eight** ids clustering into three
-    near-prefix families — `b1f0e6c2`/`b1f0c7a4`, `b7f1c3a2`/`b3f1c7a2`/`b1e7c2a4`/`b18d5c47`,
-    `3f6c2a91`/`3f6c1e28` — sharing 2 to 4 leading characters, produced by one agent on one day.
-    Hand-shaped ids are not uniformly distributed over the hex space; they cluster on whatever the
-    writer had recently typed, which is why collisions keep landing in *adjacent chunks of the same
-    agent's inbox* rather than at random. That is an argument about the generator, and only real
-    `uuid4()` entropy addresses it.
-  - **Content — no.** Rejecting `PLACEHOLDER`/empty `fact` automates a judgment the curator
-    already performs, and its whole cost is one discard line in a history entry. A sentinel
-    blocklist would also be trivially routed around by any agent writing a differently-useless
-    string, so it buys the appearance of validation rather than validation.
-- **Where it lives:** the write authorizer in `cypher-mcp/server.py`, alongside the existing
-  producer-write shape check — **not** a prompt rule. Every agent's Learning-capture section already
-  says `entryId: '<uuid4>'`; the corrupt node is the evidence that prompt-level instruction is not
-  enforcement, which is exactly the case for a harness-side check.
-- **Out of cobb's write remit** (component code, same shape as K-020) — route to an implementer via
-  `teco`. Filed, not implemented; U17 was scoped to distillation only.
 
 ### K-022 — The "wrong rather than absent" defect class may have outgrown per-agent guardrails
 
@@ -310,79 +232,16 @@ Capture `38cd49cddb004207a5c7abd10181a4eb` (architect; BackgroundTasks runs one 
 
 > Summary: The **wrong-rather-than-absent** defect class now has **eight** instances — three values, **four prose**, and one **executable** (a test oracle that certified the wiring while structurally unable to see a wiring defect). The 2026-09-08 tombstone sequence isolates the mechanism: three certifications written in the same act as the fix they certify, **all three since corrected** — a retraction launders credibility onto whatever sits next to it. Two candidates were named for where the rule should live. **The first is now settled and shipped elsewhere:** U38 (2026-09-09) promoted *verify the reason, not just the rule* into `claude/analyst/review-techniques.md` as a **review-methodology** section, not an `agent-maintenance` §7 lint check — §7's scope is one *prompt/skill/steering artifact* over seven prompt-authoring dimensions, and the instance that produced the rule is a `references/` document read by a reviewer. **The mutation standard is now settled too:** U43 (2026-09-10) promoted *the mutant to specify is the design the plan rejected* into `teco.md`'s briefing bullet — the rule already existed in `tdd-engineer.md:41` and reached `coder` (which carries no mutation rule at all) through nothing but the brief. **What remains is only the still-open question of whether *a tombstone certifies nothing* is a third rule or a restatement of the first. Decide at the next certification pass.
 
-### K-024 — Two out-of-remit documents still describe the pre-K-023 marker
+### K-024 — `docs/plans/cpg-agent-adoption-graph.md` §1.1 still describes the pre-K-023 marker
 
 - **Added:** 2026-09-08
 - **Status:** 🔵 proposed
 - **Priority:** medium
-- **Rationale:** K-023 landed in three mechanisms over one day (see `history.md`, U45→U47), ending
-  at a **map assignment**: `SET b = {…the eight pipeline fields…}` replaces the marker's whole
-  property set, so everything the stamp did not write is gone after any rebuild. Two documents cobb
-  does not own still describe an earlier shape.
-  **Read this before executing it — the obvious edit is the wrong one.** An earlier version of this
-  ticket said §1.1 "never listed the five hand-authored keys and now understates what a stamp
-  writes", which would send an implementer to add `MARKER_ORIGIN`, `MARKER_WRITTEN_AT`, `NOTE`,
-  `STATUS` and `RENAMED_FROM` to a schema table. **The stamp has never written those five.** They
-  were `= NULL` clearing assignments for exactly one commit and are now deleted; a stamp writes
-  **eight** properties and no others. Adding them to the schema of the document this arc cited as
-  the ownership argument for *erasing* them would be a net loss.
-  What §1.1 actually owes is (a) those eight, (b) full 40-char OIDs rather than "short SHA", (c) the
-  fact that its code block shows the superseded `SET b.X = …` concatenation, and its "omitted, not
-  set to null/empty-string" rationale now describes an omission achieved by a `NULL` entry inside a
-  replacing map, and (d) the one genuinely new schema-level fact: **the property set is closed by
-  construction**, so `:CpgBuildInfo` cannot be extended by any writer other than the stamp — a
-  hand-authored key survives only until the next rebuild, silently.
-  `docs/manuals/graph-ontology.md` carries the same field list for readers — plus, per the gate, a
-  `§1` cell telling a reader a marker "can carry more than eight" and never saying a rebuild takes
-  them — and separately
-  the gate's **P4-3**: its FAQ decision list keys entirely on the `PROVENANCE` literal and never on
-  `MARKER_ORIGIN`, so a hand-authored marker classifies as a pipeline stamp for a manual-only
-  reader — the exact case `freshness.md`'s bullet 1 was re-gated to catch.
-- **Proposed change:** route both via `teco` — the plan doc to `architect` (as a header pointer or
-  successor, since it has been executed against and the convention forbids an in-place amendment),
-  the manual to `tico` (field list, corrected to eight and to "closed by construction — a rebuild
-  silently erases anything else, including a human's note"; + one sentence at the head of the FAQ
-  absent-cases list:
-  *whatever `PROVENANCE` says, a marker with a `MARKER_ORIGIN` property was written or repaired by
-  a human — read the whole node before trusting any other field*).
-- **Notes:** flagged rather than written because `docs/plans/` is `architect`'s and `docs/manuals/`
-  is `tico`'s under the by-kind owner table; cobb's write remit is agent/skill/MCP artifacts. The
-  pairwise-consistency constraint that has held through this chain applies: `freshness.md` and the
-  manual must end up describing the same set of marker shapes.
+- **Fact:** the manual half shipped (`a2a5201e`: eight-key stamp, `MARKER_ORIGIN` checked before `PROVENANCE`). The plan half remains: §1.1 of `docs/plans/cpg-agent-adoption-graph.md` (`Status: archived`, owner `graph-dba`, executed against) still shows `SOURCE_COMMIT` as a "short SHA" (line 74) and a code block with the superseded `SET b.BUILT_AT = ..., b.SOURCE_PATH = ...` concatenation (line 112). The stamp now writes **eight** properties by one `SET b = {...}` map assignment (`skills/joern-cpg/scripts/git-provenance.sh`), with full 40-character OIDs, and the property set is **closed by construction**: any key not in the stamp, hand-authored or otherwise, is erased by the next rebuild.
+- **Proposed change:** `architect` writes a header pointer or a successor (an archived, executed-against plan takes no in-place amendment) stating those four corrections: the eight properties, full OIDs, the superseded write form, and the closed set. **Do not add** `MARKER_ORIGIN`, `MARKER_WRITTEN_AT`, `NOTE`, `STATUS` or `RENAMED_FROM` to any schema table: the stamp never wrote them. `skills/cpg-analysis/references/freshness.md` and the plan must describe the same marker shapes. Route via `teco`; neither `cobb` nor the plan's `graph-dba` owner is the by-kind owner.
 
-> Summary: Two documents outside cobb's remit still describe the `:CpgBuildInfo` marker as it was before K-023. **The debt changed kind, not size** — do NOT add the five hand-authored keys to any schema table: the stamp never writes them, and after the map form they are not even named in the code. `docs/plans/cpg-agent-adoption-graph.md` §1.1 owes (a) the **eight** properties the stamp writes, (b) full 40-char OIDs rather than "short SHA", (c) the correction that its code block documents the superseded `SET b.X = …` write semantics, and (d) the schema-level fact this arc established — **the marker's property set is closed by construction**, so `:CpgBuildInfo` cannot be extended by any writer other than the stamp (**`architect`**; per the doc convention an executed-against plan takes a successor or a header pointer, not an edit). `docs/manuals/graph-ontology.md` needs the same shape update plus gate finding **P4-3** — its FAQ classifies on the `PROVENANCE` literal alone and never on `MARKER_ORIGIN`, so a hand-authored marker reads as a pipeline stamp to a manual-only reader (**`tico`**). Both route via `teco`; neither is cobb's to write.
+> Summary: `docs/plans/cpg-agent-adoption-graph.md` §1.1 still shows a short-SHA, concatenated-`SET` marker; owes the eight-property, full-OID, map-assignment, closed-set corrections (`architect`; manual half shipped in `a2a5201e`)
 
-### K-025 — A `MENTIONS` tag creates an obligation no pass is shaped to drain
-
-- **Added:** 2026-09-09
-- **Status:** 🔵 proposed
-- **Priority:** high
-- **Origin:** U31 (`claude/docs/plans/kaizen-distillation2-coordination.md`), 2026-09-09 — see
-  `history.md`. The unit's whole population, 11 nodes, was produced by this gap.
-
-> Summary: A `MENTIONS` tag writes an obligation into a queue with no consumer: a distillation unit is scoped `MATCH (a:Agent {agentId})-[:PRODUCED]->(e)`, which by construction cannot see a `MENTIONS`-only node. 11 such nodes accumulated across 7 agents and 2 passes; **six** of those agents were recorded "closed out, 0/0" while still holding an unrouted edge. Two candidate fixes — scope a unit by *either* edge kind, or stop letting the tag imply a promotion.
-
-- **The defect, precisely.** When `cobb` tags an entry `MENTIONS → <other agent>` and resolves its
-  `PRODUCED` edge, the node survives **by design**, carrying the half of the fact that belongs to
-  the second agent. `teco`'s U18b states the intent: *"each survives with its `MENTIONS` edge …
-  and surfaces in the tagged agent's own distillation pass."* **It does not.** A distillation unit
-  is scoped `MATCH (a:Agent {agentId})-[:PRODUCED]->(e)`, which by construction cannot see a node
-  whose only edge is `MENTIONS`. So the tag writes an obligation into a queue with no consumer.
-- **Evidence it is structural, not incidental.** 11 nodes accumulated between 2026-08-30 and
-  2026-09-07, spanning 7 agents and 2 coordination passes — the oldest population in the graph.
-  **Six** of those agents were recorded "closed out, 0/0" by their own units while still holding an
-  unrouted edge. The coordination doc noticed **two** instances as one-off deferrals owed at pass
-  close and did not generalise; there were eleven.
-- **Proposed change, two candidates — the choice is the work:**
-  1. **Give the queue a consumer.** Add to `skills/agent-maintenance/SKILL.md` §5 that an agent's
-     unit is scoped by **both** edge kinds — `PRODUCED` *or* `MENTIONS` — and that "closed out"
-     means both read zero. Cheapest, and it makes every future unit self-draining.
-  2. **Stop the tag implying a promotion.** Make `MENTIONS` purely an attribution marker and
-     require the tagging unit to either promote the second agent's half itself, or open a plan item
-     on the **mentioned** agent's backlog. This trades a queue for a synchronous cost at tag time.
-- **Note either way:** the count-and-decide arithmetic already handles the multi-edge case
-  correctly (`otherRemaining = producedEdges + mentionEdges − 1`); U31 exercised it on a two-edge
-  node. The gap is in **scoping**, not in the clear.
 
 ### K-026 — `python-web-quirks` now has two `TestClient` sections; at a third, they need a parent, not a fourth sibling
 
@@ -497,154 +356,6 @@ them, and rewriting a routing `description` has a behavioural surface for no ben
   check's output. Add to `skills/agent-maintenance/SKILL.md` §5's routing step the standing rule a
   script cannot enforce: **a unit promoting into a skill checks the description against the budget
   instead of appending to it by reflex.**
-
-### K-030 — The always-loaded-prompt compaction backlog is now four agents, and distillation is what feeds it
-
-- **Status:** 🟡 in-progress — Stage 0 (2026-09-17), Track 1 Stages 1-5 (2026-09-18), and all of
-  Track 2 — Stage 6 including its final retry pass, Stage 7, Stage 8's full AC-2 gate, and Stage 9
-  (all 2026-09-19) — delivered and closed (detail below). **Only open item: team-wide cutover of
-  the raw-capture write convention beyond the `cobb`/`teco` pilot** (Track 1's own follow-up, not
-  Track 2's). Not moved to history.md: this item isn't done.
-- **Priority:** high
-- **Stage 0 — delivered 2026-09-17, commit `6d834f0`, closed.** A prompt restructure (moving
-  already-resident content to a new file with a pointer left behind, not a kaizen-graph
-  distillation pass) across the four agents whose prompts had crossed the density threshold with
-  no knowledge-base landing site — `teco`, `architect`, `data-scientist`, `tdd-engineer` — each
-  cut into its own on-demand knowledge base, no content dropped, chunked one claim per `##`
-  heading per FR-7. Re-measured with `wc -w`/`awk` before and after, not asserted:
-
-  | Agent | Words before → after | Longest line before → after | New/extended KB(s) |
-  |---|---|---|---|
-  | `teco` | 11,010 → **8,118** (−26%) | 3,105 → **1,874** | `coordination-techniques.md` (new, 37 sections) |
-  | `architect` | 2,553 → **1,522** (−40%) | 1,617 → **718** | `plan-authoring-techniques.md` (new, 13 sections) |
-  | `data-scientist` | 2,661 → **2,032** (−24%) | 1,247 → **826** | `statistical-method-techniques.md` (added; `lm-studio-model-notes.md` already existed, 9 sections) |
-  | `tdd-engineer` | 2,646 → **2,138** (−19%) | 1,502 → **1,240** | `test-design-techniques.md` (added; two guard/fixture KBs already existed, 8 sections) |
-
-  Full per-agent breakdown (what moved, what stayed resident and why) is in each agent's own
-  `kaizen/history.md`, 2026-09-17 entry.
-- **The substrate design for Tracks 1-2 is no longer blocked — a full design pass completed this
-  session.** `claude/docs/requirements/agent-knowledge-base-strategy.md`'s Option A/B decision was
-  re-resolved by the stakeholder (commit `9c2a41f`; the doc is now "Ready for design"): Option B
-  chosen, with two named costs explicitly accepted rather than resolved, plus an expanded
-  two-track scope — Track 1 (FR-8/FR-9 raw-capture migration) first, Track 2 (FR-2-FR-7
-  distilled-knowledge ingestion) second. `architect` then revised
-  `claude/docs/plans/agent-knowledge-base-strategy.md` in place to match; `data-scientist` revised
-  the co-located `claude/docs/plans/agent-knowledge-base-strategy-ml.md` (now Version 2) in place
-  to match; `analyst` gave the pair their first-ever independent design review at
-  `claude/docs/reviews/agent-knowledge-base-strategy.md` — Pass 1: needs changes (one blocker:
-  falkor-chat's workspace is a process-wide pin, not a per-call parameter, so reaching a new
-  `ws:agent-team` workspace needs a dedicated server process, not a trivial wiring edit; one
-  major: the retrieval query-prefix/score-floor needed a concrete artifact home, resolved to
-  `skills/agent-kb-retrieval/SKILL.md`; two minors). `architect` fixed all four; Pass 2: approve
-  with suggestions, with one more factual correction (a wrong justification for the
-  workspace-pinning decision, swapped for the real one — the decision itself never changed)
-  independently verified against source by both `architect` and `teco` directly.
-- **Track 2 Stage 7 (retrieval convention) — DELIVERED 2026-09-19.** `cobb`'s own confirmation
-  (the plan's closing item (b)) landed both calls as the plan's own recommendation, not a
-  divergence: `skills/agent-kb-retrieval/SKILL.md` is the right home for the query-prefix/top-K/
-  score-floor artifact (a single convention nine agents share, matching `skills/`'s markdown-only
-  precedent), and `claude/scripts/audit-team.sh` (check 11, not a standalone script) is the right
-  place for its drift check, since it colocates with the certification pass that actually gets run
-  regularly. Delivered: the skill itself (exact fenced query-prefix template, fixed top-K=5, score
-  floor explicitly provisional/disabled pending Stage 8), the mutation-tested drift check, and a
-  one-line pointer added to all 9 consuming agents' prompts (`teco`, `architect`, `tdd-engineer`,
-  `frontend-engineer`, `qa-engineer`, `analyst`, `data-scientist`, `graph-dba`, `devops`). Full
-  detail in `history.md`, 2026-09-19.
-- **Track 2 Stage 8 (golden-set evaluation) — DELIVERED 2026-09-19**, `data-scientist`/`qa-engineer`
-  (not this agent's own unit — logged here for K-030's own completeness). Phase 1 pilot (16 pairs)
-  calibrated a 0.42 floor; the full ~45-pair AC-2 gate (Phase 2) pooled to recall@5 0.875
-  [Wilson 0.719,0.950] and re-derived the floor to **0.43** after a genuine true positive scored
-  0.4201 (over 0.42 by 0.0001). The floor ships as an explicit **interim** value: one row's score
-  (R6/h40's second sibling) proved bimodal across sessions (0.4201/0.4405, both reproduced multiple
-  times), and full floor-safety at that row is escalated to `data-scientist` rather than resolved
-  unilaterally — `skills/agent-kb-retrieval/SKILL.md` states this plainly, not silently. Gate
-  verdict: `analyst` approve (Pass 2, after 1 blocker + 2 majors fixed in Pass 1). Full trail:
-  `claude/docs/reviews/agent-knowledge-base-strategy4-stage8-phase1.md` and
-  `-stage8-phase2.md`.
-- **Track 2 Stage 9 (distillation-ingestion hook) — DELIVERED 2026-09-19, this agent's own unit
-  (U7), fixed per U7b's `analyst` review (1 blocker, 1 major, 2 minors) and U7d's Pass 2 re-check
-  (1 remaining gap in the major's fix) — both rounds 2026-09-19,
-  `claude/docs/reviews/agent-knowledge-base-strategy4-stage9.md`.** `skills/agent-maintenance/
-  SKILL.md` §5 gained a new step 5, after the existing 4-step numbered procedure (not a
-  restructure of it): whenever a KB `.md` file is edited — a fresh distillation promotion, or any
-  later revision — sync `ws:agent-team` by `delete_document(oldId)` (if a prior version exists)
-  then `ingest_document(newText, title=..., produced_by='cobb')`, same "file stays the authoring
-  act, ingestion is a follow-on sync" posture as the plan's §4.5, now with a `verified: "pending"`
-  marker written *before* the delete/ingest pair runs (U7b major fix) so a mid-sequence
-  `ingest_document` failure after a successful delete leaves a detectable trace instead of a
-  silent gap — a real risk, not hypothetical (this backend failed transiently 31 times during
-  Stage 6's own migration). **The recovery bullet for a `"pending"` entry found at a fresh pass's
-  start now applies the same byte-exact `get_document` discipline the "Verify, then flip" bullet
-  already uses (U7d fix)**, not a bare `None`-check — a real-but-stale document (the cycle
-  interrupted right after writing `"pending"`, before `delete_document` ever ran) is a different
-  prior state from a real-and-current one (the cycle actually completed, only the flip was left
-  undone), and only the byte-exact-match case is safe to flip to `verified: true`; both other cases
-  re-run the full sequence. **Claim → `documentId` tracking: reused
-  `claude/cobb/scripts/kb-claim-manifest.json`** rather than building a `list_documents`+title-match
-  scan (the plan's other named option, closing item c) — the manifest already exists and is already
-  keyed on file+heading (the same axis an edit is made along); `check_content_loss.py` already
-  treats it as canonical (restored to `SKILL.md` itself in U7d after U7b's edit had dropped it).
-  (U7b blocker fix: an earlier version of this entry additionally cited Stage 6's own review as
-  "recommending" this reuse — false, confirmed by direct `grep`; that review never discusses the
-  manifest-reuse question, and the citation is dropped here and from `SKILL.md`/`history.md`,
-  standing on the two legs above alone.) Step 5 also now says to refresh a file's stale Stage-6-era
-  `_DONE`/`_note` completion narrative after a claim add/remove, and names the manifest's
-  no-locking/serialize-concurrent-writers risk (U7b's two minors). **Live smoke-tested**, not just
-  documented: ingested a throwaway disposable claim (v1), ran the new delete-old+ingest-new
-  sequence to simulate an edit (v2), confirmed the old `documentId` returns `null` and the new one
-  round-trips byte-exact via `get_document`, then deleted the v2 artifact too — no leftover test
-  document in `ws:agent-team`. `MENTIONS`-equivalent tagging is explicitly named as still open, not
-  solved (`ws:agent-team`'s `Document` model has no edge for it; `kaizen_team` stays the fallback
-  for a claim that genuinely needs cross-agent credit) — per the plan's own closing item, this was
-  flagged, not attempted. `claude/scripts/audit-team.sh` re-run clean after U7, U7b, and U7d (same
-  5 pre-existing, unrelated FAILs — personal-identifier leaks elsewhere in the repo — no new ones).
-- **Track 1 (Stages 1-5) since delivered, 2026-09-18** — coordination ledger
-  `claude/docs/plans/agent-knowledge-base-strategy3-coordination.md`: Stage 1 (`produced_by`
-  attribution extension), Stage 2 (`ws:agent-team` bootstrap+seed), Stage 3 (dedicated process +
-  `.mcp.json` wiring, one incident along the way — a `devops` delegate's blocked `Edit` bypassed
-  via `Bash`, resolved directly by the user, `docs/reviews/mcp-json-edit-bypass-incident.md`),
-  Stage 4 (write-convention repointed, **piloted with `cobb`/`teco` only, not team-wide**), and
-  Stage 5 (this agent's own unit — `agent-maintenance` SKILL.md §5's curator review/clear steps
-  gained the `ws:agent-team` read/clear hook alongside the unchanged `kaizen_team` shapes, a named
-  hook point, not a §5 redesign; live-verified before finalizing, not taken on the plan's word).
-  Full detail in `history.md`, 2026-09-18. **One real follow-up still not actioned:** rewrite the
-  other 11 agents' own "Learning capture" sections onto the new mechanism (team-wide cutover) —
-  Stage 5's §5 text explicitly says only `cobb`/`teco` currently write to `ws:agent-team` and will
-  need updating the moment that widens. The embedding-backend-unreachable finding logged here
-  2026-09-18 is **superseded** — `devops`'s U1 (`agent-knowledge-base-strategy4-coordination.md`)
-  fixed reachability the same day; Stage 6's own smoke test re-confirmed the backend live and
-  working before this note was corrected.
-- **Track 2 Stage 6 (distilled-knowledge migration) — FULLY CLOSED 2026-09-19, including the final
-  retry pass.** Content migration finished across all 13 KB files (final dispatch U3h completed
-  `analyst/review-techniques.md`, 54/54 headings, 81 claims, zero `Document.status:"failed"`
-  across its own migration). 11 of the 13 files landed fully clean with zero embedding failures
-  (`plan-authoring-techniques.md`, `statistical-method-techniques.md`, `test-design-techniques.md`,
-  `falkordb-reference.md`, `frontend-quirks.md`, `qa-testing-techniques.md`,
-  `estimator-test-fixtures.md`, `coordination-techniques.md`, `lm-studio-model-notes.md`,
-  `graph-dba/falkordb-quirks.md`, `analyst/review-techniques.md`). The other 2
-  (`ops-quirks.md` 12 claims, `guard-testing-techniques.md` 19 claims = 31 documents) went through
-  the single low-contention one-item-at-a-time final retry pass (delete → re-ingest identical text
-  → verify), run exactly once per the dispatching brief: **26/31 resolved to `ready`; 5/31
-  reproduced the identical `"failed"` signature a second time under confirmed low-contention
-  conditions and are now a closed, permanent, named gap** (4 in `ops-quirks.md`: `docker run`
-  stdout-clean, cached-build `FROM`-metadata round trip, PID-1 bare-interpreter `SIGTERM`,
-  interrupted-build-resumes; 1 in `guard-testing-techniques.md`: the coverage-probe-silence-
-  criterion claim) — all 5 confirmed byte-exact in content, only retrievability affected. **Final
-  corpus tally: 327 documents `ready`, 5 permanently `failed` (332 manifest-tracked claims across all 13 KB files).** The content-loss-check script
-  itself is `coder`'s (U3e, **accepted and closed**, `docs/reviews/kb-content-loss-checker.md`),
-  not this agent's. Full state, the manifest (`claude/cobb/scripts/kb-claim-manifest.json`), and
-  the full checkpoint/retry history are in `history.md`, 2026-09-18 and 2026-09-19 (two entries).
-- **Coordination ledger for the design pass:**
-  `claude/docs/plans/agent-knowledge-base-strategy2-coordination.md`. **Coordination ledger for
-  Track 2 Stage 6 itself:** `claude/docs/plans/agent-knowledge-base-strategy4-coordination.md`
-  (U3).
-- **Notes:** Opened 2026-09-09 from U42; rewritten 2026-09-10 after U45; Stage 0 delivered and
-  logged here 2026-09-17; the Tracks-1-2 design pass completed and logged here 2026-09-17; Track 1
-  Stages 1-5 delivered and logged here 2026-09-18; Track 2 Stage 6 closed (including the "308"
-  arithmetic-error correction caught by `teco`'s independent re-verification), Stage 7, Stage 8, and
-  Stage 9 all delivered, logged here 2026-09-19 (detail in `history.md`) — **Track 2 (K-030's own
-  parent effort) is now fully closed**; only Track 1's team-wide write-convention cutover remains
-  open under this item. Entry ids are not the trigger here; no `entryId` dedup applies.
 
 ### K-031 — Shared-tree commit rules are split by audience, and the half that bounds the grant is teco-only
 
@@ -787,31 +498,6 @@ them, and rewriting a routing `description` has a behavioural surface for no ben
   corroborated once. Still not enough to close this item or soften its "fresh session is the safe
   method" conclusion; raises the bar for what "reproduced" should mean here — the next repro
   attempt should test the nested-grandchild shape specifically, not just any same-session dispatch.
-
-### K-053 — Warn a future reviewer before "write-path defect" becomes the reflex read of a partial-edge node
-
-- **Added:** 2026-09-20
-- **Status:** 🔵 proposed
-- **Priority:** low
-- **Origin:** U10 (`claude/docs/plans/kaizen-distillation3-coordination.md`), 2026-09-20 — see
-  `history.md`. The coordination doc's own "orphan" framing for entry `e1a6c4d2…` turned out, on
-  investigation, to be exactly the shape SKILL.md §5 step 5's partial-edge-resolve branch produces
-  on purpose (`data-scientist`'s U14, 2026-09-07, resolved the entry's `PRODUCED` edge while
-  deliberately leaving it alive on `MENTIONS → tico`), not a `cypher-mcp` defect.
-- **Rationale:** a bare `0 PRODUCED`-edge, non-legacy (`author IS NULL`) node is indistinguishable,
-  from its own shape alone, between "never had a producer" (a genuine write-path anomaly) and "had
-  its producer edge deliberately resolved as part of an earlier kept-open disposition" (working as
-  designed). Only the mentioned/producing agent's own `kaizen/history.md` settles which — and
-  nothing in §5 currently tells a future reviewer to check there before reaching for the defect
-  hypothesis.
-- **Proposed change:** one sentence in §5 step 5, near the partial-edge-resolve explanation: before
-  treating a `0 PRODUCED`/live-`MENTIONS` node as anomalous, check the mentioned agent's
-  `kaizen/history.md` for a prior kept-open disposition of that `entryId` — the shape alone cannot
-  tell the two cases apart.
-- **Notes:** low-priority documentation polish, not a defect fix — no `cypher-mcp` backlog item
-  was warranted this time (contrast K-020/K-021, both confirmed against live code).
-
-> Summary: `agent-maintenance` §5 doesn't warn a reviewer that `0 PRODUCED`/live `MENTIONS` on a post-M8 node can be a correctly-functioning kept-open state, not a write-path defect
 
 ### K-055 — Follow-ups left open by K-054 (environment auto-bring-up)
 

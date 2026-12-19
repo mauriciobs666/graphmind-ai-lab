@@ -2,6 +2,20 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-18 — plan.md backlog reconcile: K-020, K-025, K-030, K-053, K-057 closed; K-021, K-024, K-063 rewritten
+
+Evidence re-checked against the tree this pass (review: `claude/docs/reviews/agent-backlog-priority.md` Pass 2; gate: `claude/docs/reviews/agent-backlog-tier1-fixes.md`).
+
+- **K-020 closed.** `f7b91e3a` edits `cypher-mcp/server.py` and `cypher-mcp/tests/test_server.py`; `server.py:917` now reads "(falkor-chat/scripts/start_falkordb.sh -d) and retry". The analyst gate (U2) approved, 125 passed, mutant killed. Reaches agents only after `cypher-mcp/build.sh` and a session restart.
+- **K-025 closed (superseded).** `skills/agent-maintenance/SKILL.md:508` says `MENTIONS` is "retired with `kaizen_team`"; no pass consumes a queue that no longer exists.
+- **K-053 closed (superseded).** Same premise (partial-edge `MENTIONS` nodes of `kaizen_team`); the graph is deleted.
+- **K-057 closed.** `claude/AGENTS.md:197` update rule now ends "...the end-user manual `claude/docs/manuals/agent-team.md`, in the same change"; the manual exists. Not built, and dropped as optional: an `audit-team.sh` check that every roster name appears in the manual (grep of `claude/scripts/audit-team.sh` finds none).
+- **K-030 closed.** The review's "unverifiable" was wrong: this file already records it closed (2026-09-19, commit `209017cf`, the team-wide cutover) and removed it on 2026-11-09; a later layout migration put the stale block back. Re-checked: all 13 agent prompts carry `ingest_document` and a `produced_by` line; only `cobb.md` still names `kaizen_team`, in the retirement sentences.
+- **K-024 rewritten to its remaining half.** Manual half: `a2a5201e`. Plan half still open: `docs/plans/cpg-agent-adoption-graph.md` line 74 says "short SHA", line 112 the concatenated `SET`; no "closed by construction" text.
+- **K-021 rewritten.** Premise (`entryId` shape in the authorizer) is moot with the graph retired; the `KaizenEntry` write shapes and the `kaizen_team` advertisement are still in `cypher-mcp/server.py` (lines ~26, 133-157, 304); the item is now the remove-or-keep decision.
+- **K-063 rewritten.** Sub-item (3) is done: `yaml.safe_load` of `skills/python-web-quirks/SKILL.md` gives a 973-character `description` (limit 1024). The user-side deletes, the lost attribution, the failed-embedding documents and one optional cross-reference stay as the item's body; not re-verified against the live graph.
+- **Plan items:** as above. Not touched: K-019, K-026, K-031, K-032, K-033, K-052, K-055, K-060.
+
 ## 2026-12-17 — first live spec for `claude/`
 
 - **What:** `claude/docs/SPEC.md` written from the shipped code and agent definitions; `claude/AGENTS.md` names it.

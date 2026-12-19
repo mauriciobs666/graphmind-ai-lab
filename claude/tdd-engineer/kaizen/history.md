@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `tdd-engineer` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-007 and K-008 closed (backlog reconcile)
+
+- **K-007 (shared-instance flake):** delivered. Evidence: `falkor-chat/docs/SERVER.md:700-704` states the full pytest suite is not a reliable baseline while other sessions share the FalkorDB instance and to verify by running affected files in isolation.
+- **K-008 (bare workspace id):** delivered as the doc half. Evidence: `git show --stat 56d07a7f 9b23f4cb` both edit `falkor-chat/AGENTS.md`; the file now carries the bare-id warning on the script rows and the `ws:acme` populated-tenant warning (analyst gate: `claude/docs/reviews/agent-backlog-tier1-fixes.md`, U3 approve with suggestions; M4 applied in 9b23f4cb). The item's premise was narrowed: `seed_catalog.sh` builds no `ws:` key (it writes `reference`, `seed_catalog.sh:13`), so omitting it was right. The guard half ("worth proposing separately") is filed as an ID-pending plan item.
+- **Plan items:** K-007, K-008 closed; one new item (ID pending).
+
 ## 2026-11-10 — `Python/web/test gotchas` pointer (D7)
 
 - **What:** extended retrieval quote.

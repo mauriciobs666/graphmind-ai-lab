@@ -150,17 +150,6 @@
 
 > Summary: Live check of a mid-chain handoff to `teco` when a code-shaped need surfaces — coordination doc becomes teco's state of record
 
-### K-015 — `docs/manuals/graph-ontology.md` documents a graph that no longer exists
-
-- **Added:** 2026-09-07
-- **Status:** 🔵 proposed
-- **Priority:** high
-- **Rationale:** the manual is the reference anyone points a Cypher query at these graphs by. `kaizen_team` was drained and deleted (`claude/docs/plans/kaizen-team-retirement-coordination.md`); the live graph list (2026-11-09) has `ws:agent-team` instead. Still stale in the manual: the H1 and Who-for table row (l.1, l.41, l.70), all of §2 (the flat "no edges" shape and the `author` property, which sat on zero nodes even before deletion), the FAQ "zero relationship types" entry, and the "not yet built" pointer to `docs/requirements/kaizen-agent-ontology.md` (now `archived`). `Last updated:` reads 2026-09-08 and was not corrected by that pass.
-- **Proposed change:** replace §2 with `ws:agent-team` (a falkor-chat `ws:*` workspace holding `Document`/`Chunk`, raw entries starting `Fact:`, KB claims otherwise — shape per `falkor-chat/docs/DESIGN.md`), fix the header/rows/diagram, delete the `kaizen_team` FAQ and pointer. Re-verify live with `mcp__cypher__query` before writing.
-- **Notes:** not fixable by `cobb` — `docs/manuals/*` is `tico`'s kind. Last raised by `cobb`'s distillation (`e3b4c1a7…`, 2026-09-07); premise rewritten 2026-11-09.
-
-> Summary: `docs/manuals/graph-ontology.md` documents the deleted `kaizen_team` graph as live; `ws:agent-team` is undocumented there
-
 ## Parking lot / ideas
 
 ### GAL-I02-K0082 — Growth-stops pointer: confirm on first live use (2026-10-29)

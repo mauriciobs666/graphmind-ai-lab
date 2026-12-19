@@ -2,6 +2,11 @@
 
 > Dated log of actual changes to the `architect` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-005 closed (`ws:acme` populated-tenant warning)
+
+- **Evidence (re-checked):** `git show --stat 56d07a7f 9b23f4cb` edit `falkor-chat/AGENTS.md`; line 82 (`seed_demo.sh` row) now reads "`ws:acme` is the populated demo tenant". `config.py:16` still defaults `WS_ID` to `acme` (analyst, `claude/docs/reviews/agent-backlog-tier1-fixes.md`, U3). Analyst M4 (non-exhaustive script lists) applied in 9b23f4cb.
+- **Plan items:** K-005 closed. The follow-up guard (`ws:` refusal in the seed-script preamble) is filed on `tdd-engineer` (ID-pending item), the owner of the originating finding and of test-first code changes in `falkor-chat/scripts/`.
+
 ## 2026-11-10 — `Python/web/test gotchas` pointer (D7)
 
 - **What:** extended retrieval quote.

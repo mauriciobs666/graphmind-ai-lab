@@ -2,6 +2,11 @@
 
 > Dated log of actual changes to the `teco` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-017 closed (superseded)
+
+- **Why:** the mechanics K-017 wanted extracted now live in a script and the prompt carries a trigger. Evidence (re-checked): `claude/teco/hooks/ensure-environment.sh` exists (git: 48b01822 added it, 83f3a998 extended it), is wired as a SessionStart hook in `claude/teco/teco.md` frontmatter (line 11) and run by hand at decomposition (`teco.md:84`). It is teco-owned, not the `devops`-owned `ensure-services.sh` the item proposed. The prompt side is not literally one line: `teco.md:84` is a long paragraph acting on the script's report, which belongs to the K-016 slimming, not to this item.
+- **Plan items:** K-017 closed.
+
 ## 2026-12-17 — Old techniques file deleted (GAL-F0053 U8)
 
 - **What:** `claude/teco/coordination-techniques.md`, stripped to its title since U5, is deleted and unregistered from `coordination-graph/kb-files.txt`, after live verification passed (plan `claude/docs/plans/teco-prompt-split.md` section 7 step 5). `checks/sentences.py` still reads its baseline from git at `738e5ec8`.

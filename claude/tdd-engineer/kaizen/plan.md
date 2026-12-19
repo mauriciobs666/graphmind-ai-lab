@@ -2,57 +2,27 @@
 
 > Forward-looking backlog for the `tdd-engineer` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-09-16 (`kaizen_team` single-agent distillation U4 — see history.md)
+> Last reviewed: 2026-12-18 (backlog reconcile: K-007, K-008 closed — see history.md)
 
 ## Active
 
 
-> K-007…K-011 are project-doc writes (K-007…K-010 in `falkor-chat`, K-011 in `model-bench`),
+> K-009…K-011 are project-doc writes (K-009, K-010 in `falkor-chat`, K-011 in `model-bench`),
 > **outside `cobb`'s write remit** — that is why they are kept open here rather than promoted
 > during the distillation pass. Each belongs to whoever next works the relevant component's area,
 > or routes through `teco` to the doc's owner. K-012 is the same kind (a code fix to a
 > `falkor-chat/scripts/` file, outside remit); K-013 is different — kept open because
 > re-verification was inconclusive, not because of a remit boundary (see its own entry).
 
-### K-007 — the shared `falkordb-dev` instance makes `pytest -q` flake across unrelated files
+### (ID pending) — a `ws:` guard in the seed-script preamble
 
-- **Added:** 2026-09-07
-- **Status:** 🔵 proposed · **Priority:** medium
-- **Source:** `kaizen_team` entry `f3a8c9d2-…` (2026-08-25), kept open at the 2026-09-07 distillation.
-- **Fact:** when another agent session is concurrently using `falkordb-dev`, `pytest -q` on
-  `falkor-chat/server` shows 21–53 transient failures scattered across unrelated test files
-  (`test_workflow_timers.py`, `test_repository.py`, `test_graphrag.py`, `test_tools.py`), with a
-  **different failure set on each rerun** and no relation to your own change. Reproduced identically
-  on a `git stash`-clean HEAD (ruling the change out), then fully green (1766 passed) on an
-  immediate rerun with no code change.
-- **Why it matters:** the diagnostic move is "re-run once and compare the failure *set*, then check
-  for a concurrent session" — without it the natural response is to bisect one's own change against
-  noise. `SERVER.md` §1.7 already lists four/five hazards "a green `pytest` run does not surface";
-  this is the same kind and the section is the established home.
-- **Proposed change:** one bullet in `falkor-chat/docs/SERVER.md` §1.7 ("Testing hazards specific
-  to `server/`"), and bump that section's "Four gotchas" lead count.
+- **Added:** 2026-12-18
+- **Status:** 🔵 proposed · **Priority:** low
+- **Rationale:** the bare-id contract is now documented in `falkor-chat/AGENTS.md`, but every script that takes a `<wsId>` still builds `ws:${wid}` unguarded (`bootstrap_schema.sh:111`, `seed_demo.sh`, `seed_agent_team.sh`, `backfill_*.sh`; `seed_workflows.sh`/`seed_salesperson.sh` via `falkorchat/db.py` `f"ws:{ws}"`). Passing the `GRAPH.LIST` form (`ws:acme`) still creates a bogus `ws:ws:acme` graph, silently, exit 0.
+- **Proposed change:** one `case "$wid" in ws:*) die ...` in the shared script preamble and in `db.py`, test-first (a failing script/unit test that passes a prefixed id). A code change in `falkor-chat/`, so route via `teco` to `coder`/`tdd-engineer`.
+- **Notes:** split out of the closed K-008. The ID is unallocated: `wi` allocation writes `.work-items/`, outside the reconcile unit's write scope; allocate with the `work-items` skill when this is picked up.
 
-> Summary: Document the shared-`falkordb-dev` concurrency flake in `falkor-chat/docs/SERVER.md` §1.7
-
-### K-008 — seed scripts take a **bare** workspace id; an already-prefixed one silently creates `ws:ws:<id>`
-
-- **Added:** 2026-09-07
-- **Status:** 🔵 proposed · **Priority:** medium
-- **Source:** `kaizen_team` entry `a7f3c1d2-…` (2026-08-28), kept open at the 2026-09-07 distillation.
-- **Fact (re-verified 2026-09-07):** `bootstrap_schema.sh`, `seed_demo.sh`, `seed_workflows.sh`,
-  `seed_catalog.sh` and `seed_salesperson.sh` all build the graph key themselves
-  (`bootstrap_schema.sh:111`, `local g="ws:${wid}"`), with **no guard** against an input that is
-  already prefixed. Passing the value `GRAPH.LIST` displays (`ws:acme`) therefore creates a real,
-  bogus `ws:ws:acme` graph key, silently and with exit 0, leaving the intended workspace untouched.
-- **Why it matters:** `GRAPH.LIST` is the natural place to look up the id to pass, and it shows the
-  prefixed form — so the wrong value is the one in front of you. `AGENTS.md`'s "Key scripts" table
-  writes the parameter as `<wsId>`, which does not disambiguate.
-- **Proposed change:** say **bare id, no `ws:` prefix** in the `falkor-chat/AGENTS.md` "Key scripts"
-  table (once, on the `bootstrap_schema.sh` row, since it heads the seed sequence). A `case "$wid" in
-  ws:*) die ...` guard in the shared script preamble would be stronger, but that is a code change,
-  not a doc one — worth proposing separately.
-
-> Summary: Document the bare-workspace-id contract of the seed scripts in `falkor-chat/AGENTS.md`
+> Summary: Refuse a `ws:`-prefixed workspace id in the seed scripts' preamble and `db.py` (docs warning already shipped)
 
 ### K-009 — `querygen.DatasetSchema` is hand-constructed in `test_repository.py` too, not only `test_querygen.py`
 

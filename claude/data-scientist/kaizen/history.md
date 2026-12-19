@@ -2,6 +2,11 @@
 
 > Dated log of actual changes to the `data-scientist` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-001 closed (shakedown exercised by use)
+
+- **Evidence (re-checked):** both deliverable kinds exist under the `-ml` role with `Owner: data-scientist`: 22 method notes in `docs/plans/*-ml.md` (e.g. `docs/plans/anthropic-api-adoption-ml.md`) and 21 methodology reviews in `docs/reviews/*-ml.md` (e.g. `docs/reviews/connected-code-graph-answer-spec-ml.md`), counted by `grep -l 'Owner:.*data-scientist'`. Not re-audited: whether each stayed at method altitude.
+- **Plan items:** K-001 closed.
+
 ## 2026-11-07 — `lm-studio-model-notes.md`: server-logs count corrected
 
 - **What:** The "the one file under `server-logs/`" sentence now states the count observed (2 of 138 files, both logged request/response bodies quoting the string); KB claim re-ingested (`fd27e4a9` -> `d9efef15`).

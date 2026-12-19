@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `tico` agent. Most recent first.
 
+## 2026-12-18 — K-015 closed: `docs/manuals/graph-ontology.md` rewritten for `ws:agent-team`
+
+- **What:** the manual no longer documents the deleted `kaizen_team` graph as live; it now describes `ws:agent-team`, the real Document/Chunk/Entity shape, the eight-key `CpgBuildInfo` stamp and the `MARKER_ORIGIN` check, and the storefront commerce nodes. Delivered by teco unit U1 (tico), analyst gate approve with suggestions (`claude/docs/reviews/agent-backlog-tier1-fixes.md`), suggestions applied.
+- **Evidence (re-checked this pass):** `git show --stat a2a5201e` touches `docs/manuals/graph-ontology.md` (157+/115-); `grep -c kaizen_team docs/manuals/graph-ontology.md` = 1, the intentional "will not work here" gotcha.
+- **Plan items:** K-015 closed.
+
 ## 2026-11-21 — coordination-graph S9: stakeholder-facing graph answers
 
 - **What:** one "Running the conversation" bullet — "what is in flight / waiting on me / planned" is answered from `coordgraph inflight|unit|planned` with the sync header relayed (file wins on drift); a milestone proposal is relayed and a `Milestone` recorded only on explicit approval; after editing a mirrored file a hook failure report means not done, and with no report the agent runs `coordgraph sync <file>` itself (hook unregistered, S0 unverified). Offsetting trims: the docs-only chain's "instant a unit would touch code" and "milestone-close archival" bullets condensed. Net +39 words (6,212 -> 6,251).

@@ -2,6 +2,11 @@
 
 > Dated log of actual changes to the `analyst` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-001 closed (shakedown exercised by use)
+
+- **Evidence (re-checked):** `ls docs/reviews/*-rca.md falkor-chat/docs/reviews/*-rca.md` lists `analyst`-owned RCA documents (14 carry `Owner: analyst`; e.g. `falkor-chat/docs/reviews/` live-suite ANN flakiness RCA, `docs/reviews/connected-code-graph-p1-41-rca.md`), so the RCA mode the item waited on has run repeatedly on real defects, alongside the plan-review and code-review halves recorded 2026-07-11/12. Not re-audited: hook silence and verdict calibration on each (the item's original fine-grained checks); no defect against them is recorded.
+- **Plan items:** K-001 closed.
+
 ## 2026-11-10 — `Python/web/test gotchas` pointer (D7)
 
 - **What:** extended retrieval quote.
