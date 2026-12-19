@@ -25,8 +25,8 @@ def key(name, classes=(), path=TP):
     return (path, tuple(classes), name)
 
 
-def run(files, *, commit=BUILT, unparsed=0, repo=REPO, at="2026-11-02T09:30:00Z", tool="coverage.py 7.6.1", digest="d" * 64):
-    return Run(repo, commit, at, tool, digest, {p: {n: frozenset(ts) for n, ts in lines.items()} for p, lines in files.items()}, unparsed)
+def run(files, *, commit=BUILT, unparsed=0, repo=REPO, at="2026-11-02T09:30:00Z", tool="coverage.py 7.6.1", digest="d" * 64, roots=("svc",)):
+    return Run(repo, commit, at, tool, digest, {p: {n: frozenset(ts) for n, ts in lines.items()} for p, lines in files.items()}, unparsed, tuple(roots))
 
 
 def world(*extra):
@@ -170,3 +170,26 @@ def test_the_loader_refuses_a_coverage_run_row_without_its_id():
     rows = R.GraphRows(nodes={"CoverageRun": [{"runId": ""}]}, snapshot={"snapshotId": "s", "systemId": "shop", "graphModelVersion": L.GRAPH_MODEL_VERSION})
     with pytest.raises(L.LoadError, match="runId"):
         L._preflight(rows, "shop")
+
+
+def test_a_merged_run_node_carries_its_measured_roots_as_a_list(tmp_path):
+    n = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, roots=("svc", "svc/lib"))]))
+    assert n["measuredRoots"] == ["svc", "svc/lib"]
+
+
+def test_a_stale_run_node_carries_its_measured_roots_too(tmp_path):
+    n = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, commit="9" * 40, roots=("svc",))]))
+    assert n["status"] == "stale" and n["measuredRoots"] == ["svc"]
+
+
+def test_a_run_for_a_repository_the_snapshot_does_not_hold_carries_its_roots(tmp_path):
+    assert node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, repo="other", roots=("x",))]))["measuredRoots"] == ["x"]
+
+
+def test_the_run_id_does_not_include_the_roots(tmp_path):
+    """Two runs that differ only in roots share the id tuple (the report hash differs per report): the second is a duplicate."""
+    from ccg import ids
+    rows = merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, roots=("svc",)), run({SRC: {3: [key("test_one")]}}, roots=("svc/lib",))])
+    (n,) = rows.nodes["CoverageRun"]
+    assert n["runId"] == ids.tuple_id(["coverageRun", REPO, BUILT, "2026-11-02T09:30:00Z", "coverage.py 7.6.1", "d" * 64])
+    assert rows.dropped["duplicate-coverage-run"] == 1 and n["measuredRoots"] == ["svc"]

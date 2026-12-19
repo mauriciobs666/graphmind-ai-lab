@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,7 +25,8 @@ from typing import Any
 FORMAT = "coveragepy-json"
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _RFC3339_Z = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
-_SIDECAR_KEYS = frozenset({"repoId", "commit", "collectedAt", "tool"})
+_SIDECAR_KEYS = frozenset({"repoId", "commit", "collectedAt", "tool", "measuredRoots"})
+_STRING_KEYS = _SIDECAR_KEYS - {"measuredRoots"}
 _PHASE = re.compile(r"\|(?:setup|run|teardown)\Z")
 _PARAMS = re.compile(r"\[.*\]\Z", re.DOTALL)
 MAX_BYTES = 256 * 1024 * 1024
@@ -53,6 +55,8 @@ class Run:
     files: dict[str, dict[int, frozenset[TestKey]]] = field(default_factory=dict)
     #: distinct contexts that are not a pytest node id (and not the empty context)
     unparsed: int = 0
+    #: the sorted, normalised repository-relative directories the run measured (the sidecar's ``measuredRoots``)
+    measured_roots: tuple[str, ...] = ()
 
 
 def parse_context(name: str) -> TestKey | None:
@@ -77,11 +81,23 @@ def _read_json(path: Path, code: str, unreadable: str) -> Any:
         raise CoverageError(code, "not JSON") from None
 
 
+def _check_roots(roots: Any) -> None:
+    """``measuredRoots`` is a non-empty list of distinct normalised relative directories (the manifest's rule for repository paths: no ``.``, no ``..``
+    segment, no leading or trailing ``/``, no ``//``)."""
+    if not isinstance(roots, list) or not roots or not all(isinstance(r, str) for r in roots):
+        raise CoverageError("coverage-sidecar-invalid", "measuredRoots is not a non-empty list of strings")
+    for r in roots:
+        if not r or r == "." or r.startswith("/") or ".." in r.split("/") or posixpath.normpath(r) != r:
+            raise CoverageError("coverage-sidecar-invalid", "a measuredRoots entry is not a normalised repository-relative directory")
+    if len(set(roots)) != len(roots):
+        raise CoverageError("coverage-sidecar-invalid", "measuredRoots has a duplicate")
+
+
 def _sidecar(path: Path, repo_id: str) -> dict:
     doc, _ = _read_json(path, "coverage-sidecar-invalid", "coverage-sidecar-unreadable")
     if not isinstance(doc, dict) or set(doc) != _SIDECAR_KEYS:
-        raise CoverageError("coverage-sidecar-invalid", "keys are not exactly repoId, commit, collectedAt, tool")
-    if not all(isinstance(doc[k], str) for k in _SIDECAR_KEYS):
+        raise CoverageError("coverage-sidecar-invalid", "keys are not exactly repoId, commit, collectedAt, tool, measuredRoots")
+    if not all(isinstance(doc[k], str) for k in _STRING_KEYS):
         raise CoverageError("coverage-sidecar-invalid", "a field is not a string")
     if doc["repoId"] != repo_id:
         raise CoverageError("coverage-sidecar-invalid", "repoId is not the manifest repository's")
@@ -89,6 +105,7 @@ def _sidecar(path: Path, repo_id: str) -> dict:
         raise CoverageError("coverage-sidecar-invalid", "commit is not 40 lowercase hex")
     if not _RFC3339_Z.fullmatch(doc["collectedAt"]):
         raise CoverageError("coverage-sidecar-invalid", "collectedAt is not an RFC 3339 UTC timestamp ending Z")
+    _check_roots(doc["measuredRoots"])
     tool = doc["tool"]
     if not tool or len(tool) > 200 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in tool):
         raise CoverageError("coverage-sidecar-invalid", "tool is empty, long, or has a control character")
@@ -128,4 +145,8 @@ def read_run(report: Path, sidecar: Path, *, repo_id: str, fmt: str = FORMAT) ->
             if keys:
                 lines[int(line)] = frozenset(keys)
         out[path] = lines
-    return Run(side["repoId"], side["commit"], side["collectedAt"], side["tool"], hashlib.sha256(raw).hexdigest(), out, len(unparsed))
+    for root in side["measuredRoots"]:
+        if not any(path.startswith(root + "/") for path in out):
+            raise CoverageError("coverage-sidecar-invalid", "a measuredRoots entry has no report file under it")
+    return Run(side["repoId"], side["commit"], side["collectedAt"], side["tool"], hashlib.sha256(raw).hexdigest(), out, len(unparsed),
+               tuple(sorted(side["measuredRoots"])))

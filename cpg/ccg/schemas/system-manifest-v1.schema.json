@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ccg:system-manifest-v1",
   "title": "ccg system manifest, v1 (P1 shape)",
-  "description": "Plan: docs/plans/connected-code-graph-p1-extraction.md P1-03. The `egress` section is validated against egress-v1.schema.json and checked by S1-S5 (docs/plans/connected-code-graph-egress-spec3.md section 4); this schema only requires it to be an object. The optional top-level `promptBearingMarkdown` block (P1-03a, docs/plans/connected-code-graph-p1-linking.md) lists the system's prompt-bearing Markdown globs; the glob alphabet and size caps are the ones of ccg/globs.py, whose validator the loader also applies (`..`, empty or partial-`**` segments). An optional repository `coverage` key (P3 C3: `report`, `sidecar` inside the repository, `format` defaulting to coveragepy-json) is read by ccg/manifest.py, which refuses any other format with the code `coverage-format-unsupported`. `groupings` (P2) and a repository's `remote` (git fetch, deferred) are refused by the loader with their own messages before this schema runs. `policy.egress` states the mode enum inline; a test asserts it equals egress-v1's $defs/egressMode.",
+  "description": "Plan: docs/plans/connected-code-graph-p1-extraction.md P1-03. The `egress` section is validated against egress-v1.schema.json and checked by S1-S5 (docs/plans/connected-code-graph-egress-spec3.md section 4); this schema only requires it to be an object. The optional top-level `promptBearingMarkdown` block (P1-03a, docs/plans/connected-code-graph-p1-linking.md) lists the system's prompt-bearing Markdown globs; the glob alphabet and size caps are the ones of ccg/globs.py, whose validator the loader also applies (`..`, empty or partial-`**` segments). An optional repository `coverage` key (P3 C3: `report`, `sidecar` inside the repository, `format` defaulting to coveragepy-json; one such mapping or a non-empty list of them, one per measured component) is read by ccg/manifest.py, which refuses any other format with the code `coverage-format-unsupported`. `groupings` (P2) and a repository's `remote` (git fetch, deferred) are refused by the loader with their own messages before this schema runs. `policy.egress` states the mode enum inline; a test asserts it equals egress-v1's $defs/egressMode.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "system", "egress", "repos"],
@@ -49,6 +49,12 @@
       }
     },
     "coverage": {
+      "oneOf": [
+        {"$ref": "#/$defs/coverageEntry"},
+        {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/coverageEntry"}}
+      ]
+    },
+    "coverageEntry": {
       "type": "object",
       "additionalProperties": false,
       "required": ["report", "sidecar"],

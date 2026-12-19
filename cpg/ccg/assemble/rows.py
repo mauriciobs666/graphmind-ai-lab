@@ -970,7 +970,8 @@ def _coverage(b: _Builder, runs: Sequence["Run"], symbols: Mapping[str, Mapping]
         done.add(rid)
         head = repo_head.get(run.repo_id)
         node = {"runId": rid, "repoId": run.repo_id, "commit": run.commit, "collectedAt": run.collected_at, "tool": run.tool,
-                "status": "merged" if head == run.commit else "stale", "builtCommit": head}
+                "status": "merged" if head == run.commit else "stale", "builtCommit": head,
+                "measuredRoots": list(run.measured_roots)}           # before the stale branch: a stale run lists its scope too
         if node["status"] == "stale":
             b.drop("coverage-run-stale")
             b.node("CoverageRun", node)

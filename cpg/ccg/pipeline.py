@@ -62,26 +62,29 @@ class UnitReport:
     staleness: Staleness | None = None
 
 
+def coverage_path(root: Path, rel: str, repo_id: str, report: "RefreshReport | None" = None) -> Path:
+    """The resolved path of coverage file ``rel`` of repository ``repo_id``; refuse (value-free :class:`RefreshError`) one that leaves the checkout ``root``
+    (a link or ``..``). The one escape check of every coverage entry."""
+    root = Path(root).resolve()
+    p = (root / rel).resolve()
+    if root != p and root not in p.parents:
+        raise RefreshError(f"coverage ({repo_id}): {rel!r} is outside the checkout", report)
+    return p
+
+
 def read_coverage(mf: Manifest, checkouts: Mapping[str, Path], report: "RefreshReport | None" = None) -> list:
-    """The runs the manifest's per-repository ``coverage`` keys name, read by the importer (P3 §3.3; ``importers.coveragepy``). A file that cannot be read,
-    leaves its checkout through a link, or is refused by the importer stops the build with a value-free :class:`RefreshError` (a stated input that is
-    wrong is not skipped)."""
+    """The runs the manifest's per-repository ``coverage`` entries name (one run per entry, in manifest order), read by the importer (P3 §3.3;
+    ``importers.coveragepy``). A file that cannot be read, leaves its checkout through a link, or is refused by the importer stops the build with a
+    value-free :class:`RefreshError` (a stated input that is wrong is not skipped)."""
     runs = []
     for repo in mf.repos:
-        cov = repo.coverage
-        if cov is None:
-            continue
-        root = Path(checkouts[repo.repo_id]).resolve()
-        paths = []
-        for rel in (cov.report, cov.sidecar):
-            p = (root / rel).resolve()
-            if root != p and root not in p.parents:
-                raise RefreshError(f"coverage ({repo.repo_id}): {rel!r} is outside the checkout", report)
-            paths.append(p)
-        try:
-            runs.append(coveragepy.read_run(paths[0], paths[1], repo_id=repo.repo_id, fmt=cov.format))
-        except coveragepy.CoverageError as exc:
-            raise RefreshError(f"coverage ({repo.repo_id}): {exc}", report) from None
+        for cov in repo.coverage:
+            root = checkouts[repo.repo_id]
+            report_path, sidecar_path = (coverage_path(root, rel, repo.repo_id, report) for rel in (cov.report, cov.sidecar))
+            try:
+                runs.append(coveragepy.read_run(report_path, sidecar_path, repo_id=repo.repo_id, fmt=cov.format))
+            except coveragepy.CoverageError as exc:
+                raise RefreshError(f"coverage ({repo.repo_id}): {exc}", report) from None
     return runs
 
 

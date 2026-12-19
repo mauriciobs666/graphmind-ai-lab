@@ -7,7 +7,7 @@ A manifest is one YAML file: ``schemaVersion``, ``system`` (checked by ``ccg.sys
 only allow-list), and ``repos``, each with ``repoId``, ``path``, optional ``exclusions`` and a mandatory
 ``policy.egress``. An optional top-level ``promptBearingMarkdown`` holds the prompt-bearing Markdown globs (validated by
 ``ccg.globs.check_block``, exposed as ``Manifest.prompt_markdown``). A repository's optional ``coverage`` (``report``, ``sidecar``: paths inside it; ``format`` only ``coveragepy-json``, any other is refused with the code
-``coverage-format-unsupported``; P3 C3) is read as :class:`Coverage`. ``groupings`` (P2) and a repository's ``remote`` (git
+``coverage-format-unsupported``; P3 C3; one mapping or a list of them) is read as a tuple of :class:`Coverage`. ``groupings`` (P2) and a repository's ``remote`` (git
 fetch, deferred) are refused with their own messages. S6 (the local endpoint is on this machine) is the broker's check, not this module's.
 """
 from __future__ import annotations
@@ -62,6 +62,14 @@ class Coverage:
     format: str = COVERAGE_FORMAT
 
 
+def _coverage_entry(cov: Mapping) -> Coverage:
+    if cov.get("format", COVERAGE_FORMAT) != COVERAGE_FORMAT:
+        raise ManifestError(f"{UNSUPPORTED_COVERAGE}: only {COVERAGE_FORMAT} is read (lcov and Cobertura are not supported)", (UNSUPPORTED_COVERAGE,))
+    for key in ("report", "sidecar"):
+        _check_relative(cov[key], f"coverage {key}")
+    return Coverage(cov["report"], cov["sidecar"])
+
+
 @dataclass(frozen=True)
 class Repo:
     repo_id: str
@@ -69,7 +77,7 @@ class Repo:
     policy: Policy
     exclusion_paths: tuple[str, ...] = ()
     content_check_files: tuple[str, ...] = ()
-    coverage: Coverage | None = None
+    coverage: tuple[Coverage, ...] = ()       # one entry per measured component; empty means none
 
 
 @dataclass(frozen=True)
@@ -306,14 +314,10 @@ def load_manifest_text(text: str) -> Manifest:
         for p in paths + files:
             _check_relative(p, "exclusion")
         pol = raw["policy"]
-        coverage = None
+        coverage: tuple[Coverage, ...] = ()
         if "coverage" in raw:
-            cov = raw["coverage"]
-            if cov.get("format", COVERAGE_FORMAT) != COVERAGE_FORMAT:
-                raise ManifestError(f"{UNSUPPORTED_COVERAGE}: only {COVERAGE_FORMAT} is read (lcov and Cobertura are not supported)", (UNSUPPORTED_COVERAGE,))
-            for key in ("report", "sidecar"):
-                _check_relative(cov[key], f"coverage {key}")
-            coverage = Coverage(cov["report"], cov["sidecar"])
+            entries = raw["coverage"] if isinstance(raw["coverage"], list) else [raw["coverage"]]
+            coverage = tuple(_coverage_entry(c) for c in entries)
         repos.append(
             Repo(
                 repo_id=repo_id,

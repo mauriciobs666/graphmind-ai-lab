@@ -12,7 +12,7 @@ import pytest
 from importers import coveragepy as cov
 
 COMMIT = "c" * 40
-SIDECAR = {"repoId": "repo1", "commit": COMMIT, "collectedAt": "2026-11-02T09:30:00Z", "tool": "coverage.py 7.6.1 pytest-cov"}
+SIDECAR = {"repoId": "repo1", "commit": COMMIT, "collectedAt": "2026-11-02T09:30:00Z", "tool": "coverage.py 7.6.1 pytest-cov", "measuredRoots": ["svc"]}
 
 
 def report(files=None, show_contexts=True):
@@ -50,8 +50,8 @@ def test_a_run_carries_the_sidecar_and_the_lines_each_test_context_executed(tmp_
 
 
 def test_the_empty_context_is_no_test_and_is_not_counted_as_unmapped(tmp_path):
-    run = read(tmp_path, rep=report({"a.py": {"contexts": {"1": [""]}}}))
-    assert run.files == {"a.py": {}} and run.unparsed == 0
+    run = read(tmp_path, rep=report({"svc/a.py": {"contexts": {"1": [""]}}}))
+    assert run.files == {"svc/a.py": {}} and run.unparsed == 0
 
 
 @pytest.mark.parametrize("ctx,expected", [
@@ -73,10 +73,10 @@ def test_a_context_that_is_not_a_pytest_node_id_is_not_a_test_key(ctx):
 
 
 def test_a_context_that_is_not_a_node_id_is_counted_as_unparsed_never_dropped_silently(tmp_path):
-    rep = report({"a.py": {"contexts": {"1": ["free text", "t/test_a.py::test_x|run"], "2": ["free text"]}}})
+    rep = report({"svc/a.py": {"contexts": {"1": ["free text", "t/test_a.py::test_x|run"], "2": ["free text"]}}})
     run = read(tmp_path, rep=rep)
     assert run.unparsed == 1                       # one distinct context
-    assert run.files["a.py"] == {1: frozenset({("t/test_a.py", (), "test_x")})}
+    assert run.files["svc/a.py"] == {1: frozenset({("t/test_a.py", (), "test_x")})}
 
 
 def test_a_report_without_contexts_is_refused(tmp_path):
@@ -84,8 +84,8 @@ def test_a_report_without_contexts_is_refused(tmp_path):
 
 
 @pytest.mark.parametrize("text", ["not json", "[]", '{"files": {}}', '{"meta": {"show_contexts": true}}',
-                                  '{"meta": {"show_contexts": true}, "files": {"a.py": {"contexts": {"x": ["c"]}}}}',
-                                  '{"meta": {"show_contexts": true}, "files": {"a.py": {"contexts": {"1": "c"}}}}'])
+                                  '{"meta": {"show_contexts": true}, "files": {"svc/a.py": {"contexts": {"x": ["c"]}}}}',
+                                  '{"meta": {"show_contexts": true}, "files": {"svc/a.py": {"contexts": {"1": "c"}}}}'])
 def test_a_malformed_report_is_refused_with_a_value_free_message(tmp_path, text):
     e = refused(tmp_path, "coverage-report-invalid", rep_text=text)
     assert text not in str(e) and "not json" not in str(e)
@@ -124,3 +124,65 @@ def test_the_report_hash_changes_with_the_report_and_not_with_the_sidecar(tmp_pa
     b = read(tmp_path, side={**SIDECAR, "collectedAt": "2026-11-03T09:30:00Z"})
     c = read(tmp_path, rep=report({"svc/other.py": {"contexts": {"1": ["t/test_a.py::test_x|run"]}}}))
     assert a.report_hash == b.report_hash != c.report_hash
+
+
+# ---- measuredRoots (docs/plans/connected-code-graph-p3-test-map-rework.md section 2.1, T1) --------------------------------------------------
+
+def test_a_run_carries_the_sidecars_measured_roots_normalised_and_sorted(tmp_path):
+    files = {"b/x.py": {"contexts": {}}, "a/y.py": {"contexts": {}}}
+    run = read(tmp_path, rep=report(files), side={**SIDECAR, "measuredRoots": ["b", "a"]})
+    assert run.measured_roots == ("a", "b")
+
+
+def test_a_sidecar_without_measured_roots_is_refused(tmp_path):
+    e = refused(tmp_path, "coverage-sidecar-invalid", side={k: v for k, v in SIDECAR.items() if k != "measuredRoots"})
+    assert "measuredRoots" in str(e)
+
+
+@pytest.mark.parametrize("roots", [
+    [], "svc", None, [1], [""], ["."], ["svc/"], ["svc//x"], ["./svc"], ["svc/./x"], ["../svc"], ["svc/.."], ["a/../svc"], ["/svc"], ["svc", "svc"],
+])
+def test_a_measured_roots_value_that_is_not_a_non_empty_list_of_distinct_normalised_directories_is_refused(tmp_path, roots):
+    refused(tmp_path, "coverage-sidecar-invalid", side={**SIDECAR, "measuredRoots": roots})
+
+
+@pytest.mark.parametrize("roots", [["other"], ["sv"], ["svc", "other"], ["svc/src.py"], ["svc/s"]])
+def test_a_root_under_which_no_report_file_lies_is_refused_on_a_path_boundary(tmp_path, roots):
+    # report lists only svc/src.py: "sv" and "svc/s" are string prefixes, not directories of it; a file is not a root's content
+    e = refused(tmp_path, "coverage-sidecar-invalid", side={**SIDECAR, "measuredRoots": roots})
+    assert all(r not in str(e) for r in roots if len(r) > 3)       # value-free
+
+
+def test_a_root_is_satisfied_by_a_listed_file_that_has_no_executed_lines(tmp_path):
+    rep = report({"svc/src.py": {"contexts": {}}})
+    assert read(tmp_path, rep=rep).measured_roots == ("svc",)
+
+
+PLAN_ROOTS = ["llm-gateway/src/llmgateway", "model-bench/modelbench", "falkor-chat/server/falkorchat"]
+PLAN_OUTSIDE = ["model-bench/scripts/consolidate_sweep_reports.py", "model-bench/scripts/import_decision_pack.py", "model-bench/scripts/refresh_golden.py",
+                "model-bench/packs/nlq-structured-query/tools/exec.py", "model-bench/packs/tool-caller-shop-assistant/tools/sim.py"]
+
+
+def plan_files(drop_root=None):
+    """The plan's own literal (section 2.1): 80 listed files, llm-gateway 21 + model-bench 28 + falkor-chat 31; 75 under the three package roots, 5 outside."""
+    per = {PLAN_ROOTS[0]: 21, PLAN_ROOTS[1]: 28 - len(PLAN_OUTSIDE), PLAN_ROOTS[2]: 31}
+    paths = [f"{root}/m{i}.py" for root, n in per.items() for i in range(n) if root != drop_root] + PLAN_OUTSIDE
+    return {p: {"contexts": {"1": ["t/test_a.py::test_x|run"]}} for p in paths}
+
+
+def test_the_plans_80_file_literal_is_accepted_with_its_three_package_roots_though_five_files_lie_outside_them(tmp_path):
+    files = plan_files()
+    assert len(files) == 80 and sum(1 for p in files if any(p.startswith(r + "/") for r in PLAN_ROOTS)) == 75
+    run = read(tmp_path, rep=report(files), side={**SIDECAR, "measuredRoots": PLAN_ROOTS})
+    assert run.measured_roots == tuple(sorted(PLAN_ROOTS)) and len(run.files) == 80
+
+
+def test_the_plans_literal_without_one_roots_files_is_refused(tmp_path):
+    refused(tmp_path, "coverage-sidecar-invalid", rep=report(plan_files(drop_root=PLAN_ROOTS[1])), side={**SIDECAR, "measuredRoots": PLAN_ROOTS})
+
+
+@pytest.mark.parametrize("root", ["svc/", "svc//x", "./svc", "svc/./x", "svc/x/"])
+def test_a_non_normalised_root_is_refused_even_when_a_report_file_literally_lies_under_it(tmp_path, root):
+    """Without this the file-under-root check would refuse them by accident; the normalisation rule must hold on its own."""
+    rep = report({f"{root}/m.py": {"contexts": {}}})
+    refused(tmp_path, "coverage-sidecar-invalid", rep=rep, side={**SIDECAR, "measuredRoots": [root]})
