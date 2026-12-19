@@ -6,7 +6,7 @@
 
 Reviewed `agent-backlog-priority-proposal.md` (session scratchpad) against the real `## Active` bodies of every `claude/*/kaizen/plan.md`, and spot-checked each load-bearing claim against the tree (`claude/AGENTS.md`, `cypher-mcp/server.py`, `docs/manuals/graph-ontology.md`, `claude/teco/hooks/`, `falkor-chat/docs/SERVER.md`, `git log`). Not reviewed: bodies of tier 4/5 items beyond the headers and status lines, and the tier-2 items outside the ones named below (data-scientist K-005, coder K-006, qa K-007 were checked for coverage only, not for whether their facts already have a home).
 
-**Verdict: needs changes.** The coverage is complete, but two of the five tier-1 items rest on stale premises, one of the three headline bullets is a misreading, and the highest-severity open item in the backlog (cobb K-019) is parked in tier 5.
+**Verdict (after Pass 2): needs changes to the proposal, which the corrected order below replaces.** The coverage was complete, but two of the five tier-1 items rested on stale premises, one of the three headline bullets was a misreading, and the highest-severity open item in the backlog (cobb K-019) was parked in tier 5. The tier-1 items have since been delivered and gated (`claude/docs/reviews/agent-backlog-tier1-fixes.md`).
 
 CPG: considered, not relevant — the artifact is a prioritisation of agent-prompt and doc backlog items; the few code facts checked (`cypher-mcp/server.py`, a shell hook) were read directly.
 
@@ -109,10 +109,10 @@ Every remaining `## Active` item checked against the current tree this run: (a) 
 
 | Item | Status | Evidence (this run) | Disposition |
 |---|---|---|---|
-| analyst K-001 | delivered in effect | 16 `*-rca.md` documents exist (e.g. `falkor-chat/docs/reviews/mcp-input-bounds-rca.md`); history 2026-07-12 records the other two modes | close (cobb confirms the RCA run counts), else rank last |
+| analyst K-001 | delivered in effect | 16 `*-rca.md` documents exist in `docs/reviews/` and `falkor-chat/docs/reviews/`, 14 of them `Owner: analyst` (e.g. `falkor-chat/docs/reviews/mcp-input-bounds-rca.md`); history 2026-07-12 records the other two modes | close (cobb confirms the RCA run counts), else rank last |
 | analyst K-002 | still-open | no change found; own body says only if gates become standing, and they now are (analyst gates are in `AGENTS.md` close rules) | rewrite as "roster mention" or close; low |
 | analyst K-003 | still-open | trap list unchanged in prompt; body says editorial floor | park |
-| data-scientist K-001 | delivered in effect | `-ml.md` method notes/reviews exist (`docs/reviews/anthropic-api-adoption-ml.md`, `connected-code-graph-eval-protocol-ml.md`) | close |
+| data-scientist K-001 | delivered in effect | `-ml.md` method notes/reviews exist (`docs/plans/anthropic-api-adoption-ml.md`, `docs/plans/connected-code-graph-eval-protocol-ml.md`) | close |
 | data-scientist K-002 | still-open | no `model-landscape.md` | park |
 | data-scientist K-005 | still-open | `model-bench/docs/BACKLOG.md:26` uses `37/38` with no "mean, not hit-rate" note | tier 2, one sentence, but owner is `model-bench` docs |
 | devops K-002, K-003 | unverifiable | personal settings allowlist and a persona preference; no repo evidence either way | park |
@@ -162,7 +162,7 @@ Every remaining `## Active` item checked against the current tree this run: (a) 
 | cobb K-060 | still-open | not rechecked beyond Pass 1; priority low | tier 3 |
 | cobb K-063 | closure notice | status line of an item whose own body says nothing is left to schedule | close after user decides on the raw-document deletes; `skills/python-web-quirks` description length (973 claimed) not recomputed |
 | cobb K-029 | still-open | `audit-team.sh` has no skill-frontmatter check; remediation half delivered | tier 3 |
-| cobb K-030 | unverifiable | only open part is the cutover of the raw-capture convention; every agent prompt now writes to `ws:agent-team` per `AGENTS.md`, so likely delivered | cobb to confirm and close |
+| cobb K-030 | delivered | the cutover was recorded closed 2026-09-19 (commit `209017cf`, `claude/cobb/kaizen/history.md`); all 13 agent prompts carry `ingest_document` with `produced_by` | close |
 | teco K-017 | superseded | see F3 | close |
 
 ### Updated corrected priority order
@@ -180,7 +180,7 @@ Every remaining `## Active` item checked against the current tree this run: (a) 
 **Tier 3, guards and small robustness**
 7. teco K-016 close-out, cobb K-029, K-009, K-059, K-014, K-060, K-056(a), tdd K-009/K-011, qa K-004, security-expert K-002/K-004, devops K-004, graph-dba K-007, tico K-014 (+K-011..K-013 as one spin), cobb K-022, cobb K-021 rewrite.
 
-**Close now (owner verifies first)**: teco K-017, tdd-engineer K-007, cobb K-025, K-053, K-057, K-063, analyst K-001, data-scientist K-001, tico K-001/K-004, cobb K-030 (confirm).
+**Close now (owner verifies first)**: teco K-017, tdd-engineer K-007, cobb K-025, K-053, K-057, K-063, analyst K-001, data-scientist K-001, tico K-001/K-004, cobb K-030 (delivered).
 
 **Park**: everything else in the table marked park.
 
