@@ -1,6 +1,6 @@
 # Connected code graph P3: data, tests, change, review
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (`docs/requirements/connected-code-graph.md`) · **Version:** 3 · **Reviews:** `docs/reviews/connected-code-graph-p3.md`
+> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (`docs/requirements/connected-code-graph.md`) · **Version:** 3 · **Reviews:** `docs/reviews/connected-code-graph-p3.md` · **Extended by:** `docs/plans/connected-code-graph-p3-test-map-rework.md`
 
 _Revision 2026-12-17 (v3): revised after review Pass 2._
 
