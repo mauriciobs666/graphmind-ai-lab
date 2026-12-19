@@ -478,7 +478,8 @@ def test_error_falkordb_unreachable():
         RedisConnectionError("Error 111 connecting"), "g", "127.0.0.1", 6379
     )
     assert out.startswith("FalkorDB unreachable at 127.0.0.1:6379.")
-    assert "start_falkordb.sh" in out
+    assert "start_falkordb.sh -d" in out
+    assert "docker start" not in out  # the script runs `docker run --rm`: nothing to restart
 
 
 def test_error_missing_graph_lists_loaded_graphs_and_routes_to_joern():

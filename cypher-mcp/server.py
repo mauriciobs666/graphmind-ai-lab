@@ -914,7 +914,7 @@ def explain_error(
     if isinstance(exc, (RedisConnectionError, RedisTimeoutError, ConnectionError, TimeoutError)):
         return (
             f"FalkorDB unreachable at {host}:{port}. Start it "
-            "(falkor-chat/scripts/start_falkordb.sh, or docker start falkordb-dev) and retry."
+            "(falkor-chat/scripts/start_falkordb.sh -d) and retry."
         )
 
     return f"Unexpected error: {type(exc).__name__}: {exc}"
