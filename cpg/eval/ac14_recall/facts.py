@@ -1,0 +1,63 @@
+"""The facts record (plan `docs/plans/connected-code-graph-p3-tests-recall.md` 2.2) and its reader.
+
+The plugin of U2a writes it (``--ccg-facts <file>``, JSON, sorted keys); the throwaway Q0 plugin writes the same shape without the
+post-processing keys. This reader is the one consumer, so a writer that drifts fails here::
+
+    {"commit": str, "component": str, "unattributedChildren": int,
+     "tests": {"<nodeid>": {"fixtures": [{"name", "scope", "repoDefined": bool}],
+                            "launches": [{"argv0", "kind": "popen"|"fork"|"system", "pid", "pythonCapable": bool,
+                                          "dataFile": bool, "attributed": bool}]}}}
+
+``dataFile`` and ``attributed`` are set by post-processing; in plain facts mode (Q0) they are absent, and an absent ``dataFile`` means
+"unknown", never "none".
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+SCOPES = ("function", "class", "module", "package", "session")
+KINDS = ("popen", "fork", "system")
+SHARED_SCOPES = ("class", "module", "package", "session")
+UNATTRIBUTED_SCOPES = ("package", "session")
+
+
+class FactsError(ValueError):
+    """The facts record does not have the shape of 2.2."""
+
+
+def _need(cond: bool, where: str, what: str) -> None:
+    if not cond:
+        raise FactsError(f"{where}: {what}")
+
+
+def validate(doc: Any) -> dict[str, Any]:
+    _need(isinstance(doc, dict), "facts", "not an object")
+    for key in ("commit", "component", "tests"):
+        _need(key in doc, "facts", f"missing key {key!r}")
+    _need(isinstance(doc["commit"], str) and doc["commit"] != "", "commit", "not a non-empty string")
+    _need(isinstance(doc["component"], str) and doc["component"] != "", "component", "not a non-empty string")
+    uc = doc.get("unattributedChildren", 0)
+    _need(isinstance(uc, int) and not isinstance(uc, bool) and uc >= 0, "unattributedChildren", "not a non-negative integer")
+    _need(isinstance(doc["tests"], dict), "tests", "not an object")
+    for nodeid, rec in doc["tests"].items():
+        where = f"tests[{nodeid!r}]"
+        _need(isinstance(rec, dict), where, "not an object")
+        _need(isinstance(rec.get("fixtures"), list), where, "fixtures is not a list")
+        _need(isinstance(rec.get("launches"), list), where, "launches is not a list")
+        for fx in rec["fixtures"]:
+            _need(isinstance(fx, dict) and isinstance(fx.get("name"), str), where, "fixture without a name")
+            _need(fx.get("scope") in SCOPES, where, f"fixture scope {fx.get('scope')!r} is not one of {SCOPES}")
+            _need(isinstance(fx.get("repoDefined"), bool), where, "fixture repoDefined is not a boolean")
+        for ln in rec["launches"]:
+            _need(isinstance(ln, dict), where, "launch is not an object")
+            _need(ln.get("kind") in KINDS, where, f"launch kind {ln.get('kind')!r} is not one of {KINDS}")
+            _need(isinstance(ln.get("pythonCapable"), bool), where, "launch pythonCapable is not a boolean")
+            for opt in ("dataFile", "attributed"):
+                _need(opt not in ln or isinstance(ln[opt], bool), where, f"launch {opt} is not a boolean")
+    return doc
+
+
+def read_facts(path: str) -> dict[str, Any]:
+    with open(path, encoding="utf-8") as fh:
+        return validate(json.load(fh))

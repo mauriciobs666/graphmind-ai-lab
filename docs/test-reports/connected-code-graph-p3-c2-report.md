@@ -69,9 +69,11 @@ Every ask was run twice through the CLI (`ask --request`, structured, symbol anc
 | Suite | functions | truth tests | listed | missing | functions with none missing |
 |---|---|---|---|---|---|
 | llm-gateway | 7 | 286 | 227 | **59** | 1 of 7 |
-| model-bench | 7 | 702 | 694 | **8** | 5 of 7 |
+| model-bench | 7 | 702 | 674 | **28** | 5 of 7 |
 | falkor-chat | 6 | 36 | 36 | 0 | 6 of 6 |
 | **all** | **20** | **1,024** | **937** | **87 (8.5 %)** | **12 of 20** |
+
+*Row corrected 2026-12-19 (plan U0): the model-bench row first read "listed 694, missing 8"; recomputed from `inj_scored.json`, 702 - 28 = 674 listed, and 227 + 674 + 36 = 937, 59 + 28 + 0 = 87.*
 
 (model-bench: `_encode` 171 truth, 151 listed (20 missing) and `_decision_scorer_problem` 176, 168 (8 missing) are the two incomplete ones; llm-gateway: only `_config_error` is complete; the per-function rows are in the scratchpad `out/inj_scored.json`.) Every truth test that was listed is `confirmed` (`both`, or `static` for 12); the ones listed are exactly those with a `RAN` edge or a confirmed static hop.
 
