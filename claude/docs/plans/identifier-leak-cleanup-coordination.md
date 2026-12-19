@@ -1,6 +1,6 @@
 # Identifier-leak cleanup — Coordination
 
-> **Status:** active · **Owner:** `teco` · **Tracks:** —
+> **Status:** archived · **Owner:** `teco` · **Tracks:** —
 
 Stakeholder ask (2026-10-30): clear `claude/scripts/audit-team.sh` check 7's personal-identifier
 leaks. **Git user.name and user.email are acceptable** in committed files; **hostname and home path
