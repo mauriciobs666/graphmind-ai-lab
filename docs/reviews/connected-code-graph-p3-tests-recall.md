@@ -152,3 +152,49 @@ Q-A (widen per N3), Q-B (N, sample size).
 ### Stopping condition (what returns "approve")
 
 I return **approve** when all of the following can be read in the plan, nothing else being new: (1) M3's numerator and M2's denominator treat F at `package`/`session` as disclosed-unmeasured, with a U0 planted case that turns M3 red while M1 stays 0 (P2); (2) U2b/U2c/U3 rows carry the `fixtures` sidecar key, `unattributedFixtureTests`, reader width +3, the derivation of the unattributed set from the facts record, and the three field-combination cases with their mutants (P1); (3) Q0's stop rule reports W-any with the W+F/W+P? split (P3); (4) the V21 total identity is listed (P4). Of these, only (1) touches U0's code; (2) to (4) can be edited while U0 to Q0 run. The P findings were produced by the N2 fix (P1, P2) or are the unremoved residue of N1/N4 (P3); none was in the original plan, and none changes the design's direction. If a fourth pass finds a new finding in rules that this pass did not change, it is a miss of mine and I will say so.
+
+## Pass 4 (gate of U0, commit `c9c5c8dd`; 2026-12-19)
+
+**Verdict: approve (with two minors).** Scope: `cpg/eval/ac14_recall/` (`classify.py`, `facts.py`, `lister.py`, `validity.py`, `score.py`), `cpg/tests/test_ac14_recall_classifier.py`, `cpg/tests/data/ac14_recall/`, the corrected report row, against plan 2.2/2.5 and the decision-log entries of 2026-12-19 (reversal, Q-B). Growth-stops: nothing in the plan or earlier passes is re-argued.
+
+### Checks run
+
+- Suite: 65 passed. `score.py --dry`: 20 functions, 1,024 truth tests (286/702/36), 0 removed as baseline failures; `score.py --validity`: `valid: true` (whole components, `8d1767cc` to HEAD).
+- Recomputed from the frozen `inj_scored.json` and `load_sample`: listed 227 + 674 + 36 = 937, missing 59 + 28 + 0 = 87, truth 1,024. The report row reads 674/28 with the reconciliation note; nothing else in the report changed.
+- Own mutations on a copy of `classify.py` (restored, `cmp` clean), each reddening the suite: F disclosed by any unattributed scope instead of all; `repoDefined` dropped; PM/P?/X disclosed; PU disclosed on the notice alone; M3 `>` to `>=`; W ceiling read on W-only; opaque launches not counted; absent-`dataFile` (P?) branch removed; M2 denominator without the unmeasurable. One survivor (W only `if not labels`) is equivalent. Float edge: no `n < 3,000` has `ceiling * n` an exact integer misread.
+
+### Against the plan
+
+- **Label sets, repoDefined F, disclosure:** as 2.2 and Pass 2/3 require. A `tmp_path`-only test is X; W is disclosed by `possibleTestsNotListed`; PU by the notice and the process line; F only when every F scope is `package`/`session` and `unattributedFixtureTests > 0`; PM, P?, X never. Module plus session F is undisclosed (stricter than the plan, right).
+- **M1 to M5:** M2's denominator excludes PU and F-session; M3's numerator is every disclosed miss (P2 fix); M5's 0.6 MB bound is an output flag.
+- **W-any for the 1 % gate:** correct against the decision log ("the cap alone at most 1 %"): what the cap alone hides is every miss in the lifted listing whatever else it carries; W-only would let a cut test that also requests a fixture leave the gate (Pass 3 P3). W-only is reported beside it.
+- **Facts contract:** `facts.py` matches the plan's 2.2 shape; plain mode is P?, post-processed is PM/PU; U2a and the Q0 plugin can emit it (every counted launch needs `dataFile` and `attributed`; opaque `os.system`/`fork` `dataFile: false`).
+- **Builder decisions 1 to 9:** key `(file, function)` with `[params]` stripped is the T8 scoring and has 0 same-name-in-two-classes collisions in the 1,024; opaque launches counted; P? separate and never disclosed (Q0's M1 fails on the 59, reported as `ofWhichOnlyPUnresolved`); unknown node ids X with a count. The lister aborts on a changed stamp and on a no-progress page.
+
+### Minors
+
+- **m10:** the key can merge two same-name tests in different classes. Have `score.py` report keys with more than one class-qualified name for the fresh sample.
+- **m11:** `facts.py` accepts a record mixing launches with and without `dataFile` (some P?, some PU for one test). Require "all counted launches carry `dataFile`, or none", pinned in U2a's round trip.
+
+## Pass 5 (gate of U1, commit `f5609007`; 2026-12-19)
+
+**Verdict: approve.** No blocker, no major; one nit. Scope: `ccg/answer.py` (`TESTS_WINDOW_MAX`, `_check_possible_cap`, `_check_test_map_section`), `ccg/engine/tests_map.py` (`_cap_possible`, `build_test_answer`), `ccg/render/common.py`, the schema, `clients/common.py` (`check_window`, `parse_request`, the three call sites), `clients/mcp/server.py`, `tests/test_possible_window.py`, `window_default_helpers.py`, the golden digests. Growth-stops: nothing in the plan or earlier passes is re-argued.
+
+### Byte-compat by execution (what the golden does not cover)
+
+- The golden's 90 digests cover the planted test answers (JSON and Markdown) and impact/depends-on. I added a probe (`/tmp/claude-1000/s/545725601446/scratchpad/probe_default.py`) that asks through `Client.ask` for `tests-for-change` and `test-map`, symbol anchor and a **file (location) anchor**, JSON and Markdown, and ran it on a `git archive` of the pre-U1 commit `c9c5c8dd` (no `TESTS_WINDOW_MAX` there, checked) and on HEAD: the eight digests are identical.
+- Review: `engine/review.py` is untouched by U1, calls the builder without a window, and `_check_test_map_section(.., "review.testImpact")` gets the default `window=None`, which requires no `possibleTestsTotal` and a cap equal to the constant, so a review's default bytes follow from the test-map default bytes just shown. The existing review pins (`test_answer_review.py`, `test_clients_review.py`, `test_front_review.py`) pass at HEAD together with `test_possible_window.py`, `test_possible_cap.py`, `test_ac14_planted.py`, `test_render.py`, `test_clients_testmap.py`, `test_answer.py`: 1,215 passed. I did not build a live preview review (no store); the argument above is by reading plus those pins.
+
+### V21 and plan 2.1 (my Pass 1 to 3 points)
+
+- Echo vs cap: `possibleTestsCap` must equal the echoed `limit`; the limit and offset are re-validated against the constant (`1..TESTS_WINDOW_MAX`, `offset >= 0`), not read from the document. Identity: `possibleTestsTotal == offset + listed + possibleTestsNotListed` when `offset <= total` (past the end: listed must be 0, after-page absent, checked by `max(0, min(cap, total - offset))`). `offset > 0` forbids any non-`possible` entry. `possibleTestsTotal` present iff the request carried a window. The line "a cut answer lists exactly the cap" now compares to the echoed cap; the `nearestUnlistedDistance` rule is kept and holds for "after this page". The Markdown hint appears only when `possibleTestsTotal` is present, and names the next offset `offset + limit`. All as planned.
+- Own mutants, each caught by `test_possible_window.py` (run with `-x`, files restored and `cmp`-clean): after-page cut `offset+limit+1`; confirmed listed on every page; identity without `after`; limit bound `<` (a fixture error: the world cannot build); hint offset `+1`; total counting listed; `check_window` accepting a `name` anchor; bool accepted as int; the `offset>0` rule disabled; the total-iff-window rule disabled.
+- `check_window`: refuses `impact`, `depends-on`, `review` (use-case set), any anchor kind other than `symbol`/`location` (name, contract, config), the `change` anchor (a separate call on that path), a missing key, an extra key, a bool, a float, a string, a negative offset, a limit of 0 or above 2,000, and an explicit `null`; `parse_request` lets the key through and refuses unknown keys otherwise. Covered by parametrized tests; the MCP server maps it to a `bad-request` error.
+
+### The lister against the real window semantics
+
+I ran `eval/ac14_recall/lister.py` (U0) against the real engine through `Client.ask` on the planted 1,000-possible hub (probe `probe_lister.py`, no store): limits 2000, 200, 150 and 1 give 1, 5, 7 and 1,000 pages; in every case 1,000 distinct possible tests, `possibleTotal` 1,000, the 2 confirmed tests once (page 0 only), and for limit 200 the default's 200 possible tests are exactly the first page. The U0 fake matched the real semantics ("after this page", `offset += listed`, stop when nothing remains, confirmed on page 0 only). The tests list inside one answer is canonically sorted, not in window order, so a prefix comparison of lists is the wrong check (set equality is the right one); nothing in the lister depends on it.
+
+### Nit
+
+- n1: a test-map window repeats the whole `code` section on every page (tested as intended); say so in the `cpg/README.md` row at U4 so a caller expects the repetition.
