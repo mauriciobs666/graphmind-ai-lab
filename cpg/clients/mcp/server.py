@@ -101,10 +101,12 @@ def build_server(client_factory: ClientFactory = Client) -> FastMCP:
     client_factory = _Clients(client_factory)
 
     @server.tool()
-    def ask(request: Any = None, question: Any = None, cacheBypass: Any = False, system: Any = None) -> CallToolResult:  # noqa: N803 - the answer spec's field name
+    def ask(request: Any = None, question: Any = None, cacheBypass: Any = False, overlay: Any = None, system: Any = None) -> CallToolResult:  # noqa: N803 - the answer spec's field name
         """Answer a structured request {"useCase": "impact" | "depends-on" | "tests-for-change" | "test-map" | "review", "anchor": {...}} or a plain-language question (exactly one). Returns the canonical
-        answer JSON; for a change anchor (repo + base/head or patch; request field overlay: a preview of that change) it returns {"answer", "change"}: the change report (anchors, deleted, new, notMapped, the preview used) beside the answer. A review (change anchor, request field overlay: the change's preview, optional showExisting: true) is a schema 1.4 answer with a review section. cacheBypass (default false) is for the question path and has no effect on a structured request. An anchor that is not exactly one candidate is
+        answer JSON; for a change anchor (repo + base/head or patch; request field overlay: a preview of that change) it returns {"answer", "change"}: the change report (anchors, deleted, new, notMapped, the preview used) beside the answer. A review (change anchor, request field overlay: the change's preview, optional showExisting: true) is a schema 1.4 answer with a review section. cacheBypass (default false) is for the question path and has no effect on a structured request. A top-level overlay argument is refused (bad-request): the preview id goes inside request. An anchor that is not exactly one candidate is
         the typed error anchor-ambiguous/anchor-unresolved carrying the candidates; another use case, or a request scope, is not-built."""
+        if overlay is not None:                                                      # not an ask argument: it would be dropped and the live graph would answer
+            return _error({"error": {"code": "bad-request", "message": "overlay is not an argument of ask: put the preview id in the request's overlay field"}})
         if common.is_change_request(request) and question is None:                  # P3 B6: the change report beside the answer
             return _call(lambda: common.render_change_ask(*client_factory(system).ask_with_change(request), "json"))
         return _call(lambda: common.render_answer(client_factory(system).ask(request, question=question, cache_bypass=cacheBypass), "json"))

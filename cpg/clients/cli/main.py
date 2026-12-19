@@ -44,6 +44,8 @@ def fail_on_tripped(doc: dict, level: str | None) -> bool:
         return False
     if "testMap" in doc:
         raise BadRequest("--fail-on judges the items of an impact or depends-on answer; a test-map answer has none, so it would always pass")
+    if "review" in doc:
+        raise BadRequest("--fail-on is not defined for a review: it judges the items of an impact or depends-on answer, not a review's broken contracts, wiring or test impact")
     items = list(all_items(doc)) if doc.get("interpretation", {}).get("status") == "resolved" else []
     if level == "any":
         return bool(items)
@@ -147,13 +149,16 @@ def run(args: argparse.Namespace, client: Client, out: TextIO) -> int:
             request = {**request, "overlay": args.overlay}
         if common.is_change_request(request):                      # P3 B6: the change report beside the answer
             doc, report = client.ask_with_change(request)
-            out.write(common.render_change_ask(doc, report, args.format))
+            text = common.render_change_ask(doc, report, args.format)
         else:
             doc = client.ask(request, question=args.question, cache_bypass=args.cache_bypass)
-            out.write(common.render_answer(doc, args.format))
+            text = common.render_answer(doc, args.format)
         if args.fail_on and doc.get("interpretation", {}).get("status") in ("ambiguous", "unresolved"):
-            return EXIT_UNRESOLVED
-        return EXIT_FAIL_ON if fail_on_tripped(doc, args.fail_on) else EXIT_OK
+            code = EXIT_UNRESOLVED
+        else:
+            code = EXIT_FAIL_ON if fail_on_tripped(doc, args.fail_on) else EXIT_OK       # may refuse (typed error): decided before anything is printed
+        out.write(text)
+        return code
     if args.command == "resolve":
         out.write(_dump(client.resolve(_json(_text_arg(args.anchor), "the anchor"), **_overlay(args))))
     elif args.command == "refresh":

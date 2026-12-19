@@ -469,7 +469,7 @@ def _wiring_line(r: dict) -> str:
 def review_counts_line(doc: dict) -> str:
     rv = doc["review"]
     direct = sum(1 for b in rv["brokenContracts"] if not b["dynamicOnly"])
-    return (f"{direct} broken contracts and {len(rv['brokenContracts']) - direct} reached only by dynamic access; {len(rv['configWiring'])} wiring rows; "
+    return (f"{direct} broken contract{"" if direct == 1 else "s"} and {len(rv['brokenContracts']) - direct} reached only by dynamic access; {len(rv['configWiring'])} wiring rows; "
             f"{_tm_counts_line(rv['testImpact'], True)[:-1]}; {rv['existingCount']} existing untested functions.")
 
 

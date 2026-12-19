@@ -335,6 +335,26 @@ def test_a_notice_alone_does_not_trip_any_and_removing_it_does_not_change_a_code
         cli.fail_on_tripped(possible, "all")
 
 
+def review_like(*, items=()):
+    """The shape that matters to the guard: a review keeps its test map under ``review.testImpact``, never a top-level ``testMap``."""
+    return {"interpretation": {"status": "resolved"}, "items": list(items), "review": {"brokenContracts": [{"dynamicOnly": False}], "testImpact": {}}}
+
+
+@pytest.mark.parametrize("level", ["possible", "any"])
+def test_fail_on_is_refused_for_a_review_even_with_broken_contracts_and_no_items(level):
+    with pytest.raises(BadRequest, match="review"):
+        cli.fail_on_tripped(review_like(), level)
+    with pytest.raises(BadRequest, match="review"):
+        cli.fail_on_tripped(review_like(items=[{"status": "possible"}]), level)
+
+
+def test_a_review_without_fail_on_and_an_impact_document_with_it_are_unaffected():
+    assert cli.fail_on_tripped(review_like(), None) is False
+    assert cli.fail_on_tripped(review_like(items=[{"status": "possible"}]), None) is False
+    impact_doc = {"interpretation": {"status": "resolved"}, "items": [{"status": "possible"}], "groups": []}
+    assert cli.fail_on_tripped(impact_doc, "any") and cli.fail_on_tripped(impact_doc, "possible")
+
+
 def test_a_group_member_counts_for_fail_on():
     d = {"interpretation": {"status": "resolved"}, "items": [], "groups": [{"members": [{"status": "confirmed"}]}]}
     assert cli.fail_on_tripped(d, "any") and not cli.fail_on_tripped(d, "possible")
@@ -876,10 +896,44 @@ def test_the_mcp_server_lists_exactly_the_five_tools_with_their_arguments():
     tools = {t.name: t for t in asyncio.run(S.build_server().list_tools())}
     assert sorted(tools) == ["ask", "preview", "raw_query", "refresh", "resolve"]
     props = {n: sorted(t.inputSchema["properties"]) for n, t in tools.items()}
-    assert props == {"ask": ["cacheBypass", "question", "request", "system"], "resolve": ["anchor", "overlay", "system"], "refresh": ["scope", "system"],
+    assert props == {"ask": ["cacheBypass", "overlay", "question", "request", "system"], "resolve": ["anchor", "overlay", "system"], "refresh": ["scope", "system"],
                      "raw_query": ["cypher", "overlay", "system", "timeoutMs"], "preview": ["change", "drop", "system"]}
     assert tools["resolve"].inputSchema["required"] == ["anchor"] and tools["raw_query"].inputSchema["required"] == ["cypher"]
     assert "required" not in tools["ask"].inputSchema
+
+
+def test_mcp_ask_refuses_a_top_level_overlay_and_never_answers_from_the_live_graph():
+    request = {"useCase": "impact", "anchor": {"kind": "name", "name": "A"}}
+    for args in ({"request": request, "overlay": "pv1"}, {"request": {**request, "overlay": "pv1"}, "overlay": "pv1"},
+                 {"request": {**request, "overlay": "pv2"}, "overlay": "pv1"}, {"question": "who calls A?", "overlay": "pv1"}):
+        r = FullRecorder()
+        is_error, text, _ = mcp_call("ask", args, r)
+        err = json.loads(text)["error"]
+        assert is_error and err["code"] == "bad-request" and "request" in err["message"] and "overlay" in err["message"], args
+        assert r.calls == [], args                                   # nothing was asked of the client
+    r = FullRecorder()                                              # controls: the overlay inside the request, and no overlay at all, are asked as before
+    assert not mcp_call("ask", {"request": {**request, "overlay": "pv1"}}, r)[0] and r.calls == [("ask", {**request, "overlay": "pv1"}, None, False)]
+    assert not mcp_call("ask", {"request": request}, r)[0]
+
+
+def test_mcp_resolve_and_raw_query_still_take_a_top_level_overlay():
+    r = OverlayRecorder()
+    assert not mcp_call("resolve", {"anchor": {"kind": "name", "name": "A"}, "overlay": "pv1"}, r)[0]
+    assert not mcp_call("raw_query", {"cypher": "RETURN 1", "overlay": "pv1"}, r)[0]
+    assert r.calls == [("resolve", "pv1"), ("raw", "pv1")]
+
+
+class OverlayRecorder:
+    def __init__(self):
+        self.calls = []
+
+    def resolve(self, anchor, *, overlay=None):
+        self.calls.append(("resolve", overlay))
+        return {"ok": True}
+
+    def raw_query(self, cypher, *, timeout_ms=None, overlay=None):
+        self.calls.append(("raw", overlay))
+        return {"rows": []}
 
 
 def test_mcp_ask_returns_the_canonical_bytes_of_the_engines_document_with_its_notice_intact():

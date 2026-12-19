@@ -239,10 +239,33 @@ def test_show_existing_outside_a_review_and_a_review_without_a_preview_are_the_s
 @BOTH
 def test_the_counts_line_and_each_row_say_exactly_what_the_document_holds(render):
     out = render(full_review())
-    assert ("1 broken contracts and 1 reached only by dynamic access; 2 wiring rows; 1 tests listed (1 confirmed, 0 possible); "
+    assert ("1 broken contract and 1 reached only by dynamic access; 2 wiring rows; 1 tests listed (1 confirmed, 0 possible); "
             "3 functions classified, 2 untested; 0 existing untested functions.\n") in out
     assert f"http contract {fence_data('GET /a')} removed, still used by {fence_data('svc/c.py')} line 7, call to {fence_data('get')} (CONSUMES; confirmed, key-match)" in out
     assert f"data_entity contract {fence_data('label:Gone')} removed, still used by {fence_data('svc/c.py')} line 7, call to {fence_data('get')} (READS; possible, runtime-built (the key is built at run time))" in out
+
+
+@BOTH
+def test_the_counts_line_says_one_broken_contract_and_two_broken_contracts(render):
+    one = render(full_review())                                    # one direct (and one dynamic-only)
+    assert "1 broken contract and 1 reached only by dynamic access;" in one and "1 broken contracts" not in one
+    two = full_review()
+    two["review"]["brokenContracts"].append(dict(two["review"]["brokenContracts"][0]))
+    out = render(two)
+    assert "2 broken contracts and 1 reached only by dynamic access;" in out and "2 broken contract and" not in out
+
+
+@pytest.mark.parametrize("level", ["possible", "any"])
+def test_cli_ask_fail_on_a_valid_review_is_a_typed_bad_request_even_with_no_items(level):
+    from test_clients import DocClient, run_cli
+    doc = full_review()
+    doc["items"], doc["groups"] = [], []
+    validate(doc)
+    assert doc["review"]["brokenContracts"]
+    code, out, err = run_cli(["ask", "--request", "{}", "--fail-on", level], DocClient(doc))
+    e = json.loads(err)["error"]
+    assert code == 2 and out == "" and e["code"] == "bad-request" and "not defined for a review" in e["message"]
+    assert run_cli(["ask", "--request", "{}"], DocClient(doc))[0] == 0              # control: without --fail-on a review is printed, exit 0
 
 
 @BOTH
