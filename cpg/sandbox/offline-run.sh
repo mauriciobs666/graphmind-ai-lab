@@ -14,7 +14,8 @@
 # Exit codes: the tool's own exit code when it ran; 64 = refused before launch (argv, frontend,
 # mode, directive, usage); 69 = backend refused or unavailable. Every invocation except --help
 # appends exactly one JSON line to <auditDir>/sandbox.jsonl (auditDir = $CCG_AUDIT_DIR, default
-# cpg/.audit/). The runner reads no other environment variable except CCG_TOOLCHAIN_IMAGE.
+# cpg/.audit/). The runner reads no other environment variable except CCG_TOOLCHAIN_IMAGE and the
+# container limits CCG_SBX_MEMORY|CPUS|PIDS|TMP_SIZE (see SBX_LIMIT_VARS).
 #
 # Runner-owned argv conventions (README.md "Using the runner"):
 #   * The literal token @AUDIT_ID@ in any tool argument is replaced by this invocation's auditId,
@@ -45,6 +46,13 @@ SBX_FORBIDDEN_LIST="$SBX_DIR/forbidden-flags.txt"
 SBX_ALLOWED_LIST="$SBX_DIR/allowed-flags.txt"
 SBX_JOERN_IMG_HOME=/opt/joern/joern-cli
 SBX_JAVA_OPTS='-Xmx2g'
+# Container resource limits (F1), overridable by these environment names (validated, else refused as
+# usage). Memory counts the two tmpfs mounts and the page cache of /out, and is set equal to
+# memory-swap (no swap). Defaults: a full-size refresh peaked at 1.79 GB RSS under -Xmx2g, so 4g is
+# >2x headroom and still under this 6 GB host; /tmp 1g + /home 128m are inside that 4g; 4 of 8 cpus keep
+# the host usable. No per-file `--ulimit fsize`: any value breaks csharpsrc2cpg's dotnetastgen (probed
+# 2026-12-19), so /out, a host overlay, has no size bound beyond the host disk.
+SBX_LIMIT_VARS=(CCG_SBX_MEMORY CCG_SBX_CPUS CCG_SBX_PIDS CCG_SBX_TMP_SIZE)
 SBX_LABEL=ccg.sandbox
 # Wall-clock cap for indexer entries (egress-spec4 §1), in seconds. A constant assigned unconditionally:
 # no environment variable sets it. Tests reassign it after sourcing this file (library mode).
@@ -504,6 +512,28 @@ SBX_OUT_OPTS="rw,noexec,nosuid,nodev"
 SBX_TMP_OPTS="rw,exec,nosuid,nodev"
 SBX_HOME_OPTS="rw,noexec,nosuid,nodev"
 
+# sbx_limits_resolve: validate the CCG_SBX_* overrides and set SBX_LIMIT_ARGS (the docker flags) and
+# SBX_LIMIT_DESC. Returns 1 with SBX_LIMIT_ERR set on a malformed value (values reach docker's argv).
+sbx_limits_resolve() {
+  local mem=${CCG_SBX_MEMORY:-4g} cpus=${CCG_SBX_CPUS:-4} pids=${CCG_SBX_PIDS:-4096}
+  local tmp=${CCG_SBX_TMP_SIZE:-1g}
+  SBX_LIMIT_ERR=""
+  [[ $mem =~ ^[1-9][0-9]*[mg]$ ]] || { SBX_LIMIT_ERR="CCG_SBX_MEMORY must be <n>m or <n>g"; return 1; }
+  [[ $cpus =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]] || { SBX_LIMIT_ERR="CCG_SBX_CPUS must be a positive number"; return 1; }
+  [[ $pids =~ ^[1-9][0-9]*$ ]] || { SBX_LIMIT_ERR="CCG_SBX_PIDS must be a positive integer"; return 1; }
+  [[ $tmp =~ ^[1-9][0-9]*[mg]$ ]] || { SBX_LIMIT_ERR="CCG_SBX_TMP_SIZE must be <n>m or <n>g"; return 1; }
+  SBX_TMP_SIZE=$tmp
+  SBX_LIMIT_ARGS=(--memory "$mem" --memory-swap "$mem" --cpus "$cpus" --pids-limit "$pids")
+  SBX_LIMIT_DESC="memory=$mem cpus=$cpus pids=$pids tmp=$tmp"
+}
+
+# sbx_limit_verdict <rc>: exit 137 is SIGKILL, which for a container run under these limits is the
+# kernel's memory kill (the runner's own watchdog ends with 124); say so, readably, on stderr.
+sbx_limit_verdict() {
+  [ "$1" = 137 ] && [ "${SBX_BACKEND:-}" = container ] || return 0
+  sbx_log "sandbox-limit: the tool was killed (exit 137), most likely by the memory limit (${SBX_LIMIT_DESC:-unknown}); raise CCG_SBX_MEMORY or reduce the input"
+}
+
 sbx_vol_labels() { printf 'volume-label=%s=%s,volume-label=%s.auditId=%s' "$SBX_LABEL" "$SBX_LABEL_VALUE" "$SBX_LABEL" "$SBX_AUDIT_ID"; }
 
 # Prepare the runner-owned scratch: overlay lower/work dirs (beside the output, same filesystem).
@@ -519,11 +549,12 @@ sbx_container_argv() {
   local src=$1 out=$2 sdir=$3 wd=$4
   shift 5
   local uid gid; uid=$(id -u); gid=$(id -g)
+  sbx_limits_resolve || return 1
   SBX_LAUNCHER=(docker run --rm --pull=never --name "ccg-sbx-$SBX_AUDIT_ID"
     --label "$SBX_LABEL=$SBX_LABEL_VALUE" --label "$SBX_LABEL.auditId=$SBX_AUDIT_ID"
     --network none --hostname localhost --read-only --cap-drop ALL
-    --security-opt no-new-privileges --user "$uid:$gid" --pids-limit 4096
-    --tmpfs "/tmp:$SBX_TMP_OPTS" --tmpfs "/home/ccg:$SBX_HOME_OPTS,uid=$uid,gid=$gid"
+    --security-opt no-new-privileges --user "$uid:$gid" "${SBX_LIMIT_ARGS[@]}"
+    --tmpfs "/tmp:$SBX_TMP_OPTS,size=$SBX_TMP_SIZE" --tmpfs "/home/ccg:$SBX_HOME_OPTS,size=128m,uid=$uid,gid=$gid"
     --mount "type=volume,dst=/src,volume-driver=local,volume-nocopy=true,$(sbx_vol_labels),volume-opt=type=none,\"volume-opt=o=bind,$SBX_SRC_OPTS\",volume-opt=device=$src"
     --mount "type=volume,dst=/out,volume-driver=local,volume-nocopy=true,$(sbx_vol_labels),volume-opt=type=overlay,volume-opt=device=overlay,\"volume-opt=o=lowerdir=$SBX_OVL/lower,upperdir=$out,workdir=$SBX_OVL/work,noexec,nosuid,nodev\"")
   SBX_MOUNTS=("/src|$src|$SBX_SRC_OPTS" "/out|$out|$SBX_OUT_OPTS" "/tmp|tmpfs|$SBX_TMP_OPTS" "/home/ccg|tmpfs|$SBX_HOME_OPTS")
@@ -756,6 +787,7 @@ sbx_launch() {
   SBX_CHILD=$!
   wait "$SBX_CHILD" || rc=$?
   SBX_CHILD=""
+  sbx_limit_verdict "$rc"
   # USR2 is ignored before the timer is cancelled: a timer that fires just now cannot reclassify a
   # run whose tool already exited. The disposition stays "ignored" after this point (harmless: the
   # runner only starts its record writer afterwards; the sandbox client was started with the handler,
@@ -900,7 +932,7 @@ sbx_clean_env() {
   # Unreadable -> re-exec (fail closed).
   [ -r "/proc/$$/environ" ] || ok=0
   while IFS= read -r -d '' k; do
-    case "${k%%=*}" in CCG_AUDIT_DIR|CCG_TOOLCHAIN_IMAGE|PATH|HOME|DOCKER_HOST|DOCKER_CONFIG|PWD|OLDPWD|SHLVL|_) blk[${k%%=*}]=${k#*=} ;; *) ok=0 ;; esac
+    case "${k%%=*}" in CCG_AUDIT_DIR|CCG_TOOLCHAIN_IMAGE|CCG_SBX_MEMORY|CCG_SBX_CPUS|CCG_SBX_PIDS|CCG_SBX_TMP_SIZE|PATH|HOME|DOCKER_HOST|DOCKER_CONFIG|PWD|OLDPWD|SHLVL|_) blk[${k%%=*}]=${k#*=} ;; *) ok=0 ;; esac
   done < "/proc/$$/environ" 2>/dev/null
   [ "${blk[PATH]:-}" = "$SBX_PATH" ] && [ "${blk[HOME]:-}" = "$home" ] || ok=0
   [ "${blk[DOCKER_HOST]:-}" = "$SBX_DOCKER_HOST" ] && [ "${blk[DOCKER_CONFIG]:-}" = "$home/$SBX_DCFG_REL" ] || ok=0
@@ -908,6 +940,7 @@ sbx_clean_env() {
   local -a keep=()
   [ -n "${CCG_AUDIT_DIR+x}" ] && keep+=("CCG_AUDIT_DIR=$CCG_AUDIT_DIR")
   [ -n "${CCG_TOOLCHAIN_IMAGE+x}" ] && keep+=("CCG_TOOLCHAIN_IMAGE=$CCG_TOOLCHAIN_IMAGE")
+  local v; for v in "${SBX_LIMIT_VARS[@]}"; do [ -n "${!v+x}" ] && keep+=("$v=${!v}"); done
   exec /usr/bin/env -i "PATH=$SBX_PATH" "HOME=$home" "DOCKER_HOST=$SBX_DOCKER_HOST" \
     "DOCKER_CONFIG=$home/$SBX_DCFG_REL" "${keep[@]}" /bin/bash -p "$SBX_SELF" "$@"
 }
@@ -971,6 +1004,7 @@ sbx_main() {
   [[ $backend == container || $backend == namespace || $backend == auto ]] || sbx_refuse 64 usage "--backend must be container|namespace|auto"
   [[ $mode == offline || $mode == controlled ]] || sbx_refuse 64 usage "--mode must be offline|controlled"
   [ -n "$frontend" ] && [ -n "$src" ] && [ -n "$out" ] || sbx_refuse 64 usage "--frontend, --source and --output are required"
+  sbx_limits_resolve || sbx_refuse 64 usage "$SBX_LIMIT_ERR"
   sbx_load_lists || sbx_refuse 64 usage "$SBX_LIST_ERR"
 
   # §7.3.1 frontend set and mode.

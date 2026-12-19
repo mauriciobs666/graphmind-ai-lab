@@ -218,8 +218,16 @@ changes the launcher that §7.1 and the record's `launcherArgv` specify, which i
 
 **Container launch.** The shape is §7.1's: `docker run --rm --pull=never --network none
 --hostname localhost --read-only --cap-drop ALL --security-opt no-new-privileges --user
-<uid>:<gid> --pids-limit 4096 --tmpfs /tmp:rw,exec,nosuid,nodev --tmpfs
-/home/ccg:rw,noexec,nosuid,nodev --entrypoint /usr/bin/env <image> -i <13 pass-list pairs> <tool>…`.
+<uid>:<gid> --memory 4g --memory-swap 4g --cpus 4 --pids-limit 4096 --tmpfs /tmp:rw,exec,nosuid,nodev,size=1g --tmpfs
+/home/ccg:rw,noexec,nosuid,nodev,size=128m --entrypoint /usr/bin/env <image> -i <13 pass-list pairs> <tool>…`.
+**Resource limits (F1).** The limits above are the defaults, overridable by `CCG_SBX_MEMORY` (`<n>m|g`),
+`CCG_SBX_CPUS`, `CCG_SBX_PIDS` and `CCG_SBX_TMP_SIZE` (`<n>m|g`); the runner passes these four through its
+`env -i` re-exec and refuses a malformed value (64, `usage`) before any Docker call. Memory is the whole container's, tmpfs
+included, no swap; 4g is over twice the 1.79 GB RSS peak of a full refresh, under this 6 GB host. A memory kill ends the run
+with exit 137, and the runner prints `sandbox-limit: the tool was killed (exit 137), most likely by the memory limit`;
+`extractors/joern/run.py` raises `RunnerLimitKilled` (an `extract:failed` unit). Limits appear in the record's `launcherArgv`.
+`/out` (a host overlay) has no size bound: a per-file `--ulimit fsize` (any value, probed 2026-12-19) makes `dotnetastgen` fail, so the C# frontend is incompatible with it; a real bound needs a host quota (root). Tests: `sandbox/tests/test_limits.sh` (with a real
+`ccg-limit-probe-*` alpine container), `tests/test_joern_run.py`. Container backend only; the namespace backend sets none. Mutants (2026-12-19, ad hoc copies of the runner, all killed by `test_limits.sh`): no `--memory`, no swap cap, no `--cpus`, no `/tmp` or `/home/ccg` `size=`, a fixed `--pids-limit`, the `CCG_SBX_*` pass-through dropped, no verdict line, no validation.
 Each container is named `ccg-sbx-<auditId>`. Each container and its anonymous volumes carry
 the label `ccg.sandbox=s08`; `--rm` removes them.
 

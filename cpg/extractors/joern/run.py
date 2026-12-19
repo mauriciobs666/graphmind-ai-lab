@@ -82,6 +82,14 @@ class RunnerTimeout(RunnerError):
     catches it, and P1-44 maps it to its own failure code (``extract:timeout``)."""
 
 
+class RunnerLimitKilled(RunnerError):
+    """The sandbox container was SIGKILLed (exit 137), in practice the kernel's memory kill under ``--memory``
+    (``CCG_SBX_MEMORY``, ``cpg/sandbox/README.md``); a subclass, so it is an ``extract:failed`` unit, with a readable message."""
+
+
+LIMIT_NOTE = (" (exit 137: killed, most likely by the sandbox memory limit; raise CCG_SBX_MEMORY or reduce the unit; "
+              "limits: cpg/sandbox/README.md)")
+
 # --- staging ----------------------------------------------------------------------------------------------------
 
 
@@ -457,11 +465,16 @@ def extract_unit(repo: str | Path, unit: Unit, units: Iterable[Unit], commit: st
     def exit_error(c: Completed) -> type[RunnerError]:
         """Exit 124 is the runner's watchdog *or* a tool's own 124 (cpg/sandbox/README.md): it is a timeout only when the
         invocation ran for the wall-clock cap. A boundary race that says 124 just under the cap stays a plain failure (fail-closed)."""
+        if c.rc == 137:
+            return RunnerLimitKilled
         return RunnerTimeout if c.rc == 124 and c.elapsed >= wall_cap else RunnerError
+
+    def note(c: Completed) -> str:
+        return LIMIT_NOTE if c.rc == 137 else ""
 
     def need_ok(stage_name: str, c: Completed) -> None:
         if c.rc != 0:
-            raise exit_error(c)(f"unit {unit.repoId}:{unit.rootPath}: {stage_name} exited {c.rc} (see {work / (stage_name + '.log')})")
+            raise exit_error(c)(f"unit {unit.repoId}:{unit.rootPath}: {stage_name} exited {c.rc}{note(c)} (see {work / (stage_name + '.log')})")
 
     with _tests_renamed(stage, lang) as renamed:
         # 2. parse
@@ -480,7 +493,7 @@ def extract_unit(repo: str | Path, unit: Unit, units: Iterable[Unit], commit: st
             if f"CONTENT /out/{cpg_file.name}=EMPTY" in out_text.splitlines():
                 raise EmptyCpgError(f"unit {unit.repoId}:{unit.rootPath}: the parse produced a CPG with no non-external METHOD "
                                     f"although the unit has {stage_files} non-empty {lang} source files (R11, H12); see {check_txt}")
-            raise exit_error(c)(f"unit {unit.repoId}:{unit.rootPath}: content-check exited {c.rc} without a CONTENT=EMPTY verdict "
+            raise exit_error(c)(f"unit {unit.repoId}:{unit.rootPath}: content-check exited {c.rc} without a CONTENT=EMPTY verdict{note(c)} "
                               f"(runner or script failure, not an empty CPG); see {check_txt}")
         if f"CONTENT /out/{cpg_file.name}=ok" not in out_text.splitlines():
             raise RunnerError(f"unit {unit.repoId}:{unit.rootPath}: content-check printed no CONTENT=ok line; see {check_txt}")

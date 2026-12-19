@@ -493,6 +493,8 @@ STUB = textwrap.dedent('''\
     if kind == stage:
         if mode == "exit124":
             sys.exit(124)
+        if mode == "exit137":
+            sys.exit(137)
         if mode == "hang":
             def term(*_):
                 pathlib.Path(os.environ["STUB_MARK"]).write_text("terminated")
@@ -900,6 +902,20 @@ def test_a_124_well_below_the_wall_cap_is_the_tools_own_exit_not_a_timeout(tmp_p
     with pytest.raises(run.RunnerError, match="exited 124") as ei:
         run.extract_unit(repo, unit, units, sha, area / "w", area=area, runner=runner)
     assert not isinstance(ei.value, run.RunnerTimeout)
+
+
+@pytest.mark.parametrize("stage", ["parse", "astgen", "extract.sc", "check"])
+def test_exit_137_is_a_typed_sandbox_limit_failure_with_a_readable_message(tmp_path, stub, area, monkeypatch, stage):
+    """F1: the container's memory kill is SIGKILL (exit 137); it fails the unit as a RunnerError subclass that names the limit."""
+    runner, log = stub
+    monkeypatch.setenv("STUB_MODE", "exit137")
+    monkeypatch.setenv("STUB_FAIL_STAGE", {"parse": "parse", "astgen": "astgen", "extract.sc": "extract", "check": "check"}[stage])
+    repo, sha, unit, units = small_repo(tmp_path, "javascript")
+    with pytest.raises(run.RunnerLimitKilled, match="memory limit.*CCG_SBX_MEMORY") as ei:
+        run.extract_unit(repo, unit, units, sha, area / "w", area=area, runner=runner)
+    assert isinstance(ei.value, run.RunnerError) and not isinstance(ei.value, run.RunnerTimeout)
+    from ccg import build
+    assert build.fail_code(ei.value) == build.EXTRACT_FAILED
 
 
 def test_the_wall_cap_default_is_the_sandbox_indexer_cap():

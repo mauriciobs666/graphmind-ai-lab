@@ -531,8 +531,13 @@ for r in launched:
     def has(*seq):
         return any(a[i:i+len(seq)] == list(seq) for i in range(len(a)))
     for seq in (["--hostname", "localhost"], ["--read-only"], ["--cap-drop", "ALL"], ["--security-opt", "no-new-privileges"],
-                ["--entrypoint", "/usr/bin/env"], ["--network", "none"], ["--tmpfs", "/tmp:rw,exec,nosuid,nodev"]):
+                ["--entrypoint", "/usr/bin/env"], ["--network", "none"]):
         if not has(*seq): errs.append(f"{r['auditId']}: missing {seq}")
+    # F1 limits (test_limits.sh pins the values): memory = memory-swap, a size-bounded /tmp, a cpu cap
+    if not any(x.startswith("/tmp:rw,exec,nosuid,nodev,size=") for x in a): errs.append(f"{r['auditId']}: /tmp tmpfs has no size=")
+    for fl in ("--memory", "--memory-swap", "--cpus"):
+        if a.count(fl) != 1: errs.append(f"{r['auditId']}: {fl} appears {a.count(fl)} times")
+    if "--memory" in a and "--memory-swap" in a and a[a.index("--memory") + 1] != a[a.index("--memory-swap") + 1]: errs.append(f"{r['auditId']}: swap differs from memory")
     ei = a.index("--entrypoint")
     if a[ei + 3] != "-i": errs.append(f"{r['auditId']}: first image argument is {a[ei+3]!r}, not -i")
     if a.count("--network") != 1: errs.append("more than one --network")

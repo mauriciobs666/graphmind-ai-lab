@@ -5,6 +5,14 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-19 — C-1001 P3 debt: the offline build container is resource-limited (preview-security finding F1 closed)
+
+`cpg/sandbox/offline-run.sh` gives the container `--memory` = `--memory-swap` 4g, `--cpus` 4, `--pids-limit` 4096 and
+`size=` on both tmpfs mounts (1g, 128m), each overridable by `CCG_SBX_*` (validated, refused as `usage`); an exit 137 prints a
+`sandbox-limit` line and `extractors/joern/run.py` raises `RunnerLimitKilled` (`extract:failed`). Tests `cpg/sandbox/tests/test_limits.sh`
+(real `ccg-limit-probe-*` container), `tests/test_joern_run.py`, the launcher clause of `test_sandbox.sh`; mutants in the sandbox README.
+Not done: a bound on `/out` (a `--ulimit fsize` breaks `csharpsrc2cpg`'s `dotnetastgen`, found by the existing suite); the SIGKILL fallback's removal by label; F2 stays open (`docs/BACKLOG.md`).
+
 ## 2026-12-19 — C-1001 P3 increment D (change review) delivered and gated; AC-13 met in part, AC-10 met on the fixture only, AC-11 met in part, AC-8 narrowed PASS
 
 Increment D of `docs/plans/connected-code-graph-p3.md` §3.4 and §4.4 (units D1 to D5); units, gates and agent ids in
