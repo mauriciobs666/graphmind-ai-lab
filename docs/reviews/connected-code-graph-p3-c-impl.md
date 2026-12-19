@@ -164,3 +164,38 @@ Commits `a58a6e03` (R1), `5e834b2c` (plan carried item), `6d199829` (R2), `90b9b
 - **New check, `read_run` at check time.** No side effect: its source has no write, `open`, clock or environment access (grep of `inspect.getsource`); it is pure, reading two files and returning a `Run`. Double parsing at real sizes (C6 reports, `c6/cov/*`, with a `measuredRoots` added to a copied sidecar in the scratchpad): falkor-chat 35 MB 0.49 s, llm-gateway 19 MB 0.28 s, model-bench 59 MB 0.79 s, 1.6 s for the three, peak RSS 308 MB in this process. Not a problem for a 35-minute refresh or a preview. The one 115 MB whole-repository report in `c6/` (`root-cov-fresh`) is the old single-report shape, not the three-entry one. The old C4/C6 sidecars have no `measuredRoots` and are now refused by design, so T8 must run the T5 script anew (not reuse them).
 
 **R4-R7 and T8.** R5, R6 (script output untested offline, so the first real run is T8's: read the three sidecars' `measuredRoots` against their report paths before the refresh), and R7 change nothing for T8. R4 is T8's input: its report must list every TS impact answer that changed under normalizer 0.8 (R4a, owed by the plan's T7 done-condition), and must not cite the restamp as independent evidence (R4c). No open decision remains.
+
+## Pass 4 (2026-12-19): the D-8 fix (uncommitted)
+
+**Verdict: approve with suggestions.** The fix is correct for both callers and its tests fail on the old code. No blocker. Run from `cpg/`, one process:
+`tests/test_coverage_rows.py tests/test_coverage_pipeline.py` 70 passed; `tests/test_overlay_preview.py` 21 passed (the caller). No store.
+
+**Scope.** `git diff -- cpg/ccg/assemble/rows.py cpg/ccg/pipeline.py` and the two test files, against `docs/test-reports/connected-code-graph-p3-c2-report.md` D-8.
+
+CPG: considered, not relevant — read directly; no graph was queried.
+
+**Is `commits` the head-side repository head in every caller?** `assemble` has two callers. `refresh`: `report.heads = {rid: local_head(path)}` for every repository
+(`refresh.py:539`), passed through `assemble_and_load` (`:580`). `overlay._build_side`: `commits` is the side's map, the live heads plus the base commit (base side) or the
+head or scratch commit (head side) of the changed repository (`overlay.py:175,230-241`). In both it is the commit the side is built at. The override applies only to a
+repository the snapshot holds a unit of (`rows.py:521`), as the last test pins. `Repo.headCommit` is read nowhere outside `rows.py` (grep of `ccg/` and `clients/`),
+so the change reaches only the coverage `fresh`/`stale` decision.
+
+**Empty patch.** `scratch_commit(b"")` is refused with `PatchDoesNotApply` ("the patch does not apply to the base"), run on a scratch repository: the message is
+right in effect and misleading in words. A patch that applies and changes nothing (`-a=1 / +a=1`) is not refused: it makes a scratch commit with the base's tree and a
+different id (run: same tree, `commit != base`). The head side then reuses every unit (tree-keyed), `headCommit` is the scratch commit, and a run at the base commit is
+`stale` though the code is identical: conservative, not wrong, and the same outcome as any patch.
+
+**Tests.** `test_a_run_at_the_base_commit_is_stale_when_...` fails on the old code (the first header, `BUILT`, would give `merged`) and asserts `builtCommit` and
+`headCommit`, not only the status; the control with `repo_heads={REPO: BUILT}` stays `merged`; the `"other"` and absent-repository cases pin the fallback and the
+snapshot-holds-a-unit guard. No test passes for the wrong reason.
+
+### Findings
+
+**C-D8-1 (minor). `pipeline` test pins the argument only.** `test_assemble_passes_the_commits_...` stubs `build_rows` and gives `commits` equal to the unit's own commit, so
+it cannot tell `dict(commits)` from the old first-header value (it fails only if the key is dropped). Add `commits` that differ from the unit's header
+commit, or one `build_preview` test of a patch asserting the head side's `Repo.headCommit` is the scratch commit and the base side's is the base: the end-to-end
+statement D-8 is about.
+
+**C-D8-2 (minor). Refresh semantics.** For a repository whose every unit is `stale-kept` (a failed rebuild at the newest head), `headCommit` is now the local HEAD,
+not the older commit its rows were built at, so a run at HEAD is `merged` against older rows. The docstring ("the commit its side is built at") is untrue for that case.
+Either fall back to the first header for a repository with no fresh unit, or state the case in the docstring and the README row.

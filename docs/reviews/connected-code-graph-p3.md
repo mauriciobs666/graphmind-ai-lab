@@ -654,3 +654,113 @@ CPG: considered, not relevant — read directly; no graph was queried.
 only in plan tables; the operator-facing text that tells someone to build a preview of a patch (D4's `teco.md` / `skills/cpg-analysis/SKILL.md` seam) should say
 previews are for your own un-merged work, because an outside patch is the case F1 and F2 are majors for. **Done when:** D4b's cell names the two calls and D4's
 done-condition's grep check includes that sentence in the skill.
+
+## Pass 8 (2026-12-19)
+
+**Verdict: needs changes.** No blockers; 2 majors (P8-1, P8-2), 2 minors. The D1 review's F4 is correctly moved off the delta, but
+the replacement reads would return no `stillWired` row for the very case the plan plants, and the key hand-off between the graphs uses a
+helper that does not exist. **Stopping condition for Pass 9:** (a) a D2 test builds the planted endpoint removal through the real
+`link()` and `build_rows` (a Compose entry stays in head) and asserts the row `stillWired: true`; a hand-written `rows` fixture does
+not count; (b) every query in `recipe.queries` passes `assert_read_only` and is run by `CypherReader.read` from `QUERIES`; its parameters, not
+literals, carry the keys.
+
+**Scope.** §3.4 (Broken contracts and Config wiring bullets, the recipe sentence) and row D2, against `ccg/delta.py`,
+`ccg/assemble/rows.py:1060-1115`, `ccg/linker/link.py`, `ccg/engine/reader.py`, `ccg/answer.py` and the D1 review. Read only; no run.
+Growth-stops: +628/-25 words, nearly all the F4 design (new scope); two points in P8-4.
+
+CPG: considered, not relevant — read directly; no graph was queried.
+
+### Earlier items
+
+| ID | Disposition |
+|---|---|
+| P7-1 | Not touched by this revision; still open as written in Pass 7 (minor) |
+| D1 review F1-F3, F5 | Folded: "Broken contracts" bullet states the D1 collapse and the zero-row base query (F2, F3). F1 (no test feeds real assembler output) is not answered: it is P8-1's control |
+| D1 review F4 | Moved off the delta, correctly (consumers are `CallSite` only, `delta.py:_CONSUMER_GROUPS`); the replacement does not work: P8-1 |
+
+### New findings
+
+**P8-1 (major). `review_wiring_head` finds nothing for a removed provider.** The plan's own premise is that a config entry reaches a
+point through `(Link)-[:BOUND_BY]->(ConfigEntry)` and `(Link)-[:ON]->(ContractPoint)`, "a link that goes with its provider". It does: `link()`
+runs `_add` only for a (consumer, candidate provider) pair or an `unmapped` binding (`link.py:366-374`); a consumer whose key matches no provider
+gets no `Link`, and `BOUND_BY` is evidence on a link (`rows.py:1111`). `ON` takes the **provider's** key (`link.py` docstring "Keys"). So in `head`
+no link is `ON` a removed point (a head provider of it would make it not removed), and part (a), "head entries bound through a Link ON a point whose
+`(kind, key)` is a removed one", returns zero rows. The remaining class of part (a), "bound through a link with no `TO`", is an
+`unmapped`/never-built-unit link, not a removal. The D2 case "endpoint with a bound config entry that stays in head -> `stillWired: true`" passes
+only on hand-built rows; with the real linker it is empty, which is F4 again.
+**Done when:** `stillWired` is derived from the entry itself: `base_review_wiring` lists the base entries wired to each removed key (that half is
+sound: base has the provider and the link), and a head read answers, by `(repoId, path, keyPath)`, whether each such entry is still a head
+`ConfigEntry` (a `$entries` parameter). The head-link rule for `existing` is restated as what the linker can emit (an unmapped link) or dropped.
+D2's wiring done-condition is the stopping condition (a).
+
+**P8-2 (major). The embedded-literal helper does not exist, and the engine refuses literals.** The plan embeds the key list
+"as escaped literals (the helper the other recipe reads use)". No such helper is in `ccg/` (searched `engine/`, `answer.py`, `tests_map.py`): every
+recipe read is a named text in `reader.QUERIES` with `$params`, recorded without values (`reader._once` stores `text`). `assert_read_only` runs on
+each text and rejects a double quote and any string literal outside `ALLOWED_LITERALS` (`confirmed`, `resolved-call`, `intra-flow`) (`reader.py:176-198`),
+and `CypherReader.read` accepts only a name in `QUERIES`. A key list built from the head result cannot be embedded without a new exemption in
+the read-only guard, which is the safety control (a key with a quote is the injection case). `raw_query` takes text only (`common.py:942`,
+`ro_query(cypher, None, ...)`), so a replay supplies values itself.
+**Done when:** `base_review_wiring` and the head entry read take `$keys` and `$entries` (the pattern of `$ids`, `$pairs`), are added to `QUERIES`, and
+the recipe holds their text with the parameter; the replay test runs `review_delta`, feeds its rows as `$keys`, and so on in order, each on
+its graph. If a literal path is wanted instead, §3.4 names the guard change and its test (a key with `'`, `"`, `\` and a newline stays one string).
+
+**P8-3 (minor). V22's twin rule and a reason code.** "every head test-map read and `base_review_wiring` has its `base_` twin or is one" is not
+checkable as written: `review_wiring_head` has no `base_` twin and `base_review_wiring` has no head one. Say: V22 asserts the names `review_delta`,
+`review_wiring_head`, `base_review_wiring`, each head test-map read's `base_` twin, and `baseOverlay`; a mutant dropping `base_review_wiring` is
+added to D2's mutants (only the drops of `review_delta` and `review_wiring_head` are named). The wiring row's `reason` `entry-unwired` is not in
+`registry/reasons.yaml` or the minted codes of `answer.py:39`; say where it is declared and which check rejects another value.
+
+**P8-4 (minor, growth-stops). Restated and long.** The "Broken contracts" bullet restates `delta.py`'s docstring (the direct/dynamic collapse,
+the fan-out); cite `ccg/delta.py` and keep only what D2 does with it. Row D2's done-condition cell is about 450 words; the wiring and recipe checks are
+design and belong in §3.4, the cell naming each test and its mutant once.
+
+## Pass 9 (2026-12-19)
+
+**Verdict: approve with suggestions.** Both Pass 8 stopping conditions are in D2's done-condition and the Pass 8 majors are closed. No blocker, no
+major; two minors and one question. The fixes agree with each other (files, one-writer list: `reader.py` now lists D2; names in §3.4, V22 and D2).
+
+**Scope.** §3.4 (recipe, Broken contracts, Config wiring), D2, D4, D4b and the one-writer line against `reader.py`, `linker/link.py`, `assemble/rows.py`,
+`ids.py`, `reasons.yaml`. Read only; no store. Growth-stops: about +740/-160 on the uncommitted diff, nearly all the wiring design (new scope); D2's cell
+is about 400 words again (design that §3.4 holds; name each test and mutant once).
+
+CPG: considered, not relevant — read directly; no graph was queried.
+
+### Earlier items
+
+| ID | Disposition |
+|---|---|
+| P8-1 | Fixed: wiring read from base, `stillWired` from the entry itself; D2 (a) is the real `link()` + `build_rows` test with `stillWired: true` and a `false` control. Rechecked against `link.py:366-374` and `rows.py:1111` |
+| P8-2 | Fixed: `$pairs` parameters, texts in `reader.QUERIES`, nothing embedded; D2 (b) says every query passes `assert_read_only` and runs by name through `CypherReader.read` |
+| P8-3 | Fixed: V22 names the four reads; the reason is the base link's registry code (`key-match` and `binding-confirmed` are valid `on: Link` in `reasons.yaml`), none minted |
+| P8-4 | Partly: Broken contracts bullet now cites `delta.py`; D2's cell still long |
+| P7-1 | Fixed in D4 (grep of the own-work sentence) and D4b (`begin` then `finish`; `touch` is `False` without an entry) |
+
+### Checks asked for
+
+- **Dropping `existing` from `configWiring` is sound against the real linker.** A head link for a removed key does not exist (no provider, so no `Link`;
+  only an unmapped binding gives a providerless link, and that is a never-built target, not a removal). Nothing in the requirements text for the
+  config element (FR-13) asks for one; AC-13's planted pre-existing issue is met by another section. It narrows nothing by itself: see P9-2.
+- **`_mask_key_path` and identity.** `entryId = tuple_id(["configEntry", repoId, path, rawKeyPath])` (`ids.py:133`): independent of the value and
+  stable across base and head, while the stored `keyPath` is masked (`rows.py:318`), so two entries differing only in a screen-failing segment
+  share `(repoId, path, keyPath)`. See P9-1.
+
+### New findings
+
+**P9-1 (minor). Match the head entry by `entryId`, and prove the Cypher live.** (i) `review_wiring_head` takes `(path, keyPath)` pairs; the masked
+`keyPath` can collide, giving a false `stillWired: true`, while the exact identity is already returned by the base read. Pass the base `entryId`s as
+`$ids` (the form of `bound_of_link`) and test a collision plant. (ii) The architect's unverified `UNWIND $pairs AS q MATCH (...{kind: q[0], key: q[1]})`:
+the only precedent is `lifted_of` (`reader.py:129`), which puts `q[0]` in the map and `q[1]` in `WHERE`. Use that form. (iii) D2 (b)'s "rows equal the
+section's facts" can pass offline on a fake client, and `assert_read_only` proves nothing about Cypher semantics: state that the replay runs on a
+throwaway store (`@pytest.mark.live`, `CCG_REQUIRE_LIVE`) at least once before D2 closes.
+
+**P9-2 (minor). What `existing` holds.** §3.4 still says a consumer of a key with no provider in `base` is `existing` (Broken contracts), but
+`review_delta` excludes such points by construction (`delta.py`) and no read produces them; D2 plants a pre-existing item only "per code and test
+section", and the code section's pre-existing problem is undefined. **Done when:** §3.4 says `existing` holds the test-impact items only (an impacted
+function no test reached in `base`), drops the Broken-contracts sentence, and D2 plants exactly that. Also add the mutant "drop
+`base_review_wiring_writes`" (the env-key case; only `_bound` is named).
+
+### Question for the caller
+
+If `existing` is test impact only (P9-2), AC-13's "a planted pre-existing issue ... appears under show existing" is met by an untested impacted
+function. Confirm that reading is recorded in the requirements decision log; it narrows nothing the stakeholder decided, but it is the whole of what "pre-existing"
+means in P3.
