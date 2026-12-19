@@ -28,7 +28,7 @@ code review, test coverage map and security. Requirements: `docs/requirements/co
 architecture proposal: `docs/plans/connected-code-graph.md`. **Phases P0 and P1, and the P1 close-out unit, are delivered**
 (record: `HISTORY.md`, the 2026-12-16 close-out entry and the 2026-11-24 P1 close entry; per-AC status: the 16-row table in
 `docs/test-reports/connected-code-graph-p1-closure-report.md` section 8.1: 5 closed, 8 closed for a stated sub-scope, 3 not
-closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **What remains: P3 increments B to D, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
+closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **P3 increments B (change preview) and C (test map) are delivered** (record: `HISTORY.md`, the two 2026-12-18 and 2026-12-19 entries); increment C closed with AC-14 met in part (decision log 2026-12-19). **What remains: increment D (review, `teco` seam, AC-8 harness) is built and in its D5 QA gate, then the P3 close documents, then the carried items below, which go to P5 and P2, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
 last, not descoped), then the Arduino `.ino` slot, which needs P2's C/C++ extractor and gates no phase. The feature stays open
 until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live spec is owed at the feature close after P2
 (`analyst` checks it), which is also where the `REVIEW.md` additions the close-out reviews proposed are applied. Owner:
@@ -114,6 +114,46 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
   `cpg/packs/graph-clients-shell/`, `cpg/tests/test_query_sweep.py`). Accepted limits of the P3 sweep: `bash -c`, `ssh`, shell
   `python -c`, `call_procedure`, getattr and alias calls, env `in os.environ` and `dict(os.environ)`; rule D covers the
   Python-side `-c` launch only (coordination ledger, A7 M4 and A4a-1 rows).
+
+**Carried from P3 increments B, C and D (each line: Depends on · Priority · Touches; IDs allocated by `teco` with `wi` at the close).**
+
+- **Real-size memory and build seconds for preview and refresh** (`qa-engineer`, `devops`; Depends on: a quiet window of about an hour
+  and a throwaway store; Priority: medium, it gates whether `policy.previewCap` 2 (four graphs) is safe; Touches: `policy.previewCap`,
+  `docs/plans/connected-code-graph-p3.md` section 6.1 risk row). The B gate measured fixture scale only (first range preview 38.077 s;
+  `used_memory` 7271256 live, 15685688 with one preview, 23975056 with two:
+  `docs/test-reports/connected-code-graph-p3-b-report.md`). The C6b run gave seconds on the real system (refresh 2,151 s, preview
+  1,984 s, peak RSS 1.79 GB by `/usr/bin/time`: `docs/test-reports/connected-code-graph-p3-c2-report.md` sections 2 and 5) but no
+  `used_memory` with a real preview; that figure is still owed.
+- **A request flag to lift the 200-test `possible` cap, a way to list the cut tests, out-of-process coverage design, and the
+  raise-injection re-run** (AC-14; `architect`, `tdd-engineer`, `qa-engineer`; Depends on: the flag and the listing first, so the cap's
+  share of D-9 can be measured; Priority: high, AC-14 stays met in part until the re-run; Touches: `cpg/ccg/engine/tests_map.py`
+  (`TESTS_POSSIBLE_MAX`), `cpg/ccg/render/common.py`, `cpg/clients/`, `cpg/ccg/assemble/` (coverage), `cpg/importers/coveragepy/run_coverage.sh`). D-9
+  (87 of 1,024 truth tests missing from `tests-for-change`, 12 of 20 functions complete) has two named causes: tests that run the code as a
+  subprocess or shell are not measured by coverage, and the cap hides `possible` tests; the cut tests are not carried in the answer, so the
+  split is unknown (`docs/test-reports/connected-code-graph-p3-c2-report.md` section 6; decision log 2026-12-19,
+  `docs/requirements/connected-code-graph.md`). The re-run redraws the sample on a new seed after the design.
+- **Review minors R5 to R7** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/ccg/answer.py` (V21),
+  `cpg/importers/coveragepy/run_coverage.sh`, `cpg/tests/`, the answer schema). R5: V21 is looser than the answer's rules in three places (the cap
+  count and nearest distance when `possibleTestsNotListed` is present; `_check_unmeasured` for a test that names the anchor; `possibleTestsCap`
+  optional in the schema but required by V21), each a one-line add with a mutant. R6: no test ties `run_coverage.sh`'s emitted
+  `measuredRoots` to its emitted report paths, and `--out` may create `.ccg-work` at umask mode; state in the README that a root cannot be
+  the repository root. R7: `MEASURED_SUFFIXES` lives in `ccg/answer.py` while the plan names the importer
+  (`docs/reviews/connected-code-graph-p3-c-impl.md`, R5 to R7).
+- **Helper functions in test files are listed as tests** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/packs/test-frameworks/`, `cpg/ccg/engine/tests_map.py`). File-level helpers that call the component (`renderChatView`, `JoinThenChat`, `JoinThenToggleChat`: 3 of 11 `possible` tests listed for `composerNoticeFor`) are listed as tests (`docs/test-reports/connected-code-graph-p3-c2-report.md` section 4).
+- **Front input for branch, base, head and overlay** (`architect`, `tico`; Depends on: the repository/base/head/overlay design; Priority:
+  medium, carried to P5; Touches: `cpg/ccg/front/`, `docs/requirements/connected-code-graph.md` AC-11). The plain-language front cannot name
+  a branch, base, head or patch, so a plain-language question for a change review returns the typed `not-built`; P3 meets AC-11's review
+  by the structured request saved as Markdown (decision log 2026-12-19).
+- **Witnessed preview build and `build_witness.py --preview`** (`devops`, `security-expert`; Depends on: the preview-build sandbox
+  hardening below; Priority: medium, carried to P5, AC-8 narrowed for P3; Touches: `cpg/` build witness (`cpg/sandbox/ac8/build_witness.py`), the AC-8
+  harness, `cpg/infra/`). The P3 AC-8 re-run covers the model route and the read paths including `ask --overlay`, with no preview build in
+  the witnessed window; a code test pins that a preview build reaches `build_units`, the entrypoint the harness witnesses
+  (decision log 2026-12-19).
+- **Preview-build security findings F1 and F2** (F1 `devops`; F2 `architect`; Depends on: a decision to accept patches from outside the operator; Priority: low while previews are the operator's own un-merged work (stakeholder decision 2026-12-19: own work only, residual documented), high before any outside patch; Touches: `cpg/infra/` (the build sandbox limits), `cpg/ccg/gitscratch.py`, the host extractors). F1: the sandbox has no memory, CPU or disk limit, so a patch can exhaust the host. F2: patch bytes are parsed outside the sandbox, in the process that holds the `build` store credential and the HMAC key; the options are to sandbox or rlimit-confine the host extractors for previews or to keep the own-work-only rule (`docs/reviews/connected-code-graph-p3-preview-security.md`).
+- **Head-only provisioned overlay in the AC-8 harness** (`devops`, `qa-engineer`; Depends on: the witnessed preview build above, or a
+  provisioned overlay that holds both sides; Priority: low; Touches: the AC-8 harness `cpg/sandbox/ac8/`, `cpg/tests/`). The provisioned
+  preview holds the head only, so a change-anchor ask and the review rendering over an overlay are not witnessed in the harness; D5 must
+  not claim them from it (`docs/reviews/connected-code-graph-p3-d4b.md`, F5).
 
 **Product and close-document items (trigger: stated per line).**
 

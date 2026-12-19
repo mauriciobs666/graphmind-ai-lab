@@ -5,6 +5,66 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-19 — C-1001 P3 increment C (test map, `tests-reach-v1`) delivered; D-1..D-8 closed at the C6b re-gate, AC-14 met in part (D-9, stakeholder decision), AC-11 test-map half partial
+
+Increment C of `docs/plans/connected-code-graph-p3.md` §4.3, plus the rework plan `docs/plans/connected-code-graph-p3-test-map-rework.md`
+(units T0 to T9); units, gates and agent ids in `docs/plans/connected-code-graph-p3-coordination.md`; the implementation review in
+`docs/reviews/connected-code-graph-p3-c-impl.md` (Pass 1 to 4, last verdict: approve with suggestions); the gates in
+`docs/test-reports/connected-code-graph-p3-c-report.md` (C6) and `docs/test-reports/connected-code-graph-p3-c2-report.md` (C6b, T8,
+with the kind-matrix addendum); plan `docs/test-plans/connected-code-graph-p3-c.md`.
+
+**Delivered:**
+
+- **Test facts and coverage (C1 to C5a).** Test classification (`packs/test-frameworks/`, `Test`/`testKind`, TypeScript test facts), the
+  `coverage.py` importer (`RAN` edges, `CoverageRun`, a run at another commit listed `stale` and merged into nothing), the coverage script
+  `run_coverage.sh` (three suites), and `changeCount` (distinct commits among blamed lines in the 90 days before the built commit; Python and
+  JavaScript only).
+- **The test-map operators (C5b).** `tests-for-change` and `test-map` through the CLI, MCP and the plain-language front, on recipe
+  `tests-reach-v1`: reverse call-reach, `confirmed`/`possible` tests, runtime and static halves with their disagreements, untested code ranked
+  by a score with the reasons. A test map of a preview (an overlay) is a typed `not-built` in this phase.
+- **The rework after the C6 gate (T0 to T9).** Runtime data scoped to what a run measured (`measuredRoots`, `testMap.unmeasuredAnchors`);
+  `possible` tests capped at 200, ranked by distance (`TESTS_POSSIBLE_MAX`), `confirmed` never capped, the cut disclosed
+  (`possibleTestsCap`, `possibleTestsNotListed`, `nearestUnlistedDistance`); a manifest `coverage:` key as a list; `CCG_MANIFEST`,
+  `CCG_WORK_ROOT`, `CCG_REPO_ROOT` (and flags) honoured by `ask`, `resolve`, `refresh` and `preview`, an empty value a `bad-request`;
+  preview and refresh check every coverage file before any scratch repository or build and read it from the live checkout; JSX component
+  tags as `possible` name-matched call sites (normalizer 0.8, read from the Babel AST); the planted AC-14 world with hand-derived expected
+  sets, written before the code.
+- **D-8 fix (`16c8de7e`).** The head side of a patch preview takes its repository head from the commit it is built at, so a run at the base
+  commit is `stale` there; `docs/reviews/connected-code-graph-p3-c-impl.md` Pass 4 approved it with two minors, both fixed.
+
+**The gates.** C6 (`qa-engineer`, 2026-12-18/19, commit `6551ff1c`) was partial and found D-1 to D-7: a test that reaches a function only by
+rendering a component was missing (D-1); runtime data was per repository, so unmeasured code read `static-only` (D-2); the `possible` set was
+7437 tests for several anchors and one ask 3.09 MB (D-3); a live EXPLAIN test was red (D-4); a preview of a system with a `coverage` key
+failed after 2078 s (D-5); the manifest took one report per repository while the script wrote three (D-6); a file-level anchor was not
+askable (D-7). The stakeholder approved the 200 cap, disclosed (2026-12-19). The implementation review of T1 to T7 returned needs changes
+(R1 a false "the recipe lists them" sentence, R2 an empty override selected the live defaults, R3 `check_coverage_files` refused less than
+its docstring), all fixed and re-checked in Pass 3. The C6b re-gate (T8, commit `8d1767cc`) closed **D-1 to D-7**: the largest
+answer is 196,343 bytes (C6: 3.09 MB) with the cap disclosed; `ConfigSource.get` lists 268 `confirmed` tests, equal to the store's `RAN`
+truth, 0 missing, 0 extra; `static-only` of `write_in_home` fell from 50 of 58 to 7 of 58, with 44 `runtimeData: false`; the live set passed
+(88); a real preview built (1,984 s) and answered; the three runs loaded as one manifest list; the file-level anchor answers; the rendering
+test of D-1 is listed `possible`. It opened **D-8** (fixed `16c8de7e`, above) and **D-9** (open, below). Measured seconds as the report
+states them: `run_coverage.sh` 267 s; refresh 2,151 s (build 1,035.6, resolve 330.1, link 556.1, assemble 15.7, load 12.1; peak RSS 1.79 GB
+by `/usr/bin/time`); preview 1,984 s; one ask 0.3 to 15 s.
+
+**AC verdicts as the report states them.** AC-14: partial, not closable by the report; the decision log of 2026-12-19 records it **met in
+part** (D-9). AC-11 test-map half: partial (parser forms, three clients and Markdown pass; the free-prose route is Part D's). The AC-14
+raise-injection recall sample, TP-123, **failed**: 87 of 1,024 truth tests missing (8.5 %), 12 of 20 functions complete (D-9). TP-122
+(a planted TypeScript or shell anchor above 200 `possible` tests), the planted live row and TP-032 were not run. TP-124, the kind confusion
+matrix, was scored after the report by `teco` (addendum): 50 sampled tests, all system-labelled `unit`; the blind labeller agreed on 39 of 50
+(0.78), 39 of 47 with three non-tests set aside (0.83); the 8 disagreements are tests that cross a socket or process boundary; the sample
+cannot score `integration` or `e2e` precision, and the plan's own tolerance decides the row, not judged here.
+
+**D-9 and the stakeholder decision (2026-12-19).** Tests that run out of process are not measured by coverage and the 200 cap hides some
+`possible` tests; the answer did not say so. "None missing with data merged" is **not claimed**: the renderer carries a sentence that
+untested is unproven where tests run out of process, and a head test map on a patch preview is "not measured"; P3 does not design
+out-of-process coverage measurement (`docs/requirements/connected-code-graph.md`, decision log).
+
+**Carried, not closed (`docs/BACKLOG.md` C-1001):** the lift-the-cap request flag and a way to list the cut tests, out-of-process coverage
+and the raise-injection re-run; a real-size `used_memory` and build-seconds measurement for preview and refresh; the review minors R5 to R7;
+O-1 (an MCP top-level `overlay` argument is silently ignored) and O-2 (helper functions in a test file are listed as tests).
+
+`cpg/README.md` carries the test-map, coverage, override and cap rows.
+
 ## 2026-12-18 — C-1001 P3 increment A (code to data) delivered; the AC-5 data gate recorded NO-GO, AC-5 data not closed
 
 Increment A of `docs/plans/connected-code-graph-p3.md`; units, gates and agent ids in
