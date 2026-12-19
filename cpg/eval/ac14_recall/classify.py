@@ -1,20 +1,26 @@
-"""The AC-14 recall classifier and the M1 to M5 arithmetic (plan `docs/plans/connected-code-graph-p3-tests-recall.md` 2.2 and 2.5).
+"""The AC-14 recall classifier and the M1 to M5 arithmetic (plan `docs/plans/connected-code-graph-p3-tests-recall.md` 2.2 and 2.5, step U0b).
 
-A truth test that the default answer does not list (a *miss*) gets a **set** of labels, each from recorded facts and none from reading
-source (never one class by precedence)::
+A truth test that the default answer does not list (a *miss*) gets two things, both from recorded facts and none from reading source.
+
+**Labels** (a set, reported as attributes; never one label by precedence) say why runtime evidence is absent::
 
     W   cap: the test is in the lifted window listing of the same snapshot
     PM  process, measured, unattributed: a Python-capable or shell launch whose child data file exists but could not be given to this test
     PU  process, unmeasured: such a launch that wrote no data file
-    P?  such a launch when the facts have no data-file information (plain facts mode, Q0): neither PM nor PU, never disclosed
+    P?  such a launch when the facts have no data-file information (plain facts mode, Q0): neither PM nor PU
     F   a repository-defined fixture of scope class, module, package or session in the test's closure (builtin and plugin fixtures such as
         ``tmp_path`` do not count)
     X   none of the above (a launch of another binary, such as ``git``, is neither PM, PU nor P?)
 
-A miss is **disclosed** only if every label it carries is disclosed by a mechanism visible in the answer for that function: W by the
-cap sentence (``possibleTestsNotListed`` present); PU by the typed notice with the process line printed (some merged run has
-``unmeasuredProcessTests`` absent or above 0); F at ``package``/``session`` only (every F scope of the test), by the notice with some merged run's
-``unattributedFixtureTests`` above 0. PM, P?, X and F at class/module are never disclosed.
+**Disclosure class** (exactly one, decided by what the answer discloses for that test, never by label precedence)::
+
+    N noticed  every label other than W is PU or F at scope package/session (at least one present), the test is in the facts record's
+               unmeasured set, the answer carries the typed notice with the run field above 0 for each such label, and, when PU is among them,
+               the component's ``unattributedChildren`` is 0 (a measured child whose pid ancestry failed would otherwise look unmeasured)
+    C cap      not N, and the test is W: only the cap sentence says anything
+    U          not N and not W: in neither the answer nor the window listing
+
+A gap in the measurement can only move a test toward C or U, never into N.
 """
 from __future__ import annotations
 
@@ -59,14 +65,6 @@ def listed_of(doc: dict[str, Any]) -> dict[Key, list[tuple[str, str]]]:
     return out
 
 
-def _process_line(info: dict[str, Any]) -> bool:
-    return any(r["unmeasuredProcessTests"] is None or r["unmeasuredProcessTests"] > 0 for r in info["runs"])
-
-
-def _fixture_line(info: dict[str, Any]) -> bool:
-    return any(r["unattributedFixtureTests"] is not None and r["unattributedFixtureTests"] > 0 for r in info["runs"])
-
-
 def launch_counts(launch: dict[str, Any]) -> bool:
     """A launch that is Python-capable or a shell (the facts record's ``pythonCapable``), or opaque (``os.system``, ``fork``)."""
     return bool(launch["pythonCapable"]) or launch["kind"] in OPAQUE_KINDS
@@ -102,18 +100,56 @@ def labels_of(key: Key, nodeids: Iterable[str], window_keys: set[Key], facts_tes
     return labels, fscopes, nofacts
 
 
-def label_disclosed(label: str, fscopes: set[str], info: dict[str, Any]) -> bool:
-    if label == W:
-        return info["capSentence"]
-    if label == PU:
-        return info["notice"] and _process_line(info)
-    if label == F:
-        return bool(fscopes) and fscopes <= set(fx.UNATTRIBUTED_SCOPES) and info["notice"] and _fixture_line(info)
-    return False  # PM, P?, X: never
+def foreign_launch(nodeids: Iterable[str], facts_tests: dict[str, Any]) -> bool:
+    """The test starts another binary (``git``): that launch is no label, but the test's in-process side is then unexplained (G1)."""
+    return any(not launch_counts(ln) for n in nodeids for ln in (facts_tests.get(n) or {"launches": []})["launches"])
 
 
-def classify_function(fn: dict[str, Any], facts_tests: dict[str, Any]) -> dict[str, Any]:
-    """One function. ``fn``: ``truth`` {key: [nodeids]}, ``listed`` {key: [(status, evidence)]}, ``windowKeys`` set of keys, ``answer`` answer_info."""
+def _run_field_above_zero(info: dict[str, Any], field: str) -> bool:
+    """Some merged run carries ``field`` and it is above 0. An absent field is unknown, never a count."""
+    return any(r[field] is not None and r[field] > 0 for r in info["runs"])
+
+
+def disclosure_class(labels: set[str], fscopes: set[str], in_set: bool, info: dict[str, Any], unattributed_children: int | None,
+                     foreign: bool = False) -> tuple[str, list[str]]:
+    """(``N``/``C``/``U``, reasons the test is not N). ``unattributedChildren`` is ``None`` when the component's record does not state it."""
+    non_w = labels - {W}
+    blockers: list[str] = []
+    if not non_w:
+        blockers.append("no label other than W: nothing the notice could explain")
+    for lb in sorted(non_w):
+        if lb == PU:
+            continue
+        if lb == F and fscopes and fscopes <= set(fx.UNATTRIBUTED_SCOPES):
+            continue
+        blockers.append(f"label {lb}" + (f" at scope {'/'.join(sorted(fscopes - set(fx.UNATTRIBUTED_SCOPES)))}" if lb == F else "") + " is not unmeasurable by design")
+    if foreign:
+        blockers.append("the test also launches another binary: its in-process side is unexplained")
+    if not in_set:
+        blockers.append("not in the facts record's unmeasured set")
+    if not info["notice"]:
+        blockers.append("the answer carries no notice")
+    if PU in non_w:
+        if not _run_field_above_zero(info, "unmeasuredProcessTests"):
+            blockers.append("no merged run has unmeasuredProcessTests above 0")
+        if unattributed_children != 0:
+            blockers.append(f"unattributedChildren is {unattributed_children!r}, not 0: PU not trusted")
+    if F in non_w and not _run_field_above_zero(info, "unattributedFixtureTests"):
+        blockers.append("no merged run has unattributedFixtureTests above 0")
+    if not blockers:
+        return "N", []
+    return ("C" if W in labels else "U"), blockers
+
+
+def classify_function(fn: dict[str, Any], facts_tests: dict[str, Any], unattributed_children: int | None = None,
+                      unmeasured: set[str] | None = None) -> dict[str, Any]:
+    """One function. ``fn``: ``truth`` {key: [nodeids]}, ``listed`` {key: [(status, evidence)]}, ``windowKeys`` set of keys, ``answer`` answer_info.
+
+    ``unattributed_children``: the component's count (``None``: not stated, so PU is not trusted). ``unmeasured``: the node ids of the facts record's
+    unmeasured set (``None``: derived from ``facts_tests`` by ``facts.derive_unmeasured``).
+    """
+    if unmeasured is None:
+        unmeasured = fx.derive_unmeasured(facts_tests)
     misses = []
     nofacts = 0
     for key in sorted(fn["truth"]):
@@ -121,9 +157,9 @@ def classify_function(fn: dict[str, Any], facts_tests: dict[str, Any]) -> dict[s
             continue
         labels, fscopes, nf = labels_of(key, fn["truth"][key], fn["windowKeys"], facts_tests)
         nofacts += nf
-        undisclosed = sorted(lb for lb in labels if not label_disclosed(lb, fscopes, fn["answer"]))
-        misses.append({"test": f"{key[0]}::{key[1]}", "labels": sorted(labels), "fixtureScopes": sorted(fscopes),
-                       "disclosed": not undisclosed, "undisclosedLabels": undisclosed})
+        in_set = any(n in unmeasured for n in fn["truth"][key])
+        cls, blockers = disclosure_class(labels, fscopes, in_set, fn["answer"], unattributed_children, foreign_launch(fn["truth"][key], facts_tests))
+        misses.append({"test": f"{key[0]}::{key[1]}", "labels": sorted(labels), "fixtureScopes": sorted(fscopes), "class": cls, "notNBecause": blockers})
     return {"comp": fn["comp"], "qname": fn["qname"], "truth": len(fn["truth"]), "listed": sum(1 for k in fn["truth"] if k in fn["listed"]),
             "confirmed": sum(1 for k in fn["truth"] if any(s == "confirmed" for s, _ in fn["listed"].get(k, []))),
             "staticFound": sum(1 for k in fn["truth"] if any(e in ("static", "both") for _, e in fn["listed"].get(k, []))),
@@ -134,27 +170,27 @@ def _rate(n: int, d: int) -> float | None:
     return None if d == 0 else round(n / d, 6)
 
 
-def _measure(rows: list[dict[str, Any]], ceiling: float, w_ceiling: float) -> dict[str, Any]:
+def _measure(rows: list[dict[str, Any]], c_ceiling: float, total_ceiling: float) -> dict[str, Any]:
     truth = sum(r["truth"] for r in rows)
     misses = [m for r in rows for m in r["misses"]]
-    undisclosed = [m for m in misses if not m["disclosed"]]
-    only_p_unresolved = [m for m in undisclosed if set(m["undisclosedLabels"]) == {PQ}]
-    unmeasurable = [m for m in misses if PU in m["labels"] or (F in m["labels"] and set(m["fixtureScopes"]) & set(fx.UNATTRIBUTED_SCOPES))]
-    confirmed = sum(r["confirmed"] for r in rows)
-    disclosed = [m for m in misses if m["disclosed"]]
+    u = [m for m in misses if m["class"] == "U"]
+    c = [m for m in misses if m["class"] == "C"]
+    n = [m for m in misses if m["class"] == "N"]
     w_any = [m for m in misses if W in m["labels"]]
     w_only = [m for m in misses if m["labels"] == [W]]
+    confirmed = sum(r["confirmed"] for r in rows)
     static_found = sum(r["staticFound"] for r in rows)
+    c_over = len(c) > c_ceiling * truth
+    total_over = len(c) + len(n) > total_ceiling * truth
     return {
         "functions": len(rows), "truthTests": truth, "listed": sum(r["listed"] for r in rows), "missing": len(misses),
-        "M1": {"undisclosed": len(undisclosed), "gate": 0, "pass": len(undisclosed) == 0,
-               "ofWhichOnlyPUnresolved": len(only_p_unresolved), "undisclosedTests": [m["test"] for m in undisclosed]},
-        "M2": {"numerator": confirmed, "denominator": truth - len(unmeasurable), "recall": _rate(confirmed, truth - len(unmeasurable)),
-               "excludedUnmeasurable": len(unmeasurable)},
-        "M3": {"disclosed": len(disclosed), "share": _rate(len(disclosed), truth), "ceiling": ceiling,
-               "overCeiling": len(disclosed) > ceiling * truth,
-               "wAny": len(w_any), "wAnyShare": _rate(len(w_any), truth), "wOnly": len(w_only), "wOnlyShare": _rate(len(w_only), truth),
-               "wCeiling": w_ceiling, "wOverCeiling": len(w_any) > w_ceiling * truth},
+        "classes": {"N": len(n), "C": len(c), "U": len(u)},
+        "M1": {"undisclosed": len(u), "gate": 0, "pass": len(u) == 0, "undisclosedTests": [m["test"] for m in u]},
+        "M2": {"numerator": confirmed, "denominator": truth - len(n), "recall": _rate(confirmed, truth - len(n)), "excludedClassN": len(n)},
+        "M3": {"C": len(c), "N": len(n), "cShare": _rate(len(c), truth), "cCeiling": c_ceiling, "cOverCeiling": c_over,
+               "cPlusN": len(c) + len(n), "cPlusNShare": _rate(len(c) + len(n), truth), "totalCeiling": total_ceiling, "totalOverCeiling": total_over,
+               "pass": not c_over and not total_over,
+               "wAny": len(w_any), "wAnyShare": _rate(len(w_any), truth), "wOnly": len(w_only), "wOnlyShare": _rate(len(w_only), truth)},
         "M4": {"staticFound": static_found, "notFoundByStatic": truth - static_found, "truthTests": truth},
         "labelSets": _label_sets(misses),
     }
@@ -179,14 +215,17 @@ def m5(anchor_answers: dict[str, dict[str, Any]], ran_counts: dict[str, int] | N
     return {"anchors": rows, "boundBytes": M5_BYTES_BOUND, "pass": all(not r["overBound"] for r in rows.values())}
 
 
-def summarize(results: list[dict[str, Any]], ceiling: float = 0.03, w_ceiling: float = 0.01,
-              anchors: dict[str, dict[str, Any]] | None = None, ran_counts: dict[str, int] | None = None) -> dict[str, Any]:
-    """M1 to M5 over classified functions: overall and per suite (component)."""
-    out = _measure(results, ceiling, w_ceiling)
+def summarize(results: list[dict[str, Any]], c_ceiling: float = 0.01, total_ceiling: float = 0.03,
+              anchors: dict[str, dict[str, Any]] | None = None, ran_counts: dict[str, int] | None = None,
+              unattributed_children: dict[str, int | None] | None = None) -> dict[str, Any]:
+    """M1 to M5 over classified functions: overall and per suite (component). ``unattributed_children`` is only reported (per component)."""
+    out = _measure(results, c_ceiling, total_ceiling)
     comps = sorted({r["comp"] for r in results})
-    out["bySuite"] = {c: _measure([r for r in results if r["comp"] == c], ceiling, w_ceiling) for c in comps}
+    out["bySuite"] = {c: _measure([r for r in results if r["comp"] == c], c_ceiling, total_ceiling) for c in comps}
     out["nodeidsWithoutFacts"] = sum(r["nodeidsWithoutFacts"] for r in results)
     out["misses"] = [dict(m, comp=r["comp"], qname=r["qname"]) for r in results for m in r["misses"]]
+    if unattributed_children is not None:
+        out["unattributedChildren"] = dict(sorted(unattributed_children.items()))
     if anchors is not None:
         out["M5"] = m5(anchors, ran_counts)
     return out

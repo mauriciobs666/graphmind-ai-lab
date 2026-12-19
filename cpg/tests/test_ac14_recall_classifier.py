@@ -1,8 +1,9 @@
 """The AC-14 recall instrument (`cpg/eval/ac14_recall/`, plan `docs/plans/connected-code-graph-p3-tests-recall.md` step U0).
 
-Planted truths: each case is a fixture facts record plus a fixture answer, and asserts the labels, the disclosure and M1 to M5 the plan's
-2.2/2.5 rules give. They are written so that the instrument's named mutants (order-based precedence, PU widened to any ``Popen``, the notice
-ignored, PM counted as disclosed, W disclosing a W+F test, F over builtin fixtures) turn a case red; the mutant table is in the U0 hand-off.
+Planted truths: each case is a fixture facts record plus a fixture answer, and asserts the labels, the disclosure class (N, C, U) and M1 to M5
+the plan's 2.2/2.5 rules give (U0b: the label-disclosure rules of U0 are replaced by the classes; G1 and G2 of review Pass 6 have their own cases).
+The named mutants of the plan row (N on one qualifying label, PU trusted over unattributed children, N without the notice, N before the checks, W as N,
+U counted as C, the 1 % ceiling over C + N) each turn a case red; the mutant table is in the U0b hand-off.
 """
 from __future__ import annotations
 
@@ -82,193 +83,276 @@ def function(missing: list[str], listed: list[str] = (), window: list[str] = (),
             "answer": C.answer_info(answer or doc())}
 
 
-def one(name: str, facts: dict[str, Any], window: bool = False, answer: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The single miss ``name`` of a function, classified."""
-    res = C.classify_function(function([name], window=[name] if window else [], answer=answer), facts)
+def one(name: str, facts: dict[str, Any], window: bool = False, answer: dict[str, Any] | None = None, uc: Any = 0, unmeasured: Any = None) -> dict[str, Any]:
+    """The single miss ``name`` of a function, classified (``uc``: the component's ``unattributedChildren``; ``unmeasured``: the record's set, None derives it)."""
+    res = C.classify_function(function([name], window=[name] if window else [], answer=answer), facts, uc, unmeasured)
     assert len(res["misses"]) == 1
     return res["misses"][0]
 
 
-# --- one case per label -------------------------------------------------------------------------------------------------------------
+# --- labels (reported attributes) -----------------------------------------------------------------------------------------------------
 
-def test_w_only_is_disclosed_by_the_cap_sentence():
-    m = one("test_a", facts_of(test_a={}), window=True, answer=doc(cap=True))
-    assert (m["labels"], m["disclosed"]) == (["W"], True)
-
-
-def test_w_only_without_the_cap_sentence_is_undisclosed():
-    m = one("test_a", facts_of(test_a={}), window=True, answer=doc(cap=False))
-    assert (m["labels"], m["disclosed"], m["undisclosedLabels"]) == (["W"], False, ["W"])
+def labels(name: str, f: dict[str, Any], window: bool = False) -> list[str]:
+    return one(name, f, window=window)["labels"]
 
 
-def test_pu_with_the_notice_and_the_process_line_is_disclosed():
-    f = facts_of(test_a={"launches": [launch(data=False)]})
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=3, process=9)]))
-    assert (m["labels"], m["disclosed"]) == (["PU"], True)
+def test_w_label_is_the_window_listing():
+    assert labels("test_a", facts_of(test_a={}), window=True) == ["W"]
+    assert labels("test_a", facts_of(test_a={})) == ["X"]
 
 
-def test_pu_with_an_unknown_run_is_disclosed_by_the_unknown_line():
-    f = facts_of(test_a={"launches": [launch(data=False)]})
-    assert one("test_a", f, answer=doc(notice=True, runs=[run()]))["disclosed"] is True  # a run that predates the record: the "unknown" line is printed
+def test_a_launch_without_data_file_information_is_p_unresolved_not_pu_or_pm():
+    assert labels("test_a", facts_of(test_a={"launches": [launch()]})) == ["P?"]
 
 
-def test_pu_without_the_notice_is_undisclosed():
-    f = facts_of(test_a={"launches": [launch(data=False)]})
-    m = one("test_a", f, answer=doc(notice=False, runs=[run(unmeasured=3, process=9)]))
-    assert (m["labels"], m["disclosed"]) == (["PU"], False)
-
-
-def test_pu_with_the_notice_but_no_process_line_is_undisclosed():
-    f = facts_of(test_a={"launches": [launch(data=False)]})
-    # the notice rides only for a fixture reason: the run says 0 of 9 unmeasured, so no process line is printed for this test
-    assert one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=0, process=9, unattr=2)]))["disclosed"] is False
-
-
-def test_pm_is_undisclosed_even_with_the_notice():
-    f = facts_of(test_a={"launches": [launch(data=True, attributed=False)]})
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=3, process=9, unattr=2)]))
-    assert (m["labels"], m["disclosed"]) == (["PM"], False)
-
-
-def test_an_attributed_measured_launch_carries_no_process_label():
-    f = facts_of(test_a={"launches": [launch(data=True, attributed=True)]})
-    assert one("test_a", f)["labels"] == ["X"]
-
-
-def test_p_unresolved_in_plain_facts_mode_is_its_own_label_and_never_disclosed():
-    f = facts_of(test_a={"launches": [launch()]})  # Q0: no dataFile information
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=3, process=9)]))
-    assert (m["labels"], m["disclosed"]) == (["P?"], False)
-
-
-def test_f_at_module_scope_is_undisclosed_even_with_the_notice_and_the_run_field():
-    f = facts_of(test_a={"fixtures": [fixture("stored", "module")]})
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=0, process=1, unattr=2)]))
-    assert (m["labels"], m["fixtureScopes"], m["disclosed"]) == (["F"], ["module"], False)
-
-
-def test_f_at_session_scope_with_the_run_field_and_the_notice_is_disclosed():
-    f = facts_of(test_a={"fixtures": [fixture("schema", "session")]})
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=0, process=1, unattr=2)]))
-    assert (m["labels"], m["disclosed"]) == (["F"], True)
-
-
-def test_f_at_session_scope_without_the_run_field_is_undisclosed():
-    f = facts_of(test_a={"fixtures": [fixture("schema", "session")]})
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=0, process=1)]))  # the notice rides (rule e), but no count above 0
-    assert (m["labels"], m["disclosed"]) == (["F"], False)
-
-
-def test_f_at_session_scope_with_the_field_but_no_notice_is_undisclosed():
-    f = facts_of(test_a={"fixtures": [fixture("schema", "session")]})
-    assert one("test_a", f, answer=doc(notice=False, runs=[run(unattr=2)]))["disclosed"] is False
-
-
-def test_f_at_session_and_module_scope_together_is_undisclosed():
-    f = facts_of(test_a={"fixtures": [fixture("schema", "session"), fixture("stored", "module")]})
-    assert one("test_a", f, answer=doc(notice=True, runs=[run(unattr=2)]))["disclosed"] is False
-
-
-def test_a_tmp_path_only_test_missing_in_process_is_x_and_undisclosed():
-    f = facts_of(test_a={"fixtures": TMP_PATH_CLOSURE})
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=3, process=9, unattr=2)]))
-    assert (m["labels"], m["fixtureScopes"], m["disclosed"]) == (["X"], [], False)
-
-
-def test_a_launch_of_git_is_neither_pm_nor_pu_so_an_in_process_miss_stays_x():
-    f = facts_of(test_a={"launches": [launch("git", py=False, data=False)]})
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=3, process=9)]))
-    assert (m["labels"], m["disclosed"]) == (["X"], False)
+def test_a_measured_unattributed_launch_is_pm_and_an_attributed_one_carries_no_process_label():
+    assert labels("test_a", facts_of(test_a={"launches": [launch(data=True, attributed=False)]})) == ["PM"]
+    assert labels("test_a", facts_of(test_a={"launches": [launch(data=True, attributed=True)]})) == ["X"]
 
 
 def test_a_shell_launch_without_data_is_pu():
-    f = facts_of(test_a={"launches": [launch("bash", py=True, data=False)]})
-    assert one("test_a", f)["labels"] == ["PU"]
+    assert labels("test_a", facts_of(test_a={"launches": [launch("bash", py=True, data=False)]})) == ["PU"]
 
 
 @pytest.mark.parametrize("kind", ["system", "fork"])
 def test_an_opaque_launch_is_pu(kind):
-    f = facts_of(test_a={"launches": [launch(None, kind=kind, py=False, data=False)]})
-    assert one("test_a", f)["labels"] == ["PU"]
+    assert labels("test_a", facts_of(test_a={"launches": [launch(None, kind=kind, py=False, data=False)]})) == ["PU"]
 
 
-# --- label sets, not precedence --------------------------------------------------------------------------------------------------
-
-def test_w_plus_f_at_module_scope_is_undisclosed_and_carries_both_labels():
-    f = facts_of(test_a={"fixtures": [fixture("stored", "module")]})
-    m = one("test_a", f, window=True, answer=doc(cap=True, notice=True, runs=[run(unattr=2)]))
-    assert (m["labels"], m["disclosed"], m["undisclosedLabels"]) == (["F", "W"], False, ["F"])
+def test_a_launch_of_git_is_neither_pm_nor_pu_so_the_test_stays_x():
+    assert labels("test_a", facts_of(test_a={"launches": [launch("git", py=False, data=False)]})) == ["X"]
 
 
-def test_w_plus_f_at_session_scope_needs_both_the_cap_sentence_and_the_notice():
-    f = facts_of(test_a={"fixtures": [fixture("schema", "session")]})
-    both = one("test_a", f, window=True, answer=doc(cap=True, notice=True, runs=[run(unattr=2)]))
-    only_cap = one("test_a", f, window=True, answer=doc(cap=True, notice=False, runs=[run(unattr=2)]))
-    only_notice = one("test_a", f, window=True, answer=doc(cap=False, notice=True, runs=[run(unattr=2)]))
-    assert (both["disclosed"], only_cap["disclosed"], only_notice["disclosed"]) == (True, False, False)
+def test_f_carries_its_scopes_and_builtin_fixtures_do_not_count():
+    m = one("test_a", facts_of(test_a={"fixtures": [fixture("stored", "module"), fixture("schema", "session")]}))
+    assert (m["labels"], m["fixtureScopes"]) == (["F"], ["module", "session"])
+    assert one("test_a", facts_of(test_a={"fixtures": TMP_PATH_CLOSURE}))["labels"] == ["X"]
 
 
-def test_pu_plus_pm_carries_both_and_is_undisclosed():
+def test_a_parametrized_key_unions_the_labels_of_all_its_node_ids():
+    fn = {"comp": COMP, "qname": "q", "truth": {key("test_a"): [nid("test_a[1]"), nid("test_a[2]")]}, "listed": {}, "windowKeys": set(),
+          "answer": C.answer_info(doc())}
+    f = {nid("test_a[1]"): {"fixtures": [], "launches": []}, nid("test_a[2]"): {"fixtures": [fixture("stored", "module")], "launches": []}}
+    assert C.classify_function(fn, f)["misses"][0]["labels"] == ["F"]
+
+
+def test_a_node_id_with_no_facts_is_x_and_counted_never_silently_dropped():
+    res = C.classify_function(function(["test_a"]), {})
+    assert res["misses"][0]["labels"] == ["X"] and res["nodeidsWithoutFacts"] == 1
+
+
+# --- the disclosure class: N, C, U ------------------------------------------------------------------------------------------------------
+
+PU_F = facts_of(test_a={"launches": [launch(data=False)]})
+NOTICED = doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9)])
+F_SESSION = facts_of(test_a={"fixtures": [fixture("schema", "session")]})
+FIXTURE_NOTICED = doc(cap=True, notice=True, runs=[run(unattr=2)])
+
+
+def klass(name: str, f: dict[str, Any], window: bool, answer: dict[str, Any], uc: Any = 0, unmeasured: Any = None) -> dict[str, Any]:
+    return one(name, f, window=window, answer=answer, uc=uc, unmeasured=unmeasured)
+
+
+def test_a_w_only_test_is_c_with_or_without_the_notice():
+    for ans in (doc(cap=True), doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9, unattr=2)])):
+        assert klass("test_a", facts_of(test_a={}), True, ans)["class"] == "C"
+
+
+def test_a_pu_test_in_the_unmeasured_set_with_the_notice_is_n():
+    m = klass("test_a", PU_F, True, NOTICED)
+    assert (m["labels"], m["class"], m["notNBecause"]) == (["PU", "W"], "N", [])
+
+
+def test_a_pu_test_not_in_the_listing_is_n_too_when_the_notice_discloses_it():
+    assert klass("test_a", PU_F, False, doc(notice=True, runs=[run(unmeasured=3, process=9)]))["class"] == "N"
+
+
+def test_the_same_pu_test_without_the_notice_is_c_in_the_listing_and_u_outside_it():
+    ans = doc(cap=True, notice=False, runs=[run(unmeasured=3, process=9)])
+    assert klass("test_a", PU_F, True, ans)["class"] == "C"
+    assert klass("test_a", PU_F, False, ans)["class"] == "U"
+
+
+def test_the_same_pu_test_with_the_notice_but_outside_the_unmeasured_set_is_c():
+    m = klass("test_a", PU_F, True, NOTICED, unmeasured=set())
+    assert (m["class"], "not in the facts record's unmeasured set" in m["notNBecause"]) == ("C", True)
+
+
+def test_a_pu_test_in_the_record_s_own_unmeasured_set_is_n_and_one_outside_it_is_not():
+    assert klass("test_a", PU_F, True, NOTICED, unmeasured={nid("test_a")})["class"] == "N"
+    assert klass("test_a", PU_F, True, NOTICED, unmeasured={nid("test_b")})["class"] == "C"
+
+
+def test_the_notice_with_the_process_field_at_zero_or_unknown_does_not_make_a_pu_test_n():
+    # the notice rides for a fixture reason (or the run predates the record): the run field does not say this test is unmeasured
+    for runs in ([run(unmeasured=0, process=9, unattr=2)], [run()], [{"status": "stale", "unmeasuredProcessTests": 5}]):
+        assert klass("test_a", PU_F, True, doc(cap=True, notice=True, runs=runs))["class"] == "C"
+
+
+def test_an_f_session_test_in_the_unattributed_set_with_the_notice_is_n():
+    m = klass("test_a", F_SESSION, True, FIXTURE_NOTICED)
+    assert (m["labels"], m["class"]) == (["F", "W"], "N")
+    assert klass("test_a", facts_of(test_a={"fixtures": [fixture("pkg", "package")]}), True, FIXTURE_NOTICED)["class"] == "N"
+
+
+def test_an_f_session_test_is_c_without_the_notice_or_with_the_fixture_field_at_zero_or_absent():
+    for ans in (doc(cap=True, notice=False, runs=[run(unattr=2)]), doc(cap=True, notice=True, runs=[run(unattr=0)]), doc(cap=True, notice=True, runs=[run(process=1)])):
+        assert klass("test_a", F_SESSION, True, ans)["class"] == "C"
+
+
+def test_f_at_module_or_class_scope_is_c_even_with_the_notice_and_every_run_field():
+    full = doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9, unattr=2)])
+    for scope in ("module", "class"):
+        assert klass("test_a", facts_of(test_a={"fixtures": [fixture("stored", scope)]}), True, full)["class"] == "C"
+
+
+def test_f_at_session_and_module_together_is_c():
+    f = facts_of(test_a={"fixtures": [fixture("schema", "session"), fixture("stored", "module")]})
+    assert klass("test_a", f, True, FIXTURE_NOTICED)["class"] == "C"
+
+
+def test_a_pm_test_is_c_even_with_the_notice_and_every_run_field():
+    f = facts_of(test_a={"launches": [launch(data=True, attributed=False)]})
+    assert klass("test_a", f, True, doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9, unattr=2)]))["class"] == "C"
+
+
+def test_p_unresolved_is_never_n_even_with_the_notice():
+    assert klass("test_a", facts_of(test_a={"launches": [launch()]}), True, NOTICED)["class"] == "C"
+
+
+# G1: N needs every label other than W to qualify
+def test_pu_beside_pm_is_c_not_n():
     f = facts_of(test_a={"launches": [launch(data=False), launch(data=True, attributed=False)]})
-    m = one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=3, process=9)]))
-    assert (m["labels"], m["disclosed"], m["undisclosedLabels"]) == (["PM", "PU"], False, ["PM"])
+    m = klass("test_a", f, True, NOTICED, unmeasured={nid("test_a")})
+    assert (m["labels"], m["class"]) == (["PM", "PU", "W"], "C")
 
 
-def test_a_w_miss_that_also_launches_pu_is_disclosed_only_with_both_mechanisms():
-    f = facts_of(test_a={"launches": [launch(data=False)]})
-    ok = one("test_a", f, window=True, answer=doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9)]))
-    no_notice = one("test_a", f, window=True, answer=doc(cap=True, notice=False, runs=[run(unmeasured=3, process=9)]))
-    assert (ok["labels"], ok["disclosed"], no_notice["disclosed"]) == (["PU", "W"], True, False)
+def test_pu_beside_f_at_module_scope_is_c_not_n():
+    f = facts_of(test_a={"launches": [launch(data=False)], "fixtures": [fixture("stored", "module")]})
+    m = klass("test_a", f, True, doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9, unattr=2)]))
+    assert (m["labels"], m["class"]) == (["F", "PU", "W"], "C")
 
 
-# --- the positive control and the metrics -----------------------------------------------------------------------------------------
+def test_pu_beside_a_launch_of_git_is_c_not_n():
+    f = facts_of(test_a={"launches": [launch("bash", data=False), launch("git", py=False, data=False)]})
+    m = klass("test_a", f, True, NOTICED)
+    assert (m["labels"], m["class"]) == (["PU", "W"], "C") and "also launches another binary" in m["notNBecause"][0]
 
-def test_positive_control_an_in_process_miss_in_a_test_that_spawns_git_gives_m1_above_zero():
-    """The classifier must be able to fail: this miss has no cap, no notice-covered launch and no fixture, so nothing discloses it."""
-    f = facts_of(test_a={"launches": [launch("git", py=False, data=False)]}, test_b={"launches": [launch(data=False)]})
-    ans = doc(cap=True, notice=True, runs=[run(unmeasured=1, process=2, unattr=1)])  # every disclosure mechanism is on
-    res = C.classify_function(function(["test_a", "test_b"], answer=ans), f)
+
+def test_f_session_beside_a_launch_of_git_is_c_not_n():
+    f = facts_of(test_a={"fixtures": [fixture("schema", "session")], "launches": [launch("git", py=False)]})
+    assert klass("test_a", f, True, FIXTURE_NOTICED)["class"] == "C"
+
+
+def test_pu_beside_f_session_is_n_only_when_both_run_fields_are_above_zero():
+    f = facts_of(test_a={"launches": [launch(data=False)], "fixtures": [fixture("schema", "session")]})
+    assert klass("test_a", f, True, doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9, unattr=2)]))["class"] == "N"
+    assert klass("test_a", f, True, doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9, unattr=0)]))["class"] == "C"
+    assert klass("test_a", f, True, doc(cap=True, notice=True, runs=[run(unmeasured=0, process=9, unattr=2)]))["class"] == "C"
+
+
+# G2: PU is trusted only when the component's unattributedChildren is 0
+@pytest.mark.parametrize("uc,expected", [(0, "N"), (1, "C"), (3, "C"), (None, "C")])
+def test_a_pu_test_is_n_only_when_unattributed_children_is_zero(uc, expected):
+    m = klass("test_a", PU_F, True, NOTICED, uc=uc)
+    assert m["class"] == expected
+    if expected == "C":
+        assert any("PU not trusted" in b for b in m["notNBecause"])
+
+
+def test_unattributed_children_does_not_touch_f_session_n():
+    assert klass("test_a", F_SESSION, True, FIXTURE_NOTICED, uc=5)["class"] == "N"
+
+
+def test_a_pu_miss_outside_the_listing_in_a_component_with_unattributed_children_is_u():
+    assert klass("test_a", PU_F, False, doc(notice=True, runs=[run(unmeasured=3, process=9)]), uc=2)["class"] == "U"
+
+
+# U: the positive control
+def test_a_tmp_path_only_test_missing_in_process_and_absent_from_the_listing_is_u_and_fails_m1():
+    """The classifier must be able to fail: every disclosure mechanism is on and this test still has none."""
+    f = facts_of(test_a={"fixtures": TMP_PATH_CLOSURE})
+    ans = doc(cap=True, notice=True, runs=[run(unmeasured=3, process=9, unattr=2)])
+    res = C.classify_function(function(["test_a"], answer=ans), f, 0)
     out = C.summarize([res])
-    assert out["M1"]["undisclosed"] == 1 and out["M1"]["pass"] is False
-    assert out["M1"]["undisclosedTests"] == [f"{PATH}::test_a"]
+    assert res["misses"][0]["class"] == "U" and out["classes"] == {"N": 0, "C": 0, "U": 1}
+    assert out["M1"]["undisclosed"] == 1 and out["M1"]["pass"] is False and out["M1"]["undisclosedTests"] == [f"{PATH}::test_a"]
 
 
-def test_a_run_of_disclosed_f_session_misses_over_the_ceiling_gives_m1_zero_m3_over_and_m2_without_them():
-    names = [f"test_s{i}" for i in range(5)]
-    listed = [f"test_l{i}" for i in range(95)]
-    f = facts_of(**{n: {"fixtures": [fixture("schema", "session")]} for n in names})
-    ans = doc(notice=True, runs=[run(unmeasured=0, process=1, unattr=5)])
-    res = C.classify_function(function(names, listed=listed, answer=ans), f)
-    out = C.summarize([res], ceiling=0.03, w_ceiling=0.01)
-    assert out["missing"] == 5 and out["truthTests"] == 100
+def test_a_w_test_with_a_builtin_fixture_stays_w_only_and_is_c():
+    m = klass("test_a", facts_of(test_a={"fixtures": TMP_PATH_CLOSURE}), True, doc(cap=True))
+    assert (m["labels"], m["class"]) == (["W"], "C")
+
+
+# --- M1 to M5 ---------------------------------------------------------------------------------------------------------------------------
+
+def _mixed(n_n: int, n_c: int, n_listed: int, **ceil: float) -> dict[str, Any]:
+    pu = [f"test_n{i}" for i in range(n_n)]
+    cs = [f"test_c{i}" for i in range(n_c)]
+    f = facts_of(**{n: {"launches": [launch(data=False)]} for n in pu}, **{n: {} for n in cs})
+    res = C.classify_function(function([*pu, *cs], listed=[f"test_l{i}" for i in range(n_listed)], window=[*pu, *cs], answer=NOTICED), f, 0)
+    return C.summarize([res], **ceil)
+
+
+def test_an_n_share_over_3_percent_fails_m3_with_c_zero():
+    out = _mixed(4, 0, 96)
+    assert out["classes"] == {"N": 4, "C": 0, "U": 0}
+    assert (out["M3"]["cOverCeiling"], out["M3"]["totalOverCeiling"], out["M3"]["pass"]) == (False, True, False)
+
+
+def test_a_c_share_over_1_percent_fails_m3_with_n_zero():
+    out = _mixed(0, 2, 98)
+    assert out["classes"] == {"N": 0, "C": 2, "U": 0}
+    assert (out["M3"]["cOverCeiling"], out["M3"]["totalOverCeiling"], out["M3"]["pass"]) == (True, False, False)
+
+
+def test_the_one_percent_ceiling_reads_c_alone_not_c_plus_n():
+    out = _mixed(2, 1, 97)  # C 1 %, N 2 %, C + N 3 %: every ceiling holds, none is over
+    assert (out["M3"]["cShare"], out["M3"]["cPlusNShare"]) == (0.01, 0.03)
+    assert (out["M3"]["cOverCeiling"], out["M3"]["totalOverCeiling"], out["M3"]["pass"]) == (False, False, True)
+
+
+def test_the_three_percent_ceiling_reads_c_plus_n():
+    out = _mixed(3, 1, 96)  # C 1 %, N 3 %: C + N 4 %
+    assert (out["M3"]["cOverCeiling"], out["M3"]["totalOverCeiling"]) == (False, True)
+
+
+def test_m3_exactly_at_a_ceiling_is_not_over():
+    out = _mixed(1, 0, 1, c_ceiling=0.5, total_ceiling=0.5)
+    assert out["M3"]["cPlusNShare"] == 0.5 and out["M3"]["totalOverCeiling"] is False
+
+
+def test_m3_reports_w_any_and_w_only_beside_c():
+    f = facts_of(test_w={}, test_wp={"launches": [launch(data=False)]})
+    res = C.classify_function(function(["test_w", "test_wp"], listed=[f"t{i}" for i in range(198)], window=["test_w", "test_wp"], answer=NOTICED), f, 0)
+    m3 = C.summarize([res])["M3"]
+    assert (m3["C"], m3["N"], m3["wAny"], m3["wOnly"], m3["wAnyShare"], m3["wOnlyShare"]) == (1, 1, 2, 1, 0.01, 0.005)
+
+
+def test_m1_is_the_u_count_and_a_run_of_only_c_and_n_passes_it():
+    out = _mixed(2, 5, 93)
     assert out["M1"]["undisclosed"] == 0 and out["M1"]["pass"] is True
-    assert out["M3"]["disclosed"] == 5 and out["M3"]["share"] == 0.05 and out["M3"]["overCeiling"] is True
-    assert out["M3"]["wAny"] == 0 and out["M3"]["wOverCeiling"] is False
-    assert out["M2"]["denominator"] == 95 and out["M2"]["numerator"] == 95 and out["M2"]["recall"] == 1.0  # the five are not in M2's denominator
 
 
-def test_m2_denominator_excludes_pu_but_keeps_pm_x_and_f_at_module():
-    f = facts_of(test_pu={"launches": [launch(data=False)]}, test_pm={"launches": [launch(data=True, attributed=False)]},
-                 test_x={}, test_fm={"fixtures": [fixture("stored", "module")]})
-    res = C.classify_function(function(["test_pu", "test_pm", "test_x", "test_fm"], listed=["test_ok"]), f)
+def test_m2_denominator_excludes_class_n_only():
+    f = facts_of(test_pu={"launches": [launch(data=False)]}, test_pm={"launches": [launch(data=True, attributed=False)]}, test_x={},
+                 test_fm={"fixtures": [fixture("stored", "module")]})
+    res = C.classify_function(function(["test_pu", "test_pm", "test_x", "test_fm"], listed=["test_ok"], answer=NOTICED), f, 0)
     out = C.summarize([res])
-    assert out["truthTests"] == 5 and out["M2"]["excludedUnmeasurable"] == 1 and out["M2"]["denominator"] == 4
-    assert out["M2"]["recall"] == 0.25 and out["M1"]["undisclosed"] == 4 and out["labelSets"] == {"F": 1, "PM": 1, "PU": 1, "X": 1}
+    assert out["classes"] == {"N": 1, "C": 0, "U": 3}
+    assert out["truthTests"] == 5 and out["M2"]["excludedClassN"] == 1 and out["M2"]["denominator"] == 4
+    assert out["M2"]["recall"] == 0.25 and out["labelSets"] == {"F": 1, "PM": 1, "PU": 1, "X": 1}
 
 
-def test_m3_w_ceiling_counts_any_miss_carrying_w_and_reports_w_only_apart():
-    f = facts_of(test_w={}, test_wf={"fixtures": [fixture("schema", "session")]})
-    ans = doc(cap=True, notice=True, runs=[run(unattr=1)])
-    res = C.classify_function(function(["test_w", "test_wf"], listed=[f"t{i}" for i in range(198)], window=["test_w", "test_wf"], answer=ans), f)
-    m3 = C.summarize([res], ceiling=0.03, w_ceiling=0.005)["M3"]
-    assert (m3["wAny"], m3["wOnly"], m3["disclosed"]) == (2, 1, 2)
-    assert m3["wOverCeiling"] is True and m3["overCeiling"] is False  # 2 of 200 is 1 %: over 0.5 %, under 3 %
-
-
-def test_m1_counts_p_unresolved_but_reports_the_ones_only_unresolved_apart():
-    f = facts_of(test_p={"launches": [launch()]}, test_x={})
-    out = C.summarize([C.classify_function(function(["test_p", "test_x"]), f)])
-    assert out["M1"]["undisclosed"] == 2 and out["M1"]["ofWhichOnlyPUnresolved"] == 1
+def test_the_per_suite_view_carries_the_same_ceilings_and_its_own_counts_and_the_counts_are_reported():
+    f = facts_of(test_a={})
+    a = C.classify_function(function(["test_a"], listed=["test_b"], window=["test_a"], answer=doc(cap=True), comp="llm-gateway"), f, 0)
+    b = C.classify_function(function([], listed=["test_c"], comp="model-bench"), {}, 0)
+    out = C.summarize([a, b], c_ceiling=0.01, total_ceiling=0.03, unattributed_children={"model-bench": 0, "llm-gateway": 4})
+    assert sorted(out["bySuite"]) == ["llm-gateway", "model-bench"]
+    assert (out["bySuite"]["llm-gateway"]["M3"]["cCeiling"], out["bySuite"]["llm-gateway"]["M3"]["totalCeiling"]) == (0.01, 0.03)
+    assert out["bySuite"]["llm-gateway"]["classes"]["C"] == 1 and out["bySuite"]["model-bench"]["missing"] == 0 and out["missing"] == 1
+    assert out["unattributedChildren"] == {"llm-gateway": 4, "model-bench": 0}
 
 
 def test_m4_counts_truth_tests_found_by_the_static_half():
@@ -293,18 +377,6 @@ def test_m5_reports_bytes_confirmed_and_the_bound():
     out = C.m5({"big": big, "small": small}, {"small": 7})
     assert out["anchors"]["small"]["ran"] == 7 and out["anchors"]["small"]["confirmed"] == 1 and out["anchors"]["big"]["overBound"] is True
     assert out["pass"] is False and C.m5({"small": small})["pass"] is True
-
-
-def test_a_node_id_with_no_facts_is_x_and_counted_never_silently_dropped():
-    res = C.classify_function(function(["test_a"]), {})
-    assert res["misses"][0]["labels"] == ["X"] and res["nodeidsWithoutFacts"] == 1
-
-
-def test_a_parametrized_key_unions_the_labels_of_all_its_node_ids():
-    fn = {"comp": COMP, "qname": "q", "truth": {key("test_a"): [nid("test_a[1]"), nid("test_a[2]")]}, "listed": {}, "windowKeys": set(),
-          "answer": C.answer_info(doc())}
-    f = {nid("test_a[1]"): {"fixtures": [], "launches": []}, nid("test_a[2]"): {"fixtures": [fixture("stored", "module")], "launches": []}}
-    assert C.classify_function(fn, f)["misses"][0]["labels"] == ["F"]
 
 
 def test_truth_key_strips_parameters_before_splitting_on_dots_and_colons():
@@ -512,31 +584,75 @@ def test_nothing_in_the_instrument_or_the_sample_names_the_qa_scratch():
     assert bad == []
 
 
-# --- boundaries and the per-suite view (added after the mutation pass) ----------------------------------------------------------------
+# --- U0b: the unmeasured set, unattributedChildren and the Q0 re-run from the tree ------------------------------------------------------
 
-def test_f_at_session_scope_with_a_run_count_of_zero_is_undisclosed():
-    f = facts_of(test_a={"fixtures": [fixture("schema", "session")]})
-    assert one("test_a", f, answer=doc(notice=True, runs=[run(unmeasured=1, process=2, unattr=0)]))["disclosed"] is False
-
-
-def test_m3_exactly_at_the_ceiling_is_not_over():
-    f = facts_of(test_a={})
-    res = C.classify_function(function(["test_a"], listed=["test_b"], window=["test_a"], answer=doc(cap=True)), f)
-    m3 = C.summarize([res], ceiling=0.5, w_ceiling=0.5)["M3"]
-    assert m3["share"] == 0.5 and m3["overCeiling"] is False and m3["wOverCeiling"] is False
+def test_facts_unattributed_children_is_none_when_not_stated_and_the_count_when_it_is():
+    assert FX.unattributed_children({"tests": {}}) is None
+    assert FX.unattributed_children({"unattributedChildren": 0}) == 0 and FX.unattributed_children({"unattributedChildren": 3}) == 3
 
 
-def test_the_per_suite_view_carries_the_same_ceilings_and_its_own_counts():
-    f = facts_of(test_a={})
-    a = C.classify_function(function(["test_a"], listed=["test_b"], window=["test_a"], answer=doc(cap=True), comp="llm-gateway"), f)
-    b = C.classify_function(function([], listed=["test_c"], comp="model-bench"), {})
-    out = C.summarize([a, b], ceiling=0.03, w_ceiling=0.01)
-    assert sorted(out["bySuite"]) == ["llm-gateway", "model-bench"]
-    assert (out["bySuite"]["llm-gateway"]["M3"]["ceiling"], out["bySuite"]["llm-gateway"]["M3"]["wCeiling"]) == (0.03, 0.01)
-    assert out["bySuite"]["llm-gateway"]["missing"] == 1 and out["bySuite"]["model-bench"]["missing"] == 0 and out["missing"] == 1
+def test_facts_unmeasured_set_is_derived_unless_the_record_writes_its_own():
+    tests = facts_of(test_pu={"launches": [launch(data=False)]}, test_fs={"fixtures": [fixture("schema", "session")]},
+                     test_fm={"fixtures": [fixture("stored", "module")]}, test_pq={"launches": [launch()]}, test_pm={"launches": [launch(data=True, attributed=False)]})
+    assert FX.unmeasured_set({"tests": tests}) == {nid("test_pu"), nid("test_fs")}
+    assert FX.unmeasured_set({"tests": tests, "unmeasuredTests": [nid("test_pm")]}) == {nid("test_pm")}
 
 
-def test_a_w_miss_in_a_tmp_path_only_test_stays_w_only_and_disclosed():
-    f = facts_of(test_a={"fixtures": TMP_PATH_CLOSURE})
-    m = one("test_a", f, window=True, answer=doc(cap=True))
-    assert (m["labels"], m["disclosed"]) == (["W"], True)  # a builtin session fixture must not turn this into W+F
+def test_facts_reader_refuses_a_malformed_unmeasured_set():
+    d = json.loads(json.dumps(GOOD))
+    d["unmeasuredTests"] = "tests/x.py::t"
+    with pytest.raises(FX.FactsError):
+        FX.validate(d)
+    d["unmeasuredTests"] = [nid("test_a")]
+    assert FX.validate(d) is d
+
+
+def test_score_offline_reads_the_recorded_digest_and_each_components_unattributed_children():
+    fn = {"comp": COMP, "qname": "q", "truth": {key("test_a"): [nid("test_a")], key("test_b"): [nid("test_b")]}}
+    digest = {"functions": [{"comp": COMP, "qname": "q", "listed": [[PATH, "test_b", "confirmed", "runtime"]], "windowKeys": [[PATH, "test_a"]],
+                             "answer": C.answer_info(NOTICED)}]}
+    for uc, cls in ((0, "N"), (2, "C")):
+        rec = {"commit": "c", "component": COMP, "unattributedChildren": uc, "tests": PU_F}
+        out = S.score_offline([fn], digest, {COMP: rec})
+        assert out["misses"][0]["class"] == cls and out["unattributedChildren"] == {COMP: uc}
+    with pytest.raises(KeyError):
+        S.score_offline([dict(fn, qname="other")], digest, {COMP: {"tests": {}}})
+
+
+Q0 = pathlib.Path(S.SAMPLE) / "q0"
+
+
+def test_q0_rerun_from_the_tree_gives_u0_n0_c87_and_fails_the_gate_as_the_plan_predicts():
+    """U0b: the recorded Q0 inputs, no store, no refresh: 87 of 1,024 are C (8.5 %), W-any 87, W-only 0."""
+    p = subprocess.run([sys.executable, str(AC14 / "score.py"), "--offline", str(Q0)], capture_output=True, text=True, cwd=str(HERE.parent))
+    assert p.returncode == 0, p.stderr
+    out = json.loads(p.stdout)
+    assert out["classes"] == {"N": 0, "C": 87, "U": 0} and (out["truthTests"], out["listed"], out["missing"]) == (1024, 937, 87)
+    assert out["M1"]["pass"] is True and out["M1"]["undisclosed"] == 0
+    m3 = out["M3"]
+    assert (m3["C"], m3["N"], m3["cShare"], m3["wAny"], m3["wOnly"]) == (87, 0, 0.084961, 87, 0)
+    assert (m3["cOverCeiling"], m3["totalOverCeiling"], m3["pass"]) == (True, True, False)
+    assert out["labelSets"] == {"F+W": 28, "P?+W": 59} and out["M2"]["recall"] == 0.915039
+    assert {c: v["classes"]["C"] for c, v in out["bySuite"].items()} == {"falkor-chat": 0, "llm-gateway": 59, "model-bench": 28}
+    assert out["unattributedChildren"] == {"falkor-chat": 0, "llm-gateway": 0, "model-bench": 0}
+
+
+def test_the_q0_inputs_are_in_the_tree_and_name_no_scratch_path():
+    names = sorted(f.name for f in Q0.iterdir())
+    assert {"answers.json", "facts_falkor-chat.json", "facts_llm-gateway.json", "facts_model-bench.json", "frozen_commit.txt", "README.md"} <= set(names)
+    assert (Q0 / "frozen_commit.txt").read_text().strip().startswith("b9b23ff2")
+    # the facts records keep their recorded launch argv0 verbatim (a venv path of the Q0 run); the digest and the README must not depend on the scratch
+    for f in (Q0 / "answers.json", Q0 / "README.md"):
+        assert not any(s in f.read_text() for s in ("scratchpad", "claude-1000", "/mnt/wslg")), f.name
+
+
+def test_score_offline_honours_the_records_own_unmeasured_set_and_an_unstated_count():
+    fn = {"comp": COMP, "qname": "q", "truth": {key("test_a"): [nid("test_a")]}}
+    digest = {"functions": [{"comp": COMP, "qname": "q", "listed": [], "windowKeys": [[PATH, "test_a"]], "answer": C.answer_info(NOTICED)}]}
+    base = {"commit": "c", "component": COMP, "unattributedChildren": 0, "tests": PU_F}
+    assert S.score_offline([fn], digest, {COMP: base})["misses"][0]["class"] == "N"
+    outside = dict(base, unmeasuredTests=[nid("test_other")])  # the record says this test is not in its unmeasured set
+    assert S.score_offline([fn], digest, {COMP: outside})["misses"][0]["class"] == "C"
+    unstated = {k: v for k, v in base.items() if k != "unattributedChildren"}  # unknown is not zero
+    out = S.score_offline([fn], digest, {COMP: unstated})
+    assert out["misses"][0]["class"] == "C" and out["unattributedChildren"] == {COMP: None}

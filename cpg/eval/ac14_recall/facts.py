@@ -4,12 +4,16 @@ The plugin of U2a writes it (``--ccg-facts <file>``, JSON, sorted keys); the thr
 post-processing keys. This reader is the one consumer, so a writer that drifts fails here::
 
     {"commit": str, "component": str, "unattributedChildren": int,
+     "unmeasuredTests": [<nodeid>, ...]   (optional),
      "tests": {"<nodeid>": {"fixtures": [{"name", "scope", "repoDefined": bool}],
                             "launches": [{"argv0", "kind": "popen"|"fork"|"system", "pid", "pythonCapable": bool,
                                           "dataFile": bool, "attributed": bool}]}}}
 
 ``dataFile`` and ``attributed`` are set by post-processing; in plain facts mode (Q0) they are absent, and an absent ``dataFile`` means
-"unknown", never "none".
+"unknown", never "none". ``unattributedChildren`` absent also means unknown (the classifier then trusts no PU label).
+
+``unmeasuredTests`` (optional, additive, U0b): the node ids behind the notice's counts, written by U2a's post-processing. When absent the
+classifier derives the set from the records (``derive_unmeasured``): a PU launch or a repository-defined package/session fixture.
 """
 from __future__ import annotations
 
@@ -39,6 +43,8 @@ def validate(doc: Any) -> dict[str, Any]:
     _need(isinstance(doc["component"], str) and doc["component"] != "", "component", "not a non-empty string")
     uc = doc.get("unattributedChildren", 0)
     _need(isinstance(uc, int) and not isinstance(uc, bool) and uc >= 0, "unattributedChildren", "not a non-negative integer")
+    um = doc.get("unmeasuredTests")
+    _need(um is None or (isinstance(um, list) and all(isinstance(n, str) for n in um)), "unmeasuredTests", "not a list of node ids")
     _need(isinstance(doc["tests"], dict), "tests", "not an object")
     for nodeid, rec in doc["tests"].items():
         where = f"tests[{nodeid!r}]"
@@ -61,3 +67,26 @@ def validate(doc: Any) -> dict[str, Any]:
 def read_facts(path: str) -> dict[str, Any]:
     with open(path, encoding="utf-8") as fh:
         return validate(json.load(fh))
+
+
+def unattributed_children(doc: dict[str, Any]) -> int | None:
+    """The component's count, or ``None`` when the record does not state it (unknown is not zero)."""
+    return doc.get("unattributedChildren")
+
+
+def derive_unmeasured(tests: dict[str, Any]) -> set[str]:
+    """Node ids with a PU launch (Python-capable or opaque, data post-processed, no data file) or a repository-defined package/session fixture."""
+    out: set[str] = set()
+    for nid, rec in tests.items():
+        pu = any((ln["pythonCapable"] or ln["kind"] in ("fork", "system")) and ln.get("dataFile") is False for ln in rec["launches"])
+        fs = any(f["repoDefined"] and f["scope"] in UNATTRIBUTED_SCOPES for f in rec["fixtures"])
+        if pu or fs:
+            out.add(nid)
+    return out
+
+
+def unmeasured_set(doc: dict[str, Any]) -> set[str]:
+    """The record's own ``unmeasuredTests`` when written, else derived."""
+    if doc.get("unmeasuredTests") is not None:
+        return set(doc["unmeasuredTests"])
+    return derive_unmeasured(doc["tests"])

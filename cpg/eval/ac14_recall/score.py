@@ -8,7 +8,9 @@ a fresh sample has the same files (``inj_results.json`` plus ``base_<component>_
     .venv/bin/python eval/ac14_recall/score.py --run --facts llm-gateway=F1 --facts model-bench=F2 --facts falkor-chat=F3 [--anchors A.json]
 
 ``--run`` needs a built store and the ``ccg`` client (``python -m clients.cli.main ask``); it reads the default answer of each function,
-then every window page (the lister), then classifies each missing truth test from the facts records. ``--dry`` and ``--validity`` need none.
+then every window page (the lister), then classifies each missing truth test (disclosure class N, C or U) from the facts records.
+``--offline DIR`` re-runs the classifier on recorded inputs only (``DIR/answers.json`` and ``DIR/facts_<component>.json``; the Q0 set is
+``cpg/tests/data/ac14_recall/q0/``): no store, no refresh. ``--dry`` and ``--validity`` need none.
 """
 from __future__ import annotations
 
@@ -76,19 +78,39 @@ def cli_ask(repo: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
     return ask
 
 
+def _classify_all(rows: list[dict[str, Any]], facts_by_comp: dict[str, dict[str, Any]], **kw: Any) -> dict[str, Any]:
+    results = []
+    for row in rows:
+        rec = facts_by_comp[row["comp"]]
+        results.append(classify.classify_function(row, rec["tests"], fx.unattributed_children(rec), fx.unmeasured_set(rec)))
+    uc = {c: fx.unattributed_children(r) for c, r in sorted(facts_by_comp.items()) if c in {x["comp"] for x in rows}}
+    return classify.summarize(results, unattributed_children=uc, **kw)
+
+
 def score(functions: list[dict[str, Any]], ask: Callable[[dict[str, Any]], dict[str, Any]], facts_by_comp: dict[str, dict[str, Any]], repo: str,
           **kw: Any) -> dict[str, Any]:
-    results = []
+    rows = []
     for fn in functions:
         req = {"useCase": "tests-for-change", "anchor": {"kind": "symbol", "repo": repo, "qname": fn["qname"]}}
         default = ask(req)
         full = lister.list_all(ask, req)
         if full["stamp"] != default["stamp"]:
             raise lister.ListerError(f"{fn['qname']}: the window listing and the default answer are on different snapshots")
-        row = dict(fn, listed=classify.listed_of(default), answer=classify.answer_info(default),
-                   windowKeys={classify.truth_key(t["path"], t["qname"]) for t in full["tests"] if t["status"] == "possible"})
-        results.append(classify.classify_function(row, facts_by_comp[fn["comp"]]["tests"]))
-    return classify.summarize(results, **kw)
+        rows.append(dict(fn, listed=classify.listed_of(default), answer=classify.answer_info(default),
+                         windowKeys={classify.truth_key(t["path"], t["qname"]) for t in full["tests"] if t["status"] == "possible"}))
+    return _classify_all(rows, facts_by_comp, **kw)
+
+
+def score_offline(functions: list[dict[str, Any]], answers: dict[str, Any], facts_by_comp: dict[str, dict[str, Any]], **kw: Any) -> dict[str, Any]:
+    """The same classification over a recorded digest (``answers.json``: per function the listed keys, the window keys and ``answer_info``)."""
+    by_fn = {(a["comp"], a["qname"]): a for a in answers["functions"]}
+    rows = []
+    for fn in functions:
+        a = by_fn.get((fn["comp"], fn["qname"]))
+        if a is None:
+            raise KeyError(f"no recorded answer for {fn['comp']} {fn['qname']}")
+        rows.append(dict(fn, listed={(p, n): [(st, ev)] for p, n, st, ev in a["listed"]}, windowKeys={(p, n) for p, n in a["windowKeys"]}, answer=a["answer"]))
+    return _classify_all(rows, facts_by_comp, **kw)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -97,12 +119,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry", action="store_true", help="print the function and truth-test counts; needs no store")
     ap.add_argument("--validity", action="store_true", help="check the sample against the whole components (git diff, read-only)")
     ap.add_argument("--commit", default="HEAD")
+    ap.add_argument("--offline", metavar="DIR", help="classify recorded answers and facts from DIR (no store, no refresh)")
     ap.add_argument("--run", action="store_true", help="lister + classifier + M1 to M5 (needs a built store)")
     ap.add_argument("--facts", action="append", default=[], metavar="COMP=FILE", help="a facts record per component (repeat)")
     ap.add_argument("--anchors", help="JSON {name: answer} of the five C6 anchors, for M5 (optional)")
     ap.add_argument("--repo", default="graphmind-ai-lab", help="the repoId of the anchors")
-    ap.add_argument("--ceiling", type=float, default=0.03, help="M3 total ceiling (Q-B: 3 %%)")
-    ap.add_argument("--w-ceiling", type=float, default=0.01, help="M3 W ceiling (Q-B: 1 %%)")
+    ap.add_argument("--total-ceiling", type=float, default=0.03, help="M3 ceiling on (C + N) / truth (3 %%)")
+    ap.add_argument("--c-ceiling", type=float, default=0.01, help="M3 ceiling on C / truth (1 %%)")
     a = ap.parse_args(argv)
     functions, removed = load_sample(a.sample)
     if a.dry:
@@ -120,6 +143,13 @@ def main(argv: list[str] | None = None) -> int:
         res = validity.check(os.path.dirname(CPG), a.commit)
         print(json.dumps(res, indent=1, sort_keys=True))
         return 0 if res["valid"] else 1
+    if a.offline:
+        with open(os.path.join(a.offline, "answers.json"), encoding="utf-8") as fh:
+            answers = json.load(fh)
+        facts_by_comp = {c: fx.read_facts(os.path.join(a.offline, f"facts_{c}.json")) for c in COMPONENT_DIR}
+        out = score_offline(functions, answers, facts_by_comp, c_ceiling=a.c_ceiling, total_ceiling=a.total_ceiling)
+        print(json.dumps(out, indent=1, sort_keys=True))
+        return 0
     if a.run:
         facts_by_comp = {}
         for spec in a.facts:
@@ -129,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             ap.error(f"--facts is required for {missing}")
         anchors = json.load(open(a.anchors, encoding="utf-8")) if a.anchors else None
-        out = score(functions, cli_ask(a.repo), facts_by_comp, a.repo, ceiling=a.ceiling, w_ceiling=a.w_ceiling, anchors=anchors)
+        out = score(functions, cli_ask(a.repo), facts_by_comp, a.repo, c_ceiling=a.c_ceiling, total_ceiling=a.total_ceiling, anchors=anchors)
         print(json.dumps(out, indent=1, sort_keys=True))
         return 0
     ap.print_help()

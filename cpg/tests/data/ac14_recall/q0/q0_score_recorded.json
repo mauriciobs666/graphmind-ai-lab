@@ -1,0 +1,1653 @@
+{
+ "M1": {
+  "gate": 0,
+  "ofWhichOnlyPUnresolved": 59,
+  "pass": false,
+  "undisclosed": 87,
+  "undisclosedTests": [
+   "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+   "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+   "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+   "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+   "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+   "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+   "llm-gateway/tests/test_service.py::test_load_op_reuses_a_resident_model_and_reports_the_state",
+   "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+   "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+   "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+   "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+   "llm-gateway/tests/test_service.py::test_a_wrong_credential_and_an_unknown_caller_are_config_never_retried",
+   "llm-gateway/tests/test_service.py::test_holder_refusals_map_to_their_class_and_are_never_retried",
+   "llm-gateway/tests/test_service.py::test_key_missing_is_config",
+   "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+   "llm-gateway/tests/test_service.py::test_window_ceiling_key_missing_and_credential_refusals",
+   "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+   "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+   "llm-gateway/tests/test_service.py::test_a_provider_op_runs_on_the_first_local_step_that_offers_it",
+   "llm-gateway/tests/test_service.py::test_a_restricted_scope_is_refused_by_the_service_before_the_holder",
+   "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+   "llm-gateway/tests/test_service.py::test_a_wrong_credential_and_an_unknown_caller_are_config_never_retried",
+   "llm-gateway/tests/test_service.py::test_an_unpinned_model_is_rejected_before_anything_is_sent",
+   "llm-gateway/tests/test_service.py::test_holder_refusals_map_to_their_class_and_are_never_retried",
+   "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+   "llm-gateway/tests/test_service.py::test_key_missing_is_config",
+   "llm-gateway/tests/test_service.py::test_load_op_reuses_a_resident_model_and_reports_the_state",
+   "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+   "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+   "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+   "llm-gateway/tests/test_service.py::test_window_ceiling_key_missing_and_credential_refusals",
+   "llm-gateway/tests/test_deployment.py::test_the_cli_check_deployment_reports_and_exits_nonzero",
+   "llm-gateway/tests/test_holder_process.py::test_check_deployment_code_only_on_the_installed_layout",
+   "llm-gateway/tests/test_install_sh.py::test_a_bad_key_on_stdin_is_refused_and_not_stored",
+   "llm-gateway/tests/test_install_sh.py::test_bootstrap_pipeline_extracts_exactly_the_committed_tree_despite_a_hostile_repo",
+   "llm-gateway/tests/test_install_sh.py::test_caller_and_service_unit_end_to_end_then_check_passes_and_each_break_is_caught",
+   "llm-gateway/tests/test_install_sh.py::test_caller_refuses_planted_symlinks_at_each_component_through_the_installer",
+   "llm-gateway/tests/test_install_sh.py::test_dry_run_changes_nothing_and_prints_the_plan",
+   "llm-gateway/tests/test_install_sh.py::test_holder_account_builds_the_state_tree_unit_and_key_without_echoing_it",
+   "llm-gateway/tests/test_install_sh.py::test_owner_files_diff_against_an_installed_file_is_control_byte_safe",
+   "llm-gateway/tests/test_install_sh.py::test_owner_files_installs_nothing_if_the_scratch_bytes_change_after_they_were_shown",
+   "llm-gateway/tests/test_install_sh.py::test_owner_files_refuses_a_symlinked_source",
+   "llm-gateway/tests/test_install_sh.py::test_owner_files_refuses_an_oversized_source_and_installs_nothing",
+   "llm-gateway/tests/test_install_sh.py::test_owner_files_shows_a_diff_and_installs_exactly_the_bytes_it_read",
+   "llm-gateway/tests/test_install_sh.py::test_owner_files_shows_the_whole_file_visibly_with_its_hash_and_installs_those_bytes",
+   "llm-gateway/tests/test_install_sh.py::test_service_unit_dry_run_succeeds_with_the_shipped_shim",
+   "llm-gateway/tests/test_install_sh.py::test_service_unit_refuses_while_the_service_shim_is_absent",
+   "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+   "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+   "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+   "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+   "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+   "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+   "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+   "model-bench/tests/test_decision_bar.py::test_a_candidate_alone_has_no_incumbent_and_its_bars_say_so",
+   "model-bench/tests/test_decision_bar.py::test_a_chat_arm_that_is_not_the_incumbent_refuses",
+   "model-bench/tests/test_decision_bar.py::test_a_key_with_no_run_in_the_session_is_unknown",
+   "model-bench/tests/test_decision_bar.py::test_a_replicate_group_refuses_counts_that_disagree_with_its_kinds",
+   "model-bench/tests/test_decision_bar.py::test_a_side_check_item_scores_exploratory_lines_only",
+   "model-bench/tests/test_decision_bar.py::test_an_early_return_replicate_prints_no_family_line",
+   "model-bench/tests/test_decision_bar.py::test_arms_at_different_chat_timeouts_refuse",
+   "model-bench/tests/test_decision_bar.py::test_compare_still_exits_zero_and_writes_nothing_outside_reports",
+   "model-bench/tests/test_decision_bar.py::test_four_fr1_lines_each_holds_with_its_detectable_difference_and_minimum",
+   "model-bench/tests/test_decision_bar.py::test_more_than_one_chat_arm_refuses",
+   "model-bench/tests/test_decision_bar.py::test_no_cell_line_carries_the_design_effect_source",
+   "model-bench/tests/test_decision_bar.py::test_rank_is_refused_on_a_decision_point_pack",
+   "model-bench/tests/test_decision_bar.py::test_replicate_groups_refuse_a_key_with_no_run_in_the_session",
+   "model-bench/tests/test_decision_bar.py::test_the_arm_set_is_the_chat_run_and_every_replicate_in_start_order",
+   "model-bench/tests/test_decision_bar.py::test_the_family_line_sits_once_under_the_bar_heading_ahead_of_the_first_cell",
+   "model-bench/tests/test_decision_bar.py::test_the_fr2_ratio_is_the_incumbents_mean_over_the_candidates_on_the_pinned_b",
+   "model-bench/tests/test_decision_bar.py::test_the_k_line_says_when_invalid_records_were_left_out_of_it",
+   "model-bench/tests/test_decision_bar.py::test_the_report_states_the_bar_lines_in_order",
+   "model-bench/tests/test_decision_bar.py::test_two_content_hashes_in_one_replicate_group_refuse",
+   "model-bench/tests/test_decision_bar.py::test_two_incumbent_runs_in_one_session_refuse",
+   "model-bench/tests/test_decision_bar.py::test_a_chat_arm_that_is_not_the_incumbent_refuses",
+   "model-bench/tests/test_decision_bar.py::test_a_replicate_group_refuses_counts_that_disagree_with_its_kinds",
+   "model-bench/tests/test_decision_bar.py::test_arms_at_different_chat_timeouts_refuse",
+   "model-bench/tests/test_decision_bar.py::test_more_than_one_chat_arm_refuses",
+   "model-bench/tests/test_decision_bar.py::test_replicate_groups_refuse_a_key_with_no_run_in_the_session",
+   "model-bench/tests/test_decision_bar.py::test_the_arm_set_is_the_chat_run_and_every_replicate_in_start_order",
+   "model-bench/tests/test_decision_bar.py::test_two_content_hashes_in_one_replicate_group_refuse",
+   "model-bench/tests/test_decision_bar.py::test_two_incumbent_runs_in_one_session_refuse"
+  ]
+ },
+ "M2": {
+  "denominator": 1024,
+  "excludedUnmeasurable": 0,
+  "numerator": 937,
+  "recall": 0.915039
+ },
+ "M3": {
+  "ceiling": 0.03,
+  "disclosed": 0,
+  "overCeiling": false,
+  "share": 0.0,
+  "wAny": 87,
+  "wAnyShare": 0.084961,
+  "wCeiling": 0.01,
+  "wOnly": 0,
+  "wOnlyShare": 0.0,
+  "wOverCeiling": true
+ },
+ "M4": {
+  "notFoundByStatic": 87,
+  "staticFound": 937,
+  "truthTests": 1024
+ },
+ "M5": {
+  "anchors": {
+   "ConfigSource.get": {
+    "bytes": 196342,
+    "confirmed": 268,
+    "overBound": false,
+    "ran": null
+   },
+   "_scan_leading_trivia": {
+    "bytes": 116456,
+    "confirmed": 70,
+    "overBound": false,
+    "ran": null
+   },
+   "falkor-chat embedding._default_transport": {
+    "bytes": 92287,
+    "confirmed": 9,
+    "overBound": false,
+    "ran": null
+   },
+   "falkor-chat llm._default_transport": {
+    "bytes": 111363,
+    "confirmed": 54,
+    "overBound": false,
+    "ran": null
+   },
+   "render_cell": {
+    "bytes": 121249,
+    "confirmed": 82,
+    "overBound": false,
+    "ran": null
+   },
+   "write_in_home": {
+    "bytes": 86656,
+    "confirmed": 0,
+    "overBound": false,
+    "ran": null
+   }
+  },
+  "boundBytes": 600000,
+  "pass": true
+ },
+ "bySuite": {
+  "falkor-chat": {
+   "M1": {
+    "gate": 0,
+    "ofWhichOnlyPUnresolved": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 36,
+    "excludedUnmeasurable": 0,
+    "numerator": 36,
+    "recall": 1.0
+   },
+   "M3": {
+    "ceiling": 0.03,
+    "disclosed": 0,
+    "overCeiling": false,
+    "share": 0.0,
+    "wAny": 0,
+    "wAnyShare": 0.0,
+    "wCeiling": 0.01,
+    "wOnly": 0,
+    "wOnlyShare": 0.0,
+    "wOverCeiling": false
+   },
+   "M4": {
+    "notFoundByStatic": 0,
+    "staticFound": 36,
+    "truthTests": 36
+   },
+   "functions": 6,
+   "labelSets": {},
+   "listed": 36,
+   "missing": 0,
+   "truthTests": 36
+  },
+  "llm-gateway": {
+   "M1": {
+    "gate": 0,
+    "ofWhichOnlyPUnresolved": 59,
+    "pass": false,
+    "undisclosed": 59,
+    "undisclosedTests": [
+     "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+     "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+     "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+     "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+     "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+     "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+     "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+     "llm-gateway/tests/test_service.py::test_load_op_reuses_a_resident_model_and_reports_the_state",
+     "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+     "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+     "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+     "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+     "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+     "llm-gateway/tests/test_service.py::test_a_wrong_credential_and_an_unknown_caller_are_config_never_retried",
+     "llm-gateway/tests/test_service.py::test_holder_refusals_map_to_their_class_and_are_never_retried",
+     "llm-gateway/tests/test_service.py::test_key_missing_is_config",
+     "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+     "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+     "llm-gateway/tests/test_service.py::test_window_ceiling_key_missing_and_credential_refusals",
+     "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+     "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+     "llm-gateway/tests/test_service.py::test_a_provider_op_runs_on_the_first_local_step_that_offers_it",
+     "llm-gateway/tests/test_service.py::test_a_restricted_scope_is_refused_by_the_service_before_the_holder",
+     "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+     "llm-gateway/tests/test_service.py::test_a_wrong_credential_and_an_unknown_caller_are_config_never_retried",
+     "llm-gateway/tests/test_service.py::test_an_unpinned_model_is_rejected_before_anything_is_sent",
+     "llm-gateway/tests/test_service.py::test_holder_refusals_map_to_their_class_and_are_never_retried",
+     "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+     "llm-gateway/tests/test_service.py::test_key_missing_is_config",
+     "llm-gateway/tests/test_service.py::test_load_op_reuses_a_resident_model_and_reports_the_state",
+     "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+     "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+     "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+     "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+     "llm-gateway/tests/test_service.py::test_window_ceiling_key_missing_and_credential_refusals",
+     "llm-gateway/tests/test_deployment.py::test_the_cli_check_deployment_reports_and_exits_nonzero",
+     "llm-gateway/tests/test_holder_process.py::test_check_deployment_code_only_on_the_installed_layout",
+     "llm-gateway/tests/test_install_sh.py::test_a_bad_key_on_stdin_is_refused_and_not_stored",
+     "llm-gateway/tests/test_install_sh.py::test_bootstrap_pipeline_extracts_exactly_the_committed_tree_despite_a_hostile_repo",
+     "llm-gateway/tests/test_install_sh.py::test_caller_and_service_unit_end_to_end_then_check_passes_and_each_break_is_caught",
+     "llm-gateway/tests/test_install_sh.py::test_caller_refuses_planted_symlinks_at_each_component_through_the_installer",
+     "llm-gateway/tests/test_install_sh.py::test_dry_run_changes_nothing_and_prints_the_plan",
+     "llm-gateway/tests/test_install_sh.py::test_holder_account_builds_the_state_tree_unit_and_key_without_echoing_it",
+     "llm-gateway/tests/test_install_sh.py::test_owner_files_diff_against_an_installed_file_is_control_byte_safe",
+     "llm-gateway/tests/test_install_sh.py::test_owner_files_installs_nothing_if_the_scratch_bytes_change_after_they_were_shown",
+     "llm-gateway/tests/test_install_sh.py::test_owner_files_refuses_a_symlinked_source",
+     "llm-gateway/tests/test_install_sh.py::test_owner_files_refuses_an_oversized_source_and_installs_nothing",
+     "llm-gateway/tests/test_install_sh.py::test_owner_files_shows_a_diff_and_installs_exactly_the_bytes_it_read",
+     "llm-gateway/tests/test_install_sh.py::test_owner_files_shows_the_whole_file_visibly_with_its_hash_and_installs_those_bytes",
+     "llm-gateway/tests/test_install_sh.py::test_service_unit_dry_run_succeeds_with_the_shipped_shim",
+     "llm-gateway/tests/test_install_sh.py::test_service_unit_refuses_while_the_service_shim_is_absent",
+     "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+     "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+     "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+     "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+     "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+     "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+     "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+     "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused"
+    ]
+   },
+   "M2": {
+    "denominator": 286,
+    "excludedUnmeasurable": 0,
+    "numerator": 227,
+    "recall": 0.793706
+   },
+   "M3": {
+    "ceiling": 0.03,
+    "disclosed": 0,
+    "overCeiling": false,
+    "share": 0.0,
+    "wAny": 59,
+    "wAnyShare": 0.206294,
+    "wCeiling": 0.01,
+    "wOnly": 0,
+    "wOnlyShare": 0.0,
+    "wOverCeiling": true
+   },
+   "M4": {
+    "notFoundByStatic": 59,
+    "staticFound": 227,
+    "truthTests": 286
+   },
+   "functions": 7,
+   "labelSets": {
+    "P?+W": 59
+   },
+   "listed": 227,
+   "missing": 59,
+   "truthTests": 286
+  },
+  "model-bench": {
+   "M1": {
+    "gate": 0,
+    "ofWhichOnlyPUnresolved": 0,
+    "pass": false,
+    "undisclosed": 28,
+    "undisclosedTests": [
+     "model-bench/tests/test_decision_bar.py::test_a_candidate_alone_has_no_incumbent_and_its_bars_say_so",
+     "model-bench/tests/test_decision_bar.py::test_a_chat_arm_that_is_not_the_incumbent_refuses",
+     "model-bench/tests/test_decision_bar.py::test_a_key_with_no_run_in_the_session_is_unknown",
+     "model-bench/tests/test_decision_bar.py::test_a_replicate_group_refuses_counts_that_disagree_with_its_kinds",
+     "model-bench/tests/test_decision_bar.py::test_a_side_check_item_scores_exploratory_lines_only",
+     "model-bench/tests/test_decision_bar.py::test_an_early_return_replicate_prints_no_family_line",
+     "model-bench/tests/test_decision_bar.py::test_arms_at_different_chat_timeouts_refuse",
+     "model-bench/tests/test_decision_bar.py::test_compare_still_exits_zero_and_writes_nothing_outside_reports",
+     "model-bench/tests/test_decision_bar.py::test_four_fr1_lines_each_holds_with_its_detectable_difference_and_minimum",
+     "model-bench/tests/test_decision_bar.py::test_more_than_one_chat_arm_refuses",
+     "model-bench/tests/test_decision_bar.py::test_no_cell_line_carries_the_design_effect_source",
+     "model-bench/tests/test_decision_bar.py::test_rank_is_refused_on_a_decision_point_pack",
+     "model-bench/tests/test_decision_bar.py::test_replicate_groups_refuse_a_key_with_no_run_in_the_session",
+     "model-bench/tests/test_decision_bar.py::test_the_arm_set_is_the_chat_run_and_every_replicate_in_start_order",
+     "model-bench/tests/test_decision_bar.py::test_the_family_line_sits_once_under_the_bar_heading_ahead_of_the_first_cell",
+     "model-bench/tests/test_decision_bar.py::test_the_fr2_ratio_is_the_incumbents_mean_over_the_candidates_on_the_pinned_b",
+     "model-bench/tests/test_decision_bar.py::test_the_k_line_says_when_invalid_records_were_left_out_of_it",
+     "model-bench/tests/test_decision_bar.py::test_the_report_states_the_bar_lines_in_order",
+     "model-bench/tests/test_decision_bar.py::test_two_content_hashes_in_one_replicate_group_refuse",
+     "model-bench/tests/test_decision_bar.py::test_two_incumbent_runs_in_one_session_refuse",
+     "model-bench/tests/test_decision_bar.py::test_a_chat_arm_that_is_not_the_incumbent_refuses",
+     "model-bench/tests/test_decision_bar.py::test_a_replicate_group_refuses_counts_that_disagree_with_its_kinds",
+     "model-bench/tests/test_decision_bar.py::test_arms_at_different_chat_timeouts_refuse",
+     "model-bench/tests/test_decision_bar.py::test_more_than_one_chat_arm_refuses",
+     "model-bench/tests/test_decision_bar.py::test_replicate_groups_refuse_a_key_with_no_run_in_the_session",
+     "model-bench/tests/test_decision_bar.py::test_the_arm_set_is_the_chat_run_and_every_replicate_in_start_order",
+     "model-bench/tests/test_decision_bar.py::test_two_content_hashes_in_one_replicate_group_refuse",
+     "model-bench/tests/test_decision_bar.py::test_two_incumbent_runs_in_one_session_refuse"
+    ]
+   },
+   "M2": {
+    "denominator": 702,
+    "excludedUnmeasurable": 0,
+    "numerator": 674,
+    "recall": 0.960114
+   },
+   "M3": {
+    "ceiling": 0.03,
+    "disclosed": 0,
+    "overCeiling": false,
+    "share": 0.0,
+    "wAny": 28,
+    "wAnyShare": 0.039886,
+    "wCeiling": 0.01,
+    "wOnly": 0,
+    "wOnlyShare": 0.0,
+    "wOverCeiling": true
+   },
+   "M4": {
+    "notFoundByStatic": 28,
+    "staticFound": 674,
+    "truthTests": 702
+   },
+   "functions": 7,
+   "labelSets": {
+    "F+W": 28
+   },
+   "listed": 674,
+   "missing": 28,
+   "truthTests": 702
+  }
+ },
+ "functions": 20,
+ "labelSets": {
+  "F+W": 28,
+  "P?+W": 59
+ },
+ "listed": 937,
+ "misses": [
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/providers/openai_compat.py::OpenAICompatProvider.detail",
+   "test": "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/providers/openai_compat.py::OpenAICompatProvider.detail",
+   "test": "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/providers/openai_compat.py::OpenAICompatProvider.detail",
+   "test": "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/providers/openai_compat.py::OpenAICompatProvider.detail",
+   "test": "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/providers/openai_compat.py::OpenAICompatProvider.detail",
+   "test": "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/load.py::_supports_residency",
+   "test": "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/load.py::_supports_residency",
+   "test": "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/load.py::_supports_residency",
+   "test": "llm-gateway/tests/test_service.py::test_load_op_reuses_a_resident_model_and_reports_the_state",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/load.py::_supports_residency",
+   "test": "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/load.py::_supports_residency",
+   "test": "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/load.py::_supports_residency",
+   "test": "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/framing.py::exchange",
+   "test": "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/framing.py::exchange",
+   "test": "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/framing.py::exchange",
+   "test": "llm-gateway/tests/test_service.py::test_a_wrong_credential_and_an_unknown_caller_are_config_never_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/framing.py::exchange",
+   "test": "llm-gateway/tests/test_service.py::test_holder_refusals_map_to_their_class_and_are_never_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/framing.py::exchange",
+   "test": "llm-gateway/tests/test_service.py::test_key_missing_is_config",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/framing.py::exchange",
+   "test": "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/framing.py::exchange",
+   "test": "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/framing.py::exchange",
+   "test": "llm-gateway/tests/test_service.py::test_window_ceiling_key_missing_and_credential_refusals",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_a_provider_op_runs_on_the_first_local_step_that_offers_it",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_a_restricted_scope_is_refused_by_the_service_before_the_holder",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_a_wrong_credential_and_an_unknown_caller_are_config_never_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_an_unpinned_model_is_rejected_before_anything_is_sent",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_holder_refusals_map_to_their_class_and_are_never_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_key_missing_is_config",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_load_op_reuses_a_resident_model_and_reports_the_state",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/policy.py::valid_scope_id",
+   "test": "llm-gateway/tests/test_service.py::test_window_ceiling_key_missing_and_credential_refusals",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_deployment.py::test_the_cli_check_deployment_reports_and_exits_nonzero",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_holder_process.py::test_check_deployment_code_only_on_the_installed_layout",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_a_bad_key_on_stdin_is_refused_and_not_stored",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_bootstrap_pipeline_extracts_exactly_the_committed_tree_despite_a_hostile_repo",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_caller_and_service_unit_end_to_end_then_check_passes_and_each_break_is_caught",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_caller_refuses_planted_symlinks_at_each_component_through_the_installer",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_dry_run_changes_nothing_and_prints_the_plan",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_holder_account_builds_the_state_tree_unit_and_key_without_echoing_it",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_diff_against_an_installed_file_is_control_byte_safe",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_installs_nothing_if_the_scratch_bytes_change_after_they_were_shown",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_refuses_a_symlinked_source",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_refuses_an_oversized_source_and_installs_nothing",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_shows_a_diff_and_installs_exactly_the_bytes_it_read",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_shows_the_whole_file_visibly_with_its_hash_and_installs_those_bytes",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_service_unit_dry_run_succeeds_with_the_shipped_shim",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_service_unit_refuses_while_the_service_shim_is_absent",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/service.py::_response_dict",
+   "test": "llm-gateway/tests/test_service.py::test_a_hosted_call_round_trips_service_holder_upstream",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/service.py::_response_dict",
+   "test": "llm-gateway/tests/test_service.py::test_a_local_call_goes_out_from_the_service_and_is_recorded",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/service.py::_response_dict",
+   "test": "llm-gateway/tests/test_service.py::test_a_retry_signs_a_fresh_nonce_and_succeeds",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/service.py::_response_dict",
+   "test": "llm-gateway/tests/test_service.py::test_hosted_without_a_credential_fails_config_and_local_still_works",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/service.py::_response_dict",
+   "test": "llm-gateway/tests/test_service.py::test_only_a_stopped_holder_is_connection_and_it_is_retried",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/service.py::_response_dict",
+   "test": "llm-gateway/tests/test_service.py::test_provider_detail_reaches_the_client",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/service.py::_response_dict",
+   "test": "llm-gateway/tests/test_service.py::test_the_key_and_the_credential_appear_in_no_service_output",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "llm-gateway",
+   "disclosed": false,
+   "fixtureScopes": [],
+   "labels": [
+    "P?",
+    "W"
+   ],
+   "qname": "llm-gateway/src/llmgateway/service.py::_response_dict",
+   "test": "llm-gateway/tests/test_service.py::test_the_socket_is_private_and_a_second_service_is_refused",
+   "undisclosedLabels": [
+    "P?"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_a_candidate_alone_has_no_incumbent_and_its_bars_say_so",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_a_chat_arm_that_is_not_the_incumbent_refuses",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_a_key_with_no_run_in_the_session_is_unknown",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_a_replicate_group_refuses_counts_that_disagree_with_its_kinds",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_a_side_check_item_scores_exploratory_lines_only",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_an_early_return_replicate_prints_no_family_line",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_arms_at_different_chat_timeouts_refuse",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_compare_still_exits_zero_and_writes_nothing_outside_reports",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_four_fr1_lines_each_holds_with_its_detectable_difference_and_minimum",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_more_than_one_chat_arm_refuses",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_no_cell_line_carries_the_design_effect_source",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_rank_is_refused_on_a_decision_point_pack",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_replicate_groups_refuse_a_key_with_no_run_in_the_session",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_the_arm_set_is_the_chat_run_and_every_replicate_in_start_order",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_the_family_line_sits_once_under_the_bar_heading_ahead_of_the_first_cell",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_the_fr2_ratio_is_the_incumbents_mean_over_the_candidates_on_the_pinned_b",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_the_k_line_says_when_invalid_records_were_left_out_of_it",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_the_report_states_the_bar_lines_in_order",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_two_content_hashes_in_one_replicate_group_refuse",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/results.py::_encode",
+   "test": "model-bench/tests/test_decision_bar.py::test_two_incumbent_runs_in_one_session_refuse",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/runner.py::_decision_scorer_problem",
+   "test": "model-bench/tests/test_decision_bar.py::test_a_chat_arm_that_is_not_the_incumbent_refuses",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/runner.py::_decision_scorer_problem",
+   "test": "model-bench/tests/test_decision_bar.py::test_a_replicate_group_refuses_counts_that_disagree_with_its_kinds",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/runner.py::_decision_scorer_problem",
+   "test": "model-bench/tests/test_decision_bar.py::test_arms_at_different_chat_timeouts_refuse",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/runner.py::_decision_scorer_problem",
+   "test": "model-bench/tests/test_decision_bar.py::test_more_than_one_chat_arm_refuses",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/runner.py::_decision_scorer_problem",
+   "test": "model-bench/tests/test_decision_bar.py::test_replicate_groups_refuse_a_key_with_no_run_in_the_session",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/runner.py::_decision_scorer_problem",
+   "test": "model-bench/tests/test_decision_bar.py::test_the_arm_set_is_the_chat_run_and_every_replicate_in_start_order",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/runner.py::_decision_scorer_problem",
+   "test": "model-bench/tests/test_decision_bar.py::test_two_content_hashes_in_one_replicate_group_refuse",
+   "undisclosedLabels": [
+    "F"
+   ]
+  },
+  {
+   "comp": "model-bench",
+   "disclosed": false,
+   "fixtureScopes": [
+    "module"
+   ],
+   "labels": [
+    "F",
+    "W"
+   ],
+   "qname": "model-bench/modelbench/runner.py::_decision_scorer_problem",
+   "test": "model-bench/tests/test_decision_bar.py::test_two_incumbent_runs_in_one_session_refuse",
+   "undisclosedLabels": [
+    "F"
+   ]
+  }
+ ],
+ "missing": 87,
+ "nodeidsWithoutFacts": 1,
+ "truthTests": 1024
+}
