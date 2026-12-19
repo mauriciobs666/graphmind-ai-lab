@@ -28,7 +28,7 @@ code review, test coverage map and security. Requirements: `docs/requirements/co
 architecture proposal: `docs/plans/connected-code-graph.md`. **Phases P0 and P1, and the P1 close-out unit, are delivered**
 (record: `HISTORY.md`, the 2026-12-16 close-out entry and the 2026-11-24 P1 close entry; per-AC status: the 16-row table in
 `docs/test-reports/connected-code-graph-p1-closure-report.md` section 8.1: 5 closed, 8 closed for a stated sub-scope, 3 not
-closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **P3 increments B (change preview) and C (test map) are delivered** (record: `HISTORY.md`, the two 2026-12-18 and 2026-12-19 entries); increment C closed with AC-14 met in part (decision log 2026-12-19). **What remains: increment D (review, `teco` seam, AC-8 harness) is built and in its D5 QA gate, then the P3 close documents, then the carried items below, which go to P5 and P2, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
+closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **P3 increments B (change preview), C (test map) and D (change review) are delivered and gated** (record: `HISTORY.md`, the 2026-12-18 and the two 2026-12-19 entries); increment C closed with AC-14 met in part, increment D with AC-13 met in part, AC-10 met on the fixture only, AC-11 met in part and AC-8 narrowed PASS (decision log 2026-12-19; the AC-13 narrowings await stakeholder confirmation). **What remains: the P3 close (freeze of the P3 documents, living-document compaction applied by the human, work-item IDs allocated by `teco` with `wi`), then the carried items below, which go to P5 and P2, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
 last, not descoped), then the Arduino `.ino` slot, which needs P2's C/C++ extractor and gates no phase. The feature stays open
 until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live spec is owed at the feature close after P2
 (`analyst` checks it), which is also where the `REVIEW.md` additions the close-out reviews proposed are applied. Owner:
@@ -154,6 +154,28 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
   provisioned overlay that holds both sides; Priority: low; Touches: the AC-8 harness `cpg/sandbox/ac8/`, `cpg/tests/`). The provisioned
   preview holds the head only, so a change-anchor ask and the review rendering over an overlay are not witnessed in the harness; D5 must
   not claim them from it (`docs/reviews/connected-code-graph-p3-d4b.md`, F5).
+
+- **Review observations from the D5 QA** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/ccg/delta.py`,
+  `cpg/ccg/engine/review.py`, `cpg/ccg/render/`, `cpg/README.md`). **O-1:** removing only a `CREATE TABLE` yields no broken contract; a table counts
+  as removed only when all its writers or definers are gone (the delta's definition), so state it in the README or the review's wording so a
+  reader does not expect a broken-contract row. **O-3:** `<module>` pseudo-symbols (for example `mcp/server.py::<module>`) appear in the review's
+  Untested list as untested code with score 1; noise, harmless. **O-4:** the contract `table:orders` lists the dynamic readers of an unrelated
+  label query (`db/dynamic.py` `match_label`) as `possible` readers, flagged `possible, runtime-built`; honest over-attribution
+  (`docs/test-reports/connected-code-graph-p3-d-report.md` section 7).
+- **A review of a patch against a gone preview answers `base-not-built` when the record still exists** (`tdd-engineer`; Depends on: nothing;
+  Priority: low; Touches: `cpg/ccg/engine/review.py` or the patch-digest check, `cpg/clients/common.py`). D5-2 is fixed for an overlay that is
+  absent, dropped or retired (`preview-expired`, commit `33a450f4`); the residual is a record that still exists with a different digest while its
+  overlay graph is gone, which answers `base-not-built`. Both end in "rebuild", so the harm is a misleading message
+  (`docs/test-reports/connected-code-graph-p3-d-report.md` section 7, D5-2).
+- **`report.json` does not name the harness-judged AC-8 steps** (`devops`, `tdd-engineer`; Depends on: nothing; Priority: low; Touches:
+  `cpg/sandbox/ac8/assertions.py`, `cpg/sandbox/ac8/run.sh`). `cli-ask-overlay` and `cli-ask-overlay-expired` have no row in `report.json`; their
+  `driveExpect` entries are enforced inside the `S-facts` precondition and the shell `expect` exit code, so the verdict is right and the report does
+  not name the steps. The prose test-map row is recorded by the harness but not judged (observation O-2 of the D5 report, section 5; D4b F2).
+- **No full-size run of the review, and no review over a merged coverage run** (`qa-engineer`, `devops`; Depends on: the real-size preview item above
+  (a quiet window and a throwaway store); Priority: medium; Touches: `cpg/ccg/engine/review.py`, `cpg/importers/coveragepy/run_coverage.sh`, the
+  fixture system). The D5 gate ran the review on the fixture system only: a full-size preview of this repository (build time, memory, the real
+  coverage inputs, the 2-per-system cap under load) and a review on a patch that changes a covered function with a merged coverage run were not run;
+  Cypher cost or ordering at scale would not show on the fixture (`docs/test-reports/connected-code-graph-p3-d-report.md` section 8).
 
 **Product and close-document items (trigger: stated per line).**
 

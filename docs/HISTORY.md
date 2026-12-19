@@ -5,6 +5,81 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-19 — C-1001 P3 increment D (change review) delivered and gated; AC-13 met in part, AC-10 met on the fixture only, AC-11 met in part, AC-8 narrowed PASS
+
+Increment D of `docs/plans/connected-code-graph-p3.md` §3.4 and §4.4 (units D1 to D5); units, gates and agent ids in
+`docs/plans/connected-code-graph-p3-coordination.md`; the unit gates in `docs/reviews/connected-code-graph-p3-d1.md`, `-d1-graph.md`, `-d2a.md`,
+`-d2b.md`, `-d3.md`, `-d4a.md`, `-d4b.md`, `-d4.md`, the cross-unit review `docs/reviews/connected-code-graph-p3-d-impl.md` and Pass 8 to 9 of
+`docs/reviews/connected-code-graph-p3.md` (the plan); the D5 gate in `docs/test-reports/connected-code-graph-p3-d-report.md` (plan
+`docs/test-plans/connected-code-graph-p3-d.md`, TP-D01..D19).
+
+**Delivered (commits):**
+
+- **D1 `34bc11b5`, the delta model.** A change delta in overlay graphs only (`RemovedPoint`, `WAS_CONSUMED_BY`, `dynamicOnly`; `ccg/delta.py`).
+- **D-8 `16c8de7e`.** The head side of a patch preview takes its repository head from the commit it is built at (closes the C6b D-8).
+- **D2a `79e24e1a`, the answer contract.** The `review` use case, answer schema 1.4, V21 section check, V22, `showExisting`, `existingCount`.
+- **D4a `62302d4f`, the patch recipe.** `cpg/clients/ccg-patch.sh`: the working state against one base, a temporary index and object directory, the
+  user's index untouched.
+- **D2b `2c212929`, the review engine.** Four wiring reads (the recipe replay live-verified), the `existing`/`new` split, `ask_change` lift for test
+  use cases with an overlay.
+- **D3 `46f566f5`, front and renderer.** A plain-language review returns the typed `not-built` with the preview pointer; the model route emits
+  `test-map` and `tests-for-change`; the review renderer (Markdown and text), MCP and CLI help.
+- **`d2be2f8e`, CLI patch bytes.** `--patch` reads keep the patch's CR/LF bytes (file and stdin), so a request carrying that text matches the
+  preview's digest.
+- **D4b `6c537239`, AC-8 harness.** It drives `ask --overlay` over a provisioned overlay (control: an absent overlay is `preview-expired`) and the
+  model-route prose rows; `driveExpect` in the verdict; a pin test that a preview build reaches `build_units`.
+- **D4 `b85a0df7`, `7f34899d`, the `teco` seam.** `claude/teco/teco.md` and `skills/cpg-analysis/SKILL.md`: the patch recipe, the structured review
+  request, the answer-reading rules, the own-work-only residual; `--format markdown` for a saved review.
+- **Follow-ups `9f0a1cc1`.** `--fail-on` refused for a review (and nothing on stdout when a typed error follows), an MCP `ask` refuses a top-level
+  `overlay` (the C2 O-1), a singular counts line.
+- **README `7d238ff6`** (`cpg/README.md`: review use case, test use cases with an overlay, ccg-patch.sh, review engine, own-work-only limit, AC-8
+  additions) and **D5 fixes `33a450f4`** (D5-1, D5-2 below).
+
+**The snapshot id moved twice, at D1 and at D-8.** `ccg/assemble/rows.py` and `ccg/store/ddl_v1.cypher` are in `ASSEMBLY_CODE`, so the code hash, an
+input of `contentSnapshotId`, changed; no test, fixture or document holds a literal id (cross-unit review, check 3). Consequence, as at the T1
+move: the dev-gold probe refuses a different code state, which is the AC-5 re-run's cost, not new.
+
+**The gates, majors only.** D1 (`analyst`) and its graph review (`graph-dba`): approve with suggestions, no major. D2a: approve with suggestions;
+F1 `existing` is not recoverable from a review's `recipe.queries`, a plan sentence stronger than the code (D2b must carry it). D4a: Pass 1 needs
+changes (F1 blocker: a user's `color.ui=always` corrupts the patch; F2 `diff.submodule=log` and other output-shape config; F3 the UTF-8 gate looser
+than the CLI's; F4 the cleanup trap untested); Pass 2 approve with suggestions. D2b: approve with suggestions; F1 a patch preview reports
+runtime-tested code as newly untested; F2 the link status and reason of a `bound` wiring row pinned by no test. D3: approve with suggestions; F1 the
+stale-run caveat tells a measured function it was "not measured"; F2 `stillWired` not pinned to the right row; F3 the plan-named prompt change
+untested. D4b: approve with suggestions; F1 the new `expect` verdicts never reach `report.json`; F2 the two prose rows can fail or be vacuous
+unnoticed. D4: Pass 1 needs changes (M1 the `ask` step's `change` anchor was elided, the part a delegate cannot guess); Pass 2 needs changes (N1
+`newline=""` made the ask patch differ from the preview's patch for a CR); Pass 3 approve with suggestions. Plan Pass 8 needs changes (P8-1
+`review_wiring_head` finds nothing for a removed provider; P8-2 the embedded-literal helper does not exist and the engine refuses literals), Pass 9
+approve with suggestions. Cross-unit review (`-d-impl`): approve with suggestions; F1 `ask --fail-on` accepts a review and judges only its impact
+items; F2 a top-level MCP `overlay` is silently ignored; F3 the items "carried to P5" were in no backlog; F4 `cpg/README.md` stated things Part D made
+false; F1, F2 and F7 closed by `9f0a1cc1` and `7f34899d`, F3 and F4 by `7e24d694` and `7d238ff6`.
+
+**D5 QA verdicts, as the report states them** (commit measured `7f34899d`; fixture system `cpg/fixtures/system1`, four scratch repositories, a
+throwaway store; no full-size preview built): **AC-13 met in part. AC-10 met on a fixture system, recipe executed as written (not on this repository
+at full size). AC-11 met in part:** the structured review saved as Markdown met, the plain-language review typed `not-built` met, the test-map free
+prose (TP-032) partial. **AC-8 narrowed PASS** (exit 0, `selfTest == []`), with its bounds: no preview build in the window, the provisioned overlay
+is head-only, the pin covers `build_preview` not `Client.preview_create`'s default builder. Offline baseline 1652 passed in 40.9 s (the review
+counted 1648 at its commit); the live suites 19 passed, 1 failed at the gate (D5-1); mutation `entry_ids[:1]` killed offline, invisible to a live
+two-entry review.
+
+**AC-13 narrowings, pending stakeholder confirmation:** (1) no security finding (the review states it was not analysed); (2) `existing` holds test
+impact only; (3) four contract kinds (http endpoint, MCP tool, data label/table, env key; topic and library signature carried to P2).
+
+**D5 defects, fixed in `33a450f4`:** D5-1, a stale live test (`Client` built without `manifest` and `repo_root`), repaired; D5-2, a review of a patch
+against a gone overlay answered `base-not-built`, now `preview-expired`; a live three-entry wiring case kills the `entry_ids[:1]` mutant. Residual of
+D5-2 and observations O-1 to O-4: `docs/BACKLOG.md`.
+
+**Stakeholder decisions of 2026-12-19** (decision log, `docs/requirements/connected-code-graph.md`): the review is met in P3 by the structured
+request (`ask` with a `change` anchor and `--overlay`) saved as Markdown; a plain-language question for a change review returns the typed
+`not-built`, the front's branch/base/head/patch input carried to P5; previews are the operator's own un-merged work only (own-work-only, residual
+documented, not enforced in code); AC-8 is re-run with the narrower claim and a pinning test, a witnessed preview build carried to P5; AC-14 met in
+part (D-9, recorded with increment C).
+
+**Carried, not closed (`docs/BACKLOG.md` C-1001):** the D5 observations O-1, O-3, O-4, the D5-2 residual and the `report.json` naming gap (O-2);
+no full-size review run and no review over a merged coverage run; the head-only provisioned overlay and the witnessed preview build (AC-8); the
+front's input for a branch, base, head and overlay; the 200-test cap lift, out-of-process coverage and the raise-injection re-run; real-size
+`used_memory` for a preview; the not-enforced own-work-only limit. The P3 close (freeze, living-document compaction by the human, work-item IDs)
+follows.
+
 ## 2026-12-19 — C-1001 P3 increment C (test map, `tests-reach-v1`) delivered; D-1..D-8 closed at the C6b re-gate, AC-14 met in part (D-9, stakeholder decision), AC-11 test-map half partial
 
 Increment C of `docs/plans/connected-code-graph-p3.md` §4.3, plus the rework plan `docs/plans/connected-code-graph-p3-test-map-rework.md`
