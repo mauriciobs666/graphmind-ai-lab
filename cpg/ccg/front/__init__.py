@@ -30,7 +30,7 @@ from ccg import answer
 from ccg.engine import bfs, config
 from ccg.engine import staleness as ST
 from ccg.front.parsers import Surface, parse
-from ccg.front.draft import Draft
+from ccg.front.draft import REVIEW_POINTER, REVIEW_USE_CASE, Draft
 from ccg.front.errors import ModelError
 from ccg.front.resolve import RESOLVER_VERSION, NotBuiltAsk, Outcome, refuse_unbuilt, resolve_draft
 
@@ -104,7 +104,7 @@ class Front:
     def _parsed(self, normalized: str) -> Draft | None:
         parsed = parse(normalized)
         if isinstance(parsed, Surface):
-            raise NotBuiltAsk(f"a pasted {parsed.kind} is the {parsed.use_case} use case, not built in this phase",
+            raise NotBuiltAsk(REVIEW_POINTER if parsed.use_case == REVIEW_USE_CASE else f"a pasted {parsed.kind} is the {parsed.use_case} use case, not built in this phase",
                               detail={"request": {"useCase": parsed.use_case}, "surface": parsed.kind})
         if parsed is None and self._interpreter is None and self._model_loader is None:
             raise NotBuiltAsk("this question needs the interpreter, which is not wired here; name the anchor (path:line, path::symbol, a route or A.b), "

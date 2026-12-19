@@ -36,7 +36,7 @@ from typing import Any
 from ccg.engine import anchors as A
 from ccg.engine import config
 from ccg.engine.reader import GraphDataError
-from ccg.front.draft import (BUILT_USE_CASE, DIRECTIONS, KIND_HINTS, MAX_GROUPS, MAX_SPANS, TEST_USE_CASES, UNBUILT_USE_CASES, USE_CASE_ALIASES, Draft, Group, Reading, Span)  # noqa: F401  (re-exported)
+from ccg.front.draft import (BUILT_USE_CASE, DIRECTIONS, KIND_HINTS, MAX_GROUPS, MAX_SPANS, REVIEW_POINTER, REVIEW_USE_CASE, TEST_USE_CASES, UNBUILT_USE_CASES, USE_CASE_ALIASES, Draft, Group, Reading, Span)  # noqa: F401  (re-exported)
 
 class NotBuiltAsk(Exception):
     """The question is understood but asks for something P1 does not build (an unbuilt use case, a scope, a diff, a stack trace, several anchors), or needs the
@@ -400,6 +400,8 @@ def refuse_unbuilt(draft: Draft, question: str) -> tuple[str, ...]:
     if draft.scope is not None and draft.scope in question:
         raise NotBuiltAsk("a repository scope is not built in this phase; ask about the whole system", detail={"request": echo(draft)})
     unbuilt = [u for u in dict.fromkeys([draft.use_case, *(r.use_case for r in draft.readings)]) if _canonical(u) not in (BUILT_USE_CASE, *TEST_USE_CASES)]
+    if any(_canonical(u) == REVIEW_USE_CASE for u in unbuilt):         # a review is built, but only over a preview: say where to ask it
+        raise NotBuiltAsk(REVIEW_POINTER, detail={"request": echo(draft), "built": [BUILT_USE_CASE, *TEST_USE_CASES]})
     if unbuilt:                                         # never answer the built half and drop the rest: the answer schema has no place to say what was left out
         raise NotBuiltAsk(f"the use case {', '.join(repr(u) for u in unbuilt)} is not built in this phase", detail={"request": echo(draft), "built": [BUILT_USE_CASE, *TEST_USE_CASES]})
     return directions(draft)

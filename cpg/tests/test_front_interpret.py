@@ -410,7 +410,7 @@ def test_a_null_direction_is_both_directions_as_options_never_one_pick():
 
 def test_an_unbuilt_use_case_is_understood_and_not_built_with_the_request_echoed():
     g, _ = world()
-    for use_case in ("root-cause", "code-review", "security"):          # test-coverage is a test map now (below)
+    for use_case in ("root-cause", "security"):          # test-coverage is a test map now (below), code-review a review (tests/test_front_review.py)
         with pytest.raises(NotBuiltAsk) as e:
             ask(g, FakeBroker([draft_reply(use_case=use_case, direction=None)]), "run a security pass on m.py::A")
         assert e.value.detail["request"]["useCase"] == use_case and "not built in this phase" in str(e.value)
@@ -420,7 +420,7 @@ def test_an_unbuilt_use_case_is_understood_and_not_built_with_the_request_echoed
 def test_an_unbuilt_use_case_in_readings_refuses_the_whole_ask_and_never_answers_its_built_half_alone():
     g, _ = world()
     q = "do a code review of m.py::A and tell who gets hit"
-    for primary_use_case, readings in (("impact", [("code-review", None)]), ("security", [("impact", "impact")]), ("impact", [("impact", "depends-on"), ("root-cause", None)])):
+    for primary_use_case, readings in (("impact", [("security", None)]), ("security", [("impact", "impact")]), ("impact", [("impact", "depends-on"), ("root-cause", None)])):
         broker = FakeBroker([draft_reply(use_case=primary_use_case, readings=readings)])
         with pytest.raises(NotBuiltAsk) as e:
             ask(g, broker, q)

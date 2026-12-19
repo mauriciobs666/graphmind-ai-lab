@@ -92,7 +92,7 @@ def _commits(text: str) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="ccg", description="Connected code graph client (impact, depends-on, tests-for-change and test-map over the local store).")
+    p = argparse.ArgumentParser(prog="ccg", description="Connected code graph client (impact, depends-on, tests-for-change, test-map and review over the local store).")
     p.add_argument("--system", help="system name (default: $CCG_SYSTEM, else the default manifest's)")
     p.add_argument("--manifest", help="system manifest file (default: $CCG_MANIFEST, else ccg/system.yaml)")
     p.add_argument("--work-root", help="work root for bundles, preview records and the refresh lock (default: $CCG_WORK_ROOT, else cpg/.ccg-work); a root not named .ccg-work must be mode 0700")
@@ -104,7 +104,7 @@ def _parser() -> argparse.ArgumentParser:
     src.add_argument("--question", help="plain-language question; until the interpreter is built, name the anchor (path:line, path::symbol, 'VERB /route', A.b), "
                                         "optionally with 'impact', 'depends-on', 'tests-for-change' or 'test-map'")
     ask.add_argument("--cache-bypass", action="store_true", help="plain-language ask: neither read nor write the interpretation cache (no effect on a structured request; the cache is in memory, so a one-process CLI ask never hits it, only the MCP server's long-lived process does)")
-    ask.add_argument("--overlay", help="ask a preview (its id from 'preview create'), not the live graph; structured request only")
+    ask.add_argument("--overlay", help="ask a preview (its id from 'preview create'), not the live graph; structured request only (a review of a change anchor needs it)")
     ask.add_argument("--format", choices=common.FORMATS, default="json")
     ask.add_argument("--fail-on", choices=FAIL_ON, help="exit 1 when the answer lists a possible item / any item")
     res = sub.add_parser("resolve", help="list the candidates of an anchor, with their ids")

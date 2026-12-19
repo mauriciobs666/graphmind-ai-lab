@@ -212,7 +212,7 @@ def test_the_grammar_is_a_valid_schema_that_states_the_drafts_own_limits():
     g = I.grammar()
     Draft202012Validator.check_schema(g)
     props = g["properties"]
-    assert props["useCase"]["enum"] == [D.BUILT_USE_CASE, *D.UNBUILT_USE_CASES]
+    assert props["useCase"]["enum"] == [D.BUILT_USE_CASE, *D.UNBUILT_USE_CASES, *D.USE_CASE_ALIASES, *D.TEST_USE_CASES, D.REVIEW_USE_CASE]
     assert props["direction"]["enum"] == [*D.DIRECTIONS, None]
     anchors = props["anchors"]
     assert (anchors["minItems"], anchors["maxItems"]) == (1, D.MAX_GROUPS)

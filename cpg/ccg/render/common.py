@@ -18,7 +18,7 @@ The one exception is ``ccg.render.summary_input``, the model-bound output, which
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from ccg.answer import fence_data, mask_identifier
 from ccg.engine import config
@@ -65,7 +65,7 @@ FLOW_NOTICE_BANNED = re.compile(
     r"\b(?:safe|complete|exhaustive|full|guarantee|guaranteed|no impact|all impacts|none|nothing)\b", re.IGNORECASE)
 DIRECTION_TITLE = {"impact": "What is affected by", "depends-on": "What depends on the answer to"}
 #: the opening sentence of a test use case's answer (P3 C5b), in place of the direction's
-USE_CASE_TITLE = {"tests-for-change": "Tests that exercise", "test-map": "Test map of the code impacted by"}
+USE_CASE_TITLE = {"tests-for-change": "Tests that exercise", "test-map": "Test map of the code impacted by", "review": "Review of the change touching"}
 EVIDENCE_TEXT = {"static": "reached statically", "runtime": "ran in a coverage run", "both": "reached statically and ran in a coverage run"}
 DISAGREEMENT_TEXT = {"static-only": "reached statically, never executed by any test in the coverage run", "runtime-only": "executed by a test, not reached statically"}
 
@@ -357,12 +357,12 @@ def _score_text(sc: dict) -> str:
     return (f"score {sc['total']}: reach {sc['reach']}, security {sc['security']} (not analysed), recent change {sc['recentChange']}, complexity {sc['complexity']}")
 
 
-def _untested_line(e: dict) -> str:
+def _untested_line(e: dict, caveat: str | None = None) -> str:
     reach = f"{e['reachEntryPoints']} entry points reach it" + (", one in another repository" if e["crossComponent"] else "")
     out = f"{_where_symbol(e)} [{_score_text(e['score'])}; {reach}"
     if e["tier"] == "reachability-uncertain":
         out += f"; reached only through possible links from {e['reachPossibleEntryPoints']} entry points, not scored"
-    return out + "]"
+    return out + (f"; {caveat}" if caveat else "") + "]"
 
 
 def _tested_line(e: dict) -> str:
@@ -377,9 +377,8 @@ def _run_line(r: dict) -> str:
     return f"stale, listed and not merged: {where}; the build is at {r['builtCommit'][:12]}" if "builtCommit" in r else f"stale, listed and not merged: {where}"
 
 
-def _runtime_lines(doc: dict) -> list[str]:
+def _runtime_lines(doc: dict, tm: dict) -> list[str]:
     """What the merged runs measured, and how many listed functions lie outside it: a test-map's listed code, or a tests-for-change's anchors."""
-    tm = doc["testMap"]
     lines = []
     for r in sorted((r for r in tm["runs"] if r["status"] == "merged"), key=lambda r: (r["repoId"], r["runId"])):
         if "measuredRoots" in r:
@@ -396,10 +395,13 @@ def _runtime_lines(doc: dict) -> list[str]:
 
 
 def test_map_counts_line(doc: dict) -> str:
-    tm = doc["testMap"]
+    return _tm_counts_line(doc["testMap"], doc["interpretation"]["request"]["useCase"] == "test-map")
+
+
+def _tm_counts_line(tm: dict, classified: bool) -> str:
     conf = sum(1 for t in tm["tests"] if t["status"] == "confirmed")
     line = f"{len(tm['tests'])} tests listed ({conf} confirmed, {len(tm['tests']) - conf} possible)"
-    if doc["interpretation"]["request"]["useCase"] == "test-map":
+    if classified:
         untested = sum(1 for e in tm["code"] if e["coverageState"] == "neither")
         line += f"; {len(tm['code'])} functions classified, {untested} untested"
         if "codeNotClassified" in tm:
@@ -409,23 +411,93 @@ def test_map_counts_line(doc: dict) -> str:
 
 def test_map_sections(doc: dict) -> list[tuple[str, list[str]]]:
     """``[(title, lines)]`` of a test answer, in a fixed order: tests, untested code (scored, then the uncertain tier), code a test reaches, coverage runs, runtime data."""
-    tm = doc["testMap"]
+    return _tm_sections(doc, doc["testMap"], doc["interpretation"]["request"]["useCase"] == "test-map")
+
+
+def _tm_sections(doc: dict, tm: dict, classified: bool, prefix: str = "", caveat: Callable[[dict], str | None] | None = None) -> list[tuple[str, list[str]]]:
+    """The sections of a test map object (a test answer's ``testMap``, a review's ``testImpact``); ``classified`` adds the code sections, ``caveat`` is a line's ``; <note>`` for an untested entry."""
+    note = caveat or (lambda e: None)
     test_lines = [_test_line(t) for t in tm["tests"]] or ["No test reaches the anchors."]
     if "possibleTestsNotListed" in tm:
         test_lines.append(f"{tm['possibleTestsNotListed']} further possible tests not listed (nearest at distance {tm['nearestUnlistedDistance']}).")
-    out: list[tuple[str, list[str]]] = [(f"Tests ({len(tm['tests'])})", test_lines)]
-    if doc["interpretation"]["request"]["useCase"] == "test-map":
+    out: list[tuple[str, list[str]]] = [(f"{prefix}Tests ({len(tm['tests'])})", test_lines)]
+    if classified:
         neither = [e for e in tm["code"] if e["coverageState"] == "neither"]
         scored = [e for e in neither if e["tier"] == "scored"]
         uncertain = [e for e in neither if e["tier"] != "scored"]
-        out.append((f"Untested code, riskiest first ({len(scored)})", [f"{i}. {_untested_line(e)}" for i, e in enumerate(scored, 1)] or ["None."]))
+        out.append((f"{prefix}Untested code, riskiest first ({len(scored)})", [f"{i}. {_untested_line(e, note(e))}" for i, e in enumerate(scored, 1)] or ["None."]))
         if uncertain:
-            out.append((f"Untested code, reachability uncertain ({len(uncertain)})", [_untested_line(e) for e in uncertain]))
+            out.append((f"{prefix}Untested code, reachability uncertain ({len(uncertain)})", [_untested_line(e, note(e)) for e in uncertain]))
         tested = [e for e in tm["code"] if e["coverageState"] != "neither"]
-        out.append((f"Code a test reaches ({len(tested)})", [_tested_line(e) for e in tested] or ["None."]))
-    out.append((f"Coverage runs ({len(tm['runs'])})", [_run_line(r) for r in tm["runs"]] or ["None listed."]))
+        out.append((f"{prefix}Code a test reaches ({len(tested)})", [_tested_line(e) for e in tested] or ["None."]))
+    out.append((f"{prefix}Coverage runs ({len(tm['runs'])})", [_run_line(r) for r in tm["runs"]] or ["None listed."]))
     if not any(r["status"] == "merged" for r in tm["runs"]):
-        out.append(("Runtime data", ["Runtime data unavailable (needs per-test coverage): static reach only."]))
+        out.append((f"{prefix}Runtime data", ["Runtime data unavailable (needs per-test coverage): static reach only."]))
     else:
-        out.append(("Runtime data", _runtime_lines(doc)))
+        out.append((f"{prefix}Runtime data", _runtime_lines(doc, tm)))
+    return out
+
+
+# --- the review (P3 D3b): the sections of a ``review`` answer's ``review`` object, shared by both renderers ----------------------------------------
+
+#: what an untested entry says when no coverage run measured it, or the run of its repository is stale and was not merged: "untested" there is "not measured" (D-9, ``docs/test-reports/connected-code-graph-p3-c2-report.md``)
+NOT_MEASURED_TEXT = "not measured: no merged coverage run measured it"
+STALE_RUN_TEXT = "not measured: the coverage run of its repository is stale and was not merged"
+#: the D-9 limit, one sentence: out-of-process tests (a subprocess, another service) are not measured by in-process coverage
+OUT_OF_PROCESS_TEXT = "Untested is unproven where tests run out of process (a subprocess or another service): coverage does not measure them."
+DYNAMIC_ONLY_TEXT = "Only readers that build the key at run time are known, so these are possible, not confirmed."
+SECURITY_NOT_ANALYSED_TEXT = "Security not analysed: a review does not look for security flaws."
+STILL_WIRED_TEXT = {True: "entry still present in the head", False: "entry no longer in the head"}
+
+
+def _consumer_line(c: dict) -> str:
+    why = f", {reason_text(c['reason'])}" if "reason" in c else ""
+    return f"{data(c['path'])} line {c['line']}, call to {data(c['calleeName'])} ({c['access']}; {c['status']}{why})"
+
+
+def _broken_lines(b: dict) -> list[str]:
+    """One line per consumer of the removed point."""
+    return [f"{b['kind']} contract {data(b['key'], contract_kind(b['kind']))} removed, still used by {_consumer_line(c)}" for c in b["consumers"]]
+
+
+def _wiring_line(r: dict) -> str:
+    e = r["entry"]
+    return (f"{r['kind']} contract {data(r['key'], contract_kind(r['kind']))} <- configuration key {data(e['keyPath'], 'keyPath')} in {data(e['path'])} line {e['line']}; "
+            f"via {r['via']}; {STILL_WIRED_TEXT[r['stillWired']]}; {r['status']}, {reason_text(r['reason'])}" + ("; dynamic access only" if r["dynamicOnly"] else ""))
+
+
+def review_counts_line(doc: dict) -> str:
+    rv = doc["review"]
+    direct = sum(1 for b in rv["brokenContracts"] if not b["dynamicOnly"])
+    return (f"{direct} broken contracts and {len(rv['brokenContracts']) - direct} reached only by dynamic access; {len(rv['configWiring'])} wiring rows; "
+            f"{_tm_counts_line(rv['testImpact'], True)[:-1]}; {rv['existingCount']} existing untested functions.")
+
+
+def review_sections(doc: dict) -> list[tuple[str, list[str]]]:
+    """``[(title, lines)]`` of a review's section: the broken contracts (direct, then the ``dynamicOnly`` group apart), the test impact (the test map's sections, each untested entry that no merged run measured
+    carrying the not-measured note), the configuration wiring, the existing untested code (listed only when asked; its count always), and the security line."""
+    rv = doc["review"]
+    brokens = rv["brokenContracts"]
+    direct, dynamic = [b for b in brokens if not b["dynamicOnly"]], [b for b in brokens if b["dynamicOnly"]]
+    out: list[tuple[str, list[str]]] = [(f"Broken contracts ({len(direct)})", [x for b in direct for x in _broken_lines(b)] or ["None."])]
+    if dynamic:
+        out.append((f"Broken contracts reached only by dynamic access ({len(dynamic)})", [DYNAMIC_ONLY_TEXT] + [x for b in dynamic for x in _broken_lines(b)]))
+    tm = rv["testImpact"]
+    stale = {r["repoId"] for r in tm["runs"] if r["status"] == "stale"}
+
+    def caveat(e: dict) -> str | None:
+        if e["runtimeData"]:
+            return None                                                     # a merged run measured it: untested is the finding, whatever else its repository lists
+        return STALE_RUN_TEXT if e["repoId"] in stale else NOT_MEASURED_TEXT
+
+    tests = _tm_sections(doc, tm, True, "Test impact: ", caveat)
+    tests[-1] = (tests[-1][0], tests[-1][1] + [OUT_OF_PROCESS_TEXT])
+    out += tests
+    out.append((f"Configuration wiring ({len(rv['configWiring'])})", [_wiring_line(r) for r in rv["configWiring"]] or ["None."]))
+    if "existing" in rv:
+        code = rv["existing"]["code"]
+        out.append((f"Existing untested code ({rv['existingCount']})", [_untested_line(e, caveat(e)) for e in code] or ["None."]))
+    else:
+        out.append(("Existing untested code", [f"{rv['existingCount']} existing untested functions not shown (ask with showExisting to list them)."]))
+    out.append(("Security", [SECURITY_NOT_ANALYSED_TEXT]))                      # the schema holds ``securityNotAnalysed`` true: security is out of P3
     return out

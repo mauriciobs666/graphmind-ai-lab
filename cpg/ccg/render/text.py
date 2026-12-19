@@ -34,6 +34,13 @@ def _render_test_map(doc: dict, out: list[str]) -> None:
         out += [f"{_IND}- {line}" if not line[:1].isdigit() else f"{_IND}{line}" for line in lines]
 
 
+def _render_review(doc: dict, out: list[str]) -> None:
+    out += ["", c.review_counts_line(doc)]
+    for title, lines in c.review_sections(doc):
+        out += ["", title]
+        out += [f"{_IND}- {line}" if not line[:1].isdigit() else f"{_IND}{line}" for line in lines]
+
+
 def render_text(doc: dict) -> str:
     units = c.units_of(doc)
     out = [FENCE_SENTENCE, "", f"Snapshot {doc['stamp']['snapshotId']}, verdict log offset {doc['stamp']['verdictLogOffset']}."]
@@ -49,6 +56,8 @@ def render_text(doc: dict) -> str:
         note = c.reach_note(doc)
         if note:
             out.append(note)
+        if "review" in doc:
+            _render_review(doc, out)
         for repo, comps in c.component_groups(doc, doc["items"]):
             out += ["", f"Repository {repo}"]
             for unit_id, dists in comps:

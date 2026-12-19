@@ -129,7 +129,7 @@ def test_asking_document_refuses_a_resolved_outcome():
 # ------------------------------------------------------------------------------------------------------------------ not built, and no read before it
 
 @pytest.mark.parametrize("q,detail", [
-    ("diff --git a/m.py b/m.py\n@@ -1 +1 @@\n-a\n+b", {"request": {"useCase": "code-review"}, "surface": "diff"}),
+    ("diff --git a/m.py b/m.py\n@@ -1 +1 @@\n-a\n+b", {"request": {"useCase": "review"}, "surface": "diff"}),
     ("Traceback (most recent call last):\n  File \"m.py\", line 5, in A", {"request": {"useCase": "root-cause"}, "surface": "stack-trace"}),
     ("who calls A?", {"surface": "plain-language-question"}),
 ])

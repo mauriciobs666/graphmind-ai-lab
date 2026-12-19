@@ -345,9 +345,9 @@ def test_an_unbuilt_use_case_is_not_built_with_the_request_echoed_and_reads_noth
     assert store.calls == []
 
 
-def test_a_built_use_case_with_an_unbuilt_reading_is_not_built_and_reads_nothing():
+def test_a_built_use_case_with_a_review_reading_is_not_built_and_reads_nothing():
     store = dev_store()
-    with pytest.raises(NotBuiltAsk, match="'code-review'") as e:
+    with pytest.raises(NotBuiltAsk, match="preview create") as e:
         resolve_draft(store, draft([("Runner", "symbol")], readings=[Reading("code-review", None)]), "review Runner and who uses it", (REPO,))
     assert e.value.detail["request"]["readings"] == [{"useCase": "code-review", "direction": None}] and e.value.detail["built"] == ["impact", "tests-for-change", "test-map"]
     assert store.calls == []

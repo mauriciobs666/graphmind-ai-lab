@@ -5,7 +5,7 @@
   "additionalProperties": false,
   "required": ["useCase", "direction", "anchors", "scope", "readings"],
   "properties": {
-    "useCase": {"enum": ["impact", "root-cause", "code-review", "test-coverage", "security"]},
+    "useCase": {"enum": ["impact", "root-cause", "security", "code-review", "test-coverage", "tests-for-change", "test-map", "review"]},
     "direction": {"enum": ["impact", "depends-on", null]},
     "anchors": {
       "type": "array",
@@ -42,7 +42,7 @@
         "additionalProperties": false,
         "required": ["useCase", "direction"],
         "properties": {
-          "useCase": {"enum": ["impact", "root-cause", "code-review", "test-coverage", "security"]},
+          "useCase": {"enum": ["impact", "root-cause", "security", "code-review", "test-coverage", "tests-for-change", "test-map", "review"]},
           "direction": {"enum": ["impact", "depends-on", null]}
         }
       }

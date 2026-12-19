@@ -2,7 +2,7 @@
 
 They run first, on ``ccg.answer.normalize_question``'s output, and make no model call. :func:`parse` returns one of:
 
-* :class:`Surface`: a pasted **diff** (code review) or **stack trace** (root cause): understood, and not built in P1 (P5);
+* :class:`Surface`: a pasted **diff** (review) or **stack trace** (root cause): understood, and not built in P1 (P5);
 * a complete :class:`ccg.front.draft.Draft`: every word of the question is an anchor, a scope, or one of the closed use-case words (:data:`DIRECTION_WORDS`, one literal
   token each, :data:`UNBUILT_WORDS`); with no such word the direction is ``None`` and the resolver offers both;
 * ``None``: free prose, which only the interpreter can read.
@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from ccg.front.draft import BUILT_USE_CASE, Draft, Group, Span
+from ccg.front.draft import BUILT_USE_CASE, REVIEW_USE_CASE, Draft, Group, Span
 
 HTTP_VERBS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
 #: the extensions that make a dotted token a file rather than a qualified name
@@ -36,11 +36,13 @@ DIRECTION_WORDS = {"impact": "impact", "depends-on": "depends-on"}
 #: whole tokens that look like a file or a qualified name and are neither (product names, abbreviations); never an anchor
 NOT_ANCHORS = frozenset({"node.js", "vue.js", "next.js", "nuxt.js", "react.js", "express.js", "d3.js", "three.js", "e.g", "i.e", "a.k.a", "vs", "etc"})
 #: the closed set of whole-remainder words naming an unbuilt use case
-UNBUILT_WORDS = {"root cause": "root-cause", "rca": "root-cause", "code review": "code-review", "review": "code-review",
+UNBUILT_WORDS = {"root cause": "root-cause", "rca": "root-cause", "code review": REVIEW_USE_CASE, "review": REVIEW_USE_CASE,
                  "security": "security"}
 #: the words of a built test use case (P3 C5b): "tests for X", "tests-for-change X", "test map X", "untested X" and the earlier "test coverage"/"coverage" (a test map)
 TEST_WORDS = {"tests": "tests-for-change", "tests for": "tests-for-change", "tests for change": "tests-for-change", "test map": "test-map", "untested": "test-map",
               "test coverage": "test-map", "coverage": "test-map"}
+#: P3 D3a: a whole-question review request that names a branch or a range rather than an anchor (``review branch X``, ``range a..b``, ``review range a..b``); it never takes a group
+_REVIEW_REF_RE = re.compile(r"(?:(?:code[- ])?review\s+branch\s+\S+|(?:(?:code[- ])?review\s+)?range\s+[^\s.]\S*?\.{2,3}\S+)", re.IGNORECASE)
 LINE_WORDS = ("line", "linha", "l")
 #: the words that name a data point when a plain name follows (``kindHint`` is the word itself, lower-cased)
 DATA_WORDS = ("label", "relationship", "table", "env")
@@ -82,7 +84,7 @@ def _surface(question: str) -> Surface | None:
     lines = [ln.strip() for ln in question.split("\n")]
     if any(ln.startswith("diff --git ") or _HUNK_RE.match(ln) for ln in lines) or \
             (any(ln.startswith("--- ") for ln in lines) and any(ln.startswith("+++ ") for ln in lines)):
-        return Surface("diff", "code-review")
+        return Surface("diff", REVIEW_USE_CASE)
     if "Traceback (most recent call last)" in question or any(_PY_FRAME_RE.match(ln) or _AT_FRAME_RE.fullmatch(ln) for ln in lines):
         return Surface("stack-trace", "root-cause")
     return None
@@ -192,6 +194,8 @@ def parse(question: str) -> Surface | Draft | None:
     surface = _surface(question)
     if surface is not None:
         return surface
+    if _REVIEW_REF_RE.fullmatch(question.strip().rstrip("?.!")):
+        return Draft(REVIEW_USE_CASE, None, ())
     p = _Parse(question)
     p.run()
     rest = p.remainder()

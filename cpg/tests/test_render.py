@@ -108,6 +108,12 @@ def rich() -> dict:
                               "launch": launch})
     d["staleness"]["units"][0].update(buildStatus="stale-kept", failedAt="2026-11-02T00:00:00Z", reason="parse error")
     d["staleness"]["units"].append({**mk_unit("u9", "svc9", status="not-mapped")})
+    d["review"] = {"brokenContracts": [{"kind": "http", "key": "GET /a", "dynamicOnly": False,
+                                        "consumers": [{"callSiteId": H("rs"), "repoId": REPO, "path": "svc/c.py", "line": 7, "calleeName": "get", "access": "CONSUMES", "status": "confirmed", "reason": "key-match"}]}],
+                   "testImpact": {"reachBound": 64, "tests": [], "code": [], "runs": [], "possibleTestsCap": 200},
+                   "configWiring": [{"kind": "http", "key": "GET /a", "entry": {"entryId": H("re"), "repoId": REPO, "path": "compose.yaml", "line": 3, "keyPath": "services.a.environment.X"},
+                                     "via": "bound", "stillWired": True, "dynamicOnly": False, "status": "confirmed", "reason": "binding-confirmed"}],
+                   "securityNotAnalysed": True, "existingCount": 0}                       # P3 D3b: the review section's six data fields
     return d
 
 
@@ -134,6 +140,15 @@ def plant(doc: dict) -> dict[str, list[str]]:
                     put(a, p, f"{name}.{p}")
         for i in range(len(r.get("scope", {}).get("paths", []))):
             put(r["scope"]["paths"], i, "Scope.paths[]")
+    for b in doc.get("review", {}).get("brokenContracts", []):
+        put(b, "key", "BrokenContract.key")
+        for c in b["consumers"]:
+            put(c, "path", "BrokenConsumer.path")
+            put(c, "calleeName", "BrokenConsumer.calleeName")
+    for r in doc.get("review", {}).get("configWiring", []):
+        put(r, "key", "WiringRow.key")
+        put(r["entry"], "path", "WiringEntry.path")
+        put(r["entry"], "keyPath", "WiringEntry.keyPath")
     singles = [("Lookup", lk) for lk in interp.get("lookups", [])] + [("Provenance", interp["provenance"])] \
         + [("Unit", u) for u in doc["staleness"]["units"]]
     for it in render_common.all_items(doc):
@@ -535,7 +550,7 @@ def test_a_planted_injection_in_cond_code_occurs_only_inside_a_code_span(render)
 def test_every_data_field_occurs_in_the_output_and_only_inside_a_code_span(render):
     doc = rich()
     planted = plant(doc)
-    assert set(planted) == set(DATA_FIELDS) - TEST_MAP_FIELDS - REVIEW_FIELDS  # the rich document reaches every field F-3 names, but a test answer's (``tests/test_render_testmap.py`` plants those) and a review's (the renderer shows the review section in D3, which plants them)
+    assert set(planted) == set(DATA_FIELDS) - TEST_MAP_FIELDS  # the rich document reaches every field F-3 names, but a test answer's (``tests/test_render_testmap.py`` plants those)
     out = render(doc)
     for field, markers in planted.items():
         for marker in markers:
@@ -553,8 +568,6 @@ def test_the_whole_planted_document_has_no_prose_outside_the_templates(render):
         assert word not in rest.replace(FENCE_SENTENCE, "")
 
 
-#: the data fields of the ``review`` section (P3 D2a, schema 1.4); no renderer reads the section yet (D3)
-REVIEW_FIELDS = {"BrokenContract.key", "BrokenConsumer.path", "BrokenConsumer.calleeName", "WiringRow.key", "WiringEntry.path", "WiringEntry.keyPath"}
 TEST_MAP_FIELDS = {"TestEntry.qname", "TestEntry.path", "CodeEntry.qname", "CodeEntry.path", "CoverageRunEntry.tool", "CoverageRunEntry.measuredRoots[]"}
 HOSTILE = ["a`b", "``x``", "line1\nline2", "# Injected heading\n- bullet", "‮evil", "x​y", "```", "`"]
 

@@ -45,6 +45,11 @@ def summary_input(doc: dict) -> str:
             states[e["coverageState"]] = states.get(e["coverageState"], 0) + 1
         lines += [f"code {s}: {n}" for s, n in sorted(states.items())]
         lines.append(f"coverage runs: {len(tm['runs'])} (merged {sum(1 for r in tm['runs'] if r['status'] == 'merged')})")
+    if "review" in doc:                                            # P3 D3b: counts only, never a key or a path
+        rv = doc["review"]
+        lines.append(f"use case: {doc['interpretation']['request']['useCase']}")
+        lines.append(f"broken contracts: {sum(1 for b in rv['brokenContracts'] if not b['dynamicOnly'])} (dynamic access only {sum(1 for b in rv['brokenContracts'] if b['dynamicOnly'])})")
+        lines += [f"wiring rows: {len(rv['configWiring'])}", f"tests listed: {len(rv['testImpact']['tests'])}", f"untested functions: {sum(1 for e in rv['testImpact']['code'] if e['coverageState'] == 'neither')}", f"existing untested: {rv['existingCount']}", "security: not analysed"]
     dists: dict[int, int] = {}
     reasons: dict[str, int] = {}
     for it in items:

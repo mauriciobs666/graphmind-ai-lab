@@ -33,9 +33,17 @@ def _render_test_map(doc: dict, out: list[str]) -> None:
         out.append("")
 
 
+def _render_review(doc: dict, out: list[str]) -> None:
+    out += ["## Review", "", c.review_counts_line(doc), ""]
+    for title, lines in c.review_sections(doc):
+        out += [f"## {title}", ""]
+        out += [line if line[:1].isdigit() else f"- {line}" for line in lines]
+        out.append("")
+
+
 def render_markdown(doc: dict) -> str:
     units = c.units_of(doc)
-    out = ["# Connected code graph: " + ("test map report" if "testMap" in doc else "impact report"), "", f"> {FENCE_SENTENCE}", "",
+    out = ["# Connected code graph: " + ("test map report" if "testMap" in doc else "review report" if "review" in doc else "impact report"), "", f"> {FENCE_SENTENCE}", "",
            f"Snapshot {doc['stamp']['snapshotId']}, verdict log offset {doc['stamp']['verdictLogOffset']}.", ""]
     out += [f"{line}\n" for line in c.interpretation_lines(doc)]
     if doc["staleness"]["units"]:
@@ -48,6 +56,8 @@ def render_markdown(doc: dict) -> str:
         note = c.reach_note(doc)
         if note:
             out += [note, ""]
+        if "review" in doc:
+            _render_review(doc, out)
         for repo, comps in c.component_groups(doc, doc["items"]):
             out += [f"## Repository {repo}", ""]
             for unit_id, dists in comps:

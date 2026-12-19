@@ -58,7 +58,7 @@ def test_a_whole_remainder_use_case_word_states_the_direction(q, direction):
     assert p(q).direction == direction
 
 
-@pytest.mark.parametrize("q,use_case", [("rca a/b.py:3", "root-cause"), ("code review x.py", "code-review"), ("security", "security"),
+@pytest.mark.parametrize("q,use_case", [("rca a/b.py:3", "root-cause"), ("code review x.py", "review"), ("security", "security"),
                                         ("test coverage of a.py", None)])
 def test_an_unbuilt_use_case_word_is_a_draft_of_that_use_case(q, use_case):
     d = p(q)
@@ -95,8 +95,8 @@ def test_free_prose_or_no_anchor_is_none(q):
 
 @pytest.mark.parametrize("q", ["diff --git a/x.py b/x.py\nindex 1..2\n--- a/x.py\n+++ b/x.py\n@@ -1,2 +1,3 @@\n-a\n+b",
                                "--- a/x.py\n+++ b/x.py\n-a\n+b", "@@ -10 +10,2 @@ def f():"])
-def test_a_diff_is_the_code_review_surface(q):
-    assert p(q) == Surface("diff", "code-review")
+def test_a_diff_is_the_review_surface(q):
+    assert p(q) == Surface("diff", "review")
 
 
 @pytest.mark.parametrize("q", ["Traceback (most recent call last):\n  File \"a/b.py\", line 3, in f\nValueError: x",
