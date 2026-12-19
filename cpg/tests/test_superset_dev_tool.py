@@ -1301,6 +1301,26 @@ print(json.dumps(sorted(out)))
 RECORD_PACKS = ("fastapi", "fastmcp", "fetch", "infra-signatures", "kafka", "python-http-client", "severity-rules", "shell-mcp-call", "ts-mcp-client")
 
 
+# Build-path files added after the P1 gate pinned the record (``cpg/eval/preregistration.jsonl`` is append-only, and a re-pin would imply re-running
+# the gate), so neither the record nor the tool line pins them and they need not be. Each entry names the commit that added it
+# (``git log --diff-filter=A -- <file>``). A file the build path imports that is in none of the pins and not named here still fails the test.
+POST_P1_UNPINNED = frozenset({
+    "cpg/extractors/joern/normalize/launched.py",  # added in 9be7bbf1 (ccg P3 A9b, 2026-12-18)
+})
+
+
+def _unpinned_imports(imported, pinned):
+    """The build-path files no pin covers: not in the record, ``TOOL_FILES``, ``EXTRA_PIN_FILES`` or ``POST_P1_UNPINNED``."""
+    return imported - pinned - set(sd.TOOL_FILES) - set(sd.EXTRA_PIN_FILES) - POST_P1_UNPINNED
+
+
+def test_a_new_unpinned_build_path_file_is_not_admitted_by_the_post_p1_allow_list():
+    planted = "cpg/extractors/joern/normalize/planted_unpinned.py"
+    assert _unpinned_imports({planted}, set()) == {planted}
+    assert _unpinned_imports({planted, *POST_P1_UNPINNED}, set()) == {planted}
+    assert _unpinned_imports(set(POST_P1_UNPINNED), set()) == set()
+
+
 def test_every_cpg_file_the_build_path_imports_or_reads_is_pinned_by_the_record_or_the_tool_line():
     """An unfiltered ``sys.modules`` sweep in a fresh interpreter of the build path (what ``build_and_load`` and ``LiveGraph`` import) plus the packs the record was built with (``RECORD_PACKS``, a subset of ``DEFAULT_PACKS``):
     each file is in the record's pins, in ``TOOL_FILES`` or in ``EXTRA_PIN_FILES``; the extra files exist and the record pins none of them."""
@@ -1312,7 +1332,9 @@ def test_every_cpg_file_the_build_path_imports_or_reads_is_pinned_by_the_record_
     packs = {p.relative_to(sd.REPO).as_posix() for n in RECORD_PACKS for p in (CPG / "packs" / n).glob("*.yaml")}
     assert set(RECORD_PACKS) <= set(refresh.DEFAULT_PACKS)
     pinned = set(sd.pinned_files(sd._line_of(sd.committed_record_lines(sd.REPO, sd.capture_head(sd.REPO)), sd.RECORD_ID)))
-    assert imported - pinned - set(sd.TOOL_FILES) - set(sd.EXTRA_PIN_FILES) == set()
+    assert _unpinned_imports(imported, pinned) == set()
+    assert POST_P1_UNPINNED <= imported, "an allow-list entry the build no longer imports"
+    assert not POST_P1_UNPINNED & (pinned | set(sd.TOOL_FILES) | set(sd.EXTRA_PIN_FILES)) and all((sd.REPO / f).is_file() for f in POST_P1_UNPINNED)
     assert packs <= set(sd.EXTRA_PIN_FILES) and len(packs) == 13
     assert set(sd.EXTRA_PIN_FILES) <= imported | packs, "an extra pin the build neither imports nor reads"
     assert not set(sd.EXTRA_PIN_FILES) & pinned and all((sd.REPO / f).is_file() for f in sd.EXTRA_PIN_FILES)
