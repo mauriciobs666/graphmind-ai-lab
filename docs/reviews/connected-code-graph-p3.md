@@ -356,3 +356,301 @@ the §1 row must say "Python reads with a literal name at the call only" and nam
 **P3-4 (minor). D1 no longer waits for A.** §4.4: D1 is after B6 only. B1 used to follow A5; it now
 follows B2, so D1's table/label done-condition, a dynamic reader of a removed label, can be scheduled
 before data facts exist. **Done when:** D1's "After" reads `B6, A5`.
+
+## Pass 4 (2026-12-19)
+
+**Verdict: needs changes.** No blockers; 5 majors (P4-1 to P4-5), 4 minors. Each has a done-condition. P4-1 and
+P4-5 include a decision that is not the architect's (AC-11 reading; AC-8 harness scope): see Open questions.
+
+**Scope.** The uncommitted Part D revision (`git diff docs/plans/connected-code-graph-p3.md`: §3.4, §3.5 rows, D1-D5,
+"One writer at a time") against `cpg/` at the working tree, the requirements (FR-13, AC-8, AC-10, AC-11, AC-13), the
+rework plan §2.4, `docs/reviews/connected-code-graph-p3-b-impl.md`, `docs/test-reports/connected-code-graph-p3-b-report.md`
+and the coordination ledger's carried list. Read by code, plus two probes: a scratch repository under the scratchpad
+(built with plumbing; the recipe run there, never in the project tree) and `ccg.change.parse_diff` over its output. No suite,
+store, build or git write on the project. Growth-stops: +689 words, -83; new scope except the "What exists" bullet
+(P4-9).
+
+CPG: considered, not relevant — the change lands in `cpg/ccg` and `cpg/clients`, read directly; no graph was queried.
+
+### Revision claims, as checked
+
+| Claim | Result |
+|---|---|
+| 1.4 adds only `review`, the section, `showExisting`; the five 1.3-only checks | The five exist where cited (`answer.py:104, 949, 1044, 1102, 1176`; no sixth `"1.3"` comparison in `ccg/`). `_FROM_1_1` and `_FROM_1_2` derive from `ANSWER_SCHEMA_VERSIONS[1:]`/`[2:]`, so appending `"1.4"` joins them. The writers `answer_build.py:425`, `tests_map.py:429` stay `"1.3"`; `front/__init__.py:39` (asking documents) may stay. Not enough as written: P4-4 |
+| V22 with `securityNotAnalysed: true` | Holds as a schema `const`; the narrowing (security, P4/P5) is Q6 |
+| `delta.py` and delta rows absent | True: no `ccg/delta.py`; `overlayState` occurs only in earlier plan and spec text, in no code or DDL |
+| B3b-B9 give D1 both sides | True: `PreviewResult.base`/`.head` are `SideResult` with `.rows` (`overlay.py:80-100,267`); `previews.base_id`, the flat stamp with `overlayChangedUnits` (`overlay.py:249-251`), `changed_units` (`:183`), `Client._ask_change_on_preview` (`common.py:659`) exist |
+| Snapshot id | `ddl_v1.cypher` and `ccg/assemble/**` are in `ASSEMBLY_CODE` (`assemble/snapshot.py:30-52`), so D1 moves every id again, as T1 did; `loader.py` and `overlay.py` are not in it (the brief's premise). No literal live id is pinned (`tests/test_answer.py:508` is a fixture literal); A8 is spent, as the ledger says. `delta.py` must not be imported by assembly code (a test fails on a loaded `ccg.*` module missing from the list) |
+| Test use cases with `overlay` in D's scope | Right: `common.py:622` is the refusal being lifted; AC-13 ("tests that exercise the changed code") and Part D's own row ("test map at QA dispatch") need it; it widens, narrows no AC. `deleted` already carries a symbol the head lost (`common.py:675`). Qualify the runtime half: P4-7 |
+| `code-review` -> `review`, grammar enum in D3 | `test-coverage` alias exists (`draft.py:18`, `resolve.py:362`); enum in two places (`interpret.json:8,45`). Hashes are computed from the files, not pinned: P4-6 |
+| D4 recipe | Index and working tree unchanged (md5 of `.git/index` and `git status --porcelain` equal before and after, with a staged-only path and an ignored file present). New text and new binary files are carried. `parse_diff` accepts the `--binary` output (new file `old_path=None`; binary `binary=True`; `GIT binary patch` body skipped), and `git apply --cached` (what `gitscratch._commit` runs) applies it. Gaps: P4-8 |
+| D5 harness | Cannot do what the row says: P4-5 |
+
+### New findings
+
+**P4-1 (major). A plain-language review has no route to a change or a preview.** `Client._ask_front` calls
+`front(question, reader=self._reader())`: the live reader, no `overlay` (`common.py:744`); the CLI says `--overlay` is "structured
+request only" (`cli/main.py:107`); the front has no `change` anchor (`parsers.py` has no branch or range word; a pasted diff
+is `Surface("diff", "code-review")`, refused). §3.4 and D3 add parser words `review branch X`, `range a..b` and a model
+`review` use case, but a question names no repository, creates no preview, and a review "needs a preview". As written D3's
+done-condition ("parser words ... bytes equal across the clients"; AC-11 row "parser forms answered") cannot be met by a
+change of the front's parsers alone.
+**Done when:** §3.4 says what a free-text review does: either (a) a typed `not-built` error naming `preview create` and the
+structured request (the front stays live-graph only), and AC-11's review row is the structured request saved as Markdown, or (b)
+the front resolves a repository, a base and head, and an overlay (a new input of `ask`) with its own tests. (a) narrows
+AC-11 for review: stakeholder's call, below.
+
+**P4-2 (major). D1's files and done-condition miss the closed node set.** `loader.NODE_ORDER`, `EDGE_ORDER` and `ID_PROP`
+are copies of `ccg/assemble/rows.py` and `tests/test_loader_unit.py:103-104` pins equality and `len(EDGE_ORDER) == 39`;
+`_preflight` refuses a label outside `NODE_ORDER` (`loader.py:311`) and wants an id property per label. A delta label in the head rows
+therefore needs `assemble/rows.py` (and its test parity), which is not in D1's files and is the shared file of the
+"One writer" list (A3 to C5a). Naming the label in the DDL alone fails the load.
+**Done when:** D1's files add `ccg/assemble/rows.py` and its tests, "One writer" lists it with D1, and the done-condition adds a
+check that fails when the three sets diverge (the parity test, extended to the new labels) and a live-load row-count check that
+holds no delta node. `graph-dba` reviews the label and edge shape before the code (it is in the row's owner cell already).
+
+**P4-3 (major). "New or worse", `existing` and `changed` are undefined.** FR-13 and AC-13 hide "a pre-existing issue" and list
+only what the change introduces or worsens. §3.4 says "only new or worse items otherwise" and gives `existing`, but with security
+out of P3 it never says what is pre-existing for each section: a consumer of a key that had no provider in `base`; impacted code
+no test reached in `base`; a wiring entry that already pointed at nothing. `testImpact` is computed on the head graph only, so
+"worse" (code tests reached before is no longer reached, FR-13) cannot be derived. D1 uses `changed` with no definition beside
+`removed`.
+**Done when:** §3.4 states, per section, the rule that separates new from existing (a comparison of the two sides' rows, as for
+the contract points, or "no base comparison: `testImpact` lists head facts, nothing is hidden, FR-13's 'worse' is not
+met"), and defines `changed` or drops it. D2's done-condition plants one pre-existing item per section and a mutant that
+shows it under `existing` only with `showExisting`, and absent without (the row's current check is one item moving).
+
+**P4-4 (major). Schema 1.4 and V22 are more than the five checks.** `Request` and the document root are `additionalProperties:
+false` (`answer-v1.schema.json`), so `useCase` needs `review` in its enum, `Request` needs `showExisting`, the root needs `review`,
+and `answerSchemaVersion` needs `"1.4"`; `parse_request` rejects any key outside `useCase, anchor, overlay` (`common.py:301`).
+`_check_test_map` (V21) reads document-level `request.useCase`, `doc["items"]`, `doc["groups"]`, `request["anchors"]` and the
+version, so a `testImpact` nested in a review document (items present, use case `review`) fails it as written; "its version check
+relaxed" is the least part of the change: V21 must be refactored to check a `testMap` object against an anchor list, with the
+top-level test answers unchanged. The merge also requires one label across the walks (`merge_answers`), so the review is built
+from `impact`-question walks and then relabelled, with `useCase` rewritten to `review` after the merge: say it.
+**Done when:** D2 lists the schema file, `parse_request` and the V21 refactor; its done-condition names negative controls that
+turn red: a `"1.3"` document carrying `review`; a `"1.4"` one without `securityNotAnalysed`, with it false, or with
+`existing` while the request lacks `showExisting`; a `"1.4"` document carrying the unreadable notice with no unresolved group
+(the 1044 check extended), and a `runtime-built-access` member at a data point (the 1176 extension); the golden answer bytes of an
+impact and a test answer equal before and after. Carried R5 (V21 looser than the answer rules in three places) is settled in
+the same refactor, or stays carried by name.
+
+**P4-5 (major). The AC-8 re-run cannot add a `preview create`.** The harness drives with `docker exec` into the component
+containers (`run.sh:386-401`: `front`, `answer`), image `python:3.12-slim` with only `ccg` and `clients` and no git or toolchain
+(`sandbox/ac8/component/Dockerfile`); `preview create` needs git (`gitsafe`), the build stage and the `build` credential, and the
+real run's host-side build (`build_witness.py`) "stops there (no link, assemble, load or swap: the store is not reachable from
+the host)". `ask --overlay` also needs an overlay key in the harness store (`provision.py` loads one graph as `build`; no
+overlay) and a preview record under a read-only container (`_reader` touches `previews`). `--drive` "already covers CLI, free prose and
+MCP" is true of the old surface, not of a preview or a `change` anchor.
+**Done when:** D5 either gets a harness unit before it (owner `coder` or `devops`, not `qa-engineer`: extend `provision.py` to
+load a head overlay and its record, add `drive_step` rows for `ask --overlay` and for the new review/test-map prose, and say how
+the build and git steps of a preview are witnessed, if at all), or the row states the narrower AC-8 claim ("the new model route
+and `ask --overlay` read-only paths, no preview build in the window"). The second is a scope reading of AC-8 (below).
+
+**P4-6 (minor). D3's pin list is wrong and short.** The prompt and grammar hashes are `sha256` of the files (`interpret.py:65-70`;
+the tests recompute them), so no literal "pin" moves; the cache keys move at run time and AC-24's dev records
+(`eval/results/ac24-dev2`, `promptHash`) go stale, which §3.4 may say. The tests that do fail on the change:
+`test_front_prompt.py:215` (enum equals `[BUILT_USE_CASE, *UNBUILT_USE_CASES]`, so the constants in `draft.py` change first),
+`test_front_interpret.py:413-427` (`code-review` "not built", `built == [impact, tests-for-change, test-map]`),
+`test_front_parsers.py:61,99`, `test_front_documents.py:132` (`code review x.py` and the diff surface), `test_front_resolve.py`
+(`directions`). **Done when:** D3 names these and each flips with the use case it concerns; a `security` or `root-cause` question is
+still `not-built` (the control). D3's files also omit `clients/common.py` that P4-1(b) would edit; the "One writer" line says D2 only.
+
+**P4-7 (minor). "Runtime half unavailable" is true for a patch preview, not for every preview.** Rework §2.4 says a run whose
+commit is not the side's built commit is stale; a `--head <commit>` preview whose coverage run is at that commit is `merged` (V21
+allows it). §3.4: "stale unless a run is at the head commit; always for a patch".
+
+**P4-8 (minor). D4's recipe has a base race and an unnamed owner for its test.** `read-tree HEAD`, `diff --cached HEAD` and
+`--base HEAD` each read `HEAD`, and the ledger says other sessions commit to this tree: a commit between them gives
+`PatchDoesNotApply`. Take `BASE=$(git rev-parse HEAD)` once and pass it to all three and to `--base`. Also: `git add -A` writes blob
+objects into the repository (index and tree are untouched, objects are not: say "index and working tree"); `_read_patch` refuses
+non-UTF-8 text (a Latin-1 source file in the patch gives `bad-request`) and `MAX_DIFF_BYTES` is 16 MiB, which `--binary` over an
+untracked data file can pass: the seam says what the gate does then. The seam test has no stated home or owner (`cobb`
+authors prompts, not `cpg/tests`); name the path and who writes it. Its mutant: a recipe without `GIT_INDEX_FILE` turns the
+`git status --porcelain` check red.
+
+**P4-9 (minor, growth-stops). Restated fact.** The "What exists" bullet restates `ccg/overlay.py`'s docstring and
+`common.py`'s `ask_change` docstring; a plan states the change and cites them. The D4 and D2 cells carry design prose (recipe,
+flag list) that belongs in §3.4 or the skill. **Done when:** the bullet is a one-line citation.
+
+### Carried from C (ledger)
+
+| Item | Disposition |
+|---|---|
+| `test-coverage` alias | Already present (`draft.py:18`); the plan's routing sentence is accurate. The ledger says "owed to D2", the plan puts it in D3 with the enum: consistent, the ledger line is stale |
+| Prompt line "not built yet" | In D3, with the pin tests: P4-6 |
+| R5 (V21 looser in three places) | Not in the plan: P4-4 |
+| R4, R6, R7 | Not D's; stay with T8 / the importer |
+| T-rework before D1/D2 | True: T1-T6 are committed (`coverage_roots`, `check_coverage_files` in `overlay.py:212`); "After" correct |
+
+### Open questions (not mine to decide)
+
+1. **AC-11 for a review.** If P4-1(a), a plain-language review question answers `not-built` with a pointer, and AC-11's review
+   row is met by the structured request saved as Markdown. That narrows AC-11 ("for each use case, a plain-language question
+   returns a grouped answer") for one use case until the front can name a change and a preview. Stakeholder or `tico`.
+2. **AC-8 with a preview.** If P4-5's second branch, AC-8 is shown for the model route and the read paths, not for a preview build.
+   Stakeholder, with `security-expert`'s view on whether the preview build's `--network none` sandbox needs its own witness.
+
+## Pass 5 (2026-12-19)
+
+**Verdict: needs changes.** No blockers; 2 majors (P5-1, P5-2), 2 minors. All five Pass 4 majors are closed in the text; the two
+majors below are new and local. **Stopping condition:** Pass 6 approves when (a) D2's done-condition names the review's
+`recipe.queries` check with a mutant, and (b) D4b states where the preview record lives in the container and the pin test's
+assertions; nothing else is open.
+
+**Scope.** The plan revised twice since Pass 4 (§3.4, D1-D5, new D4a and D4b, "One writer", §5 AC rows 346-347) against the
+code, the requirements decision log (`docs/requirements/connected-code-graph.md:840-841`) and the sandbox harness. Read only; no suite,
+store, build or git write. Growth-stops: +20/-24 lines net; the "What exists" bullet is gone (replaced by a cited "Input" bullet);
+the rest is the two decisions and the new rows, new scope.
+
+CPG: considered, not relevant — the change lands in `cpg/ccg`, `cpg/clients` and `cpg/sandbox`, read directly; no graph was queried.
+
+### Earlier items
+
+| ID | Disposition |
+|---|---|
+| P4-1 | Closed by the stakeholder decision (log 840), recorded in §3.4 and §5 AC-11 row. Code: a front `NotBuiltAsk` already becomes `NotBuilt` with `detail` in `Client._ask_front` (`common.py:745`), so D3 needs no `common.py` edit, and the files list no longer has it. D3's done-condition can fail (answered or fallback-to-impact is a red test) |
+| P4-2 | Closed: D1 files add `assemble/rows.py` and `tests/test_loader_unit.py`; the parity test (`test_loader_unit.py:103-104`) and the live zero-delta check are in the done-condition; "One writer" lists `rows.py` with D1; `delta.py` is not in the assembly set (`snapshot.py:30-52`) |
+| P4-3 | Closed: new-versus-existing rule stated per section against the base graph; `changed` dropped (a repointed endpoint is `removed`); D2 plants one pre-existing item per section with a mutant. New gap from it: P5-1 |
+| P4-4 | Closed: schema file, `parse_request`, the V21 section refactor, the five checks and the named negative controls are in D2 |
+| P4-5 | Closed in scope by the decision (log 841); D4b added. Open points: P5-2 |
+| P4-6 | Closed: D3 names the five test files and a `security`/`root-cause` control; hashes stated as computed |
+| P4-7 | Closed: §3.4 states patch versus `--head` |
+| P4-8 | Closed: D4a takes `BASE` once, has the index checksum and `git status` checks with a named mutant, the UTF-8 and size refusals; D4 owner `cobb` has a grep check |
+| P4-9 | Closed |
+
+### Revisions against each other
+
+- **Files and one-writer list.** D1 (`overlay.py`, `loader.py`, `rows.py`, `ddl_v1.cypher`), D2 (`answer.py`, schema, `common.py`,
+  `engine/review.py`), D3 (front, MCP, CLI, render), D4a (new script and test), D4b (`sandbox/ac8/`) share no file out of order. The
+  list still names D3 as a writer of `answer.py` and of the schema; D3 edits neither (nit: drop it).
+- **Decision log versus §5.** AC-11 row (346) and AC-8 row (347) match log 840-841. D5's row (318) matches. Section 1's row D (line 20) still reads
+  "AC-11 (review), AC-8 re-run" with no narrowing: P5-3.
+- **Preview build entry, confirmed in code (the architect did not).** `Client.preview_create` calls `overlay_mod.build_preview`
+  (`common.py:829`) with no `steps`; `build_preview(steps: Steps = Steps())` (`overlay.py:192`) passes it to `_build_side` and
+  `pipeline.assemble`, which calls `steps.build_units` (`pipeline.py:146`); `Steps.build_units` defaults to `ccg.build.build_units`
+  (`pipeline.py:22,116`). `refresh.py:579` builds its own `Steps` and is not on the preview path. The harness witness calls the same
+  `ccg.build.build_units` (`build_witness.py:45,65`). So the pin is real, but a test that patches `ccg.build.build_units` by name does
+  not reach it: `Steps` binds the function at class definition.
+
+### New findings
+
+**P5-1 (major). The review's recipe is not stated (FR-19).** Every answer lists the queries it ran (`recipe.queries`), and a
+`raw_query` must reproduce it. A review reads the delta nodes, the base graph's impact and test map (§3.4 "both sides"), and
+`merge_answers` merges only walk docs (it refuses a `testMap`). Nothing says how `testImpact` (head, base and the new/existing
+split), `brokenContracts` and `configWiring` enter `recipe.queries` or what V22 asserts of it.
+**Done when:** D2's done-condition says the review's `recipe.queries` contains the delta read and both sides' test-map reads, and a
+mutant that drops the delta read, or the base test-map read, turns V22 or a recipe-replay test red; §3.4 names how the section's
+facts are produced from the two graphs (which side's `testMap` is `testImpact`, which feeds `existing`).
+
+**P5-2 (major). D4b's done-condition leaves the two hard parts open.** (a) `ask --overlay` records a use: `_reader` calls
+`self._previews.touch(...)` (`common.py:532`), which returns `False` (then `preview-expired`) without an entry in the work root's
+preview state. The component containers are `--read-only` with only `/tmp` as tmpfs (`run.sh:355-357`), so a record written by a
+host `provision.py` is not in the container unless a work root is mounted or written with `docker exec`; the row says "a preview
+record" and not where. (b) The pin test is described by purpose only; as written it can be satisfied by a name check that never
+fails.
+**Done when:** D4b says where the record lives (a mounted work root, or the exec that writes it into `CCG_WORK_ROOT` on `/tmp`) and
+that `ask --overlay` over it answers (a deleted record gives `preview-expired`, the control). The pin test asserts
+`Steps().build_units is ccg.build.build_units`, that `build_preview`'s default `steps` is `Steps()`, and runs `build_preview`
+with the stub `build` harness of `tests/test_overlay_preview.py` and a `Steps` whose `build_units` records the call; the mutant
+is `Steps.build_units` set to a wrapper or `build_preview` given another default.
+
+**P5-3 (minor). Section 1 and the deferred table.** Row D (line 20) should read "AC-11 (review by structured request)" and
+"AC-8 re-run (model route, read paths)". The deferred table has no row for the two carries to P5 (the front's branch/base/head/overlay
+input; a witnessed preview build with its security review), which are narrowings the table exists to list. Add both, owner P5, one
+home each, citing log 840-841.
+
+**P5-4 (minor). D3's parser word `review`.** A bare `review` or `range a..b` word in a parser must not capture a question that
+merely contains the word (a symbol `review_handler`, "the review of X"). Add one planted near-miss to D3's tests, answered as
+impact.
+
+### Open questions
+
+None for the stakeholder. P5-1's choice of side for `testImpact` is the architect's.
+
+## Pass 6 (2026-12-19)
+
+**Verdict: needs changes.** No blockers; 2 majors (P6-1, P6-2) and 1 minor (P6-3), all in the new text. The stopping
+condition of Pass 5 is met in form (D2 names the recipe check and a mutant; D4b names the record's place and the pin's assertions) but
+not in substance: the recipe mutant cannot turn red as written and one name is refused by the schema. **Stopping condition for
+Pass 7:** the three edits below, each checkable by one run: the name matches the schema pattern, the base-read mutant fails, D4b's
+container run sets `CCG_WORK_ROOT` to an existing 0700 directory.
+
+**Scope.** The plan's changes since Pass 5 against `ccg/answer.py` (`merge_answers`, Recipe schema), `ccg/schemas/answer-v1.schema.json`,
+`clients/common.py:206-218`, `sandbox/ac8/run.sh`. Read only; one regex run. Growth-stops: the new text is the recipe sentence, the
+D4b cell and two table rows; no restated history.
+
+CPG: considered, not relevant — read directly; no graph was queried.
+
+### Earlier items
+
+| ID | Disposition |
+|---|---|
+| P5-1 | Addressed in form: four named reads, V22, a replay test and a mutant. Does not hold: P6-1, P6-2 |
+| P5-2 | Addressed in form: record under `CCG_WORK_ROOT` on `/tmp` written by `docker exec`, `preview-expired` control, the pin test's two assertions plus the recording-`Steps` run and two mutants (I recheck against `pipeline.py:22,116`, `overlay.py:192`: the assertions are true now and fail on the named mutants). Missing the work-root variable: P6-3 |
+| P5-3 | Fixed: row D reads "review by the structured request" and "model route and read paths"; the deferred table has both P5 rows citing the log and the security review |
+| P5-4 | Fixed: D3's done-condition has the `review_handler` and "the review of x.py" near-miss answered as impact |
+
+### New findings
+
+**P6-1 (major). The delta read's name is refused by the schema.** `recipe.queries[].name` must match `^[a-z_]+(:[A-Za-z]+)?$`
+(Recipe schema); `review-delta` has a hyphen. Run: the pattern rejects `review-delta` and accepts `review_delta`. D2's V22 and replay
+would fail on the first valid document. **Done when:** the name is `review_delta` (or the plan lists a pattern change under "Schema 1.4
+adds exactly").
+
+**P6-2 (major). The base test-map mutant cannot go red.** A query record is `{name, cypher}` only; it names no graph. The head and the
+base `build_test_answer` run the same reads, so the same names and text, and `recipe.queries` is "the union by name" (as in
+`merge_answers`): the base side's reads collapse into the head's. V22 "the head and base test-map read names are present" is therefore
+satisfied by the head alone, so dropping the base read leaves V22 green; and a replay has no per-query graph to run a query on, so it cannot
+tell the sides apart either. This is a check that cannot fail (root `REVIEW.md`).
+**Done when:** `review.py` names the base side's reads distinctly (a `base_` prefix fits the pattern, e.g. `base_callers`, and V22 requires every
+head test-map read to have its `base_` twin), the replay runs `base_*` on `recipe.baseOverlay` and the rest on `recipe.overlay`, and the
+mutant "drop the base test-map read" is red at V22. State the rule in §3.4's recipe sentence.
+
+**P6-3 (minor). D4b's record needs a work-root variable and a mode.** `ask` takes its work root from `CCG_WORK_ROOT`, default
+`cpg/.ccg-work` (`common.py:206`); the component run (`run.sh:355-359`) sets no such variable and the default is under the
+read-only `/srv/repo/cpg`. A root not named `.ccg-work` must already exist as a real directory of mode 0700 owned by the caller
+(`common.py:218`). **Done when:** D4b says the component containers get `-e CCG_WORK_ROOT=/tmp/.ccg-work` (a name the client creates private)
+or an existing 0700 directory made by the same `docker exec`, and that the exec runs before the measured window (the harness's own action,
+not the product's), with the record written by the preview store's own API, not a hand-built file.
+
+### Checked and fine
+
+The "four reads" against D2's files (`engine/review.py`, `answer.py`, schema, `common.py`) and the one-writer list: no overlap, D2 owns
+all four; D4b touches only `sandbox/ac8/` and one test, after D3. The `docker exec` record fits the read-only model: `/tmp` is the writable
+tmpfs and `touch` writes only the preview state there. The decision-log rows (log 840-841), §5 rows 346-347, section 1 row D and D5 agree.
+
+## Pass 7 (2026-12-19)
+
+**Verdict: approve with suggestions.** No blockers or majors open. The Pass 6 stopping condition holds on all three points; one minor
+(P7-1) below. Part D may go to implementation.
+
+**Scope.** The plan's changes since Pass 6 (§3.4 recipe sentence, D2, D4b, deferred rows, D5) against the Recipe schema, `ccg/previews.py`
+and the preview security review's verdict. Read only; one regex run. Growth-stops: the additions replace the Pass 6 gaps and add two
+deferred rows citing the security review; no restated history.
+
+CPG: considered, not relevant — read directly; no graph was queried.
+
+### Earlier items
+
+| ID | Disposition |
+|---|---|
+| P6-1 | Fixed: the name is `review_delta` in §3.4 and D2; the schema pattern `^[a-z_]+(:[A-Za-z]+)?$` accepts it (run) |
+| P6-2 | Fixed: base reads carry a `base_` prefix (matches the pattern), V22 requires each head test-map read's twin and `review_delta`, the replay runs `base_*` on `baseOverlay` and the rest on `overlay`; the two mutants (no rename, dropped base reads) now change the name set V22 checks, so they can fail. At implementation the V22 test must assert the twin set computed from the head names, not read from the builder |
+| P6-3 | Fixed: D4b creates a 0700 directory under `/tmp`, passes `-e CCG_WORK_ROOT=<dir>` (the `common.py:206-218` rule), writes the record by `docker exec` before the window |
+
+### Checks asked for
+
+- **`ccg.previews.Previews`** exists (`previews.py:88`) with the methods a record needs: `begin` (146), `finish` (180), `register` (133),
+  `touch` (247), `forget` (257). D4b names the class and no method; accept, but see P7-1.
+- **Deferred rows and D5 against the security review.** Its verdict is "approve with suggestions" with F1 (no memory/CPU/disk limit) and F2
+  (host-side parsing next to the credential) as majors; the stakeholder answer is "own work only, document the residual". The deferred table has an F1 row and an F2 row (owner P5, with the
+  witnessed preview build) and D5 says "documented as known limits, not fixed, in P3"; both cite the review's finding IDs. They agree.
+
+### New finding
+
+**P7-1 (minor).** (a) D4b should say which `Previews` calls write the record (`begin` then `finish` with the planted overlay's id), since
+`touch` returns `False` for any id without an entry, and the `preview-expired` control is the same `forget`. (b) The residual is documented
+only in plan tables; the operator-facing text that tells someone to build a preview of a patch (D4's `teco.md` / `skills/cpg-analysis/SKILL.md` seam) should say
+previews are for your own un-merged work, because an outside patch is the case F1 and F2 are majors for. **Done when:** D4b's cell names the two calls and D4's
+done-condition's grep check includes that sentence in the skill.

@@ -55,6 +55,56 @@ is spent; no fix-and-rerun inside P3. **AC-5 data is not closed.** Re-run at P5 
 
 `cpg/README.md` carries the walk, scorer and spike lines.
 
+## 2026-12-18 — C-1001 P3 increment B (change preview) delivered; B6 gate passed (AC-19, AC-17 branch, AC-9a), AC-17 "without naming a component" ruling open
+
+Increment B of `docs/plans/connected-code-graph-p3.md` §4.2; units, gates and agent ids in
+`docs/plans/connected-code-graph-p3-coordination.md`; the implementation review in `docs/reviews/connected-code-graph-p3-b-impl.md`
+(verdict at Pass 3: approve with suggestions); the gate run in `docs/test-reports/connected-code-graph-p3-b-report.md`
+(plan `docs/test-plans/connected-code-graph-p3-b.md`).
+
+**Delivered:**
+
+- **Change anchors (B1).** A change given as a range, a patch or a branch (`mergeBase`) maps to changed, new and deleted
+  symbols and is answered on the live snapshot; a snapshot that is not at the base is refused as `base-not-built`
+  (`cpg/ccg/change.py`, `cpg/ccg/engine/anchors.py`; patches are applied to a scratch commit by `cpg/ccg/gitscratch.py`,
+  security-reviewed in `docs/reviews/connected-code-graph-p3-b3a-security.md`).
+- **Shared build pipeline (B2).** `assemble` and `assemble_and_load` extracted from refresh into `cpg/ccg/pipeline.py`, no
+  behaviour change.
+- **Preview (B3b, B4, B7, B9, B10).** `preview create|drop` in the CLI and the MCP `preview` tool build an overlay of a
+  change as two graphs (head key and `<ID>-base`) beside the live graph, which is never written; `ask`, `resolve` and
+  `raw_query` take `overlay`. A change ask on a preview is answered from both graphs and prints the answer with the change
+  report (`anchors`, `deleted`, `new`, `added`, `notMapped`, `preview`); the recipe names `overlay` and `baseOverlay`
+  (answer schema label stays 1.3; Part D owns 1.4). At most `policy.previewCap` previews (default 2) per system, the least
+  recently used retired, so the cap bounds four graphs. A patch preview is held by its patch digest, and a create in the
+  other change form (range versus patch) replaces the preview instead of returning it as current (D-1, `074f2c1d`).
+- **Refresh triggers (B5, B8).** Four triggers, `schedule`, `ci`, `staleness` and `demand`, through `refresh --trigger` and
+  `--if-stale`; `infra/ccg-refresh-{common,cron,ci}.sh` (not installed; they refuse any store but `127.0.0.1:6390`);
+  staleness is read from the live graph; one refresh per system at a time, a second is the typed `refresh-running`, exit 75.
+- **Review fixes before the gate.** The B6 review found one blocker (B-1: AC-19 was answerable by no built path) and seven
+  majors; the fixes B7 to B10 closed them and the same analyst's Pass 3 closed N-1 to N-4.
+
+**The B6 gate** (`qa-engineer`, 2026-12-18, a throwaway store, real CLI and MCP over a three-repository fixture build): all
+four gate rows pass, 0 blockers. AC-19: a planted `fx-svc` change with the live snapshot at another commit lists 11 of 11
+expected items in `fx-web` and `fx-job` for range, patch and branch, over the CLI and the MCP, with the live graph's counts
+(1416 nodes, 2151 edges) and snapshot id unchanged. AC-17 branch: answered from the repository and two branches, with and
+without a preview. AC-9a: the four triggers each start a refresh and say so in the report; a concurrent refresh is refused
+with exit 75 through the CLI, both scripts and the MCP. Build time of the first range preview 38.077 s (37.7 to 59.1 s across
+runs, cause not investigated); `used_memory` 7271256 live only, 15685688 with one preview, 23975056 with two. Both live preview
+test files passed on the gate's store (8 and 5 tests). The full offline suite on the final tree, from `cpg/`: 19708 passed,
+4 red (three known `test_no_network` failures from llm-gateway's `brokertransport.py`; one error-class table that lacked
+`RefreshRunning`, fixed and committed).
+
+**Carried, not closed:**
+
+- **AC-17 "without naming a component".** A change anchor requires `repo`; whether that counts as naming a component is the
+  requirement owner's ruling: `docs/BACKLOG.md` C-1001.
+- **Fixture scale only.** The memory and seconds figures above are fixture-scale; the gate did not run the real-size system
+  (about 30 minutes a build, per the report) and the report recommends one scheduled run if the figure gates the cap. No
+  backlog item carries it.
+- **D-2 accepted.** The scripts accept store port 6390 only; the gate could run them only from a modified copy.
+
+`cpg/README.md` carries the preview, change-ask, refresh-trigger and infra lines.
+
 ## 2026-12-17 — C-1001 technical debt cleared after the P1 close ✅
 
 Ledger rows TD-1 to TD-4 of `docs/plans/connected-code-graph-coordination.md`.
