@@ -14,7 +14,8 @@ live graph is at neither of them.
   drop (B4) removes. The scratch repository lives under ``<work>/previews/tmp*`` and is removed in every case.
 * **Overlay.** The head rows load through ``loader.load_overlay`` into ``overlay_key(system, id)`` with ``EXPIRE`` set once; ``id`` is
   ``tuple_id(["overlay", system, repoId, baseTree, headTree, ...])`` over every repository (sorted), so one change names one key and a rebuild replaces it.
-  The base side is loaded too, into the companion key ``overlay_key(system, previews.base_id(id))`` (the engine reads only graph keys: a deleted symbol and its old-side callers are there, first, so a head key implies a base key); the rows also stay in memory (``PreviewResult.base``) for the delta of ``docs/plans/connected-code-graph-p3.md`` §3.4. The ``:Snapshot`` node
+  The base side is loaded too, into the companion key ``overlay_key(system, previews.base_id(id))`` (the engine reads only graph keys: a deleted symbol and its old-side callers are there, first, so a head key implies a base key); the rows also stay in memory (``PreviewResult.base``) for the delta of ``docs/plans/connected-code-graph-p3.md`` §3.4: ``ccg.delta.attach`` writes the removed
+  contract points and their old consumers into the head rows (``RemovedPoint`` nodes), so the head overlay graph holds them and neither the base overlay nor a live load does. The ``:Snapshot`` node
   carries the stamp as flat properties: ``overlayId``, ``overlayBaseSnapshotId`` (the base side's snapshot id), ``overlayChangedUnits`` (unit ids whose
   built tree differs between the sides, or that exist on one side only) and ``overlayBuiltAt``.
 
@@ -32,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
-from ccg import atrest, gitsafe, ids, sysname
+from ccg import atrest, delta, gitsafe, ids, sysname
 from ccg.build import CODE_KINDS, BuildContext, BundleResult
 from ccg.change import resolve_commit
 from ccg.gitscratch import scratch_commit
@@ -247,6 +248,7 @@ def build_preview(system: str, change: Change, *, store, manifest: str | Path = 
         shutil.rmtree(scratch_root, ignore_errors=True)
 
     changed = changed_units(base_side.rows, head_side.rows)
+    delta.attach(head_side.rows, base_side.rows)                     # the removed contract points and their old consumers: the head overlay graph only (§3.4)
     head_side.rows.snapshot.update({
         "overlayId": ov_id, "overlayBaseSnapshotId": base_side.rows.snapshot["snapshotId"], "overlayChangedUnits": changed, "overlayBuiltAt": built_at})
     t1 = clock()

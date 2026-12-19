@@ -43,7 +43,7 @@ from ccg.sysname import check_system_name
 if TYPE_CHECKING:
     from importers.coveragepy import Run
 
-__all__ = ["AssembleError", "BundleRefused", "EDGE_GROUPS", "GraphRows", "ID_PROP", "NODE_ORDER", "NotMappedUnit", "build_rows",
+__all__ = ["AssembleError", "BundleRefused", "DELTA_EDGE_GROUPS", "DELTA_LABELS", "EDGE_GROUPS", "GraphRows", "ID_PROP", "NODE_ORDER", "NotMappedUnit", "build_rows",
            "canonical_rows", "check_edge_groups", "classify_bundle", "find_step_8a_definitions", "load_flow_availability", "load_flow_rows"]
 
 CPG_ROOT = Path(__file__).resolve().parents[2]
@@ -57,11 +57,16 @@ SUPPORTED_MAJOR, SUPPORTED_MINOR = 1, 1
 ID_PROP = {
     "Repo": "repoId", "Unit": "unitId", "File": "fileId", "Symbol": "symbolId", "CallSite": "callSiteId",
     "Param": "pointId", "Ret": "pointId", "Cond": "pointId", "Name": "nameKey", "ContractPoint": "cpId", "ConfigEntry": "entryId",
-    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId", "CoverageRun": "runId",
+    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId", "CoverageRun": "runId", "RemovedPoint": "removedId",
 }
-#: ``SkippedFile`` has no id property (p0-graph §1.3): matched by ``(unitId, path)``.
+#: ``SkippedFile`` has no id property (p0-graph §1.3): matched by ``(unitId, path)``. ``RemovedPoint`` is a delta label (P3 D1).
 NODE_ORDER = ("Repo", "Unit", "File", "Symbol", "Param", "Ret", "Cond", "CallSite", "Name", "ContractPoint", "ConfigEntry", "SchemaEntry", "Link",
-              "Dependency", "SkippedFile", "Pack", "CoverageRun")
+              "Dependency", "SkippedFile", "Pack", "CoverageRun", "RemovedPoint")
+
+#: The delta label (``RemovedPoint {removedId, kind, key, dynamicOnly}``) and edge group (P3 §3.4, D1): written into a preview's head overlay graph by ``ccg.delta`` and nowhere else. ``build_rows`` never
+#: emits them and the live load refuses them; they sit in the closed tables so the overlay load, which shares the loader's tables, accepts them.
+DELTA_LABELS = frozenset({"RemovedPoint"})
+DELTA_EDGE_GROUPS = (("RemovedPoint", "WAS_CONSUMED_BY", "CallSite"),)
 
 #: D8: a reader coalesces an absent ``status`` / ``reason`` to these, so only a non-default is stored.
 DEFAULT_STATUS = {"CALLS": {"status": "confirmed", "reason": "resolved-call"},
@@ -86,6 +91,7 @@ EDGE_GROUPS = (
     ("CallSite", "READS", "ContractPoint"), ("CallSite", "WRITES", "ContractPoint"),
     ("ConfigEntry", "WRITES", "ContractPoint"), ("ContractPoint", "DEFINED_BY", "SchemaEntry"),
     ("Symbol", "RAN", "Symbol"),
+    ("RemovedPoint", "WAS_CONSUMED_BY", "CallSite"),
 )
 
 #: ``parentId`` is deliberately absent (D7): it becomes ``depth``.

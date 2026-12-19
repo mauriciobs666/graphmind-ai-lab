@@ -156,3 +156,21 @@ def test_a_snapshot_property_that_is_a_list_of_strings_is_stored():
     store = ExpiringStore()
     L.load_overlay(store, rows, SYSTEM, OV, ttl_s=60)
     assert store.queries()[-1][3]["props"]["overlayChangedUnits"] == ["a", "b"]
+
+
+def test_an_overlay_load_writes_the_delta_nodes_before_its_edges_and_checks_the_edge_count():
+    rows = tiny_rows(SYSTEM, delta=True)
+    store = ExpiringStore()
+    L.load_overlay(store, rows, SYSTEM, OV, ttl_s=60)
+    kinds = [c[2] for c in store.queries()]
+    node = next(i for i, q in enumerate(kinds) if q == "UNWIND $rows AS r CREATE (n:RemovedPoint) SET n = r")
+    edge = next(i for i, q in enumerate(kinds) if "[e:WAS_CONSUMED_BY]" in q)
+    assert node < edge and "MATCH (a:RemovedPoint {removedId: r.s}) MATCH (b:CallSite {callSiteId: r.t})" in kinds[edge]
+    class LosesDeltaEdge(ExpiringStore):
+        def query(self, key, cypher, params=None, timeout=None):
+            res = super().query(key, cypher, params, timeout)
+            return type(res)(relationships_created=0) if "[e:WAS_CONSUMED_BY]" in cypher else res
+
+    lost = LosesDeltaEdge()
+    with pytest.raises(L.LoadError, match="WAS_CONSUMED_BY"):
+        L.load_overlay(lost, rows, SYSTEM, OV, ttl_s=60)

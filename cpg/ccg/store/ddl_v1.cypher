@@ -23,6 +23,10 @@
 //      until every one is OPERATIONAL (bounded wait). Any FAILED fails the build.
 //   4. Never apply PART 2 before PART 1 has fully run; never put constraints on the empty key
 //      "to save a step" (the backfill-free path is the point of loading first).
+// Delta label (docs/plans/connected-code-graph-p3.md section 3.4, D1): RemovedPoint {removedId, kind, key, dynamicOnly} with
+// (RemovedPoint)-[:WAS_CONSUMED_BY {access, status, reason, unresolved?}]->(CallSite) exists in a preview's HEAD overlay graph only
+// (ccg.delta); a live build holds none (the loader refuses it). It is deliberately NOT indexed and has no constraint: one node per removed
+// contract point (tens), matched by a scan of that tiny label, so the 22 indexes and 14 constraints below are unchanged.
 // Deferred to the phase that loads the label/edge (section 1.6; Pack and Snapshot stay unindexed, p1-graph 4):
 // Mark/Finding/LogTemplate id indexes, READS/WRITES/DISMISSED linkId relationship
 // indexes, full-text index. SkippedFile has indexes only, no constraint (section 1.3).

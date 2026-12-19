@@ -299,3 +299,71 @@ def test_a_head_load_failure_removes_the_base_companion_too(world):
         overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **{**kw(world), "store": store})
     last_write = max(i for i, c in enumerate(store.calls) if c[0] == "query" and c[1] == ok.base_key)
     assert any(c[:2] == ("delete", ok.base_key) for c in store.calls[last_write + 1:]), "the base companion outlived the failed preview"
+
+
+# ---------------------------------------------------------------------------------------------- the delta (D1)
+
+def _cp(kind, key):
+    return ids.contract_point_id(kind, key)
+
+
+def plant(monkeypatch, *, base_provides=True, head_provides=False):
+    """Wrap the real side builder: the base side gains a provider of ``POST /orders`` and the head side a consumer of it (and a provider when asked)."""
+    real, calls = overlay._build_side, []
+    point = {"cpId": _cp("http", "POST /orders"), "kind": "http", "key": "POST /orders", "keyNorm": "POST /orders"}
+
+    def wrapped(*a, **k):
+        side = real(*a, **k)
+        calls.append(side)
+        first = len(calls) == 1
+        side.rows.nodes.setdefault("ContractPoint", []).append(dict(point))
+        side.rows.nodes.setdefault("CallSite", []).append({"callSiteId": "site-x"})
+        provides = base_provides if first else head_provides
+        if provides:
+            side.rows.edges.setdefault(("Symbol", "PROVIDES", "ContractPoint"), []).append({"s": "sym-x", "t": point["cpId"]})
+        if not first:
+            side.rows.edges.setdefault(("CallSite", "CONSUMES", "ContractPoint"), []).append({"s": "site-x", "t": point["cpId"], "p": {"status": "confirmed", "reason": "key-match"}})
+        return side
+
+    monkeypatch.setattr(overlay, "_build_side", wrapped)
+
+
+def loaded(store, key):
+    return [c for c in store.queries() if c[1] == key]
+
+
+
+def test_a_preview_that_removes_a_contract_point_loads_it_into_the_head_overlay_only(world, monkeypatch):
+    c0, c1, c2 = two_commits(world)
+    plant(monkeypatch)
+    store = ExpStore()
+    res = overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **{**kw(world), "store": store})
+    head, base = loaded(store, res.key), loaded(store, res.base_key)
+    node = [c for c in head if c[2] == "UNWIND $rows AS r CREATE (n:RemovedPoint) SET n = r"]
+    assert len(node) == 1 and [(r["kind"], r["key"]) for r in node[0][3]["rows"]] == [("http", "POST /orders")]
+    edge = [c for c in head if "[e:WAS_CONSUMED_BY]" in c[2]]
+    assert len(edge) == 1 and [(r["t"], r["p"]["access"]) for r in edge[0][3]["rows"]] == [("site-x", "CONSUMES")]
+    assert not [c for c in base if "RemovedPoint" in c[2] or "WAS_CONSUMED_BY" in c[2]]      # the base companion holds none
+
+
+def test_a_preview_that_removes_nothing_holds_no_delta_label_and_no_delta_edge(world, monkeypatch):
+    c0, c1, c2 = two_commits(world)
+    plant(monkeypatch, head_provides=True)                       # provided on both sides: nothing removed
+    store = ExpStore()
+    overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **{**kw(world), "store": store})
+    assert not [c for c in store.queries() if "RemovedPoint" in c[2] or "WAS_CONSUMED_BY" in c[2]]
+
+
+def test_a_preview_whose_base_had_no_provider_either_holds_no_delta(world, monkeypatch):
+    c0, c1, c2 = two_commits(world)
+    plant(monkeypatch, base_provides=False)                      # the consumer was dangling in base: pre-existing, not a removal
+    store = ExpStore()
+    overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **{**kw(world), "store": store})
+    assert not [c for c in store.queries() if "RemovedPoint" in c[2]]
+
+
+def test_the_in_memory_base_rows_stay_free_of_delta_rows(world, monkeypatch):
+    c0, c1, c2 = two_commits(world)
+    plant(monkeypatch)
+    res = overlay.build_preview(SYSTEM, overlay.Change("r2", c1, head=c2), **kw(world))
+    assert "RemovedPoint" in res.head.rows.nodes and "RemovedPoint" not in res.base.rows.nodes

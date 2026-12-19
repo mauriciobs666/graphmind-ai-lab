@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from ccg import ids
-from ccg.assemble.rows import EDGE_GROUPS, ID_PROP, GraphRows
+from ccg.assemble.rows import DELTA_EDGE_GROUPS, DELTA_LABELS, EDGE_GROUPS, ID_PROP, GraphRows
 
 #: the empty verdict log's stamp (answer spec §4.2; ``-p1-graph.md`` §3), written out here, not read from ``ccg``
 EMPTY_HASH = "c482b1cf54631b37eb4572dc86a68fb1"
@@ -23,11 +23,14 @@ def snapshot_row(system: str = "shop", tag: str = "m1") -> dict:
             "codeHash": "c" * 64, "auditSetHash": "a" * 64, "verdictLogOffset": 0, "verdictLogHash": EMPTY_HASH}
 
 
-def tiny_rows(system: str = "shop", *, tag: str = "m1") -> GraphRows:
+def tiny_rows(system: str = "shop", *, tag: str = "m1", delta: bool = False) -> GraphRows:
     """Two nodes of every labelled label, one ``SkippedFile``, one edge per closed-list group (two for ``MOUNTED_BY`` between the
-    same ``Symbol`` and ``CallSite``, G6, and two for ``CallSite DATA Param``, one with props and one without)."""
+    same ``Symbol`` and ``CallSite``, G6, and two for ``CallSite DATA Param``, one with props and one without). The delta label and group
+    (P3 D1) are overlay-only: a live load refuses them, so they are in only with ``delta=True``."""
     r = GraphRows()
     for label, prop in ID_PROP.items():
+        if label in DELTA_LABELS and not delta:
+            continue
         for i in (1, 2):
             row = {prop: f"{label}{i}", "tag": f"{label}-{i}"}
             if label == "Unit":
@@ -35,6 +38,8 @@ def tiny_rows(system: str = "shop", *, tag: str = "m1") -> GraphRows:
             r.nodes.setdefault(label, []).append(row)
     r.nodes["SkippedFile"] = [{"repoId": "Repo1", "unitId": "Unit1", "path": "a/b.py", "reason": "test"}]
     for src, etype, dst in EDGE_GROUPS:
+        if (src, etype, dst) in DELTA_EDGE_GROUPS and not delta:
+            continue
         if dst == "SkippedFile":
             r.edges[(src, etype, dst)] = [{"s": "Unit1", "t": "a/b.py"}]
             continue

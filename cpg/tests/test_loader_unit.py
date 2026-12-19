@@ -101,7 +101,42 @@ def test_a_mixed_props_batch_gets_an_empty_map_for_the_row_without_props():
 
 def test_the_loader_tables_equal_the_assemblers_so_no_group_or_label_can_drift():
     assert L.ID_PROP == AR.ID_PROP and L.NODE_ORDER == AR.NODE_ORDER and L.EDGE_ORDER == AR.EDGE_GROUPS
-    assert len(L.EDGE_ORDER) == 39 and ("Symbol", "MOUNTED_BY", "CallSite") in L.EDGE_ORDER
+    assert len(L.EDGE_ORDER) == 40 and ("Symbol", "MOUNTED_BY", "CallSite") in L.EDGE_ORDER
+
+
+def test_the_delta_label_and_group_are_in_both_copies_and_the_copies_agree_on_their_order():
+    """P3 D1: ``RemovedPoint`` and its one edge group are in the assembler's tables AND the loader's closed copies, at the same position, with the same id
+    property. The expected values are written out here, so a drift of one copy alone (a label missing from one side, a group moved) fails."""
+    assert AR.ID_PROP["RemovedPoint"] == L.ID_PROP["RemovedPoint"] == "removedId"
+    assert AR.NODE_ORDER.index("RemovedPoint") == L.NODE_ORDER.index("RemovedPoint") == len(L.NODE_ORDER) - 1
+    group = ("RemovedPoint", "WAS_CONSUMED_BY", "CallSite")
+    assert AR.EDGE_GROUPS.count(group) == L.EDGE_ORDER.count(group) == 1
+    assert AR.EDGE_GROUPS.index(group) == L.EDGE_ORDER.index(group) == len(L.EDGE_ORDER) - 1
+    assert AR.DELTA_LABELS == frozenset({"RemovedPoint"}) and AR.DELTA_EDGE_GROUPS == (group,)
+
+
+@pytest.mark.parametrize(("table", "mutant"), [("ID_PROP", lambda t: {k: v for k, v in t.items() if k != "RemovedPoint"}),
+                                               ("NODE_ORDER", lambda t: t[:-1]),
+                                               ("EDGE_ORDER", lambda t: t[:-1])])
+def test_the_parity_pin_catches_a_loader_table_that_loses_the_delta_entry(table, mutant, monkeypatch):
+    """The parity test of the previous cases compares by ``==``: prove it is not satisfied by a loader copy one entry short."""
+    monkeypatch.setattr(L, table, mutant(getattr(L, table)))
+    other = {"ID_PROP": AR.ID_PROP, "NODE_ORDER": AR.NODE_ORDER, "EDGE_ORDER": AR.EDGE_GROUPS}[table]
+    assert getattr(L, table) != other
+
+
+def test_a_live_load_refuses_delta_rows_before_any_store_call():
+    """The delta lives in overlay graphs only: ``load`` (the build key a swap promotes to live) holds none."""
+    rows = tiny_rows(SYSTEM, delta=True)
+    store = FakeStore()
+    with pytest.raises(L.LoadError, match="RemovedPoint"):
+        L.load(store, rows, SYSTEM)
+    assert store.calls == []
+    only_edges = tiny_rows(SYSTEM)
+    only_edges.edges[("RemovedPoint", "WAS_CONSUMED_BY", "CallSite")] = [{"s": "x", "t": "CallSite1"}]
+    with pytest.raises(L.LoadError, match="WAS_CONSUMED_BY"):
+        L.load(store, only_edges, SYSTEM)
+    assert store.calls == []
 
 
 # ------------------------------------------------------------------------------------- batching

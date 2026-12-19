@@ -59,10 +59,15 @@ def _ident(name: str) -> str:
 ID_PROP = {
     "Repo": "repoId", "Unit": "unitId", "File": "fileId", "Symbol": "symbolId", "CallSite": "callSiteId",
     "Param": "pointId", "Ret": "pointId", "Cond": "pointId", "Name": "nameKey", "ContractPoint": "cpId", "ConfigEntry": "entryId",
-    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId", "CoverageRun": "runId",
+    "SchemaEntry": "entryId", "Link": "linkId", "Dependency": "depId", "Pack": "packId", "CoverageRun": "runId", "RemovedPoint": "removedId",
 }
 NODE_ORDER = ("Repo", "Unit", "File", "Symbol", "Param", "Ret", "Cond", "CallSite", "Name", "ContractPoint", "ConfigEntry", "SchemaEntry", "Link",
-              "Dependency", "SkippedFile", "Pack", "CoverageRun")
+              "Dependency", "SkippedFile", "Pack", "CoverageRun", "RemovedPoint")
+
+#: The delta label (``RemovedPoint {removedId, kind, key, dynamicOnly}``) and group (P3 D1): overlay graphs only. They are in the closed tables above because an overlay load shares them; :func:`load`, the build
+#: key a swap promotes to live, refuses them. ``tests/test_loader_unit.py`` pins these equal to ``ccg.assemble.rows.DELTA_LABELS`` / ``DELTA_EDGE_GROUPS``.
+DELTA_LABELS = frozenset({"RemovedPoint"})
+DELTA_EDGE_GROUPS = (("RemovedPoint", "WAS_CONSUMED_BY", "CallSite"),)
 
 #: The closed list of edge groups: v1's 29, the five of 1.1 and the data edges. A row in any other group fails the build before any write.
 EDGE_ORDER = (
@@ -83,6 +88,7 @@ EDGE_ORDER = (
     ("CallSite", "READS", "ContractPoint"), ("CallSite", "WRITES", "ContractPoint"),
     ("ConfigEntry", "WRITES", "ContractPoint"), ("ContractPoint", "DEFINED_BY", "SchemaEntry"),
     ("Symbol", "RAN", "Symbol"),
+    ("RemovedPoint", "WAS_CONSUMED_BY", "CallSite"),
 )
 
 SNAPSHOT_STATEMENT = "CREATE (s:Snapshot) SET s = $props"
@@ -294,8 +300,9 @@ def _storable(value) -> bool:
     return _scalar(value) or (isinstance(value, list) and all(_scalar(v) for v in value))
 
 
-def _preflight(rows, system: str) -> None:
-    """Everything refusable without a store: runs before the first call, so a refusal writes and reads nothing."""
+def _preflight(rows, system: str, *, delta: bool = False) -> None:
+    """Everything refusable without a store: runs before the first call, so a refusal writes and reads nothing. ``delta`` admits the overlay-only delta
+    label and group (an overlay load); a build that a swap may promote to live refuses them."""
     snap = rows.snapshot
     if not isinstance(snap, dict) or not isinstance(snap.get("snapshotId"), str):
         raise LoadError("the :Snapshot row has no snapshotId")
@@ -306,6 +313,10 @@ def _preflight(rows, system: str) -> None:
     for prop, value in snap.items():
         if not _storable(value):
             raise LoadError(f"the :Snapshot row's {prop} is not a value the database stores (a string, number, boolean, or a list of them)")
+    if not delta:
+        held = sorted(set(rows.nodes) & DELTA_LABELS) + sorted(g[1] for g in rows.edges if g in DELTA_EDGE_GROUPS)
+        if held:
+            raise LoadError(f"delta rows {held} belong to a preview overlay only; a live build holds none")
     unknown_nodes = sorted(set(rows.nodes) - set(NODE_ORDER))
     if unknown_nodes:
         raise LoadError(f"node labels with no load statement: {unknown_nodes}")
@@ -475,6 +486,6 @@ def load_overlay(store: Store, rows, system: str, overlay_id: str, *, ttl_s: int
         raise ValueError(f"ttl_s must be a positive integer number of seconds, got {ttl_s!r}")
     _check_load_args(batch_size)
     key = overlay_key(system, overlay_id)
-    _preflight(rows, system)
+    _preflight(rows, system, delta=True)
     return _run_load(store, rows, system, key, report, drop_stale=True, batch_size=batch_size, poll_interval=poll_interval,
                      poll_timeout=poll_timeout, sleep=sleep, clock=clock, measure_memory=False, ttl_s=ttl_s)
