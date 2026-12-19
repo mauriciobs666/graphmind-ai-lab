@@ -39,8 +39,21 @@
 # (an entry may add `format: coveragepy-json`, the only value.) With a custom --out inside the checkout,
 # substitute its path relative to the checkout.
 #
-# Usage: run_coverage.sh [--out DIR] [--work DIR] [--repo-id ID] [--only NAME[,NAME]] [-h]
+# Out-of-process tests and shared fixtures (ccg P3 D-9 U2b, docs/plans/connected-code-graph-p3-tests-recall.md 2.3): the pytest
+# process gets the plugin ccg_cov_plugin (spawn log, fixture contexts, facts record) and runs under `bash -c 'CCG_COV_MAIN=$$ exec ..'`;
+# ccg_childcov.install_hook puts the child hook, its .pth, config and the child rcfile (parallel, sigterm, patch = _exit) into the
+# throwaway venv's site-packages and <work>/<name>/run, so a Python child a test starts is measured to <work>/<name>/run/child. After
+# pytest exits the flag file is removed (so coverage json and post-processing start no child coverage), the script waits up to
+# CCG_CHILD_WAIT (default 10) seconds for the spawned pids, and ccg_childcov.py postprocess adds each child's lines to the
+# launching test's contexts. The sidecar gains `processes` {testsLaunching, testsUnmeasured, unattributedChildren} and
+# `fixtures` {unattributedTests}; <out>/<name>/facts.json is the facts record. The summary adds the child data file count and bytes;
+# the run fails when <work> exceeds CCG_WORK_LIMIT_BYTES (default 2 GB). Nothing under the component or its own venv is touched.
+#
+# Usage: run_coverage.sh [--out DIR] [--work DIR] [--repo-id ID] [--only NAME[,NAME]] [--children on|off]
+#                        [--pytest-args "ARGS"] [-h]
 #   NAME is llm-gateway | model-bench | falkor-chat
+#   --children off  installs the hook inactive (no child is measured; the plugin, fixtures and facts still run). Default on.
+#   --pytest-args   extra pytest arguments, split on spaces (e.g. a -k selection for a smoke run).
 # Env:   PYTHON (default python3, >= 3.12)   FALKORDB_IMAGE (default falkordb/falkordb:v4.18.11)
 #        COVERAGE_REPO_ID (default: the repo directory name; --repo-id wins)
 # Red tests do not stop the run: they are counted in summary.txt and the coverage of the passing
@@ -53,6 +66,9 @@ WORK="${TMPDIR:-/tmp}/ccg-coverage"
 REPO_ID="${COVERAGE_REPO_ID:-$(basename "$REPO")}"
 ONLY="llm-gateway,model-bench,falkor-chat"
 PYTHON="${PYTHON:-python3}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CHILDREN=on
+PYTEST_EXTRA=()
 IMAGE="${FALKORDB_IMAGE:-falkordb/falkordb:v4.18.11}"
 
 while [ $# -gt 0 ]; do
@@ -61,12 +77,15 @@ while [ $# -gt 0 ]; do
     --work) WORK="$2"; shift ;;
     --repo-id) REPO_ID="$2"; shift ;;
     --only) ONLY="$2"; shift ;;
+    --children) CHILDREN="$2"; shift ;;
+    --pytest-args) read -ra PYTEST_EXTRA <<< "$2"; shift ;;
     -h|--help) sed -n '2,/^set -e/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "run_coverage.sh: unknown option '$1'" >&2; exit 2 ;;
   esac
   shift
 done
 
+case "$CHILDREN" in on|off) ;; *) echo "run_coverage.sh: --children takes on or off" >&2; exit 2 ;; esac
 case "$WORK" in "$REPO"|"$REPO"/*) echo "run_coverage.sh: --work must be outside the repo tree" >&2; exit 2 ;; esac
 (umask 077; mkdir -p "$OUT" "$WORK")   # a new .ccg-work (or any new parent) is private, not at the caller's umask
 COMMIT="$(git -C "$REPO" rev-parse HEAD)"
@@ -123,34 +142,89 @@ for _ in range(50):
   return 1
 }
 
+ccg_childcov() {  # ccg_childcov FUNCTION ARG... : call a function of ccg_childcov.py (the one source of the hook and its rules)
+  "$PYTHON" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import ccg_childcov as c; getattr(c, sys.argv[2])(*sys.argv[3:])' "$HERE" "$@"
+}
+
+install_child_hook() {  # install_child_hook VENV_PYTHON RUN_DIR SOURCE ACTIVE(1|0)
+  local sp
+  sp="$("$1" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+  "$PYTHON" -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import ccg_childcov as c
+c.install_hook(sys.argv[2], sys.argv[3], sys.argv[4], ["*/tests/*", "*/site-packages/*"], sys.argv[5] == "1")' "$HERE" "$sp" "$2" "$3" "$4"
+}
+
+wait_children() {  # wait_children RUN_DIR : up to CCG_CHILD_WAIT s for the pids a test spawned; prints the survivors, kills nothing
+  local pids p alive deadline=$(( SECONDS + ${CCG_CHILD_WAIT:-10} ))
+  pids="$("$PYTHON" -I -c '
+import json, sys
+try:
+    for ln in open(sys.argv[1] + "/spawns.jsonl"):
+        if ln.strip():
+            print(json.loads(ln)["pid"])
+except FileNotFoundError:
+    pass' "$1" | sort -u)"
+  while :; do
+    alive=0
+    for p in $pids; do if kill -0 "$p" 2>/dev/null; then alive=$(( alive + 1 )); fi; done
+    if [ "$alive" -eq 0 ] || [ "$SECONDS" -ge "$deadline" ]; then break; fi
+    sleep 0.2
+  done
+  echo "$alive"
+}
+
+sidecar_counts() {  # sidecar_counts SIDECAR : the processes/fixtures counts as one summary phrase
+  "$PYTHON" -I -c '
+import json, sys
+s = json.load(open(sys.argv[1]))
+p, f = s.get("processes"), s.get("fixtures")
+if p and f:
+    print("launching %d, unmeasured %d, unattributed children %d, unattributed fixture tests %d" % (
+        p["testsLaunching"], p["testsUnmeasured"], p["unattributedChildren"], f["unattributedTests"]))
+else:
+    print("facts record absent")' "$1"
+}
+
 stop_db() { if [ -n "$DB_NAME" ]; then docker stop "$DB_NAME" >/dev/null 2>&1 || true; DB_NAME=""; fi; }
 
 run_one() {  # run_one NAME
-  local name="$1" dir venv w o t0 rc dirty
+  local name="$1" dir venv w o t0 rc dirty run facts survivors child_n child_bytes work_bytes limit
   dir="$(comp_dir "$name")"; venv="$WORK/venv-$name"; w="$WORK/$name"; o="$OUT/$name"
   mkdir -p "$w" "$o"
   dirty="$(git -C "$REPO" status --porcelain -- "$dir" | grep -v '^??' || true)"
   [ -z "$dirty" ] || echo "WARNING $name: tracked files modified in the working tree (coverage measures them, not HEAD): $(echo "$dirty" | wc -l) file(s)" | tee -a "$OUT/summary.txt" >&2
   make_venv "$name" "$dir"
-  local envs=(PYTHONDONTWRITEBYTECODE=1 "COVERAGE_FILE=$w/.coverage" "PYTHONPATH=$REPO/$dir/$(comp_pypath "$name")")
+  local envs=(PYTHONDONTWRITEBYTECODE=1 "COVERAGE_FILE=$w/.coverage" "PYTHONPATH=$REPO/$dir/$(comp_pypath "$name"):$HERE")
   if [ "$name" = falkor-chat ]; then
     start_db
     envs+=(FALKORDB_HOST=127.0.0.1 "FALKORDB_PORT=$DB_PORT")
   fi
   rm -f "$w"/.coverage*
+  run="$w/run"; facts="$w/facts.json"
+  rm -rf "$run" "$facts"
+  install_child_hook "$venv/bin/python" "$run" "$REPO/$dir" "$([ "$CHILDREN" = on ] && echo 1 || echo 0)"
   t0=$(date +%s)
   set +e
-  ( cd "$REPO/$dir" && env "${envs[@]}" "$venv/bin/python" -m pytest -q -p no:cacheprovider \
+  # COVERAGE_FILE (the main run's, for pytest-cov) is inherited by an unscrubbed child; the hook overrides it in the child, whose
+  # data_file is <run>/child/.coverage (the child rcfile), never under $w/.coverage*.
+  ( cd "$REPO/$dir" && env "${envs[@]}" bash -c 'export CCG_COV_MAIN=$$; exec "$@"' _ "$venv/bin/python" -m pytest -q -p no:cacheprovider \
+      -p ccg_cov_plugin "--ccg-run-dir=$run" "--ccg-facts=$facts" "--ccg-component=$name" "--ccg-commit=$COMMIT" \
       --cov="$REPO/$dir" --cov-context=test --cov-report= \
-      --cov-config="$WORK/coveragerc" ) > "$w/pytest.log" 2>&1
+      --cov-config="$WORK/coveragerc" "${PYTEST_EXTRA[@]}" ) > "$w/pytest.log" 2>&1
   rc=$?
   set -e
   stop_db
+  ccg_childcov deactivate "$run"   # the flag would make every later use of the venv Python start child coverage
+  survivors=0
+  if [ "$CHILDREN" = on ]; then survivors="$(wait_children "$run")"; fi
   ( cd "$REPO/$dir" && env "${envs[@]}" "$venv/bin/python" -m coverage json --rcfile="$WORK/coveragerc" \
       --show-contexts -o "$w/coverage.raw.json" -q ) >> "$w/pytest.log" 2>&1
-  "$PYTHON" -I - "$w/coverage.raw.json" "$o/coverage.json" "$o/sidecar.json" "$REPO" "$dir" "$REPO_ID" "$COMMIT" "$(comp_root "$name")" "coverage.py+pytest-cov $("$venv/bin/python" -m coverage --version | head -1 | sed 's/Coverage.py, version //;s/ with.*//')" <<'PY'
+  "$venv/bin/python" "$HERE/ccg_childcov.py" postprocess --run-dir "$run" --raw "$w/coverage.raw.json" --out "$w/coverage.merged.json" \
+      $([ ! -f "$facts" ] || echo "--facts $facts") --base "$REPO/$dir" >> "$w/pytest.log" 2>&1
+  [ ! -f "$facts" ] || cp "$facts" "$o/facts.json"
+  "$PYTHON" -I - "$w/coverage.merged.json" "$o/coverage.json" "$o/sidecar.json" "$REPO" "$dir" "$REPO_ID" "$COMMIT" "$(comp_root "$name")" "coverage.py+pytest-cov $("$venv/bin/python" -m coverage --version | head -1 | sed 's/Coverage.py, version //;s/ with.*//')" "$facts" <<'PY'
 import datetime, json, os, sys
 raw, out, side, repo, comp, repo_id, commit, mroot, tool = sys.argv[1:10]
+facts_path = sys.argv[10] if len(sys.argv) > 10 else ""
 doc = json.load(open(raw))
 def rel(p):
     p = os.path.relpath(p, os.path.join(repo, comp)) if os.path.isabs(p) else p
@@ -165,10 +239,30 @@ for p, e in doc["files"].items():
     files[q] = e
 json.dump({"meta": doc["meta"], "files": files}, open(out, "w"), separators=(",", ":"))
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-json.dump({"repoId": repo_id, "commit": commit, "collectedAt": now, "tool": tool, "measuredRoots": [mroot]}, open(side, "w"))
+sidecar = {"repoId": repo_id, "commit": commit, "collectedAt": now, "tool": tool, "measuredRoots": [mroot]}
+if facts_path and os.path.exists(facts_path):   # the facts record: absent (a crashed run) leaves the keys out, which reads as unknown
+    tests = json.load(open(facts_path))
+    facts = tests
+    def launches(rec):   # a launch coverage could measure if it were a Python child (the classifier's PU definition)
+        return [x for x in rec["launches"] if x["pythonCapable"] or x["kind"] in ("fork", "system")]
+    sidecar["processes"] = {
+        "testsLaunching": sum(1 for r in facts["tests"].values() if launches(r)),
+        "testsUnmeasured": sum(1 for r in facts["tests"].values() if any(x.get("dataFile") is False for x in launches(r))),
+        "unattributedChildren": facts["unattributedChildren"]}
+    sidecar["fixtures"] = {"unattributedTests": sum(1 for r in facts["tests"].values()
+                                                   if any(f["repoDefined"] and f["scope"] in ("package", "session") for f in r["fixtures"]))}
+json.dump(sidecar, open(side, "w"))
 PY
   local secs=$(( $(date +%s) - t0 ))
+  child_n="$(find "$run/child" -name '.coverage.*' 2>/dev/null | wc -l)"
+  child_bytes="$(du -sb "$run/child" 2>/dev/null | cut -f1)"
   echo "$name: pytest exit $rc, ${secs}s, $(grep -E '^(=+ )?[0-9]+ (passed|failed)|passed|failed' "$w/pytest.log" | tail -1)" | tee -a "$OUT/summary.txt"
+  echo "$name: children $CHILDREN, $child_n data file(s), ${child_bytes:-0} bytes, $survivors process(es) still running after the wait (counted unmeasured), $(sidecar_counts "$o/sidecar.json")" | tee -a "$OUT/summary.txt"
+  work_bytes="$(du -sb "$WORK" | cut -f1)"; limit="${CCG_WORK_LIMIT_BYTES:-2147483648}"
+  if [ "$work_bytes" -gt "$limit" ]; then
+    echo "$name: FAILED, $WORK holds $work_bytes bytes, above the limit $limit" | tee -a "$OUT/summary.txt" >&2
+    exit 1
+  fi
 }
 
 # coverage config shared by the three runs: line coverage, relative paths, no sources outside the component
