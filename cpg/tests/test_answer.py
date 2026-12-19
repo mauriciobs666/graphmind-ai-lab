@@ -1891,6 +1891,13 @@ def _first(lst):
 
 
 # where an object of each schema location lives in a document that validates
+def b_windowed():
+    doc = tm_doc("tests-for-change", tests=[t_entry("test_w", status="possible", distance=2)])
+    doc["interpretation"]["request"]["possibleTestsWindow"] = {"offset": 0, "limit": 200}
+    doc["testMap"]["possibleTestsTotal"] = 1
+    return doc
+
+
 INSTANCES = {
     "root": (golden, lambda d: d),
     "interpretation": (golden, lambda d: d["interpretation"]),
@@ -1924,6 +1931,7 @@ INSTANCES = {
     "Group": (b_group, lambda d: d["groups"][0]),
     "Notice": (lambda: b_notice(), lambda d: d["notices"][0]),
     "TestMap": (b_testmap_rich, lambda d: d["testMap"]),
+    "Request.possibleTestsWindow": (b_windowed, lambda d: d["interpretation"]["request"]["possibleTestsWindow"]),
     "Review": (lambda: _b_review(), lambda d: d["review"]),
     "BrokenContract": (lambda: _b_review(), lambda d: d["review"]["brokenContracts"][0]),
     "BrokenConsumer": (lambda: _b_review(), lambda d: d["review"]["brokenContracts"][0]["consumers"][0]),
@@ -1951,7 +1959,7 @@ REQUIRED = {
     "Bound": "ord entryId repo unit path line", "Bound.keyPath": "keyPath", "Bound.launch": "launch",
     "UnitSubject": "type unitId", "Launch": "launchKind", "Group": "kind key reason count members",
     "Notice": "code",
-    "TestMap": "reachBound tests code runs possibleTestsCap",
+    "TestMap": "reachBound tests code runs possibleTestsCap", "Request.possibleTestsWindow": "offset limit",
     "Review": "brokenContracts testImpact configWiring securityNotAnalysed existingCount", "BrokenContract": "kind key dynamicOnly consumers",
     "BrokenConsumer": "callSiteId repoId path line calleeName access status", "WiringRow": "kind key entry via stillWired dynamicOnly status reason",
     "WiringEntry": "entryId repoId path line keyPath", "ReviewExisting": "code",

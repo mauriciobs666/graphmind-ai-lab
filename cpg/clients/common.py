@@ -299,11 +299,11 @@ def parse_request(request: Any) -> tuple[str, dict[str, Any]]:
     """``(use case, anchor spec)`` of a structured request, strictly: unknown keys, use cases and anchor kinds are errors (never ignored, never defaulted)."""
     if not isinstance(request, Mapping):
         raise BadRequest("a structured request is an object")
-    unknown = set(request) - {"useCase", "anchor", "overlay", "showExisting"}
+    unknown = set(request) - {"useCase", "anchor", "overlay", "showExisting", "possibleTestsWindow"}
     if "scope" in unknown:
         raise NotBuilt("a request scope is not built in this phase")
     if unknown:
-        raise BadRequest("a structured request holds useCase, anchor and optionally overlay and showExisting only")
+        raise BadRequest("a structured request holds useCase, anchor and optionally overlay, showExisting and possibleTestsWindow only")
     use_case = request.get("useCase")
     if not isinstance(use_case, str):
         raise BadRequest("useCase is a string")
@@ -318,6 +318,20 @@ def parse_request(request: Any) -> tuple[str, dict[str, Any]]:
     if not isinstance(spec, Mapping):
         raise BadRequest("anchor is an object")
     return use_case, dict(spec)
+
+
+def check_window(request: Mapping[str, Any], use_case: str, spec: Mapping[str, Any]) -> dict[str, int] | None:
+    """The request's ``possibleTestsWindow`` (``{"offset": int >= 0, "limit": 1..TESTS_WINDOW_MAX}``, nothing else), ``None`` when absent. It belongs to a ``tests-for-change`` or ``test-map``
+    request on a symbol or location anchor; any other use case or anchor kind, and any malformed value, is :class:`BadRequest`."""
+    if "possibleTestsWindow" not in request:
+        return None
+    if use_case not in answer.TEST_USE_CASES or spec.get("kind") not in ("symbol", "location"):
+        raise BadRequest("possibleTestsWindow belongs to a tests-for-change or test-map request on a symbol or location anchor")
+    w = request["possibleTestsWindow"]
+    ints = isinstance(w, Mapping) and all(isinstance(w.get(k), int) and not isinstance(w.get(k), bool) for k in ("offset", "limit"))
+    if not ints or set(w) != {"offset", "limit"} or w["offset"] < 0 or not 1 <= w["limit"] <= answer.TESTS_WINDOW_MAX:
+        raise BadRequest(f"possibleTestsWindow is {{offset: a whole number from 0, limit: a whole number from 1 to {answer.TESTS_WINDOW_MAX}}}")
+    return {"offset": w["offset"], "limit": w["limit"]}
 
 
 def check_overlay(overlay: Any) -> str | None:
@@ -577,6 +591,8 @@ class Client:
         else:
             use_case, spec = parse_request(request)
             overlay = check_overlay(request.get("overlay"))
+            window = check_window(request, use_case, spec)
+            kw = {} if window is None else {"window": window}                              # absent: the builder is called exactly as before
             if use_case == answer.REVIEW_USE_CASE and spec.get("kind") != "change":
                 raise BadRequest("a review is asked of a change anchor (with the overlay of its preview)")
             if spec.get("kind") == "change":
@@ -586,12 +602,12 @@ class Client:
                     res = _resolve_file(self._reader(overlay), spec)                          # a file is asked of all its symbols (C6 D-7)
                     if res.status != "resolved":
                         raise AnchorNotResolved(f"the file is {res.state or res.status}", status=res.status, detail=resolution_json(res))
-                    doc = self._test_builder(self._reader(overlay), list(res.anchors), question=use_case)
+                    doc = self._test_builder(self._reader(overlay), list(res.anchors), question=use_case, **kw)
                 else:
                     res = _resolve_anchor(self._reader(overlay), spec)
                     if res.status != "resolved":
                         raise AnchorNotResolved(f"the anchor is {res.status}; resolve it to pick one candidate", status=res.status, detail=resolution_json(res))
-                    doc = self._build(self._reader(overlay), res.anchors[0], use_case)     # a fresh reader: ``recipe.queries`` lists the walk's reads, not the resolver's (it is in ``facts_bytes``, AC-16)
+                    doc = self._build(self._reader(overlay), res.anchors[0], use_case, **kw)     # a fresh reader: ``recipe.queries`` lists the walk's reads, not the resolver's (it is in ``facts_bytes``, AC-16)
             except ReaderError as exc:
                 raise StoreError(str(exc)) from None
         try:
@@ -600,13 +616,13 @@ class Client:
             raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
         return doc
 
-    def _build(self, reader, anchor, question: str) -> dict:
+    def _build(self, reader, anchor, question: str, **kw) -> dict:
         """The answer to ``question`` (a walk column or a test use case) for one resolved anchor. A test use case is asked of symbols only (:class:`NotBuilt` otherwise)."""
         if question not in answer.TEST_USE_CASES:
             return self._builder(reader, anchor, question=question)
         if not isinstance(anchor, A.SymbolAnchor):
             raise NotBuilt(f"{question} is asked of a symbol (or a change); a contract or config anchor is not built in this phase")
-        return self._test_builder(reader, [anchor], question=question)
+        return self._test_builder(reader, [anchor], question=question, **kw)
 
     def ask_with_change(self, request: Mapping[str, Any]) -> tuple[dict, dict]:
         """``(answer, change report)`` of a ``change`` anchor; a change that meets no analysed symbol is :class:`NoChangedSymbols` and its ``detail["change"]`` is the report. The
@@ -627,6 +643,7 @@ class Client:
         if spec.get("kind") != "change":
             raise BadRequest("ask_change takes a change anchor")
         overlay = check_overlay(request.get("overlay"))
+        check_window(request, use_case, spec)                      # a change anchor never takes one: BadRequest
         if use_case == answer.REVIEW_USE_CASE and overlay is None:
             raise BadRequest("a review reads a preview of the change: build one (preview create) and ask with its overlay")
         repo, files, base, head, base_matches, head_matches = self._change_input(spec)

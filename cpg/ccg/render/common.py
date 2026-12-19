@@ -419,7 +419,11 @@ def _tm_sections(doc: dict, tm: dict, classified: bool, prefix: str = "", caveat
     note = caveat or (lambda e: None)
     test_lines = [_test_line(t) for t in tm["tests"]] or ["No test reaches the anchors."]
     if "possibleTestsNotListed" in tm:
-        test_lines.append(f"{tm['possibleTestsNotListed']} further possible tests not listed (nearest at distance {tm['nearestUnlistedDistance']}).")
+        line = f"{tm['possibleTestsNotListed']} further possible tests not listed (nearest at distance {tm['nearestUnlistedDistance']})"
+        if "possibleTestsTotal" in tm:                                    # a window request only: the default bytes carry no hint
+            asked = doc["interpretation"]["request"]["possibleTestsWindow"]
+            line += f"; ask with possibleTestsWindow {{offset: {asked['offset'] + asked['limit']}, limit: n}} to list them"
+        test_lines.append(line + ".")
     out: list[tuple[str, list[str]]] = [(f"{prefix}Tests ({len(tm['tests'])})", test_lines)]
     if classified:
         neither = [e for e in tm["code"] if e["coverageState"] == "neither"]

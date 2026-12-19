@@ -102,6 +102,8 @@ MEASURED_SUFFIXES = coveragepy.MEASURED_SUFFIXES
 #: the most ``possible`` tests a test answer lists (``docs/plans/connected-code-graph-p3-test-map-rework.md`` §2.2): the nearest by ``(distance, anchor's repository first, repoId, path, symbolId)``; a ``confirmed``
 #: test is never capped. ``testMap.possibleTestsCap`` states it, and V21 reads it here, never from the document it validates
 TESTS_POSSIBLE_MAX = 200
+#: the largest ``limit`` of a ``possibleTestsWindow`` (``docs/plans/connected-code-graph-p3-tests-recall.md`` §2.1): about 0.85 MB of entries. V21 and the request parser read it here, never from the document
+TESTS_WINDOW_MAX = 2000
 _TIER_RANK = {"scored": 0, "reachability-uncertain": 1}
 #: P3 D2a (``docs/plans/connected-code-graph-p3.md`` §3.4, §3.5): ``"1.4"`` is the label of the ``review`` use case and of nothing else; its answer is the impact walks plus the top-level ``review`` section
 REVIEW_USE_CASE = "review"
@@ -1155,18 +1157,33 @@ def _check_unmeasured(tm: dict, anchors: list) -> None:
             _fail("V21", "testMap.unmeasuredAnchors", "an anchor outside every root, with no RAN edge from a test, is listed")
 
 
-def _check_possible_cap(tm: dict) -> None:
-    """The cap on ``possible`` tests (§2.2): the stated cap is the constant (read from ``TESTS_POSSIBLE_MAX``, not from the document), at most that many ``possible`` tests are listed, and the two cut
-    fields ride together or not at all, a cut being something the listed tests do not show."""
-    if tm.get("possibleTestsCap") != TESTS_POSSIBLE_MAX:
-        _fail("V21", "testMap.possibleTestsCap", f"possibleTestsCap is {TESTS_POSSIBLE_MAX}, the cap of the build that wrote the answer")
-    if sum(1 for t in tm["tests"] if t["status"] == "possible") > TESTS_POSSIBLE_MAX:
-        _fail("V21", "testMap.tests", f"at most {TESTS_POSSIBLE_MAX} possible tests are listed")
+def _check_possible_cap(tm: dict, window: dict | None = None) -> None:
+    """The cap on ``possible`` tests (§2.2) and the window on them (``docs/plans/connected-code-graph-p3-tests-recall.md`` §2.1). Without a window the stated cap is the constant (read from
+    ``TESTS_POSSIBLE_MAX``, not from the document) and ``possibleTestsTotal`` is absent; with the request's ``window`` the cap is its ``limit`` (itself within ``TESTS_WINDOW_MAX``), no ``confirmed``
+    test is listed after the first page, the listed ``possible`` tests are ``min(limit, total - offset)`` and ``possibleTestsTotal == offset + listed + possibleTestsNotListed``. At most the cap of ``possible``
+    tests are listed, and the two cut fields ride together or not at all (a cut being something the listed tests do not show; with a window they mean "after this page")."""
+    offset, cap = (0, TESTS_POSSIBLE_MAX) if window is None else (window["offset"], window["limit"])
+    if window is not None and not (isinstance(window["limit"], int) and 1 <= window["limit"] <= TESTS_WINDOW_MAX and isinstance(offset, int) and offset >= 0):
+        _fail("V21", "interpretation.request.possibleTestsWindow", f"the window is an offset of at least 0 and a limit of 1 to {TESTS_WINDOW_MAX}")
+    if tm.get("possibleTestsCap") != cap:
+        _fail("V21", "testMap.possibleTestsCap", f"possibleTestsCap is {cap}, the cap of the build that wrote the answer" if window is None else "possibleTestsCap is the limit of the request's window")
+    if ("possibleTestsTotal" in tm) != (window is not None):
+        _fail("V21", "testMap.possibleTestsTotal", "possibleTestsTotal rides exactly the answers whose request carried a possibleTestsWindow")
+    listed = [t for t in tm["tests"] if t["status"] == "possible"]
+    if len(listed) > cap:
+        _fail("V21", "testMap.tests", f"at most {cap} possible tests are listed")
     if ("possibleTestsNotListed" in tm) != ("nearestUnlistedDistance" in tm):
         _fail("V21", "testMap.possibleTestsNotListed", "possibleTestsNotListed and nearestUnlistedDistance are present together or not at all")
-    listed = [t for t in tm["tests"] if t["status"] == "possible"]
-    if "possibleTestsNotListed" in tm and len(listed) != TESTS_POSSIBLE_MAX:
-        _fail("V21", "testMap.tests", f"a cut answer lists exactly {TESTS_POSSIBLE_MAX} possible tests")
+    if offset > 0 and len(listed) != len(tm["tests"]):
+        _fail("V21", "testMap.tests", "a confirmed test is listed on the first page only")
+    after = tm.get("possibleTestsNotListed", 0)
+    if after and len(listed) != cap:
+        _fail("V21", "testMap.tests", f"a cut answer lists exactly {cap} possible tests")
+    if window is not None:
+        if len(listed) != max(0, min(cap, tm["possibleTestsTotal"] - offset)):
+            _fail("V21", "testMap.tests", "a window lists min(limit, total - offset) possible tests")
+        if offset <= tm["possibleTestsTotal"] and tm["possibleTestsTotal"] != offset + len(listed) + after:
+            _fail("V21", "testMap.possibleTestsTotal", "possibleTestsTotal is offset + the listed possible tests + possibleTestsNotListed")
     if "nearestUnlistedDistance" in tm and tm["nearestUnlistedDistance"] < max((t.get("distance", 0) for t in listed), default=0):
         _fail("V21", "testMap.nearestUnlistedDistance", "nearestUnlistedDistance is not below the farthest listed possible test")
 
@@ -1187,10 +1204,10 @@ def _check_test_map(doc: dict) -> None:  # V21
         _fail("V21", "recipe.algorithm", f"a {use_case} answer names the {TEST_ALGORITHM} algorithm and asks about symbols")
     if use_case == "tests-for-change" and tm["code"]:
         _fail("V21", "testMap.code", "tests-for-change lists no code")
-    _check_test_map_section(tm, request["anchors"], "testMap")
+    _check_test_map_section(tm, request["anchors"], "testMap", request.get("possibleTestsWindow"))
 
 
-def _check_test_map_section(tm: dict, anchors: list, where: str) -> None:  # V21
+def _check_test_map_section(tm: dict, anchors: list, where: str, window: dict | None = None) -> None:  # V21
     """What JSON Schema cannot say of a ``testMap`` object against the symbol ``anchors`` it was asked about (a test answer's, or a review's ``testImpact``): every entry is listed once and names what
     the request asked about, the score is its stated parts, the reach points are the stated bands, the tier follows the entry-point counts, a disagreement exists exactly where runtime data does and
     the two differ, and a run is ``merged`` exactly at the built commit. ``where`` prefixes the paths of the failures."""
@@ -1212,7 +1229,7 @@ def _check_test_map_section(tm: dict, anchors: list, where: str) -> None:  # V21
         if r["status"] == "stale" and at_built:
             _fail("V21", f"{where}.runs[{i}]", "a stale run is at another commit than the built one")
     _check_unmeasured(tm, anchors)
-    _check_possible_cap(tm)
+    _check_possible_cap(tm, window)
     for i, c in enumerate(tm["code"]):
         _check_code_entry(f"{where}.code[{i}]", c, runs, anchor_ids)
 

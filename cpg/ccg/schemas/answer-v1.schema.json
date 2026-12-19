@@ -442,6 +442,24 @@
     "showExisting": {
      "type": "boolean"
     },
+    "possibleTestsWindow": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "offset": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     "required": [
+      "offset",
+      "limit"
+     ]
+    },
     "direction": {
      "type": "string",
      "enum": [
@@ -2236,6 +2254,10 @@
     "nearestUnlistedDistance": {
      "type": "integer",
      "minimum": 1
+    },
+    "possibleTestsTotal": {
+     "type": "integer",
+     "minimum": 0
     }
    },
    "required": [
