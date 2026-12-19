@@ -2,7 +2,7 @@
 
 > Forward-looking backlog for the `cobb` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-12-18 (backlog reconcile; K-019, K-026, K-031-33, K-052, K-055, K-060 not re-reviewed)
+> Last reviewed: 2026-12-18 (backlog reconcile; K-060 and the items not named in history.md not re-reviewed)
 
 ## Active
 

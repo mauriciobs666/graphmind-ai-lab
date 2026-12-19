@@ -2,12 +2,12 @@
 
 > Forward-looking backlog for the `tdd-engineer` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-12-18 (backlog reconcile: K-007, K-008 closed — see history.md)
+> Last reviewed: 2026-12-18 (backlog reconcile: K-007, K-008, K-010 closed; probe-collision fix and `ws:` guard filed — see history.md)
 
 ## Active
 
 
-> K-009…K-011 are project-doc writes (K-009, K-010 in `falkor-chat`, K-011 in `model-bench`),
+> K-009 and K-011 are project-doc writes (K-009 in `falkor-chat`, K-011 in `model-bench`),
 > **outside `cobb`'s write remit** — that is why they are kept open here rather than promoted
 > during the distillation pass. Each belongs to whoever next works the relevant component's area,
 > or routes through `teco` to the doc's owner. K-012 is the same kind (a code fix to a

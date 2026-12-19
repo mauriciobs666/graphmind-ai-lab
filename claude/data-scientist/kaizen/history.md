@@ -4,7 +4,7 @@
 
 ## 2026-12-18 — plan.md: K-004 and K-005 closed
 
-- **K-004:** evidence (commit `a26d266f`): `model-bench/tests/test_stats.py` docstring now says "two ULPs"; `model-bench/docs/HISTORY.md` carries a dated correction line giving `(_Z_95 - inv_cdf(0.975)) / math.ulp(inv_cdf(0.975)) == 2.0`.
+- **K-004:** the item named three sites with the "one ULP" wording. Two are fixed (commit `a26d266f`): the `model-bench/tests/test_stats.py` docstring now says "two ULPs", and `model-bench/docs/HISTORY.md` carries a dated correction line giving `(_Z_95 - inv_cdf(0.975)) / math.ulp(inv_cdf(0.975)) == 2.0`. The third, `docs/reviews/small-model-benchmarking-ml.md` (finding n-ML-3, still reads "one ULP"), is deliberately left unedited because that review is `Status: archived` and frozen; the HISTORY correction line is its pointer. The closure is complete, not partial.
 - **K-005:** evidence (same commit): `model-bench/docs/BACKLOG.md` now carries the note that `37/38` is the mean of continuous per-query `recall@10` fractions.
 - **Plan items:** K-004, K-005 closed.
 

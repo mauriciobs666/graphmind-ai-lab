@@ -2,7 +2,7 @@
 
 > Forward-looking backlog for the `analyst` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-09-18 (kaizen-team distillation pass 2, units U1–U2 — both chunks of `analyst`'s inbox)
+> Last reviewed: 2026-12-18 (K-001 closed; other items not re-reviewed)
 
 ## Active
 

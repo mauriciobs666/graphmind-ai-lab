@@ -2,7 +2,7 @@
 
 > Forward-looking backlog for the `tico` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-11-09
+> Last reviewed: 2026-12-18 (K-015 closed; K-001, K-004 checked and left open; other items not re-reviewed)
 
 ## Active
 
