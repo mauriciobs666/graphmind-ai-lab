@@ -102,7 +102,7 @@ Usage: start_agent_team.sh [-h|--help]
 
 Brings up the dedicated falkor-chat server process for ws:agent-team:
   1. Starts FalkorDB (detached) if not already running
-  2. Creates/updates the server's Python venv
+  2. Creates the server's Python venv; pip-installs only when pyproject.toml changed
   3. Bootstraps schema for the agent-team workspace (EMBEDDING_DIM)
   4. Seeds the Agent roster (seed_agent_team.sh — Stage 2 deliverable)
   5. Starts uvicorn on its own port (default 8200), --reload OFF
@@ -214,7 +214,21 @@ echo "[2/$TOTAL_STEPS] Python venv (server)"
 if [ ! -d "$VENV_DIR" ]; then
   python3 -m venv "$VENV_DIR"
 fi
-"$VENV_DIR/bin/pip" install -q -e "$SERVER_DIR[dev]"
+# `pip install -e` costs ~2s even as a no-op and ~16s on a cold venv, and the MCP client
+# only retries a refused connect for ~7s (claude/teco/hooks/ensure-environment.sh). So it
+# runs only when the stamp (manifest hash + server path + interpreter) is missing or stale;
+# the stamp is written after a successful install, so a failed install retries next start.
+# Delete $VENV_DIR/.install-stamp, or set AGENT_TEAM_FORCE_INSTALL=1, to force a reinstall.
+INSTALL_STAMP="$VENV_DIR/.install-stamp"
+want_stamp="$(cat "$SERVER_DIR/pyproject.toml"; echo "$SERVER_DIR"; "$VENV_DIR/bin/python" -V 2>&1)"
+want_stamp="$(printf '%s' "$want_stamp" | sha256sum | cut -d' ' -f1)"
+if [ "${AGENT_TEAM_FORCE_INSTALL:-}" != 1 ] && [ -f "$INSTALL_STAMP" ] \
+   && [ "$(cat "$INSTALL_STAMP")" = "$want_stamp" ]; then
+  echo "      Editable install current — skipping pip"
+else
+  "$VENV_DIR/bin/pip" install -q -e "$SERVER_DIR[dev]"
+  echo "$want_stamp" > "$INSTALL_STAMP"
+fi
 
 # ── 3. Bootstrap schema ───────────────────────────────────────────────────────
 echo "[3/$TOTAL_STEPS] Bootstrapping schema for workspace '$FALKORCHAT_WS_ID' (dim $EMBEDDING_DIM)..."
