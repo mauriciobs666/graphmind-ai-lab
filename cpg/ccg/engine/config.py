@@ -1,6 +1,8 @@
 """Engine constants (``docs/plans/connected-code-graph-p1-answers.md`` P1-21 Files; ``-answer-spec2.md`` §1.2, §4.1)."""
 from __future__ import annotations
 
+from ccg.answer import TESTS_POSSIBLE_MAX  # noqa: F401  re-exported: the cap on ``possible`` tests lives with the answer (V21 reads it there)
+
 #: the default depth bound of every resolved answer (``-answer-spec2.md`` §4.1); read by ``ccg.engine.bfs.walk`` and part of its definition's version
 DEFAULT_DEPTH_BOUND = 2
 #: the mention bound: a hop whose reason is in ``MENTION_REASONS`` is never followed to an arrival past this distance (``min(request bound, MENTION_BOUND)``), by the walk's

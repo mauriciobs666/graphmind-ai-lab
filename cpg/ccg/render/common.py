@@ -410,7 +410,10 @@ def test_map_counts_line(doc: dict) -> str:
 def test_map_sections(doc: dict) -> list[tuple[str, list[str]]]:
     """``[(title, lines)]`` of a test answer, in a fixed order: tests, untested code (scored, then the uncertain tier), code a test reaches, coverage runs, runtime data."""
     tm = doc["testMap"]
-    out: list[tuple[str, list[str]]] = [(f"Tests ({len(tm['tests'])})", [_test_line(t) for t in tm["tests"]] or ["No test reaches the anchors."])]
+    test_lines = [_test_line(t) for t in tm["tests"]] or ["No test reaches the anchors."]
+    if "possibleTestsNotListed" in tm:
+        test_lines.append(f"{tm['possibleTestsNotListed']} further possible tests not listed (nearest at distance {tm['nearestUnlistedDistance']}); the recipe lists them.")
+    out: list[tuple[str, list[str]]] = [(f"Tests ({len(tm['tests'])})", test_lines)]
     if doc["interpretation"]["request"]["useCase"] == "test-map":
         neither = [e for e in tm["code"] if e["coverageState"] == "neither"]
         scored = [e for e in neither if e["tier"] == "scored"]

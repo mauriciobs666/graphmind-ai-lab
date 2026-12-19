@@ -166,7 +166,7 @@ def tm_doc(use_case="test-map", *, tests=None, code=None, runs=None, units=None,
     doc["depthBound"] = {"bound": 2 if use_case == "test-map" else 64, "unexplored": 0}          # the code scope's bound; tests-for-change has none but the level guard
     doc["testMap"] = {"reachBound": 64, "tests": tests if tests is not None else [t_entry("test_a")],
                       "code": code if code is not None else ([c_entry("fa", "svc/a.py", 10, role="anchor", state="static")] if use_case == "test-map" else []),
-                      "runs": runs if runs is not None else []}
+                      "runs": runs if runs is not None else [], "possibleTestsCap": 200}
     if unmeasured is None:
         entry = next((c for c in doc["testMap"]["code"] if c["symbolId"] == SA["symbolId"]), None)
         unmeasured = [SA["symbolId"]] if (entry is not None and not entry["runtimeData"]) or (entry is None and not any("measuredRoots" in r for r in doc["testMap"]["runs"])) else []

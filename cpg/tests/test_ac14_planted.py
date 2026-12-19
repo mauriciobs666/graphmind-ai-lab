@@ -1,7 +1,8 @@
 """T2 of ``docs/plans/connected-code-graph-p3-test-map-rework.md``: the planted AC-14 world (``tests/fixtures/ac14_planted/world.json``, expected sets in ``expected.json``, both written by T0
 before any implementation and READ-ONLY here) loaded through the in-memory reader and checked case by case.
 
-The loader follows the world's own ``doc`` key. Cases that need T3 (the possible-tests cap and its three fields) are skipped with that reason until T3 lands; the fixtures are never edited
+The loader follows the world's own ``doc`` key. The cap cases (HUB1, HUB2, CAP200, CAP201: T3) read the keys ``testsConfirmed``, ``testsPossibleInKeyOrder``, ``testsPossibleNotListed``, ``listedPossibleCount``, ``listedTotal`` and the three
+cap fields; the fixtures are never edited
 here: a value that looks wrong is a request to ``qa-engineer``.
 """
 from __future__ import annotations
@@ -22,7 +23,6 @@ FIX = Path(__file__).parent / "fixtures" / "ac14_planted"
 WORLD = json.loads((FIX / "world.json").read_text())
 EXPECTED = json.loads((FIX / "expected.json").read_text())
 COMMITS = WORLD["commits"]
-T3_CASES = {"HUB1", "HUB2", "CAP200", "CAP201"}
 
 
 def _expand(entry: dict) -> list[str]:
@@ -109,17 +109,43 @@ def _expected_row(t):
     return (t["name"], t["testKind"], t["evidence"], t["status"], t.get("distance"), tuple(sorted(t["anchors"])))
 
 
+def _expand_segments(segments) -> list[dict]:
+    """``{prefix, pad, from, to, ...row fields}`` -> one expected test row per name (A13: prefix + zero-padded n, inclusive)."""
+    return [{"name": f"{s['prefix']}{n:0{s['pad']}d}", **{k: v for k, v in s.items() if k not in ("prefix", "pad", "from", "to")}} for s in segments for n in range(s["from"], s["to"] + 1)]
+
+
+def _check_cap(tm, req, inv, ids_):
+    """The cap cases: the confirmed set is exact and uncapped, the listed possible set is exactly the kept prefix of the key (the answer's array is canonical order, so its order carries no key: A2
+    is read as the selection), the not-listed ones are absent, and the three disclosure fields read as stated."""
+    assert tm["possibleTestsCap"] == req["possibleTestsCap"] == answer.TESTS_POSSIBLE_MAX
+    for key in ("possibleTestsNotListed", "nearestUnlistedDistance"):
+        if req[key] == "absent":
+            assert key not in tm
+        else:
+            assert tm[key] == req[key]
+    got = [_test_row(t, inv) for t in tm["tests"]]
+    confirmed = [r for r in got if r[3] == "confirmed"]
+    possible = [r for r in got if r[3] == "possible"]
+    assert sorted(confirmed) == sorted(_expected_row(t) for t in req["testsConfirmed"])
+    assert sorted(possible) == sorted(_expected_row(t) for t in _expand_segments(req["testsPossibleInKeyOrder"]))
+    assert len(possible) == req["listedPossibleCount"] and len(got) == req["listedTotal"]
+    listed = {ids_[t["name"]] for t in _expand_segments(req["testsPossibleInKeyOrder"])}
+    assert {t["symbolId"] for t in tm["tests"]} >= listed
+    for t in _expand_segments(req["testsPossibleNotListed"]):
+        assert ids_[t["name"]] not in {x["symbolId"] for x in tm["tests"]}
+
+
 CASES = [(c["id"], i, r) for c in EXPECTED["cases"] for i, r in enumerate(c["requests"])]
 
 
 @pytest.mark.parametrize("case,i,req", CASES, ids=[f"{c}-{i}" for c, i, _ in CASES])
 def test_the_planted_case_matches_its_hand_derived_expected_set(planted, case, i, req):
-    if case in T3_CASES:
-        pytest.skip("T3 (the possible-tests cap and its fields) is a later step: HUB1, HUB2, CAP200, CAP201 stay skipped until it lands")
     _, ids_, inv = planted
     doc = _build(planted, req["useCase"], req["anchors"])
     answer.validate(doc)
     tm = doc["testMap"]
+    if "testsConfirmed" in req:
+        _check_cap(tm, req, inv, ids_)
     if "tests" in req and req.get("testsExact"):
         assert sorted(_test_row(t, inv) for t in tm["tests"]) == sorted(_expected_row(t) for t in req["tests"])
     for name in req.get("mustNotList", ()):

@@ -285,6 +285,14 @@ def _tests_of(reach: Mapping[str, Hit], facts: _Facts) -> list[tuple[str, Hit]]:
     return [(sid, hit) for sid, hit in sorted(reach.items()) if facts[sid].test_kind is not None]
 
 
+def _cap_possible(entries: list[dict[str, Any]], anchor_repos: set[str]) -> tuple[list[dict[str, Any]], int, int | None]:
+    """Every ``confirmed`` test and the nearest ``TESTS_POSSIBLE_MAX`` ``possible`` ones, by ``(distance, in an anchor's repository first, repoId, path, symbolId)``; also how many ``possible`` ones were
+    left out and the smallest distance among them (``None`` when none was)."""
+    possible = sorted((e for e in entries if e["status"] == "possible"), key=lambda e: (e["distance"], e["repoId"] not in anchor_repos, e["repoId"], e["path"], e["symbolId"]))
+    kept, cut = possible[:answer.TESTS_POSSIBLE_MAX], possible[answer.TESTS_POSSIBLE_MAX:]
+    return [e for e in entries if e["status"] == "confirmed"] + kept, len(cut), cut[0]["distance"] if cut else None
+
+
 def _test_entries(reaches: Mapping[str, Mapping[str, Hit]], runtime: Mapping[str, set[str]], facts: _Facts) -> list[dict[str, Any]]:
     """Per test: the evidence (static, runtime, both), the status, the smallest distance over the anchors that reach it statically, and the anchors it exercises."""
     found: dict[str, dict[str, list]] = {}
@@ -397,13 +405,16 @@ def build_test_answer(reader: Reader, anchors: Sequence[Any], *, question: str) 
     runtime = read_runtime_tests(reader, set(symbol_anchors) | set(scope))
     facts.need({t for ts in runtime.values() for t in ts})
     runs = read_runs(reader)
-    tests = _test_entries(deep, {a: runtime.get(a, set()) for a in symbol_anchors}, facts)
+    tests, not_listed, nearest_unlisted = _cap_possible(_test_entries(deep, {a: runtime.get(a, set()) for a in symbol_anchors}, facts), {facts[a].repo_id for a in symbol_anchors})
     code: list[dict[str, Any]] = []
     if question == "test-map":
         untested = [s for s in scope if not _tests_of(scope_reach[s], facts) and not [t for t in runtime.get(s, ()) if facts[t].test_kind is not None]]
         entry_points = read_entry_points(reader, {o for s in untested for o in {s, *scope_reach[s]}})
         code = _code_entries(scope, scope_reach, runtime, facts, runs, set(symbol_anchors), entry_points)
     test_map: dict[str, Any] = {"reachBound": config.LEVEL_GUARD, "tests": tests, "code": code, "runs": runs}
+    test_map["possibleTestsCap"] = answer.TESTS_POSSIBLE_MAX
+    if not_listed:
+        test_map["possibleTestsNotListed"], test_map["nearestUnlistedDistance"] = not_listed, nearest_unlisted
     if cut:
         test_map["codeNotClassified"] = cut
     unmeasured = sorted(a for a in set(symbol_anchors)

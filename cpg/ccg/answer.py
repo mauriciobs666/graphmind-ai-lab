@@ -93,6 +93,9 @@ TEST_USE_CASES = ("tests-for-change", "test-map")
 TEST_ALGORITHM = "tests-reach-v1"
 #: the file suffixes a coverage run measures (the Python importer: ``importers/coveragepy``); a path with another suffix is never measured by a root
 MEASURED_SUFFIXES = (".py",)
+#: the most ``possible`` tests a test answer lists (``docs/plans/connected-code-graph-p3-test-map-rework.md`` §2.2): the nearest by ``(distance, anchor's repository first, repoId, path, symbolId)``; a ``confirmed``
+#: test is never capped. ``testMap.possibleTestsCap`` states it, and V21 reads it here, never from the document it validates
+TESTS_POSSIBLE_MAX = 200
 _TIER_RANK = {"scored": 0, "reachability-uncertain": 1}
 
 
@@ -1074,6 +1077,17 @@ def _check_unmeasured(tm: dict, anchors: list) -> None:
             _fail("V21", "testMap.unmeasuredAnchors", "an anchor outside every root, with no RAN edge from a test, is listed")
 
 
+def _check_possible_cap(tm: dict) -> None:
+    """The cap on ``possible`` tests (§2.2): the stated cap is the constant (read from ``TESTS_POSSIBLE_MAX``, not from the document), at most that many ``possible`` tests are listed, and the two cut
+    fields ride together or not at all, a cut being something the listed tests do not show."""
+    if tm.get("possibleTestsCap") != TESTS_POSSIBLE_MAX:
+        _fail("V21", "testMap.possibleTestsCap", f"possibleTestsCap is {TESTS_POSSIBLE_MAX}, the cap of the build that wrote the answer")
+    if sum(1 for t in tm["tests"] if t["status"] == "possible") > TESTS_POSSIBLE_MAX:
+        _fail("V21", "testMap.tests", f"at most {TESTS_POSSIBLE_MAX} possible tests are listed")
+    if ("possibleTestsNotListed" in tm) != ("nearestUnlistedDistance" in tm):
+        _fail("V21", "testMap.possibleTestsNotListed", "possibleTestsNotListed and nearestUnlistedDistance are present together or not at all")
+
+
 def _check_test_map(doc: dict) -> None:  # V21
     """P3 C5b: the ``testMap`` section of a ``tests-for-change`` or ``test-map`` answer. What JSON Schema cannot say: the section rides exactly the test use cases (a ``"1.3"`` document, direction
     ``impact``, no items or groups; ``tests-for-change`` lists no code), every entry is listed once and names what the request asked about, the score is its stated parts, the reach points are
@@ -1109,6 +1123,7 @@ def _check_test_map(doc: dict) -> None:  # V21
         if r["status"] == "stale" and at_built:
             _fail("V21", f"testMap.runs[{i}]", "a stale run is at another commit than the built one")
     _check_unmeasured(tm, request["anchors"])
+    _check_possible_cap(tm)
     for i, c in enumerate(tm["code"]):
         w = f"testMap.code[{i}]"
         if (c["role"] == "anchor") != (c["symbolId"] in anchor_ids):

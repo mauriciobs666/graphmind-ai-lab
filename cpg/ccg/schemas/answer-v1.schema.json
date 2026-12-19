@@ -2216,6 +2216,19 @@
       "pattern": "^[0-9a-f]{32}$"
      }
     }
+,
+    "possibleTestsCap": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "possibleTestsNotListed": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "nearestUnlistedDistance": {
+     "type": "integer",
+     "minimum": 1
+    }
    },
    "required": [
     "reachBound",
