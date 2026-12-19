@@ -57,11 +57,31 @@ def connect(*a, **k):
 
 # --------------------------------------------------------------------------------------------------- resolution of the three
 
-def test_unset_and_empty_overrides_are_the_defaults():
-    for env in ({}, {common.ENV_MANIFEST: "", common.ENV_WORK_ROOT: "", common.ENV_REPO_ROOT: ""}):
-        assert common.manifest_path(env) == common.DEFAULT_MANIFEST
-        assert common.work_root_path(env) == atrest.WORK_ROOT
-        assert common.repo_root_path(env) == common.MONOREPO_ROOT == refresh_mod.CPG.parent
+def test_unset_overrides_are_the_defaults():
+    assert common.manifest_path({}) == common.DEFAULT_MANIFEST
+    assert common.work_root_path({}) == atrest.WORK_ROOT
+    assert common.repo_root_path({}) == common.MONOREPO_ROOT == refresh_mod.CPG.parent
+
+
+@pytest.mark.parametrize("var, fn", [(common.ENV_MANIFEST, common.manifest_path), (common.ENV_WORK_ROOT, common.work_root_path), (common.ENV_REPO_ROOT, common.repo_root_path)])
+@pytest.mark.parametrize("empty", ["", "  "])
+def test_a_set_but_empty_override_is_refused_naming_the_variable_never_the_default(var, fn, empty):
+    with pytest.raises(BadRequest, match=var):
+        fn({var: empty})
+
+
+@pytest.mark.parametrize("var", [common.ENV_MANIFEST, common.ENV_WORK_ROOT, common.ENV_REPO_ROOT])
+def test_the_client_refuses_an_empty_override_in_the_environment(world, var):
+    with pytest.raises(BadRequest, match=var):
+        Client(SYSTEM, host="127.0.0.1", port=16399, env={**world.env, var: ""})
+
+
+@pytest.mark.parametrize("flag, var", [("--manifest", common.ENV_MANIFEST), ("--work-root", common.ENV_WORK_ROOT), ("--repo-root", common.ENV_REPO_ROOT)])
+def test_the_cli_with_an_empty_flag_exits_bad_request_naming_the_variable(world, flag, var):
+    err = io.StringIO()
+    code = cli.main(["--system", SYSTEM, flag, "", "raw", "--cypher", "RETURN 1"], stdout=io.StringIO(), stderr=err)
+    assert code == cli.EXIT_ERROR and json.loads(err.getvalue())["error"]["code"] == "bad-request" and var in err.getvalue()
+    assert list(world.live.iterdir()) == []
 
 
 def test_a_repo_root_that_is_not_a_directory_is_refused(tmp_path):

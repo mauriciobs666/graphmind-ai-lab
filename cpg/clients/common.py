@@ -30,7 +30,7 @@ The CLI (``clients/cli/main.py``) and the MCP server (``clients/mcp/server.py``)
 * **Overrides** (P3 T6): ``CCG_MANIFEST`` (the system manifest, default ``ccg/system.yaml``), ``CCG_REPO_ROOT`` (the directory every manifest repository ``path`` is joined to, default the monorepo root)
   and ``CCG_WORK_ROOT`` (the bundle store, the preview records and the single-flight lock, default ``cpg/.ccg-work``); the CLI's ``--manifest``/``--work-root``/``--repo-root`` set them for one run.
   :meth:`Client.refresh`, :meth:`Client.preview_create`, ``resolve_system``, :func:`system_repos`, :func:`system_preview_cap` and the change anchor's repository path all read the same three.
-  Unset behaves as before. A work root not named ``.ccg-work`` is a key area and is refused unless it is an existing directory of mode 0700 owned by the caller (:func:`work_root_path`).
+  Unset behaves as before; a set-but-empty variable or flag is a ``bad-request``, never the default. A work root not named ``.ccg-work`` is a key area and is refused unless it is an existing directory of mode 0700 owned by the caller (:func:`work_root_path`).
 * **Identity** (5): the asker is the launching OS user (:func:`asker`). Access control is P4 (FR-24): in P1 ``raw_query`` is open to the local user.
 * **Network** (7): the client opens a socket to FalkorDB only (``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT``, default ``127.0.0.1:6390``; port 6379 is refused).
 * **Store failures are typed and value-free:** an unreachable store is ``store-error`` naming the exception type only; a refused credential (the driver's
@@ -176,19 +176,26 @@ class NoChangedSymbols(ClientError):
 ENV_MANIFEST, ENV_WORK_ROOT, ENV_REPO_ROOT = "CCG_MANIFEST", "CCG_WORK_ROOT", "CCG_REPO_ROOT"
 
 
+def _override(env: Mapping[str, str], var: str) -> str | None:
+    """The value of override ``var``: ``None`` when it is unset (the default applies); a set-but-empty value is :class:`BadRequest`, never the default, so a gate with an accidentally empty
+    variable cannot fall back to the live manifest, checkouts or work root."""
+    value = env.get(var)
+    if value is not None and not value.strip():
+        raise BadRequest(f"{var} is set but empty; unset it to use the default")
+    return value
+
+
 def manifest_path(env: Mapping[str, str] | None = None) -> Path:
-    """The system manifest: ``CCG_MANIFEST`` when set (and non-empty), else :data:`DEFAULT_MANIFEST`. Not read here: ``load_manifest`` validates it (schema, relative normalised repository paths)."""
-    env = os.environ if env is None else env
-    value = env.get(ENV_MANIFEST)
-    return Path(value).absolute() if value else DEFAULT_MANIFEST
+    """The system manifest: ``CCG_MANIFEST`` when set (empty is refused), else :data:`DEFAULT_MANIFEST`. Not read here: ``load_manifest`` validates it (schema, relative normalised repository paths)."""
+    value = _override(os.environ if env is None else env, ENV_MANIFEST)
+    return Path(value).absolute() if value is not None else DEFAULT_MANIFEST
 
 
 def repo_root_path(env: Mapping[str, str] | None = None) -> Path:
     """The directory repository ``path``s are joined to: ``CCG_REPO_ROOT`` when set (it must be an existing directory), else the monorepo root (what ``ccg.refresh`` defaults to).
     Never derived from the manifest's location, so a manifest copy elsewhere still reads the real checkouts."""
-    env = os.environ if env is None else env
-    value = env.get(ENV_REPO_ROOT)
-    if not value:
+    value = _override(os.environ if env is None else env, ENV_REPO_ROOT)
+    if value is None:
         return MONOREPO_ROOT
     root = Path(value).absolute()
     if not root.is_dir():
@@ -199,9 +206,8 @@ def repo_root_path(env: Mapping[str, str] | None = None) -> Path:
 def work_root_path(env: Mapping[str, str] | None = None) -> Path:
     """The work root: ``CCG_WORK_ROOT`` when set, else ``atrest.WORK_ROOT``. A root not named ``.ccg-work`` is a key area to ``ccg.atrest`` (its own root is checked, not only what is under it),
     so it is refused here unless it is an existing real directory of mode 0700 owned by the caller; a root named ``.ccg-work`` is as the default is (created private on first use)."""
-    env = os.environ if env is None else env
-    value = env.get(ENV_WORK_ROOT)
-    if not value:
+    value = _override(os.environ if env is None else env, ENV_WORK_ROOT)
+    if value is None:
         return atrest.WORK_ROOT
     root = Path(value).absolute()
     if root.name != atrest.WORK_ROOT.name:
