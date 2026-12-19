@@ -2,6 +2,11 @@
 
 > Dated log of actual changes to the `qa-engineer` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-007 closed (three `falkor-chat` gotchas documented)
+
+- **Evidence (re-checked):** commit `a1355822` adds to `falkor-chat/docs/SERVER.md` §1.7 the nested `{"input": {...}}` body bullet, the `@mention`-run-is-untraced bullet (`app.py` builds `WorkflowTrigger(` with no `trace=`, confirmed by grep), and the `ModelGateway.from_env()` note; `falkor-chat/config/opencode.example.json` no longer carries the `openai` block (grep finds only `openai-compatible`), which moved to `opencode.cloud.example.json`.
+- **Plan items:** K-007 closed.
+
 ## 2026-11-10 — `Python/web/test gotchas` pointer (D7)
 
 - **What:** extended retrieval quote.

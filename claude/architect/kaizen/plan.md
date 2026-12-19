@@ -2,35 +2,10 @@
 
 > Forward-looking backlog for the `architect` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-12-18 (K-005 closed)
+> Last reviewed: 2026-12-18 (K-004 moved)
 
 ## Active
 
-
-### K-004 — `falkor-chat` `llm.py`: the `tool_calls`-argument probe collision is real and untested
-
-- **Added:** 2026-09-07
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Rationale:** In `server/falkorchat/llm.py`, `_parse_content_tool_calls` runs the JSON probe
-  before the bare-call probe, and its `{"tool_calls": [...]}` envelope branch runs *before* the
-  K-035 `_BARE_CALL_OPEN` guard. So a content string of the form `x({"tool_calls": [...]})` is
-  simultaneously a bare-call match and a native-envelope match, and only the probe order decides
-  which wins. Re-verified 2026-09-07 against `llm.py:284-322` and the 857-line
-  `server/tests/test_llm.py`: the six K-035 pins cover `name`/`action`/`tool` shadowing only, and
-  the two `tool_calls`-envelope tests use non-bare-call content — **nothing pins this shape.** The
-  function's docstring names a different residual (a genuine envelope beside an *unrelated*
-  bare-call line); this one is not mentioned. Anyone reordering the probes flips the branch with a
-  green suite.
-- **Proposed change:** file it in `falkor-chat/docs/BACKLOG.md` as a test-gap item — one
-  characterization pin driving `llm.chat(...)` with `x({"tool_calls":[{...}]})`, plus one sentence
-  in `_parse_content_tool_calls`'s docstring residual paragraph naming the collision. Both targets
-  are `falkor-chat` source/docs, outside `architect`'s and `cobb`'s write remit: route via `teco`
-  to `qa-engineer` (backlog item) and `tdd-engineer` (the pin).
-- **Notes:** from `kaizen_team` entry `a3f5c8e2-4b1d-4e9a-9c7f-6d2b1a8e5f30` (2026-09-01),
-  distillation pass 2 unit U7.
-
-> Summary: Undocumented `llm.py` probe-order collision: a bare call whose sole argument is a `tool_calls` list
 
 ## Parking lot / ideas
 

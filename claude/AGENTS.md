@@ -55,28 +55,19 @@ fast-track Q&A, across `architect`/`analyst`/`graph-dba`/`data-scientist`/`qa-en
 ledger-tracked like `teco`'s), handing the whole chain to `teco` the instant a unit needs an
 implementer; see `tico/tico.md`) ·
 `architect` (carries an on-demand knowledge base: `plan-authoring-techniques.md`) · `coder` ·
-`tdd-engineer` (carries three on-demand knowledge bases: `guard-testing-techniques.md` — testing a
-guard whose subject is other code's text: coverage probe vs. mutation test, the two axes of a
-hand-written resolver, the docstring-states-more-than-the-body defect —
-`estimator-test-fixtures.md` — fixture design for a test over a computed value: a degenerate
-sample as boundary tool and as blindfold, pinning a `len()`-derived constant — and
-`test-design-techniques.md`) ·
-`frontend-engineer` (carries an on-demand knowledge base: `frontend-quirks.md` — live-verified
-React/TS/Vite/TanStack Query/i18next/RTL gotchas for this lab's storefront stack) ·
-`qa-engineer` (carries an on-demand knowledge base: `qa-testing-techniques.md` — environment/
-tooling techniques such as the WSL2 browser-automation fallback, driving an interactive TUI, and
-CLI health-check gotchas) ·
-`analyst` (carries an on-demand knowledge base: `review-techniques.md` — review-methodology
-techniques consulted on demand) ·
-`data-scientist` (carries two on-demand knowledge bases: `lm-studio-model-notes.md` —
-live-verified small-model realism notes for this lab's LM Studio stack — and
+`tdd-engineer` (carries three on-demand knowledge bases: `guard-testing-techniques.md`,
+`estimator-test-fixtures.md` and `test-design-techniques.md`) ·
+`frontend-engineer` (carries an on-demand knowledge base: `frontend-quirks.md`) ·
+`qa-engineer` (carries an on-demand knowledge base: `qa-testing-techniques.md`) ·
+`analyst` (carries an on-demand knowledge base: `review-techniques.md`) ·
+`data-scientist` (carries two on-demand knowledge bases: `lm-studio-model-notes.md` and
 `statistical-method-techniques.md`) ·
 `graph-dba` (carries two on-demand knowledge bases: `falkordb-quirks.md`,
 live-verified and perishable — re-verify on upgrades — and `falkordb-reference.md`; also drives
 Joern via the `joern-cpg` skill, on demand, to build a repo's CPG and export/load it into
 FalkorDB as Cypher — a rare capability, not a proactive default) ·
 `devops` (user-scoped — runs in every project; carries an on-demand knowledge base:
-`ops-quirks.md` — live-verified Docker/BuildKit/Bash-scripting and host-toolchain traps) ·
+`ops-quirks.md`) ·
 `security-expert` (on-demand deep security reviewer: code/app security, agent/prompt-safety,
 secrets/infra-hardening, compliance checklists — advisory to `analyst`/`cobb`/`devops`; the only
 agent on this team gated to attempt active exploitation, local/dev targets only, fresh explicit

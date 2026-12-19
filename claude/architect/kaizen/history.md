@@ -2,6 +2,11 @@
 
 > Dated log of actual changes to the `architect` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-004 moved to `tdd-engineer`
+
+- **Why:** the premise held (re-checked at `falkor-chat/server/falkorchat/llm.py:322` vs `:330`) and the test gap closed: commit `a26d266f` pins it with a strict `xfail` in `falkor-chat/server/tests/test_llm.py`. What remains is the one-line fix and dropping the xfail, a test-first code change; filed as an ID-pending item on `tdd-engineer`, not here.
+- **Plan items:** K-004 removed.
+
 ## 2026-12-18 — plan.md: K-005 closed (`ws:acme` populated-tenant warning)
 
 - **Evidence (re-checked):** `git show --stat 56d07a7f 9b23f4cb` edit `falkor-chat/AGENTS.md`; line 82 (`seed_demo.sh` row) now reads "`ws:acme` is the populated demo tenant". `config.py:16` still defaults `WS_ID` to `acme` (analyst, `claude/docs/reviews/agent-backlog-tier1-fixes.md`, U3). Analyst M4 (non-exhaustive script lists) applied in 9b23f4cb.

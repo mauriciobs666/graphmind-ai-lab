@@ -2,6 +2,21 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-18 — K-055 rewritten: part (a) shipped
+
+- **Evidence (re-checked):** `4587e4de` (install stamp skips `pip install -e` when current) and the repair `a4bd818b` (stamp degrades to a reinstall when manifest, venv python or `sha256sum` is missing; `tests/test_opencode_config_resolution.py` 30 pass, per the delivering unit, not re-run here). Residual figures (warm start saves ~2s of ~3.5s; cold venv ~16s vs ~7s window) are the delivering unit's measurements, not mine. (b) still open: `grep -n 'SessionStart\|ensure-environment' .claude/settings.json` finds nothing. (c) still open: `freshness.md:5` `Consumer:` names only `teco`.
+- **Plan items:** K-055 rewritten to the three present-tense residuals.
+
+## 2026-12-18 — plan.md backlog reconcile, second pass: K-052, K-032, K-033 closed; K-019, K-026, K-031 rewritten
+
+- **K-052 closed.** The rule is promoted: `skills/agent-standards/claude-code.md` lines ~303-315 say an agent-definition edit does not reach a subagent spawned later in the same session, verify on a fresh session, and the failure boundary looks like nesting depth (with the `teco` contrasting case). Only a conditional "promote again if reproduced" remained.
+- **K-033 closed.** Re-measured: `wc -w claude/AGENTS.md` = 2,092 before this pass and 1,990 after the K-032 edit (root bar ~2,500); `awk 'length($0)>700'` finds no line.
+- **K-032 closed.** Edited `claude/AGENTS.md` roster: removed the topic enumerations for `tdd-engineer`, `frontend-engineer`, `qa-engineer`, `analyst`, `data-scientist` and `devops`, keeping the KB file names; `claude/README.md` carries the topic text. (`graph-dba`'s entry kept as is.) `audit-team.sh` re-run: its failures are the home-path leak, coordgraph lint and the pending-ID warnings, none from this edit.
+- **K-031 rewritten.** The disjointness half is now in `claude/AGENTS.md` (lines ~172-176, the whole-file path-limited commit hazard); only the integrator's holding-cost bound is `teco.md`-only; headroom objection gone.
+- **K-019 rewritten.** Caveat confirmed documented at `skills/agent-standards/claude-code.md` (Hooks note) and `claude/AGENTS.md` (`permissions.deny` paragraph); remaining is one human re-test on 2.1.353, not run (needs a hook in a settings file, outside the maintainer's remit).
+- **K-026 rewritten.** Trigger fired (4 flat sections, `grep -c` = 4); promotion not done because the KB copy of record is rendered by `pwq_kb.py` from a pinned source with a live-index and stakeholder step; the decision is the item.
+- **Plan items:** as above.
+
 ## 2026-12-18 — plan.md backlog reconcile: K-020, K-025, K-030, K-053, K-057 closed; K-021, K-024, K-063 rewritten
 
 Evidence re-checked against the tree this pass (review: `claude/docs/reviews/agent-backlog-priority.md` Pass 2; gate: `claude/docs/reviews/agent-backlog-tier1-fixes.md`).

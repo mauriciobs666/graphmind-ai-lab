@@ -2,7 +2,7 @@
 
 > Forward-looking backlog for the `data-scientist` agent.
 > Status: 🔵 proposed · 🟡 in-progress · ✅ done (then moved to history.md) · ⚪ rejected/deferred
-> Last reviewed: 2026-09-07
+> Last reviewed: 2026-12-18 (K-004, K-005 closed)
 
 ## Active
 
@@ -14,69 +14,6 @@
 - **Priority:** low
 - **Rationale:** Model/embedding capabilities and pricing are perishable; the prompt rightly forbids quoting them from memory, but repeated WebFetch verification is wasteful. A dated, `Verified:`-stamped resource file (pattern: `graph-dba/falkordb-quirks.md`) or skill could cache the current landscape.
 - **Proposed change:** If model-selection questions recur, add `data-scientist/model-landscape.md` (dated entries, re-verify stamps) and point the prompt at it — kept out of the always-on prompt.
-
-### K-004 — Correct the committed "one ULP" wording: the pinned `_Z_95` is **two** ULPs away
-
-- **Added:** 2026-09-07
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Origin:** kaizen entry `7f3c1a92-5d64-4b0e-9a11-c8e2f0b47d31` (2026-09-03), kept open in the
-  U15 distillation pass — see `history.md`, 2026-09-07, chunk C.
-- **Rationale:** This is **not** a promotion request — the fact is already published in the
-  strongest form available to it, as the committed executable assertion
-  `test_z_95_matches_the_inverse_normal_cdf` (`model-bench/tests/test_stats.py`, line 83 as of
-  2026-09-07), which asserts both `_Z_95 != NormalDist().inv_cdf(0.975)` and
-  `abs(...) < 1e-12`, and whose docstring forbids tightening the comparison to `==`. What is open
-  is an **arithmetic error inside that published statement**: every copy says the two doubles are
-  *one* ULP apart. They are **two**. The delta is `4.440892098500626e-16`;
-  `math.ulp(1.9599639845400536)` is `2.220446049250313e-16`. Confirmed three ways in the U15 pass
-  — `delta / ulp == 2.0`, IEEE-754 bit distance 2, and `math.nextafter(inv_cdf, +inf)` applied
-  **twice** landing exactly on the pin. The bottom line is untouched: the doubles are unequal, so
-  `==` fails and `< 1e-12` passes; only the ULP count is wrong.
-- **Proposed change:** replace "one ULP" with "two ULPs" (and, where the delta is quoted, keep
-  `4.44e-16` — it is right) in the three committed places carrying the wording. Line numbers are
-  as of 2026-09-07 and drift under the concurrent session; the anchors are the names:
-  - `model-bench/tests/test_stats.py:89` — the `test_z_95_matches_the_inverse_normal_cdf`
-    docstring (*"4.44e-16 — one ULP"*).
-  - `model-bench/docs/HISTORY.md:471` — *"pinned literal is one ULP from
-    `NormalDist().inv_cdf(0.975)` and must not be tightened to `==`"*.
-  - `docs/reviews/small-model-benchmarking-ml.md:247` — finding **n-ML-3**, whose heading carries
-    the same claim.
-- **Notes:** open rather than fixed because all three paths are **outside `cobb`'s write remit**
-  *and* were under a concurrent session's active edit during U15, so nothing under `model-bench/**`
-  or `docs/**small-model-benchmarking*` was written. `teco` routes the correction once that
-  session lands. Note the split ownership: `docs/reviews/small-model-benchmarking-ml.md` is a
-  document **`data-scientist` itself owns** under root `AGENTS.md`'s by-kind table (`-ml` reviews),
-  so that one can be fixed by this agent directly; the two `model-bench/` files belong to whoever
-  is delivering that component. No `MENTIONS` tag was added in the graph — tagging would misdirect
-  a correction that is half this agent's own and half a human routing decision.
-
-> Summary: Correct a committed arithmetic error: the pinned `_Z_95` is **two** ULPs from `inv_cdf(0.975)`, not one (owner: `teco` to route)
-
-### K-005 — Note that `recall@10=37/38` is a MEAN of continuous fractions, not a binary hit-rate
-
-- **Added:** 2026-09-13
-- **Status:** 🔵 proposed
-- **Priority:** low
-- **Origin:** kaizen entry `b3f2c1a4-6e7d-4a1b-9c3e-2f8a5d0b7c91` (2026-09-10), discarded from the
-  graph in the 2026-09-13 distillation pass — see `history.md` that date.
-- **Rationale:** `falkor-chat`'s `retrieval_baseline.json` `recall_at_10=0.9736842105263158`
-  (=37/38) is a **mean** of continuous per-query `recall_at_k` fractions
-  (`test_retrieval_eval.py:134`, `sum/n`), not a binary hit-rate — a `model-bench` `BinaryMetric`
-  binarization of the same metric only coincidentally reproduces this exact value because only 2
-  of the 38 golden items are multi-relevant (`gr-15`, `gr-34`; confirmed
-  `0.9736842105263158*38=37.0` exactly). The figure `37/38` is used pervasively across
-  `model-bench/docs/BACKLOG.md`, `HISTORY.md` and `test-reports/embedder-self-check-report.md`, but
-  nowhere does a note flag that its apparent "binary" reading (37 hits of 38) is an artifact of the
-  golden set's low multi-relevance count, not a property of the metric.
-- **Proposed change:** one clarifying note wherever `recall@10=37/38` is first introduced as a
-  ceiling (`model-bench/docs/BACKLOG.md`'s "+22 harder retrieval queries" item is the natural
-  anchor) — this fact is entirely outside `cobb`'s write remit (`model-bench/docs/**`).
-- **Notes:** no `MENTIONS` tag added — no agent in this team owns `model-bench/docs/` the way
-  `tico` owns `manuals/`, so tagging would misdirect rather than route; `teco` assigns it on its
-  next pass through that component.
-
-> Summary: Note in model-bench docs that `recall@10=37/38` is a MEAN of continuous fractions, not a binary hit-rate (owner: `teco` to route)
 
 ## Parking lot / ideas
 

@@ -24,6 +24,15 @@
 
 > Summary: Refuse a `ws:`-prefixed workspace id in the seed scripts' preamble and `db.py` (docs warning already shipped)
 
+### (ID pending) — fix the `tool_calls`-argument probe collision in `llm._parse_content_tool_calls`
+
+- **Added:** 2026-12-18
+- **Status:** 🔵 proposed · **Priority:** medium
+- **Fact:** `x({"tool_calls": [...]})` is both a bare call and a native envelope. In `falkor-chat/server/falkorchat/llm.py` the `tool_calls` envelope branch (line 322) runs before the `_BARE_CALL_OPEN` suppression (line 330), so the inner call is dispatched and the written call `x` is lost. Pinned, not fixed: `falkor-chat/server/tests/test_llm.py::test_chat_recovers_a_bare_call_whose_argument_key_is_tool_calls` is `xfail(strict=True)` (commit `a26d266f`).
+- **Proposed change:** apply the `_BARE_CALL_OPEN` suppression to the `tool_calls` envelope branch, drop the xfail, and decide deliberately the by-design case of a genuine envelope beside an unrelated bare-call line (the function's docstring names it as a residual). One test-first change; the xfail is the failing test. ID unallocated (`wi` writes `.work-items/`, outside this unit's write scope).
+
+> Summary: Fix the one-line `tool_calls` envelope vs bare-call collision in `llm._parse_content_tool_calls` and drop its strict xfail
+
 ### K-009 — `querygen.DatasetSchema` is hand-constructed in `test_repository.py` too, not only `test_querygen.py`
 
 - **Added:** 2026-09-07
@@ -42,32 +51,6 @@
   §1.7 bullet. Whoever next touches `querygen.py` should take the docstring option.
 
 > Summary: Document `DatasetSchema`'s second, non-obvious construction site in `falkor-chat/docs/SERVER.md` §1.7
-
-### K-010 — `trace=True` alone writes zero `TraceEvent`s from an ad-hoc in-process executor
-
-- **Added:** 2026-09-07
-- **Status:** 🔵 proposed · **Priority:** medium
-- **Source:** `kaizen_team` entry `f3a1e6b2-…` (2026-08-30), kept open at the 2026-09-07 distillation.
-- **Fact (re-verified 2026-09-07):** tracing needs **both** halves. `executor.py:605` reads
-  `tracer = self._tracer if run["trace"] else _NULL_TRACER`, and `__init__` sets
-  `self._tracer = tracer or _NULL_TRACER` — so a script that constructs
-  `WorkflowExecutor(services, repo, llm=…, tool_registry=…)` without `tracer=` and then passes
-  `trace=True` on the run gets `_NULL_TRACER` regardless, and `repo.read_trace(...)` returns `[]`
-  with no error anywhere. Adding `tracer=GraphTracer(repo)` fixes it immediately.
-
-> Summary: Document that `trace=True` alone traces nothing without `tracer=GraphTracer(repo)` — `falkor-chat/docs/SERVER.md` §1.7
-
-- **Scope — read this before acting on it.** This is **not** the (false) claim that REST-driven runs
-  write no trace events: `app.py:540-543` builds the production executor **with**
-  `tracer=GraphTracer(repo)`, `POST /workflow-runs` has accepted `trace: true` since `670474a`, and
-  `GET /workflow-runs/{runId}/trace` reads the events back black-box. The trap is confined to a
-  hand-rolled in-process harness that wires its own executor — the shape `test_workflow_live.py`'s
-  `_build_live_stack` gets right and an ad-hoc regression script easily gets wrong. Any doc bullet
-  must say so explicitly, or it will be read as the false general claim.
-- **Proposed change:** one bullet in `falkor-chat/docs/SERVER.md` §1.7, alongside the structurally
-  identical `_default_clock` bullet already there ("a test that injects `Services(clock=…)` silently
-  fails to control `StepRun.startedAt`") — same failure shape, same section, and worth phrasing to
-  match it. `executor.py:447`'s docstring covers the `run["trace"]` half only.
 
 ### K-011 — a `select = ["E","F","W","I"]` ruff config cannot detect dead code
 

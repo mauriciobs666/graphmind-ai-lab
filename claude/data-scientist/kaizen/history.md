@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `data-scientist` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-004 and K-005 closed
+
+- **K-004:** evidence (commit `a26d266f`): `model-bench/tests/test_stats.py` docstring now says "two ULPs"; `model-bench/docs/HISTORY.md` carries a dated correction line giving `(_Z_95 - inv_cdf(0.975)) / math.ulp(inv_cdf(0.975)) == 2.0`.
+- **K-005:** evidence (same commit): `model-bench/docs/BACKLOG.md` now carries the note that `37/38` is the mean of continuous per-query `recall@10` fractions.
+- **Plan items:** K-004, K-005 closed.
+
 ## 2026-12-18 — plan.md: K-001 closed (shakedown exercised by use)
 
 - **Evidence (re-checked):** both deliverable kinds exist under the `-ml` role with `Owner: data-scientist`: 22 method notes in `docs/plans/*-ml.md` (e.g. `docs/plans/anthropic-api-adoption-ml.md`) and 21 methodology reviews in `docs/reviews/*-ml.md` (e.g. `docs/reviews/connected-code-graph-answer-spec-ml.md`), counted by `grep -l 'Owner:.*data-scientist'`. Not re-audited: whether each stayed at method altitude.

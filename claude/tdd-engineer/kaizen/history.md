@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `tdd-engineer` agent. Most recent first.
 
+## 2026-12-18 — plan.md: K-010 closed; probe-collision fix filed
+
+- **K-010 closed.** Evidence (re-checked): `falkor-chat/docs/SERVER.md` §1.7 (commit `a1355822`) has the bullet "`trace=True` on a run writes nothing unless the executor was built with a tracer", with the REST-is-not-affected scope the item asked for.
+- **Filed (ID pending, moved from `architect` K-004):** the `llm.py` `tool_calls`-argument collision. The defect is real (`falkor-chat/server/falkorchat/llm.py:322` envelope branch precedes the `_BARE_CALL_OPEN` guard at `:330`) and pinned by a strict `xfail` in commit `a26d266f`.
+- **Plan items:** K-010 closed; one new item.
+
 ## 2026-12-18 — plan.md: K-007 and K-008 closed (backlog reconcile)
 
 - **K-007 (shared-instance flake):** delivered. Evidence: `falkor-chat/docs/SERVER.md:700-704` states the full pytest suite is not a reliable baseline while other sessions share the FalkorDB instance and to verify by running affected files in isolation.
