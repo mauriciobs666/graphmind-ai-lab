@@ -73,8 +73,8 @@ def _read_patch(path: str) -> str:
     """The text of a diff file (``-``: standard input); an unreadable or non-UTF-8 file is a typed bad request, never a traceback."""
     try:
         if path == "-":
-            return sys.stdin.read()
-        with open(path, encoding="utf-8") as f:
+            return sys.stdin.buffer.read().decode("utf-8")            # bytes, strict: a CR is never translated
+        with open(path, encoding="utf-8", newline="") as f:      # newline="": the patch's own CR/LF bytes reach the preview (and its sha) unchanged
             return f.read()
     except (OSError, UnicodeDecodeError):
         raise BadRequest("the patch file cannot be read as UTF-8 text") from None
