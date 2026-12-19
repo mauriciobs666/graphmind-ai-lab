@@ -103,16 +103,21 @@ def read_runtime_tests(reader: Reader, symbol_ids: Iterable[str]) -> dict[str, s
     return out
 
 
+#: the optional ``CoverageRunEntry`` counts, in the order of the ``coverage_runs`` columns after ``measuredRoots``
+_RUN_COUNTS = ("processTests", "unmeasuredProcessTests", "unattributedFixtureTests")
+
+
 def read_runs(reader: Reader) -> list[dict[str, Any]]:
     """Every ``CoverageRun`` of the snapshot as the answer's ``runs`` entries (unsorted: ``canonicalize`` orders them)."""
     out = []
     for row in reader.read("coverage_runs"):
-        if len(row) != 8:
+        if len(row) != 11:
             raise _bad("coverage_runs", "a malformed row")
-        rid, repo, commit, at, tool, status, built, roots = row
+        rid, repo, commit, at, tool, status, built, roots, *counts = row
         ok = (isinstance(rid, str) and _HEX32.fullmatch(rid) and isinstance(repo, str) and _REPO.fullmatch(repo) and isinstance(commit, str) and _COMMIT.fullmatch(commit)
               and isinstance(at, str) and _TIME.fullmatch(at) and isinstance(tool, str) and status in ("merged", "stale") and (built is None or (isinstance(built, str) and _COMMIT.fullmatch(built)))
-              and (roots is None or (isinstance(roots, (list, tuple)) and all(isinstance(r, str) for r in roots))))
+              and (roots is None or (isinstance(roots, (list, tuple)) and all(isinstance(r, str) for r in roots)))
+              and all(c is None or (_int(c) and c >= 0) for c in counts))
         if not ok:
             raise _bad("coverage_runs", "a malformed row")
         try:
@@ -120,7 +125,8 @@ def read_runs(reader: Reader) -> list[dict[str, Any]]:
         except ValueError:
             raise _bad("coverage_runs", "a malformed time") from None
         out.append({"runId": rid, "repoId": repo, "commit": commit, "collectedAt": at, "tool": tool, "status": status, **({"builtCommit": built} if built else {}),
-                    **({"measuredRoots": sorted(roots)} if roots else {})})
+                    **({"measuredRoots": sorted(roots)} if roots else {}),
+                    **{name: c for name, c in zip(_RUN_COUNTS, counts) if c is not None}})       # null = a graph built before the counts: the entry omits it
     return out
 
 

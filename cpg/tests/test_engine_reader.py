@@ -89,7 +89,7 @@ EXPECTED.update({
 EXPECTED.update({
     "symbol_facts": "UNWIND $ids AS i MATCH (s:Symbol {symbolId: i}) RETURN i, s.repoId, s.unitId, s.qname, s.path, s.lineStart, s.testKind, s.changeCount, s.complexity",
     "ran_in": "UNWIND $ids AS i MATCH (t:Symbol)-[:RAN]->(s:Symbol {symbolId: i}) RETURN DISTINCT i, t.symbolId",
-    "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit, r.measuredRoots",
+    "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit, r.measuredRoots, r.processTests, r.unmeasuredProcessTests, r.unattributedFixtureTests",
 })
 
 # the review reads of P3 D2b (``docs/plans/connected-code-graph-p3.md`` §3.4), as literals: the removed points with the sites that still consume them, the base wiring of those points by ``$pairs`` of

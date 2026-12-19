@@ -137,7 +137,7 @@ _EVIDENCE = {
 _TESTS = {
     "symbol_facts": "UNWIND $ids AS i MATCH (s:Symbol {symbolId: i}) RETURN i, s.repoId, s.unitId, s.qname, s.path, s.lineStart, s.testKind, s.changeCount, s.complexity",
     "ran_in": "UNWIND $ids AS i MATCH (t:Symbol)-[:RAN]->(s:Symbol {symbolId: i}) RETURN DISTINCT i, t.symbolId",
-    "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit, r.measuredRoots",
+    "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit, r.measuredRoots, r.processTests, r.unmeasuredProcessTests, r.unattributedFixtureTests",
 }
 
 #: the review reads (C-1001 P3 D2b; ``-p3.md`` §3.4). ``review_delta`` reads the head overlay's removed points with the call sites that still consume or read them (no parameter; a direct edge may carry no

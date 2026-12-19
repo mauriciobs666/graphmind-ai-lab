@@ -25,8 +25,8 @@ def key(name, classes=(), path=TP):
     return (path, tuple(classes), name)
 
 
-def run(files, *, commit=BUILT, unparsed=0, repo=REPO, at="2026-11-02T09:30:00Z", tool="coverage.py 7.6.1", digest="d" * 64, roots=("svc",)):
-    return Run(repo, commit, at, tool, digest, {p: {n: frozenset(ts) for n, ts in lines.items()} for p, lines in files.items()}, unparsed, tuple(roots))
+def run(files, *, commit=BUILT, unparsed=0, repo=REPO, at="2026-11-02T09:30:00Z", tool="coverage.py 7.6.1", digest="d" * 64, roots=("svc",), processes=None, fixtures=None):
+    return Run(repo, commit, at, tool, digest, {p: {n: frozenset(ts) for n, ts in lines.items()} for p, lines in files.items()}, unparsed, tuple(roots), processes, fixtures)
 
 
 def world(*extra):
@@ -184,6 +184,35 @@ def test_a_stale_run_node_carries_its_measured_roots_too(tmp_path):
 
 def test_a_run_for_a_repository_the_snapshot_does_not_hold_carries_its_roots(tmp_path):
     assert node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, repo="other", roots=("x",))]))["measuredRoots"] == ["x"]
+
+
+COUNTS = {"processes": {"testsLaunching": 5, "testsUnmeasured": 2, "unattributedChildren": 1}, "fixtures": {"unattributedTests": 4}}
+COUNT_FIELDS = ("processTests", "unmeasuredProcessTests", "unattributedFixtureTests")
+
+
+@pytest.mark.parametrize("commit", [BUILT, "9" * 40], ids=["merged", "stale"])
+def test_a_run_node_carries_the_run_counts_merged_or_stale(tmp_path, commit):
+    n = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, commit=commit, **COUNTS)]))
+    assert n["status"] == ("merged" if commit == BUILT else "stale")
+    assert (n["processTests"], n["unmeasuredProcessTests"], n["unattributedFixtureTests"]) == (5, 2, 4)
+
+
+@pytest.mark.parametrize("commit", [BUILT, "9" * 40], ids=["merged", "stale"])
+def test_a_run_without_the_counts_has_no_count_properties_at_all(tmp_path, commit):
+    n = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, commit=commit)]))
+    assert not any(f in n for f in COUNT_FIELDS)
+
+
+def test_a_zero_count_is_written_as_zero_not_left_out(tmp_path):
+    n = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, processes={"testsLaunching": 0, "testsUnmeasured": 0}, fixtures={"unattributedTests": 0})]))
+    assert (n["processTests"], n["unmeasuredProcessTests"], n["unattributedFixtureTests"]) == (0, 0, 0)
+
+
+def test_each_count_group_is_independent_of_the_other(tmp_path):
+    only_p = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, processes=COUNTS["processes"])]))
+    assert (only_p["processTests"], only_p["unmeasuredProcessTests"]) == (5, 2) and "unattributedFixtureTests" not in only_p
+    only_f = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, fixtures=COUNTS["fixtures"])]))
+    assert only_f["unattributedFixtureTests"] == 4 and "processTests" not in only_f and "unmeasuredProcessTests" not in only_f
 
 
 def test_the_run_id_does_not_include_the_roots(tmp_path):

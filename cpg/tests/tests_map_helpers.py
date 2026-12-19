@@ -31,7 +31,8 @@ class MapReader(AnswerReader):
         return sorted({(i, t) for i in ids for t, _ in self.into("Symbol", "RAN", "Symbol", i)})
 
     def _x_coverage_runs(self):
-        return [(r["runId"], r["repoId"], r["commit"], r["collectedAt"], r["tool"], r["status"], r.get("builtCommit"), r.get("measuredRoots")) for r in self._runs]
+        return [(r["runId"], r["repoId"], r["commit"], r["collectedAt"], r["tool"], r["status"], r.get("builtCommit"), r.get("measuredRoots"),
+                 r.get("processTests"), r.get("unmeasuredProcessTests"), r.get("unattributedFixtureTests")) for r in self._runs]
 
 
 def tag(g: G, sid: str, **props) -> str:
@@ -56,10 +57,10 @@ def call(g: G, caller: str, callee: str, *, path: str, line: int = 5, name: str 
         g.calls_name(cid, callee, name=name or callee)
 
 
-def run_node(g: G, run_id: str, repo: str, commit: str, built: str | None = C1, status: str | None = None, tool: str = "coverage.py 7.6", roots: list[str] | None = None) -> str:
+def run_node(g: G, run_id: str, repo: str, commit: str, built: str | None = C1, status: str | None = None, tool: str = "coverage.py 7.6", roots: list[str] | None = None, **counts) -> str:
     """A ``CoverageRun`` node; ``roots`` are its ``measuredRoots`` (``None``: a graph built before T1, scope unknown)."""
     g.node("CoverageRun", runId=hid(run_id), repoId=repo, commit=commit, collectedAt=RUN_AT, tool=tool,
-           status=status or ("merged" if commit == built else "stale"), builtCommit=built, measuredRoots=roots)
+           status=status or ("merged" if commit == built else "stale"), builtCommit=built, measuredRoots=roots, **counts)
     return run_id
 
 

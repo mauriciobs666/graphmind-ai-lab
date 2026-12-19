@@ -196,3 +196,58 @@ def test_the_importer_owns_the_measured_suffixes_and_the_answer_validator_reads_
     assert cov.MEASURED_SUFFIXES == (".py",)
     assert answer.MEASURED_SUFFIXES is cov.MEASURED_SUFFIXES
     assert "MEASURED_SUFFIXES = (" not in Path(answer.__file__).read_text()
+
+
+# ---- run counts: sidecar `processes` and `fixtures` (docs/plans/connected-code-graph-p3-tests-recall.md 2.3, 2.4, U2c) ---------------------
+
+PROCS = {"testsLaunching": 5, "testsUnmeasured": 2, "unattributedChildren": 1}
+
+
+def test_a_sidecar_without_the_run_counts_loads_with_both_unknown(tmp_path):
+    run = read(tmp_path)
+    assert run.processes is None and run.fixtures is None
+
+
+def test_a_sidecar_with_the_run_counts_carries_them_on_the_run(tmp_path):
+    run = read(tmp_path, side={**SIDECAR, "processes": PROCS, "fixtures": {"unattributedTests": 4}})
+    assert run.processes == PROCS and run.fixtures == {"unattributedTests": 4}
+
+
+def test_the_counts_may_be_given_one_at_a_time_and_the_children_count_is_optional(tmp_path):
+    a = read(tmp_path, side={**SIDECAR, "processes": {"testsLaunching": 3, "testsUnmeasured": 3}})
+    assert a.processes == {"testsLaunching": 3, "testsUnmeasured": 3} and a.fixtures is None
+    b = read(tmp_path, side={**SIDECAR, "fixtures": {"unattributedTests": 0}})
+    assert b.processes is None and b.fixtures == {"unattributedTests": 0}
+
+
+@pytest.mark.parametrize("processes", [
+    None, [], 3, "x", {},
+    {"testsLaunching": 1},                                                      # testsUnmeasured missing
+    {"testsUnmeasured": 1},                                                     # testsLaunching missing
+    {"testsLaunching": 1, "testsUnmeasured": 0, "extra": 1},                    # unknown inner key
+    {"testsLaunching": -1, "testsUnmeasured": 0},
+    {"testsLaunching": 1, "testsUnmeasured": -1},
+    {"testsLaunching": 1, "testsUnmeasured": 0, "unattributedChildren": -1},
+    {"testsLaunching": 1.0, "testsUnmeasured": 0},
+    {"testsLaunching": "1", "testsUnmeasured": 0},
+    {"testsLaunching": True, "testsUnmeasured": 0},
+    {"testsLaunching": 2, "testsUnmeasured": 3},                                # more unmeasured than launching
+])
+def test_a_malformed_processes_value_is_refused_with_the_sidecar_code(tmp_path, processes):
+    e = refused(tmp_path, "coverage-sidecar-invalid", side={**SIDECAR, "processes": processes})
+    assert "processes" in str(e)
+
+
+@pytest.mark.parametrize("fixtures", [None, [], 3, {}, {"unattributedTests": -1}, {"unattributedTests": 1.5}, {"unattributedTests": True},
+                                      {"unattributedTests": "2"}, {"unattributedTests": 1, "extra": 0}])
+def test_a_malformed_fixtures_value_is_refused_with_the_sidecar_code(tmp_path, fixtures):
+    e = refused(tmp_path, "coverage-sidecar-invalid", side={**SIDECAR, "fixtures": fixtures})
+    assert "fixtures" in str(e)
+
+
+def test_an_unknown_top_level_sidecar_key_is_still_refused(tmp_path):
+    refused(tmp_path, "coverage-sidecar-invalid", side={**SIDECAR, "processes": PROCS, "surprise": 1})
+
+
+def test_testsunmeasured_equal_to_testslaunching_is_accepted(tmp_path):
+    assert read(tmp_path, side={**SIDECAR, "processes": {"testsLaunching": 2, "testsUnmeasured": 2}}).processes["testsUnmeasured"] == 2

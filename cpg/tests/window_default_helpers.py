@@ -1,5 +1,7 @@
 """The default-bytes digests of U1 (``docs/plans/connected-code-graph-p3-tests-recall.md`` §2.1): every planted answer, JSON bytes and Markdown, asked without a window. The golden file
-``tests/golden/window-default-digests.json`` was captured from the code BEFORE the window existed; an absent window must keep every digest."""
+``tests/golden/window-default-digests.json`` was captured from the code BEFORE the window existed; an absent window must keep every digest.
+
+U2c: recipe.queries text of coverage_runs changed at U2c: 35 test-map/review digests re-pinned; impact/depends-on and all test-answer Markdown unchanged."""
 from __future__ import annotations
 
 import hashlib

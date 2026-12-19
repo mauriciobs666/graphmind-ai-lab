@@ -983,6 +983,10 @@ def _coverage(b: _Builder, runs: Sequence["Run"], symbols: Mapping[str, Mapping]
         node = {"runId": rid, "repoId": run.repo_id, "commit": run.commit, "collectedAt": run.collected_at, "tool": run.tool,
                 "status": "merged" if head == run.commit else "stale", "builtCommit": head,
                 "measuredRoots": list(run.measured_roots)}           # before the stale branch: a stale run lists its scope too
+        if run.processes is not None:                                # the run counts too (tests-recall 2.4): absent stays absent, a graph built before them reads null
+            node["processTests"], node["unmeasuredProcessTests"] = run.processes["testsLaunching"], run.processes["testsUnmeasured"]
+        if run.fixtures is not None:
+            node["unattributedFixtureTests"] = run.fixtures["unattributedTests"]
         if node["status"] == "stale":
             b.drop("coverage-run-stale")
             b.node("CoverageRun", node)
