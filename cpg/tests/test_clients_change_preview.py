@@ -209,6 +209,17 @@ def test_a_different_patch_of_the_same_base_is_not_answered_against_the_preview_
     assert store.opened == []                                                               # refused before any graph was read
 
 
+@pytest.mark.parametrize("use_case", ["impact", "review"])
+def test_a_patch_ask_on_an_overlay_that_is_gone_is_expired_not_base_not_built(repo, planted, tmp_path, use_case):
+    """D5-2: a dropped, retired or never provisioned overlay is ``preview-expired`` for a patch anchor as for every other ask (the digest check must not hide it)."""
+    c0, c1, c2 = planted
+    patch = patch_of(repo, c1, c2)
+    c = client(Store(c1, c2, c0), repo, tmp_path / "work")
+    req = {**patch_request(patch), "useCase": use_case, "overlay": "zzzz9999"}
+    with pytest.raises(PreviewExpired):
+        c.ask_change(req)
+
+
 def test_a_patch_ask_on_a_preview_built_from_a_range_or_not_recorded_is_refused(repo, planted, tmp_path):
     c0, c1, c2 = planted
     patch = patch_of(repo, c1, c2)

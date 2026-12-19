@@ -85,6 +85,40 @@ def test_the_planted_removal_is_read_from_the_two_loaded_overlays_as_the_in_memo
     assert br.read("review_delta") == []                                                                       # the base overlay holds no delta
 
 
+def test_every_entry_of_a_chain_is_looked_up_in_the_head_so_two_staying_entries_and_a_deleted_one_each_read_their_own_wiring(env, tmp_path):
+    """The wiring read of the head takes ``$ids`` of EVERY entry the base found: with two entries that stay (ce1, ce3) around one deleted with its provider (ce2) none may read as
+    unwired (a review that looks up only the first id leaves ce3 ``stillWired: false``, invisible on a case with one staying entry)."""
+    import copy
+
+    from linker_helpers import FakeBindings, binding
+    from review_helpers import ENTRY_GONE, ENTRY_STAYS, KEY, LAUNCH, SITE_B, facts, head_bundles
+    from test_assemble_rows import H, build, pack_def, pack_dir, world
+
+    from ccg import delta
+    from ccg.engine import review
+    from ccg.linker import link
+    ce3 = H("ce", 3)
+    entry3 = {"type": "configEntry", "id": ce3, "repoId": "repo-a", "path": "compose.yaml", "line": 11, "format": "compose", "keyPath": "services.web.environment.EXTRA",
+              "valueHash": "6" * 64, "example": False}
+
+    def rows_of(sub, *, provider, bundles):
+        bundles[1] = [*bundles[1], {**entry3, "repoId": next(r["repoId"] for r in bundles[1] if r.get("id") == ENTRY_STAYS)}]
+        chain = tuple(i for i in (ENTRY_STAYS, ENTRY_GONE, ce3, LAUNCH) if any(r.get("id") == i for b in bundles for r in b))
+        links = link(facts(provider=provider), bundles, bindings=FakeBindings({SITE_B: binding(H("unit", "U1"), entries=chain)}))
+        return build(tmp_path / sub, bundles=bundles, links=links, facts=facts(provider=provider), packs=[pack_def()], pack_dirs={"fastapi": pack_dir(tmp_path / sub)})
+    base = rows_of("base", provider=True, bundles=copy.deepcopy(world()))
+    head = rows_of("head", provider=False, bundles=head_bundles())
+    delta.attach(head, base)
+    from loader_helpers import snapshot_row
+    for rows, ov in ((base, BASE_OV), (head, "feed-3")):
+        rows.snapshot = {**snapshot_row(env.system, ov), "overlayId": ov, "overlayChangedUnits": [], "overlayBuiltAt": "2027-01-01T00:00:00Z"}
+        load(env, rows, ov)
+    hr, br = reader_of(env, "feed-3"), reader_of(env, BASE_OV)
+    wiring = review.read_wiring(hr, br, review.broken_contracts(hr.read("review_delta")))
+    assert {r["entry"]["entryId"]: r["stillWired"] for r in wiring} == {ENTRY_STAYS: True, ENTRY_GONE: False, ce3: True}
+    assert KEY and LAUNCH not in {r["entry"]["entryId"] for r in wiring}
+
+
 # ------------------------------------------------------------------------------------------------ the recipe of a review, replayed LIVE
 
 def test_the_recipe_of_a_review_replays_on_a_real_store_chained_in_order_and_gives_every_section_back(env):

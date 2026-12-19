@@ -633,6 +633,8 @@ class Client:
         if overlay is not None:
             if "patch" in spec:                                      # a patch's head side cannot be matched against a graph: the preview must be the one built from this very patch
                 built = self._previews.patch_sha(self.system, overlay)
+                if built is None:
+                    self._reader(overlay)                            # a preview that is gone (dropped, retired, never built) is expired, whatever the anchor
                 if built is None or built != hashlib.sha256(spec["patch"].encode("utf-8")).hexdigest():
                     raise BaseNotBuiltError("the preview was not built from this patch (a patch is held against the preview it was created from); build a preview of it",
                                             detail={"units": []})

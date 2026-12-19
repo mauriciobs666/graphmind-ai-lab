@@ -186,7 +186,7 @@ def test_the_real_build_through_the_client_loads_a_preview_the_raw_role_reads_by
     RF.refresh(env.system, **world.kw(make_target()[0]))
     _, c1, c2 = two_commits(world, live=False)
     builder = functools.partial(overlay.build_preview, manifest=world.manifest, repo_root=world.root, keys_root=world.keys, audit_dir=world.audit)
-    client = Client(env.system, host=HOST, port=env.port, work_root=world.work, preview_builder=builder)
+    client = Client(env.system, host=HOST, port=env.port, work_root=world.work, preview_builder=builder, manifest=world.manifest, repo_root=world.root)
     out = client.preview_create({"repo": "r2", "base": c1, "head": c2})
     env.cleanup_keys.append(sysname.overlay_key(env.system, out["overlay"]))
     assert out["changedUnits"] and out["retired"] == [] and client._previews.ids(env.system) == [out["overlay"]]
