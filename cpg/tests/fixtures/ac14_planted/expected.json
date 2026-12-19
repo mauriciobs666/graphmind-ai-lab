@@ -1,0 +1,1505 @@
+{
+ "schema": "ccg-ac14-planted-expected-v1",
+ "doc": "Expected AC-14 sets for world.json, written by T0 (qa-engineer) BEFORE T1-T7 from docs/requirements/connected-code-graph.md AC-14, docs/plans/connected-code-graph-p3-ml.md 6 and ccg-ml 8.4, docs/plans/connected-code-graph-p3.md 3.3 and docs/plans/connected-code-graph-p3-test-map-rework.md 2.1/2.2/3. Every value was derived by hand, none by running tests_map.py or the answer engine; each case's `derivation` line gives the reasoning. A request is one structured ask over the named anchors. tests-for-change checks the answer's testMap.tests (exact set; see testsExact), unmeasuredAnchors (as a set of names) and the cap fields; test-map checks testMap.code (exact set, per-entry fields) and the order of untested entries. A test-map's testMap.tests equals tests-for-change's for the same anchors.",
+ "fieldReading": {
+  "distance": "null = runtime-only (no static distance)",
+  "unmeasuredAnchors": "names of anchors whose runtimeData is false (rework 2.1 V21 rule); the answer lists symbol ids sorted",
+  "possibleTestsCap": "always 200 (answer.TESTS_POSSIBLE_MAX)",
+  "absent": "the key must not appear in the answer"
+ },
+ "runs": [
+  {
+   "run": "r_merged",
+   "repo": "mono",
+   "commit": "C1",
+   "builtCommit": "C1",
+   "status": "merged",
+   "measuredRoots": [
+    "svc/pkg"
+   ]
+  },
+  {
+   "run": "r_stale2",
+   "repo": "mono",
+   "commit": "C2",
+   "builtCommit": "C1",
+   "status": "stale",
+   "measuredRoots": [
+    "svc/pkg"
+   ]
+  },
+  {
+   "run": "r_null",
+   "repo": "legacy",
+   "commit": "C1",
+   "builtCommit": "C1",
+   "status": "merged",
+   "measuredRoots": null
+  },
+  {
+   "run": "r_stale_only",
+   "repo": "stale",
+   "commit": "C2",
+   "builtCommit": "C1",
+   "status": "stale",
+   "measuredRoots": [
+    "st/pkg"
+   ]
+  }
+ ],
+ "ambiguities": [
+  {
+   "id": "A1",
+   "text": "Impact listing depth for test-map `code`. The default depth bound is 2 but a distance-2 caller of an anchor is not listed in the existing offline world (tests/tests_map_helpers.py: C at distance 2 absent), so the bound's off-by-one is not settled by the text. Resolved by construction: every non-test caller of a test-map anchor in this world sits at distance 1 and nothing the walk could list sits at distance 2 or more, so expected `code` is exactly anchors plus distance-1 callers under either reading. Entry points that reach a function through a longer chain are not used. Assembly-level wiring (fixture request by parameter name, parametrize shadowing, TestClient link lifting, TS test symbols) is C1/C5a's responsibility; this world states the rows assembly must emit, and no source tree is shipped (a test_*.py under cpg/tests/fixtures would be collected by pytest)."
+  },
+  {
+   "id": "A2",
+   "text": "Order of the `tests` array is not specified by the plan except for the possible tests under the cap ('nearest first by the stated key'). Asserted: the exact set; the possible subsequence in key order (testsPossibleInKeyOrder segments, in order); no position for confirmed tests."
+  },
+  {
+   "id": "A3",
+   "text": "Distance of a link hop: a test whose call site is VIA a Link TO the provider is distance 1 (plan 3.5: call, name and link hops are one each; AC-14 text silent). A link taken as two hops would give 2 for t_cross, t_http_inline, t_http_fixture."
+  },
+  {
+   "id": "A4",
+   "text": "Fixtures (db_session, x, client in conftest.py) are not Test symbols (no testKind) and are listed as impacted code, not as tests. Plan 3.3 labels tests by framework pack; a fixture is not a test. If assembly labelled them Test, they would appear in `tests` and the expected sets change."
+  },
+  {
+   "id": "A5",
+   "text": "`runs` lists every CoverageRun of the store (four here), not only runs of the anchors' repositories. The AC says a stale run is 'shown'; no text restricts it to the asked repository."
+  },
+  {
+   "id": "A6",
+   "text": "A helper module under tests/ (helpers.py) and a script (bin/launch.py) are production-side code for the map (not Test): AC-14 'production code reached by no test' does not exclude them and the rework plan 2.1 names them as the false-disagreement source."
+  },
+  {
+   "id": "A7",
+   "text": "`staticStatus` is asserted on entries with a static reach (confirmed or possible); `coverageState` both with only possible static hops (pr_target) carries staticStatus possible."
+  },
+  {
+   "id": "A8",
+   "text": "Markdown wording is specified only for the cap (plan 2.2 quotes it). For null roots the plan says 'the Markdown says the roots are unknown': asserted as a line containing both words, case-insensitive, not an exact sentence."
+  },
+  {
+   "id": "A9",
+   "text": "Tie rule 'ties by reach': read as reach entry-point count; the points and the count order agree in RISK, so the reading cannot change the order."
+  },
+  {
+   "id": "A10",
+   "text": "A TS test is an anonymous callback; the world names its symbol after the callback's intent (renders_panel, titles). The real qname is whatever C2a/C5a emit; only the engine's behaviour over rows is tested here."
+  },
+  {
+   "id": "A11",
+   "text": "An entry point counts itself: a route that provides a contract point is in its own entry-point set (reach 1). ml 8.4 'entry points whose forward reach contains the function' is trivially true of the entry point itself; the existing unit tests read it this way and r1..r3 / provider_twin / p1 scores depend on it."
+  },
+  {
+   "id": "A12",
+   "text": "A stale run never carries a RAN edge in this world (the importer writes none). A defensive case with a RAN edge naming a stale run id is NOT planted: it cannot be produced by the importer and would only force engine code for a non-state."
+  },
+  {
+   "id": "A13",
+   "text": "Expected ranges (`prefix`, `from`, `to`, `pad`) expand to names prefix + zero-padded n inclusive; the same expansion the world's symbolGroups use."
+  }
+ ],
+ "cases": [
+  {
+   "id": "P01",
+   "title": "one function reached by no test",
+   "derivation": "AC-14 'identifies production code reached by no test'. orphan has no caller, no RAN edge: coverageState neither. svc/pkg/p01.py is under merged run r_merged's root svc/pkg and ends .py, so runtimeData true (rework 2.1); neither => no disagreement. Score ml 8.4: no entry point reaches it (orphan provides none) = reach 0; changeCount absent = 0; complexity 2 < 5 = 0; security shown 0 (plan 3.3: factor shown as zero); total 0.",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "orphan"
+     ],
+     "tests": [],
+     "testsExact": true,
+     "unmeasuredAnchors": [],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "orphan"
+     ],
+     "code": [
+      {
+       "name": "orphan",
+       "role": "anchor",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 0,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 0,
+        "security": 0,
+        "recentChange": 0,
+        "complexity": 0,
+        "total": 0
+       }
+      }
+     ],
+     "untestedSet": [
+      "orphan"
+     ],
+     "untestedOrder": [
+      "orphan"
+     ],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "P02",
+   "title": "reached only across a boundary by a test, and its untested twin",
+   "derivation": "AC-14 'including code only reachable across a boundary'. t_cross (mono) has a call site VIA confirmed Link L_items TO provider_h (repo other): one link hop = distance 1 (plan 3.5 'call, name and link hops'; a link counts one), confirmed because both edges are. t_cross crosses a Link so testKind integration (plan 3.3). Repo other has no run: runtimeData false for both, unmeasuredAnchors names both anchors that have no root and no edge. provider_twin: untested; it provides POST /twin so the entry point is itself: 1 entry point => reach points 1 (band 1-2); crossComponent false (the entry point is in its own repo); total 1.",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "provider_h"
+     ],
+     "tests": [
+      {
+       "name": "t_cross",
+       "testKind": "integration",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "provider_h"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [
+      "provider_h"
+     ],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "provider_twin"
+     ],
+     "tests": [],
+     "testsExact": true,
+     "unmeasuredAnchors": [
+      "provider_twin"
+     ],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "provider_h",
+      "provider_twin"
+     ],
+     "code": [
+      {
+       "name": "provider_h",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "confirmed"
+      },
+      {
+       "name": "provider_twin",
+       "role": "anchor",
+       "coverageState": "neither",
+       "runtimeData": false,
+       "tier": "scored",
+       "reachEntryPoints": 1,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 1,
+        "security": 0,
+        "recentChange": 0,
+        "complexity": 0,
+        "total": 1
+       }
+      }
+     ],
+     "untestedSet": [
+      "provider_twin"
+     ],
+     "untestedOrder": [
+      "provider_twin"
+     ],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "P03",
+   "title": "reach through an injected fixture, and a parametrize that shadows a fixture name",
+   "derivation": "Plan 3.3: a fixture is wired by parameter name, CALLS from the requester to the fixture. t_uses_fixture -> db_session (fixture, confirmed) -> fx_target: distance 2, confirmed. t_uses_fixture also has a RAN edge to fx_target (run r_merged): evidence both. db_session and x are fixtures: no testKind, they are production-side code in a conftest, never listed as tests (ambiguity A4). t_param_shadow takes parameter x supplied by parametrize: no fixture wiring (rows.py rule), so no edge: it must NOT be a test of shadow_target. shadow_target is reached by t_uses_x only. In test-map(fx_target) the fixture db_session is the caller at distance 1: static confirmed (t_uses_fixture calls it); its path svc/tests/conftest.py is outside root svc/pkg: runtimeData false, no disagreement. fx_target: both, runtimeData true, no disagreement. The graph rows state what assembly must emit; the wiring itself is C1's test, not T2/T3's (A1).",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "fx_target"
+     ],
+     "tests": [
+      {
+       "name": "t_uses_fixture",
+       "testKind": "unit",
+       "evidence": "both",
+       "status": "confirmed",
+       "distance": 2,
+       "anchors": [
+        "fx_target"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "shadow_target"
+     ],
+     "tests": [
+      {
+       "name": "t_uses_x",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 2,
+       "anchors": [
+        "shadow_target"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [],
+     "possibleTestsCap": 200,
+     "mustNotList": [
+      "t_param_shadow"
+     ]
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "fx_target"
+     ],
+     "code": [
+      {
+       "name": "fx_target",
+       "role": "anchor",
+       "coverageState": "both",
+       "runtimeData": true,
+       "staticStatus": "confirmed"
+      },
+      {
+       "name": "db_session",
+       "role": "impacted",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "confirmed"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "P04",
+   "title": "reach through a parametrized test",
+   "derivation": "One test symbol t_param with several parametrize contexts at runtime (t_param[a], t_param[b]) maps to one Test (plan 3.3: contexts to tests): listed once, evidence both (static call + RAN), distance 1, confirmed.",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "param_target"
+     ],
+     "tests": [
+      {
+       "name": "t_param",
+       "testKind": "unit",
+       "evidence": "both",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "param_target"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "param_target"
+     ],
+     "code": [
+      {
+       "name": "param_target",
+       "role": "anchor",
+       "coverageState": "both",
+       "runtimeData": true,
+       "staticStatus": "confirmed"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "P05",
+   "title": "reach through an HTTP test client (inline client and client from a fixture)",
+   "derivation": "Plan C1: a planted handler is reached from a test that builds its TestClient and from one that takes it from a fixture in the same file. Both call sites are VIA the confirmed Link L_ping TO ping: distance 1, confirmed, integration (crosses a Link). t_http_inline has a RAN edge: both; t_http_fixture static only. ping is in svc/pkg and has a RAN edge: both, runtimeData true, no disagreement. The fixture client is a caller-free helper and not impacted code.",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "ping"
+     ],
+     "tests": [
+      {
+       "name": "t_http_inline",
+       "testKind": "integration",
+       "evidence": "both",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "ping"
+       ]
+      },
+      {
+       "name": "t_http_fixture",
+       "testKind": "integration",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "ping"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "ping"
+     ],
+     "code": [
+      {
+       "name": "ping",
+       "role": "anchor",
+       "coverageState": "both",
+       "runtimeData": true,
+       "staticStatus": "confirmed"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "P06",
+   "title": "reach by a TS test (confirmed call, and a name-matched call)",
+   "derivation": "Plan 3.3: every function symbol of a TS test file is a Test; testKind unit (vitest, no link, no playwright). renders_panel calls renderPanel (confirmed): distance 1 confirmed. titles reaches formatTitle only by a name match: possible, distance 1. Repo web has no coverage run: runtimeData false for both anchors, both in unmeasuredAnchors. formatTitle: coverageState static, staticStatus possible (only possible hops), not untested. TS test qnames are stand-ins for an anonymous callback (A10).",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "renderPanel"
+     ],
+     "tests": [
+      {
+       "name": "renders_panel",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "renderPanel"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [
+      "renderPanel"
+     ],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "formatTitle"
+     ],
+     "tests": [
+      {
+       "name": "titles",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "formatTitle"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [
+      "formatTitle"
+     ],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "renderPanel",
+      "formatTitle"
+     ],
+     "code": [
+      {
+       "name": "renderPanel",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "confirmed"
+      },
+      {
+       "name": "formatTitle",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "possible"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "P07",
+   "title": "stale runtime data: a repository with only a stale run; a second stale run in a repository with a merged one",
+   "derivation": "FR-14/AC-14: a run on a different commit is shown stale, not merged. r_stale_only (commit C2, built C1) is stale and covers st/pkg; r_stale2 is stale beside mono's merged r_merged. Both are listed with status stale; no edge comes from them (the world holds none). In repo stale there is no merged run, so s_fn (path under the stale run's root) has runtimeData false: only a merged run counts (rework 2.1 'a merged run'), no disagreement, and s_fn is in unmeasuredAnchors. t_s reaches it statically.",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "s_fn"
+     ],
+     "tests": [
+      {
+       "name": "t_s",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "s_fn"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [
+      "s_fn"
+     ],
+     "possibleTestsCap": 200,
+     "runsListed": [
+      "r_merged",
+      "r_stale2",
+      "r_null",
+      "r_stale_only"
+     ]
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "s_fn"
+     ],
+     "code": [
+      {
+       "name": "s_fn",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "confirmed"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "R1",
+   "title": "T2 row: a function in a measured package with a static-only reach",
+   "derivation": "Rework T2. measured_fn (svc/pkg/core.py) and deep_fn (svc/pkg/inner/deep.py, a nested path under the root) are .py files under mono's merged run root svc/pkg, reached by a test statically and with no RAN edge: runtimeData true, coverageState static, disagreement static-only (AC-14 'static/runtime disagreements are listed').",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "measured_fn",
+      "deep_fn"
+     ],
+     "tests": [
+      {
+       "name": "t_static_m",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "measured_fn"
+       ]
+      },
+      {
+       "name": "t_deep",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "deep_fn"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "measured_fn",
+      "deep_fn"
+     ],
+     "code": [
+      {
+       "name": "measured_fn",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": true,
+       "staticStatus": "confirmed",
+       "disagreement": "static-only"
+      },
+      {
+       "name": "deep_fn",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": true,
+       "staticStatus": "confirmed",
+       "disagreement": "static-only"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "title": "T2 row: a helper under tests/ and a script in a non-package directory, each with a name-matched reach",
+   "derivation": "Rework 1/D-2: svc/tests/helpers.py and svc/bin/launch.py lie outside the measured root svc/pkg: runtimeData false although merged run r_merged exists, no disagreement even though a (possible) static reach exists, both in unmeasuredAnchors. Each is reached only by a name match: coverageState static, staticStatus possible, tests possible distance 1. The helper is not a Test (name not test-like, not a test file; A6).",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "make_thing",
+      "launch"
+     ],
+     "tests": [
+      {
+       "name": "t_h",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "make_thing"
+       ]
+      },
+      {
+       "name": "t_l",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "launch"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [
+      "make_thing",
+      "launch"
+     ],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "make_thing",
+      "launch"
+     ],
+     "code": [
+      {
+       "name": "make_thing",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "possible"
+      },
+      {
+       "name": "launch",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "possible"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "title": "T2 row: a symbol in a scripts/ file outside the roots with a RAN edge",
+   "derivation": "Rework 2.1 second clause: svc/scripts/tool.py is outside root svc/pkg but t_tool has a RAN edge to run_tool: runtimeData true, coverageState runtime (no static reach), disagreement runtime-only, and NOT in unmeasuredAnchors. The test is evidence runtime, confirmed, no static distance (null).",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "run_tool"
+     ],
+     "tests": [
+      {
+       "name": "t_tool",
+       "testKind": "unit",
+       "evidence": "runtime",
+       "status": "confirmed",
+       "distance": null,
+       "anchors": [
+        "run_tool"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "run_tool"
+     ],
+     "code": [
+      {
+       "name": "run_tool",
+       "role": "anchor",
+       "coverageState": "runtime",
+       "runtimeData": true,
+       "disagreement": "runtime-only"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "R4",
+   "title": "T2 row: a null-roots run, entries with and without an edge",
+   "derivation": "Rework 2.1 'A graph built before T1': run r_null (merged, repo legacy) has measuredRoots null = unknown scope: runtimeData false for an entry without a RAN edge (lg_a: static only, so also no disagreement), true for one with an edge (lg_b runtime-only: runtime, disagreement runtime-only; lg_c both). unmeasuredAnchors = [lg_a]. The answer's runs entry for r_null carries no measuredRoots (null/absent) and the Markdown says the roots are unknown (A8).",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "lg_a",
+      "lg_b",
+      "lg_c"
+     ],
+     "tests": [
+      {
+       "name": "t_lg_a",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "lg_a"
+       ]
+      },
+      {
+       "name": "t_lg_b",
+       "testKind": "unit",
+       "evidence": "runtime",
+       "status": "confirmed",
+       "distance": null,
+       "anchors": [
+        "lg_b"
+       ]
+      },
+      {
+       "name": "t_lg_c",
+       "testKind": "unit",
+       "evidence": "both",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "lg_c"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [
+      "lg_a"
+     ],
+     "possibleTestsCap": 200,
+     "markdownContainsAll": [
+      "roots",
+      "unknown"
+     ]
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "lg_a",
+      "lg_b",
+      "lg_c"
+     ],
+     "code": [
+      {
+       "name": "lg_a",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "confirmed"
+      },
+      {
+       "name": "lg_b",
+       "role": "anchor",
+       "coverageState": "runtime",
+       "runtimeData": true,
+       "disagreement": "runtime-only"
+      },
+      {
+       "name": "lg_c",
+       "role": "anchor",
+       "coverageState": "both",
+       "runtimeData": true,
+       "staticStatus": "confirmed"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "R5",
+   "title": "T2 row: root prefix boundary and the .py suffix rule",
+   "derivation": "svc/pkg2/mod.py starts with the string svc/pkg but not on a / boundary: not covered by root svc/pkg (rework mutant 'modelbench against modelbench-x'): runtimeData false. svc/pkg/run.sh lies under the root but is not .py (MEASURED_SUFFIXES): runtimeData false. Both reached statically and confirmed by a test: static, no disagreement, both in unmeasuredAnchors.",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "pkg2_fn",
+      "run_all"
+     ],
+     "tests": [
+      {
+       "name": "t_pkg2",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "pkg2_fn"
+       ]
+      },
+      {
+       "name": "t_sh",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "run_all"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [
+      "pkg2_fn",
+      "run_all"
+     ],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "pkg2_fn",
+      "run_all"
+     ],
+     "code": [
+      {
+       "name": "pkg2_fn",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "confirmed"
+      },
+      {
+       "name": "run_all",
+       "role": "anchor",
+       "coverageState": "static",
+       "runtimeData": false,
+       "staticStatus": "confirmed"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "R6",
+   "title": "a possible test with a RAN edge is confirmed; its twin without one stays possible",
+   "derivation": "Plan T3 and 2.2: status is decided before the cap: a test with a RAN edge is confirmed. t_pr reaches pr_target only by a name match (possible hop, distance 1) and has a RAN edge: evidence both, status confirmed. t_pn: name match only: static possible 1. pr_target: coverageState both, staticStatus possible (only possible hops reach it statically), runtimeData true, a RAN edge exists so no disagreement.",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "pr_target"
+     ],
+     "tests": [
+      {
+       "name": "t_pr",
+       "testKind": "unit",
+       "evidence": "both",
+       "status": "confirmed",
+       "distance": 1,
+       "anchors": [
+        "pr_target"
+       ]
+      },
+      {
+       "name": "t_pn",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "pr_target"
+       ]
+      }
+     ],
+     "testsExact": true,
+     "unmeasuredAnchors": [],
+     "possibleTestsCap": 200
+    },
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "pr_target"
+     ],
+     "code": [
+      {
+       "name": "pr_target",
+       "role": "anchor",
+       "coverageState": "both",
+       "runtimeData": true,
+       "staticStatus": "possible"
+      }
+     ],
+     "untestedSet": [],
+     "untestedOrder": [],
+     "testsEqualTestsForChangeOfSameAnchors": true
+    }
+   ]
+  },
+  {
+   "id": "RISK",
+   "title": "three untested functions of different known risk factors, plus a tie",
+   "derivation": "ml 8.4 bands. Entry points are routes r1, r2, r3 (each provides a contract point; a route counts itself). r1,r2,r3 call hot and tie_a; r3 also calls warm and tie_b. All callers sit at distance 1 so the impact listing is anchors + r1..r3 (A1). Reach points 0/1/2/3 at 0, 1-2, 3-9, >=10 entry points. recentChange 0/1/2 at changeCount 0,1,>=2; complexity 0/1/2 at <5, 5-14, >=15; security always 0. hot: 3 EP -> 2, cc2 -> 2, cx15 -> 2 = 6. r1: 1 EP (itself) -> 1, cc2 -> 2, cx15 -> 2 = 5. r2: 1, 2, cx5 -> 1 = 4. warm: EP {r3} -> 1, cc1 -> 1, cx5 -> 1 = 3. tie_a: EP {r1,r2,r3} -> 2, 0, cx4 -> 0 = 2. tie_b: EP {r3} -> 1, cc1 -> 1, cx4 -> 0 = 2. r3: 1 + 0 + 0 = 1. cold: 0. Order: total descending, ties by reach (tie_a with 3 entry points before tie_b with 1), then symbol id; no other pair ties, so the order is exact: hot, r1, r2, warm, tie_a, tie_b, r3, cold. All untested, all runtimeData true (svc/pkg, .py, merged run), neither => no disagreement. Security shown 0 on every entry.",
+   "requests": [
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "hot",
+      "warm",
+      "tie_a",
+      "tie_b",
+      "cold"
+     ],
+     "code": [
+      {
+       "name": "hot",
+       "role": "anchor",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 3,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 2,
+        "security": 0,
+        "recentChange": 2,
+        "complexity": 2,
+        "total": 6
+       }
+      },
+      {
+       "name": "r1",
+       "role": "impacted",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 1,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 1,
+        "security": 0,
+        "recentChange": 2,
+        "complexity": 2,
+        "total": 5
+       }
+      },
+      {
+       "name": "r2",
+       "role": "impacted",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 1,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 1,
+        "security": 0,
+        "recentChange": 2,
+        "complexity": 1,
+        "total": 4
+       }
+      },
+      {
+       "name": "warm",
+       "role": "anchor",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 1,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 1,
+        "security": 0,
+        "recentChange": 1,
+        "complexity": 1,
+        "total": 3
+       }
+      },
+      {
+       "name": "tie_a",
+       "role": "anchor",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 3,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 2,
+        "security": 0,
+        "recentChange": 0,
+        "complexity": 0,
+        "total": 2
+       }
+      },
+      {
+       "name": "tie_b",
+       "role": "anchor",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 1,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 1,
+        "security": 0,
+        "recentChange": 1,
+        "complexity": 0,
+        "total": 2
+       }
+      },
+      {
+       "name": "r3",
+       "role": "impacted",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 1,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 1,
+        "security": 0,
+        "recentChange": 0,
+        "complexity": 0,
+        "total": 1
+       }
+      },
+      {
+       "name": "cold",
+       "role": "anchor",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 0,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 0,
+        "security": 0,
+        "recentChange": 0,
+        "complexity": 0,
+        "total": 0
+       }
+      }
+     ],
+     "untestedSet": [
+      "cold",
+      "hot",
+      "r1",
+      "r2",
+      "r3",
+      "tie_a",
+      "tie_b",
+      "warm"
+     ],
+     "untestedOrder": [
+      "hot",
+      "r1",
+      "r2",
+      "warm",
+      "tie_a",
+      "tie_b",
+      "r3",
+      "cold"
+     ],
+     "testsEqualTestsForChangeOfSameAnchors": true,
+     "orderIsExact": true,
+     "securityZeroOnEveryEntry": true
+    }
+   ]
+  },
+  {
+   "id": "RISK2",
+   "title": "reachability-uncertain tier",
+   "derivation": "maybe is called only by p1 through a name match (possible hop): confirmed entry points 0, possible entry points 1: tier reachability-uncertain, total 0, listed after every scored item (ml 8.4: possible-only reach shown, not scored). p1 is impacted (possible, distance 1), untested, itself an entry point: reach 1 -> total 1, tier scored. Order: p1 (scored) then maybe (uncertain).",
+   "requests": [
+    {
+     "useCase": "test-map",
+     "anchors": [
+      "maybe"
+     ],
+     "code": [
+      {
+       "name": "p1",
+       "role": "impacted",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "scored",
+       "reachEntryPoints": 1,
+       "reachPossibleEntryPoints": 0,
+       "crossComponent": false,
+       "score": {
+        "reach": 1,
+        "security": 0,
+        "recentChange": 0,
+        "complexity": 0,
+        "total": 1
+       }
+      },
+      {
+       "name": "maybe",
+       "role": "anchor",
+       "coverageState": "neither",
+       "runtimeData": true,
+       "tier": "reachability-uncertain",
+       "reachEntryPoints": 0,
+       "reachPossibleEntryPoints": 1,
+       "crossComponent": false,
+       "score": {
+        "reach": 0,
+        "security": 0,
+        "recentChange": 0,
+        "complexity": 0,
+        "total": 0
+       }
+      }
+     ],
+     "untestedSet": [
+      "maybe",
+      "p1"
+     ],
+     "untestedOrder": [
+      "p1",
+      "maybe"
+     ],
+     "testsEqualTestsForChangeOfSameAnchors": true,
+     "orderIsExact": true
+    }
+   ]
+  },
+  {
+   "id": "HUB1",
+   "title": "planted hub: 1000 possible tests under one anchor, plus a RAN-evidenced and a far confirmed test",
+   "derivation": "Cap (plan 2.2): TESTS_POSSIBLE_MAX 200; possible tests kept are the nearest by (distance, anchor's repository first, repoId, path, symbolId); a test with a RAN edge or a confirmed hop is confirmed and always listed. Single anchor hub_target. Possible tests: t_hub_d1_000..099 call it by name: distance 1 (100); t_hub_d2m_000..059 (mono) and t_hub_d2a_000..059 (aaa-other) call hub_mid, which name-calls hub_target: distance 2 (120); t_hub_d3_000..779 call hub_mid2 -> hub_mid -> hub_target: distance 3 (780). Total possible 1000. Confirmed: t_hub_ran (name path distance 3 plus a RAN edge to hub_target: both, confirmed, distance 3) and t_hub_conf (confirmed chain c4->c3->c2->c1->hub_target: distance 5, nearer possible tests exist but it is listed). Listed possible: 100 (d1) + 60 (d2m: anchor's repository mono first) + 40 (d2a 000..039, aaa-other, by path) = 200 exactly; not listed 800 = d2a 040..059 (20) + d3 (780); nearest unlisted distance 2. A sort by repoId alone would list aaa-other before mono at distance 2 and fail. Listed total = 200 + 2 confirmed. Order: the possible subsequence is in the stated key order (A2).",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "hub_target"
+     ],
+     "possibleTestsCap": 200,
+     "possibleTestsNotListed": 800,
+     "nearestUnlistedDistance": 2,
+     "unmeasuredAnchors": [],
+     "testsExact": true,
+     "testsConfirmed": [
+      {
+       "name": "t_hub_ran",
+       "testKind": "unit",
+       "evidence": "both",
+       "status": "confirmed",
+       "distance": 3,
+       "anchors": [
+        "hub_target"
+       ]
+      },
+      {
+       "name": "t_hub_conf",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 5,
+       "anchors": [
+        "hub_target"
+       ]
+      }
+     ],
+     "testsPossibleInKeyOrder": [
+      {
+       "prefix": "t_hub_d1_",
+       "pad": 3,
+       "from": 0,
+       "to": 99,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "hub_target"
+       ]
+      },
+      {
+       "prefix": "t_hub_d2m_",
+       "pad": 3,
+       "from": 0,
+       "to": 59,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 2,
+       "anchors": [
+        "hub_target"
+       ]
+      },
+      {
+       "prefix": "t_hub_d2a_",
+       "pad": 3,
+       "from": 0,
+       "to": 39,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 2,
+       "anchors": [
+        "hub_target"
+       ]
+      }
+     ],
+     "testsPossibleNotListed": [
+      {
+       "prefix": "t_hub_d2a_",
+       "pad": 3,
+       "from": 40,
+       "to": 59,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 2,
+       "anchors": [
+        "hub_target"
+       ]
+      },
+      {
+       "prefix": "t_hub_d3_",
+       "pad": 3,
+       "from": 0,
+       "to": 779,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 3,
+       "anchors": [
+        "hub_target"
+       ]
+      }
+     ],
+     "listedPossibleCount": 200,
+     "listedTotal": 202,
+     "markdownContainsAll": [
+      "800 further possible tests not listed",
+      "nearest at distance 2"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HUB2",
+   "title": "the same hub asked through two anchors at different distances",
+   "derivation": "Cap (plan 2.2): TESTS_POSSIBLE_MAX 200; possible tests kept are the nearest by (distance, anchor's repository first, repoId, path, symbolId); a test with a RAN edge or a confirmed hop is confirmed and always listed. Anchors hub_target and hub_mid. A test is listed once, distance is the smallest over anchors, anchors lists both it reaches. Distances to hub_mid: d2m and d2a tests 1, d3 tests 2, t_hub_ran 2 (via hub_mid2); d1 tests reach only hub_target at 1. So distance 1: d1 (100, anchors [hub_target]) + d2m (60) + d2a (60) = 220 > 200; key order: mono by path (d1_ < d2_): d1 000..099, d2m 000..059 (=160), then aaa-other d2a 000..039 = 200. Not listed 800 = d2a 040..059 (20) + d3 (780) (d3 at distance 2); nearest unlisted distance 1 (differs from HUB1). Confirmed: t_hub_ran both confirmed distance 2 anchors both (static to hub_mid at 2, runtime to hub_target); t_hub_conf static confirmed 5 anchors [hub_target].",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "hub_target",
+      "hub_mid"
+     ],
+     "possibleTestsCap": 200,
+     "possibleTestsNotListed": 800,
+     "nearestUnlistedDistance": 1,
+     "unmeasuredAnchors": [],
+     "testsExact": true,
+     "testsConfirmed": [
+      {
+       "name": "t_hub_ran",
+       "testKind": "unit",
+       "evidence": "both",
+       "status": "confirmed",
+       "distance": 2,
+       "anchors": [
+        "hub_target",
+        "hub_mid"
+       ]
+      },
+      {
+       "name": "t_hub_conf",
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "confirmed",
+       "distance": 5,
+       "anchors": [
+        "hub_target"
+       ]
+      }
+     ],
+     "testsPossibleInKeyOrder": [
+      {
+       "prefix": "t_hub_d1_",
+       "pad": 3,
+       "from": 0,
+       "to": 99,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "hub_target"
+       ]
+      },
+      {
+       "prefix": "t_hub_d2m_",
+       "pad": 3,
+       "from": 0,
+       "to": 59,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "hub_mid",
+        "hub_target"
+       ]
+      },
+      {
+       "prefix": "t_hub_d2a_",
+       "pad": 3,
+       "from": 0,
+       "to": 39,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "hub_mid",
+        "hub_target"
+       ]
+      }
+     ],
+     "testsPossibleNotListed": [
+      {
+       "prefix": "t_hub_d2a_",
+       "pad": 3,
+       "from": 40,
+       "to": 59,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "hub_mid",
+        "hub_target"
+       ]
+      },
+      {
+       "prefix": "t_hub_d3_",
+       "pad": 3,
+       "from": 0,
+       "to": 779,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 2,
+       "anchors": [
+        "hub_mid",
+        "hub_target"
+       ]
+      }
+     ],
+     "listedPossibleCount": 200,
+     "listedTotal": 202
+    }
+   ]
+  },
+  {
+   "id": "CAP200",
+   "title": "exactly 200 possible tests: the cap is a no-op",
+   "derivation": "200 tests call cap200_target by name: distance 1, possible. Exactly the cap: all listed, possibleTestsCap present (200), possibleTestsNotListed and nearestUnlistedDistance ABSENT (the two fields are present together or not at all; plan 2.2 'when something was cut').",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "cap200_target"
+     ],
+     "possibleTestsCap": 200,
+     "possibleTestsNotListed": "absent",
+     "nearestUnlistedDistance": "absent",
+     "unmeasuredAnchors": [],
+     "testsExact": true,
+     "testsConfirmed": [],
+     "testsPossibleInKeyOrder": [
+      {
+       "prefix": "t_cap200_",
+       "pad": 3,
+       "from": 0,
+       "to": 199,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "cap200_target"
+       ]
+      }
+     ],
+     "testsPossibleNotListed": [],
+     "listedPossibleCount": 200,
+     "listedTotal": 200
+    }
+   ]
+  },
+  {
+   "id": "CAP201",
+   "title": "201 possible tests: one left out, disclosed",
+   "derivation": "201 tests call cap201_target by name: distance 1. Same distance, same repository: the key falls to path then symbolId; paths b_000..b_200 sort lexicographically (zero padded), so b_000..b_199 are listed and t_cap201_200 (path svc/tests/cap/b_200.py) is the one not listed: possibleTestsNotListed 1, nearestUnlistedDistance 1.",
+   "requests": [
+    {
+     "useCase": "tests-for-change",
+     "anchors": [
+      "cap201_target"
+     ],
+     "possibleTestsCap": 200,
+     "possibleTestsNotListed": 1,
+     "nearestUnlistedDistance": 1,
+     "unmeasuredAnchors": [],
+     "testsExact": true,
+     "testsConfirmed": [],
+     "testsPossibleInKeyOrder": [
+      {
+       "prefix": "t_cap201_",
+       "pad": 3,
+       "from": 0,
+       "to": 199,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "cap201_target"
+       ]
+      }
+     ],
+     "testsPossibleNotListed": [
+      {
+       "prefix": "t_cap201_",
+       "pad": 3,
+       "from": 200,
+       "to": 200,
+       "testKind": "unit",
+       "evidence": "static",
+       "status": "possible",
+       "distance": 1,
+       "anchors": [
+        "cap201_target"
+       ]
+      }
+     ],
+     "listedPossibleCount": 200,
+     "listedTotal": 200,
+     "markdownContainsAll": [
+      "1 further possible tests not listed",
+      "nearest at distance 1"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -83,3 +83,29 @@ unrun rows named. A coverage run at a commit other than the refresh commit is re
 
 Raise-injection recall sample; kind confusion matrix; AC-24 accuracy; lcov/Cobertura (refused by
 design, covered offline); performance beyond recording seconds; the A8 held-out gate.
+
+## 7. Rework (T0 and T8 of `docs/plans/connected-code-graph-p3-test-map-rework.md`)
+
+2026-12-19, revised in place by explicit instruction: the successor row set for the re-gate of D-1..D-3, D-5, D-6. Expected sets were written by `qa-engineer` before any of T1-T7, by hand from the AC-14 text, `docs/plans/connected-code-graph-p3-ml.md` section 6, `docs/plans/connected-code-graph-ml.md` section 8.4 and the rework plan; the current implementation was not run to produce them.
+
+**Data.** `cpg/tests/fixtures/ac14_planted/world.json` (the planted graph: 6 repositories, 4 coverage runs, 67 named symbols and 1401 generated tests; loader rules in its `doc`) and `cpg/tests/fixtures/ac14_planted/expected.json` (19 cases, 34 requests, a derivation line per case, 13 stated ambiguities A1-A13). Cases: P01 untested function, P02 boundary reach and its untested twin, P03 injected fixture and a parametrize that shadows a fixture, P04 parametrized test, P05 HTTP client (inline and from a fixture), P06 TS test, P07 stale runs; R1-R6 the T2/T3 rows (measured static-only, helper and script outside the roots, `scripts/` symbol with a `RAN` edge, null-roots run, root-boundary and suffix, possible test with a `RAN` edge); RISK, RISK2 (three untested functions with different known factors, ties, the uncertain tier); HUB1, HUB2 (1000 possible tests, one and two anchors), CAP200, CAP201.
+
+| ID | Pri | Type | Rows | Expected | Satisfied by |
+|---|---|---|---|---|---|
+| TP-101 | P1 | contract, offline | P01-P07, R6 via the engine and the answer over `world.json` | `expected.json` exact: tests set, evidence, status, distance, kind, `code` fields, untested set | T2 (non-regression plus the new fields) |
+| TP-102 | P1 | contract, offline | R1, R2, R3, R5 | runtime data scoped to the roots a merged run measured: static-only only inside them; helper, script and `pkg2`/`.sh` rows `runtimeData: false` with no disagreement; `scripts/` row with a `RAN` edge `true` and `runtime-only`; `unmeasuredAnchors` as listed | T2 |
+| TP-103 | P1 | contract, offline | R4 | null roots: `runtimeData` false without an edge, true with one; `unmeasuredAnchors [lg_a]`; Markdown line saying the roots are unknown; the run lists no `measuredRoots` | T2 |
+| TP-104 | P1 | contract, offline | RISK, RISK2 | order exactly hot, r1, r2, warm, tie_a, tie_b, r3, cold; then p1, maybe (uncertain tier last); security 0 on every entry | existing code, kept green |
+| TP-105 | P1 | contract, offline | HUB1, HUB2 | exactly 200 possible listed in key order (distance, anchor repo first, repoId, path, symbolId); the two confirmed tests listed besides; 800 not listed, nearest unlisted distance 2 (HUB1) and 1 (HUB2); Markdown sentence | T3 |
+| TP-106 | P1 | contract, offline | CAP200, CAP201 | 200 listed with the two disclosure fields absent; 201 gives 1 not listed, distance 1 | T3 |
+| TP-107 | P1 | contract, offline | R6, `t_hub_ran` | a possible test with a `RAN` edge is confirmed before the cap and always listed | T3 |
+| TP-108 | P1 | mutation, offline | edit a valid HUB1 answer | V21 rejects `possibleTestsCap` other than the constant, a listed possible count over it, and either disclosure field alone | T3 |
+| TP-109 | P2 | determinism | HUB1, RISK | same snapshot, same bytes whatever order the reader answers in | T2, T3 |
+| TP-110 | P1 | contract, live | a synthetic load into a throwaway store: one `CoverageRun` with a list `measuredRoots`, one with none | the reader returns the list and `None`; first run of a list property on FalkorDB | T2; rerun in T8 |
+| TP-120 | P1 | e2e, live | T8: refresh with a manifest copy and its own work root; the five C6 anchors | each answer at most 0.6 MB, cap disclosed, confirmed tests uncapped; D-1, D-2, D-3, D-5, D-6 closed or restated | T8 |
+| TP-121 | P1 | live | TP-051 on a real overlay (a patch change with coverage files in the live checkout) | answered on the preview graph, the head run `stale` | T4, T8 |
+| TP-122 | P1 | live | a planted TS or shell anchor with more than 200 possible tests | cap and disclosure shown | T8 |
+| TP-123 | P1 | live | raise-injection sample (20 functions, 7/7/6; seed `"ccg-p3-tests-v1|" + buildCommit`, pipe included; drawn after the T8 build commit is frozen) | none missing with data merged (gated, runtime-dominated); static-only miss rate reported, not gated | T8 |
+| TP-124 | P2 | live | test-kind confusion matrix, about 50 tests, same seed, labelled blind by a fresh `analyst` | reported, not gated | T8 |
+
+**Rules for the run.** (1) `teco` commits the sets before T1; T1-T7 implementers do not edit them. A row an implementer disputes goes back to `qa-engineer` with the reading it rests on; a change is one dated line below, never silent. (2) Rows in TP-101..TP-109 are loaded by one offline test over `world.json` (the loader rules are in its `doc`; hexify names to real ids as `tests/engine_answer_helpers.py:hexify` does). Rows that need a field not yet in the answer (`unmeasuredAnchors`, the cap fields, `runs[].measuredRoots`) are red by construction before T2/T3; the rest must stay green. (3) Ambiguities A1-A13 in `expected.json` state the reading each row rests on; A1 (distance-1 callers only), A3 (a link hop is distance 1) and A4 (fixtures are not tests) are the three that would change expected rows if read differently. (4) Not in this plan: assembly-level extraction of fixture requests, `parametrize` shadowing, `TestClient` links and TS test symbols (C1/C5a tests own it; this world states the rows they must emit); JSX references (T7 plants its own TSX rows); the AC-11 free-prose route (D2).

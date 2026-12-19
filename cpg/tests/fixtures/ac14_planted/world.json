@@ -1,0 +1,1128 @@
+{
+ "schema": "ccg-ac14-planted-world-v1",
+ "doc": "Planted AC-14 test-map world: a declarative graph an offline test loads into ccg.engine's in-memory reader (tests/tests_map_helpers.py: G, call, mk_test, ran, run_node) or a throwaway store. Written BEFORE T1-T7 by T0 of docs/plans/connected-code-graph-p3-test-map-rework.md; expected sets: expected.json beside it. Loader rules: names are readable and unique across the file (the loader hexifies them); a symbol without `lines` gets start=10*k+3, end=start+6 in declaration order within its path; qname = path + '::' + name; `status` of a call is 'confirmed' (a resolved CALLS edge) or 'possible' (a call site with CALLS_NAME to a Name that RESOLVES_TO the target: a name match only); a call site's id is c_<from>_<to>; `testKind` present means the symbol is a Test (absent: production code, a fixture, a helper); a `group` expands to `count` symbols named <prefix><n zero-padded to `pad`> for n in range(count), path = pathTemplate with {n}, and (callGroups) one call each to `to`. commit tokens C1/C2 are 40 x 'a' / 'b'. A `consumes` entry is one call site owned by `owner` (HAS_CALL) with a CONSUMES edge to `cp` and a VIA edge to `link`; a `link` is a Link node with ON `cp`, TO `provider` and TO_UNIT `toUnit`; a `provides` entry is a PROVIDES edge (an entry point). Every group, run and edge is tagged with the planted case id it serves (`case`), cases are described in expected.json.",
+ "commits": {
+  "C1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "C2": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ },
+ "repos": [
+  {
+   "repoId": "mono",
+   "headCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "repoId": "other",
+   "headCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "repoId": "aaa-other",
+   "headCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "repoId": "web",
+   "headCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "repoId": "legacy",
+   "headCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "repoId": "stale",
+   "headCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+ ],
+ "units": [
+  {
+   "unitId": "u_mono",
+   "repoId": "mono",
+   "rootPath": "",
+   "language": "python"
+  },
+  {
+   "unitId": "u_other",
+   "repoId": "other",
+   "rootPath": "other",
+   "language": "python"
+  },
+  {
+   "unitId": "u_aaa",
+   "repoId": "aaa-other",
+   "rootPath": "aa",
+   "language": "python"
+  },
+  {
+   "unitId": "u_ts",
+   "repoId": "web",
+   "rootPath": "web",
+   "language": "typescript"
+  },
+  {
+   "unitId": "u_legacy",
+   "repoId": "legacy",
+   "rootPath": "lg",
+   "language": "python"
+  },
+  {
+   "unitId": "u_stale",
+   "repoId": "stale",
+   "rootPath": "st",
+   "language": "python"
+  }
+ ],
+ "runs": [
+  {
+   "run": "r_merged",
+   "repo": "mono",
+   "commit": "C1",
+   "builtCommit": "C1",
+   "status": "merged",
+   "measuredRoots": [
+    "svc/pkg"
+   ],
+   "case": "all mono rows"
+  },
+  {
+   "run": "r_stale2",
+   "repo": "mono",
+   "commit": "C2",
+   "builtCommit": "C1",
+   "status": "stale",
+   "measuredRoots": [
+    "svc/pkg"
+   ],
+   "case": "P07: second run of one repository at another commit"
+  },
+  {
+   "run": "r_null",
+   "repo": "legacy",
+   "commit": "C1",
+   "builtCommit": "C1",
+   "status": "merged",
+   "measuredRoots": null,
+   "case": "R4: a graph built before T1 (null roots)"
+  },
+  {
+   "run": "r_stale_only",
+   "repo": "stale",
+   "commit": "C2",
+   "builtCommit": "C1",
+   "status": "stale",
+   "measuredRoots": [
+    "st/pkg"
+   ],
+   "case": "P07: the repository has only a stale run"
+  }
+ ],
+ "symbols": [
+  {
+   "name": "orphan",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/p01.py",
+   "case": "P01",
+   "complexity": 2
+  },
+  {
+   "name": "provider_h",
+   "repo": "other",
+   "unit": "u_other",
+   "path": "other/api.py",
+   "case": "P02"
+  },
+  {
+   "name": "provider_twin",
+   "repo": "other",
+   "unit": "u_other",
+   "path": "other/api.py",
+   "case": "P02"
+  },
+  {
+   "name": "t_cross",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_cross.py",
+   "case": "P02",
+   "testKind": "integration"
+  },
+  {
+   "name": "fx_target",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/fx.py",
+   "case": "P03",
+   "complexity": 3
+  },
+  {
+   "name": "shadow_target",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/fx.py",
+   "case": "P03"
+  },
+  {
+   "name": "db_session",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/conftest.py",
+   "case": "P03"
+  },
+  {
+   "name": "x",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/conftest.py",
+   "case": "P03"
+  },
+  {
+   "name": "client",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/conftest.py",
+   "case": "P05"
+  },
+  {
+   "name": "t_uses_fixture",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_fx.py",
+   "case": "P03",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_uses_x",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_fx.py",
+   "case": "P03",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_param_shadow",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_fx.py",
+   "case": "P03",
+   "testKind": "unit"
+  },
+  {
+   "name": "param_target",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/pm.py",
+   "case": "P04"
+  },
+  {
+   "name": "t_param",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_pm.py",
+   "case": "P04",
+   "testKind": "unit"
+  },
+  {
+   "name": "ping",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/app.py",
+   "case": "P05"
+  },
+  {
+   "name": "t_http_inline",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_app.py",
+   "case": "P05",
+   "testKind": "integration"
+  },
+  {
+   "name": "t_http_fixture",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_app.py",
+   "case": "P05",
+   "testKind": "integration"
+  },
+  {
+   "name": "renderPanel",
+   "repo": "web",
+   "unit": "u_ts",
+   "path": "web/src/views/panel.ts",
+   "case": "P06"
+  },
+  {
+   "name": "formatTitle",
+   "repo": "web",
+   "unit": "u_ts",
+   "path": "web/src/views/panel.ts",
+   "case": "P06"
+  },
+  {
+   "name": "renders_panel",
+   "repo": "web",
+   "unit": "u_ts",
+   "path": "web/src/views/panel.test.ts",
+   "case": "P06",
+   "testKind": "unit"
+  },
+  {
+   "name": "titles",
+   "repo": "web",
+   "unit": "u_ts",
+   "path": "web/src/views/title.test.ts",
+   "case": "P06",
+   "testKind": "unit"
+  },
+  {
+   "name": "s_fn",
+   "repo": "stale",
+   "unit": "u_stale",
+   "path": "st/pkg/s.py",
+   "case": "P07"
+  },
+  {
+   "name": "t_s",
+   "repo": "stale",
+   "unit": "u_stale",
+   "path": "st/tests/test_s.py",
+   "case": "P07",
+   "testKind": "unit"
+  },
+  {
+   "name": "measured_fn",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/core.py",
+   "case": "R1"
+  },
+  {
+   "name": "deep_fn",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/inner/deep.py",
+   "case": "R1"
+  },
+  {
+   "name": "t_static_m",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_core.py",
+   "case": "R1",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_deep",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_core.py",
+   "case": "R1",
+   "testKind": "unit"
+  },
+  {
+   "name": "make_thing",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/helpers.py",
+   "case": "R2"
+  },
+  {
+   "name": "launch",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/bin/launch.py",
+   "case": "R2"
+  },
+  {
+   "name": "t_h",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_h.py",
+   "case": "R2",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_l",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_l.py",
+   "case": "R2",
+   "testKind": "unit"
+  },
+  {
+   "name": "run_tool",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/scripts/tool.py",
+   "case": "R3"
+  },
+  {
+   "name": "t_tool",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_tool.py",
+   "case": "R3",
+   "testKind": "unit"
+  },
+  {
+   "name": "lg_a",
+   "repo": "legacy",
+   "unit": "u_legacy",
+   "path": "lg/pkg/a.py",
+   "case": "R4"
+  },
+  {
+   "name": "lg_b",
+   "repo": "legacy",
+   "unit": "u_legacy",
+   "path": "lg/pkg/a.py",
+   "case": "R4"
+  },
+  {
+   "name": "lg_c",
+   "repo": "legacy",
+   "unit": "u_legacy",
+   "path": "lg/pkg/a.py",
+   "case": "R4"
+  },
+  {
+   "name": "t_lg_a",
+   "repo": "legacy",
+   "unit": "u_legacy",
+   "path": "lg/tests/test_lg.py",
+   "case": "R4",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_lg_b",
+   "repo": "legacy",
+   "unit": "u_legacy",
+   "path": "lg/tests/test_lg.py",
+   "case": "R4",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_lg_c",
+   "repo": "legacy",
+   "unit": "u_legacy",
+   "path": "lg/tests/test_lg.py",
+   "case": "R4",
+   "testKind": "unit"
+  },
+  {
+   "name": "pkg2_fn",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg2/mod.py",
+   "case": "R5"
+  },
+  {
+   "name": "run_all",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/run.sh",
+   "case": "R5"
+  },
+  {
+   "name": "t_pkg2",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_pkg2.py",
+   "case": "R5",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_sh",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_run.sh",
+   "case": "R5",
+   "testKind": "unit"
+  },
+  {
+   "name": "pr_target",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/pr.py",
+   "case": "R6"
+  },
+  {
+   "name": "t_pr",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_pr.py",
+   "case": "R6",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_pn",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/test_pr.py",
+   "case": "R6",
+   "testKind": "unit"
+  },
+  {
+   "name": "hot",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/risk.py",
+   "case": "RISK",
+   "changeCount": 2,
+   "complexity": 15
+  },
+  {
+   "name": "warm",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/risk.py",
+   "case": "RISK",
+   "changeCount": 1,
+   "complexity": 5
+  },
+  {
+   "name": "tie_a",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/risk.py",
+   "case": "RISK",
+   "changeCount": 0,
+   "complexity": 4
+  },
+  {
+   "name": "tie_b",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/risk.py",
+   "case": "RISK",
+   "changeCount": 1,
+   "complexity": 4
+  },
+  {
+   "name": "cold",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/risk.py",
+   "case": "RISK",
+   "changeCount": 0,
+   "complexity": 3
+  },
+  {
+   "name": "r1",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/routes.py",
+   "case": "RISK",
+   "changeCount": 2,
+   "complexity": 15
+  },
+  {
+   "name": "r2",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/routes.py",
+   "case": "RISK",
+   "changeCount": 2,
+   "complexity": 5
+  },
+  {
+   "name": "r3",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/routes.py",
+   "case": "RISK",
+   "changeCount": 0
+  },
+  {
+   "name": "maybe",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/risk2.py",
+   "case": "RISK2"
+  },
+  {
+   "name": "p1",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/risk2.py",
+   "case": "RISK2"
+  },
+  {
+   "name": "hub_target",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/hub.py",
+   "case": "HUB"
+  },
+  {
+   "name": "hub_mid",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/hub.py",
+   "case": "HUB"
+  },
+  {
+   "name": "hub_mid2",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/hub.py",
+   "case": "HUB"
+  },
+  {
+   "name": "hub_c1",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/hub.py",
+   "case": "HUB"
+  },
+  {
+   "name": "hub_c2",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/hub.py",
+   "case": "HUB"
+  },
+  {
+   "name": "hub_c3",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/hub.py",
+   "case": "HUB"
+  },
+  {
+   "name": "hub_c4",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/hub.py",
+   "case": "HUB"
+  },
+  {
+   "name": "t_hub_conf",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/hub/conf.py",
+   "case": "HUB",
+   "testKind": "unit"
+  },
+  {
+   "name": "t_hub_ran",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/tests/hub/ran.py",
+   "case": "HUB",
+   "testKind": "unit"
+  },
+  {
+   "name": "cap200_target",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/cap.py",
+   "case": "CAP"
+  },
+  {
+   "name": "cap201_target",
+   "repo": "mono",
+   "unit": "u_mono",
+   "path": "svc/pkg/cap.py",
+   "case": "CAP"
+  }
+ ],
+ "symbolGroups": [
+  {
+   "prefix": "t_hub_d1_",
+   "count": 100,
+   "pad": 3,
+   "repo": "mono",
+   "unit": "u_mono",
+   "pathTemplate": "svc/tests/hub/d1_{n}.py",
+   "testKind": "unit",
+   "case": "HUB"
+  },
+  {
+   "prefix": "t_hub_d2m_",
+   "count": 60,
+   "pad": 3,
+   "repo": "mono",
+   "unit": "u_mono",
+   "pathTemplate": "svc/tests/hub/d2_{n}.py",
+   "testKind": "unit",
+   "case": "HUB"
+  },
+  {
+   "prefix": "t_hub_d2a_",
+   "count": 60,
+   "pad": 3,
+   "repo": "aaa-other",
+   "unit": "u_aaa",
+   "pathTemplate": "aa/tests/d2_{n}.py",
+   "testKind": "unit",
+   "case": "HUB"
+  },
+  {
+   "prefix": "t_hub_d3_",
+   "count": 780,
+   "pad": 3,
+   "repo": "mono",
+   "unit": "u_mono",
+   "pathTemplate": "svc/tests/hub/d3_{n}.py",
+   "testKind": "unit",
+   "case": "HUB"
+  },
+  {
+   "prefix": "t_cap200_",
+   "count": 200,
+   "pad": 3,
+   "repo": "mono",
+   "unit": "u_mono",
+   "pathTemplate": "svc/tests/cap/a_{n}.py",
+   "testKind": "unit",
+   "case": "CAP"
+  },
+  {
+   "prefix": "t_cap201_",
+   "count": 201,
+   "pad": 3,
+   "repo": "mono",
+   "unit": "u_mono",
+   "pathTemplate": "svc/tests/cap/b_{n}.py",
+   "testKind": "unit",
+   "case": "CAP"
+  }
+ ],
+ "calls": [
+  {
+   "from": "db_session",
+   "to": "fx_target",
+   "status": "confirmed",
+   "case": "P03"
+  },
+  {
+   "from": "t_uses_fixture",
+   "to": "db_session",
+   "status": "confirmed",
+   "case": "P03"
+  },
+  {
+   "from": "x",
+   "to": "shadow_target",
+   "status": "confirmed",
+   "case": "P03"
+  },
+  {
+   "from": "t_uses_x",
+   "to": "x",
+   "status": "confirmed",
+   "case": "P03"
+  },
+  {
+   "from": "t_param",
+   "to": "param_target",
+   "status": "confirmed",
+   "case": "P04"
+  },
+  {
+   "from": "t_http_fixture",
+   "to": "client",
+   "status": "confirmed",
+   "case": "P05"
+  },
+  {
+   "from": "renders_panel",
+   "to": "renderPanel",
+   "status": "confirmed",
+   "case": "P06"
+  },
+  {
+   "from": "titles",
+   "to": "formatTitle",
+   "status": "possible",
+   "case": "P06"
+  },
+  {
+   "from": "t_s",
+   "to": "s_fn",
+   "status": "confirmed",
+   "case": "P07"
+  },
+  {
+   "from": "t_static_m",
+   "to": "measured_fn",
+   "status": "confirmed",
+   "case": "R1"
+  },
+  {
+   "from": "t_deep",
+   "to": "deep_fn",
+   "status": "confirmed",
+   "case": "R1"
+  },
+  {
+   "from": "t_h",
+   "to": "make_thing",
+   "status": "possible",
+   "case": "R2"
+  },
+  {
+   "from": "t_l",
+   "to": "launch",
+   "status": "possible",
+   "case": "R2"
+  },
+  {
+   "from": "t_lg_a",
+   "to": "lg_a",
+   "status": "confirmed",
+   "case": "R4"
+  },
+  {
+   "from": "t_lg_c",
+   "to": "lg_c",
+   "status": "confirmed",
+   "case": "R4"
+  },
+  {
+   "from": "t_pkg2",
+   "to": "pkg2_fn",
+   "status": "confirmed",
+   "case": "R5"
+  },
+  {
+   "from": "t_sh",
+   "to": "run_all",
+   "status": "confirmed",
+   "case": "R5"
+  },
+  {
+   "from": "t_pr",
+   "to": "pr_target",
+   "status": "possible",
+   "case": "R6"
+  },
+  {
+   "from": "t_pn",
+   "to": "pr_target",
+   "status": "possible",
+   "case": "R6"
+  },
+  {
+   "from": "r1",
+   "to": "hot",
+   "status": "confirmed",
+   "case": "RISK"
+  },
+  {
+   "from": "r1",
+   "to": "tie_a",
+   "status": "confirmed",
+   "case": "RISK"
+  },
+  {
+   "from": "r2",
+   "to": "hot",
+   "status": "confirmed",
+   "case": "RISK"
+  },
+  {
+   "from": "r2",
+   "to": "tie_a",
+   "status": "confirmed",
+   "case": "RISK"
+  },
+  {
+   "from": "r3",
+   "to": "hot",
+   "status": "confirmed",
+   "case": "RISK"
+  },
+  {
+   "from": "r3",
+   "to": "tie_a",
+   "status": "confirmed",
+   "case": "RISK"
+  },
+  {
+   "from": "r3",
+   "to": "warm",
+   "status": "confirmed",
+   "case": "RISK"
+  },
+  {
+   "from": "r3",
+   "to": "tie_b",
+   "status": "confirmed",
+   "case": "RISK"
+  },
+  {
+   "from": "p1",
+   "to": "maybe",
+   "status": "possible",
+   "case": "RISK2"
+  },
+  {
+   "from": "hub_mid",
+   "to": "hub_target",
+   "status": "possible",
+   "case": "HUB"
+  },
+  {
+   "from": "hub_mid2",
+   "to": "hub_mid",
+   "status": "possible",
+   "case": "HUB"
+  },
+  {
+   "from": "hub_c1",
+   "to": "hub_target",
+   "status": "confirmed",
+   "case": "HUB"
+  },
+  {
+   "from": "hub_c2",
+   "to": "hub_c1",
+   "status": "confirmed",
+   "case": "HUB"
+  },
+  {
+   "from": "hub_c3",
+   "to": "hub_c2",
+   "status": "confirmed",
+   "case": "HUB"
+  },
+  {
+   "from": "hub_c4",
+   "to": "hub_c3",
+   "status": "confirmed",
+   "case": "HUB"
+  },
+  {
+   "from": "t_hub_conf",
+   "to": "hub_c4",
+   "status": "confirmed",
+   "case": "HUB"
+  },
+  {
+   "from": "t_hub_ran",
+   "to": "hub_mid2",
+   "status": "possible",
+   "case": "HUB"
+  }
+ ],
+ "callGroups": [
+  {
+   "fromPrefix": "t_hub_d1_",
+   "count": 100,
+   "pad": 3,
+   "to": "hub_target",
+   "status": "possible",
+   "case": "HUB"
+  },
+  {
+   "fromPrefix": "t_hub_d2m_",
+   "count": 60,
+   "pad": 3,
+   "to": "hub_mid",
+   "status": "possible",
+   "case": "HUB"
+  },
+  {
+   "fromPrefix": "t_hub_d2a_",
+   "count": 60,
+   "pad": 3,
+   "to": "hub_mid",
+   "status": "possible",
+   "case": "HUB"
+  },
+  {
+   "fromPrefix": "t_hub_d3_",
+   "count": 780,
+   "pad": 3,
+   "to": "hub_mid2",
+   "status": "possible",
+   "case": "HUB"
+  },
+  {
+   "fromPrefix": "t_cap200_",
+   "count": 200,
+   "pad": 3,
+   "to": "cap200_target",
+   "status": "possible",
+   "case": "CAP"
+  },
+  {
+   "fromPrefix": "t_cap201_",
+   "count": 201,
+   "pad": 3,
+   "to": "cap201_target",
+   "status": "possible",
+   "case": "CAP"
+  }
+ ],
+ "contractPoints": [
+  {
+   "id": "cp_items",
+   "key": "POST /items",
+   "kind": "http"
+  },
+  {
+   "id": "cp_twin",
+   "key": "POST /twin",
+   "kind": "http"
+  },
+  {
+   "id": "cp_ping",
+   "key": "GET /ping",
+   "kind": "http"
+  },
+  {
+   "id": "cp_r1",
+   "key": "GET /r1",
+   "kind": "http"
+  },
+  {
+   "id": "cp_r2",
+   "key": "GET /r2",
+   "kind": "http"
+  },
+  {
+   "id": "cp_r3",
+   "key": "GET /r3",
+   "kind": "http"
+  },
+  {
+   "id": "cp_p1",
+   "key": "GET /p1",
+   "kind": "http"
+  }
+ ],
+ "provides": [
+  {
+   "symbol": "provider_h",
+   "cp": "cp_items",
+   "status": "confirmed"
+  },
+  {
+   "symbol": "provider_twin",
+   "cp": "cp_twin",
+   "status": "confirmed"
+  },
+  {
+   "symbol": "ping",
+   "cp": "cp_ping",
+   "status": "confirmed"
+  },
+  {
+   "symbol": "r1",
+   "cp": "cp_r1",
+   "status": "confirmed"
+  },
+  {
+   "symbol": "r2",
+   "cp": "cp_r2",
+   "status": "confirmed"
+  },
+  {
+   "symbol": "r3",
+   "cp": "cp_r3",
+   "status": "confirmed"
+  },
+  {
+   "symbol": "p1",
+   "cp": "cp_p1",
+   "status": "confirmed"
+  }
+ ],
+ "links": [
+  {
+   "id": "L_items",
+   "provider": "provider_h",
+   "cp": "cp_items",
+   "toUnit": "u_other",
+   "status": "confirmed",
+   "kind": "http",
+   "case": "P02"
+  },
+  {
+   "id": "L_ping",
+   "provider": "ping",
+   "cp": "cp_ping",
+   "toUnit": "u_mono",
+   "status": "confirmed",
+   "kind": "http",
+   "case": "P05"
+  }
+ ],
+ "consumes": [
+  {
+   "site": "c_t_cross_L_items",
+   "owner": "t_cross",
+   "cp": "cp_items",
+   "link": "L_items",
+   "status": "confirmed",
+   "case": "P02"
+  },
+  {
+   "site": "c_t_http_inline_L_ping",
+   "owner": "t_http_inline",
+   "cp": "cp_ping",
+   "link": "L_ping",
+   "status": "confirmed",
+   "case": "P05"
+  },
+  {
+   "site": "c_t_http_fixture_L_ping",
+   "owner": "t_http_fixture",
+   "cp": "cp_ping",
+   "link": "L_ping",
+   "status": "confirmed",
+   "case": "P05"
+  }
+ ],
+ "ran": [
+  {
+   "test": "t_uses_fixture",
+   "target": "fx_target",
+   "run": "r_merged",
+   "case": "P03"
+  },
+  {
+   "test": "t_param",
+   "target": "param_target",
+   "run": "r_merged",
+   "case": "P04"
+  },
+  {
+   "test": "t_http_inline",
+   "target": "ping",
+   "run": "r_merged",
+   "case": "P05"
+  },
+  {
+   "test": "t_tool",
+   "target": "run_tool",
+   "run": "r_merged",
+   "case": "R3"
+  },
+  {
+   "test": "t_lg_b",
+   "target": "lg_b",
+   "run": "r_null",
+   "case": "R4"
+  },
+  {
+   "test": "t_lg_c",
+   "target": "lg_c",
+   "run": "r_null",
+   "case": "R4"
+  },
+  {
+   "test": "t_pr",
+   "target": "pr_target",
+   "run": "r_merged",
+   "case": "R6"
+  },
+  {
+   "test": "t_hub_ran",
+   "target": "hub_target",
+   "run": "r_merged",
+   "case": "HUB"
+  }
+ ]
+}
