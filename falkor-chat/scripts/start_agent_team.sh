@@ -220,14 +220,16 @@ fi
 # the stamp is written after a successful install, so a failed install retries next start.
 # Delete $VENV_DIR/.install-stamp, or set AGENT_TEAM_FORCE_INSTALL=1, to force a reinstall.
 INSTALL_STAMP="$VENV_DIR/.install-stamp"
-want_stamp="$(cat "$SERVER_DIR/pyproject.toml"; echo "$SERVER_DIR"; "$VENV_DIR/bin/python" -V 2>&1)"
-want_stamp="$(printf '%s' "$want_stamp" | sha256sum | cut -d' ' -f1)"
-if [ "${AGENT_TEAM_FORCE_INSTALL:-}" != 1 ] && [ -f "$INSTALL_STAMP" ] \
+# Any piece unavailable (no manifest, no venv python, no hashing tool) leaves want_stamp
+# empty, which never matches: fall back to installing, never abort under set -e.
+want_stamp="$( { cat "$SERVER_DIR/pyproject.toml"; echo "$SERVER_DIR"; "$VENV_DIR/bin/python" -V 2>&1; } 2>/dev/null \
+  | sha256sum 2>/dev/null | cut -d' ' -f1 )" || want_stamp=""
+if [ "${AGENT_TEAM_FORCE_INSTALL:-}" != 1 ] && [ -n "$want_stamp" ] && [ -f "$INSTALL_STAMP" ] \
    && [ "$(cat "$INSTALL_STAMP")" = "$want_stamp" ]; then
   echo "      Editable install current — skipping pip"
 else
   "$VENV_DIR/bin/pip" install -q -e "$SERVER_DIR[dev]"
-  echo "$want_stamp" > "$INSTALL_STAMP"
+  if [ -n "$want_stamp" ]; then echo "$want_stamp" > "$INSTALL_STAMP" || true; fi
 fi
 
 # ── 3. Bootstrap schema ───────────────────────────────────────────────────────
