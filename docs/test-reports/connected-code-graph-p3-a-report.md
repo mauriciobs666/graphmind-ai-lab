@@ -237,3 +237,63 @@ Reported, not gated (wrong-possible per real): pooled 17680/314 = 56.306; census
 The run file of run 4 is byte-identical to run 3's (same sha256). The census wrong-possible rose from 593 to 771 while real fell from 180 to 177: the demotion moved distance-2 census rows from confirmed to possible, and the relabel judged most of them not real.
 
 Files: run `860f026246e68249a2cba8cb5c02e1d936bfc0845b8b920a9bceb6b77075131c`; export `cf6b784252fac8331c8cca8d5aa65016bbfe55bb929dcbcb1483cf01b132db51`; score `050a0bfa0336e677e4ffbd20bde9c390d48794d3d2302c2f39ff3e96804842fb`; per-item `66f4fd161467b0fcfc003310e51d09d45b761a1e487eced862edd8f26427415e`; analysis `an.txt`. No held-out run; nothing committed.
+
+## Stage 2b preparation (dev report at the record's HEAD, held-out ask and export)
+
+Counts and hashes only. HEAD `4d19b179ab6e9aa55b79a694fbd4a2a24de691e6`; only `cpg/eval/preregistration.jsonl` changed since `1cf541d2` (`git diff 1cf541d2 HEAD --stat`: 1 file, 1 insertion); `cpg/` clean.
+
+- **Dev report re-made** (`a8/r8/dry/score-waived.json`): store snapshot `77db7149477874e1fe2a3acf154f2b07` unchanged; run file sha256 `860f026246e68249a2cba8cb5c02e1d936bfc0845b8b920a9bceb6b77075131c` (equal to run 4's); export 1086 rows, all labelled in `labels-merged3`; recall 90/90, g = 4 of 90, census wrong-possible 771/177 = 4.356, verdict `GO-WAIVED`, exit 0, fingerprint head `4d19b179`, `cleanTree` true, sha256 `b222a4a8db4c06c2ef2193445bfa4a2fea23ec7c7afaf77a5fb0bd8a05cfa9f0` (as in the record).
+- **Held-out `ask --gate-run`**: 15 names asked, 15 answered, exit 0, no refusal. **The scorer writes the one-run marker at `ask`, not at `score`** (`data_score.py`, `first_run_marker` after the answers): the marker `gate-run-247591678d2de90585cc5a84ad9d9856788cda05a202518cae81c7b2c2c6e118.marker` exists, so the held-out list is spent as of this step; `score` only reads the saved run.
+- **Held-out `export --gate-run`**: 762 rows to label. By code set and distance: census distance 1: 2, distance 2 or more: 556; docs distance 1: 94, distance 2 or more: 21; tests distance 1: 60, distance 2 or more: 29. By kind: label 556, rel 198, table 8.
+- **Blind controls:** 76 known-answer dev rows (38 labelled real and 38 not real in `labels-merged3`, drawn by the lowest `sha256("ccg-p3-control-v1|" + E + labelId)` in each class) were added to the held-out items file for the labeller (838 rows in all, ordered by a hash so controls are interleaved; the labeller is not told which are controls). **Dev items now sit in the custodian export** (the labeller's file); the mapping with the dev labels is `controls.json` under the custodian root, and the scorer will count their labels as `extraLabels`. A labeller can notice that a few rows carry dev names; this is not hidden.
+- **Recheck:** 20 rows by the lowest `sha256("ccg-p3-recheck-v1|" + E + labelId)` over the 762 held-out-only rows; briefs for L and R are files under the custodian root (no item content).
+- Not done yet: labelling, gate-run `score`.
+
+## Stage 2b: the held-out run (AC-5 data stratum)
+
+Counts, figures and hashes only; no held-out name, path, function or line. HEAD `4d19b179ab6e9aa55b79a694fbd4a2a24de691e6`, clean `cpg/`, record `ac5-data-gate-1` committed, store snapshot `77db7149477874e1fe2a3acf154f2b07`, dev report `GO-WAIVED` (run 4 figures above). One `ask --gate-run` (marker written; the list is spent and never counts again), then `score --gate-run` without labels and once with labels, no `--waive`. Key sha256 `247591678d2de90585cc5a84ad9d9856788cda05a202518cae81c7b2c2c6e118` (93 items, 15 names, equal to the manifest); run sha256 `e0ed010ee34ac4ed9c54864c767f9ee5f1775ae2920cff34727ad5d0dee13fb9`; labels sha256 `b968f113a0eacd3ee8b57c48bfa608203e19c445f775b2c077d2bdc9cbe9bbea` (838 labels, of which 762 for exported rows and 76 controls counted as `extraLabels`); score report sha256 `766e47be0eded4eee51ae7cc618f7dfe69fd6815c7b3c4a5032e8ca351180740`; fingerprint sha256 `b222a4a8...a9f0`, head `4d19b179`.
+
+**Verdict as the scorer reports it: `NO-GO`**; reasons `2 items not hit` and `confirmed precision 141/227 is under 0.95`.
+
+| Threshold | Held-out figure | Result |
+|---|---|---|
+| Every item listed (zero misses) | 91 of 93 hit (Wilson 0.925 to 0.994); 2 not hit, reason `no-qualifying-item`; by the asked name 85, by the unresolved group only 6; label 56/58, rel 32/32, table 3/3; names spanning components 19/19 over 3 names; dev omissions 1 of 93 | **not met** |
+| Confirmed precision at least 0.95 | **141/227 = 0.621**, Wilson 0.557 to 0.682 | **not met** |
+| Census wrong-possible per real at most 4 (group excluded) | **475/138 = 3.442**; bootstrap over the 15 answers (10000 resamples, seed 20261218): 2.24 to 4.42, median 3.42 | at most 4: figure under 4 as scored; the interval reaches over 4 |
+| Group-only `20*g <= n` | g = 2 (non-runtime key rows), n = 93: 40 <= 93; group-only hits on runtime rows 4 (reported) | met |
+
+No waiver is applied or needed for the held-out figure (the dry-run waiver covered the dev go/no-go only); had the noise figure been above 4 it would read "noise not met", never "met on waiver". AC-5 data is not closed by this run: two thresholds are not met.
+
+**Confirmed precision decomposed** (real/listed, Wilson): census 83/83 (0.956 to 1.0); tests 58/59 (0.910 to 0.997); **`docs/` 0/85 (0.0 to 0.043)**; all at distance 1, no confirmed item at distance 2 or more in any set. The 86 confirmed items counted not real are the 85 `docs/` rows and 1 test row. The 85 `docs/` rows are not readable: the key writer's export excluded every `docs/` directory, so the labeller could not read any of the 115 held-out `docs/` rows (all counted wrong, 0 real). `docs/` figures are reported, not gated, and a wrong-by-unreadability row is an upper bound on noise; but the confirmed-precision gate covers every confirmed item of every code set, so as run it fails. Confirmed precision outside the `docs/` rows would be 141/142 (a count for the reader, not the verdict, which is as run). The stakeholder decided not to relabel the `docs/` rows.
+
+**Census wrong-possible per answer** (wrong/real, answers numbered A1 to A15 in the sorted order of their names; names withheld): A1 79/15, A2 16/4, A3 0/1, A4 168/34, A5 45/8, A6 17/2, A7 44/23, A8 5/3, A9 31/14, A10 10/5, A11 28/6, A12 13/9, A13 13/8, A14 5/3, A15 1/3 (sums 475 and 138). Pooled, by the scorer, over every set: 25333/205 = 123.576.
+
+**Listed** 25624: confirmed 227, possible 25397. By reason: confirmed 227; possible items `flow-unavailable:python` 823, `flow-unavailable:shell` 405, `name-match` 452, `flow-dependent` 321, `resolution-unverified` 20; group members `runtime-built` 23334, `name-match` 42. Reported, not gated (wrong-possible per real): census all 5821/145 = 40.145 (includes the group), tests 16867/60 = 281.117, `docs/` 2645/0 (nothing real because unreadable), distance 1 2564/151 = 16.98, distance 2 or more 22769/54 = 421.648, the group 23368/8 = 2921.0. Real labels on held-out rows, by set and distance: census distance 2 or more 53, census distance 1 1 (plus the 91 key items hit), tests distance 1 59, tests distance 2 or more 1, `docs/` 0.
+
+**Labelling.** One hand-read procedure under the `-p3-ml.md` section 4 definition by labeller L (a fresh agent, neither builder, key writer nor spot-checker); 762 held-out rows plus 76 blind dev controls (38 real, 38 not real) mixed into the labeller's file, dev items therefore sit in the custodian export. Recheck by a second agent R on 20 rows drawn by hash: **R and L disagree on 0 of 20** (4 of the 20 rows had an unreadable source file). Controls: all 38 known-not-real controls stayed not real (38/38); of the 38 known-real controls 21 stayed real (7 census, 14 tests) and 17 flipped to not real (8 unreadable `docs/` rows and **9 of the 16 real census controls**, all distance 2 or more). **L was therefore stricter than the dev procedure at census distance 2 or more**, so real census items may be under-counted and wrong-possible per real is likely **overstated** (the 3.442 is a conservative figure, an upper bound); the interval above does not model that. 124 rows in L's file were unreadable for source reasons: 115 held-out `docs/` rows and 9 dev controls, none of them census code; about 16 further rows were unsure and counted not real.
+
+**The key.** The stakeholder kept the key as written. The writer's file-listing deviation (a deviation from the writer brief recorded by the coordinator) is noted here and was not examined or acted on in this run.
+
+**What 93/93 and 15/15 mean.** Had every item been hit, 93/93 would give a Wilson lower bound of 0.960 only if the items were independent; they cluster by name and file, and 15/15 names would give 0.796. It is one proving repository, one draw, mostly one file's worth of supply (plan section 2.3): a hit list for this draw, never a recall rate and no claim of generality. This run hit 91 of 93.
+
+Not run: nothing further. The store `ccg-falkordb-tw-17602` is still up at the coordinator's request. Nothing committed.
+
+## Stage 2b follow-up: docs relabel preparation and recall-miss triage
+
+The recorded held-out verdict stays NO-GO as scored; nothing here changes it, no second `ask`/`score` ran, the run file and score report are untouched, no commit.
+
+- Docs relabel (secondary figure only): the `docs/` trees of E were extracted into a new custodian directory (1175 files, same `git archive`), separate from the labeller's original source export. The 115 held-out docs rows (no controls) are in a custodian items file; a fixed brief (same definition and reply format as the first labeller's, rule fixed before labelling) is written; a fresh labeller is still to be dispatched by the coordinator (not labelled by me). The script `a8/r8/secondary.py` (scratch) reads the first labels plus the docs labels and writes only a secondary-figures file, labelled "secondary, not the gate"; no marker, no change to the saved score report. It has been syntax-checked only; it has not run, since the docs labels do not exist yet.
+- Recall misses (TP held-out): both are `no-qualifying-item`, same cause class: **indirection through a query-text constant defined in another module**. The asked name sits in a module-level query constant of one module; the item function in another module imports it by attribute access and passes it as the argument of a pass-through helper method that sends it. The graph has the call edge, and the helper's call site shows only parameter data edges. No READS edge reaches the item function. The only READS edge for that name is confirmed at the constant's own module (lifted-role); the walk answers with the name's items but the two callers are outside what the walk reached (bound 2, 44060 unexplored). Not a demotion to possible or group: the functions are absent from both. In the dev set: 0 of 90 dev items have this shape at the item line (checked by pattern), and no engine rule covers a cross-module constant passed as an argument. Details (names, lines) are in `miss-triage-details.txt` under the custodian `heldout/` directory.
+
+### Secondary figures (docs relabelled; secondary, not the gate)
+
+The docs labeller (a fresh agent) wrote 115 labels: every held-out docs labelId present exactly once, 84 real (each with `path:line`), 31 not real (2 of them unsure). `secondary.py` ran once and wrote `heldout/secondary.json`; `score.json` and `run.json` hashes are unchanged (`766e47be...0740`, `e0ed010e...3fb9`); no marker, no commit.
+
+| Confirmed precision | As scored | Docs relabelled |
+|---|---|---|
+| census | 83/83 = 1.000 (Wilson 0.956 to 1.0) | same |
+| tests | 58/59 = 0.983 (0.910 to 0.997) | same |
+| docs | 0/85 = 0.000 (0.0 to 0.043) | 83/85 = 0.976 (0.918 to 0.994) |
+| all | 141/227 = 0.621 (0.557 to 0.682) | 224/227 = 0.987 (0.962 to 0.995) |
+
+With docs relabelled the confirmed-precision gate (at least 0.95) would be met on the Wilson interval's lower bound as well (0.962). This does not change the recorded NO-GO: the 2 recall misses (91/93) remain. The script's `docsReported` block (wrong-possible per real for docs) is not meaningful, since only the 115 held-out docs rows were relabelled, not the other listed docs possibles; it is not a gate figure.
