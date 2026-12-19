@@ -493,6 +493,8 @@ STUB = textwrap.dedent('''\
     if kind == stage:
         if mode == "exit124":
             sys.exit(124)
+        if mode == "exit1":
+            sys.exit(1)
         if mode == "exit137":
             sys.exit(137)
         if mode == "hang":
@@ -916,6 +918,17 @@ def test_exit_137_is_a_typed_sandbox_limit_failure_with_a_readable_message(tmp_p
     assert isinstance(ei.value, run.RunnerError) and not isinstance(ei.value, run.RunnerTimeout)
     from ccg import build
     assert build.fail_code(ei.value) == build.EXTRACT_FAILED
+
+
+@pytest.mark.parametrize("rc,mode", [(1, "exit1"), (124, "exit124")])
+def test_other_exits_carry_no_memory_note_and_are_not_limit_kills(tmp_path, stub, area, monkeypatch, rc, mode):
+    runner, log = stub
+    monkeypatch.setenv("STUB_MODE", mode)
+    monkeypatch.setenv("STUB_FAIL_STAGE", "parse")
+    repo, sha, unit, units = small_repo(tmp_path)
+    with pytest.raises(run.RunnerError) as ei:
+        run.extract_unit(repo, unit, units, sha, area / "w", area=area, runner=runner)
+    assert not isinstance(ei.value, run.RunnerLimitKilled) and "CCG_SBX_MEMORY" not in str(ei.value)
 
 
 def test_the_wall_cap_default_is_the_sandbox_indexer_cap():

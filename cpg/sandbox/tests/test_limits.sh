@@ -48,6 +48,15 @@ for kv in CCG_SBX_MEMORY=0g CCG_SBX_MEMORY=4 'CCG_SBX_MEMORY=4g --privileged' CC
   A=$(launch_argv "$kv"); if [ "$A" = ARGV-FAIL ]; then ok "2 malformed '$kv' is refused"; else bad "2 malformed '$kv' accepted" "$A"; fi
 done
 
+# 2b: cpus accepts a positive decimal, refuses zero
+A=$(launch_argv CCG_SBX_CPUS=0.5); [ "$(nxt "$A" --cpus)" = 0.5 ] && ok "2 CCG_SBX_CPUS=0.5 accepted" || bad "2 cpus 0.5" "$A"
+for kv in CCG_SBX_CPUS=0 CCG_SBX_CPUS=0.0; do A=$(launch_argv "$kv"); [ "$A" = ARGV-FAIL ] && ok "2 $kv refused" || bad "2 $kv accepted"; done
+# 2c: the verdict line is for exit 137 on the container backend only
+verdict() { env -i PATH="$PATH" HOME="$HOME" bash -c '. "$1"; SBX_BACKEND=$3; sbx_limits_resolve; sbx_limit_verdict "$2"' _ "$RUNNER" "$1" "$2" 2>&1; }
+for rc in 0 1 124 143; do V=$(verdict $rc container); [ -z "$V" ] && ok "2 no verdict line for exit $rc" || bad "2 verdict for exit $rc" "$V"; done
+V=$(verdict 137 namespace); [ -z "$V" ] && ok "2 no verdict line for exit 137 on the namespace backend" || bad "2 verdict on namespace" "$V"
+V=$(verdict 137 container); grep -q "memory=4g" <<< "$V" && ok "2 verdict line for exit 137 on the container backend" || bad "2 verdict 137" "$V"
+
 # 3: through the real runner (refused before any docker call): the value must survive the env -i re-exec.
 mkdir -p "$T/src" "$T/audit"
 R=$(env CCG_AUDIT_DIR="$T/audit" CCG_SBX_MEMORY=bogus "$RUNNER" --backend container --mode offline --frontend joern-parse --source "$T/src" --output "$T/out" -- /src 2>&1; echo "rc=$?")

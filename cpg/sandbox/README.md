@@ -223,7 +223,7 @@ changes the launcher that §7.1 and the record's `launcherArgv` specify, which i
 **Resource limits (F1).** The limits above are the defaults, overridable by `CCG_SBX_MEMORY` (`<n>m|g`),
 `CCG_SBX_CPUS`, `CCG_SBX_PIDS` and `CCG_SBX_TMP_SIZE` (`<n>m|g`); the runner passes these four through its
 `env -i` re-exec and refuses a malformed value (64, `usage`) before any Docker call. Memory is the whole container's, tmpfs
-included, no swap; 4g is over twice the 1.79 GB RSS peak of a full refresh, under this 6 GB host. A memory kill ends the run
+included, no swap; the container's own peak is unmeasured (1.79 GB is the host refresh client's RSS), so 4g is a defensible default under this 6 GB host pending a full-size `docker stats` measurement. A memory kill ends the run
 with exit 137, and the runner prints `sandbox-limit: the tool was killed (exit 137), most likely by the memory limit`;
 `extractors/joern/run.py` raises `RunnerLimitKilled` (an `extract:failed` unit). Limits appear in the record's `launcherArgv`.
 `/out` (a host overlay) has no size bound: a per-file `--ulimit fsize` (any value, probed 2026-12-19) makes `dotnetastgen` fail, so the C# frontend is incompatible with it; a real bound needs a host quota (root). Tests: `sandbox/tests/test_limits.sh` (with a real

@@ -48,8 +48,8 @@ SBX_JOERN_IMG_HOME=/opt/joern/joern-cli
 SBX_JAVA_OPTS='-Xmx2g'
 # Container resource limits (F1), overridable by these environment names (validated, else refused as
 # usage). Memory counts the two tmpfs mounts and the page cache of /out, and is set equal to
-# memory-swap (no swap). Defaults: a full-size refresh peaked at 1.79 GB RSS under -Xmx2g, so 4g is
-# >2x headroom and still under this 6 GB host; /tmp 1g + /home 128m are inside that 4g; 4 of 8 cpus keep
+# memory-swap (no swap). Defaults: the container's own peak is unmeasured (1.79 GB is the host
+# refresh client's RSS); 4g is a defensible default (2g heap plus native and node) under this 6 GB host, pending a `docker stats` measurement; /tmp 1g + /home 128m are inside that 4g; 4 of 8 cpus keep
 # the host usable. No per-file `--ulimit fsize`: any value breaks csharpsrc2cpg's dotnetastgen (probed
 # 2026-12-19), so /out, a host overlay, has no size bound beyond the host disk.
 SBX_LIMIT_VARS=(CCG_SBX_MEMORY CCG_SBX_CPUS CCG_SBX_PIDS CCG_SBX_TMP_SIZE)
@@ -519,7 +519,7 @@ sbx_limits_resolve() {
   local tmp=${CCG_SBX_TMP_SIZE:-1g}
   SBX_LIMIT_ERR=""
   [[ $mem =~ ^[1-9][0-9]*[mg]$ ]] || { SBX_LIMIT_ERR="CCG_SBX_MEMORY must be <n>m or <n>g"; return 1; }
-  [[ $cpus =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]] || { SBX_LIMIT_ERR="CCG_SBX_CPUS must be a positive number"; return 1; }
+  [[ $cpus =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ && $cpus =~ [1-9] ]] || { SBX_LIMIT_ERR="CCG_SBX_CPUS must be a positive number"; return 1; }
   [[ $pids =~ ^[1-9][0-9]*$ ]] || { SBX_LIMIT_ERR="CCG_SBX_PIDS must be a positive integer"; return 1; }
   [[ $tmp =~ ^[1-9][0-9]*[mg]$ ]] || { SBX_LIMIT_ERR="CCG_SBX_TMP_SIZE must be <n>m or <n>g"; return 1; }
   SBX_TMP_SIZE=$tmp

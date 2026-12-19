@@ -5,7 +5,7 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
-## 2026-12-19 — C-1001 P3 debt: the offline build container is resource-limited (preview-security finding F1 closed)
+## 2026-12-19 — C-1001 P3 debt: the offline build container is resource-limited (preview-security finding F1 closed for memory, CPU, processes and `/tmp`; `/out` disk unbounded, a residual)
 
 `cpg/sandbox/offline-run.sh` gives the container `--memory` = `--memory-swap` 4g, `--cpus` 4, `--pids-limit` 4096 and
 `size=` on both tmpfs mounts (1g, 128m), each overridable by `CCG_SBX_*` (validated, refused as `usage`); an exit 137 prints a
