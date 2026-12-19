@@ -1,5 +1,5 @@
-# Graph Ontology Reference — cpg, kaizen_team, reference & ws:* graphs
-> **Status:** active · **Owner:** `tico` · **Tracks:** — (—) · **Last updated:** 2026-09-08
+# Graph Ontology Reference — cpg, reference & ws:* graphs
+> **Status:** active · **Owner:** `tico` · **Tracks:** — (—) · **Last updated:** 2026-12-18
 
 ## Who this is for
 
@@ -15,7 +15,7 @@ if you want the process story of building and querying a Code Property Graph (wh
 it, when, what guarantees you get), start with
 [`docs/manuals/cpg-getting-started.md`](cpg-getting-started.md) instead; this document
 picks up where that one stops describing internals, and does the same job for the other
-three graph families this repo runs.
+two graph families this repo runs.
 
 ## Overview
 
@@ -32,22 +32,23 @@ name as its own database. Two facts shape everything below:
   other. Keep this in mind whenever a diagram below shows two boxes that *look* like
   they could share an edge but don't.
 
-**The four families this manual covers**, and what's actually loaded on this instance
+**The three families this manual covers**, and what's actually loaded on this instance
 today:
 
 | Family | Graph key pattern | Loaded right now | Who writes it | Who reads it |
 |---|---|---|---|---|
 | Code Property Graph | `cpg_<component>` | `cpg_falkorchat` — the repo's live CPG, and the one every example below runs against | `graph-dba`, on demand (Joern build) | `analyst`, `architect`, `qa-engineer`, `coder` via the `cpg-analysis` skill |
-| Kaizen working memory | `kaizen_team` | `kaizen_team` (single shared graph) | every Claude Code agent, appending its own notes | `cobb`, distilling |
 | Reference catalog | `reference` | `reference` (one, global) | `falkor-chat`'s server, on workflow-def publish | `falkor-chat`'s server, materializing into workspaces |
-| Workspace | `ws:<workspaceId>` | `ws:acme` (the demo workspace used throughout §4) | `falkor-chat`'s server, per workspace | `falkor-chat`'s server + its AI participant |
+| Workspace | `ws:<workspaceId>` | `ws:acme` (the demo workspace used throughout §4) and `ws:agent-team` (the agents' knowledge base, §2) | `falkor-chat`'s server, per workspace; the agents write `ws:agent-team` through its `ingest_document` tool | `falkor-chat`'s server + its AI participant; for `ws:agent-team`, the agents and `cobb` |
 
 > Other `ws:<id>` graphs may be loaded alongside `ws:acme` at any given time (scratch/
 > eval/test workspaces come and go) — `ws:acme` is this manual's one running example;
 > the same ontology applies identically to any workspace, so there's no need to track
 > the full list here. You may also see a graph key called **`identity`** mentioned in
-> `falkor-chat`'s design docs (global user identity/auth) — it is **designed but not
-> built**; nothing is currently loaded under that name, and it's out of scope here.
+> `falkor-chat`'s design docs (global user identity/auth) — nothing is currently loaded
+> under that name, and it's out of scope here. The `connected code graph` (`ccg`,
+> `cpg/README.md`) lives in its own dedicated store with its own tools, not on the
+> instance the `cypher` tool reaches, and is not covered here.
 
 > **A `cpg_*` key names the code that was scanned, not a directory that exists under
 > that name today.** Guessing `cpg_<component>` (the component-directory name with
@@ -58,16 +59,16 @@ today:
 > query — read `SOURCE_ORIGIN` for *which* directory the graph was built from and
 > `SOURCE_TREE` for *which revision of it*, before you analyse the wrong codebase. Both
 > are present on `cpg_falkorchat` — the graph most readers of this manual open —
-> as of 2026-09-08 (`falkor-chat/server`, tree `85ddeed0…`), but neither is guaranteed:
-> older markers can lack one or both, and the FAQ's absent-cases entry says what to read
-> instead when you meet one. What never answers the question is `SOURCE_PATH`: it is
+> as of 2026-12-18 (`falkor-chat/server`, tree `07890883…`), but neither is guaranteed:
+> older or hand-written markers can lack one or both, and the FAQ's absent-cases entry
+> says what to read instead when you meet one. What never answers the question is `SOURCE_PATH`: it is
 > usually a staged, throwaway copy of the source, whose path name tells you nothing
 > about the content.
 
 **Two very different naming conventions.** This is the single most common mistake when
 switching between families:
 
-| | `cpg_*` (Joern) | `kaizen_team` / `reference` / `ws:*` (`falkor-chat`) |
+| | `cpg_*` (Joern) | `reference` / `ws:*` (`falkor-chat`) |
 |---|---|---|
 | Node labels | `SCREAMING_SNAKE` (`METHOD`, `CALL`) | `PascalCase` (`Message`, `WorkflowRun`) |
 | Relationship types | `SCREAMING_SNAKE` (`AST`, `REACHING_DEF`) | `UPPER_SNAKE` (`POSTED_BY`, `HAS_STEP`) — same convention, no divergence here |
@@ -98,8 +99,8 @@ Nodes are things like methods, call sites, parameters and literals; edges captur
 [`cpg-getting-started.md`](cpg-getting-started.md) for the build/query *process*; this
 section is the schema you'll actually query against.
 
-**Node labels** (verified live on `cpg_falkorchat`, 2026-09-02 — 21 labels, built by the
-`pysrc2cpg` frontend):
+**Node labels** (`cpg_falkorchat`, built by the `pysrc2cpg` frontend; the 21-label set re-checked
+live 2026-12-18):
 
 | Label | What it represents | Notable properties |
 |---|---|---|
@@ -122,14 +123,14 @@ section is the schema you'll actually query against.
 | `IMPORT` | An import statement | `CODE` |
 | `UNKNOWN` | A construct the frontend couldn't classify precisely | `CODE` |
 | `CpgNode` | A **second label every node also carries** — not a real category, just a shared index anchor so an edge can look up any node by `id` without knowing its real label | `id` |
-| `CpgBuildInfo` | One node per graph, stamped by the build pipeline with source provenance — **read it before you trust a graph**, it says which source this CPG actually covers and how fresh it is | `BUILT_AT`, `PARSED_AT`, `SOURCE_PATH`, `SOURCE_ORIGIN`, `SOURCE_COMMIT`, `SOURCE_TREE`, `SOURCE_DIRTY`, `PROVENANCE` — the eight the pipeline writes, all rewritten on every stamp (an absent one is removed, not left stale). A marker can carry **more than eight**: one written or repaired by hand adds `MARKER_ORIGIN`, `MARKER_WRITTEN_AT` and a `NOTE` that explains itself — `cpg_falkorchat`'s ten keys are that shape today, and `PARSED_AT` is the one it does *not* have. Which field answers which question, and what to do when some are missing or a value looks unfamiliar, is in the FAQ. Graphs stamped before 2026-09-07 carry only the four original fields (`BUILT_AT`, `SOURCE_PATH`, `SOURCE_COMMIT`, `SOURCE_DIRTY`) |
+| `CpgBuildInfo` | One node per graph, stamped by the build pipeline with source provenance — **read it before you trust a graph**, it says which source this CPG actually covers and how fresh it is | `BUILT_AT`, `PARSED_AT`, `SOURCE_PATH`, `SOURCE_ORIGIN`, `SOURCE_COMMIT`, `SOURCE_TREE`, `SOURCE_DIRTY`, `PROVENANCE` — the full set a pipeline stamp writes; details and older shapes in the FAQ |
 
 > Joern's generic vocabulary also documents `FILE`, `TYPE`, `NAMESPACE`,
 > `NAMESPACE_BLOCK`, `META_DATA` — **confirmed absent** on `cpg_falkorchat`
 > (frontend/export-configuration-dependent). Don't build a query that assumes
 > they're there.
 
-**Relationship types** (verified live on `cpg_falkorchat`):
+**Relationship types** (the 19-type set re-checked live on `cpg_falkorchat`, 2026-12-18):
 
 | Type | Direction | Meaning |
 |---|---|---|
@@ -201,64 +202,88 @@ RETURN DISTINCT caller.NAME, caller.FILENAME
 - Every node also carries a second label, `:CpgNode`, purely so edges can be resolved by
   `id` without knowing the target's real label — you'll rarely query it directly.
 
-### 2. `kaizen_team` — the team's shared working memory
+### 2. `ws:agent-team` — the agents' knowledge base
 
-**What it's for.** A raw-capture scratchpad: every Claude Code agent writes short,
-dated learning notes into it as it works, attributed to itself; `cobb` periodically
-reads the graph, distills it into each agent's own `kaizen/history.md`, and clears
-what's been distilled. It is deliberately **flat today** — one node type, no edges.
+**What it's for.** A `falkor-chat` workspace (same shape as every other `ws:<id>`, §4)
+used as the team's shared learning store. Agents write short notes into it as they
+work, each attributed to the writing agent; `cobb` reviews those raw notes and promotes
+the ones worth keeping. In this workspace, the **document-and-retrieval part of §4b is
+what's populated**: it holds `Document`, `Chunk` and `Entity` nodes and almost nothing
+from the chat or workflow sub-models (§4a, §4c). Writing is done through the
+`mcp__falkor-chat-agent-team__ingest_document` tool, never with Cypher; reading can be
+either that server's document/search tools or a plain `mcp__cypher__query`.
 
-**Node label:**
+**What is in it** (counts as observed 2026-12-18):
 
-| Label | What it represents | Properties |
+| Label | Count | What it is here |
 |---|---|---|
-| `KaizenEntry` | One raw learning note | `entryId` (uuid), `date`, `fact` (one line), `evidence` (what was run/read/observed), `context` (the task it surfaced in), `suggestedHome` (`prompt`\|`knowledge base`\|`project docs`\|`unsure`), `author` (the writing agent's slug — the *only* attribution mechanism today), `createdAt` (ISO-8601), optionally `sessionId` |
+| `Document` | 580 | One note or knowledge-base article. `title`, `text`, `status` (`processing`\|`ready`\|`failed`), `sourceKind` (`agent` when an agent wrote it, `document` when a person did), `sourceFormat`, `createdAt` (**epoch milliseconds**, a number), `currentVersion` |
+| `Chunk` | 1249 | A slice of a document's text, with its vector `embedding`, `seq` and `documentCurrent` |
+| `Entity` | 22099 | A named thing extracted from a chunk: `name`, `nameNormalized`, `type` (`Person`, `Organization`, `Location`, `Product`, `Event`, `Concept`, `Other`) |
+| `Agent` | 14 | One per writing agent: `agentId` (the agent's slug, e.g. `analyst`), `name`, `displayName` |
+| `User` | 1 | A human member |
+| `DocumentDeletion` | 251 | A standalone audit record left behind when a document was deleted — not connected to anything |
+| `WorkspaceConfig` | 1 | The per-workspace model-override singleton (§4c) |
 
-**Relationships:** none — attribution is a plain string property (`author`), not a
-graph edge, and there is nothing else to connect to yet.
+**Two kinds of document share the graph, and nothing but the text tells them apart.**
+A **raw entry** is a note an agent has just written and nobody has verified yet; its
+`text` starts with `Fact:` and continues with `Evidence:`, `Context:` and
+`Suggested home:` paragraphs. Anything whose `text` does not start with `Fact:` is a
+**knowledge-base article** (promoted, curated content). There is no property for the
+distinction — filter on the start of `text`.
 
 ```mermaid
 flowchart LR
-    subgraph kt["kaizen_team (one shared graph)"]
-        direction TB
-        E1["KaizenEntry<br/>author: 'architect'"]
-        E2["KaizenEntry<br/>author: 'coder'"]
-        E3["KaizenEntry<br/>author: 'graph-dba'"]
-        E4["KaizenEntry<br/>author: 'teco'"]
-    end
+    D["Document<br/>title, text, status,<br/>sourceKind, currentVersion"] -->|INGESTED_BY| A["Agent<br/>agentId"]
+    D -->|HAS_CHUNK| C["Chunk<br/>text, embedding"]
+    C -->|ABOUT| E["Entity<br/>name, type"]
+    E -->|"RELATES_TO<br/>label"| E2["Entity"]
+    E -->|"SAME_AS<br/>status"| E3["Entity"]
+    D -->|"SUPERSEDES<br/>status"| D2["Document<br/>(older version)"]
 ```
+
+| Relationship | Direction | Meaning |
+|---|---|---|
+| `INGESTED_BY` | `Document` → `Agent`\|`User` | Who wrote it — **the** attribution link; an agent's notes are the documents pointing at its `Agent` node |
+| `HAS_CHUNK` | `Document` → `Chunk` | Chunking |
+| `ABOUT` | `Chunk` → `Entity` | What a chunk mentions |
+| `RELATES_TO` | `Entity` → `Entity` | A fact extracted by an LLM; the free-text predicate is the `label` property, not a separate relationship type |
+| `SAME_AS` | `Entity` → `Entity` | A match between two mentions of the same thing; `status` is `pending`, `confirmed` or `rejected` |
+| `SUPERSEDES` | `Document` → `Document` | A newer document replacing an older one (new → old); `status` is `pending`, `confirmed` or `rejected` |
 
 **Try it:**
 
 ```cypher
-// Every note a given agent has produced, oldest first
-MATCH (n:KaizenEntry {author: 'graph-dba'})
-RETURN n.date, n.fact ORDER BY n.date
+// An agent's most recent raw (unverified) notes
+MATCH (d:Document)-[:INGESTED_BY]->(:Agent {agentId: 'graph-dba'})
+WHERE d.status = 'ready' AND d.text STARTS WITH 'Fact:'
+RETURN d.title, d.createdAt ORDER BY d.createdAt DESC LIMIT 5
 
-// How many un-distilled notes are waiting, per agent
-MATCH (n:KaizenEntry)
-RETURN n.author, count(n) AS pending ORDER BY pending DESC
+// How many raw notes each agent has written
+MATCH (d:Document)-[:INGESTED_BY]->(a:Agent)
+WHERE d.text STARTS WITH 'Fact:'
+RETURN a.agentId, count(d) AS raw ORDER BY raw DESC
 ```
 
-**Gotchas specific to this family:**
+**Gotchas specific to this workspace:**
 
-- **This shape was a deliberate, considered choice**, not an oversight — a relationship
-  shape (`:Agent` nodes, `PRODUCED`/`MENTIONS` edges) was weighed and explicitly
-  deferred until a concrete need for cross-agent, one-query attribution showed up. That
-  need has now been raised — see
-  [`docs/requirements/kaizen-agent-ontology.md`](../requirements/kaizen-agent-ontology.md)
-  (status: **Ready for design**, not yet built). Treat the flat shape above as accurate
-  **today**; don't write a query assuming `:Agent` nodes or `PRODUCED`/`MENTIONS` edges
-  exist until that lands.
-- Writes are restricted, not open Cypher: an agent may only `CREATE` its **own**
-  `:KaizenEntry` (a matching `author:`), and only a recognized curator agent (`cobb`) may
-  clear one by `entryId`. Every other write shape is rejected server-side.
+- **`status = 'failed'` documents exist** (38 on 2026-12-18) and still match a plain
+  `MATCH (d:Document)`. Add `d.status = 'ready'` when you want only fully-processed ones.
+- **A shape from the retired `kaizen_team` graph will not work here.** There is no
+  `KaizenEntry` label, no `author` property and no `PRODUCED`/`MENTIONS` edge in this
+  graph; attribution is the `INGESTED_BY` edge to an `Agent`.
+- **The `Entity` counts are inflated by design.** Every mention is stored as its own
+  `Entity`; duplicates are linked by `SAME_AS`, not merged, so count distinct
+  `nameNormalized` values if you want "how many different things".
+- **Don't read vectors in a query.** `Chunk.embedding` is large; return `text`, not
+  the vector. For meaning-based lookup use the `search_documents` tool instead of Cypher.
 
 ### 3. `reference` — the global, read-mostly catalog
 
 **What it's for.** The single source of truth for **workflow definitions** (reusable,
 versioned templates that both conversational and business-process flows are built
-from) — plus a reserved `Entity` label for a future tool/ontology catalog. It's global
+from) and the storefront **product catalog** — plus a reserved `Entity` label for a
+future tool/ontology catalog. It's global
 (one graph, not per-workspace), replicated, and read via `GRAPH.RO_QUERY`. Nothing here
 is a live chat or a live run — those live in a workspace graph (§4), which
 **materializes (copies) the specific version of a definition it needs** rather than
@@ -270,6 +295,7 @@ pointing an edge across graphs (edges can't cross graphs — see Overview).
 |---|---|---|
 | `WorkflowDef` | One version of a workflow template | `key`, `version`, `name`, `kind` (`'conversation'` \| `'process'`) |
 | `Step` | One step in a definition | `stepUid` (`"{defKey}:{version}:{stepKey}"`, the real identity), `key` (unique only within one def), `type` (`agent`\|`human`\|`decision`\|`wait`\|`prompt`\|`message`\|`tool`), `config` (opaque JSON string — never queried inside) |
+| `Product` | A storefront catalog item (written only by `falkor-chat`'s catalog seed script) | `productId`, `name`, `nameNormalized`, `category`, `categoryNormalized`, `price` |
 | `Entity` | Reserved for a future reference-data/ontology catalog | — (label exists in the schema; **currently zero live nodes**) |
 
 **Relationship types:**
@@ -286,6 +312,7 @@ flowchart LR
     WD -->|START| S1
     S1 -->|"TRANSITION<br/>on, guard, order"| S2["Step"]
     S2 -->|TRANSITION| S3["Step"]
+    Prod["Product<br/>productId, name, category, price<br/>(no edges)"]
     Ent["Entity<br/>(reserved, currently empty)"]
 ```
 
@@ -324,14 +351,14 @@ workspace can never spill into another and each can be archived/exported/deleted
 one `GRAPH.DELETE`. Everything below applies identically to every `ws:<id>` graph;
 `ws:acme` is this manual's demo workspace and every example below runs against it.
 
-Three sub-models share one graph. Splitting the diagram in three keeps each readable.
+Four sub-models share one graph (chat, document corpus, workflow runs, and — only in storefront workspaces — commerce). Splitting the diagrams keeps each readable.
 
 #### 4a. Chat model
 
 | Label | What it represents | Properties |
 |---|---|---|
-| `User` | A human member | `userId` |
-| `Agent` | The AI participant — a first-class member, not a flag | `agentId` |
+| `User` | A human member | `userId`, `displayName` (plus storefront-participant fields in a storefront workspace) |
+| `Agent` | The AI participant — a first-class member, not a flag | `agentId`, `name` |
 | `Channel` | A conversation space | `channelId` |
 | `Thread` | One conversation thread inside a channel | `threadId`, `title`, `createdAt`, `updatedAt` |
 | `Message` | One chat message | `msgId`, `text`, `role` (`'user'`\|`'assistant'`, **derived server-side** from the author's label — never trust a caller-supplied value), `createdAt`, `threadId` (denormalized nav metadata, deliberately unindexed), `embedding` (inline `vecf32`, see §4b) |
@@ -345,8 +372,8 @@ Three sub-models share one graph. Splitting the diagram in three keeps each read
 | `NEXT` | `Message` → `Message` | The thread-scoped linked list; walk from `HEAD` to read a thread in order |
 | `POSTED_BY` | `Message` → `User`\|`Agent` | Author — every message must carry this or it's invisible to a thread read |
 | `REPLY_TO` | `Message` → `Message` | An explicit quote/reply (optional) |
-| `MENTIONS_MEMBER` | `Message` → `User`\|`Agent` | An `@mention` of a participant — **distinct from `MENTIONS`** below, don't conflate them |
-| `EMITTED` | `Message` (answer) → `Message` (seed) | The AI's citation provenance for one of its answers; properties `score`, `rank` |
+| `MENTIONS_MEMBER` | `Message` → `User`\|`Agent` | An `@mention` of a participant |
+| `EMITTED` | `Message` (answer) → `Message`\|`Chunk` (seed) | The AI's citation provenance for one of its answers; properties `score`, `rank` |
 | `HAS_CURSOR` | `User`\|`Agent` → `ReadCursor` | A member's own read-position record |
 
 ```mermaid
@@ -366,39 +393,41 @@ flowchart LR
     U -->|HAS_CURSOR| RC["ReadCursor"]
 ```
 
-#### 4b. GraphRAG retrieval corpus
+#### 4b. Document and retrieval corpus
 
 | Label | What it represents | Properties |
 |---|---|---|
-| `Document` | A source document ingested for retrieval | `documentId` |
-| `Chunk` | A retrievable slice of a document | `chunkId`, `text`, `embedding` (inline `vecf32`) |
-| `Entity` | An extracted named entity | `entityId`, `name`, `type` |
+| `Document` | A source document ingested for retrieval | `documentId`, `title`, `text`, `sourceKind` (`document`\|`agent`, derived from who ingested it), `sourceFormat`, `status` (`processing`\|`ready`\|`failed`), `createdAt`, `currentVersion` (`true` until a newer version supersedes it) |
+| `Chunk` | A retrievable slice of a document | `chunkId`, `text`, `seq`, `documentId`, `documentCurrent`, `embedding` (inline `vecf32`) |
+| `Entity` | A named entity extracted from a chunk | `entityId`, `name`, `nameNormalized`, `type` (`Person`, `Organization`, `Location`, `Product`, `Event`, `Concept`, `Other`) |
+| `DocumentDeletion` | A standalone audit record of a deleted document | `documentId`, `deletedBy`, `deletedAt` |
 
 | Relationship | Direction | Meaning |
 |---|---|---|
+| `INGESTED_BY` | `Document` → `User`\|`Agent` | Who ingested it |
 | `HAS_CHUNK` | `Document` → `Chunk` | Chunking |
-| `DERIVED_FROM` | `Chunk` → `Message` | Which message a chunk came from |
-| `ABOUT` | `Chunk` → `Entity` | What a chunk is about |
-| `MENTIONS` | `Message` → `Entity` | GraphRAG co-occurrence — **distinct from `MENTIONS_MEMBER`** above |
+| `ABOUT` | `Chunk` → `Entity` | What a chunk mentions |
+| `RELATES_TO` | `Entity` → `Entity` | An extracted fact; the free-text predicate is the `label` property |
+| `SAME_AS` | `Entity` → `Entity` | A fusion match between two mentions; `status` `pending`\|`confirmed`\|`rejected` |
+| `SUPERSEDES` | `Document` → `Document` | New version → older version; `status` `pending`\|`confirmed`\|`rejected` |
 
 ```mermaid
 flowchart LR
-    D["Document"] -->|HAS_CHUNK| CH["Chunk"]
-    CH -->|DERIVED_FROM| M["Message"]
+    D["Document"] -->|INGESTED_BY| WHO["User / Agent"]
+    D -->|HAS_CHUNK| CH["Chunk"]
     CH -->|ABOUT| EN["Entity"]
-    M -->|MENTIONS| EN
+    EN -->|"RELATES_TO<br/>label"| EN2["Entity"]
+    EN -->|"SAME_AS<br/>status"| EN3["Entity"]
+    D -->|"SUPERSEDES<br/>status"| D2["Document<br/>(older)"]
 ```
 
-> **This corpus is schema-provisioned, not implemented.** The labels/edges above are
-> indexed and live-verified as *schema* (`scripts/bootstrap_schema.sh` provisions
-> `Document`/`Chunk`/`Entity` unconditionally), but — except for `MENTIONS`, a dormant
-> read-side no-op in the hybrid-retrieval query — **no write path in this codebase
-> populates `Document`, `Chunk`, `HAS_CHUNK`, `DERIVED_FROM`, or `ABOUT` at all.** This
-> isn't "implemented but unexercised on this data" — building a document-ingestion/
-> chunking pipeline that actually populates this corpus is still greenfield work.
-> `Message.embedding` is populated (every posted message gets one, out of band), which is
-> what actually powers hybrid retrieval today — the vector lives on the `Message` node
-> itself, not on a separate `Chunk`.
+> **A workspace only has this corpus if documents were ingested into it.** On
+> 2026-12-18 `ws:acme` held 29 `Document` nodes; the labels exist in the schema
+> regardless, so check `count(n)`. The vector lives on both `Message` (§4a) and `Chunk`
+> nodes. Entity extraction stores every mention as a new `Entity` and links
+> duplicates with `SAME_AS` rather than merging them. A `Message`-to-`Entity`
+> `MENTIONS` edge and a `Chunk`-to-`Message` `DERIVED_FROM` edge are not part of the
+> live `ws:*` schema (neither is in `ws:acme`'s relationship types); don't build queries on them.
 
 #### 4c. Workflow run model
 
@@ -420,7 +449,7 @@ flowchart LR
 | `LAST_STEP_RUN` | `WorkflowRun` → `StepRun` | Tail pointer — the last executed step, for O(1) append |
 | `RAN` | `StepRun` → `Step` | Which def step this execution ran (write-only audit pointer today) |
 | `NEXT` | `StepRun` → `StepRun` | Execution order — the run's own audit trail |
-| `PRODUCED` | `StepRun` → `Message` | A step-emitted chat message — **distinct from `EMITTED`** (§4a); reused a `falkor-chat`-wide naming convention for "who/what created this artifact" |
+| `PRODUCED` | `StepRun` → `Message` | A step-emitted chat message — **distinct from `EMITTED`** (§4a) |
 | `TRACED` | `StepRun` → `TraceEvent` | Debug-only trace linkage |
 | `TRANSITION` | `Step` → `Step` | Same meaning as in `reference` (§3) — materialized into the workspace along with the rest of the snapshot, so a workspace's own transition graph is walkable locally without reaching back into `reference` |
 
@@ -451,22 +480,22 @@ read/written by key, not traversed.
 **Try it:**
 
 ```cypher
-// Read a thread top to bottom
-MATCH (t:Thread {threadId: $tid})-[:HEAD]->(first:Message)
+// Read a thread top to bottom (replace THREAD_ID with a real threadId;
+// the cypher tool takes no query parameters)
+MATCH (t:Thread {threadId: 'THREAD_ID'})-[:HEAD]->(first:Message)
 MATCH (first)-[:NEXT*0..]->(m:Message)
 RETURN m.text, m.role, m.createdAt ORDER BY m.createdAt
 
 // Where a workflow run currently is
-MATCH (r:WorkflowRun {runId: $id})-[:AT_STEP]->(s:Step)
+MATCH (r:WorkflowRun {runId: 'RUN_ID'})-[:AT_STEP]->(s:Step)
 RETURN r.status, s.key, s.type
 ```
 
 **Gotchas specific to this family:**
 
 - **Not every label with a schema has live data.** `db.labels()`/index definitions can
-  report a label that currently has zero nodes in a given workspace (e.g. `Document`,
-  `Chunk`, `Entity`, `WorkspaceConfig` on a workspace that hasn't exercised those paths
-  yet) — check `count(n)`, not just presence.
+  report a label that currently has zero nodes in a given workspace (e.g. `WorkspaceConfig`
+  on `ws:acme`, or `Message` on `ws:agent-team`) — check `count(n)`, not just presence.
 - **`Message.role` is derived, never trusted from a caller** — filtering
   `WHERE m.role = 'assistant'` is fast and safe precisely because it's a property, not
   something you have to re-derive by walking `POSTED_BY` every time.
@@ -475,6 +504,17 @@ RETURN r.status, s.key, s.type
   to filter *inside* one of these.
 - **`WorkflowRun.status` is a property, not a label** — a run's state changes in place
   without re-labeling; the same is true of `StepRun.status`.
+
+#### 4d. Storefront commerce (storefront workspaces only)
+
+A workspace that serves the `salesperson` storefront also holds a small commerce model;
+`ws:acme` has none of it (zero nodes on 2026-12-18); `ws:demo` is a loaded workspace that does
+hold `Customer`, `Cart` and `Order` nodes. Check before relying on it.
+`Customer` (`customerId` = the participant's `userId`) `-[:HAS_CART]->` `Cart`
+`-[:HAS_ITEM]->` `CartItem` (`productId`, `quantity`); `Customer` `-[:PLACED]->` `Order`
+(`orderId`, `status`: `placed`\|`fulfilled`\|`delivered`\|`cancelled`) `-[:HAS_LINE]->`
+`OrderLine` (a price snapshot). Products themselves live in `reference` (§3), joined by
+the `productId` property, never by an edge.
 
 ## FAQ / troubleshooting
 
@@ -494,21 +534,31 @@ marker in front of you:
 MATCH (b:CpgBuildInfo) RETURN b
 ```
 
+What a pipeline stamp writes is exactly eight properties and no others: `BUILT_AT`,
+`PARSED_AT`, `SOURCE_PATH`, `SOURCE_ORIGIN`, `SOURCE_COMMIT`, `SOURCE_TREE`,
+`SOURCE_DIRTY`, `PROVENANCE`. Every stamp replaces the node's whole property set, so a
+key added by hand (`MARKER_ORIGIN`, `MARKER_WRITTEN_AT`, `NOTE`, …) is gone after the
+next rebuild; a hand-written marker is the one that carries those keys, and a non-null
+`MARKER_ORIGIN` is the reliable sign of one. `SOURCE_COMMIT` and `SOURCE_TREE` are full
+40-character object ids. `cpg_falkorchat` carries exactly the eight today. Graphs stamped
+before 2026-09-07 carry only the four original fields (`BUILT_AT`, `SOURCE_PATH`,
+`SOURCE_COMMIT`, `SOURCE_DIRTY`).
+
 Then read it by the question you're actually asking:
 
 | Your question | The field that answers it |
 |---|---|
 | *Which code is in here?* | **`SOURCE_ORIGIN`** — the repo-relative directory the graph was built from. |
 | *Is it the revision I mean?* | **`SOURCE_TREE`** — compare it with the tree `git` reports for `SOURCE_ORIGIN` at `HEAD` (the exact command, and the cases it has to special-case, are in `skills/cpg-analysis/references/freshness.md`). Equal means the source is unchanged since it was captured, so the graph is current however old the build is. (If `SOURCE_DIRTY` is true the parse also took in uncommitted work, so equality only covers the committed part.) |
-| *How current is the content?* | **`PARSED_AT`** — when the source snapshot was taken. Not `BUILT_AT`, which is only when the *load* finished; on a multi-hour build the two are hours apart, and `PARSED_AT` is the one that bounds what code is in here. (Absent on some markers, including `cpg_falkorchat`'s — then `BUILT_AT` is your only age signal; see the next FAQ entry.) |
+| *How current is the content?* | **`PARSED_AT`** — when the source snapshot was taken. Not `BUILT_AT`, which is only when the *load* finished; on a multi-hour build the two are hours apart, and `PARSED_AT` is the one that bounds what code is in here. (Absent on hand-backfilled markers — then `BUILT_AT` is your only age signal; see the next FAQ entry.) |
 | *Did the parse also swallow uncommitted work?* | **`SOURCE_DIRTY`** — scoped to the source directory alone, so it says nothing about the rest of the repo. |
-| *How much can I trust the four above?* | **`PROVENANCE`** — `parse-root` or `source-origin` means the pipeline captured a real git identity *before* the parse; `none` means there wasn't one; `hand-backfilled` means a human reconstructed the values *afterwards*, and is deliberately **not** one of the three the pipeline can write. The next FAQ entry covers the last two, and the case where the field is absent entirely. |
+| *How much can I trust the four above?* | **`PROVENANCE`** — but only after checking **`MARKER_ORIGIN`** is null. `parse-root` or `source-origin` on a marker without `MARKER_ORIGIN` means the pipeline captured a real git identity *before* the parse; `none` means there wasn't one. A non-null `MARKER_ORIGIN` means a **human wrote the marker**, whatever `PROVENANCE` says (a hand-written marker can reuse a pipeline value); read its `NOTE` and follow the next FAQ entry. |
 
 Two fields that look like answers and aren't:
 
 - **`SOURCE_PATH` is a parse root, not an identity.** It's the filesystem path the parser
   was pointed at — frequently a staged, gitignored copy such as
-  `cpg/.cpg-artifacts/src/falkor-chat-server`, whose name tells you nothing about which
+  `cpg/.cpg-artifacts/build-2026-10-31/src/falkor-chat-server`, whose name tells you nothing about which
   revision it holds, and which `git log` reports zero commits for without complaining.
   Read it to see *how* the parse was scoped; never to decide whether the graph covers
   your code.
@@ -530,26 +580,21 @@ is a real, meaningful state, not a defect:
   signal. This is the honest answer, and it's the intended behaviour.
 - **No `PROVENANCE` property, but a real timestamp in `BUILT_AT`** — a marker stamped
   before 2026-09-07, carrying only the four original fields. Its `SOURCE_COMMIT` and
-  `SOURCE_DIRTY` were derived *after* the load and
-  repo-wide rather than scoped to the source, so treat both as approximate: the commit
-  may name a tree that was never parsed, and the dirty flag may be reacting to a file
-  nowhere near the source. **No CPG currently loaded on this instance is in this shape**
-  — `cpg_falkorchat` was the one live example until it was hand-backfilled on
-  2026-09-08 (next bullet). The shape is still real and you can still meet it on an
-  older graph or in another repo; there is just nothing loaded here to look at.
-- **`PROVENANCE: 'hand-backfilled'`** — the `SOURCE_*` values are real, but a **human**
-  worked them out after the build rather than the pipeline capturing them before the
-  parse. This is a fourth literal the pipeline itself never writes, and it sits in
-  `PROVENANCE` on purpose: hiding the caveat in some field the usual read path skips
-  would let you see `source-origin` and trust it as a machine stamp. Two extra
-  properties carry the accountability — `MARKER_ORIGIN` (who wrote it and that it is not
-  a pipeline stamp) and `NOTE` (how each value was derived and what was verified) — so
-  read the whole node (`MATCH (b:CpgBuildInfo) RETURN b`) before leaning on it. Expect
-  `PARSED_AT` to be **absent**: staging time usually can't be recovered, and an invented
-  one would be worse than none, so `BUILT_AT` is your age signal. How far to trust the
-  git fields is whatever the `NOTE` can evidence — on `cpg_falkorchat`, the one live
-  example today, the parsed copy was verified byte-identical to the committed tree, so
-  its `SOURCE_TREE` is a true content identity.
+  `SOURCE_DIRTY` were derived *after* the load and repo-wide rather than scoped to the
+  source, so treat both as approximate: the commit may name a tree that was never
+  parsed, and the dirty flag may be reacting to a file nowhere near the source. **No CPG
+  currently loaded on this instance is in this shape** (checked 2026-12-18); you can
+  still meet it on an older graph or in another repo.
+- **`MARKER_ORIGIN` present (with any `PROVENANCE`, including `hand-backfilled`)** — a
+  **human wrote this marker**; a pipeline stamp never carries that key, so test for it
+  before reading `PROVENANCE` as a machine stamp. Expect extra keys (`MARKER_WRITTEN_AT`,
+  `NOTE`, sometimes `STATUS`), and read the whole node (`MATCH (b:CpgBuildInfo) RETURN b`):
+  the `NOTE` says how each value was derived. `PROVENANCE: 'hand-backfilled'` is the usual
+  literal — the `SOURCE_*` values were worked out *after* the build, and `PARSED_AT` is
+  normally absent because an invented one would be worse than none, so `BUILT_AT` is
+  your age signal. Trust the git fields only as far as the `NOTE` evidences. **No loaded
+  graph is in this shape today** (checked 2026-12-18). Such a marker does not survive a
+  rebuild either: the next stamp replaces it with the eight pipeline fields.
 - **`PROVENANCE` present but `SOURCE_TREE` absent** — the source wasn't committed when
   the build captured it, so there was no tree object to record (`SOURCE_DIRTY` will be
   true). `SOURCE_COMMIT` still tells you where `HEAD` was, but there is no content
@@ -577,10 +622,9 @@ query against `reference`, or read the workspace's own materialized
 `WorkflowDefSnapshot` — which is a real local copy with real local edges, and is what
 actually executes.
 
-**`kaizen_team` came back with zero relationship types — is the graph broken?**
-No, that's its current, deliberate shape: attribution is the plain `author` property on
-each `KaizenEntry`, not a graph edge. A richer, edge-based ontology is designed
-(`docs/requirements/kaizen-agent-ontology.md`) but not yet built — see §2's gotchas.
+**I want to find what a given agent has written down — where is it?**
+In `ws:agent-team` (§2): the documents with an `INGESTED_BY` edge to that agent's
+`Agent` node. There is no `author` property to filter on.
 
 **`reference` shows an `Entity` label but I can't find any `Entity` nodes.**
 Correct — it's a reserved label for a future tool/ontology catalog, indexed but
@@ -595,5 +639,3 @@ currently unpopulated. Not a bug.
   `falkor-chat/docs/DESIGN.md`
 - `falkor-chat`'s canonical, live-verified Cypher for every operation:
   `falkor-chat/docs/QUERIES.md`
-- The proposed `kaizen_team` ontology upgrade (not yet built):
-  `docs/requirements/kaizen-agent-ontology.md`
