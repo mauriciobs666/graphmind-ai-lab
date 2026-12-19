@@ -79,7 +79,7 @@ def coverage_path(root: Path, rel: str, repo_id: str, report: "RefreshReport | N
 
 def check_coverage_files(mf: Manifest, roots: Mapping[str, Path], report: "RefreshReport | None" = None) -> None:
     """Refuse, before anything is built, a coverage input that :func:`read_coverage` would refuse for a reason of the files themselves: every file of every entry
-    must stay inside its checkout (:func:`coverage_path`, the one escape check), be a regular file, and the sidecar must be valid. ``roots`` maps each ``repoId``
+    must stay inside its checkout (:func:`coverage_path`, the one escape check), be a regular file, and the importer (``coveragepy.read_run``, the read the build makes) must accept the pair. ``roots`` maps each ``repoId``
     to the checkout the coverage is read from: the LIVE one (a preview's head side is a scratch repository that holds no coverage file). Raises
     :class:`CoverageInputError` naming the repository and the manifest's relative path."""
     for repo in mf.repos:
@@ -87,10 +87,11 @@ def check_coverage_files(mf: Manifest, roots: Mapping[str, Path], report: "Refre
             for rel in (cov.report, cov.sidecar):
                 if not coverage_path(roots[repo.repo_id], rel, repo.repo_id, report).is_file():
                     raise CoverageInputError(f"coverage ({repo.repo_id}): {rel!r} is not a file in the checkout", report)
-            try:
-                coveragepy._sidecar(coverage_path(roots[repo.repo_id], cov.sidecar, repo.repo_id, report), repo.repo_id)
+            try:                                                   # the importer's own refusals, now: read_run is pure (no store, no clock, no stale logic: that is the row builder's)
+                coveragepy.read_run(coverage_path(roots[repo.repo_id], cov.report, repo.repo_id, report),
+                                    coverage_path(roots[repo.repo_id], cov.sidecar, repo.repo_id, report), repo_id=repo.repo_id, fmt=cov.format)
             except coveragepy.CoverageError as exc:
-                raise CoverageInputError(f"coverage ({repo.repo_id}): {cov.sidecar!r}: {exc}", report) from None
+                raise CoverageInputError(f"coverage ({repo.repo_id}): {exc}", report) from None
 
 
 def read_coverage(mf: Manifest, checkouts: Mapping[str, Path], report: "RefreshReport | None" = None) -> list:

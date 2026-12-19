@@ -316,3 +316,32 @@ def test_a_plain_refresh_error_stays_value_free_at_the_client(tmp_path):
     with pytest.raises(PreviewFailed) as ex:
         c.preview_create({"repo": "r2", "base": "b0", "head": "h"})
     assert "/secret/place" not in str(ex.value)
+
+
+# ---------------------------------------------------------------------------------------------- R3: the refusals the build would hit come before the build
+
+def test_check_coverage_files_refuses_a_report_that_is_not_json(tmp_path):
+    co = checkout(tmp_path)
+    (co["repo1"] / ".cov" / "c.json").write_text("{not json")
+    with pytest.raises(pipeline.CoverageInputError, match=r"\(repo1\).*coverage-report-invalid"):
+        pipeline.check_coverage_files(manifest((Coverage(".cov/c.json", ".cov/s.json"),)), co)
+
+
+def test_check_coverage_files_refuses_a_measured_root_with_no_report_file_under_it(tmp_path):
+    co = checkout(tmp_path, side={**SIDE, "measuredRoots": ["svc", "nowhere"]})
+    with pytest.raises(pipeline.CoverageInputError, match=r"\(repo1\).*coverage-sidecar-invalid.*measuredRoots"):
+        pipeline.check_coverage_files(manifest((Coverage(".cov/c.json", ".cov/s.json"),)), co)
+
+
+@pytest.mark.parametrize("bad", ["report", "root"])
+def test_a_patch_preview_with_an_unreadable_coverage_pair_is_refused_before_the_scratch_repository_or_a_build(cov_world, monkeypatch, bad):
+    cov = cov_world.repo(COV_REPO) / ".cov"
+    if bad == "report":
+        (cov / "c.json").write_text("{not json")
+    else:
+        (cov / "s.json").write_text(json.dumps({**SIDE, "repoId": COV_REPO, "measuredRoots": ["svc", "nowhere"]}))
+    monkeypatch.setattr(overlay, "scratch_commit", lambda *a, **k: pytest.fail("scratch_commit ran"))
+    spy, store = Spy(), ExpStore()
+    with pytest.raises(pipeline.CoverageInputError, match=r"\(r2\)"):
+        patch_preview(cov_world, spy, store=store)
+    assert spy.seen == [] and store.calls == []
