@@ -65,6 +65,7 @@ DEV_KEY = _CPG / "eval" / "dev" / "ac5-data.jsonl"
 MANIFEST = _CPG / "eval" / "heldout-manifest-p3.json"
 MAX_GROUP_ONLY_PCT = 5                      # group-only hits on non-runtime key items, pooled over answers, as a percentage of the key
 MAX_NOISE_PER_REAL = 4                      # pooled wrong-possible per real listed
+NOISE_REASON = "wrong-possible"             # the prefix of the census-noise reason in ``verdict``, the one reason a dev score may waive
 MIN_PRECISION_PCT = 95                      # confirmed precision
 OMISSION_PCT = 5                            # dev omissions above this: the key writer re-checks
 _AT = re.compile(r"^[^\s:][^:]*:[1-9]\d*$")
@@ -181,9 +182,29 @@ def guard(key: Path, others: Sequence[Path | None], *, gate_run: bool, dev_resul
         raise G.Refusal("in the gate run the key and every item-bearing output are under the custodian area")
     verify_manifest(manifest, key)
     dev = json.loads(Path(dev_result).read_text(encoding="utf-8"))
-    if dev.get("schema") != REPORT_SCHEMA or dev.get("mode") != "dev" or dev.get("verdict") != "GO":
+    if dev.get("schema") != REPORT_SCHEMA or dev.get("mode") != "dev" or not _go_is_sound(dev):
         raise G.Refusal("--dev-result is not a GO dev report")
     return dev
+
+
+def _go_is_sound(dev: Mapping) -> bool:
+    """``GO`` carries no reason and no waiver. ``GO-WAIVED`` is the recorded census-noise waiver: only noise reasons, one waiver with a non-empty
+    reference, and the NO-GO it replaced. Any other verdict is not a GO."""
+    if dev.get("verdict") == "GO":
+        return not dev.get("reasons") and "waived" not in dev and "verdictBeforeWaiver" not in dev
+    w, why = dev.get("waived"), dev.get("reasons")
+    if not (dev.get("verdict") == WAIVED and dev.get("verdictBeforeWaiver") == "NO-GO" and isinstance(why, list) and why
+            and all(isinstance(r, str) and r.startswith(NOISE_REASON) for r in why)
+            and isinstance(w, list) and len(w) == 1 and isinstance(w[0], Mapping) and w[0].get("gate") == "census-noise" and _ref_ok(w[0].get("ref"))):
+        return False
+    fig = w[0].get("figure")
+    return (isinstance(fig, Mapping) and all(type(fig.get(k)) is int for k in ("wrongPossible", "realListed"))
+            and fig["wrongPossible"] > MAX_NOISE_PER_REAL * fig["realListed"])             # a waiver exists only for a figure over the limit
+
+
+def _ref_ok(ref) -> bool:
+    """The reference of a waiver: a non-empty string without whitespace (a path or an id of a committed decision)."""
+    return isinstance(ref, str) and bool(ref) and not any(c.isspace() for c in ref)
 
 
 #: what the question and the answer pass through, beyond what ``snapshotId`` hashes (``ccg/assemble/snapshot.py``): a change here is a change of the build
@@ -485,6 +506,45 @@ def verdict(items: Mapping, fig: Mapping | None, blocking: Mapping, group_only: 
     return ("NO-GO" if why else "GO"), why
 
 
+WAIVED = "GO-WAIVED"
+_SHA = re.compile(r"[0-9a-f]{64}")
+
+
+def parse_waive(text: str) -> dict[str, dict]:
+    """``noise=<ref>:<num>/<den>:<labels sha256>`` -> the one waivable gate, the decision that waives it, the figure that decision names and the labels
+    it was taken on."""
+    gate, _, rest = text.partition("=")
+    ref, _, tail = rest.rpartition(":")
+    ref, _, frac = ref.rpartition(":")
+    num, _, den = frac.partition("/")
+    if gate != "noise" or not _ref_ok(ref) or not num.isdigit() or not den.isdigit() or int(den) == 0 or not _SHA.fullmatch(tail):
+        raise BadInput("waive: not noise=<decision-ref>:<num>/<den>:<labels sha256>")
+    return {"noise": {"ref": ref, "num": int(num), "den": int(den), "labelsSha256": tail}}
+
+
+def apply_waiver(waive: Mapping, verdict_: str, why: Sequence[str], fig: Mapping | None, labels_sha: str | None) -> dict:
+    """-> the report fields of a census-noise waiver, or a refusal: it needs a reference, a verdict that is NO-GO only through measured census noise,
+    a measured figure no worse than the one the reference names, and the labels the reference names."""
+    spec = waive.get("noise") or {}
+    ref = spec.get("ref")
+    if not _ref_ok(ref):
+        raise G.Refusal("a waiver needs the reference of the decision that waives it: a non-empty string without whitespace")
+    if verdict_ == "GO":
+        raise G.Refusal("nothing to waive: the dev score is a GO")
+    other = [r for r in why if not r.startswith(NOISE_REASON)]
+    if other or fig is None:
+        raise G.Refusal("only measured census noise may be waived; also failing: " + "; ".join(other))
+    n = fig["noise"]["gated"]
+    if n["wrongPossible"] * spec["den"] > spec["num"] * n["realListed"]:
+        raise G.Refusal(f"the measured figure {n['wrongPossible']}/{n['realListed']} is worse than the {spec['num']}/{spec['den']} the waiver names")
+    if spec.get("labelsSha256") != labels_sha:
+        raise G.Refusal("the labels are not the ones the waiver names")
+    return {"verdict": WAIVED, "verdictBeforeWaiver": verdict_,
+            "waived": [{"gate": "census-noise", "ref": ref, "limit": MAX_NOISE_PER_REAL, "named": f"{spec['num']}/{spec['den']}",
+                        "labelsSha256": labels_sha,
+                        "figure": {"wrongPossible": n["wrongPossible"], "realListed": n["realListed"], "perReal": n["perReal"]}}]}
+
+
 SETS = ("census", "test", "docs", "other")
 
 
@@ -536,7 +596,10 @@ def group_only_hits(records: Sequence[Mapping], items: Mapping, rows: Sequence[M
 
 
 def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | None = None, *, gate_run: bool = False,
-          disputed: Sequence[str] = (), fp: Mapping | None = None, group_seeds: int | None = None, set_functions: Mapping[str, int] | None = None) -> dict:
+          disputed: Sequence[str] = (), fp: Mapping | None = None, group_seeds: int | None = None, set_functions: Mapping[str, int] | None = None,
+          waive: Mapping[str, Mapping] | None = None) -> dict:
+    if waive is not None and gate_run:
+        raise G.Refusal("the gate run is never waived: a held-out noise failure is reported as not met")
     items, acc = score_items(records, run, snap)
     rows, list_acc, other = listed_items(records, run, snap)
     defects = Counter(acc.defects)
@@ -573,6 +636,7 @@ def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | No
         k["hits"] += items[r["itemId"]]["outcome"] == "hit"
     group_only = group_only_hits(records, items, rows)
     why_verdict, why = verdict(items, fig, blocking, group_only)
+    waiver = apply_waiver(waive, why_verdict, why, fig, sha_file(labels_path) if labels_path else None) if waive is not None else {}
     doc = {"schema": REPORT_SCHEMA, "mode": "gate" if gate_run else "dev", "snapshotId": run["snapshotId"],
            "names": len(components), "items": len(records), "hits": len(hits), "misses": len(records) - len(hits),
            "recall": recall,
@@ -587,6 +651,7 @@ def score(records: Sequence[Mapping], run: Mapping, snap, labels_path: Path | No
                       "toLabel": sum(1 for r in rows if not r["inKey"]), "otherStatus": other, "realWithoutPathLine": refused_labels},
            "confirmedPrecision": fig and fig["confirmedPrecision"], "noise": fig and fig["noise"], "devOmissions": omissions,
            "groupMembers": group_members(run, rows, gate_run, group_seeds, set_functions), "groupOnly": group_only, "labelled": labelled, "fingerprint": fp, "blocking": blocking, "verdict": why_verdict, "reasons": why}
+    doc.update(waiver)
     doc["_perItem"] = [{"itemId": r["itemId"], "name": r["name"], "qname": r["impacted"]["qname"], **items[r["itemId"]]} for r in records]
     if not gate_run:                                    # what builders may see: dev misses and dev-name false items
         doc["devMisses"] = sorted(({"name": r["name"], "qname": r["impacted"]["qname"], **items[r["itemId"]]}
@@ -644,6 +709,7 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
             p.add_argument("--disputed", help="itemIds (one per line), under the custodian area in the gate run: a recall figure without them is added")
             p.add_argument("--group-seeds", type=int, help="functions of the census set with a READS/WRITES edge to data:unresolved, counted on the gate build's store (reported)")
             p.add_argument("--set-functions", help="census=N,test=N,docs=N,other=N: the functions of each code set in the gate build's store (reported)")
+            p.add_argument("--waive", action="append", help="noise=<decision-ref>:<num>/<den>:<labels sha256>: records a waiver of the census-noise gate when it is the only failing gate of a dev score, measured on those labels and no worse than num/den (never with --gate-run)")
             p.add_argument("--per-item", help="every key item's outcome, with its id (under the custodian area in the gate run)")
         p.add_argument("--gate-run", action="store_true")
         p.add_argument("--dev-result")
@@ -685,16 +751,19 @@ def main(argv=None, *, snapshot=None, ask: Callable[[dict], Mapping] | None = No
             _write(out, "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
             print(json.dumps({"toLabel": len(rows)}, sort_keys=True))
             return 0
+        if a.waive is not None and len(a.waive) > 1:
+            raise BadInput("waive: given more than once")
         disputed = [l.strip() for l in disputed_path.read_text(encoding="utf-8").splitlines() if l.strip()] if disputed_path else []
         doc = score(records, run, snapshot, labels, gate_run=a.gate_run, disputed=disputed, fp=fp, group_seeds=a.group_seeds,
-                    set_functions=parse_set_functions(a.set_functions) if a.set_functions else None)
+                    set_functions=parse_set_functions(a.set_functions) if a.set_functions else None,
+                    waive=parse_waive(a.waive[0]) if a.waive else None)
         rows = doc.pop("_perItem")
         if per_item:
             _write(per_item, "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
         doc.update(keySha256=key_sha, runSha256=sha_file(run_path), labelsSha256=sha_file(labels) if labels else None)
         _write(out, json.dumps(doc, sort_keys=True, indent=1) + "\n")
         print(json.dumps({k: doc[k] for k in ("mode", "verdict", "reasons", "items", "hits", "misses", "listed")}, sort_keys=True))
-        return 0 if doc["verdict"] == "GO" else 1
+        return 0 if doc["verdict"] in ("GO", WAIVED) else 1
     except G.Refusal as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2

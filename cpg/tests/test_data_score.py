@@ -815,3 +815,181 @@ def test_every_census_item_listed_by_name_is_exported_whatever_the_draw_cap(tmp_
 def test_two_items_that_differ_only_by_line_get_different_label_ids():
     at = lambda line: D._label_id("label:A", {"path": "svc/a.py", "qname": "svc/a.py::f", "lineStart": line}, "sym")      # noqa: E731, SLF001
     assert at(5) != at(6) and at(5) == at(5)
+
+
+# ----------------------------------------------------------------------------- the recorded census-noise waiver (dev run only)
+
+REF = "docs/plans/connected-code-graph-p3-coordination.md"
+NOISE = "wrong-possible 5 is over 4 per 1 real (census code)"
+
+
+def W_(num=5, den=1, labels="auto", ref=REF):
+    return {"noise": {"ref": ref, "num": num, "den": den, "labelsSha256": labels}}
+
+
+def waive_world(tmp_path, wrong=5, miss=False, confirmed_false=0, void=False, group_only=False, labels=True, gate_run=False, waive=None, **kw):
+    """One real key item and ``wrong`` census wrong-possible (noise 5 > 4 by default), plus at most one other failing reason.
+    ``waive``'s labels hash ``"auto"`` is the hash of the labels file this world writes."""
+    w = W()
+    w.fn("k")
+    bad = [w.fn(f"p{i}") for i in range(wrong)]
+    conf = [w.fn(f"c{i}") for i in range(confirmed_false)]
+    recs = [w.rec("k")]
+    items = [w.item("k")] + [w.item(f, "possible") for f in bad] + [w.item(f) for f in conf]
+    groups, more = [], {}
+    if miss:
+        recs.append(w.rec(w.fn("m")))
+    if group_only:
+        ga = w.fn("ga", point=UNRESOLVED)
+        recs.append(w.rec(ga))
+        groups = [group([w.item(ga, "possible")])]
+    if void:
+        w.fn("v")
+        recs.append(w.rec("v", name="label:B"))
+        more = {"label:B": run_of([w.item("v", start="label:B")], name="label:B")["answers"]["label:B"]}
+        more["label:B"]["answer"]["stamp"]["verdictLogHash"] = "0" * 32
+    k = key(tmp_path, *recs)
+    run = run_of(items, groups, **more)
+    lab = labels_for(tmp_path, D.listed_items(k, run, w.snap)[0]) if labels else None
+    if waive and waive["noise"]["labelsSha256"] == "auto":
+        waive = {"noise": {**waive["noise"], "labelsSha256": D.sha_file(lab) if lab else None}}
+    return D.score(k, run, w.snap, lab, gate_run=gate_run, waive=waive, **kw)
+
+
+def test_the_noise_limit_is_still_four(tmp_path):
+    assert D.MAX_NOISE_PER_REAL == 4
+    assert waive_world(tmp_path)["reasons"] == [NOISE] and waive_world(tmp_path, wrong=4)["verdict"] == "GO"
+
+
+def test_a_dev_report_whose_only_failure_is_measured_census_noise_is_go_waived_with_the_waiver_recorded(tmp_path):
+    r = waive_world(tmp_path, waive=W_())
+    assert r["verdict"] == "GO-WAIVED" and r["verdictBeforeWaiver"] == "NO-GO"
+    assert r["reasons"] == [NOISE]                                       # the original reason is kept, not deleted
+    [w] = r["waived"]
+    assert (w["gate"], w["ref"], w["limit"], w["figure"]) == ("census-noise", REF, 4, {"wrongPossible": 5, "realListed": 1, "perReal": 5.0})
+    assert w["named"] == "5/1" and w["labelsSha256"] and r["noise"]["gated"]["wrongPossible"] == 5
+
+
+def test_without_the_flag_the_same_report_is_no_go_and_carries_no_waiver_fields(tmp_path):
+    r = waive_world(tmp_path)
+    assert r["verdict"] == "NO-GO" and "waived" not in r and "verdictBeforeWaiver" not in r
+
+
+def test_a_normal_go_carries_no_waiver_fields_and_the_flag_on_it_is_refused_as_nothing_to_waive(tmp_path):
+    with pytest.raises(G.Refusal, match="nothing to waive"):
+        waive_world(tmp_path, wrong=4, waive=W_(4, 1))
+    r = waive_world(tmp_path, wrong=4)
+    assert r["verdict"] == "GO" and "waived" not in r and r["reasons"] == []
+
+
+@pytest.mark.parametrize("other,why", [({"miss": True}, "items not hit"), ({"confirmed_false": 1}, "confirmed precision"),
+                                       ({"group_only": True}, "group-only hits"), ({"void": True}, "blocked: voidItems")])
+def test_noise_plus_recall_precision_g_or_void_is_refused_and_names_the_other_reason(tmp_path, other, why):
+    assert NOISE in waive_world(tmp_path, **other)["reasons"]            # the world really fails on noise as well
+    with pytest.raises(G.Refusal, match=why):
+        waive_world(tmp_path, waive=W_(), **other)
+
+
+def test_unlabelled_dev_report_cannot_be_waived_noise_was_not_measured(tmp_path):
+    with pytest.raises(G.Refusal, match="no labels"):
+        waive_world(tmp_path, labels=False, waive=W_())
+
+
+def test_a_measured_figure_worse_than_the_one_the_waiver_names_is_refused_and_an_equal_or_better_one_passes(tmp_path):
+    with pytest.raises(G.Refusal, match="worse"):
+        waive_world(tmp_path, wrong=6, waive=W_(5, 1))
+    with pytest.raises(G.Refusal, match="worse"):
+        waive_world(tmp_path, wrong=5, waive=W_(9, 2))                   # 4.5 named, 5 measured
+    assert waive_world(tmp_path, wrong=5, waive=W_(10, 2))["verdict"] == "GO-WAIVED"       # equal, other terms
+    assert waive_world(tmp_path, wrong=5, waive=W_(6, 1))["verdict"] == "GO-WAIVED"        # better than named
+
+
+def test_labels_that_are_not_the_ones_the_waiver_names_are_refused(tmp_path):
+    with pytest.raises(G.Refusal, match="labels"):
+        waive_world(tmp_path, waive=W_(labels="0" * 64))
+
+
+def test_the_gate_run_is_never_waivable(tmp_path):
+    with pytest.raises(G.Refusal, match="gate run"):
+        waive_world(tmp_path, gate_run=True, waive=W_())
+
+
+@pytest.mark.parametrize("bad", ["", "  ", None, "a b", "ref\n", " ref"])
+def test_an_empty_reference_is_refused(tmp_path, bad):
+    with pytest.raises(G.Refusal, match="reference"):
+        waive_world(tmp_path, waive=W_(ref=bad))
+
+
+SHA = "a" * 64
+
+
+def test_the_waive_argument_names_gate_reference_figure_and_labels_hash():
+    assert D.parse_waive(f"noise={REF}:771/177:{SHA}") == {"noise": {"ref": REF, "num": 771, "den": 177, "labelsSha256": SHA}}
+    for bad in ("noise", f"noise=:5/1:{SHA}", f"noise= :5/1:{SHA}", f"recall={REF}:5/1:{SHA}", f"noise={REF}:5:{SHA}", f"noise={REF}:5/0:{SHA}",
+                f"noise={REF}:x/1:{SHA}", f"noise={REF}:5/1", f"noise={REF}:5/1:abc", f"noise={REF}", f"noise={REF}:5/1:{SHA}\n",
+                f"noise=two words:5/1:{SHA}"):
+        with pytest.raises(D.BadInput):
+            D.parse_waive(bad)
+
+
+def test_the_cli_waives_a_dev_score_and_the_gate_run_refuses_the_flag(env, capsys):
+    t = env.tmp
+    noisy = [env.w.item(env.w.fn(f"n{i}"), "possible") for i in range(5)]
+    assert env.main("ask", "--key", env.dev_key, "--out", t / "run.json", ask=lambda req: H.answer(req, [env.w.item("f")] + noisy)) == 0
+    assert env.main("export", "--key", env.dev_key, "--run", t / "run.json", "--out", t / "items.jsonl") == 0
+    rows = [json.loads(l) for l in (t / "items.jsonl").read_text().splitlines()]
+    lab = write_jsonl(t / "lab.jsonl", [{"labelId": r["labelId"], "real": False} for r in rows])
+    base = ("score", "--key", env.dev_key, "--run", t / "run.json", "--labels", lab, "--out", t / "rep.json")
+    assert env.main(*base) == 1
+    named = f"noise={REF}:5/1:{D.sha_file(lab)}"
+    assert env.main(*base, "--waive", named) == 0
+    doc = json.loads((t / "rep.json").read_text())
+    assert doc["verdict"] == "GO-WAIVED" and doc["waived"][0]["ref"] == REF and doc["mode"] == "dev"
+    capsys.readouterr()
+    refused(env, capsys, *base, "--waive", f"noise={REF}:4/1:{D.sha_file(lab)}", why="worse")
+    refused(env, capsys, *base, "--gate-run", "--dev-result", t / "rep.json", "--waive", named, why="gate run")
+
+
+def test_a_go_waived_dev_report_opens_the_gate_run_and_a_forged_one_does_not(env, capsys):
+    dev = env.dev_report()
+    good = json.loads(dev.read_text())
+    out = env.root / "run.json"
+    waived = {**good, "verdict": "GO-WAIVED", "reasons": [NOISE], "verdictBeforeWaiver": "NO-GO",
+              "waived": [{"gate": "census-noise", "ref": REF, "limit": 4, "figure": {"wrongPossible": 5, "realListed": 1, "perReal": 5.0}}]}
+    gate = ("ask", "--key", env.held, "--out", out, "--gate-run", "--dev-result", dev)
+    dev.write_text(json.dumps(waived))
+    assert env.main(*gate) == 0
+    out.unlink()
+    (env.held.parent / f"gate-run-{D.sha_file(env.held)}.marker").unlink(missing_ok=True)
+    fig = waived["waived"][0]["figure"]
+    forged = ({"reasons": {"wrong-possible x": 1}}, {"waived": [{"gate": "census-noise", "ref": REF}]},
+              {"waived": [{**waived["waived"][0], "figure": {**fig, "wrongPossible": 4}}]},       # not over the limit: nothing was waived
+              {"waived": [{**waived["waived"][0], "figure": {**fig, "wrongPossible": "5"}}]},
+              {"waived": [{**waived["waived"][0], "figure": {**fig, "realListed": True}}]},
+              {"waived": [{**waived["waived"][0], "figure": [5, 1]}]}, {"waived": [{**waived["waived"][0], "ref": "two words"}]},
+              {"waived": None}, {"waived": []}, {"waived": [{"gate": "recall", "ref": REF}]}, {"waived": [{**waived["waived"][0], "ref": ""}]},
+              {"verdictBeforeWaiver": "GO"}, {"reasons": []}, {"reasons": ["items not hit"]}, {"verdict": "GO"}, {"verdict": "WAIVED"})
+    for change in forged:
+        dev.write_text(json.dumps({**waived, **change}))
+        refused(env, capsys, *gate, why="not a GO dev report")
+    dev.write_text(json.dumps({**good, "reasons": ["items not hit"]}))               # a plain GO with a reason
+    refused(env, capsys, *gate, why="not a GO dev report")
+    dev.write_text(json.dumps({**good, "waived": waived["waived"]}))                 # a plain GO carrying a waiver
+    refused(env, capsys, *gate, why="not a GO dev report")
+
+
+def test_a_waive_output_opens_the_gate_run_end_to_end_and_a_repeated_flag_is_refused(env, capsys):
+    t = env.tmp
+    noisy = [env.w.item(env.w.fn(f"n{i}"), "possible") for i in range(5)]
+    assert env.main("ask", "--key", env.dev_key, "--out", t / "run.json", ask=lambda req: H.answer(req, [env.w.item("f")] + noisy)) == 0
+    assert env.main("export", "--key", env.dev_key, "--run", t / "run.json", "--out", t / "items.jsonl") == 0
+    rows = [json.loads(l) for l in (t / "items.jsonl").read_text().splitlines()]
+    lab = write_jsonl(t / "lab.jsonl", [{"labelId": r["labelId"], "real": False} for r in rows])
+    named = f"noise={REF}:5/1:{D.sha_file(lab)}"
+    base = ("score", "--key", env.dev_key, "--run", t / "run.json", "--labels", lab, "--out", t / "rep.json")
+    capsys.readouterr()
+    assert env.main(*base, "--waive", named, "--waive", named) == 4
+    assert "BAD INPUT" in capsys.readouterr().err
+    assert env.main(*base, "--waive", named) == 0
+    out = env.root / "run.json"
+    assert env.main("ask", "--key", env.held, "--out", out, "--gate-run", "--dev-result", t / "rep.json") == 0
