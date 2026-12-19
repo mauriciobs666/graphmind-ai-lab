@@ -220,8 +220,11 @@ fi
 # the stamp is written after a successful install, so a failed install retries next start.
 # Delete $VENV_DIR/.install-stamp, or set AGENT_TEAM_FORCE_INSTALL=1, to force a reinstall.
 INSTALL_STAMP="$VENV_DIR/.install-stamp"
-# Any piece unavailable (no manifest, no venv python, no hashing tool) leaves want_stamp
-# empty, which never matches: fall back to installing, never abort under set -e.
+# No venv python or no hashing tool fails the pipeline (pipefail), leaving want_stamp empty:
+# it never matches, so pip runs and no stamp is written. A missing manifest is NOT caught
+# here (cat's failure is masked by the brace group's last command): the partial hash is
+# harmless, since pip then fails on the missing manifest before any stamp is written.
+# Either way the stamp step itself never aborts under set -e.
 want_stamp="$( { cat "$SERVER_DIR/pyproject.toml"; echo "$SERVER_DIR"; "$VENV_DIR/bin/python" -V 2>&1; } 2>/dev/null \
   | sha256sum 2>/dev/null | cut -d' ' -f1 )" || want_stamp=""
 if [ "${AGENT_TEAM_FORCE_INSTALL:-}" != 1 ] && [ -n "$want_stamp" ] && [ -f "$INSTALL_STAMP" ] \

@@ -29,4 +29,28 @@ run; [ "$(calls)" = 2 ] || fail "manifest changed: expected reinstall, got $(cal
 run; [ "$(calls)" = 2 ] || fail "after reinstall: expected skip"
 AGENT_TEAM_FORCE_INSTALL=1 run; [ "$(calls)" = 3 ] || fail "force flag: expected reinstall"
 rm "$T/server/.venv/.install-stamp"; run; [ "$(calls)" = 4 ] || fail "stamp deleted: expected reinstall"
-echo "PASS: start_agent_team.sh install stamp (6 cases)"
+# Degraded inputs: the stamp step must never abort the launch (later steps still run) and
+# must fall back to installing. `reached` = step 3 ran (create_workspace stub appends a line).
+printf '#!/bin/sh\necho x >> "%s/ws.calls"\n' "$T" > "$T/scripts/create_workspace.sh"
+wsn() { if [ -f "$T/ws.calls" ]; then wc -l < "$T/ws.calls"; else echo 0; fi; }
+PYBAK="$(cat "$T/server/.venv/bin/python")"
+degraded() { # name; expects pip calls +1 and a later step reached, and run must succeed
+  local b p; b=$(calls); p=$(wsn); run
+  [ "$(calls)" = $((b+1)) ] || fail "$1: expected reinstall, got $(( $(calls)-b )) pip calls"
+  [ "$(wsn)" = $((p+1)) ] || fail "$1: launch aborted before step 3"; }
+echo 'name="z"' > "$T/server/pyproject.toml"; run   # re-establish a valid stamp
+mv "$T/server/.venv/bin/python" "$T/python.bak"; degraded "no venv python"
+mv "$T/python.bak" "$T/server/.venv/bin/python"; run
+: > "$T/server/.venv/.install-stamp"; degraded "empty stamp file"
+run; printf '#!/bin/sh\necho "Python 9.9"\n' > "$T/server/.venv/bin/python"; degraded "changed python -V"
+printf '%s\n' "$PYBAK" > "$T/server/.venv/bin/python"; run
+NOSHA="$T/nosha"; mkdir "$NOSHA"
+for f in /usr/bin/* /bin/*; do n="${f##*/}"; [ "$n" = sha256sum ] || ln -sf "$f" "$NOSHA/$n" 2>/dev/null || true; done
+SAVE="$PATH"; PATH="$NOSHA:$T/bin"; run_nosha() { PATH="$NOSHA:$T/bin" "$T/scripts/start_agent_team.sh" >"$T/out" 2>&1 || { cat "$T/out"; exit 1; }; }
+command -v sha256sum >/dev/null && fail "test setup: sha256sum still on PATH"; PATH="$SAVE"
+b=$(calls); p=$(wsn); run_nosha; [ "$(calls)" = $((b+1)) ] || fail "no sha256sum: expected reinstall"
+[ "$(wsn)" = $((p+1)) ] || fail "no sha256sum: aborted before step 3"
+run; rm "$T/server/pyproject.toml"; b=$(calls); p=$(wsn); run
+[ "$(wsn)" = $((p+1)) ] || fail "missing pyproject: aborted before step 3"
+[ "$(calls)" = $((b+1)) ] || fail "missing pyproject: expected reinstall (manifest hash changed)"
+echo "PASS: start_agent_team.sh install stamp (11 cases)"
