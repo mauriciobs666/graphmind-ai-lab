@@ -2,7 +2,8 @@
 ``tests/golden/window-default-digests.json`` was captured from the code BEFORE the window existed; an absent window must keep every digest.
 
 U2c: recipe.queries text of coverage_runs changed at U2c: 35 test-map/review digests re-pinned; impact/depends-on and all test-answer Markdown unchanged.
-U3: the planted runs carry no counts, so every test answer gained the ``test-evidence-not-measured`` notice and its unknown-process line: the 35 test-answer JSON and 35 Markdown digests re-pinned (70); the 20 impact/depends-on digests are unchanged."""
+U3: the planted runs carry no counts, so every test answer gained the ``test-evidence-not-measured`` notice and its unknown-process line: the 35 test-answer JSON and 35 Markdown digests re-pinned (70); the 20 impact/depends-on digests are unchanged.
+D-9 U3 n1: the notice text says "may say" (a run with 0 unmeasured process tests and no fixture count prints no line): the 35 test-answer Markdown digests re-pinned, the 35 JSON and the 20 impact/depends-on digests unchanged."""
 from __future__ import annotations
 
 import hashlib

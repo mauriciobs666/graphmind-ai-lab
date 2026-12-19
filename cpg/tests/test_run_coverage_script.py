@@ -125,6 +125,7 @@ case "$*" in
     echo "PYTEST flag=$([ -e "$run/child-active" ] && echo 1 || echo 0) main=$CCG_COV_MAIN pid=$$ covfile=$COVERAGE_FILE pypath=$PYTHONPATH" >> "$STUB_LOG"
     mkdir -p "$run"; : > "$run/spawns.jsonl"
     cp "$STUB_FACTS" "$facts"
+    [ -z "${STUB_RUN_FILES:-}" ] || cp -a "$STUB_RUN_FILES"/. "$run"/
     if [ -n "${STUB_LATE_SECS:-}" ]; then
       ( sleep "$STUB_LATE_SECS"; touch "$STUB_LATE" ) & echo "{\"nodeid\": \"t\", \"pid\": $!, \"argv0\": \"python\", \"kind\": \"popen\"}" >> "$run/spawns.jsonl"
     fi
@@ -135,7 +136,7 @@ echo "UNEXPECTED $*" >> "$STUB_LOG"; exit 1
 """
 
 
-def _stub_run(tmp_path: Path, *args: str, late: str | None = None, wait: str | None = None, limit: str | None = None, facts: dict = FACTS):
+def _stub_run(tmp_path: Path, *args: str, late: str | None = None, wait: str | None = None, limit: str | None = None, facts: dict = FACTS, run_files: Path | None = None):
     work, out, sp = tmp_path / "work", tmp_path / "out", tmp_path / "site-packages"
     py = work / "venv-llm-gateway" / "bin" / "python"
     py.parent.mkdir(parents=True)
@@ -151,6 +152,8 @@ def _stub_run(tmp_path: Path, *args: str, late: str | None = None, wait: str | N
         env["CCG_CHILD_WAIT"] = wait
     if limit:
         env["CCG_WORK_LIMIT_BYTES"] = limit
+    if run_files:
+        env["STUB_RUN_FILES"] = str(run_files)
     r = subprocess.run(["bash", str(SCRIPT), "--out", str(out), "--work", str(work), "--only", "llm-gateway", *args], capture_output=True, text=True, env=env, timeout=120)
     log = (tmp_path / "log").read_text() if (tmp_path / "log").exists() else ""
     return r, log, work / "llm-gateway", out / "llm-gateway", sp
@@ -265,3 +268,60 @@ def test_the_run_fails_when_work_exceeds_the_limit(tmp_path):
     r, log, w, o, sp = _stub_run(tmp_path, limit="1000")
     assert r.returncode == 1 and "above the limit 1000" in r.stderr
     assert "FAILED" in (tmp_path / "out" / "summary.txt").read_text()
+
+
+# ----------------------------------------------------------------------------- non-degenerate facts (analyst Pass 7 F2)
+# Every count differs from every other (5 launching, 3 unmeasured, 2 unattributed children, 4 fixture tests), so a sidecar field wired to the wrong
+# derivation cannot pass by coincidence. The post-processor recomputes dataFile and unattributedChildren from the run directory the stub leaves
+# (spawns.jsonl and child data files), so those are forced through real files, not written into the facts. Pids are above any pid_max: never alive.
+_P = {n: 5_000_000 + n for n in range(1, 10)}
+
+
+def _launch(argv0, kind, pid, py=True):
+    return {"argv0": argv0, "kind": kind, "pid": pid, "pythonCapable": py}
+
+
+def _fx(scope, repo=True):
+    return {"name": "f", "scope": scope, "repoDefined": repo}
+
+
+RICH_FACTS = {"commit": "x", "component": "llm-gateway", "tests": {
+    # launching (5): a data file reaches two of them (one pid spawned under both: measured, but its child is unattributable), three have none
+    "t::meas_a": {"fixtures": [], "launches": [_launch("python", "popen", _P[1])]},
+    "t::meas_b": {"fixtures": [], "launches": [_launch("python", "popen", _P[1])]},
+    "t::py_gone": {"fixtures": [], "launches": [_launch("python", "popen", _P[2])]},
+    "t::two_gone": {"fixtures": [], "launches": [_launch("python", "popen", _P[3]), _launch("make", "system", _P[4])]},   # two launches, one test
+    "t::forked": {"fixtures": [], "launches": [_launch("-", "fork", _P[5], py=False)]},
+    "t::git": {"fixtures": [], "launches": [_launch("git", "popen", _P[6], py=False)]},                        # not a launch coverage could measure
+    # unattributed fixture tests (4)
+    "t::fx_session": {"fixtures": [_fx("session")], "launches": []},
+    "t::fx_package": {"fixtures": [_fx("package")], "launches": []},
+    "t::fx_both": {"fixtures": [_fx("package"), _fx("session")], "launches": []},                              # counted once
+    "t::fx_mixed": {"fixtures": [_fx("function"), _fx("session")], "launches": []},
+    "t::fx_module": {"fixtures": [_fx("module")], "launches": []},                                             # not counted
+    "t::fx_lib": {"fixtures": [_fx("session", repo=False)], "launches": []}}}                                  # not counted
+
+
+def _rich_run_files(root: Path) -> Path:
+    (root / "child").mkdir(parents=True)
+    spawns = [("t::meas_a", 1), ("t::meas_b", 1), ("t::py_gone", 2), ("t::two_gone", 3), ("t::two_gone", 4), ("t::forked", 5), ("t::git", 6)]
+    (root / "spawns.jsonl").write_text("".join(json.dumps({"nodeid": n, "pid": _P[i], "argv0": "x", "kind": "popen"}) + "\n" for n, i in spawns))
+    (root / "child" / f".coverage.h.pid{_P[1]}.aa").write_text("")       # reaches the shared pid: measured, owner ambiguous -> unattributed child 1
+    (root / "child" / f".coverage.h.pid{_P[9]}.bb").write_text("")       # no spawn at all -> unattributed child 2
+    return root
+
+
+def test_each_sidecar_count_is_its_own_derivation_on_distinct_facts(tmp_path):
+    r, log, w, o, sp = _stub_run(tmp_path, facts=RICH_FACTS, run_files=_rich_run_files(tmp_path / "files"))
+    assert r.returncode == 0, r.stderr + log
+    side = json.loads((o / "sidecar.json").read_text())
+    facts = json.loads((o / "facts.json").read_text())
+    assert facts["unattributedChildren"] == 2                                       # the two child files nobody owns
+    assert side["processes"]["unattributedChildren"] == 2
+    assert side["processes"]["testsLaunching"] == 5                                 # meas_a, meas_b, py_gone, two_gone, forked: not git, not a fixture test
+    assert side["processes"]["testsUnmeasured"] == 3                                # py_gone, two_gone (once), forked: the two with a data file are launching but measured
+    assert side["fixtures"]["unattributedTests"] == 4                               # session, package, both (once), mixed: not module scope, not a library fixture
+    assert (side["processes"]["testsUnmeasured"], side["processes"]["testsLaunching"], side["processes"]["unattributedChildren"],
+            side["fixtures"]["unattributedTests"]) == (3, 5, 2, 4)
+    assert "launching 5, unmeasured 3, unattributed children 2, unattributed fixture tests 4" in (tmp_path / "out" / "summary.txt").read_text()
+    assert "2 data file(s)" in (tmp_path / "out" / "summary.txt").read_text()

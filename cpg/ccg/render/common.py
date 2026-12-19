@@ -64,7 +64,7 @@ UNREADABLE_NOTICE_TEXT = (
 #: The unmeasured-tests notice (D-9 U3): the numbers are in the "Runtime data" lines of each merged run, not here.
 UNMEASURED_NOTICE_TEXT = (
     "Some tests run code that coverage cannot measure, so a function shown as untested may be exercised there; "
-    "the runtime data section says how many tests are affected."
+    "the runtime data section may say how many tests are affected."
 )
 PROCESS_TEXT = ("{n} of {m} tests that started a process started one coverage could not measure (a shell script, another interpreter, a killed process): "
                 "a function they exercise only there shows as untested.")

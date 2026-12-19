@@ -311,3 +311,9 @@ def test_an_impact_answer_over_the_same_world_never_has_it():
     for question in ("impact", "depends-on"):
         doc = AB.build_answer(MapReader(g), sym_anchor(g, ids_, "A"), question=question)
         assert "notices" not in doc or NOTICE not in doc["notices"]
+
+
+def test_the_notice_does_not_promise_a_count_that_may_not_print():
+    # a run with 0 unmeasured process tests and no fixture count rides the notice and prints no line, so the text must say "may say", not "says"
+    text = common.NOTICE_LINES[CODE]({"code": CODE})
+    assert "section may say how many tests are affected" in text and "section says" not in text
