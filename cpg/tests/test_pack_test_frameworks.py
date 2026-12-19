@@ -252,9 +252,15 @@ def ts_kinds(path, *symbols):
 @pytest.mark.parametrize("path", ["src/price.test.ts", "src/b.spec.tsx", "src/__tests__/c.ts", "src/__tests__/deep/d.js", "test/f.ts",
                                   "tests/unit/g.ts", "src/i.test.js", "src/a.test.mts", "src/a.spec.cjs", "app/e.test.jsx"])
 def test_every_function_of_a_ts_test_file_is_a_unit_test_and_the_module_and_types_are_not(path):
-    got = ts_kinds(path, ("m", "<module>", "module"), ("l", "<anon>", "lambda"), ("f", "helper", "function"), ("t", "Box", "type"),
-                   ("k", "run", "method"))
-    assert got == {"l": "unit", "f": "unit", "k": "unit"}
+    got = ts_kinds(path, ("m", "<module>", "module"), ("l", "<anon>", "lambda"), ("t", "Box", "type"), ("k", "run", "method"))
+    assert got == {"l": "unit", "k": "unit"}
+
+
+@pytest.mark.parametrize("path", ["src/price.test.ts", "src/b.spec.tsx", "src/__tests__/c.ts", "test/f.ts", "e2e/flow.ts"])
+def test_a_named_function_of_a_ts_test_file_is_a_helper_not_a_test(path):
+    """O-2 (``docs/test-reports/connected-code-graph-p3-c2-report.md`` section 4): ``function renderChatView(...)`` in a test file is a named declaration called from the
+    tests, not a collected one; a vitest/jest/mocha body is an anonymous callback (a ``lambda``, whatever its syntax)."""
+    assert ts_kinds(path, ("l", "<anon>", "lambda"), ("f", "renderChatView", "function")) == {"l": "e2e" if path.startswith("e2e") else "unit"}
 
 
 @pytest.mark.parametrize("path", ["src/price.ts", "src/view.tsx", "src/e2ex/j.ts", "src/test.ts", "tests.ts", "src/testing/a.ts",
@@ -265,4 +271,4 @@ def test_a_function_outside_a_ts_test_file_is_not_a_test(path):
 
 @pytest.mark.parametrize("path", ["e2e/flow.ts", "src/e2e/deep/flow.spec.ts", "e2e-beta/x.ts", "cypress/h.cy.ts", "tests/e2e/flow.spec.js"])
 def test_a_ts_test_under_an_e2e_or_cypress_directory_is_e2e(path):
-    assert ts_kinds(path, ("l", "<anon>", "lambda"), ("f", "step", "function")) == {"l": "e2e", "f": "e2e"}
+    assert ts_kinds(path, ("l", "<anon>", "lambda"), ("k", "step", "method")) == {"l": "e2e", "k": "e2e"}

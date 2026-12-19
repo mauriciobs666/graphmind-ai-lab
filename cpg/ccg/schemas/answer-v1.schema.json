@@ -2242,7 +2242,8 @@
     "reachBound",
     "tests",
     "code",
-    "runs"
+    "runs",
+    "possibleTestsCap"
    ]
   },
   "Review": {

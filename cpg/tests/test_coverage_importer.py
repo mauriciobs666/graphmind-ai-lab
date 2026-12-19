@@ -186,3 +186,13 @@ def test_a_non_normalised_root_is_refused_even_when_a_report_file_literally_lies
     """Without this the file-under-root check would refuse them by accident; the normalisation rule must hold on its own."""
     rep = report({f"{root}/m.py": {"contexts": {}}})
     refused(tmp_path, "coverage-sidecar-invalid", rep=rep, side={**SIDECAR, "measuredRoots": [root]})
+
+
+def test_the_importer_owns_the_measured_suffixes_and_the_answer_validator_reads_that_same_value():
+    """R7: ``docs/plans/connected-code-graph-p3.md`` puts the suffix list in the importer; ``ccg.answer`` (V21's root rule) re-exports it, one value, never a second literal."""
+    from pathlib import Path
+
+    from ccg import answer
+    assert cov.MEASURED_SUFFIXES == (".py",)
+    assert answer.MEASURED_SUFFIXES is cov.MEASURED_SUFFIXES
+    assert "MEASURED_SUFFIXES = (" not in Path(answer.__file__).read_text()

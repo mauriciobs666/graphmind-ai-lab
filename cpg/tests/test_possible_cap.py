@@ -7,7 +7,7 @@ import json
 
 import pytest
 from engine_answer_helpers import hid
-from test_answer import rejects, t_entry, tm_doc
+from test_answer import anchor_of, mk_sym, rejects, t_entry, tm_doc
 
 from ccg import answer
 from ccg.engine import config
@@ -86,7 +86,7 @@ def test_v21_reads_the_cap_from_the_constant_not_from_the_document(monkeypatch):
     doc = tm_doc("tests-for-change")
     answer.validate(doc)
     rejects(doc, lambda d: d["testMap"].update(possibleTestsCap=201), "V21.*possibleTestsCap")
-    rejects(doc, lambda d: d["testMap"].pop("possibleTestsCap"), "V21.*possibleTestsCap")
+    rejects(doc, lambda d: d["testMap"].pop("possibleTestsCap"), "possibleTestsCap")                  # the schema now says so too (R5c)
     monkeypatch.setattr(answer, "TESTS_POSSIBLE_MAX", 5)
     with pytest.raises(answer.AnswerError, match="V21.*possibleTestsCap"):                # the document still says 200: it is the document that is wrong now
         answer.validate(doc)
@@ -100,11 +100,11 @@ def test_v21_rejects_more_than_the_cap_possible_tests_but_accepts_exactly_the_ca
 
 
 def test_v21_wants_the_two_cut_fields_together_or_not_at_all():
-    doc = tm_doc("tests-for-change")
+    doc = _possible_doc(200)
     rejects(doc, lambda d: d["testMap"].update(possibleTestsNotListed=3), "V21.*together")
-    rejects(doc, lambda d: d["testMap"].update(nearestUnlistedDistance=2), "V21.*together")
+    rejects(doc, lambda d: d["testMap"].update(nearestUnlistedDistance=5), "V21.*together")
     both = copy.deepcopy(doc)
-    both["testMap"].update(possibleTestsNotListed=3, nearestUnlistedDistance=2)
+    both["testMap"].update(possibleTestsNotListed=3, nearestUnlistedDistance=5)
     answer.validate(both)
 
 
@@ -136,7 +136,51 @@ def test_a_planted_answer_of_268_confirmed_and_200_possible_tests_stays_within_0
 
 
 def test_the_answer_json_names_the_three_fields_exactly():
-    doc = tm_doc("tests-for-change")
-    doc["testMap"].update(possibleTestsNotListed=800, nearestUnlistedDistance=2)
+    doc = _cut_doc(not_listed=800)
     tm = json.loads(answer.dumps(doc))["testMap"]
     assert (tm["possibleTestsCap"], tm["possibleTestsNotListed"], tm["nearestUnlistedDistance"]) == (200, 800, 2)
+
+
+# --- R5 (docs/reviews/connected-code-graph-p3-c-impl.md): V21 as tight as the answer's rules -------------------------------------------------------------------------------------------------
+
+def _cut_doc(*, listed=200, not_listed=3, nearest=2, distance=2):
+    doc = tm_doc("tests-for-change", tests=[t_entry(f"t{i:04d}", f"tests/t{i:04d}.py", 5, status="possible", evidence="static", distance=distance) for i in range(listed)])
+    doc["testMap"].update(possibleTestsNotListed=not_listed, nearestUnlistedDistance=nearest)
+    return doc
+
+
+def test_v21_a_cut_answer_lists_exactly_the_cap_many_possible_tests():
+    answer.validate(_cut_doc())                                                                       # control: the engine's shape
+    with pytest.raises(answer.AnswerError, match="V21.*exactly 200 possible"):
+        answer.validate(_cut_doc(listed=199))
+
+
+def test_v21_the_nearest_unlisted_distance_is_not_below_the_farthest_listed_possible_test():
+    answer.validate(_cut_doc(distance=2, nearest=2))                                                  # control: equal is the engine's tie case
+    with pytest.raises(answer.AnswerError, match="V21.*nearestUnlistedDistance"):
+        answer.validate(_cut_doc(distance=3, nearest=2))
+
+
+def test_v21_a_runtime_test_that_names_an_anchor_forbids_listing_that_anchor_unmeasured():
+    runtime = t_entry("test_rt", "tests/test_rt.py", 5, evidence="runtime")
+    ok = tm_doc("tests-for-change", tests=[runtime], unmeasured=[])                                   # control: named by a runtime test, not listed
+    answer.validate(ok)
+    bad = copy.deepcopy(ok)
+    bad["testMap"]["unmeasuredAnchors"] = runtime["anchors"]
+    with pytest.raises(answer.AnswerError, match="V21.*unmeasuredAnchors"):
+        answer.validate(bad)
+
+
+def test_the_schema_requires_possible_tests_cap_so_an_external_validator_rejects_its_absence():
+    schema = json.loads(answer.SCHEMA_PATH.read_text())
+    assert "possibleTestsCap" in schema["$defs"]["TestMap"]["required"]
+
+
+def test_v21_a_both_test_naming_two_anchors_does_not_forbid_listing_one_of_them_unmeasured():
+    """A ``both`` test's anchors hold its static anchors too: the document cannot show which anchor its runtime edge reaches, so only a ``runtime`` test's anchors exclude an anchor from the list."""
+    other = mk_sym("fb", "svc/other.py", 7)
+    first = tm_doc("tests-for-change")["interpretation"]["request"]["anchors"][0]
+    both = t_entry("test_both", "tests/test_both.py", 5, evidence="both", anchors=[first["symbolId"], other["symbolId"]])
+    doc = tm_doc("tests-for-change", tests=[both], unmeasured=[first["symbolId"]])
+    doc["interpretation"]["request"]["anchors"].append(anchor_of(other))
+    answer.validate(doc)

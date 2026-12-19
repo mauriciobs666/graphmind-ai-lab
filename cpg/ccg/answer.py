@@ -29,6 +29,7 @@ import yaml
 from ccg import ids
 from ccg.bundle import canonical_line, screen_fails
 from ccg.keynorm import mask_http_segments
+from importers import coveragepy
 
 HERE = Path(__file__).parent
 SCHEMA_PATH = HERE / "schemas" / "answer-v1.schema.json"
@@ -96,8 +97,8 @@ DATA_KINDS = frozenset({"data_entity", "env_var"})
 TEST_USE_CASES = ("tests-for-change", "test-map")
 #: the ``recipe.algorithm.id`` of a test use case (``ccg.engine.tests_map``): the reverse call reach, not the impact walk
 TEST_ALGORITHM = "tests-reach-v1"
-#: the file suffixes a coverage run measures (the Python importer: ``importers/coveragepy``); a path with another suffix is never measured by a root
-MEASURED_SUFFIXES = (".py",)
+#: the file suffixes a coverage run measures: owned by the importer (``importers/coveragepy``), re-exported here for V21's root rule
+MEASURED_SUFFIXES = coveragepy.MEASURED_SUFFIXES
 #: the most ``possible`` tests a test answer lists (``docs/plans/connected-code-graph-p3-test-map-rework.md`` §2.2): the nearest by ``(distance, anchor's repository first, repoId, path, symbolId)``; a ``confirmed``
 #: test is never capped. ``testMap.possibleTestsCap`` states it, and V21 reads it here, never from the document it validates
 TESTS_POSSIBLE_MAX = 200
@@ -1139,6 +1140,7 @@ def _check_unmeasured(tm: dict, anchors: list) -> None:
     if not set(listed) <= set(by_id):
         _fail("V21", "testMap.unmeasuredAnchors", "unmeasuredAnchors names an anchor the request did not ask about")
     with_edge = {a for t in tm["tests"] if t["evidence"] in ("runtime", "both") for a in t["anchors"]}
+    runtime_edge = {a for t in tm["tests"] if t["evidence"] == "runtime" for a in t["anchors"]}      # a runtime test's anchors are exactly its RAN edges; a ``both`` test's also hold its static ones
     code = {e["symbolId"]: e for e in tm["code"]}
     for sid, a in by_id.items():
         known = code.get(sid)
@@ -1147,8 +1149,8 @@ def _check_unmeasured(tm: dict, anchors: list) -> None:
                 _fail("V21", "testMap.unmeasuredAnchors", "unmeasuredAnchors lists exactly the anchors whose runtimeData is false")
             continue
         measured = runtime_data(tm["runs"], a["repoId"], a["path"], False)
-        if sid in listed and measured:
-            _fail("V21", "testMap.unmeasuredAnchors", "a listed anchor lies under a root of a merged run of its repository")
+        if sid in listed and (measured or sid in runtime_edge):
+            _fail("V21", "testMap.unmeasuredAnchors", "a listed anchor lies under no root of a merged run of its repository and no runtime test names it")
         if sid not in listed and not measured and sid not in with_edge:
             _fail("V21", "testMap.unmeasuredAnchors", "an anchor outside every root, with no RAN edge from a test, is listed")
 
@@ -1162,6 +1164,11 @@ def _check_possible_cap(tm: dict) -> None:
         _fail("V21", "testMap.tests", f"at most {TESTS_POSSIBLE_MAX} possible tests are listed")
     if ("possibleTestsNotListed" in tm) != ("nearestUnlistedDistance" in tm):
         _fail("V21", "testMap.possibleTestsNotListed", "possibleTestsNotListed and nearestUnlistedDistance are present together or not at all")
+    listed = [t for t in tm["tests"] if t["status"] == "possible"]
+    if "possibleTestsNotListed" in tm and len(listed) != TESTS_POSSIBLE_MAX:
+        _fail("V21", "testMap.tests", f"a cut answer lists exactly {TESTS_POSSIBLE_MAX} possible tests")
+    if "nearestUnlistedDistance" in tm and tm["nearestUnlistedDistance"] < max((t.get("distance", 0) for t in listed), default=0):
+        _fail("V21", "testMap.nearestUnlistedDistance", "nearestUnlistedDistance is not below the farthest listed possible test")
 
 
 def _check_test_map(doc: dict) -> None:  # V21

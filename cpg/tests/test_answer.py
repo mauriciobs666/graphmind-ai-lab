@@ -1951,7 +1951,7 @@ REQUIRED = {
     "Bound": "ord entryId repo unit path line", "Bound.keyPath": "keyPath", "Bound.launch": "launch",
     "UnitSubject": "type unitId", "Launch": "launchKind", "Group": "kind key reason count members",
     "Notice": "code",
-    "TestMap": "reachBound tests code runs",
+    "TestMap": "reachBound tests code runs possibleTestsCap",
     "Review": "brokenContracts testImpact configWiring securityNotAnalysed existingCount", "BrokenContract": "kind key dynamicOnly consumers",
     "BrokenConsumer": "callSiteId repoId path line calleeName access status", "WiringRow": "kind key entry via stillWired dynamicOnly status reason",
     "WiringEntry": "entryId repoId path line keyPath", "ReviewExisting": "code",

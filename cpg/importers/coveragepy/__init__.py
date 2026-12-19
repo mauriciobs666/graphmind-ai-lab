@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 FORMAT = "coveragepy-json"
+#: the file suffixes a coverage run measures: a path with another suffix is never measured by a root (read by ``ccg.answer``, V21's root rule, and the assembler)
+MEASURED_SUFFIXES = (".py",)
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _RFC3339_Z = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _SIDECAR_KEYS = frozenset({"repoId", "commit", "collectedAt", "tool", "measuredRoots"})

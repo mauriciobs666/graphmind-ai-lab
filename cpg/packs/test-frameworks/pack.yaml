@@ -110,15 +110,15 @@ rules:
     match: {symbol: {kind: script}}
     scope: {path: {regex: '(?:.*/)?e2e/(?:.*/)?test[^/]*\.sh'}}
     emit: [{test: {kind: e2e}}]
-  # P3 C2b, TypeScript/JavaScript tests (vitest, jest, playwright, cypress): every function-like symbol of a test file is a test (a vitest
-  # body is an anonymous callback, a `lambda`; the module and types are not). A test file is what the staging step (`extractors/joern/run.py`
+  # P3 C2b, TypeScript/JavaScript tests (vitest, jest, playwright, cypress): every anonymous callback, method, constructor and accessor of a test file is a test (a vitest
+  # body is an anonymous callback, a `lambda`; a NAMED `function` there is a helper the tests call, `renderChatView`, not a collected test; the module and types are not). A test file is what the staging step (`extractors/joern/run.py`
   # `is_test_source`) hides from the frontend: a source (not a `.d.ts`) below a `test`/`tests`/`__tests__`/`e2e`/`e2e-beta`/`cypress` directory,
   # or `*.test.<ext>`/`*.spec.<ext>`. `e2e` by an `e2e`, `e2e-beta` or `cypress` directory. A unit root named like one of them is not seen.
   - id: ts-test-function
-    match: {symbol: {kind: [function, method, constructor, accessor, lambda]}}
+    match: {symbol: {kind: [method, constructor, accessor, lambda]}}
     scope: {path: {regex: '(?:.*/)?(?:(?:test|tests|__tests__|e2e|e2e-beta|cypress)/(?:.*/)?[^/]*\.(?:[cm]?[jt]s|[jt]sx)|[^/]*\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx))'}, notPath: {regex: '.*\.d\.[cm]?ts'}}
     emit: [{test: {kind: unit}}]
   - id: ts-test-function-e2e-path
-    match: {symbol: {kind: [function, method, constructor, accessor, lambda]}}
+    match: {symbol: {kind: [method, constructor, accessor, lambda]}}
     scope: {path: {regex: '(?:.*/)?(?:e2e|e2e-beta|cypress)/(?:.*/)?[^/]*\.(?:[cm]?[jt]s|[jt]sx)'}, notPath: {regex: '.*\.d\.[cm]?ts'}}
     emit: [{test: {kind: e2e}}]

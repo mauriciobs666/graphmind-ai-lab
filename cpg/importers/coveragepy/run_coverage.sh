@@ -68,7 +68,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$WORK" in "$REPO"|"$REPO"/*) echo "run_coverage.sh: --work must be outside the repo tree" >&2; exit 2 ;; esac
-mkdir -p "$OUT" "$WORK"
+(umask 077; mkdir -p "$OUT" "$WORK")   # a new .ccg-work (or any new parent) is private, not at the caller's umask
 COMMIT="$(git -C "$REPO" rev-parse HEAD)"
 : >> "$OUT/summary.txt"
 echo "commit $COMMIT  repoId $REPO_ID" >> "$OUT/summary.txt"
