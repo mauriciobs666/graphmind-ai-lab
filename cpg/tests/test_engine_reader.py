@@ -96,8 +96,8 @@ EXPECTED.update({
 # ``(kind, key)`` (through a link bound by an entry, or an entry that writes the point), and the head's entries by ``$ids``
 EXPECTED.update({
     "review_delta": "MATCH (r:RemovedPoint)-[e:WAS_CONSUMED_BY]->(c:CallSite) RETURN r.kind, r.key, r.dynamicOnly, c.callSiteId, c.repoId, c.path, c.line, c.calleeName, e.access, coalesce(e.status, 'confirmed'), e.reason, e.unresolved",
-    "review_wiring_bound": "UNWIND $pairs AS q MATCH (cp:ContractPoint) WHERE cp.kind = q[0] AND cp.key = q[1] MATCH (l:Link)-[:ON]->(cp) MATCH (l)-[:BOUND_BY]->(e:ConfigEntry) WHERE e.launchKind IS NULL AND e.keyPath IS NOT NULL RETURN DISTINCT q[0], q[1], e.entryId, e.repoId, e.path, e.line, e.keyPath, l.status, l.reason",
-    "review_wiring_writes": "UNWIND $pairs AS q MATCH (cp:ContractPoint) WHERE cp.kind = q[0] AND cp.key = q[1] MATCH (e:ConfigEntry)-[w:WRITES]->(cp) WHERE w.status = 'confirmed' RETURN DISTINCT q[0], q[1], e.entryId, e.repoId, e.path, e.line, e.keyPath",
+    "review_wiring_bound": "UNWIND $pairs AS q MATCH (cp:ContractPoint) WHERE cp.kind = q[0] AND cp.keyNorm = q[1] WITH q, cp MATCH (l:Link)-[:ON]->(cp) MATCH (l)-[:BOUND_BY]->(e:ConfigEntry) WHERE e.launchKind IS NULL AND e.keyPath IS NOT NULL RETURN DISTINCT q[0], q[1], e.entryId, e.repoId, e.path, e.line, e.keyPath, l.status, l.reason",
+    "review_wiring_writes": "UNWIND $pairs AS q MATCH (cp:ContractPoint) WHERE cp.kind = q[0] AND cp.keyNorm = q[1] MATCH (e:ConfigEntry)-[w:WRITES]->(cp) WHERE w.status = 'confirmed' RETURN DISTINCT q[0], q[1], e.entryId, e.repoId, e.path, e.line, e.keyPath",
     "review_wiring_head": "UNWIND $ids AS i MATCH (e:ConfigEntry {entryId: i}) RETURN DISTINCT i",
 })
 

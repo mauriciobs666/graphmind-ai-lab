@@ -114,6 +114,8 @@ def test_the_texts_are_the_plans_section_5_read_from_the_document():
     for name, cypher in reader.QUERIES.items():
         if name in reader._TESTS:      # the P3 C5b test-map queries are not in the P1 plan's section 5; their texts are pinned in test_engine_reader.py
             continue
+        if name in reader._REVIEW:     # the P3 D2b review reads are no P1 section 5 text: their texts are pinned in test_engine_reader.py (``-p3.md`` section 3.4 names them, the D1 graph review sizes them)
+            continue
         if name in reader._DATA:       # the P3 A5 data queries are not in the P1 plan's section 5; their rows are pinned live in test_engine_data_live.py
             continue
         shown = cypher
@@ -138,7 +140,9 @@ def test_explain_of_every_text_seeks_an_index_never_scans_a_label_except_those_b
         plan = str(world.engine_db.select_graph(LIVE).explain(text, _params(text)))
         scans[name] = ("Node By Index Scan" in plan, "Label Scan" in plan, plan)
     # ``coverage_runs`` (P3 C5b) lists every ``CoverageRun`` node: one per coverage run of the system, no key to seek, so a label scan is the plan (observed on a throwaway).
-    by_design = {"cp_keys", "snapshot", "file_by_suffix", "skipped_by_suffix", "coverage_runs"}
+    # ``review_delta`` (P3 D2b) lists every ``RemovedPoint`` of the head overlay: no key to seek, no index on an overlay-only label by decision (``docs/reviews/connected-code-graph-p3-d1-graph.md`` (2): tens of
+    # nodes, a TTL'd rebuilt graph), and the label is absent from the live graph, where it reads zero rows.
+    by_design = {"cp_keys", "snapshot", "file_by_suffix", "skipped_by_suffix", "coverage_runs", "review_delta"}
     for name, (index, label, plan) in scans.items():
         if name in by_design:
             if name == "skipped_by_suffix":      # observed: with the v1 DDL's SkippedFile.repoId index the planner seeks the repoId IN list (a filter on path follows); no path seek
