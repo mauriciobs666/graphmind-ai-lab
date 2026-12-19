@@ -120,6 +120,6 @@ An `analyst` review of T1 to T7 precedes T8; the review instance is not the conf
 - AC-11 test-map free-prose route (TP-032): needs the egress broker running and D2's interpreter grammar and prompt to know `tests-for-change` (owner: the D phase, `tdd-engineer` under D2); until then AC-11's test-map half stays partial.
 - No-op refresh path for gates (skip unit rebuild by `builtTree` like `overlay._reusable`, and a load skip on an unchanged snapshot id); a second refresh re-does about 35 minutes.
 - Hub collapse for `possible` reach, decided on T8 data about which edges dominate.
-- A request flag to lift the possible-test cap (the recipe lists them today).
+- A request flag to lift the possible-test cap (the cut tests are not carried in the answer today).
 - lcov/Cobertura and TS coverage (P2, Q5); `clients/common.py` line 8 docstring (D2).
 - A coverage run is void at any commit landing during it; a script check that `HEAD` is unchanged at the end would turn the observation into an error (`devops`).
