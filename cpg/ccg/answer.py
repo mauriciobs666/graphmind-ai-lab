@@ -50,6 +50,7 @@ DATA_FIELDS = frozenset({
     "Lifted.path", "Lifted.urlPath", "Lifted.verbPath", "Lifted.name", "Bound.path", "Bound.keyPath",
     "Launch.protocol", "Launch.envVar", "Launch.mountPath", "Launch.service", "Launch.argv0",
     "TestEntry.qname", "TestEntry.path", "CodeEntry.qname", "CodeEntry.path", "CoverageRunEntry.tool", "CoverageRunEntry.measuredRoots[]",
+    "BrokenContract.key", "BrokenConsumer.path", "BrokenConsumer.calleeName", "WiringRow.key", "WiringEntry.path", "WiringEntry.keyPath",
 })
 
 #: §6: the order rule of every array of the schema (the coverage probe compares this to the schema's arrays).
@@ -64,18 +65,22 @@ ARRAY_RULES = {
     "TestMap.tests": "(repoId, path, lineStart, symbolId)", "TestMap.code": "ranked: untested by (tier, -total, -reach, symbolId), then tested by (repoId, path, lineStart, symbolId)",
     "TestMap.runs": "(repoId, runId)", "TestEntry.anchors": "code point",
     "TestMap.unmeasuredAnchors": "code point", "CoverageRunEntry.measuredRoots": "code point",
+    "Review.brokenContracts": "(dynamicOnly, kind, key)", "BrokenContract.consumers": "(callSiteId, access)", "Review.configWiring": "(kind, key, entryId, via)",
+    "ReviewExisting.code": "ranked: as TestMap.code",
 }
 
 #: V1: identity strings (§6) are stripped as well as NFC; ids are held to their patterns by the schema.
 #: ``rootPath``, ``urlPath``, ``verbPath``, ``accessPath`` (the last two beyond spec §6's list) and the elements of ``paths`` are path-like data compared field by field (AC-24), so held to the same bar.
-IDENTITY_KEYS = frozenset({"qname", "path", "keyPath", "calleeName", "keyNorm", "name", "rootPath", "urlPath", "verbPath", "accessPath", "paths", "measuredRoots"})
+IDENTITY_KEYS = frozenset({"qname", "path", "keyPath", "calleeName", "keyNorm", "name", "rootPath", "urlPath", "verbPath", "accessPath", "paths", "measuredRoots", "key"})
 SUBJECT_ID = {"symbol": "symbolId", "config": "entryId", "unit": "unitId"}
 #: spec2 §1.1: the labels the validator accepts, against one schema; V17-V20 say what each label may carry.
-ANSWER_SCHEMA_VERSIONS = ("1.0", "1.1", "1.2", "1.3")
+ANSWER_SCHEMA_VERSIONS = ("1.0", "1.1", "1.2", "1.3", "1.4")
 #: spec2 §1.1: V17's bound, V18, V19, the ``facts_bytes`` projection and the hop flag hold from this label on (the labels after ``"1.0"``).
 _FROM_1_1 = frozenset(ANSWER_SCHEMA_VERSIONS[1:])
-#: the labels that carry ``notices`` and the callee run of V18 (``"1.2"``, and ``"1.3"`` which extends it)
+#: the labels that carry ``notices`` and the callee run of V18 (``"1.2"``, and ``"1.3"`` and ``"1.4"`` which extend it)
 _FROM_1_2 = frozenset(ANSWER_SCHEMA_VERSIONS[2:])
+#: the labels that walk the data rows (``"1.3"``, and ``"1.4"`` which extends it): V4's data-point member, V17's unreadable-query notice, V19's ``DEFINED_BY`` release and V20 (d)
+_FROM_1_3 = frozenset(ANSWER_SCHEMA_VERSIONS[3:])
 #: spec2 §5.1: the one ``Notice.code`` of P1 (the schema's enum is the source; V20 reads it by name).
 FLOW_NOTICE = "flow-not-enumerated"
 #: spec2 §3 (V19): edge types that no hop of a 1.1-or-later document may carry (the schema's enum keeps them: removal is major).
@@ -97,11 +102,23 @@ MEASURED_SUFFIXES = (".py",)
 #: test is never capped. ``testMap.possibleTestsCap`` states it, and V21 reads it here, never from the document it validates
 TESTS_POSSIBLE_MAX = 200
 _TIER_RANK = {"scored": 0, "reachability-uncertain": 1}
+#: P3 D2a (``docs/plans/connected-code-graph-p3.md`` §3.4, §3.5): ``"1.4"`` is the label of the ``review`` use case and of nothing else; its answer is the impact walks plus the top-level ``review`` section
+REVIEW_USE_CASE = "review"
+REVIEW_VERSION = "1.4"
+#: the contract kinds a review reports (``ccg.delta.DELTA_KINDS``), and the access each makes: an endpoint or tool is consumed, a table, label or environment key is read
+REVIEW_KINDS = {"http": "CONSUMES", "mcp_tool": "CONSUMES", "data_entity": "READS", "env_var": "READS"}
+#: the reads a review's ``recipe.queries`` names besides the walk's: the delta and the wiring reads (§3.4), the last two on the base graph only (their names carry no ``base_`` twin)
+REVIEW_READS = ("review_delta", "review_wiring_head", "base_review_wiring_bound", "base_review_wiring_writes")
+#: the test-map reads every test answer makes (``ccg.engine.reader``); a review runs them on both graphs, the base one renamed ``base_<name>`` (the other reads of the reverse reach share their names with the walk's)
+TEST_MAP_READS = ("symbol_facts", "ran_in", "coverage_runs")
+BASE_PREFIX = "base_"
+#: the status and reason a dynamic reader of a removed point carries (``ccg.delta``: ``possible``, ``runtime-built``)
+_DYNAMIC_STATUS, _DYNAMIC_REASON = "possible", "runtime-built"
 
 
 def prohibited_edge_types(version: str) -> frozenset[str]:
     """The edge types no hop of a ``version`` document may carry (V19): ``DEFINED_BY`` is released from ``"1.3"``."""
-    return PROHIBITED_EDGE_TYPES - {"DEFINED_BY"} if version == "1.3" else PROHIBITED_EDGE_TYPES
+    return PROHIBITED_EDGE_TYPES - {"DEFINED_BY"} if version in _FROM_1_3 else PROHIBITED_EDGE_TYPES
 #: spec2 §5 (V18), per column (``request.direction``): the ``(edgeType, dir)`` rows that enter the ``function`` state (to a
 #: ``Symbol``), and the closed list of labelled rows that leave it. A hop on a labelled row is ``possible``.
 FUNCTION_ENTRY = {
@@ -288,6 +305,19 @@ def registry_status(code: str, registry_path: Path | str | None = None) -> str |
             if k.startswith(head + ":<"):
                 return status
     return ENGINE_REASON_CODES.get(code)
+
+
+@cache
+def _read_registry_on(path: str, stamp: tuple[int, int]) -> dict[str, tuple[str, ...]]:
+    rows = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return {r["code"]: tuple(r["on"]) for r in rows}
+
+
+def registry_on(code: str, registry_path: Path | str | None = None) -> tuple[str, ...] | None:
+    """What a registry reason code is valid on (``reasons.yaml`` ``on``), ``None`` for a code that is not in the registry (an engine code is not)."""
+    path = Path(registry_path or REGISTRY_PATH)
+    st = path.stat()
+    return _read_registry_on(str(path), (st.st_mtime_ns, st.st_size)).get(code)
 
 
 def check_engine_codes_disjoint(registry_path: Path | str | None = None) -> None:
@@ -565,6 +595,16 @@ def _canon_test_map(tm: dict) -> None:
         tm["unmeasuredAnchors"].sort()
 
 
+def _canon_review(review: dict) -> None:
+    _canon_test_map(review["testImpact"])
+    for b in review["brokenContracts"]:
+        b["consumers"].sort(key=lambda c: (c["callSiteId"], c["access"]))
+    review["brokenContracts"].sort(key=lambda b: (b["dynamicOnly"], b["kind"], b["key"]))
+    review["configWiring"].sort(key=lambda r: (r["kind"], r["key"], r["entry"]["entryId"], r["via"]))
+    if "existing" in review:
+        review["existing"]["code"].sort(key=_code_key)
+
+
 def canonicalize(doc: dict) -> dict:
     """A copy of ``doc`` with every array sorted per §6 (``chain`` and ``ownedRegions`` keep their order)."""
     d = copy.deepcopy(doc)
@@ -594,6 +634,8 @@ def canonicalize(doc: dict) -> dict:
     d["groups"].sort(key=lambda g: (g["kind"], g["key"]))
     if "testMap" in d:
         _canon_test_map(d["testMap"])
+    if "review" in d:
+        _canon_review(d["review"])
     if "notices" in d:
         for n in d["notices"]:
             if "langs" in n:
@@ -828,6 +870,20 @@ def _units_of(item: dict) -> set[str]:
     return out
 
 
+def _entry_lists(doc: dict):
+    """``(where, entries)`` of every array of test or code entries a document carries: a test answer's ``testMap``, a review's ``testImpact`` and its ``existing`` code."""
+    tm = doc.get("testMap")
+    if tm is not None:
+        for section in ("tests", "code"):
+            yield f"testMap.{section}", tm[section]
+    review = doc.get("review")
+    if review is not None:
+        for section in ("tests", "code"):
+            yield f"review.testImpact.{section}", review["testImpact"][section]
+        if "existing" in review:
+            yield "review.existing.code", review["existing"]["code"]
+
+
 def _check_staleness(doc: dict) -> None:  # V9
     listed = [u["unitId"] for u in doc["staleness"]["units"]]
     if len(set(listed)) != len(listed):
@@ -835,8 +891,7 @@ def _check_staleness(doc: dict) -> None:  # V9
     need: set[str] = set()
     for _, it in _all_items(doc):
         need |= _units_of(it)
-    tm = doc.get("testMap", {})
-    need |= {e["unitId"] for section in ("tests", "code") for e in tm.get(section, [])}
+    need |= {e["unitId"] for _, entries in _entry_lists(doc) for e in entries}
     if set(listed) != need:
         _fail("V9", "staleness.units", f"missing {sorted(need - set(listed))}, extra {sorted(set(listed) - need)}")
     status = {u["unitId"]: u["buildStatus"] for u in doc["staleness"]["units"]}
@@ -859,6 +914,8 @@ def _contract_field(kind: str) -> str | None:
 
 
 def _check_f4(doc: dict) -> None:  # V12
+    if "review" in doc:
+        _check_review_f4(doc["review"])
     interp = doc["interpretation"]
     requests = ([interp["request"]] if "request" in interp else []) + list(interp.get("options", []))
     for ri, req in enumerate(requests):
@@ -886,6 +943,16 @@ def _check_f4(doc: dict) -> None:  # V12
                 for f in ("mountPath", "service", "envVar"):
                     if f in b.get("launch", {}):
                         _check_identifier(f, b["launch"][f], f"{w}.bound[{j}].launch.{f}")
+
+
+def _check_review_f4(review: dict) -> None:  # V12, a review's contract keys and wired entries' key paths
+    for i, b in enumerate(review["brokenContracts"]):
+        if _contract_field(b["kind"]):
+            _check_identifier(b["kind"], b["key"], f"review.brokenContracts[{i}].key")
+    for i, r in enumerate(review["configWiring"]):
+        if _contract_field(r["kind"]):
+            _check_identifier(r["kind"], r["key"], f"review.configWiring[{i}].key")
+        _check_identifier("keyPath", r["entry"]["keyPath"], f"review.configWiring[{i}].entry.keyPath")
 
 
 def _check_cycles(doc: dict) -> None:  # V13
@@ -917,9 +984,9 @@ def _check_ids(doc: dict) -> None:  # V15
     for where, it in _all_items(doc):
         if it["subject"]["type"] == "symbol":
             check(where + ".subject", it["subject"], it["repoId"])
-    for section in ("tests", "code"):
-        for i, e in enumerate(doc.get("testMap", {}).get(section, [])):
-            check(f"testMap.{section}[{i}]", e, e["repoId"])
+    for where, entries in _entry_lists(doc):
+        for i, e in enumerate(entries):
+            check(f"{where}[{i}]", e, e["repoId"])
 
 
 def _check_spans(doc: dict) -> None:  # V16
@@ -946,7 +1013,7 @@ def _check_labels(doc: dict) -> None:  # V17
     bounded at >= 2; a ``"1.0"`` or ``"1.1"`` one carries no ``notices``."""
     if doc["answerSchemaVersion"] not in _FROM_1_2 and "notices" in doc:
         _fail("V17", "notices", "notices is a 1.2 field")
-    if doc["answerSchemaVersion"] != "1.3" and any(n["code"] == UNREADABLE_NOTICE for n in doc.get("notices", [])):     # P3 A5
+    if doc["answerSchemaVersion"] not in _FROM_1_3 and any(n["code"] == UNREADABLE_NOTICE for n in doc.get("notices", [])):     # P3 A5
         _fail("V17", "notices", "the unreadable-query notice is a 1.3 field")
 
     if is_1_1_or_later(doc):
@@ -1041,7 +1108,7 @@ def _check_notices(doc: dict) -> None:  # V20
     codes = [n["code"] for n in notices]
     if len(codes) != len(set(codes)):
         _fail("V20", "notices", "(b) one Notice per code")
-    if doc["answerSchemaVersion"] == "1.3" and (UNREADABLE_NOTICE in codes) != any(g["kind"] == UNRESOLVED_GROUP for g in doc["groups"]):
+    if doc["answerSchemaVersion"] in _FROM_1_3 and (UNREADABLE_NOTICE in codes) != any(g["kind"] == UNRESOLVED_GROUP for g in doc["groups"]):
         _fail("V20", "notices", f"(d) {UNREADABLE_NOTICE} rides exactly the answers that list a {UNRESOLVED_GROUP} group")
     covered = {lang for n in notices if n["code"] == FLOW_NOTICE for lang in n["langs"]}
     for where, it in _all_items(doc):
@@ -1089,9 +1156,8 @@ def _check_possible_cap(tm: dict) -> None:
 
 
 def _check_test_map(doc: dict) -> None:  # V21
-    """P3 C5b: the ``testMap`` section of a ``tests-for-change`` or ``test-map`` answer. What JSON Schema cannot say: the section rides exactly the test use cases (a ``"1.3"`` document, direction
-    ``impact``, no items or groups; ``tests-for-change`` lists no code), every entry is listed once and names what the request asked about, the score is its stated parts, the reach points are
-    the stated bands, the tier follows the entry-point counts, a disagreement exists exactly where runtime data does and the two differ, and a run is ``merged`` exactly at the built commit."""
+    """P3 C5b: the ``testMap`` section of a ``tests-for-change`` or ``test-map`` answer: it rides exactly the test use cases (a ``"1.3"`` document, direction ``impact``, no items or groups,
+    the reverse-reach algorithm, symbol anchors; ``tests-for-change`` lists no code), and the object itself is held by :func:`_check_test_map_section`."""
     request = doc["interpretation"].get("request", {})
     use_case = request.get("useCase")
     tm = doc.get("testMap")
@@ -1105,45 +1171,194 @@ def _check_test_map(doc: dict) -> None:  # V21
         _fail("V21", "recipe.algorithm", f"a {use_case} answer names the {TEST_ALGORITHM} algorithm and asks about symbols")
     if use_case == "tests-for-change" and tm["code"]:
         _fail("V21", "testMap.code", "tests-for-change lists no code")
-    anchor_ids = {_anchor_id(a) for a in request["anchors"]}
+    _check_test_map_section(tm, request["anchors"], "testMap")
+
+
+def _check_test_map_section(tm: dict, anchors: list, where: str) -> None:  # V21
+    """What JSON Schema cannot say of a ``testMap`` object against the symbol ``anchors`` it was asked about (a test answer's, or a review's ``testImpact``): every entry is listed once and names what
+    the request asked about, the score is its stated parts, the reach points are the stated bands, the tier follows the entry-point counts, a disagreement exists exactly where runtime data does and
+    the two differ, and a run is ``merged`` exactly at the built commit. ``where`` prefixes the paths of the failures."""
+    anchor_ids = {_anchor_id(a) for a in anchors}
     for section in ("tests", "code"):
         seen = [e["symbolId"] for e in tm[section]]
         if len(set(seen)) != len(seen):
-            _fail("V21", f"testMap.{section}", "a symbol is listed twice")
+            _fail("V21", f"{where}.{section}", "a symbol is listed twice")
     for i, t in enumerate(tm["tests"]):
         if not set(t["anchors"]) <= anchor_ids:
-            _fail("V21", f"testMap.tests[{i}].anchors", "a test names an anchor the request did not ask about")
+            _fail("V21", f"{where}.tests[{i}].anchors", "a test names an anchor the request did not ask about")
     runs = tm["runs"]
     if len({r["runId"] for r in runs}) != len(runs):
-        _fail("V21", "testMap.runs", "a run is listed twice")
+        _fail("V21", f"{where}.runs", "a run is listed twice")
     for i, r in enumerate(runs):
         at_built = r.get("builtCommit") == r["commit"]
         if r["status"] == "merged" and not at_built:
-            _fail("V21", f"testMap.runs[{i}]", "a merged run is at the built commit")
+            _fail("V21", f"{where}.runs[{i}]", "a merged run is at the built commit")
         if r["status"] == "stale" and at_built:
-            _fail("V21", f"testMap.runs[{i}]", "a stale run is at another commit than the built one")
-    _check_unmeasured(tm, request["anchors"])
+            _fail("V21", f"{where}.runs[{i}]", "a stale run is at another commit than the built one")
+    _check_unmeasured(tm, anchors)
     _check_possible_cap(tm)
     for i, c in enumerate(tm["code"]):
-        w = f"testMap.code[{i}]"
-        if (c["role"] == "anchor") != (c["symbolId"] in anchor_ids):
-            _fail("V21", f"{w}.role", "an entry has the anchor role exactly when it is an anchor of the request")
-        state = c["coverageState"]
-        if c["runtimeData"] != runtime_data(runs, c["repoId"], c["path"], state in ("runtime", "both")):
-            _fail("V21", f"{w}.runtimeData", "runtime data exists exactly where a merged run of the repository lists a root covering the path, or a test has a RAN edge to the entry")
-        want = "static-only" if state == "static" and c["runtimeData"] else "runtime-only" if state == "runtime" else None
-        if c.get("disagreement") != want:
-            _fail("V21", f"{w}.disagreement", "a disagreement is where runtime data exists and only one of static and runtime reached the entry")
-        if state == "neither":
-            sc = c["score"]
-            if sc["total"] != sc["reach"] + sc["security"] + sc["recentChange"] + sc["complexity"]:
-                _fail("V21", f"{w}.score.total", "the total is the sum of the four factors")
-            if sc["reach"] != reach_points(c["reachEntryPoints"], c["crossComponent"]):
-                _fail("V21", f"{w}.score.reach", "the reach points follow the stated bands and the cross-component bonus")
-            if c["crossComponent"] and not c["reachEntryPoints"]:
-                _fail("V21", f"{w}.crossComponent", "a cross-component bonus needs an entry point")
-            if (c["tier"] == "reachability-uncertain") != (c["reachEntryPoints"] == 0 and c["reachPossibleEntryPoints"] > 0):
-                _fail("V21", f"{w}.tier", "the uncertain tier is no confirmed entry point and at least one possible one")
+        _check_code_entry(f"{where}.code[{i}]", c, runs, anchor_ids)
+
+
+def _check_code_entry(w: str, c: dict, runs: list, anchor_ids: set[str]) -> None:  # V21
+    if (c["role"] == "anchor") != (c["symbolId"] in anchor_ids):
+        _fail("V21", f"{w}.role", "an entry has the anchor role exactly when it is an anchor of the request")
+    state = c["coverageState"]
+    if c["runtimeData"] != runtime_data(runs, c["repoId"], c["path"], state in ("runtime", "both")):
+        _fail("V21", f"{w}.runtimeData", "runtime data exists exactly where a merged run of the repository lists a root covering the path, or a test has a RAN edge to the entry")
+    want = "static-only" if state == "static" and c["runtimeData"] else "runtime-only" if state == "runtime" else None
+    if c.get("disagreement") != want:
+        _fail("V21", f"{w}.disagreement", "a disagreement is where runtime data exists and only one of static and runtime reached the entry")
+    if state == "neither":
+        sc = c["score"]
+        if sc["total"] != sc["reach"] + sc["security"] + sc["recentChange"] + sc["complexity"]:
+            _fail("V21", f"{w}.score.total", "the total is the sum of the four factors")
+        if sc["reach"] != reach_points(c["reachEntryPoints"], c["crossComponent"]):
+            _fail("V21", f"{w}.score.reach", "the reach points follow the stated bands and the cross-component bonus")
+        if c["crossComponent"] and not c["reachEntryPoints"]:
+            _fail("V21", f"{w}.crossComponent", "a cross-component bonus needs an entry point")
+        if (c["tier"] == "reachability-uncertain") != (c["reachEntryPoints"] == 0 and c["reachPossibleEntryPoints"] > 0):
+            _fail("V21", f"{w}.tier", "the uncertain tier is no confirmed entry point and at least one possible one")
+
+
+def recipe_graph(recipe: dict, name: str) -> str:
+    """The overlay graph a recorded read runs on when a review's recipe is replayed (P3 §3.4): a ``base_`` read on ``baseOverlay``, every other on ``overlay``."""
+    side = "baseOverlay" if name.startswith(BASE_PREFIX) else "overlay"
+    if side not in recipe:
+        _fail("V22", f"recipe.{side}", f"the recipe names no {side} to run {name} on")
+    return recipe[side]
+
+
+def _check_review(doc: dict) -> None:  # V22
+    """P3 D2a: the ``review`` use case, schema ``"1.4"`` and the top-level ``review`` section. ``"1.4"`` is a review's label and only a review's; a review is the impact direction over symbol anchors, answered
+    by the walk algorithm, and carries its section (``securityNotAnalysed`` true: security is out of P3). ``showExisting`` belongs to a review request, and ``existing`` rides exactly the request that sets it.
+    The recipe names both graphs and every read of §3.4. The sections are held by :func:`_check_broken_contracts`, :func:`_check_config_wiring`, :func:`_check_test_map_section` and :func:`_check_existing`."""
+    request = doc["interpretation"].get("request", {})
+    for i, option in enumerate(doc["interpretation"].get("options", [])):
+        if option["useCase"] == REVIEW_USE_CASE or "showExisting" in option:
+            _fail("V22", f"interpretation.options[{i}]", "an option is never a review request (a review is asked by a structured request)")
+    is_review = request.get("useCase") == REVIEW_USE_CASE
+    review = doc.get("review")
+    if "showExisting" in request and not is_review:
+        _fail("V22", "interpretation.request.showExisting", "showExisting belongs to a review request")
+    if (doc["answerSchemaVersion"] == REVIEW_VERSION) != is_review:
+        _fail("V22", "answerSchemaVersion", f"a review answer is schema {REVIEW_VERSION} and no other answer is")
+    if (review is not None) != is_review:
+        _fail("V22", "review", "the review section rides exactly the review answers")
+    if review is None:
+        return
+    anchors = request["anchors"]
+    if request["direction"] != "impact":
+        _fail("V22", "interpretation.request.direction", "a review asks the impact direction")
+    if any(a["type"] != "symbol" for a in anchors):
+        _fail("V22", "interpretation.request.anchors", "a review asks about symbols (the symbols a change touches)")
+    if doc["recipe"]["algorithm"]["id"] == TEST_ALGORITHM:
+        _fail("V22", "recipe.algorithm", "a review names the walk algorithm; its test map is a section of it")
+    _check_review_recipe(doc["recipe"])
+    if ("existing" in review) != bool(request.get("showExisting")):
+        _fail("V22", "review.existing", "existing rides exactly a request that sets showExisting")
+    _check_test_map_section(review["testImpact"], anchors, "review.testImpact")
+    brokens = _check_broken_contracts(review["brokenContracts"])
+    _check_config_wiring(review["configWiring"], brokens)
+    if "existing" in review:
+        _check_existing(review["existing"]["code"], review["testImpact"], {_anchor_id(a) for a in anchors})
+        if review["existingCount"] != len(review["existing"]["code"]):
+            _fail("V22", "review.existingCount", "existingCount is the number of entries listed under existing")
+
+
+def _check_review_recipe(recipe: dict) -> None:
+    for graph in ("overlay", "baseOverlay"):
+        if graph not in recipe:
+            _fail("V22", f"recipe.{graph}", f"a review's recipe names {graph}")
+    texts = {q["name"]: q["cypher"] for q in recipe["queries"]}
+    for name in (*REVIEW_READS, *TEST_MAP_READS, *(BASE_PREFIX + n for n in TEST_MAP_READS)):
+        if name not in texts:
+            _fail("V22", f"recipe.queries.{name}", f"a review's recipe names the read {name}")
+    for name in TEST_MAP_READS:
+        if texts[BASE_PREFIX + name] != texts[name]:
+            _fail("V22", f"recipe.queries.{BASE_PREFIX + name}", f"{BASE_PREFIX + name} runs the text of {name} on the base graph")
+
+
+def _check_registry_reason(w: str, status: str, reason: str) -> None:
+    known = registry_status(reason)
+    if known != status:
+        _fail("V22", f"{w}.reason", f"reason {reason!r} is {'not a registry or engine code' if known is None else f'a {known} code'} on a {status} entry")
+
+
+def _check_broken_contracts(brokens: list) -> dict[tuple[str, str], dict]:
+    """One entry per removed point, once; a ``dynamicOnly`` point is the one whose every consumer is an unresolved reader (``possible``, ``runtime-built``) of its kind's unresolved point, a direct one has
+    a consumer that is not. A consumer is listed once per site and access, makes the access its kind implies and its status and reason follow the registry."""
+    seen: dict[tuple[str, str], dict] = {}
+    for i, b in enumerate(brokens):
+        w = f"review.brokenContracts[{i}]"
+        if (b["kind"], b["key"]) in seen:
+            _fail("V22", w, "a removed point is listed twice")
+        seen[(b["kind"], b["key"])] = b
+        unresolved = [c.get("unresolved", False) for c in b["consumers"]]
+        if b["dynamicOnly"] and (b["kind"] not in DATA_KINDS or not all(unresolved) or any(c["status"] != _DYNAMIC_STATUS for c in b["consumers"])):
+            _fail("V22", f"{w}.dynamicOnly", "a dynamicOnly point is a data or environment point whose every consumer is a possible unresolved reader")
+        if not b["dynamicOnly"] and all(unresolved):
+            _fail("V22", f"{w}.dynamicOnly", "a point with no direct consumer is dynamicOnly")
+        sites = [(c["callSiteId"], c["access"]) for c in b["consumers"]]
+        if len(set(sites)) != len(sites):
+            _fail("V22", f"{w}.consumers", "a consumer is listed twice (one per call site and access)")
+        for j, c in enumerate(b["consumers"]):
+            cw = f"{w}.consumers[{j}]"
+            if c["access"] != REVIEW_KINDS[b["kind"]]:
+                _fail("V22", f"{cw}.access", f"a {b['kind']} point is {REVIEW_KINDS[b['kind']]} by its consumers")
+            if "reason" in c:
+                _check_registry_reason(cw, c["status"], c["reason"])
+            elif c["status"] == "possible":
+                _fail("V22", f"{cw}.reason", "a possible consumer says why (FR-8)")
+            if c.get("unresolved") and (c["status"], c.get("reason")) != (_DYNAMIC_STATUS, _DYNAMIC_REASON):
+                _fail("V22", f"{cw}.unresolved", f"an unresolved reader is {_DYNAMIC_STATUS}, {_DYNAMIC_REASON}")
+    return seen
+
+
+def _check_config_wiring(rows: list, brokens: dict[tuple[str, str], dict]) -> None:
+    """A wiring row is of a removed point listed above, once per entry and way. Its reason is the base link's registry reason (a ``Link`` reason for a ``bound`` row, ``key-match`` for a confirmed ``writes`` row);
+    a ``dynamicOnly`` point's wiring is ``possible``."""
+    seen = set()
+    for i, r in enumerate(rows):
+        w = f"review.configWiring[{i}]"
+        point = brokens.get((r["kind"], r["key"]))
+        if point is None:
+            _fail("V22", w, "a wiring row is of a point in brokenContracts")
+        ident = (r["kind"], r["key"], r["entry"]["entryId"], r["via"])
+        if ident in seen:
+            _fail("V22", w, "a wiring row is listed twice (one per point, entry and way)")
+        seen.add(ident)
+        if r["dynamicOnly"] != point["dynamicOnly"]:
+            _fail("V22", f"{w}.dynamicOnly", "dynamicOnly is the point's in brokenContracts")
+        if r["dynamicOnly"] and (r["status"], r["reason"]) != (_DYNAMIC_STATUS, _DYNAMIC_REASON):
+            _fail("V22", f"{w}.reason", f"the wiring of a dynamicOnly point is {_DYNAMIC_STATUS}, {_DYNAMIC_REASON}")
+        _check_registry_reason(w, r["status"], r["reason"])
+        on = registry_on(r["reason"])
+        if on is None:
+            _fail("V22", f"{w}.reason", f"reason {r['reason']!r} is a registry code (an engine code is no base link's)")
+        if r["via"] == "bound" and not r["dynamicOnly"] and "Link" not in on:
+            _fail("V22", f"{w}.reason", f"reason {r['reason']!r} is not a Link reason of the registry")
+        if r["via"] == "writes" and not r["dynamicOnly"] and (r["status"], r["reason"]) != ("confirmed", "key-match"):
+            _fail("V22", f"{w}.reason", "a writes row is confirmed, key-match")
+
+
+def _check_existing(entries: list, test_impact: dict, anchor_ids: set[str]) -> None:
+    """``existing`` holds test impact only: untested impacted code that no base test reached either (never an anchor), each once and none of them in ``testImpact`` (an entry is new or existing)."""
+    listed = {e["symbolId"] for e in test_impact["code"]}
+    seen: set[str] = set()
+    for i, e in enumerate(entries):
+        w = f"review.existing.code[{i}]"
+        if e["coverageState"] != "neither":
+            _fail("V22", f"{w}.coverageState", "an existing entry is untested code (state neither)")
+        if e["role"] != "impacted":
+            _fail("V22", f"{w}.role", "an existing entry is impacted code, never an anchor")
+        if e["symbolId"] in seen:
+            _fail("V22", w, "a symbol is listed twice")
+        if e["symbolId"] in listed:
+            _fail("V22", w, "an entry is in testImpact or in existing, never both")
+        seen.add(e["symbolId"])
+        _check_code_entry(w, e, test_impact["runs"], anchor_ids)
 
 
 def _describe(error) -> str:
@@ -1161,7 +1376,7 @@ def _describe(error) -> str:
 
 
 def validate(doc: dict) -> None:
-    """Schema plus V1-V13 and V15-V20 (V14 is ``unclassified_strings``, a property of the schema); raises ``AnswerError``."""
+    """Schema plus V1-V13 and V15-V22 (V14 is ``unclassified_strings``, a property of the schema); raises ``AnswerError``."""
     if not isinstance(doc, dict):
         raise AnswerError("V1: an answer is one JSON object")
     _check_values(doc)
@@ -1173,12 +1388,13 @@ def validate(doc: dict) -> None:
     anchors = {_anchor_id(a): ANCHOR_HOP_KIND[a["type"]] for a in doc["interpretation"].get("request", {}).get("anchors", [])}
     direction = doc["interpretation"].get("request", {}).get("direction", "impact")
     data_members = {f"groups[{g}].members[{m}]" for g, grp in enumerate(doc["groups"]) for m in range(len(grp["members"]))
-                    if grp["kind"] == UNRESOLVED_GROUP} if doc["answerSchemaVersion"] == "1.3" else set()
+                    if grp["kind"] == UNRESOLVED_GROUP} if doc["answerSchemaVersion"] in _FROM_1_3 else set()
     for where, it in _all_items(doc):
         _check_hops(where, it, direction, is_1_1_or_later(doc))
         _check_item_rules(where, it, anchors, where in data_members)
     _check_groups(doc)
     _check_test_map(doc)
+    _check_review(doc)
     _check_staleness(doc)
     _check_depth(doc)
     stamp = doc["stamp"]

@@ -372,14 +372,27 @@ SHUFFLE_CASES = {
     "TestEntry.anchors": (b_testmap_rich, lambda d: d["testMap"]["tests"][0]["anchors"]),
     "TestMap.unmeasuredAnchors": (b_testmap_rich, lambda d: d["testMap"]["unmeasuredAnchors"]),
     "CoverageRunEntry.measuredRoots": (b_testmap_rich, lambda d: d["testMap"]["runs"][0]["measuredRoots"]),
+    "Review.brokenContracts": (lambda: _b_review(), lambda d: d["review"]["brokenContracts"]),
+    "BrokenContract.consumers": (lambda: _b_review(), lambda d: d["review"]["brokenContracts"][0]["consumers"]),
+    "Review.configWiring": (lambda: _b_review(), lambda d: d["review"]["configWiring"]),
+    "ReviewExisting.code": (lambda: _b_review(), lambda d: d["review"]["existing"]["code"]),
 }
+
+
+def _b_review() -> dict:
+    """A review with two entries in every array of its section (the shuffle and required-field cases; ``tests/test_answer_review.py`` holds the rules)."""
+    import test_answer_review as R
+    doc = R.review_doc(brokens=[R.broken("env_var", "env:X"), R.broken("env_var", "env:Y")], wirings=[R.wiring(tag="e1"), R.wiring(tag="e2")],
+                       existing=[c_entry("g8", "svc/g8.py", 4), c_entry("g9", "svc/g9.py", 4)], show_existing=True)
+    doc["review"]["brokenContracts"][0]["consumers"].append(R.consumer("s2", access="READS", line=9))
+    return doc
 
 
 def test_the_array_coverage_probe_matches_the_schema_and_the_rule_table():
     derived = answer.array_paths()
     assert derived == set(answer.ARRAY_RULES)
     assert derived - SHUFFLE_EXEMPT - SHUFFLE_CANONICALIZE_ONLY == set(SHUFFLE_CASES)
-    assert len(derived) == 23  # P1-45b: notices and Notice.langs; P3 C5b: the four arrays of testMap; T2: unmeasuredAnchors and measuredRoots
+    assert len(derived) == 27  # P1-45b: notices and Notice.langs; P3 C5b: the four arrays of testMap; T2: unmeasuredAnchors and measuredRoots; D2a: the four arrays of review
 
 
 @pytest.mark.parametrize("array", sorted(SHUFFLE_CASES))
@@ -906,7 +919,8 @@ SPEC_DATA_FIELDS = """AnchorSymbol.{qname,path,signature} AnchorContract.keyNorm
 Provenance.{modelFingerprint,quantization} Unit.{rootPath,reason} SymbolSubject.{qname,path,signature} ConfigSubject.{path,keyPath}
 Hop.{path,accessPath,qname,calleeName,code,keyNorm,keyPath} Lifted.{path,urlPath,verbPath,name} Bound.{path,keyPath}
 Launch.{protocol,envVar,mountPath,service,argv0}
-TestEntry.{qname,path} CodeEntry.{qname,path} CoverageRunEntry.{tool,measuredRoots[]}"""
+TestEntry.{qname,path} CodeEntry.{qname,path} CoverageRunEntry.{tool,measuredRoots[]}
+BrokenContract.key BrokenConsumer.{path,calleeName} WiringRow.key WiringEntry.{path,keyPath}"""
 
 
 def expand(spec: str) -> set[str]:
@@ -921,7 +935,7 @@ def expand(spec: str) -> set[str]:
 def test_data_fields_equal_the_spec_list_and_what_the_schema_marks():
     assert answer.DATA_FIELDS == expand(SPEC_DATA_FIELDS)
     assert answer.derived_data_fields() == answer.DATA_FIELDS
-    assert len(answer.DATA_FIELDS) == 41
+    assert len(answer.DATA_FIELDS) == 47  # D2a: the six data fields of review
 
 
 def test_the_schema_classifies_every_string_and_only_the_query_text_is_minted_unpatterned():
@@ -974,7 +988,8 @@ def test_every_object_of_the_schema_is_closed_and_it_names_its_spec():
     assert "NOT sufficient" in schema["description"] and "connected-code-graph-answer-spec" in schema["description"]
     assert set(schema["$defs"]) == {"Request", "AnchorSymbol", "AnchorContract", "AnchorConfig", "Scope", "Lookup", "Provenance", "Recipe",
                                     "Stamp", "DepthBound", "Unit", "Item", "SymbolSubject", "ConfigSubject", "Hop", "Lifted", "Bound",
-                                    "Launch", "Group", "UnitSubject", "Notice", "TestMap", "TestEntry", "CodeEntry", "TestScore", "CoverageRunEntry"}
+                                    "Launch", "Group", "UnitSubject", "Notice", "TestMap", "TestEntry", "CodeEntry", "TestScore", "CoverageRunEntry",
+                                    "Review", "BrokenContract", "BrokenConsumer", "WiringRow", "WiringEntry", "ReviewExisting"}
     for path, node in answer._iter_schema(schema):
         if node.get("type") == "object":
             assert node.get("additionalProperties") is False, path
@@ -1909,6 +1924,12 @@ INSTANCES = {
     "Group": (b_group, lambda d: d["groups"][0]),
     "Notice": (lambda: b_notice(), lambda d: d["notices"][0]),
     "TestMap": (b_testmap_rich, lambda d: d["testMap"]),
+    "Review": (lambda: _b_review(), lambda d: d["review"]),
+    "BrokenContract": (lambda: _b_review(), lambda d: d["review"]["brokenContracts"][0]),
+    "BrokenConsumer": (lambda: _b_review(), lambda d: d["review"]["brokenContracts"][0]["consumers"][0]),
+    "WiringRow": (lambda: _b_review(), lambda d: d["review"]["configWiring"][0]),
+    "WiringEntry": (lambda: _b_review(), lambda d: d["review"]["configWiring"][0]["entry"]),
+    "ReviewExisting": (lambda: _b_review(), lambda d: d["review"]["existing"]),
     "TestEntry": (b_testmap_rich, lambda d: d["testMap"]["tests"][0]),
     "CodeEntry": (b_testmap_rich, lambda d: d["testMap"]["code"][1]),
     "TestScore": (b_testmap_rich, lambda d: d["testMap"]["code"][1]["score"]),
@@ -1931,6 +1952,9 @@ REQUIRED = {
     "UnitSubject": "type unitId", "Launch": "launchKind", "Group": "kind key reason count members",
     "Notice": "code",
     "TestMap": "reachBound tests code runs",
+    "Review": "brokenContracts testImpact configWiring securityNotAnalysed existingCount", "BrokenContract": "kind key dynamicOnly consumers",
+    "BrokenConsumer": "callSiteId repoId path line calleeName access status", "WiringRow": "kind key entry via stillWired dynamicOnly status reason",
+    "WiringEntry": "entryId repoId path line keyPath", "ReviewExisting": "code",
     "TestEntry": "symbolId repoId unitId qname path lineStart testKind evidence status anchors distance",
     "CodeEntry": "symbolId repoId unitId qname path lineStart role coverageState runtimeData",
     "TestScore": "reach security recentChange complexity total",
@@ -2529,8 +2553,8 @@ def _prov(d: dict) -> dict:
 def test_the_1_1_bases_validate_and_the_version_set_is_exactly_1_0_to_1_3():
     for build in (b_11, b_prov_11, b_chain, b_wire, b_dep, b_dep_11, b_unit):
         validate(build())
-    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3")  # P1-45b moved this pin (spec2 §8.1), P3 A5 added 1.3
-    for bad in ("1.4", "1", "2.0", "1.1.0", 11):
+    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3", "1.4")  # P1-45b moved this pin (spec2 §8.1), P3 A5 added 1.3, P3 D2a 1.4
+    for bad in ("1.5", "1", "2.0", "1.1.0", 11):
         rejects(b_11(), lambda d, bad=bad: d.update(answerSchemaVersion=bad), "schema")
     assert golden()["answerSchemaVersion"] == "1.0"
 

@@ -298,14 +298,19 @@ def parse_request(request: Any) -> tuple[str, dict[str, Any]]:
     """``(use case, anchor spec)`` of a structured request, strictly: unknown keys, use cases and anchor kinds are errors (never ignored, never defaulted)."""
     if not isinstance(request, Mapping):
         raise BadRequest("a structured request is an object")
-    unknown = set(request) - {"useCase", "anchor", "overlay"}
+    unknown = set(request) - {"useCase", "anchor", "overlay", "showExisting"}
     if "scope" in unknown:
         raise NotBuilt("a request scope is not built in this phase")
     if unknown:
-        raise BadRequest("a structured request holds useCase, anchor and optionally overlay only")
+        raise BadRequest("a structured request holds useCase, anchor and optionally overlay and showExisting only")
     use_case = request.get("useCase")
     if not isinstance(use_case, str):
         raise BadRequest("useCase is a string")
+    if "showExisting" in request:
+        if use_case != "review":
+            raise BadRequest("showExisting belongs to a review request")
+        if not isinstance(request["showExisting"], bool):
+            raise BadRequest("showExisting is a boolean")
     if use_case not in USE_CASES:
         raise NotBuilt(f"the use case {use_case[:40]!r} is not built in this phase", detail={"built": list(USE_CASES)})
     spec = request.get("anchor")

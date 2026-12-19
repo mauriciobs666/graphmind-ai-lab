@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "urn:ccg:answer-v1",
  "title": "Connected code graph canonical answer, schema v1",
- "description": "Canonical answer document, answerSchemaVersion \"1.0\", \"1.1\", \"1.2\" or \"1.3\" (docs/plans/connected-code-graph-answer-spec.md v1.3 and its P1 extension docs/plans/connected-code-graph-answer-spec2.md, S33/S34/P1-45/P1-45b). This schema is necessary but NOT sufficient: ccg.answer.validate adds rules V1-V13 and V15-V20 of the specs' validator sections (derivations, H3 anchor chaining, staleness set equality, id recomputation, the F-4 token screen, version labels, the flow-fallback rows) that JSON Schema cannot say. Every string-typed property carries exactly one of pattern/enum/const (engine-minted), x-ccg-minted, or x-ccg-data (free text from source, F-3).",
+ "description": "Canonical answer document, answerSchemaVersion \"1.0\", \"1.1\", \"1.2\", \"1.3\" or \"1.4\" (docs/plans/connected-code-graph-answer-spec.md v1.3 and its P1 extension docs/plans/connected-code-graph-answer-spec2.md, S33/S34/P1-45/P1-45b; \"1.4\" is the review use case, docs/plans/connected-code-graph-p3.md section 3.4). This schema is necessary but NOT sufficient: ccg.answer.validate adds rules V1-V13 and V15-V22 of the specs' validator sections (derivations, H3 anchor chaining, staleness set equality, id recomputation, the F-4 token screen, version labels, the flow-fallback rows) that JSON Schema cannot say. Every string-typed property carries exactly one of pattern/enum/const (engine-minted), x-ccg-minted, or x-ccg-data (free text from source, F-3).",
  "type": "object",
  "additionalProperties": false,
  "properties": {
@@ -12,7 +12,8 @@
     "1.0",
     "1.1",
     "1.2",
-    "1.3"
+    "1.3",
+    "1.4"
    ]
   },
   "interpretation": {
@@ -220,6 +221,9 @@
   },
   "testMap": {
    "$ref": "#/$defs/TestMap"
+  },
+  "review": {
+   "$ref": "#/$defs/Review"
   }
  },
  "required": [
@@ -431,8 +435,12 @@
      "enum": [
       "impact",
       "tests-for-change",
-      "test-map"
+      "test-map",
+      "review"
      ]
+    },
+    "showExisting": {
+     "type": "boolean"
     },
     "direction": {
      "type": "string",
@@ -2235,6 +2243,239 @@
     "tests",
     "code",
     "runs"
+   ]
+  },
+  "Review": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "brokenContracts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/BrokenContract"
+     }
+    },
+    "testImpact": {
+     "$ref": "#/$defs/TestMap"
+    },
+    "configWiring": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/WiringRow"
+     }
+    },
+    "securityNotAnalysed": {
+     "const": true
+    },
+    "existingCount": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "existing": {
+     "$ref": "#/$defs/ReviewExisting"
+    }
+   },
+   "required": [
+    "brokenContracts",
+    "testImpact",
+    "configWiring",
+    "securityNotAnalysed",
+    "existingCount"
+   ]
+  },
+  "BrokenContract": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "http",
+      "mcp_tool",
+      "data_entity",
+      "env_var"
+     ]
+    },
+    "key": {
+     "type": "string",
+     "x-ccg-data": true
+    },
+    "dynamicOnly": {
+     "type": "boolean"
+    },
+    "consumers": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/BrokenConsumer"
+     }
+    }
+   },
+   "required": [
+    "kind",
+    "key",
+    "dynamicOnly",
+    "consumers"
+   ]
+  },
+  "BrokenConsumer": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "callSiteId": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    },
+    "repoId": {
+     "type": "string",
+     "pattern": "^[a-z0-9._-]+$"
+    },
+    "path": {
+     "type": "string",
+     "x-ccg-data": true
+    },
+    "line": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "calleeName": {
+     "type": "string",
+     "x-ccg-data": true
+    },
+    "access": {
+     "type": "string",
+     "enum": [
+      "CONSUMES",
+      "READS"
+     ]
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "confirmed",
+      "possible"
+     ]
+    },
+    "reason": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9-]*(:[a-z0-9]+)?$"
+    },
+    "unresolved": {
+     "const": true
+    }
+   },
+   "required": [
+    "callSiteId",
+    "repoId",
+    "path",
+    "line",
+    "calleeName",
+    "access",
+    "status"
+   ]
+  },
+  "WiringRow": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "http",
+      "mcp_tool",
+      "data_entity",
+      "env_var"
+     ]
+    },
+    "key": {
+     "type": "string",
+     "x-ccg-data": true
+    },
+    "entry": {
+     "$ref": "#/$defs/WiringEntry"
+    },
+    "via": {
+     "type": "string",
+     "enum": [
+      "bound",
+      "writes"
+     ]
+    },
+    "stillWired": {
+     "type": "boolean"
+    },
+    "dynamicOnly": {
+     "type": "boolean"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "confirmed",
+      "possible"
+     ]
+    },
+    "reason": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9-]*(:[a-z0-9]+)?$"
+    }
+   },
+   "required": [
+    "kind",
+    "key",
+    "entry",
+    "via",
+    "stillWired",
+    "dynamicOnly",
+    "status",
+    "reason"
+   ]
+  },
+  "WiringEntry": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "entryId": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    },
+    "repoId": {
+     "type": "string",
+     "pattern": "^[a-z0-9._-]+$"
+    },
+    "path": {
+     "type": "string",
+     "x-ccg-data": true
+    },
+    "line": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "keyPath": {
+     "type": "string",
+     "x-ccg-data": true
+    }
+   },
+   "required": [
+    "entryId",
+    "repoId",
+    "path",
+    "line",
+    "keyPath"
+   ]
+  },
+  "ReviewExisting": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "code": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/CodeEntry"
+     }
+    }
+   },
+   "required": [
+    "code"
    ]
   }
  }
