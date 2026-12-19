@@ -27,6 +27,10 @@ The CLI (``clients/cli/main.py``) and the MCP server (``clients/mcp/server.py``)
 * **Previews** (P3 B4, ``docs/plans/connected-code-graph-p3.md`` §3.2): :meth:`Client.preview_create` / :meth:`Client.preview_drop` build and remove one as the ``build`` user; a request's ``overlay`` (``ask``) or an
   ``overlay`` argument (``resolve``, ``raw_query``) reads that preview's graph instead of the live one, and an answer's ``recipe.overlay`` names it. The record (state, last use, cap = the manifest's ``previewCap``, expiry) is ``ccg.previews``, made before the build;
   a preview absent from the store is :class:`PreviewExpired`. A change-anchor ask with an overlay is answered from the preview's base and head graphs (:meth:`Client.ask_change`); the clients print its change report beside the answer.
+* **Overrides** (P3 T6): ``CCG_MANIFEST`` (the system manifest, default ``ccg/system.yaml``), ``CCG_REPO_ROOT`` (the directory every manifest repository ``path`` is joined to, default the monorepo root)
+  and ``CCG_WORK_ROOT`` (the bundle store, the preview records and the single-flight lock, default ``cpg/.ccg-work``); the CLI's ``--manifest``/``--work-root``/``--repo-root`` set them for one run.
+  :meth:`Client.refresh`, :meth:`Client.preview_create`, ``resolve_system``, :func:`system_repos`, :func:`system_preview_cap` and the change anchor's repository path all read the same three.
+  Unset behaves as before. A work root not named ``.ccg-work`` is a key area and is refused unless it is an existing directory of mode 0700 owned by the caller (:func:`work_root_path`).
 * **Identity** (5): the asker is the launching OS user (:func:`asker`). Access control is P4 (FR-24): in P1 ``raw_query`` is open to the local user.
 * **Network** (7): the client opens a socket to FalkorDB only (``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT``, default ``127.0.0.1:6390``; port 6379 is refused).
 * **Store failures are typed and value-free:** an unreachable store is ``store-error`` naming the exception type only; a refused credential (the driver's
@@ -39,6 +43,7 @@ import hashlib
 import json
 import os
 import pwd
+import stat
 import threading
 import time
 from pathlib import Path
@@ -60,6 +65,8 @@ from ccg.store import loader as L
 
 #: the default system manifest (where ``ccg.refresh`` takes it from); ``ccg.refresh`` itself is imported inside :meth:`Client.refresh` so the clients load no broker module at run time
 DEFAULT_MANIFEST = Path(__file__).resolve().parent.parent / "ccg" / "system.yaml"
+#: the monorepo root, where each manifest repository ``path`` is joined by default (``ccg.refresh``'s ``CPG.parent``); fixed by this file's location, never by a manifest's
+MONOREPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 6390
 #: the structured use cases: the two walk columns, and the two test-map ones (P3 C5b; ``ccg.answer.TEST_USE_CASES``, answered by ``ccg.engine.tests_map``)
@@ -166,6 +173,47 @@ class NoChangedSymbols(ClientError):
 
 # --------------------------------------------------------------------------------------------- system, endpoint, identity
 
+ENV_MANIFEST, ENV_WORK_ROOT, ENV_REPO_ROOT = "CCG_MANIFEST", "CCG_WORK_ROOT", "CCG_REPO_ROOT"
+
+
+def manifest_path(env: Mapping[str, str] | None = None) -> Path:
+    """The system manifest: ``CCG_MANIFEST`` when set (and non-empty), else :data:`DEFAULT_MANIFEST`. Not read here: ``load_manifest`` validates it (schema, relative normalised repository paths)."""
+    env = os.environ if env is None else env
+    value = env.get(ENV_MANIFEST)
+    return Path(value).absolute() if value else DEFAULT_MANIFEST
+
+
+def repo_root_path(env: Mapping[str, str] | None = None) -> Path:
+    """The directory repository ``path``s are joined to: ``CCG_REPO_ROOT`` when set (it must be an existing directory), else the monorepo root (what ``ccg.refresh`` defaults to).
+    Never derived from the manifest's location, so a manifest copy elsewhere still reads the real checkouts."""
+    env = os.environ if env is None else env
+    value = env.get(ENV_REPO_ROOT)
+    if not value:
+        return MONOREPO_ROOT
+    root = Path(value).absolute()
+    if not root.is_dir():
+        raise BadRequest(f"{ENV_REPO_ROOT} is not an existing directory")
+    return root
+
+
+def work_root_path(env: Mapping[str, str] | None = None) -> Path:
+    """The work root: ``CCG_WORK_ROOT`` when set, else ``atrest.WORK_ROOT``. A root not named ``.ccg-work`` is a key area to ``ccg.atrest`` (its own root is checked, not only what is under it),
+    so it is refused here unless it is an existing real directory of mode 0700 owned by the caller; a root named ``.ccg-work`` is as the default is (created private on first use)."""
+    env = os.environ if env is None else env
+    value = env.get(ENV_WORK_ROOT)
+    if not value:
+        return atrest.WORK_ROOT
+    root = Path(value).absolute()
+    if root.name != atrest.WORK_ROOT.name:
+        try:
+            st = os.lstat(root)
+        except OSError:
+            raise BadRequest(f"{ENV_WORK_ROOT} must be named {atrest.WORK_ROOT.name!r} or be an existing directory of mode 0700") from None
+        if not stat.S_ISDIR(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o700 or st.st_uid != os.getuid():
+            raise BadRequest(f"{ENV_WORK_ROOT} must be named {atrest.WORK_ROOT.name!r} or be a directory of mode 0700 owned by the caller")
+    return root
+
+
 def resolve_system(explicit: str | None = None, env: Mapping[str, str] | None = None) -> str:
     """The system the client works on: the explicit name, else ``CCG_SYSTEM``, else the default manifest's ``system``. Always a name ``check_system_name`` accepted."""
     env = os.environ if env is None else env
@@ -174,7 +222,7 @@ def resolve_system(explicit: str | None = None, env: Mapping[str, str] | None = 
     name = explicit or env.get("CCG_SYSTEM")
     if not name:
         try:
-            name = load_manifest(DEFAULT_MANIFEST).system
+            name = load_manifest(manifest_path(env)).system
         except (ManifestError, OSError) as exc:
             raise BadRequest(f"no system given and the default manifest is unusable ({type(exc).__name__})") from None
     try:
@@ -183,20 +231,20 @@ def resolve_system(explicit: str | None = None, env: Mapping[str, str] | None = 
         raise BadRequest(f"invalid system name ({exc})"[:200]) from None
 
 
-def system_repos(system: str) -> tuple[str, ...]:
-    """The repoIds of ``system`` from the default manifest (the one ``ccg.refresh`` builds from), or ``()`` when that manifest is unusable or names another system."""
+def system_repos(system: str, manifest: str | Path | None = None) -> tuple[str, ...]:
+    """The repoIds of ``system`` from ``manifest`` (default: :func:`manifest_path`, the one ``ccg.refresh`` builds from), or ``()`` when that manifest is unusable or names another system."""
     try:
-        manifest = load_manifest(DEFAULT_MANIFEST)
+        manifest = load_manifest(manifest if manifest is not None else manifest_path())
     except (ManifestError, OSError):
         return ()
     return tuple(r.repo_id for r in manifest.repos) if manifest.system == system else ()
 
 
-def system_preview_cap(system: str) -> int:
-    """``policy.previewCap`` of the default manifest for ``system``: the smallest over its repositories (the cap bounds memory, so the strictest repository wins), or
+def system_preview_cap(system: str, manifest: str | Path | None = None) -> int:
+    """``policy.previewCap`` of ``manifest`` (default: :func:`manifest_path`) for ``system``: the smallest over its repositories (the cap bounds memory, so the strictest repository wins), or
     :data:`previews.DEFAULT_CAP` when that manifest is unusable or names another system."""
     try:
-        manifest = load_manifest(DEFAULT_MANIFEST)
+        manifest = load_manifest(manifest if manifest is not None else manifest_path())
     except (ManifestError, OSError):
         return previews.DEFAULT_CAP
     caps = [r.policy.preview_cap for r in manifest.repos]
@@ -228,12 +276,13 @@ def asker() -> str:
         return f"uid:{uid}"
 
 
-def _manifest_repo_path(repo_id: str) -> Path:
-    """The local clone of ``repo_id``: the default manifest's repository path under the monorepo root (as ``ccg.refresh`` resolves it). ``KeyError`` for an unknown id."""
-    manifest = load_manifest(DEFAULT_MANIFEST)
-    for r in manifest.repos:
+def _manifest_repo_path(repo_id: str, manifest: str | Path | None = None, root: str | Path | None = None) -> Path:
+    """The local clone of ``repo_id``: ``manifest``'s repository path under ``root`` (defaults :func:`manifest_path` and :func:`repo_root_path`, as ``ccg.refresh`` resolves it; the root is never
+    taken from the manifest's location). ``KeyError`` for an unknown id."""
+    mf = load_manifest(manifest if manifest is not None else manifest_path())
+    for r in mf.repos:
         if r.repo_id == repo_id:
-            return DEFAULT_MANIFEST.parent.parent.parent / r.path
+            return (Path(root) if root is not None else repo_root_path()) / r.path
     raise KeyError(repo_id)
 
 
@@ -436,6 +485,7 @@ class Client:
                  reader_factory: Callable[..., Any] | None = None, connect: Callable[..., Any] | None = None, raw_connect: Callable[..., Any] | None = None,
                  builder: Callable[..., dict] | None = None, front: Callable[..., dict] | None = None,
                  repo_paths: Callable[[str], Path] | None = None, work_root: str | Path | None = None, preview_cap: int | None = None,
+                 manifest: str | Path | None = None, repo_root: str | Path | None = None,
                  preview_builder: Callable[..., Any] | None = None, clock: Callable[[], float] = time.time, test_builder: Callable[..., dict] | None = None):
         self.system = resolve_system(system, env)
         env_host, env_port = endpoint(env) if host is None or port is None else (host, port)
@@ -448,9 +498,11 @@ class Client:
         self._builder = builder or build_answer
         self._test_builder = test_builder or tests_map.build_test_answer
         self._front = front
-        self._repo_paths = repo_paths or _manifest_repo_path
-        self._work_root = Path(work_root) if work_root is not None else atrest.WORK_ROOT
-        self._previews = previews.Previews(self._work_root, cap=system_preview_cap(self.system) if preview_cap is None else preview_cap)
+        self._manifest = Path(manifest) if manifest is not None else manifest_path(env)       # the overrides: explicit, else CCG_*, else the defaults (module docstring)
+        self._repo_root = Path(repo_root) if repo_root is not None else repo_root_path(env)
+        self._repo_paths = repo_paths or (lambda repo_id: _manifest_repo_path(repo_id, self._manifest, self._repo_root))
+        self._work_root = Path(work_root) if work_root is not None else work_root_path(env)
+        self._previews = previews.Previews(self._work_root, cap=system_preview_cap(self.system, self._manifest) if preview_cap is None else preview_cap)
         self._preview_builder = preview_builder
         self._clock = clock
         self._default = None
@@ -665,7 +717,7 @@ class Client:
         """``ccg.front.Front`` over the system's repoIds, building over a fresh engine reader per answer (``recipe.queries`` lists the walk's reads only, AC-16).
         Imported here, not at module level: a client that is never asked a question loads no front module."""
         from ccg import front as front_mod
-        repos = system_repos(self.system)
+        repos = system_repos(self.system, self._manifest)
 
         def model():
             from ccg.front import interpret                       # the broker client loads here, at the first free-prose question
@@ -712,7 +764,7 @@ class Client:
         extra: dict[str, Any] = {}
         if if_stale is not None:
             try:
-                check = refresh_mod.check_stale(self.system, if_stale)
+                check = refresh_mod.check_stale(self.system, if_stale, manifest=self._manifest, repo_root=self._repo_root)
             except (refresh_mod.RefreshError, ValueError, OSError) as exc:
                 raise RefreshFailed(f"the staleness check failed ({type(exc).__name__})") from None
             extra = {"threshold": if_stale, "behind": check.behind}
@@ -724,7 +776,8 @@ class Client:
         try:
             build_db, verdict_db = (self._connect(self.host, self.port, username=sysname.acl_user(role, self.system), password=creds[role]) for role in ("build", "verdict"))
             report = refresh_mod.refresh(self.system, scope, target=refresh_mod.Target(L.LiveStore(build_db, self.system), build_db, verdict_db),
-                                         swap_result=swapped, trigger=trigger)
+                                         swap_result=swapped, trigger=trigger,
+                                         manifest=self._manifest, repo_root=self._repo_root, work_root=self._work_root)
             return {"system": report.system, "snapshotId": report.snapshot_id, "scope": list(report.scope) if report.scope else None,
                     "units": [{"unitId": u.unit_id, "repoId": u.repo_id, "language": u.language, "status": u.status, "failReason": u.fail_reason} for u in report.units],
                     "trigger": report.trigger, "refreshed": True, **extra, "report": report.lines()}
@@ -799,7 +852,7 @@ class Client:
             db = self._connect(self.host, self.port, username=sysname.acl_user("build", self.system), password=_credential(self.system, "build"))
             store = L.LiveStore(db, self.system)
             try:
-                result = build(self.system, spec, store=store, work_root=self._work_root, on_id=on_id)
+                result = build(self.system, spec, store=store, manifest=self._manifest, repo_root=self._repo_root, work_root=self._work_root, on_id=on_id)
             except overlay_mod.PreviewCurrent as stop:
                 return {"overlay": stop.args[0], "changedUnits": current[0], "built": {"base": 0, "head": 0}, "reused": {"base": 0, "head": 0},
                         "ttlS": overlay_mod.DEFAULT_TTL_S, "retired": retired, "seconds": {}, "current": True}

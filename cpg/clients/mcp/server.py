@@ -3,7 +3,8 @@
     cd cpg && .venv/bin/python -m clients.mcp.server
 
 Configuration is the environment the client reads (``clients/common.py``): ``CCG_SYSTEM`` (default: the default manifest's ``system``), ``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT``
-(default ``127.0.0.1:6390``; 6379 is refused), and the credentials directory of ``ccg.store.acl``. A tool's optional ``system`` argument overrides ``CCG_SYSTEM`` for that call,
+(default ``127.0.0.1:6390``; 6379 is refused), ``CCG_MANIFEST``, ``CCG_REPO_ROOT`` and ``CCG_WORK_ROOT`` (manifest file, the directory its repository paths join to, and the work root for bundles,
+preview records and the refresh lock; defaults ``ccg/system.yaml``, the monorepo root, ``cpg/.ccg-work``; a work root not named ``.ccg-work`` must be mode 0700), and the credentials directory of ``ccg.store.acl``. A tool's optional ``system`` argument overrides ``CCG_SYSTEM`` for that call,
 as the CLI's ``--system`` does. A configuration the client refuses stops the server at start, exit 2, with the typed error on stderr.
 
 Each tool is a thin wrapper over :class:`clients.common.Client` (one per system, kept for the server's life: the interpretation cache of the plain-language front lives in it) (``docs/plans/connected-code-graph-p1-answers.md`` P1-25 (1)-(9)); no rule is re-implemented here:

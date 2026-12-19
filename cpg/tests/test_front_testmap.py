@@ -66,7 +66,7 @@ def test_two_readings_ask_each_question_in_a_fixed_order_and_a_test_option_carri
 
 
 def client_over(g, monkeypatch):
-    monkeypatch.setattr(common, "system_repos", lambda system: ("repo-a", "repo-b"))
+    monkeypatch.setattr(common, "system_repos", lambda system, manifest=None: ("repo-a", "repo-b"))
     return Client("shop", host="127.0.0.1", port=16399, reader_factory=lambda s, h, p, **kw: FrontMapReader(g))
 
 

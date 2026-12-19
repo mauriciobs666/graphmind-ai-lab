@@ -31,7 +31,7 @@ CPG = Path(__file__).resolve().parent.parent
 @pytest.fixture
 def g(monkeypatch):
     g, _ = TA.caller_world(flow=True)
-    monkeypatch.setattr(common, "system_repos", lambda system: (g.repo,))
+    monkeypatch.setattr(common, "system_repos", lambda system, manifest=None: (g.repo,))
     return g
 
 
@@ -142,7 +142,7 @@ assert not [m for m in sys.modules if m.startswith('ccg.front')], 'import'
 from front_helpers import FrontReader
 import test_engine_answer as TA
 g, ids = TA.caller_world(flow=True)
-c.system_repos = lambda system: (g.repo,)
+c.system_repos = lambda system, manifest=None: (g.repo,)
 cl = c.Client('shop', host='h', port=16399, reader_factory=lambda *a: FrontReader(g))
 cl.ask({'useCase': 'impact', 'anchor': {'kind': 'symbol', 'repo': g.repo, 'qname': 'm.py::A'}})
 assert not [m for m in sys.modules if m.startswith('ccg.front')], 'structured'

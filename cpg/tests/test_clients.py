@@ -643,7 +643,7 @@ def test_the_cli_hands_args_system_to_the_client_factory_and_the_default_factory
     built = []
 
     class Spy:
-        def __init__(self, system):
+        def __init__(self, system, env=None):
             built.append(system)
             raise BadRequest("stop")
 

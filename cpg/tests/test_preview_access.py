@@ -262,7 +262,7 @@ class Builder:
     def __init__(self, work, fail=None):
         self.work, self.fail, self.seen = work, fail, []
 
-    def __call__(self, system, change, *, store, work_root, on_id=None):
+    def __call__(self, system, change, *, store, work_root, on_id=None, **_):
         self.seen.append((system, change, work_root))
         if self.fail:
             raise self.fail

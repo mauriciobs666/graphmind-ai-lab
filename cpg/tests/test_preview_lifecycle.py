@@ -58,7 +58,7 @@ class Builder:
     def __init__(self, store, hook=None):
         self.store, self.hook, self.runs = store, hook, 0
 
-    def __call__(self, system, change, *, store, work_root, on_id=None):
+    def __call__(self, system, change, *, store, work_root, on_id=None, **_):
         ov = self.fixed_id or f"ov{change.head or 'patch'}"
         on_id(ov)
         self.runs += 1

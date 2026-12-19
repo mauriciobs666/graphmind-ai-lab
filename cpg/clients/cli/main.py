@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Callable, Sequence
 from typing import Any, TextIO
@@ -93,6 +94,9 @@ def _commits(text: str) -> int:
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ccg", description="Connected code graph client (impact, depends-on, tests-for-change and test-map over the local store).")
     p.add_argument("--system", help="system name (default: $CCG_SYSTEM, else the default manifest's)")
+    p.add_argument("--manifest", help="system manifest file (default: $CCG_MANIFEST, else ccg/system.yaml)")
+    p.add_argument("--work-root", help="work root for bundles, preview records and the refresh lock (default: $CCG_WORK_ROOT, else cpg/.ccg-work); a root not named .ccg-work must be mode 0700")
+    p.add_argument("--repo-root", help="directory the manifest's repository paths are joined to (default: $CCG_REPO_ROOT, else the monorepo root)")
     sub = p.add_subparsers(dest="command", required=True)
     ask = sub.add_parser("ask", help="answer a structured request or a plain-language question")
     src = ask.add_mutually_exclusive_group(required=True)
@@ -170,12 +174,22 @@ def run(args: argparse.Namespace, client: Client, out: TextIO) -> int:
     return EXIT_OK
 
 
-def main(argv: Sequence[str] | None = None, *, client_factory: Callable[[str | None], Client] = lambda system: Client(system),
+def _overrides_env(args: argparse.Namespace) -> dict[str, str]:
+    """The process environment with ``--manifest``/``--work-root``/``--repo-root`` laid over ``CCG_MANIFEST``/``CCG_WORK_ROOT``/``CCG_REPO_ROOT``: a flag is the same override, validated by the same code."""
+    env = dict(os.environ)
+    for flag, var in ((args.manifest, common.ENV_MANIFEST), (args.work_root, common.ENV_WORK_ROOT), (args.repo_root, common.ENV_REPO_ROOT)):
+        if flag is not None:
+            env[var] = flag
+    return env
+
+
+def main(argv: Sequence[str] | None = None, *, client_factory: Callable[[str | None], Client] | None = None,
          stdout: TextIO | None = None, stderr: TextIO | None = None) -> int:
     out, err = stdout or sys.stdout, stderr or sys.stderr
     args = _parser().parse_args(argv)
     try:
-        return run(args, client_factory(args.system), out)
+        client = client_factory(args.system) if client_factory else Client(args.system, env=_overrides_env(args))
+        return run(args, client, out)
     except ClientError as exc:
         err.write(_dump(exc.payload()))
         return EXIT_REFRESH_RUNNING if isinstance(exc, RefreshRunning) else EXIT_ERROR
