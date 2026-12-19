@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -109,3 +111,31 @@ def test_the_fixture_stager_keeps_symlinks_as_links_and_drops_a_nested_dot_git(t
     B.stage_repo(src, dest)
     assert (dest / "link").is_symlink() and os.readlink(dest / "link") == str(secret)
     assert "fsmonitor" not in (dest / ".git" / "config").read_text()
+
+
+# ---------------------------------------------------------------------------------------------- the component image holds what the clients import, and git
+
+
+def _dockerfile() -> str:
+    return (AC8 / "component" / "Dockerfile").read_text()
+
+
+def test_the_component_image_copies_every_package_the_clients_import_at_load_time(tmp_path):
+    """The image holds only the directories its Dockerfile COPYs (code under ``/srv/repo/cpg``): the entry points must import from exactly those. `ccg.answer` imports
+    `importers.coveragepy` (P3 debt B), so a Dockerfile that copied only `ccg` and `clients` made the front die on its first import."""
+    import re
+    cpg = Path(__file__).resolve().parent.parent         # the real source tree (CCG_AC8_DIR points AC8 at a mutated copy of the harness only)
+    dirs = re.findall(r"^COPY (\S+) /srv/repo/cpg/\1\s*$", _dockerfile(), re.M)
+    assert {"ccg", "clients", "importers"} <= set(dirs)
+    image = tmp_path / "srv" / "repo" / "cpg"
+    for d in dirs:
+        shutil.copytree(cpg / d, image / d, ignore=shutil.ignore_patterns("__pycache__", "tests"))
+    cp = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(image)!r}); import clients.cli.main, clients.mcp.server, ccg.answer"],
+                        capture_output=True, text=True, cwd=str(tmp_path))
+    assert cp.returncode == 0, cp.stderr[-400:]
+
+
+def test_the_build_context_hash_covers_the_importers_directory_and_the_image_has_git():
+    sh = (AC8 / "component" / "build.sh").read_text()
+    assert "find -H ccg clients importers -type f" in sh
+    assert re.search(r"apt-get install -y --no-install-recommends git\b", _dockerfile())             # a change anchor is held against a planted repository (ccg.change.patch_matches runs git)

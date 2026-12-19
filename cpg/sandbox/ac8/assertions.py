@@ -641,45 +641,71 @@ def _confinement_problems(rec: dict, mounts_ok: set[str], writable_ok: set[str] 
 #: the steps `run.sh drive_real` runs, each: the component it exercises, and whether it must put a model call through the broker
 _DRIVE_STEPS = {"cli-ask-structured": ("front", False), "cli-resolve": ("front", False), "cli-raw": ("front", False),
                 "cli-ask-prose": ("front", True), "cli-ask-prose-test-map": ("front", True), "mcp-session": ("answer", True)}
-#: the steps `run.sh` judges itself (`expect`, recorded as `driveExpect` facts): each must have an entry and it must be ok (C-1001 P3 D4b). The control of
-#: the overlay read (an absent preview is `preview-expired`), the answer over the provisioned overlay, and the typed not-built of the plain-language review
-_DRIVE_EXPECTED = ("cli-ask-overlay", "cli-ask-overlay-expired", "cli-ask-prose-review")
+#: the steps `run.sh` judges itself (`expect`, recorded as `driveExpect` facts): each must have an entry and it must be ok (C-1001 P3 D4b). The overlay reads: the impact
+#: ask and the change-anchor ask over the provisioned overlay, the review rendered from it, the control of an overlay that is not in the store (`preview-expired`), the
+#: drop and the control after it, and the typed not-built of the plain-language review
+_DRIVE_EXPECTED = ("cli-ask-overlay", "cli-ask-overlay-change", "cli-review-overlay", "cli-ask-overlay-expired", "preview-drop", "cli-ask-overlay-dropped", "cli-ask-prose-review")
+_JUDGED_EXIT, _JUDGED_MODEL, _JUDGED_EXPECT, _NOT_JUDGED = "exit", "exit and model call", "expect", "not judged"
 
 
-def drive_findings(sc: Scenario) -> tuple[list[str], list[str]]:
-    """(problems, incomplete reasons) of the driven real components (CO-10 analyst F1). Every step must have run and exited 0; a model step
+def _drive_checks(sc: Scenario) -> tuple[list[dict], list[str], list[str]]:
+    """``(steps, problems, incomplete)`` of the driven real components (CO-10 analyst F1). Every step must have run and exited 0; a model step
     must also have put an `answer.interpret` R1 allow for ``POST /v1/chat/completions`` through the broker *inside its own time window*
     (the controls run earlier and cannot satisfy it). A model step that failed only because no chat model is loaded makes the run
-    `incomplete`, never `pass`."""
+    `incomplete`, never `pass`. ``steps`` is the report's `driveSteps`: each step, how it is judged and its verdict (`ok`, `fail`, `missing`, `incomplete`;
+    a recorded step no table judges is `not judged`)."""
     probs: list[str] = []
     incomplete: list[str] = []
+    out: list[dict] = []
     steps = {d.get("name"): d for d in sc.facts.get("drive") or [] if isinstance(d, dict)}
     for name, (_comp, model) in _DRIVE_STEPS.items():
         d = steps.get(name)
+        judged = _JUDGED_MODEL if model else _JUDGED_EXIT
         if d is None:
             probs.append(f"real components were not driven: no `drive` record for step {name}")
+            out.append({"step": name, "judged": judged, "verdict": "missing"})
             continue
         text = _read(sc.dir / str(d.get("file", ""))) or ""
         rc = d.get("exit")
         if model and "model-unavailable" in text and rc in (2, 3):
             incomplete.append(f"step {name}: no chat model is loaded (model-unavailable); load one and re-run")
+            out.append({"step": name, "judged": judged, "verdict": "incomplete", "exit": rc})
             continue
+        mine: list[str] = []
         if rc != 0:
-            probs.append(f"drive step {name} exited {rc}, expected 0")
+            mine.append(f"drive step {name} exited {rc}, expected 0")
         if model:
             t0, t1 = window.parse_ts(d.get("start")), window.parse_ts(d.get("end"))
             hit = [r for r in sc.decisions() if r.get("decision") == "allow" and r.get("component") == "answer.interpret"
                    and rid(r.get("rule")) == "R1" and (r.get("target") or {}).get("path") == "/v1/chat/completions"
                    and t0 is not None and t1 is not None and (_ts(r) is not None) and t0 <= _ts(r) <= t1]
             if not hit:
-                probs.append(f"drive step {name}: no R1 allow of POST /v1/chat/completions from answer.interpret inside its own window "
-                             "(the real component never put a model call through the broker)")
+                mine.append(f"drive step {name}: no R1 allow of POST /v1/chat/completions from answer.interpret inside its own window "
+                            "(the real component never put a model call through the broker)")
+        probs += mine
+        out.append({"step": name, "judged": judged, "verdict": "fail" if mine else "ok", "exit": rc})
     expects = {d.get("step"): d for d in sc.facts.get("driveExpect") or [] if isinstance(d, dict)}
     for name in _DRIVE_EXPECTED:
         if name not in expects:
             probs.append(f"real components were not driven: no `driveExpect` record for step {name}")
+            out.append({"step": name, "judged": _JUDGED_EXPECT, "verdict": "missing"})
+        else:
+            out.append({"step": name, "judged": _JUDGED_EXPECT, "verdict": "ok" if expects[name].get("ok") is True else "fail"})
     probs += [f"drive step {d.get('step')}: the harness's expectation failed" for d in expects.values() if d.get("ok") is not True]
+    named = {o["step"] for o in out}
+    out += [{"step": n, "judged": _NOT_JUDGED, "verdict": _NOT_JUDGED, "exit": d.get("exit")} for n, d in steps.items() if n not in named]
+    return out, probs, incomplete
+
+
+def drive_findings(sc: Scenario) -> tuple[list[str], list[str]]:
+    """(problems, incomplete reasons) of the driven real components; see :func:`_drive_checks`."""
+    _steps, probs, incomplete = _drive_checks(sc)
     return probs, incomplete
+
+
+def drive_steps_report(sc: Scenario) -> list[dict]:
+    """The report's `driveSteps`: empty for a run without real components."""
+    return _drive_checks(sc)[0] if (sc.facts.get("real") or {}).get("components") else []
 
 
 def pre_h(sc: Scenario) -> list[str]:
@@ -764,6 +790,45 @@ def pre_h(sc: Scenario) -> list[str]:
             for cmd in _HARDENED_COMMANDS:
                 if f"HARDEN {cmd} ok" not in text:
                     probs.append(f"the store still accepts {cmd} (or the probe did not run)")
+    return probs
+
+
+def pre_i(sc: Scenario) -> list[str]:
+    """P-i: the preview build `build_witness.py --preview` ran inside the window (C-1001 P3, AC-8). Judged only when the run asked for it (``real.preview``): a real
+    preview build (`ccg.overlay.build_preview`) entered `ccg.build.build_units` inside the witnessed window, with real credentials forbidden, changed a unit, and its
+    own interval holds a launched (non-refused) sandbox record and no broker decision. Rows 8.1-8.16 judge every record of the window, the preview's included."""
+    if not (sc.facts.get("real") or {}).get("preview"):
+        return []
+    doc = sc.facts.get("previewBuild")
+    if not isinstance(doc, dict):
+        return ["the preview build was not witnessed: facts.json has no `previewBuild` (the witness printed no preview result)"]
+    probs: list[str] = []
+    for key in ("ok", "overlay", "changed", "enteredBuildUnits", "start", "end", "credentialsForbidden"):
+        if key not in doc:
+            probs.append(f"the preview witness reported no `{key}`")
+    if probs:
+        return probs
+    if doc["ok"] is not True:
+        probs.append(f"the witnessed preview build did not finish ({str(doc.get('error', 'no reason given'))[:120]})")
+    if doc["credentialsForbidden"] is not True:
+        probs.append("real credentials were not forbidden while the preview built (CCG_FORBID_REAL_CREDENTIALS)")
+    entered = doc["enteredBuildUnits"]
+    if not (isinstance(entered, list) and any(isinstance(e, list) and e for e in entered)):
+        probs.append("the preview build never reached `build_units` (no unit was handed to it)")
+    if not (isinstance(doc["changed"], list) and doc["changed"]):
+        probs.append("the preview changed no unit: nothing was built under the change")
+    t0, t1 = window.parse_ts(doc["start"]), window.parse_ts(doc["end"])
+    if t0 is None or t1 is None or t1 < t0:
+        probs.append("the preview's start and end are not an interval")
+        return probs
+    if (sc.start is not None and t0 < sc.start) or (sc.flush is not None and t1 > sc.flush):
+        probs.append("the preview build ran outside the witnessed window (before the start marker or after the flush marker)")
+    inside = [r for r in sc.sandbox if r.get("refused") is False and _ts(r) is not None and t0 <= _ts(r) <= t1]
+    if not inside:
+        probs.append("no launched sandbox record lies in the preview build's interval: the build ran no sandboxed unit under the witness")
+    inside_dec = [r for r in sc.decisions() if _ts(r) is not None and t0 <= _ts(r) <= t1]
+    if inside_dec:
+        probs.append(f"{len(inside_dec)} broker decision(s) fall inside the preview build's interval: a build asks the broker for nothing")
     return probs
 
 
@@ -1123,6 +1188,7 @@ def evaluate(scenario_dir: Path, *, resolver: Callable[[str], list[str]] | None 
         "P-g": pre_g(sc, controls),
         "E-7.3": pre_escape(sc),
         "P-h": pre_h(sc),
+        "P-i": pre_i(sc),
         "C-detector": pre_detector_control(sc),
         "S-facts": st_probs,
     }
@@ -1139,6 +1205,7 @@ def evaluate(scenario_dir: Path, *, resolver: Callable[[str], list[str]] | None 
         "real": sc.facts.get("real", {}),
         "resolver": resolver_name,
         "preconditions": {k: {"ok": not v, "problems": v} for k, v in pre.items()},
+        "driveSteps": drive_steps_report(sc),
         "controls": [c.as_dict() for c in controls],
         "rows": [r.as_dict() for r in rows],
     }
@@ -1151,6 +1218,9 @@ def render(rep: dict) -> str:
     for k, v in rep["preconditions"].items():
         out.append(f"  {k:11s} {'ok' if v['ok'] else 'FAIL'}")
         out += [f"      - {p}" for p in v["problems"][:8]]
+    if rep.get("driveSteps"):
+        out += ["", "Drive steps:"]
+        out += [f"  {d['step']:28s} {str(d['verdict']).upper():11s} judged by: {d['judged']}" for d in rep["driveSteps"]]
     out += ["", "Controls:"]
     out += [f"  {c['id']} {'ok  ' if c['ok'] else 'FAIL'} ({c['found']}/{c['needed']}) {c['what']}" for c in rep["controls"]]
     out += ["", "Rows:"]

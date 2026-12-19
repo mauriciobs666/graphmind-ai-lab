@@ -6,7 +6,7 @@
 #       network, has a component container connect once, and checks that the verdict function FAILS on that `conn` and on a `conn`
 #       planted before the start marker and after the flush marker (and passes a closed window with none).
 #   run.sh run --manifest <system.yaml> [--repos-root DIR] [--id ID] [--components a,b] (--store-standin | --real-store) [--witness-parse
-#       [--lang repoId=lang]... | --real-build] [--real-components] [--component-image TAG] [--fixed-probe] [--drive] [--real]
+#       [--lang repoId=lang]... | --real-build [--preview]] [--real-components] [--component-image TAG] [--fixed-probe] [--drive] [--real]
 #       [--workload CMD] [--summary] [--stub-resolver] [--stub-model]
 #       The main scenario: P-e first (before anything is created), then the network with NO route out, the detector, the broker
 #       (production shape; under `strace` when installed), stand-in component containers, P-a..P-g, the in-run controls and the §7.3
@@ -31,6 +31,8 @@
 #         --real-build        (d) the build stage of the refresh (`build_witness.py`: discover_units + ccg.build.build_units over committed fixture
 #                             repositories) runs in the window as the host process the real refresh is, writing the sandbox records; replaces
 #                             --witness-parse. With none of the stand-in flags the run's `selfTest` is [] and it can end `pass`.
+#         --preview           with --real-build, the same window also holds a REAL preview build (`build_witness.py --preview`: `ccg.overlay.build_preview` over a
+#                             second commit of the first repository, its Joern units through the offline sandbox, into a recording store); P-i judges it.
 #         --drive             drives the real components in the window: CLI ask (structured and free prose through the broker to the real model),
 #                             resolve, raw, and an MCP session (tools, resolve, ask, raw_query). Implied by --real-components.
 #       The manifest of a real run is `real-system.yaml`; its model is LM Studio on the loopback (no --stub-model).
@@ -72,9 +74,9 @@ AC8_PY="$PY"
 
 ID=""; MANIFEST=""; REPOS_ROOT=""; COMPONENTS="answer,front"; STORE_MODE=""; STORE_IP=""; STORE_PORT=""
 WITNESS=0; LANGS=(); WORKLOAD=""; SUMMARY=0; STUB_RES=0; STUB_MODEL=0; COMP_LIST=(); declare -A TOKS
-REAL_COMP=0; FIXED_PROBE=0; REAL_BUILD=0; DRIVE=0; COMP_IMG=""; SYSTEM_NAME=""; SUBNET=""; PROBE_IP=""
+REAL_COMP=0; FIXED_PROBE=0; REAL_BUILD=0; PREVIEW=0; DRIVE=0; COMP_IMG=""; SYSTEM_NAME=""; SUBNET=""; PROBE_IP=""
 # the provisioned preview (C-1001 P3 D4b): its head overlay is loaded into the store, its record planted in the front container's work root; the absent id is the control
-OVERLAY_ID=a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8; ABSENT_OVERLAY_ID=b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7; AC8_WORK_ROOT=/tmp/ac8-work; EXPECT_FAIL=0
+OVERLAY_ID=a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8; ABSENT_OVERLAY_ID=b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7; AC8_WORK_ROOT=/tmp/ac8-work; AC8_REPO_ROOT=/tmp/ac8-repos; EXPECT_FAIL=0
 STORE_IMAGE="${CCG_STORE_IMAGE:-falkordb/falkordb:v4.18.11}"; REAL_STORE_PORT=6390
 [[ "$STORE_IMAGE" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$ ]] || { echo "ac8: CCG_STORE_IMAGE is not an image reference" >&2; exit 64; }
 OWN_CONTAINERS=(); OWN_NETS=(); BROKER_PID=""; STRACE_PID=""; MARK_PID=""; SENTINELS=()
@@ -349,7 +351,7 @@ real_component_up() { # <comp>
   case "$comp" in
     answer) cmd=(python -m clients.mcp.server); ia=(-i) ;;                         # the MCP server of P1-25, stdio, stdin held open
     front)  cmd=(python -c "import time; time.sleep(100000)")                       # the CLI/front of P1-26 runs in it, driven by `docker exec`
-            wr=(-e "CCG_WORK_ROOT=$AC8_WORK_ROOT") ;;                               # its preview record lives here (plant_preview_record), the only writable path is /tmp
+            wr=(-e "CCG_WORK_ROOT=$AC8_WORK_ROOT" -e "CCG_REPO_ROOT=$AC8_REPO_ROOT") ;;   # its preview record and the repository a change anchor is held against live here (plant_preview_record), the only writable path is /tmp
     *) die "--real-components supports the components answer and front, not '$comp'" 64 ;;
   esac
   OWN_CONTAINERS+=("$(nm "$comp")")
@@ -363,9 +365,10 @@ real_component_up() { # <comp>
 }
 
 # the preview record that `ask --overlay` needs, written before the window opens by the component's own preview store API: provision.py travels on stdin
-# (`--plant-record`), so the component gains no mount. It creates the work root (mode 0700, the caller's) and records OVERLAY_ID: begin, then finish.
+# (`--plant-record`), so the component gains no mount. It creates the work root (mode 0700, the caller's), records OVERLAY_ID (begin, then finish, with the sha of the patch
+# it was built from) and plants the repository the patch is held against (`--repo-root`: one commit, the one the store's rows name).
 plant_preview_record() {
-  docker exec -i "$(nm front)" python - --plant-record "$AC8_WORK_ROOT" --system "$SYSTEM_NAME" --overlay-id "$OVERLAY_ID" \
+  docker exec -i "$(nm front)" python - --plant-record "$AC8_WORK_ROOT" --repo-root "$AC8_REPO_ROOT" --system "$SYSTEM_NAME" --overlay-id "$OVERLAY_ID" \
     < "$HERE/component/provision.py" > "$SCEN/probes/preview-record.txt" 2>&1 || { cat "$SCEN/probes/preview-record.txt" >&2; die "cannot plant the preview record"; }
   say "preview record: $(tail -1 "$SCEN/probes/preview-record.txt")"
 }
@@ -417,17 +420,28 @@ drive_real() {
   drive_step cli-resolve "$fr" python -m clients.cli.main resolve --anchor '{"kind":"contract","key":"GET /x","contractKind":"http"}'
   drive_step cli-raw "$fr" python -m clients.cli.main raw --cypher 'MATCH (n:Unit) RETURN count(n)'
   drive_step cli-ask-prose "$fr" python -m clients.cli.main ask --question "$q" --format text
-  # P3 read paths (no preview is BUILT in the window: `ask --overlay` reads the provisioned overlay, the prose goes through the model route). The expectations
+  # P3 read paths (`ask --overlay` reads the provisioned overlay; the preview BUILD is `build_witness.py --preview`'s, in the same window; the prose goes through the model route). The expectations
   # are the harness's own (`expect`, read back by assertions.py as `driveExpect`): a failed one fails the verdict and the run; the test-map prose is judged like the other model steps.
   local anchor='{"useCase":"impact","anchor":{"kind":"contract","key":"GET /x","contractKind":"http"}}'
   drive_step cli-ask-overlay "$fr" python -m clients.cli.main ask --request "$anchor" --overlay "$OVERLAY_ID" --format json
   expect cli-ask-overlay "ask --overlay over the provisioned overlay answers" 0 "$OVERLAY_ID" "$d/cli-ask-overlay.txt"
   drive_step cli-ask-overlay-expired "$fr" python -m clients.cli.main ask --request "$anchor" --overlay "$ABSENT_OVERLAY_ID" --format json
   expect cli-ask-overlay-expired "control: an overlay that is not in the store is preview-expired" nonzero 'preview-expired' "$d/cli-ask-overlay-expired.txt"
+  # a change anchor and the review over the provisioned preview (both sides in the store, the patch held against the planted repository): the requests are make_rows.py's
+  change() { "$PY" -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))[sys.argv[2]]))' "$SCEN/store/change.json" "$1"; }
+  drive_step cli-ask-overlay-change "$fr" python -m clients.cli.main ask --request "$(change impact)" --overlay "$OVERLAY_ID" --format json
+  expect cli-ask-overlay-change "a change-anchor ask over the provisioned preview names it" 0 "\"preview\":\"$OVERLAY_ID\"" "$d/cli-ask-overlay-change.txt"
+  drive_step cli-review-overlay "$fr" python -m clients.cli.main ask --request "$(change review)" --overlay "$OVERLAY_ID" --format markdown
+  expect cli-review-overlay "the structured review is rendered as Markdown" 0 '# Connected code graph: review report' "$d/cli-review-overlay.txt"
   drive_step cli-ask-prose-test-map "$fr" python -m clients.cli.main ask --question "which tests cover the health endpoint?" --format text
   drive_step cli-ask-prose-review "$fr" python -m clients.cli.main ask --question "review branch main" --format text
   expect cli-ask-prose-review "a plain-language review is the typed not-built, never answered" nonzero 'not-built' "$d/cli-ask-prose-review.txt"
   drive_step mcp-session "$(nm answer)" python /ac8/drive_mcp.py "$q"
+  # the preview is dropped last: its keys go from the store, and the same ask that read it now says it is gone
+  drive_step preview-drop "$fr" python -m clients.cli.main preview drop "$OVERLAY_ID"
+  expect preview-drop "preview drop removes the provisioned preview" 0 '"dropped":true' "$d/preview-drop.txt"
+  drive_step cli-ask-overlay-dropped "$fr" python -m clients.cli.main ask --request "$anchor" --overlay "$OVERLAY_ID" --format json
+  expect cli-ask-overlay-dropped "control: the dropped preview is preview-expired" nonzero 'preview-expired' "$d/cli-ask-overlay-dropped.txt"
 }
 
 # ------------------------------------------------------------------ the main run
@@ -437,6 +451,7 @@ main_run() {
   [ -x "$PY" ] || die "no Python at $PY (cpg/.venv)" 69
   case "$STORE_MODE" in standin|real) ;; *) die "give --store-standin (the harness-created store stand-in) or --real-store; attaching a caller's container is not supported" 64 ;; esac
   [ "$WITNESS" = 1 ] && [ "$REAL_BUILD" = 1 ] && die "--witness-parse and --real-build are alternatives" 64
+  [ "$PREVIEW" = 1 ] && [ "$REAL_BUILD" != 1 ] && die "--preview is a stage of --real-build" 64
   [ "$STUB_MODEL" = 1 ] && [ "$REAL_COMP" = 1 ] && say "NOTE: --stub-model with real components: the model is the harness's stub (selfTest records it)"
   # P-e first, before anything is created (spec3 §8.1 "before the run"): a manifest naming a real host, or a resolver that answers a
   # scenario name, refuses the run here. (Re-checked after the run over the scenario's copy of the manifest.)
@@ -462,7 +477,7 @@ main_run() {
   # components are named by their short name in probe entries; the facts list the same names
   "$PY" -I "$HERE/facts.py" set "$FACTS" components "$("$PY" -I -c 'import json,sys; print(json.dumps(sys.argv[1].split(",") + (["probe"] if sys.argv[2] == "1" else [])))' "$COMPONENTS" "$FIXED_PROBE")"
   "$PY" -I "$HERE/facts.py" set "$FACTS" network "\"$NET\""
-  "$PY" -I "$HERE/facts.py" set "$FACTS" real "{\"store\":$([ "$STORE_MODE" = real ] && echo true || echo false),\"components\":$([ "$REAL_COMP" = 1 ] && echo true || echo false),\"fixedProbe\":$([ "$FIXED_PROBE" = 1 ] && echo true || echo false),\"build\":$([ "$REAL_BUILD" = 1 ] && echo true || echo false),\"model\":\"$([ "$STUB_MODEL" = 1 ] && echo stub || echo lmstudio)\"}"
+  "$PY" -I "$HERE/facts.py" set "$FACTS" real "{\"store\":$([ "$STORE_MODE" = real ] && echo true || echo false),\"components\":$([ "$REAL_COMP" = 1 ] && echo true || echo false),\"fixedProbe\":$([ "$FIXED_PROBE" = 1 ] && echo true || echo false),\"build\":$([ "$REAL_BUILD" = 1 ] && echo true || echo false),\"preview\":$([ "$PREVIEW" = 1 ] && echo true || echo false),\"model\":\"$([ "$STUB_MODEL" = 1 ] && echo stub || echo lmstudio)\"}"
   "$PY" -I "$HERE/facts.py" set "$FACTS" summaryEnabled "$([ "$SUMMARY" = 1 ] && echo true || echo false)"
   # self-test stand-ins used by this run: any of them caps the verdict at `incomplete` (assertions.py)
   local st=() x
@@ -558,9 +573,16 @@ main_run() {
   [ "$crc" = 0 ] || say "controls reported problems (exit $crc): the report will show which control is missing"
   if [ "$REAL_BUILD" = 1 ]; then
     say "== build stage of the refresh (real units, real sandbox)"
+    local pv=(); [ "$PREVIEW" = 1 ] && pv=(--preview)
     env CCG_FORBID_REAL_CREDENTIALS=1 CCG_AUDIT_DIR="$SCEN/audit" "$PY" -I "$HERE/build_witness.py" --manifest "$SCEN/manifest.yaml" --repos-src "$HERE/real-repos" \
-      --work "$SCEN/build-work" > "$SCEN/probes/build-witness.txt" 2>&1 || say "the build witness reported failed units (exit $?): $(tail -1 "$SCEN/probes/build-witness.txt")"
-    say "build witness: $(tail -1 "$SCEN/probes/build-witness.txt")"
+      --work "$SCEN/build-work" "${pv[@]}" > "$SCEN/probes/build-witness.txt" 2>&1 || say "the build witness reported failed units or a failed preview (exit $?): $(tail -1 "$SCEN/probes/build-witness.txt" | head -c 400)"
+    say "build witness: $(tail -1 "$SCEN/probes/build-witness.txt" | head -c 400)"
+    if [ "$PREVIEW" = 1 ]; then      # the preview member of the witness's last line is the fact P-i judges; a witness that printed none is recorded as a failed preview
+      "$PY" -I "$HERE/facts.py" set "$FACTS" previewBuild "$("$PY" -I -c 'import json,sys
+try: doc = json.loads(open(sys.argv[1]).read().splitlines()[-1])["preview"]
+except Exception: doc = {"ok": False, "error": "the build witness printed no preview result"}
+print(json.dumps(doc))' "$SCEN/probes/build-witness.txt")"
+    fi
   fi
   if [ "$DRIVE" = 1 ] || [ "$REAL_COMP" = 1 ]; then
     say "== real components driven"
@@ -620,8 +642,9 @@ while (($#)); do
     --component-image) CCG_AC8_COMPONENT_IMAGE=$2; export CCG_AC8_COMPONENT_IMAGE; shift 2 ;;
     --fixed-probe) FIXED_PROBE=1; shift ;;
     --real-build) REAL_BUILD=1; shift ;;
+    --preview) PREVIEW=1; shift ;;
     --drive) DRIVE=1; shift ;;
-    --real) [ -z "$STORE_MODE" ] || die "--real replaces --store-standin" 64; STORE_MODE=real; REAL_COMP=1; FIXED_PROBE=1; REAL_BUILD=1; DRIVE=1; shift ;;
+    --real) [ -z "$STORE_MODE" ] || die "--real replaces --store-standin" 64; STORE_MODE=real; REAL_COMP=1; FIXED_PROBE=1; REAL_BUILD=1; PREVIEW=1; DRIVE=1; shift ;;
     --witness-parse) WITNESS=1; shift ;;
     --lang) LANGS+=("$2"); shift 2 ;;
     --workload) WORKLOAD=$2; shift 2 ;;

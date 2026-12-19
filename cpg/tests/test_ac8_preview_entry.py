@@ -1,12 +1,9 @@
-"""The AC-8 witness and the preview build (C-1001 P3 D4b; ``docs/plans/connected-code-graph-p3.md`` §4.4 D4b; ``docs/reviews/connected-code-graph-p3-preview-security.md`` §4).
+"""The AC-8 harness and the preview (C-1001 P3 D4b, closed in the witnessed-preview unit; ``docs/plans/connected-code-graph-p3.md`` §4.4 D4b; ``docs/reviews/connected-code-graph-p3-preview-security.md`` §4).
 
-The AC-8 re-run witnesses no preview build (carried to P5): what stands in for it is that a preview build enters the build stage through the very function
-``sandbox/ac8/build_witness.py --real-build`` witnesses, ``ccg.build.build_units``. The pin is by identity, never by patching ``ccg.build.build_units`` by name:
-``Steps`` binds the function at class definition, so a patch of the module attribute proves nothing. Also the harness's own provisioning of the preview that
-``ask --overlay`` reads (record, work root, head overlay) and what ``run.sh`` drives. No Docker, no store.
-
-The pin is a bound, not a proof of "no preview build": it covers ``build_preview`` and ``Client.preview_create``'s default builder. The regex over ``run.sh`` that finds no
-preview command is a bound too (it does not read ``drive_mcp.py`` or ``component/*``)."""
+The witnessed window holds a REAL preview build (``build_witness.py --preview``, ``test_ac8_preview_witness.py``, judged by ``assertions.pre_i``). Still pinned here: that a preview build enters
+the build stage through the function the witness wraps, ``ccg.build.build_units``, by identity (never by patching ``ccg.build.build_units`` by name: ``Steps`` binds the function at class
+definition), which also covers ``Client.preview_create``'s default builder. And the harness's own provisioning of the preview that ``ask --overlay`` reads (record, work root, repository, both
+overlays) and what ``run.sh`` drives. No Docker, no store."""
 from __future__ import annotations
 
 import inspect
@@ -14,6 +11,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -136,16 +134,97 @@ def test_the_record_is_finished_for_the_overlay_it_was_begun_for(tmp_path):
     assert calls == [("begin", "a8" * 16), ("finish", "a8" * 16)]
 
 
-def test_the_head_overlay_is_the_live_graph_stamped_as_a_preview_head_and_loads_as_one():
+def _units(rows, root_paths=("", "ui")):
+    rows.nodes["Unit"] = [{"unitId": f"U{i}", "rootPath": r, "flowAvailable": False} for i, r in enumerate(root_paths)]
+    return rows
+
+
+def test_the_preview_sides_are_the_live_graph_stamped_as_a_head_and_as_its_base_and_load_as_two_previews():
     from ccg.store import loader as L
-    rows = tiny_rows("shop")
+    rows = _units(tiny_rows("shop"))
     rows.snapshot.update({"snapshotId": "s" * 32})
-    stamped = P.head_overlay_rows(rows, "shop", "a8" * 16)
-    assert stamped.snapshot["overlayId"] == "a8" * 16 and stamped.snapshot["overlayBaseSnapshotId"] == "s" * 32
-    assert stamped.snapshot["overlayChangedUnits"] == [] and stamped.snapshot["overlayBuiltAt"] == "2026-01-01T00:00:00Z" and rows.snapshot.get("overlayId") is None       # the live rows are not stamped
+    head, base = P.preview_sides(rows, "shop", "a8" * 16)
+    assert head.snapshot["overlayId"] == "a8" * 16 and head.snapshot["overlayBaseSnapshotId"] == "s" * 32
+    assert head.snapshot["overlayChangedUnits"] == ["U0"] and head.snapshot["overlayBuiltAt"] == "2026-01-01T00:00:00Z"        # the units of the repository's root changed
+    assert base.snapshot["overlayId"] == previews.base_id("a8" * 16) and "overlayChangedUnits" not in base.snapshot
+    assert rows.snapshot.get("overlayId") is None and head.nodes is rows.nodes                                              # the live rows are not stamped
     store = ExpStore()
-    report = L.load_overlay(store, stamped, "shop", "a8" * 16, ttl_s=60)
-    assert report.build_key == "ccg_shop__ov_" + "a8" * 16
+    keys = [L.load_overlay(store, side, "shop", ov, ttl_s=60).build_key for side, ov in ((base, previews.base_id("a8" * 16)), (head, "a8" * 16))]
+    assert keys == ["ccg_shop__ov_" + "a8" * 16 + "-base", "ccg_shop__ov_" + "a8" * 16]
+
+
+def test_a_preview_holds_both_sides_so_a_change_anchor_has_its_base_graph():
+    """Mutant it names: a head-only provisioned preview (the old behaviour) has no base key, and `ask_change` reads the base."""
+    rows = _units(tiny_rows("shop"))
+    rows.snapshot.update({"snapshotId": "s" * 32})
+    sides = P.preview_sides(rows, "shop", "a8" * 16)
+    assert len(sides) == 2 and sides[0].snapshot["overlayId"] != sides[1].snapshot["overlayId"]
+    assert "load_overlay" in inspect.getsource(P.main) and "base_id(a.overlay_id)" in inspect.getsource(P.main)
+
+
+def test_the_planted_record_carries_the_sha_of_the_patch_the_preview_was_built_from(tmp_path):
+    import hashlib
+    sha = hashlib.sha256(P.world_patch().encode("utf-8")).hexdigest()
+    P.plant_record(str(tmp_path / "w"), "sys", "a8" * 16, now=1000.0, patch_sha=sha)
+    p = previews.Previews(tmp_path / "w")
+    assert p.patch_sha("sys", "a8" * 16) == sha
+    P.plant_record(str(tmp_path / "w2"), "sys", "a8" * 16, now=1000.0)
+    assert previews.Previews(tmp_path / "w2").patch_sha("sys", "a8" * 16) is None
+
+
+# ---------------------------------------------------------------------------------------------- the planted repository and the change
+
+
+def test_the_plant_mode_records_the_patch_sha_and_plants_the_repository_and_says_so(tmp_path, capsys):
+    import hashlib
+    assert P.main(["--plant-record", str(tmp_path / "w"), "--repo-root", str(tmp_path / "r"), "--system", "sys", "--overlay-id", "a8" * 16]) == 0
+    out = capsys.readouterr().out
+    commit = subprocess.run(["git", "-C", str(tmp_path / "r"), "rev-parse", "HEAD"], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}).stdout.strip()
+    assert f"REPO {commit}" in out and f"PROVISION-DONE record={'a8' * 16}" in out
+    assert previews.Previews(tmp_path / "w").patch_sha("sys", "a8" * 16) == hashlib.sha256(P.world_patch().encode("utf-8")).hexdigest()
+
+
+def test_the_planted_repository_has_one_commit_with_the_same_id_every_time(tmp_path):
+    a, b = P.plant_repo(str(tmp_path / "a")), P.plant_repo(str(tmp_path / "b"))
+    assert a == b and len(a) == 40
+    assert (tmp_path / "a" / P.APP_PATH).read_text() == "\n".join(P.APP_LINES) + "\n"
+    log = subprocess.run(["git", "-C", str(tmp_path / "a"), "log", "--format=%H"], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}).stdout.split()
+    assert log == [a]
+
+
+def test_the_patch_applies_to_the_planted_commit_and_a_changed_old_line_does_not_match_it(tmp_path):
+    from ccg import change
+    commit = P.plant_repo(str(tmp_path / "r"))
+    files = change.parse_diff(P.world_patch())
+    assert [f.old_path for f in files] == [P.APP_PATH] and files[0].removed == (15,) and files[0].added == (15,)
+    assert all(change.patch_matches(tmp_path / "r", commit, f) for f in files)
+    stale = change.parse_diff(P.world_patch().replace('detail["version"] = version()', 'detail["version"] = other()', 1))
+    assert not all(change.patch_matches(tmp_path / "r", commit, f) for f in stale)           # the planted commit holds the old lines, not the doctored ones
+
+
+def test_the_changed_line_is_inside_the_function_the_rows_define():
+    assert APP_HEALTH[0] <= 15 <= APP_HEALTH[1] and P.APP_LINES[APP_HEALTH[0] - 1] == "def health():" and P.APP_LINES[APP_HEALTH[1] - 1].strip() == "# end of health"
+
+
+APP_HEALTH = (10, 20)
+
+
+def test_the_rows_name_the_planted_commit_the_file_and_the_two_requests(tmp_path):
+    import subprocess as sp
+    out = tmp_path / "rows.json"
+    cp = sp.run([sys.executable, str(Path(__file__).resolve().parent.parent / "sandbox" / "ac8" / "component" / "make_rows.py"), str(out)], capture_output=True, text=True)
+    assert cp.returncode == 0, cp.stderr
+    doc, change_doc = json.loads(out.read_text()), json.loads((tmp_path / "change.json").read_text())
+    commit = P.plant_repo(str(tmp_path / "r"))
+    assert {u["builtCommit"] for u in doc["nodes"]["Unit"]} == {commit} and doc["nodes"]["Repo"][0]["headCommit"] == commit
+    sym = next(n for n in doc["nodes"]["Symbol"] if n["qname"] == "srv/app.py::health")
+    assert (sym["lineStart"], sym["lineEnd"]) == APP_HEALTH
+    assert [n["path"] for n in doc["nodes"]["File"]] == [P.APP_PATH]
+    defines = next(rows for s_, t_, d_, rows in doc["edges"] if (s_, t_, d_) == ("File", "DEFINES", "Symbol"))
+    assert defines == [{"s": doc["nodes"]["File"][0]["fileId"], "t": sym["symbolId"]}]
+    for use_case in ("impact", "review"):
+        req = change_doc[use_case]
+        assert req["useCase"] == use_case and req["anchor"] == {"kind": "change", "repo": "graphmind-ai-lab", "patch": P.world_patch()}
 
 
 # ---------------------------------------------------------------------------------------------- what run.sh drives
@@ -157,25 +236,53 @@ def _run_sh() -> str:
 
 def test_run_sh_passes_the_work_root_to_the_front_only_and_plants_before_the_window():
     text = _run_sh()
-    assert text.count('wr=(-e "CCG_WORK_ROOT=$AC8_WORK_ROOT")') == 1 and '"${wr[@]}"' in text
+    assert text.count('wr=(-e "CCG_WORK_ROOT=$AC8_WORK_ROOT" -e "CCG_REPO_ROOT=$AC8_REPO_ROOT")') == 1 and '"${wr[@]}"' in text
     assert re.search(r"front\)\s+cmd=.*\n\s+wr=", text) and not re.search(r"answer\)[^\n]*\n[^\n]*wr=", text)
     assert text.index("plant_preview_record; fi") < text.index('say "== window opens"')
-    assert '--plant-record "$AC8_WORK_ROOT" --system "$SYSTEM_NAME" --overlay-id "$OVERLAY_ID"' in text
+    assert '--plant-record "$AC8_WORK_ROOT" --repo-root "$AC8_REPO_ROOT" --system "$SYSTEM_NAME" --overlay-id "$OVERLAY_ID"' in text
+    assert text.count('-e "CCG_REPO_ROOT=$AC8_REPO_ROOT"') == 1                                      # one place, in the front's branch only, like the work root
     assert '--overlay-id "$OVERLAY_ID" >/dev/null' in text                                            # the provision container loads the same overlay
 
 
-def test_run_sh_drives_ask_overlay_with_its_control_and_builds_no_preview():
+def _drive_block() -> str:
     text = _run_sh()
-    block = text[text.index("drive_real() {"):text.index("# ---", text.index("drive_real() {"))]
+    return text[text.index("drive_real() {"):text.index("# ---", text.index("drive_real() {"))]
+
+
+def test_run_sh_drives_the_overlay_reads_with_their_controls_and_the_preview_is_built_by_the_witness_only():
+    text = _run_sh()
+    block = _drive_block()
     assert '--overlay "$OVERLAY_ID"' in block and '--overlay "$ABSENT_OVERLAY_ID"' in block
     assert re.search(r"expect cli-ask-overlay-expired .* nonzero 'preview-expired'", block)
     assert re.search(r'expect cli-ask-overlay .* 0 "\$OVERLAY_ID"', block)
     assert "which tests" in block and "review branch main" in block                                   # the test-map and review prose, through the model route
-    assert not re.search(r"\bpreview\s+(create|drop)\b|build_preview", text)                          # no preview BUILD anywhere in the harness
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    assert not re.search(r"\bpreview\s+create\b|build_preview", code)                                 # run.sh builds no preview: `build_witness.py --preview` does, in the window
     assert "EXPECT_FAIL" in text[text.index("== assertions"):]                                        # a failed expectation fails the run
+
+
+def test_run_sh_drives_the_change_anchor_the_review_and_the_drop_over_the_provisioned_preview():
+    block = _drive_block()
+    assert re.search(r'drive_step cli-ask-overlay-change "\$fr" .*--request "\$\(change impact\)" --overlay "\$OVERLAY_ID" --format json', block)
+    assert re.search(r'drive_step cli-review-overlay "\$fr" .*--request "\$\(change review\)" --overlay "\$OVERLAY_ID" --format markdown', block)
+    assert "expect cli-review-overlay" in block and "'# Connected code graph: review report'" in block
+    assert re.search(r'expect cli-ask-overlay-change .* 0 "\\"preview\\":\\"\$OVERLAY_ID\\""', block)             # the change ask names the preview it read
+    assert re.search(r'drive_step preview-drop "\$fr" python -m clients.cli.main preview drop "\$OVERLAY_ID"', block) and "expect preview-drop" in block and '"dropped":true' in block
+    assert re.search(r"expect cli-ask-overlay-dropped .* nonzero 'preview-expired'", block)
+    order = [block.index(m) for m in ("drive_step cli-ask-overlay-change", "drive_step cli-review-overlay", "drive_step mcp-session", "drive_step preview-drop", "drive_step cli-ask-overlay-dropped")]
+    assert order == sorted(order)                                                                    # the drop is after every read of the preview, its control last
+
+
+def test_run_sh_builds_the_witness_with_preview_and_records_what_it_printed():
+    text = _run_sh()
+    assert '[ "$PREVIEW" = 1 ] && pv=(--preview)' in text and '"${pv[@]}"' in text and 'set "$FACTS" previewBuild "$("$PY"' in text
+    assert '\\"preview\\":$([ "$PREVIEW" = 1 ]' in text.replace('"preview\\"', '"preview\\"')
+    assert "--real) " in text and "REAL_BUILD=1; PREVIEW=1; DRIVE=1" in text                          # the acceptance run asks for it
+    assert '[ "$PREVIEW" = 1 ] && [ "$REAL_BUILD" != 1 ] && die' in text
 
 
 def test_the_p1_drive_table_judges_the_test_map_prose_as_a_model_step_and_the_rest_through_expectations():
     import assertions as A
     assert A._DRIVE_STEPS["cli-ask-prose-test-map"] == ("front", True)
-    assert set(A._DRIVE_EXPECTED) == {"cli-ask-overlay", "cli-ask-overlay-expired", "cli-ask-prose-review"} and not set(A._DRIVE_EXPECTED) & set(A._DRIVE_STEPS)
+    assert set(A._DRIVE_EXPECTED) == {"cli-ask-overlay", "cli-ask-overlay-change", "cli-review-overlay", "cli-ask-overlay-expired", "preview-drop", "cli-ask-overlay-dropped",
+                                      "cli-ask-prose-review"} and not set(A._DRIVE_EXPECTED) & set(A._DRIVE_STEPS)

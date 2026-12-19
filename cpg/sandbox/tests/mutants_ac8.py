@@ -22,6 +22,7 @@ from pathlib import Path
 SBX = Path(__file__).resolve().parent.parent
 CPG = SBX.parent
 W, A, D, L, R = "ac8/window.py", "ac8/assertions.py", "ac8/detector.pl", "ac8/lib.sh", "ac8/run.sh"
+BW, PV = "ac8/build_witness.py", "ac8/component/provision.py"
 
 M = [
     # ---- window.py: the markers, the verdict, the control scenario
@@ -156,7 +157,7 @@ M = [
     ('H07', A, '            if r.get("publishedPorts"):', '            if False:', 'P-h ignores a published store port'),
     ('H08', A, '                if f"HARDEN {cmd} ok" not in text:', '                if False:', 'P-h ignores a store that still accepts REPLICAOF and the others'),
     ('H09', A, '            if "PROVISION-DONE" not in text:', '            if False:', 'P-h ignores a store that was not provisioned'),
-    ('DR1', A, '        if rc != 0:\n            probs.append(f"drive step', '        if False:\n            probs.append(f"drive step', 'a drive step may exit non-zero'),
+    ('DR1', A, '        if rc != 0:\n            mine.append(f"drive step', '        if False:\n            mine.append(f"drive step', 'a drive step may exit non-zero'),
     ('DR2', A, ' and (_ts(r) is not None) and t0 <= _ts(r) <= t1]', ']', "a model step is satisfied by a chat-completion allow outside its window (the controls)"),
     ('DR3', A, 'and (r.get("target") or {}).get("path") == "/v1/chat/completions"\n', '\n', 'a model step is satisfied by any allow path'),
     ('DR4', A, '                   and rid(r.get("rule")) == "R1" and (r.get("target")', '                   and (r.get("target")', 'a model step is satisfied by a non-R1 allow'),
@@ -202,6 +203,55 @@ M = [
     ('H25', A, '            if r.get("networks") != [net]:\n                probs.append(f"{role}', '            if False:\n                probs.append(f"{role}', "P-h ignores the networks of the harness's own containers"),
     ('BW1', 'ac8/build_witness.py', 'symlinks=True,', 'symlinks=False,', 'a fixture symlink is dereferenced into the evidence'),
     ('BW2', 'ac8/build_witness.py', 'ignore=shutil.ignore_patterns(".git"))', 'ignore=None)', 'a nested .git in a fixture is kept'),
+    # ---- the witnessed preview build (P-i), the drive report, the provisioned preview (both sides, patch sha, repository), the image
+    ('PW01', A, '        "P-i": pre_i(sc),', '        "P-i": [],', 'P-i is never judged'),
+    ('PW02', A, '    if doc["ok"] is not True:', '    if False:', 'a preview build that did not finish passes'),
+    ('PW03', A, '    if doc["credentialsForbidden"] is not True:', '    if False:', 'a preview built with real credentials allowed passes'),
+    ('PW04', A, '    if not (isinstance(entered, list) and any(isinstance(e, list) and e for e in entered)):', '    if False:', 'a preview that never reached build_units passes (the pin test as the only evidence)'),
+    ('PW05', A, '    if not (isinstance(doc["changed"], list) and doc["changed"]):', '    if False:', 'a preview that changed no unit passes'),
+    ('PW06', A, '(sc.start is not None and t0 < sc.start)', 'False', 'a preview built before the window opened passes'),
+    ('PW07', A, '(sc.flush is not None and t1 > sc.flush)', 'False', 'a preview built after the flush marker passes'),
+    ('PW08', A, 'if r.get("refused") is False and _ts(r) is not None and t0 <= _ts(r) <= t1]', 'if _ts(r) is not None and t0 <= _ts(r) <= t1]', 'a refused sandbox record counts as the preview build running a unit'),
+    ('PW09', A, '    if not inside:\n        probs.append("no launched sandbox record', '    if False:\n        probs.append("no launched sandbox record', 'a preview with no sandboxed unit inside its interval passes (the refresh witness holds the records, not the preview)'),
+    ('PW10', A, '    if inside_dec:', '    if False:', 'a broker decision during the preview build is ignored'),
+    ('PW11', A, '    if t0 is None or t1 is None or t1 < t0:', '    if t0 is None or t1 is None:', 'an interval that ends before it starts is accepted'),
+    ('PW12', A, '    if not (sc.facts.get("real") or {}).get("preview"):\n        return []\n    doc =', '    doc =', 'P-i is judged on a run that did not ask for a preview'),
+    ('PW13', A, '"verdict": "ok" if expects[name].get("ok") is True else "fail"}', '"verdict": "ok"}', 'report.json shows a failed expectation as ok'),
+    ('PW14', A, '"verdict": "fail" if mine else "ok", "exit": rc}', '"verdict": "ok", "exit": rc}', 'report.json shows a failed exit or model call as ok'),
+    ('PW15', A, 'for n, d in steps.items() if n not in named]', 'for n, d in steps.items() if False]', 'a driven step no table judges is left out of report.json'),
+    ('PW16', A, '"cli-ask-overlay-change", "cli-review-overlay", ', '"cli-ask-overlay-change", ', 'the review over the overlay is not judged'),
+    ('PW17', A, '"cli-ask-overlay-expired", "preview-drop", "cli-ask-overlay-dropped", ', '"cli-ask-overlay-expired", ', 'the drop and its control are not judged'),
+    ('PW18', A, 'return _drive_checks(sc)[0] if (sc.facts.get("real") or {}).get("components") else []', 'return _drive_checks(sc)[0] if True else []', 'a stand-in run reports every drive step as missing'),
+    ('PB01', BW, 'steps=Steps(build_units=recording)', 'steps=Steps()', 'the witness records no unit handed to build_units'),
+    ('PB02', BW, 'entered.append([u.unitId for u in units])', 'entered.append([])', 'the record names no unit'),
+    ('PB03', BW, 'return build_units(units, *args, **kwargs)           # the function', 'return None           # the function', 'the recorder does not run the real build_units'),
+    ('PB04', BW, 'os.environ.get("CCG_FORBID_REAL_CREDENTIALS") == "1"}\n    try:', 'os.environ.get("CCG_FORBID_REAL_CREDENTIALS") != "1"}\n    try:', 'the witness reports the credential guard backwards'),
+    ('PB05', BW, '        good = good and out["preview"]["ok"] is True', '        good = good', 'a failed preview build does not fail the witness'),
+    ('PB06', BW, '    return 0 if good else 1', '    return 0', 'the witness exits 0 whatever happened'),
+    ('PB07', BW, '        out["preview"] = preview_stage(a)', '        preview_stage(a)', 'the result line has no preview member'),
+    ('PB08', BW, 'loaded=sorted(store.keys))', 'loaded=[])', 'the witness does not report the keys the preview loaded'),
+    ('PB09', BW, '    work_root.chmod(0o700)', '    work_root.chmod(0o755)', 'the preview work root is world-readable'),
+    ('PB10', BW, '    except Exception as exc:  # noqa: BLE001 - reported to the verdict, which fails the run\n        doc["error"]', '    except ZeroDivisionError as exc:  # noqa: BLE001\n        doc["error"]', 'a failing preview build raises out of the witness instead of being reported'),
+    ('PB11', BW, 'pick = ([f for f in files if f.endswith((".py", ".sh"))] or files)[0]', 'pick = files[0]', 'the staged change may edit a file no unit builds from'),
+    ('PV01', PV, 'for side, ov_id in ((base, base_id(a.overlay_id)), (head, a.overlay_id)):', 'for side, ov_id in ((head, a.overlay_id),):', 'the provisioned preview is head-only again'),
+    ('PV02', PV, 'previews.finish(system, overlay_id, now=when, changed=[], ttl_s=PREVIEW_TTL_S, patch_sha=patch_sha)', 'previews.finish(system, overlay_id, now=when, changed=[], ttl_s=PREVIEW_TTL_S)', 'the planted record forgets the patch sha'),
+    ('PV03', PV, 'patch_sha=hashlib.sha256(world_patch().encode("utf-8")).hexdigest())', 'patch_sha=None)', 'the plant mode records no patch sha'),
+    ('PV04', PV, '"", "", \'@route("GET", "/x")\'', '"", \'@route("GET", "/x")\'', 'the served function moves out of the lines the rows name'),
+    ('PV05', PV, 'u.get("rootPath") == ""', 'u.get("rootPath") == "zz"', 'the head overlay names no changed unit'),
+    ('PV06', PV, '"overlayId": base_id(overlay_id), "overlayBuiltAt"', '"overlayId": overlay_id, "overlayBuiltAt"', 'the base side is stored under the head id'),
+    ('PV07', PV, '        if a.repo_root:\n            print(f"REPO {plant_repo(a.repo_root)}")', '        if False:\n            print(f"REPO {plant_repo(a.repo_root)}")', 'the repository is not planted'),
+    ('RS01', R, '--plant-record "$AC8_WORK_ROOT" --repo-root "$AC8_REPO_ROOT"', '--plant-record "$AC8_WORK_ROOT"', 'run.sh plants no repository'),
+    ('RS02', R, '-e "CCG_WORK_ROOT=$AC8_WORK_ROOT" -e "CCG_REPO_ROOT=$AC8_REPO_ROOT")', '-e "CCG_WORK_ROOT=$AC8_WORK_ROOT")', 'the front does not know where the repository is'),
+    ('RS03', R, '[ "$PREVIEW" = 1 ] && pv=(--preview)', '[ "$PREVIEW" = 1 ] && pv=()', 'the witness is not asked for the preview'),
+    ('RS04', R, 'set "$FACTS" previewBuild "', 'set "$FACTS" previewBuildX "', 'the preview result is not recorded where P-i reads it'),
+    ('RS05', R, 'REAL_BUILD=1; PREVIEW=1; DRIVE=1; shift ;;', 'REAL_BUILD=1; DRIVE=1; shift ;;', '--real does not include the preview'),
+    ('RS06', R, '  expect preview-drop "preview drop removes the provisioned preview" 0 \'"dropped":true\' "$d/preview-drop.txt"\n', '', 'the drop is driven but not expected'),
+    ('RS07', R, '  expect cli-ask-overlay-dropped "control: the dropped preview is preview-expired" nonzero', '  expect cli-ask-overlay-dropped "control: the dropped preview is preview-expired" 0', 'a dropped preview that still answers passes'),
+    ('RS08', R, '\\"preview\\":$([ "$PREVIEW" = 1 ] && echo true || echo false),', '\\"preview\\":false,', 'the run does not record that it asked for the preview'),
+    ('RS09', R, '  expect cli-review-overlay "the structured review is rendered as Markdown" 0 \'# Connected code graph: review report\'', '  expect cli-review-overlay "the structured review is rendered as Markdown" 0 \'\'', 'the review step expects no review'),
+    ('DF1', 'ac8/component/Dockerfile', 'COPY importers /srv/repo/cpg/importers\n', '', 'the image lacks the importers package ccg.answer imports'),
+    ('DF2', 'ac8/component/Dockerfile', 'RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*\n', '', 'the image has no git for a change anchor'),
+    ('DF3', 'ac8/component/build.sh', 'find -H ccg clients importers -type f', 'find -H ccg clients -type f', 'the image tag does not change when importers does'),
     ('RO1', R, '    --store-standin) [ -z "$STORE_MODE" ] || die "--store-standin and --real-store are alternatives" 64; STORE_MODE=standin; shift ;;', '    --store-standin) STORE_MODE=standin; shift ;;', '--real-store then --store-standin is accepted'),
     ('RO2', R, '    --real-store) [ -z "$STORE_MODE" ] || die "--store-standin and --real-store are alternatives" 64; STORE_MODE=real; shift ;;', '    --real-store) STORE_MODE=real; shift ;;', '--store-standin then --real-store is accepted'),
     ('RO3', R, '    --real) [ -z "$STORE_MODE" ] || die "--real replaces --store-standin" 64;', '    --real)', '--real after --store-standin is accepted'),
@@ -259,6 +309,9 @@ def main(argv: list[str]) -> int:
             env = {**os.environ, "CCG_AC8_DIR": str(work / "sandbox" / "ac8"), "PYTHONDONTWRITEBYTECODE": "1"}
             try:
                 tests = ["tests/test_ac8_detector.py", "tests/test_ac8_window.py"] if rel == D else ["tests/test_ac8_window.py", "tests/test_ac8_assertions.py", "tests/test_ac8_lib.py", "tests/test_ac8_real.py"]
+                if mid[:2] in ("PW", "PB", "PV", "RS", "DF"):         # the witnessed preview, the report and the provisioned preview: the tests that name them
+                    tests = {"PW": ["tests/test_ac8_assertions.py", "tests/test_ac8_preview_entry.py"], "PB": ["tests/test_ac8_preview_witness.py"],
+                             "PV": ["tests/test_ac8_preview_entry.py"], "RS": ["tests/test_ac8_preview_entry.py", "tests/test_ac8_lib.py"], "DF": ["tests/test_ac8_real.py"]}[mid[:2]]
                 cp = subprocess.run([sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *tests],
                                     cwd=CPG, env=env, capture_output=True, text=True, timeout=300)
                 ok = cp.returncode != 0

@@ -144,17 +144,12 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
   medium, carried to P5; Touches: `cpg/ccg/front/`, `docs/requirements/connected-code-graph.md` AC-11). The plain-language front cannot name
   a branch, base, head or patch, so a plain-language question for a change review returns the typed `not-built`; P3 meets AC-11's review
   by the structured request saved as Markdown (decision log 2026-12-19).
-- **Witnessed preview build and `build_witness.py --preview`** (`devops`, `security-expert`; Depends on: the preview-build sandbox
-  hardening below; Priority: medium, carried to P5, AC-8 narrowed for P3; Touches: `cpg/` build witness (`cpg/sandbox/ac8/build_witness.py`), the AC-8
-  harness, `cpg/infra/`). The P3 AC-8 re-run covers the model route and the read paths including `ask --overlay`, with no preview build in
-  the witnessed window; a code test pins that a preview build reaches `build_units`, the entrypoint the harness witnesses
-  (decision log 2026-12-19).
 - **Preview-build security finding F2** (`architect`; Depends on: a decision to accept patches from outside the operator; Priority: low while previews are the operator's own un-merged work (stakeholder decision 2026-12-19: own work only, residual documented), high before any outside patch; Touches: `cpg/ccg/build.py`, the host extractors). Patch bytes of shell, config and markdown units are parsed in the process that holds the `build` credential and the HMAC key. A confinement is not cheap: the config extractor needs the key, and the shell and markdown extractors take `history` closures (git blame), so a subprocess with `RLIMIT_AS`/`RLIMIT_CPU` and a wall-clock timeout (or the sandbox image with `--network none`) needs a blobs-in, records-out protocol (blame precomputed, key over a pipe) in `build.py`; an in-process rlimit would kill the shared server. Options: that subprocess unit, or keep the own-work-only rule (`docs/reviews/connected-code-graph-p3-preview-security.md`).
-- **Head-only provisioned overlay in the AC-8 harness** (`devops`, `qa-engineer`; Depends on: the witnessed preview build above, or a
-  provisioned overlay that holds both sides; Priority: low; Touches: the AC-8 harness `cpg/sandbox/ac8/`, `cpg/tests/`). The provisioned
-  preview holds the head only, so a change-anchor ask and the review rendering over an overlay are not witnessed in the harness; D5 must
-  not claim them from it (`docs/reviews/connected-code-graph-p3-d4b.md`, F5).
-
+- **The witnessed preview is not the one the front reads** (`devops`, `qa-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/sandbox/ac8/`). The AC-8 window
+  holds a real preview build (`build_witness.py --preview`, judged by P-i) and a provisioned preview with both sides that the front container reads (change-anchor ask,
+  Markdown review, `preview drop`), but the two are different previews: the witness loads into a recording store because the host cannot reach the harness's store, and the
+  provisioned graph is the engine's small test world. A preview built under the witness and then read by the front would need the store reachable from the build; the repository's
+  own full-size preview is the item below.
 - **Review observations from the D5 QA** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/ccg/delta.py`,
   `cpg/ccg/engine/review.py`, `cpg/ccg/render/`, `cpg/README.md`). **O-1:** removing only a `CREATE TABLE` yields no broken contract; a table counts
   as removed only when all its writers or definers are gone (the delta's definition), so state it in the README or the review's wording so a
@@ -167,10 +162,6 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
   absent, dropped or retired (`preview-expired`, commit `33a450f4`); the residual is a record that still exists with a different digest while its
   overlay graph is gone, which answers `base-not-built`. Both end in "rebuild", so the harm is a misleading message
   (`docs/test-reports/connected-code-graph-p3-d-report.md` section 7, D5-2).
-- **`report.json` does not name the harness-judged AC-8 steps** (`devops`, `tdd-engineer`; Depends on: nothing; Priority: low; Touches:
-  `cpg/sandbox/ac8/assertions.py`, `cpg/sandbox/ac8/run.sh`). `cli-ask-overlay` and `cli-ask-overlay-expired` have no row in `report.json`; their
-  `driveExpect` entries are enforced inside the `S-facts` precondition and the shell `expect` exit code, so the verdict is right and the report does
-  not name the steps. The prose test-map row is recorded by the harness but not judged (observation O-2 of the D5 report, section 5; D4b F2).
 - **No full-size run of the review, and no review over a merged coverage run** (`qa-engineer`, `devops`; Depends on: the real-size preview item above
   (a quiet window and a throwaway store); Priority: medium; Touches: `cpg/ccg/engine/review.py`, `cpg/importers/coveragepy/run_coverage.sh`, the
   fixture system). The D5 gate ran the review on the fixture system only: a full-size preview of this repository (build time, memory, the real

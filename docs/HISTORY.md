@@ -5,6 +5,16 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-19 — C-1001 P3 debt: the AC-8 window holds a real preview build (P-i), the provisioned preview has both sides and a repository, `report.json` names the driven steps
+
+`cpg/sandbox/ac8/run.sh run --real` now also runs `build_witness.py --preview` (`ccg.overlay.build_preview` over a second commit of the first repository, its Joern units through the offline
+sandbox, into a recording store); `assertions.py` P-i judges that it reached `build_units`, changed a unit, ran inside the window with real credentials forbidden and a launched sandbox
+record and no broker decision in its interval. The provisioned preview loads both sides and the front container holds a planted repository (and git), so the change-anchor ask
+(`cli-ask-overlay-change`), the Markdown review (`cli-review-overlay`) and `preview drop` with its control (`cli-ask-overlay-dropped`) are driven and judged by `expect`; `report.json`
+`driveSteps` names every driven step, how it is judged and its verdict. Also fixed: the component image lacked `importers/`, which `ccg.answer` imports since the P3 debt B commit, so a rebuilt
+image could not start the front. Run `twprev1` (`~/.local/state/ccg-ac8/twprev1`): PASS, exit 0, `selfTest == []`. Tests `tests/test_ac8_{preview_witness,preview_entry,assertions,real}.py`, mutants
+`PW`/`PB`/`PV`/`RS`/`DF` in `cpg/sandbox/tests/mutants_ac8.py`; the overlay graph itself is the engine's small test world, not a preview of this repository (`docs/BACKLOG.md`).
+
 ## 2026-12-19 — C-1001 P3 debt: the offline build container is resource-limited (preview-security finding F1 closed for memory, CPU, processes and `/tmp`; `/out` disk unbounded, a residual)
 
 `cpg/sandbox/offline-run.sh` gives the container `--memory` = `--memory-swap` 4g, `--cpus` 4, `--pids-limit` 4096 and

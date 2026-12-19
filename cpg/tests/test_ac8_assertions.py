@@ -1193,7 +1193,8 @@ def drop_component_traffic(sc, only=None):
 
 DRIVE_EXPECT = ("cli-ask-structured", "cli-resolve", "cli-raw", "cli-ask-prose", "mcp-session", "cli-ask-prose-test-map")   # the index is part of the allow's audit id: new steps go last
 MODEL_STEPS = ("cli-ask-prose", "mcp-session", "cli-ask-prose-test-map")
-HARNESS_EXPECTED = ("cli-ask-overlay", "cli-ask-overlay-expired", "cli-ask-prose-review")
+HARNESS_EXPECTED = ("cli-ask-overlay", "cli-ask-overlay-change", "cli-review-overlay", "cli-ask-overlay-expired", "preview-drop", "cli-ask-overlay-dropped",
+                    "cli-ask-prose-review")
 
 
 def drive_expects(**ok):
@@ -1505,3 +1506,149 @@ def test_the_test_map_prose_needs_its_own_chat_completion_allow_and_exit_0(sc):
     real_facts(sc)
     _with(sc, lambda f: next(d for d in f["drive"] if d["name"] == "cli-ask-prose-test-map").update(exit=2))
     assert any("cli-ask-prose-test-map exited 2" in p for p in A.pre_h(A.load(sc.dir)))
+
+
+# ---------------------------------------------------------------------------------------------- the report names the harness-judged steps (D4b F2, D5 O-2)
+
+
+def drive_rows(rep):
+    return {r["step"]: r for r in rep["driveSteps"]}
+
+
+def test_a_stand_in_run_has_no_drive_steps_in_its_report(sc):
+    assert sc.evaluate()["driveSteps"] == []
+
+
+def test_the_report_names_every_driven_step_with_how_it_is_judged_and_its_verdict(sc):
+    real_facts(sc)
+    rows = drive_rows(sc.evaluate())
+    for name in MODEL_STEPS:
+        assert rows[name]["judged"] == "exit and model call" and rows[name]["verdict"] == "ok"
+    for name in ("cli-ask-structured", "cli-resolve", "cli-raw"):
+        assert rows[name]["judged"] == "exit" and rows[name]["verdict"] == "ok"
+    for name in HARNESS_EXPECTED:
+        assert rows[name]["judged"] == "expect" and rows[name]["verdict"] == "ok"
+    assert set(rows) == set(DRIVE_EXPECT) | set(HARNESS_EXPECTED)
+
+
+@pytest.mark.parametrize("step", HARNESS_EXPECTED)
+def test_a_failed_or_missing_expectation_turns_that_step_and_only_that_step_red_in_the_report(sc, step):
+    real_facts(sc)
+    _with(sc, lambda f: next(d for d in f["driveExpect"] if d["step"] == step).update(ok=False))
+    rows = drive_rows(sc.evaluate())
+    assert rows[step]["verdict"] == "fail" and {n for n, r in rows.items() if r["verdict"] != "ok"} == {step}
+    real_facts(sc)
+    _with(sc, lambda f: f.update(driveExpect=[d for d in f["driveExpect"] if d["step"] != step]))
+    rows = drive_rows(sc.evaluate())
+    assert rows[step]["verdict"] == "missing" and {n for n, r in rows.items() if r["verdict"] != "ok"} == {step}
+
+
+def test_a_driven_step_judged_by_exit_and_model_call_goes_red_by_either_half(sc):
+    real_facts(sc)
+    drop_component_traffic(sc, only={"05"})
+    assert drive_rows(sc.evaluate())["cli-ask-prose-test-map"]["verdict"] == "fail"
+    real_facts(sc)
+    _with(sc, lambda f: next(d for d in f["drive"] if d["name"] == "cli-raw").update(exit=2))
+    rows = drive_rows(sc.evaluate())
+    assert rows["cli-raw"]["verdict"] == "fail" and rows["cli-resolve"]["verdict"] == "ok"
+
+
+def test_a_model_step_that_found_no_loaded_model_is_incomplete_in_the_report(sc):
+    real_facts(sc)
+    drive_steps_into(sc, exits={"cli-ask-prose": 2}, texts={"cli-ask-prose": "model-unavailable\n"})
+    rep = sc.evaluate()
+    assert drive_rows(rep)["cli-ask-prose"]["verdict"] == "incomplete" and rep["overall"] == "incomplete"
+
+
+def test_a_driven_step_no_table_judges_is_named_as_not_judged_never_left_out(sc):
+    real_facts(sc)
+    _with(sc, lambda f: f["drive"].append({"name": "cli-new-step", "container": "c", "exit": 7, "file": "drive/cli-ask-structured.txt", "start": "2026-01-01T00:00:00.000Z",
+                                           "end": "2026-01-01T00:00:00.100Z"}))
+    row_ = drive_rows(sc.evaluate())["cli-new-step"]
+    assert row_["judged"] == "not judged" and row_["verdict"] == "not judged"
+    assert "cli-new-step" in A.render(sc.evaluate()) and "not judged" in A.render(sc.evaluate())
+
+
+def test_the_rendered_report_lists_the_drive_steps(sc):
+    real_facts(sc)
+    text = A.render(sc.evaluate())
+    assert "Drive steps:" in text and all(n in text for n in HARNESS_EXPECTED) and "cli-ask-prose-test-map" in text
+
+
+# ---------------------------------------------------------------------------------------------- P-i: the witnessed preview build
+
+
+def preview_facts(sc, *, start=5.5, end=9.0, ok=True, entered=(("u1", "u2"),), changed=("u1",), forbid=True, launched_at=6.0, **over):
+    """A witnessed preview build recorded in facts.json (`real.preview`), with a launched sandbox record at ``launched_at`` seconds after the window's start marker."""
+    t = lambda off: W.format_ts(sc.start + timedelta(seconds=off))   # noqa: E731
+    doc = {"ok": ok, "overlay": "a" * 32, "changed": list(changed), "enteredBuildUnits": [list(e) for e in entered], "start": t(start), "end": t(end),
+           "credentialsForbidden": forbid, "loaded": ["ccg_x__ov_" + "a" * 32 + "-base", "ccg_x__ov_" + "a" * 32]}
+    doc.update(over)
+    sc.write_sandbox(sc.sandbox() + [H.sandbox_record("44444444-4444-4444-8444-444444444444", t(launched_at), repo="front", frontend="pysrc2cpg")])
+    _with(sc, lambda f: (f.setdefault("real", {}).update(build=True, preview=True), f.update(previewBuild=doc)))
+    return doc
+
+
+def test_a_good_witnessed_preview_build_passes_p_i_and_the_run(sc):
+    preview_facts(sc)
+    rep = sc.evaluate()
+    assert A.pre_i(A.load(sc.dir)) == [] and rep["preconditions"]["P-i"]["ok"] and rep["overall"] == "pass"
+
+
+def test_p_i_is_not_judged_when_the_run_did_not_ask_for_a_preview(sc):
+    _with(sc, lambda f: f.update(previewBuild={"ok": False}))
+    assert A.pre_i(A.load(sc.dir)) == [] and sc.evaluate()["preconditions"]["P-i"]["ok"]
+
+
+@pytest.mark.parametrize("what,over,needle", [
+    ("not ok", {"ok": False}, "did not finish"),
+    ("never entered build_units", {"entered": ()}, "never reached `build_units`"),
+    ("entered with no unit", {"entered": ((),)}, "never reached `build_units`"),
+    ("changed no unit", {"changed": ()}, "changed no unit"),
+    ("starts before the window", {"start": -1.0}, "outside the witnessed window"),
+    ("ends after the flush marker", {"end": 20.0}, "outside the witnessed window"),
+    ("credentials not forbidden", {"forbid": False}, "real credentials were not forbidden"),
+    ("no sandbox record inside its interval", {"launched_at": 1.0}, "no launched sandbox record"),
+    ("interval ends before it starts", {"start": 9.0, "end": 6.0, "launched_at": 7.0}, "not an interval"),
+])
+def test_p_i_fails_each_way_the_preview_build_was_not_witnessed(sc, what, over, needle):
+    preview_facts(sc, **over)
+    probs = A.pre_i(A.load(sc.dir))
+    assert any(needle in p for p in probs), (what, probs)
+    assert sc.evaluate()["overall"] == "fail"
+
+
+@pytest.mark.parametrize("drop", ["ok", "overlay", "changed", "enteredBuildUnits", "start", "end", "credentialsForbidden"])
+def test_p_i_fails_when_the_witness_did_not_report_a_field(sc, drop):
+    doc = preview_facts(sc)
+    _with(sc, lambda f: f["previewBuild"].pop(drop))
+    assert A.pre_i(A.load(sc.dir)), drop
+
+
+def test_p_i_fails_without_the_preview_record_at_all(sc):
+    preview_facts(sc)
+    _with(sc, lambda f: f.pop("previewBuild"))
+    assert any("no `previewBuild`" in p for p in A.pre_i(A.load(sc.dir)))
+
+
+def test_p_i_fails_when_only_a_refused_sandbox_record_lies_in_its_interval(sc):
+    preview_facts(sc, launched_at=1.0)
+    t = W.format_ts(sc.start + timedelta(seconds=6))
+    sc.write_sandbox(sc.sandbox() + [H.sandbox_record("55555555-5555-4555-8555-555555555555", t, repo="front", refused=True, frontend="kotlin2cpg", reason="forbidden-flag",
+                                                      hits=["--jar4import-url"])])
+    assert any("no launched sandbox record" in p for p in A.pre_i(A.load(sc.dir)))
+
+
+def test_p_i_fails_when_a_broker_decision_falls_inside_the_preview_build(sc):
+    preview_facts(sc)
+    recs = sc.egress()
+    ts = W.format_ts(sc.start + timedelta(seconds=7))
+    d = json.loads(json.dumps(next(r for r in recs if r.get("recordType") == "decision" and r.get("decision") == "allow")))
+    d.update(auditId="66666666-6666-4666-8666-666666666666", ts=ts)
+    sc.write_egress(recs + [d])
+    assert any("broker decision" in p for p in A.pre_i(A.load(sc.dir)))
+
+
+def test_the_preview_witness_is_named_in_the_rendered_report(sc):
+    preview_facts(sc)
+    assert "P-i" in A.render(sc.evaluate())
