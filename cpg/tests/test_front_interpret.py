@@ -410,7 +410,7 @@ def test_a_null_direction_is_both_directions_as_options_never_one_pick():
 
 def test_an_unbuilt_use_case_is_understood_and_not_built_with_the_request_echoed():
     g, _ = world()
-    for use_case in ("root-cause", "code-review", "test-coverage", "security"):
+    for use_case in ("root-cause", "code-review", "security"):          # test-coverage is a test map now (below)
         with pytest.raises(NotBuiltAsk) as e:
             ask(g, FakeBroker([draft_reply(use_case=use_case, direction=None)]), "run a security pass on m.py::A")
         assert e.value.detail["request"]["useCase"] == use_case and "not built in this phase" in str(e.value)
@@ -424,7 +424,7 @@ def test_an_unbuilt_use_case_in_readings_refuses_the_whole_ask_and_never_answers
         broker = FakeBroker([draft_reply(use_case=primary_use_case, readings=readings)])
         with pytest.raises(NotBuiltAsk) as e:
             ask(g, broker, q)
-        assert "not built in this phase" in str(e.value) and e.value.detail["built"] == ["impact"]
+        assert "not built in this phase" in str(e.value) and e.value.detail["built"] == ["impact", "tests-for-change", "test-map"]
         assert e.value.detail["request"]["readings"] == [{"useCase": u, "direction": d} for u, d in readings]
         assert len(broker.opens) == len(broker.closes) == 1
 

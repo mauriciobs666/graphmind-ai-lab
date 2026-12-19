@@ -34,8 +34,8 @@ from clients import common
 from clients.common import Client, ClientError
 
 NAME = "ccg"
-INSTRUCTIONS = ("Connected code graph (P1): impact and depends-on answers over the local store. ask takes a structured request {useCase, anchor} "
-                "(useCase impact or depends-on); resolve lists an anchor's candidates; refresh rebuilds the system; raw_query runs read-only Cypher as the "
+INSTRUCTIONS = ("Connected code graph: impact, depends-on, tests-for-change and test-map answers over the local store. ask takes a structured request {useCase, anchor} "
+                "(useCase impact, depends-on, tests-for-change or test-map; the last two answer a testMap section, not items); resolve lists an anchor's candidates; refresh rebuilds the system; raw_query runs read-only Cypher as the "
                 "ccg_raw_<system> role; preview builds a preview of a change (or drops one), which ask (request field overlay), resolve and raw_query (argument overlay) "
                 "then read instead of the live graph. Results are canonical JSON; errors are {\"error\": {code, message}}.")
 
@@ -100,7 +100,7 @@ def build_server(client_factory: ClientFactory = Client) -> FastMCP:
 
     @server.tool()
     def ask(request: Any = None, question: Any = None, cacheBypass: Any = False, system: Any = None) -> CallToolResult:  # noqa: N803 - the answer spec's field name
-        """Answer a structured request {"useCase": "impact" | "depends-on", "anchor": {...}} or a plain-language question (exactly one). Returns the canonical
+        """Answer a structured request {"useCase": "impact" | "depends-on" | "tests-for-change" | "test-map", "anchor": {...}} or a plain-language question (exactly one). Returns the canonical
         answer JSON; for a change anchor (repo + base/head or patch; request field overlay: a preview of that change) it returns {"answer", "change"}: the change report (anchors, deleted, new, notMapped, the preview used) beside the answer. cacheBypass (default false) is for the question path and has no effect on a structured request. An anchor that is not exactly one candidate is
         the typed error anchor-ambiguous/anchor-unresolved carrying the candidates; another use case, or a request scope, is not-built."""
         if common.is_change_request(request) and question is None:                  # P3 B6: the change report beside the answer

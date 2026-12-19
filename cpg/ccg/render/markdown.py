@@ -21,14 +21,28 @@ def _item(item: dict, units: dict[str, dict], head: str) -> list[str]:
     return out
 
 
+def _render_test_map(doc: dict, out: list[str]) -> None:
+    out += ["## Summary", "", c.test_map_counts_line(doc), ""]
+    out += [f"> {line}\n" for line in c.flow_notice_lines(doc)]
+    note = c.reach_note(doc)
+    if note:
+        out += [note, ""]
+    for title, lines in c.test_map_sections(doc):
+        out += [f"## {title}", ""]
+        out += [line if line[:1].isdigit() else f"- {line}" for line in lines]
+        out.append("")
+
+
 def render_markdown(doc: dict) -> str:
     units = c.units_of(doc)
-    out = ["# Connected code graph: impact report", "", f"> {FENCE_SENTENCE}", "",
+    out = ["# Connected code graph: " + ("test map report" if "testMap" in doc else "impact report"), "", f"> {FENCE_SENTENCE}", "",
            f"Snapshot {doc['stamp']['snapshotId']}, verdict log offset {doc['stamp']['verdictLogOffset']}.", ""]
     out += [f"{line}\n" for line in c.interpretation_lines(doc)]
     if doc["staleness"]["units"]:
         out += ["## Code views used", ""] + [f"- {line}" for line in c.staleness_lines(doc)] + [""]
-    if doc["interpretation"]["status"] == "resolved":
+    if "testMap" in doc:
+        _render_test_map(doc, out)
+    elif doc["interpretation"]["status"] == "resolved":
         out += ["## Summary", "", c.counts_line(doc["items"], doc["groups"]), ""]
         out += [f"> {line}\n" for line in c.flow_notice_lines(doc)]
         note = c.reach_note(doc)

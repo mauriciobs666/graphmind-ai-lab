@@ -12,6 +12,10 @@ from dataclasses import dataclass, field
 BUILT_USE_CASE = "impact"
 #: FR-12 to FR-15 (``docs/requirements/connected-code-graph.md``): understood, answered "not built in this phase"
 UNBUILT_USE_CASES = ("root-cause", "code-review", "test-coverage", "security")
+#: P3 C5b: the built test use cases (``ccg.answer.TEST_USE_CASES``); they take no direction (their answer's direction is ``impact``)
+TEST_USE_CASES = ("tests-for-change", "test-map")
+#: a name the interpreter's grammar keeps for a use case that is now built under another name
+USE_CASE_ALIASES = {"test-coverage": "test-map"}
 DIRECTIONS = ("impact", "depends-on")
 KIND_HINTS = ("symbol", "file", "line", "route", "tool", "server", "other")
 #: ``label``, ``relationship``, ``table`` and ``env`` (P3 A5) are the deterministic parsers' only: a span ``label Widget`` names the data point ``label:Widget``. The interpreter's prompt and
@@ -57,12 +61,12 @@ class Draft:
     readings: tuple[Reading, ...] = field(default=())
 
     def __post_init__(self):
-        if self.use_case != BUILT_USE_CASE and self.use_case not in UNBUILT_USE_CASES:
-            raise ValueError("useCase is impact or an unbuilt use-case name")
+        if self.use_case not in (BUILT_USE_CASE, *TEST_USE_CASES, *UNBUILT_USE_CASES):
+            raise ValueError("useCase is a built use case or an unbuilt use-case name")
         if self.direction is not None and self.direction not in DIRECTIONS:
             raise ValueError(f"direction is one of {list(DIRECTIONS)} or null")
         if len(self.anchors) > MAX_GROUPS:
             raise ValueError(f"a draft names at most {MAX_GROUPS} anchor groups")
         for r in self.readings:
-            if (r.use_case != BUILT_USE_CASE and r.use_case not in UNBUILT_USE_CASES) or (r.direction is not None and r.direction not in DIRECTIONS):
+            if r.use_case not in (BUILT_USE_CASE, *TEST_USE_CASES, *UNBUILT_USE_CASES) or (r.direction is not None and r.direction not in DIRECTIONS):
                 raise ValueError("a reading is a use case and a direction (or null)")

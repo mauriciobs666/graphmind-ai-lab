@@ -22,3 +22,6 @@ RESULTSET_SIZE = 10000
 QUERY_TIMEOUT_MS = 10_000
 #: options an ambiguous anchor lists at most (the reply says when it cut the list)
 OPTIONS_MAX = 20
+#: the most functions a ``test-map`` answer classifies (C-1001 P3 C5b): the anchors first, then the nearest impacted code; the rest is counted in ``testMap.codeNotClassified``.
+#: Each function costs one unbounded reverse walk, so the cap bounds the build
+TEST_MAP_CODE_MAX = 200

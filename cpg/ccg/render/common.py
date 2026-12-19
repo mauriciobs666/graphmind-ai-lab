@@ -21,6 +21,7 @@ import re
 from collections.abc import Iterator
 
 from ccg.answer import fence_data, mask_identifier
+from ccg.engine import config
 
 #: ``ContractPoint.contractKind`` values whose ``keyNorm`` is an F-4 field, and the ``field_kind`` they use (§7.3).
 _CONTRACT_F4 = frozenset({"config_key", "env_var", "http"})
@@ -63,6 +64,10 @@ UNREADABLE_NOTICE_TEXT = (
 FLOW_NOTICE_BANNED = re.compile(
     r"\b(?:safe|complete|exhaustive|full|guarantee|guaranteed|no impact|all impacts|none|nothing)\b", re.IGNORECASE)
 DIRECTION_TITLE = {"impact": "What is affected by", "depends-on": "What depends on the answer to"}
+#: the opening sentence of a test use case's answer (P3 C5b), in place of the direction's
+USE_CASE_TITLE = {"tests-for-change": "Tests that exercise", "test-map": "Test map of the code impacted by"}
+EVIDENCE_TEXT = {"static": "reached statically", "runtime": "ran in a coverage run", "both": "reached statically and ran in a coverage run"}
+DISAGREEMENT_TEXT = {"static-only": "reached statically, never executed by any test in the coverage run", "runtime-only": "executed by a test, not reached statically"}
 
 
 def data(text: str, field_kind: str | None = None) -> str:
@@ -152,7 +157,7 @@ def request_text(req: dict) -> str:
         where = " Scope: repositories " + ", ".join(scope["repoIds"]) + "."
     elif scope:
         where = " Scope: paths " + ", ".join(data(p) for p in scope["paths"]) + "."
-    return f"{DIRECTION_TITLE[req['direction']]}: {anchors}.{where}"
+    return f"{USE_CASE_TITLE.get(req['useCase']) or DIRECTION_TITLE[req['direction']]}: {anchors}.{where}"
 
 
 def interpretation_lines(doc: dict) -> list[str]:
@@ -335,3 +340,74 @@ def launch_lines(h: dict) -> list[str]:
 def hop_lines(h: dict, units: dict[str, dict]) -> tuple[str, list[str]]:
     """``(the hop's line, its detail lines)``."""
     return hop_text(h, units), link_detail_lines(h) if h["kind"] == "Link" else launch_lines(h)
+
+
+# --- the test map (P3 C5b): the sections of a ``tests-for-change`` or ``test-map`` answer, shared by both renderers ----------------------------
+
+def _where_symbol(e: dict) -> str:
+    return f"{data(e['qname'])} in {data(e['path'])} line {e['lineStart']}"
+
+
+def _test_line(t: dict) -> str:
+    bits = [t["testKind"], EVIDENCE_TEXT[t["evidence"]], t["status"]] + ([f"distance {t['distance']}"] if "distance" in t else [])
+    return f"{_where_symbol(t)} [{'; '.join(bits)}]"
+
+
+def _score_text(sc: dict) -> str:
+    return (f"score {sc['total']}: reach {sc['reach']}, security {sc['security']} (not analysed), recent change {sc['recentChange']}, complexity {sc['complexity']}")
+
+
+def _untested_line(e: dict) -> str:
+    reach = f"{e['reachEntryPoints']} entry points reach it" + (", one in another repository" if e["crossComponent"] else "")
+    out = f"{_where_symbol(e)} [{_score_text(e['score'])}; {reach}"
+    if e["tier"] == "reachability-uncertain":
+        out += f"; reached only through possible links from {e['reachPossibleEntryPoints']} entry points, not scored"
+    return out + "]"
+
+
+def _tested_line(e: dict) -> str:
+    bits = [e["coverageState"] + (f" ({e['staticStatus']})" if "staticStatus" in e else "")] + ([DISAGREEMENT_TEXT[e["disagreement"]]] if "disagreement" in e else [])
+    return f"{_where_symbol(e)} [{'; '.join(bits)}]"
+
+
+def _run_line(r: dict) -> str:
+    where = f"repository {r['repoId']}, commit {r['commit'][:12]}, {data(r['tool'])}, collected {r['collectedAt']}"
+    if r["status"] == "merged":
+        return f"merged: {where}"
+    return f"stale, listed and not merged: {where}; the build is at {r['builtCommit'][:12]}" if "builtCommit" in r else f"stale, listed and not merged: {where}"
+
+
+def test_map_counts_line(doc: dict) -> str:
+    tm = doc["testMap"]
+    conf = sum(1 for t in tm["tests"] if t["status"] == "confirmed")
+    line = f"{len(tm['tests'])} tests listed ({conf} confirmed, {len(tm['tests']) - conf} possible)"
+    if doc["interpretation"]["request"]["useCase"] == "test-map":
+        untested = sum(1 for e in tm["code"] if e["coverageState"] == "neither")
+        line += f"; {len(tm['code'])} functions classified, {untested} untested"
+        if "codeNotClassified" in tm:
+            line += f", {tm['codeNotClassified']} more impacted functions not classified (the limit is {config.TEST_MAP_CODE_MAX})"
+    return line + "."
+
+
+def test_map_sections(doc: dict) -> list[tuple[str, list[str]]]:
+    """``[(title, lines)]`` of a test answer, in a fixed order: tests, untested code (scored, then the uncertain tier), code a test reaches, coverage runs, runtime data."""
+    tm = doc["testMap"]
+    out: list[tuple[str, list[str]]] = [(f"Tests ({len(tm['tests'])})", [_test_line(t) for t in tm["tests"]] or ["No test reaches the anchors."])]
+    if doc["interpretation"]["request"]["useCase"] == "test-map":
+        neither = [e for e in tm["code"] if e["coverageState"] == "neither"]
+        scored = [e for e in neither if e["tier"] == "scored"]
+        uncertain = [e for e in neither if e["tier"] != "scored"]
+        out.append((f"Untested code, riskiest first ({len(scored)})", [f"{i}. {_untested_line(e)}" for i, e in enumerate(scored, 1)] or ["None."]))
+        if uncertain:
+            out.append((f"Untested code, reachability uncertain ({len(uncertain)})", [_untested_line(e) for e in uncertain]))
+        tested = [e for e in tm["code"] if e["coverageState"] != "neither"]
+        out.append((f"Code a test reaches ({len(tested)})", [_tested_line(e) for e in tested] or ["None."]))
+    out.append((f"Coverage runs ({len(tm['runs'])})", [_run_line(r) for r in tm["runs"]] or ["None listed."]))
+    if not any(r["status"] == "merged" for r in tm["runs"]):
+        out.append(("Runtime data", ["Runtime data unavailable (needs per-test coverage): static reach only."]))
+    else:
+        lacking = sorted({e["repoId"] for e in tm["code"] if not e["runtimeData"]} | {t["repoId"] for t in tm["tests"] if t["evidence"] == "static" and t["repoId"] not in
+                                                                                   {r["repoId"] for r in tm["runs"] if r["status"] == "merged"}})
+        if lacking:
+            out.append(("Runtime data", [f"Runtime data unavailable for repository {r} (needs per-test coverage): static reach only." for r in lacking]))
+    return out

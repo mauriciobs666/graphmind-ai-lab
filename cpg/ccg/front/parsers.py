@@ -37,7 +37,10 @@ DIRECTION_WORDS = {"impact": "impact", "depends-on": "depends-on"}
 NOT_ANCHORS = frozenset({"node.js", "vue.js", "next.js", "nuxt.js", "react.js", "express.js", "d3.js", "three.js", "e.g", "i.e", "a.k.a", "vs", "etc"})
 #: the closed set of whole-remainder words naming an unbuilt use case
 UNBUILT_WORDS = {"root cause": "root-cause", "rca": "root-cause", "code review": "code-review", "review": "code-review",
-                 "test coverage": "test-coverage", "coverage": "test-coverage", "security": "security"}
+                 "security": "security"}
+#: the words of a built test use case (P3 C5b): "tests for X", "tests-for-change X", "test map X", "untested X" and the earlier "test coverage"/"coverage" (a test map)
+TEST_WORDS = {"tests": "tests-for-change", "tests for": "tests-for-change", "tests for change": "tests-for-change", "test map": "test-map", "untested": "test-map",
+              "test coverage": "test-map", "coverage": "test-map"}
 LINE_WORDS = ("line", "linha", "l")
 #: the words that name a data point when a plain name follows (``kindHint`` is the word itself, lower-cased)
 DATA_WORDS = ("label", "relationship", "table", "env")
@@ -194,6 +197,8 @@ def parse(question: str) -> Surface | Draft | None:
     rest = p.remainder()
     if rest in UNBUILT_WORDS:
         return Draft(UNBUILT_WORDS[rest], None, tuple(p.groups[:3]), scope=p.scope) if len(p.groups) <= 3 else None
+    if rest in TEST_WORDS:
+        return Draft(TEST_WORDS[rest], None, tuple(p.groups), scope=p.scope) if 1 <= len(p.groups) <= 3 else None
     if not p.groups or len(p.groups) > 3:
         return None
     if rest and rest not in DIRECTION_WORDS:

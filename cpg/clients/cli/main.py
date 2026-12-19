@@ -41,6 +41,8 @@ def fail_on_tripped(doc: dict, level: str | None) -> bool:
     """Whether ``doc`` makes ``--fail-on level`` exit 1. Only items count; ``notices`` and every other field are ignored."""
     if level is None:
         return False
+    if "testMap" in doc:
+        raise BadRequest("--fail-on judges the items of an impact or depends-on answer; a test-map answer has none, so it would always pass")
     items = list(all_items(doc)) if doc.get("interpretation", {}).get("status") == "resolved" else []
     if level == "any":
         return bool(items)
@@ -89,14 +91,14 @@ def _commits(text: str) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="ccg", description="Connected code graph client (P1: impact and depends-on over the local store).")
+    p = argparse.ArgumentParser(prog="ccg", description="Connected code graph client (impact, depends-on, tests-for-change and test-map over the local store).")
     p.add_argument("--system", help="system name (default: $CCG_SYSTEM, else the default manifest's)")
     sub = p.add_subparsers(dest="command", required=True)
     ask = sub.add_parser("ask", help="answer a structured request or a plain-language question")
     src = ask.add_mutually_exclusive_group(required=True)
     src.add_argument("--request", help="structured request as JSON ('-': stdin)")
     src.add_argument("--question", help="plain-language question; until the interpreter is built, name the anchor (path:line, path::symbol, 'VERB /route', A.b), "
-                                        "optionally with 'impact' or 'depends-on'")
+                                        "optionally with 'impact', 'depends-on', 'tests-for-change' or 'test-map'")
     ask.add_argument("--cache-bypass", action="store_true", help="plain-language ask: neither read nor write the interpretation cache (no effect on a structured request; the cache is in memory, so a one-process CLI ask never hits it, only the MCP server's long-lived process does)")
     ask.add_argument("--overlay", help="ask a preview (its id from 'preview create'), not the live graph; structured request only")
     ask.add_argument("--format", choices=common.FORMATS, default="json")

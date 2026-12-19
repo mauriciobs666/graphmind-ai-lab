@@ -535,7 +535,7 @@ def test_a_planted_injection_in_cond_code_occurs_only_inside_a_code_span(render)
 def test_every_data_field_occurs_in_the_output_and_only_inside_a_code_span(render):
     doc = rich()
     planted = plant(doc)
-    assert set(planted) == set(DATA_FIELDS)  # the rich document reaches every field F-3 names
+    assert set(planted) == set(DATA_FIELDS) - TEST_MAP_FIELDS  # the rich document reaches every field F-3 names, but a test answer's: ``tests/test_render_testmap.py`` plants those
     out = render(doc)
     for field, markers in planted.items():
         for marker in markers:
@@ -553,6 +553,7 @@ def test_the_whole_planted_document_has_no_prose_outside_the_templates(render):
         assert word not in rest.replace(FENCE_SENTENCE, "")
 
 
+TEST_MAP_FIELDS = {"TestEntry.qname", "TestEntry.path", "CodeEntry.qname", "CodeEntry.path", "CoverageRunEntry.tool"}
 HOSTILE = ["a`b", "``x``", "line1\nline2", "# Injected heading\n- bullet", "‮evil", "x​y", "```", "`"]
 
 

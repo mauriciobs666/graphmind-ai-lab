@@ -84,6 +84,14 @@ EXPECTED.update({
     "writes_out:ConfigEntry": "UNWIND $ids AS i MATCH (c:ConfigEntry {entryId: i})-[e:WRITES]->(cp:ContractPoint) RETURN i, cp.cpId, cp.kind, cp.keyNorm, e.status, e.reason",
 })
 
+# the test-map reads of P3 C5b (``docs/plans/connected-code-graph-p3.md`` §3.3), pinned as literals apart from the earlier sets: a symbol's facts, the tests with a ``RAN`` edge to a symbol
+# (merged runs only: a stale run writes no edge), and every coverage run node
+EXPECTED.update({
+    "symbol_facts": "UNWIND $ids AS i MATCH (s:Symbol {symbolId: i}) RETURN i, s.repoId, s.unitId, s.qname, s.path, s.lineStart, s.testKind, s.changeCount, s.complexity",
+    "ran_in": "UNWIND $ids AS i MATCH (t:Symbol)-[:RAN]->(s:Symbol {symbolId: i}) RETURN DISTINCT i, t.symbolId",
+    "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit",
+})
+
 NAME_RE = re.compile(r"^[a-z_]+(:[A-Za-z]+)?$")
 PARAMS_OF = {"anchor": {"repo", "path", "qname", "name", "key", "kind"}}
 

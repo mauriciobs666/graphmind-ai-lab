@@ -36,7 +36,7 @@ from typing import Any
 from ccg.engine import anchors as A
 from ccg.engine import config
 from ccg.engine.reader import GraphDataError
-from ccg.front.draft import (BUILT_USE_CASE, DIRECTIONS, KIND_HINTS, MAX_GROUPS, MAX_SPANS, UNBUILT_USE_CASES, Draft, Group, Reading, Span)  # noqa: F401  (re-exported)
+from ccg.front.draft import (BUILT_USE_CASE, DIRECTIONS, KIND_HINTS, MAX_GROUPS, MAX_SPANS, TEST_USE_CASES, UNBUILT_USE_CASES, USE_CASE_ALIASES, Draft, Group, Reading, Span)  # noqa: F401  (re-exported)
 
 class NotBuiltAsk(Exception):
     """The question is understood but asks for something P1 does not build (an unbuilt use case, a scope, a diff, a stack trace, several anchors), or needs the
@@ -62,7 +62,7 @@ SERVER_NOISE = frozenset({"mcp", "server", "servidor", "the", "o", "do", "da", "
 class Outcome:
     status: str                                  # "resolved" | "ambiguous" | "unresolved"
     anchor: Any = None                           # the engine anchor (``ccg.engine.anchors``) iff resolved
-    direction: str | None = None                 # iff resolved
+    direction: str | None = None                 # iff resolved: the question to build (a direction, or a test use case's name)
     options: tuple[dict, ...] = ()               # canonical ``Request`` objects with ``rank`` iff ambiguous
     ambiguity_kind: str | None = None            # iff ambiguous
     lookups: tuple[dict, ...] = ()               # failed path lookups (unresolved; or resolved with a failed named path)
@@ -359,13 +359,26 @@ def echo(draft: Draft) -> dict[str, Any]:
     return out
 
 
+def _canonical(use_case: str) -> str:
+    return USE_CASE_ALIASES.get(use_case, use_case)
+
+
 def directions(draft: Draft) -> tuple[str, ...]:
-    """The built directions the draft asks for: its own and its readings', a ``None`` direction standing for both; in :data:`DIRECTIONS` order."""
+    """The built questions the draft asks for: its own and its readings'. An ``impact`` use case contributes its direction (``None`` standing for both); a test use case contributes
+    its own name (it takes no direction). In the order :data:`DIRECTIONS` then :data:`TEST_USE_CASES`; the answer's ``direction`` is ``impact`` for a test question (:func:`direction_of`)."""
     wanted: set[str] = set()
     for use_case, direction in [(draft.use_case, draft.direction), *((r.use_case, r.direction) for r in draft.readings)]:
+        use_case = _canonical(use_case)
         if use_case == BUILT_USE_CASE:
             wanted.update(DIRECTIONS if direction is None else (direction,))
-    return tuple(d for d in DIRECTIONS if d in wanted)
+        elif use_case in TEST_USE_CASES:
+            wanted.add(use_case)
+    return tuple(q for q in (*DIRECTIONS, *TEST_USE_CASES) if q in wanted)
+
+
+def direction_of(question: str) -> str:
+    """The request's ``direction`` of a built question: itself for a direction, ``impact`` for a test use case."""
+    return question if question in DIRECTIONS else BUILT_USE_CASE
 
 
 def guarded(question: str, group: Group) -> tuple[Span, ...]:
@@ -377,7 +390,7 @@ def options(candidates: Sequence[Any], dirs: Sequence[str]) -> tuple[dict, ...]:
     """Every (candidate, direction) reading as a ranked ``Request``, candidate-major. Never cut mid-candidate: past ``config.OPTIONS_MAX`` readings whole candidates are
     dropped (the engine's own bound on an option list)."""
     keep = max(1, config.OPTIONS_MAX // max(1, len(dirs)))
-    out = [{"useCase": BUILT_USE_CASE, "direction": d, "anchors": [request_anchor(c)]} for c in candidates[:keep] for d in dirs]
+    out = [{"useCase": BUILT_USE_CASE if d in DIRECTIONS else d, "direction": direction_of(d), "anchors": [request_anchor(c)]} for c in candidates[:keep] for d in dirs]
     return tuple({**o, "rank": i} for i, o in enumerate(out, 1))
 
 
@@ -386,9 +399,9 @@ def refuse_unbuilt(draft: Draft, question: str) -> tuple[str, ...]:
     names an unbuilt use case is refused whole, never answered for its built half alone); else the directions asked for."""
     if draft.scope is not None and draft.scope in question:
         raise NotBuiltAsk("a repository scope is not built in this phase; ask about the whole system", detail={"request": echo(draft)})
-    unbuilt = [u for u in dict.fromkeys([draft.use_case, *(r.use_case for r in draft.readings)]) if u != BUILT_USE_CASE]
+    unbuilt = [u for u in dict.fromkeys([draft.use_case, *(r.use_case for r in draft.readings)]) if _canonical(u) not in (BUILT_USE_CASE, *TEST_USE_CASES)]
     if unbuilt:                                         # never answer the built half and drop the rest: the answer schema has no place to say what was left out
-        raise NotBuiltAsk(f"the use case {', '.join(repr(u) for u in unbuilt)} is not built in this phase", detail={"request": echo(draft), "built": [BUILT_USE_CASE]})
+        raise NotBuiltAsk(f"the use case {', '.join(repr(u) for u in unbuilt)} is not built in this phase", detail={"request": echo(draft), "built": [BUILT_USE_CASE, *TEST_USE_CASES]})
     return directions(draft)
 
 

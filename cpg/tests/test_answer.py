@@ -124,6 +124,63 @@ def simple_item(name: str, unit: dict = U1, line: int = 20, path: str = "svc/b.p
     return mk_item(s, [sym_hop(SA, unit["unitId"]), sym_hop(s, unit["unitId"], "end", **kw)], distance)
 
 
+U_STALE = mk_unit("u2", "svc2", status="stale-kept")
+
+
+def t_entry(name, path="tests/test_a.py", line=5, *, evidence="static", status="confirmed", distance=1, kind="unit", anchors=None, unit=U1):
+    s = mk_sym(name, path, line)
+    e = {"symbolId": s["symbolId"], "repoId": REPO, "unitId": unit["unitId"], "qname": s["qname"], "path": path, "lineStart": line, "testKind": kind,
+         "evidence": evidence, "status": status, "anchors": anchors or [SA["symbolId"]]}
+    if evidence != "runtime":
+        e["distance"] = distance
+    return e
+
+
+def c_entry(name, path="svc/b.py", line=20, *, role="impacted", state="neither", unit=U1, reach=0, possible_reach=0, cross=False, recent=0, cx=0, runtime_data=False,
+            static_status=None, disagreement=None):
+    s = mk_sym(name, path, line)
+    e = {"symbolId": s["symbolId"], "repoId": REPO, "unitId": unit["unitId"], "qname": s["qname"], "path": path, "lineStart": line, "role": role, "coverageState": state,
+         "runtimeData": runtime_data}
+    if state == "neither":
+        pts = {"reach": {0: 0, 1: 1, 2: 1, 3: 2, 9: 2, 10: 3}[reach] + (1 if cross else 0), "security": 0, "recentChange": recent, "complexity": cx}
+        e.update(tier="reachability-uncertain" if reach == 0 and possible_reach else "scored", reachEntryPoints=reach, reachPossibleEntryPoints=possible_reach,
+                 crossComponent=cross, score={**pts, "total": sum(pts.values())})
+    if state in ("static", "both"):
+        e["staticStatus"] = static_status or "confirmed"
+    if disagreement:
+        e["disagreement"] = disagreement
+    return e
+
+
+def run_entry(tag="r1", status="merged", commit="a" * 40, built="a" * 40):
+    return {"runId": H(tag), "repoId": REPO, "commit": commit, "builtCommit": built, "collectedAt": "2026-11-01T10:00:00Z", "tool": "coverage.py 7.6", "status": status}
+
+
+def tm_doc(use_case="test-map", *, tests=None, code=None, runs=None, units=None):
+    doc = mk_doc([anchor_of(SA)], units=units if units is not None else [U1])
+    doc["answerSchemaVersion"] = "1.3"
+    doc["interpretation"]["request"]["useCase"] = use_case
+    doc["recipe"]["algorithm"] = {"id": "tests-reach-v1", "version": "1.0"}
+    doc["depthBound"] = {"bound": 2 if use_case == "test-map" else 64, "unexplored": 0}          # the code scope's bound; tests-for-change has none but the level guard
+    doc["testMap"] = {"reachBound": 64, "tests": tests if tests is not None else [t_entry("test_a")],
+                      "code": code if code is not None else ([c_entry("fa", "svc/a.py", 10, role="anchor", state="static")] if use_case == "test-map" else []),
+                      "runs": runs if runs is not None else []}
+    return doc
+
+
+def b_testmap_rich():
+    """Several entries in every array of ``testMap`` (the shuffle cases of ``tests/test_answer.py``)."""
+    other = mk_sym("fa2", "svc/a2.py", 40)
+    tests = [t_entry("test_a", "tests/test_a.py", 5, anchors=[SA["symbolId"], other["symbolId"]]), t_entry("test_b", "tests/test_b.py", 9, status="possible"),
+             t_entry("test_c", "tests/test_c.py", 3, evidence="runtime")]
+    code = [c_entry("fa", "svc/a.py", 10, role="anchor", state="static"), c_entry("g1", "svc/g1.py", 3, reach=3, recent=2), c_entry("g2", "svc/g2.py", 3, reach=1, cx=2),
+            c_entry("g3", "svc/g3.py", 3, reach=0, possible_reach=2)]
+    doc = tm_doc(tests=tests, code=code, runs=[run_entry("r1", status="stale", commit="c" * 40), run_entry("r2", status="stale", commit="b" * 40)], units=[U1])
+    doc["interpretation"]["request"]["anchors"].append(anchor_of(other))
+    return doc
+
+
+
 def b_possible() -> dict:
     """A confirmed hop, then a possible CALLS_NAME (name-match), then a possible CALLS (flow-unavailable:python)."""
     u = U1["unitId"]
@@ -301,6 +358,10 @@ SHUFFLE_CASES = {
     "Hop.lifted": (golden, lambda d: d["items"][0]["chain"][2]["lifted"]),
     "Hop.bound": (b_config, bound_of),
     "Notice.langs": (lambda: _b_notices_two(), lambda d: d["notices"][0]["langs"]),
+    "TestMap.tests": (b_testmap_rich, lambda d: d["testMap"]["tests"]),
+    "TestMap.code": (b_testmap_rich, lambda d: d["testMap"]["code"]),
+    "TestMap.runs": (b_testmap_rich, lambda d: d["testMap"]["runs"]),
+    "TestEntry.anchors": (b_testmap_rich, lambda d: d["testMap"]["tests"][0]["anchors"]),
 }
 
 
@@ -308,7 +369,7 @@ def test_the_array_coverage_probe_matches_the_schema_and_the_rule_table():
     derived = answer.array_paths()
     assert derived == set(answer.ARRAY_RULES)
     assert derived - SHUFFLE_EXEMPT - SHUFFLE_CANONICALIZE_ONLY == set(SHUFFLE_CASES)
-    assert len(derived) == 17  # P1-45b: notices and Notice.langs
+    assert len(derived) == 21  # P1-45b: notices and Notice.langs; P3 C5b: the four arrays of testMap
 
 
 @pytest.mark.parametrize("array", sorted(SHUFFLE_CASES))
@@ -834,7 +895,8 @@ def test_the_fixed_fence_sentence():
 SPEC_DATA_FIELDS = """AnchorSymbol.{qname,path,signature} AnchorContract.keyNorm AnchorConfig.{path,keyPath} Scope.paths[] Lookup.path
 Provenance.{modelFingerprint,quantization} Unit.{rootPath,reason} SymbolSubject.{qname,path,signature} ConfigSubject.{path,keyPath}
 Hop.{path,accessPath,qname,calleeName,code,keyNorm,keyPath} Lifted.{path,urlPath,verbPath,name} Bound.{path,keyPath}
-Launch.{protocol,envVar,mountPath,service,argv0}"""
+Launch.{protocol,envVar,mountPath,service,argv0}
+TestEntry.{qname,path} CodeEntry.{qname,path} CoverageRunEntry.tool"""
 
 
 def expand(spec: str) -> set[str]:
@@ -849,7 +911,7 @@ def expand(spec: str) -> set[str]:
 def test_data_fields_equal_the_spec_list_and_what_the_schema_marks():
     assert answer.DATA_FIELDS == expand(SPEC_DATA_FIELDS)
     assert answer.derived_data_fields() == answer.DATA_FIELDS
-    assert len(answer.DATA_FIELDS) == 35
+    assert len(answer.DATA_FIELDS) == 40
 
 
 def test_the_schema_classifies_every_string_and_only_the_query_text_is_minted_unpatterned():
@@ -902,7 +964,7 @@ def test_every_object_of_the_schema_is_closed_and_it_names_its_spec():
     assert "NOT sufficient" in schema["description"] and "connected-code-graph-answer-spec" in schema["description"]
     assert set(schema["$defs"]) == {"Request", "AnchorSymbol", "AnchorContract", "AnchorConfig", "Scope", "Lookup", "Provenance", "Recipe",
                                     "Stamp", "DepthBound", "Unit", "Item", "SymbolSubject", "ConfigSubject", "Hop", "Lifted", "Bound",
-                                    "Launch", "Group", "UnitSubject", "Notice"}
+                                    "Launch", "Group", "UnitSubject", "Notice", "TestMap", "TestEntry", "CodeEntry", "TestScore", "CoverageRunEntry"}
     for path, node in answer._iter_schema(schema):
         if node.get("type") == "object":
             assert node.get("additionalProperties") is False, path
@@ -1836,6 +1898,11 @@ INSTANCES = {
     "Launch": (b_launch, lambda d: d["items"][0]["chain"][1]["launch"]),
     "Group": (b_group, lambda d: d["groups"][0]),
     "Notice": (lambda: b_notice(), lambda d: d["notices"][0]),
+    "TestMap": (b_testmap_rich, lambda d: d["testMap"]),
+    "TestEntry": (b_testmap_rich, lambda d: d["testMap"]["tests"][0]),
+    "CodeEntry": (b_testmap_rich, lambda d: d["testMap"]["code"][1]),
+    "TestScore": (b_testmap_rich, lambda d: d["testMap"]["code"][1]["score"]),
+    "CoverageRunEntry": (b_testmap_rich, lambda d: d["testMap"]["runs"][0]),
 }
 
 REQUIRED = {
@@ -1853,6 +1920,11 @@ REQUIRED = {
     "Bound": "ord entryId repo unit path line", "Bound.keyPath": "keyPath", "Bound.launch": "launch",
     "UnitSubject": "type unitId", "Launch": "launchKind", "Group": "kind key reason count members",
     "Notice": "code",
+    "TestMap": "reachBound tests code runs",
+    "TestEntry": "symbolId repoId unitId qname path lineStart testKind evidence status anchors distance",
+    "CodeEntry": "symbolId repoId unitId qname path lineStart role coverageState runtimeData",
+    "TestScore": "reach security recentChange complexity total",
+    "CoverageRunEntry": "runId repoId commit collectedAt tool status",
 }
 REQUIRED_PAIRS = [(loc, f) for loc, fields in REQUIRED.items() for f in fields.split()]
 

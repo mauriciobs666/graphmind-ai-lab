@@ -132,6 +132,14 @@ _EVIDENCE = {
     "candidate_count": "UNWIND $pairs AS q MATCH (c:CallSite {callSiteId: q[0]})-[v:VIA]->(l:Link {linkId: q[1]}) MATCH (s:Symbol)-[:HAS_CALL]->(c) MATCH (s)-[:HAS_CALL]->(c2:CallSite)-[v2:VIA]->(l2:Link) WHERE coalesce(v2.consumerKey, 0) = coalesce(v.consumerKey, 0) AND CASE WHEN v.consumerKey IS NULL THEN c2 = c ELSE true END RETURN q[0], q[1], count(DISTINCT l2)",
 }
 
+#: the test-map reads (C-1001 P3 C5b; ``-p3.md`` §3.3): a symbol's facts (test kind, change count, complexity), the tests with a ``RAN`` edge to it (a merged run only: a stale run writes no edge)
+#: and every coverage run node (merged or stale)
+_TESTS = {
+    "symbol_facts": "UNWIND $ids AS i MATCH (s:Symbol {symbolId: i}) RETURN i, s.repoId, s.unitId, s.qname, s.path, s.lineStart, s.testKind, s.changeCount, s.complexity",
+    "ran_in": "UNWIND $ids AS i MATCH (t:Symbol)-[:RAN]->(s:Symbol {symbolId: i}) RETURN DISTINCT i, t.symbolId",
+    "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit",
+}
+
 
 def _templated() -> dict[str, str]:
     out: dict[str, str] = {}
@@ -151,7 +159,7 @@ def _templated() -> dict[str, str]:
 
 
 #: name -> Cypher text. The closed table: nothing outside it is ever sent (the tests replace an entry to prove the read-time lint; production code never does).
-QUERIES: dict[str, str] = {**_ANCHORS, **_IMPACT, **_DEPENDS_ON, **_DATA, **_EVIDENCE, **_templated()}
+QUERIES: dict[str, str] = {**_ANCHORS, **_IMPACT, **_DEPENDS_ON, **_DATA, **_TESTS, **_EVIDENCE, **_templated()}
 
 _NAME_RE = re.compile(r"\A[a-z_]+(:[A-Za-z]+)?\Z")
 

@@ -49,6 +49,7 @@ DATA_FIELDS = frozenset({
     "Hop.path", "Hop.accessPath", "Hop.qname", "Hop.calleeName", "Hop.code", "Hop.keyNorm", "Hop.keyPath",
     "Lifted.path", "Lifted.urlPath", "Lifted.verbPath", "Lifted.name", "Bound.path", "Bound.keyPath",
     "Launch.protocol", "Launch.envVar", "Launch.mountPath", "Launch.service", "Launch.argv0",
+    "TestEntry.qname", "TestEntry.path", "CodeEntry.qname", "CodeEntry.path", "CoverageRunEntry.tool",
 })
 
 #: §6: the order rule of every array of the schema (the coverage probe compares this to the schema's arrays).
@@ -60,6 +61,8 @@ ARRAY_RULES = {
     "Item.chain": "unsorted: path order", "SymbolSubject.ownedRegions": "unsorted: as stored",
     "interpretation.rcaMarks": "unsorted: empty in v1",
     "notices": "code", "Notice.langs": "code point",
+    "TestMap.tests": "(repoId, path, lineStart, symbolId)", "TestMap.code": "ranked: untested by (tier, -total, -reach, symbolId), then tested by (repoId, path, lineStart, symbolId)",
+    "TestMap.runs": "(repoId, runId)", "TestEntry.anchors": "code point",
 }
 
 #: V1: identity strings (§6) are stripped as well as NFC; ids are held to their patterns by the schema.
@@ -83,6 +86,11 @@ UNRESOLVED_GROUP = "runtime-built-access"
 UNREADABLE_NOTICE = "two-unreadable-queries-not-followed"
 #: the contract kinds a ``runtime-built-access`` member may start at: the unresolved point of the kind, or (a reader or writer of the unresolved point reaching every point) any point of it
 DATA_KINDS = frozenset({"data_entity", "env_var"})
+#: P3 C5b (``docs/plans/connected-code-graph-p3.md`` §3.3): the use cases whose answer is a ``testMap`` section (``items`` and ``groups`` empty); a ``"1.3"`` document, direction ``impact``
+TEST_USE_CASES = ("tests-for-change", "test-map")
+#: the ``recipe.algorithm.id`` of a test use case (``ccg.engine.tests_map``): the reverse call reach, not the impact walk
+TEST_ALGORITHM = "tests-reach-v1"
+_TIER_RANK = {"scored": 0, "reachability-uncertain": 1}
 
 
 def prohibited_edge_types(version: str) -> frozenset[str]:
@@ -514,6 +522,26 @@ def is_1_1_or_later(doc: dict) -> bool:
     return doc["answerSchemaVersion"] in _FROM_1_1
 
 
+def reach_points(entry_points: int, cross_component: bool) -> int:
+    """The reach factor of the untested-function score (``docs/plans/connected-code-graph-ml.md`` §8.4): 0 / 1 / 2 / 3 points at 0, 1-2, 3-9, 10 or more entry points reaching the
+    function over confirmed links, plus 1 when one of them is in another repository."""
+    return (0 if entry_points == 0 else 1 if entry_points <= 2 else 2 if entry_points <= 9 else 3) + (1 if cross_component else 0)
+
+
+def _code_key(e: dict) -> tuple:
+    if e["coverageState"] == "neither":
+        return (0, _TIER_RANK[e["tier"]], -e["score"]["total"], -e["reachEntryPoints"], e["symbolId"])
+    return (1, e["repoId"], e["path"], e["lineStart"], e["symbolId"])
+
+
+def _canon_test_map(tm: dict) -> None:
+    for t in tm["tests"]:
+        t["anchors"].sort()
+    tm["tests"].sort(key=lambda t: (t["repoId"], t["path"], t["lineStart"], t["symbolId"]))
+    tm["code"].sort(key=_code_key)
+    tm["runs"].sort(key=lambda r: (r["repoId"], r["runId"]))
+
+
 def canonicalize(doc: dict) -> dict:
     """A copy of ``doc`` with every array sorted per §6 (``chain`` and ``ownedRegions`` keep their order)."""
     d = copy.deepcopy(doc)
@@ -541,6 +569,8 @@ def canonicalize(doc: dict) -> dict:
             _canon_item(m)
         g["members"].sort(key=lambda it: _item_key(it, roots))
     d["groups"].sort(key=lambda g: (g["kind"], g["key"]))
+    if "testMap" in d:
+        _canon_test_map(d["testMap"])
     if "notices" in d:
         for n in d["notices"]:
             if "langs" in n:
@@ -782,6 +812,8 @@ def _check_staleness(doc: dict) -> None:  # V9
     need: set[str] = set()
     for _, it in _all_items(doc):
         need |= _units_of(it)
+    tm = doc.get("testMap", {})
+    need |= {e["unitId"] for section in ("tests", "code") for e in tm.get(section, [])}
     if set(listed) != need:
         _fail("V9", "staleness.units", f"missing {sorted(need - set(listed))}, extra {sorted(set(listed) - need)}")
     status = {u["unitId"]: u["buildStatus"] for u in doc["staleness"]["units"]}
@@ -843,14 +875,16 @@ def _check_cycles(doc: dict) -> None:  # V13
             _fail("V13", f"{where}.subject", "the anchor is never an item")
 
 
-def _check_ids(doc: dict) -> None:  # V15
-    def check(where: str, sym: dict, repo: str) -> None:
-        lang = EXT_LANG.get(PurePosixPath(sym["path"]).suffix)
-        if lang is None or "signature" in sym:
-            return
-        if ids.symbol_id(lang, repo, sym["qname"]) != sym["symbolId"]:
-            _fail("V15", where, f"symbolId does not recompute from ({lang}, {repo}, qname)")
+def _check_symbol_id(where: str, sym: dict, repo: str) -> None:
+    lang = EXT_LANG.get(PurePosixPath(sym["path"]).suffix)
+    if lang is None or "signature" in sym:
+        return
+    if ids.symbol_id(lang, repo, sym["qname"]) != sym["symbolId"]:
+        _fail("V15", where, f"symbolId does not recompute from ({lang}, {repo}, qname)")
 
+
+def _check_ids(doc: dict) -> None:  # V15
+    check = _check_symbol_id
     interp = doc["interpretation"]
     requests = ([interp["request"]] if "request" in interp else []) + list(interp.get("options", []))
     for ri, req in enumerate(requests):
@@ -860,6 +894,9 @@ def _check_ids(doc: dict) -> None:  # V15
     for where, it in _all_items(doc):
         if it["subject"]["type"] == "symbol":
             check(where + ".subject", it["subject"], it["repoId"])
+    for section in ("tests", "code"):
+        for i, e in enumerate(doc.get("testMap", {}).get(section, [])):
+            check(f"testMap.{section}[{i}]", e, e["repoId"])
 
 
 def _check_spans(doc: dict) -> None:  # V16
@@ -992,6 +1029,63 @@ def _check_notices(doc: dict) -> None:  # V20
                       f"(c) {reason} needs its language in the langs of a {FLOW_NOTICE} notice")
 
 
+def _check_test_map(doc: dict) -> None:  # V21
+    """P3 C5b: the ``testMap`` section of a ``tests-for-change`` or ``test-map`` answer. What JSON Schema cannot say: the section rides exactly the test use cases (a ``"1.3"`` document, direction
+    ``impact``, no items or groups; ``tests-for-change`` lists no code), every entry is listed once and names what the request asked about, the score is its stated parts, the reach points are
+    the stated bands, the tier follows the entry-point counts, a disagreement exists exactly where runtime data does and the two differ, and a run is ``merged`` exactly at the built commit."""
+    request = doc["interpretation"].get("request", {})
+    use_case = request.get("useCase")
+    tm = doc.get("testMap")
+    if (use_case in TEST_USE_CASES) != (tm is not None):
+        _fail("V21", "testMap", "testMap rides exactly the tests-for-change and test-map answers")
+    if tm is None:
+        return
+    if doc["answerSchemaVersion"] != "1.3" or request["direction"] != "impact" or doc["items"] or doc["groups"]:
+        _fail("V21", "testMap", f"a {use_case} answer is schema 1.3, direction impact, with no items and no groups")
+    if doc["recipe"]["algorithm"]["id"] != TEST_ALGORITHM or any(a["type"] != "symbol" for a in request["anchors"]):
+        _fail("V21", "recipe.algorithm", f"a {use_case} answer names the {TEST_ALGORITHM} algorithm and asks about symbols")
+    if use_case == "tests-for-change" and tm["code"]:
+        _fail("V21", "testMap.code", "tests-for-change lists no code")
+    anchor_ids = {_anchor_id(a) for a in request["anchors"]}
+    for section in ("tests", "code"):
+        seen = [e["symbolId"] for e in tm[section]]
+        if len(set(seen)) != len(seen):
+            _fail("V21", f"testMap.{section}", "a symbol is listed twice")
+    for i, t in enumerate(tm["tests"]):
+        if not set(t["anchors"]) <= anchor_ids:
+            _fail("V21", f"testMap.tests[{i}].anchors", "a test names an anchor the request did not ask about")
+    runs = tm["runs"]
+    if len({r["runId"] for r in runs}) != len(runs):
+        _fail("V21", "testMap.runs", "a run is listed twice")
+    for i, r in enumerate(runs):
+        at_built = r.get("builtCommit") == r["commit"]
+        if r["status"] == "merged" and not at_built:
+            _fail("V21", f"testMap.runs[{i}]", "a merged run is at the built commit")
+        if r["status"] == "stale" and at_built:
+            _fail("V21", f"testMap.runs[{i}]", "a stale run is at another commit than the built one")
+    merged_repos = {r["repoId"] for r in runs if r["status"] == "merged"}
+    for i, c in enumerate(tm["code"]):
+        w = f"testMap.code[{i}]"
+        if (c["role"] == "anchor") != (c["symbolId"] in anchor_ids):
+            _fail("V21", f"{w}.role", "an entry has the anchor role exactly when it is an anchor of the request")
+        if c["runtimeData"] != (c["repoId"] in merged_repos):
+            _fail("V21", f"{w}.runtimeData", "runtime data exists exactly where a merged run of the repository is listed")
+        state = c["coverageState"]
+        want = "static-only" if state == "static" and c["runtimeData"] else "runtime-only" if state == "runtime" else None
+        if c.get("disagreement") != want:
+            _fail("V21", f"{w}.disagreement", "a disagreement is where runtime data exists and only one of static and runtime reached the entry")
+        if state == "neither":
+            sc = c["score"]
+            if sc["total"] != sc["reach"] + sc["security"] + sc["recentChange"] + sc["complexity"]:
+                _fail("V21", f"{w}.score.total", "the total is the sum of the four factors")
+            if sc["reach"] != reach_points(c["reachEntryPoints"], c["crossComponent"]):
+                _fail("V21", f"{w}.score.reach", "the reach points follow the stated bands and the cross-component bonus")
+            if c["crossComponent"] and not c["reachEntryPoints"]:
+                _fail("V21", f"{w}.crossComponent", "a cross-component bonus needs an entry point")
+            if (c["tier"] == "reachability-uncertain") != (c["reachEntryPoints"] == 0 and c["reachPossibleEntryPoints"] > 0):
+                _fail("V21", f"{w}.tier", "the uncertain tier is no confirmed entry point and at least one possible one")
+
+
 def _describe(error) -> str:
     """One short line for a schema error: the failing branch of a ``oneOf``, a ``not`` as what is forbidden."""
     while error.validator in ("oneOf", "anyOf") and error.context:
@@ -1024,6 +1118,7 @@ def validate(doc: dict) -> None:
         _check_hops(where, it, direction, is_1_1_or_later(doc))
         _check_item_rules(where, it, anchors, where in data_members)
     _check_groups(doc)
+    _check_test_map(doc)
     _check_staleness(doc)
     _check_depth(doc)
     stamp = doc["stamp"]
@@ -1051,6 +1146,8 @@ def merge_answers(docs: list[dict], *, sides: bool = False) -> dict:
     (put the head's first), every other check holds. When the docs ran on two graphs the recipe names the first as ``overlay`` and the second as ``baseOverlay``."""
     if not docs:
         _fail("merge", "docs", "nothing to merge")
+    if any("testMap" in d for d in docs):
+        _fail("merge", "docs", "a test-map answer is built once for all its anchors (ccg.engine.tests_map); it is never merged")
     first = docs[0]
     request0 = first["interpretation"]["request"]
     for d in docs[1:]:

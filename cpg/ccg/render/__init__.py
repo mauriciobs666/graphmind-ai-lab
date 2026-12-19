@@ -34,6 +34,17 @@ def summary_input(doc: dict) -> str:
     conf = sum(1 for i in items if i["status"] == "confirmed")
     lines.append(f"items: {len(items)} (confirmed {conf}, possible {len(items) - conf})")
     lines.append(f"folded groups: {len(doc['groups'])}")
+    if "testMap" in doc:                                           # P3 C5b: engine-minted counts and enums only, never a name or a path
+        tm = doc["testMap"]
+        lines.append(f"use case: {doc['interpretation']['request']['useCase']}")
+        lines.append(f"tests: {len(tm['tests'])} (confirmed {sum(1 for x in tm['tests'] if x['status'] == 'confirmed')})")
+        for ev in ("static", "runtime", "both"):
+            lines.append(f"tests {ev}: {sum(1 for x in tm['tests'] if x['evidence'] == ev)}")
+        states: dict[str, int] = {}
+        for e in tm["code"]:
+            states[e["coverageState"]] = states.get(e["coverageState"], 0) + 1
+        lines += [f"code {s}: {n}" for s, n in sorted(states.items())]
+        lines.append(f"coverage runs: {len(tm['runs'])} (merged {sum(1 for r in tm['runs'] if r['status'] == 'merged')})")
     dists: dict[int, int] = {}
     reasons: dict[str, int] = {}
     for it in items:
@@ -42,10 +53,10 @@ def summary_input(doc: dict) -> str:
             reasons[it["reason"]] = reasons.get(it["reason"], 0) + 1
     lines += [f"distance {d}: {n}" for d, n in sorted(dists.items())]
     lines += [f"reason {r}: {n}" for r, n in sorted(reasons.items())]
-    states: dict[str, int] = {}
+    ustates: dict[str, int] = {}
     for u in doc["staleness"]["units"]:
-        states[u["buildStatus"]] = states.get(u["buildStatus"], 0) + 1
-    lines += [f"units {s}: {n}" for s, n in sorted(states.items())]
+        ustates[u["buildStatus"]] = ustates.get(u["buildStatus"], 0) + 1
+    lines += [f"units {s}: {n}" for s, n in sorted(ustates.items())]
     lines += [f"notice {n['code']}: {', '.join(n['langs'])}" if "langs" in n else f"notice {n['code']}" for n in doc.get("notices", [])]
     note = c.reach_note(doc)
     if note:

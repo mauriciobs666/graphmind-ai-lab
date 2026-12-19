@@ -22,13 +22,27 @@ def _item(item: dict, units: dict[str, dict], level: int) -> list[str]:
     return out
 
 
+def _render_test_map(doc: dict, out: list[str]) -> None:
+    out += ["", c.test_map_counts_line(doc)]
+    notice = c.flow_notice_lines(doc)
+    out += [""] + notice if notice else []
+    note = c.reach_note(doc)
+    if note:
+        out.append(note)
+    for title, lines in c.test_map_sections(doc):
+        out += ["", title]
+        out += [f"{_IND}- {line}" if not line[:1].isdigit() else f"{_IND}{line}" for line in lines]
+
+
 def render_text(doc: dict) -> str:
     units = c.units_of(doc)
     out = [FENCE_SENTENCE, "", f"Snapshot {doc['stamp']['snapshotId']}, verdict log offset {doc['stamp']['verdictLogOffset']}."]
     out += c.interpretation_lines(doc)
     if doc["staleness"]["units"]:
         out += ["", "Code views used:"] + [f"{_IND}{line}" for line in c.staleness_lines(doc)]
-    if doc["interpretation"]["status"] == "resolved":
+    if "testMap" in doc:
+        _render_test_map(doc, out)
+    elif doc["interpretation"]["status"] == "resolved":
         out += ["", c.counts_line(doc["items"], doc["groups"])]
         notice = c.flow_notice_lines(doc)
         out += [""] + notice if notice else []

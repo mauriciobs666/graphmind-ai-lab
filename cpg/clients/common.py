@@ -49,6 +49,7 @@ from ccg import answer, atrest, previews, sysname
 from ccg import change as change_mod
 from ccg.engine import anchors as A
 from ccg.engine import config
+from ccg.engine import tests_map
 from ccg.engine.answer_build import build_answer
 from ccg.engine.reader import CypherReader, GraphMissing, ReaderError
 from ccg.manifest import ManifestError, load_manifest
@@ -61,7 +62,8 @@ from ccg.store import loader as L
 DEFAULT_MANIFEST = Path(__file__).resolve().parent.parent / "ccg" / "system.yaml"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 6390
-USE_CASES = ("impact", "depends-on")
+#: the structured use cases: the two walk columns, and the two test-map ones (P3 C5b; ``ccg.answer.TEST_USE_CASES``, answered by ``ccg.engine.tests_map``)
+USE_CASES = ("impact", "depends-on", *answer.TEST_USE_CASES)
 FORMATS = ("json", "text", "markdown")
 _ANCHOR_KEYS = {
     "symbol": ({"repo", "qname"}, set()),
@@ -427,7 +429,7 @@ class Client:
                  reader_factory: Callable[..., Any] | None = None, connect: Callable[..., Any] | None = None, raw_connect: Callable[..., Any] | None = None,
                  builder: Callable[..., dict] | None = None, front: Callable[..., dict] | None = None,
                  repo_paths: Callable[[str], Path] | None = None, work_root: str | Path | None = None, preview_cap: int | None = None,
-                 preview_builder: Callable[..., Any] | None = None, clock: Callable[[], float] = time.time):
+                 preview_builder: Callable[..., Any] | None = None, clock: Callable[[], float] = time.time, test_builder: Callable[..., dict] | None = None):
         self.system = resolve_system(system, env)
         env_host, env_port = endpoint(env) if host is None or port is None else (host, port)
         self.host, self.port = host or env_host, port or env_port
@@ -437,6 +439,7 @@ class Client:
         self._connect = connect or L.connect
         self._raw_connect = raw_connect or _open_raw
         self._builder = builder or build_answer
+        self._test_builder = test_builder or tests_map.build_test_answer
         self._front = front
         self._repo_paths = repo_paths or _manifest_repo_path
         self._work_root = Path(work_root) if work_root is not None else atrest.WORK_ROOT
@@ -509,7 +512,7 @@ class Client:
                 res = _resolve_anchor(self._reader(overlay), spec)
                 if res.status != "resolved":
                     raise AnchorNotResolved(f"the anchor is {res.status}; resolve it to pick one candidate", status=res.status, detail=resolution_json(res))
-                doc = self._builder(self._reader(overlay), res.anchors[0], question=use_case)     # a fresh reader: ``recipe.queries`` lists the walk's reads, not the resolver's (it is in ``facts_bytes``, AC-16)
+                doc = self._build(self._reader(overlay), res.anchors[0], use_case)     # a fresh reader: ``recipe.queries`` lists the walk's reads, not the resolver's (it is in ``facts_bytes``, AC-16)
             except ReaderError as exc:
                 raise StoreError(str(exc)) from None
         try:
@@ -517,6 +520,14 @@ class Client:
         except answer.AnswerError as exc:
             raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
         return doc
+
+    def _build(self, reader, anchor, question: str) -> dict:
+        """The answer to ``question`` (a walk column or a test use case) for one resolved anchor. A test use case is asked of symbols only (:class:`NotBuilt` otherwise)."""
+        if question not in answer.TEST_USE_CASES:
+            return self._builder(reader, anchor, question=question)
+        if not isinstance(anchor, A.SymbolAnchor):
+            raise NotBuilt(f"{question} is asked of a symbol (or a change); a contract or config anchor is not built in this phase")
+        return self._test_builder(reader, [anchor], question=question)
 
     def ask_with_change(self, request: Mapping[str, Any]) -> tuple[dict, dict]:
         """``(answer, change report)`` of a ``change`` anchor; a change that meets no analysed symbol is :class:`NoChangedSymbols` and its ``detail["change"]`` is the report. The
@@ -537,6 +548,8 @@ class Client:
         if spec.get("kind") != "change":
             raise BadRequest("ask_change takes a change anchor")
         overlay = check_overlay(request.get("overlay"))
+        if overlay is not None and use_case in answer.TEST_USE_CASES:
+            raise NotBuilt(f"{use_case} of a change is answered on the live snapshot; the test map of a preview is not built in this phase")
         repo, files, base, head, base_matches, head_matches = self._change_input(spec)
         if overlay is not None:
             if "patch" in spec:                                      # a patch's head side cannot be matched against a graph: the preview must be the one built from this very patch
@@ -561,8 +574,11 @@ class Client:
         if not res.anchors:
             return {"answer": None, "change": report}
         try:
-            docs = [self._builder(self._reader(), a, question=use_case) for a in res.anchors]
-            doc = answer.merge_answers(docs)
+            if use_case in answer.TEST_USE_CASES:
+                doc = self._test_builder(self._reader(), list(res.anchors), question=use_case)      # one answer for every changed symbol: a test of two is listed once
+            else:
+                docs = [self._builder(self._reader(), a, question=use_case) for a in res.anchors]
+                doc = answer.merge_answers(docs)
         except ReaderError as exc:
             raise StoreError(str(exc)) from None
         except answer.AnswerError as exc:
@@ -641,7 +657,7 @@ class Client:
         def model():
             from ccg.front import interpret                       # the broker client loads here, at the first free-prose question
             return interpret.Interpreter(), interpret.run_factory(self.system, repos)
-        return front_mod.Front(repos, lambda anchor, direction: self._builder(self._reader(), anchor, question=direction), model_loader=model)
+        return front_mod.Front(repos, lambda anchor, question: self._build(self._reader(), anchor, question), model_loader=model)
 
     def _ask_front(self, question: str, cache_bypass: bool) -> dict:
         from ccg.front import ModelError, NotBuiltAsk
