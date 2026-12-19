@@ -31,7 +31,7 @@ class MapReader(AnswerReader):
         return sorted({(i, t) for i in ids for t, _ in self.into("Symbol", "RAN", "Symbol", i)})
 
     def _x_coverage_runs(self):
-        return [(r["runId"], r["repoId"], r["commit"], r["collectedAt"], r["tool"], r["status"], r.get("builtCommit")) for r in self._runs]
+        return [(r["runId"], r["repoId"], r["commit"], r["collectedAt"], r["tool"], r["status"], r.get("builtCommit"), r.get("measuredRoots")) for r in self._runs]
 
 
 def tag(g: G, sid: str, **props) -> str:
@@ -56,9 +56,10 @@ def call(g: G, caller: str, callee: str, *, path: str, line: int = 5, name: str 
         g.calls_name(cid, callee, name=name or callee)
 
 
-def run_node(g: G, run_id: str, repo: str, commit: str, built: str | None = C1, status: str | None = None, tool: str = "coverage.py 7.6") -> str:
+def run_node(g: G, run_id: str, repo: str, commit: str, built: str | None = C1, status: str | None = None, tool: str = "coverage.py 7.6", roots: list[str] | None = None) -> str:
+    """A ``CoverageRun`` node; ``roots`` are its ``measuredRoots`` (``None``: a graph built before T1, scope unknown)."""
     g.node("CoverageRun", runId=hid(run_id), repoId=repo, commit=commit, collectedAt=RUN_AT, tool=tool,
-           status=status or ("merged" if commit == built else "stale"), builtCommit=built)
+           status=status or ("merged" if commit == built else "stale"), builtCommit=built, measuredRoots=roots)
     return run_id
 
 
@@ -76,18 +77,18 @@ def world_g():
     g = G(unit="u1", repo="repo-a")
     g.unit_node("u2", "repo-b", root="svc")
     g.node("Repo", repoId="repo-a", headCommit=C1)
-    for sid, q, path, line in (("A", "m.py::A", "m.py", 3), ("B", "m.py::B", "m.py", 12), ("C", "m.py::C", "m.py", 22), ("D", "m.py::D", "m.py", 32), ("F", "m.py::F", "m.py", 42),
-                               ("P", "m.py::P", "m.py", 52)):
+    for sid, q, path, line in (("A", "m.py::A", "pkg/m.py", 3), ("B", "m.py::B", "pkg/m.py", 12), ("C", "m.py::C", "pkg/m.py", 22), ("D", "m.py::D", "pkg/m.py", 32), ("F", "m.py::F", "pkg/m.py", 42),
+                               ("P", "m.py::P", "pkg/m.py", 52)):
         g.sym(sid, q, path=path, start=line, end=line + 6)
     for sid, q, path in (("E2", "svc/e.py::E2", "svc/e.py"), ("G", "svc/g.py::G", "svc/g.py")):
         g.sym(sid, q, path=path, start=3, end=9, unit="u2", repo="repo-b")
-    g.sym("R", "m.py::R", path="m.py", start=62, end=68)
-    call(g, "B", "A", path="m.py", line=13)
-    call(g, "C", "B", path="m.py", line=23)
-    call(g, "D", "C", path="m.py", line=33)
-    call(g, "F", "A", path="m.py", line=43)
-    call(g, "P", "A", path="m.py", line=53, confirmed=False)
-    call(g, "R", "P", path="m.py", line=63, confirmed=False)
+    g.sym("R", "m.py::R", path="pkg/m.py", start=62, end=68)
+    call(g, "B", "A", path="pkg/m.py", line=13)
+    call(g, "C", "B", path="pkg/m.py", line=23)
+    call(g, "D", "C", path="pkg/m.py", line=33)
+    call(g, "F", "A", path="pkg/m.py", line=43)
+    call(g, "P", "A", path="pkg/m.py", line=53, confirmed=False)
+    call(g, "R", "P", path="pkg/m.py", line=63, confirmed=False)
     call(g, "E2", "A", path="svc/e.py", line=5, unit="u2")
     call(g, "G", "F", path="svc/g.py", line=5, unit="u2")
     tag(g, "E2", changeCount=3, complexity=7)
@@ -100,14 +101,14 @@ def world_g():
     mk_test(g, "t_rt", "tests/test_rt.py", kind="e2e")
     mk_test(g, "t_both", "tests/test_both.py")
     mk_test(g, "t_other", "tests/test_other.py")
-    g.sym("Z", "m.py::Z", path="m.py", start=72, end=78)
+    g.sym("Z", "m.py::Z", path="pkg/m.py", start=72, end=78)
     call(g, "t_direct", "A", path="tests/test_direct.py")
     call(g, "t_deep", "D", path="tests/test_deep.py")
     call(g, "t_name", "B", path="tests/test_name.py", confirmed=False)
     call(g, "t_both", "A", path="tests/test_both.py")
     call(g, "t_other", "Z", path="tests/test_other.py")
-    run_node(g, "r_merged", "repo-a", C1)
-    run_node(g, "r_stale", "repo-a", C2)
+    run_node(g, "r_merged", "repo-a", C1, roots=["pkg"])
+    run_node(g, "r_stale", "repo-a", C2, roots=["pkg"])
     ran(g, "t_rt", "A", "r_merged")
     ran(g, "t_both", "A", "r_merged")
     return g

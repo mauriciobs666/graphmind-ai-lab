@@ -2157,6 +2157,15 @@
       "merged",
       "stale"
      ]
+    },
+    "measuredRoots": {
+     "type": "array",
+     "minItems": 1,
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "x-ccg-data": true
+     }
     }
    },
    "required": [
@@ -2197,6 +2206,15 @@
     "codeNotClassified": {
      "type": "integer",
      "minimum": 1
+    },
+    "unmeasuredAnchors": {
+     "type": "array",
+     "minItems": 1,
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+     }
     }
    },
    "required": [

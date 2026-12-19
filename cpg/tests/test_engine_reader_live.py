@@ -63,6 +63,12 @@ def world(tmp_path_factory):
     try:
         for system in (SYSTEM, OTHER):
             rows = mini_rows(system)
+            if system == OTHER:                    # T2: a small synthetic load, the first list-valued node property on FalkorDB (a run with roots, a run of a graph built before them)
+                rows.nodes["CoverageRun"] = [
+                    {"runId": "1" * 32, "repoId": "repo-a", "commit": "c" * 40, "collectedAt": "2026-11-01T10:00:00Z", "tool": "coverage.py 7.6", "status": "merged",
+                     "builtCommit": "c" * 40, "measuredRoots": ["svc/zeta", "svc/alpha"]},
+                    {"runId": "2" * 32, "repoId": "repo-b", "commit": "d" * 40, "collectedAt": "2026-11-02T10:00:00Z", "tool": "coverage.py 7.6", "status": "stale",
+                     "builtCommit": "e" * 40, "measuredRoots": None}]
             build_db = L.connect(HOST, port, username=sysname.acl_user("build", system), password=passwords[system]["build"])
             report = L.load(L.LiveStore(build_db, system), rows, system)
             admin.connection.rename(report.build_key, sysname.live_key(system))
@@ -383,3 +389,16 @@ def test_config_anchors_on_the_loaded_store_never_a_launch_entry(rd):
     got = A.resolve_config(rd, "repo-a", "cfg/app.yaml")
     assert got.status == "ambiguous" and [o.entry_id for o in got.options] == ["eZ", "eX"]        # eL (a launch entry) is not an option
     assert A.resolve_config(rd, "repo-a", "cfg/nothing.yaml", key_path="a").state == "not found"
+
+
+# ------------------------------------------------------------------------------------- T2: coverage_runs at width 8, a list-valued property and a null
+
+def test_coverage_runs_returns_the_roots_list_and_none_through_the_reader_and_read_runs(world):
+    from ccg.engine import tests_map as TM
+    rd_other = CypherReader(world.engine_other_db, OTHER)
+    rows = sorted(rd_other.read("coverage_runs"))
+    assert all(len(r) == 8 for r in rows)
+    assert [r[7] for r in rows] == [("svc/zeta", "svc/alpha"), None]                    # a list property comes back as a tuple (the reader tuples nested lists) in the stored order; a null as None
+    runs = {r["repoId"]: r for r in TM.read_runs(rd_other)}
+    assert runs["repo-a"]["measuredRoots"] == ["svc/alpha", "svc/zeta"] and "measuredRoots" not in runs["repo-b"]
+    assert runs["repo-b"]["status"] == "stale" and runs["repo-a"]["builtCommit"] == "c" * 40

@@ -340,6 +340,7 @@ def test_the_reach_does_not_depend_on_the_order_the_store_answers_in():
 def test_a_repository_whose_only_run_is_stale_has_no_runtime_data_and_no_disagreement():
     g = world_g()
     g.rows.nodes["CoverageRun"][:] = [r for r in g.rows.nodes["CoverageRun"] if r["status"] == "stale"]
+    del g.rows.edges[("Symbol", "RAN", "Symbol")]                                 # a stale run writes no RAN edge (the importer), so none is left behind: the edge clause would make A's entry true
     doc, ids_, _ = build("test-map", "A", g_ids=hexify(g))
     assert [r["status"] for r in doc["testMap"]["runs"]] == ["stale"]
     assert {e["runtimeData"] for e in doc["testMap"]["code"]} == {False}

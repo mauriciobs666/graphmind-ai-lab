@@ -140,10 +140,10 @@ def test_the_reach_points_follow_the_stated_bands_and_the_cross_component_bonus(
 
 def test_a_disagreement_is_only_where_runtime_data_exists_and_the_two_differ():
     ok = tm_doc(code=[c_entry("g1", state="static", runtime_data=True, disagreement="static-only"), c_entry("g2", state="runtime", runtime_data=True, disagreement="runtime-only")],
-                runs=[run_entry("r1")])
+                runs=[run_entry("r1", roots=["svc"])])
     validate(ok)
     rejects(tm_doc(code=[c_entry("g1", state="static", runtime_data=False)]), lambda d: d["testMap"]["code"][0].update(disagreement="static-only"), r"V21.*disagreement")
-    invalid(tm_doc(code=[c_entry("g1", state="static", runtime_data=True)], runs=[run_entry("r1")]), r"V21.*disagreement")
+    invalid(tm_doc(code=[c_entry("g1", state="static", runtime_data=True)], runs=[run_entry("r1", roots=["svc"])]), r"V21.*disagreement")
     rejects(ok, lambda d: d["testMap"]["code"][0].update(coverageState="both"), r"V21.*disagreement")
     invalid(tm_doc(code=[c_entry("g1", state="runtime", runtime_data=False)]), r"V21.*runtime")
 

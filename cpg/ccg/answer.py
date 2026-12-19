@@ -49,7 +49,7 @@ DATA_FIELDS = frozenset({
     "Hop.path", "Hop.accessPath", "Hop.qname", "Hop.calleeName", "Hop.code", "Hop.keyNorm", "Hop.keyPath",
     "Lifted.path", "Lifted.urlPath", "Lifted.verbPath", "Lifted.name", "Bound.path", "Bound.keyPath",
     "Launch.protocol", "Launch.envVar", "Launch.mountPath", "Launch.service", "Launch.argv0",
-    "TestEntry.qname", "TestEntry.path", "CodeEntry.qname", "CodeEntry.path", "CoverageRunEntry.tool",
+    "TestEntry.qname", "TestEntry.path", "CodeEntry.qname", "CodeEntry.path", "CoverageRunEntry.tool", "CoverageRunEntry.measuredRoots[]",
 })
 
 #: §6: the order rule of every array of the schema (the coverage probe compares this to the schema's arrays).
@@ -63,11 +63,12 @@ ARRAY_RULES = {
     "notices": "code", "Notice.langs": "code point",
     "TestMap.tests": "(repoId, path, lineStart, symbolId)", "TestMap.code": "ranked: untested by (tier, -total, -reach, symbolId), then tested by (repoId, path, lineStart, symbolId)",
     "TestMap.runs": "(repoId, runId)", "TestEntry.anchors": "code point",
+    "TestMap.unmeasuredAnchors": "code point", "CoverageRunEntry.measuredRoots": "code point",
 }
 
 #: V1: identity strings (§6) are stripped as well as NFC; ids are held to their patterns by the schema.
 #: ``rootPath``, ``urlPath``, ``verbPath``, ``accessPath`` (the last two beyond spec §6's list) and the elements of ``paths`` are path-like data compared field by field (AC-24), so held to the same bar.
-IDENTITY_KEYS = frozenset({"qname", "path", "keyPath", "calleeName", "keyNorm", "name", "rootPath", "urlPath", "verbPath", "accessPath", "paths"})
+IDENTITY_KEYS = frozenset({"qname", "path", "keyPath", "calleeName", "keyNorm", "name", "rootPath", "urlPath", "verbPath", "accessPath", "paths", "measuredRoots"})
 SUBJECT_ID = {"symbol": "symbolId", "config": "entryId", "unit": "unitId"}
 #: spec2 §1.1: the labels the validator accepts, against one schema; V17-V20 say what each label may carry.
 ANSWER_SCHEMA_VERSIONS = ("1.0", "1.1", "1.2", "1.3")
@@ -90,6 +91,8 @@ DATA_KINDS = frozenset({"data_entity", "env_var"})
 TEST_USE_CASES = ("tests-for-change", "test-map")
 #: the ``recipe.algorithm.id`` of a test use case (``ccg.engine.tests_map``): the reverse call reach, not the impact walk
 TEST_ALGORITHM = "tests-reach-v1"
+#: the file suffixes a coverage run measures (the Python importer: ``importers/coveragepy``); a path with another suffix is never measured by a root
+MEASURED_SUFFIXES = (".py",)
 _TIER_RANK = {"scored": 0, "reachability-uncertain": 1}
 
 
@@ -528,6 +531,18 @@ def reach_points(entry_points: int, cross_component: bool) -> int:
     return (0 if entry_points == 0 else 1 if entry_points <= 2 else 2 if entry_points <= 9 else 3) + (1 if cross_component else 0)
 
 
+def path_measured(roots, path: str) -> bool:
+    """A run measured ``path`` when some root is a path prefix of it on a ``/`` boundary (``svc/pkg`` covers ``svc/pkg/a.py`` and not ``svc/pkg2/a.py``) and its suffix is a measured one."""
+    return path.endswith(MEASURED_SUFFIXES) and any(path.startswith(root + "/") for root in roots)
+
+
+def runtime_data(runs, repo_id: str, path: str, has_ran_edge: bool) -> bool:
+    """Whether an entry has runtime data (``docs/plans/connected-code-graph-p3-test-map-rework.md`` §2.1): a ``merged`` run of its repository lists a root covering its path, or a test has
+    a ``RAN`` edge to it (a file outside the roots that a test imported is in the report). A run with no ``measuredRoots`` (a graph built before they existed) has unknown scope: it
+    covers nothing, so only the edge clause gives such an entry runtime data."""
+    return has_ran_edge or any(r["status"] == "merged" and r["repoId"] == repo_id and path_measured(r.get("measuredRoots", ()), path) for r in runs)
+
+
 def _code_key(e: dict) -> tuple:
     if e["coverageState"] == "neither":
         return (0, _TIER_RANK[e["tier"]], -e["score"]["total"], -e["reachEntryPoints"], e["symbolId"])
@@ -540,6 +555,11 @@ def _canon_test_map(tm: dict) -> None:
     tm["tests"].sort(key=lambda t: (t["repoId"], t["path"], t["lineStart"], t["symbolId"]))
     tm["code"].sort(key=_code_key)
     tm["runs"].sort(key=lambda r: (r["repoId"], r["runId"]))
+    for r in tm["runs"]:
+        if "measuredRoots" in r:
+            r["measuredRoots"].sort()
+    if "unmeasuredAnchors" in tm:
+        tm["unmeasuredAnchors"].sort()
 
 
 def canonicalize(doc: dict) -> dict:
@@ -1029,6 +1049,31 @@ def _check_notices(doc: dict) -> None:  # V20
                       f"(c) {reason} needs its language in the langs of a {FLOW_NOTICE} notice")
 
 
+def _check_unmeasured(tm: dict, anchors: list) -> None:
+    """``unmeasuredAnchors``: the anchors whose ``runtimeData`` is false (canonicalized sorted), omitted when empty. Where the entry is listed (a ``test-map``) it is exact; for ``tests-for-change`` (no code
+    listed) what the document can show is a listed anchor lying under no root and an unlisted one that a root covers or a ``runtime``/``both`` test names."""
+    listed = tm.get("unmeasuredAnchors")
+    if listed is not None and (not listed or len(set(listed)) != len(listed)):
+        _fail("V21", "testMap.unmeasuredAnchors", "unmeasuredAnchors has no duplicate and is omitted when empty")
+    listed = listed or []
+    by_id = {a["symbolId"]: a for a in anchors}
+    if not set(listed) <= set(by_id):
+        _fail("V21", "testMap.unmeasuredAnchors", "unmeasuredAnchors names an anchor the request did not ask about")
+    with_edge = {a for t in tm["tests"] if t["evidence"] in ("runtime", "both") for a in t["anchors"]}
+    code = {e["symbolId"]: e for e in tm["code"]}
+    for sid, a in by_id.items():
+        known = code.get(sid)
+        if known is not None:
+            if (sid in listed) == known["runtimeData"]:
+                _fail("V21", "testMap.unmeasuredAnchors", "unmeasuredAnchors lists exactly the anchors whose runtimeData is false")
+            continue
+        measured = runtime_data(tm["runs"], a["repoId"], a["path"], False)
+        if sid in listed and measured:
+            _fail("V21", "testMap.unmeasuredAnchors", "a listed anchor lies under a root of a merged run of its repository")
+        if sid not in listed and not measured and sid not in with_edge:
+            _fail("V21", "testMap.unmeasuredAnchors", "an anchor outside every root, with no RAN edge from a test, is listed")
+
+
 def _check_test_map(doc: dict) -> None:  # V21
     """P3 C5b: the ``testMap`` section of a ``tests-for-change`` or ``test-map`` answer. What JSON Schema cannot say: the section rides exactly the test use cases (a ``"1.3"`` document, direction
     ``impact``, no items or groups; ``tests-for-change`` lists no code), every entry is listed once and names what the request asked about, the score is its stated parts, the reach points are
@@ -1063,14 +1108,14 @@ def _check_test_map(doc: dict) -> None:  # V21
             _fail("V21", f"testMap.runs[{i}]", "a merged run is at the built commit")
         if r["status"] == "stale" and at_built:
             _fail("V21", f"testMap.runs[{i}]", "a stale run is at another commit than the built one")
-    merged_repos = {r["repoId"] for r in runs if r["status"] == "merged"}
+    _check_unmeasured(tm, request["anchors"])
     for i, c in enumerate(tm["code"]):
         w = f"testMap.code[{i}]"
         if (c["role"] == "anchor") != (c["symbolId"] in anchor_ids):
             _fail("V21", f"{w}.role", "an entry has the anchor role exactly when it is an anchor of the request")
-        if c["runtimeData"] != (c["repoId"] in merged_repos):
-            _fail("V21", f"{w}.runtimeData", "runtime data exists exactly where a merged run of the repository is listed")
         state = c["coverageState"]
+        if c["runtimeData"] != runtime_data(runs, c["repoId"], c["path"], state in ("runtime", "both")):
+            _fail("V21", f"{w}.runtimeData", "runtime data exists exactly where a merged run of the repository lists a root covering the path, or a test has a RAN edge to the entry")
         want = "static-only" if state == "static" and c["runtimeData"] else "runtime-only" if state == "runtime" else None
         if c.get("disagreement") != want:
             _fail("V21", f"{w}.disagreement", "a disagreement is where runtime data exists and only one of static and runtime reached the entry")

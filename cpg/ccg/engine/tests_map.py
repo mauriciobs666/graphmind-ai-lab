@@ -107,18 +107,20 @@ def read_runs(reader: Reader) -> list[dict[str, Any]]:
     """Every ``CoverageRun`` of the snapshot as the answer's ``runs`` entries (unsorted: ``canonicalize`` orders them)."""
     out = []
     for row in reader.read("coverage_runs"):
-        if len(row) != 7:
+        if len(row) != 8:
             raise _bad("coverage_runs", "a malformed row")
-        rid, repo, commit, at, tool, status, built = row
+        rid, repo, commit, at, tool, status, built, roots = row
         ok = (isinstance(rid, str) and _HEX32.fullmatch(rid) and isinstance(repo, str) and _REPO.fullmatch(repo) and isinstance(commit, str) and _COMMIT.fullmatch(commit)
-              and isinstance(at, str) and _TIME.fullmatch(at) and isinstance(tool, str) and status in ("merged", "stale") and (built is None or (isinstance(built, str) and _COMMIT.fullmatch(built))))
+              and isinstance(at, str) and _TIME.fullmatch(at) and isinstance(tool, str) and status in ("merged", "stale") and (built is None or (isinstance(built, str) and _COMMIT.fullmatch(built)))
+              and (roots is None or (isinstance(roots, (list, tuple)) and all(isinstance(r, str) for r in roots))))
         if not ok:
             raise _bad("coverage_runs", "a malformed row")
         try:
             datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
         except ValueError:
             raise _bad("coverage_runs", "a malformed time") from None
-        out.append({"runId": rid, "repoId": repo, "commit": commit, "collectedAt": at, "tool": tool, "status": status, **({"builtCommit": built} if built else {})})
+        out.append({"runId": rid, "repoId": repo, "commit": commit, "collectedAt": at, "tool": tool, "status": status, **({"builtCommit": built} if built else {}),
+                    **({"measuredRoots": sorted(roots)} if roots else {})})
     return out
 
 
@@ -318,7 +320,7 @@ def _score(f: Fact, confirmed: int, cross: bool) -> dict[str, int]:
     return {**parts, "total": sum(parts.values())}
 
 
-def _code_entries(scope: Sequence[str], reaches: Mapping[str, Mapping[str, Hit]], runtime: Mapping[str, set[str]], facts: _Facts, merged_repos: set[str],
+def _code_entries(scope: Sequence[str], reaches: Mapping[str, Mapping[str, Hit]], runtime: Mapping[str, set[str]], facts: _Facts, runs: Sequence[Mapping[str, Any]],
                   anchor_ids: set[str], entries: Mapping[str, bool]) -> list[dict[str, Any]]:
     out = []
     for sid in scope:
@@ -326,7 +328,7 @@ def _code_entries(scope: Sequence[str], reaches: Mapping[str, Mapping[str, Hit]]
         static = _tests_of(reach, facts)
         rt = [t for t in runtime.get(sid, ()) if facts[t].test_kind is not None]
         state = "both" if static and rt else "static" if static else "runtime" if rt else "neither"
-        data = f.repo_id in merged_repos
+        data = answer.runtime_data(runs, f.repo_id, f.path, bool(rt))
         e: dict[str, Any] = {**_identity(f), "role": "anchor" if sid in anchor_ids else "impacted", "coverageState": state, "runtimeData": data}
         if static:
             e["staticStatus"] = "confirmed" if any(h.confirmed for _, h in static) else "possible"
@@ -400,10 +402,14 @@ def build_test_answer(reader: Reader, anchors: Sequence[Any], *, question: str) 
     if question == "test-map":
         untested = [s for s in scope if not _tests_of(scope_reach[s], facts) and not [t for t in runtime.get(s, ()) if facts[t].test_kind is not None]]
         entry_points = read_entry_points(reader, {o for s in untested for o in {s, *scope_reach[s]}})
-        code = _code_entries(scope, scope_reach, runtime, facts, {r["repoId"] for r in runs if r["status"] == "merged"}, set(symbol_anchors), entry_points)
+        code = _code_entries(scope, scope_reach, runtime, facts, runs, set(symbol_anchors), entry_points)
     test_map: dict[str, Any] = {"reachBound": config.LEVEL_GUARD, "tests": tests, "code": code, "runs": runs}
     if cut:
         test_map["codeNotClassified"] = cut
+    unmeasured = sorted(a for a in set(symbol_anchors)
+                        if not answer.runtime_data(runs, facts[a].repo_id, facts[a].path, any(facts[t].test_kind is not None for t in runtime.get(a, ()))))
+    if unmeasured:
+        test_map["unmeasuredAnchors"] = unmeasured
     staleness = {"units": ST.unit_entries(reader, {e["unitId"] for e in tests + code})}
     stamp = ST.stamp(reader)
     if stamp != stamp0:

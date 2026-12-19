@@ -377,6 +377,24 @@ def _run_line(r: dict) -> str:
     return f"stale, listed and not merged: {where}; the build is at {r['builtCommit'][:12]}" if "builtCommit" in r else f"stale, listed and not merged: {where}"
 
 
+def _runtime_lines(doc: dict) -> list[str]:
+    """What the merged runs measured, and how many listed functions lie outside it: a test-map's listed code, or a tests-for-change's anchors."""
+    tm = doc["testMap"]
+    lines = []
+    for r in sorted((r for r in tm["runs"] if r["status"] == "merged"), key=lambda r: (r["repoId"], r["runId"])):
+        if "measuredRoots" in r:
+            lines.append(f"Runtime data measured under {', '.join(data(x) for x in r['measuredRoots'])} in repository {r['repoId']}.")
+        else:
+            lines.append(f"The measured roots of repository {r['repoId']} are unknown (the run predates them): only a function a test ran has runtime data.")
+    if tm["code"]:
+        outside, total = sum(1 for e in tm["code"] if not e["runtimeData"]), len(tm["code"])
+    else:
+        outside, total = len(tm.get("unmeasuredAnchors", ())), len(doc["interpretation"]["request"]["anchors"])
+    if outside:
+        lines.append(f"{outside} of {total} listed functions lie outside what was measured and no test ran them: static reach only.")
+    return lines
+
+
 def test_map_counts_line(doc: dict) -> str:
     tm = doc["testMap"]
     conf = sum(1 for t in tm["tests"] if t["status"] == "confirmed")
@@ -406,8 +424,5 @@ def test_map_sections(doc: dict) -> list[tuple[str, list[str]]]:
     if not any(r["status"] == "merged" for r in tm["runs"]):
         out.append(("Runtime data", ["Runtime data unavailable (needs per-test coverage): static reach only."]))
     else:
-        lacking = sorted({e["repoId"] for e in tm["code"] if not e["runtimeData"]} | {t["repoId"] for t in tm["tests"] if t["evidence"] == "static" and t["repoId"] not in
-                                                                                   {r["repoId"] for r in tm["runs"] if r["status"] == "merged"}})
-        if lacking:
-            out.append(("Runtime data", [f"Runtime data unavailable for repository {r} (needs per-test coverage): static reach only." for r in lacking]))
+        out.append(("Runtime data", _runtime_lines(doc)))
     return out

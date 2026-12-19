@@ -152,11 +152,13 @@ def c_entry(name, path="svc/b.py", line=20, *, role="impacted", state="neither",
     return e
 
 
-def run_entry(tag="r1", status="merged", commit="a" * 40, built="a" * 40):
-    return {"runId": H(tag), "repoId": REPO, "commit": commit, "builtCommit": built, "collectedAt": "2026-11-01T10:00:00Z", "tool": "coverage.py 7.6", "status": status}
+def run_entry(tag="r1", status="merged", commit="a" * 40, built="a" * 40, roots=None):
+    run = {"runId": H(tag), "repoId": REPO, "commit": commit, "builtCommit": built, "collectedAt": "2026-11-01T10:00:00Z", "tool": "coverage.py 7.6", "status": status}
+    return {**run, "measuredRoots": roots} if roots else run
 
 
-def tm_doc(use_case="test-map", *, tests=None, code=None, runs=None, units=None):
+def tm_doc(use_case="test-map", *, tests=None, code=None, runs=None, units=None, unmeasured=None):
+    """``unmeasured`` is the ``unmeasuredAnchors`` list (default: the one anchor ``SA`` when its code entry says ``runtimeData`` false, or a ``tests-for-change`` over no measuring run)."""
     doc = mk_doc([anchor_of(SA)], units=units if units is not None else [U1])
     doc["answerSchemaVersion"] = "1.3"
     doc["interpretation"]["request"]["useCase"] = use_case
@@ -165,6 +167,11 @@ def tm_doc(use_case="test-map", *, tests=None, code=None, runs=None, units=None)
     doc["testMap"] = {"reachBound": 64, "tests": tests if tests is not None else [t_entry("test_a")],
                       "code": code if code is not None else ([c_entry("fa", "svc/a.py", 10, role="anchor", state="static")] if use_case == "test-map" else []),
                       "runs": runs if runs is not None else []}
+    if unmeasured is None:
+        entry = next((c for c in doc["testMap"]["code"] if c["symbolId"] == SA["symbolId"]), None)
+        unmeasured = [SA["symbolId"]] if (entry is not None and not entry["runtimeData"]) or (entry is None and not any("measuredRoots" in r for r in doc["testMap"]["runs"])) else []
+    if unmeasured:
+        doc["testMap"]["unmeasuredAnchors"] = sorted(unmeasured)
     return doc
 
 
@@ -175,7 +182,8 @@ def b_testmap_rich():
              t_entry("test_c", "tests/test_c.py", 3, evidence="runtime")]
     code = [c_entry("fa", "svc/a.py", 10, role="anchor", state="static"), c_entry("g1", "svc/g1.py", 3, reach=3, recent=2), c_entry("g2", "svc/g2.py", 3, reach=1, cx=2),
             c_entry("g3", "svc/g3.py", 3, reach=0, possible_reach=2)]
-    doc = tm_doc(tests=tests, code=code, runs=[run_entry("r1", status="stale", commit="c" * 40), run_entry("r2", status="stale", commit="b" * 40)], units=[U1])
+    doc = tm_doc(tests=tests, code=code, units=[U1], unmeasured=[SA["symbolId"], other["symbolId"]],
+                 runs=[run_entry("r1", status="stale", commit="c" * 40, roots=["svc/a", "svc/b"]), run_entry("r2", status="stale", commit="b" * 40, roots=["svc/c", "svc/d"])])
     doc["interpretation"]["request"]["anchors"].append(anchor_of(other))
     return doc
 
@@ -362,6 +370,8 @@ SHUFFLE_CASES = {
     "TestMap.code": (b_testmap_rich, lambda d: d["testMap"]["code"]),
     "TestMap.runs": (b_testmap_rich, lambda d: d["testMap"]["runs"]),
     "TestEntry.anchors": (b_testmap_rich, lambda d: d["testMap"]["tests"][0]["anchors"]),
+    "TestMap.unmeasuredAnchors": (b_testmap_rich, lambda d: d["testMap"]["unmeasuredAnchors"]),
+    "CoverageRunEntry.measuredRoots": (b_testmap_rich, lambda d: d["testMap"]["runs"][0]["measuredRoots"]),
 }
 
 
@@ -369,7 +379,7 @@ def test_the_array_coverage_probe_matches_the_schema_and_the_rule_table():
     derived = answer.array_paths()
     assert derived == set(answer.ARRAY_RULES)
     assert derived - SHUFFLE_EXEMPT - SHUFFLE_CANONICALIZE_ONLY == set(SHUFFLE_CASES)
-    assert len(derived) == 21  # P1-45b: notices and Notice.langs; P3 C5b: the four arrays of testMap
+    assert len(derived) == 23  # P1-45b: notices and Notice.langs; P3 C5b: the four arrays of testMap; T2: unmeasuredAnchors and measuredRoots
 
 
 @pytest.mark.parametrize("array", sorted(SHUFFLE_CASES))
@@ -896,7 +906,7 @@ SPEC_DATA_FIELDS = """AnchorSymbol.{qname,path,signature} AnchorContract.keyNorm
 Provenance.{modelFingerprint,quantization} Unit.{rootPath,reason} SymbolSubject.{qname,path,signature} ConfigSubject.{path,keyPath}
 Hop.{path,accessPath,qname,calleeName,code,keyNorm,keyPath} Lifted.{path,urlPath,verbPath,name} Bound.{path,keyPath}
 Launch.{protocol,envVar,mountPath,service,argv0}
-TestEntry.{qname,path} CodeEntry.{qname,path} CoverageRunEntry.tool"""
+TestEntry.{qname,path} CodeEntry.{qname,path} CoverageRunEntry.{tool,measuredRoots[]}"""
 
 
 def expand(spec: str) -> set[str]:
@@ -911,7 +921,7 @@ def expand(spec: str) -> set[str]:
 def test_data_fields_equal_the_spec_list_and_what_the_schema_marks():
     assert answer.DATA_FIELDS == expand(SPEC_DATA_FIELDS)
     assert answer.derived_data_fields() == answer.DATA_FIELDS
-    assert len(answer.DATA_FIELDS) == 40
+    assert len(answer.DATA_FIELDS) == 41
 
 
 def test_the_schema_classifies_every_string_and_only_the_query_text_is_minted_unpatterned():

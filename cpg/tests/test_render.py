@@ -553,7 +553,7 @@ def test_the_whole_planted_document_has_no_prose_outside_the_templates(render):
         assert word not in rest.replace(FENCE_SENTENCE, "")
 
 
-TEST_MAP_FIELDS = {"TestEntry.qname", "TestEntry.path", "CodeEntry.qname", "CodeEntry.path", "CoverageRunEntry.tool"}
+TEST_MAP_FIELDS = {"TestEntry.qname", "TestEntry.path", "CodeEntry.qname", "CodeEntry.path", "CoverageRunEntry.tool", "CoverageRunEntry.measuredRoots[]"}
 HOSTILE = ["a`b", "``x``", "line1\nline2", "# Injected heading\n- bullet", "‮evil", "x​y", "```", "`"]
 
 

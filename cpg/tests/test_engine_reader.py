@@ -89,7 +89,7 @@ EXPECTED.update({
 EXPECTED.update({
     "symbol_facts": "UNWIND $ids AS i MATCH (s:Symbol {symbolId: i}) RETURN i, s.repoId, s.unitId, s.qname, s.path, s.lineStart, s.testKind, s.changeCount, s.complexity",
     "ran_in": "UNWIND $ids AS i MATCH (t:Symbol)-[:RAN]->(s:Symbol {symbolId: i}) RETURN DISTINCT i, t.symbolId",
-    "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit",
+    "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit, r.measuredRoots",
 })
 
 NAME_RE = re.compile(r"^[a-z_]+(:[A-Za-z]+)?$")
