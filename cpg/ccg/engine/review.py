@@ -229,6 +229,8 @@ def build_review_answer(head_reader: Callable[[], Reader], base_reader: Callable
     doc["stamp"] = stamp
     doc["recipe"] = {**doc["recipe"], "overlay": head_overlay, "baseOverlay": base_overlay, "queries": list(queries.values())}
     doc["staleness"] = {**doc["staleness"], "units": list(units.values())}
+    if answer.unmeasured_tests_notices(tm["runs"]):
+        doc["notices"] = sorted([*doc.get("notices", ()), *answer.unmeasured_tests_notices(tm["runs"])], key=lambda n: n["code"])
     doc["review"] = {"brokenContracts": brokens, "testImpact": tm, "configWiring": wiring, "securityNotAnalysed": True, "existingCount": len(existing)}
     if show_existing:
         doc["review"]["existing"] = {"code": shown}

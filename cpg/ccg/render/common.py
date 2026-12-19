@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator
 
+from ccg import answer
 from ccg.answer import fence_data, mask_identifier
 from ccg.engine import config
 
@@ -60,6 +61,16 @@ UNREADABLE_NOTICE_TEXT = (
     "Some queries could not be read, so which data they touch is not known; they are listed as possible. "
     "A chain that passes through two unreadable queries is not followed."
 )
+#: The unmeasured-tests notice (D-9 U3): the numbers are in the "Runtime data" lines of each merged run, not here.
+UNMEASURED_NOTICE_TEXT = (
+    "Some tests run code that coverage cannot measure, so a function shown as untested may be exercised there; "
+    "the runtime data section says how many tests are affected."
+)
+PROCESS_TEXT = ("{n} of {m} tests that started a process started one coverage could not measure (a shell script, another interpreter, a killed process): "
+                "a function they exercise only there shows as untested.")
+PROCESS_UNKNOWN_TEXT = "Whether tests start processes is unknown for this run (it predates the record): an untested function may be exercised out of process."
+FIXTURE_TEXT = ("{k} tests use a package- or session-scoped fixture whose setup coverage cannot attribute to them: "
+                "a function only that setup runs shows as untested for them.")
 #: Words the notice never uses (spec2 §5.1), matched case-insensitively as whole words; ``incomplete`` and ``unsafe`` pass.
 FLOW_NOTICE_BANNED = re.compile(
     r"\b(?:safe|complete|exhaustive|full|guarantee|guaranteed|no impact|all impacts|none|nothing)\b", re.IGNORECASE)
@@ -215,8 +226,23 @@ def flow_notice_lines(doc: dict) -> list[str]:
     Deterministic text filled only with the minted ``langs``; the renderers place it directly after ``counts_line`` and
     the plain-language summary (P1-26) is followed by exactly these lines, never by a model's restatement.
     """
-    # ``replace``, not ``format``: a name is substituted as plain text and never read as a format field.
-    return [FLOW_NOTICE_TEXT.replace("{langs}", _lang_list(n["langs"])) if n["code"] == "flow-not-enumerated" else UNREADABLE_NOTICE_TEXT for n in doc.get("notices", [])]
+    return [_notice_line(n) for n in doc.get("notices", [])]
+
+
+def _notice_line(n: dict) -> str:
+    try:
+        return NOTICE_LINES[n["code"]](n)
+    except KeyError:
+        raise ValueError(f"no rendering for the notice code {n['code']!r}") from None
+
+
+#: one line per ``Notice.code`` (the schema's enum, ``answer``'s constants and these keys are one set); a code with no entry raises, it never falls through to another code's text.
+#: ``replace``, not ``format``: a name is substituted as plain text and never read as a format field.
+NOTICE_LINES: dict[str, Callable[[dict], str]] = {
+    answer.FLOW_NOTICE: lambda n: FLOW_NOTICE_TEXT.replace("{langs}", _lang_list(n["langs"])),
+    answer.UNREADABLE_NOTICE: lambda n: UNREADABLE_NOTICE_TEXT,
+    answer.UNMEASURED_TESTS_NOTICE: lambda n: UNMEASURED_NOTICE_TEXT,
+}
 
 
 def _lang_list(langs: list[str]) -> str:
@@ -377,6 +403,19 @@ def _run_line(r: dict) -> str:
     return f"stale, listed and not merged: {where}; the build is at {r['builtCommit'][:12]}" if "builtCommit" in r else f"stale, listed and not merged: {where}"
 
 
+def _unmeasured_tests_lines(r: dict) -> list[str]:
+    """D-9 U3 (plan 2.4), the lines of one merged run: the process line says "N of M" above 0, "unknown" when a process count is absent and nothing at 0; the fixture line prints above 0 only."""
+    lines = []
+    unmeasured = answer.process_unmeasured(r)
+    if unmeasured is None:
+        lines.append(PROCESS_UNKNOWN_TEXT)
+    elif unmeasured > 0:
+        lines.append(PROCESS_TEXT.replace("{n}", str(unmeasured)).replace("{m}", str(r["processTests"])))
+    if r.get("unattributedFixtureTests", 0) > 0:
+        lines.append(FIXTURE_TEXT.replace("{k}", str(r["unattributedFixtureTests"])))
+    return lines
+
+
 def _runtime_lines(doc: dict, tm: dict) -> list[str]:
     """What the merged runs measured, and how many listed functions lie outside it: a test-map's listed code, or a tests-for-change's anchors."""
     lines = []
@@ -385,6 +424,7 @@ def _runtime_lines(doc: dict, tm: dict) -> list[str]:
             lines.append(f"Runtime data measured under {', '.join(data(x) for x in r['measuredRoots'])} in repository {r['repoId']}.")
         else:
             lines.append(f"The measured roots of repository {r['repoId']} are unknown (the run predates them): only a function a test ran has runtime data.")
+        lines += _unmeasured_tests_lines(r)
     if tm["code"]:
         outside, total = sum(1 for e in tm["code"] if not e["runtimeData"]), len(tm["code"])
     else:
@@ -447,8 +487,6 @@ def _tm_sections(doc: dict, tm: dict, classified: bool, prefix: str = "", caveat
 #: what an untested entry says when no coverage run measured it, or the run of its repository is stale and was not merged: "untested" there is "not measured" (D-9, ``docs/test-reports/connected-code-graph-p3-c2-report.md``)
 NOT_MEASURED_TEXT = "not measured: no merged coverage run measured it"
 STALE_RUN_TEXT = "not measured: the coverage run of its repository is stale and was not merged"
-#: the D-9 limit, one sentence: out-of-process tests (a subprocess, another service) are not measured by in-process coverage
-OUT_OF_PROCESS_TEXT = "Untested is unproven where tests run out of process (a subprocess or another service): coverage does not measure them."
 DYNAMIC_ONLY_TEXT = "Only readers that build the key at run time are known, so these are possible, not confirmed."
 SECURITY_NOT_ANALYSED_TEXT = "Security not analysed: a review does not look for security flaws."
 STILL_WIRED_TEXT = {True: "entry still present in the head", False: "entry no longer in the head"}
@@ -494,9 +532,7 @@ def review_sections(doc: dict) -> list[tuple[str, list[str]]]:
             return None                                                     # a merged run measured it: untested is the finding, whatever else its repository lists
         return STALE_RUN_TEXT if e["repoId"] in stale else NOT_MEASURED_TEXT
 
-    tests = _tm_sections(doc, tm, True, "Test impact: ", caveat)
-    tests[-1] = (tests[-1][0], tests[-1][1] + [OUT_OF_PROCESS_TEXT])
-    out += tests
+    out += _tm_sections(doc, tm, True, "Test impact: ", caveat)
     out.append((f"Configuration wiring ({len(rv['configWiring'])})", [_wiring_line(r) for r in rv["configWiring"]] or ["None."]))
     if "existing" in rv:
         code = rv["existing"]["code"]

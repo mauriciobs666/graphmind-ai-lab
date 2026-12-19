@@ -91,6 +91,8 @@ PROHIBITED_EDGE_TYPES = frozenset({"DEFINED_BY", "LAUNCHES", "DEPENDS_ON", "FROM
 #: no earlier label rejects them.
 UNRESOLVED_GROUP = "runtime-built-access"
 UNREADABLE_NOTICE = "two-unreadable-queries-not-followed"
+#: D-9 U3 (``docs/plans/connected-code-graph-p3-tests-recall.md`` 2.4): a test answer says that some tests were not measured by coverage. The notice carries no data; the counts ride the run entries.
+UNMEASURED_TESTS_NOTICE = "test-evidence-not-measured"
 #: the contract kinds a ``runtime-built-access`` member may start at: the unresolved point of the kind, or (a reader or writer of the unresolved point reaching every point) any point of it
 DATA_KINDS = frozenset({"data_entity", "env_var"})
 #: P3 C5b (``docs/plans/connected-code-graph-p3.md`` §3.3): the use cases whose answer is a ``testMap`` section (``items`` and ``groups`` empty); a ``"1.3"`` document, direction ``impact``
@@ -1109,9 +1111,40 @@ def _check_prohibited_edges(doc: dict) -> None:  # V19
                 _fail("V19", f"{where}.chain[{i}].edgeType", f"{hop['edgeType']} is on no 1.1-or-later hop (spec2 §3)")
 
 
+def process_unmeasured(run: dict) -> int | None:
+    """The run's count of process-starting tests that coverage could not measure, or ``None`` when the run does not say (either process field absent: it predates the record)."""
+    if "processTests" not in run or "unmeasuredProcessTests" not in run:
+        return None
+    return run["unmeasuredProcessTests"]
+
+
+def run_leaves_tests_unmeasured(run: dict) -> bool:
+    """D-9 U3: a merged run raises the notice when it counts unmeasured tests above 0 in either field, or lacks a count (unknown). A stale run is never merged and raises nothing."""
+    if run["status"] != "merged":
+        return False
+    process = process_unmeasured(run)
+    fixtures = run.get("unattributedFixtureTests")
+    return process is None or process > 0 or fixtures is None or fixtures > 0
+
+
+def unmeasured_tests_notices(runs: list[dict]) -> list[dict]:
+    """``[{"code": UNMEASURED_TESTS_NOTICE}]`` when some merged run of ``runs`` leaves tests unmeasured or does not say (the rule of V20 (e)), else ``[]``."""
+    return [{"code": UNMEASURED_TESTS_NOTICE}] if any(run_leaves_tests_unmeasured(r) for r in runs) else []
+
+
+def test_runs(doc: dict) -> list[dict]:
+    """The coverage runs a test answer states: ``testMap.runs`` or a review's ``testImpact.runs``; none for any other answer."""
+    if "testMap" in doc:
+        return doc["testMap"]["runs"]
+    if "review" in doc:
+        return doc["review"]["testImpact"]["runs"]
+    return []
+
+
 def _check_notices(doc: dict) -> None:  # V20
     """Spec2 §5.1 (a)-(c), ``"1.2"`` and ``"1.3"``: ``notices`` rides a resolved answer, one per code, and covers every labelled language. (d), ``"1.3"``: the unreadable-query notice
-    rides exactly the answers that list a ``runtime-built-access`` group (P3 A5)."""
+    rides exactly the answers that list a ``runtime-built-access`` group (P3 A5). (e): the unmeasured-tests notice rides exactly the test answers some merged run of which counts unmeasured
+    tests or does not count them (D-9 U3)."""
     if doc["answerSchemaVersion"] not in _FROM_1_2:
         return
     notices = doc.get("notices", [])
@@ -1122,6 +1155,8 @@ def _check_notices(doc: dict) -> None:  # V20
         _fail("V20", "notices", "(b) one Notice per code")
     if doc["answerSchemaVersion"] in _FROM_1_3 and (UNREADABLE_NOTICE in codes) != any(g["kind"] == UNRESOLVED_GROUP for g in doc["groups"]):
         _fail("V20", "notices", f"(d) {UNREADABLE_NOTICE} rides exactly the answers that list a {UNRESOLVED_GROUP} group")
+    if (UNMEASURED_TESTS_NOTICE in codes) != any(run_leaves_tests_unmeasured(r) for r in test_runs(doc)):
+        _fail("V20", "notices", f"(e) {UNMEASURED_TESTS_NOTICE} rides exactly the test answers a merged run of which leaves tests unmeasured or does not say")
     covered = {lang for n in notices if n["code"] == FLOW_NOTICE for lang in n["langs"]}
     for where, it in _all_items(doc):
         for i, hop in enumerate(it["chain"]):

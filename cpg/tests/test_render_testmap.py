@@ -123,7 +123,7 @@ def test_the_statement_names_the_measured_roots_and_counts_the_listed_functions_
 
 
 def test_nothing_is_said_about_functions_outside_when_every_listed_function_has_runtime_data():
-    doc = tm_doc(code=[c_entry("fa", "svc/pkg/a.py", 10, role="anchor", state="static", runtime_data=True, disagreement="static-only")], runs=[run_entry("m1", roots=["svc/pkg"])], unmeasured=[])
+    doc = tm_doc(code=[c_entry("fa", "svc/pkg/a.py", 10, role="anchor", state="static", runtime_data=True, disagreement="static-only")], runs=[run_entry("m1", roots=["svc/pkg"], clean=True)], unmeasured=[])
     lines = _runtime_section(doc)
     assert len(lines) == 1 and "outside" not in lines[0]
 

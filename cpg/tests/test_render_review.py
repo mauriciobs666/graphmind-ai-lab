@@ -34,7 +34,7 @@ def impact(*, runs=(), code=None):
 
 def full_review(**kw):
     doc = review_doc(brokens=[broken("http", "GET /a"), broken("data_entity", "label:Gone", dynamic=True)], wirings=[wiring("http", "GET /a", still=True), wiring("http", "GET /a", still=False, tag="e2")],
-                     tm=impact(runs=[run_entry("r1", roots=["svc"])]), **kw)
+                     tm=impact(runs=[run_entry("r1", roots=["svc"], clean=True)]), **kw)
     validate(doc)
     return doc
 
@@ -128,7 +128,7 @@ def test_a_stale_head_run_puts_the_stale_caveat_beside_an_untested_entry_with_no
 
 @BOTH
 def test_a_measured_untested_entry_gets_no_caveat_even_when_its_repository_lists_a_stale_run_beside_the_merged_one(render):
-    runs = [run_entry("r1", roots=["svc"]), run_entry("r2", status="stale", commit="b" * 40, built="a" * 40)]
+    runs = [run_entry("r1", roots=["svc"], clean=True), run_entry("r2", status="stale", commit="b" * 40, built="a" * 40)]
     tm = impact(runs=runs, code=[c_entry("fa", "svc/a.py", 10, role="anchor", state="static", runtime_data=True, disagreement="static-only"), untested("svc/m.py", measured=True), untested("lib/u.py")])
     out = render(review_doc(brokens=[], tm=tm))
     assert "not measured" not in line_of(out, "svc/m.py")
@@ -138,7 +138,7 @@ def test_a_measured_untested_entry_gets_no_caveat_even_when_its_repository_lists
 @BOTH
 def test_a_stale_run_in_one_repository_does_not_mark_the_entries_of_another(render):
     other = {**run_entry("r2", status="stale", commit="b" * 40, built="a" * 40), "repoId": "other-repo"}
-    tm = impact(runs=[run_entry("r1", roots=["svc"]), other], code=[c_entry("fa", "svc/a.py", 10, role="anchor", state="static", runtime_data=True, disagreement="static-only"),
+    tm = impact(runs=[run_entry("r1", roots=["svc"], clean=True), other], code=[c_entry("fa", "svc/a.py", 10, role="anchor", state="static", runtime_data=True, disagreement="static-only"),
                                                                     untested("lib/u.py"), untested("lib/o.py", repo="other-repo")])
     out = render(review_doc(brokens=[], tm=tm))
     assert "no merged coverage run measured it" in line_of(out, "lib/u.py") and "stale" not in line_of(out, "lib/u.py")
@@ -154,10 +154,17 @@ def test_the_existing_group_carries_the_not_measured_caveat_too(render):
 
 
 @BOTH
-def test_the_out_of_process_limit_is_one_sentence_in_the_runtime_section(render):
-    out = render(full_review())
-    sentence = "Untested is unproven where tests run out of process (a subprocess or another service): coverage does not measure them."
-    assert out.count(sentence) == 1 and sentence in section(out, "Test impact: Runtime data")
+def test_the_runtime_section_says_the_process_limit_only_when_a_merged_run_states_it_and_never_as_the_old_unconditional_sentence(render):
+    old = "Untested is unproven where tests run out of process (a subprocess or another service): coverage does not measure them."
+    assert old not in render(full_review())                                        # a clean merged run: the section says nothing of processes
+    doc = full_review()
+    run = doc["review"]["testImpact"]["runs"][0]
+    run.update(processTests=10, unmeasuredProcessTests=3)
+    doc["notices"] = [{"code": "test-evidence-not-measured"}]
+    validate(doc)
+    out = render(doc)
+    sentence = "3 of 10 tests that started a process started one coverage could not measure"
+    assert old not in out and out.count(sentence) == 1 and sentence in section(out, "Test impact: Runtime data")
 
 
 @BOTH

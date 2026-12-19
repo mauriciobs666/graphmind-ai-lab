@@ -451,8 +451,9 @@ def build_test_answer(reader: Reader, anchors: Sequence[Any], *, question: str, 
         doc["recipe"]["overlay"] = reader.overlay
     if window is not None:
         doc["interpretation"]["request"]["possibleTestsWindow"] = {"offset": window["offset"], "limit": window["limit"]}
-    if flow:
-        doc["notices"] = [{"code": answer.FLOW_NOTICE, "langs": sorted(flow)}]
+    notices = ([{"code": answer.FLOW_NOTICE, "langs": sorted(flow)}] if flow else []) + answer.unmeasured_tests_notices(runs)
+    if notices:
+        doc["notices"] = notices
     doc = AB.clean(doc)
     try:
         answer.validate(doc)

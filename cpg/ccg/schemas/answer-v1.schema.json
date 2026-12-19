@@ -245,7 +245,8 @@
      "type": "string",
      "enum": [
       "flow-not-enumerated",
-      "two-unreadable-queries-not-followed"
+      "two-unreadable-queries-not-followed",
+      "test-evidence-not-measured"
      ]
     },
     "langs": {

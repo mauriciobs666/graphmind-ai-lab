@@ -152,13 +152,23 @@ def c_entry(name, path="svc/b.py", line=20, *, role="impacted", state="neither",
     return e
 
 
-def run_entry(tag="r1", status="merged", commit="a" * 40, built="a" * 40, roots=None):
+def run_entry(tag="r1", status="merged", commit="a" * 40, built="a" * 40, roots=None, clean=False):
+    """``clean``: a run whose three D-9 counts are all 0 (no test left unmeasured), so a merged one raises no ``test-evidence-not-measured`` notice; without it the run predates the counts."""
     run = {"runId": H(tag), "repoId": REPO, "commit": commit, "builtCommit": built, "collectedAt": "2026-11-01T10:00:00Z", "tool": "coverage.py 7.6", "status": status}
+    if clean:
+        run.update(processTests=0, unmeasuredProcessTests=0, unattributedFixtureTests=0)
     return {**run, "measuredRoots": roots} if roots else run
 
 
-def tm_doc(use_case="test-map", *, tests=None, code=None, runs=None, units=None, unmeasured=None):
-    """``unmeasured`` is the ``unmeasuredAnchors`` list (default: the one anchor ``SA`` when its code entry says ``runtimeData`` false, or a ``tests-for-change`` over no measuring run)."""
+def leaves_tests_unmeasured(run):
+    """The oracle of V20 (e), written out apart from the code under test: a merged run is clean only when it counts both process fields and the fixture field, all at 0."""
+    clean = run.get("processTests") is not None and run.get("unmeasuredProcessTests") == 0 and run.get("unattributedFixtureTests") == 0
+    return run["status"] == "merged" and not clean
+
+
+def tm_doc(use_case="test-map", *, tests=None, code=None, runs=None, units=None, unmeasured=None, notice=True):
+    """``unmeasured`` is the ``unmeasuredAnchors`` list (default: the one anchor ``SA`` when its code entry says ``runtimeData`` false, or a ``tests-for-change`` over no measuring run).
+    ``notice``: add the ``test-evidence-not-measured`` notice the runs call for (D-9 U3, V20 (e)); ``False`` leaves the document without any."""
     doc = mk_doc([anchor_of(SA)], units=units if units is not None else [U1])
     doc["answerSchemaVersion"] = "1.3"
     doc["interpretation"]["request"]["useCase"] = use_case
@@ -172,6 +182,8 @@ def tm_doc(use_case="test-map", *, tests=None, code=None, runs=None, units=None,
         unmeasured = [SA["symbolId"]] if (entry is not None and not entry["runtimeData"]) or (entry is None and not any("measuredRoots" in r for r in doc["testMap"]["runs"])) else []
     if unmeasured:
         doc["testMap"]["unmeasuredAnchors"] = sorted(unmeasured)
+    if notice and any(leaves_tests_unmeasured(r) for r in doc["testMap"]["runs"]):
+        doc["notices"] = [{"code": "test-evidence-not-measured"}]
     return doc
 
 
@@ -2075,7 +2087,7 @@ ENUMS = {  # location -> field -> allowed values (spec §3-§5)
     ("Bound", "portOrigin"): "explicit env-default compose pack-default",
     ("Hop", "dir"): "<- ->", ("Hop", "status"): "confirmed possible", ("Hop", "state"): "value path function contract key end site",
     ("Item", "status"): "confirmed possible", ("Item", "directness"): "direct indirect",
-    ("Notice", "code"): "flow-not-enumerated two-unreadable-queries-not-followed",
+    ("Notice", "code"): "flow-not-enumerated two-unreadable-queries-not-followed test-evidence-not-measured",
     ("Group", "kind"): "other-possible-callees runtime-built-access", ("Group", "reason"): "resolution-unverified runtime-built",
 }
 
