@@ -412,7 +412,7 @@ def test_map_sections(doc: dict) -> list[tuple[str, list[str]]]:
     tm = doc["testMap"]
     test_lines = [_test_line(t) for t in tm["tests"]] or ["No test reaches the anchors."]
     if "possibleTestsNotListed" in tm:
-        test_lines.append(f"{tm['possibleTestsNotListed']} further possible tests not listed (nearest at distance {tm['nearestUnlistedDistance']}); the recipe lists them.")
+        test_lines.append(f"{tm['possibleTestsNotListed']} further possible tests not listed (nearest at distance {tm['nearestUnlistedDistance']}).")
     out: list[tuple[str, list[str]]] = [(f"Tests ({len(tm['tests'])})", test_lines)]
     if doc["interpretation"]["request"]["useCase"] == "test-map":
         neither = [e for e in tm["code"] if e["coverageState"] == "neither"]

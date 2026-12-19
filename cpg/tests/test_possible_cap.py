@@ -123,7 +123,7 @@ def test_the_renderer_says_the_cut_with_the_count_and_the_nearest_distance_and_s
     doc = tm_doc("tests-for-change")
     assert "further possible tests not listed" not in render_markdown(doc)
     doc["testMap"].update(possibleTestsNotListed=800, nearestUnlistedDistance=2)
-    assert "800 further possible tests not listed (nearest at distance 2); the recipe lists them." in render_markdown(doc)
+    assert "800 further possible tests not listed (nearest at distance 2)." in render_markdown(doc)
 
 
 def test_a_planted_answer_of_268_confirmed_and_200_possible_tests_stays_within_0_6_mb():
