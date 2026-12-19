@@ -126,12 +126,13 @@ def test_every_registered_text_runs_on_the_engine_credential_and_returns_rows_as
     assert all(isinstance(r, tuple) for r in rows)
 
 
-def test_explain_of_every_text_seeks_an_index_never_scans_a_label_except_the_two_by_design(world):
+def test_explain_of_every_text_seeks_an_index_never_scans_a_label_except_those_by_design(world):
     scans = {}
     for name, text in EXPECTED.items():
         plan = str(world.engine_db.select_graph(LIVE).explain(text, _params(text)))
         scans[name] = ("Node By Index Scan" in plan, "Label Scan" in plan, plan)
-    by_design = {"cp_keys", "snapshot", "file_by_suffix", "skipped_by_suffix"}
+    # ``coverage_runs`` (P3 C5b) lists every ``CoverageRun`` node: one per coverage run of the system, no key to seek, so a label scan is the plan (observed on a throwaway).
+    by_design = {"cp_keys", "snapshot", "file_by_suffix", "skipped_by_suffix", "coverage_runs"}
     for name, (index, label, plan) in scans.items():
         if name in by_design:
             if name == "skipped_by_suffix":      # observed: with the v1 DDL's SkippedFile.repoId index the planner seeks the repoId IN list (a filter on path follows); no path seek

@@ -292,6 +292,13 @@ def _resolve_anchor(reader, spec: Mapping[str, Any]) -> A.Resolution:
         raise BadRequest(f"unusable anchor: {exc}"[:200]) from None
 
 
+def _resolve_file(reader, spec: Mapping[str, Any]) -> A.Resolution:
+    try:
+        return A.resolve_file_symbols(reader, spec["repo"], spec["path"])
+    except A.AnchorError as exc:
+        raise BadRequest(f"unusable anchor: {exc}"[:200]) from None
+
+
 def anchor_json(anchor: Any) -> dict[str, Any]:
     """One resolved candidate as a plain JSON object with its ids (``type`` is the answer's anchor type)."""
     kind = {A.SymbolAnchor: "symbol", A.ContractAnchor: "contract", A.ConfigAnchor: "config"}[type(anchor)]
@@ -509,10 +516,16 @@ class Client:
             if spec.get("kind") == "change":
                 return self.ask_with_change(request)[0]
             try:
-                res = _resolve_anchor(self._reader(overlay), spec)
-                if res.status != "resolved":
-                    raise AnchorNotResolved(f"the anchor is {res.status}; resolve it to pick one candidate", status=res.status, detail=resolution_json(res))
-                doc = self._build(self._reader(overlay), res.anchors[0], use_case)     # a fresh reader: ``recipe.queries`` lists the walk's reads, not the resolver's (it is in ``facts_bytes``, AC-16)
+                if use_case in answer.TEST_USE_CASES and spec.get("kind") == "location" and "line" not in spec and "symbol" not in spec:
+                    res = _resolve_file(self._reader(overlay), spec)                          # a file is asked of all its symbols (C6 D-7)
+                    if res.status != "resolved":
+                        raise AnchorNotResolved(f"the file is {res.state or res.status}", status=res.status, detail=resolution_json(res))
+                    doc = self._test_builder(self._reader(overlay), list(res.anchors), question=use_case)
+                else:
+                    res = _resolve_anchor(self._reader(overlay), spec)
+                    if res.status != "resolved":
+                        raise AnchorNotResolved(f"the anchor is {res.status}; resolve it to pick one candidate", status=res.status, detail=resolution_json(res))
+                    doc = self._build(self._reader(overlay), res.anchors[0], use_case)     # a fresh reader: ``recipe.queries`` lists the walk's reads, not the resolver's (it is in ``facts_bytes``, AC-16)
             except ReaderError as exc:
                 raise StoreError(str(exc)) from None
         try:

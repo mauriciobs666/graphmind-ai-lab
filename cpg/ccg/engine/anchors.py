@@ -77,7 +77,7 @@ class ConfigAnchor:
 @dataclass(frozen=True)
 class Resolution:
     status: str                                            # "resolved" | "ambiguous" | "unresolved"
-    anchors: tuple = ()                                    # exactly one iff resolved
+    anchors: tuple = ()                                    # exactly one iff resolved (every symbol of a file for :func:`resolve_file_symbols`)
     options: tuple = ()                                    # the candidates iff ambiguous, at most config.OPTIONS_MAX
     options_total: int = 0                                 # candidates before the cap
     state: str | None = None                               # path lookups: "mapped" | "not mapped" | "not found"
@@ -241,6 +241,20 @@ def resolve_location(reader: Reader, repo: str, path: str, line: int | None = No
         return Resolution("unresolved", state=state, unit_id=unit, detail="no-symbol-at-line")
     via = "span" if tied[0][1] == 0 else "owned-region"
     return _decide([_anchor_of(s, repo, path, unit) for s, _ in tied], state, unit, via=via)
+
+
+def resolve_file_symbols(reader: Reader, repo: str, path: str) -> Resolution:
+    """Every symbol of a mapped file, for a question that is about a file (the test use cases, P3 C5b/C6 D-7). ``anchors`` holds them by symbol id (more than one is expected
+    here, unlike :func:`resolve_location`); a file that is not mapped, or maps no symbol, is ``unresolved`` with the lookup's ``state`` (and ``detail`` ``no-symbols``)."""
+    repo, path = _repo(repo), _text(path, "path")
+    _ensure_repo(reader, repo)
+    state, unit, reason = _lookup(reader, repo, path)
+    if state != "mapped":
+        return Resolution("unresolved", state=state, unit_id=unit, reason=reason)
+    syms = sorted((_parse_symbol(r) for r in reader.read("symbols_of_file", {"repo": repo, "path": path})), key=lambda s: s.symbol_id)
+    if not syms:
+        return Resolution("unresolved", state=state, unit_id=unit, detail="no-symbols")
+    return Resolution("resolved", anchors=tuple(_anchor_of(s, repo, path, unit) for s in syms), state=state, unit_id=unit, via="file")
 
 
 def _decide(anchors: list, state: str | None = None, unit: str | None = None, *, via: str | None = None, detail: str | None = None) -> Resolution:

@@ -195,3 +195,51 @@ def test_the_mcp_instructions_and_the_ask_description_name_the_test_use_cases():
     assert "tests-for-change" in S.INSTRUCTIONS and "test-map" in S.INSTRUCTIONS
     tools = {t.name: t for t in asyncio.run(S.build_server().list_tools())}
     assert "test-map" in tools["ask"].description
+
+
+# ------------------------------------------------------------------------------------------------------ a file-level location anchor (C6 D-7)
+
+def file_request(use_case, path="svc/m.py", repo="repo-a"):
+    return {"useCase": use_case, "anchor": {"kind": "location", "repo": repo, "path": path}}
+
+
+@pytest.mark.parametrize("use_case", ["tests-for-change", "test-map"])
+def test_a_file_without_a_line_is_asked_for_all_its_symbols(use_case, repo):
+    g, ids_ = change_world(C1)
+    doc = change_client(g, repo).ask(file_request(use_case))
+    answer.validate(doc)
+    assert [a["symbolId"] for a in doc["interpretation"]["request"]["anchors"]] == sorted(ids_[n] for n in ("A", "B", "C"))
+    assert [t["qname"] for t in doc["testMap"]["tests"]] == ["svc/test_m.py::t_c"]
+
+
+def test_a_file_level_test_map_classifies_every_symbol_of_the_file_as_an_anchor(repo):
+    g, ids_ = change_world(C1)
+    doc = change_client(g, repo).ask(file_request("test-map"))
+    anchors = {e["qname"]: e["role"] for e in doc["testMap"]["code"]}
+    assert {anchors[q] for q in ("m.A", "m.B", "m.C")} == {"anchor"}
+
+
+def test_the_file_form_is_for_the_test_use_cases_only_impact_still_needs_a_line_or_a_symbol(repo):
+    g, _ = change_world(C1)
+    with pytest.raises(common.AnchorNotResolved) as e:
+        change_client(g, repo).ask(file_request("impact"))
+    assert e.value.detail["detail"] == "no-line-or-symbol"
+
+
+def test_a_file_that_is_not_mapped_is_the_typed_unresolved_error_with_its_state(repo):
+    g, _ = change_world(C1)
+    with pytest.raises(common.AnchorNotResolved) as e:
+        change_client(g, repo).ask(file_request("test-map", path="svc/nope.py"))
+    assert e.value.detail["state"] == "not found"
+
+
+def test_the_file_is_looked_up_in_the_repository_named(repo):
+    g, _ = change_world(C1)
+    with pytest.raises(Exception):
+        change_client(g, repo).ask(file_request("test-map", repo="repo-b"))
+
+
+def test_a_line_or_a_symbol_still_picks_one_symbol_for_a_test_use_case(repo):
+    g, ids_ = change_world(C1)
+    doc = change_client(g, repo).ask({"useCase": "tests-for-change", "anchor": {"kind": "location", "repo": "repo-a", "path": "svc/m.py", "line": 5}})
+    assert [a["symbolId"] for a in doc["interpretation"]["request"]["anchors"]] == [ids_["A"]]
