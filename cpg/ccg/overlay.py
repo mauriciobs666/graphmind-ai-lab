@@ -38,7 +38,7 @@ from ccg.change import resolve_commit
 from ccg.gitscratch import scratch_commit
 from ccg.manifest import Manifest, load_manifest
 from ccg.previews import base_id as _base_id
-from ccg.pipeline import FRESH, NOT_MAPPED, STALE_KEPT, Steps, assemble
+from ccg.pipeline import FRESH, NOT_MAPPED, STALE_KEPT, Steps, assemble, check_coverage_files
 from ccg.refresh import CPG, DEFAULT_MANIFEST, DEFAULT_PACKS, NEVER_BUILT, RefreshReport, _code_of, _gate, _rfc3339, _stored_builds
 from ccg.sandbox_audit import default_audit_dir
 from ccg.staleness import local_head
@@ -135,7 +135,7 @@ def _reusable(system: str, unit: Unit, tree: str | None, roots: Sequence[Path], 
     return None
 
 
-def _build_side(system: str, mf: Manifest, manifest_path: Path, paths: Mapping[str, Path], commits: Mapping[str, str], *, live: Path, area: Path,
+def _build_side(system: str, mf: Manifest, manifest_path: Path, paths: Mapping[str, Path], coverage_roots: Mapping[str, Path], commits: Mapping[str, str], *, live: Path, area: Path,
                 keys_root, audit: Path, packs: Sequence[str], build, built_at: str, failed_at: str, steps: Steps, clock) -> SideResult:
     t0 = clock()
     units = _discover(mf, paths, commits)
@@ -172,7 +172,7 @@ def _build_side(system: str, mf: Manifest, manifest_path: Path, paths: Mapping[s
 
     ctx = BuildContext(root=area, keys_root=keys_root, built_at=built_at, manifest=manifest_path)
     rows = assemble(report, mf, units, paths, commits, ctx, resolve, rebuild=rebuild, carried_code=carried_code, audit=audit, failed_at=failed_at,
-                    packs=packs, build=build, steps=steps)
+                    packs=packs, build=build, steps=steps, coverage_roots=coverage_roots)
     return SideResult(dict(commits), rows, report, built=sorted(in_rebuild), reused=sorted(reuse), seconds=clock() - t0)
 
 
@@ -209,6 +209,7 @@ def build_preview(system: str, change: Change, *, store, manifest: str | Path = 
     paths = {r.repo_id: (root / r.path).absolute() for r in mf.repos}
     if change.repo_id not in paths:
         raise PreviewError("the changed repository is not in the manifest")
+    check_coverage_files(mf, paths)                                  # before the scratch repository and any build: the files are read from the live checkouts
     work = Path(work_root) if work_root is not None else atrest.WORK_ROOT
     audit = Path(audit_dir) if audit_dir is not None else default_audit_dir()
     built_at = built_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -238,9 +239,9 @@ def build_preview(system: str, change: Change, *, store, manifest: str | Path = 
         area = _area(previews, ov_id)
         common = dict(live=work, area=area, keys_root=keys_root, audit=audit, packs=packs, build=build, built_at=built_at,
                       failed_at=_rfc3339(now), steps=steps, clock=clock)
-        base_side = _build_side(system, mf, manifest_path, paths, base_commits, **common)
+        base_side = _build_side(system, mf, manifest_path, paths, paths, base_commits, **common)
         seconds["base"] = base_side.seconds
-        head_side = _build_side(system, mf, manifest_path, {**paths, change.repo_id: head_path}, head_commits, **common)
+        head_side = _build_side(system, mf, manifest_path, {**paths, change.repo_id: head_path}, paths, head_commits, **common)
         seconds["head"] = head_side.seconds
     finally:
         shutil.rmtree(scratch_root, ignore_errors=True)

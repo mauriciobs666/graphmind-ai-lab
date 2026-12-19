@@ -49,6 +49,11 @@ class RefreshError(RuntimeError):
         self.report = report
 
 
+class CoverageInputError(RefreshError):
+    """A coverage input the manifest names is missing, not a file, outside its checkout or not a readable sidecar. The message names the repository and the
+    repository-relative path (the manifest's own text), never a filesystem path; the client shows it to the caller."""
+
+
 @dataclass
 class UnitReport:
     unit_id: str
@@ -68,8 +73,24 @@ def coverage_path(root: Path, rel: str, repo_id: str, report: "RefreshReport | N
     root = Path(root).resolve()
     p = (root / rel).resolve()
     if root != p and root not in p.parents:
-        raise RefreshError(f"coverage ({repo_id}): {rel!r} is outside the checkout", report)
+        raise CoverageInputError(f"coverage ({repo_id}): {rel!r} is outside the checkout", report)
     return p
+
+
+def check_coverage_files(mf: Manifest, roots: Mapping[str, Path], report: "RefreshReport | None" = None) -> None:
+    """Refuse, before anything is built, a coverage input that :func:`read_coverage` would refuse for a reason of the files themselves: every file of every entry
+    must stay inside its checkout (:func:`coverage_path`, the one escape check), be a regular file, and the sidecar must be valid. ``roots`` maps each ``repoId``
+    to the checkout the coverage is read from: the LIVE one (a preview's head side is a scratch repository that holds no coverage file). Raises
+    :class:`CoverageInputError` naming the repository and the manifest's relative path."""
+    for repo in mf.repos:
+        for cov in repo.coverage:
+            for rel in (cov.report, cov.sidecar):
+                if not coverage_path(roots[repo.repo_id], rel, repo.repo_id, report).is_file():
+                    raise CoverageInputError(f"coverage ({repo.repo_id}): {rel!r} is not a file in the checkout", report)
+            try:
+                coveragepy._sidecar(coverage_path(roots[repo.repo_id], cov.sidecar, repo.repo_id, report), repo.repo_id)
+            except coveragepy.CoverageError as exc:
+                raise CoverageInputError(f"coverage ({repo.repo_id}): {cov.sidecar!r}: {exc}", report) from None
 
 
 def read_coverage(mf: Manifest, checkouts: Mapping[str, Path], report: "RefreshReport | None" = None) -> list:
@@ -101,12 +122,13 @@ class Steps:
 def assemble(report: "RefreshReport", mf: Manifest, units: Sequence[Unit], checkouts: Mapping[str, Path], commits: Mapping[str, str], ctx: BuildContext,
              resolve: Resolve, *, rebuild: Iterable[Unit] | None = None, carried_code: Callable[[], list] | None = None, audit: Path, failed_at: str,
              packs: Sequence[str], build: Callable[..., BundleResult] | None = None, stage: Callable[[str], ContextManager] = lambda name: nullcontext(),
-             steps: Steps = Steps()):
+             steps: Steps = Steps(), coverage_roots: Mapping[str, Path] | None = None):
     """Build ``rebuild`` (default: every unit), resolve every unit through ``resolve``, link and assemble; return the ``GraphRows``.
 
     ``units`` is the system's full unit list and ``checkouts`` maps each ``repoId`` to its repository path, ``commits`` each to the commit its units are
     built at. ``carried_code`` runs inside the ``build`` stage and returns the code bundles of the units not rebuilt (they join ``known_tools``). A unit
-    that ``resolve`` leaves without records is not mapped. Raises :class:`RefreshError` when no unit has records."""
+    that ``resolve`` leaves without records is not mapped. ``coverage_roots`` (default ``checkouts``) maps each ``repoId`` to the checkout the manifest's
+    ``coverage`` files are read from: a preview passes the live checkouts, because a patched repository's ``checkouts`` entry is a bare scratch repository. Raises :class:`RefreshError` when no unit has records."""
     system = report.system
     unknown = [0]
     real = build or build_unit
@@ -159,7 +181,7 @@ def assemble(report: "RefreshReport", mf: Manifest, units: Sequence[Unit], check
             stale[ur.unit_id] = (failed_at, BIND_KEY_CHECK)
 
     with stage("assemble"):
-        coverage = read_coverage(mf, checkouts, report)
+        coverage = read_coverage(mf, checkouts if coverage_roots is None else coverage_roots, report)
         extra = {"coverage": coverage} if coverage else {}
         rows = steps.build_rows(bundles, links, facts, system=system, packs=loaded, audit_dir=audit, stale=stale, not_mapped=not_mapped, **extra)
     report.unattested_units, report.dropped = list(rows.unattested_units), dict(rows.dropped)

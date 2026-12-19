@@ -764,6 +764,7 @@ class Client:
         from ccg import overlay as overlay_mod                      # lazy, as refresh: the build path loads the broker modules
         from ccg.change import ChangeError
         from ccg.gitscratch import ScratchError
+        from ccg.pipeline import CoverageInputError
         spec = overlay_mod.Change(change["repo"], change["base"], head=change.get("head"),
                                   patch=change["patch"].encode("utf-8") if "patch" in change else None)
         build = self._preview_builder or overlay_mod.build_preview
@@ -815,7 +816,7 @@ class Client:
                 raise
             if isinstance(exc, previews.PreviewBusy):
                 raise PreviewFailed(str(exc)[:200]) from None
-            if isinstance(exc, L.LoadError):
+            if isinstance(exc, (L.LoadError, CoverageInputError)):         # value-free by construction: repository and manifest-relative path
                 raise PreviewFailed(str(exc)[:200]) from None
             if _is_auth_failure(exc):
                 raise _auth_error(self.system, "build") from None

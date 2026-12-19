@@ -70,7 +70,7 @@ from ccg.broker.client import BrokerClient
 from ccg.build import CODE_KINDS, BuildContext, BundleResult, build_units
 from ccg.linker import Binder, link
 from ccg.manifest import Manifest, load_manifest
-from ccg.pipeline import BIND_KEY_CHECK, FRESH, NOT_MAPPED, STALE_KEPT, RefreshError, Steps, UnitReport, assemble_and_load  # noqa: F401 - the status codes, RefreshError and UnitReport stay the refresh's public names
+from ccg.pipeline import BIND_KEY_CHECK, FRESH, NOT_MAPPED, STALE_KEPT, RefreshError, Steps, UnitReport, assemble_and_load, check_coverage_files  # noqa: F401 - the status codes, RefreshError and UnitReport stay the refresh's public names
 from ccg.sandbox_audit import default_audit_dir
 from ccg.staleness import FAIL_REASONS, HEAD_NOTE, TRIGGERS, Staleness, local_head, unit_staleness
 from ccg.store import loader as L
@@ -530,10 +530,11 @@ def _run(report: RefreshReport, mf: Manifest, manifest_path: Path, root: Path, t
     scope_ids = report.scope
     failed_at = _rfc3339(now)
 
+    repos = {r.repo_id: root / r.path for r in mf.repos}
+    check_coverage_files(mf, repos, report)                        # first: a coverage input that is missing stops the refresh before any work
     with _Timed(report, "sweep", clock):
         report.swept = len(atrest.sweep_stale_tmp(system, sweep_older_than_s, work_root, now))
 
-    repos = {r.repo_id: root / r.path for r in mf.repos}
     with _Timed(report, "discover", clock):
         report.heads = {rid: local_head(path) for rid, path in repos.items()}
         found = Counter()
