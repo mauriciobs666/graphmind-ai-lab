@@ -140,6 +140,17 @@ _TESTS = {
     "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit, r.measuredRoots",
 }
 
+#: the review reads (C-1001 P3 D2b; ``-p3.md`` §3.4). ``review_delta`` reads the head overlay's removed points with the call sites that still consume or read them (no parameter; a direct edge may carry no
+#: ``status``, which is ``confirmed`` as the linker's). The two ``review_wiring_*`` reads run on the base overlay with ``$pairs`` of ``(kind, key)`` of those points and give the config entries wired to each (through a
+#: link bound by the entry, or an entry that writes the point), ``review_wiring_head`` on the head overlay with ``$ids`` of those entries and gives the ones it still holds. A launch fact is no entry of a wiring row
+#: (it carries a ``launchKind``), a ``possible`` write (an example) is no wiring.
+_REVIEW = {
+    "review_delta": "MATCH (r:RemovedPoint)-[e:WAS_CONSUMED_BY]->(c:CallSite) RETURN r.kind, r.key, r.dynamicOnly, c.callSiteId, c.repoId, c.path, c.line, c.calleeName, e.access, coalesce(e.status, 'confirmed'), e.reason, e.unresolved",
+    "review_wiring_bound": "UNWIND $pairs AS q MATCH (cp:ContractPoint) WHERE cp.kind = q[0] AND cp.key = q[1] MATCH (l:Link)-[:ON]->(cp) MATCH (l)-[:BOUND_BY]->(e:ConfigEntry) WHERE e.launchKind IS NULL AND e.keyPath IS NOT NULL RETURN DISTINCT q[0], q[1], e.entryId, e.repoId, e.path, e.line, e.keyPath, l.status, l.reason",
+    "review_wiring_writes": "UNWIND $pairs AS q MATCH (cp:ContractPoint) WHERE cp.kind = q[0] AND cp.key = q[1] MATCH (e:ConfigEntry)-[w:WRITES]->(cp) WHERE w.status = 'confirmed' RETURN DISTINCT q[0], q[1], e.entryId, e.repoId, e.path, e.line, e.keyPath",
+    "review_wiring_head": "UNWIND $ids AS i MATCH (e:ConfigEntry {entryId: i}) RETURN DISTINCT i",
+}
+
 
 def _templated() -> dict[str, str]:
     out: dict[str, str] = {}
@@ -159,7 +170,7 @@ def _templated() -> dict[str, str]:
 
 
 #: name -> Cypher text. The closed table: nothing outside it is ever sent (the tests replace an entry to prove the read-time lint; production code never does).
-QUERIES: dict[str, str] = {**_ANCHORS, **_IMPACT, **_DEPENDS_ON, **_DATA, **_TESTS, **_EVIDENCE, **_templated()}
+QUERIES: dict[str, str] = {**_ANCHORS, **_IMPACT, **_DEPENDS_ON, **_DATA, **_TESTS, **_REVIEW, **_EVIDENCE, **_templated()}
 
 _NAME_RE = re.compile(r"\A[a-z_]+(:[A-Za-z]+)?\Z")
 

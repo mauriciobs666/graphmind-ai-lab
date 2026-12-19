@@ -1,7 +1,7 @@
 """P3 C5b: the two test-map use cases through the clients (``clients.common.Client``, the CLI and the MCP server), offline over the planted world of ``tests/tests_map_helpers.py``.
 
 ``tests-for-change`` and ``test-map`` take a structured request on a symbol anchor, or a ``change`` anchor (a range or a patch: its changed symbols are the anchors, answered together); they are
-answered by ``ccg.engine.tests_map``, validated before they leave, and rendered by the same renderers. A contract or config anchor, a preview of a change, and ``--fail-on`` are typed errors,
+answered by ``ccg.engine.tests_map``, validated before they leave, and rendered by the same renderers. A contract or config anchor and ``--fail-on`` are typed errors,
 never an empty or a silently green answer.
 """
 from __future__ import annotations
@@ -58,9 +58,9 @@ def test_the_same_request_gives_the_same_bytes_twice(planted):
 
 
 def test_the_use_cases_are_built_and_listed_and_another_is_still_not_built():
-    assert set(common.USE_CASES) == {"impact", "depends-on", "tests-for-change", "test-map"}
+    assert set(common.USE_CASES) == {"impact", "depends-on", "tests-for-change", "test-map", "review"}
     with pytest.raises(NotBuilt) as e:
-        common.parse_request({"useCase": "review", "anchor": {}})
+        common.parse_request({"useCase": "root-cause", "anchor": {}})
     assert {"tests-for-change", "test-map"} <= set(e.value.detail["built"])
 
 
@@ -148,12 +148,7 @@ def test_two_changed_symbols_are_asked_together_and_a_test_of_both_is_listed_onc
     assert {e["role"] for e in doc["testMap"]["code"]} == {"anchor", "impacted"} or {e["role"] for e in doc["testMap"]["code"]} == {"anchor"}
 
 
-def test_a_change_with_a_preview_is_not_built_for_a_test_use_case(repo):
-    c1 = repo.commit({"svc/m.py": M_V1})
-    c2 = repo.commit({"svc/m.py": edit(M_V1, 5, "changed")})
-    g, _ = change_world(c1)
-    with pytest.raises(NotBuilt, match="preview"):
-        change_client(g, repo).ask_change({"useCase": "test-map", "overlay": "p-1", "anchor": {"kind": "change", "repo": "repo-a", "base": c1, "head": c2}})
+# a preview of a change is answered on its head graph (P3 D2b): ``tests/test_review.py``
 
 
 # ------------------------------------------------------------------------------------------------------ the CLI and the MCP server

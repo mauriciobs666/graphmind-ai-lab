@@ -53,7 +53,7 @@ from typing import Any
 from ccg import answer, atrest, previews, sysname
 from ccg import change as change_mod
 from ccg.engine import anchors as A
-from ccg.engine import config
+from ccg.engine import config, review
 from ccg.engine import tests_map
 from ccg.engine.answer_build import build_answer
 from ccg.engine.reader import CypherReader, GraphMissing, ReaderError
@@ -69,8 +69,9 @@ DEFAULT_MANIFEST = Path(__file__).resolve().parent.parent / "ccg" / "system.yaml
 MONOREPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 6390
-#: the structured use cases: the two walk columns, and the two test-map ones (P3 C5b; ``ccg.answer.TEST_USE_CASES``, answered by ``ccg.engine.tests_map``)
-USE_CASES = ("impact", "depends-on", *answer.TEST_USE_CASES)
+#: the structured use cases: the two walk columns, the two test-map ones (P3 C5b; ``ccg.answer.TEST_USE_CASES``, answered by ``ccg.engine.tests_map``) and the review of a preview (P3 D2b,
+#: ``ccg.engine.review``: a ``change`` anchor with ``overlay`` only)
+USE_CASES = ("impact", "depends-on", *answer.TEST_USE_CASES, answer.REVIEW_USE_CASE)
 FORMATS = ("json", "text", "markdown")
 _ANCHOR_KEYS = {
     "symbol": ({"repo", "qname"}, set()),
@@ -576,6 +577,8 @@ class Client:
         else:
             use_case, spec = parse_request(request)
             overlay = check_overlay(request.get("overlay"))
+            if use_case == answer.REVIEW_USE_CASE and spec.get("kind") != "change":
+                raise BadRequest("a review is asked of a change anchor (with the overlay of its preview)")
             if spec.get("kind") == "change":
                 return self.ask_with_change(request)[0]
             try:
@@ -624,8 +627,8 @@ class Client:
         if spec.get("kind") != "change":
             raise BadRequest("ask_change takes a change anchor")
         overlay = check_overlay(request.get("overlay"))
-        if overlay is not None and use_case in answer.TEST_USE_CASES:
-            raise NotBuilt(f"{use_case} of a change is answered on the live snapshot; the test map of a preview is not built in this phase")
+        if use_case == answer.REVIEW_USE_CASE and overlay is None:
+            raise BadRequest("a review reads a preview of the change: build one (preview create) and ask with its overlay")
         repo, files, base, head, base_matches, head_matches = self._change_input(spec)
         if overlay is not None:
             if "patch" in spec:                                      # a patch's head side cannot be matched against a graph: the preview must be the one built from this very patch
@@ -633,7 +636,7 @@ class Client:
                 if built is None or built != hashlib.sha256(spec["patch"].encode("utf-8")).hexdigest():
                     raise BaseNotBuiltError("the preview was not built from this patch (a patch is held against the preview it was created from); build a preview of it",
                                             detail={"units": []})
-            return self._ask_change_on_preview(use_case, overlay, repo, files, base, head, base_matches, head_matches)
+            return self._ask_change_on_preview(use_case, overlay, repo, files, base, head, base_matches, head_matches, show_existing=request.get("showExisting", False))
         matches = base_matches
         try:
             res = A.resolve_change(self._reader(), repo, files, matches)
@@ -661,7 +664,7 @@ class Client:
             raise StoreError(f"the answer does not validate ({str(exc)[:80]})") from None
         return {"answer": doc, "change": report}
 
-    def _ask_change_on_preview(self, use_case, overlay, repo, files, base, head, base_matches, head_matches) -> dict[str, Any]:
+    def _ask_change_on_preview(self, use_case, overlay, repo, files, base, head, base_matches, head_matches, *, show_existing: bool = False) -> dict[str, Any]:
         base_ov = previews.base_id(overlay)
         try:
             head_reader, base_reader = self._reader(overlay), self._reader(base_ov)
@@ -681,6 +684,14 @@ class Client:
         if not (res.head or res.base):
             return {"answer": None, "change": report}
         try:
+            if use_case == answer.REVIEW_USE_CASE:
+                doc = review.build_review_answer(lambda: self._reader(overlay), lambda: self._reader(base_ov), res.head, res.base, show_existing=show_existing,
+                                                 builder=self._builder, test_builder=self._test_builder)
+                return {"answer": doc, "change": report}
+            if use_case in answer.TEST_USE_CASES:                                          # the head graph answers: a symbol the head lost is under ``deleted`` and has no test map
+                if not res.head:
+                    return {"answer": None, "change": report}
+                return {"answer": self._test_builder(self._reader(overlay), list(res.head), question=use_case), "change": report}
             docs = [self._builder(self._reader(overlay), a, question=use_case) for a in res.head] + [self._builder(self._reader(base_ov), a, question=use_case) for a in res.base]
             doc = answer.merge_answers(docs, sides=True)
         except ReaderError as exc:

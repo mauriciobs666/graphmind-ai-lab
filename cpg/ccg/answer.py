@@ -107,13 +107,22 @@ REVIEW_USE_CASE = "review"
 REVIEW_VERSION = "1.4"
 #: the contract kinds a review reports (``ccg.delta.DELTA_KINDS``), and the access each makes: an endpoint or tool is consumed, a table, label or environment key is read
 REVIEW_KINDS = {"http": "CONSUMES", "mcp_tool": "CONSUMES", "data_entity": "READS", "env_var": "READS"}
-#: the reads a review's ``recipe.queries`` names besides the walk's: the delta and the wiring reads (§3.4), the last two on the base graph only (their names carry no ``base_`` twin)
+#: the reads a review's ``recipe.queries`` names besides the walk's: the delta read, always, and the wiring reads (§3.4), the last two on the base graph only (their names carry no ``base_`` twin); the wiring reads
+#: ran when they had something to ask, so they are named exactly when the section they feed is not empty (``WIRING_FEEDS``)
 REVIEW_READS = ("review_delta", "review_wiring_head", "base_review_wiring_bound", "base_review_wiring_writes")
-#: the test-map reads every test answer makes (``ccg.engine.reader``); a review runs them on both graphs, the base one renamed ``base_<name>`` (the other reads of the reverse reach share their names with the walk's)
+WIRING_FEEDS = {"review_wiring_head": "configWiring", "base_review_wiring_bound": "brokenContracts", "base_review_wiring_writes": "brokenContracts"}
+#: the test-map reads every test answer makes (``ccg.engine.reader``); a review runs them on both graphs, the base one renamed ``base_<name>``
 TEST_MAP_READS = ("symbol_facts", "ran_in", "coverage_runs")
+#: the reads of the test map's reverse reach (``ccg.engine.tests_map``), which share their names with the impact walk's: a union by name (V2) would collapse the base side's read into the head's, and ``recipe_graph``
+#: would replay it on ``overlay`` only. The review records them as ``base_<name>`` too, and V22 holds each twin that is named to the text of its head read. ``tests/test_review.py`` pins this list, with
+#: ``TEST_MAP_READS``, to the names ``tests_map.py`` reads. The first three are read for any anchor, so their twins are always named; the others only when a link, a call site or an untested entry made them necessary
+TEST_MAP_REACH_READS = ("calls_in", "name_in", "to_in", "via_in", "owner_of:CallSite", "provides_out")
+REACH_READS_ALWAYS = TEST_MAP_REACH_READS[:3]
+#: The stamp's two reads, made on the base graph as on the head one for every review, so their twins are always named.
+STAMP_READS = ("snapshot", "units")
 BASE_PREFIX = "base_"
 #: the status and reason a dynamic reader of a removed point carries (``ccg.delta``: ``possible``, ``runtime-built``)
-_DYNAMIC_STATUS, _DYNAMIC_REASON = "possible", "runtime-built"
+DYNAMIC_STATUS, DYNAMIC_REASON = "possible", "runtime-built"
 
 
 def prohibited_edge_types(version: str) -> frozenset[str]:
@@ -1255,7 +1264,7 @@ def _check_review(doc: dict) -> None:  # V22
         _fail("V22", "interpretation.request.anchors", "a review asks about symbols (the symbols a change touches)")
     if doc["recipe"]["algorithm"]["id"] == TEST_ALGORITHM:
         _fail("V22", "recipe.algorithm", "a review names the walk algorithm; its test map is a section of it")
-    _check_review_recipe(doc["recipe"])
+    _check_review_recipe(doc["recipe"], review)
     if ("existing" in review) != bool(request.get("showExisting")):
         _fail("V22", "review.existing", "existing rides exactly a request that sets showExisting")
     _check_test_map_section(review["testImpact"], anchors, "review.testImpact")
@@ -1267,16 +1276,22 @@ def _check_review(doc: dict) -> None:  # V22
             _fail("V22", "review.existingCount", "existingCount is the number of entries listed under existing")
 
 
-def _check_review_recipe(recipe: dict) -> None:
+def _check_review_recipe(recipe: dict, review: dict) -> None:
+    """The recipe names both graphs, ``review_delta``, each wiring read whose section is non-empty, the head's test-map reads, and the base twins that every review makes (the test-map reads, the
+    three always-read reach reads, ``snapshot`` and ``units``); a conditional twin, when named, runs the text of its head read. V22 does not prove the base side complete: the base walk reads
+    (``data_in:CallSite``, ``writer_sites``, ``writes_out:CallSite``) and ``base_symbol_by_qname`` (read whenever the request has a head anchor; it picks the base anchors, the matching key
+    of ``existing``) are not required here. What proves it is the replay, which runs by name and refuses a read the recipe does not record.
+    """
     for graph in ("overlay", "baseOverlay"):
         if graph not in recipe:
             _fail("V22", f"recipe.{graph}", f"a review's recipe names {graph}")
     texts = {q["name"]: q["cypher"] for q in recipe["queries"]}
-    for name in (*REVIEW_READS, *TEST_MAP_READS, *(BASE_PREFIX + n for n in TEST_MAP_READS)):
+    twinned = (*TEST_MAP_READS, *REACH_READS_ALWAYS, *STAMP_READS)
+    for name in ("review_delta", *(n for n, feeds in WIRING_FEEDS.items() if review[feeds]), *TEST_MAP_READS, *(BASE_PREFIX + n for n in twinned)):
         if name not in texts:
             _fail("V22", f"recipe.queries.{name}", f"a review's recipe names the read {name}")
-    for name in TEST_MAP_READS:
-        if texts[BASE_PREFIX + name] != texts[name]:
+    for name in (*TEST_MAP_READS, *TEST_MAP_REACH_READS, *STAMP_READS):
+        if BASE_PREFIX + name in texts and texts.get(name, texts[BASE_PREFIX + name]) != texts[BASE_PREFIX + name]:
             _fail("V22", f"recipe.queries.{BASE_PREFIX + name}", f"{BASE_PREFIX + name} runs the text of {name} on the base graph")
 
 
@@ -1296,7 +1311,7 @@ def _check_broken_contracts(brokens: list) -> dict[tuple[str, str], dict]:
             _fail("V22", w, "a removed point is listed twice")
         seen[(b["kind"], b["key"])] = b
         unresolved = [c.get("unresolved", False) for c in b["consumers"]]
-        if b["dynamicOnly"] and (b["kind"] not in DATA_KINDS or not all(unresolved) or any(c["status"] != _DYNAMIC_STATUS for c in b["consumers"])):
+        if b["dynamicOnly"] and (b["kind"] not in DATA_KINDS or not all(unresolved) or any(c["status"] != DYNAMIC_STATUS for c in b["consumers"])):
             _fail("V22", f"{w}.dynamicOnly", "a dynamicOnly point is a data or environment point whose every consumer is a possible unresolved reader")
         if not b["dynamicOnly"] and all(unresolved):
             _fail("V22", f"{w}.dynamicOnly", "a point with no direct consumer is dynamicOnly")
@@ -1311,8 +1326,8 @@ def _check_broken_contracts(brokens: list) -> dict[tuple[str, str], dict]:
                 _check_registry_reason(cw, c["status"], c["reason"])
             elif c["status"] == "possible":
                 _fail("V22", f"{cw}.reason", "a possible consumer says why (FR-8)")
-            if c.get("unresolved") and (c["status"], c.get("reason")) != (_DYNAMIC_STATUS, _DYNAMIC_REASON):
-                _fail("V22", f"{cw}.unresolved", f"an unresolved reader is {_DYNAMIC_STATUS}, {_DYNAMIC_REASON}")
+            if c.get("unresolved") and (c["status"], c.get("reason")) != (DYNAMIC_STATUS, DYNAMIC_REASON):
+                _fail("V22", f"{cw}.unresolved", f"an unresolved reader is {DYNAMIC_STATUS}, {DYNAMIC_REASON}")
     return seen
 
 
@@ -1331,8 +1346,8 @@ def _check_config_wiring(rows: list, brokens: dict[tuple[str, str], dict]) -> No
         seen.add(ident)
         if r["dynamicOnly"] != point["dynamicOnly"]:
             _fail("V22", f"{w}.dynamicOnly", "dynamicOnly is the point's in brokenContracts")
-        if r["dynamicOnly"] and (r["status"], r["reason"]) != (_DYNAMIC_STATUS, _DYNAMIC_REASON):
-            _fail("V22", f"{w}.reason", f"the wiring of a dynamicOnly point is {_DYNAMIC_STATUS}, {_DYNAMIC_REASON}")
+        if r["dynamicOnly"] and (r["status"], r["reason"]) != (DYNAMIC_STATUS, DYNAMIC_REASON):
+            _fail("V22", f"{w}.reason", f"the wiring of a dynamicOnly point is {DYNAMIC_STATUS}, {DYNAMIC_REASON}")
         _check_registry_reason(w, r["status"], r["reason"])
         on = registry_on(r["reason"])
         if on is None:

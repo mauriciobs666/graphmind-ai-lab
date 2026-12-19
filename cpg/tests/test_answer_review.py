@@ -20,6 +20,8 @@ from ccg.answer import AnswerError, canonicalize, dumps, facts_bytes, validate
 OV, BASE_OV = "ov-1", "ov-1-base"
 TEST_READS = ("symbol_facts", "ran_in", "coverage_runs")
 WIRING_BASE_READS = ("base_review_wiring_bound", "base_review_wiring_writes")
+STAMP = ("snapshot", "units")
+REACH_ALWAYS = ("calls_in", "name_in", "to_in")
 
 
 def rejects(base, mutate, pattern):
@@ -72,9 +74,10 @@ def wiring(kind="env_var", key="env:X", *, via="bound", still=True, dynamic=Fals
 
 
 def review_queries(overlay_reads=()):
-    """The recipe's reads of a review: two walk reads, the test map's three and their ``base_`` twins, the delta read and the wiring reads."""
-    names = ["to_in", "calls_in", *TEST_READS, *(f"base_{n}" for n in TEST_READS), "review_delta", "review_wiring_head", *WIRING_BASE_READS, *overlay_reads]
-    return [{"name": n, "cypher": f"MATCH (n) RETURN '{n.removeprefix('base_')}'" if n.startswith("base_") and n.removeprefix("base_") in TEST_READS else f"MATCH (n) RETURN '{n}'"}
+    """The recipe's reads of a review: the walk's reads, the test map's three and the three reach reads read for any anchor, each with its ``base_`` twin (the text of its head read), the delta read and the wiring reads."""
+    twinned = (*TEST_READS, *REACH_ALWAYS, *STAMP)
+    names = ["to_in", "calls_in", "name_in", *TEST_READS, *STAMP, *(f"base_{n}" for n in twinned), "review_delta", "review_wiring_head", *WIRING_BASE_READS, *overlay_reads]
+    return [{"name": n, "cypher": f"MATCH (n) RETURN '{n.removeprefix('base_')}'" if n.startswith("base_") and n.removeprefix("base_") in twinned else f"MATCH (n) RETURN '{n}'"}
             for n in names]
 
 
@@ -232,9 +235,35 @@ def test_a_base_twin_runs_the_text_of_its_head_read():
 def test_the_replay_runs_base_reads_on_the_base_overlay_and_the_rest_on_the_overlay():
     recipe = a_review()["recipe"]
     assert {q["name"]: answer.recipe_graph(recipe, q["name"]) for q in recipe["queries"]} == {
-        **{n: OV for n in ("to_in", "calls_in", *TEST_READS, "review_delta", "review_wiring_head")}, **{f"base_{n}": BASE_OV for n in TEST_READS}, **{n: BASE_OV for n in WIRING_BASE_READS}}
+        **{n: OV for n in ("to_in", "calls_in", "name_in", *TEST_READS, *STAMP, "review_delta", "review_wiring_head")}, **{f"base_{n}": BASE_OV for n in (*TEST_READS, *REACH_ALWAYS, *STAMP)},
+        **{n: BASE_OV for n in WIRING_BASE_READS}}
     with pytest.raises(AnswerError):
         answer.recipe_graph({"queries": []}, "review_delta")
+
+
+@pytest.mark.parametrize("name", [f"base_{n}" for n in (*REACH_ALWAYS, *STAMP)])
+def test_a_base_side_reverse_reach_read_is_named_with_its_base_prefix_or_the_union_by_name_collapses_it_into_the_head_s(name):
+    """F1 of ``docs/reviews/connected-code-graph-p3-d2a.md``: ``calls_in``, ``name_in`` and ``to_in`` of the base side share their names with the walk's reads."""
+    rejects(a_review(), lambda d: d["recipe"].update(queries=[q for q in d["recipe"]["queries"] if q["name"] != name]), rf"V22.*{name}")
+    rejects(a_review(), lambda d: next(q for q in d["recipe"]["queries"] if q["name"] == name).update(cypher="MATCH (x) RETURN x"), rf"V22.*{name}")
+
+
+@pytest.mark.parametrize("name", ["via_in", "owner_of:CallSite", "provides_out"])
+def test_the_reach_reads_made_only_when_needed_have_a_twin_of_the_text_of_their_head_read_when_the_twin_is_named(name):
+    base = a_review()
+    base["recipe"]["queries"] += [{"name": name, "cypher": f"MATCH (n) RETURN '{name}'"}, {"name": f"base_{name}", "cypher": f"MATCH (n) RETURN '{name}'"}]
+    validate(base)
+    rejects(base, lambda d: next(q for q in d["recipe"]["queries"] if q["name"] == f"base_{name}").update(cypher="MATCH (x) RETURN x"), rf"V22.*base_{name}")
+
+
+@pytest.mark.parametrize("name,feeds", [("base_review_wiring_bound", "brokenContracts"), ("base_review_wiring_writes", "brokenContracts"), ("review_wiring_head", "configWiring")])
+def test_a_wiring_read_is_named_exactly_when_the_section_it_feeds_is_not_empty(name, feeds):
+    """A read with nothing to ask is not run (the reader sends no empty chunk), so an empty section names none of them; ``review_delta`` takes no parameter and is always named."""
+    no_wiring = review_doc()
+    no_wiring["recipe"]["queries"] = [q for q in no_wiring["recipe"]["queries"] if not q["name"].startswith(("review_wiring", "base_review_wiring"))]
+    validate(no_wiring)
+    rejects(a_review(), lambda d: d["recipe"].update(queries=[q for q in d["recipe"]["queries"] if q["name"] != name]), rf"V22.*{name}")
+    rejects(review_doc(), lambda d: d["recipe"].update(queries=[q for q in d["recipe"]["queries"] if q["name"] != "review_delta"]), r"V22.*review_delta")
 
 
 # ------------------------------------------------------------------------------------------------------ V22: brokenContracts
@@ -489,16 +518,13 @@ def test_a_test_answer_stays_1_3_and_an_impact_answer_may_not_be_relabelled_1_4(
 
 # ------------------------------------------------------------------------------------------------------ the request
 
-def test_parse_request_accepts_show_existing_with_a_review_as_a_boolean_and_nothing_else_new(monkeypatch):
+def test_parse_request_accepts_show_existing_with_a_review_as_a_boolean_and_nothing_else_new():
     from clients import common
-    from clients.common import BadRequest, NotBuilt
+    from clients.common import BadRequest
     for use_case in ("impact", "depends-on", "tests-for-change", "test-map", "review"):         # refused before the use case is judged: bad request on every other use case, built or not
         if use_case != "review":
             with pytest.raises(BadRequest, match="review request"):
                 common.parse_request({"useCase": use_case, "anchor": {"kind": "symbol"}, "showExisting": True})
-    with pytest.raises(NotBuilt):                                                               # review is built by D2b, not here: the flag does not make it built
-        common.parse_request({"useCase": "review", "anchor": {"kind": "change"}, "showExisting": True})
-    monkeypatch.setattr(common, "USE_CASES", (*common.USE_CASES, "review"))                     # what D2b does
     assert common.parse_request({"useCase": "review", "anchor": {"kind": "change"}, "showExisting": True})[0] == "review"
     with pytest.raises(BadRequest, match="boolean"):
         common.parse_request({"useCase": "review", "anchor": {"kind": "change"}, "showExisting": "yes"})

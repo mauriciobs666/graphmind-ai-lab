@@ -92,6 +92,15 @@ EXPECTED.update({
     "coverage_runs": "MATCH (r:CoverageRun) RETURN r.runId, r.repoId, r.commit, r.collectedAt, r.tool, r.status, r.builtCommit, r.measuredRoots",
 })
 
+# the review reads of P3 D2b (``docs/plans/connected-code-graph-p3.md`` §3.4), as literals: the removed points with the sites that still consume them, the base wiring of those points by ``$pairs`` of
+# ``(kind, key)`` (through a link bound by an entry, or an entry that writes the point), and the head's entries by ``$ids``
+EXPECTED.update({
+    "review_delta": "MATCH (r:RemovedPoint)-[e:WAS_CONSUMED_BY]->(c:CallSite) RETURN r.kind, r.key, r.dynamicOnly, c.callSiteId, c.repoId, c.path, c.line, c.calleeName, e.access, coalesce(e.status, 'confirmed'), e.reason, e.unresolved",
+    "review_wiring_bound": "UNWIND $pairs AS q MATCH (cp:ContractPoint) WHERE cp.kind = q[0] AND cp.key = q[1] MATCH (l:Link)-[:ON]->(cp) MATCH (l)-[:BOUND_BY]->(e:ConfigEntry) WHERE e.launchKind IS NULL AND e.keyPath IS NOT NULL RETURN DISTINCT q[0], q[1], e.entryId, e.repoId, e.path, e.line, e.keyPath, l.status, l.reason",
+    "review_wiring_writes": "UNWIND $pairs AS q MATCH (cp:ContractPoint) WHERE cp.kind = q[0] AND cp.key = q[1] MATCH (e:ConfigEntry)-[w:WRITES]->(cp) WHERE w.status = 'confirmed' RETURN DISTINCT q[0], q[1], e.entryId, e.repoId, e.path, e.line, e.keyPath",
+    "review_wiring_head": "UNWIND $ids AS i MATCH (e:ConfigEntry {entryId: i}) RETURN DISTINCT i",
+})
+
 NAME_RE = re.compile(r"^[a-z_]+(:[A-Za-z]+)?$")
 PARAMS_OF = {"anchor": {"repo", "path", "qname", "name", "key", "kind"}}
 
