@@ -1,0 +1,302 @@
+{
+"purpose": "T7 (D-1, docs/plans/connected-code-graph-p3-test-map-rework.md \u00a72.3): the call sites NORMALIZER_VERSION 0.8 adds to the stored `salesperson` slice bundle, one per JSX component tag inside a function (id, enclosing symbolId, tag name, ordinal, line, path). Derived once from a real rebuild of the slice unit; verified against an independent regex reference over the oracle's stage tree by test_the_jsx_references_equal_the_tag_reference_over_the_oracles_stage_tree. `fcs` (Python) gains none.",
+"fcs": [],
+"sp": [
+{
+"id": "afc8af05838c1c52a6fca5f68f485d7d",
+"symbolId": "9fc563ec74a582334d72773a2cba14b5",
+"calleeName": "I18nProvider",
+"ordinal": 0,
+"line": 26,
+"path": "salesperson/src/App.tsx"
+},
+{
+"id": "fbfae3bdfa3d310616a87bb82128ac25",
+"symbolId": "9fc563ec74a582334d72773a2cba14b5",
+"calleeName": "QueryClientProvider",
+"ordinal": 0,
+"line": 27,
+"path": "salesperson/src/App.tsx"
+},
+{
+"id": "76c3bb878113c373e5af469d3af1e468",
+"symbolId": "9fc563ec74a582334d72773a2cba14b5",
+"calleeName": "SessionProvider",
+"ordinal": 0,
+"line": 28,
+"path": "salesperson/src/App.tsx"
+},
+{
+"id": "fd278b39b244f247298665dd620246fc",
+"symbolId": "9fc563ec74a582334d72773a2cba14b5",
+"calleeName": "RouterProvider",
+"ordinal": 0,
+"line": 29,
+"path": "salesperson/src/App.tsx"
+},
+{
+"id": "1ccdf1b996fc37ea4f2a185ad15d4ed9",
+"symbolId": "8a5a753d55231bfdd553dd86e67ed919",
+"calleeName": "MessageBubble",
+"ordinal": 0,
+"line": 66,
+"path": "salesperson/src/components/message/Transcript.tsx"
+},
+{
+"id": "d3c57dc4cd1bcbcd0817357fb31c2082",
+"symbolId": "5db64f70dc8a9e056c8965f031632ec8",
+"calleeName": "MessageBubble",
+"ordinal": 0,
+"line": 74,
+"path": "salesperson/src/components/message/Transcript.tsx"
+},
+{
+"id": "301447aa43fa562e1d9622aa4978c60d",
+"symbolId": "57ed94293db083ea004b806e0e9b4546",
+"calleeName": "CloseIcon",
+"ordinal": 0,
+"line": 76,
+"path": "salesperson/src/components/sheets/BottomSheet.tsx"
+},
+{
+"id": "d6fe3fb1269063ff97e986b0175bb20b",
+"symbolId": "951dc250673e9a3a1581dda1e9bae73c",
+"calleeName": "BottomSheet",
+"ordinal": 0,
+"line": 10,
+"path": "salesperson/src/components/sheets/CartSheet.tsx"
+},
+{
+"id": "b258979e4c765f486e34b41f2fb24e49",
+"symbolId": "951dc250673e9a3a1581dda1e9bae73c",
+"calleeName": "CartPanel",
+"ordinal": 0,
+"line": 11,
+"path": "salesperson/src/components/sheets/CartSheet.tsx"
+},
+{
+"id": "6e152cf8d84ecdd7fb6fc2c3a61dfdd6",
+"symbolId": "a445ca06b881defa429a1b2007bd933c",
+"calleeName": "BottomSheet",
+"ordinal": 0,
+"line": 10,
+"path": "salesperson/src/components/sheets/CatalogSheet.tsx"
+},
+{
+"id": "647f9900736ebb81e7c3e18a3f43aef9",
+"symbolId": "a445ca06b881defa429a1b2007bd933c",
+"calleeName": "CatalogPanel",
+"ordinal": 0,
+"line": 15,
+"path": "salesperson/src/components/sheets/CatalogSheet.tsx"
+},
+{
+"id": "22cc90e9eef813cbb92acb73504353c7",
+"symbolId": "fffe4313f85e09db1e4803c2615b3633",
+"calleeName": "BottomSheet",
+"ordinal": 0,
+"line": 10,
+"path": "salesperson/src/components/sheets/OrderSheet.tsx"
+},
+{
+"id": "e142c2ca6ffc9ad72df9f17d42dc5ed7",
+"symbolId": "fffe4313f85e09db1e4803c2615b3633",
+"calleeName": "OrderPanel",
+"ordinal": 0,
+"line": 15,
+"path": "salesperson/src/components/sheets/OrderSheet.tsx"
+},
+{
+"id": "9e9e45a8819754fe2141c54ad5b3be5b",
+"symbolId": "5db2f1b958674c28bcd179966101363d",
+"calleeName": "BottomSheet",
+"ordinal": 0,
+"line": 11,
+"path": "salesperson/src/components/sheets/ProfileSheet.tsx"
+},
+{
+"id": "a7bd48c1a0cbd04b27b65bc8dccc93c1",
+"symbolId": "5db2f1b958674c28bcd179966101363d",
+"calleeName": "ProfilePanel",
+"ordinal": 0,
+"line": 17,
+"path": "salesperson/src/components/sheets/ProfileSheet.tsx"
+},
+{
+"id": "29af4931c9d1335cb932946d6a27f7bd",
+"symbolId": "5db2f1b958674c28bcd179966101363d",
+"calleeName": "ResetControl",
+"ordinal": 0,
+"line": 21,
+"path": "salesperson/src/components/sheets/ProfileSheet.tsx"
+},
+{
+"id": "c9eaad8d151bcbe171a4139c3dffa03c",
+"symbolId": "a161f78745fa7702ee3b6d64fcd5aa93",
+"calleeName": "Icon",
+"ordinal": 0,
+"line": 42,
+"path": "salesperson/src/layout/Header.tsx"
+},
+{
+"id": "de7481d85de9359e1b6b8b1429c228c9",
+"symbolId": "aeb3b3e37b66ed9490c44af29fb1c4af",
+"calleeName": "Provider",
+"ordinal": 0,
+"line": 32,
+"path": "salesperson/src/layout/SheetContext.tsx"
+},
+{
+"id": "832c2a130e6f6a5df5f6965839c1db64",
+"symbolId": "777beacc3f44d4c3552e64de82aea64c",
+"calleeName": "SheetStateProvider",
+"ordinal": 0,
+"line": 35,
+"path": "salesperson/src/layout/Shell.tsx"
+},
+{
+"id": "93389f73b332654f67cb1461f06e367e",
+"symbolId": "777beacc3f44d4c3552e64de82aea64c",
+"calleeName": "Header",
+"ordinal": 0,
+"line": 37,
+"path": "salesperson/src/layout/Shell.tsx"
+},
+{
+"id": "0f7c4cb993ef6b865fdd04e6187fb2bd",
+"symbolId": "777beacc3f44d4c3552e64de82aea64c",
+"calleeName": "Outlet",
+"ordinal": 0,
+"line": 39,
+"path": "salesperson/src/layout/Shell.tsx"
+},
+{
+"id": "dfabd5606073b84d46b789ad18d37200",
+"symbolId": "777beacc3f44d4c3552e64de82aea64c",
+"calleeName": "CatalogSheet",
+"ordinal": 0,
+"line": 41,
+"path": "salesperson/src/layout/Shell.tsx"
+},
+{
+"id": "4e4b1f13babd51307505910a99d37e03",
+"symbolId": "777beacc3f44d4c3552e64de82aea64c",
+"calleeName": "CartSheet",
+"ordinal": 0,
+"line": 42,
+"path": "salesperson/src/layout/Shell.tsx"
+},
+{
+"id": "19927591b55fb3630eb6b92a555aaef9",
+"symbolId": "777beacc3f44d4c3552e64de82aea64c",
+"calleeName": "OrderSheet",
+"ordinal": 0,
+"line": 43,
+"path": "salesperson/src/layout/Shell.tsx"
+},
+{
+"id": "e047e4cf3f3704128455becf8abf3f3e",
+"symbolId": "777beacc3f44d4c3552e64de82aea64c",
+"calleeName": "ProfileSheet",
+"ordinal": 0,
+"line": 44,
+"path": "salesperson/src/layout/Shell.tsx"
+},
+{
+"id": "46704da43484f4b1bcfe5ad45d254c79",
+"symbolId": "df48d3a316ffcaa7fd56dc4ca37eaf52",
+"calleeName": "LanguageChooser",
+"ordinal": 0,
+"line": 82,
+"path": "salesperson/src/routes.tsx"
+},
+{
+"id": "a6462059a424da37017ca58c59cea69d",
+"symbolId": "d014bd1091d4ce9b14cbfb18a0292c8e",
+"calleeName": "JoinScreen",
+"ordinal": 0,
+"line": 100,
+"path": "salesperson/src/routes.tsx"
+},
+{
+"id": "ea3ac68816c5aed8bbbde326cc47ecb0",
+"symbolId": "d014bd1091d4ce9b14cbfb18a0292c8e",
+"calleeName": "ChatView",
+"ordinal": 0,
+"line": 102,
+"path": "salesperson/src/routes.tsx"
+},
+{
+"id": "f04bdd28ae1ce93aea9e7ad6ea279b27",
+"symbolId": "4fcb7ec174571d237ad8b2d4d2a14557",
+"calleeName": "PresenterKeyScreen",
+"ordinal": 0,
+"line": 107,
+"path": "salesperson/src/routes.tsx"
+},
+{
+"id": "273d56ef027ede63db33d2f562c8fb00",
+"symbolId": "4fcb7ec174571d237ad8b2d4d2a14557",
+"calleeName": "PresenterRoster",
+"ordinal": 0,
+"line": 107,
+"path": "salesperson/src/routes.tsx"
+},
+{
+"id": "80120e9d2c34a174189e2f73e47c6da7",
+"symbolId": "130d49e2bfa08e9f67b9ec5bc703b0f9",
+"calleeName": "Provider",
+"ordinal": 0,
+"line": 107,
+"path": "salesperson/src/session/SessionContext.tsx"
+},
+{
+"id": "fd798024f0395aca3162e37c483dfbaf",
+"symbolId": "13d56bc47d9f7daa74b84d4afbe3f577",
+"calleeName": "Transcript",
+"ordinal": 0,
+"line": 93,
+"path": "salesperson/src/views/ChatView.tsx"
+},
+{
+"id": "b4e232e1fbfa6f96a53d9c15f896cf11",
+"symbolId": "13d56bc47d9f7daa74b84d4afbe3f577",
+"calleeName": "TurnIndicator",
+"ordinal": 0,
+"line": 94,
+"path": "salesperson/src/views/ChatView.tsx"
+},
+{
+"id": "e2ee0ea55251b68fbee928c1243477d8",
+"symbolId": "13d56bc47d9f7daa74b84d4afbe3f577",
+"calleeName": "DeadTurnNotice",
+"ordinal": 0,
+"line": 95,
+"path": "salesperson/src/views/ChatView.tsx"
+},
+{
+"id": "3303a3791588b378fb85a5b93337cfa4",
+"symbolId": "13d56bc47d9f7daa74b84d4afbe3f577",
+"calleeName": "Composer",
+"ordinal": 0,
+"line": 96,
+"path": "salesperson/src/views/ChatView.tsx"
+},
+{
+"id": "b8c880bdaac80404a1e78a272372cba8",
+"symbolId": "0b594dff2b5805054cb9d264c60e1e79",
+"calleeName": "WarehouseIcon",
+"ordinal": 0,
+"line": 221,
+"path": "salesperson/src/views/OrderPanel.tsx"
+},
+{
+"id": "1ecffc00c2861547cf7957c2aa1d9dba",
+"symbolId": "296cb3b229508e2c208ae3033889c85d",
+"calleeName": "PresenterResetAllControl",
+"ordinal": 0,
+"line": 100,
+"path": "salesperson/src/views/PresenterRoster.tsx"
+}
+]
+}

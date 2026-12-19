@@ -229,8 +229,8 @@ def test_a_bundle_with_name_links_keeps_the_header_counts_valid(tmp_path):
     assert set(records[0]["counts"]) == set(bundle.RECORD_TYPES[1:])
 
 
-def test_the_normalizer_version_is_0_7():
-    assert assemble_bundle.NORMALIZER_VERSION == "0.7"
+def test_the_normalizer_version_is_0_8():
+    assert assemble_bundle.NORMALIZER_VERSION == "0.8"
 
 
 def test_a_short_type_name_receiver_stays_demoted_as_a_counted_limit(tmp_path):

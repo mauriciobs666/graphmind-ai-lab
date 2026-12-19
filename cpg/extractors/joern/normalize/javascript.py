@@ -232,6 +232,31 @@ def js_type_spans(ast_, text: str):
     return out
 
 
+def jsx_tags(ast_, text: str) -> list[tuple[int, str]]:
+    """``(line, name)`` of each JSX tag that references a component, in source order (T7, `docs/plans/connected-code-graph-p3-test-map-rework.md`
+    §2.3). Only an opening tag counts. A component tag (``<Foo>``) names itself; a member tag (``<Foo.Bar>``) names its rightmost identifier;
+    an intrinsic tag (a lowercase first letter and no dot), a fragment and a namespaced name (``<svg:rect>``) name nothing. The line comes from
+    the name's ``start`` index, because astgen leaves ``loc.start`` off a name that starts where its parent does."""
+    nl = utf16_line_index(text)
+    out = []
+    for n in walk_babel(ast_):
+        if n.get("type") != "JSXOpeningElement":
+            continue
+        name = n.get("name") or {}
+        kind = name.get("type")
+        if kind == "JSXIdentifier":
+            if name["name"][:1].islower():
+                continue
+            ident = name["name"]
+        elif kind == "JSXMemberExpression":
+            ident = name["property"]["name"]
+        else:
+            continue
+        out.append((bisect.bisect_left(nl, name["start"]) + 1, name["start"], ident))
+    out.sort()
+    return [(line, ident) for line, _, ident in out]
+
+
 def apply_js_type_spans(B: Builder, scopes: dict, babel_cache: dict) -> None:
     """Overwrite each type scope's span from the Babel AST: of the same-named declarations, the one starting nearest
     the CPG's line. A type with no AST (or no named declaration) keeps the CPG's one-line span."""

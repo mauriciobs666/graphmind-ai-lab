@@ -1676,6 +1676,59 @@
      }
     }
    }
+  },
+  {
+   "extractScriptSha256": "d8a67aa63ebd8636738f29b9aaedacc374552303897fa825a32e5d63b48a021a",
+   "reason": "NORMALIZER_VERSION 0.8 (P3 test-map rework T7: JSX component tags read from the Babel AST; TypeScript only). extract.sc is unchanged since the previous restamp. The check is a fresh parse of the ten Python units at builtCommit by the extractor path (`python -m extractors.joern.run` stage, container-sandbox parse, this extract.sc, assemble), run at 0.8; population and per-unit counts are unchanged. The fields above are the P1 draw and are unchanged.",
+   "check": {
+    "method": "the draw's Python units staged and parsed afresh at builtCommit (extractors.joern.run stage_unit and the sandbox-container parse, pysrc2cpg, run unit by unit), this extract.sc, assemble (build_bundle); population = report['selfResolvedSites'] sorted",
+    "builtCommit": "8377c3268e7857e7a71a55d5cfdd030b8df5fa8d",
+    "normalizerVersion": "0.8",
+    "population": 379,
+    "populationIdsSha256": "01f112804858cbf422208cbe5892e83c394cb8dc8a0c3ab811adb41a5ba90fff",
+    "units": {
+     "0a440ef84fb20e4c58f9b47a3cf75aa4": {
+      "selfResolved": 9,
+      "nameLinkedDemoted": 37
+     },
+     "0fb899742d4d3687495c30357ca16253": {
+      "selfResolved": 147,
+      "nameLinkedDemoted": 1333
+     },
+     "1ce41491f7c4b3368aa0f920abbda227": {
+      "selfResolved": 7,
+      "nameLinkedDemoted": 13
+     },
+     "24c05a9e6db73e31ef98234eeee212b0": {
+      "selfResolved": 17,
+      "nameLinkedDemoted": 40
+     },
+     "3a2c063f797bd5bfa5e11734fc534d00": {
+      "selfResolved": 22,
+      "nameLinkedDemoted": 187
+     },
+     "553675a7b9ad7a0252794dd7004e53ec": {
+      "selfResolved": 0,
+      "nameLinkedDemoted": 64
+     },
+     "7abafb34c937b0a744228dd8c24b792a": {
+      "selfResolved": 0,
+      "nameLinkedDemoted": 0
+     },
+     "b92980fa656aa5be4140ddff38f4b6c0": {
+      "selfResolved": 0,
+      "nameLinkedDemoted": 0
+     },
+     "dddfda2e6752ada3867ab296c356fa7e": {
+      "selfResolved": 11,
+      "nameLinkedDemoted": 139
+     },
+     "ea820cc0544a4a41667e670a78a36443": {
+      "selfResolved": 166,
+      "nameLinkedDemoted": 1881
+     }
+    }
+   }
   }
  ]
 }

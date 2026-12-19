@@ -122,8 +122,19 @@ the module-constant scan reads the assignment children of such blocks (JS/TS, `I
 resolves through a `ref` instead of an `importRef`. Not read: `export let A = 1, B = 2` and destructuring exports (nested blocks).
 
 **Oracle overlay.** The S14a oracle and stored bundles are not regenerated: the slice tests overlay `tests/data/p1_05_5d_extras.json`
-(`tests/overlay_5d.py`: the hand-listed `rt` table and export-constant facts) and `NORMALIZER_VERSION` `0.7` (the 5d fix round and the Python f-string constants, P1-50) has its one delta in
-`tests/slice/test_normalize_equivalence.py`.
+(`tests/overlay_5d.py`: the hand-listed `rt` table and export-constant facts) and `NORMALIZER_VERSION` `0.8` (the 5d fix round and the Python f-string constants, P1-50, then the JSX
+references below) has its deltas in `tests/slice/test_normalize_equivalence.py`.
+
+## JSX component tags (`normalize/javascript.py:jsx_tags`, `normalize/assemble_bundle.py:_jsx_sites`; P3 test-map rework T7, `NORMALIZER_VERSION` `0.8`)
+
+A JSX tag is in no Joern call fact: the subtree is one opaque node (a call argument is `TEMPLATE_DOM`), so only astgen's Babel AST names it (`JSXOpeningElement.name`;
+experiment E2, 2026-12-19). The normalizer reads each opening tag from the Babel AST of a javascript unit and emits one call site of the innermost function holding the tag's
+line: `unresolved`/`possible`/`name-match`, `calleeName` the tag. A component tag (`<Foo>`) names `Foo`; a member tag (`<Foo.Bar>`) names its rightmost identifier `Bar`. An intrinsic
+tag (lowercase first letter, no dot: `<div>`), a fragment (`<>`) and a namespaced name (`<svg:rect>`) emit nothing. Not emitted: a tag at module level (no function holds it; the
+module symbol owns no call sites) and the closing tag. The line comes from the name's `start` index (astgen omits `loc.start` on a name that starts where its parent does); the
+ordinal continues the function's own same-named call sites. The linker then resolves the name like any name-matched call, so a test that only renders a component reaches what the
+component calls, and a changed component finds its renderers, both `possible`. A preview reuses a pre-0.8 bundle until a refresh runs. Tests: `tests/test_normalize_jsx.py`; the stored
+`salesperson` slice bundle gains 37 such call sites (`tests/data/t7_jsx_references.json`).
 
 ## Constant text of Python f-strings (`normalize/core.py:Resolver.element`, P1-50)
 

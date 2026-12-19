@@ -186,7 +186,7 @@ def stored_lines(tag: str) -> list[bytes]:
 #: ``tools.normalizerVersion`` to the entry's literal (a delta PINS its version; the step that adds it bumps
 #: ``assemble_bundle.NORMALIZER_VERSION`` to the same value, and the last entry must equal that constant), and fails if the
 #: ``counts`` no longer equal a recount of the records (a delta that forgets its counts). Landing order: 5c ("0.2"), P1-06
-#: ("0.3"), P1-08 ("0.4"), P1-41 ("0.5"). A stored record that no delta explains makes the byte comparison below fail.
+#: ("0.3"), P1-08 ("0.4"), P1-41 ("0.5"), P1-50 ("0.7"), T7 ("0.8"). A stored record that no delta explains makes the byte comparison below fail.
 DELTAS: list = []
 
 
@@ -445,6 +445,27 @@ def _fstring_edits(header, records):
 def _name_linked_and_fstring_constants(header, records):
     """The two edit sets touch disjoint fields (call-site `targets`/`resolution`/`status`/`reason` against `valueSet`/`constant` `values`)."""
     return _name_linked_edits(header, records) + _fstring_edits(header, records)
+
+
+#: T7 (D-1): `NORMALIZER_VERSION` "0.8" reads JSX component tags from the Babel AST and adds one `unresolved`/`possible`/`name-match` call site per tag
+#: inside a function (`assemble_bundle._jsx_sites`). The stored `salesperson` bundle predates it, so the expected edit adds the call sites listed BY HAND in
+#: `tests/data/t7_jsx_references.json` (derived once from a real rebuild, verified against an independent regex over the oracle's stage tree by
+#: `test_the_jsx_references_equal_the_tag_reference_over_the_oracles_stage_tree`); Python gains none, so `fcs` changes only in its version.
+T7_JSX = json.loads((CPG / "tests" / "data" / "t7_jsx_references.json").read_text(encoding="utf-8"))
+
+
+@delta("t7-jsx-component-references", "0.8")
+def _jsx_references(header, records):
+    tag = UNIT_TAG_OF_ROOT[header["unit"]["rootPath"]]
+    new = [{"type": "callsite", "id": r["id"], "symbolId": r["symbolId"], "calleeName": r["calleeName"], "ordinal": r["ordinal"],
+            "callKind": "call", "line": r["line"], "resolution": "unresolved", "targets": [], "status": "possible", "reason": "name-match"}
+           for r in T7_JSX[tag]]
+    if new:
+        assert not {r["id"] for r in new} & {r["id"] for r in records}
+        records.extend(new)
+        records.sort(key=bundle._sort_key)
+        header["counts"]["callsite"] += len(new)
+    return len(new)
 
 
 def without_change_count(data: bytes) -> bytes:
@@ -897,3 +918,36 @@ def test_the_stored_files_are_the_staged_sources_less_the_hand_listed_33():
     assert listed <= staged and staged - listed == stored_files
     assert sorted(listed, key=lambda s: s.encode()) == [e["path"] for e in P1_08_SKIPPED_SP]
     assert sum(e["reason"] == "test" for e in P1_08_SKIPPED_SP) == 28
+
+
+@pytest.mark.slice
+def test_the_jsx_references_equal_the_tag_reference_over_the_oracles_stage_tree():
+    """Done-condition (T7): the listed call sites are exactly the component tags of the stored unit's `.tsx` files that a regex finds in the oracle's
+    stage tree (not the Babel AST the code under test reads): per (file, line, rightmost identifier, innermost stored function holding the line),
+    comments left out, a tag outside every function left out. A disagreement in either direction fails with the differing keys."""
+    import re
+    recs = [json.loads(x) for x in stored_lines("sp")[1:]]
+    syms = [r for r in recs if r["type"] == "symbol"]
+    spans = collections.defaultdict(list)
+    for s in syms:
+        if s["kind"] not in ("module", "type"):
+            spans[s["path"]].append(s)
+    tag = re.compile(r"(?<![\w$.)\]>])<([A-Z][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?=[\s/>]|$)")
+    stage = need(S14A / "sp" / "stage")
+    ref = collections.Counter()
+    for rel in sorted({s["path"] for s in syms}):
+        p = stage / rel.split("/", 1)[1]
+        if p.suffix not in (".tsx", ".jsx"):
+            continue
+        for n, text in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            for mt in tag.finditer(text):
+                if text.lstrip().startswith(("//", "*", "/*")) or "//" in text[:mt.start()]:
+                    continue
+                inside = [s for s in spans[rel] if s["lineStart"] <= n <= s["lineEnd"]]
+                if inside:
+                    owner = min(inside, key=lambda s: (s["lineEnd"] - s["lineStart"], s["lineStart"]))
+                    ref[(rel, n, mt.group(1).split(".")[-1], owner["id"])] += 1
+    path_of = {s["id"]: s["path"] for s in syms}
+    got = collections.Counter((path_of[r["symbolId"]], r["line"], r["calleeName"], r["symbolId"]) for r in T7_JSX["sp"])
+    assert got == ref and sum(got.values()) == 37
+    assert T7_JSX["fcs"] == []

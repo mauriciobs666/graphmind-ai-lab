@@ -31,7 +31,7 @@ from .mask import mask_cond_code
 
 #: The slice profile's header identity. A later step that changes output renames or re-versions it (the stamp reads it).
 NORMALIZER = "ccg-slice-normalize"
-NORMALIZER_VERSION = "0.7"     # bumped with each registered delta of tests/slice/test_normalize_equivalence.py (the last delta pins the same literal)
+NORMALIZER_VERSION = "0.8"     # bumped with each registered delta of tests/slice/test_normalize_equivalence.py (the last delta pins the same literal)
 JOERN_VERSION = "v4.0.579"
 DEFAULT_VENDORED = ["_vendor", "node_modules", "third-party", "third_party", "vendor", "vendored"]
 
@@ -217,6 +217,37 @@ def _python_c_sites(B: Builder, files: list[str], records: list[dict], S: dict) 
                             "line": line, "resolution": "unresolved", "targets": [], "status": "possible", "reason": "name-match"})
                 if element is not None:
                     new.append({"type": "valueSet", "id": ids.value_set_id(cid, "a0"), "callSiteId": cid, "arg": "a0", "values": [element]})
+    records.extend(new)
+
+
+def _jsx_sites(B: Builder, files: list[str], babel_cache: dict, records: list[dict]) -> None:
+    """T7 (D-1): each JSX component tag (``javascript.jsx_tags``) as a call site of the innermost function holding its line, named by the
+    tag: ``unresolved``/``possible``/``name-match``, so a test that only renders a component reaches what the component calls and a
+    changed component finds its renderers. The tag is in no Joern call fact (E2), only in the Babel AST. A tag outside every function
+    body (module level) has no call-site owner and is not emitted. The ordinal continues the function's own same-named call sites."""
+    spans: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    for r in records:
+        if r["type"] == "symbol" and r["kind"] not in ("module", "type"):
+            spans[r["path"]].append((r["lineStart"], r["lineEnd"], r["id"]))
+    taken: dict[tuple[str, str], int] = {}
+    for r in records:
+        if r["type"] == "callsite":
+            key = (r["symbolId"], r["calleeName"])
+            taken[key] = max(taken.get(key, -1), r["ordinal"])
+    new: list[dict] = []
+    for f in files:
+        ast_ = babel_cache.get(f)
+        if not ast_:
+            continue
+        for line, name in javascript.jsx_tags(ast_, B.src.text(f)):
+            inside = [t for t in spans.get(B.P(f), []) if t[0] <= line <= t[1]]
+            if not inside:
+                continue
+            sid = min(inside, key=lambda t: (t[1] - t[0], t[0]))[2]
+            taken[(sid, name)] = k = taken.get((sid, name), -1) + 1
+            new.append({"type": "callsite", "id": ids.callsite_id(sid, name, k), "symbolId": sid, "calleeName": name, "ordinal": k,
+                        "callKind": "call", "line": line, "resolution": "unresolved", "targets": [], "status": "possible",
+                        "reason": "name-match"})
     records.extend(new)
 
 
@@ -433,6 +464,8 @@ def assemble(*, lang: str, unit_root: str, repo_id: str, facts, stage, astgen_di
                 records.append(rec)
     if lang == "python":
         _python_c_sites(B, files, records, S)
+    else:
+        _jsx_sites(B, files, babel_cache, records)
     report["nameLinked"] = name_linked
     report["selfResolvedSites"] = sorted(self_sites)
     report["nameLinkCounts"] = {"nameLinkedDemoted": len(name_linked), "selfResolved": len(self_sites)}
