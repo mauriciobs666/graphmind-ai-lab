@@ -5,7 +5,7 @@ Contract: ``docs/plans/connected-code-graph-p1-answers.md`` P1-25 behaviours (1)
 The CLI (``clients/cli/main.py``) and the MCP server (``clients/mcp/server.py``) are thin wrappers over :class:`Client`; neither re-implements a rule below, and both print
 :func:`dump_json` for every result that is not an answer.
 
-* **Structured request.** ``{"useCase": "impact" | "depends-on", "anchor": {...}}`` (:func:`parse_request`; ``scope`` and a depth bound are not part of P1). The anchor is one of
+* **Structured request.** ``{"useCase": "impact" | "depends-on" | "tests-for-change" | "test-map", "anchor": {...}}`` (:func:`parse_request`; ``scope`` and a depth bound are not part of P1). The anchor is one of
   ``{"kind": "symbol", "repo", "qname"}``, ``{"kind": "name", "name", "repo"?}``, ``{"kind": "location", "repo", "path", "line"? | "symbol"?}``,
   ``{"kind": "contract", "key", "contractKind"?}`` or ``{"kind": "config", "repo", "path", "keyPath"?}``. Any other key, use case or kind is a typed error, never a default.
   An anchor that does not resolve to exactly one candidate is a typed ``anchor-ambiguous``/``anchor-unresolved`` error carrying the candidates (``resolve`` lists them);

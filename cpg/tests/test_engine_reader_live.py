@@ -106,6 +106,8 @@ def test_the_texts_are_the_plans_section_5_read_from_the_document():
     norm = lambda s: re.sub(r"\s+", " ", s.replace("`", "")).strip()           # noqa: E731
     body = norm(sec)
     for name, cypher in reader.QUERIES.items():
+        if name in reader._TESTS:      # the P3 C5b test-map queries are not in the P1 plan's section 5; their texts are pinned in test_engine_reader.py
+            continue
         if name in reader._DATA:       # the P3 A5 data queries are not in the P1 plan's section 5; their rows are pinned live in test_engine_data_live.py
             continue
         shown = cypher

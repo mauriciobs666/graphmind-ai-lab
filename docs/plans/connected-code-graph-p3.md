@@ -233,8 +233,8 @@ Upper bounds from text matching, not engine output.
 | Interface | Change | Increment |
 |---|---|---|
 | Pack runtime, `PackFacts`, lifting | `reads`, `writes`, `embedded`, `test`; `accesses` | A, C |
-| Walk | data rows (1.5); unbounded test column | A, C |
-| Answer schema | 1.3 (data hops), 1.4 (change, sections, overlay stamp) | A, B-D |
+| Walk | data rows (1.5). The tests column is not a walk column: `ccg/engine/tests_map.py:reverse_reach` is a reverse call-reach over call, name and link hops with no flow gate, bounded only by a level guard that errors | A, C |
+| Answer schema | 1.3 (data hops; the optional top-level `testMap` document and the recipe algorithm id `tests-reach-v1`, additive and optional as B4's `recipe.overlay` was, so the label stays 1.3); 1.4 (change, sections, overlay stamp), owned by D2 | A, B-D |
 | Request | anchor kind `change`; `overlay`; `showExisting`; three use cases | B-D |
 | Bundle schema, manifest | symbol `changeCount`; `coverage` | C |
 | Store | indexes for `SchemaEntry`, `Test`, `CoverageRun` | A, C |

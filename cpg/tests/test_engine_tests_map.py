@@ -369,3 +369,19 @@ def test_a_snapshot_that_moves_during_the_build_is_an_error_not_a_blended_answer
     monkeypatch.setattr(TM.ST, "stamp", moving)
     with pytest.raises(BuildError, match="snapshot changed"):
         build("tests-for-change", "A")
+
+
+def test_a_possible_cross_repo_entry_point_adds_no_cross_component_point_and_no_reach():
+    """F2: reach and the cross-repo point count confirmed entry points only; a possible one is shown, never scored."""
+    g = world_g()
+    g.sym("Y", "m.py::Y", path="m.py", start=80, end=86)
+    g.sym("EP1", "m.py::EP1", path="m.py", start=90, end=96)                                          # repo-a, confirmed, an entry point
+    g.sym("EP2", "svc/ep2.py::EP2", path="svc/ep2.py", start=3, end=9, unit="u2", repo="repo-b")       # repo-b, only a possible caller, an entry point
+    call(g, "EP1", "Y", path="m.py", line=91)
+    call(g, "EP2", "Y", path="svc/ep2.py", line=4, unit="u2", confirmed=False)
+    for sid, key in (("EP1", "GET /ep1"), ("EP2", "GET /ep2")):
+        g.provides(sid, g.cp(f"cp_{sid}", key=key))
+    doc, ids_, _ = build("test-map", "Y", g_ids=hexify(g))
+    e = code_of(doc, ids_)["Y"]
+    assert (e["reachEntryPoints"], e["reachPossibleEntryPoints"], e["crossComponent"]) == (1, 1, False)
+    assert e["score"]["reach"] == 1 and e["tier"] == "scored"
