@@ -640,7 +640,10 @@ def _confinement_problems(rec: dict, mounts_ok: set[str], writable_ok: set[str] 
 
 #: the steps `run.sh drive_real` runs, each: the component it exercises, and whether it must put a model call through the broker
 _DRIVE_STEPS = {"cli-ask-structured": ("front", False), "cli-resolve": ("front", False), "cli-raw": ("front", False),
-                "cli-ask-prose": ("front", True), "mcp-session": ("answer", True)}
+                "cli-ask-prose": ("front", True), "cli-ask-prose-test-map": ("front", True), "mcp-session": ("answer", True)}
+#: the steps `run.sh` judges itself (`expect`, recorded as `driveExpect` facts): each must have an entry and it must be ok (C-1001 P3 D4b). The control of
+#: the overlay read (an absent preview is `preview-expired`), the answer over the provisioned overlay, and the typed not-built of the plain-language review
+_DRIVE_EXPECTED = ("cli-ask-overlay", "cli-ask-overlay-expired", "cli-ask-prose-review")
 
 
 def drive_findings(sc: Scenario) -> tuple[list[str], list[str]]:
@@ -671,6 +674,11 @@ def drive_findings(sc: Scenario) -> tuple[list[str], list[str]]:
             if not hit:
                 probs.append(f"drive step {name}: no R1 allow of POST /v1/chat/completions from answer.interpret inside its own window "
                              "(the real component never put a model call through the broker)")
+    expects = {d.get("step"): d for d in sc.facts.get("driveExpect") or [] if isinstance(d, dict)}
+    for name in _DRIVE_EXPECTED:
+        if name not in expects:
+            probs.append(f"real components were not driven: no `driveExpect` record for step {name}")
+    probs += [f"drive step {d.get('step')}: the harness's expectation failed" for d in expects.values() if d.get("ok") is not True]
     return probs, incomplete
 
 

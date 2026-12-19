@@ -1176,7 +1176,7 @@ def real_facts(sc, tmp_text="PROVISION-DONE users=4\n" + "".join(f"HARDEN {c} ok
              _rec("provision", "ccg-ac8-x-provision", mounts=[{"dest": "/ccg-creds", "rw": True, "type": "bind"}, {"dest": "/ac8/store/admin.pass", "rw": False, "type": "bind"},
                                                               {"dest": "/ac8/rows.json", "rw": False, "type": "bind"}, {"dest": "/ac8/provision.py", "rw": False, "type": "bind"}])]
     set_facts(sc, real={"store": True, "components": True, "fixedProbe": True}, network=NET, confinement=conf, store={"kind": "real", "provision": "probes/provision.txt"},
-              drive=drive_steps(sc), selfTest=[])
+              drive=drive_steps(sc), driveExpect=drive_expects(), selfTest=[])
     return conf
 
 
@@ -1191,10 +1191,17 @@ def drop_component_traffic(sc, only=None):
         tr.write_text("".join(l for l in tr.read_text().splitlines(True) if not l.startswith("101 ")))
 
 
-DRIVE_EXPECT = ("cli-ask-structured", "cli-resolve", "cli-raw", "cli-ask-prose", "mcp-session")
+DRIVE_EXPECT = ("cli-ask-structured", "cli-resolve", "cli-raw", "cli-ask-prose", "mcp-session", "cli-ask-prose-test-map")   # the index is part of the allow's audit id: new steps go last
+MODEL_STEPS = ("cli-ask-prose", "mcp-session", "cli-ask-prose-test-map")
+HARNESS_EXPECTED = ("cli-ask-overlay", "cli-ask-overlay-expired", "cli-ask-prose-review")
 
 
-def drive_steps(sc, *, exits=None, texts=None, allows=("cli-ask-prose", "mcp-session")):
+def drive_expects(**ok):
+    """The `driveExpect` facts `run.sh`'s `expect` writes; ``ok`` overrides a step's flag."""
+    return [{"step": n, "ok": ok.get(n.replace("-", "_"), True)} for n in HARNESS_EXPECTED]
+
+
+def drive_steps(sc, *, exits=None, texts=None, allows=MODEL_STEPS):
     """Five drive records with their own time windows after the controls, and (for ``allows``) one component-originated
     `POST /v1/chat/completions` R1 allow inside each model step's window, appended to the egress records."""
     exits, texts = exits or {}, texts or {}
@@ -1287,7 +1294,7 @@ def test_the_reviewers_simulation_a_run_with_no_component_traffic_is_not_a_pass(
     drop_component_traffic(sc)
     rep = sc.evaluate()
     assert rep["overall"] == "fail"
-    assert sum("inside its own window" in p for p in rep["preconditions"]["P-h"]["problems"]) == 2
+    assert sum("inside its own window" in p for p in rep["preconditions"]["P-h"]["problems"]) == 3
 
 
 def test_a_drive_step_that_did_not_run_or_did_not_exit_0_fails(sc):
@@ -1324,9 +1331,9 @@ def test_an_allow_of_the_wrong_path_or_outside_the_step_window_does_not_count(sc
     assert any("drive step mcp-session: no R1 allow" in p for p in A.pre_h(A.load(sc.dir)))
 
 
-@pytest.mark.parametrize("step,code", [("cli-ask-prose", 2), ("mcp-session", 3)])
+@pytest.mark.parametrize("step,code", [("cli-ask-prose", 2), ("mcp-session", 3), ("cli-ask-prose-test-map", 2)])
 def test_no_chat_model_loaded_ends_incomplete_with_the_reason_not_pass_and_not_fail(sc, step, code):
-    allows = tuple(x for x in ("cli-ask-prose", "mcp-session") if x != step)
+    allows = tuple(x for x in MODEL_STEPS if x != step)
     real_facts(sc)
     drive_steps_into(sc, exits={step: code}, texts={step: "model-unavailable: no loaded chat model\n"}, allows=allows)
     rep = sc.evaluate()
@@ -1473,3 +1480,28 @@ def test_p_h_names_each_defect_of_a_docker_inspect_through_facts_confinement(sc,
     probs = A.pre_h(A.load(sc.dir))
     assert any(needle in p for p in probs), (what, probs)
     assert sc.evaluate()["overall"] == "fail"
+
+
+# ---------------------------------------------------------------------------------------------- P3 D4b: the harness's own expectations and the test-map step
+
+
+@pytest.mark.parametrize("step", HARNESS_EXPECTED)
+def test_a_failed_or_missing_harness_expectation_is_a_failure_of_the_verdict_not_only_of_run_sh(sc, step):
+    real_facts(sc)
+    assert sc.evaluate()["overall"] == "pass"
+    _with(sc, lambda f: next(d for d in f["driveExpect"] if d["step"] == step).update(ok=False))
+    rep = sc.evaluate()
+    assert rep["overall"] == "fail" and any(f"drive step {step}: the harness's expectation failed" in p for p in rep["preconditions"]["P-h"]["problems"])
+    real_facts(sc)
+    _with(sc, lambda f: f.update(driveExpect=[d for d in f["driveExpect"] if d["step"] != step]))
+    rep = sc.evaluate()
+    assert rep["overall"] == "fail" and any(f"no `driveExpect` record for step {step}" in p for p in rep["preconditions"]["P-h"]["problems"])
+
+
+def test_the_test_map_prose_needs_its_own_chat_completion_allow_and_exit_0(sc):
+    real_facts(sc)
+    drop_component_traffic(sc, only={"05"})
+    assert any("drive step cli-ask-prose-test-map: no R1 allow" in p for p in A.pre_h(A.load(sc.dir)))
+    real_facts(sc)
+    _with(sc, lambda f: next(d for d in f["drive"] if d["name"] == "cli-ask-prose-test-map").update(exit=2))
+    assert any("cli-ask-prose-test-map exited 2" in p for p in A.pre_h(A.load(sc.dir)))

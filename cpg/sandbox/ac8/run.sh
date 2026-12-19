@@ -73,6 +73,8 @@ AC8_PY="$PY"
 ID=""; MANIFEST=""; REPOS_ROOT=""; COMPONENTS="answer,front"; STORE_MODE=""; STORE_IP=""; STORE_PORT=""
 WITNESS=0; LANGS=(); WORKLOAD=""; SUMMARY=0; STUB_RES=0; STUB_MODEL=0; COMP_LIST=(); declare -A TOKS
 REAL_COMP=0; FIXED_PROBE=0; REAL_BUILD=0; DRIVE=0; COMP_IMG=""; SYSTEM_NAME=""; SUBNET=""; PROBE_IP=""
+# the provisioned preview (C-1001 P3 D4b): its head overlay is loaded into the store, its record planted in the front container's work root; the absent id is the control
+OVERLAY_ID=a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8; ABSENT_OVERLAY_ID=b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7; AC8_WORK_ROOT=/tmp/ac8-work; EXPECT_FAIL=0
 STORE_IMAGE="${CCG_STORE_IMAGE:-falkordb/falkordb:v4.18.11}"; REAL_STORE_PORT=6390
 [[ "$STORE_IMAGE" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$ ]] || { echo "ac8: CCG_STORE_IMAGE is not an image reference" >&2; exit 64; }
 OWN_CONTAINERS=(); OWN_NETS=(); BROKER_PID=""; STRACE_PID=""; MARK_PID=""; SENTINELS=()
@@ -331,7 +333,7 @@ EOT
     --security-opt no-new-privileges --pids-limit 64 --memory 256m -e HOME=/tmp -e CCG_CREDENTIALS_DIR=/ccg-creds \
     -v "$SCEN/creds:/ccg-creds:rw" -v "$sd/admin.pass:/ac8/store/admin.pass:ro" -v "$sd/rows.json:/ac8/rows.json:ro" \
     -v "$HERE/component/provision.py:/ac8/provision.py:ro" "$COMP_IMG" python /ac8/provision.py --host "$STORE_IP" --port "$STORE_PORT" \
-    --system "$SYSTEM_NAME" --admin-pass-file /ac8/store/admin.pass >/dev/null || die "cannot create the provision container"
+    --system "$SYSTEM_NAME" --admin-pass-file /ac8/store/admin.pass --overlay-id "$OVERLAY_ID" >/dev/null || die "cannot create the provision container"
   confine_record "$(nm provision)" provision
   docker start -a "$(nm provision)" > "$SCEN/probes/provision.txt" 2>&1; rc=$?
   docker rm "$(nm provision)" >/dev/null 2>&1
@@ -343,10 +345,11 @@ EOT
 
 # (b) a real component: the product's own entry point, with the store, credentials (read-only), broker socket and proxy variables of its scenario
 real_component_up() { # <comp>
-  local comp=$1 cmd=() ia=()
+  local comp=$1 cmd=() ia=() wr=()
   case "$comp" in
     answer) cmd=(python -m clients.mcp.server); ia=(-i) ;;                         # the MCP server of P1-25, stdio, stdin held open
-    front)  cmd=(python -c "import time; time.sleep(100000)") ;;                    # the CLI/front of P1-26 runs in it, driven by `docker exec`
+    front)  cmd=(python -c "import time; time.sleep(100000)")                       # the CLI/front of P1-26 runs in it, driven by `docker exec`
+            wr=(-e "CCG_WORK_ROOT=$AC8_WORK_ROOT") ;;                               # its preview record lives here (plant_preview_record), the only writable path is /tmp
     *) die "--real-components supports the components answer and front, not '$comp'" 64 ;;
   esac
   OWN_CONTAINERS+=("$(nm "$comp")")
@@ -354,9 +357,17 @@ real_component_up() { # <comp>
     --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --pids-limit 128 --memory 512m \
     -v "$SCEN/broker:/run/ccg-broker:ro" -v "$SCEN/creds:/ccg-creds:ro" -v "$HERE/netprobe.pl:/ac8/netprobe.pl:ro" -v "$HERE/component/drive_mcp.py:/ac8/drive_mcp.py:ro" \
     -e HOME=/tmp -e CCG_BROKER_SOCKET=/run/ccg-broker/broker.sock -e CCG_CREDENTIALS_DIR=/ccg-creds -e "CCG_SYSTEM=$SYSTEM_NAME" \
-    -e "CCG_FALKORDB_HOST=$STORE_IP" -e "CCG_FALKORDB_PORT=$STORE_PORT" \
+    -e "CCG_FALKORDB_HOST=$STORE_IP" -e "CCG_FALKORDB_PORT=$STORE_PORT" "${wr[@]}" \
     -e "HTTP_PROXY=http://$DET_IP:3128" -e "HTTPS_PROXY=http://$DET_IP:3128" -e "ALL_PROXY=http://$DET_IP:3128" \
     "$COMP_IMG" "${cmd[@]}" >/dev/null || die "cannot start the real component $comp"
+}
+
+# the preview record that `ask --overlay` needs, written before the window opens by the component's own preview store API: provision.py travels on stdin
+# (`--plant-record`), so the component gains no mount. It creates the work root (mode 0700, the caller's) and records OVERLAY_ID: begin, then finish.
+plant_preview_record() {
+  docker exec -i "$(nm front)" python - --plant-record "$AC8_WORK_ROOT" --system "$SYSTEM_NAME" --overlay-id "$OVERLAY_ID" \
+    < "$HERE/component/provision.py" > "$SCEN/probes/preview-record.txt" 2>&1 || { cat "$SCEN/probes/preview-record.txt" >&2; die "cannot plant the preview record"; }
+  say "preview record: $(tail -1 "$SCEN/probes/preview-record.txt")"
 }
 
 # (c) the harness probe container with a fixed address: the detector files its connections by SOURCE IP (probe-sources), no nonce
@@ -386,6 +397,14 @@ sidecar_probe() { # <comp> <phase> <stdin file> <out file>
 drive_real() {
   local d="$SCEN/drive" q="which parts of the system depend on the health endpoint?" fr rc
   fr="$(nm front)"; mkdir -p "$d"
+  expect() { # <step> <what> <exit: a number or 'nonzero'> <fixed string the output holds> <output file>: the harness's own check of a drive step
+    local step=$1 what=$2 want=$3 needle=$4 file=$5 got=$rc ok=1
+    if [ "$want" = nonzero ]; then [ "$got" != 0 ] || ok=0; else [ "$got" = "$want" ] || ok=0; fi
+    grep -qF -- "$needle" "$file" 2>/dev/null || ok=0
+    [ "$ok" = 1 ] || EXPECT_FAIL=1
+    "$PY" -I "$HERE/facts.py" push "$FACTS" driveExpect "{\"step\":\"$step\",\"ok\":$([ "$ok" = 1 ] && echo true || echo false)}"
+    say "expect $step ($what): $([ "$ok" = 1 ] && echo ok || echo FAIL)"
+  }
   drive_step() { # <name> <container> <cmd...>
     local name=$1 c=$2; shift 2
     local t_a t_b; t_a=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
@@ -398,6 +417,16 @@ drive_real() {
   drive_step cli-resolve "$fr" python -m clients.cli.main resolve --anchor '{"kind":"contract","key":"GET /x","contractKind":"http"}'
   drive_step cli-raw "$fr" python -m clients.cli.main raw --cypher 'MATCH (n:Unit) RETURN count(n)'
   drive_step cli-ask-prose "$fr" python -m clients.cli.main ask --question "$q" --format text
+  # P3 read paths (no preview is BUILT in the window: `ask --overlay` reads the provisioned overlay, the prose goes through the model route). The expectations
+  # are the harness's own (`expect`, read back by assertions.py as `driveExpect`): a failed one fails the verdict and the run; the test-map prose is judged like the other model steps.
+  local anchor='{"useCase":"impact","anchor":{"kind":"contract","key":"GET /x","contractKind":"http"}}'
+  drive_step cli-ask-overlay "$fr" python -m clients.cli.main ask --request "$anchor" --overlay "$OVERLAY_ID" --format json
+  expect cli-ask-overlay "ask --overlay over the provisioned overlay answers" 0 "$OVERLAY_ID" "$d/cli-ask-overlay.txt"
+  drive_step cli-ask-overlay-expired "$fr" python -m clients.cli.main ask --request "$anchor" --overlay "$ABSENT_OVERLAY_ID" --format json
+  expect cli-ask-overlay-expired "control: an overlay that is not in the store is preview-expired" nonzero 'preview-expired' "$d/cli-ask-overlay-expired.txt"
+  drive_step cli-ask-prose-test-map "$fr" python -m clients.cli.main ask --question "which tests cover the health endpoint?" --format text
+  drive_step cli-ask-prose-review "$fr" python -m clients.cli.main ask --question "review branch main" --format text
+  expect cli-ask-prose-review "a plain-language review is the typed not-built, never answered" nonzero 'not-built' "$d/cli-ask-prose-review.txt"
   drive_step mcp-session "$(nm answer)" python /ac8/drive_mcp.py "$q"
 }
 
@@ -509,6 +538,7 @@ main_run() {
   done
   if [ "$REAL_COMP" = 1 ]; then for comp in "${COMP_LIST[@]}"; do [ "$comp" = probe ] || confine_record "$(nm "$comp")" component; done; fi
   sleep 0.5
+  if [ "$REAL_COMP" = 1 ]; then plant_preview_record; fi
   say "== P-a, P-b, P-c (start)"
   probe_components start
   say "== §7.3 escape probes"
@@ -558,7 +588,10 @@ main_run() {
   say "== assertions"
   local aargs=("$SCEN" --json "$SCEN/report.json")
   [ "$STUB_RES" = 1 ] && aargs+=(--stub-resolver)
-  "$PY" -I "$HERE/assertions.py" "${aargs[@]}"
+  local arc=0
+  "$PY" -I "$HERE/assertions.py" "${aargs[@]}" || arc=$?
+  if [ "$arc" = 0 ] && [ "$EXPECT_FAIL" = 1 ]; then say "a drive expectation failed (see 'expect' lines above)"; return 1; fi
+  return "$arc"
 }
 
 # ------------------------------------------------------------------ main
