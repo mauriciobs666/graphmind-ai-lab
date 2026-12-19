@@ -147,5 +147,5 @@ One writer at a time on a shared file. Order: after Q-A is answered yes, **U0, U
 - **Cost.** Two 35-minute refreshes, two coverage runs, about 45 minutes of injection per sample; one writer at a time on `answer.py`, the schema and `render/common.py` (U1, U2c, U3).
 - **Rollback.** Every field is additive and optional; `--children off` returns today's coverage run; only U3's test-answer pins are re-pinned.
 - **Open questions for the stakeholder (Q-A blocks everything but the preservation copy; Q-B blocks the word "met"):**
-  - **Q-A.** Reverse the 2026-12-19 carry to P5 for both carried halves: (1) the request flag and lister for the cut possible tests with the baseline split (U0, U1, Q0), and (2) the out-of-process and shared-fixture measurement design (U2a to U3)? Yes to both is the plan above. Yes to (1) only means P3 ends after U0, U1, Q0 with the split reported and (2) stays carried. No means nothing here is built in P3 and both stay carried to P5.
-  - **Q-B.** Is AC-14's recall reading "no missing test is undisclosed, plus a disclosed share of at most N % of the truth tests (W alone at most 1 %)" instead of the literal "none missing"? Which N (proposed 3 %, the architect's judgment, about a third of the 8.5 % found), and 20 or 30 functions in the fresh sample? The answer decides whether Q1 may record "met".
+  - **Q-A.** Answered 2026-12-19: yes to both halves (decision log).
+  - **Q-B.** Answered 2026-12-19: yes, N=3 %, W alone 1 %, 30 functions (decision log).
