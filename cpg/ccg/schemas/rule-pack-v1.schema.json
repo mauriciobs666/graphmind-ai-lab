@@ -511,6 +511,9 @@
     },
     "parentKind": {
      "$ref": "#/$defs/matcher"
+    },
+    "callbackOf": {
+     "$ref": "#/$defs/matcher"
     }
    },
    "minProperties": 1

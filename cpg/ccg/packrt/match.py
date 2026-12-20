@@ -165,6 +165,21 @@ def _listed(v) -> list:
     return v if isinstance(v, list) else [v]
 
 
+def _is_callback_of(matcher, symbol: dict, corpus: Corpus) -> bool:
+    """Is ``symbol`` the function-valued argument of a call, of its parent's own scope, whose callee name matches? The bundle records no
+    argument-to-callback link, so the call is the nearest one at or before the symbol's first line: the latest line of the parent's call
+    sites that is not past it, and any call on that line (a call of another scope, or on a later line, never decides it)."""
+    parent_id = symbol.get("parentId")
+    start = symbol.get("lineStart")
+    if parent_id is None or start is None:
+        return False
+    before = [c for c in corpus.callsites_of.get(parent_id, ()) if c["line"] <= start]
+    if not before:
+        return False
+    nearest = max(c["line"] for c in before)
+    return any(text_hit(matcher, c["calleeName"]) for c in before if c["line"] == nearest)
+
+
 def _symbol_hit(clause: dict, symbol: dict, corpus: Corpus) -> Hit | None:
     """The ``symbol`` clause (spec §5.3) on a ``symbol`` record: every named field must hold; the hit carries the name matcher's groups."""
     if "kind" in clause and symbol["kind"] not in _listed(clause["kind"]):
@@ -175,6 +190,8 @@ def _symbol_hit(clause: dict, symbol: dict, corpus: Corpus) -> Hit | None:
         parent = corpus.symbols.get(symbol.get("parentId"))
         if parent is None or parent["kind"] not in _listed(clause["parentKind"]):
             return None
+    if "callbackOf" in clause and not _is_callback_of(clause["callbackOf"], symbol, corpus):
+        return None
     return text_hit(clause["name"], symbol["name"]) if "name" in clause else Hit(symbol["name"])
 
 

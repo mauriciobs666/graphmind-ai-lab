@@ -168,7 +168,7 @@ SUBJECT_FIELDS = {
     "callsite": {"callee", "callKind", "resolution", "externalTarget", "target", "args"},
     "config": {"format", "keyPath", "bindValue"},
     "launch": {"kind", "command", "args", "port", "envVar", "mountPath"},
-    "symbol": {"kind", "name", "qname", "parentKind"},
+    "symbol": {"kind", "name", "qname", "parentKind", "callbackOf"},
     "marker": {"framework", "kindHint", "evidence"},
     "lifted": {"lifting"},
     "query": None,

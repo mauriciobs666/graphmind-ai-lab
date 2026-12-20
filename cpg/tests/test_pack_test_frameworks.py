@@ -244,8 +244,11 @@ def test_the_pack_is_run_by_default():
 # ---------------------------------------------------------------------------------------------------------------------
 
 def ts_kinds(path, *symbols):
-    """The test kinds over a javascript file and one symbol per `(id, name, kind)`; a vitest callback is an anonymous `lambda`."""
-    recs = [file_("f1", path, lang="javascript")] + [sym(i, n, path=path, kind=k, start=2 + j) for j, (i, n, k) in enumerate(symbols)]
+    """The test kinds over a javascript file and one symbol per `(id, name, kind)`; a vitest callback is an anonymous `lambda`, here the
+    argument of a `test(...)` call in the module (the call sits on the line before it)."""
+    recs = [file_("f1", path, lang="javascript"), sym("scope", "<module>", path=path, kind="module", start=1)]
+    recs += [sym(i, n, path=path, kind=k, start=2 + j, parent="scope" if k == "lambda" else None) for j, (i, n, k) in enumerate(symbols)]
+    recs += [call(f"c-{i}", "scope", "test", line=1 + j) for j, (i, n, k) in enumerate(symbols) if k == "lambda"]
     return kinds(recs)
 
 
@@ -272,3 +275,77 @@ def test_a_function_outside_a_ts_test_file_is_not_a_test(path):
 @pytest.mark.parametrize("path", ["e2e/flow.ts", "src/e2e/deep/flow.spec.ts", "e2e-beta/x.ts", "cypress/h.cy.ts", "tests/e2e/flow.spec.js"])
 def test_a_ts_test_under_an_e2e_or_cypress_directory_is_e2e(path):
     assert ts_kinds(path, ("l", "<anon>", "lambda"), ("k", "step", "method")) == {"l": "e2e", "k": "e2e"}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# P3 D-?: only the callback of a test declaration is a test; a callback nested in a test body, or the describe callback, is not
+# ---------------------------------------------------------------------------------------------------------------------
+
+SPEC = "salesperson/tests/e2e/mobile-shell.spec.ts"
+
+
+def playwright_file(path=SPEC, describe="describe", direct="test"):
+    """module `m`: `test.describe(..., D)` { `test(..., T)` { page.evaluate(E); test.step(..., S); expect.poll(P) } }, then a direct
+    `test(..., U)` and a named helper `hasHorizontalOverflow` { page.evaluate(H) }. Ids are the callbacks'."""
+    return [file_("f1", path, lang="javascript"),
+            sym("m", "<module>", path=path, kind="module", start=1),
+            call("c-d", "m", describe, line=2), sym("D", "<anon>", path=path, kind="lambda", parent="m", start=2, qname=f"{path}::<anon>#1"),
+            call("c-t", "D", direct, line=3), sym("T", "<anon>", path=path, kind="lambda", parent="D", start=3, qname=f"{path}::<anon>#1.<anon>#1"),
+            call("c-e", "T", "evaluate", line=4), sym("E", "<anon>", path=path, kind="lambda", parent="T", start=4, qname=f"{path}::<anon>#1.<anon>#1.<anon>#1"),
+            call("c-s", "T", "step", line=6), sym("S", "<anon>", path=path, kind="lambda", parent="T", start=6, qname=f"{path}::<anon>#1.<anon>#1.<anon>#2"),
+            call("c-p", "T", "poll", line=8), sym("P", "<anon>", path=path, kind="lambda", parent="T", start=8, qname=f"{path}::<anon>#1.<anon>#1.<anon>#3"),
+            call("c-u", "m", direct, line=20), sym("U", "<anon>", path=path, kind="lambda", parent="m", start=20, qname=f"{path}::<anon>#2"),
+            sym("F", "hasHorizontalOverflow", path=path, kind="function", parent="m", start=30),
+            call("c-h", "F", "evaluate", line=31), sym("H", "<anon>", path=path, kind="lambda", parent="F", start=31, qname=f"{path}::hasHorizontalOverflow.<anon>#1")]
+
+
+def test_only_the_callbacks_of_test_calls_are_tests_not_the_callbacks_nested_in_a_test_body():
+    """The labelled defect: 15 of 25 `e2e` symbols were `page.evaluate`/`test.step`/`expect.poll` callbacks inside a test body, or a helper's."""
+    assert kinds(playwright_file()) == {"T": "e2e", "U": "e2e"}
+
+
+def test_a_describe_callback_is_not_a_test_whatever_its_nesting():
+    """`D` is at depth 1 like a top-level test and `T` at depth 2: the predicate is the call the callback is passed to, not the nesting depth."""
+    got = kinds(playwright_file())
+    assert "D" not in got and got["T"] == "e2e"
+
+
+@pytest.mark.parametrize("callee", ["test", "it", "specify", "only", "skip", "fixme", "concurrent", "fails", "fail", "failing"])
+def test_a_callback_of_any_test_declaration_form_is_a_test(callee):
+    assert kinds(playwright_file(direct=callee)) == {"T": "e2e", "U": "e2e"}
+
+
+@pytest.mark.parametrize("callee", ["describe", "step", "evaluate", "poll", "beforeEach", "afterAll", "waitForFunction", "test_"])
+def test_a_callback_of_any_other_call_is_not_a_test(callee):
+    assert kinds(playwright_file(direct=callee)) == {}
+
+
+def test_a_unit_test_file_keeps_unit_and_only_for_the_callbacks_of_test_calls():
+    got = kinds(playwright_file(path="src/price.test.ts"))
+    assert got == {"T": "unit", "U": "unit"}
+
+
+def test_the_callee_is_read_from_the_nearest_call_at_or_before_the_callback_in_its_own_scope():
+    """A call of the callback's scope on a later line, or of another scope on any line, does not decide it."""
+    recs = playwright_file() + [call("c-later", "T", "test", line=5), call("c-other", "D", "test", line=4)]
+    assert kinds(recs) == {"T": "e2e", "U": "e2e"}
+
+
+@pytest.mark.parametrize("order", [("test", "title"), ("title", "test"), ("it", "retry"), ("retry", "it")])
+def test_a_callback_is_a_test_whichever_order_the_calls_on_its_line_are_recorded_in(order):
+    """`test(title(), async ...` and `it('x', retry(async ...`: two calls of one scope on the callback's line; the bundle's order decides nothing."""
+    recs = [r for r in playwright_file() if r.get("id") not in ("c-u",)]
+    recs += [call(f"c-u{i}", "m", name, line=20) for i, name in enumerate(order)]
+    assert kinds(recs)["U"] == "e2e"
+
+
+@pytest.mark.parametrize("callee", ["<dynamic>", "skipIf", "runIf", "each", "for"])
+def test_documented_limit_lost_tests_a_declaration_with_no_readable_callee_is_not_seen(callee):
+    """`test.skipIf(c)('x', fn)`, `it.each(rows)('x', fn)`: the callee has no readable last identifier (or an unlisted one)."""
+    assert kinds(playwright_file(direct=callee)) == {}
+
+
+@pytest.mark.parametrize("callee", ["only", "skip", "test"])
+def test_documented_limit_false_tests_a_callback_of_a_call_named_like_a_declaration_is_a_test(callee):
+    """`describe.only(..., D)` is `only`; `/re/.test(x.replace(..., cb))` is `test`: the bundle cannot tell them from a declaration."""
+    assert kinds(playwright_file(describe=callee, direct="evaluate"))["D"] == "e2e"

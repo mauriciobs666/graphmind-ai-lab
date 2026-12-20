@@ -110,15 +110,28 @@ rules:
     match: {symbol: {kind: script}}
     scope: {path: {regex: '(?:.*/)?e2e/(?:.*/)?test[^/]*\.sh'}}
     emit: [{test: {kind: e2e}}]
-  # P3 C2b, TypeScript/JavaScript tests (vitest, jest, playwright, cypress): every anonymous callback, method, constructor and accessor of a test file is a test (a vitest
-  # body is an anonymous callback, a `lambda`; a NAMED `function` there is a helper the tests call, `renderChatView`, not a collected test; the module and types are not). A test file is what the staging step (`extractors/joern/run.py`
-  # `is_test_source`) hides from the frontend: a source (not a `.d.ts`) below a `test`/`tests`/`__tests__`/`e2e`/`e2e-beta`/`cypress` directory,
-  # or `*.test.<ext>`/`*.spec.<ext>`. `e2e` by an `e2e`, `e2e-beta` or `cypress` directory. A unit root named like one of them is not seen.
+  # P3 C2b, TypeScript/JavaScript tests (vitest, jest, playwright, cypress), in a test file (what the staging step, `extractors/joern/run.py` `is_test_source`, hides from the
+  # frontend: below a `test`/`tests`/`__tests__`/`e2e`/`e2e-beta`/`cypress` directory, or `*.test.<ext>`/`*.spec.<ext>`; not a `.d.ts`); `e2e` under an `e2e`, `e2e-beta` or
+  # `cypress` directory. Every method, constructor and accessor is a test; an anonymous callback (`lambda`) only when `callbackOf` matches: the nearest call at or before its
+  # first line in its parent's scope (any call on that line) has a callee in `test|it|specify|only|skip|fixme|concurrent|fails|fail|failing`. The bundle keeps only the
+  # callee's LAST identifier, so `test.only` is `only`. A NAMED `function` is a helper (`renderChatView`), not a test; the module and types are not.
+  # Limits (pinned in `tests/test_pack_test_frameworks.py` except where said): LOST tests: a declaration whose callee has no readable last identifier, `test.skipIf(c)(...)`,
+  # `.runIf`, `.each(rows)(...)`, `.for` (callee `<dynamic>`; pinned); FALSE tests: the callback of any call named like a declaration, `describe.only`/`describe.skip` (`only`/`skip`),
+  # `/re/.test(x)` and `obj.skip(...)` (pinned); a module-level arrow function after a test call, read as that call's callback, and a call in a title expression on a later
+  # line than `test(` that wins "nearest" (unpinned); methods of an object literal in a test file are tests (predates the callback rule; pinned only for `method`).
   - id: ts-test-function
-    match: {symbol: {kind: [method, constructor, accessor, lambda]}}
+    match: {symbol: {kind: [method, constructor, accessor]}}
+    scope: {path: {regex: '(?:.*/)?(?:(?:test|tests|__tests__|e2e|e2e-beta|cypress)/(?:.*/)?[^/]*\.(?:[cm]?[jt]s|[jt]sx)|[^/]*\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx))'}, notPath: {regex: '.*\.d\.[cm]?ts'}}
+    emit: [{test: {kind: unit}}]
+  - id: ts-test-function-callback
+    match: {symbol: {kind: lambda, callbackOf: {regex: '^(?:test|it|specify|only|skip|fixme|concurrent|fails|fail|failing)$'}}}
     scope: {path: {regex: '(?:.*/)?(?:(?:test|tests|__tests__|e2e|e2e-beta|cypress)/(?:.*/)?[^/]*\.(?:[cm]?[jt]s|[jt]sx)|[^/]*\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx))'}, notPath: {regex: '.*\.d\.[cm]?ts'}}
     emit: [{test: {kind: unit}}]
   - id: ts-test-function-e2e-path
-    match: {symbol: {kind: [method, constructor, accessor, lambda]}}
+    match: {symbol: {kind: [method, constructor, accessor]}}
+    scope: {path: {regex: '(?:.*/)?(?:e2e|e2e-beta|cypress)/(?:.*/)?[^/]*\.(?:[cm]?[jt]s|[jt]sx)'}, notPath: {regex: '.*\.d\.[cm]?ts'}}
+    emit: [{test: {kind: e2e}}]
+  - id: ts-test-function-e2e-path-callback
+    match: {symbol: {kind: lambda, callbackOf: {regex: '^(?:test|it|specify|only|skip|fixme|concurrent|fails|fail|failing)$'}}}
     scope: {path: {regex: '(?:.*/)?(?:e2e|e2e-beta|cypress)/(?:.*/)?[^/]*\.(?:[cm]?[jt]s|[jt]sx)'}, notPath: {regex: '.*\.d\.[cm]?ts'}}
     emit: [{test: {kind: e2e}}]

@@ -94,7 +94,7 @@ rules:
 | `callsite` | spec §5.6 | `callee` (= `calleeName`), `callKind`, `resolution` (`resolved`, `unresolved`, `external`), `externalTarget`, `target` (a `targets[].qname`), `args` |
 | `config` | spec §5.17 | `format`, `keyPath`, `bindValue` (only when present) |
 | `launch` | spec §1.6 | `kind`, `command` (a matcher over the emitted string, usually `basename`), `args`, `port`, `envVar`, `mountPath` |
-| `symbol` | spec §5.3 | `kind`, `name`, `qname`, `parentKind` |
+| `symbol` | spec §5.3 | `kind`, `name`, `qname`, `parentKind`, `callbackOf` (a matcher over the callee name of the nearest call, at or before the symbol's first line, in its parent's own scope: the call the callback is passed to) |
 | `marker` | spec §5.16 | `framework`, `kindHint`, `evidence` |
 | `lifted` | a role-lifting node (§1.6) | `lifting` (an id) |
 | `query` | a §1.7 query result row | `query` (an id) |
