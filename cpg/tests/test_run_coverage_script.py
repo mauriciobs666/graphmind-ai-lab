@@ -325,3 +325,56 @@ def test_each_sidecar_count_is_its_own_derivation_on_distinct_facts(tmp_path):
             side["fixtures"]["unattributedTests"]) == (3, 5, 2, 4)
     assert "launching 5, unmeasured 3, unattributed children 2, unattributed fixture tests 4" in (tmp_path / "out" / "summary.txt").read_text()
     assert "2 data file(s)" in (tmp_path / "out" / "summary.txt").read_text()
+
+
+# ----------------------------------------------------------------------------- S2: the sidecar `stateCoupled` count
+# (`docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md` 2.2): absent facts key = unknown = no sidecar key; present = its length.
+def _sc_facts(listed):
+    f = json.loads(json.dumps(FACTS))
+    if listed is not None:
+        f["stateCoupledTests"] = listed
+    return f
+
+
+def test_the_sidecar_state_coupled_count_equals_the_facts_list_length(tmp_path):
+    r, log, w, o, sp = _stub_run(tmp_path, facts=_sc_facts(["tests/test_a.py::launch", "tests/test_a.py::sess", "tests/test_a.py::mod"]))
+    assert r.returncode == 0, r.stderr + log
+    side = json.loads((o / "sidecar.json").read_text())
+    facts = json.loads((o / "facts.json").read_text())
+    assert side["stateCoupled"] == {"tests": 3} and len(facts["stateCoupledTests"]) == 3
+    assert side["processes"]["testsLaunching"] == 2 and side["fixtures"]["unattributedTests"] == 2     # the older counts are their own derivations, untouched
+
+
+def test_a_run_with_no_state_coupled_test_writes_tests_zero(tmp_path):
+    r, log, w, o, sp = _stub_run(tmp_path, facts=_sc_facts([]))
+    assert json.loads((o / "sidecar.json").read_text())["stateCoupled"] == {"tests": 0}
+
+
+def test_facts_without_the_key_leave_the_sidecar_without_it(tmp_path):
+    r, log, w, o, sp = _stub_run(tmp_path, facts=_sc_facts(None))
+    side = json.loads((o / "sidecar.json").read_text())
+    assert "stateCoupled" not in side and set(side) == {"repoId", "commit", "collectedAt", "tool", "measuredRoots", "processes", "fixtures"}
+
+
+def test_a_crashed_run_with_no_facts_file_writes_no_state_coupled_key(tmp_path):
+    out, side = _run_block(tmp_path, "llm-gateway", _raw_files(tmp_path, "llm-gateway"))
+    assert "stateCoupled" not in json.loads(side.read_text())
+
+
+def test_each_components_sidecar_counts_its_own_facts_not_another_components(tmp_path):
+    work, out, sp = tmp_path / "work", tmp_path / "out", tmp_path / "site-packages"
+    stub = STUB.replace('cp "$STUB_FACTS" "$facts"', 'for a in "$@"; do case "$a" in --ccg-component=*) comp="${a#*=}" ;; esac; done\n    cp "$STUB_FACTS_DIR/$comp.json" "$facts"')
+    sp.mkdir()
+    (tmp_path / "facts").mkdir()
+    for name, listed in (("llm-gateway", ["tests/test_a.py::mod"]), ("model-bench", ["tests/test_a.py::mod", "tests/test_a.py::sess", "tests/test_a.py::lib", "tests/test_a.py::git"])):
+        py = work / f"venv-{name}" / "bin" / "python"
+        py.parent.mkdir(parents=True)
+        py.write_text(stub)
+        py.chmod(0o755)
+        (tmp_path / "facts" / f"{name}.json").write_text(json.dumps(_sc_facts(listed)))
+    env = {**os.environ, "STUB_LOG": str(tmp_path / "log"), "STUB_SP": str(sp), "STUB_RUN": str(work / "x" / "run"), "STUB_LATE": str(tmp_path / "late"),
+           "STUB_FACTS_DIR": str(tmp_path / "facts"), "STUB_REPO": str(REPO), "REAL_PY": sys.executable, "PYTHON": sys.executable}
+    r = subprocess.run(["bash", str(SCRIPT), "--out", str(out), "--work", str(work), "--only", "llm-gateway,model-bench"], capture_output=True, text=True, env=env, timeout=120)
+    assert r.returncode == 0, r.stderr
+    assert json.loads((out / "llm-gateway" / "sidecar.json").read_text())["stateCoupled"] == {"tests": 1}
+    assert json.loads((out / "model-bench" / "sidecar.json").read_text())["stateCoupled"] == {"tests": 4}

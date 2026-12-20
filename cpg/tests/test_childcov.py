@@ -267,7 +267,7 @@ def toy_off(tmp_path_factory, toy_venv):
 class TestToyRun:
     def test_the_toy_suite_is_green_with_the_hook(self, toy):
         assert toy.pytest.returncode == 0, toy.pytest.stdout + toy.pytest.stderr
-        assert re.search(r"\b17 passed\b", toy.pytest.stdout), toy.pytest.stdout
+        assert re.search(r"\b23 passed\b", toy.pytest.stdout), toy.pytest.stdout
 
     def test_pytest_is_exec_ed_so_ccg_cov_main_is_its_own_pid(self, toy):
         assert (toy.run_dir / "main.pid").read_text()          # written by the toy test only if CCG_COV_MAIN == getpid()
@@ -401,3 +401,106 @@ class TestFactsRecord:
         assert FX.unattributed_children(toy.facts) == toy.counts["unattributedChildren"]
         assert FX.unmeasured_set(toy.facts) == FX.derive_unmeasured(toy.facts["tests"])
         assert toy.facts["commit"] == "c" * 40 and toy.facts["component"] == "toy"
+
+
+# ------------------------------------------------------------------ S2: the state-coupled class in the facts record
+# (`docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md` 2.2)
+SC = "tests/test_statecoupled.py::"
+SC_EXPECTED = sorted([f"{SC}test_reads_what_the_writer_recorded[a]", f"{SC}test_reads_what_the_writer_recorded[b]",
+                      f"{SC}TestJudge::test_reads_the_source_text_of_the_code_it_judges"])
+
+
+def _flagged(facts):
+    return sorted(nid for nid, rec in facts["tests"].items() if rec.get("stateCoupled") is True)
+
+
+class TestStateCoupledFacts:
+    def test_the_facts_name_exactly_the_sm_and_the_sr_tests_class_qualified(self, toy):
+        assert toy.facts["stateCoupledTests"] == SC_EXPECTED
+        assert _flagged(toy.facts) == SC_EXPECTED
+
+    def test_a_test_that_is_not_state_coupled_carries_no_flag_at_all(self, toy):
+        for nid in (f"{SC}test_the_writer_only_records", f"{SC}test_plain_toy_test", f"{SC}TestJudge::test_plain_method", FIXT + "test_d"):
+            assert "stateCoupled" not in toy.facts["tests"][nid]
+
+    def test_the_post_processed_unmeasured_set_includes_them(self, toy):
+        assert set(SC_EXPECTED) <= set(toy.facts["unmeasuredTests"])
+
+    def test_the_reader_derives_the_same_unmeasured_set_without_the_post_processed_key(self, toy):
+        assert set(SC_EXPECTED) <= FX.derive_unmeasured(toy.facts["tests"])
+        assert FX.unmeasured_set(toy.facts) == FX.derive_unmeasured(toy.facts["tests"])
+
+    def test_plain_facts_mode_writes_the_same_flags_before_any_post_processing(self, toy):
+        plain = json.loads(toy.facts_path.read_text())
+        assert "unmeasuredTests" not in plain
+        assert plain["stateCoupledTests"] == SC_EXPECTED and _flagged(plain) == SC_EXPECTED
+
+    def test_children_off_writes_the_same_flags(self, toy, toy_off):
+        assert toy_off.facts["stateCoupledTests"] == SC_EXPECTED and _flagged(toy_off.facts) == SC_EXPECTED
+        assert toy_off.facts["tests"].keys() == toy.facts["tests"].keys()
+
+
+class _Item:
+    def __init__(self, path, cls, name, nodeid):
+        self.path, self.cls, self.originalname, self.nodeid = path, cls, name, nodeid
+
+
+def _plugin(tmp_path):
+    import types
+    import ccg_cov_plugin as P
+    opts = {"--ccg-commit": "c" * 40, "--ccg-component": "unit", "--ccg-facts": None}
+    config = types.SimpleNamespace(getoption=opts.get, rootpath=tmp_path)
+    return P.ChildCovPlugin(config, str(tmp_path / "run"))
+
+
+def _collect(plugin, items):
+    import types
+    plugin.pytest_collection_finish(types.SimpleNamespace(items=items))
+    for it in items:
+        plugin.tests.setdefault(it.nodeid, [])
+    return plugin.facts()
+
+
+class TestStateCoupledPlugin:
+    SRC = ("from pathlib import Path\nimport mod\n\n"
+           "class TestA:\n    def test_same(self):\n        Path(mod.__file__).read_text()\n\n"
+           "class TestB:\n    def test_same(self):\n        assert True\n")
+
+    def test_two_classes_with_one_method_name_flag_only_the_class_that_is_state_coupled(self, tmp_path):
+        mod = tmp_path / "test_m.py"
+        mod.write_text(self.SRC)
+        class A: pass
+        class B: pass
+        A.__name__, B.__name__ = "TestA", "TestB"
+        pl = _plugin(tmp_path)
+        try:
+            facts = _collect(pl, [_Item(mod, A, "test_same", "test_m.py::TestA::test_same"), _Item(mod, B, "test_same", "test_m.py::TestB::test_same")])
+        finally:
+            pl.log.close()
+        assert facts["stateCoupledTests"] == ["test_m.py::TestA::test_same"]
+        assert facts["tests"]["test_m.py::TestA::test_same"]["stateCoupled"] is True
+        assert "stateCoupled" not in facts["tests"]["test_m.py::TestB::test_same"]
+
+    def test_no_state_coupled_test_writes_an_empty_list_not_an_absent_key(self, tmp_path):
+        mod = tmp_path / "test_m.py"
+        mod.write_text("def test_x():\n    assert True\n")
+        pl = _plugin(tmp_path)
+        try:
+            facts = _collect(pl, [_Item(mod, None, "test_x", "test_m.py::test_x")])
+        finally:
+            pl.log.close()
+        assert facts["stateCoupledTests"] == [] and "stateCoupled" not in facts["tests"]["test_m.py::test_x"]
+
+    def test_a_module_that_does_not_parse_flags_nothing_and_does_not_raise(self, tmp_path):
+        mod = tmp_path / "test_m.py"
+        mod.write_text("def test_x(:\n")
+        pl = _plugin(tmp_path)
+        try:
+            facts = _collect(pl, [_Item(mod, None, "test_x", "test_m.py::test_x")])
+        finally:
+            pl.log.close()
+        assert facts["stateCoupledTests"] == []
+
+    def test_the_child_post_processing_unmeasured_set_includes_a_flagged_test_with_no_launch(self):
+        tests = {"t::a": {"fixtures": [], "launches": [], "stateCoupled": True}, "t::b": {"fixtures": [], "launches": []}}
+        assert C.unmeasured(tests) == {"t::a"}

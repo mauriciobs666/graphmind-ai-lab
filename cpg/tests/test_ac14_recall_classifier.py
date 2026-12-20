@@ -55,7 +55,8 @@ TMP_PATH_CLOSURE = [fixture("tmp_path_factory", "session", False), fixture("tmp_
 
 
 def facts_of(**tests: dict[str, Any]) -> dict[str, Any]:
-    return {nid(n): {"fixtures": r.get("fixtures", []), "launches": r.get("launches", [])} for n, r in tests.items()}
+    return {nid(n): {"fixtures": r.get("fixtures", []), "launches": r.get("launches", []), **({"stateCoupled": r["stateCoupled"]} if "stateCoupled" in r else {})}
+            for n, r in tests.items()}
 
 
 def doc(cap: bool = False, notice: bool = False, runs: list[dict[str, Any]] | None = None, tests: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -605,6 +606,38 @@ def test_facts_reader_refuses_a_malformed_unmeasured_set():
         FX.validate(d)
     d["unmeasuredTests"] = [nid("test_a")]
     assert FX.validate(d) is d
+
+
+def test_facts_unmeasured_set_derived_includes_a_state_coupled_test():
+    tests = facts_of(test_sc={"stateCoupled": True}, test_plain={})
+    assert FX.derive_unmeasured(tests) == {nid("test_sc")}
+    assert FX.unmeasured_set({"tests": tests}) == {nid("test_sc")}
+
+
+def test_facts_reader_accepts_the_state_coupled_keys_and_an_old_record_without_them():
+    d = json.loads(json.dumps(GOOD))
+    assert FX.validate(d) is d and "stateCoupledTests" not in d
+    d["stateCoupledTests"] = []
+    assert FX.validate(d) is d
+    d["stateCoupledTests"] = [nid("test_a")]
+    d["tests"][nid("test_a")]["stateCoupled"] = True
+    assert FX.validate(d) is d
+
+
+@pytest.mark.parametrize("bad", ["tests/x.py::t", [1], None])
+def test_facts_reader_refuses_a_malformed_state_coupled_list(bad):
+    d = json.loads(json.dumps(GOOD))
+    d["stateCoupledTests"] = bad
+    with pytest.raises(FX.FactsError):
+        FX.validate(d)
+
+
+@pytest.mark.parametrize("bad", ["yes", 1, None])
+def test_facts_reader_refuses_a_state_coupled_flag_that_is_not_a_boolean(bad):
+    d = json.loads(json.dumps(GOOD))
+    d["tests"][nid("test_a")]["stateCoupled"] = bad
+    with pytest.raises(FX.FactsError):
+        FX.validate(d)
 
 
 def test_score_offline_reads_the_recorded_digest_and_each_components_unattributed_children():

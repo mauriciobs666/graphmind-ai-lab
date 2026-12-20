@@ -213,12 +213,12 @@ def _complete_facts(facts: dict, spawns: list[dict], owners: dict[int, str | Non
 
 
 def unmeasured(tests: dict) -> set[str]:
-    """Tests with a launch that wrote no data file (Python-capable, ``fork`` or ``system``) or a repository-defined package/session fixture."""
+    """Tests with a launch that wrote no data file (Python-capable, ``fork`` or ``system``), a repository-defined package/session fixture, or the state-coupled flag."""
     out = set()
     for nid, rec in tests.items():
         pu = any((ln["pythonCapable"] or ln["kind"] in ("fork", "system")) and ln.get("dataFile") is False for ln in rec["launches"])
         fs = any(f["repoDefined"] and f["scope"] in ("package", "session") for f in rec["fixtures"])
-        if pu or fs:
+        if pu or fs or rec.get("stateCoupled") is True:
             out.add(nid)
     return out
 

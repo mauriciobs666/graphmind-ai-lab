@@ -3,6 +3,7 @@
 It tracks the current test and phase, records every process a test launches (``Popen``, ``os.fork``, ``os.system``, and ``_posixsubprocess.fork_exec`` for what ``multiprocessing`` starts) in
 ``D/spawns.jsonl`` and puts the setup of a shared (class, module, package, session) fixture under its own coverage context
 ``fixture::<name>#<n>|setup``; ``ccg_childcov`` replaces those by the dependents afterwards. It adds nothing to a child's environment.
+At collection it marks the tests of the declared state-coupled class (``ccg_statecoupled``).
 At the end it writes ``D/fixture-deps.json`` and the facts record (``cpg/eval/ac14_recall/facts.py``) without the post-processing keys.
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ import sys
 import pytest
 
 from ccg_childcov import python_capable
+from ccg_statecoupled import state_coupled
 
 SHARED_SCOPES = ("class", "module", "package", "session")
 PHASES = {"setup": "setup", "call": "run", "teardown": "teardown"}
@@ -48,6 +50,7 @@ class ChildCovPlugin:
         self.fixtures: dict[str, dict] = {}
         self.tests: dict[str, list[dict]] = {}
         self.spawns: list[dict] = []
+        self.state_coupled: set[str] = set()   # node ids of the collected tests in the declared state-coupled class
         self._saved: dict[str, object] = {}
         os.makedirs(run_dir, exist_ok=True)
         self.log = open(os.path.join(run_dir, "spawns.jsonl"), "a", encoding="utf-8")
@@ -144,6 +147,22 @@ class ChildCovPlugin:
             self.owner = prev_owner
             self.switch(prev_ctx)
 
+    # ------------------------------------------------------------ the state-coupled class
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_finish(self, session):
+        """Run ``state_coupled`` once per test module file and keep the node ids of its (class, function) pairs (plan 2.2)."""
+        coupled: dict[str, set] = {}
+        for item in session.items:
+            path = str(item.path)
+            if path not in coupled:
+                try:
+                    coupled[path] = state_coupled(item.path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError):
+                    coupled[path] = set()
+            cls = item.cls.__name__ if getattr(item, "cls", None) is not None else None
+            if (cls, item.originalname) in coupled[path]:
+                self.state_coupled.add(item.nodeid)
+
     # ------------------------------------------------------------ facts
     def _closure(self, item):
         try:
@@ -182,9 +201,12 @@ class ChildCovPlugin:
                 targets = deps[s["nodeid"]] if fx["scope"] in ("class", "module") else []
             for t in targets:
                 launches.setdefault(t, []).append({"argv0": s["argv0"], "kind": s["kind"], "pid": s["pid"], "pythonCapable": s["kind"] != "popen" or python_capable(s["argv0"])})
+        coupled = sorted(self.state_coupled & self.tests.keys())
         return {"commit": self.config.getoption("--ccg-commit"),
                 "component": self.config.getoption("--ccg-component") or os.path.basename(str(self.config.rootpath)),
-                "tests": {nid: {"fixtures": fx, "launches": launches.get(nid, [])} for nid, fx in sorted(self.tests.items())}}
+                "stateCoupledTests": coupled,
+                "tests": {nid: {"fixtures": fx, "launches": launches.get(nid, [])} | ({"stateCoupled": True} if nid in self.state_coupled else {})
+                          for nid, fx in sorted(self.tests.items())}}
 
     def finish(self):
         deps = {k: {"scope": v["scope"], "dependents": sorted(v["dependents"])} for k, v in self.fixtures.items()}

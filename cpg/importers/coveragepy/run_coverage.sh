@@ -46,7 +46,7 @@
 # pytest exits the flag file is removed (so coverage json and post-processing start no child coverage), the script waits up to
 # CCG_CHILD_WAIT (default 10) seconds for the spawned pids, and ccg_childcov.py postprocess adds each child's lines to the
 # launching test's contexts. The sidecar gains `processes` {testsLaunching, testsUnmeasured, unattributedChildren} and
-# `fixtures` {unattributedTests}; <out>/<name>/facts.json is the facts record. The summary adds the child data file count and bytes;
+# `fixtures` {unattributedTests} and, when the facts record states it, `stateCoupled` {tests}; <out>/<name>/facts.json is the facts record. The summary adds the child data file count and bytes;
 # the run fails when <work> exceeds CCG_WORK_LIMIT_BYTES (default 2 GB). Nothing under the component or its own venv is touched.
 #
 # Usage: run_coverage.sh [--out DIR] [--work DIR] [--repo-id ID] [--only NAME[,NAME]] [--children on|off]
@@ -251,6 +251,8 @@ if facts_path and os.path.exists(facts_path):   # the facts record: absent (a cr
         "unattributedChildren": facts["unattributedChildren"]}
     sidecar["fixtures"] = {"unattributedTests": sum(1 for r in facts["tests"].values()
                                                    if any(f["repoDefined"] and f["scope"] in ("package", "session") for f in r["fixtures"]))}
+    if "stateCoupledTests" in facts:   # absent = an old record = unknown, so the key stays out
+        sidecar["stateCoupled"] = {"tests": len(facts["stateCoupledTests"])}
 json.dump(sidecar, open(side, "w"))
 PY
   local secs=$(( $(date +%s) - t0 ))

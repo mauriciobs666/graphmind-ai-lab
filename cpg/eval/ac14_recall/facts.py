@@ -5,6 +5,7 @@ post-processing keys. This reader is the one consumer, so a writer that drifts f
 
     {"commit": str, "component": str, "unattributedChildren": int,
      "unmeasuredTests": [<nodeid>, ...]   (optional),
+     "stateCoupledTests": [<nodeid>, ...]   (optional; the sorted node ids of the declared state-coupled class),
      "tests": {"<nodeid>": {"fixtures": [{"name", "scope", "repoDefined": bool}],
                             "launches": [{"argv0", "kind": "popen"|"fork"|"system", "pid", "pythonCapable": bool,
                                           "dataFile": bool, "attributed": bool}]}}}
@@ -13,7 +14,10 @@ post-processing keys. This reader is the one consumer, so a writer that drifts f
 "unknown", never "none". ``unattributedChildren`` absent also means unknown (the classifier then trusts no PU label).
 
 ``unmeasuredTests`` (optional, additive, U0b): the node ids behind the notice's counts, written by U2a's post-processing. When absent the
-classifier derives the set from the records (``derive_unmeasured``): a PU launch or a repository-defined package/session fixture.
+classifier derives the set from the records (``derive_unmeasured``): a PU launch, a repository-defined package/session fixture or ``"stateCoupled": true``.
+
+``stateCoupledTests`` and the per-test ``stateCoupled`` flag (optional, additive, `docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md` 2.2):
+the plugin writes both, the flag only where true. An absent list means "not stated" (an old record), an empty list "none"; the unmeasured set includes them.
 """
 from __future__ import annotations
 
@@ -45,12 +49,15 @@ def validate(doc: Any) -> dict[str, Any]:
     _need(isinstance(uc, int) and not isinstance(uc, bool) and uc >= 0, "unattributedChildren", "not a non-negative integer")
     um = doc.get("unmeasuredTests")
     _need(um is None or (isinstance(um, list) and all(isinstance(n, str) for n in um)), "unmeasuredTests", "not a list of node ids")
+    _need("stateCoupledTests" not in doc or (isinstance(doc["stateCoupledTests"], list) and all(isinstance(n, str) for n in doc["stateCoupledTests"])),
+          "stateCoupledTests", "not a list of node ids")
     _need(isinstance(doc["tests"], dict), "tests", "not an object")
     for nodeid, rec in doc["tests"].items():
         where = f"tests[{nodeid!r}]"
         _need(isinstance(rec, dict), where, "not an object")
         _need(isinstance(rec.get("fixtures"), list), where, "fixtures is not a list")
         _need(isinstance(rec.get("launches"), list), where, "launches is not a list")
+        _need("stateCoupled" not in rec or isinstance(rec["stateCoupled"], bool), where, "stateCoupled is not a boolean")
         for fx in rec["fixtures"]:
             _need(isinstance(fx, dict) and isinstance(fx.get("name"), str), where, "fixture without a name")
             _need(fx.get("scope") in SCOPES, where, f"fixture scope {fx.get('scope')!r} is not one of {SCOPES}")
@@ -75,12 +82,12 @@ def unattributed_children(doc: dict[str, Any]) -> int | None:
 
 
 def derive_unmeasured(tests: dict[str, Any]) -> set[str]:
-    """Node ids with a PU launch (Python-capable or opaque, data post-processed, no data file) or a repository-defined package/session fixture."""
+    """Node ids with a PU launch (Python-capable or opaque, data post-processed, no data file), a repository-defined package/session fixture or ``stateCoupled`` true."""
     out: set[str] = set()
     for nid, rec in tests.items():
         pu = any((ln["pythonCapable"] or ln["kind"] in ("fork", "system")) and ln.get("dataFile") is False for ln in rec["launches"])
         fs = any(f["repoDefined"] and f["scope"] in UNATTRIBUTED_SCOPES for f in rec["fixtures"])
-        if pu or fs:
+        if pu or fs or rec.get("stateCoupled") is True:
             out.add(nid)
     return out
 
