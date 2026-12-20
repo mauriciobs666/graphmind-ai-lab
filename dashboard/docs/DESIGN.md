@@ -27,7 +27,7 @@ Body is `json.dumps` of `model.Snapshot`, `Content-Type: application/json`:
 ```
 { "schemaVersion": 1, "ageS": <float>, "stale": <bool>, "pollS": 10, "areas": [Area, Area, Area] }
 Area    = { "id", "title", "state", "count", "findings": [Finding], "notices": [Notice], "coverage": [str] }
-Finding = { "id", "area", "kind", "title", "detail": {str: str}, "source", "cause": str | null }
+Finding = { "id", "area", "kind", "title", "detail": {str: str}, "source", "cause": str | null, "paths"?: [str] }
 Notice  = { "source", "text" }
 ```
 
@@ -51,6 +51,11 @@ Always exactly three, always in this order (`model.AREA_ORDER`, titles `compose.
   raises at construction. (`source-unreadable` is reserved: nothing emits it today; failures surface as notices.)
 - `title`: one line (whitespace collapsed). `detail`: string-to-string drill-down fields, each value clipped to 600
   characters (`model.DETAIL_CLIP`). `source`: the check's source name.
+- `paths` (optional, additive; `schemaVersion` stays 1): the repo-relative paths a `graph-drift` finding carries whole, at most
+  20 (`model.MAX_PATHS`), each a string of 1 to 200 code points that is printable (`model.is_whole_path`, the one predicate the
+  `Finding` validator and the drift producer share). The key is absent when the list is empty; any other kind carrying
+  paths, more than 20, or a non-whole entry raises at construction. The page treats `paths` as the server's statement that a
+  name arrived unaltered, and nothing else.
 - `cause`: a source name, only ever on a Health `service-unhealthy` finding; a `cause` on any other area raises.
   `compose` attaches it when the finding's check lists, in `depends_on`, a source that is **fresh, readable and itself has a
   `service-unhealthy` finding** and that dependency does not reach the finding's own source through `depends_on`. The first
@@ -233,9 +238,13 @@ Blocked titles are clipped to 140 characters (ending `…`).
 `coordgraph.drift.check` compares each covered file's hash with the graph's `Source` rows (states `changed`, `unsynced`,
 `gone`, `stale-parser`; a parse failure is suffixed `, parse-error`, its raw text going to the log). Any drift yields one
 `graph-drift` finding in Execution: title `Coordination graph is behind the files (N file[s])`; detail `count` and `files`
-(`path (state)` entries, at most 20 and within the 600-character clip, then `+N more`). When any drifted file is a review,
+(`path (state)` entries, at most 20 and within the 600-character clip, then `+N more`; the text is unchanged by `paths`).
+`paths` lists, in drift order and at most 20, the files `_whole` accepts: `is_whole_path`, `plain(path, 200) == path` (so
+a name with padded or doubled whitespace, which `files` would collapse, is not offered) and not a parse-error file (a note
+starting `does not parse`). A parse-error file is therefore in `files` but never in `paths`, in both findings. When any drifted file is a review,
 requirement or ledger, a second `graph-drift` finding goes to Waiting: `Waiting list may be incomplete: the graph is behind
-N file[s] it reads`, detail `count`, `files`. Sentinel: a graph with no `Source` rows while the tree has covered files is
+N file[s] it reads`, detail `count`, `files` (states without the parse-error suffix), and `paths` computed the same way over
+those files. Sentinel: a graph with no `Source` rows while the tree has covered files is
 `graph-unreadable`, never a clear.
 
 ### 5.4 Health probes
@@ -396,14 +405,14 @@ Vanilla JS, no framework; every dynamic string is set with `textContent`; no mar
 - **`valid()` gate.** A body is drawn only when `schemaVersion` is 1, `stale` is a boolean, `ageS` a finite number >= 0,
   `pollS` a number, and the three areas are present with the expected ids; each area has a known `state`, string-typed
   findings (`area` equals the area id, `cause` null or string, `detail` all strings), notices, `coverage` as strings, and
-  `count` equal to uncaused findings plus notices; `clear` needs no findings or notices, `problems` at least one finding,
+  `count` equal to uncaused findings plus notices; a finding's `paths`, when present, a list of strings (anything else, including `null` or a non-string entry, fails the gate); `clear` needs no findings or notices, `problems` at least one finding,
   `unreadable` at least one notice. Anything else is the failure `unexpected reply`; a render exception drops the data
   the same way. Failure texts: `server answered <status>`, `unexpected reply`, `no answer within 8 s`, `server unreachable`.
 - **Banner** (a full-width `role="alert"` bar above the header, text prefixed `⚠ `): on a fetch failure, `Cannot get current
   data (<why>). What is shown may be out of date.`; when `stale` is true or `ageS > 45` (the flag is not trusted alone), `Data
   is out of date: the oldest check is N s old. Nothing shown is current.` While a banner shows, a `clear` area reads `Status
   not current` instead of `Nothing to report`. Before the first answer the areas read `Loading`, or `No data` after a failure.
-- **Theme.** Always dark (`color-scheme: dark`, no `prefers-color-scheme` branch), system font stack, no web font or asset.
+- **Theme.** Always dark (`color-scheme: dark`, no `prefers-color-scheme` branch), system sans font stack (plus one monospace stack on `.cmd` only, see Problem guidance), no web font or asset.
   Colour is reserved for problems: page, cards, rules and text are near-neutral greys; urgent rows use a coral family,
   routine rows a sand family, the banner amber; the focus ring (3 px `:focus-visible` outline) is the one non-problem accent.
   Each area is a card; a clear area shows only its heading and `Nothing to report` (no label, glyph, chip or accent).
@@ -432,7 +441,8 @@ Vanilla JS, no framework; every dynamic string is set with `textContent`; no mar
   with `Question from <unit>`; prose such as `A/B` stays. A row whose title or `detail` keys do not match its kind's shape
   (a required key missing or empty) falls back to the full title as the lead with no secondary line, in the kind's tier.
   The expanded detail lists the `detail` rows, then `source`, then `caused by` when set, and a `title` row only when the lead
-  was clipped. A notice row has nothing to expand.
+  was clipped, then the guidance block (see Problem guidance). A notice row is a `<details>` whose summary is the same row
+  text and whose body is its guidance block.
 - **Count and overflow.** An area heading is the title alone; its count chip is a sibling with `role="img"` and an
   `aria-label` of `N problem(s)` plus `, K urgent` when any, tied to the section by `aria-describedby`. The chip is coral when
   the area holds an urgent row or a notice, sand otherwise, and the count text is the cue. At most 8 rows are listed per
@@ -442,12 +452,44 @@ Vanilla JS, no framework; every dynamic string is set with `textContent`; no mar
 - **Pinned visual invariants** (browser tests over the fixtures): every text element and every `::before`/`::after` glyph is
   at least 4.5:1 against its effective background, with no large-text exemption; the chip edge, tier bar and focus ring at least
   3:1; the clear page has no colour beyond near-neutral greys (OKLab chroma under 0.03) and fits 1366x640 without a vertical
-  scrollbar; one font-family, at most six font sizes (four are used), and every margin, padding and gap a multiple of 4 px;
-  the background is dark under both colour-scheme preferences.
-- **Fixtures and evidence.** `tests/fixtures/state_kinds.json` and `state_kinds_unreadable.json` are produced by
-  `tests/gen_fixtures.py` from the real checks' output through `compose`, and a test fails when either differs from a fresh
+  scrollbar; one font family on the clear page (the system sans stack; the monospace stack appears only on `.cmd`, absent there), at most six font sizes (four are used), and every margin, padding and gap a multiple of 4 px;
+  the background is dark under both colour-scheme preferences;
+  with guidance open, exactly two families: the sans stack everywhere and one monospace stack on `.cmd` only.
+- **Fixtures and evidence.** `tests/fixtures/state_kinds.json`, `state_kinds_unreadable.json` and `state_drift.json` are produced by
+  `tests/gen_fixtures.py` from the real checks' output through `compose`, and a test fails when any differs from a fresh
   run (the page depends on title shapes and `detail` keys the contract does not promise). `tests/qa/screenshots.py` writes
   the sign-off screenshots and a manifest (Chromium version, resolved font) under `docs/test-reports/dashboard-restyle-evidence/`.
+- **Problem guidance.** `web/guidance.js` (a plain script loaded before `app.js`, exposing one global, `Guidance`) holds the
+  table that says, per problem, what it means, how to fix it and why it matters. Keys: `finding:<source>|<reason or kind>`
+  (a `service-unhealthy` finding uses its `detail.reason`, any other finding its `kind`), `notice:<source>|<reason>` (the
+  reason parsed from the notice text the producer writes, `compose._notice`, including its source label),
+  `banner:stale`, `banner:fetch-failed`. A `*` source (`finding:*|<reason>`, `notice:*|<reason>`) is the wildcard tried after
+  the specific key. An entry is `{means, fix: [...], why}`; each `fix` item is `{words}`, `{cmd}` or `{syncPaths, lead,
+  else}`. An unknown pair, a malformed entry, or a missing or throwing `Guidance` (`app.js` guards with `typeof Guidance`
+  and a try/catch) renders the one line `No specific guidance for this kind of problem yet. See dashboard/README.md.` and
+  never costs the row. Every reason a check can produce has an entry or is covered by a wildcard (a test scans the
+  checks' source); a new finding kind needs none.
+  - **Where it shows.** Inside each finding and notice `<details>`, and inside the banner's `<details>` (the bar's text is
+    its `<summary>`, so the alert is announced once and closed guidance is not read). A block is a `<dl>` labelled `What it
+    means`, `How to fix it`, `Why it matters`. Open state and focus survive the per-poll rebuild: notice keys are
+    `<area>:notice:<source>`, the banner's is `banner`. Expanding or collapsing makes no request.
+  - **Commands.** A command is selectable text only: a `<code class="cmd">` (`display: block`, `user-select: all`, monospace)
+    inside the block, never run by the page. The page has no control that changes anything or leaves it (no button, form,
+    link, input). Fixed commands are seven: the repo scripts `cpg/infra/ccg-falkordb.sh up` and `status`,
+    `falkor-chat/scripts/start_falkordb.sh -d`, `falkor-chat/scripts/start_server.sh` and `cypher-mcp/build.sh` (which builds
+    an image), and `docker ps` (twice, one filtered to `falkordb-dev`). The scripts exist and are executable; none wipes
+    a store or rebuilds the coordination graph. A `syncPaths` item shows its `lead` and one command per whole path in `paths` (at most 20), and shows its
+    `else` words, which describe `sync --changed`, whenever the finding's `detail.count` is not a number, exceeds the commands
+    shown, or no command was built.
+  - **`syncCommand(path)`** returns `coordination-graph/coordgraph.sh sync --confirm coordination '<path>'`, the path
+    single-quoted with each `'` written `'\''`, and returns nothing (words only) when the path: is not a string or is empty;
+    exceeds 200 code points; holds any character outside printable ASCII (0x20-0x7e); holds a backslash; starts with `-`;
+    starts or ends with a space; or has an empty, `.` or `..` segment (which also refuses a leading or trailing `/`). Spaces
+    inside a name and parentheses are allowed.
+  - **Table text.** Plain text: no markdown backtick, no wipe, `down` or rebuild verb next to `--confirm`, `--force` or
+    `--yes`; a rebuild is described in words only.
+  - **Safety.** Every guidance node is built with `createElement` and `textContent`; untrusted notice text, reason, kind and
+    source reach only map lookups.
 - **Stability.** The DOM is rebuilt only when the content signature changes; the set of opened `<details>`, keyed by area and
-  finding id, and keyboard focus survive a rebuild.
+  finding id (notices by area and source, the banner by `banner`), and keyboard focus survive a rebuild.
 - `web/index.html` carries a `<noscript>` notice and has no form, button or inline script.
