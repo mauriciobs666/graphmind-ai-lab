@@ -978,3 +978,46 @@ Target: root `REVIEW.md`, `## Always check`. Source: this pass, M2 (and the swal
 
 ### Open questions
 None blocking. Stakeholder: none.
+
+## Pass 25 — `docs/plans/llm-gateway-local-install.md` (architect, 2026-12-20; untracked design note, no code yet; read against the code, one offline probe of `llmgateway.config`, no network, no port 1234)
+
+**Verdict: approve with suggestions.** CPG: considered, not relevant — a design note over a few named files, read directly. No blocker: the design can work as written. One major (M1: G1 as specified admits a LAN address) must be fixed in the note before the stakeholder picks C. Scope: all five questions of the brief; not run: the suite (no code exists), `run --real` and the AC-24 rig (see Q1).
+
+**Claims checked (all confirmed unless marked).**
+
+| Claim | Evidence |
+|---|---|
+| Config path fixed, `LLMGATEWAY_CONFIG` moves only the path, uid `{0}` only | `config.py:25-47`; `interpret.py:127` `default_wiring()` passes no uids to `ConfigSource`/`ManifestMarkers`/`InstalledManifest` (their defaults are `{0}`) |
+| Absent/unprotected config stops ccg | `interpret.py:222-224` (`not config.protected` → `ModelError`) |
+| Installed manifest fixed path, same `{0}` check | `manifestmarkers.py:34`, `startup.py:35-42` |
+| Broker needed; holder/service not | `interpret.py:178-189` (`open_run` on the broker); `server.py:220` — an R7 allow with `hosted_exchanger is None` ends `upstream-error`, nothing is forwarded |
+| `--require-owner-protected` required only with `--key-holder-socket` | `server.py:461-469` (the flag alone is optional) |
+| `owner-files` cannot be used alone | `install.sh:202` `guard_code_root` first; `:101` requires `$CODE_ROOT/deploy/install.sh` |
+| RUNBOOK step 3 gap | `RUNBOOK.md:170-176`: base file has `[deployment]` only; the only `call_sites` in the runbook is `[call_sites.smoke]` (`:317`). `startup.check` raises "no call site" for `ccg_interpret` (`startup.py:67-70`). Real, independent of C: fix it either way |
+| Ancestor walk refuses a 0775 home | `ownercheck.py:60-61` (`mode & 0o022`) |
+
+### Findings
+
+**M1 (major) — G1's "loopback IP literal (`is_local`)" is not loopback.** `dev_local_source` builds a *protected* config, and on a protected config `GatewayConfig.is_local` means "origin is in `deployment.local_endpoints`" (`config.py:137-143`), which accepts any IP-literal origin (`_build_protected`, `config.py:197-205`). Probe (offline, `-I`): `local_endpoints = ["http://192.168.1.50:11434"]` plus an `ollama` provider at that URL gives `is_local → True`, `provider_is_hosted → False`. So the stated Ollama-on-a-LAN-host case passes G1 and the broker (checkout manifest, which the same user can list) would carry it. Fix in the note: G1 tests `parse_origin(base_url)` → scheme `http` and `_is_loopback_literal(host)` (the private helper `config.py:79`; say it is promoted or reused), never `is_local`, and the dev config's `local_endpoints` is ignored or must equal the providers' origins. Same probe, spellings: `localhost`, `localhost.`, `127.1`, `127.0.0.1.`, userinfo → `parse_origin` returns None (refused); `::ffff:127.0.0.1` and `0.0.0.0` parse but are not loopback (refused); `127.0.0.2` and `[::1]` pass (correctly).
+
+**M2 (minor, but fix in the note) — the stated guarantee is overstated, and G4's evidence is the wrong code.** (a) §3 says "structurally, no hosted call and no key can exist". The same section says an agent at your uid can rewrite the checkout code, so G1 is an accident tripwire, not a structure. What really prevents hosted use is that **no holder exists** (root-created account, unit and key, none installed in dev mode) and the broker without `--key-holder-socket` never forwards R7 (`server.py:220`). Say that; keep G1 as the tripwire. (b) G4 cites `HostedFromCallerProcess` (`transport.py:118`), which is `DirectTransport`; ccg does not use it: `BrokerTransport.reaches_hosted = True` (`brokertransport.py`). The test that holds is "broker without a holder, hosted step reaches R7 → `upstream-error`, nothing sent", not the exception. G3 is right as far as read (`resolve_path(library=False)` returns only the default, `config.py:36-46`; I did not re-read the holder's and service's call sites).
+
+**M3 (minor) — G1 must walk every provider and every chain, and the test plan must be axes, not a list.** G1 as written lists clauses; the axes it varies on are provider fields (`kind`, `base_url`, `key_ref`, `pinned_models`) × chain location (`call_sites.*.chain`, `.local_chain`, `[[scope_overrides]]`, step as string or `{provider}` mapping) × URL form × top-level tables (`holder`, `run_bounds`). `startup.call_site_providers` (`startup.py:51-62`) already enumerates the chain locations; reuse it and check *all* providers too. The mutation check ("dropping any G1 clause fails a test") should be a parametrised probe over those axes, so shape N+1 is covered by construction. A residual the note omits: a loopback address can be a port-forward or tunnel to another machine, which no guard can see.
+
+**M4 (minor) — G2 and refusals need three specifics.** (a) `os.path.exists("/etc/llmgateway/gateway.toml")` is False on `EACCES` (a 0700 `/etc/llmgateway`), so G2 would pass open; test with `os.stat` and treat any error but `ENOENT` as present. (b) A `ConfigError` raised in `get()` reaches the user as `ModelError("the model gateway cannot be set up", detail={"cause": "ConfigError"})` at best (`interpret.py:215`, `:296`, `:308` catch `GatewayError` and keep only the type name) and an uncaught one from `_config` at `:222`. The one user the note serves needs the reason ("provider X: not loopback"); put the message in `detail`. (c) The G2 text must say "unset `CCG_GATEWAY_DEV_LOCAL`". It does not break someone who later ran the full runbook, provided they unset the variable, which §5 says.
+
+**m1 (minor) — suites must not depend on the shell.** A developer with `CCG_GATEWAY_DEV_LOCAL=1` exported flips "every current refusal unchanged" tests; add an autouse `delenv` in `cpg/tests/conftest.py`, and make the dev tests use the `anchor` seam (root-owned anchors cannot exist under `/tmp`). The banner goes to stderr: tests that capture stderr only see it with the variable set, so goldens are unaffected; `test_no_network` needs no change (no new import in `interpret.py`; `config.py` is outside its scan).
+
+**m2 (minor) — size is credible, the code count is the smaller cost.** About 80 lines for `dev_local_source`, G1, the `default_wiring` branch and G2 is plausible (I estimate 80-120 with the chain walk). Tests, the conftest guard and the RUNBOOK fix are separate units; say so in the plan.
+
+### Answers to the brief
+
+1. **Why ccg fails / what a local run needs.** Correct in every row of §1; the step-3 gap is real. Not checked: what the `run --real` blocked steps and the AC-24 rig need; the note does not mention either. Ask the owner of those steps whether dev mode unblocks them (they read through `default_wiring` only if they use `ModelRun`) or whether they stay blocked on tier 2.
+2. **Guards.** G1 has the M1 hole; with M1/M3 fixed no combination I found gets a hosted provider, `key_ref`, `[holder]` or non-loopback host past it. A hostile *config* cannot set the env var (it is process environment); anything at your uid can, which §6 decision 2 accepts. G3 holds. G4 holds for the right reason (M2b).
+3. **Residual.** Honest on the checkout manifest (the broker in dev mode reads the same file, so the broker's R5/R6 is no longer an independent copy: say so) and on code/config tampering; incomplete on port forwards (M3) and overstated in the word "structurally" (M2).
+4. **Smallest, upgrade path.** B needs no code and keeps the real guarantee; C adds security-adjacent code. C's real gain, not named in the note, is that the manifest and config follow the checkout without a sudo re-install each time `system.yaml` changes. The upgrade path is a guard only through G2 (a root config exists → dev mode refuses); the rest is convention (unset, delete, run the runbook).
+5. **Tests and gaps.** Plan is sound after M3/m1; missing: the `ConfigError` surface (M4b), `EACCES` G2 case, the AC-24/`run --real` question.
+
+**What's solid.** The §1 table, honest residual wording about same-uid agents, G3, opt-in per shell, banner, refusing rather than ignoring forbidden constructs, keeping `LLMGATEWAY_CONFIG` semantics, the runbook-gap fix as its own unit, AC-5/FR-8/D14 recorded not applicable rather than passed.
+
+**Decisions for the stakeholder (with recommendation).** (1) C or B: recommend **C**, after M1/M3, because you will edit `system.yaml` and want no sudo loop; choose B if you want a root-owned file and accept the sudo re-install per change. (2) Env var opt-in: accept. (3) Checkout manifest in dev: accept, recorded as residual. (4) Runbook step 3 fix: yes, do it first; it is needed under every option. Open question: AC-24 / `run --real` (above).
