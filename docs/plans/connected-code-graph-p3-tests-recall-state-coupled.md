@@ -83,7 +83,7 @@ CPG: considered, not relevant — a plan over `cpg/importers/coveragepy/`, `cpg/
 
 ### 2.6 Q1b: one closing re-run, and how the results are kept
 
-One commit `F` (the **freeze commit**, clean under `cpg/` and under the three components) that contains S1 to S4, the committed D-1 fix (`c97240e1`), the D-3 fix (`e3f70a90`) and the e2e-kind fix (callbacks inside the salesperson e2e tests no longer tagged as tests; in flight, a dependency of F, status to be confirmed at S5; the stores need a rebuild). Q1b is run by a fresh `qa-engineer` and produces one report, `docs/test-reports/connected-code-graph-p3-tests-recall-q1b-report.md`, which carries **three samples side by side**, never merged:
+One commit `F` (the **freeze commit**, clean under `cpg/` and under the three components) that contains S1 to S4, the committed D-1 fix (`c97240e1`), the D-3 fix (`e3f70a90`) and the e2e-kind fix (`90b50e57`: callbacks inside the salesperson e2e tests no longer tagged as tests; the stores need a rebuild). Q1b is run by a fresh `qa-engineer` and produces one report, `docs/test-reports/connected-code-graph-p3-tests-recall-q1b-report.md`, which carries **three samples side by side**, never merged:
 
 | Sample | What it is | Gate role | Original result, stays as recorded |
 |---|---|---|---|
@@ -91,7 +91,7 @@ One commit `F` (the **freeze commit**, clean under `cpg/` and under the three co
 | **v2 fresh** (30 functions, 2,426 pairs, seed `ccg-p3-tests-v2|a20268f6...`) | **not re-run as a sample**; its Q1 result is quoted unchanged from the copy in `cpg/tests/data/ac14_recall/v2/` (S0b) | none | **Q1: C 11, N 0, U 5; M1 FAIL. It stays a recorded fail, not rewritten.** Plus the positive control below, labelled "post-hoc, not a result" |
 | **v3 fresh** (30 functions, 10/10/10) | new draw, seed `ccg-p3-tests-v3|<F>` (`draw.py --commit F`, `seed_for(F, "v3")`, positive control: `--seed` v1 reproduces the stored v1 draw), baselines 2 per component, `sample.py` quota 10, skips listed | **the closing fresh evidence** for M1 and M3 | new |
 
-**Readback before any scoring (a guard, not a sample):** the three `CoverageRun` entries in the store at `F` read `stateCoupledTests` falkor-chat 11, llm-gateway 4, model-bench 5 (the S5 reviewer's independent counts), and one `tests-for-change` answer (`read_runs` returns every run of the snapshot, so the answer always holds all three) prints the **union Summary sentence** and, in its runtime-data section, the state line for falkor-chat (9) and model-bench (5) and none for llm-gateway (0). A mismatch stops Q1b.
+**Readback before any scoring (a guard, not a sample):** the three `CoverageRun` entries in the store at `F` read `stateCoupledTests` falkor-chat 11, llm-gateway 4, model-bench 5 (the S5 reviewer's independent counts), and one `tests-for-change` answer (`read_runs` returns every run of the snapshot, so the answer always holds all three) prints the **union Summary sentence** and, in its runtime-data section, a state line for each of falkor-chat (11), llm-gateway (4) and model-bench (5). A mismatch stops Q1b.
 
 **Order in Q1b:** readback, then the positive control, then the v3 draw and injection; the frozen v1 classification runs after the control and before v3 scoring.
 
