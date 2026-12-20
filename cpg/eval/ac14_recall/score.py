@@ -118,7 +118,8 @@ def _classify_all(rows: list[dict[str, Any]], facts_by_comp: dict[str, dict[str,
     results = []
     for row in rows:
         rec = facts_by_comp[row["comp"]]
-        results.append(classify.classify_function(row, rec["tests"], fx.unattributed_children(rec), fx.unmeasured_set(rec)))
+        results.append(classify.classify_function(row, rec["tests"], fx.unattributed_children(rec), fx.unmeasured_set(rec),
+                                                   fx.state_coupled_set(rec)))
     uc = {c: fx.unattributed_children(r) for c, r in sorted(facts_by_comp.items()) if c in {x["comp"] for x in rows}}
     out = classify.summarize(results, unattributed_children=uc, **kw)
     out["keyMerges"] = key_merges(rows)

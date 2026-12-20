@@ -10,13 +10,16 @@ A truth test that the default answer does not list (a *miss*) gets two things, b
     P?  such a launch when the facts have no data-file information (plain facts mode, Q0): neither PM nor PU
     F   a repository-defined fixture of scope class, module, package or session in the test's closure (builtin and plugin fixtures such as
         ``tmp_path`` do not count)
+    S   state-coupled: the facts record flags the test (it judges code by reading what other tests recorded or the source text; plan
+        `docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md` 2.4)
     X   none of the above (a launch of another binary, such as ``git``, is neither PM, PU nor P?)
 
 **Disclosure class** (exactly one, decided by what the answer discloses for that test, never by label precedence)::
 
-    N noticed  every label other than W is PU or F at scope package/session (at least one present), the test is in the facts record's
+    N noticed  every label other than W is PU, S or F at scope package/session (at least one present), the test is in the facts record's
                unmeasured set, the answer carries the typed notice with the run field above 0 for each such label, and, when PU is among them,
-               the component's ``unattributedChildren`` is 0 (a measured child whose pid ancestry failed would otherwise look unmeasured)
+               the component's ``unattributedChildren`` is 0 (a measured child whose pid ancestry failed would otherwise look unmeasured); when S is
+               among them, a merged run has ``stateCoupledTests`` above 0 and the test's own component's facts list the node id
     C cap      not N, and the test is W: only the cap sentence says anything
     U          not N and not W: in neither the answer nor the window listing
 
@@ -30,7 +33,7 @@ from typing import Any, Iterable
 
 import facts as fx
 
-W, PM, PU, PQ, F, X = "W", "PM", "PU", "P?", "F", "X"
+W, PM, PU, PQ, F, S, X = "W", "PM", "PU", "P?", "F", "S", "X"
 NOTICE_CODE = "test-evidence-not-measured"
 OPAQUE_KINDS = ("fork", "system")
 #: The five C6 anchors' answer-size bound (rework plan 2.2), in bytes.
@@ -53,7 +56,7 @@ def answer_info(doc: dict[str, Any]) -> dict[str, Any]:
         "capSentence": "possibleTestsNotListed" in tm,
         "notice": any(n.get("code") == NOTICE_CODE for n in doc.get("notices") or []),
         "runs": [{"processTests": r.get("processTests"), "unmeasuredProcessTests": r.get("unmeasuredProcessTests"),
-                  "unattributedFixtureTests": r.get("unattributedFixtureTests")} for r in runs],
+                  "unattributedFixtureTests": r.get("unattributedFixtureTests"), "stateCoupledTests": r.get("stateCoupledTests")} for r in runs],
     }
 
 
@@ -95,6 +98,8 @@ def labels_of(key: Key, nodeids: Iterable[str], window_keys: set[Key], facts_tes
             if f["repoDefined"] and f["scope"] in fx.SHARED_SCOPES:
                 labels.add(F)
                 fscopes.add(f["scope"])
+        if rec.get("stateCoupled") is True:
+            labels.add(S)
     if not labels:
         labels.add(X)
     return labels, fscopes, nofacts
@@ -107,18 +112,18 @@ def foreign_launch(nodeids: Iterable[str], facts_tests: dict[str, Any]) -> bool:
 
 def _run_field_above_zero(info: dict[str, Any], field: str) -> bool:
     """Some merged run carries ``field`` and it is above 0. An absent field is unknown, never a count."""
-    return any(r[field] is not None and r[field] > 0 for r in info["runs"])
+    return any(r.get(field) is not None and r[field] > 0 for r in info["runs"])
 
 
 def disclosure_class(labels: set[str], fscopes: set[str], in_set: bool, info: dict[str, Any], unattributed_children: int | None,
-                     foreign: bool = False) -> tuple[str, list[str]]:
+                     foreign: bool = False, s_listed: bool = False) -> tuple[str, list[str]]:
     """(``N``/``C``/``U``, reasons the test is not N). ``unattributedChildren`` is ``None`` when the component's record does not state it."""
     non_w = labels - {W}
     blockers: list[str] = []
     if not non_w:
         blockers.append("no label other than W: nothing the notice could explain")
     for lb in sorted(non_w):
-        if lb == PU:
+        if lb in (PU, S):
             continue
         if lb == F and fscopes and fscopes <= set(fx.UNATTRIBUTED_SCOPES):
             continue
@@ -134,6 +139,11 @@ def disclosure_class(labels: set[str], fscopes: set[str], in_set: bool, info: di
             blockers.append("no merged run has unmeasuredProcessTests above 0")
         if unattributed_children != 0:
             blockers.append(f"unattributedChildren is {unattributed_children!r}, not 0: PU not trusted")
+    if S in non_w:
+        if not _run_field_above_zero(info, "stateCoupledTests"):
+            blockers.append("no merged run has stateCoupledTests above 0")
+        if not s_listed:
+            blockers.append("the test's own component's facts do not list it in stateCoupledTests")
     if F in non_w and not _run_field_above_zero(info, "unattributedFixtureTests"):
         blockers.append("no merged run has unattributedFixtureTests above 0")
     if not blockers:
@@ -142,11 +152,12 @@ def disclosure_class(labels: set[str], fscopes: set[str], in_set: bool, info: di
 
 
 def classify_function(fn: dict[str, Any], facts_tests: dict[str, Any], unattributed_children: int | None = None,
-                      unmeasured: set[str] | None = None) -> dict[str, Any]:
+                      unmeasured: set[str] | None = None, state_coupled: set[str] | None = None) -> dict[str, Any]:
     """One function. ``fn``: ``truth`` {key: [nodeids]}, ``listed`` {key: [(status, evidence)]}, ``windowKeys`` set of keys, ``answer`` answer_info.
 
     ``unattributed_children``: the component's count (``None``: not stated, so PU is not trusted). ``unmeasured``: the node ids of the facts record's
-    unmeasured set (``None``: derived from ``facts_tests`` by ``facts.derive_unmeasured``).
+    unmeasured set (``None``: derived from ``facts_tests`` by ``facts.derive_unmeasured``). ``state_coupled``: the component's own ``stateCoupledTests``
+    node ids (``None``: not stated, so S is not trusted).
     """
     if unmeasured is None:
         unmeasured = fx.derive_unmeasured(facts_tests)
@@ -158,7 +169,8 @@ def classify_function(fn: dict[str, Any], facts_tests: dict[str, Any], unattribu
         labels, fscopes, nf = labels_of(key, fn["truth"][key], fn["windowKeys"], facts_tests)
         nofacts += nf
         in_set = any(n in unmeasured for n in fn["truth"][key])
-        cls, blockers = disclosure_class(labels, fscopes, in_set, fn["answer"], unattributed_children, foreign_launch(fn["truth"][key], facts_tests))
+        cls, blockers = disclosure_class(labels, fscopes, in_set, fn["answer"], unattributed_children, foreign_launch(fn["truth"][key], facts_tests),
+                                       state_coupled is not None and all(n in state_coupled for n in fn["truth"][key] if (facts_tests.get(n) or {}).get("stateCoupled") is True))
         misses.append({"test": f"{key[0]}::{key[1]}", "labels": sorted(labels), "fixtureScopes": sorted(fscopes), "class": cls, "notNBecause": blockers})
     return {"comp": fn["comp"], "qname": fn["qname"], "truth": len(fn["truth"]), "listed": sum(1 for k in fn["truth"] if k in fn["listed"]),
             "confirmed": sum(1 for k in fn["truth"] if any(s == "confirmed" for s, _ in fn["listed"].get(k, []))),
@@ -192,6 +204,7 @@ def _measure(rows: list[dict[str, Any]], c_ceiling: float, total_ceiling: float)
                "pass": not c_over and not total_over,
                "wAny": len(w_any), "wAnyShare": _rate(len(w_any), truth), "wOnly": len(w_only), "wOnlyShare": _rate(len(w_only), truth)},
         "M4": {"staticFound": static_found, "notFoundByStatic": truth - static_found, "truthTests": truth},
+        "nByStateCoupledAlone": sum(1 for m in n if set(m["labels"]) - {W} == {S}),
         "labelSets": _label_sets(misses),
     }
 

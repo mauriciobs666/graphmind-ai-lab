@@ -69,9 +69,9 @@ def doc(cap: bool = False, notice: bool = False, runs: list[dict[str, Any]] | No
     return d
 
 
-def run(unmeasured: Any = None, unattr: Any = None, process: Any = None) -> dict[str, Any]:
+def run(unmeasured: Any = None, unattr: Any = None, process: Any = None, sc: Any = None) -> dict[str, Any]:
     r: dict[str, Any] = {"status": "merged"}
-    for k, v in (("unmeasuredProcessTests", unmeasured), ("unattributedFixtureTests", unattr), ("processTests", process)):
+    for k, v in (("unmeasuredProcessTests", unmeasured), ("unattributedFixtureTests", unattr), ("processTests", process), ("stateCoupledTests", sc)):
         if v is not None:
             r[k] = v
     return r
@@ -84,9 +84,11 @@ def function(missing: list[str], listed: list[str] = (), window: list[str] = (),
             "answer": C.answer_info(answer or doc())}
 
 
-def one(name: str, facts: dict[str, Any], window: bool = False, answer: dict[str, Any] | None = None, uc: Any = 0, unmeasured: Any = None) -> dict[str, Any]:
-    """The single miss ``name`` of a function, classified (``uc``: the component's ``unattributedChildren``; ``unmeasured``: the record's set, None derives it)."""
-    res = C.classify_function(function([name], window=[name] if window else [], answer=answer), facts, uc, unmeasured)
+def one(name: str, facts: dict[str, Any], window: bool = False, answer: dict[str, Any] | None = None, uc: Any = 0, unmeasured: Any = None,
+        sc_list: Any = None) -> dict[str, Any]:
+    """The single miss ``name`` of a function, classified (``uc``: the component's ``unattributedChildren``; ``unmeasured``: the record's set, None derives it;
+    ``sc_list``: the record's ``stateCoupledTests`` node ids, None = not stated)."""
+    res = C.classify_function(function([name], window=[name] if window else [], answer=answer), facts, uc, unmeasured, sc_list)
     assert len(res["misses"]) == 1
     return res["misses"][0]
 
@@ -390,7 +392,7 @@ def test_answer_info_reads_the_cap_sentence_the_notice_and_only_merged_runs():
     d = doc(cap=True, notice=True, runs=[{"status": "stale", "unattributedFixtureTests": 9}, run(unmeasured=0, process=4, unattr=2)])
     info = C.answer_info(d)
     assert info["capSentence"] is True and info["notice"] is True
-    assert info["runs"] == [{"processTests": 4, "unmeasuredProcessTests": 0, "unattributedFixtureTests": 2}]
+    assert info["runs"] == [{"processTests": 4, "unmeasuredProcessTests": 0, "unattributedFixtureTests": 2, "stateCoupledTests": None}]
     assert C.answer_info({"testMap": {"tests": []}}) == {"capSentence": False, "notice": False, "runs": []}
 
 
@@ -689,3 +691,128 @@ def test_score_offline_honours_the_records_own_unmeasured_set_and_an_unstated_co
     unstated = {k: v for k, v in base.items() if k != "unattributedChildren"}  # unknown is not zero
     out = S.score_offline([fn], digest, {COMP: unstated})
     assert out["misses"][0]["class"] == "C" and out["unattributedChildren"] == {COMP: None}
+
+
+# --- the declared state-coupled class: label S (plan docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md 2.4, S4) -----------------
+
+SC = {nid("test_s")}
+S_NOTICED = doc(cap=True, notice=True, runs=[run(sc=3)])
+
+
+def s_one(f: dict[str, Any], answer: dict[str, Any] = S_NOTICED, window: bool = True, sc_list: Any = SC, name: str = "test_s", **kw: Any) -> dict[str, Any]:
+    return one(name, f, window=window, answer=answer, sc_list=sc_list, **kw)
+
+
+S_FACTS = facts_of(test_s={"stateCoupled": True})
+
+
+def test_answer_info_projects_the_state_coupled_run_field_and_none_when_absent():
+    info = C.answer_info(doc(notice=True, runs=[run(sc=4), run()]))
+    assert [r["stateCoupledTests"] for r in info["runs"]] == [4, None]
+
+
+def test_a_state_coupled_flag_adds_label_s_and_the_test_is_not_x():
+    m = s_one(S_FACTS)
+    assert m["labels"] == ["S", "W"]
+    assert "X" not in one("test_s", S_FACTS, sc_list=SC)["labels"]
+
+
+def test_a_state_coupled_test_in_the_list_with_the_notice_and_the_run_field_is_n_in_or_out_of_the_window():
+    assert s_one(S_FACTS)["class"] == "N"
+    assert s_one(S_FACTS, window=False)["class"] == "N"
+
+
+def test_s_without_the_notice_is_c_in_the_window_and_u_outside_it():
+    ans = doc(cap=True, runs=[run(sc=3)])
+    assert s_one(S_FACTS, answer=ans)["class"] == "C"
+    assert s_one(S_FACTS, answer=ans, window=False)["class"] == "U"
+
+
+@pytest.mark.parametrize("sc", [0, None])
+def test_s_with_the_run_field_zero_or_absent_in_the_answer_stays_u_outside_the_window(sc):
+    ans = doc(cap=True, notice=True, runs=[run(sc=sc, unmeasured=5, unattr=5)])
+    m = s_one(S_FACTS, answer=ans, window=False)
+    assert m["class"] == "U"
+    assert any("stateCoupledTests" in b for b in m["notNBecause"])
+    assert s_one(S_FACTS, answer=ans)["class"] == "C"
+
+
+def test_s_is_not_trusted_when_the_own_components_list_lacks_the_node_id_or_the_list_is_not_stated():
+    # another component's run carries the count (answer-wide), but this component's facts do not list the test
+    assert s_one(S_FACTS, sc_list=set(), window=False)["class"] == "U"
+    assert s_one(S_FACTS, sc_list={"tests/other.py::test_s"}, window=False)["class"] == "U"
+    assert s_one(S_FACTS, sc_list=None, window=False)["class"] == "U"
+    assert s_one(S_FACTS, sc_list=None)["class"] == "C"
+
+
+def test_s_not_in_the_unmeasured_set_is_c():
+    assert s_one(S_FACTS, unmeasured=set())["class"] == "C"
+
+
+def test_s_beside_pm_or_f_at_module_or_a_foreign_launch_is_c_not_n():
+    full = doc(cap=True, notice=True, runs=[run(sc=3, unmeasured=2, unattr=2)])
+    for extra in ({"launches": [launch(data=True, attributed=False)]},
+                  {"fixtures": [fixture("m", "module")]},
+                  {"fixtures": [fixture("c", "class")]},
+                  {"launches": [launch(argv0="git", py=False)]}):
+        f = facts_of(test_s={"stateCoupled": True, **extra})
+        assert s_one(f, answer=full)["class"] == "C", extra
+
+
+def test_s_beside_pu_needs_both_run_fields_and_unattributed_children_zero():
+    f = facts_of(test_s={"stateCoupled": True, "launches": [launch(data=False)]})
+    both = doc(cap=True, notice=True, runs=[run(sc=3, unmeasured=2)])
+    assert s_one(f, answer=both)["class"] == "N"
+    assert s_one(f, answer=doc(cap=True, notice=True, runs=[run(sc=3)]))["class"] == "C"
+    assert s_one(f, answer=doc(cap=True, notice=True, runs=[run(unmeasured=2)]))["class"] == "C"
+    assert s_one(f, answer=both, uc=1)["class"] == "C"
+    assert s_one(f, answer=both, uc=None)["class"] == "C"
+
+
+def test_s_beside_f_session_needs_the_fixture_run_field():
+    f = facts_of(test_s={"stateCoupled": True, "fixtures": [fixture("db", "session")]})
+    assert s_one(f, answer=doc(cap=True, notice=True, runs=[run(sc=3, unattr=1)]))["class"] == "N"
+    assert s_one(f, answer=doc(cap=True, notice=True, runs=[run(sc=3)]))["class"] == "C"
+
+
+def test_an_unflagged_test_with_the_list_naming_it_is_not_s():
+    # the label comes from the record's flag; the list only qualifies it
+    m = s_one(facts_of(test_s={}), window=True)
+    assert "S" not in m["labels"] and m["class"] == "C"
+
+
+def test_s_alone_in_a_listed_test_is_irrelevant_and_a_non_s_test_is_unchanged_by_the_new_argument():
+    f = facts_of(test_a={"launches": [launch(data=False)]})
+    assert one("test_a", f, answer=NOTICED, sc_list=SC)["class"] == "N"
+    assert one("test_a", f, answer=NOTICED)["class"] == one("test_a", f, answer=NOTICED, sc_list=SC)["class"]
+
+
+def test_n_by_s_counts_toward_c_plus_n_three_percent_and_never_toward_c_one_percent():
+    names = [f"test_s{i}" for i in range(4)]
+    f = facts_of(**{n: {"stateCoupled": True} for n in names})
+    sc = {nid(n) for n in names}
+    res = C.classify_function(function(names, listed=[f"test_l{i}" for i in range(96)], window=names, answer=S_NOTICED), f, 0, None, sc)
+    out = C.summarize([res])
+    assert out["classes"] == {"N": 4, "C": 0, "U": 0}
+    assert (out["M3"]["cOverCeiling"], out["M3"]["totalOverCeiling"], out["M3"]["pass"]) == (False, True, False)
+    assert out["M3"]["cShare"] == 0.0
+    assert out["nByStateCoupledAlone"] == 4
+
+
+def test_facts_reader_exposes_the_state_coupled_list_and_none_when_absent():
+    assert FX.state_coupled_set({"tests": {}, "stateCoupledTests": ["a", "b"]}) == {"a", "b"}
+    assert FX.state_coupled_set({"tests": {}, "stateCoupledTests": []}) == set()
+    assert FX.state_coupled_set({"tests": {}}) is None
+    assert FX.validate({**GOOD, "stateCoupledTests": [nid("test_a")]})
+    with pytest.raises(FX.FactsError):
+        FX.validate({**GOOD, "stateCoupledTests": "x"})
+
+
+def test_score_offline_passes_each_components_own_state_coupled_list(tmp_path):
+    f = {"commit": "c" * 40, "component": COMP, "unattributedChildren": 0, "stateCoupledTests": [nid("test_s")],
+         "tests": {nid("test_s"): {"fixtures": [], "launches": [], "stateCoupled": True}}}
+    fn = {"comp": COMP, "qname": "q", "truth": {key("test_s"): [nid("test_s")]}}
+    ans = {"functions": [{"comp": COMP, "qname": "q", "listed": [], "windowKeys": [], "answer": C.answer_info(S_NOTICED)}]}
+    assert S.score_offline([fn], ans, {COMP: f})["classes"]["N"] == 1
+    g = {k: v for k, v in f.items() if k != "stateCoupledTests"}
+    assert S.score_offline([fn], ans, {COMP: g})["classes"] == {"N": 0, "C": 0, "U": 1}

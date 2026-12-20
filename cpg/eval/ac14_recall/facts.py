@@ -97,3 +97,9 @@ def unmeasured_set(doc: dict[str, Any]) -> set[str]:
     if doc.get("unmeasuredTests") is not None:
         return set(doc["unmeasuredTests"])
     return derive_unmeasured(doc["tests"])
+
+
+def state_coupled_set(doc: dict[str, Any]) -> set[str] | None:
+    """The component's own ``stateCoupledTests`` node ids, or ``None`` when the record does not state them (unknown is not none)."""
+    lst = doc.get("stateCoupledTests")
+    return None if lst is None else set(lst)
