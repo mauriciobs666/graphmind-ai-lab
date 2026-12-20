@@ -151,3 +151,155 @@ Read: the four new lines, the two log entries, FR-2/3/4/5/7/9/11/12, AC-2/3/4/10
 ### Proposed REVIEW.md lines
 
 None (the "unmeasurable adjective in an AC" finding is already covered by the existing "check that cannot fail" rule).
+
+## Pass 4 (FR-15, AC-13; requirements commit 0925d83a, log entries of 2026-12-20 "What should an expanded problem tell you" and "How much should the dashboard offer")
+
+Read: the whole requirements document, root `REVIEW.md`, `dashboard/docs/DESIGN.md` §§2, 5.1, 5.3, 5.4, 6 (urgency/rows), `checks/probe_resp.py` (`HINTS`), `model.FINDING_KINDS`, `cpg/infra/README.md`, `cpg/README.md` (kill/recover paragraph), `skills/coordination-graph/SKILL.md`, `coordination-graph/README.md`. Requirements not edited; no service run. CPG: considered, not relevant (requirements review).
+
+**Verdict: needs changes** (wording only; no back-end change implied by the intent). Two blockers: the worked examples are not copy-ready as written, and "who is responsible" has no source of truth. Growth-stops: the four added lines are new scope (FR-15, AC-13, two log entries, each one question to one answer); no rework growth, no restated history. Prior Pass 1-3 findings: not re-argued; FR-13/14 majors M-e to M-h were folded in (DESIGN.md §6 states urgency, labels, always-dark), checked by reading, not re-run.
+
+### Blockers
+
+- **B-a. The two commands are not copy-ready (AC-13, FR-15) — verified.**
+  1. `coordgraph sync <file>`: there is no `coordgraph` on PATH. `coordination-graph/README.md` line 22-23: the CLI is `coordination-graph/coordgraph.sh`, and "`coordgraph <sub>` means exactly that" (the skill uses the short form as shorthand). Run from the repo root it must read `coordination-graph/coordgraph.sh sync <path>`. "Copy-ready" then fails in a pasted terminal; state the exact string, working directory (repo root) and that it needs `setup.sh` done once.
+  2. "the listed file filled in": the drift detail `files` is one string of `path (state)` entries, up to 20, clipped at 600 characters, then `+N more` (DESIGN §5.3). So (i) there may be many files: one command per file, or `sync --changed`? Not decided; (ii) the state suffix must not enter the command; (iii) the clip can cut a path mid-name, so the command would name a file that does not exist, and files past the clip or the 20th are absent; (iv) state `gone` is not healed by `sync <path>` (README: `--all` prunes sources no longer on disk; not run, so inferred for the single-path form) and `stale-parser` is healed by sync of that file only if the parser is current. The requirement must say which command per state, or fix the whole case with one stated command (`sync --changed`, README line 64: "changed (hash moved)", which would not cover `unsynced`/`gone` either; `sync --all` covers all and prunes, and is heavier). Decide and say it; AC-13 then tests a drift list with a changed, an unsynced and a gone file.
+  3. `cpg/infra/ccg-falkordb.sh up`: correct for a stopped/absent container (`up` is a no-op when running, `cpg/infra/README.md` Commands). It is wrong for most other `service-unhealthy` reasons on that source: `timeout`, `loading`, `bad-reply`, and a container restarted behind `up`'s back (`TIMEOUT_MAX` 0) where "`up` on the running instance fails too" and the remedy is `down --force`, then `up` (same README; `cpg/README.md` line 278-279). The reason classes are in the detail (`HINTS`), so guidance can key on `(source, reason)`, not on the source. The AC names only the `refused` case implicitly; say so ("for reason `refused`") and give the other reasons the generic line or their own text. Also "the store has no persistence, so it needs a rebuild afterwards" is accurate (`save ""`, no volume), but the rebuild is not one step: `create_users` (rotates secrets) then `refresh` (`cpg/README.md` line 279). Name the rebuild command or say "then run refresh" explicitly, else "needs a rebuild" is a how-to with no how.
+- **B-b. "Who is responsible" is untestable: no source of truth (FR-15, AC-13) — verified by listing the kinds.** The nine kinds (`model.FINDING_KINDS`) and a knowable owner today:
+  | Kind | Knowable owner from data the dashboard already reads |
+  |---|---|
+  | `question` | the repo owner (the question is to them); the asking unit/agent is in the detail |
+  | `unplanned-requirement` | none in data; by convention the architect (a doc-kind owner table is in root `AGENTS.md`, not in the graph) |
+  | `needs-changes` | the review's subject `Owner:` header, only if the document under review resolved (`subject`, `found by` exist; unresolved subject = no owner) |
+  | `blocked-unit` / `blocked-item` | the ledger unit's assignee or the backlog item's owner, only if the graph carries it (not checked; DESIGN lists `waiting on` only) |
+  | `graph-drift` | none (tooling; whoever edited the file) |
+  | `service-unhealthy` | none per service; no owner registry exists |
+  | `source-unreadable` (notice) | none |
+  | `test-seams-enabled` | the repo owner who set the env var |
+  Decide the rule: either a fixed per-kind table (state it in the requirement, with "the repo owner" as the answer where no role is knowable, and the agent role named only where the repo's doc-kind table already assigns it), or "owner header of the affected document, else the repo owner". Without that, "who is responsible" cannot fail, which is root `REVIEW.md`'s "a check that cannot fail". The same holds for "why it matters": give a per-kind, fixed, reviewable sentence, or drop it from the AC.
+
+### Majors
+
+- **M-i. The generic fallback and the kind coverage are unspecified (FR-15, AC-13).** AC-13 tests two named titles and one unnamed "kind with no specific guidance". With nine kinds plus notices, say which kinds have specific guidance in the first version (the first version of the table is the requirement, not the design's discretion) so the AC can plant a kind outside it. Axis for the coverage probe: kind x reason class x area (the `graph-drift` kind occurs in both Execution and Waiting with different titles, DESIGN §5.3; AC-13 names only "Coordination graph is behind the files", while the stakeholder's own pasted example was the Waiting variant "Waiting list may be incomplete: the graph is behind 1 file it reads"). Require guidance per (kind, reason) cell and a planted unknown kind and unknown reason that must show the generic line. The generic line is also newly specified here with no stakeholder wording: confirm it (see Q below).
+- **M-j. Notices cannot expand (FR-3, FR-15) — verified.** DESIGN §6: "A notice row has nothing to expand". An unreadable source (e.g. "Cannot read coordination") is the problem where the owner most needs the fix, and FR-15 says "when the owner expands a problem". Either scope FR-15 to findings and say notices are out (then the stakeholder example class `source-unreadable` gets no guidance), or extend expansion to notices; this is a stakeholder-visible scope call.
+- **M-k. Copy-ready text and FR-12 / the open network (FR-9, FR-12).** (a) FR-12 says paths and slugs are never altered; a path with a space, quote, `;`, `$(`, or a newline in a file name is shown verbatim, and FR-15 puts it into a command the owner pastes into a shell: a hostile or odd file name becomes command injection by copy-paste, on a page every LAN device can open without login. The control-character strip (AC-10) removes newlines and BiDi but not `;` or backticks. Require shell-quoting of the interpolated path (single quotes, with embedded quote handling) and a planted file name with `;`, a space and a `'` in AC-13; or restrict the command to names matching a safe pattern and fall back to the generic text. (b) A command is built from a path; the secret-masking in FR-12 applies to ledger text, not paths, so a credential-looking path component is shown as before; no new leak, but say the command text is built from the already-masked values and is not itself a free-text sink. (c) A new displayed fact, "who is responsible", must come from the same masked fields (an `Owner:` header is free text of a document; run it through the sink guards).
+- **M-l. "Never runs a fix" is not testable as written (AC-13 last clause, AC-6).** "The dashboard offers no control that runs the fix" is a negative over a UI; the existing AC-6 form ("no control that changes any item or service, and its access cannot modify") is the testable one. Give AC-13 the same oracle: in the expanded DOM of every kind, no `button`, `form`, `a` with a non-fragment `href`, `[onclick]`, or `role=button`; no request other than `GET /api/state` and static assets leaves the page after expansion (a network log on the existing CDP harness); the only interactive element permitted is a copy control that writes to the clipboard, if the stakeholder wants one (FR-15 says "ready to copy" but not whether a copy button exists, and a clipboard button is itself a control; recommend: plain selectable text only, so the assertion stays strict). A mutant that adds a button must turn it red.
+
+### Minors
+
+- **m-e. Freshness and the 600-character clip.** FR-1's 60 s is unaffected (the guidance is static per kind). The clip is the real constraint, see B-a(2)(iii); any command built from `detail` text inherits it, and a clipped value must never be put into a command: say that a command is shown only when the value is whole.
+- **m-f. "Solution language" in FR-15.** Mostly clean ("shown ready to copy" is user-facing). "With the affected file or service filled in" is acceptable. "A generic line saying so" is untested wording: define it (e.g. a line that says no specific guidance exists for this kind).
+- **m-g. FR-14 interaction.** The expanded content adds four items per row; FR-14's lead/secondary, the 8-row cap and the one-screen fit (FR-2) are unaffected since expansion is on demand, but AC-11's contrast audit must include the new expanded text (and the command in a monospace block) at 4.5:1. Add to AC-13 or AC-11.
+- **m-h. AC-13's "ccg-falkordb is unhealthy" example title.** The real title is `ccg-falkordb is unhealthy: <reason>` (DESIGN §5.4), and the expanded content in the stakeholder's paste had reason `refused`; write the AC against the real title shape and a named reason, otherwise an implementer may match the exact string.
+
+### Unconfirmed by the stakeholder
+
+The stakeholder chose the four items and "text plus copy-ready command, never runs it". Not confirmed and now in the text: (1) the generic fallback line; (2) that notices are included or not (M-j); (3) the concrete content: who is responsible per kind and the "why it matters" sentences (the stakeholder asked for the fields, not these answers; recommend a one-time readback of the kind table); (4) the rebuild statement for `ccg-falkordb`; (5) whether a copy button is wanted (M-l). AC-13's example commands were proposed by the product owner; flag them as such in the log entry, as was done for the 4.5:1 bound.
+
+### Solid
+
+FR-15 keeps the view-only scope (AC-6, Out of scope) intact; the data it needs (kind, source, reason class, files list) already exists in the snapshot, so guidance can live page-side or in a fixed server table without a read-only-layer change; the log entries are correctly one question to one answer.
+
+### Questions for the stakeholder (with recommendations)
+
+1. Who is "responsible" for each kind? Recommend the fixed table in B-b, "you" where nothing else is knowable.
+2. Should an unreadable-source notice also expand with guidance? Recommend yes.
+3. Select-and-copy text only, or a copy button? Recommend text only.
+4. Is "no specific guidance for this kind yet" the wording you want for the generic line?
+
+### Proposed REVIEW.md lines
+
+None.
+
+## Pass 5 (FR-15, AC-13 reworked in place, uncommitted; log entries 91-95)
+
+Read: `git diff` of the requirements, `coordination-graph/coordgraph/sync.py` (`sync_paths`, `_delete`), `drift.py`, `coordination-graph/README.md`, `checks/probe_resp.py` (`classify_reply`, `HINTS`), DESIGN §§5.3, 5.4, 6. Not edited; no service run. CPG: considered, not relevant.
+
+**Verdict: needs changes** (two majors, wording only). The rework is sound in intent and removes the Pass 4 blockers' substance; the reason-class coverage is still not testable and one of its named cases cannot occur.
+
+### Dispositions of Pass 4
+
+- B-a (commands): fixed in part. Real path and quoting are in; verified `sync '<path>'` is correct for **`gone`**: `sync_paths` deletes a stored path whose file is missing (`sync.py` 111-114, `_delete`); and for **`stale-parser`**: the skip test at line 120 compares `(sha, PARSER_VERSION)`, so a stale parser re-syncs (README line 139-140). `unsynced` and `changed` are plain syncs. So one command is correct for all four states; AC-13 should say so and plant each state. Open: see M-m, M-n.
+- B-b (who is responsible): superseded by the stakeholder dropping it; no trace remains in FR-15 or AC-13 (grep of both lines).
+- M-i (coverage): not fixed, see M-m.
+- M-j (notices): fixed in FR-15 text; see M-o for what "stale-data notice" is.
+- M-k (quoting, whole value): fixed in wording; oracle still vague, see m-i.
+- M-l (no controls): fixed; AC-13 now names `button`, `form`, `onclick`, and the single request. Add `role=button`/`a href` and a planted-button mutant (m-j).
+- Minors m-e (clip) folded as "only when whole"; m-f generic line fixed (wording given); m-g contrast fixed (AC-13 last sentence); m-h real title shape: not addressed, AC-13 now speaks of `ccg-falkordb` refused, which is fine.
+
+Stakeholder answers folded: drop "who is responsible" -> yes, dropped; notices expand -> yes; selectable text only -> yes; fallback wording -> confirmed verbatim. All four match the text.
+
+### Findings
+
+- **M-m. "Matching remedy" is still untestable, and "restart behind the script's back" cannot happen (AC-13, FR-15).** The reason classes are `timeout, refused, bad-reply, loading, http-5xx, image-not-built, docker-unreachable, command-changed, invalid-config, unexpected` (`HINTS`), across four sources (`falkordb-dev`, `ccg-falkordb`, falkor-chat, `cypher-mcp`) plus coordination. AC-13 names only refused and one vague case, and no oracle says what "the matching remedy" is. Verified: a container restarted behind `up`'s back still answers `+PONG`/`-NOAUTH`, which `classify_reply` reports healthy, so the dashboard shows no finding for it; that case has no row to carry guidance. Remove it from the AC. Fix: put the guidance table in the requirement as (source, reason) -> fix in words or command, at least for `ccg-falkordb` x {refused, timeout, loading, bad-reply} and a stated default for every other cell ("fallback line"), and AC-13 plants one finding per row of the table plus one unlisted (source, reason). If the owner will not write the table, state that every cell outside `ccg-falkordb`/`refused` and the drift case shows the fallback line, which is testable as written.
+- **M-n. The drift command's input is not well defined (AC-13).** The `files` detail is one string `path (state)` entries, at most 20, clipped at 600, `+N more` (DESIGN §5.3): (a) several files: one command per file, one command listing all quoted paths, or `sync --changed`? (b) how the page decides a path is "whole": a final entry cut by the clip, or the `+N more` tail; a path containing ` (` or `, ` makes the split ambiguous; (c) the Waiting variant ("Waiting list may be incomplete...") is the same kind with the same list. Say: one command lists every whole path in the list, shell-quoted, none if any entry is clipped, and the +N more case shows the command for the shown ones plus words for the rest; and plant a 25-file and a 700-character list. The "Given a clipped or missing path, no command" clause is otherwise not exercisable: clipping happens server-side and the page sees a shorter string.
+- **M-o. "Stale-data notice" is ambiguous (FR-15, AC-13).** In the design stale data is a page banner (`role="alert"`, DESIGN §6), not a notice row; a timed-out probe is a notice (§2.3). Name which one(s) FR-15 means. If the banner, it needs an expand control or inline guidance, which is a design change against "nothing to expand" and FR-3/AC-3's "problem shown in an area"; say so, and amend FR-3 if notices now expand.
+
+### Minors
+
+- m-i. "Shell-quoted and safe to paste" needs an oracle: round-trip the shown command through a POSIX shell word-splitter (`shlex.split`, then `sh -c 'printf %s\\n "$@"'` style) and require the argument equals the original path byte for byte, for `;`, `'`, `$(`, space, backtick and a leading `-`. Also decide a path starting with `-` (quoting does not stop option parsing): show no command or say `--` if the CLI supports it (unchecked).
+- m-j. The no-control clause: add `role=button`, `a[href]` not a fragment, `input`, and require the check to go red when a button is planted. "A page has no button" could be read as the whole page (FR-4's alarm-free state) and is already true; scope it to the expanded rows.
+- m-k. FR-15 carries design vocabulary ("shell-quoted", `onclick`, "GET /api/state" in the AC): acceptable in an AC, but "shell-quoted" in the FR is solution language; "safe to paste into a terminal" is the requirement.
+- m-l. Growth-stops: FR-15 and AC-13 were reworked in place (acceptable; FR-15 shrank in intent as "who" left, AC-13 grew by new scope only). Log entry 95 is a finding->resolution disposition ("analyst Pass 4 technical findings ... folded") with an open "to be confirmed at build"; that is not one question -> one answer and is what the growth-stops rule excludes. Remove it, or recast as "Are the commands right? -> product owner's proposal, to be verified at build (FR-15, AC-13)". Entry 89 correctly stays with the overturning entry 91; entries 92-94 are fine.
+
+### Still unconfirmed by the stakeholder
+
+The content of "what it means" and "why it matters" per kind (the stakeholder chose the fields, not the sentences; suggest one read-back of the table in M-m); whether stale-data banner means the banner (M-o); the commands themselves (marked as product-owner proposal, acceptable if stated in the log as above).
+
+### Proposed REVIEW.md lines
+
+None.
+
+## Pass 6 (FR-15, AC-13 revised in place after Pass 5; log entry 95 replaced)
+
+Read: the current FR-3, FR-15, AC-3, AC-13, AC-6 and the log tail; DESIGN §§5.4, 6 and `probe_resp.py` as in Pass 5. Not edited; no service run. CPG: considered, not relevant.
+
+**Verdict: needs changes** (one major, two minors; wording only). Everything else from Pass 5 is closed.
+
+### Dispositions of Pass 5
+
+- M-m (reason coverage): partly fixed. The "restart behind the script's back" case is gone, and the rule "every producible pair has a table entry or the fallback" is the right shape. The AC that tests it is circular, see M-p.
+- M-n (drift command input): fixed. One command per file, one file per state (`changed`, `unsynced`, `gone`, `stale-parser`; correct per Pass 5), a 25-file list and a clipped list. Add one oracle to AC-13 (m-m).
+- M-o (stale banner): fixed in scope: the banner expands. No conflict with FR-3/AC-3 as a gate, but FR-3 reads "each problem shown in an area", and the banner and notice rows are not findings in an area; reword FR-3 to name "problem, notice and the stale-data banner" (m-n).
+- m-i (shell oracle): fixed except for the leading `-`, see m-m.
+- m-j (no controls): fixed; planted button and `role=button`/`a[href]` are in. A conflict is new, see m-n.
+- m-k (solution language): fixed ("safe to paste").
+- m-l (growth-stops, entry 95): fixed. Entry 95 is one question to one answer. Growth in FR-15/AC-13 is new scope only; no finding-to-resolution text remains.
+
+### Findings
+
+- **M-p. AC-13's coverage test is built from the table it checks, so it cannot fail (FR-15, AC-13; root `REVIEW.md` "a check that cannot fail").** "One planted finding for every row in the guidance table, plus one pair not in the table" proves each *listed* row renders; a producible pair that nobody put in the table is never planted, and the claim "every pair the dashboard can produce has an entry or the fallback" is untested for it. Also the "live spec's table" does not exist until the feature's close (root `AGENTS.md`: spec updated once at close), so during build and gate the AC points at nothing. On your question: keeping the table's *content* in the plan then `dashboard/docs/DESIGN.md` is fine; I disagree only that the AC may be anchored on it. Anchor AC-13 on the producers instead: the set of pairs is enumerated from the check code (the registry's sources, `ReasonClass` in `probe_resp.py` and each check's `reason_for`, plus the finding kinds of `model.FINDING_KINDS`), a test asserts each producible pair renders either its table entry or the fallback (never blank, never another pair's text), and a planted pair outside the enumeration shows the fallback. Mutant: delete one table row and expect the fallback for that pair; add a producible reason without a row and expect the fallback, not an error. State what a "pair" is for kinds that have no reason (`question`, `needs-changes`, blocked, drift): (source, kind), not (source, reason).
+- **m-m. Two oracle gaps in AC-13.** (a) A leading `-` round-trips through a word-splitter intact yet is still read as an option by the CLI, so the check passes while the pasted command is unsafe. State the intended outcome: no command for such a path (words instead), or `--` before the path if the CLI accepts it (not checked); the round trip alone does not test it. (b) "Received whole" needs a criterion the page can apply: an entry is whole only when it carries its ` (<state>)` suffix and is not the clipped last entry; the `+N more` tail never yields a command. Plant a path containing ` (` as the near-miss.
+- **m-n. FR-15 "no control of any kind" contradicts expandability.** A `<details>`/`<summary>` and a focusable banner are controls in the interactive sense. Say "no control that changes anything or leaves the page" (matches AC-6's wording), keep the AC's concrete list, and let expand/collapse be the one allowed interaction.
+
+### Still unconfirmed by the stakeholder
+
+The sentences for "what it means" and "why it matters" per pair; they will be authored in the plan, so a one-time read-back of the table (or an explicit "your call") should be logged before close. The command text is labelled the product owner's proposal (entry 95), which is sufficient.
+
+### Proposed REVIEW.md lines
+
+None.
+
+## Pass 7 (FR-3, FR-15, AC-13 after Pass 6; uncommitted)
+
+Read: the current FR-3, FR-15, AC-13. Not edited; no service run. CPG: considered, not relevant.
+
+**Verdict: approve with suggestions.** Nothing blocks a hand-off to design/plan. Two small wording points below are worth folding in at the same pass; neither needs a re-review.
+
+### Dispositions of Pass 6
+
+- M-p (circular coverage): fixed. AC-13 now enumerates the pairs from the producers, with (source, kind) for reason-less kinds, and the three mutants (deleted entry, new reason, pair outside the enumeration) expect the fallback without an error. See s-a for how the enumeration must be obtained.
+- m-m (leading `-`; "whole"): fixed. A leading-`-` path yields words, not a command; "whole" is defined as the `(state)` suffix and not the clipped last entry, `+N more` never gives a command, and the path containing ` (` is planted.
+- m-n (no control vs expandable): fixed. FR-15 says "no control that changes anything or leaves the page (expanding and collapsing aside)"; FR-3 now names problem, notice and the banner and the coverage line, consistent with AC-3 ("expands a problem"; AC-3 can stay).
+
+### Suggestions
+
+- **s-a. Say the enumeration is derived, not typed.** "Taken from its registered sources, the reason classes its probes can report and its finding kinds" can be satisfied by a hand-written list in the test, which is the same circularity one level up (a new reason class would never enter it). Add "derived by the test from the code (registry sources, `ReasonClass`, `FINDING_KINDS`), not listed by hand", and state that a producible pair shows either a table entry or the fallback and never an empty block.
+- **s-b. FR-15 still points at the "live spec's guidance table".** That table does not exist until the feature closes (root `AGENTS.md`). The AC no longer depends on it, so reword the FR to "an entry in the dashboard's guidance table" and let the plan place it.
+
+### Still open (not a blocker)
+
+The per-pair wording read-back with the stakeholder (you are asking separately). No new unconfirmed item: the fallback wording, notice/banner expansion, selectable text and dropping "who is responsible" are all logged answers; the command text is labelled the product owner's proposal (entry 95).
+
+### Proposed REVIEW.md lines
+
+None.
