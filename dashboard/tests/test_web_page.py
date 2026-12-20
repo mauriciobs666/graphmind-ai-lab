@@ -37,7 +37,7 @@ WEB = Path(
     os.environ.get("DASHBOARD_TEST_WEB_DIR") or ROOT / "dashboard" / "web"
 )  # override: mutation runs
 FIX = ROOT / "tests" / "fixtures"
-ASSETS = ("index.html", "app.js", "style.css")
+ASSETS = ("index.html", "app.js", "guidance.js", "style.css")
 
 # ---------------------------------------------------------------------------- source guards
 
@@ -195,6 +195,7 @@ class _Server(ThreadingHTTPServer):
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), _Handler)
+        self.web = WEB  # a test may point this at a scratch copy of web/
         self.mode = "clear"  # a fixture name, "503", or "hang"
         self.requests: list[tuple[str, str]] = []
         self.release = threading.Event()
@@ -219,12 +220,18 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/blank":
             return self._send(200, b"<!DOCTYPE html><title>blank</title>", "text/html")
         if self.path == "/":
-            return self._send(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
-        if self.path.startswith("/static/") and self.path[8:] in ASSETS:
+            return self._send(
+                200, (self.server.web / "index.html").read_bytes(), "text/html; charset=utf-8"
+            )
+        if (
+            self.path.startswith("/static/")
+            and self.path[8:] in ASSETS
+            and (self.server.web / self.path[8:]).is_file()
+        ):
             ctype = {"js": "text/javascript", "css": "text/css", "html": "text/html"}[
                 self.path.rsplit(".", 1)[1]
             ]
-            return self._send(200, (WEB / self.path[8:]).read_bytes(), ctype)
+            return self._send(200, (self.server.web / self.path[8:]).read_bytes(), ctype)
         if self.path == "/api/state":
             mode = self.server.mode
             if mode == "hang":
@@ -439,6 +446,9 @@ def _shared():
     assert browser.wait(
         "document.readyState === 'complete' && location.pathname === '/nonexistent'", timeout=90
     )
+    # Warm the page itself too (its scripts and styles): the first render can take longer than a test waits.
+    browser.goto("/")
+    assert browser.wait("document.getElementById('updated') && document.getElementById('updated').textContent !== 'never'", timeout=90)
     try:
         yield server, browser
     finally:
@@ -542,10 +552,10 @@ def test_problems_render_order_chips_rows_and_more(rig):
 @needs_chrome
 def test_finding_drills_down_by_keyboard_with_visible_focus(rig):
     _, b = _open(rig, "problems")
-    b.js("document.querySelector('section[data-area=waiting] details > summary').focus()")
+    b.js("document.querySelector('section[data-area=waiting] .finding details > summary').focus()")
     b.key("Enter", "Enter", "\r")
-    assert b.wait("document.querySelector('section[data-area=waiting] details').open")
-    text = b.js("document.querySelector('section[data-area=waiting] details dl').textContent")
+    assert b.wait("document.querySelector('section[data-area=waiting] .finding details').open")
+    text = b.js("document.querySelector('section[data-area=waiting] .finding details dl').textContent")
     assert "u1" in text and "docs/plans/x-coordination.md" in text and "coordination" in text
     # focus ring: Chromium draws :focus-visible for keyboard-initiated focus; our rule gives 3px
     width = b.js("getComputedStyle(document.activeElement).outlineWidth")
@@ -563,7 +573,7 @@ def test_finding_drills_down_by_keyboard_with_visible_focus(rig):
 @needs_chrome
 def test_open_details_survive_a_rerender_and_unchanged_data_keeps_dom(rig):
     server, b = _open(rig, "problems")
-    b.js("document.querySelector('section[data-area=waiting] details').open = true")
+    b.js("document.querySelector('section[data-area=waiting] .finding details').open = true")
     b.js("window.__marker = document.querySelector('section[data-area=waiting]')")
     _reload_data(b)
     time.sleep(0.5)
@@ -573,13 +583,13 @@ def test_open_details_survive_a_rerender_and_unchanged_data_keeps_dom(rig):
     server.mode = "stale"  # same first finding, different surroundings -> real re-render
     _reload_data(b)
     assert b.wait("!document.getElementById('banner').hidden")
-    assert b.js("document.querySelector('section[data-area=waiting] details').open") is True
+    assert b.js("document.querySelector('section[data-area=waiting] .finding details').open") is True
 
 
 @needs_chrome
 def test_unreadable_areas_show_a_problem_notice_never_nothing(rig):
     _, b = _open(rig, "unreadable")
-    notices = _texts(b, ".notice.problem")
+    notices = _texts(b, ".notice.problem > details > summary")
     assert notices == ["\u25b2 Urgent Cannot read coordination graph-unreadable"] * 2
     assert _count(b, ".nothing") == 0
     assert b.js("[...document.querySelectorAll('.chip')].map(c => c.textContent)") == [
@@ -595,7 +605,7 @@ def test_stale_snapshot_shows_alert_banner_and_hides_nothing_lines(rig):
     _, b = _open(rig, "stale")
     assert b.js("document.getElementById('banner').hidden") is False
     assert b.js("document.getElementById('banner').getAttribute('role')") == "alert"
-    assert "out of date" in b.js("document.getElementById('banner').textContent")
+    assert "out of date" in b.js("document.querySelector('#banner summary').textContent")
     assert _count(b, ".nothing") == 0
     assert _texts(b, "section[data-area=execution] > p") == ["Status not current"]
 
@@ -607,7 +617,7 @@ def test_failed_fetch_shows_banner_and_no_all_clear(rig):
     server.mode = "503"
     _reload_data(b)
     assert b.wait("!document.getElementById('banner').hidden")
-    assert "server answered 503" in b.js("document.getElementById('banner').textContent")
+    assert "server answered 503" in b.js("document.querySelector('#banner summary').textContent")
     assert _count(b, ".nothing") == 0  # a clear page must not outlive a failed fetch
     server.mode = "clear"
     _reload_data(b)  # recovery
@@ -637,7 +647,7 @@ def test_never_resolving_fetch_shows_banner_by_8s(rig):
     )
     elapsed = time.monotonic() - t0
     assert 7.0 <= elapsed <= 10.5, elapsed
-    assert "no answer within 8 s" in b.js("document.getElementById('banner').textContent")
+    assert "no answer within 8 s" in b.js("document.querySelector('#banner summary').textContent")
     assert _count(b, ".nothing") == 0
 
 
@@ -654,6 +664,7 @@ def test_visibilitychange_refetches_immediately_and_only_get_is_sent(rig):
         "/",
         "/api/state",
         "/static/app.js",
+        "/static/guidance.js",
         "/static/style.css",
         "/favicon.ico",
     }
@@ -754,7 +765,7 @@ def test_contract_violation_is_an_unexpected_reply_never_an_all_clear(rig, brk):
     server.mode = snap
     b.goto("/")
     assert b.wait("!document.getElementById('banner').hidden")
-    assert "unexpected reply" in b.js("document.getElementById('banner').textContent")
+    assert "unexpected reply" in b.js("document.querySelector('#banner summary').textContent")
     assert _count(b, ".nothing") == 0 and _count(b, ".chip") == 0
     assert set(_texts(b, "section.area > p")) == {"No data"}
 
@@ -781,7 +792,7 @@ def test_old_age_with_stale_false_is_still_not_current(rig):
     server.mode = snap
     b.goto("/")
     assert b.wait("!document.getElementById('banner').hidden")
-    assert "out of date" in b.js("document.getElementById('banner').textContent")
+    assert "out of date" in b.js("document.querySelector('#banner summary').textContent")
     assert _count(b, ".nothing") == 0
 
 
@@ -811,7 +822,7 @@ def test_hostile_content_is_inert_text(rig):
     server.mode = snap
     b.goto("/")
     assert b.wait("document.querySelectorAll('.finding').length > 0")
-    b.js("document.querySelector('section[data-area=waiting] details').open = true")
+    b.js("document.querySelector('section[data-area=waiting] .finding details').open = true")
     assert b.js("window.__pwn === undefined") is True
     assert b.js("document.querySelectorAll('img, iframe, object, embed, main script').length") == 0
     assert evil in _texts(b, "section[data-area=waiting] summary")[0]
@@ -828,19 +839,19 @@ def test_hostile_content_is_inert_text(rig):
 def test_focus_survives_a_rerender_without_scrolling(rig):
     server, b = _open(rig, "problems")
     b.js(
-        "document.querySelectorAll('section[data-area=waiting] details').forEach(d => { d.open = true })"
+        "document.querySelectorAll('section[data-area=waiting] .finding details').forEach(d => { d.open = true })"
     )
     time.sleep(0.3)  # let the toggle events record the open state
     assert (
         b.js("document.scrollingElement.scrollHeight > innerHeight + 100") is True
     )  # the page scrolls
-    key = b.js("document.querySelector('section[data-area=health] details').dataset.key")
+    key = b.js("document.querySelector('section[data-area=health] .finding details').dataset.key")
     b.js(
-        "document.querySelector('section[data-area=health] details > summary').focus({preventScroll: true})"
+        "document.querySelector('section[data-area=health] .finding details > summary').focus({preventScroll: true})"
     )
     b.js("window.scrollTo(0, 0)")
     assert b.js(
-        "document.querySelector('section[data-area=health] details').getBoundingClientRect().top > innerHeight"
+        "document.querySelector('section[data-area=health] .finding details').getBoundingClientRect().top > innerHeight"
     )
     snap = _snap("problems")
     _area(snap, "waiting")["findings"][0]["title"] = (
@@ -928,7 +939,7 @@ def test_real_compose_problem_and_stale_snapshots_pass_the_page_contract(real):
         "!document.getElementById('banner').hidden || document.querySelectorAll('.notice').length > 0"
     )
     assert _count(b, ".nothing") == 0 or not b.js("document.getElementById('banner').hidden")
-    assert "unexpected reply" not in b.js("document.getElementById('banner').textContent")
+    assert "unexpected reply" not in b.js("document.querySelector('#banner summary').textContent")
     assert b.console_problems() == []
 
 
@@ -1289,7 +1300,7 @@ def test_contrast_meets_aa_in_every_state(rig):
 def test_banners_are_unmistakable_full_width_alerts_with_a_glyph(rig):
     server, b = _open(rig, "stale")
     info = b.js("""(() => { const e = document.getElementById('banner'); const r = e.getBoundingClientRect();
-      return {role: e.getAttribute('role'), text: e.textContent, left: r.left, width: r.width, vw: innerWidth,
+      return {role: e.getAttribute('role'), text: e.querySelector('summary').textContent, left: r.left, width: r.width, vw: innerWidth,
               top: r.top, below: document.querySelector('header').getBoundingClientRect().top >= r.bottom - 1}; })()""")
     assert info["role"] == "alert" and info["text"].startswith("\u26a0 ")
     assert info["left"] == 0 and info["width"] == info["vw"] and info["top"] == 0 and info["below"]
@@ -1352,7 +1363,14 @@ def test_type_and_spacing_follow_one_scale(rig):
           const v = cs[p]; if (v === 'normal' || v === 'auto') continue; const n = parseFloat(v);
           if (n % 4 !== 0) bad.push(e.tagName + '.' + e.className + ' ' + p + '=' + v); } }
       return {fam: [...fam], sizes: [...sizes], bad}; })()""")
-    assert len(m["fam"]) == 1 and "serif" not in m["fam"][0].replace("sans-serif", ""), m["fam"]
+    # Two families since the guidance round: the system sans stack, and one monospace stack on
+    # the command text (`.cmd`) only; every other element keeps the sans stack.
+    mono = [f for f in m["fam"] if f.endswith("monospace")]
+    sans = [f for f in m["fam"] if f not in mono]
+    assert len(m["fam"]) == 2 and len(mono) == 1 and len(sans) == 1, m["fam"]
+    assert "serif" not in sans[0].replace("sans-serif", ""), m["fam"]
+    assert b.js("""[...document.querySelectorAll('.cmd')].length > 0 &&
+      [...document.querySelectorAll('body *')].filter(e => e.getClientRects().length > 0 && getComputedStyle(e).fontFamily.endsWith('monospace')).every(e => e.classList.contains('cmd'))""")
     assert len(m["sizes"]) <= 6, m["sizes"]
     assert m["bad"] == [], m["bad"]
 

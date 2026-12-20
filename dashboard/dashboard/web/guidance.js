@@ -1,0 +1,353 @@
+// Problem guidance (FR-15): what a problem means, how to fix it, why it matters.
+// A plain script (no module syntax) loaded before app.js; it exposes one global, `Guidance`.
+// It holds literal text only: no request, no markup built from data, no control. A command is
+// shown as selectable text and is never run by the page. The only value that ever reaches a
+// command is a file path the server states was carried unaltered (`paths`), and only through
+// syncCommand() below. See dashboard/README.md, "Problem guidance", before adding an entry.
+const Guidance = (() => {
+  'use strict';
+
+  const FALLBACK = 'No specific guidance for this kind of problem yet. See dashboard/README.md.';
+  const MAX_PATHS = 20;
+  const PATH_MAX = 200;
+
+  const w = (words) => ({ words });
+  const c = (cmd) => ({ cmd });
+  const ROOT = 'Run, from the repo root:';
+
+  // key -> { means, fix: [{words} | {cmd} | {syncPaths, lead, else}], why }
+  // Keys: finding:<source>|<reason or kind>, finding:*|<reason>, notice:<source>|<reason>,
+  // notice:*|<reason>, banner:stale, banner:fetch-failed. Lookup is by Map, never by object key.
+  const TABLE = new Map([
+    ['finding:ccg-falkordb|refused', {
+      means: "The database that holds the code graph (ccg-falkordb) is not running or cannot be reached.",
+      fix: [
+        w(ROOT),
+        c('cpg/infra/ccg-falkordb.sh up'),
+        w("It starts empty because it keeps nothing between restarts, so the code graph then has to be rebuilt: create the store users, then run refresh (`cpg/README.md`, \"Running a build and an answer\")."),
+      ],
+      why: "Until it is back and rebuilt, agents get no code-impact answers.",
+    }],
+    ['finding:ccg-falkordb|timeout', {
+      means: "The code-graph database did not answer within 3 seconds; most often it is busy with a build or a heavy query.",
+      fix: [
+        w("Wait a minute, then run, from the repo root:"),
+        c('cpg/infra/ccg-falkordb.sh status'),
+        w("Do not restart it while a build may be running."),
+      ],
+      why: "Code-impact answers will be slow or fail meanwhile.",
+    }],
+    ['finding:ccg-falkordb|loading', {
+      means: "The code-graph database is starting and still loading.",
+      fix: [
+        w("Wait a minute; it clears by itself. If it does not, run, from the repo root:"),
+        c('cpg/infra/ccg-falkordb.sh status'),
+      ],
+      why: "Code-impact answers fail while it loads.",
+    }],
+    ['finding:ccg-falkordb|bad-reply', {
+      means: "Something answered on the code-graph database's port, but not the way it should (another program, or a container that is not fully started).",
+      fix: [
+        w(ROOT),
+        c('cpg/infra/ccg-falkordb.sh status'),
+        w("Only if it reports drift and nobody is building: a clean restart (`down --force`, then `up`) wipes the store and needs a rebuild."),
+      ],
+      why: "Agents cannot trust code-impact answers from it.",
+    }],
+    ['finding:falkordb-dev|refused', {
+      means: "The shared FalkorDB (falkordb-dev: chat, the coordination graph, the other code graphs) is not running or cannot be reached.",
+      fix: [
+        w(ROOT),
+        c('falkor-chat/scripts/start_falkordb.sh -d'),
+        w("It keeps its data only up to its last save, so the most recent writes before a crash may be gone."),
+      ],
+      why: "Chat, this page's coordination view and agents' graph queries all stop; the chat server and the query tool show problems under it.",
+    }],
+    ['finding:falkordb-dev|timeout', {
+      means: "The shared FalkorDB did not answer within 3 seconds.",
+      fix: [
+        w("Check it is listed:"),
+        c('docker ps --filter name=falkordb-dev'),
+        w("If it is listed but stays silent for several minutes, it may need a restart; a hung container can lose writes made since its last save, so check nobody is mid-write first."),
+      ],
+      why: "Everything that reads or writes graphs is slow or failing.",
+    }],
+    ['finding:falkordb-dev|loading', {
+      means: "The shared FalkorDB is starting and still loading its data.",
+      fix: [w("Wait a minute; it clears by itself.")],
+      why: "Graph queries fail while it loads.",
+    }],
+    ['finding:falkordb-dev|bad-reply', {
+      means: "Something answered on port 6379, but not as FalkorDB should (for example it asks for a password).",
+      fix: [w("Check that the program on port 6379 is the one started by `falkor-chat/scripts/start_falkordb.sh`.")],
+      why: "The graphs cannot be read or written reliably.",
+    }],
+    ['finding:falkor-chat|refused', {
+      means: "The chat server (falkor-chat) is not running or cannot be reached.",
+      fix: [
+        w(ROOT),
+        c('falkor-chat/scripts/start_server.sh'),
+        w("Leave that terminal open. It also starts FalkorDB if needed, sets up its Python environment and seeds the demo agent and workflows (repeatable, harmless)."),
+      ],
+      why: "Chat, the shop and agents that talk through it are unreachable.",
+    }],
+    ['finding:falkor-chat|timeout', {
+      means: "The chat server did not answer its health check within 4 seconds (busy, stuck, or the connection never completed).",
+      fix: [w("Wait a minute. If it stays, stop it (Ctrl+C in its terminal) and run `falkor-chat/scripts/start_server.sh` again.")],
+      why: "Chat and agents are slow or stuck.",
+    }],
+    ['finding:falkor-chat|http-5xx', {
+      means: "The chat server answered its health check with an internal error.",
+      fix: [w("Read the error in the server's terminal; restart it with `falkor-chat/scripts/start_server.sh` if it does not recover.")],
+      why: "Parts of chat may fail while it is in error.",
+    }],
+    ['finding:falkor-chat|bad-reply', {
+      means: "Something answered at the chat address, but not with the expected \"healthy\" reply (another program, or a wrong address).",
+      fix: [w("Check that the dashboard's `DASHBOARD_FALKOR_CHAT_URL` (default: this machine, port 8200) points at the chat server.")],
+      why: "The dashboard cannot tell whether chat works.",
+    }],
+    ['finding:falkor-chat|invalid-config', {
+      means: "The chat address the dashboard was given is not a usable web address.",
+      fix: [w("Correct `DASHBOARD_FALKOR_CHAT_URL` in the dashboard's settings and restart the dashboard (`dashboard/README.md`).")],
+      why: "Chat is not being checked at all.",
+    }],
+    ['finding:cypher-mcp|refused', {
+      means: "The graph-query tool agents use (`cypher` MCP server) cannot reach FalkorDB, or found no graph there.",
+      fix: [w("If `falkordb-dev` is also unhealthy, run `falkor-chat/scripts/start_falkordb.sh -d`. If it is healthy, check `FALKORDB_HOST` and `FALKORDB_PORT` in the `cypher` entry of `.mcp.json`.")],
+      why: "Agents cannot query any graph.",
+    }],
+    ['finding:cypher-mcp|timeout', {
+      means: "The graph-query tool did not finish its test query in time (Docker may be slow or stuck).",
+      fix: [
+        w("Check Docker answers:"),
+        c('docker ps'),
+        w("Wait a minute; if it stays, look in the dashboard's log."),
+      ],
+      why: "Agents' graph queries may hang.",
+    }],
+    ['finding:cypher-mcp|bad-reply', {
+      means: "The graph-query tool started but its answer was not what was expected.",
+      fix: [w("Look in the dashboard's log for the cause (`journalctl --user -u dashboard` if it runs as a service).")],
+      why: "Agents' graph queries may return wrong or no results.",
+    }],
+    ['finding:cypher-mcp|image-not-built', {
+      means: "The graph-query tool's container image is missing or out of date (any edit under `cypher-mcp/` makes the old one unusable).",
+      fix: [w(ROOT), c('cypher-mcp/build.sh')],
+      why: "Agents' graph queries fail until it is built.",
+    }],
+    ['finding:cypher-mcp|docker-unreachable', {
+      means: "The dashboard cannot reach Docker, which the graph-query tool runs in.",
+      fix: [w("Start Docker; check with `docker ps`. If Docker runs but the dashboard cannot find it, add its folder to `DASHBOARD_PATH` (`dashboard/README.md`).")],
+      why: "Agents' graph queries fail if Docker is really down.",
+    }],
+    ['finding:cypher-mcp|command-changed', {
+      means: "The `cypher` entry in `.mcp.json` no longer has the form the dashboard knows.",
+      fix: [w("Restore it to `bash -c 'exec \"$CLAUDE_PROJECT_DIR/cypher-mcp/docker-run.sh\"'`; if the change is intended, see `dashboard/README.md`.")],
+      why: "The dashboard no longer tests the tool agents actually use.",
+    }],
+    ['finding:cypher-mcp|invalid-config', {
+      means: "The FalkorDB host or port in the `cypher` entry of `.mcp.json` is not valid.",
+      fix: [w("Correct the host or port in that entry.")],
+      why: "The graph-query tool cannot be tested, and may not work.",
+    }],
+    ['finding:*|unexpected', {
+      means: "A check failed in a way the dashboard does not recognise.",
+      fix: [w("Look in the dashboard's log (`journalctl --user -u dashboard` if it runs as a service).")],
+      why: "That service's state is unknown: treat it as down until checked.",
+    }],
+    ['notice:*|timeout', {
+      means: "The dashboard could not finish checking this source in time, so it does not know its state.",
+      fix: [w("Wait for the next check (about 15 seconds). If it persists, the checked service is hung: see Health.")],
+      why: "Nothing shown for this source is current.",
+    }],
+    ['notice:*|no-fresh-result', {
+      means: "The dashboard has no recent result for this source (it has just started, or its checker stopped).",
+      fix: [w("Wait a minute after a start. If it stays and the dashboard runs as a service, check `systemctl --user status dashboard`.")],
+      why: "An all-clear here would be false, so none is shown.",
+    }],
+    ['notice:*|unexpected', {
+      means: "Reading this source failed in a way the dashboard does not recognise.",
+      fix: [w("Look in the dashboard's log (`journalctl --user -u dashboard` if it runs as a service).")],
+      why: "What this area shows may be missing something.",
+    }],
+    ['notice:coordination|graph-unreadable', {
+      means: "The database copy of the coordination files cannot be read, or is empty.",
+      fix: [w("Check that `falkordb-dev` is running (see Health). If it runs but the graph is empty, it must be rebuilt from the files (in words, not a copy-ready command: `coordination-graph/coordgraph.sh rebuild --confirm coordination`, with `--dry-run` first).")],
+      why: "Waiting and Execution cannot be shown, so nothing waiting on you would be seen.",
+    }],
+    ['notice:coordination|registry-unreadable', {
+      means: "The work-item registry (`.work-items/registry.jsonl`, the list of items and their dependencies) cannot be read.",
+      fix: [w("Check the file exists in the repo and is readable.")],
+      why: "Blocked work cannot be told, so an empty list would wrongly read as \"nothing blocked\".",
+    }],
+    ['finding:coordination|question', {
+      means: "A unit of work is paused and waiting for your answer.",
+      fix: [w("Read the question in the details and answer it where the work is being coordinated; the ledger shown records it.")],
+      why: "That unit, and anything that needs it, stays stopped until you answer.",
+    }],
+    ['finding:coordination|unplanned-requirement', {
+      means: "A requirement is approved but not yet designed: no plan exists for it.",
+      fix: [w("This needs a design plan written; the expected plan file is in the details.")],
+      why: "Approved work sits idle until it has a plan.",
+    }],
+    ['finding:coordination|needs-changes', {
+      means: "A review asked for changes to a document that is still open.",
+      fix: [w("Ask the document's owner to revise it and have it reviewed again. It clears when the document is archived or superseded, or the latest verdict changes.")],
+      why: "Work may be built on a document with known problems.",
+    }],
+    ['finding:coordination|blocked-unit', {
+      means: "A unit of work cannot start because work it needs is not finished.",
+      fix: [w("Finish or unblock what it waits on (named under \"waiting on\").")],
+      why: "The unit, and what follows it, stall.",
+    }],
+    ['finding:coordination|blocked-item', {
+      means: "A backlog item cannot start because an item it depends on is not finished.",
+      fix: [w("Finish or unblock the item it waits on (named under \"waiting on\").")],
+      why: "The item, and what follows it, stall.",
+    }],
+    ['finding:coordination|graph-drift', {
+      means: "The database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.",
+      fix: [{
+        syncPaths: true,
+        lead: "Run, from the repo root, one command per file named below (`coordination-graph/setup.sh` must have been run once):",
+        else: "For files without a command (more than 20, or a name that cannot be pasted safely), `coordination-graph/coordgraph.sh sync --changed --confirm coordination` brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own `sync` command or `drift` to list it.",
+      }],
+      why: "A question waiting on you, or a blocked item, could be missing from this page.",
+    }],
+    ['finding:test-seams|test-seams-enabled', {
+      means: "The dashboard is running with its test settings on (`DASHBOARD_TEST_SEAMS=1`), so its environment can steer what it reports.",
+      fix: [w("Unset `DASHBOARD_TEST_SEAMS` and restart the dashboard.")],
+      why: "What the dashboard reports can be faked.",
+    }],
+    ['banner:stale', {
+      means: "The dashboard's own checks have stopped refreshing, so nothing shown is current.",
+      fix: [w("Wait a minute: the dashboard process exits after about two minutes of this, and if it runs as a service it restarts itself. If it does not come back, check `systemctl --user status dashboard`.")],
+      why: "A clear area could be false while the data is old.",
+    }],
+    ['banner:fetch-failed', {
+      means: "This page cannot get data from the dashboard (it stopped, restarted or is unreachable).",
+      fix: [w("Reload the page; if it runs as a service, check `systemctl --user status dashboard`. After a WSL restart, check the service came back (`dashboard/README.md`).")],
+      why: "What is shown may be out of date.",
+    }],
+  ]);
+
+  const isStr = (x) => typeof x === 'string';
+  const filled = (x) => isStr(x) && x.trim() !== '';
+
+  function element(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // The shell-safe form of one repo path, or null when the page will not offer a command for it.
+  // A second layer on top of the server's rule (`paths`): a forged snapshot cannot yield one.
+  const REJECT = /[\p{C}\p{Zl}\p{Zp}\\]|(?! )\p{Zs}/u;
+
+  function syncCommand(path) {
+    if (!isStr(path) || path === '') return null;
+    if ([...path].length > PATH_MAX) return null;
+    if (path[0] === '-' || path[0] === '/') return null;
+    if (REJECT.test(path)) return null;
+    const quoted = "'" + path.replace(/'/g, () => "'\\''") + "'";
+    return 'coordination-graph/coordgraph.sh sync --confirm coordination ' + quoted;
+  }
+
+  function wellFormed(entry) {
+    if (!entry || !filled(entry.means) || !filled(entry.why)) return false;
+    if (!Array.isArray(entry.fix) || entry.fix.length === 0) return false;
+    return entry.fix.every((item) => {
+      if (!item || typeof item !== 'object') return false;
+      if (item.syncPaths === true) return filled(item.lead) && filled(item.else);
+      if ('words' in item) return filled(item.words);
+      return filled(item.cmd);
+    });
+  }
+
+  function fallbackNode() {
+    return element('p', 'guidance fallback', FALLBACK);
+  }
+
+  // Whole paths the server stated, at most MAX_PATHS strings; anything else counts as none.
+  function pathsOf(finding) {
+    const list = finding && finding.paths;
+    if (!Array.isArray(list) || !list.every(isStr)) return [];
+    return list.slice(0, MAX_PATHS);
+  }
+
+  function fixNodes(item, finding) {
+    if (item.syncPaths !== true) {
+      return [item.cmd !== undefined ? element('code', 'cmd', item.cmd) : element('p', null, item.words)];
+    }
+    const cmds = pathsOf(finding).map(syncCommand).filter((s) => s !== null);
+    const nodes = [];
+    if (cmds.length) {
+      nodes.push(element('p', null, item.lead));
+      for (const s of cmds) nodes.push(element('code', 'cmd', s));
+    }
+    const count = Number(finding && finding.detail ? finding.detail.count : NaN);
+    if (!Number.isFinite(count) || count - cmds.length > 0 || cmds.length === 0) {
+      nodes.push(element('p', null, item.else));
+    }
+    return nodes;
+  }
+
+  function block(entry, finding) {
+    const dl = element('dl', 'guidance');
+    const fix = element('dd');
+    for (const item of entry.fix) for (const n of fixNodes(item, finding)) fix.appendChild(n);
+    const rows = [['What it means', element('dd', null, entry.means)], ['How to fix it', fix], ['Why it matters', element('dd', null, entry.why)]];
+    for (const [name, dd] of rows) {
+      dl.appendChild(element('dt', null, name));
+      dl.appendChild(dd);
+    }
+    return dl;
+  }
+
+  // keys: one key, or candidates in order (first hit wins). Always returns a node.
+  function render(keys, finding) {
+    for (const key of Array.isArray(keys) ? keys : [keys]) {
+      if (!TABLE.has(key)) continue;
+      const entry = TABLE.get(key);
+      return wellFormed(entry) ? block(entry, finding) : fallbackNode();
+    }
+    return fallbackNode();
+  }
+
+  function forFinding(f) {
+    const source = f && f.source;
+    if (!isStr(source)) return fallbackNode();
+    if (f.kind === 'service-unhealthy') {
+      const reason = f.detail && f.detail.reason;
+      if (!filled(reason)) return fallbackNode();
+      return render(['finding:' + source + '|' + reason, 'finding:*|' + reason], f);
+    }
+    return render('finding:' + source + '|' + f.kind, f);
+  }
+
+  // The exact shapes of the producer's notice text (compose._notice): "no fresh result from
+  // <source>" and "<label> unreadable: <reason>" where the label is the source (the
+  // coordination source reads "coordination graph").
+  const LABEL = new Map([['coordination', 'coordination graph']]);
+
+  function noticeReason(n) {
+    if (n.text === 'no fresh result from ' + n.source) return 'no-fresh-result';
+    const head = (LABEL.has(n.source) ? LABEL.get(n.source) : n.source) + ' unreadable: ';
+    if (n.text.startsWith(head) && n.text.length > head.length) return n.text.slice(head.length);
+    return null;
+  }
+
+  function forNotice(n) {
+    if (!n || !isStr(n.source) || !isStr(n.text)) return fallbackNode();
+    const reason = noticeReason(n);
+    if (reason === null) return fallbackNode();
+    return render(['notice:' + n.source + '|' + reason, 'notice:*|' + reason], null);
+  }
+
+  function forBanner(kind) {
+    return render('banner:' + kind, null);
+  }
+
+  return Object.freeze({ forFinding, forNotice, forBanner, render, syncCommand, keys: () => [...TABLE.keys()], lookup: (key) => TABLE.get(key) });
+})();

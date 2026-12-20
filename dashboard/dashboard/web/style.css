@@ -49,6 +49,9 @@ body {
   font-weight: 600;
 }
 .banner[hidden] { display: none; }
+.banner summary { cursor: pointer; list-style: none; }
+.banner summary::before { content: "\25B8"; margin-right: 0.5rem; }
+.banner details[open] > summary::before { content: "\25BE"; }
 main { grid-column: 2; display: grid; gap: 1rem; padding: 0.5rem 1rem 2rem; }
 noscript .banner { display: block; }
 
@@ -78,17 +81,17 @@ noscript .banner { display: block; }
 .tier-routine.finding { border-left-color: var(--routine-bar); }
 .finding.caused { background: var(--surface); border-left-color: var(--line); }
 
-/* One row layout for findings (summary) and notices (li): marker | tier label | lead + secondary */
-.finding summary, .notice {
+/* One row layout for findings and notices (both a summary): marker | tier label | lead + secondary */
+.finding summary, .notice summary {
   display: grid;
   grid-template-columns: 1.25rem 6rem 1fr;
   column-gap: 0.5rem;
   padding: 0.5rem 0.75rem;
 }
-.finding summary { cursor: pointer; list-style: none; border-radius: 4px; }
-.finding summary::-webkit-details-marker { display: none; }
-.finding summary::before, .drill > summary::before { content: "\25B8"; color: var(--text-2); }
-.finding details[open] > summary::before, .drill[open] > summary::before { content: "\25BE"; }
+.finding summary, .notice summary { cursor: pointer; list-style: none; border-radius: 4px; }
+.finding summary::-webkit-details-marker, .notice summary::-webkit-details-marker, .banner summary::-webkit-details-marker { display: none; }
+.finding summary::before, .notice summary::before, .drill > summary::before { content: "\25B8"; color: var(--text-2); }
+.finding details[open] > summary::before, .notice details[open] > summary::before, .drill[open] > summary::before { content: "\25BE"; }
 .tier { grid-column: 2; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.5rem; }
 .lead { grid-column: 3; overflow-wrap: anywhere; font-weight: 500; }
 .secondary { grid-column: 3; color: var(--text-2); font-size: 0.875rem; overflow-wrap: anywhere; }
@@ -115,3 +118,25 @@ dl {
 }
 dt { color: var(--text-2); }
 dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Problem guidance (FR-15): three labelled sentences, commands as selectable text. */
+.guidance { margin-top: 0; }
+p.guidance { margin: 0 0.75rem 0.75rem 8.25rem; font-size: 0.875rem; color: var(--text-2); overflow-wrap: anywhere; }
+.guidance dd p { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
+.guidance dd > :last-child { margin-bottom: 0; }
+.cmd {
+  display: block;
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.banner dl.guidance, .banner p.guidance { margin: 0.5rem 0 0 1.5rem; font-weight: 400; color: var(--banner-fg); }
+.banner dt { color: var(--banner-fg); font-weight: 600; }

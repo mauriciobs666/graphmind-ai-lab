@@ -49,6 +49,37 @@ Then open `http://127.0.0.1:8300/`. Routes: `/` and `/static/*` (the page), `/ap
 - Failure reasons are fixed words (`timeout`, `refused`, `bad-reply`, `loading`, `http-5xx`, `image-not-built`,
   `docker-unreachable`, `command-changed`, `invalid-config`, ...). The raw text goes to the service log only.
 
+## Problem guidance
+
+Every problem row, every notice ("Cannot read ...") and the out-of-date banner expands to the facts behind it and then three labelled
+sentences: **What it means**, **How to fix it**, **Why it matters**. Where a command fixes it, it is shown as selectable text, to
+run from the repo root (a click selects the whole line). The page never runs anything and has no button or link: guidance is read
+and copied by hand. The graph-behind-the-files row gets one `coordination-graph/coordgraph.sh sync --confirm coordination '<path>'`
+per file, and only for a file whose path the server states it carried unaltered (`paths` in `/api/state`: printable, at most 200
+characters, not a parse-error file; at most 20 per row); the rest are described in words, with the one command that brings every
+changed, new or stale-parser file up to date (`sync --changed`). A name the page cannot quote safely (a leading `-` or `/`, a
+backslash, a control, format, private-use or separator character, over 200 characters) never gets a command either.
+
+**Where the text lives.** `dashboard/web/guidance.js`, a keyed table of literal entries (no value is ever interpolated into a command
+except a whole path, through `syncCommand`). To add or change one:
+
+1. Key by what the page can see: `finding:<source>|<reason>` for a service that is unhealthy (the reason is the fixed class,
+   `finding:*|<reason>` covers every source), `finding:<source>|<kind>` for any other finding kind, `notice:<source>|<reason>` or
+   `notice:*|<reason>` for an unreadable source, `banner:stale` and `banner:fetch-failed`.
+2. Write `means`, `fix` and `why` as plain sentences (all three must be non-empty). `fix` is a list of `{words}` (a paragraph),
+   `{cmd}` (one fixed command, shown as selectable text) and, only for the drift row, `{syncPaths, lead, else}`. Put a command in
+   `{cmd}` only when the entry presents it as its own instruction; anything that wipes or rebuilds (`down --force`, `reset-p0`,
+   `rebuild`) stays in words. Every `*.sh` path named in an entry must exist and be executable (a test checks).
+3. A reason a check can produce with no entry fails `tests/test_guidance.py` (the ratchet reads the checks' source); the page itself
+   never breaks: a missing, malformed or unknown entry shows "No specific guidance for this kind of problem yet. See
+   dashboard/README.md." (this section is that pointer's target). A missing or failing `guidance.js` costs the guidance only.
+
+**`command-changed`.** The `cypher` entry of `.mcp.json` must be exactly `command: "bash"` with `args: ["-c", 'exec
+"$CLAUDE_PROJECT_DIR/cypher-mcp/docker-run.sh"']`; the probe runs only that shape and reports `command-changed` for anything else
+(the `env` block may carry `FALKORDB_HOST` and `FALKORDB_PORT`). If the change is intended (a different launcher), the dashboard no
+longer tests what agents run until the expected shape in `dashboard/checks/probe_mcp.py` (`EXPECTED_COMMAND`, `EXPECTED_ARGS`) is
+changed deliberately, with its tests, and the restore text in `guidance.js` follows.
+
 ## Configuration
 
 Environment only, read once at start, all optional. A **set but blank** value is refused (the service exits 2 with

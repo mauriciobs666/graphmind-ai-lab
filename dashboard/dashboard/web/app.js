@@ -43,6 +43,21 @@
     return d;
   }
 
+  // Guidance is optional: a missing or throwing Guidance costs the guidance block, never a row.
+  const FALLBACK_TEXT = 'No specific guidance for this kind of problem yet. See dashboard/README.md.';
+
+  function guidanceFor(method, arg) {
+    try {
+      if (typeof Guidance !== 'undefined') {
+        const node = Guidance[method](arg);
+        if (node instanceof Node) return node;
+      }
+    } catch (e) {
+      // fall through to the fallback line
+    }
+    return el('p', 'guidance fallback', FALLBACK_TEXT);
+  }
+
   function addRow(dl, name, value) {
     dl.appendChild(el('dt', null, name));
     dl.appendChild(el('dd', null, value));
@@ -158,6 +173,7 @@
     addRow(dl, 'source', f.source);
     if (f.cause) addRow(dl, 'caused by', f.cause);
     d.appendChild(dl);
+    d.appendChild(guidanceFor('forFinding', f));
     li.appendChild(d);
     return li;
   }
@@ -168,9 +184,16 @@
     return ul;
   }
 
-  function noticeItem(n) {
+  function noticeItem(n, areaId) {
     const li = el('li', 'notice problem tier-urgent');
-    for (const node of rowText('urgent', 'Cannot read ' + n.source, n.text)) li.appendChild(node);
+    const d = el('details');
+    d.dataset.key = areaId + ':notice:' + n.source;
+    d.open = app.open.has(d.dataset.key);
+    const summary = el('summary');
+    for (const node of rowText('urgent', 'Cannot read ' + n.source, n.text)) summary.appendChild(node);
+    d.appendChild(summary);
+    d.appendChild(guidanceFor('forNotice', n));
+    li.appendChild(d);
     return li;
   }
 
@@ -203,7 +226,7 @@
     if (notices.length) {
       const ul = el('ul', 'notices');
       for (const n of notices) {
-        ul.appendChild(noticeItem(n));
+        ul.appendChild(noticeItem(n, area.id));
       }
       section.appendChild(ul);
     }
@@ -253,26 +276,45 @@
     return d.stale || d.ageS > MAX_AGE_S; // never trust the flag alone
   }
 
-  function bannerText() {
+  // {kind, text} of the banner, or null when the data is current.
+  function bannerState() {
     if (app.failure) {
-      return 'Cannot get current data (' + app.failure + '). What is shown may be out of date.';
+      return {
+        kind: 'fetch-failed',
+        text: 'Cannot get current data (' + app.failure + '). What is shown may be out of date.',
+      };
     }
     if (app.data && isStale(app.data)) {
-      return 'Data is out of date: the oldest check is ' + Math.round(app.data.ageS) +
-        ' s old. Nothing shown is current.';
+      return {
+        kind: 'stale',
+        text: 'Data is out of date: the oldest check is ' + Math.round(app.data.ageS) +
+          ' s old. Nothing shown is current.',
+      };
     }
-    return '';
+    return null;
+  }
+
+  // The bar's text is the summary of one <details>, its guidance the body, so the alert reads once.
+  function renderBanner(state) {
+    banner.hidden = state === null;
+    if (state === null) {
+      banner.replaceChildren();
+      return;
+    }
+    const d = details('banner', '\u26A0 ' + state.text);
+    d.appendChild(guidanceFor('forBanner', state.kind));
+    banner.replaceChildren(d);
   }
 
   function render() {
-    const text = bannerText();
-    banner.textContent = text === '' ? '' : '\u26A0 ' + text;
-    banner.hidden = text === '';
-    const notCurrent = text !== '';
-
+    // Read the focused row before anything is rebuilt: the banner is rebuilt too.
     const focusKey = document.activeElement && document.activeElement.parentElement
       ? document.activeElement.parentElement.dataset.key
       : undefined;
+
+    const state = bannerState();
+    renderBanner(state);
+    const notCurrent = state !== null;
 
     const frag = document.createDocumentFragment();
     if (app.data) {
@@ -286,7 +328,7 @@
     root.replaceChildren(frag);
 
     if (focusKey) {
-      for (const d of root.querySelectorAll('details')) {
+      for (const d of document.querySelectorAll('details')) {
         if (d.dataset.key === focusKey) {
           d.firstElementChild.focus({ preventScroll: true });
           break;
@@ -330,7 +372,7 @@
     return (
       isObj(f) && isStr(f.id) && f.area === areaId && isStr(f.title) && isStr(f.source) &&
       isObj(f.detail) && Object.values(f.detail).every(isStr) &&
-      (f.cause === null || isStr(f.cause))
+      (f.cause === null || isStr(f.cause)) && (f.paths === undefined || strList(f.paths))
     );
   }
 

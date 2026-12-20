@@ -1,0 +1,33 @@
+{
+  "chromium": "Chrome/151.0.7922.34",
+  "commandFontStack": "ui-monospace, SFMono-Regular, Menlo, Consolas, \"Liberation Mono\", monospace",
+  "dpr": 1,
+  "files": {
+    "ccg-falkordb-refused-1366x768.png": {
+      "commands": 1,
+      "consoleProblems": [],
+      "updatedText": "8:59:57 AM"
+    },
+    "graph-drift-1366x768.png": {
+      "commands": 9,
+      "consoleProblems": [],
+      "updatedText": "8:59:56 AM"
+    },
+    "notice-1366x768.png": {
+      "commands": 1,
+      "consoleProblems": [],
+      "updatedText": "8:59:56 AM"
+    },
+    "stale-banner-1366x768.png": {
+      "commands": 17,
+      "consoleProblems": [],
+      "updatedText": "8:58:45 AM"
+    }
+  },
+  "fontStack": "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+  "frozenClockUtc": "2026-12-20T09:00:00Z",
+  "viewport": [
+    1366,
+    768
+  ]
+}
