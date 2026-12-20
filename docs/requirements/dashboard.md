@@ -43,6 +43,7 @@ Today the answers live in separate places: coordination state in the `coordinati
 - AC-7 (FR-9): Given the dashboard is running, when it is opened from another device on the local network, then the summary loads and no login or credential prompt appears.
 - AC-8 (FR-10): Given the `coordination` graph is unreachable, then its areas show a notice naming it as unreadable, and no area looks empty or healthy.
 - AC-9 (FR-11): Given a coordination file was changed and the graph was not updated, then the summary shows the graph as out of date.
+- AC-10 (FR-12): Given a ledger question containing an AWS-style key id, an `sk-` token, a PEM `-----BEGIN` line and a 40-character mixed token, in the same text as a 50-character review path and slug, then the secrets are absent from every byte of `/api/state` and from the rendered page, the path and slug appear unchanged, and a planted control character and BiDi override are stripped.
 - AC-6 (Out of scope): The first version offers no control that changes any item or service, and its access to the graphs and services cannot modify them.
 
 ## Open questions
@@ -72,3 +73,4 @@ None.
 2026-12-19 — Blocked reads empty today; acceptable with a coverage line? → Yes (FR-7).
 2026-12-19 — A stopped ccg-falkordb: alarm or neutral? → Alarm as specified (FR-5, FR-8; AC-5 unchanged).
 2026-12-19 — Redact credential-shaped strings in ledger text on the open network? → Yes, best-effort (FR-12).
+2026-12-20 — AC for FR-12? → AC-10 added from the delivery's QA proposal; redaction stays best-effort (FR-12, AC-10).
