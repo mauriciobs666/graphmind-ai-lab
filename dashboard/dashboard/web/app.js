@@ -159,7 +159,7 @@
     } else {
       const msg = app.failure ? 'No data' : 'Loading';
       frag.appendChild(placeholderArea('waiting', 'Waiting on you', msg));
-      frag.appendChild(placeholderArea('execution', 'Execution and coordination', msg));
+      frag.appendChild(placeholderArea('execution', 'Execution', msg));
       frag.appendChild(placeholderArea('health', 'Health', msg));
     }
     root.replaceChildren(frag);

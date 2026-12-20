@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from dashboard import model
-from dashboard.model import AREA_ORDER, CheckResult, Finding, finding_id, finding_to_json
+from dashboard.model import AREA_ORDER, CheckResult, Finding, finding_id
 
 GOLDEN = Path(__file__).parent / "fixtures" / "state_golden.json"
 
@@ -127,7 +127,17 @@ def test_check_and_result_store_protocols_are_satisfiable():
     assert set(store.latest()) == set(store.sources())
 
 
-def _golden_snapshot() -> model.Snapshot:
+GOLDEN_NOW = 100.0
+
+
+class _Source:
+    def __init__(self, source, areas, depends_on=()):
+        self.source, self.areas, self.depends_on, self.timeout_s = source, areas, depends_on, 12.0
+
+
+def _golden_inputs():
+    """What the real `compose` is fed to produce the golden; `_golden_snapshot` is its output."""
+    now = GOLDEN_NOW
     waiting = Finding(
         id=finding_id("question", "coordination", "docs/plans/x-coordination.md#u1"),
         area="waiting", kind="question", title="Which database should u1 use?",
@@ -141,28 +151,33 @@ def _golden_snapshot() -> model.Snapshot:
     caused = Finding.create(
         area="health", kind="service-unhealthy", key="falkor-chat",
         title="falkor-chat is unhealthy", source="falkor-chat",
-        detail={"reason": "http-5xx"}, cause="falkordb-dev",
+        detail={"reason": "http-5xx"},
     )  # fmt: skip
-    return {
-        "schemaVersion": model.SCHEMA_VERSION,
-        "ageS": 3.5,
-        "stale": False,
-        "pollS": model.POLL_S,
-        "areas": [
-            {"id": "waiting", "title": "Waiting on you", "state": "problems", "count": 1,
-             "findings": [finding_to_json(waiting)], "notices": [], "coverage": []},
-            {"id": "execution", "title": "Execution and coordination", "state": "unreadable",
-             "count": 0, "findings": [],
-             "notices": [{"source": "coordination", "text": "graph-unreadable"}],
-             "coverage": ["Needs recorded on 0 of 3 active units"]},
-            {"id": "health", "title": "Health", "state": "problems", "count": 1,
-             "findings": [finding_to_json(root), finding_to_json(caused)], "notices": [],
-             "coverage": []},
-        ],
-    }  # fmt: skip
+    checks = {
+        "coordination": _Source("coordination", ("waiting",)),
+        "work-items": _Source("work-items", ("execution",)),
+        "falkordb-dev": _Source("falkordb-dev", ("health",)),
+        "falkor-chat": _Source("falkor-chat", ("health",), ("falkordb-dev",)),
+    }
+    results = {
+        "coordination": CheckResult(
+            "coordination", now - 3.5, (waiting,), None, ("Needs recorded on 0 of 3 active units",)
+        ),
+        "work-items": CheckResult("work-items", now - 1.0, (), "registry-unreadable"),
+        "falkordb-dev": CheckResult("falkordb-dev", now - 1.0, (root,), None),
+        "falkor-chat": CheckResult("falkor-chat", now - 1.0, (caused,), None),
+    }
+    return results, checks, now
+
+
+def _golden_snapshot() -> model.Snapshot:
+    from dashboard.compose import compose
+
+    return compose(*_golden_inputs())
 
 
 def test_snapshot_json_matches_golden():
+    # the golden is what the real `compose` emits for `_golden_inputs`: it cannot drift from it
     rendered = json.loads(json.dumps(_golden_snapshot()))
     assert rendered == json.loads(GOLDEN.read_text())
 
@@ -178,3 +193,12 @@ def test_golden_shape_matches_the_declared_snapshot_types():
         for finding in area["findings"]:
             assert set(finding) == finding_keys
     assert finding_keys == {f.name for f in dataclasses.fields(Finding)}
+
+
+def test_golden_pins_what_compose_decides_for_each_area():
+    golden = {a["id"]: a for a in json.loads(GOLDEN.read_text())["areas"]}
+    assert golden["execution"]["state"] == "unreadable"
+    assert golden["execution"]["count"] == len(golden["execution"]["notices"]) == 1
+    assert golden["health"]["count"] == 1  # the caused finding is shown, not counted
+    assert [f["cause"] for f in golden["health"]["findings"]] == [None, "falkordb-dev"]
+    assert golden["execution"]["coverage"] == ["Needs recorded on 0 of 3 active units"]

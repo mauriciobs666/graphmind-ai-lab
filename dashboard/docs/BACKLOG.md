@@ -1,0 +1,83 @@
+# dashboard — Backlog
+
+Living backlog, per the module documentation convention (root `AGENTS.md`) — forward-looking only:
+delivered work leaves this file and is recorded in `HISTORY.md`. Items below are proposed from
+`docs/plans/dashboard.md` §9 (deferred, seams only); work-item IDs are not yet minted.
+
+## Open items
+
+### LLM cost and speed check
+
+- **Status:** 🔵 proposed
+- **Depends on:** a requirement for it (out of scope of `docs/requirements/dashboard.md`)
+- **Priority:** low
+- **Touches:** `dashboard/dashboard/registry.py`, `dashboard/dashboard/checks/`, `dashboard/dashboard/model.py`
+
+One more `Check` (new `source`, `areas`, `Finding` kinds) built in `registry.py`. `CheckResult` is already one gauge per
+check, shaped for a later `/metrics`; time series would reopen the OTel/Prometheus decision (`docs/plans/dashboard.md` §3.2).
+
+### Code-graph freshness check
+
+- **Status:** 🔵 proposed
+- **Depends on:** a requirement for it
+- **Priority:** low
+- **Touches:** `dashboard/dashboard/registry.py`, `dashboard/dashboard/checks/`
+
+One more `Check`, as above. Today an empty `ccg-falkordb` after a restart is not a finding (only liveness is probed).
+
+### Agent activity check
+
+- **Status:** 🔵 proposed
+- **Depends on:** a requirement for it
+- **Priority:** low
+- **Touches:** `dashboard/dashboard/registry.py`, `dashboard/dashboard/checks/`
+
+One more `Check`, as above.
+
+### Database-level read-only credential for the coordination read
+
+- **Status:** 🔵 proposed
+- **Depends on:** `devops` (it changes the shared `falkordb-dev` configuration)
+- **Priority:** medium
+- **Touches:** `falkordb-dev` configuration, `dashboard/dashboard/checks/coordination.py`, `dashboard/dashboard/config.py`
+
+A FalkorDB ACL user limited to `GRAPH.RO_QUERY`, `PING` and `GRAPH.LIST` would turn the read-only guarantee from "the code path
+cannot write and the server rejects writes on the one data command used" into a credential-level one.
+
+### Source-CIDR allowlist
+
+- **Status:** 🔵 proposed
+- **Depends on:** none (the Windows firewall rule already limits the subnet when the owner applies it)
+- **Priority:** low
+- **Touches:** `dashboard/dashboard/server.py`, `dashboard/dashboard/config.py`
+
+Refuse requests by client address range inside the process, in addition to the Host allowlist.
+
+### Stable public read API in `coordgraph`
+
+- **Status:** 🔵 proposed
+- **Depends on:** `coordination-graph/` (the API is owned there)
+- **Priority:** medium
+- **Touches:** `coordination-graph/coordgraph/`, `dashboard/dashboard/checks/coordination.py`, `dashboard/dashboard/identity_ro.py`
+
+The dashboard imports `views.Q_*`, `needs_view.needs_for`, `drift.check`, `identity.Registry` and the `wilib` fold and journal
+readers. Until a public API exists, `tests/live` pins the imported symbols against the real package.
+
+### Drift debounce
+
+- **Status:** 🔵 proposed
+- **Depends on:** none
+- **Priority:** low
+- **Touches:** `dashboard/dashboard/checks/drift.py`
+
+Edits during an active agent session can flash the "Coordination graph is behind the files" finding for one cycle; accepted
+for v1. A debounce would require the drift to persist across cycles before it shows.
+
+### Muted "expected down" row for an owner opt-out of a service
+
+- **Status:** 🔵 proposed
+- **Depends on:** a stakeholder decision (the stakeholder chose to alarm as specified)
+- **Priority:** low
+- **Touches:** `dashboard/dashboard/config.py`, `dashboard/dashboard/compose.py`, `dashboard/dashboard/web/app.js`
+
+Let the owner mark a service as expected down so it renders as a muted row, not a Health finding.

@@ -147,7 +147,7 @@ def test_max_connections_bounds():
 
 @pytest.mark.parametrize(
     "key", ["REPO_ROOT", "BIND", "COORD_KEY", "CCG_HOST", "FALKOR_CHAT_URL", "MCP_CONFIG",
-            "FALKORDB_DEV_HOST", "COORD_HOST", "DOCKER_HOST", "DOCKER_CONTEXT"],
+            "FALKORDB_DEV_HOST", "COORD_HOST", "DOCKER_HOST", "DOCKER_CONTEXT", "PATH"],
 )  # fmt: skip
 @pytest.mark.parametrize("value", ["", "   ", "\t"])
 def test_blank_text_settings_refused(key, value):
@@ -175,9 +175,33 @@ def test_every_default_is_pinned():
         falkordb_dev_port=6379, ccg_host="127.0.0.1", ccg_port=6390,
         falkor_chat_url="http://127.0.0.1:8200", coord_host="127.0.0.1", coord_port=6379,
         coord_key="coordination", mcp_config=root / ".mcp.json", docker_host=None,
-        docker_context=None, test_seams=False, cypher_command=None, cypher_env=None,
+        docker_context=None, path="/usr/local/bin:/usr/bin:/bin", test_seams=False,
+        cypher_command=None, cypher_env=None,
     )  # fmt: skip
     pinned = (model.POLL_S, model.MAX_AGE_S, model.DETAIL_CLIP, model.SCHEMA_VERSION)
     assert pinned == (10, 45.0, 600, 1)
     assert config.BUDGET_LIMIT_S == 55.0
     assert model.CheckResult("s", 0.0, (), None).coverage == ()
+
+
+def test_path_default_and_accepted_directories(tmp_path):
+    assert load({}).path == "/usr/local/bin:/usr/bin:/bin"
+    other = tmp_path / "bin"
+    other.mkdir()
+    assert load({"DASHBOARD_PATH": f"{other}:/usr/bin"}).path == f"{other}:/usr/bin"
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["bin", ".", "/usr/bin:.", "/usr/bin::/bin", ":/usr/bin", "/usr/bin:", "/no/such/dir-xyz",
+     "/etc/hostname", "~/bin", "/usr/bin:relative/dir", "/proc/self/cwd", "/proc/self/root"],
+)  # fmt: skip
+def test_path_refuses_relative_empty_dot_missing_and_non_directory_entries(value):
+    with pytest.raises(ConfigError, match="DASHBOARD_PATH"):
+        load({"DASHBOARD_PATH": value})
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_a_blank_path_is_refused_as_empty_not_as_a_bad_entry(value):
+    with pytest.raises(ConfigError, match="set but empty"):
+        load({"DASHBOARD_PATH": value})

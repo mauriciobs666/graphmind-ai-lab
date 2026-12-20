@@ -25,13 +25,12 @@ from pathlib import Path
 from typing import IO, Any
 
 from dashboard.checks.probe_resp import healthy_result, unhealthy_result
-from dashboard.config import Config
+from dashboard.config import DEFAULT_PATH, Config
 from dashboard.model import CheckResult, ReasonClass
 
 LOG = logging.getLogger("dashboard.probe.mcp")
 
 SOURCE = "cypher-mcp"
-DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 PROTOCOL_VERSION = "2024-11-05"
 PREFERRED_GRAPH = "coordination"
 # The whole of .mcp.json `cypher` launch shape; anything else is a tripwire, never an exec source.
@@ -279,6 +278,7 @@ class CypherMcpProbe:
             cfg.repo_root,
             cfg.mcp_config,
             timeout_s=cfg.check_timeout_s,
+            path=cfg.path,
             docker_host=cfg.docker_host,
             docker_context=cfg.docker_context,
             command=cfg.cypher_command,

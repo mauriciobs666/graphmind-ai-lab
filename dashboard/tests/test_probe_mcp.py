@@ -567,3 +567,31 @@ def test_a_crash_inside_the_probe_is_unexpected_not_raised(tmp_path, monkeypatch
     p = probe(tmp_path, "ok")
     monkeypatch.setattr(p, "_converse", lambda s: (_ for _ in ()).throw(KeyError("/home/x")))
     assert reason_of(p.run()) == "unexpected"
+
+
+def test_configured_path_reaches_the_child_env_and_the_docker_lookup(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    docker.write_text("#!/bin/sh\n")
+    docker.chmod(0o755)
+    seen: list[dict] = []
+
+    def recording_popen(argv, **kw):
+        seen.append(kw["env"])
+        raise OSError("not started")
+
+    cfg = load({"DASHBOARD_PATH": str(bin_dir), "DASHBOARD_MCP_CONFIG": str(write_mcp(tmp_path))})
+    p = CypherMcpProbe.from_config(cfg)
+    p._popen = recording_popen
+    p.run()
+    # the lookup found the fake docker only on the configured PATH, so the child was started...
+    assert [e["PATH"] for e in seen] == [str(bin_dir)]
+    # ...and with no docker on that PATH the start-up check reports it, logged, without a crash
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    cfg2 = load({"DASHBOARD_PATH": str(empty), "DASHBOARD_MCP_CONFIG": str(write_mcp(tmp_path))})
+    p2 = CypherMcpProbe.from_config(cfg2)
+    p2._popen = recording_popen
+    assert reason_of(p2.run()) == "docker-unreachable"
+    assert len(seen) == 1

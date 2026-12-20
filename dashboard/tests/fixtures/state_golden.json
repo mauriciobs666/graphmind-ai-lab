@@ -25,7 +25,7 @@
       "title": "Waiting on you"
     },
     {
-      "count": 0,
+      "count": 1,
       "coverage": [
         "Needs recorded on 0 of 3 active units"
       ],
@@ -33,12 +33,12 @@
       "id": "execution",
       "notices": [
         {
-          "source": "coordination",
-          "text": "graph-unreadable"
+          "source": "work-items",
+          "text": "work-items unreadable: registry-unreadable"
         }
       ],
       "state": "unreadable",
-      "title": "Execution and coordination"
+      "title": "Execution"
     },
     {
       "count": 1,

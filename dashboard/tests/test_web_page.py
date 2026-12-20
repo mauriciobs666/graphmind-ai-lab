@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from dashboard.compose import AREA_TITLES
 from dashboard.model import AREA_ORDER, FINDING_KINDS, MAX_AGE_S, REASON_CLASSES
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -488,7 +489,7 @@ def test_clear_shows_no_alarm_and_fits_one_screen(rig):
     assert _count(b, ".problem, .chip, .finding") == 0
     assert _texts(b, ".nothing") == ["Nothing to report"] * 3
     assert b.js("document.getElementById('banner').hidden") is True
-    assert _texts(b, "h2") == ["Waiting on you", "Execution and coordination", "Health"]
+    assert _texts(b, "h2") == [AREA_TITLES[a] for a in AREA_ORDER]
     # No red/amber/any hue anywhere in main: every colour is neutral (channels within 40 of each other).
     colours = b.js(
         "[...document.querySelectorAll('main *')].map(e => getComputedStyle(e).color + '|' + getComputedStyle(e).backgroundColor + '|' + getComputedStyle(e).borderLeftColor + '|' + getComputedStyle(e).borderBottomColor + '|' + getComputedStyle(e).borderTopColor)"
@@ -929,3 +930,14 @@ def test_real_compose_problem_and_stale_snapshots_pass_the_page_contract(real):
     assert _count(b, ".nothing") == 0 or not b.js("document.getElementById('banner').hidden")
     assert "unexpected reply" not in b.js("document.getElementById('banner').textContent")
     assert b.console_problems() == []
+
+
+def test_placeholder_headings_match_the_real_area_titles():
+    js = (WEB / "app.js").read_text()
+    found = dict(re.findall(r"placeholderArea\('(\w+)', '([^']+)'", js))
+    assert found == dict(AREA_TITLES)
+
+
+def test_fixture_titles_match_the_real_area_titles():
+    for name in NAMES:
+        assert {a["id"]: a["title"] for a in _load(name)["areas"]} == dict(AREA_TITLES)

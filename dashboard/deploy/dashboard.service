@@ -1,0 +1,42 @@
+# systemd USER unit template for the dashboard. Never installed automatically.
+#
+# Install (see the README): copy to ~/.config/systemd/user/dashboard.service, edit ExecStart
+# if the repo is not at ~/prg/graphmind-ai-lab, then
+#   systemctl --user daemon-reload && systemctl --user enable --now dashboard
+# A user unit stops with the last login session unless `loginctl enable-linger <user>` is set.
+# A startup refusal (bad configuration) shows only in: journalctl --user -u dashboard
+#
+# All configuration is set with Environment= lines below. Do not point this unit at a file
+# inside the repo: an agent-editable file would then steer the service on its next restart.
+# Omit a setting rather than leaving it blank (a blank DASHBOARD_* value is refused).
+
+[Unit]
+Description=Dashboard: problems-only view of waiting work, coordination and service health
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/prg/graphmind-ai-lab/dashboard/run.sh
+Environment=DASHBOARD_PORT=8300
+Environment=DASHBOARD_BIND=0.0.0.0
+# Optional, only when needed:
+#Environment=DASHBOARD_ALLOWED_HOSTS=g15.lan
+#Environment=DASHBOARD_PATH=/usr/local/bin:/usr/bin:/bin
+
+Restart=always
+# A refused configuration (exit 2) stays failed instead of looping every 5 s; a watchdog exit
+# or a bind failure (exit 1) still restarts.
+RestartPreventExitStatus=2
+RestartSec=5
+
+# Hardening (plan 3.6); the dashboard runs as the owner, who is in the docker group.
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+TasksMax=512
+MemoryMax=512M
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

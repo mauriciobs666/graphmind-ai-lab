@@ -18,6 +18,7 @@ from dashboard.model import POLL_S
 PREFIX = "DASHBOARD_"
 BUDGET_LIMIT_S = 55.0  # cycle + check timeout + poll + 1 must not exceed this (plan 3.5)
 RENDER_S = 1.0
+DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"  # the cypher probe child's PATH (plan 3.3)
 
 
 class ConfigError(Exception):
@@ -44,6 +45,7 @@ class Config:
     mcp_config: Path
     docker_host: str | None
     docker_context: str | None
+    path: str
     test_seams: bool
     cypher_command: tuple[str, ...] | None
     cypher_env: Mapping[str, str] | None
@@ -110,6 +112,21 @@ def _port(env: Mapping[str, str], key: str, default: int) -> int:
     return _int(env, key, default, 1, 65535)
 
 
+def _path(env: Mapping[str, str]) -> str:
+    """`DASHBOARD_PATH`: `:`-joined absolute, existing directories; no empty or `.` entry."""
+    value = _get(env, "PATH", DEFAULT_PATH)
+    if PREFIX + "PATH" not in env:
+        return value
+    for entry in value.split(":"):
+        # '' and '.' are not absolute; a symlink (`/proc/self/cwd`, `/bin`) is not its own realpath
+        if not os.path.isabs(entry) or not os.path.isdir(entry) or os.path.realpath(entry) != entry:
+            raise ConfigError(
+                f"{PREFIX}PATH must list absolute existing directories that are their own "
+                f"realpath (no symlinks), bad entry {entry!r}"
+            )
+    return value
+
+
 def _parse_cypher_env(raw: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for part in raw.split():
@@ -127,7 +144,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
     if planted:
         # coordgraph reads COORDGRAPH_WI_ROOT into sys.path: code execution in this process.
         raise ConfigError(
-            "refusing to start with COORDGRAPH_* set (" + ", ".join(planted) + "); unset it"
+            "COORDGRAPH_* is set (" + ", ".join(planted) + "); unset it"
         )
 
     seams = env.get(PREFIX + "TEST_SEAMS") == "1"
@@ -172,6 +189,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         mcp_config=Path(_get(env, "MCP_CONFIG", str(repo_root / ".mcp.json"))),
         docker_host=_get(env, "DOCKER_HOST", None),
         docker_context=_get(env, "DOCKER_CONTEXT", None),
+        path=_path(env),
         test_seams=seams,
         cypher_command=tuple(cypher_command_raw.split()) if cypher_command_raw else None,
         cypher_env=_parse_cypher_env(cypher_env_raw) if cypher_env_raw else None,

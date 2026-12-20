@@ -1,0 +1,127 @@
+"""The registry builds the five checks from config and refuses an invalid set (plan 4.1, D7)."""
+
+from __future__ import annotations
+
+import pytest
+from fakes import FakeCheck
+
+from dashboard.compose import compose
+from dashboard.config import load
+from dashboard.registry import SEAMS_SOURCE, RegistryError, build_checks, validate
+
+FIVE = ["falkordb-dev", "ccg-falkordb", "falkor-chat", "cypher-mcp", "coordination"]
+
+
+def by_source(checks):
+    return {c.source: c for c in checks}
+
+
+def test_the_five_checks_are_built_with_the_documented_attributes():
+    cfg = load({})
+    checks = by_source(build_checks(cfg))
+    assert sorted(checks) == sorted(FIVE)
+    assert {s: c.areas for s, c in checks.items()} == {
+        "falkordb-dev": ("health",),
+        "ccg-falkordb": ("health",),
+        "falkor-chat": ("health",),
+        "cypher-mcp": ("health",),
+        "coordination": ("waiting", "execution"),
+    }
+    assert {s: c.depends_on for s, c in checks.items()} == {
+        "falkordb-dev": (),
+        "ccg-falkordb": (),
+        "falkor-chat": ("falkordb-dev",),
+        "cypher-mcp": ("falkordb-dev",),
+        "coordination": (),
+    }
+    assert {c.timeout_s for c in checks.values()} == {cfg.check_timeout_s}
+
+
+def test_configured_endpoints_reach_the_checks():
+    cfg = load(
+        {
+            "DASHBOARD_FALKORDB_DEV_PORT": "16379",
+            "DASHBOARD_CCG_PORT": "16390",
+            "DASHBOARD_FALKOR_CHAT_URL": "http://127.0.0.1:18200",
+            "DASHBOARD_COORD_PORT": "16380",
+            "DASHBOARD_COORD_KEY": "scratch",
+            "DASHBOARD_CHECK_TIMEOUT_S": "9",
+        }
+    )
+    checks = by_source(build_checks(cfg))
+    assert checks["falkordb-dev"].port == 16379
+    assert checks["ccg-falkordb"].port == 16390 and checks["ccg-falkordb"].accept_noauth
+    assert checks["falkor-chat"].url == "http://127.0.0.1:18200"
+    assert (checks["coordination"].port, checks["coordination"].key) == (16380, "scratch")
+    assert checks["cypher-mcp"].path == cfg.path
+    assert {c.timeout_s for c in checks.values()} == {9.0}
+
+
+def test_no_seams_check_unless_the_seams_are_on():
+    assert SEAMS_SOURCE not in by_source(build_checks(load({})))
+
+
+def test_seams_on_adds_a_permanent_health_finding():
+    cfg = load({"DASHBOARD_TEST_SEAMS": "1"})
+    checks = by_source(build_checks(cfg))
+    assert sorted(checks) == sorted([*FIVE, SEAMS_SOURCE])
+    seams = checks[SEAMS_SOURCE]
+    assert seams.areas == ("health",)
+    for _ in range(2):  # every cycle, not once
+        (finding,) = seams.run().findings
+        assert (finding.area, finding.kind, finding.source) == (
+            "health",
+            "test-seams-enabled",
+            SEAMS_SOURCE,
+        )
+
+
+def test_the_seams_finding_is_counted_in_the_composed_health_area():
+    seams = by_source(build_checks(load({"DASHBOARD_TEST_SEAMS": "1"})))[SEAMS_SOURCE]
+    result = seams.run()
+    snap = compose({SEAMS_SOURCE: result}, {SEAMS_SOURCE: seams}, result.observed_at + 1.0)
+    health = snap["areas"][2]
+    assert (health["state"], health["count"]) == ("problems", 1)
+    assert health["findings"][0]["kind"] == "test-seams-enabled"
+
+
+# --- validate -----------------------------------------------------------------------------
+
+
+def test_an_empty_areas_is_refused():
+    with pytest.raises(RegistryError, match="no areas"):
+        validate([FakeCheck("a", areas=())])
+
+
+def test_a_self_dependency_is_refused():
+    with pytest.raises(RegistryError, match="depends on itself"):
+        validate([FakeCheck("a", depends_on=("a",))])
+
+
+@pytest.mark.parametrize(
+    "edges",
+    [
+        {"a": ("b",), "b": ("a",)},
+        {"a": ("b",), "b": ("c",), "c": ("a",)},
+        {"x": (), "a": ("b",), "b": ("c",), "c": ("b",)},  # a cycle not through `a`
+    ],
+)
+def test_a_dependency_cycle_is_refused(edges):
+    with pytest.raises(RegistryError, match="depends on itself"):
+        validate([FakeCheck(s, depends_on=d) for s, d in edges.items()])
+
+
+def test_a_diamond_and_a_dependency_on_a_missing_source_are_accepted():
+    validate(
+        [
+            FakeCheck("root"),
+            FakeCheck("l", depends_on=("root",)),
+            FakeCheck("r", depends_on=("root",)),
+            FakeCheck("leaf", depends_on=("l", "r", "not-registered")),
+        ]
+    )
+
+
+def test_a_duplicate_source_is_refused():
+    with pytest.raises(RegistryError, match="duplicate"):
+        validate([FakeCheck("a"), FakeCheck("a")])
