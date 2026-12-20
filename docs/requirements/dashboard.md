@@ -16,7 +16,7 @@ Today the answers live in separate places: coordination state in the `coordinati
 ## Functional requirements
 - FR-1: Data shown is never more than 60 seconds old, and the open page updates itself without a manual reload.
 - FR-2: The landing view is a single summary screen with three areas in priority order: waiting on the owner, project execution and coordination, health of the graph and services. With nothing needing attention it fits a laptop-sized browser window (about 1366x768) without scrolling; when many items need attention, scrolling is allowed.
-- FR-3: Each area of the summary can be opened to show the detail behind it.
+- FR-3: Each problem shown in an area, and the dependency-coverage line, can be expanded to show the detail behind it.
 - FR-4: The summary shows only what needs attention: items waiting on the owner, blocked work, and unhealthy services. An area with nothing to report shows no items and no visual problem indicator (alarm).
 - FR-5: The first version covers only: the `coordination` graph, and the health of both FalkorDB instances (the shared `falkordb-dev` and the ccg store, `ccg-falkordb`), the falkor-chat server and the `cypher` MCP server.
 - FR-6: An item counts as waiting on the owner when it is (a) an open stakeholder question on a coordination ledger, (b) a requirements document that is Ready for design with no plan yet (no `docs/plans/<slug>.md`), or (c) a document that is still open (not archived or superseded) whose latest review verdict is "needs changes".
@@ -37,7 +37,7 @@ Today the answers live in separate places: coordination state in the `coordinati
 ## Acceptance criteria
 - AC-1 (FR-1): Given the dashboard open in a browser, when a coordination file changes and the change reaches the `coordination` graph, then the page shows it within 60 seconds of reaching the graph, without a reload.
 - AC-2 (FR-2): Given a fresh load, then the landing view is one screen showing the three areas in the order waiting on the owner, execution and coordination, health.
-- AC-3 (FR-3): Given the summary, when the owner opens an area, then they see the detail behind its entries.
+- AC-3 (FR-3): Given the summary, when the owner expands a problem, then they see the detail behind it.
 - AC-4 (FR-4): Given nothing needs attention, then the summary lists no items and shows no problem indicator. Given one open stakeholder question and one stopped FalkorDB instance, then exactly those two appear. Each definition in FR-6 and FR-7 is checked with one example.
 - AC-5 (FR-5, FR-8): Given either FalkorDB instance or the falkor-chat server is stopped, or a query through the `cypher` MCP server fails, then the health area reports that service as unhealthy within 60 seconds.
 - AC-7 (FR-9): Given the dashboard is running, when it is opened from another device on the local network, then the summary loads and no login or credential prompt appears.
@@ -74,3 +74,4 @@ None.
 2026-12-19 — A stopped ccg-falkordb: alarm or neutral? → Alarm as specified (FR-5, FR-8; AC-5 unchanged).
 2026-12-19 — Redact credential-shaped strings in ledger text on the open network? → Yes, best-effort (FR-12).
 2026-12-20 — AC for FR-12? → AC-10 added from the delivery's QA proposal; redaction stays best-effort (FR-12, AC-10).
+2026-12-20 — Is the built behaviour (areas always visible, each finding expands) what FR-3 meant? → Yes (FR-3 reworded to match; AC-3 unchanged in intent).
