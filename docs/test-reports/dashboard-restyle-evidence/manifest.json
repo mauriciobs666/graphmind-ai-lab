@@ -1,0 +1,91 @@
+{
+  "chromium": "Chrome/151.0.7922.34",
+  "dpr": 1,
+  "files": {
+    "clear-1280x720.png": {
+      "pageHeight": 720,
+      "updatedText": "8:59:57 AM",
+      "viewport": [
+        1280,
+        720
+      ]
+    },
+    "clear-1366x768.png": {
+      "pageHeight": 768,
+      "updatedText": "8:59:57 AM",
+      "viewport": [
+        1366,
+        768
+      ]
+    },
+    "problems-1280x720.png": {
+      "pageHeight": 1417,
+      "updatedText": "8:59:56 AM",
+      "viewport": [
+        1280,
+        720
+      ]
+    },
+    "problems-1366x768.png": {
+      "pageHeight": 1417,
+      "updatedText": "8:59:56 AM",
+      "viewport": [
+        1366,
+        768
+      ]
+    },
+    "problems-expanded-1280x720.png": {
+      "pageHeight": 1625,
+      "updatedText": "8:59:56 AM",
+      "viewport": [
+        1280,
+        720
+      ]
+    },
+    "problems-expanded-1366x768.png": {
+      "pageHeight": 1625,
+      "updatedText": "8:59:56 AM",
+      "viewport": [
+        1366,
+        768
+      ]
+    },
+    "stale-1280x720.png": {
+      "pageHeight": 1467,
+      "updatedText": "8:58:45 AM",
+      "viewport": [
+        1280,
+        720
+      ]
+    },
+    "stale-1366x768.png": {
+      "pageHeight": 1467,
+      "updatedText": "8:58:45 AM",
+      "viewport": [
+        1366,
+        768
+      ]
+    },
+    "unreadable-1280x720.png": {
+      "pageHeight": 738,
+      "updatedText": "8:59:56 AM",
+      "viewport": [
+        1280,
+        720
+      ]
+    },
+    "unreadable-1366x768.png": {
+      "pageHeight": 768,
+      "updatedText": "8:59:56 AM",
+      "viewport": [
+        1366,
+        768
+      ]
+    }
+  },
+  "fontStack": "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+  "frozenClockUtc": "2026-12-20T09:00:00Z",
+  "resolvedPlatformFont": [
+    "DejaVu Sans"
+  ]
+}

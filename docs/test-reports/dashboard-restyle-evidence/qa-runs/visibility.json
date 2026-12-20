@@ -1,0 +1,8 @@
+{
+ "vis_hidden": "hidden",
+ "api_has_marker_while_hidden": true,
+ "dom_has_marker_after_90s_hidden": true,
+ "visible_state": "visible",
+ "dom_shows_marker_after_visible_s": 0.0,
+ "tab_never_reloaded": "alive"
+}

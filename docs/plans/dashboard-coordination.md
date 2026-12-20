@@ -30,3 +30,14 @@ Paused 2026-12-19 before build: stakeholder questions Q1-Q5 (`docs/plans/dashboa
 2026-12-19 stakeholder answers (relayed by caller, requirements commit 2acf221d): FR-6(c) narrowed to still-open documents; FR-7 coverage line required; FR-12 redaction added (AC proposed by plan, to be added to requirements by the requirements owner); Q3 alarm as specified; Q4 owner-run firewall check keeps AC-7 unverified. Plan revision relayed to architect `a6fe4f21c20f5daed`; D1 dispatched in parallel (unaffected).
 
 Plan rev 5 accepted: analyst Pass 4 (FR-6(c) rule, coverage line, AC-10, owner checklist) approve with suggestions, M-A..M-C folded; no Pass 5 owed. Proposed AC-10 (FR-12) is in the plan for the requirements owner.
+
+## Restyle round (GAL-F0056, FR-13/FR-14/AC-11/AC-12; plan `docs/plans/dashboard2.md`)
+
+| Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
+|---|---|---|---|---|---|---|
+| Requirements review | `analyst` | `a20f20622e4b90e98` | accepted | `docs/reviews/dashboard.md` Pass 3 (needs changes on wording; defaults taken provisionally) | — | — |
+| Plan delta | `architect` | `a6fe4f21c20f5daed` | accepted | `docs/plans/dashboard2.md` | gate skipped: page-only delta, gated on the diff | — |
+| R1 build | `frontend-engineer` | `a0c34a700c9ecfa78` | accepted | `web/*`, tests, generated fixtures, screenshots | `docs/reviews/dashboard-restyle.md` Pass 1-3 approve w/ suggestions | — |
+| R2 QA | `qa-engineer` | `a4d155a2b0cfb303b` | accepted | report `## Restyle round` + re-run | pass, no defect | — |
+| R4 sign-off | stakeholder | — | queued | screenshots in `docs/test-reports/dashboard-restyle-evidence/` | — | — |
+

@@ -2,6 +2,20 @@
 
 > Dated log of actual changes to the `dashboard` component. Most recent first.
 
+## 2026-12-20 — page restyle: calm dark theme, urgency and scannable rows (GAL-F0056 delivered)
+
+**What:** the page was restyled after the stakeholder viewed it ("not visually pleasant"): always-dark theme with colour
+reserved for problems, urgent and routine tiers shown by a text label, glyph and position (not colour alone), rows that lead
+with a short label and subject and keep the full path on a second line, a banner above the header, a count chip that
+reflects urgency, "N more (K urgent)" on overflow. Page-side only: the `/api/state` contract, redaction and read-only layers
+are unchanged. Plan `docs/plans/dashboard2.md` (`frontend-engineer`); live spec `docs/DESIGN.md` §12 rewritten.
+
+**Checked:** requirements review `docs/reviews/dashboard.md` Pass 3 (urgency table, contrast scope and always-dark were
+decided as provisional defaults: the stakeholder can flip them in one table); `analyst` `docs/reviews/dashboard-restyle.md`
+(Pass 3 approve with suggestions); `qa-engineer` `docs/test-reports/dashboard-report.md` (restyle round and re-run, no defect).
+Suite 942 passed, 20 deselected. Contrast minimum 6.59:1 measured. **Not asserted:** that the look is pleasant; that is the
+stakeholder's sign-off on the screenshots in `docs/test-reports/dashboard-restyle-evidence/`.
+
 ## 2026-12-20 — dashboard delivered (GAL-F0056 delivered)
 
 **What:** new component `dashboard/`: a read-only summary page on port 8300 (stdlib Python server and poller, vanilla

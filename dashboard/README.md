@@ -35,14 +35,17 @@ Then open `http://127.0.0.1:8300/`. Routes: `/` and `/static/*` (the page), `/ap
 - The header shows "Updated hh:mm:ss", the time of the oldest check result behind the page; it advances as cycles complete. A
   full-width banner appears, and every "Nothing to report" line is hidden, when the fetch fails, times out or the snapshot
   is stale: an unreadable source is never shown as clear.
-- A count chip next to an area heading is the number of its problems. Expand a row for its detail (path, question, reason).
+- The page is dark. Every problem row says **Urgent** (▲) or **Routine** (○) in words, not only by colour, and urgent rows come
+  first. A row leads with a short title and shows the full path or ref on a smaller line under it; expand it for the detail.
+- A count chip next to an area heading is the number of its problems (coral when the area has an urgent one, sand when all are
+  routine). The drill-down label reads "N more (K urgent)" when hidden rows are urgent.
 - The summary shows at most 8 rows per area; the rest, and the **coverage line** in Execution ("Needs recorded on N of M
   units; Depends on recorded on N of M items"), are in the drill-down. A clear Execution area is only as good as that
   coverage: work with no recorded `Needs`/`Depends on` can never show as blocked.
 - A source that cannot be read (coordination graph, work-item registry) is a notice naming it ("Cannot read ..."), counted in
   the area, never a clear.
-- Under Health, a finding caused by another (falkor-chat down because `falkordb-dev` is down) is indented, muted and not
-  counted in the chip.
+- Under Health, a finding caused by another (falkor-chat down because `falkordb-dev` is down) sits under its root, muted, marked
+  Routine and not counted in the chip.
 - Failure reasons are fixed words (`timeout`, `refused`, `bad-reply`, `loading`, `http-5xx`, `image-not-built`,
   `docker-unreachable`, `command-changed`, `invalid-config`, ...). The raw text goes to the service log only.
 

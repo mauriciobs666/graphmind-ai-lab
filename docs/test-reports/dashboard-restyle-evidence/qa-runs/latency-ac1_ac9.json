@@ -1,0 +1,157 @@
+{
+ "group": "ac1_ac9",
+ "started": "2026-12-20T09:46:33-0300",
+ "limit_s": 120,
+ "samples": {
+  "TP-010 appearance (t0 = sync exit)": [
+   {
+    "i": 0,
+    "api_s": 11.035717487335205,
+    "dom_s": 13.039261817932129
+   },
+   {
+    "i": 1,
+    "api_s": 17.056204319000244,
+    "dom_s": 25.519423484802246
+   },
+   {
+    "i": 2,
+    "api_s": 12.036765336990356,
+    "dom_s": 19.045650482177734
+   }
+  ],
+  "TP-010 disappearance (t0 = sync exit)": [
+   {
+    "i": 0,
+    "api_s": 8.035703420639038,
+    "dom_s": 15.367493629455566
+   },
+   {
+    "i": 1,
+    "api_s": 9.022775888442993,
+    "dom_s": 16.439661264419556
+   },
+   {
+    "i": 2,
+    "api_s": 8.02363395690918,
+    "dom_s": 14.032566785812378
+   }
+  ],
+  "TP-090 drift appears (t0 = file write)": [
+   {
+    "i": 0,
+    "api_s": 12.033280611038208,
+    "dom_s": 18.041073083877563
+   },
+   {
+    "i": 1,
+    "api_s": 8.022408485412598,
+    "dom_s": 14.029896259307861
+   },
+   {
+    "i": 2,
+    "api_s": 12.032291173934937,
+    "dom_s": 19.041504383087158
+   }
+  ],
+  "TP-090 drift clears (t0 = sync exit)": [
+   {
+    "i": 0,
+    "api_s": 9.46714973449707,
+    "dom_s": 10.469600439071655
+   },
+   {
+    "i": 1,
+    "api_s": 9.41185736656189,
+    "dom_s": 10.414604187011719
+   },
+   {
+    "i": 2,
+    "api_s": 7.018791437149048,
+    "dom_s": 10.411144018173218
+   }
+  ]
+ },
+ "drift_finding_sample": [
+  {
+   "id": "cd541c40f756",
+   "area": "execution",
+   "kind": "graph-drift",
+   "title": "Coordination graph is behind the files (1 file)",
+   "detail": {
+    "count": "1",
+    "files": "a/docs/plans/x-coordination.md (changed)"
+   },
+   "source": "coordination",
+   "cause": null
+  }
+ ],
+ "tab_never_reloaded": "alive",
+ "summary": {
+  "TP-010 appearance (t0 = sync exit)": {
+   "api": {
+    "n": 3,
+    "got": 3,
+    "p50": 12.0,
+    "max": 17.1,
+    "min": 11.0
+   },
+   "dom": {
+    "n": 3,
+    "got": 3,
+    "p50": 19.0,
+    "max": 25.5,
+    "min": 13.0
+   }
+  },
+  "TP-010 disappearance (t0 = sync exit)": {
+   "api": {
+    "n": 3,
+    "got": 3,
+    "p50": 8.0,
+    "max": 9.0,
+    "min": 8.0
+   },
+   "dom": {
+    "n": 3,
+    "got": 3,
+    "p50": 15.4,
+    "max": 16.4,
+    "min": 14.0
+   }
+  },
+  "TP-090 drift appears (t0 = file write)": {
+   "api": {
+    "n": 3,
+    "got": 3,
+    "p50": 12.0,
+    "max": 12.0,
+    "min": 8.0
+   },
+   "dom": {
+    "n": 3,
+    "got": 3,
+    "p50": 18.0,
+    "max": 19.0,
+    "min": 14.0
+   }
+  },
+  "TP-090 drift clears (t0 = sync exit)": {
+   "api": {
+    "n": 3,
+    "got": 3,
+    "p50": 9.4,
+    "max": 9.5,
+    "min": 7.0
+   },
+   "dom": {
+    "n": 3,
+    "got": 3,
+    "p50": 10.4,
+    "max": 10.5,
+    "min": 10.4
+   }
+  }
+ },
+ "finished": "2026-12-20T09:51:47-0300"
+}

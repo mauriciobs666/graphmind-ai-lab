@@ -26,7 +26,7 @@ with Stack("flt", tp_trees.CLEAR) as st:
     r = {}
     stop_c(st.n_coord); t0 = time.time(); r["stop_secs"], s = wait(st, notice_named)
     d = dom(ch); time.sleep(1); r["stop_dom"] = {"nothing_visible": d["nothing"], "text": d["text"][:500]}; r["stop_state"] = [(a["id"], a["state"], a["notices"], a["count"]) for a in s["areas"]]
-    r["stop_health_unchanged"] = [f["source"] for f in findings(s, "health")]; ch.shot(EVID / "shots/tp055-coord-stopped.png")
+    r["stop_health_unchanged"] = [f["source"] for f in findings(s, "health")]; ch.shot(OUT / "shots/tp055-coord-stopped.png")
     start_fdb(st.n_coord, st.p_coord)
     r["restart_empty_secs"], s2 = wait(st, lambda s: all(area(s, a)["state"] == "unreadable" for a in ("waiting", "execution")))
     r["restart_empty_state"] = [(a["id"], a["state"], a["notices"]) for a in s2["areas"]] if s2 else None; d = dom(ch); r["restart_empty_nothing_visible"] = d["nothing"]
@@ -39,15 +39,15 @@ with Stack("flt", tp_trees.CLEAR) as st:
     out["tp055"] = r; print("tp055", json.dumps(r)[:1500], flush=True)
     # TP-110
     r = {}
-    pid = st.proc.pid; ch.shot(EVID / "shots/tp110-before.png")
-    os.kill(pid, signal.SIGSTOP); time.sleep(16); d = dom(ch); r["stop"] = {"banner": d["banner"], "nothing_visible": d["nothing"], "text": d["text"][:300]}; ch.shot(EVID / "shots/tp110-stopped.png")
+    pid = st.proc.pid; ch.shot(OUT / "shots/tp110-before.png")
+    os.kill(pid, signal.SIGSTOP); time.sleep(16); d = dom(ch); r["stop"] = {"banner": d["banner"], "nothing_visible": d["nothing"], "text": d["text"][:300]}; ch.shot(OUT / "shots/tp110-stopped.png")
     os.kill(pid, signal.SIGCONT); t0 = time.time(); rec = None
     while time.time() - t0 < 60:
         d = dom(ch)
         if d["nothing"] == 3 and "Cannot get current data" not in d["text"] and "out of date" not in d["text"]: rec = round(time.time() - t0, 1); break
         time.sleep(1)
     r["cont_recovery_s"] = rec
-    time.sleep(2); os.kill(pid, signal.SIGKILL); st.proc.wait(); time.sleep(16); d = dom(ch); r["kill9"] = {"banner": d["banner"], "nothing_visible": d["nothing"], "text": d["text"][:300]}; ch.shot(EVID / "shots/tp110-killed.png")
+    time.sleep(2); os.kill(pid, signal.SIGKILL); st.proc.wait(); time.sleep(16); d = dom(ch); r["kill9"] = {"banner": d["banner"], "nothing_visible": d["nothing"], "text": d["text"][:300]}; ch.shot(OUT / "shots/tp110-killed.png")
     st.start_dash(); t0 = time.time(); rec = None
     while time.time() - t0 < 90:
         try:
@@ -65,7 +65,7 @@ with Stack("flt", tp_trees.CLEAR) as st:
     time.sleep(16); s = api(st.dash_port); raw = urllib.request.urlopen(f"http://127.0.0.1:{st.dash_port}/api/state").read().decode(); d = dom(ch)
     out["tp056"] = {"secs": t, "areas": [(a["id"], a["state"], a["notices"]) for a in s["areas"]], "nothing_visible": d["nothing"], "health": [(f["source"], f["title"], f["cause"]) for f in findings(s, "health")],
                     "grep_home": "/home/" in raw, "grep_url": bool(re.search(r"://|\.sock", raw)), "grep_trace": bool(re.search(r"Traceback|File \"|Error\(", raw)), "text": d["text"][:600]}
-    ch.shot(EVID / "shots/tp056-dev-down.png"); ch.close(); print("tp056", json.dumps(out["tp056"])[:1500], flush=True)
+    ch.shot(OUT / "shots/tp056-dev-down.png"); ch.close(); print("tp056", json.dumps(out["tp056"])[:1500], flush=True)
     start_fdb(st.n_dev, st.p_dev, bridge=True); seed_dev(st.p_dev)
     # TP-054 (i): mcp.json port 1 via in-place edit, then (iii) seams image absent, (iv) hanging command
     st.stop_dash(); st.start_dash(); st.wait_ready(lambda s: complete(s) and not findings(s), 100)
@@ -83,4 +83,4 @@ with Stack("flt", tp_trees.CLEAR) as st:
     st.stop_dash(); time.sleep(3)
     ids1 = set(sh("docker", "ps", "-q", "--filter", "label=cypher-mcp=1").stdout.split()); r["leak_new_cypher_containers"] = sorted(ids1 - ids0); r["sleep_procs_left"] = sh("pgrep", "-f", str(hang), check=False).stdout.split()
     out["tp054"] = r; print("tp054", json.dumps(r)[:2000], flush=True)
-json.dump(out, open(EVID / "faults.json", "w"), indent=1, default=str)
+json.dump(out, open(OUT / "faults.json", "w"), indent=1, default=str)

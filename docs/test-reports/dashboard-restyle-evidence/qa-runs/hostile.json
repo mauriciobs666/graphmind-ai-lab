@@ -1,0 +1,160 @@
+{
+ "warnings_notices": [
+  [],
+  [],
+  []
+ ],
+ "pwn": null,
+ "dom": {
+  "scripts": 1,
+  "imgs": 0,
+  "anchors": 0,
+  "withOn": 0,
+  "scrollW": [
+   1351,
+   1366
+  ],
+  "iframes": 0
+ },
+ "console_events": [],
+ "tp100": {
+  "leaks_api": [],
+  "leaks_innerText": [],
+  "leaks_textContent": [],
+  "redacted_in_api": 37,
+  "redacted_in_dom": 48,
+  "path_in_api": true,
+  "slug_in_api": true,
+  "path_in_dom": true,
+  "slug_in_dom": true,
+  "ctrl_in_api": [],
+  "ctrl_in_dom": []
+ },
+ "tp100_u2": "[{\"id\": \"175991eecc7f\", \"area\": \"waiting\", \"kind\": \"question\", \"title\": \"U2: [redacted] [redacted] [redacted] [redacted] [redacted] docs/reviews/connected-code-graph-egress-spec3-indexer-security.md alpha-bravo-c\\u2026\", \"detail\": {\"ledger\": \"a/docs/plans/x-coordination.md\", \"unit\": \"U2\", \"component\": \"a\", \"asked on\": \"2026-12-19\", \"question\": \"[redacted] [redacted] [redacted] [redacted] [redacted] docs/reviews/connected-code-graph-egress-spec3-indexer-security.md alpha-bravo-charlie-delta-echo-foxtrot-golf-hotel- redevil\", \"status text\": \"paused [redacted] [redacted] [redacted]\"}, \"source\": \"coordination\", \"cause\": null}]",
+ "tp100_statustext": [
+  {
+   "title": "U2: [redacted] [redacted] [redacted] [redacted] [redacted] docs/reviews/connected-code-graph-egress-spec3-indexer-security.md alpha-bravo-c\u2026",
+   "detail": {
+    "ledger": "a/docs/plans/x-coordination.md",
+    "unit": "U2",
+    "component": "a",
+    "asked on": "2026-12-19",
+    "question": "[redacted] [redacted] [redacted] [redacted] [redacted] docs/reviews/connected-code-graph-egress-spec3-indexer-security.md alpha-bravo-charlie-delta-echo-foxtrot-golf-hotel- redevil",
+    "status text": "paused [redacted] [redacted] [redacted]"
+   }
+  }
+ ],
+ "tp100_review": [
+  "needs changes [redacted] [redacted]"
+ ],
+ "tp100_review_path_dom": true,
+ "ex1_titles": [
+  "H0: hostile 0: <script>window.__pwn=1</script>",
+  "H1: hostile 1: <img src=x onerror=",
+  "H2: hostile 2: javascript:window.__pwn=3",
+  "H3: hostile 3: data:text/html,<script>window.__pwn=4</script>",
+  "H4: hostile 4: ]]>",
+  "H5: hostile 5: backtick",
+  "H6: hostile 6: \u05d0\u05d1\u05d2 RTL",
+  "H7: hostile 7: \ud83d\ude00emoji",
+  "H8: hostile 8: zerowidth",
+  "H9: hostile 9: NUL\ufffdhere",
+  "H10: hostile 10: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+ ],
+ "ex1_path_markup": [
+  "a/docs/reviews/rv-sec.md: needs changes"
+ ],
+ "ex1_max_field_len": 1016,
+ "ex2": {
+  "aws-secret-40": {
+   "probe": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X0: ex2 aws-secret-40: [redacted]"
+  },
+  "ghp": {
+   "probe": "ghp_a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X1: ex2 ghp: [redacted]"
+  },
+  "slack-xoxb": {
+   "probe": "xoxb-123456789012-1234567890123-abcdEFGHijklMNOPqrstUVWX",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X2: ex2 slack-xoxb: [redacted]"
+  },
+  "jwt": {
+   "probe": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4ifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X3: ex2 jwt: [redacted]"
+  },
+  "db-url-password": {
+   "probe": "postgres://admin:S3cr3tPass@db.internal:5432/prod",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X4: ex2 db-url-password: [redacted]"
+  },
+  "bearer-short": {
+   "probe": "Authorization: Bearer abc123DEF456",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X5: ex2 bearer-short: Authorization: Bearer [redacted]"
+  },
+  "password=": {
+   "probe": "password=hunter2",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X6: ex2 password=: password=[redacted]"
+  },
+  "split-by-space-akia": {
+   "probe": "AKIA ABCDEFGHIJKLMNOP",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X7: ex2 split-by-space-akia: [redacted]"
+  },
+  "uuid": {
+   "probe": "123e4567-e89b-12d3-a456-426614174000",
+   "masked": false,
+   "verbatim_present": true,
+   "shown": "X8: ex2 uuid: 123e4567-e89b-12d3-a456-426614174000"
+  },
+  "git-sha-40": {
+   "probe": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X9: ex2 git-sha-40: [redacted]"
+  },
+  "long-slug-60": {
+   "probe": "docs/plans/connected-code-graph-p3-tests-recall-q1b-reports-v2.md",
+   "masked": false,
+   "verbatim_present": true,
+   "shown": "X10: ex2 long-slug-60: docs/plans/connected-code-graph-p3-tests-recall-q1b-reports-v2.md"
+  },
+  "ASIA-key": {
+   "probe": "ASIAIOSFODNN7EXAMPLE",
+   "masked": false,
+   "verbatim_present": true,
+   "shown": "X11: ex2 ASIA-key: ASIAIOSFODNN7EXAMPLE"
+  },
+  "api_key=": {
+   "probe": "api_key=abcd1234efgh5678",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X12: ex2 api_key=: api_key=[redacted]"
+  },
+  "aws-secret-base64-split": {
+   "probe": "wJalrXUtnFEMI/K7MDENG /bPxRfiCYEXAMPLEKEY",
+   "masked": false,
+   "verbatim_present": true,
+   "shown": "X13: ex2 aws-secret-base64-split: wJalrXUtnFEMI/K7MDENG /bPxRfiCYEXAMPLEKEY"
+  },
+  "hex-uuid-nodash": {
+   "probe": "123e4567e89b12d3a456426614174000",
+   "masked": true,
+   "verbatim_present": false,
+   "shown": "X14: ex2 hex-uuid-nodash: [redacted]"
+  }
+ }
+}

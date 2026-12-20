@@ -12,7 +12,7 @@ with Stack("misc", tree) as st:
     ch = Chrome(); ch.goto(f"http://127.0.0.1:{st.dash_port}/", 6); ch.js("document.querySelectorAll('details').forEach(d=>d.open=true)")
     out["ex1_review"] = {"pwn": ch.js("window.__pwn===undefined?null:window.__pwn"), "imgs": ch.js("document.images.length"), "scripts": ch.js("document.scripts.length"), "onattr": ch.js("[...document.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>/^on/i.test(a.name))).length"),
         "titles": [f["title"] for f in findings(api(st.dash_port), "waiting")], "verdicts": [f["detail"].get("verdict") for f in findings(api(st.dash_port), "waiting")]}
-    ch.shot(EVID / "shots/ex1-review-markup.png")
+    ch.shot(OUT / "shots/ex1-review-markup.png")
     # TP-055 DOM after one poll
     stop_c(st.n_coord); t0 = time.time(); dd = None
     while time.time() - t0 < 40:
@@ -20,7 +20,7 @@ with Stack("misc", tree) as st:
         if d["nothing"] == 1 and "Cannot read coordination" in d["text"]: dd = round(time.time() - t0, 1); break   # only Health says Nothing to report
         time.sleep(1)
     out["tp055_dom_after_stop"] = {"secs_to_dom": dd, "text": dom(ch)["text"][:400]}
-    ch.shot(EVID / "shots/tp055-dom.png"); ch.close()
+    ch.shot(OUT / "shots/tp055-dom.png"); ch.close()
     # EX-4a: dashboard restarted with sources gone (coordination stopped above, dev stopped, chat killed)
     stop_c(st.n_dev); st.chat.kill(); st.stop_dash(); st.start_dash(); time.sleep(20)
     s = api(st.dash_port); out["ex4_all_sources_down"] = {"states": [(a["id"], a["state"], a["count"], [n["text"] for n in a["notices"]]) for a in s["areas"]], "health": [(f["source"], f["detail"].get("reason")) for f in findings(s, "health")], "proc_alive": st.proc.poll() is None,
@@ -30,4 +30,4 @@ with Stack("misc", tree) as st:
     s = api(st.dash_port); out["ex4_docker_unreachable"] = [(f["source"], f["detail"].get("reason")) for f in findings(s, "health") if f["source"] == "cypher-mcp"]
     out["ex4_docker_children"] = sh("pgrep", "-af", "docker run", check=False).stdout[-300:]
     st.stop_dash(); time.sleep(2); out["ex4_zombies"] = sh("bash", "-c", "ps -eo stat,ppid,cmd | awk '$1 ~ /Z/' | head -3", check=False).stdout
-json.dump(out, open(EVID / "misc.json", "w"), indent=1, default=str); print(json.dumps(out, indent=1, default=str)[:4000])
+json.dump(out, open(OUT / "misc.json", "w"), indent=1, default=str); print(json.dumps(out, indent=1, default=str)[:4000])

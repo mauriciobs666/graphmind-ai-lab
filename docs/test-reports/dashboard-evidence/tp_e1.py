@@ -9,7 +9,7 @@ try:
         out[name] = {"title": ch.js("document.title"), "h2": ch.js("[...document.querySelectorAll('h2')].map(e=>e.textContent.trim().replace(/\\s+/g,' '))"),
                      "updated": ch.js("document.body.innerText.match(/Updated [^\\n]*/)?.[0]"), "loc": ch.js("location.href"),
                      "chips": ch.js("[...document.querySelectorAll('.chip,.count')].map(e=>e.textContent)")}
-        ch.shot(EVID / f"shots/tp070-e1-{name}.png")
+        ch.shot(OUT / f"shots/tp070-e1-{name}.png")
     ch.js("window.scrollTo(0,0)")
     out["health_text"] = ch.js("document.body.innerText.slice(-600)")
 finally:

@@ -130,7 +130,7 @@ def test_app_uses_the_required_mechanisms():
 
 # ---------------------------------------------------------------------------- fixtures
 
-NAMES = ("clear", "problems", "unreadable", "stale")
+NAMES = ("clear", "problems", "unreadable", "stale", "kinds", "kinds_unreadable")
 
 
 def _load(name):
@@ -160,7 +160,7 @@ def test_fixture_conforms_to_golden_schema(name):
             assert re.fullmatch(r"[0-9a-f]{12}", f["id"])
             assert f["cause"] is None or area["id"] == "health"
         for n in area["notices"]:
-            assert set(n) == {"source", "text"} and n["text"] in REASON_CLASSES
+            assert set(n) == {"source", "text"} and any(r in n["text"] for r in REASON_CLASSES)
         if area["state"] == "clear":
             assert not area["findings"] and not area["notices"]
 
@@ -580,7 +580,7 @@ def test_open_details_survive_a_rerender_and_unchanged_data_keeps_dom(rig):
 def test_unreadable_areas_show_a_problem_notice_never_nothing(rig):
     _, b = _open(rig, "unreadable")
     notices = _texts(b, ".notice.problem")
-    assert notices == ["Cannot read coordination: graph-unreadable"] * 2
+    assert notices == ["\u25b2 Urgent Cannot read coordination graph-unreadable"] * 2
     assert _count(b, ".nothing") == 0
     assert b.js("[...document.querySelectorAll('.chip')].map(c => c.textContent)") == [
         "1",
@@ -849,7 +849,7 @@ def test_focus_survives_a_rerender_without_scrolling(rig):
     server.mode = snap
     _reload_data(b)
     assert b.wait(
-        "document.querySelector('section[data-area=waiting] summary').textContent === 'A changed question'"
+        "document.querySelector('section[data-area=waiting] summary .lead').textContent === 'A changed question'"
     )
     assert b.js("document.activeElement.parentElement.dataset.key") == key
     assert b.js("window.scrollY") == 0  # focus came back without yanking the view
@@ -952,7 +952,530 @@ def test_heading_is_the_title_only_and_the_count_is_exposed_separately(rig):
         "[...document.querySelectorAll('.chip')].map(c => [c.getAttribute('role'), c.getAttribute('aria-label'), c.closest('section').getAttribute('aria-describedby') === c.id])"
     )
     assert chips == [
-        ["img", "10 problems", True],
-        ["img", "2 problems", True],
-        ["img", "1 problem", True],
+        ["img", "10 problems, 8 urgent", True],
+        ["img", "2 problems, 1 urgent", True],
+        ["img", "1 problem, 1 urgent", True],
     ]
+
+
+# ---------------------------------------------------------------------------- restyle R1 (FR-13, FR-14)
+
+import math  # noqa: E402
+import sys  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tests"))
+import gen_fixtures  # noqa: E402
+
+PATHISH = re.compile(r"\S*/\S*/\S*|\S+/\S+\.[A-Za-z0-9]{1,8}\b")
+
+# The test's own oracle for urgency (independent of app.js): kind -> tier.
+EXPECTED_TIER = {
+    "question": "Urgent",
+    "service-unhealthy": "Urgent",
+    "graph-drift": "Urgent",
+    "test-seams-enabled": "Urgent",
+    "unplanned-requirement": "Routine",
+    "needs-changes": "Routine",
+    "blocked-unit": "Routine",
+    "blocked-item": "Routine",
+}
+GLYPH = {"Urgent": "\u25b2", "Routine": "\u25cb"}
+# kind -> detail keys whose full value must appear on the secondary line
+SECONDARY_KEYS = {
+    "question": ("unit", "ledger"),
+    "unplanned-requirement": ("requirement",),
+    "needs-changes": ("review",),
+    "blocked-unit": ("unit", "waiting on"),
+    "blocked-item": ("ref", "waiting on"),
+    "graph-drift": ("count",),
+    "service-unhealthy": ("reason",),
+    "test-seams-enabled": ("hint",),
+}
+
+
+@pytest.mark.parametrize("name,unreadable", [("kinds", False), ("kinds_unreadable", True)])
+def test_kinds_fixtures_are_exactly_what_the_real_checks_produce_now(name, unreadable):
+    assert (FIX / f"state_{name}.json").read_text(encoding="utf-8") == gen_fixtures.render(
+        unreadable
+    ), f"state_{name}.json is stale: run `python tests/gen_fixtures.py` and review the diff"
+
+
+def test_kinds_fixture_covers_every_finding_kind_and_a_notice():
+    snap = _load("kinds")
+    kinds = {f["kind"] for a in snap["areas"] for f in a["findings"]}
+    assert kinds == set(EXPECTED_TIER)
+    assert set(FINDING_KINDS) == kinds | {
+        "source-unreadable"
+    }  # that one reaches the page as a notice
+    assert any(a["notices"] for a in snap["areas"])
+    assert any(f["cause"] for a in snap["areas"] for f in a["findings"])
+    assert max(len(a["findings"]) for a in snap["areas"]) > 8  # exercises "N more"
+
+
+def _rows(b):
+    return b.js(
+        """[...document.querySelectorAll('li.finding, li.notice')].map(li => ({
+          area: li.closest('section').dataset.area, kind: li.dataset.kind || 'notice', id: li.dataset.id || null,
+          caused: li.classList.contains('caused'),
+          tier: li.querySelector('.tier').textContent,
+          lead: li.querySelector('.lead').textContent,
+          secondary: li.querySelector('.secondary') ? li.querySelector('.secondary').textContent : null,
+          text: li.textContent,
+        }))"""
+    )
+
+
+@needs_chrome
+def test_urgent_and_routine_differ_by_text_glyph_and_position_not_colour(rig):
+    server, b = _open(rig, "kinds")
+    b.call(
+        "Emulation.setEmulatedVisionDeficiency", {"type": "achromatopsia"}, sess=True
+    )  # colour removed
+    try:
+        rows = _rows(b)
+        assert rows
+        for r in rows:
+            want = (
+                "Urgent"
+                if r["kind"] == "notice"
+                else ("Routine" if r["caused"] else EXPECTED_TIER[r["kind"]])
+            )
+            assert r["tier"] == f"{GLYPH[want]} {want}", r
+        for area in ("waiting", "execution", "health"):
+            seq = [r for r in rows if r["area"] == area and not r["caused"]]
+            tiers = [r["tier"].split()[-1] for r in seq]
+            assert tiers == sorted(tiers, key=["Urgent", "Routine"].index), (
+                area,
+                tiers,
+            )  # urgent first
+        # a caused finding sits directly under its root and is muted
+        health = [r for r in rows if r["area"] == "health" and r["kind"] != "notice"]
+        i = next(i for i, r in enumerate(health) if r["caused"])
+        assert (
+            health[i - 1]["kind"] == "service-unhealthy" and "falkordb-dev" in health[i - 1]["lead"]
+        )
+        caused = b.js("getComputedStyle(document.querySelector('li.caused .lead')).color")
+        for other in ("li.tier-urgent:not(.caused) .lead", "li.tier-routine:not(.caused) .lead"):
+            assert caused != b.js(f"getComputedStyle(document.querySelector('{other}')).color"), (
+                other
+            )
+        # the cap applies after sorting: waiting shows all 4 urgent rows before "N more"
+        waiting_visible = b.js(
+            "[...document.querySelectorAll('section[data-area=waiting] > ul.findings > li')].map(l => l.querySelector('.tier').textContent)"
+        )
+        assert len(waiting_visible) == 8 and waiting_visible.count("\u25b2 Urgent") == 4
+    finally:
+        b.call("Emulation.setEmulatedVisionDeficiency", {"type": "none"}, sess=True)
+
+
+@needs_chrome
+def test_every_row_leads_short_with_the_full_path_or_ref_secondary(rig):
+    server, b = _open(rig, "kinds")
+    snap = _load("kinds")
+    by_id = {f["id"]: f for a in snap["areas"] for f in a["findings"]}
+    rows = _rows(b)
+    assert len(rows) == sum(len(a["findings"]) + len(a["notices"]) for a in snap["areas"])
+    for r in rows:
+        assert 0 < len(r["lead"]) <= 80 and not PATHISH.search(r["lead"]), r
+        assert r["kind"] in ("question", "notice") or "/" not in r["lead"], (
+            r
+        )  # only prose may hold a slash
+        assert r["secondary"], r
+        if r["kind"] == "notice":
+            assert r["lead"].startswith("Cannot read ") and ": " not in r["lead"]
+            continue
+        f = by_id[r["id"]]
+        for key in SECONDARY_KEYS[f["kind"]]:
+            assert f["detail"][key] in r["secondary"], (
+                f["kind"],
+                key,
+            )  # full value, never truncated
+    # each repeated label carries the short subject, so a column of them can be scanned
+    for r in rows:
+        if r["kind"] == "needs-changes":
+            stem = by_id[r["id"]]["detail"]["review"].rsplit("/", 1)[-1].removesuffix(".md")
+            assert r["lead"] == f"Review needs changes \u00b7 {stem}"[:80], r
+        if r["kind"] in ("blocked-unit", "blocked-item"):
+            d = by_id[r["id"]]["detail"]
+            assert r["lead"] == f"Blocked work \u00b7 {d.get('unit') or d.get('ref')}", r
+    # the long path survives unaltered next to a short lead
+    long = next(r for r in rows if r["kind"] == "unplanned-requirement")
+    stem = by_id[long["id"]]["detail"]["requirement"].rsplit("/", 1)[-1].removesuffix(".md")
+    text = f"Requirement has no plan \u00b7 {stem}"
+    assert long["lead"] == (text if len(text) <= 80 else text[:79] + "\u2026")
+    assert long["secondary"].endswith(".md")
+    assert len(long["secondary"]) > 80
+
+
+@needs_chrome
+def test_unrecognised_shapes_fall_back_to_the_full_title_never_a_blank_row(rig):
+    server, b = rig
+    snap = _load("kinds")
+    waiting = _area(snap, "waiting")
+    req = next(f for f in waiting["findings"] if f["kind"] == "unplanned-requirement")
+    req["detail"] = {"req": req["detail"]["requirement"]}  # a renamed key
+    odd = next(f for f in waiting["findings"] if f["kind"] == "needs-changes")
+    odd["kind"] = "brand-new-kind"  # a kind the page does not know
+    server.mode = snap
+    b.goto("/")
+    assert b.wait("document.querySelectorAll('li.finding').length > 0")
+    rows = {r["id"]: r for r in _rows(b)}
+    r = rows[req["id"]]
+    assert r["lead"] == req["title"] and r["secondary"] is None and r["tier"].endswith("Routine")
+    o = rows[odd["id"]]
+    assert o["lead"] == odd["title"] and o["tier"] == "\u25b2 Urgent"  # unknown kind fails loud
+    assert b.js("[...document.querySelectorAll('.lead')].every(e => e.textContent.trim() !== '')")
+
+
+@needs_chrome
+def test_a_clear_area_shows_no_tier_label_glyph_or_accent(rig):
+    _, b = _open(rig, "clear")
+    assert _count(b, ".tier, .chip, .secondary, .notice") == 0
+    text = b.js("document.body.textContent")
+    assert (
+        "\u25b2" not in text
+        and "\u25cb" not in text
+        and "Urgent" not in text
+        and "Routine" not in text
+    )
+
+
+# ---- contrast, chroma, typography ----
+
+CONTRAST_JS = """(() => {
+  const parse = (s) => { const m = s.match(/[\\d.]+/g).map(Number); return {r: m[0], g: m[1], b: m[2], a: m.length > 3 ? m[3] : 1}; };
+  const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  const over = (t, b) => ({r: t.r * t.a + b.r * (1 - t.a), g: t.g * t.a + b.g * (1 - t.a), b: t.b * t.a + b.b * (1 - t.a), a: 1});
+  const bg = (el) => { const chain = []; for (let e = el; e; e = e.parentElement) chain.push(parse(getComputedStyle(e).backgroundColor));
+    let base = {r: 255, g: 255, b: 255, a: 1}; for (const c of chain.reverse()) base = over(c, base); return base; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const out = {text: [], bars: [], colours: []};
+  const visible = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  for (const e of document.body.querySelectorAll('*')) {
+    if (!visible(e)) continue;
+    const cs = getComputedStyle(e);
+    const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '');
+    const b = bg(e);
+    if (own) { const fg = over(parse(cs.color), b); out.text.push({tag: e.tagName, cls: e.className, text: e.textContent.trim().slice(0, 30), ratio: ratio(fg, b)}); }
+    const cols = [cs.color, cs.backgroundColor];
+    for (const side of ['Top', 'Right', 'Bottom', 'Left']) if (parseFloat(cs['border' + side + 'Width']) > 0) cols.push(cs['border' + side + 'Color']);
+    for (const pseudo of ['::before', '::after']) {
+      const ps = getComputedStyle(e, pseudo);
+      if (ps.content === 'none' || ps.content === 'normal' || ps.content === '""') continue;
+      const fgp = over(parse(ps.color), b);
+      out.text.push({tag: e.tagName + pseudo, cls: e.className, text: ps.content, ratio: ratio(fgp, b)});
+    }
+    out.colours.push(...cols.map(parse).filter((c) => c.a > 0).map((c) => [c.r, c.g, c.b]));
+    if (e.classList.contains('chip')) out.bars.push({what: 'chip edge', ratio: ratio(parse(cs.borderTopColor), bg(e.parentElement))});
+    if (e.matches('li.finding:not(.caused), li.notice')) out.bars.push({what: 'tier bar', ratio: ratio(parse(cs.borderLeftColor), bg(e.parentElement))});
+  }
+  return out;
+})()"""
+
+MIN_TEXT = 4.5
+MIN_NON_TEXT = 3.0
+
+
+def _contrast(b):
+    out = b.js(CONTRAST_JS)
+    assert out["text"], "no text elements measured"
+    return out
+
+
+def _worst(out):
+    return min(out["text"], key=lambda t: t["ratio"])
+
+
+def _expect_contrast(b, label):
+    out = _contrast(b)
+    worst = _worst(out)
+    assert worst["ratio"] >= MIN_TEXT, (label, worst)
+    for bar in out["bars"]:
+        assert bar["ratio"] >= MIN_NON_TEXT, (label, bar)
+    return out
+
+
+def _oklab_chroma(rgb):
+    def lin(c):
+        c /= 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, bl = (lin(c) for c in rgb)
+    l_ = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl) ** (1 / 3)
+    m_ = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl) ** (1 / 3)
+    s_ = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl) ** (1 / 3)
+    a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    return math.hypot(a, bb)
+
+
+CHROMA_MAX = 0.03  # near-neutral; amber and red are around 0.1 or more
+
+
+def test_the_chroma_measure_sees_amber_and_red_and_passes_greys():
+    assert _oklab_chroma((255, 180, 84)) > 0.1 and _oklab_chroma((229, 96, 77)) > 0.1
+    assert _oklab_chroma((20, 23, 28)) < CHROMA_MAX and _oklab_chroma((163, 173, 186)) < CHROMA_MAX
+
+
+def test_the_contrast_ratio_is_computed_correctly():
+    # planted 4.4:1 control for the JS routine's arithmetic: grey #777 on white is 4.48:1, #7a7a7a 4.3:1
+    def lum(c):
+        def lin(v):
+            v /= 255
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+
+        return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+
+    assert round((1.05) / (lum((0x77,) * 3) + 0.05), 2) == 4.48
+
+
+@needs_chrome
+def test_the_contrast_check_flags_a_planted_low_contrast_element(rig):
+    _, b = _open(rig, "clear")
+    ok = _worst(_contrast(b))["ratio"]
+    assert ok >= MIN_TEXT
+    b.js("""(() => { const p = document.createElement('p'); p.id = 'planted'; p.textContent = 'faint';
+      p.style.color = '#6b7280'; p.style.background = '#1b1f26'; document.getElementById('areas').appendChild(p); })()""")
+    planted = next(t for t in _contrast(b)["text"] if t["text"] == "faint")
+    assert planted["ratio"] < MIN_TEXT  # the harness would fail this page
+
+
+@needs_chrome
+def test_contrast_meets_aa_in_every_state(rig):
+    server, b = _open(rig, "clear")
+    _expect_contrast(b, "clear")
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank'")
+    server.mode = "kinds"
+    b.goto("/")
+    assert b.wait("document.querySelectorAll('li.finding').length > 3")
+    b.js(
+        "document.querySelectorAll('details').forEach(d => { d.open = true })"
+    )  # N more + every finding open
+    _expect_contrast(b, "problems, everything open")
+    # keyboard focus on a row: text contrast holds and the ring is a visible, 3:1 accent
+    b.js("document.activeElement && document.activeElement.blur()")
+    b.key("Tab", "Tab")
+    ring = b.js("""(() => { const e = document.activeElement; const cs = getComputedStyle(e);
+      return {tag: e.tagName, width: parseFloat(cs.outlineWidth), style: cs.outlineStyle, colour: cs.outlineColor}; })()""")
+    assert ring["tag"] == "SUMMARY" and ring["style"] == "solid" and ring["width"] >= 2, ring
+    focus_ratio = b.js(
+        CONTRAST_JS.replace(
+            "return out;",
+            "const e = document.activeElement; return ratio(parse(getComputedStyle(e).outlineColor), bg(e));",
+        )
+    )
+    assert focus_ratio >= MIN_NON_TEXT, focus_ratio
+    for mode in ("unreadable", "stale"):
+        server.mode = mode
+        b.goto("/blank")
+        assert b.wait("location.pathname === '/blank'")
+        b.goto("/")
+        assert b.wait("document.getElementById('updated').textContent !== 'never'")
+        _expect_contrast(b, mode)
+    assert not b.js(
+        "document.getElementById('banner').hidden"
+    )  # the stale banner was in the measured page
+    server.mode = "503"
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank'")
+    b.goto("/")
+    assert b.wait("!document.getElementById('banner').hidden")
+    _expect_contrast(b, "failure and no data")
+
+
+@needs_chrome
+def test_banners_are_unmistakable_full_width_alerts_with_a_glyph(rig):
+    server, b = _open(rig, "stale")
+    info = b.js("""(() => { const e = document.getElementById('banner'); const r = e.getBoundingClientRect();
+      return {role: e.getAttribute('role'), text: e.textContent, left: r.left, width: r.width, vw: innerWidth,
+              top: r.top, below: document.querySelector('header').getBoundingClientRect().top >= r.bottom - 1}; })()""")
+    assert info["role"] == "alert" and info["text"].startswith("\u26a0 ")
+    assert info["left"] == 0 and info["width"] == info["vw"] and info["top"] == 0 and info["below"]
+
+
+@needs_chrome
+@pytest.mark.parametrize("scheme", ["dark", "light"])
+def test_the_page_is_dark_under_both_colour_scheme_preferences(rig, scheme):
+    server, b = rig
+    b.call(
+        "Emulation.setEmulatedMedia",
+        {"features": [{"name": "prefers-color-scheme", "value": scheme}]},
+        sess=True,
+    )
+    try:
+        server.mode = "clear"
+        b.goto("/")
+        assert b.wait("document.getElementById('updated').textContent !== 'never'")
+        lum = b.js(
+            """(() => { const c = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number);
+            const l = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * l(c[0]) + 0.7152 * l(c[1]) + 0.0722 * l(c[2]); })()"""
+        )
+        assert lum < 0.05
+        assert b.js("getComputedStyle(document.documentElement).colorScheme") == "dark"
+    finally:
+        b.call("Emulation.setEmulatedMedia", {"features": []}, sess=True)
+
+
+@needs_chrome
+def test_a_clear_page_has_no_chroma_beyond_neutral_greys(rig):
+    _, b = _open(rig, "clear")
+    colours = {tuple(c) for c in _contrast(b)["colours"]}
+    assert colours
+    for rgb in colours:
+        assert _oklab_chroma(rgb) < CHROMA_MAX, rgb
+    # and the same page with problems does use colour (the check can fail)
+    server, _ = rig
+    server.mode = "kinds"
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank'")
+    b.goto("/")
+    assert b.wait("document.querySelectorAll('li.finding').length > 3")
+    assert max(_oklab_chroma(tuple(c)) for c in _contrast(b)["colours"]) > 0.1
+
+
+@needs_chrome
+def test_type_and_spacing_follow_one_scale(rig):
+    server, b = _open(rig, "clear")
+    server.mode = "kinds"
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank'")
+    b.goto("/")
+    assert b.wait("document.querySelectorAll('li.finding').length > 3")
+    b.js("document.querySelectorAll('details').forEach(d => { d.open = true })")
+    m = b.js("""(() => { const fam = new Set(), sizes = new Set(), bad = [];
+      for (const e of document.body.querySelectorAll('*')) { if (e.getClientRects().length === 0) continue;
+        const cs = getComputedStyle(e); fam.add(cs.fontFamily); sizes.add(cs.fontSize);
+        for (const p of ['marginTop','marginRight','marginBottom','marginLeft','paddingTop','paddingRight','paddingBottom','paddingLeft','rowGap','columnGap']) {
+          const v = cs[p]; if (v === 'normal' || v === 'auto') continue; const n = parseFloat(v);
+          if (n % 4 !== 0) bad.push(e.tagName + '.' + e.className + ' ' + p + '=' + v); } }
+      return {fam: [...fam], sizes: [...sizes], bad}; })()""")
+    assert len(m["fam"]) == 1 and "serif" not in m["fam"][0].replace("sans-serif", ""), m["fam"]
+    assert len(m["sizes"]) <= 6, m["sizes"]
+    assert m["bad"] == [], m["bad"]
+
+
+# ---- review findings on R1: lead rule, drill label, drift summary, chip, glyph contrast ----
+
+
+def _leads(b):
+    return {r["id"]: r for r in _rows(b)}
+
+
+@needs_chrome
+def test_a_question_keeps_slashes_in_prose_but_not_a_path_in_the_lead(rig):
+    server, b = rig
+    snap = _load("kinds")
+    qs = [f for f in _area(snap, "waiting")["findings"] if f["kind"] == "question"]
+    prose, with_path, with_dir = qs[0], qs[1], qs[2]
+    for f, text in (
+        (prose, "Should the report be A/B or either/or, and/or both?"),
+        (with_path, "Is docs/plans/x.md still the right plan?"),
+        (with_dir, "Look at a/b/c before deciding?"),
+    ):
+        f["title"] = f"{f['detail']['unit']}: {text}"
+        f["detail"]["question"] = text
+    server.mode = snap
+    b.goto("/")
+    assert b.wait("document.querySelectorAll('li.finding').length > 0")
+    rows = _leads(b)
+    assert rows[prose["id"]]["lead"] == "Should the report be A/B or either/or, and/or both?"
+    for f in (with_path, with_dir):
+        assert rows[f["id"]]["lead"] == f"Question from {f['detail']['unit']}"
+        assert rows[f["id"]]["secondary"].startswith(f["detail"]["unit"])
+
+
+@needs_chrome
+def test_the_overflow_label_names_hidden_urgent_rows(rig):
+    server, b = _open(rig, "kinds")
+    assert (
+        b.js("document.querySelector('section[data-area=waiting] .drill > summary').textContent")
+        == "4 more"
+    )
+    snap = _load("kinds")
+    for f in _area(snap, "waiting")["findings"]:
+        f["kind"] = "question"  # twelve urgent rows: four are hidden
+    server.mode = snap
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank'")
+    b.goto("/")
+    assert b.wait("document.querySelectorAll('li.finding').length > 3")
+    label = b.js(
+        "document.querySelector('section[data-area=waiting] .drill > summary').textContent"
+    )
+    assert label == "4 more (4 urgent)"
+
+
+@needs_chrome
+def test_a_drift_row_summarises_the_count_and_keeps_the_file_list_in_the_drill_down(rig):
+    _, b = _open(rig, "kinds")
+    snap = _load("kinds")
+    drift = next(f for f in _area(snap, "execution")["findings"] if f["kind"] == "graph-drift")
+    row = _leads(b)[drift["id"]]
+    assert drift["detail"]["files"] not in row["secondary"] and len(row["secondary"]) < 60
+    assert str(drift["detail"]["count"]) in row["secondary"]
+    # the full list is still one click away, unaltered
+    b.js(f"document.querySelector('li.finding[data-id=\"{drift['id']}\"] details').open = true")
+    dl = b.js(f"document.querySelector('li.finding[data-id=\"{drift['id']}\"] dl').textContent")
+    assert drift["detail"]["files"] in dl
+
+
+@needs_chrome
+def test_the_expanded_detail_repeats_no_title_unless_the_lead_was_clipped(rig):
+    _, b = _open(rig, "kinds")
+    b.js("document.querySelectorAll('details').forEach(d => { d.open = true })")
+    rows = b.js(
+        """[...document.querySelectorAll('li.finding')].map(li => ({lead: li.querySelector('.lead').textContent,
+          dts: [...li.querySelectorAll('dt')].map(d => d.textContent)}))"""
+    )
+    assert rows
+    for r in rows:
+        if r["lead"].startswith(
+            "Blocked work"
+        ):  # producer detail of its own, not the page's repeat
+            continue
+        assert ("title" in r["dts"]) == r["lead"].endswith("\u2026"), r
+
+
+@needs_chrome
+def test_the_chip_is_red_only_when_the_area_holds_an_urgent_row(rig):
+    server, b = rig
+    snap = _load("kinds")
+    waiting = _area(snap, "waiting")
+    waiting["findings"] = [
+        f for f in waiting["findings"] if f["kind"] in ("needs-changes", "unplanned-requirement")
+    ]
+    waiting["count"] = len(waiting["findings"])
+    server.mode = snap
+    b.goto("/")
+    assert b.wait("document.querySelectorAll('li.finding').length > 0")
+    chips = b.js(
+        """[...document.querySelectorAll('.chip')].map(c => [c.closest('section').dataset.area, c.className,
+          getComputedStyle(c).borderTopColor, c.textContent, c.getAttribute('aria-label')])"""
+    )
+    by_area = {c[0]: c for c in chips}
+    assert "tier-routine" in by_area["waiting"][1] and "urgent" not in by_area["waiting"][4]
+    assert "tier-urgent" in by_area["execution"][1] and "urgent" in by_area["execution"][4]
+    # not red: the routine chip is amber/sand, the urgent one coral; and the count text is the cue
+    r1, g1, b1 = (int(x) for x in re.findall(r"\d+", by_area["waiting"][2])[:3])
+    r2, g2, b2 = (int(x) for x in re.findall(r"\d+", by_area["execution"][2])[:3])
+    assert g1 > g2 + 20 and by_area["waiting"][3] == str(waiting["count"])
+
+
+@needs_chrome
+def test_the_contrast_check_reads_pseudo_element_glyphs(rig):
+    _, b = _open(rig, "kinds")
+    out = _contrast(b)
+    glyphs = [t for t in out["text"] if "::before" in t["tag"]]
+    assert glyphs and all(g["ratio"] >= MIN_TEXT for g in glyphs)
+    # planted: a 1.3:1 glyph colour is caught (the mutant the analyst named)
+    # CSSOM insert: an inline <style> element would be refused by the page's CSP
+    b.js(
+        "document.styleSheets[0].insertRule('.finding summary::before { color: #3a4049 !important }', 0)"
+    )
+    worst = min(
+        (t for t in _contrast(b)["text"] if "::before" in t["tag"]), key=lambda t: t["ratio"]
+    )
+    assert worst["ratio"] < 1.6

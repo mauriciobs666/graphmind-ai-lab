@@ -11,6 +11,8 @@ REPO = Path("/home/mauricio/prg/graphmind-ai-lab")
 DASH = REPO / "dashboard"
 sys.path.insert(0, str(DASH))
 EVID = REPO / "docs/test-reports/dashboard-evidence"
+OUT = Path(os.environ.get("QA_OUT", str(EVID)))  # where results/screenshots are written (restyle round: dashboard-restyle-evidence/qa-runs)
+(OUT / "shots").mkdir(parents=True, exist_ok=True)
 QA = Path(os.environ.get("QA_DIR", "/tmp/claude-1000/s/633203830962/scratchpad/qa"))
 QA.mkdir(parents=True, exist_ok=True)
 IMG = "falkordb/falkordb:v4.18.11"

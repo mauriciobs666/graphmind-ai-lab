@@ -21,4 +21,4 @@ with Stack("vis", tp_trees.CLEAR) as st:
         if ch.js(f"document.body.innerText.includes({json.dumps(mk)})"): seen = round(time.time() - t0, 1); break
         time.sleep(0.5)
     out["visible_state"] = ch.js("document.visibilityState"); out["dom_shows_marker_after_visible_s"] = seen; out["tab_never_reloaded"] = ch.js("window.__m"); ch.close()
-json.dump(out, open(EVID / "visibility.json", "w"), indent=1); print(json.dumps(out, indent=1))
+json.dump(out, open(OUT / "visibility.json", "w"), indent=1); print(json.dumps(out, indent=1))

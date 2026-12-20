@@ -20,7 +20,7 @@ with Stack("defs", tp_trees.DEFS) as st:
     print(json.dumps(out["tp042"], indent=1), flush=True)
     # TP-060 on scratch: body, counts
     before = counts(st)
-    subprocess.run(["python3", str(EVID / "tp_http.py"), str(st.dash_port), "e2"], cwd=EVID, capture_output=True)
+    subprocess.run(["python3", str(EVID / "tp_http.py"), str(st.dash_port), "e2"], cwd=OUT, capture_output=True)
     after = counts(st); out["tp060_e2"] = {"before": before, "after": after, "equal": before == after}
     # TP-030: 10 paused + 3 drift
     rows = "".join(f'| P{i} | coder | **paused** | none | ⏸ "question number {i}?" — relayed 2026-12-{10+i} |\n' for i in range(10))
@@ -35,7 +35,7 @@ with Stack("defs", tp_trees.DEFS) as st:
     out["tp030_dom_waiting_html"] = ch.js("document.querySelector('section')?.outerHTML.slice(0,1500)")
     ch.js("document.querySelectorAll('details').forEach(d=>d.open=true)"); time.sleep(1)
     out["tp030_text_open"] = ch.js("document.body.innerText")
-    ch.shot(EVID / "shots/tp030-open.png")
+    ch.shot(OUT / "shots/tp030-open.png")
     out["tp030_drift_json"] = [f for f in findings(api(st.dash_port), "execution") if f["kind"] == "graph-drift"]
     out["tp030_coverage_json"] = area(api(st.dash_port), "execution")["coverage"]
     out["tp030_cov_el"] = ch.js("[...document.querySelectorAll('details')].filter(d=>/Coverage/.test(d.innerText)).map(d=>({cls:d.className,color:getComputedStyle(d).color,inner:d.innerText}))")
@@ -45,7 +45,7 @@ with Stack("defs", tp_trees.DEFS) as st:
     ch.cmd("Network.enable"); ch.cmd("Network.setBlockedURLs", urls=["*api/state*"])
     ch.goto(f"http://127.0.0.1:{st.dash_port}/", 6)
     out["tp020_placeholder"] = {"h2": ch.js("[...document.querySelectorAll('h2')].map(e=>e.textContent.trim())"), "text": ch.js("document.body.innerText"), "nothing_visible": ch.js("[...document.querySelectorAll('*')].filter(e=>/Nothing to report/.test(e.textContent)&&e.children.length==0&&e.offsetParent!==null&&getComputedStyle(e).visibility!=='hidden').length")}
-    ch.shot(EVID / "shots/tp020-placeholder.png"); ch.close()
+    ch.shot(OUT / "shots/tp020-placeholder.png"); ch.close()
     # TP-111 hidden tab
     ch = Chrome(1366, 768); ch.goto(f"http://127.0.0.1:{st.dash_port}/", 5)
     t2 = json.load(urllib.request.urlopen(f"http://127.0.0.1:{ch.port}/json/new?about:blank", method="PUT")) if False else None
@@ -64,5 +64,5 @@ with Stack("defs", tp_trees.DEFS) as st:
         if ch.js(f"document.body.innerText.includes({json.dumps(mk)})"): seen = time.time() - t0; break
         time.sleep(0.5)
     out["tp111_visible_after_s"] = seen; out["tp111_vis_final"] = ch.js("document.visibilityState"); ch.close()
-json.dump(out, open(EVID / "defs.json", "w"), indent=1, default=str)
+json.dump(out, open(OUT / "defs.json", "w"), indent=1, default=str)
 print(json.dumps({k: v for k, v in out.items() if k not in ("tp030_text_open", "tp042", "tp030_dom_waiting_html")}, indent=1, default=str)[:6000])

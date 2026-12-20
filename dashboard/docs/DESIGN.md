@@ -399,15 +399,55 @@ Vanilla JS, no framework; every dynamic string is set with `textContent`; no mar
   `count` equal to uncaused findings plus notices; `clear` needs no findings or notices, `problems` at least one finding,
   `unreadable` at least one notice. Anything else is the failure `unexpected reply`; a render exception drops the data
   the same way. Failure texts: `server answered <status>`, `unexpected reply`, `no answer within 8 s`, `server unreachable`.
-- **Banner** (a full-width `role="alert"`): on a fetch failure, `Cannot get current data (<why>). What is shown may be out of
-  date.`; when `stale` is true or `ageS > 45` (the flag is not trusted alone), `Data is out of date: the oldest check is N s
-  old. Nothing shown is current.` While a banner shows, a `clear` area reads `Status not current` instead of `Nothing to
-  report`. Before the first answer the areas read `Loading`, or `No data` after a failure.
-- **Rendering.** Areas in id order Waiting, Execution, Health. A count chip with an accessible label appears when `count` > 0.
-  Notices read `Cannot read <source>: <text>`. At most 8 findings are listed per area; the rest, and coverage lines, sit in a
-  drill-down `<details>` labelled `N more`, `N more and coverage` or `Coverage`. Each finding expands to its `detail`
-  rows, then `source`, then `caused by` when a cause is set (caused findings are styled muted). "Updated" shows the time of the
-  oldest result (now minus `ageS`).
+- **Banner** (a full-width `role="alert"` bar above the header, text prefixed `⚠ `): on a fetch failure, `Cannot get current
+  data (<why>). What is shown may be out of date.`; when `stale` is true or `ageS > 45` (the flag is not trusted alone), `Data
+  is out of date: the oldest check is N s old. Nothing shown is current.` While a banner shows, a `clear` area reads `Status
+  not current` instead of `Nothing to report`. Before the first answer the areas read `Loading`, or `No data` after a failure.
+- **Theme.** Always dark (`color-scheme: dark`, no `prefers-color-scheme` branch), system font stack, no web font or asset.
+  Colour is reserved for problems: page, cards, rules and text are near-neutral greys; urgent rows use a coral family,
+  routine rows a sand family, the banner amber; the focus ring (3 px `:focus-visible` outline) is the one non-problem accent.
+  Each area is a card; a clear area shows only its heading and `Nothing to report` (no label, glyph, chip or accent).
+- **Urgency.** Every finding and notice row is urgent or routine. Urgent: `service-unhealthy`, `graph-drift`,
+  `test-seams-enabled`, `question`, every notice, and any kind the page does not know (fail loud). Routine:
+  `unplanned-requirement`, `needs-changes`, `blocked-unit`, `blocked-item`, and any finding carrying a `cause`. The tier is
+  never carried by colour alone: each row has a text label (`▲ Urgent` / `○ Routine`, shown in capitals), and urgent rows sort
+  first. Within an area the order is urgent roots, then routine roots (original order inside a tier), with each caused
+  finding directly under the root whose `source` equals its `cause`.
+- **Rows.** A finding row is a `<details>` whose summary reads: disclosure glyph, tier label, a short **lead**, and a
+  secondary line. The lead is at most 80 characters (clipped with `…`; a fallback row, shown by its full title, is not clipped); the full path, slug or ref is always on the secondary
+  line, unaltered. Leads and secondary lines by kind:
+
+  | Kind | Lead | Secondary line |
+  |---|---|---|
+  | `service-unhealthy` | the title without its `: <reason>` tail | `reason`, `hint`, and `caused by <source>` when caused |
+  | `graph-drift` | the title | `Open for the list of N files` (the list is in the detail) |
+  | `test-seams-enabled` | the title | `hint` |
+  | `question` | the question text from the title | `<unit> · <ledger>` |
+  | `unplanned-requirement` | `Requirement has no plan · <file name without extension>` | `requirement` |
+  | `needs-changes` | `Review needs changes · <file name without extension>` | `review` |
+  | `blocked-unit`, `blocked-item` | `Blocked work · <unit or ref>` | `<unit or ref> waiting on <waiting on>` |
+  | notice | `Cannot read <source>` | the notice text |
+
+  A question whose text holds a path-shaped token (a word with two or more slashes, or a slash and a file extension) leads
+  with `Question from <unit>`; prose such as `A/B` stays. A row whose title or `detail` keys do not match its kind's shape
+  (a required key missing or empty) falls back to the full title as the lead with no secondary line, in the kind's tier.
+  The expanded detail lists the `detail` rows, then `source`, then `caused by` when set, and a `title` row only when the lead
+  was clipped. A notice row has nothing to expand.
+- **Count and overflow.** An area heading is the title alone; its count chip is a sibling with `role="img"` and an
+  `aria-label` of `N problem(s)` plus `, K urgent` when any, tied to the section by `aria-describedby`. The chip is coral when
+  the area holds an urgent row or a notice, sand otherwise, and the count text is the cue. At most 8 rows are listed per
+  area, chosen after sorting, so a routine row never hides an urgent one; the rest, and coverage lines, sit in a drill-down
+  `<details>` labelled `N more`, `N more (K urgent)` when a hidden row is urgent, plus ` and coverage`, or `Coverage`.
+  "Updated" shows the time of the oldest result (now minus `ageS`). Areas appear in id order Waiting, Execution, Health.
+- **Pinned visual invariants** (browser tests over the fixtures): every text element and every `::before`/`::after` glyph is
+  at least 4.5:1 against its effective background, with no large-text exemption; the chip edge, tier bar and focus ring at least
+  3:1; the clear page has no colour beyond near-neutral greys (OKLab chroma under 0.03) and fits 1366x640 without a vertical
+  scrollbar; one font-family, at most six font sizes (four are used), and every margin, padding and gap a multiple of 4 px;
+  the background is dark under both colour-scheme preferences.
+- **Fixtures and evidence.** `tests/fixtures/state_kinds.json` and `state_kinds_unreadable.json` are produced by
+  `tests/gen_fixtures.py` from the real checks' output through `compose`, and a test fails when either differs from a fresh
+  run (the page depends on title shapes and `detail` keys the contract does not promise). `tests/qa/screenshots.py` writes
+  the sign-off screenshots and a manifest (Chromium version, resolved font) under `docs/test-reports/dashboard-restyle-evidence/`.
 - **Stability.** The DOM is rebuilt only when the content signature changes; the set of opened `<details>`, keyed by area and
   finding id, and keyboard focus survive a rebuild.
 - `web/index.html` carries a `<noscript>` notice and has no form, button or inline script.

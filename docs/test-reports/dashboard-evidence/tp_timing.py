@@ -67,7 +67,7 @@ def run_group(group, N):
                     A9.append({"i": i, "api_s": a, "dom_s": d})
                     if i == 0:
                         s = api(st.dash_port); res["drift_finding_sample"] = [f for f in findings(s, "execution") if f["kind"] == "graph-drift"]
-                        ch.shot(EVID / "shots/tp090-drift.png")
+                        ch.shot(OUT / "shots/tp090-drift.png")
                     st.sync(); t0 = time.time()
                     a, d = poll(st, ch, lambda s: not any(f["kind"] == "graph-drift" for f in findings(s, "execution")), "behind the files", False, t0)
                     D9.append({"i": i, "api_s": a, "dom_s": d})
@@ -85,7 +85,7 @@ def run_group(group, N):
                     if i == 0:
                         time.sleep(20); s = api(st.dash_port)
                         ext.append([{k: f[k] for k in ("source", "title", "cause", "detail")} for f in findings(s, "health")]); ext.append({"counts": [(a_["id"], a_["count"]) for a_ in s["areas"]], "proc_alive": st.proc.poll() is None})
-                        ch.shot(EVID / "shots/tp050-dev-down.png")
+                        ch.shot(OUT / "shots/tp050-dev-down.png")
                     start_fdb(st.n_dev, st.p_dev, bridge=True); seed_dev(st.p_dev); t0 = time.time()
                     a, d = poll(st, ch, lambda s: not any(f["kind"] == "service-unhealthy" for f in findings(s, "health")), "is unhealthy", False, t0)
                     R50.append({"i": i, "api_s": a, "dom_s": d})
@@ -136,7 +136,7 @@ def run_group(group, N):
             ch.close()
     res["summary"] = {k: {"api": summarize(v, "api_s"), "dom": summarize(v, "dom_s")} for k, v in res["samples"].items()}
     res["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    json.dump(res, open(EVID / f"latency-{group}.json", "w"), indent=1)
+    json.dump(res, open(OUT / f"latency-{group}.json", "w"), indent=1)
     print(json.dumps(res["summary"], indent=1))
 
 if __name__ == "__main__":

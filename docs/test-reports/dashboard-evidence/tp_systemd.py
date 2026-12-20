@@ -40,5 +40,5 @@ finally:
     out["units_left"] = sc("list-units", "--all", "qa-dash-*").stdout[-300:]
     st.down()
     out["cypher_leftover"] = sh("docker", "ps", "--filter", "name=qa-dash", "--format", "{{.Names}}", check=False).stdout.split()
-json.dump(out, open(EVID / "systemd.json", "w"), indent=1)
+json.dump(out, open(OUT / "systemd.json", "w"), indent=1)
 print(json.dumps(out, indent=1))

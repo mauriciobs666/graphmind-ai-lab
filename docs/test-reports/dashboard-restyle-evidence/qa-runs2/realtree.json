@@ -1,0 +1,137 @@
+{
+ "port": 21794,
+ "pid": 3207887,
+ "counts": [
+  [
+   "waiting",
+   "problems",
+   19
+  ],
+  [
+   "execution",
+   "problems",
+   1
+  ],
+  [
+   "health",
+   "problems",
+   1
+  ]
+ ],
+ "shot": {
+  "font": "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+  "chromium": "Chrome/151.0.7922.34",
+  "updated": "8:59:55 AM"
+ },
+ "rows": [
+  [
+   "\u25b2 Urgent",
+   "Waiting list may be incomplete: the graph is behind 2 files it reads",
+   "Open for the list of 2 files"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan \u00b7 cobb-implementation-boundary",
+   "claude/docs/requirements/cobb-implementation-boundary.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan \u00b7 team-engagement-in-other-repos",
+   "claude/docs/requirements/team-engagement-in-other-repos.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan \u00b7 agent-team-sandbox",
+   "docs/requirements/agent-team-sandbox.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan \u00b7 agent-import",
+   "falkor-chat/docs/requirements/agent-import.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan \u00b7 deliverable-provenance",
+   "falkor-chat/docs/requirements/deliverable-provenance.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 workflows",
+   "falkor-chat/docs/reviews/workflows.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 connected-code-graph-egress-spec3-security",
+   "docs/reviews/connected-code-graph-egress-spec3-security.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 team-learnings-followups",
+   "docs/reviews/team-learnings-followups.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 connected-code-graph-fixtures",
+   "docs/reviews/connected-code-graph-fixtures.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 mcp-json-edit-bypass-incident",
+   "docs/reviews/mcp-json-edit-bypass-incident.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 small-model-benchmarking",
+   "model-bench/docs/reviews/small-model-benchmarking.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 llm-gateway",
+   "docs/reviews/llm-gateway.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 connected-code-graph-egress-spec3-indexer-security",
+   "docs/reviews/connected-code-graph-egress-spec3-indexer-security.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 kaizen-team-distillation-u1",
+   "docs/reviews/kaizen-team-distillation-u1.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 kaizen-team-distillation-u4",
+   "docs/reviews/kaizen-team-distillation-u4.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 dashboard",
+   "docs/reviews/dashboard.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 embedding-migration-manual",
+   "falkor-chat/docs/reviews/embedding-migration-manual.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes \u00b7 kaizen-inbox-distillation",
+   "docs/reviews/kaizen-inbox-distillation.md"
+  ],
+  [
+   "\u25b2 Urgent",
+   "Coordination graph is behind the files (2 files)",
+   "Open for the list of 2 files"
+  ],
+  [
+   "\u25b2 Urgent",
+   "ccg-falkordb is unhealthy",
+   "refused \u00b7 connection refused or unreachable"
+  ]
+ ],
+ "fit": [
+  1072,
+  768
+ ]
+}

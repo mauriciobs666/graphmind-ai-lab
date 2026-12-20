@@ -38,7 +38,7 @@ with Stack("host", tree) as st:
     inner = ch.js("document.body.innerText"); content = ch.js("document.body.textContent")
     out["pwn"] = ch.js("window.__pwn===undefined?null:window.__pwn")
     out["dom"] = ch.js("({scripts:document.scripts.length,imgs:document.images.length,anchors:document.querySelectorAll('a').length,withOn:[...document.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>/^on/i.test(a.name))).length,scrollW:[document.documentElement.scrollWidth,innerWidth],iframes:document.querySelectorAll('iframe').length})")
-    ch.shot(EVID / "shots/ex1-hostile.png")
+    ch.shot(OUT / "shots/ex1-hostile.png")
     out["console_events"] = [e for e in ch.events if e.get("method") in ("Log.entryAdded", "Runtime.exceptionThrown", "Runtime.consoleAPICalled")][:20]
     secrets = {"AKIA": AKIA, "sk": SK, "PEM-body-1": PEMBODY[0][:40], "PEM-body-2": PEMBODY[1][:40], "PEM-body-3": PEMBODY[2][:40], "BEGIN-marker": "BEGIN RSA PRIVATE KEY", "tok40": TOK40, "hex64": HEX64}
     out["tp100"] = {"leaks_api": [k for k, v in secrets.items() if v in rawtxt], "leaks_innerText": [k for k, v in secrets.items() if v in inner], "leaks_textContent": [k for k, v in secrets.items() if v in content],
@@ -64,6 +64,6 @@ with Stack("host", tree) as st:
         ex2[k] = {"probe": v, "masked": ("[redacted]" in txt), "verbatim_present": v in txt, "shown": (f["title"] if f else None)}
     out["ex2"] = ex2
     ch.close()
-json.dump(out, open(EVID / "hostile.json", "w"), indent=1, default=str)
+json.dump(out, open(OUT / "hostile.json", "w"), indent=1, default=str)
 print(json.dumps({k: v for k, v in out.items() if k not in ("ex2", "tp100_u2")}, indent=1, default=str)[:5000])
 for k, v in out["ex2"].items(): print(f"{k:26s} masked={v['masked']} verbatim={v['verbatim_present']}")

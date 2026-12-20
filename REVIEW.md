@@ -79,6 +79,7 @@
 - A staleness or freshness check that clamps a negative or non-finite age to zero is fed a future stamp, NaN, inf and a stamp from the wrong clock (wall versus monotonic), and must report "not fresh" for each; a test that pins the clamp is a check that cannot fail.
 - A subject or owner resolved by a heuristic over free text may only keep an item visible, never hide it; run it over the whole real corpus and list every item it closes. A planted test for a known-wrong case is built from the real files' shape (read them), not from the plan's description of them.
 - A launcher that scrubs one environment family from an unattended or network-facing process is checked against every other variable that decides what code the interpreter or loader runs (`PYTHONPATH`, `PYTHONSTARTUP`, `LD_PRELOAD`, `BASH_ENV`, `ENV`), one planted value each; the scrub of the named family alone is a bound, not proof.
+- A computed-style audit (contrast, colour, size) over a DOM must also read pseudo-elements (`::before`, `::after`) that carry `content`; plant a low-contrast pseudo-element glyph as a mutant. An element walk alone is a bound, not proof.
 
 ## Do not report
 

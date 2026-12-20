@@ -101,4 +101,4 @@ try:
     out["all_tokens"] = sorted({e["port"] + ":" + e["token"] for e in LOG if "token" in e})
 finally:
     st.down()
-json.dump(out, open(EVID / "proxy.json", "w"), indent=1, default=str)
+json.dump(out, open(OUT / "proxy.json", "w"), indent=1, default=str)

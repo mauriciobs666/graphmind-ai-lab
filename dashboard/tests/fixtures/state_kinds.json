@@ -1,0 +1,317 @@
+{
+  "ageS": 3.5,
+  "areas": [
+    {
+      "count": 12,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "asked on": "2026-12-19",
+            "component": "claude",
+            "ledger": "claude/docs/plans/connected-code-graph-egress-spec3-indexer-security-coordination.md",
+            "question": "Which database should the dashboard store its history in, and where should the file live?",
+            "status text": "relayed",
+            "unit": "U1"
+          },
+          "id": "ef49b0ecd3c9",
+          "kind": "question",
+          "source": "coordination",
+          "title": "U1: Which database should the dashboard store its history in, and where should the file live?"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "asked on": "2026-12-01",
+            "component": "claude",
+            "ledger": "claude/docs/plans/connected-code-graph-egress-spec3-indexer-security-coordination.md",
+            "question": "Is a 60 second freshness bound enough for the owner?",
+            "status text": "relayed",
+            "unit": "U2"
+          },
+          "id": "407be2a47064",
+          "kind": "question",
+          "source": "coordination",
+          "title": "U2: Is a 60 second freshness bound enough for the owner?"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "asked on": "2026-12-01",
+            "component": "claude",
+            "ledger": "claude/docs/plans/connected-code-graph-egress-spec3-indexer-security-coordination.md",
+            "question": "Should the page follow the OS light/dark setting?",
+            "status text": "relayed",
+            "unit": "U3"
+          },
+          "id": "c4b283fa2569",
+          "kind": "question",
+          "source": "coordination",
+          "title": "U3: Should the page follow the OS light/dark setting?"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "component": "root",
+            "expected plan": "docs/plans/connected-code-graph-egress-spec3-indexer-security-with-a-deliberately-long-slug.md",
+            "requirement": "docs/requirements/connected-code-graph-egress-spec3-indexer-security-with-a-deliberately-long-slug.md",
+            "status": "Ready for design"
+          },
+          "id": "dd9851435277",
+          "kind": "unplanned-requirement",
+          "source": "coordination",
+          "title": "docs/requirements/connected-code-graph-egress-spec3-indexer-security-with-a-deliberately-long-slug.md: Ready for design, no plan"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "component": "root",
+            "found by": "slug rule",
+            "pass": "1",
+            "review": "docs/reviews/connected-code-graph-egress-spec3-indexer-security-impl.md",
+            "subject": "docs/plans/connected-code-graph-egress-spec3-indexer-security-impl.md",
+            "subject status": "active",
+            "verdict": "needs changes"
+          },
+          "id": "15567a5457b8",
+          "kind": "needs-changes",
+          "source": "coordination",
+          "title": "docs/reviews/connected-code-graph-egress-spec3-indexer-security-impl.md: needs changes"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "component": "root",
+            "found by": "slug rule",
+            "pass": "1",
+            "review": "docs/reviews/topic-number-1.md",
+            "subject": "docs/plans/topic-number-1.md, docs/plans/topic-number-2.md, docs/plans/topic-number-3.md, docs/plans/topic-number-4.md, docs/plans/topic-number-5.md, docs/plans/topic-number-6.md",
+            "subject status": "active, active, active, active, active, active",
+            "verdict": "needs changes"
+          },
+          "id": "e982f129406a",
+          "kind": "needs-changes",
+          "source": "coordination",
+          "title": "docs/reviews/topic-number-1.md: needs changes"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "component": "root",
+            "found by": "slug rule",
+            "pass": "1",
+            "review": "docs/reviews/topic-number-2.md",
+            "subject": "docs/plans/topic-number-1.md, docs/plans/topic-number-2.md, docs/plans/topic-number-3.md, docs/plans/topic-number-4.md, docs/plans/topic-number-5.md, docs/plans/topic-number-6.md",
+            "subject status": "active, active, active, active, active, active",
+            "verdict": "needs changes"
+          },
+          "id": "8d1409787ae9",
+          "kind": "needs-changes",
+          "source": "coordination",
+          "title": "docs/reviews/topic-number-2.md: needs changes"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "component": "root",
+            "found by": "slug rule",
+            "pass": "1",
+            "review": "docs/reviews/topic-number-3.md",
+            "subject": "docs/plans/topic-number-1.md, docs/plans/topic-number-2.md, docs/plans/topic-number-3.md, docs/plans/topic-number-4.md, docs/plans/topic-number-5.md, docs/plans/topic-number-6.md",
+            "subject status": "active, active, active, active, active, active",
+            "verdict": "needs changes"
+          },
+          "id": "220417c063f5",
+          "kind": "needs-changes",
+          "source": "coordination",
+          "title": "docs/reviews/topic-number-3.md: needs changes"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "component": "root",
+            "found by": "slug rule",
+            "pass": "1",
+            "review": "docs/reviews/topic-number-4.md",
+            "subject": "docs/plans/topic-number-1.md, docs/plans/topic-number-2.md, docs/plans/topic-number-3.md, docs/plans/topic-number-4.md, docs/plans/topic-number-5.md, docs/plans/topic-number-6.md",
+            "subject status": "active, active, active, active, active, active",
+            "verdict": "needs changes"
+          },
+          "id": "f14b0165a7e4",
+          "kind": "needs-changes",
+          "source": "coordination",
+          "title": "docs/reviews/topic-number-4.md: needs changes"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "component": "root",
+            "found by": "slug rule",
+            "pass": "1",
+            "review": "docs/reviews/topic-number-5.md",
+            "subject": "docs/plans/topic-number-1.md, docs/plans/topic-number-2.md, docs/plans/topic-number-3.md, docs/plans/topic-number-4.md, docs/plans/topic-number-5.md, docs/plans/topic-number-6.md",
+            "subject status": "active, active, active, active, active, active",
+            "verdict": "needs changes"
+          },
+          "id": "3335337cdea1",
+          "kind": "needs-changes",
+          "source": "coordination",
+          "title": "docs/reviews/topic-number-5.md: needs changes"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "component": "root",
+            "found by": "slug rule",
+            "pass": "1",
+            "review": "docs/reviews/topic-number-6.md",
+            "subject": "docs/plans/topic-number-1.md, docs/plans/topic-number-2.md, docs/plans/topic-number-3.md, docs/plans/topic-number-4.md, docs/plans/topic-number-5.md, docs/plans/topic-number-6.md",
+            "subject status": "active, active, active, active, active, active",
+            "verdict": "needs changes"
+          },
+          "id": "fa984f58b61e",
+          "kind": "needs-changes",
+          "source": "coordination",
+          "title": "docs/reviews/topic-number-6.md: needs changes"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "count": "8",
+            "files": "a/docs/reviews/never-synced-by-the-graph.md (unsynced); docs/reviews/connected-code-graph-egress-spec3-indexer-security-impl.md (unsynced); docs/reviews/topic-number-1.md (unsynced); docs/reviews/topic-number-2.md (unsynced); docs/reviews/topic-number-3.md (unsynced); docs/reviews/topic-number-4.md (unsynced); docs/reviews/topic-number-5.md (unsynced); docs/reviews/topic-number-6.md (unsynced)"
+          },
+          "id": "72035867afa0",
+          "kind": "graph-drift",
+          "source": "coordination",
+          "title": "Waiting list may be incomplete: the graph is behind 8 files it reads"
+        }
+      ],
+      "id": "waiting",
+      "notices": [],
+      "state": "problems",
+      "title": "Waiting on you"
+    },
+    {
+      "count": 3,
+      "coverage": [
+        "Needs recorded on 1 of 2 units; Depends on recorded on 1 of 2 items"
+      ],
+      "findings": [
+        {
+          "area": "execution",
+          "cause": null,
+          "detail": {
+            "ledger": "claude/docs/plans/connected-code-graph-egress-spec3-indexer-security-coordination.md",
+            "needs": "connected-code-graph-egress-spec3-indexer-security:S1",
+            "status": "in-flight",
+            "status text": "ok",
+            "unit": "S2",
+            "waiting on": "connected-code-graph-egress-spec3-indexer-security:S1: queued"
+          },
+          "id": "529d7c3d2147",
+          "kind": "blocked-unit",
+          "source": "coordination",
+          "title": "S2: blocked by connected-code-graph-egress-spec3-indexer-security:S1: queued"
+        },
+        {
+          "area": "execution",
+          "cause": null,
+          "detail": {
+            "backlog": "a/docs/BACKLOG.md",
+            "depends on": "K-2",
+            "ref": "a:K-1",
+            "status": "🔵 proposed",
+            "title": "an item",
+            "waiting on": "a:K-2 (a/docs/BACKLOG.md)"
+          },
+          "id": "8761edd24ef7",
+          "kind": "blocked-item",
+          "source": "coordination",
+          "title": "a:K-1: blocked by a:K-2 (a/docs/BACKLOG.md)"
+        },
+        {
+          "area": "execution",
+          "cause": null,
+          "detail": {
+            "count": "8",
+            "files": "a/docs/reviews/never-synced-by-the-graph.md (unsynced); docs/reviews/connected-code-graph-egress-spec3-indexer-security-impl.md (unsynced); docs/reviews/topic-number-1.md (unsynced); docs/reviews/topic-number-2.md (unsynced); docs/reviews/topic-number-3.md (unsynced); docs/reviews/topic-number-4.md (unsynced); docs/reviews/topic-number-5.md (unsynced); docs/reviews/topic-number-6.md (unsynced)"
+          },
+          "id": "cd541c40f756",
+          "kind": "graph-drift",
+          "source": "coordination",
+          "title": "Coordination graph is behind the files (8 files)"
+        }
+      ],
+      "id": "execution",
+      "notices": [],
+      "state": "problems",
+      "title": "Execution"
+    },
+    {
+      "count": 3,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "health",
+          "cause": null,
+          "detail": {
+            "hint": "connection refused or unreachable",
+            "reason": "refused"
+          },
+          "id": "22dafd5d1ab6",
+          "kind": "service-unhealthy",
+          "source": "falkordb-dev",
+          "title": "falkordb-dev is unhealthy: refused"
+        },
+        {
+          "area": "health",
+          "cause": "falkordb-dev",
+          "detail": {
+            "hint": "service answered a server error",
+            "reason": "http-5xx"
+          },
+          "id": "368f071afb30",
+          "kind": "service-unhealthy",
+          "source": "falkor-chat",
+          "title": "falkor-chat is unhealthy: http-5xx"
+        },
+        {
+          "area": "health",
+          "cause": null,
+          "detail": {
+            "hint": "DASHBOARD_TEST_SEAMS=1 is for tests; unset it for the real service"
+          },
+          "id": "15aa2166b63d",
+          "kind": "test-seams-enabled",
+          "source": "test-seams",
+          "title": "Test seams enabled: this service can be steered by environment"
+        }
+      ],
+      "id": "health",
+      "notices": [
+        {
+          "source": "cypher-mcp",
+          "text": "cypher-mcp unreadable: timeout"
+        }
+      ],
+      "state": "unreadable",
+      "title": "Health"
+    }
+  ],
+  "pollS": 10,
+  "schemaVersion": 1,
+  "stale": false
+}

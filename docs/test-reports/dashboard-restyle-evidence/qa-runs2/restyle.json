@@ -1,0 +1,1293 @@
+{
+ "chromium": "Chrome/151.0.7922.34",
+ "clear": {
+  "1366x768": {
+   "fit": [
+    768,
+    768,
+    1366,
+    1366
+   ],
+   "h2": [
+    "Waiting on you",
+    "Execution",
+    "Health"
+   ],
+   "nothing": [
+    1,
+    1,
+    1
+   ],
+   "tier_labels_in_clear": 0,
+   "chroma": {
+    "n_colours": 33,
+    "max_chroma": 0.022,
+    "above_0.03": []
+   },
+   "typography": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   },
+   "contrast_pixel": {
+    "label": "clear",
+    "viewport": [
+     1366,
+     768
+    ],
+    "n_text_rects": 10,
+    "min_ratio": 7.28,
+    "below_4_5": [],
+    "n_below": 0
+   },
+   "u_glyph_in_text": false
+  },
+  "1280x720": {
+   "fit": [
+    720,
+    720,
+    1280,
+    1280
+   ],
+   "h2": [
+    "Waiting on you",
+    "Execution",
+    "Health"
+   ],
+   "nothing": [
+    1,
+    1,
+    1
+   ],
+   "tier_labels_in_clear": 0,
+   "chroma": {
+    "n_colours": 33,
+    "max_chroma": 0.022,
+    "above_0.03": []
+   },
+   "typography": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   },
+   "contrast_pixel": {
+    "label": "clear",
+    "viewport": [
+     1280,
+     720
+    ],
+    "n_text_rects": 10,
+    "min_ratio": 7.28,
+    "below_4_5": [],
+    "n_below": 0
+   },
+   "u_glyph_in_text": false
+  },
+  "dark": {
+   "light": {
+    "body_bg": "rgb(20, 23, 28)",
+    "html_bg": "rgb(20, 23, 28)",
+    "luminance": 0.0085,
+    "lum_below_0.1": true
+   },
+   "dark": {
+    "body_bg": "rgb(20, 23, 28)",
+    "html_bg": "rgb(20, 23, 28)",
+    "luminance": 0.0085,
+    "lum_below_0.1": true
+   }
+  },
+  "positive_control": {
+   "planted_rgb": [
+    125,
+    125,
+    125
+   ],
+   "planted_expected_ratio": 4.02,
+   "harness_flagged": [
+    {
+     "text": "CONTROL LOW CONTRAST",
+     "tag": "P",
+     "fs": 16,
+     "ratio": 4.02,
+     "fg": [
+      125,
+      125,
+      125
+     ],
+     "bg": [
+      27,
+      31,
+      38
+     ]
+    }
+   ]
+  },
+  "audits_checkContrast": "unavailable in this Chromium: {'code': -32601, 'message': \"'Audits.checkContrast' wasn't found\"}"
+ },
+ "shot_clear": {
+  "font": "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+  "chromium": "Chrome/151.0.7922.34",
+  "updated": "8:59:55 AM"
+ },
+ "ac12": {
+  "waiting": {
+   "n_rows_visible": 9,
+   "tiers": [
+    "\u25b2 Urgent",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine"
+   ],
+   "urgent_before_routine": true,
+   "leads_no_slash_le80": true,
+   "rows": [
+    {
+     "tier": "\u25b2 Urgent",
+     "lead": "Question from U4",
+     "sec": "U4 \u00b7 a/docs/plans/x-coordination.md",
+     "kind": "question"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Requirement has no plan \u00b7 rq1",
+     "sec": "a/docs/requirements/rq1.md",
+     "kind": "unplanned-requirement"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Requirement has no plan \u00b7 rq5",
+     "sec": "a/docs/requirements/rq5.md",
+     "kind": "unplanned-requirement"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Requirement has no plan \u00b7 rq6",
+     "sec": "a/docs/requirements/rq6.md",
+     "kind": "unplanned-requirement"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Requirement has no plan \u00b7 rq7",
+     "sec": "a/docs/requirements/rq7.md",
+     "kind": "unplanned-requirement"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Requirement has no plan \u00b7 rq8",
+     "sec": "a/docs/requirements/rq8.md",
+     "kind": "unplanned-requirement"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Review needs changes \u00b7 done",
+     "sec": "a/docs/reviews/done.md",
+     "kind": "needs-changes"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Review needs changes \u00b7 rv-nosubj",
+     "sec": "a/docs/reviews/rv-nosubj.md",
+     "kind": "needs-changes"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Review needs changes \u00b7 rv-open",
+     "sec": "a/docs/reviews/rv-open.md",
+     "kind": "needs-changes"
+    }
+   ]
+  },
+  "execution": {
+   "n_rows_visible": 3,
+   "tiers": [
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine"
+   ],
+   "urgent_before_routine": true,
+   "leads_no_slash_le80": true,
+   "rows": [
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Blocked work \u00b7 U2",
+     "sec": "U2 waiting on x:U1: queued",
+     "kind": "blocked-unit"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Blocked work \u00b7 a:K-001",
+     "sec": "a:K-001 waiting on a:K-002 (a/docs/BACKLOG.md)",
+     "kind": "blocked-item"
+    },
+    {
+     "tier": "\u25cb Routine",
+     "lead": "Blocked work \u00b7 a:K-005",
+     "sec": "a:K-005 waiting on a:K-006 (a/docs/BACKLOG.md)",
+     "kind": "blocked-item"
+    }
+   ]
+  },
+  "health": {
+   "n_rows_visible": 1,
+   "tiers": [
+    "\u25b2 Urgent"
+   ],
+   "urgent_before_routine": true,
+   "leads_no_slash_le80": true,
+   "rows": [
+    {
+     "tier": "\u25b2 Urgent",
+     "lead": "ccg-falkordb is unhealthy",
+     "sec": "refused \u00b7 connection refused or unreachable",
+     "kind": "service-unhealthy"
+    }
+   ]
+  },
+  "full_path_in_secondary": {
+   "a/docs/requirements/rq1.md": true,
+   "a/docs/requirements/rq5.md": true,
+   "a/docs/requirements/rq6.md": true,
+   "a/docs/requirements/rq7.md": true,
+   "a/docs/requirements/rq8.md": true,
+   "a/docs/reviews/done.md": true,
+   "a/docs/reviews/rv-nosubj.md": true,
+   "a/docs/reviews/rv-open.md": true
+  },
+  "more_disclosure_rows": [
+   "1 more",
+   "Coverage"
+  ],
+  "colour_removed_same_text_and_order": true,
+  "h2_texts": [
+   "Waiting on you",
+   "Execution",
+   "Health"
+  ],
+  "chips": [
+   "9",
+   "3",
+   "1"
+  ]
+ },
+ "focus": {
+  "tag": "SUMMARY",
+  "cls": "",
+  "outline": "rgb(138, 180, 255) 3px solid",
+  "offset": "2px",
+  "bg": "rgb(27, 31, 38)",
+  "ring_vs_area_bg_ratio": 7.91
+ },
+ "shot_problems": {
+  "font": "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+  "chromium": "Chrome/151.0.7922.34",
+  "updated": "8:59:55 AM"
+ },
+ "caused": {
+  "health_rows": [
+   [
+    "\u25b2 Urgent",
+    "falkordb-dev is unhealthy",
+    "refused \u00b7 connection refused or unreachable",
+    false
+   ],
+   [
+    "\u25cb Routine",
+    "falkor-chat is unhealthy",
+    "http-5xx \u00b7 service answered a server error \u00b7 caused by falkordb-dev",
+    true
+   ],
+   [
+    "\u25cb Routine",
+    "cypher-mcp is unhealthy",
+    "refused \u00b7 connection refused or unreachable \u00b7 caused by falkordb-dev",
+    true
+   ],
+   [
+    "\u25b2 Urgent",
+    "ccg-falkordb is unhealthy",
+    "refused \u00b7 connection refused or unreachable",
+    false
+   ]
+  ],
+  "chip": "2",
+  "caused_after_roots": [
+   false,
+   true,
+   true,
+   false
+  ]
+ },
+ "shot_unreadable": {
+  "font": "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+  "chromium": "Chrome/151.0.7922.34",
+  "updated": "8:59:55 AM"
+ },
+ "states": {
+  "problems (N more open, one finding open)": {
+   "1366x768": {
+    "fit": [
+     1533,
+     768,
+     1351,
+     1366
+    ],
+    "contrast_pixel": {
+     "label": "problems (N more open, one finding open)",
+     "viewport": [
+      1366,
+      768
+     ],
+     "n_text_rects": 67,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "1280x720": {
+    "fit": [
+     1533,
+     720,
+     1265,
+     1280
+    ],
+    "contrast_pixel": {
+     "label": "problems (N more open, one finding open)",
+     "viewport": [
+      1280,
+      720
+     ],
+     "n_text_rects": 67,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "audits_checkContrast": "unavailable in this Chromium: {'code': -32601, 'message': \"'Audits.checkContrast' wasn't found\"}",
+   "rows": [
+    {
+     "area": "waiting",
+     "h2": "Waiting on you",
+     "chip": "9",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Question from U4",
+       "sec": "U4 \u00b7 a/docs/plans/x-coordination.md",
+       "caused": false,
+       "kind": "question"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq1",
+       "sec": "a/docs/requirements/rq1.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq5",
+       "sec": "a/docs/requirements/rq5.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq6",
+       "sec": "a/docs/requirements/rq6.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq7",
+       "sec": "a/docs/requirements/rq7.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq8",
+       "sec": "a/docs/requirements/rq8.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 done",
+       "sec": "a/docs/reviews/done.md",
+       "caused": false,
+       "kind": "needs-changes"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 rv-nosubj",
+       "sec": "a/docs/reviews/rv-nosubj.md",
+       "caused": false,
+       "kind": "needs-changes"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 rv-open",
+       "sec": "a/docs/reviews/rv-open.md",
+       "caused": false,
+       "kind": "needs-changes"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "execution",
+     "h2": "Execution",
+     "chip": "3",
+     "rows": [
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 U2",
+       "sec": "U2 waiting on x:U1: queued",
+       "caused": false,
+       "kind": "blocked-unit"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 a:K-001",
+       "sec": "a:K-001 waiting on a:K-002 (a/docs/BACKLOG.md)",
+       "caused": false,
+       "kind": "blocked-item"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 a:K-005",
+       "sec": "a:K-005 waiting on a:K-006 (a/docs/BACKLOG.md)",
+       "caused": false,
+       "kind": "blocked-item"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "health",
+     "h2": "Health",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "ccg-falkordb is unhealthy",
+       "sec": "refused \u00b7 connection refused or unreachable",
+       "caused": false,
+       "kind": "service-unhealthy"
+      }
+     ],
+     "visible_nothing": 0
+    }
+   ],
+   "typography": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "12px",
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   },
+   "typography_oracle": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "12px",
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   },
+   "chroma_problems": {
+    "n_colours": 336,
+    "max_chroma": 0.169,
+    "above_0.03": [
+     [
+      "SPAN.chip tier-urgent",
+      "color",
+      "(255, 143, 122)",
+      "0.14"
+     ],
+     [
+      "SPAN.chip tier-urgent",
+      "borderTopColor",
+      "(229, 96, 77)",
+      "0.169"
+     ],
+     [
+      "SPAN.chip tier-urgent",
+      "borderLeftColor",
+      "(229, 96, 77)",
+      "0.169"
+     ],
+     [
+      "LI.finding problem tier-urgent",
+      "borderLeftColor",
+      "(229, 96, 77)",
+      "0.169"
+     ],
+     [
+      "SPAN.tier",
+      "color",
+      "(255, 143, 122)",
+      "0.14"
+     ],
+     [
+      "LI.finding problem tier-routine",
+      "borderLeftColor",
+      "(168, 133, 86)",
+      "0.077"
+     ],
+     [
+      "SPAN.tier",
+      "color",
+      "(220, 181, 130)",
+      "0.081"
+     ],
+     [
+      "LI.finding problem tier-routine",
+      "borderLeftColor",
+      "(168, 133, 86)",
+      "0.077"
+     ],
+     [
+      "SPAN.tier",
+      "color",
+      "(220, 181, 130)",
+      "0.081"
+     ],
+     [
+      "LI.finding problem tier-routine",
+      "borderLeftColor",
+      "(168, 133, 86)",
+      "0.077"
+     ]
+    ]
+   }
+  },
+  "problems + keyboard focus": {
+   "1366x768": {
+    "fit": [
+     1414,
+     768,
+     1351,
+     1366
+    ],
+    "contrast_pixel": {
+     "label": "problems + keyboard focus",
+     "viewport": [
+      1366,
+      768
+     ],
+     "n_text_rects": 62,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "1280x720": {
+    "fit": [
+     1414,
+     720,
+     1265,
+     1280
+    ],
+    "contrast_pixel": {
+     "label": "problems + keyboard focus",
+     "viewport": [
+      1280,
+      720
+     ],
+     "n_text_rects": 62,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "audits_checkContrast": "unavailable in this Chromium: {'code': -32601, 'message': \"'Audits.checkContrast' wasn't found\"}",
+   "rows": [
+    {
+     "area": "waiting",
+     "h2": "Waiting on you",
+     "chip": "9",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Question from U4",
+       "sec": "U4 \u00b7 a/docs/plans/x-coordination.md",
+       "caused": false,
+       "kind": "question"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq1",
+       "sec": "a/docs/requirements/rq1.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq5",
+       "sec": "a/docs/requirements/rq5.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq6",
+       "sec": "a/docs/requirements/rq6.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq7",
+       "sec": "a/docs/requirements/rq7.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq8",
+       "sec": "a/docs/requirements/rq8.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 done",
+       "sec": "a/docs/reviews/done.md",
+       "caused": false,
+       "kind": "needs-changes"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 rv-nosubj",
+       "sec": "a/docs/reviews/rv-nosubj.md",
+       "caused": false,
+       "kind": "needs-changes"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 rv-open",
+       "sec": "a/docs/reviews/rv-open.md",
+       "caused": false,
+       "kind": "needs-changes"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "execution",
+     "h2": "Execution",
+     "chip": "3",
+     "rows": [
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 U2",
+       "sec": "U2 waiting on x:U1: queued",
+       "caused": false,
+       "kind": "blocked-unit"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 a:K-001",
+       "sec": "a:K-001 waiting on a:K-002 (a/docs/BACKLOG.md)",
+       "caused": false,
+       "kind": "blocked-item"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 a:K-005",
+       "sec": "a:K-005 waiting on a:K-006 (a/docs/BACKLOG.md)",
+       "caused": false,
+       "kind": "blocked-item"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "health",
+     "h2": "Health",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "ccg-falkordb is unhealthy",
+       "sec": "refused \u00b7 connection refused or unreachable",
+       "caused": false,
+       "kind": "service-unhealthy"
+      }
+     ],
+     "visible_nothing": 0
+    }
+   ],
+   "typography": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "12px",
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   }
+  },
+  "caused rows (dev down)": {
+   "1366x768": {
+    "fit": [
+     1621,
+     768,
+     1351,
+     1366
+    ],
+    "contrast_pixel": {
+     "label": "caused rows (dev down)",
+     "viewport": [
+      1366,
+      768
+     ],
+     "n_text_rects": 71,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "1280x720": {
+    "fit": [
+     1621,
+     720,
+     1265,
+     1280
+    ],
+    "contrast_pixel": {
+     "label": "caused rows (dev down)",
+     "viewport": [
+      1280,
+      720
+     ],
+     "n_text_rects": 71,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "audits_checkContrast": "unavailable in this Chromium: {'code': -32601, 'message': \"'Audits.checkContrast' wasn't found\"}",
+   "rows": [
+    {
+     "area": "waiting",
+     "h2": "Waiting on you",
+     "chip": "9",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Question from U4",
+       "sec": "U4 \u00b7 a/docs/plans/x-coordination.md",
+       "caused": false,
+       "kind": "question"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq1",
+       "sec": "a/docs/requirements/rq1.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq5",
+       "sec": "a/docs/requirements/rq5.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq6",
+       "sec": "a/docs/requirements/rq6.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq7",
+       "sec": "a/docs/requirements/rq7.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Requirement has no plan \u00b7 rq8",
+       "sec": "a/docs/requirements/rq8.md",
+       "caused": false,
+       "kind": "unplanned-requirement"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 done",
+       "sec": "a/docs/reviews/done.md",
+       "caused": false,
+       "kind": "needs-changes"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 rv-nosubj",
+       "sec": "a/docs/reviews/rv-nosubj.md",
+       "caused": false,
+       "kind": "needs-changes"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Review needs changes \u00b7 rv-open",
+       "sec": "a/docs/reviews/rv-open.md",
+       "caused": false,
+       "kind": "needs-changes"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "execution",
+     "h2": "Execution",
+     "chip": "3",
+     "rows": [
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 U2",
+       "sec": "U2 waiting on x:U1: queued",
+       "caused": false,
+       "kind": "blocked-unit"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 a:K-001",
+       "sec": "a:K-001 waiting on a:K-002 (a/docs/BACKLOG.md)",
+       "caused": false,
+       "kind": "blocked-item"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "Blocked work \u00b7 a:K-005",
+       "sec": "a:K-005 waiting on a:K-006 (a/docs/BACKLOG.md)",
+       "caused": false,
+       "kind": "blocked-item"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "health",
+     "h2": "Health",
+     "chip": "2",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "falkordb-dev is unhealthy",
+       "sec": "refused \u00b7 connection refused or unreachable",
+       "caused": false,
+       "kind": "service-unhealthy"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "falkor-chat is unhealthy",
+       "sec": "http-5xx \u00b7 service answered a server error \u00b7 caused by falkordb-dev",
+       "caused": true,
+       "kind": "service-unhealthy"
+      },
+      {
+       "tier": "\u25cb Routine",
+       "lead": "cypher-mcp is unhealthy",
+       "sec": "refused \u00b7 connection refused or unreachable \u00b7 caused by falkordb-dev",
+       "caused": true,
+       "kind": "service-unhealthy"
+      },
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "ccg-falkordb is unhealthy",
+       "sec": "refused \u00b7 connection refused or unreachable",
+       "caused": false,
+       "kind": "service-unhealthy"
+      }
+     ],
+     "visible_nothing": 0
+    }
+   ],
+   "typography": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "12px",
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   }
+  },
+  "unreadable (coordination stopped)": {
+   "1366x768": {
+    "fit": [
+     768,
+     768,
+     1366,
+     1366
+    ],
+    "contrast_pixel": {
+     "label": "unreadable (coordination stopped)",
+     "viewport": [
+      1366,
+      768
+     ],
+     "n_text_rects": 18,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "1280x720": {
+    "fit": [
+     720,
+     720,
+     1280,
+     1280
+    ],
+    "contrast_pixel": {
+     "label": "unreadable (coordination stopped)",
+     "viewport": [
+      1280,
+      720
+     ],
+     "n_text_rects": 18,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "audits_checkContrast": "unavailable in this Chromium: {'code': -32601, 'message': \"'Audits.checkContrast' wasn't found\"}",
+   "rows": [
+    {
+     "area": "waiting",
+     "h2": "Waiting on you",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Cannot read coordination",
+       "sec": "coordination graph unreadable: graph-unreadable",
+       "caused": false,
+       "kind": "notice"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "execution",
+     "h2": "Execution",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Cannot read coordination",
+       "sec": "coordination graph unreadable: graph-unreadable",
+       "caused": false,
+       "kind": "notice"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "health",
+     "h2": "Health",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "ccg-falkordb is unhealthy",
+       "sec": "refused \u00b7 connection refused or unreachable",
+       "caused": false,
+       "kind": "service-unhealthy"
+      }
+     ],
+     "visible_nothing": 0
+    }
+   ],
+   "typography": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "12px",
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   },
+   "notice_rows": [
+    {
+     "tier": "\u25b2 Urgent",
+     "lead": "Cannot read coordination",
+     "sec": "coordination graph unreadable: graph-unreadable",
+     "caused": false,
+     "kind": "notice"
+    },
+    {
+     "tier": "\u25b2 Urgent",
+     "lead": "Cannot read coordination",
+     "sec": "coordination graph unreadable: graph-unreadable",
+     "caused": false,
+     "kind": "notice"
+    }
+   ]
+  },
+  "stale banner (SIGSTOP)": {
+   "1366x768": {
+    "fit": [
+     768,
+     768,
+     1366,
+     1366
+    ],
+    "contrast_pixel": {
+     "label": "stale banner (SIGSTOP)",
+     "viewport": [
+      1366,
+      768
+     ],
+     "n_text_rects": 19,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "1280x720": {
+    "fit": [
+     720,
+     720,
+     1280,
+     1280
+    ],
+    "contrast_pixel": {
+     "label": "stale banner (SIGSTOP)",
+     "viewport": [
+      1280,
+      720
+     ],
+     "n_text_rects": 19,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "audits_checkContrast": "unavailable in this Chromium: {'code': -32601, 'message': \"'Audits.checkContrast' wasn't found\"}",
+   "rows": [
+    {
+     "area": "waiting",
+     "h2": "Waiting on you",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Cannot read coordination",
+       "sec": "coordination graph unreadable: graph-unreadable",
+       "caused": false,
+       "kind": "notice"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "execution",
+     "h2": "Execution",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Cannot read coordination",
+       "sec": "coordination graph unreadable: graph-unreadable",
+       "caused": false,
+       "kind": "notice"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "health",
+     "h2": "Health",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "ccg-falkordb is unhealthy",
+       "sec": "refused \u00b7 connection refused or unreachable",
+       "caused": false,
+       "kind": "service-unhealthy"
+      }
+     ],
+     "visible_nothing": 0
+    }
+   ],
+   "typography": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "12px",
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   },
+   "banner": "",
+   "role": "alert",
+   "nothing_visible": 0
+  },
+  "failure banner (process killed)": {
+   "1366x768": {
+    "fit": [
+     768,
+     768,
+     1366,
+     1366
+    ],
+    "contrast_pixel": {
+     "label": "failure banner (process killed)",
+     "viewport": [
+      1366,
+      768
+     ],
+     "n_text_rects": 19,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "1280x720": {
+    "fit": [
+     720,
+     720,
+     1280,
+     1280
+    ],
+    "contrast_pixel": {
+     "label": "failure banner (process killed)",
+     "viewport": [
+      1280,
+      720
+     ],
+     "n_text_rects": 19,
+     "min_ratio": 6.59,
+     "below_4_5": [],
+     "n_below": 0
+    }
+   },
+   "audits_checkContrast": "unavailable in this Chromium: {'code': -32601, 'message': \"'Audits.checkContrast' wasn't found\"}",
+   "rows": [
+    {
+     "area": "waiting",
+     "h2": "Waiting on you",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Cannot read coordination",
+       "sec": "coordination graph unreadable: graph-unreadable",
+       "caused": false,
+       "kind": "notice"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "execution",
+     "h2": "Execution",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "Cannot read coordination",
+       "sec": "coordination graph unreadable: graph-unreadable",
+       "caused": false,
+       "kind": "notice"
+      }
+     ],
+     "visible_nothing": 0
+    },
+    {
+     "area": "health",
+     "h2": "Health",
+     "chip": "1",
+     "rows": [
+      {
+       "tier": "\u25b2 Urgent",
+       "lead": "ccg-falkordb is unhealthy",
+       "sec": "refused \u00b7 connection refused or unreachable",
+       "caused": false,
+       "kind": "service-unhealthy"
+      }
+     ],
+     "visible_nothing": 0
+    }
+   ],
+   "typography": {
+    "families": [
+     "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    ],
+    "font_sizes": [
+     "12px",
+     "14px",
+     "16px",
+     "20px"
+    ],
+    "non_multiple_of_4": []
+   },
+   "banner": "\u26a0 Cannot get current data (Failed to fetch). What is shown may be out of date."
+  },
+  "no-data (api blocked)": {
+   "h2": [
+    "Waiting on you",
+    "Execution",
+    "Health"
+   ],
+   "text": "\u26a0 Cannot get current data (Failed to fetch). What is shown may be out of date.\nDashboard\n\nUpdated never\n\nWaiting on you\n\nNo data\n\nExecution\n\nNo data\n\nHealth\n\nNo data",
+   "contrast_pixel": {
+    "label": "no-data",
+    "viewport": [
+     1366,
+     768
+    ],
+    "n_text_rects": 10,
+    "min_ratio": 7.28,
+    "below_4_5": [],
+    "n_below": 0
+   }
+  }
+ }
+}

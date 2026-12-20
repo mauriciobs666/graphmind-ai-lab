@@ -1,0 +1,132 @@
+{
+ "port": 23278,
+ "pid": 3045765,
+ "counts": [
+  [
+   "waiting",
+   "problems",
+   18
+  ],
+  [
+   "execution",
+   "problems",
+   1
+  ],
+  [
+   "health",
+   "problems",
+   1
+  ]
+ ],
+ "shot": {
+  "font": "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+  "chromium": "Chrome/151.0.7922.34",
+  "updated": "8:59:55 AM"
+ },
+ "rows": [
+  [
+   "\u25b2 Urgent",
+   "Waiting list may be incomplete: the graph is behind 1 file it reads",
+   "docs/reviews/connected-code-graph-td-red-tests.md (unsynced)"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan",
+   "claude/docs/requirements/cobb-implementation-boundary.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan",
+   "claude/docs/requirements/team-engagement-in-other-repos.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan",
+   "docs/requirements/agent-team-sandbox.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan",
+   "falkor-chat/docs/requirements/agent-import.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Requirement has no plan",
+   "falkor-chat/docs/requirements/deliverable-provenance.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "falkor-chat/docs/reviews/workflows.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/connected-code-graph-egress-spec3-security.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/team-learnings-followups.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/connected-code-graph-fixtures.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/mcp-json-edit-bypass-incident.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "model-bench/docs/reviews/small-model-benchmarking.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/connected-code-graph-egress-spec3-indexer-security.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/kaizen-team-distillation-u1.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/kaizen-team-distillation-u4.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/dashboard.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "falkor-chat/docs/reviews/embedding-migration-manual.md"
+  ],
+  [
+   "\u25cb Routine",
+   "Review needs changes",
+   "docs/reviews/kaizen-inbox-distillation.md"
+  ],
+  [
+   "\u25b2 Urgent",
+   "Coordination graph is behind the files (1 file)",
+   "docs/reviews/connected-code-graph-td-red-tests.md (unsynced)"
+  ],
+  [
+   "\u25b2 Urgent",
+   "ccg-falkordb is unhealthy",
+   "refused \u00b7 connection refused or unreachable"
+  ]
+ ],
+ "fit": [
+  1072,
+  768
+ ]
+}

@@ -1,0 +1,138 @@
+{
+ "state_json": {
+  "schemaVersion": 1,
+  "ageS": 2.8776876520132646,
+  "stale": false,
+  "pollS": 10,
+  "areas": [
+   {
+    "id": "waiting",
+    "title": "Waiting on you",
+    "state": "clear",
+    "count": 0,
+    "findings": [],
+    "notices": [],
+    "coverage": []
+   },
+   {
+    "id": "execution",
+    "title": "Execution",
+    "state": "clear",
+    "count": 0,
+    "findings": [],
+    "notices": [],
+    "coverage": [
+     "Needs recorded on 1 of 1 units; Depends on recorded on 0 of 0 items"
+    ]
+   },
+   {
+    "id": "health",
+    "title": "Health",
+    "state": "clear",
+    "count": 0,
+    "findings": [],
+    "notices": [],
+    "coverage": []
+   }
+  ]
+ },
+ "clear_status": [
+  [
+   "waiting",
+   "clear",
+   0,
+   0
+  ],
+  [
+   "execution",
+   "clear",
+   0,
+   0
+  ],
+  [
+   "health",
+   "clear",
+   0,
+   0
+  ]
+ ],
+ "h2": [
+  "Waiting on you",
+  "Execution",
+  "Health"
+ ],
+ "h2y": [
+  87,
+  190,
+  330
+ ],
+ "scroll768": [
+  768,
+  768
+ ],
+ "probs": 0,
+ "nothing": 3,
+ "colors": [],
+ "coverage_cls": [
+  "HTML. rgb(255, 255, 255)",
+  "DETAILS.drill rgb(223, 228, 234)",
+  "SUMMARY. rgb(163, 173, 186)"
+ ],
+ "tp011": {
+  "m": 1,
+  "t1": "10:12:31",
+  "t2": "10:13:02"
+ },
+ "tp062_static": {
+  "html_len": 655,
+  "js_len": 15696,
+  "form/button/input in html": [],
+  "innerHTML in js": false,
+  "fetch(": [
+   "fetch(API, { method: 'GET', cache: 'no-store', credentials: 'omit', signal: ctl.signal })"
+  ],
+  "href=/src= in js": []
+ },
+ "tp062_dom": {
+  "form": 0,
+  "button": 0,
+  "input": 0,
+  "a": [],
+  "src": [
+   "http://127.0.0.1:26482/static/app.js"
+  ]
+ },
+ "scroll640": [
+  640,
+  640
+ ],
+ "tp041_secs": 7.0,
+ "tp041_findings": [
+  [
+   "waiting",
+   [
+    [
+     "question",
+     "coordination"
+    ]
+   ],
+   []
+  ],
+  [
+   "execution",
+   [],
+   []
+  ],
+  [
+   "health",
+   [
+    [
+     "service-unhealthy",
+     "ccg-falkordb"
+    ]
+   ],
+   []
+  ]
+ ],
+ "console": []
+}

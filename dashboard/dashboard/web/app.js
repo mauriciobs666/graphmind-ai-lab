@@ -48,10 +48,111 @@
     dl.appendChild(el('dd', null, value));
   }
 
+  // --- urgency and wording (restyle R1; the tables are plan dashboard2.md section 2) ---------
+
+  const ROUTINE_KINDS = new Set(['unplanned-requirement', 'needs-changes', 'blocked-unit', 'blocked-item']);
+  const LEAD_MAX = 80;
+  const TIER_LABEL = { urgent: '\u25B2 Urgent', routine: '\u25CB Routine' };
+
+  // An unrecognised kind is urgent (fail loud); a finding with a cause is a consequence: routine.
+  function tierOf(f) {
+    if (f.cause) return 'routine';
+    return ROUTINE_KINDS.has(f.kind) ? 'routine' : 'urgent';
+  }
+
+  function clip(text, max) {
+    return text.length > max ? text.slice(0, max - 1) + '\u2026' : text;
+  }
+
+  // A path-shaped token: a word with two or more slashes, or one slash and a file extension.
+  const PATHISH = /\S*\/\S*\/\S*|\S+\/\S+\.[A-Za-z0-9]{1,8}\b/;
+
+  const baseName = (path) => path.split('/').pop().replace(/\.[^.]*$/, '');
+
+  // "<label> \u00B7 <subject>", clipped to the lead limit.
+  const labelled = (label, subject) => clip(subject ? label + ' \u00B7 ' + subject : label, LEAD_MAX);
+
+  const has = (d, key) => typeof d[key] === 'string' && d[key] !== '';
+
+  // {lead, secondary}: secondary is null when the row falls back to the full title.
+  function present(f) {
+    const d = f.detail;
+    const fallback = { lead: f.title, secondary: null };
+    switch (f.kind) {
+      case 'service-unhealthy': {
+        if (!has(d, 'reason')) return fallback;
+        const tail = ': ' + d.reason;
+        const lead = f.title.endsWith(tail) ? f.title.slice(0, -tail.length) : f.title;
+        const parts = [d.reason];
+        if (has(d, 'hint')) parts.push(d.hint);
+        if (f.cause) parts.push('caused by ' + f.cause);
+        return { lead: clip(lead, LEAD_MAX), secondary: parts.join(' \u00B7 ') };
+      }
+      case 'graph-drift':
+        if (!has(d, 'files') || !has(d, 'count')) return fallback;
+        return { lead: clip(f.title, LEAD_MAX), secondary: 'Open for the list of ' + d.count + ' file' + (d.count === '1' ? '' : 's') };
+      case 'test-seams-enabled':
+        return has(d, 'hint') ? { lead: clip(f.title, LEAD_MAX), secondary: d.hint } : fallback;
+      case 'question': {
+        if (!has(d, 'unit') || !has(d, 'ledger') || !f.title.startsWith(d.unit + ': ')) return fallback;
+        const text = f.title.slice(d.unit.length + 2);
+        const lead = PATHISH.test(text) ? 'Question from ' + d.unit : clip(text, LEAD_MAX);
+        return PATHISH.test(lead) ? fallback : { lead, secondary: d.unit + ' \u00B7 ' + d.ledger };
+      }
+      case 'unplanned-requirement':
+        return has(d, 'requirement')
+          ? { lead: labelled('Requirement has no plan', baseName(d.requirement)), secondary: d.requirement }
+          : fallback;
+      case 'needs-changes':
+        return has(d, 'review')
+          ? { lead: labelled('Review needs changes', baseName(d.review)), secondary: d.review }
+          : fallback;
+      case 'blocked-unit':
+      case 'blocked-item': {
+        const who = f.kind === 'blocked-unit' ? d.unit : d.ref;
+        if (!has(d, 'waiting on') || typeof who !== 'string' || who === '') return fallback;
+        return { lead: labelled('Blocked work', who), secondary: who + ' waiting on ' + d['waiting on'] };
+      }
+      default:
+        return fallback;
+    }
+  }
+
+  // Urgent first, then routine, original order inside a tier; a caused finding stays under its root.
+  function ordered(findings) {
+    const roots = findings.filter((f) => !f.cause);
+    const byTier = (t) => roots.filter((f) => tierOf(f) === t);
+    const out = [];
+    for (const root of [...byTier('urgent'), ...byTier('routine')]) {
+      out.push(root);
+      for (const c of findings) if (c.cause && c.cause === root.source) out.push(c);
+    }
+    for (const c of findings) if (c.cause && !out.includes(c)) out.push(c);
+    return out;
+  }
+
+  function rowText(tier, lead, secondary) {
+    const nodes = [el('span', 'tier', TIER_LABEL[tier]), el('span', 'lead', lead)];
+    if (secondary) nodes.push(el('span', 'secondary', secondary));
+    // A space between the parts keeps extracted text readable ("Urgent Cannot read x ..."); a
+    // grid container ignores the whitespace for layout.
+    return nodes.flatMap((n, i) => (i === 0 ? [n] : [document.createTextNode(' '), n]));
+  }
+
   function findingItem(f, areaId) {
-    const li = el('li', f.cause ? 'finding caused problem' : 'finding problem');
-    const d = details(areaId + ':' + f.id, f.title);
+    const tier = tierOf(f);
+    const { lead, secondary } = present(f);
+    const li = el('li', 'finding problem tier-' + tier + (f.cause ? ' caused' : ''));
+    li.dataset.kind = f.kind;
+    li.dataset.id = f.id;
+    const d = el('details');
+    d.dataset.key = areaId + ':' + f.id;
+    d.open = app.open.has(d.dataset.key);
+    const summary = el('summary');
+    for (const n of rowText(tier, lead, secondary)) summary.appendChild(n);
+    d.appendChild(summary);
     const dl = el('dl');
+    if (lead.endsWith('\u2026')) addRow(dl, 'title', f.title); // only when the lead was clipped
     const names = Object.keys(f.detail || {});
     for (const name of names) addRow(dl, name, f.detail[name]);
     addRow(dl, 'source', f.source);
@@ -67,6 +168,12 @@
     return ul;
   }
 
+  function noticeItem(n) {
+    const li = el('li', 'notice problem tier-urgent');
+    for (const node of rowText('urgent', 'Cannot read ' + n.source, n.text)) li.appendChild(node);
+    return li;
+  }
+
   function renderArea(area, hideNothing) {
     const section = el('section', 'area');
     section.dataset.area = area.id;
@@ -76,10 +183,17 @@
     h.id = 'h-' + area.id;
     head.appendChild(h);
     if (area.count > 0) {
-      const chip = el('span', 'chip', area.count);
+      const urgent =
+        (area.notices || []).length > 0 || (area.findings || []).some((f) => tierOf(f) === 'urgent');
+      const chip = el('span', 'chip ' + (urgent ? 'tier-urgent' : 'tier-routine'), area.count);
       chip.id = 'c-' + area.id;
       chip.setAttribute('role', 'img');
-      chip.setAttribute('aria-label', area.count + (area.count === 1 ? ' problem' : ' problems'));
+      const nUrgent =
+        (area.notices || []).length + (area.findings || []).filter((f) => tierOf(f) === 'urgent').length;
+      chip.setAttribute(
+        'aria-label',
+        area.count + (area.count === 1 ? ' problem' : ' problems') + (nUrgent ? ', ' + nUrgent + ' urgent' : '')
+      );
       head.appendChild(chip);
       section.setAttribute('aria-describedby', chip.id);
     }
@@ -89,12 +203,12 @@
     if (notices.length) {
       const ul = el('ul', 'notices');
       for (const n of notices) {
-        ul.appendChild(el('li', 'notice problem', 'Cannot read ' + n.source + ': ' + n.text));
+        ul.appendChild(noticeItem(n));
       }
       section.appendChild(ul);
     }
 
-    const findings = area.findings || [];
+    const findings = ordered(area.findings || []);
     if (findings.length) {
       section.appendChild(findingList(findings.slice(0, MAX_ROWS), area.id));
     } else if (area.state === 'clear') {
@@ -106,8 +220,10 @@
     const rest = findings.slice(MAX_ROWS);
     const coverage = area.coverage || [];
     if (rest.length || coverage.length) {
+      const hiddenUrgent = rest.filter((f) => tierOf(f) === 'urgent').length;
       const label = rest.length
-        ? rest.length + ' more' + (coverage.length ? ' and coverage' : '')
+        ? rest.length + ' more' + (hiddenUrgent ? ' (' + hiddenUrgent + ' urgent)' : '') +
+          (coverage.length ? ' and coverage' : '')
         : 'Coverage';
       const d = details(area.id + ':drill', label, 'drill');
       if (rest.length) d.appendChild(findingList(rest, area.id));
@@ -150,7 +266,7 @@
 
   function render() {
     const text = bannerText();
-    banner.textContent = text;
+    banner.textContent = text === '' ? '' : '\u26A0 ' + text;
     banner.hidden = text === '';
     const notCurrent = text !== '';
 

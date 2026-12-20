@@ -1,0 +1,476 @@
+{
+ "hosts": {
+  "127.0.0.1": {
+   "status": "HTTP/1.1 200 OK",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": "655",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 655,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "localhost": {
+   "status": "HTTP/1.1 200 OK",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": "655",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 655,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "LOCALHOST": {
+   "status": "HTTP/1.1 200 OK",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": "655",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 655,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "g15": {
+   "status": "HTTP/1.1 200 OK",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": "655",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 655,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "evil.example": {
+   "status": "HTTP/1.1 421 Misdirected Request",
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "content-length": "20",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 20,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "127.0.0.1.evil.example": {
+   "status": "HTTP/1.1 421 Misdirected Request",
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "content-length": "20",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 20,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "192.168.0.65.evil.example": {
+   "status": "HTTP/1.1 421 Misdirected Request",
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "content-length": "20",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 20,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "two Host headers": {
+   "status": "HTTP/1.1 421 Misdirected Request",
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "content-length": "20",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 20,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "localhost. (trailing dot)": {
+   "status": "HTTP/1.1 421 Misdirected Request",
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "content-length": "20",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 20,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  },
+  "no Host (HTTP/1.0)": {
+   "status": "HTTP/1.1 421 Misdirected Request",
+   "headers": {
+    "content-type": "text/plain; charset=utf-8",
+    "content-length": "20",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cross-origin-resource-policy": "same-origin",
+    "connection": "close"
+   },
+   "body_len": 20,
+   "security_headers_ok": true,
+   "www-authenticate": false,
+   "set-cookie": false
+  }
+ },
+ "methods": {
+  "GET /": {
+   "status": "HTTP/1.1 200 OK",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "HEAD /": {
+   "status": "HTTP/1.1 200 OK",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "POST /": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PUT /": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PATCH /": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "DELETE /": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "OPTIONS /": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "TRACE /": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "CONNECT /": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "QAINVENT /": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "GET /api/state": {
+   "status": "HTTP/1.1 200 OK",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "HEAD /api/state": {
+   "status": "HTTP/1.1 200 OK",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "POST /api/state": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PUT /api/state": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PATCH /api/state": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "DELETE /api/state": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "OPTIONS /api/state": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "TRACE /api/state": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "CONNECT /api/state": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "QAINVENT /api/state": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "GET /healthz": {
+   "status": "HTTP/1.1 200 OK",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "HEAD /healthz": {
+   "status": "HTTP/1.1 200 OK",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "POST /healthz": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PUT /healthz": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PATCH /healthz": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "DELETE /healthz": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "OPTIONS /healthz": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "TRACE /healthz": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "CONNECT /healthz": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "QAINVENT /healthz": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "GET /static/app.js": {
+   "status": "HTTP/1.1 200 OK",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "HEAD /static/app.js": {
+   "status": "HTTP/1.1 200 OK",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "POST /static/app.js": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PUT /static/app.js": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PATCH /static/app.js": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "DELETE /static/app.js": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "OPTIONS /static/app.js": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "TRACE /static/app.js": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "CONNECT /static/app.js": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "QAINVENT /static/app.js": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "GET /nope": {
+   "status": "HTTP/1.1 404 Not Found",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "HEAD /nope": {
+   "status": "HTTP/1.1 404 Not Found",
+   "sec_ok": true,
+   "cors": false,
+   "allow": null
+  },
+  "POST /nope": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PUT /nope": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "PATCH /nope": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "DELETE /nope": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "OPTIONS /nope": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "TRACE /nope": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "CONNECT /nope": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  },
+  "QAINVENT /nope": {
+   "status": "HTTP/1.1 405 Method Not Allowed",
+   "sec_ok": true,
+   "cors": false,
+   "allow": "GET, HEAD"
+  }
+ }
+}

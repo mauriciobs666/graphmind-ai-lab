@@ -1,0 +1,70 @@
+{
+ "ex1_review": {
+  "pwn": null,
+  "imgs": 0,
+  "scripts": 1,
+  "onattr": 0,
+  "titles": [
+   "a/docs/reviews/rv-<i>x.md: needs changes",
+   "a/docs/reviews/rv-\"q'.md: needs changes"
+  ],
+  "verdicts": [
+   "needs changes <img src=x onerror=\"window.__pwn=9\"> <script>window.__pwn=8</script> javascript:window.__pwn=7 ]]> x",
+   "needs changes <img src=x onerror=\"window.__pwn=9\"> <script>window.__pwn=8</script> javascript:window.__pwn=7 ]]> x"
+  ]
+ },
+ "tp055_dom_after_stop": {
+  "secs_to_dom": null,
+  "text": "Dashboard\n\nUpdated 9:33:50 AM\n\nWaiting on you\n1\n\u25b2 URGENT\nCannot read coordination\ncoordination graph unreadable: graph-unreadable\nExecution\n1\n\u25b2 URGENT\nCannot read coordination\ncoordination graph unreadable: graph-unreadable\nHealth\n1\n\u25b2 URGENT\nfalkor-chat is unhealthy\ntimeout \u00b7 no answer in time\ntitle\nfalkor-chat is unhealthy: timeout\nreason\ntimeout\nhint\nno answer in time\nsource\nfalkor-chat"
+ },
+ "ex4_all_sources_down": {
+  "states": [
+   [
+    "waiting",
+    "unreadable",
+    1,
+    [
+     "coordination graph unreadable: graph-unreadable"
+    ]
+   ],
+   [
+    "execution",
+    "unreadable",
+    1,
+    [
+     "coordination graph unreadable: graph-unreadable"
+    ]
+   ],
+   [
+    "health",
+    "problems",
+    1,
+    []
+   ]
+  ],
+  "health": [
+   [
+    "falkordb-dev",
+    "refused"
+   ],
+   [
+    "falkor-chat",
+    "timeout"
+   ],
+   [
+    "cypher-mcp",
+    "refused"
+   ]
+  ],
+  "proc_alive": true,
+  "healthz": 200
+ },
+ "ex4_docker_unreachable": [
+  [
+   "cypher-mcp",
+   "docker-unreachable"
+  ]
+ ],
+ "ex4_docker_children": "KORDB_HOST=host.docker.internal -e FALKORDB_PORT=6379 cypher-mcp:6664a3966a68\n2902008 docker run -i --rm --init --label cypher-mcp=1 --pull=never --read-only --tmpfs /tmp --add-host=host.docker.internal:host-gateway -e FALKORDB_HOST=host.docker.internal -e FALKORDB_PORT=6379 cypher-mcp:6664a3966a68\n",
+ "ex4_zombies": "Z    2343812 [sleep] <defunct>\n"
+}
