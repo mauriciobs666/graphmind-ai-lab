@@ -28,7 +28,8 @@ from dashboard.model import DETAIL_CLIP, Finding, clip
 SOURCE = "coordination"
 REDACTED = "[redacted]"
 TITLE_CLIP = 140
-MAX_SCAN = 20_000  # characters examined before redaction (bounds regex work on hostile input)
+PRE_SCAN = 100_000  # characters whose whitespace is collapsed (linear) before the slice below
+MAX_SCAN = 4_000  # characters examined before redaction (bounds regex work; output clips to 600)
 
 # --- text safety ---------------------------------------------------------------------------------
 
@@ -57,11 +58,10 @@ _SEGMENT_MAX = 24
 _AWS_SPLIT = re.compile(r"\bAKIA(?:[ ]?[0-9A-Z]){16}\b")
 _URL_PASSWORD = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:)[^\s@/]+(?=@)")
 _BEARER = re.compile(r"(\bBearer[ ]+)([A-Za-z0-9._~+/=-]{4,})", re.IGNORECASE)
-_KEY_VALUE = re.compile(
-    r"(\b[\w-]*(?:password|passwd|pwd|api[_-]?key|secret|token)"
-    r"[\"']?[ ]*=[ ]*[\"']?)[^\s\"',;})]{4,}",
-    re.IGNORECASE,
-)
+_KEY_NAME = r"\b[\w-]{0,40}(?:password|passwd|pwd|api[_-]?key|secret|token)[\"']?[ ]*"
+_KEY_VALUE = re.compile(rf"({_KEY_NAME}=[ ]*[\"']?)[^\s\"',;}})]{{4,}}", re.IGNORECASE)
+_KEY_COLON = re.compile(rf"({_KEY_NAME}:[ ]*[\"']?)([^\s\"',;}})]{{8,}})", re.IGNORECASE)
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*)?")
 _EMPHASIS = (
     re.compile(r"(?<!\w)\*\*(?=\S)(.+?)(?<=\S)\*\*"),
     re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)"),
@@ -80,8 +80,17 @@ def _bearer(m: re.Match[str]) -> str:
     return m.group()
 
 
+def _colon_value(m: re.Match[str]) -> str:
+    """`key: value` is masked only when the value looks like a secret (letters and digits)."""
+    value = m.group(2)
+    if any(c.isdigit() for c in value) and any(c.isalpha() for c in value):
+        return m.group(1) + REDACTED
+    return m.group()
+
+
 def strip_emphasis(text: str) -> str:
     """Drop markdown emphasis markers (`**x**`, `__x__`, backticks) so the line reads plainly."""
+    text = text[:MAX_SCAN]
     for pattern in _EMPHASIS:
         text = pattern.sub(r"\1", text)
     return text.replace("`", "")
@@ -98,27 +107,36 @@ def _secret_like(run: str) -> bool:
 
 def redact(text: str) -> str:
     """Mask credential-shaped substrings, best effort: a PEM block whole, AKIA/sk-/gh*_/xox* tokens,
-    split AWS keys, the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `key=value`
-    forms (password, api_key, secret, token; the key name stays), and 32-plus-character runs that
-    look random (this includes hex hashes). Not for paths."""
-    text = _PEM.sub(REDACTED, text)
+    split AWS keys, the password of a `scheme://user:pass@host` URL, a JWT, `Bearer <token>`,
+    `key=value` and (secret-looking) `key: value` forms (password, api_key, secret, token; the key
+    name stays), and 32-plus-character runs that look random (this includes hex hashes). Only the
+    first MAX_SCAN characters are examined. Not for paths."""
+    text = _PEM.sub(REDACTED, text[:MAX_SCAN])
     text = _TOKEN.sub(REDACTED, text)
     text = _AWS_SPLIT.sub(REDACTED, text)
     text = _URL_PASSWORD.sub(lambda m: m.group(1) + REDACTED, text)
+    text = _JWT.sub(REDACTED, text)
     text = _BEARER.sub(_bearer, text)
+    text = _KEY_COLON.sub(_colon_value, text)
     text = _KEY_VALUE.sub(lambda m: m.group(1) + REDACTED, text)
     return _RUN.sub(lambda m: REDACTED if _secret_like(m.group()) else m.group(), text)
+
+
+def _bounded(text: object) -> str:
+    """Controls stripped and whitespace collapsed first (linear, so padding cannot push a secret
+    past the cut), then at most MAX_SCAN characters kept for the regex work."""
+    return strip_controls(str(text)[:PRE_SCAN])[:MAX_SCAN]
 
 
 def free_text(text: object, limit: int = DETAIL_CLIP) -> str:
     """Free text from a ledger or review: controls stripped, secrets masked, emphasis markers
     dropped, then clipped."""
-    return clip(strip_emphasis(redact(strip_controls(str(text)[:MAX_SCAN]))), limit)
+    return clip(strip_emphasis(redact(_bounded(text))), limit)
 
 
 def plain(text: object, limit: int = DETAIL_CLIP) -> str:
     """A path, slug, ref or id: controls stripped and clipped, never redacted."""
-    return clip(strip_controls(str(text)[:MAX_SCAN]), limit)
+    return clip(_bounded(text), limit)
 
 
 def _title(text: str) -> str:

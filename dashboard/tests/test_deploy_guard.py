@@ -71,6 +71,14 @@ def test_the_unit_carries_the_hardening_list_and_restart_policy():
         "PrivateTmp=yes",
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
         "LockPersonality=yes",
+        "ProtectKernelTunables=yes",
+        "ProtectKernelModules=yes",
+        "ProtectControlGroups=yes",
+        "RestrictRealtime=yes",
+        "RestrictNamespaces=yes",
+        "UMask=0077",
+        "SystemCallFilter=@system-service",
+        "CapabilityBoundingSet=",
         "KillMode=control-group",
     ):
         assert expected in lines

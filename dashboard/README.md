@@ -24,7 +24,8 @@ dashboard/run.sh              # foreground; configure with DASHBOARD_* environme
 
 `run.sh` resolves everything from its own location (any working directory works), removes every `COORDGRAPH_*` variable
 and starts `python -I -m dashboard` (isolated mode: no `PYTHON*` variables, no user site, no working directory on `sys.path`). The service itself refuses to start with a `COORDGRAPH_*` variable set: `coordgraph` reads `COORDGRAPH_WI_ROOT` into `sys.path`, which
-would run foreign code inside a LAN-facing process.
+would run foreign code inside a LAN-facing process. `run.sh` itself is a bash script, so a `BASH_ENV` or `ENV` inherited
+from the starting environment is sourced once before the scrub runs: keep both unset in the user manager or shell that starts it.
 
 Then open `http://127.0.0.1:8300/`. Routes: `/` and `/static/*` (the page), `/api/state` (the JSON snapshot), `/healthz`
 (200, or 503 when the snapshot is stale). Any other method than GET/HEAD returns 405.
@@ -89,12 +90,15 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
   `127.0.0.1.evil.example` are refused.
 - **Redaction is best effort.** Free text from ledgers and reviews (questions, status text) is stripped of control characters
   and markdown emphasis markers (`**`, `__`, backticks), clipped to 600 characters, and credential-shaped text is replaced by
-  `[redacted]`; paths, slugs, refs and ids are never redacted. Masked: PEM blocks, `AKIA...` keys (also split by spaces),
-  `sk-...`, `ghp_...`/`xox[abprs]-...` tokens, the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `password=`,
-  `api_key=`, `secret=` and `token=` values of 4+ characters (the key name stays), and runs of 32+ characters that mix letters
-  and digits (this includes 40- and 64-character hex such as a git or sha256 hash). **Not masked:** lowercase hyphenated hex
-  such as UUIDs, pure-letter or pure-digit runs, `ASIA...` keys, `Basic <base64>`, `Token <value>` headers, and
-  `password: value` or `pass=value` forms. Do not put secrets in ledger questions.
+  `[redacted]`; paths, slugs, refs and ids are never redacted, and whitespace is collapsed first and then only the first 4,000 characters are examined.
+  Masked: PEM blocks, `AKIA...` keys (also split by spaces), `sk-...`, `ghp_...`/`xox[abprs]-...` tokens, a JWT
+  (`eyJ...eyJ...`), the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `password=`, `api_key=`, `secret=` and
+  `token=` values of 4+ characters, the same keys with `:` when the value is 8+ characters mixing letters and digits (the key
+  name stays), and runs of 32+ characters that mix letters and digits (this includes 40- and 64-character hex such as a git
+  or sha256 hash). **Not masked:** lowercase hyphenated hex such as UUIDs, pure-letter or pure-digit runs, `ASIA...` keys,
+  `Basic <base64>`, `Token <value>` headers, a `password: value` that is all digits, all letters or under 8 characters, a keyword preceded by an unbroken run of 41+ word
+  characters, and `pass=value` forms. Do not put secrets in
+  ledger questions.
 - **Docker group and repo code.** The owner runs the service and is in the `docker` group (root-equivalent), so any code
   execution in the process is host root. The service imports `coordgraph` and `wilib` from the repo and runs
   `cypher-mcp/docker-run.sh` from the working tree every cycle: an edit to those runs continuously, not once. That is the
@@ -151,8 +155,10 @@ journalctl --user -u dashboard      # the only place a startup refusal (bad conf
 ```
 
 - The unit has `Restart=always`, `RestartSec=5`, `RestartPreventExitStatus=2` (a refused configuration exits 2 and is **not**
-  restarted, so it does not loop; fix the setting and `systemctl --user restart dashboard`; exit 1, a watchdog exit or a bind failure, is still restarted) and hardening: `NoNewPrivileges`, `PrivateTmp`,
-  `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `LockPersonality`, `TasksMax=512`, `MemoryMax=512M`,
+  restarted, so it does not loop; fix the setting and `systemctl --user restart dashboard`; until then the unit stays stopped, so check `systemctl --user status dashboard` and `journalctl --user -u dashboard`; exit 1, a watchdog exit or a bind failure, is still restarted) and hardening: `NoNewPrivileges`, `PrivateTmp`,
+  `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `LockPersonality`, `ProtectKernelTunables`, `ProtectKernelModules`,
+  `ProtectControlGroups`, `RestrictRealtime`, `RestrictNamespaces`, `UMask=0077`, `SystemCallFilter=@system-service`, an empty
+  `CapabilityBoundingSet` (all tried with the docker CLI and the cypher-mcp probe), `TasksMax=512`, `MemoryMax=512M`,
   `KillMode=control-group` (reaps a leaked `docker run`). Mount-level directives such as `ProtectHome` are not set; `devops`
   verifies each directive against the docker CLI's `~/.docker` reads. Do not set `DASHBOARD_TEST_SEAMS` in it.
 - `/healthz` returns 503 when the snapshot is stale, but systemd does not poll HTTP: the process itself **exits non-zero**

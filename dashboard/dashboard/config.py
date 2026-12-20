@@ -143,9 +143,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
     planted = sorted(k for k in env if k.startswith("COORDGRAPH_"))
     if planted:
         # coordgraph reads COORDGRAPH_WI_ROOT into sys.path: code execution in this process.
-        raise ConfigError(
-            "COORDGRAPH_* is set (" + ", ".join(planted) + "); unset it"
-        )
+        raise ConfigError("COORDGRAPH_* is set (" + ", ".join(planted) + "); unset it")
 
     seams = env.get(PREFIX + "TEST_SEAMS") == "1"
     cypher_command_raw = env.get(PREFIX + "CYPHER_COMMAND")

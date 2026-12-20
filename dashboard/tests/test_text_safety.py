@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from dashboard.checks.waiting import REDACTED, free_text, plain, redact, strip_controls
+from dashboard.checks.waiting import (
+    REDACTED,
+    free_text,
+    plain,
+    redact,
+    strip_controls,
+    strip_emphasis,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 LONG_REVIEW_PATH = "docs/reviews/connected-code-graph-egress-spec3-indexer-security.md"
@@ -154,12 +161,6 @@ def test_real_review_and_requirement_paths_have_zero_redaction_hits():
     assert in_text == []
 
 
-def test_only_the_first_20000_characters_are_examined():
-    text = "x" * 30_000
-    assert len(plain(text, limit=10**7)) == 20_000
-    assert len(free_text(text, limit=10**7)) == 20_000
-
-
 # --- credential shapes beyond the token prefixes; emphasis markers ------------------------------
 
 MASK_CASES = [
@@ -219,3 +220,134 @@ def test_plain_fields_never_redact_the_new_shapes():
 def test_free_text_drops_emphasis_markers_only(raw, shown):
     assert free_text(raw) == shown
     assert "**paused**" not in free_text("**paused**")
+
+
+# --- worst-case timing: every regex in the redaction path, adversarial input ---------------------
+
+_B64 = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODkw"
+_KEYWORDS = ("password", "passwd", "pwd", "api_key", "secret", "token", "Bearer ", "AKIA", "eyJ")
+_ADVERSARIAL = {
+    "hyphen-a": lambda n: "a-" * n,
+    "hyphen-ab": lambda n: "ab-" * n,
+    "hex": lambda n: "b63891cf" * n,
+    "base64": lambda n: _B64 * n,
+    "underscore": lambda n: "a_" * n,
+    "equals": lambda n: "=" * n,
+    "begin": lambda n: "-----BEGIN " * n,
+    "scheme": lambda n: "a://" * n,
+    "scheme-colon": lambda n: "a://b:" * n,
+    "spaces": lambda n: "AKIA " * n,
+    "jwt": lambda n: "eyJ" + "a" * n + ".eyJ",
+    "ansi": lambda n: "\x1b[" * n,
+    "bold": lambda n: "**a " * n,
+    **{f"near-{k}": (lambda n, k=k: (k + "-") * n) for k in _KEYWORDS},
+    **{f"run-{k}": (lambda n, k=k: "a-" * n + k) for k in _KEYWORDS},
+    **{f"eq-{k}": (lambda n, k=k: (k + "=") * n) for k in _KEYWORDS},
+    **{f"colon-{k}": (lambda n, k=k: (k + ": ") * n) for k in _KEYWORDS},
+}
+
+
+_ADVERSARIAL.update(
+    {
+        "url-host": lambda n: "a://" + "b" * n,
+        "url-userinfo": lambda n: "a://" + "b:" * n,
+        "url-many": lambda n: "x://u:" * n,
+        "bold-open": lambda n: "**a " * n,
+        "under-open": lambda n: "__a " * n,
+        "ticks": lambda n: "`a" * n,
+    }
+)
+TIME_LIMIT_S = 0.2
+HARD_LIMIT_S = 3.0
+
+
+def _timed(fn, text, out) -> None:
+    import time
+
+    started = time.monotonic()
+    fn(text)
+    out.put(time.monotonic() - started)
+
+
+def _elapsed_or_none(fn, text) -> float | None:
+    """Run `fn(text)` in a forked child with a hard deadline: a regex holds the GIL, so only
+    another process can fail the test instead of hanging it. None means the deadline passed."""
+    import multiprocessing
+
+    ctx = multiprocessing.get_context("fork")
+    out = ctx.Queue()
+    child = ctx.Process(target=_timed, args=(fn, text, out), daemon=True)
+    child.start()
+    child.join(HARD_LIMIT_S)
+    if child.is_alive():
+        child.kill()
+        child.join()
+        return None
+    return out.get(timeout=2)
+
+
+# fork() from a threaded test process warns on Python 3.12; the child only runs one pure function
+# (no locks shared), and nothing else can fail it on a deadline: accept the warning here.
+@pytest.mark.filterwarnings("ignore:.*fork.*:DeprecationWarning")
+@pytest.mark.parametrize("name", sorted(_ADVERSARIAL))
+@pytest.mark.parametrize("size", [20_000, 200_000])
+def test_worst_case_input_never_holds_the_interpreter_for_long(name, size):
+    text = _ADVERSARIAL[name](size // max(1, len(_ADVERSARIAL[name](1))))
+    for fn in (free_text, redact, strip_emphasis):
+        elapsed = _elapsed_or_none(fn, text)
+        assert elapsed is not None, f"{fn.__name__} on {name} x{size} ran past {HARD_LIMIT_S} s"
+        assert elapsed < TIME_LIMIT_S, f"{fn.__name__} on {name} x{size}: {elapsed:.2f} s"
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        AKIA,
+        "b63891cf" * 5,
+        JWT_FOR_STRADDLE
+        := "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r",
+    ],
+)
+def test_padding_cannot_push_a_secret_past_the_cut(secret):
+    for pad in (" " * 3_990, "\n" * 3_990, "\t \n" * 2_000):
+        masked = free_text(pad + secret, limit=10_000)
+        assert secret[:10] not in masked, pad[:2]
+        assert REDACTED in masked
+
+
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r"
+
+
+def test_a_jwt_is_masked_whole():
+    assert redact(f"token {JWT} end") == f"token {REDACTED} end"
+    assert redact("eyJhbGciOi is not a pair") == "eyJhbGciOi is not a pair"
+
+
+def test_a_colon_value_is_masked_only_when_it_looks_secret():
+    assert redact("password: hunter22abc") == "password: [redacted]"
+    assert redact("api_key: 'Ab3dEf6h'") == "api_key: '[redacted]'"
+    for plain_text in (
+        "token: budget",
+        "secret: see the plan",
+        "docs/plans/token-budget.md: ready",
+        "password: hunter",
+        "secret: documentation",
+    ):
+        assert redact(plain_text) == plain_text
+
+
+def test_only_the_first_4000_characters_are_examined_by_free_text():
+    text = "x" * 6_000
+    assert len(free_text(text, limit=10**7)) == 4_000
+
+
+def test_a_keyword_preceded_by_41_word_characters_is_not_masked_and_40_is():
+    """An unbroken run: a hyphen starts a new word boundary, so only `\\w` runs reach the limit."""
+    forty, forty_one = "a" * 40, "a" * 41
+    assert redact(forty_one + "password=hunterpw") == forty_one + "password=hunterpw"
+    assert redact(forty + "password=hunterpw") == forty + "password=" + REDACTED
+
+
+def test_short_or_one_class_colon_values_are_not_masked():
+    for text in ("password: 12345678", "password: Abcdefgh", "password: ab1"):
+        assert redact(text) == text

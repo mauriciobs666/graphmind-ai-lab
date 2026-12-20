@@ -29,11 +29,21 @@ Restart=always
 RestartPreventExitStatus=2
 RestartSec=5
 
-# Hardening (plan 3.6); the dashboard runs as the owner, who is in the docker group.
+# Hardening (plan 3.6); the dashboard runs as the owner, who is in the docker group. Each
+# directive was tried under `systemd-run --user` with `docker info` and the cypher-mcp probe
+# (`cypher-mcp/docker-run.sh`, initialize) before it was added.
 NoNewPrivileges=yes
 PrivateTmp=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+UMask=0077
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
 TasksMax=512
 MemoryMax=512M
 KillMode=control-group

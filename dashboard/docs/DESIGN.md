@@ -299,18 +299,20 @@ Every field built from ledger, review or backlog text passes through `waiting.py
 - `strip_controls`: removes ANSI escape sequences, C0/C1 control characters, bidi and zero-width characters
   (U+061C, U+200B-200F, U+202A-202E, U+2060-2064, U+2066-2069, U+FEFF) and collapses all whitespace to single spaces.
 - `redact`: replaces with `[redacted]` a PEM block (to its end marker, or to the end of the text), `AKIA...`, `sk-...`, `gh[pousr]_...`
-  and `xox[abprs]-...` tokens, an `AKIA` key split by spaces, the password of `scheme://user:pass@host`, `Bearer <token>`
+  and `xox[abprs]-...` tokens, an `AKIA` key split by spaces, the password of `scheme://user:pass@host`, a JWT (`eyJ...eyJ...`), `Bearer <token>`
   (when the value has a digit, or is 8+ characters mixing case or separators), `password|passwd|pwd|api_key|secret|token`
-  `=value` forms of 4+ characters (the key name stays), and runs of 32+ characters of `[A-Za-z0-9+/_=-]` that mix digits and
+  `=value` forms of 4+ characters and the same keys with `:` when the value is 8+ characters mixing letters and digits (the key
+  name stays; at most 40 word characters or hyphens may precede the keyword), and runs of 32+ characters of `[A-Za-z0-9+/_=-]` that mix digits and
   letters unless every separator-delimited segment is a short (at most 24 characters) wordlike token. This includes hex
   hashes that contain a digit.
 - `free_text` (controls, redaction, emphasis markers `**x**`, `__x__` and backticks dropped, clipped to 600) is applied to:
   a question, status text, a verdict, and a backlog item's title. `plain` (controls and clip only, **never redacted**) is
-  applied to paths, slugs, refs, ids and statuses. At most 20,000 characters of any input are examined.
+  applied to paths, slugs, refs, ids and statuses. Whitespace is collapsed first (at most 100,000 characters read), then at most 4,000 characters are examined.
 
 **Known limits (best effort).** Not masked: UUIDs, runs of only letters or only digits (including an all-letter hex run),
-`ASIA...` keys, `Basic <base64>`, `Token <value>`, `password: value` and `pass=value` forms, a bearer value that is a short
-plain word, and any secret placed in a path, slug or ref. Do not put secrets in ledger questions.
+`ASIA...` keys, `Basic <base64>`, `Token <value>`, `pass=value` forms, a bearer value that is a short
+plain word, a colon value under 8 characters or of one character class (`password: 12345678`, `password: Abcdefgh`), a keyword preceded by an unbroken run of 41 or more word
+characters, and any secret placed in a path, slug or ref. Do not put secrets in ledger questions.
 
 ## 8. Read-only guarantee (four layers)
 
@@ -379,9 +381,8 @@ Logs go to stderr as `LEVEL logger: message`, so journald stamps the time.
   variables, no user site, no working directory on `sys.path`).
 - `deploy/dashboard.service` is a systemd **user** unit template, never installed by code: configuration only through
   `Environment=` lines (no `EnvironmentFile`; `DASHBOARD_TEST_SEAMS` never appears there or in `run.sh`), `Restart=always`,
-  `RestartSec=5`, `RestartPreventExitStatus=2` (a refused configuration is not restarted), `NoNewPrivileges`, `PrivateTmp`,
-  `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `LockPersonality`, `TasksMax=512`, `MemoryMax=512M`,
-  `KillMode=control-group`. Systemd does not poll `/healthz`; recovery of a dead poller is the watchdog exit.
+  `RestartSec=5`, `RestartPreventExitStatus=2` (a refused configuration is not restarted), the sandbox and resource directives listed in the unit file (`deploy/dashboard.service` is their one home;
+  `KillMode=control-group` reaps a leaked `docker run`). Systemd does not poll `/healthz`; recovery of a dead poller is the watchdog exit.
 - The process runs repo code unattended each cycle (`coordgraph`, `wilib`, `cypher-mcp/docker-run.sh`); the trust domain is
   the one agents already hold. Binding `0.0.0.0` without login is a stakeholder decision; exposure is in `dashboard/README.md`.
 
