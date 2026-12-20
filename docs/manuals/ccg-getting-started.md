@@ -1,6 +1,6 @@
 # Asking the connected code graph (ccg)
 
-> **Status:** active · **Owner:** `tico` · **Tracks:** C-1001 (M10) · **Last updated:** 2026-12-19
+> **Status:** active · **Owner:** `tico` · **Tracks:** C-1001 (M10) · **Last updated:** 2026-12-20
 
 ## Who this is for
 
@@ -137,7 +137,7 @@ ccg ask --question 'test map falkorchat/app.py::create_app' --format markdown
 - `tests-for-change` lists the tests that reach the anchor by following calls backwards. A test reached through a confirmed hop, or seen running it in a coverage run, is **confirmed**. Others are **possible**. Confirmed tests are never cut. Possible ones are cut at 200, and the answer says how many were not listed and how near the closest one is. To page through them, add `"possibleTestsWindow":{"offset":0,"limit":200}` (limit 1 to 2000) to a structured request.
 - `test-map` also classifies the code around your anchor as **tested**, **untested** or in **disagreement**. Disagreement means reached by analysis but never run by any test, or run but not reachable by analysis.
 - **Run data only exists where a coverage run was loaded** and measured that directory. Otherwise the answer says *"not measured: no merged coverage run measured it"*. That is not the same as untested. A coverage run counts only at the commit it measured; any newer commit makes it **stale**, and a stale run is listed but not used. Produce one with `cpg/importers/coveragepy/run_coverage.sh` at the commit you then `refresh`.
-- Tests that start processes coverage cannot measure (shell scripts, other interpreters) can make a function look untested when it is not. The answer says how many tests are affected.
+- **What coverage cannot see is named, not hidden.** `run_coverage.sh` also measures the Python processes a test starts (launchers, and `multiprocessing` workers), credited to the test that started them. Some tests still run code coverage cannot measure (shell scripts, other interpreters, killed processes), or judge code without running it (they read what other tests recorded, or the source text). When a merged run holds such tests, the answer carries the notice *"Some tests run code that coverage cannot measure…"* (named `test-evidence-not-measured` in the JSON) and its runtime-data lines say how many tests are affected. **A function shown as untested in an answer with that notice may be exercised or judged there.**
 
 ### 4. Reviewing a change before it merges (preview + review)
 
@@ -179,7 +179,7 @@ ccg preview drop <ID>
 - **Existing untested code:** only a count, unless you add `"showExisting": true`.
 - **Security:** always the line *"Security not analysed: a review does not look for security flaws."*. A review does not replace a security review.
 
-**Preview rules:** at most **two previews** are kept per system. A third retires the least recently used, and one that is still building is never retired; if both slots are still building, the new create fails with `preview-failed`. A preview also expires after **24 hours**. Asking a retired, dropped or expired id gives `preview-expired`. If the changed symbols are not in the graph you get `no-changed-symbols`, and the report shows why. `base-not-built` means the live graph is not at the commit your change starts from (run `refresh` first), or that the preview you passed is of a different change.
+**Preview rules:** at most **two previews** are kept per system. A third retires the least recently used, and one that is still building is never retired; if both slots are still building, the new create fails with `preview-failed`. A preview also expires after **24 hours**. Asking a retired, dropped or expired id gives `preview-expired`. If the changed symbols are not in the graph you get `no-changed-symbols`, and the report shows why. `base-not-built` means the live graph is not at the commit your change starts from (run `refresh` first), or that the preview you passed is of a different change. A review of a large change is large: the range review of a 136-unit preview took about 21 minutes and returned a 13.5 MB answer, so send it to a file.
 
 ### 5. Keeping the graph current
 
@@ -202,8 +202,8 @@ The MCP `refresh` tool takes only `scope`; `--if-stale` and `--trigger` are term
 - **Python data flow is not followed.** Effects that travel through data (return values, arguments) in Python code can be missing, and the answer says so in its flow notice. Items found through such paths are *possible*.
 - **Root-cause analysis and security** are not built. Asking for them returns `not-built`.
 - **Code-to-data links** (database tables, graph labels, env keys) exist, but their accuracy check did not pass its gate. Treat data links as helpful leads, and confirm them.
-- **Test map recall** is partial. A function shown untested may be exercised where coverage cannot see (other processes, shared fixtures, a run that is stale), and the list of tests itself can miss some. A test map classifies at most 200 functions; the rest are only counted. On a preview built from a patch, head-side run data is "not measured".
-- **Review** is met in part. It covers HTTP endpoints, MCP tools, data labels/tables and env keys. Messaging topics and library signatures are not yet covered.
+- **Test map recall** was checked on samples, not exhaustively. In the closing check, on a 20-function and a 30-function sample, no test relation went unreported once the notice above is counted. The samples are small, and a class of tests that coverage cannot see at all was not sampled, so a function shown as untested, or a test missing from a list, can still be wrong when the notice is present. A test map classifies at most 200 functions; the rest are only counted. On a preview built from a patch, head-side run data is "not measured". Stores built before the last P3 change classify test callbacks differently: rebuild (`refresh`) after updating.
+- **Review** covers broken HTTP endpoints, MCP tools, data labels/tables and env keys. It does not yet cover messaging topics or library signatures, it lists test impact for existing untested code only as a count unless asked, and it reports no security findings.
 - **Free-form questions** go to a local model (LM Studio). The model is reached through a local egress broker. If the broker is not reachable (or LM Studio is not running) you get `model-unavailable`, and starting LM Studio alone may not fix it. Only the exact forms in the anchor table are read without the model; a bare name or a lower-case route is not. Free prose was **not validated to the required accuracy** with the current local model, so read the interpretation lines at the top of the answer to see what was understood.
 - **Cross-language links are incomplete for some scripts.** A missing link between a script and the code it launches does not mean there is none.
 - **One system per call.** The `system` argument overrides `CCG_SYSTEM` for one call.
@@ -214,6 +214,7 @@ The MCP `refresh` tool takes only `scope`; `--if-stale` and `--trigger` are term
 |---|---|---|
 | `no-credentials` / `store-auth` | The per-system store users are missing or out of date | See *Before your first question*; the store may have been restarted and recreated |
 | `store-error`, or the first question after a reboot returns nothing | The store is down or was emptied | `cpg/infra/ccg-falkordb.sh status`, then `up`, then `refresh` |
+| "Some tests run code that coverage cannot measure…" | Notice on a test map or review: some untested-looking functions may be exercised or judged where coverage cannot see | Treat "untested" in that answer as "not proven tested"; check the runtime-data lines for how many tests |
 | `anchor-ambiguous` | Several things match | Pick one from the listed candidates |
 | `anchor-unresolved` | Nothing matches, or the file is excluded or not mapped | Check `resolve`, and check "Code views used" for a *not mapped* component |
 | `refresh-running` / exit 75 | A refresh is already running | Wait; nothing was started |
