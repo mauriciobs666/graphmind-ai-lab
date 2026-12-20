@@ -26,6 +26,8 @@ Today the answers live in separate places: coordination state in the `coordinati
 - FR-10: When a data source cannot be read (graph unreachable, health check failing), its area shows a problem notice naming the source, never an empty or "all clear" state.
 - FR-11: When the coordination graph has fallen behind the coordination files, the summary shows that as a problem.
 - FR-12: Credential-shaped strings (keys, tokens) in ledger question and status text are masked before display, best-effort; paths and slugs are never altered.
+- FR-13: The page has a deliberate visual design, a calm dark theme suited to a tab left open all day. Colour is reserved for problems, so they stand out against a muted background; text keeps comfortable contrast; and spacing and type are consistent, not browser defaults.
+- FR-14: Each problem is easy to scan: its severity or urgency is visible without reading the detail, and a long path or slug is shown secondary to a short readable title.
 
 ## Out of scope
 - Acting from the dashboard: answering or dismissing a waiting item, restarting services, triggering refreshes. The first version is view-only; acting may come later.
@@ -44,6 +46,8 @@ Today the answers live in separate places: coordination state in the `coordinati
 - AC-8 (FR-10): Given the `coordination` graph is unreachable, then its areas show a notice naming it as unreadable, and no area looks empty or healthy.
 - AC-9 (FR-11): Given a coordination file was changed and the graph was not updated, then the summary shows the graph as out of date.
 - AC-10 (FR-12): Given a ledger question containing an AWS-style key id, an `sk-` token, a PEM `-----BEGIN` line and a 40-character mixed token, in the same text as a 50-character review path and slug, then the secrets are absent from every byte of `/api/state` and from the rendered page, the path and slug appear unchanged, and a planted control character and BiDi override are stripped.
+- AC-11 (FR-13): Given the page open on a laptop-sized window, then it uses a dark theme, and body text and problem text meet WCAG AA contrast (4.5:1) against their background. The stakeholder reviews a screenshot and agrees the look is pleasant.
+- AC-12 (FR-14): Given a mix of urgent and routine problems, then a reader can tell which are urgent without opening any, and each row leads with a short title with its path or slug shown in a secondary style.
 - AC-6 (Out of scope): The first version offers no control that changes any item or service, and its access to the graphs and services cannot modify them.
 
 ## Open questions
@@ -75,3 +79,5 @@ None.
 2026-12-19 — Redact credential-shaped strings in ledger text on the open network? → Yes, best-effort (FR-12).
 2026-12-20 — AC for FR-12? → AC-10 added from the delivery's QA proposal; redaction stays best-effort (FR-12, AC-10).
 2026-12-20 — Is the built behaviour (areas always visible, each finding expands) what FR-3 meant? → Yes (FR-3 reworded to match; AC-3 unchanged in intent).
+2026-12-20 — What is unpleasant about the delivered page? → Looks unstyled, too dense and noisy, problems don't stand out, colours and contrast are poor (FR-13, FR-14, AC-11, AC-12).
+2026-12-20 — What look do you want? → Calm dark theme (FR-13). The contrast bound in AC-11 is proposed by the product owner, not stated by the stakeholder.
