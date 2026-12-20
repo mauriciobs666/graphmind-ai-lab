@@ -19,12 +19,13 @@ Today the answers live in separate places: coordination state in the `coordinati
 - FR-3: Each area of the summary can be opened to show the detail behind it.
 - FR-4: The summary shows only what needs attention: items waiting on the owner, blocked work, and unhealthy services. An area with nothing to report shows no items and no visual problem indicator (alarm).
 - FR-5: The first version covers only: the `coordination` graph, and the health of both FalkorDB instances (the shared `falkordb-dev` and the ccg store, `ccg-falkordb`), the falkor-chat server and the `cypher` MCP server.
-- FR-6: An item counts as waiting on the owner when it is (a) an open stakeholder question on a coordination ledger, (b) a requirements document that is Ready for design with no plan yet (no `docs/plans/<slug>.md`), or (c) a document whose latest review verdict is "needs changes".
-- FR-7: Work counts as blocked when the coordination tooling derives it as blocked: a ledger unit with an unmet `Needs`, or a backlog item whose `Depends on` is not finished (finished as the coordination graph records it).
+- FR-6: An item counts as waiting on the owner when it is (a) an open stakeholder question on a coordination ledger, (b) a requirements document that is Ready for design with no plan yet (no `docs/plans/<slug>.md`), or (c) a document that is still open (not archived or superseded) whose latest review verdict is "needs changes".
+- FR-7: Work counts as blocked when the coordination tooling derives it as blocked: a ledger unit with an unmet `Needs`, or a backlog item whose `Depends on` is not finished (finished as the coordination graph records it). The drill-down states how many items record dependencies, so an empty blocked list is never read as \"nothing is blocked\".
 - FR-8: A FalkorDB instance or the falkor-chat server is healthy when it answers a trivial request; the `cypher` MCP server is healthy when a query sent through it succeeds.
 - FR-9: The dashboard is reachable from other devices on the owner's local network, not only from the machine it runs on, with no login.
 - FR-10: When a data source cannot be read (graph unreachable, health check failing), its area shows a problem notice naming the source, never an empty or "all clear" state.
 - FR-11: When the coordination graph has fallen behind the coordination files, the summary shows that as a problem.
+- FR-12: Credential-shaped strings (keys, tokens) in ledger question and status text are masked before display, best-effort; paths and slugs are never altered.
 
 ## Out of scope
 - Acting from the dashboard: answering or dismissing a waiting item, restarting services, triggering refreshes. The first version is view-only; acting may come later.
@@ -67,3 +68,7 @@ None.
 2026-12-19 — How strict is the freshness bound? → Within 60 seconds (FR-1, AC-1, AC-5; analyst M3).
 2026-12-19 — What should the landing view fit without scrolling? → A laptop browser window, about 1366x768, when nothing needs attention (FR-2; analyst M3). Wording clarified per analyst Pass 2 (FR-4 to FR-7, AC-1, AC-4, AC-6, AC-7).
 2026-12-19 — Readback confirmed? → Confirmed by the stakeholder; analyst Pass 2 verdict approve with suggestions, suggestions folded in; status flipped to Ready for design.
+2026-12-19 — Should the needs-changes rule narrow to open documents? → Yes, only still-open documents, so the summary can reach all-clear (FR-6 (c); overturns the FR-6 wording in the "What counts as waiting on you?" entry).
+2026-12-19 — Blocked reads empty today; acceptable with a coverage line? → Yes (FR-7).
+2026-12-19 — A stopped ccg-falkordb: alarm or neutral? → Alarm as specified (FR-5, FR-8; AC-5 unchanged).
+2026-12-19 — Redact credential-shaped strings in ledger text on the open network? → Yes, best-effort (FR-12).
