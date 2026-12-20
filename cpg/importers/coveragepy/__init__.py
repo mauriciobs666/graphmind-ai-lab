@@ -2,7 +2,7 @@
 
 ``docs/plans/connected-code-graph-p3.md`` §3.3. Pure: opens two files, runs nothing, touches no store. The report is produced with
 ``coverage run --context=...`` / ``pytest --cov-context=test`` then ``coverage json --show-contexts``; the sidecar is one JSON object
-``{repoId, commit, collectedAt, tool, measuredRoots}`` written next to it by whoever ran the tests, plus the optional run counts ``processes`` (``testsLaunching``, ``testsUnmeasured``, ``unattributedChildren``) and ``fixtures`` (``unattributedTests``); absent means unknown (``Run.processes``/``Run.fixtures`` ``None``), never zero. Paths in the report are repository-relative.
+``{repoId, commit, collectedAt, tool, measuredRoots}`` written next to it by whoever ran the tests, plus the optional run counts ``processes`` (``testsLaunching``, ``testsUnmeasured``, ``unattributedChildren``) and ``fixtures`` (``unattributedTests``) and ``stateCoupled`` (``tests``); absent means unknown (``Run.processes``/``Run.fixtures``/``Run.state_coupled`` ``None``), never zero. Paths in the report are repository-relative.
 
 What it reads of the report: ``meta.show_contexts`` (must be true) and, per file, ``contexts`` (line -> context names). A pytest context
 is a node id, optionally with a ``|setup``/``|run``/``|teardown`` phase suffix and a ``[parameters]`` suffix; it becomes the key
@@ -29,7 +29,7 @@ _COMMIT = re.compile(r"[0-9a-f]{40}")
 _RFC3339_Z = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _SIDECAR_KEYS = frozenset({"repoId", "commit", "collectedAt", "tool", "measuredRoots"})
 #: optional keys: the run counts of ``docs/plans/connected-code-graph-p3-tests-recall.md`` 2.3 (a sidecar written before them lacks both: unknown, not zero)
-_OPTIONAL_KEYS = frozenset({"processes", "fixtures"})
+_OPTIONAL_KEYS = frozenset({"processes", "fixtures", "stateCoupled"})
 _STRING_KEYS = _SIDECAR_KEYS - {"measuredRoots"}
 _PROCESSES_REQUIRED = frozenset({"testsLaunching", "testsUnmeasured"})
 _PROCESSES_KEYS = _PROCESSES_REQUIRED | {"unattributedChildren"}
@@ -67,6 +67,8 @@ class Run:
     processes: dict[str, int] | None = None
     #: the sidecar's ``fixtures`` (``unattributedTests``), or ``None`` as above
     fixtures: dict[str, int] | None = None
+    #: the sidecar's ``stateCoupled`` (``tests``), or ``None`` as above
+    state_coupled: dict[str, int] | None = None
 
 
 def parse_context(name: str) -> TestKey | None:
@@ -108,7 +110,7 @@ def _count(v: Any) -> bool:
 
 
 def _check_counts(doc: dict) -> None:
-    """The optional ``processes`` and ``fixtures`` objects: exactly the known inner keys, each a non-negative integer, never more unmeasured tests than launching ones."""
+    """The optional ``processes``, ``fixtures`` and ``stateCoupled`` objects: exactly the known inner keys, each a non-negative integer, never more unmeasured tests than launching ones."""
     if "processes" in doc:
         p = doc["processes"]
         if not isinstance(p, dict) or not _PROCESSES_REQUIRED <= set(p) <= _PROCESSES_KEYS:
@@ -123,12 +125,18 @@ def _check_counts(doc: dict) -> None:
             raise CoverageError("coverage-sidecar-invalid", "fixtures is not an object with exactly unattributedTests")
         if not _count(f["unattributedTests"]):
             raise CoverageError("coverage-sidecar-invalid", "fixtures.unattributedTests is not a non-negative integer")
+    if "stateCoupled" in doc:
+        c = doc["stateCoupled"]
+        if not isinstance(c, dict) or set(c) != {"tests"}:
+            raise CoverageError("coverage-sidecar-invalid", "stateCoupled is not an object with exactly tests")
+        if not _count(c["tests"]):
+            raise CoverageError("coverage-sidecar-invalid", "stateCoupled.tests is not a non-negative integer")
 
 
 def _sidecar(path: Path, repo_id: str) -> dict:
     doc, _ = _read_json(path, "coverage-sidecar-invalid", "coverage-sidecar-unreadable")
     if not isinstance(doc, dict) or not _SIDECAR_KEYS <= set(doc) <= _SIDECAR_KEYS | _OPTIONAL_KEYS:
-        raise CoverageError("coverage-sidecar-invalid", "keys are not repoId, commit, collectedAt, tool, measuredRoots and at most processes, fixtures")
+        raise CoverageError("coverage-sidecar-invalid", "keys are not repoId, commit, collectedAt, tool, measuredRoots and at most processes, fixtures, stateCoupled")
     if not all(isinstance(doc[k], str) for k in _STRING_KEYS):
         raise CoverageError("coverage-sidecar-invalid", "a field is not a string")
     if doc["repoId"] != repo_id:
@@ -182,4 +190,4 @@ def read_run(report: Path, sidecar: Path, *, repo_id: str, fmt: str = FORMAT) ->
         if not any(path.startswith(root + "/") for path in out):
             raise CoverageError("coverage-sidecar-invalid", "a measuredRoots entry has no report file under it")
     return Run(side["repoId"], side["commit"], side["collectedAt"], side["tool"], hashlib.sha256(raw).hexdigest(), out, len(unparsed),
-               tuple(sorted(side["measuredRoots"])), side.get("processes"), side.get("fixtures"))
+               tuple(sorted(side["measuredRoots"])), side.get("processes"), side.get("fixtures"), side.get("stateCoupled"))

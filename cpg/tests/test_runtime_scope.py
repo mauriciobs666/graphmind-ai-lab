@@ -142,16 +142,16 @@ def _runs_reader(rows):
     return R(g)
 
 
-GOOD = ("a" * 32, "repo-a", "a" * 40, "2026-11-01T10:00:00Z", "coverage.py 7.6", "merged", "a" * 40, ["svc/b", "svc/a"], 5, 2, 4)
+GOOD = ("a" * 32, "repo-a", "a" * 40, "2026-11-01T10:00:00Z", "coverage.py 7.6", "merged", "a" * 40, ["svc/b", "svc/a"], 5, 2, 4, 3)
 
 
 def test_read_runs_returns_the_roots_sorted_and_omits_them_when_unknown():
-    runs = TM.read_runs(_runs_reader([GOOD, (*GOOD[:7], None, None, None, None)]))
+    runs = TM.read_runs(_runs_reader([GOOD, (*GOOD[:7], None, None, None, None, None)]))
     assert runs[0]["measuredRoots"] == ["svc/a", "svc/b"] and "measuredRoots" not in runs[1]
 
 
 def test_read_runs_refuses_a_row_of_the_wrong_width_and_a_malformed_roots_value():
-    for bad in (GOOD[:7], GOOD[:8], GOOD[:10], (*GOOD, 0), (*GOOD[:7], "svc/a", 5, 2, 4), (*GOOD[:7], ["svc/a", 3], 5, 2, 4)):
+    for bad in (GOOD[:7], GOOD[:8], GOOD[:10], GOOD[:11], (*GOOD, 0), (*GOOD[:7], "svc/a", 5, 2, 4, 3), (*GOOD[:7], ["svc/a", 3], 5, 2, 4, 3)):
         with pytest.raises(GraphDataError):
             TM.read_runs(_runs_reader([bad]))
 
@@ -166,24 +166,24 @@ def test_the_builders_in_memory_reader_returns_the_stored_roots_through_the_answ
 
 # ------------------------------------------------------------------------------------------------------ the run counts (tests-recall 2.4, U2c)
 
-COUNT_NAMES = ("processTests", "unmeasuredProcessTests", "unattributedFixtureTests")
+COUNT_NAMES = ("processTests", "unmeasuredProcessTests", "unattributedFixtureTests", "stateCoupledTests")
 
 
-def test_read_runs_returns_the_three_counts_and_omits_each_that_is_unknown():
+def test_read_runs_returns_the_four_counts_and_omits_each_that_is_unknown():
     (full,) = TM.read_runs(_runs_reader([GOOD]))
-    assert [full[n] for n in COUNT_NAMES] == [5, 2, 4]
-    zero = TM.read_runs(_runs_reader([(*GOOD[:8], 0, 0, 0)]))[0]
-    assert [zero[n] for n in COUNT_NAMES] == [0, 0, 0]                          # zero is a value, not unknown
-    old = TM.read_runs(_runs_reader([(*GOOD[:8], None, None, None)]))[0]
-    assert not any(n in old for n in COUNT_NAMES)                               # a graph built before: the entry omits all three
+    assert [full[n] for n in COUNT_NAMES] == [5, 2, 4, 3]
+    zero = TM.read_runs(_runs_reader([(*GOOD[:8], 0, 0, 0, 0)]))[0]
+    assert [zero[n] for n in COUNT_NAMES] == [0, 0, 0, 0]                          # zero is a value, not unknown
+    old = TM.read_runs(_runs_reader([(*GOOD[:8], None, None, None, None)]))[0]
+    assert not any(n in old for n in COUNT_NAMES)                               # a graph built before: the entry omits all four
     for i, name in enumerate(COUNT_NAMES):                                      # each is judged on its own
-        row = [*GOOD[:8], None, None, None]
+        row = [*GOOD[:8], None, None, None, None]
         row[8 + i] = 7
         got = TM.read_runs(_runs_reader([tuple(row)]))[0]
         assert got[name] == 7 and not any(n in got for n in COUNT_NAMES if n != name)
 
 
-@pytest.mark.parametrize("i", [8, 9, 10])
+@pytest.mark.parametrize("i", [8, 9, 10, 11])
 @pytest.mark.parametrize("bad", [-1, "3", 1.5, True, [1]])
 def test_read_runs_refuses_a_count_that_is_not_a_non_negative_integer(i, bad):
     row = list(GOOD)
@@ -196,7 +196,7 @@ def test_the_builders_in_memory_reader_returns_the_stored_counts_through_the_ans
     g = world_g()
     run_node(g, "r_cnt", "repo-b", "a" * 40, roots=["svc/x"], processTests=3, unmeasuredProcessTests=1, unattributedFixtureTests=0)
     got = {r["repoId"]: r for r in TM.read_runs(MapReader(hexify(g)[0]))}
-    assert [got["repo-b"][n] for n in COUNT_NAMES] == [3, 1, 0] and not any(n in got["repo-a"] for n in COUNT_NAMES)
+    assert [got["repo-b"][n] for n in COUNT_NAMES[:3]] == [3, 1, 0] and "stateCoupledTests" not in got["repo-b"] and not any(n in got["repo-a"] for n in COUNT_NAMES)
 
 
 @pytest.mark.parametrize("counts", [{}, {"processTests": 5, "unmeasuredProcessTests": 2, "unattributedFixtureTests": 4}, {"processTests": 0, "unmeasuredProcessTests": 0, "unattributedFixtureTests": 0},

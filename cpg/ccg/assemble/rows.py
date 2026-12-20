@@ -987,6 +987,8 @@ def _coverage(b: _Builder, runs: Sequence["Run"], symbols: Mapping[str, Mapping]
             node["processTests"], node["unmeasuredProcessTests"] = run.processes["testsLaunching"], run.processes["testsUnmeasured"]
         if run.fixtures is not None:
             node["unattributedFixtureTests"] = run.fixtures["unattributedTests"]
+        if run.state_coupled is not None:                            # state-coupled 2.2: the same rule, absent stays absent
+            node["stateCoupledTests"] = run.state_coupled["tests"]
         if node["status"] == "stale":
             b.drop("coverage-run-stale")
             b.node("CoverageRun", node)

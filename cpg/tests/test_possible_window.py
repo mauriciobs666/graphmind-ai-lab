@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 
 import pytest
@@ -19,6 +20,9 @@ from clients import common
 from clients.common import BadRequest, Client
 
 pytestmark = pytest.mark.filterwarnings("ignore")
+
+#: sha256 of the 55 stable digests (Markdown, impact, depends-on) as captured before the run counts widened the recipe query; computed from the old golden, so a re-pin of the file cannot move it
+STABLE_SHA = "dc8105412a3a65a15934795bdaae528e0fc4c167cf11f4d736ccae8b12b3714c"
 
 
 @pytest.fixture(scope="module")
@@ -61,6 +65,16 @@ def test_every_default_answer_keeps_the_bytes_captured_before_the_window_existed
     got = digests()
     assert len(golden) == 90
     assert got == golden
+
+
+def test_only_the_json_test_answer_digests_moved_when_the_run_counts_widened_the_recipe_query():
+    """State-coupled plan S3a/S3c: the ``coverage_runs`` query text sits in ``recipe.queries``, so the 35 JSON test-answer digests were re-pinned once; the
+    35 Markdown digests and the impact/depends-on digests (JSON and Markdown) are the bytes captured before the window existed and never move."""
+    golden, got = json.loads(GOLDEN.read_text()), digests()
+    stable = {k for k in golden if k.endswith(":markdown") or k.startswith(("impact:", "depends-on:"))}
+    assert len(stable) == 55 and {k for k in golden if k not in stable} == {k for k in golden if k.endswith(":json") and not k.startswith(("impact:", "depends-on:"))}
+    assert {k: got[k] for k in stable} == {k: golden[k] for k in stable}
+    assert STABLE_SHA == hashlib.sha256(json.dumps({k: golden[k] for k in sorted(stable)}, sort_keys=True).encode()).hexdigest()
 
 
 def test_a_default_answer_carries_neither_the_echo_nor_the_total(world):

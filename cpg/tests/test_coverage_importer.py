@@ -245,6 +245,31 @@ def test_a_malformed_fixtures_value_is_refused_with_the_sidecar_code(tmp_path, f
     assert "fixtures" in str(e)
 
 
+# ---- state-coupled count: sidecar `stateCoupled` (docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md 2.2, S3a) ------------------
+
+def test_a_sidecar_without_state_coupled_loads_with_it_unknown(tmp_path):
+    assert read(tmp_path).state_coupled is None
+
+
+def test_a_sidecar_with_state_coupled_carries_the_count_on_the_run(tmp_path):
+    assert read(tmp_path, side={**SIDECAR, "stateCoupled": {"tests": 11}}).state_coupled == {"tests": 11}
+
+
+def test_a_state_coupled_count_of_zero_is_carried_not_dropped(tmp_path):
+    assert read(tmp_path, side={**SIDECAR, "stateCoupled": {"tests": 0}}).state_coupled == {"tests": 0}
+
+
+def test_state_coupled_is_independent_of_the_other_count_groups(tmp_path):
+    run = read(tmp_path, side={**SIDECAR, "processes": PROCS, "stateCoupled": {"tests": 2}})
+    assert run.processes == PROCS and run.fixtures is None and run.state_coupled == {"tests": 2}
+
+
+@pytest.mark.parametrize("value", [None, [], 3, "x", {}, {"tests": -1}, {"tests": 1.5}, {"tests": True}, {"tests": "2"}, {"tests": 1, "extra": 0}, {"count": 1}])
+def test_a_malformed_state_coupled_value_is_refused_with_the_sidecar_code(tmp_path, value):
+    e = refused(tmp_path, "coverage-sidecar-invalid", side={**SIDECAR, "stateCoupled": value})
+    assert "stateCoupled" in str(e)
+
+
 def test_an_unknown_top_level_sidecar_key_is_still_refused(tmp_path):
     refused(tmp_path, "coverage-sidecar-invalid", side={**SIDECAR, "processes": PROCS, "surprise": 1})
 

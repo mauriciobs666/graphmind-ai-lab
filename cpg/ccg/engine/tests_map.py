@@ -104,14 +104,14 @@ def read_runtime_tests(reader: Reader, symbol_ids: Iterable[str]) -> dict[str, s
 
 
 #: the optional ``CoverageRunEntry`` counts, in the order of the ``coverage_runs`` columns after ``measuredRoots``
-_RUN_COUNTS = ("processTests", "unmeasuredProcessTests", "unattributedFixtureTests")
+_RUN_COUNTS = ("processTests", "unmeasuredProcessTests", "unattributedFixtureTests", "stateCoupledTests")
 
 
 def read_runs(reader: Reader) -> list[dict[str, Any]]:
     """Every ``CoverageRun`` of the snapshot as the answer's ``runs`` entries (unsorted: ``canonicalize`` orders them)."""
     out = []
     for row in reader.read("coverage_runs"):
-        if len(row) != 11:
+        if len(row) != 12:
             raise _bad("coverage_runs", "a malformed row")
         rid, repo, commit, at, tool, status, built, roots, *counts = row
         ok = (isinstance(rid, str) and _HEX32.fullmatch(rid) and isinstance(repo, str) and _REPO.fullmatch(repo) and isinstance(commit, str) and _COMMIT.fullmatch(commit)

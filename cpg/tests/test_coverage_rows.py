@@ -25,8 +25,8 @@ def key(name, classes=(), path=TP):
     return (path, tuple(classes), name)
 
 
-def run(files, *, commit=BUILT, unparsed=0, repo=REPO, at="2026-11-02T09:30:00Z", tool="coverage.py 7.6.1", digest="d" * 64, roots=("svc",), processes=None, fixtures=None):
-    return Run(repo, commit, at, tool, digest, {p: {n: frozenset(ts) for n, ts in lines.items()} for p, lines in files.items()}, unparsed, tuple(roots), processes, fixtures)
+def run(files, *, commit=BUILT, unparsed=0, repo=REPO, at="2026-11-02T09:30:00Z", tool="coverage.py 7.6.1", digest="d" * 64, roots=("svc",), processes=None, fixtures=None, state_coupled=None):
+    return Run(repo, commit, at, tool, digest, {p: {n: frozenset(ts) for n, ts in lines.items()} for p, lines in files.items()}, unparsed, tuple(roots), processes, fixtures, state_coupled)
 
 
 def world(*extra):
@@ -213,6 +213,29 @@ def test_each_count_group_is_independent_of_the_other(tmp_path):
     assert (only_p["processTests"], only_p["unmeasuredProcessTests"]) == (5, 2) and "unattributedFixtureTests" not in only_p
     only_f = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, fixtures=COUNTS["fixtures"])]))
     assert only_f["unattributedFixtureTests"] == 4 and "processTests" not in only_f and "unmeasuredProcessTests" not in only_f
+
+
+@pytest.mark.parametrize("commit", [BUILT, "9" * 40], ids=["merged", "stale"])
+def test_a_run_node_carries_the_state_coupled_count_merged_or_stale(tmp_path, commit):
+    n = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, commit=commit, state_coupled={"tests": 7})]))
+    assert n["status"] == ("merged" if commit == BUILT else "stale") and n["stateCoupledTests"] == 7
+
+
+@pytest.mark.parametrize("commit", [BUILT, "9" * 40], ids=["merged", "stale"])
+def test_a_run_without_state_coupled_has_no_such_property_and_the_other_counts_are_unchanged(tmp_path, commit):
+    n = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, commit=commit, **COUNTS)]))
+    assert "stateCoupledTests" not in n and n["processTests"] == 5 and n["unattributedFixtureTests"] == 4
+
+
+def test_a_state_coupled_zero_is_written_as_zero_and_touches_no_other_count(tmp_path):
+    n = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, state_coupled={"tests": 0})]))
+    assert n["stateCoupledTests"] == 0 and not any(f in n for f in COUNT_FIELDS)
+
+
+def test_the_state_coupled_count_does_not_change_the_run_id(tmp_path):
+    a = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}})]))
+    b = node(merge(tmp_path, [run({SRC: {3: [key("test_one")]}}, state_coupled={"tests": 3})]))
+    assert a["runId"] == b["runId"]
 
 
 def test_the_run_id_does_not_include_the_roots(tmp_path):

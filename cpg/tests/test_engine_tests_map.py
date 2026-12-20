@@ -223,6 +223,21 @@ def test_a_malformed_fact_row_is_refused_not_repaired():
         build("test-map", "A", g_ids=hexify(g))
 
 
+@pytest.mark.parametrize("count", [0, 4])
+def test_a_run_node_state_coupled_count_reaches_the_entry_and_validates(count):
+    g = world_g()
+    next(r for r in g.rows.nodes["CoverageRun"] if r["status"] == "merged")["stateCoupledTests"] = count
+    doc, _, _ = build("tests-for-change", "A", g_ids=hexify(g))
+    answer.validate(doc)
+    runs = {r["status"]: r for r in doc["testMap"]["runs"]}
+    assert runs["merged"]["stateCoupledTests"] == count and "stateCoupledTests" not in runs["stale"]
+
+
+def test_a_run_node_without_the_state_coupled_count_has_an_entry_without_the_field():
+    doc, _, _ = build("tests-for-change", "A")
+    assert not any("stateCoupledTests" in r for r in doc["testMap"]["runs"])
+
+
 def test_a_run_row_with_a_commit_that_is_not_a_commit_is_refused():
     g = world_g()
     run_node(g, "r_bad", "repo-a", "not-a-commit")

@@ -32,7 +32,7 @@ class MapReader(AnswerReader):
 
     def _x_coverage_runs(self):
         return [(r["runId"], r["repoId"], r["commit"], r["collectedAt"], r["tool"], r["status"], r.get("builtCommit"), r.get("measuredRoots"),
-                 r.get("processTests"), r.get("unmeasuredProcessTests"), r.get("unattributedFixtureTests")) for r in self._runs]
+                 r.get("processTests"), r.get("unmeasuredProcessTests"), r.get("unattributedFixtureTests"), r.get("stateCoupledTests")) for r in self._runs]
 
 
 def tag(g: G, sid: str, **props) -> str:
