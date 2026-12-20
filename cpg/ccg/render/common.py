@@ -66,6 +66,13 @@ UNMEASURED_NOTICE_TEXT = (
     "Some tests run code that coverage cannot measure, so a function shown as untested may be exercised there; "
     "the runtime data section may say how many tests are affected."
 )
+#: the same notice when some merged run counts state-coupled tests (D-9 Q-D): one union sentence, never both
+UNMEASURED_STATE_NOTICE_TEXT = (
+    "Some tests run code that coverage cannot measure, or judge code without running it (they read what other tests recorded, or the source text), "
+    "so a function shown as untested may be exercised or judged there; the runtime data section may say how many tests are affected."
+)
+STATE_TEXT = ("{k} tests judge code by reading what other tests recorded or the source text, rather than by running it: "
+              "a function only they judge shows as untested for them.")
 PROCESS_TEXT = ("{n} of {m} tests that started a process started one coverage could not measure (a shell script, another interpreter, a killed process): "
                 "a function they exercise only there shows as untested.")
 PROCESS_UNKNOWN_TEXT = "Whether tests start processes is unknown for this run (it predates the record): an untested function may be exercised out of process."
@@ -226,10 +233,13 @@ def flow_notice_lines(doc: dict) -> list[str]:
     Deterministic text filled only with the minted ``langs``; the renderers place it directly after ``counts_line`` and
     the plain-language summary (P1-26) is followed by exactly these lines, never by a model's restatement.
     """
-    return [_notice_line(n) for n in doc.get("notices", [])]
+    return [_notice_line(n, doc) for n in doc.get("notices", [])]
 
 
-def _notice_line(n: dict) -> str:
+def _notice_line(n: dict, doc: dict) -> str:
+    """The line of one notice; the unmeasured-tests notice reads ``doc`` for the union sentence (a notice carries no data of its own)."""
+    if n["code"] == answer.UNMEASURED_TESTS_NOTICE and any(answer.run_states_state_coupled(r) for r in answer.test_runs(doc)):
+        return UNMEASURED_STATE_NOTICE_TEXT
     try:
         return NOTICE_LINES[n["code"]](n)
     except KeyError:
@@ -413,6 +423,8 @@ def _unmeasured_tests_lines(r: dict) -> list[str]:
         lines.append(PROCESS_TEXT.replace("{n}", str(unmeasured)).replace("{m}", str(r["processTests"])))
     if r.get("unattributedFixtureTests", 0) > 0:
         lines.append(FIXTURE_TEXT.replace("{k}", str(r["unattributedFixtureTests"])))
+    if r.get("stateCoupledTests", 0) > 0:
+        lines.append(STATE_TEXT.replace("{k}", str(r["stateCoupledTests"])))
     return lines
 
 

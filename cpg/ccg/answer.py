@@ -1118,13 +1118,19 @@ def process_unmeasured(run: dict) -> int | None:
     return run["unmeasuredProcessTests"]
 
 
+def run_states_state_coupled(run: dict) -> bool:
+    """A merged run counts state-coupled tests above 0 (``stateCoupledTests``, D-9 Q-D). An absent count is not "above 0": it raises nothing (plan 2.3)."""
+    return run["status"] == "merged" and run.get("stateCoupledTests", 0) > 0
+
+
 def run_leaves_tests_unmeasured(run: dict) -> bool:
-    """D-9 U3: a merged run raises the notice when it counts unmeasured tests above 0 in either field, or lacks a count (unknown). A stale run is never merged and raises nothing."""
+    """D-9 U3: a merged run raises the notice when it counts unmeasured tests above 0 in either older field, or lacks one (unknown), or counts state-coupled tests above 0. A stale run is never merged
+    and raises nothing; an absent ``stateCoupledTests`` raises nothing."""
     if run["status"] != "merged":
         return False
     process = process_unmeasured(run)
     fixtures = run.get("unattributedFixtureTests")
-    return process is None or process > 0 or fixtures is None or fixtures > 0
+    return process is None or process > 0 or fixtures is None or fixtures > 0 or run_states_state_coupled(run)
 
 
 def unmeasured_tests_notices(runs: list[dict]) -> list[dict]:
