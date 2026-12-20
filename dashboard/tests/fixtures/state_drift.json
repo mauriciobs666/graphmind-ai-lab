@@ -1,0 +1,115 @@
+{
+  "ageS": 3.5,
+  "areas": [
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "count": "9",
+            "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); docs/reviews/a­b.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed)"
+          },
+          "id": "72035867afa0",
+          "kind": "graph-drift",
+          "paths": [
+            "docs/reviews/a;b.md",
+            "docs/reviews/it's.md",
+            "docs/reviews/x (y).md",
+            "docs/reviews/$(touch X).md"
+          ],
+          "source": "coordination",
+          "title": "Waiting list may be incomplete: the graph is behind 9 files it reads"
+        }
+      ],
+      "id": "waiting",
+      "notices": [],
+      "state": "problems",
+      "title": "Waiting on you"
+    },
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "execution",
+          "cause": null,
+          "detail": {
+            "count": "10",
+            "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); -x.md (unsynced); docs/reviews/a­b.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed, parse-error)"
+          },
+          "id": "cd541c40f756",
+          "kind": "graph-drift",
+          "paths": [
+            "docs/reviews/a;b.md",
+            "docs/reviews/it's.md",
+            "docs/reviews/x (y).md",
+            "docs/reviews/$(touch X).md",
+            "-x.md"
+          ],
+          "source": "coordination",
+          "title": "Coordination graph is behind the files (10 files)"
+        }
+      ],
+      "id": "execution",
+      "notices": [],
+      "state": "problems",
+      "title": "Execution"
+    },
+    {
+      "count": 3,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "health",
+          "cause": null,
+          "detail": {
+            "hint": "connection refused or unreachable",
+            "reason": "refused"
+          },
+          "id": "22dafd5d1ab6",
+          "kind": "service-unhealthy",
+          "source": "falkordb-dev",
+          "title": "falkordb-dev is unhealthy: refused"
+        },
+        {
+          "area": "health",
+          "cause": "falkordb-dev",
+          "detail": {
+            "hint": "service answered a server error",
+            "reason": "http-5xx"
+          },
+          "id": "368f071afb30",
+          "kind": "service-unhealthy",
+          "source": "falkor-chat",
+          "title": "falkor-chat is unhealthy: http-5xx"
+        },
+        {
+          "area": "health",
+          "cause": null,
+          "detail": {
+            "hint": "DASHBOARD_TEST_SEAMS=1 is for tests; unset it for the real service"
+          },
+          "id": "15aa2166b63d",
+          "kind": "test-seams-enabled",
+          "source": "test-seams",
+          "title": "Test seams enabled: this service can be steered by environment"
+        }
+      ],
+      "id": "health",
+      "notices": [
+        {
+          "source": "cypher-mcp",
+          "text": "cypher-mcp unreadable: timeout"
+        }
+      ],
+      "state": "unreadable",
+      "title": "Health"
+    }
+  ],
+  "pollS": 10,
+  "schemaVersion": 1,
+  "stale": false
+}

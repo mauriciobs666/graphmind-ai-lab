@@ -187,11 +187,12 @@ def test_golden_shape_matches_the_declared_snapshot_types():
     assert set(golden) == set(typing.get_type_hints(model.Snapshot))
     area_keys = set(typing.get_type_hints(model.AreaJson))
     finding_keys = set(typing.get_type_hints(model.FindingJson))
+    optional = {"paths"}  # emitted only when non-empty; the golden has no drift
     assert [a["id"] for a in golden["areas"]] == list(AREA_ORDER)
     for area in golden["areas"]:
         assert set(area) == area_keys
         for finding in area["findings"]:
-            assert set(finding) == finding_keys
+            assert set(finding) == finding_keys - optional
     assert finding_keys == {f.name for f in dataclasses.fields(Finding)}
 
 
@@ -202,3 +203,87 @@ def test_golden_pins_what_compose_decides_for_each_area():
     assert golden["health"]["count"] == 1  # the caused finding is shown, not counted
     assert [f["cause"] for f in golden["health"]["findings"]] == [None, "falkordb-dev"]
     assert golden["execution"]["coverage"] == ["Needs recorded on 0 of 3 active units"]
+
+
+# ---------------------------------------------------------------- `paths` (guidance round, G1)
+
+
+def _drift_finding(**over):
+    kw = dict(
+        area="execution", kind="graph-drift", key="k", title="t", source="coordination"
+    ) | over
+    return Finding.create(**kw)
+
+
+def test_paths_default_empty_and_accepted_on_graph_drift():
+    assert _drift_finding().paths == ()
+    assert _drift_finding(paths=("a/b.md",)).paths == ("a/b.md",)
+    assert _drift_finding(paths=["a/b.md"]).paths == ("a/b.md",)
+
+
+def test_paths_limits_are_the_documented_numbers():
+    assert (model.MAX_PATHS, model.PATH_MAX) == (20, 200)
+
+
+def test_paths_on_another_kind_raises():
+    with pytest.raises(ValueError, match="paths"):
+        Finding.create(
+            area="waiting", kind="question", key="k", title="t", source="s", paths=("a.md",)
+        )
+
+
+def test_paths_over_the_cap_raise_and_the_cap_itself_is_accepted():
+    names = tuple(f"a/{i}.md" for i in range(model.MAX_PATHS))
+    assert _drift_finding(paths=names).paths == names
+    with pytest.raises(ValueError, match="paths"):
+        _drift_finding(paths=(*names, "a/extra.md"))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        7,
+        None,
+        b"a.md",
+        "x" * 201,
+        "a\nb.md",
+        "a\tb.md",
+        "a\u00adb.md",
+        "a\ue000b.md",
+        "a\ud800b",
+    ],
+    ids="empty int none bytes 201 newline tab soft-hyphen private surrogate".split(),
+)
+def test_a_path_entry_that_is_not_whole_raises(bad):
+    with pytest.raises(ValueError, match="paths"):
+        _drift_finding(paths=(bad,))
+
+
+def test_is_whole_path_accepts_exactly_200_code_points_and_spaces_inside():
+    assert model.is_whole_path("x" * 200)
+    assert model.is_whole_path("a b (c); d'e.md")
+    assert not model.is_whole_path("x" * 201)
+
+
+def test_json_omits_paths_when_empty_and_carries_them_otherwise():
+    assert "paths" not in model.finding_to_json(_drift_finding())
+    assert model.finding_to_json(_drift_finding(paths=("a.md", "b.md")))["paths"] == [
+        "a.md",
+        "b.md",
+    ]
+
+
+def test_finding_json_declares_paths_as_not_required():
+    hints = typing.get_type_hints(model.FindingJson, include_extras=True)
+    assert typing.get_origin(hints["paths"]) is typing.NotRequired
+    assert set(hints) - {"paths"} == {"id", "area", "kind", "title", "detail", "source", "cause"}
+
+
+def test_a_finding_built_directly_holds_paths_as_a_tuple():
+    f = Finding(
+        id="i", area="execution", kind="graph-drift", title="t", detail={}, source="s",
+        paths=["a.md"],  # type: ignore[arg-type]
+    )
+    assert f.paths == ("a.md",) and isinstance(f.paths, tuple)
+    hash(f.paths)

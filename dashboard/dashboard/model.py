@@ -9,12 +9,14 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, Protocol, TypedDict, get_args
+from typing import Literal, NotRequired, Protocol, TypedDict, get_args
 
 SCHEMA_VERSION = 1
 POLL_S = 10  # client poll interval, sent to the page as `pollS`
 MAX_AGE_S = 45.0  # a result older than this is never shown as current (plan 3.5)
 DETAIL_CLIP = 600
+MAX_PATHS = 20  # whole paths a `graph-drift` finding may carry
+PATH_MAX = 200  # code points in one path
 
 AreaId = Literal["waiting", "execution", "health"]  # tuple order is the display priority
 AREA_ORDER: tuple[AreaId, ...] = get_args(AreaId)
@@ -61,6 +63,14 @@ def clip(text: str, limit: int = DETAIL_CLIP) -> str:
     return text if len(text) <= limit else text[:limit]
 
 
+def is_whole_path(path: object) -> bool:
+    """A path the page may turn into a command: non-empty, at most PATH_MAX code points, printable.
+
+    The one predicate shared by the `Finding` validator and the drift producer.
+    """
+    return isinstance(path, str) and 0 < len(path) <= PATH_MAX and path.isprintable()
+
+
 @dataclass(frozen=True)
 class Finding:
     id: str
@@ -70,6 +80,7 @@ class Finding:
     detail: Mapping[str, str]  # drill-down fields; values are clipped to 600 characters
     source: str
     cause: str | None = None  # only on Health findings (plan 3.3)
+    paths: tuple[str, ...] = ()  # whole repo-relative paths; `graph-drift` only
 
     def __post_init__(self) -> None:
         if self.area not in AREA_ORDER:
@@ -78,6 +89,14 @@ class Finding:
             raise ValueError(f"unknown finding kind {self.kind!r}")
         if self.cause is not None and self.area != "health":
             raise ValueError("cause is only allowed on health findings")
+        object.__setattr__(self, "paths", tuple(self.paths))
+        if self.paths:
+            if self.kind != "graph-drift":
+                raise ValueError("paths is only allowed on graph-drift findings")
+            if len(self.paths) > MAX_PATHS:
+                raise ValueError(f"paths holds at most {MAX_PATHS} entries")
+            if not all(is_whole_path(p) for p in self.paths):
+                raise ValueError("paths entries must be whole paths (printable, non-empty, <=200)")
         object.__setattr__(self, "title", " ".join(self.title.split()))
         object.__setattr__(
             self, "detail", {str(k): clip(str(v)) for k, v in dict(self.detail).items()}
@@ -94,6 +113,7 @@ class Finding:
         source: str,
         detail: Mapping[str, str] | None = None,
         cause: str | None = None,
+        paths: tuple[str, ...] | list[str] = (),
     ) -> Finding:
         """Build a finding whose `id` is derived from (kind, source, key)."""
         return cls(
@@ -104,6 +124,7 @@ class Finding:
             detail=detail or {},
             source=source,
             cause=cause,
+            paths=tuple(paths),
         )
 
 
@@ -147,6 +168,7 @@ class FindingJson(TypedDict):
     detail: dict[str, str]
     source: str
     cause: str | None
+    paths: NotRequired[list[str]]  # only when non-empty
 
 
 class NoticeJson(TypedDict):
@@ -175,7 +197,7 @@ class Snapshot(TypedDict):
 
 
 def finding_to_json(f: Finding) -> FindingJson:
-    return {
+    out: FindingJson = {
         "id": f.id,
         "area": f.area,
         "kind": f.kind,
@@ -184,6 +206,9 @@ def finding_to_json(f: Finding) -> FindingJson:
         "source": f.source,
         "cause": f.cause,
     }
+    if f.paths:
+        out["paths"] = list(f.paths)
+    return out
 
 
 class ComposeFn(Protocol):

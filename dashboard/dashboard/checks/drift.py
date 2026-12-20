@@ -20,12 +20,12 @@ from coordgraph.sync import Parser
 
 from dashboard.checks.blocked import SourceUnreadable
 from dashboard.checks.waiting import plain
-from dashboard.model import DETAIL_CLIP, Finding
+from dashboard.model import DETAIL_CLIP, MAX_PATHS, PATH_MAX, Finding, is_whole_path
 
 log = logging.getLogger("dashboard.drift")
 
 SOURCE = "coordination"
-MAX_LISTED = 20
+MAX_LISTED = MAX_PATHS
 # Sources the Waiting reads come from: a drifted one means Waiting may be silently wrong.
 WAITING_KINDS = frozenset({"review", "requirement", "ledger"})
 MORE_RESERVE = "; +999 more"
@@ -36,6 +36,19 @@ def _state(d: drift.SourceDrift) -> str:
         log.warning("drift: %s: %s", d.path, d.note)
         return f"{d.state}, parse-error"
     return d.state
+
+
+def _whole(d: drift.SourceDrift) -> bool:
+    """Received whole: the page may build a command from it (validator's own predicate)."""
+    return (
+        is_whole_path(d.path)
+        and plain(d.path, PATH_MAX) == d.path
+        and not d.note.startswith("does not parse")
+    )
+
+
+def _paths(drifts: list[drift.SourceDrift]) -> tuple[str, ...]:
+    return tuple(d.path for d in drifts if _whole(d))[:MAX_LISTED]
 
 
 def collect_drift(
@@ -55,7 +68,7 @@ def collect_drift(
         raise SourceUnreadable("graph-unreadable")
     if report.clean:
         return []
-    entries = [f"{plain(d.path, 200)} ({_state(d)})" for d in report.drifts]
+    entries = [f"{plain(d.path, PATH_MAX)} ({_state(d)})" for d in report.drifts]
     listed: list[str] = []
     used = 0
     for entry in entries[:MAX_LISTED]:
@@ -74,11 +87,12 @@ def collect_drift(
             title=f"Coordination graph is behind the files ({n} file{'s' if n != 1 else ''})",
             source=SOURCE,
             detail={"count": str(n), "files": "; ".join(listed)},
+            paths=_paths(report.drifts),
         )
     ]
     behind = [d for d in report.drifts if kind_of(d.path) in WAITING_KINDS]
     if behind:
-        names = "; ".join(f"{plain(d.path, 200)} ({d.state})" for d in behind[:MAX_LISTED])
+        names = "; ".join(f"{plain(d.path, PATH_MAX)} ({d.state})" for d in behind[:MAX_LISTED])
         findings.append(
             Finding.create(
                 area="waiting",
@@ -90,6 +104,7 @@ def collect_drift(
                 ),
                 source=SOURCE,
                 detail={"count": str(len(behind)), "files": names},
+                paths=_paths(behind),
             )
         )
     return findings

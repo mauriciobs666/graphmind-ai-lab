@@ -195,6 +195,16 @@
           },
           "id": "72035867afa0",
           "kind": "graph-drift",
+          "paths": [
+            "a/docs/reviews/never-synced-by-the-graph.md",
+            "docs/reviews/connected-code-graph-egress-spec3-indexer-security-impl.md",
+            "docs/reviews/topic-number-1.md",
+            "docs/reviews/topic-number-2.md",
+            "docs/reviews/topic-number-3.md",
+            "docs/reviews/topic-number-4.md",
+            "docs/reviews/topic-number-5.md",
+            "docs/reviews/topic-number-6.md"
+          ],
           "source": "coordination",
           "title": "Waiting list may be incomplete: the graph is behind 8 files it reads"
         }
@@ -251,6 +261,16 @@
           },
           "id": "cd541c40f756",
           "kind": "graph-drift",
+          "paths": [
+            "a/docs/reviews/never-synced-by-the-graph.md",
+            "docs/reviews/connected-code-graph-egress-spec3-indexer-security-impl.md",
+            "docs/reviews/topic-number-1.md",
+            "docs/reviews/topic-number-2.md",
+            "docs/reviews/topic-number-3.md",
+            "docs/reviews/topic-number-4.md",
+            "docs/reviews/topic-number-5.md",
+            "docs/reviews/topic-number-6.md"
+          ],
           "source": "coordination",
           "title": "Coordination graph is behind the files (8 files)"
         }

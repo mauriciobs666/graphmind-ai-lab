@@ -186,3 +186,129 @@ def test_max_listed_also_bounds_the_waiting_listing(tmp_path, monkeypatch):
     monkeypatch.setattr(dash_drift, "MAX_LISTED", 2)
     (w,) = waiting(collect_drift(ScriptedGraph(sources=[]), root))
     assert w.detail["files"].count("(unsynced)") == 2 and w.detail["count"] == "6"
+
+
+# ---------------------------------------------------------------- `paths` (guidance round, G1)
+
+from dashboard import model  # noqa: E402
+
+
+def report_of(*drifts):
+    return cg_drift.DriftReport(len(drifts), None, None, list(drifts))
+
+
+def run_with(monkeypatch, tmp_path, *drifts):
+    monkeypatch.setattr(dash_drift.drift, "check", lambda *a, **k: report_of(*drifts))
+    found = collect_drift(ScriptedGraph(), tmp_path)
+    return execution(found), waiting(found)
+
+
+def sd(path, state="unsynced", note=""):
+    return cg_drift.SourceDrift(path, state, note=note)
+
+
+def test_the_listing_cap_and_the_validator_cap_are_one_constant():
+    assert dash_drift.MAX_LISTED == model.MAX_PATHS == 20
+
+
+def test_twenty_five_files_give_twenty_paths_the_full_count_and_a_more_marker(
+    monkeypatch, tmp_path
+):
+    names = [f"d/r{i:02d}.md" for i in range(25)]  # short enough that the 600 clip is idle
+    (f,), _ = run_with(monkeypatch, tmp_path, *(sd(n) for n in names))
+    assert f.paths == tuple(names[:20]) and f.detail["count"] == "25"
+    assert f.detail["files"].endswith("; +5 more")
+
+
+def test_paths_are_unaffected_by_the_700_character_clip_of_detail_files(
+    monkeypatch, tmp_path
+):
+    names = [f"a/docs/reviews/{'n' * 60}{i:02d}.md" for i in range(20)]
+    (f,), _ = run_with(monkeypatch, tmp_path, *(sd(n) for n in names))
+    assert "+" in f.detail["files"] and len(f.detail["files"].split("; ")) < 20  # clipped
+    assert f.paths == tuple(names)  # not clipped
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["a/docs/reviews/x (y).md", "a/docs/reviews/a;b.md", "a/docs/reviews/it's.md",
+     "a/docs/reviews/$(touch X).md", "a/docs/reviews/-x.md", "a/docs/reviews/a b.md"],
+)
+def test_names_with_shell_looking_characters_are_whole(monkeypatch, tmp_path, name):
+    (f,), (w,) = run_with(monkeypatch, tmp_path, sd(name))
+    assert f.paths == (name,) and w.paths == (name,)
+
+
+def test_a_leading_dash_name_is_whole_server_side(monkeypatch, tmp_path):
+    (f,), _ = run_with(monkeypatch, tmp_path, sd("-x.md"))  # the page refuses it, not the server
+    assert f.paths == ("-x.md",)
+
+
+def _long():
+    return "a/docs/reviews/" + "x" * 190 + ".md"  # 205 code points
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["a/docs/reviews/a  b.md", "a/docs/reviews/a\tb.md", "a/docs/reviews/a\nb.md", _long(),
+     "a/docs/reviews/a\u202eb.md"],
+    ids=["two-spaces", "tab", "newline", "201+", "bidi"],
+)
+def test_names_the_page_could_not_trust_are_absent(monkeypatch, tmp_path, name):
+    (f,), (w,) = run_with(monkeypatch, tmp_path, sd(name))
+    assert f.paths == () and w.paths == ()
+    assert f.detail["count"] == "1"  # still counted and listed in the words
+
+
+def test_exactly_200_code_points_is_whole(monkeypatch, tmp_path):
+    name = "a/docs/reviews/" + "x" * 182 + ".md"
+    assert len(name) == 200
+    (f,), _ = run_with(monkeypatch, tmp_path, sd(name))
+    assert f.paths == (name,)
+
+
+@pytest.mark.parametrize(
+    "char", ["\u00ad", "\ue000", "\ud800"], ids=["soft-hyphen", "private", "surrogate"]
+)
+def test_unprintable_characters_plain_lets_through_are_absent_and_do_not_raise(
+    monkeypatch, tmp_path, char
+):
+    (f,), (w,) = run_with(monkeypatch, tmp_path, sd(f"a/docs/reviews/a{char}b.md"))
+    assert f.paths == () and w.paths == ()
+
+
+def test_a_parse_error_file_is_absent_in_both_findings(monkeypatch, tmp_path):
+    bad = sd("a/docs/reviews/bad.md", "changed", note="does not parse: boom")
+    good = sd("a/docs/reviews/good.md")
+    (f,), (w,) = run_with(monkeypatch, tmp_path, bad, good)
+    assert f.paths == ("a/docs/reviews/good.md",)
+    assert w.paths == ("a/docs/reviews/good.md",)
+    assert "bad.md (changed, parse-error)" in f.detail["files"]  # still in the words
+
+
+def test_the_waiting_finding_carries_paths_from_the_sources_it_reads_only(monkeypatch, tmp_path):
+    rev = "a/docs/reviews/r.md"
+    (f,), (w,) = run_with(monkeypatch, tmp_path, sd("a/docs/BACKLOG.md"), sd(rev))
+    assert set(f.paths) == {"a/docs/BACKLOG.md", rev}
+    assert w.paths == (rev,)
+
+
+def test_the_waiting_paths_are_capped_and_not_clipped(monkeypatch, tmp_path):
+    names = [f"a/docs/reviews/{'n' * 60}{i:02d}.md" for i in range(25)]
+    _, (w,) = run_with(monkeypatch, tmp_path, *(sd(n) for n in names))
+    assert w.paths == tuple(names[:20]) and w.detail["count"] == "25"
+
+
+def test_the_drift_fixture_is_what_the_real_check_produces_now():
+    import gen_fixtures
+
+    assert gen_fixtures.TARGET_DRIFT.read_text(encoding="utf-8") == gen_fixtures.render_drift()
+
+
+def test_the_cap_applies_after_the_filter_so_unsafe_names_do_not_use_up_slots(
+    monkeypatch, tmp_path
+):
+    bad = [sd(f"d/bad\t{i}.md") for i in range(5)]
+    good = [f"d/g{i:02d}.md" for i in range(25)]
+    (f,), _ = run_with(monkeypatch, tmp_path, *bad, *(sd(n) for n in good))
+    assert f.paths == tuple(good[:20])

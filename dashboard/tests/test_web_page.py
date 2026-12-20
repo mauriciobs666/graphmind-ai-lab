@@ -155,7 +155,7 @@ def test_fixture_conforms_to_golden_schema(name):
             area["notices"]
         )
         for f in area["findings"]:
-            assert set(f) == set(gfinding)
+            assert set(f) - {"paths"} == set(gfinding)  # `paths`: optional, graph-drift only
             assert f["kind"] in FINDING_KINDS and f["area"] == area["id"]
             assert re.fullmatch(r"[0-9a-f]{12}", f["id"])
             assert f["cause"] is None or area["id"] == "health"

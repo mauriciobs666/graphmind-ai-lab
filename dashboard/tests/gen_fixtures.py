@@ -1,4 +1,5 @@
-"""Regenerate `tests/fixtures/state_kinds.json` and `state_kinds_unreadable.json` (restyle R1).
+"""Regenerate `tests/fixtures/state_kinds.json`, `state_kinds_unreadable.json` (restyle R1) and
+`state_drift.json` (guidance round G1: hostile file names in `paths`).
 
 The page leads each row with a short label and puts the path or ref on a secondary line, so it
 depends on the title shape and the `detail` keys of every finding kind. A hand-written fixture
@@ -16,16 +17,19 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
 from coordfakes import ScriptedGraph, StubRegistry, item, sha, unit  # noqa: E402
+from coordgraph import drift as cg_drift  # noqa: E402
 from coordgraph.identity import Identity  # noqa: E402
 from fakes import FakeCheck  # noqa: E402
 from graphfakes import FakeGraph, build, doc, paused_row, req_row, review_row  # noqa: E402
 
+from dashboard.checks import drift as dash_drift  # noqa: E402
 from dashboard.checks.blocked import collect_blocked  # noqa: E402
 from dashboard.checks.drift import collect_drift  # noqa: E402
 from dashboard.checks.probe_resp import unhealthy_result  # noqa: E402
@@ -36,6 +40,7 @@ from dashboard.registry import SeamsEnabledCheck  # noqa: E402
 
 TARGET = HERE / "fixtures" / "state_kinds.json"
 TARGET_UNREADABLE = HERE / "fixtures" / "state_kinds_unreadable.json"
+TARGET_DRIFT = HERE / "fixtures" / "state_drift.json"
 NOW = 1000.0
 AGE = 3.5
 
@@ -110,10 +115,40 @@ def _parser_version():
     return PARSER_VERSION
 
 
-def build_snapshot(coordination_unreadable: bool = False) -> dict:
+# Names a file may carry: the first ones are whole and get a command, the rest never reach `paths`.
+DRIFT_NAMES = (
+    ("docs/reviews/a;b.md", "changed", ""),
+    ("docs/reviews/it's.md", "unsynced", ""),
+    ("docs/reviews/x (y).md", "unsynced", ""),
+    ("docs/reviews/$(touch X).md", "unsynced", ""),
+    ("-x.md", "unsynced", ""),
+    ("docs/reviews/a\u00adb.md", "unsynced", ""),
+    ("docs/reviews/a\ue000b.md", "unsynced", ""),
+    ("docs/reviews/a  b.md", "unsynced", ""),
+    ("docs/reviews/a\nb.md", "unsynced", ""),
+    ("docs/reviews/broken.md", "changed", "does not parse: boom"),
+)
+
+
+def drift_result(root: Path) -> CheckResult:
+    report = cg_drift.DriftReport(
+        len(DRIFT_NAMES),
+        None,
+        None,
+        [cg_drift.SourceDrift(p, state, note=note) for p, state, note in DRIFT_NAMES],
+    )
+    with mock.patch.object(dash_drift.drift, "check", lambda *a, **k: report):
+        findings = collect_drift(ScriptedGraph(), root)
+    return CheckResult("coordination", NOW - AGE, tuple(findings), None)
+
+
+def build_snapshot(coordination_unreadable: bool = False, drift_only: bool = False) -> dict:
     """Compose the whole snapshot; with the flag the coordination source cannot read its graph."""
     with tempfile.TemporaryDirectory() as tmp:
-        coordination = coordination_result(Path(tmp))
+        if drift_only:
+            coordination = drift_result(Path(tmp))
+        else:
+            coordination = coordination_result(Path(tmp))
     if coordination_unreadable:
         coordination = CheckResult("coordination", NOW - AGE, (), "graph-unreadable")
     seams = SeamsEnabledCheck().run()
@@ -138,12 +173,17 @@ def _at(result: CheckResult) -> CheckResult:
     return result
 
 
-def render(coordination_unreadable: bool = False) -> str:
-    snap = build_snapshot(coordination_unreadable)
+def render(coordination_unreadable: bool = False, drift_only: bool = False) -> str:
+    snap = build_snapshot(coordination_unreadable, drift_only)
     return json.dumps(snap, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def render_drift() -> str:
+    return render(drift_only=True)
 
 
 if __name__ == "__main__":
     TARGET.write_text(render(), encoding="utf-8")
     TARGET_UNREADABLE.write_text(render(True), encoding="utf-8")
-    print(f"wrote {TARGET} and {TARGET_UNREADABLE}")
+    TARGET_DRIFT.write_text(render_drift(), encoding="utf-8")
+    print(f"wrote {TARGET}, {TARGET_UNREADABLE} and {TARGET_DRIFT}")
