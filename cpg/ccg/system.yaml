@@ -13,7 +13,12 @@ egress:
       paths: [/api/v0/models, /v1/chat/completions]
       note: LM Studio on the Windows host, through WSL mirrored networking
   outbound: []
-  hosted: []
+  hosted:
+    - id: anthropic
+      kind: model
+      endpoint: https://api.anthropic.com:443
+      paths: [/v1/messages]
+      note: Anthropic Messages API, only through the key holder (llm-gateway); used when the gateway configuration names it
 # The prompt-bearing Markdown globs: a copy of cpg/eval/eval-manifest.yaml's `promptBearingMarkdown` (census scope =
 # built scope); a test asserts the two are equal.
 promptBearingMarkdown:

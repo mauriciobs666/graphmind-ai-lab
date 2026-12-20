@@ -12,6 +12,10 @@ guard (every span a verbatim substring of the question) lives in ``ccg.front.res
   there is no direct connection in this module. The provider, model, endpoint and retry rule come from the owner's gateway configuration, the call sites :data:`CALL_SITES`.
 * **Sampling.** :data:`SAMPLING` is the one table both the request settings and ``samplingHash`` are built from; the request carries it, so it overrides a call site's own settings.
   The configured call site retries once on ``connection``, ``timeout`` and ``outage`` (no completed exchange, or a 5xx); every failed exchange is logged.
+* **Hosted.** A call site whose first step is hosted is bound with no residency read: the provider pins the exact model id, and the fingerprint is ``<provider kind>|<model id>``.
+  ``endpoint`` in the provenance is ``hosted`` or ``local`` from the bound step, and every fingerprinted call is checked against the gateway's own record of it (a fallback to the other
+  kind fails the call); a hosted interpretation has no ``quantization`` and is not comparable with a local one (the answer schema's ``hosted`` shape). ``CCG_GATEWAY_RUN_ID`` is the
+  run id of every request. The first use of a run runs :func:`ccg.gateway.startup.check` (the call-site endpoints against the installed manifest's allow-list).
 * **Provenance.** The fingerprint ``id|publisher|arch|quantization|loaded_context_length`` is read from the loaded-models record (``LoadedModel.raw``) at call time (the bound model is
   the one the gateway binds: the configured model when loaded, else the first loaded chat model); the prompt and grammar hashes are sha256 of the files; ``cacheKey`` is :func:`ccg.front.cache.key_of`.
 """
@@ -20,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,12 +33,14 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from ccg import answer
+from ccg.broker.policy import GATEWAY_RUN_ID_RE
 from ccg.broker.client import BrokerClient, BrokerError, BrokerUnavailable, Decision, RunGrant
 from ccg.front import cache as cache_mod
 from ccg.front.draft import Draft, Group, Reading, Span
 from ccg.front.errors import ModelError
 from ccg.front.resolve import RESOLVER_VERSION
 from ccg.gateway.brokertransport import BrokerTransport
+from ccg.gateway import startup
 from ccg.gateway.manifestmarkers import ManifestMarkers, repo_scope
 from ccg.manifest import ManifestError
 from llmgateway.config import ConfigSource, GatewayConfig, resolve_path
@@ -57,6 +64,9 @@ SAMPLING: dict[str, int | float] = {"temperature": 0, "top_p": 1, "top_k": 0, "r
 #: the fractional parameters, hashed in milli-units as ``<name>_milli`` (the temperature is hashed first-class)
 MILLI_PARAMS = frozenset({"top_p", "repeat_penalty", "frequency_penalty", "presence_penalty"})
 RETRIES = 1
+#: the environment variable the harness or a human session names the gateway run id in; it rides every call as the request's ``run_id`` (the holder's per-run token bound
+#: matches it, and a hosted call no bound matches is refused there)
+RUN_ID_ENV = "CCG_GATEWAY_RUN_ID"
 #: the failure classes one retry covers (the configured call sites' ``retry.on`` says the same; the loaded-models read has no call site, so this is its rule)
 RETRY_ON = frozenset({FailureClass.CONNECTION, FailureClass.TIMEOUT, FailureClass.OUTAGE})
 LOG = logging.getLogger("ccg.front.model")
@@ -91,15 +101,20 @@ def sampling_hash(sampling: dict[str, int | float] | None = None) -> str:
 
 
 def fingerprint(model: dict[str, Any]) -> str:
+    """A local model: ``id|publisher|arch|quantization|loaded_context_length`` of its loaded-models record. A hosted model (:meth:`ModelRun.bound_model` builds its record without
+    a residency read; the provider pins the exact id) is ``<provider kind>|<model id>``."""
+    if model.get("hosted"):
+        return f"{model['kind']}|{model['id']}"
     return "|".join(str(model.get(k, "")) for k in ("id", "publisher", "arch", "quantization", "loaded_context_length"))
 
 
 @dataclass(frozen=True)
 class GatewayWiring:
-    """What a run builds its ``Gateway`` from: the owner configuration (re-read and owner-checked per call), the scope-marker source and the record sink."""
+    """What a run builds its ``Gateway`` from: the owner configuration (re-read and owner-checked per call), the scope-marker source, the record sink and the installed manifest the start-up check compares the configuration with."""
     config: ConfigSource | GatewayConfig
     markers: ScopeMarkerSource | None
     records: Any
+    manifest: startup.InstalledManifest
 
     def current(self) -> GatewayConfig:
         return self.config.get() if isinstance(self.config, ConfigSource) else self.config
@@ -107,7 +122,7 @@ class GatewayWiring:
 
 def default_wiring() -> GatewayWiring:
     """The installed configuration (``LLMGATEWAY_CONFIG`` or ``/etc/llmgateway/gateway.toml``), the installed manifest's markers and the caller's own record store."""
-    return GatewayWiring(ConfigSource(resolve_path(library=True)), ManifestMarkers(), RecordStore(default_state_dir()))
+    return GatewayWiring(ConfigSource(resolve_path(library=True)), ManifestMarkers(), RecordStore(default_state_dir()), startup.InstalledManifest())
 
 
 class _Tap:
@@ -155,6 +170,7 @@ class ModelRun:
         self._tap = _Tap(broker)
         self._transport = BrokerTransport(self._tap, lambda: self._grant.token)  # type: ignore[arg-type,union-attr]
         self._gateway: Gateway | None = None
+        self._started = False
         self.opened = 0
 
     def _open(self) -> None:
@@ -169,6 +185,24 @@ class ModelRun:
                 raise ModelError(f"the egress broker refused the run ({exc.code})", detail={"cause": exc.code}) from None
             self.opened += 1
 
+    @staticmethod
+    def _run_id() -> str | None:
+        """``CCG_GATEWAY_RUN_ID`` (unset or empty: no run id), read at each call; a value the gateway or the broker would refuse as a run id is a :class:`ModelError` before any send."""
+        value = os.environ.get(RUN_ID_ENV) or None
+        if value is not None:
+            try:
+                Request("x", (), run_id=value)
+                if not GATEWAY_RUN_ID_RE.fullmatch(value):                   # the broker nulls any other id, and the holder would then refuse the call as run_id_missing
+                    raise ValueError(value)
+            except ValueError:
+                raise ModelError(f"{RUN_ID_ENV} is not a valid gateway run id: 1-128 characters of letters, digits, '.', '_', ':' and '-', starting with a letter or digit") from None
+        return value
+
+    @property
+    def endpoint(self) -> str:
+        """``hosted`` or ``local``: the bound step's kind, which :meth:`complete` checks against the gateway's own record of every call it makes for the fingerprinted interpretation."""
+        return "hosted" if (self._model or {}).get("hosted") else "local"
+
     def _scopes(self) -> tuple[str, ...]:
         return tuple(repo_scope(r) for r in self._repos)
 
@@ -181,10 +215,17 @@ class ModelRun:
         return self._wiring
 
     def _config(self, wiring: GatewayWiring) -> GatewayConfig:
-        """The owner configuration, or the cause when there is none to trust: a file that is absent, or not owner-protected, leaves no call site to call through."""
+        """The owner configuration, or the cause when there is none to trust: a file that is absent, or not owner-protected, leaves no call site to call through. The first
+        use of a run also runs the start-up check (every call-site endpoint is in the installed manifest's allow-list); a failed check is a failed start, repeated on the next call."""
         config = wiring.current()
         if not config.protected:
             raise ModelError("the model gateway has no usable owner configuration (gateway.toml absent or not owner-protected)", detail={"reason": config.reason[:120]})
+        if not self._started:
+            try:
+                startup.check(config, wiring.manifest, CALL_SITES.values())
+            except startup.StartupError as exc:
+                raise ModelError(str(exc), detail={"endpoints": list(exc.endpoints)}) from None
+            self._started = True
         return config
 
     def _fail(self, exc: Exception) -> ModelError:
@@ -199,6 +240,12 @@ class ModelRun:
         if isinstance(exc, PolicyRefused):
             return ModelError(f"the model gateway refused the call ({exc.reason})", detail={"reason": exc.reason})
         failure = getattr(exc, "failure_class", None)
+        code = getattr(exc, "code", None)
+        if code:                                                            # a key-holder refusal (run_unmatched, run_bound_reached, ...): the code is the cause
+            return ModelError(f"the model gateway refused the call ({code})", detail={"reason": code, "class": getattr(failure, "value", None)})
+        if failure is FailureClass.REJECTED and self.endpoint == "hosted":
+            return ModelError(f"the hosted provider rejected the request (HTTP {tap.status}); the interpreter's grammar may exceed the provider's structured-output subset, or the pinned sampler's temperature together with top_p may be one the model refuses (neither verified)",
+                              detail={"cause": "rejected", "status": tap.status})
         if failure in RETRY_ON:
             return ModelError("the model endpoint did not answer", detail={"status": tap.status})
         if failure is FailureClass.MODEL_NOT_LOADED:
@@ -212,6 +259,7 @@ class ModelRun:
     def _the_gateway(self) -> Gateway:
         if self._gateway is None:
             wiring = self._wired()
+            self._config(wiring)                                            # the start-up check runs when the Gateway is built
             self._gateway = Gateway(wiring.config, self._transport, wiring.records, marker_source=wiring.markers, residency=LoadResidency(self._transport))
         return self._gateway
 
@@ -226,11 +274,15 @@ class ModelRun:
             config = self._config(wiring)
             resolution = resolve(config, Request(CALL_SITES[component], (), scopes=self._scopes()), wiring.markers)
             step = resolution.chain[0]
-            if step.hosted:
-                raise ModelError("the interpreter's call site names a hosted provider, which this run does not bind a loaded model for")
             site, pconf = config.call_sites[resolution.call_site], config.providers[step.provider]
+            if step.hosted:                                                 # no residency to read: the provider pins the exact model id (FR-9), which is the identity
+                model_id = step.model or pconf.get("model")
+                if not isinstance(model_id, str) or not model_id:
+                    raise ModelError(f"the call site {resolution.call_site!r} names a hosted provider with no model")
+                self._model = {"id": model_id, "hosted": True, "kind": str(pconf.get("kind", "")), "provider": step.provider}
+                return self._model
             residency = Residency(self._transport, REGISTRY.get(pconf.get("kind", "")), step.provider, pconf, component=resolution.component, scopes=resolution.scopes,
-                                  timeout_s=float(site.get("timeout_s", pconf.get("timeout_s", DEFAULT_TIMEOUT_S))))
+                                  run_id=self._run_id(), timeout_s=float(site.get("timeout_s", pconf.get("timeout_s", DEFAULT_TIMEOUT_S))))
             for attempt in range(RETRIES + 1):
                 try:
                     loaded = residency.loaded()
@@ -250,10 +302,11 @@ class ModelRun:
         self._tap.reset()
         try:
             self._require_pinned(self._config(self._wired()), CALL_SITES[component], settings)
-            reply = gateway.call(Request(CALL_SITES[component], tuple(messages), scopes=self._scopes(), settings=settings, response_format=response_format))
+            reply = gateway.call(Request(CALL_SITES[component], tuple(messages), scopes=self._scopes(), run_id=self._run_id(), settings=settings, response_format=response_format))
         except (GatewayError, OSError, ManifestError) as exc:
             raise self._fail(exc) from None
-        if component == COMPONENT and self._model is not None and self._tap.sent_model != self._model.get("id"):      # only the interpretation is fingerprinted
+        if component == COMPONENT and self._model is not None and (self._tap.sent_model != self._model.get("id") or reply.hosted != self._model.get("hosted", False)):
+            # only the interpretation is fingerprinted
             raise ModelError("a different model answered than the one bound for this run's fingerprint",
                              detail={"bound": self._model.get("id"), "called": self._tap.sent_model if isinstance(self._tap.sent_model, str) else None})
         content = reply.message.get("content")
@@ -337,8 +390,10 @@ class Interpreter:
             if reply is not None and not bypass:
                 self.cache.put(key, snapshot_id, reply)
         prov: dict[str, Any] = {"modelFingerprint": fp, "promptHash": prompt_hash(), "grammarHash": grammar_hash(), "samplingHash": sampling_hash(),
-                                "resolverVersion": RESOLVER_VERSION, "endpoint": "local", "temperatureMilli": round(SAMPLING["temperature"] * 1000),
-                                "quantization": str(model.get("quantization") or "unknown"), "cacheKey": key, "cacheHit": hit}
+                                "resolverVersion": RESOLVER_VERSION, "endpoint": run.endpoint, "temperatureMilli": round(SAMPLING["temperature"] * 1000),
+                                "cacheKey": key, "cacheHit": hit}
+        if not model.get("hosted"):                                          # a hosted model has no quantization to report (the answer schema forbids the key)
+            prov["quantization"] = str(model.get("quantization") or "unknown")
         if bypass:
             prov["cacheBypass"] = True
         return Interpretation(to_draft(reply) if reply is not None else None, prov)

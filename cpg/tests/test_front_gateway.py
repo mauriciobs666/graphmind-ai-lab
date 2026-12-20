@@ -145,33 +145,14 @@ def test_a_denial_names_the_rule_and_the_reason_in_the_detail():
     assert e.value.detail == {"rule": "R6-STICKY-LOCAL", "reason": "sticky-local-only"}
 
 
-def test_a_call_site_the_configuration_lacks_is_refused_by_the_gateway(tmp_path):
+def test_a_call_site_the_configuration_lacks_fails_the_start_before_any_send(tmp_path):
     g, _ = world()
     wiring = gateway_wiring(tmp_path, toml=GATEWAY_TOML.replace("[call_sites.ccg_interpret]", "[call_sites.other]"))
     b = FakeBroker([draft_reply()])
     f = front_over(g, b, wiring)
-    with pytest.raises(ModelError, match="unknown_call_site") as e:
+    with pytest.raises(ModelError, match="no call site 'ccg_interpret'") as e:      # the start-up check names it before the gateway is asked
         f(Q, reader=FrontReader(g))
-    assert e.value.detail == {"reason": "unknown_call_site"} and b.requests == []
-
-
-def test_a_call_site_with_a_hosted_first_step_is_not_bound_here(tmp_path):
-    g, _ = world()
-    hosted = GATEWAY_TOML.replace('chain = ["lmstudio"]\nbind_loaded = true', 'chain = ["claude"]', 1).replace("[scope_sources", '''[providers.claude]
-kind = "anthropic"
-base_url = "https://api.hosted.example.com:443"
-key_ref = "/var/lib/llmholder/keys/anthropic.key"
-model = "claude-x"
-pinned_models = ["claude-x"]
-max_tokens_ceiling = 4096
-
-[scope_sources''', 1)
-    wiring = gateway_wiring(tmp_path, toml=hosted)
-    b = FakeBroker([draft_reply()])
-    f = front_over(g, b, wiring)
-    with pytest.raises(ModelError, match="hosted") as e:
-        f(Q, reader=FrontReader(g))
-    assert b.requests == [] and isinstance(e.value, ModelError)
+    assert e.value.detail == {"endpoints": []} and b.requests == []
 
 
 # ------------------------------------------------------------------------------------------------------------------ the fingerprint names the model called
@@ -270,7 +251,8 @@ def test_no_installed_configuration_is_named_as_such_not_as_an_unknown_call_site
     from llmgateway.config import ConfigSource
     from ccg.front.interpret import GatewayWiring
     g, _ = world()
-    absent = GatewayWiring(ConfigSource(tmp_path / "nowhere" / "gateway.toml"), None, gateway_wiring(tmp_path / "x").records)
+    x = gateway_wiring(tmp_path / "x")
+    absent = GatewayWiring(ConfigSource(tmp_path / "nowhere" / "gateway.toml"), None, x.records, x.manifest)
     b = FakeBroker([draft_reply()])
     with pytest.raises(ModelError, match="no usable owner configuration") as e:
         front_over(g, b, absent)(Q, reader=FrontReader(g))

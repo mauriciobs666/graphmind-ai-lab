@@ -9,6 +9,7 @@ import os
 
 from ccg.broker.client import BrokerError, BrokerUnavailable, Decision, Response, RunGrant
 from ccg.front.interpret import GatewayWiring
+from ccg.gateway.startup import InstalledManifest
 from llmgateway.config import ConfigSource
 from llmgateway.records import RecordStore
 
@@ -59,8 +60,22 @@ class AllUnrestricted:
         return "unrestricted"
 
 
-def gateway_wiring(directory, system="shop", toml=GATEWAY_TOML, markers=None):
-    """A ``GatewayWiring`` over an owner-protected configuration file under ``directory`` (the owner is this process's uid, anchored at ``directory``)."""
+MANIFEST = """schemaVersion: 1
+system: shop
+egress:
+  schemaVersion: 1
+  local:
+    - {id: lmstudio, kind: model, endpoint: "http://127.0.0.1:1234", paths: [/api/v0/models, /v1/chat/completions]}
+  outbound: []
+  hosted:
+    - {id: anthropic, kind: model, endpoint: "https://api.anthropic.com:443", paths: [/v1/messages]}
+repos:
+  - {repoId: shop, path: ., policy: {egress: hosted}}
+"""
+
+
+def gateway_wiring(directory, system="shop", toml=GATEWAY_TOML, markers=None, manifest=MANIFEST):
+    """A ``GatewayWiring`` over an owner-protected configuration file and installed manifest under ``directory`` (the owner is this process's uid, anchored at ``directory``)."""
     root = directory / "gwroot"
     (root / "etc").mkdir(parents=True)
     for d in (root, root / "etc"):
@@ -68,7 +83,11 @@ def gateway_wiring(directory, system="shop", toml=GATEWAY_TOML, markers=None):
     f = root / "etc" / "gateway.toml"
     f.write_text(toml.format(system=system))
     f.chmod(0o644)
-    return GatewayWiring(ConfigSource(f, frozenset({os.getuid()}), anchor=root), markers or AllUnrestricted(), RecordStore(directory / "gwstate"))
+    m = root / "etc" / "system.yaml"
+    m.write_text(manifest)
+    m.chmod(0o644)
+    return GatewayWiring(ConfigSource(f, frozenset({os.getuid()}), anchor=root), markers or AllUnrestricted(), RecordStore(directory / "gwstate"),
+                         InstalledManifest(m, frozenset({os.getuid()}), root))
 
 
 class FakeBroker:

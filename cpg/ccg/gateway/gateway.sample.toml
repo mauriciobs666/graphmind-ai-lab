@@ -1,0 +1,67 @@
+# Sample owner configuration for ccg's two call sites (docs/plans/llm-gateway.md §3.5, S18).
+# Copy it to /etc/llmgateway/gateway.toml (root-owned, mode 0644, every ancestor root-owned and not group/other-writable);
+# the gateway refuses a file that is not owner-protected. It carries a credential-FILE path only, never a key.
+#
+# Every URL here appears a second time in the installed ccg manifest (/etc/llmgateway/ccg/system.yaml), spelled
+# exactly as its canonical scheme://host:port; ccg's start-up check fails naming any call-site endpoint the manifest
+# does not list (one direction only).
+
+[deployment]
+local_endpoints = ["http://127.0.0.1:1234"]
+# Needed only once a hosted provider is used (the key-holding process, install.sh):
+# holder_socket = "/run/llmholder/holder.sock"
+# holder_uid = <the llmholder account's uid>
+
+[providers.lmstudio]
+kind = "lmstudio"
+base_url = "http://127.0.0.1:1234"
+# The model the interpreter prefers; if it is not loaded, the gateway binds the first loaded chat model (never loads one).
+model = "qwen/qwen3-4b-2507"
+
+# The hosted alternative: used only when a chain below names it. Its endpoint is the one hosted entry of system.yaml.
+[providers.anthropic]
+kind = "anthropic"
+base_url = "https://api.anthropic.com:443"
+# The key file lives only in the holder account's 0700 directory (here /var/lib/llmholder/keys), never under a home directory, /tmp or any world-readable place.
+key_ref = "/var/lib/llmholder/keys/anthropic.key"
+model = "claude-haiku-4-5"
+pinned_models = ["claude-haiku-4-5"]
+max_tokens_ceiling = 512
+
+# Hosted ceilings (mandatory as soon as a hosted provider exists) and the per-run bound for the harness's run ids
+# (CCG_GATEWAY_RUN_ID). A hosted call whose run id no entry matches is refused (unmatched = "refuse").
+# A run bound has no call-site or provider key: the library checks it before EVERY call carrying a matching run id, local or hosted, over the tokens its own records
+# show for that id. So the 5000 below also stops a LOCAL run with such an id (run_bound_reached) once its recorded tokens reach it. A local run is left unbounded by
+# an id no entry matches (the `unmatched` rule applies to hosted calls only); otherwise size the bound for the whole run.
+[holder]
+window_seconds = 3600
+window_max_tokens = 20000
+window_max_released = 5
+unmatched = "refuse"
+
+[[run_bounds]]
+match = "ccg-eval-*"
+max_tokens = 5000
+
+# ccg's local-only flag has one copy, the installed manifest: every id under "ccg:" is answered by it.
+[scope_sources.ccg-manifest]
+prefix = "ccg:"
+
+# The tracked system's only repository is `egress: local-only`, so a hosted chain here is REFUSED for it (policy_refused), never kept local: switching `chain` to
+# ["anthropic"] cannot work for this system until a repository the manifest does not mark local-only is asked about.
+# `bind_loaded` makes the local step run on the model that is loaded; it is ignored by a hosted step.
+[call_sites.ccg_interpret]
+component = "answer.interpret"
+scopes = ["ccg:system:graphmind-ai-lab"]
+chain = ["lmstudio"]
+bind_loaded = true
+# The sampler's names Anthropic has no field for are dropped on a hosted step (and sent on a local one); nothing else is added or changed.
+optional_settings = ["seed", "repeat_penalty", "frequency_penalty", "presence_penalty"]
+retry = { max = 1, on = ["connection", "timeout", "outage"] }
+
+[call_sites.ccg_summarize]
+component = "answer.summarize"
+scopes = ["ccg:system:graphmind-ai-lab"]
+chain = ["lmstudio"]
+bind_loaded = true
+retry = { max = 1, on = ["connection", "timeout", "outage"] }
