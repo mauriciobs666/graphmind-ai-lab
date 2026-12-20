@@ -1,0 +1,750 @@
+{
+ "checks": [
+  {
+   "info": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/c.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/u.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/g.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/s.md'"
+   ],
+   "name": "A four states: one exact command per file",
+   "ok": true
+  },
+  {
+   "info": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):"
+   ],
+   "name": "A four states: no 'rest' words when every file has a command",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "A: only the regular state fetch after expanding",
+   "ok": true
+  },
+  {
+   "info": [
+    0,
+    []
+   ],
+   "name": "A: no control/handler in expanded row (page-wide count too)",
+   "ok": true
+  },
+  {
+   "info": 20,
+   "name": "B 25 files: commands only for the 20 in paths",
+   "ok": true
+  },
+  {
+   "info": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "name": "B 25 files: remainder described in words naming sync --changed",
+   "ok": true
+  },
+  {
+   "info": null,
+   "name": "B: no command for the +N more tail",
+   "ok": true
+  },
+  {
+   "info": 20,
+   "name": "B2 forged 25 paths: page shows at most 20 commands",
+   "ok": true
+  },
+  {
+   "info": 10,
+   "name": "C clipped list: commands only for paths (10), not for clipped/unlisted",
+   "ok": true
+  },
+  {
+   "info": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "name": "C clipped list: remainder in words",
+   "ok": true
+  },
+  {
+   "info": {
+    "cmds": [],
+    "controls": 0,
+    "controlsInRow": 0,
+    "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itFor files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+    "handlers": [],
+    "paras": [
+     "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+    ],
+    "requestsAfterExpand": []
+   },
+   "name": "C2 file only in detail.files: no command, words shown",
+   "ok": true
+  },
+  {
+   "info": {
+    "cmds": [],
+    "controls": 0,
+    "controlsInRow": 0,
+    "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itFor files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+    "handlers": [],
+    "paras": [
+     "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+    ],
+    "requestsAfterExpand": []
+   },
+   "name": "C3 paths absent: no command, words shown",
+   "ok": true
+  },
+  {
+   "info": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/x (y).md'"
+   ],
+   "name": "D path containing ' (' that arrived whole gets a correct quoted command",
+   "ok": true
+  },
+  {
+   "info": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination '-x.md'"
+   ],
+   "name": "E hostile (safe) names: one command each, exact quoting",
+   "ok": false
+  },
+  {
+   "info": 20,
+   "name": "E unsafe names (forged paths): none produces a command",
+   "ok": false
+  },
+  {
+   "info": null,
+   "name": "E: words fallback shown for the rest",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "E bash+dash: all 38 commands yield exactly argv [sync --confirm coordination <name>] (and shlex agrees)",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "E bash+dash: no file created in the empty cwd (no injection)",
+   "ok": true
+  },
+  {
+   "info": {
+    "selected": "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/a b.md'",
+    "text": "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/a b.md'",
+    "userSelect": "all",
+    "ws": "pre-wrap"
+   },
+   "name": "click selects exactly the command text (no trailing newline)",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "console clean",
+   "ok": true
+  }
+ ],
+ "results": {
+  "A_four_states": {
+   "cmds": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/c.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/u.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/g.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/s.md'"
+   ],
+   "controls": 0,
+   "controlsInRow": 0,
+   "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itRun, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/c.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/u.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/g.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/s.md'Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+   "handlers": [],
+   "paras": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):"
+   ],
+   "requestsAfterExpand": []
+  },
+  "B2_forged_25_paths": {
+   "cmds": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f00.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f01.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f02.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f03.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f04.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f05.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f06.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f07.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f08.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f09.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f10.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f11.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f12.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f13.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f14.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f15.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f16.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f17.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f18.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f19.md'"
+   ],
+   "controls": 0,
+   "controlsInRow": 0,
+   "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itRun, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f00.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f01.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f02.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f03.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f04.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f05.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f06.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f07.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f08.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f09.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f10.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f11.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f12.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f13.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f14.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f15.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f16.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f17.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f18.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f19.md'For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+   "handlers": [],
+   "paras": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "requestsAfterExpand": []
+  },
+  "B_25_files": {
+   "cmds": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f00.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f01.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f02.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f03.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f04.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f05.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f06.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f07.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f08.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f09.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f10.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f11.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f12.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f13.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f14.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f15.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f16.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f17.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f18.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f19.md'"
+   ],
+   "controls": 0,
+   "controlsInRow": 0,
+   "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itRun, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f00.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f01.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f02.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f03.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f04.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f05.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f06.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f07.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f08.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f09.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f10.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f11.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f12.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f13.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f14.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f15.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f16.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f17.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f18.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/f19.md'For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+   "handlers": [],
+   "paras": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "requestsAfterExpand": []
+  },
+  "C2_files_not_paths": {
+   "cmds": [],
+   "controls": 0,
+   "controlsInRow": 0,
+   "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itFor files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+   "handlers": [],
+   "paras": [
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "requestsAfterExpand": []
+  },
+  "C3_paths_absent": {
+   "cmds": [],
+   "controls": 0,
+   "controlsInRow": 0,
+   "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itFor files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+   "handlers": [],
+   "paras": [
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "requestsAfterExpand": []
+  },
+  "C_clip600": {
+   "cmds": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-00-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-01-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-02-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-03-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-04-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-05-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-06-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-07-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-08-padding-padding-padding.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-09-padding-padding-padding.md'"
+   ],
+   "controls": 0,
+   "controlsInRow": 0,
+   "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itRun, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-00-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-01-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-02-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-03-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-04-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-05-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-06-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-07-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-08-padding-padding-padding.md'coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/long-name-number-09-padding-padding-padding.md'For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+   "handlers": [],
+   "paras": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "requestsAfterExpand": []
+  },
+  "D_paren": {
+   "cmds": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/x (y).md'"
+   ],
+   "controls": 0,
+   "controlsInRow": 0,
+   "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itRun, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/x (y).md'Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+   "handlers": [],
+   "paras": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):"
+   ],
+   "requestsAfterExpand": []
+  },
+  "E_hostile": {
+   "cmds": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'a;b.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'it'\\''s.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'a'\\''b'\\''c.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination ''\\'''\\''.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '$(touch PWNED).md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '`touch PWNED`.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '$HOME.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '*.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '~x.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'a=b.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'a b.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'q\"q.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '!x.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '{a,b}.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '#c.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'x (y; z).md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'trail .md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'a  b.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'E[201~.md'",
+    "coordination-graph/coordgraph.sh sync --confirm coordination '-x.md'"
+   ],
+   "controls": 0,
+   "controlsInRow": 0,
+   "guidance": "What it meansThe database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.How to fix itRun, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):coordination-graph/coordgraph.sh sync --confirm coordination 'a;b.md'coordination-graph/coordgraph.sh sync --confirm coordination 'it'\\''s.md'coordination-graph/coordgraph.sh sync --confirm coordination 'a'\\''b'\\''c.md'coordination-graph/coordgraph.sh sync --confirm coordination ''\\'''\\''.md'coordination-graph/coordgraph.sh sync --confirm coordination '$(touch PWNED).md'coordination-graph/coordgraph.sh sync --confirm coordination '`touch PWNED`.md'coordination-graph/coordgraph.sh sync --confirm coordination '$HOME.md'coordination-graph/coordgraph.sh sync --confirm coordination '*.md'coordination-graph/coordgraph.sh sync --confirm coordination '~x.md'coordination-graph/coordgraph.sh sync --confirm coordination 'a=b.md'coordination-graph/coordgraph.sh sync --confirm coordination 'a b.md'coordination-graph/coordgraph.sh sync --confirm coordination 'q\"q.md'coordination-graph/coordgraph.sh sync --confirm coordination '!x.md'coordination-graph/coordgraph.sh sync --confirm coordination '{a,b}.md'coordination-graph/coordgraph.sh sync --confirm coordination '#c.md'coordination-graph/coordgraph.sh sync --confirm coordination 'x (y; z).md'coordination-graph/coordgraph.sh sync --confirm coordination 'trail .md'coordination-graph/coordgraph.sh sync --confirm coordination 'a  b.md'coordination-graph/coordgraph.sh sync --confirm coordination 'E[201~.md'coordination-graph/coordgraph.sh sync --confirm coordination '-x.md'For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.Why it mattersA question waiting on you, or a blocked item, could be missing from this page.",
+   "handlers": [],
+   "paras": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "requestsAfterExpand": []
+  },
+  "E_shell": [
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a;b.md"
+    ],
+    "name": "a;b.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "it's.md"
+    ],
+    "name": "it's.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a'b'c.md"
+    ],
+    "name": "a'b'c.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "''.md"
+    ],
+    "name": "''.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "$(touch PWNED).md"
+    ],
+    "name": "$(touch PWNED).md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "`touch PWNED`.md"
+    ],
+    "name": "`touch PWNED`.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "$HOME.md"
+    ],
+    "name": "$HOME.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "*.md"
+    ],
+    "name": "*.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "~x.md"
+    ],
+    "name": "~x.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a=b.md"
+    ],
+    "name": "a=b.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a b.md"
+    ],
+    "name": "a b.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "q\"q.md"
+    ],
+    "name": "q\"q.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "!x.md"
+    ],
+    "name": "!x.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "{a,b}.md"
+    ],
+    "name": "{a,b}.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "#c.md"
+    ],
+    "name": "#c.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "x (y; z).md"
+    ],
+    "name": "x (y; z).md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "trail .md"
+    ],
+    "name": "trail .md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a  b.md"
+    ],
+    "name": "a  b.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "E[201~.md"
+    ],
+    "name": "E[201~.md",
+    "ok": true,
+    "shell": "bash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a;b.md"
+    ],
+    "name": "a;b.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "it's.md"
+    ],
+    "name": "it's.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a'b'c.md"
+    ],
+    "name": "a'b'c.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "''.md"
+    ],
+    "name": "''.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "$(touch PWNED).md"
+    ],
+    "name": "$(touch PWNED).md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "`touch PWNED`.md"
+    ],
+    "name": "`touch PWNED`.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "$HOME.md"
+    ],
+    "name": "$HOME.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "*.md"
+    ],
+    "name": "*.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "~x.md"
+    ],
+    "name": "~x.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a=b.md"
+    ],
+    "name": "a=b.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a b.md"
+    ],
+    "name": "a b.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "q\"q.md"
+    ],
+    "name": "q\"q.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "!x.md"
+    ],
+    "name": "!x.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "{a,b}.md"
+    ],
+    "name": "{a,b}.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "#c.md"
+    ],
+    "name": "#c.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "x (y; z).md"
+    ],
+    "name": "x (y; z).md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "trail .md"
+    ],
+    "name": "trail .md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "a  b.md"
+    ],
+    "name": "a  b.md",
+    "ok": true,
+    "shell": "dash"
+   },
+   {
+    "argv": [
+     "sync",
+     "--confirm",
+     "coordination",
+     "E[201~.md"
+    ],
+    "name": "E[201~.md",
+    "ok": true,
+    "shell": "dash"
+   }
+  ],
+  "selection": {
+   "selected": "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/a b.md'",
+   "text": "coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/a b.md'",
+   "userSelect": "all",
+   "ws": "pre-wrap"
+  }
+ }
+}

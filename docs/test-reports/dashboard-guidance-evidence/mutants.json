@@ -1,0 +1,57 @@
+{
+ "head": "368e09b5",
+ "mutants": {
+  "cmd-from-more-entry": {
+   "output": [
+    "FAIL A four states: one exact command per file [\"coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/c.md'\", \"coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/u.md'\", \"coordination-graph/coor",
+    "FAIL B 25 files: commands only for the 20 in paths 41",
+    "FAIL B 25 files: remainder described in words naming sync --changed ['Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):']",
+    "FAIL B: no command for the +N more tail None",
+    "FAIL B2 forged 25 paths: page shows at most 20 commands 41",
+    "FAIL C clipped list: commands only for paths (10), not for clipped/unlisted 19",
+    "FAIL C clipped list: remainder in words ['Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):']",
+    "FAIL C2 file only in detail.files: no command, words shown {'cmds': [\"coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/only-in-files.md'\"], 'guidance': \"What it meansThe database copy of the coordination files is b",
+    "FAIL C3 paths absent: no command, words shown {'cmds': [\"coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/only-in-files.md'\"], 'guidance': \"What it meansThe database copy of the coordination files is behind the fil",
+    "FAIL D path containing ' (' that arrived whole gets a correct quoted command [\"coordination-graph/coordgraph.sh sync --confirm coordination 'docs/reviews/x (y).md'\", \"coordination-graph/coordgraph.sh sync --confirm coordination 'docs/review",
+    "FAIL E hostile (safe) names: one command each, exact quoting []",
+    "FAIL E unsafe names (forged paths): none produces a command 24",
+    "TOTAL 20 FAIL 12"
+   ],
+   "probe": "gq_ac13_drift.py"
+  },
+  "delete-one-entry": {
+   "output": [
+    "pairs: 206 ok: 205 fail: 1"
+   ],
+   "probe": "gq_ac13_matrix.py"
+  },
+  "drop-leading-dash-rule": {
+   "output": [
+    "FAIL E hostile (safe) names: one command each, exact quoting [\"coordination-graph/coordgraph.sh sync --confirm coordination '-x.md'\"]",
+    "FAIL E unsafe names (forged paths): none produces a command 20",
+    "TOTAL 20 FAIL 2"
+   ],
+   "probe": "gq_ac13_drift.py"
+  },
+  "first-quote-only": {
+   "output": [
+    "FAIL E hostile (safe) names: one command each, exact quoting [\"coordination-graph/coordgraph.sh sync --confirm coordination 'a'\\\\''b'c.md'\", \"coordination-graph/coordgraph.sh sync --confirm coordination ''\\\\'''.md'\"]"
+   ],
+   "probe": "gq_ac13_drift.py"
+  },
+  "no-quoting": {
+   "output": [
+    "FAIL A four states: one exact command per file ['coordination-graph/coordgraph.sh sync --confirm coordination docs/reviews/c.md', 'coordination-graph/coordgraph.sh sync --confirm coordination docs/reviews/u.md', 'coordination-graph/coordgra",
+    "FAIL B 25 files: commands only for the 20 in paths 20",
+    "FAIL C clipped list: commands only for paths (10), not for clipped/unlisted 10",
+    "FAIL D path containing ' (' that arrived whole gets a correct quoted command ['coordination-graph/coordgraph.sh sync --confirm coordination docs/reviews/x (y).md']",
+    "FAIL E hostile (safe) names: one command each, exact quoting ['coordination-graph/coordgraph.sh sync --confirm coordination a;b.md', \"coordination-graph/coordgraph.sh sync --confirm coordination it's.md\", \"coordination-graph/coordgraph.sh s"
+   ],
+   "probe": "gq_ac13_drift.py"
+  },
+  "planted-button": {
+   "controls_found": 19,
+   "probe": "selector count after expanding everything"
+  }
+ }
+}

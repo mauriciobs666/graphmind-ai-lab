@@ -1,0 +1,156 @@
+{
+ "checks": [
+  {
+   "info": [],
+   "name": "AC-11 [kinds] all expanded: pixel contrast min 6.59 over 559 text rects >= 4.5",
+   "ok": true
+  },
+  {
+   "info": [
+    [],
+    []
+   ],
+   "name": "AC-11 [kinds] computed contrast: 427 text elements, min 6.59; 21 pseudo-element glyphs, min 6.59 >= 4.5",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-11 [kinds_unreadable] all expanded: pixel contrast min 6.59 over 103 text rects >= 4.5",
+   "ok": true
+  },
+  {
+   "info": [
+    [],
+    []
+   ],
+   "name": "AC-11 [kinds_unreadable] computed contrast: 83 text elements, min 6.59; 6 pseudo-element glyphs, min 6.59 >= 4.5",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-11 [stale] all expanded: pixel contrast min 6.59 over 31 text rects >= 4.5",
+   "ok": true
+  },
+  {
+   "info": [
+    [],
+    []
+   ],
+   "name": "AC-11 [stale] computed contrast: 35 text elements, min 6.59; 3 pseudo-element glyphs, min 6.59 >= 4.5",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-11 [drift] all expanded: pixel contrast min 6.59 over 176 text rects >= 4.5",
+   "ok": true
+  },
+  {
+   "info": [
+    [],
+    []
+   ],
+   "name": "AC-11 [drift] computed contrast: 105 text elements, min 6.59; 6 pseudo-element glyphs, min 6.59 >= 4.5",
+   "ok": true
+  },
+  {
+   "info": [
+    20,
+    23,
+    28
+   ],
+   "name": "AC-11 dark theme: body background luminance very low",
+   "ok": true
+  },
+  {
+   "info": {
+    "h2": [
+     "Waiting on you",
+     "Execution",
+     "Health"
+    ],
+    "ih": 768,
+    "iw": 1366,
+    "sh": 768,
+    "sw": 1366
+   },
+   "name": "AC-11/FR-2 clear landing view fits 1366x768 without scrolling, 3 areas in order",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [kinds] 19 rows: urgency label per FR-14 (words, not colour only), lead <=80, secondary smaller",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [kinds] urgent rows sort before routine rows in every area",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [kinds_unreadable] 6 rows: urgency label per FR-14 (words, not colour only), lead <=80, secondary smaller",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [kinds_unreadable] urgent rows sort before routine rows in every area",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [problems] 14 rows: urgency label per FR-14 (words, not colour only), lead <=80, secondary smaller",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [problems] urgent rows sort before routine rows in every area",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [unreadable] 3 rows: urgency label per FR-14 (words, not colour only), lead <=80, secondary smaller",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [unreadable] urgent rows sort before routine rows in every area",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [stale] 1 rows: urgency label per FR-14 (words, not colour only), lead <=80, secondary smaller",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [stale] urgent rows sort before routine rows in every area",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [drift] 6 rows: urgency label per FR-14 (words, not colour only), lead <=80, secondary smaller",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [drift] urgent rows sort before routine rows in every area",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [golden] 4 rows: urgency label per FR-14 (words, not colour only), lead <=80, secondary smaller",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "AC-12 [golden] urgent rows sort before routine rows in every area",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "console clean",
+   "ok": true
+  }
+ ],
+ "head": "1d1577d8"
+}

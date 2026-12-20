@@ -1,0 +1,534 @@
+{
+ "checks": [
+  {
+   "info": [
+    false,
+    true
+   ],
+   "name": "AC-3 problem: collapsed first, a click on the summary opens it",
+   "ok": true
+  },
+  {
+   "info": {
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh up"
+    ],
+    "facts": "reason\nrefused\nhint\nconnection refused or unreachable\nsource\nccg-falkordb",
+    "open": true,
+    "text": "What it means\nThe database that holds the code graph (ccg-falkordb) is not running or cannot be reached.\nHow to fix it\n\nRun, from the repo root:\n\ncpg/infra/ccg-falkordb.sh up\n\nIt starts empty because it keeps nothing between restarts, so the code graph then has to be rebuilt: create the store users, then run refresh (cpg/README.md, \"Running a build and an answer\").\n\nWhy it matters\nUntil it is back and rebuilt, agents get no code-impact answers."
+   },
+   "name": "AC-3 problem: facts (detail) AND meaning, fix, why shown",
+   "ok": true
+  },
+  {
+   "info": {
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh up"
+    ],
+    "facts": "reason\nrefused\nhint\nconnection refused or unreachable\nsource\nccg-falkordb",
+    "open": true,
+    "text": "What it means\nThe database that holds the code graph (ccg-falkordb) is not running or cannot be reached.\nHow to fix it\n\nRun, from the repo root:\n\ncpg/infra/ccg-falkordb.sh up\n\nIt starts empty because it keeps nothing between restarts, so the code graph then has to be rebuilt: create the store users, then run refresh (cpg/README.md, \"Running a build and an answer\").\n\nWhy it matters\nUntil it is back and rebuilt, agents get no code-impact answers."
+   },
+   "name": "AC-13 ccg-falkordb refused: fix names `cpg/infra/ccg-falkordb.sh up` as a command and says a rebuild follows",
+   "ok": true
+  },
+  {
+   "info": null,
+   "name": "AC-3 problem: keyboard Enter on the summary opens it",
+   "ok": true
+  },
+  {
+   "info": [
+    {
+     "g": "What it means\nThe database copy of the coordination files cannot be read, or is empty.\nHow to fix it\n\nCheck that falkordb-dev is running (see Health). If it runs but the graph is empty, it must be rebuilt from the files with the coordination graph's rebuild command, run as a dry run first (see coordination-graph/README.md; not offered here as a copy-ready command).\n\nWhy it matters\nWaiting and Execution cannot be shown, so nothing waiting on you would be seen.",
+     "sum": "▲ URGENT\nCannot read coordination\ncoordination graph unreadable: graph-unreadable"
+    },
+    {
+     "g": "What it means\nThe dashboard has no recent result for this source (it has just started, or its checker stopped).\nHow to fix it\n\nWait a minute after a start. If it stays and the dashboard runs as a service, check systemctl --user status dashboard.\n\nWhy it matters\nAn all-clear here would be false, so none is shown.",
+     "sum": "▲ URGENT\nCannot read falkordb-dev\nno fresh result from falkordb-dev"
+    }
+   ],
+   "name": "AC-3 notices: each expands to meaning, fix, why",
+   "ok": true
+  },
+  {
+   "info": null,
+   "name": "AC-3 notices: collapsed text is not the guidance (summary only)",
+   "ok": true
+  },
+  {
+   "info": [
+    false,
+    {
+     "g": "What it means\nThe dashboard's own checks have stopped refreshing, so nothing shown is current.\nHow to fix it\n\nWait a minute: the dashboard process exits after about two minutes of this, and if it runs as a service it restarts itself. If it does not come back, check systemctl --user status dashboard.\n\nWhy it matters\nA clear area could be false while the data is old.",
+     "hidden": false,
+     "open": true,
+     "role": "alert",
+     "sum": "⚠ Data is out of date: the oldest check is 74 s old. Nothing shown is current."
+    }
+   ],
+   "name": "AC-3 stale banner: visible, role=alert, expands to meaning/fix/why",
+   "ok": true
+  },
+  {
+   "info": null,
+   "name": "AC-3 stale banner: stays open after the next fetch rebuilds it",
+   "ok": true
+  },
+  {
+   "info": {
+    "open": false,
+    "sum": "Coverage",
+    "txt": [
+     "Needs recorded on 0 of 3 active units",
+     "Depends on recorded on 0 of 12 open items"
+    ]
+   },
+   "name": "AC-3 coverage line: present on a clear page as a drill-down",
+   "ok": true
+  },
+  {
+   "info": {
+    "open": true,
+    "txt": [
+     "Needs recorded on 0 of 3 active units",
+     "Depends on recorded on 0 of 12 open items"
+    ],
+    "vis": true
+   },
+   "name": "AC-3 coverage line: expands to the recorded-on counts",
+   "ok": true
+  },
+  {
+   "info": [
+    {
+     "controls": 0,
+     "fixture": "clear",
+     "guidance": 0,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 0,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "problems",
+     "guidance": 14,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 14,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "kinds",
+     "guidance": 19,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 19,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "kinds_unreadable",
+     "guidance": 6,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 6,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "unreadable",
+     "guidance": 3,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 3,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "stale",
+     "guidance": 2,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 1,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "drift",
+     "guidance": 6,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 6,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "golden",
+     "guidance": 4,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 4,
+     "tabbable": 0
+    }
+   ],
+   "name": "AC-6/13 no button/form/onclick/role=button/a[href]/input/select/textarea or on* handler in any fixture state, everything expanded",
+   "ok": true
+  },
+  {
+   "info": [
+    [
+     "clear",
+     0,
+     0
+    ],
+    [
+     "problems",
+     0,
+     0
+    ],
+    [
+     "kinds",
+     0,
+     0
+    ],
+    [
+     "kinds_unreadable",
+     0,
+     0
+    ],
+    [
+     "unreadable",
+     0,
+     0
+    ],
+    [
+     "stale",
+     0,
+     0
+    ],
+    [
+     "drift",
+     0,
+     0
+    ],
+    [
+     "golden",
+     0,
+     0
+    ]
+   ],
+   "name": "AC-13 expanding and collapsing everything made zero requests in every fixture state (observed 0.3 s windows)",
+   "ok": true
+  },
+  {
+   "info": [
+    {
+     "controls": 0,
+     "fixture": "clear",
+     "guidance": 0,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 0,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "problems",
+     "guidance": 14,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 14,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "kinds",
+     "guidance": 19,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 19,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "kinds_unreadable",
+     "guidance": 6,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 6,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "unreadable",
+     "guidance": 3,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 3,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "stale",
+     "guidance": 2,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 1,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "drift",
+     "guidance": 6,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 6,
+     "tabbable": 0
+    },
+    {
+     "controls": 0,
+     "fixture": "golden",
+     "guidance": 4,
+     "handlers": 0,
+     "links": 0,
+     "reqs_after_collapse": 0,
+     "reqs_after_expand": 0,
+     "rowsOpen": 4,
+     "tabbable": 0
+    }
+   ],
+   "name": "AC-13 every guidance-bearing row opened has a guidance block (rows with details == guidance blocks, per fixture)",
+   "ok": true
+  },
+  {
+   "info": [
+    [
+     "GET",
+     "http://127.0.0.1:37719/api/state"
+    ]
+   ],
+   "name": "AC-13 a 12.5 s watch with everything expanded: the only requests are the regular GET /api/state poll",
+   "ok": true
+  },
+  {
+   "info": {
+    "CONNECT /": 405,
+    "CONNECT /api/state": 405,
+    "CONNECT /healthz": 405,
+    "CONNECT /static/guidance.js": 405,
+    "CONNECT /x": 405,
+    "DELETE /": 405,
+    "DELETE /api/state": 405,
+    "DELETE /healthz": 405,
+    "DELETE /static/guidance.js": 405,
+    "DELETE /x": 405,
+    "OPTIONS /": 405,
+    "OPTIONS /api/state": 405,
+    "OPTIONS /healthz": 405,
+    "OPTIONS /static/guidance.js": 405,
+    "OPTIONS /x": 405,
+    "PATCH /": 405,
+    "PATCH /api/state": 405,
+    "PATCH /healthz": 405,
+    "PATCH /static/guidance.js": 405,
+    "PATCH /x": 405,
+    "POST /": 405,
+    "POST /api/state": 405,
+    "POST /healthz": 405,
+    "POST /static/guidance.js": 405,
+    "POST /x": 405,
+    "PUT /": 405,
+    "PUT /api/state": 405,
+    "PUT /healthz": 405,
+    "PUT /static/guidance.js": 405,
+    "PUT /x": 405,
+    "TRACE /": 405,
+    "TRACE /api/state": 405,
+    "TRACE /healthz": 405,
+    "TRACE /static/guidance.js": 405,
+    "TRACE /x": 405
+   },
+   "name": "AC-6 every non-GET/HEAD method on every route answers 405 (or is refused), never 2xx",
+   "ok": true
+  },
+  {
+   "info": null,
+   "name": "AC-6 a POST does not even reach the snapshot",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "console clean",
+   "ok": true
+  }
+ ],
+ "head": "38537455",
+ "results": {
+  "fixtures": [
+   {
+    "controls": 0,
+    "fixture": "clear",
+    "guidance": 0,
+    "handlers": 0,
+    "links": 0,
+    "reqs_after_collapse": 0,
+    "reqs_after_expand": 0,
+    "rowsOpen": 0,
+    "tabbable": 0
+   },
+   {
+    "controls": 0,
+    "fixture": "problems",
+    "guidance": 14,
+    "handlers": 0,
+    "links": 0,
+    "reqs_after_collapse": 0,
+    "reqs_after_expand": 0,
+    "rowsOpen": 14,
+    "tabbable": 0
+   },
+   {
+    "controls": 0,
+    "fixture": "kinds",
+    "guidance": 19,
+    "handlers": 0,
+    "links": 0,
+    "reqs_after_collapse": 0,
+    "reqs_after_expand": 0,
+    "rowsOpen": 19,
+    "tabbable": 0
+   },
+   {
+    "controls": 0,
+    "fixture": "kinds_unreadable",
+    "guidance": 6,
+    "handlers": 0,
+    "links": 0,
+    "reqs_after_collapse": 0,
+    "reqs_after_expand": 0,
+    "rowsOpen": 6,
+    "tabbable": 0
+   },
+   {
+    "controls": 0,
+    "fixture": "unreadable",
+    "guidance": 3,
+    "handlers": 0,
+    "links": 0,
+    "reqs_after_collapse": 0,
+    "reqs_after_expand": 0,
+    "rowsOpen": 3,
+    "tabbable": 0
+   },
+   {
+    "controls": 0,
+    "fixture": "stale",
+    "guidance": 2,
+    "handlers": 0,
+    "links": 0,
+    "reqs_after_collapse": 0,
+    "reqs_after_expand": 0,
+    "rowsOpen": 1,
+    "tabbable": 0
+   },
+   {
+    "controls": 0,
+    "fixture": "drift",
+    "guidance": 6,
+    "handlers": 0,
+    "links": 0,
+    "reqs_after_collapse": 0,
+    "reqs_after_expand": 0,
+    "rowsOpen": 6,
+    "tabbable": 0
+   },
+   {
+    "controls": 0,
+    "fixture": "golden",
+    "guidance": 4,
+    "handlers": 0,
+    "links": 0,
+    "reqs_after_collapse": 0,
+    "reqs_after_expand": 0,
+    "rowsOpen": 4,
+    "tabbable": 0
+   }
+  ],
+  "methods": {
+   "CONNECT /": 405,
+   "CONNECT /api/state": 405,
+   "CONNECT /healthz": 405,
+   "CONNECT /static/guidance.js": 405,
+   "CONNECT /x": 405,
+   "DELETE /": 405,
+   "DELETE /api/state": 405,
+   "DELETE /healthz": 405,
+   "DELETE /static/guidance.js": 405,
+   "DELETE /x": 405,
+   "OPTIONS /": 405,
+   "OPTIONS /api/state": 405,
+   "OPTIONS /healthz": 405,
+   "OPTIONS /static/guidance.js": 405,
+   "OPTIONS /x": 405,
+   "PATCH /": 405,
+   "PATCH /api/state": 405,
+   "PATCH /healthz": 405,
+   "PATCH /static/guidance.js": 405,
+   "PATCH /x": 405,
+   "POST /": 405,
+   "POST /api/state": 405,
+   "POST /healthz": 405,
+   "POST /static/guidance.js": 405,
+   "POST /x": 405,
+   "PUT /": 405,
+   "PUT /api/state": 405,
+   "PUT /healthz": 405,
+   "PUT /static/guidance.js": 405,
+   "PUT /x": 405,
+   "TRACE /": 405,
+   "TRACE /api/state": 405,
+   "TRACE /healthz": 405,
+   "TRACE /static/guidance.js": 405,
+   "TRACE /x": 405
+  },
+  "poll_requests": [
+   [
+    "GET",
+    "http://127.0.0.1:37719/api/state"
+   ]
+  ]
+ }
+}

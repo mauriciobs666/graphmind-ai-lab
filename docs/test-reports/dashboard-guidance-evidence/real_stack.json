@@ -1,0 +1,781 @@
+{
+ "checks": [
+  {
+   "info": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh up"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Run, from the repo root:",
+     "It starts empty because it keeps nothing between restarts, so the code graph then has to be rebuilt: create the store users, then run refresh (cpg/README.md, \"Running a build and an answer\")."
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy refused · connection refused or unreachable"
+   },
+   "name": "AC-13 real ccg-falkordb refused: row expands to guidance (not the fallback)",
+   "ok": true
+  },
+  {
+   "info": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh up"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Run, from the repo root:",
+     "It starts empty because it keeps nothing between restarts, so the code graph then has to be rebuilt: create the store users, then run refresh (cpg/README.md, \"Running a build and an answer\")."
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy refused · connection refused or unreachable"
+   },
+   "name": "AC-13 real ccg-falkordb refused: command `cpg/infra/ccg-falkordb.sh up` + rebuild follows",
+   "ok": true
+  },
+  {
+   "info": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh status"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Wait a minute, then run, from the repo root:",
+     "Do not restart it while a build may be running."
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy timeout · no answer in time"
+   },
+   "name": "AC-13 real ccg-falkordb timeout: row expands to guidance (not the fallback)",
+   "ok": true
+  },
+  {
+   "info": [
+    "cpg/infra/ccg-falkordb.sh status"
+   ],
+   "name": "AC-13 real ccg-falkordb timeout: no state-changing command offered (['cpg/infra/ccg-falkordb.sh status'])",
+   "ok": true
+  },
+  {
+   "info": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh status"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Wait a minute; it clears by itself. If it does not, run, from the repo root:"
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy loading · service is still loading"
+   },
+   "name": "AC-13 real ccg-falkordb loading: row expands to guidance (not the fallback)",
+   "ok": true
+  },
+  {
+   "info": [
+    "cpg/infra/ccg-falkordb.sh status"
+   ],
+   "name": "AC-13 real ccg-falkordb loading: no state-changing command offered (['cpg/infra/ccg-falkordb.sh status'])",
+   "ok": true
+  },
+  {
+   "info": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh status"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Run, from the repo root:",
+     "Only if it reports drift and nobody is building: a clean restart (take it down, then up again) wipes the store and needs a rebuild."
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy bad-reply · unexpected reply"
+   },
+   "name": "AC-13 real ccg-falkordb bad-reply: row expands to guidance (not the fallback)",
+   "ok": true
+  },
+  {
+   "info": [
+    "cpg/infra/ccg-falkordb.sh status"
+   ],
+   "name": "AC-13 real ccg-falkordb bad-reply: no state-changing command offered (['cpg/infra/ccg-falkordb.sh status'])",
+   "ok": true
+  },
+  {
+   "info": {
+    "AKIA": [],
+    "BEGIN": [],
+    "PEM-body": [],
+    "sk": [],
+    "tok40": []
+   },
+   "name": "AC-10 secrets absent from /api/state bytes, rendered page (text and HTML) and every guidance/command text",
+   "ok": true
+  },
+  {
+   "info": null,
+   "name": "AC-10 the 50-char slug and the review path stay unaltered in the page",
+   "ok": true
+  },
+  {
+   "info": 8,
+   "name": "AC-10 redaction marker present (the question was shown redacted)",
+   "ok": true
+  },
+  {
+   "info": [
+    18,
+    18
+   ],
+   "name": "S1: execution `paths` are real drifted files, each exactly as on disk, <=20",
+   "ok": true
+  },
+  {
+   "info": [
+    17,
+    17,
+    18
+   ],
+   "name": "S1: one command per ASCII-safe path in `paths`, in order; non-ASCII path (café) gets words only",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "S1: every rendered command through real bash and dash = argv [sync --confirm coordination <path>] (17 cmds x2)",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "S1: no stray file created by running them",
+   "ok": true
+  },
+  {
+   "info": [
+    "changed",
+    "gone",
+    "stale-parser",
+    "unsynced"
+   ],
+   "name": "S1: all four states present in the real drift list (changed, unsynced, gone, stale-parser)",
+   "ok": true
+  },
+  {
+   "info": [
+    18,
+    17
+   ],
+   "name": "S1: a command for each of the changed / gone / stale-parser files and the hostile-named unsynced files",
+   "ok": true
+  },
+  {
+   "info": [
+    "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/x (y).md'"
+   ],
+   "name": "S1: the path containing ' (' (`x (y).md`) got a correctly quoted command",
+   "ok": true
+  },
+  {
+   "info": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "name": "S1: the one non-ASCII file is described in words (remainder paragraph present)",
+   "ok": true
+  },
+  {
+   "info": [
+    [],
+    []
+   ],
+   "name": "S1: Waiting variant: 17 commands = its own `paths` through bash+dash",
+   "ok": true
+  },
+  {
+   "info": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "name": "S1: no control in expanded rows",
+   "ok": true
+  },
+  {
+   "info": [
+    20,
+    26
+   ],
+   "name": "S3_clip_le20: execution `paths` are real drifted files, each exactly as on disk, <=20",
+   "ok": true
+  },
+  {
+   "info": [
+    19,
+    19,
+    20
+   ],
+   "name": "S3_clip_le20: one command per ASCII-safe path in `paths`, in order; non-ASCII path (café) gets words only",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "S3_clip_le20: every rendered command through real bash and dash = argv [sync --confirm coordination <path>] (19 cmds x2)",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "S3_clip_le20: no stray file created by running them",
+   "ok": true
+  },
+  {
+   "info": [
+    19,
+    19
+   ],
+   "name": "S3_clip_le20: the list is clipped/truncated in `detail.files` (tail shown: ...'.md (unsynced); +13 more') yet commands cover exactly `paths`",
+   "ok": true
+  },
+  {
+   "info": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "name": "S3_clip_le20: remainder is words naming `sync --changed` (files without a command)",
+   "ok": true
+  },
+  {
+   "info": [
+    [],
+    []
+   ],
+   "name": "S3_clip_le20: Waiting variant: 19 commands = its own `paths` through bash+dash",
+   "ok": true
+  },
+  {
+   "info": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "name": "S3_clip_le20: no control in expanded rows",
+   "ok": true
+  },
+  {
+   "info": [
+    14,
+    20
+   ],
+   "name": "S3: clip case really clipped fewer than 20 entries (files list shorter than listed paths)",
+   "ok": true
+  },
+  {
+   "info": [
+    20,
+    40
+   ],
+   "name": "S2_over20: execution `paths` are real drifted files, each exactly as on disk, <=20",
+   "ok": true
+  },
+  {
+   "info": [
+    20,
+    20,
+    20
+   ],
+   "name": "S2_over20: one command per ASCII-safe path in `paths`, in order; non-ASCII path (café) gets words only",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "S2_over20: every rendered command through real bash and dash = argv [sync --confirm coordination <path>] (20 cmds x2)",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "S2_over20: no stray file created by running them",
+   "ok": true
+  },
+  {
+   "info": [
+    20,
+    20
+   ],
+   "name": "S2_over20: the list is clipped/truncated in `detail.files` (tail shown: ...'.md (unsynced); +25 more') yet commands cover exactly `paths`",
+   "ok": true
+  },
+  {
+   "info": [
+    "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+    "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+   ],
+   "name": "S2_over20: remainder is words naming `sync --changed` (files without a command)",
+   "ok": true
+  },
+  {
+   "info": [
+    20,
+    40
+   ],
+   "name": "S2: 20 commands for 33 drifted files; `+N more` tail has none",
+   "ok": true
+  },
+  {
+   "info": "ulk-05.md (unsynced); +25 more",
+   "name": "S2: detail.files ends with a `+N more` marker",
+   "ok": true
+  },
+  {
+   "info": null,
+   "name": "S2: no command mentions any file not in `paths`",
+   "ok": true
+  },
+  {
+   "info": [
+    [],
+    []
+   ],
+   "name": "S2_over20: Waiting variant: 20 commands = its own `paths` through bash+dash",
+   "ok": true
+  },
+  {
+   "info": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "name": "S2_over20: no control in expanded rows",
+   "ok": true
+  },
+  {
+   "info": [],
+   "name": "console clean on the real server",
+   "ok": true
+  }
+ ],
+ "head": "38537455",
+ "out": {
+  "S1": {
+   "api_paths": {
+    "execution": [
+     "a/docs/reviews/!bang.md",
+     "a/docs/reviews/#hash.md",
+     "a/docs/reviews/$(touch PWNED).md",
+     "a/docs/reviews/$HOME.md",
+     "a/docs/reviews/*.md",
+     "a/docs/reviews/`touch PWNED2`.md",
+     "a/docs/reviews/a b.md",
+     "a/docs/reviews/a;b.md",
+     "a/docs/reviews/a=b.md",
+     "a/docs/reviews/café.md",
+     "a/docs/reviews/gone-me.md",
+     "a/docs/reviews/it's.md",
+     "a/docs/reviews/q\"q.md",
+     "a/docs/reviews/semi;colon.md",
+     "a/docs/reviews/stale-me.md",
+     "a/docs/reviews/x (y).md",
+     "a/docs/reviews/{a,b}.md",
+     "a/docs/reviews/~tilde.md"
+    ],
+    "waiting": [
+     "a/docs/reviews/!bang.md",
+     "a/docs/reviews/#hash.md",
+     "a/docs/reviews/$(touch PWNED).md",
+     "a/docs/reviews/$HOME.md",
+     "a/docs/reviews/*.md",
+     "a/docs/reviews/`touch PWNED2`.md",
+     "a/docs/reviews/a b.md",
+     "a/docs/reviews/a;b.md",
+     "a/docs/reviews/a=b.md",
+     "a/docs/reviews/café.md",
+     "a/docs/reviews/gone-me.md",
+     "a/docs/reviews/it's.md",
+     "a/docs/reviews/q\"q.md",
+     "a/docs/reviews/semi;colon.md",
+     "a/docs/reviews/stale-me.md",
+     "a/docs/reviews/x (y).md",
+     "a/docs/reviews/{a,b}.md",
+     "a/docs/reviews/~tilde.md"
+    ]
+   },
+   "count": "18",
+   "files_len": 596,
+   "rows": [
+    {
+     "area": "waiting",
+     "cmds": [
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/!bang.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/#hash.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$(touch PWNED).md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$HOME.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/*.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/`touch PWNED2`.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a;b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a=b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/gone-me.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/it'\\''s.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/q\"q.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/semi;colon.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/stale-me.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/x (y).md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/{a,b}.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/~tilde.md'"
+     ],
+     "controls": 0,
+     "guidance": true,
+     "paras": [
+      "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+      "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+     ],
+     "title": "▲ URGENT Waiting list may be incomplete: the graph is behind 18 files it reads Open for the list of 18 files"
+    },
+    {
+     "area": "execution",
+     "cmds": [
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/!bang.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/#hash.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$(touch PWNED).md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$HOME.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/*.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/`touch PWNED2`.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a;b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a=b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/gone-me.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/it'\\''s.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/q\"q.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/semi;colon.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/stale-me.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/x (y).md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/{a,b}.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/~tilde.md'"
+     ],
+     "controls": 0,
+     "guidance": true,
+     "paras": [
+      "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+      "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+     ],
+     "title": "▲ URGENT Coordination graph is behind the files (18 files) Open for the list of 18 files"
+    }
+   ],
+   "states_seen": [
+    "changed",
+    "gone",
+    "stale-parser",
+    "unsynced"
+   ]
+  },
+  "S2_over20": {
+   "api_paths": {
+    "execution": [
+     "a/docs/reviews/!bang.md",
+     "a/docs/reviews/#hash.md",
+     "a/docs/reviews/$(touch PWNED).md",
+     "a/docs/reviews/$HOME.md",
+     "a/docs/reviews/*.md",
+     "a/docs/reviews/`touch PWNED2`.md",
+     "a/docs/reviews/a b.md",
+     "a/docs/reviews/a;b.md",
+     "a/docs/reviews/a=b.md",
+     "a/docs/reviews/bulk-00.md",
+     "a/docs/reviews/bulk-01.md",
+     "a/docs/reviews/bulk-02.md",
+     "a/docs/reviews/bulk-03.md",
+     "a/docs/reviews/bulk-04.md",
+     "a/docs/reviews/bulk-05.md",
+     "a/docs/reviews/bulk-06.md",
+     "a/docs/reviews/bulk-07.md",
+     "a/docs/reviews/bulk-08.md",
+     "a/docs/reviews/bulk-09.md",
+     "a/docs/reviews/bulk-10.md"
+    ],
+    "waiting": [
+     "a/docs/reviews/!bang.md",
+     "a/docs/reviews/#hash.md",
+     "a/docs/reviews/$(touch PWNED).md",
+     "a/docs/reviews/$HOME.md",
+     "a/docs/reviews/*.md",
+     "a/docs/reviews/`touch PWNED2`.md",
+     "a/docs/reviews/a b.md",
+     "a/docs/reviews/a;b.md",
+     "a/docs/reviews/a=b.md",
+     "a/docs/reviews/bulk-00.md",
+     "a/docs/reviews/bulk-01.md",
+     "a/docs/reviews/bulk-02.md",
+     "a/docs/reviews/bulk-03.md",
+     "a/docs/reviews/bulk-04.md",
+     "a/docs/reviews/bulk-05.md",
+     "a/docs/reviews/bulk-06.md",
+     "a/docs/reviews/bulk-07.md",
+     "a/docs/reviews/bulk-08.md",
+     "a/docs/reviews/bulk-09.md",
+     "a/docs/reviews/bulk-10.md"
+    ]
+   },
+   "count": "40",
+   "files_len": 567,
+   "rows": [
+    {
+     "area": "waiting",
+     "cmds": [
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/!bang.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/#hash.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$(touch PWNED).md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$HOME.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/*.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/`touch PWNED2`.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a;b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a=b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-00.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-01.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-02.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-03.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-04.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-05.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-06.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-07.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-08.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-09.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-10.md'"
+     ],
+     "controls": 0,
+     "guidance": true,
+     "paras": [
+      "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+      "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+     ],
+     "title": "▲ URGENT Waiting list may be incomplete: the graph is behind 40 files it reads Open for the list of 40 files"
+    },
+    {
+     "area": "execution",
+     "cmds": [
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/!bang.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/#hash.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$(touch PWNED).md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$HOME.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/*.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/`touch PWNED2`.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a;b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a=b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-00.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-01.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-02.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-03.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-04.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-05.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-06.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-07.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-08.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-09.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/bulk-10.md'"
+     ],
+     "controls": 0,
+     "guidance": true,
+     "paras": [
+      "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+      "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+     ],
+     "title": "▲ URGENT Coordination graph is behind the files (40 files) Open for the list of 40 files"
+    }
+   ],
+   "states_seen": [
+    "changed",
+    "unsynced"
+   ]
+  },
+  "S3_clip_le20": {
+   "api_paths": {
+    "execution": [
+     "a/docs/reviews/!bang.md",
+     "a/docs/reviews/#hash.md",
+     "a/docs/reviews/$(touch PWNED).md",
+     "a/docs/reviews/$HOME.md",
+     "a/docs/reviews/*.md",
+     "a/docs/reviews/`touch PWNED2`.md",
+     "a/docs/reviews/a b.md",
+     "a/docs/reviews/a;b.md",
+     "a/docs/reviews/a=b.md",
+     "a/docs/reviews/café.md",
+     "a/docs/reviews/gone-me.md",
+     "a/docs/reviews/it's.md",
+     "a/docs/reviews/long-0-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-1-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-2-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-3-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-4-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-5-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-6-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-7-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md"
+    ],
+    "waiting": [
+     "a/docs/reviews/!bang.md",
+     "a/docs/reviews/#hash.md",
+     "a/docs/reviews/$(touch PWNED).md",
+     "a/docs/reviews/$HOME.md",
+     "a/docs/reviews/*.md",
+     "a/docs/reviews/`touch PWNED2`.md",
+     "a/docs/reviews/a b.md",
+     "a/docs/reviews/a;b.md",
+     "a/docs/reviews/a=b.md",
+     "a/docs/reviews/café.md",
+     "a/docs/reviews/gone-me.md",
+     "a/docs/reviews/it's.md",
+     "a/docs/reviews/long-0-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-1-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-2-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-3-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-4-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-5-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-6-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md",
+     "a/docs/reviews/long-7-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md"
+    ]
+   },
+   "count": "26",
+   "files_len": 561,
+   "rows": [
+    {
+     "area": "waiting",
+     "cmds": [
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/!bang.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/#hash.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$(touch PWNED).md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$HOME.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/*.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/`touch PWNED2`.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a;b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a=b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/gone-me.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/it'\\''s.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-0-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-1-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-2-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-3-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-4-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-5-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-6-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-7-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'"
+     ],
+     "controls": 0,
+     "guidance": true,
+     "paras": [
+      "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+      "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+     ],
+     "title": "▲ URGENT Waiting list may be incomplete: the graph is behind 26 files it reads Open for the list of 26 files"
+    },
+    {
+     "area": "execution",
+     "cmds": [
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/!bang.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/#hash.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$(touch PWNED).md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/$HOME.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/*.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/`touch PWNED2`.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a;b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/a=b.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/gone-me.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/it'\\''s.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-0-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-1-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-2-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-3-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-4-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-5-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-6-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'",
+      "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/reviews/long-7-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.md'"
+     ],
+     "controls": 0,
+     "guidance": true,
+     "paras": [
+      "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+      "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it."
+     ],
+     "title": "▲ URGENT Coordination graph is behind the files (26 files) Open for the list of 26 files"
+    }
+   ],
+   "states_seen": [
+    "changed",
+    "gone",
+    "unsynced"
+   ]
+  },
+  "ac10": {
+   "leaks": {
+    "AKIA": [],
+    "BEGIN": [],
+    "PEM-body": [],
+    "sk": [],
+    "tok40": []
+   },
+   "redacted_in_api": 8,
+   "slug_in_api": true,
+   "slug_in_dom": true
+  },
+  "ccg": {
+   "bad-reply": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh status"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Run, from the repo root:",
+     "Only if it reports drift and nobody is building: a clean restart (take it down, then up again) wipes the store and needs a rebuild."
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy bad-reply · unexpected reply"
+   },
+   "loading": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh status"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Wait a minute; it clears by itself. If it does not, run, from the repo root:"
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy loading · service is still loading"
+   },
+   "refused": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh up"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Run, from the repo root:",
+     "It starts empty because it keeps nothing between restarts, so the code graph then has to be rebuilt: create the store users, then run refresh (cpg/README.md, \"Running a build and an answer\")."
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy refused · connection refused or unreachable"
+   },
+   "timeout": {
+    "area": "health",
+    "cmds": [
+     "cpg/infra/ccg-falkordb.sh status"
+    ],
+    "controls": 0,
+    "guidance": true,
+    "paras": [
+     "Wait a minute, then run, from the repo root:",
+     "Do not restart it while a build may be running."
+    ],
+    "title": "▲ URGENT ccg-falkordb is unhealthy timeout · no answer in time"
+   }
+  },
+  "console": []
+ }
+}

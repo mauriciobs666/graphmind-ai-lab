@@ -2,6 +2,23 @@
 
 > Dated log of actual changes to the `dashboard` component. Most recent first.
 
+## 2026-12-20 — problem guidance: every problem, notice and banner says what it means, how to fix it, why it matters (GAL-F0056 delivered)
+
+**What:** each expanded problem row, notice and the stale-data banner now shows what it means, how to fix it and why it
+matters, from a page-side table keyed on source and reason (or kind); an unknown pair shows a fixed fallback line. Fix
+commands are selectable text only, one per file the server states it carried whole, quoted for a shell and offered only
+for printable-ASCII paths; wipes and rebuilds stay in words. Back-end: one additive field `Finding.paths` (graph-drift
+only, `schemaVersion` unchanged). The graph-sync command is `sync --confirm coordination` (the plain form is refused on
+the shared instance). Plan `docs/plans/dashboard3.md`; live spec `docs/DESIGN.md` §2.2, §5.3, §12; requirements FR-15,
+AC-13 (two engineering corrections to AC-13 recorded in the decision log, to be confirmed by the product owner).
+
+**Checked:** `analyst` plan gate `docs/reviews/dashboard-guidance-plan.md` (Pass 2 approve with suggestions), unit gates
+`docs/reviews/dashboard-guidance.md` (G1, G2), spec check `docs/reviews/dashboard-impl.md` Pass 5-6 (approve),
+`security-expert` `docs/reviews/dashboard-guidance-security.md` (Pass 2 approve), `qa-engineer`
+`docs/test-reports/dashboard-report.md` ("Guidance round", pass). Suite 1056 passed, 20 deselected. **Not asserted:**
+the wording of the 35 table rows beyond fact and safety (product owner reads it; rows marked for the product owner in the
+plan are shipped as written); the wording was not read back to the stakeholder (their call).
+
 ## 2026-12-20 — page restyle: calm dark theme, urgency and scannable rows (GAL-F0056 delivered)
 
 **What:** the page was restyled after the stakeholder viewed it ("not visually pleasant"): always-dark theme with colour

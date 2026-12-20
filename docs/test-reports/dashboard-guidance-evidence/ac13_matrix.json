@@ -1,0 +1,2541 @@
+{
+ "banners": {
+  "fetch-failed": {
+   "labels": [
+    "What it means",
+    "How to fix it",
+    "Why it matters"
+   ],
+   "tag": "DL",
+   "text": "What it meansThis page cannot get data from the dashboard (it stopped, restarted or is unreachable).How to fix itReload the page; if it runs as a service, check systemctl --user status dashboard. After a WSL restart, check the service came back (dashboard/README.md).Why it mattersWhat is shown may be out of date."
+  },
+  "fetch-failed-summary": "⚠ Cannot get current data (server answered 500). What is shown may be out of date.",
+  "stale": {
+   "labels": [
+    "What it means",
+    "How to fix it",
+    "Why it matters"
+   ],
+   "tag": "DL",
+   "text": "What it meansThe dashboard's own checks have stopped refreshing, so nothing shown is current.How to fix itWait a minute: the dashboard process exits after about two minutes of this, and if it runs as a service it restarts itself. If it does not come back, check systemctl --user status dashboard.Why it mattersA clear area could be false while the data is old."
+  }
+ },
+ "console": [
+  "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+ ],
+ "fail": 0,
+ "failures": [],
+ "pairs": 206,
+ "plan_keys": [
+  "banner:fetch-failed",
+  "banner:stale",
+  "finding:*|unexpected",
+  "finding:ccg-falkordb|bad-reply",
+  "finding:ccg-falkordb|loading",
+  "finding:ccg-falkordb|refused",
+  "finding:ccg-falkordb|timeout",
+  "finding:coordination|blocked-item",
+  "finding:coordination|blocked-unit",
+  "finding:coordination|graph-drift",
+  "finding:coordination|needs-changes",
+  "finding:coordination|question",
+  "finding:coordination|unplanned-requirement",
+  "finding:cypher-mcp|bad-reply",
+  "finding:cypher-mcp|command-changed",
+  "finding:cypher-mcp|docker-unreachable",
+  "finding:cypher-mcp|image-not-built",
+  "finding:cypher-mcp|invalid-config",
+  "finding:cypher-mcp|refused",
+  "finding:cypher-mcp|timeout",
+  "finding:falkor-chat|bad-reply",
+  "finding:falkor-chat|http-5xx",
+  "finding:falkor-chat|invalid-config",
+  "finding:falkor-chat|refused",
+  "finding:falkor-chat|timeout",
+  "finding:falkordb-dev|bad-reply",
+  "finding:falkordb-dev|loading",
+  "finding:falkordb-dev|refused",
+  "finding:falkordb-dev|timeout",
+  "finding:test-seams|test-seams-enabled",
+  "notice:*|no-fresh-result",
+  "notice:*|timeout",
+  "notice:*|unexpected",
+  "notice:coordination|graph-unreadable",
+  "notice:coordination|registry-unreadable"
+ ],
+ "results": [
+  {
+   "expectedKey": "finding:falkordb-dev|bad-reply",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:falkordb-dev|loading",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:falkordb-dev|refused",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:falkordb-dev|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:ccg-falkordb|bad-reply",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:ccg-falkordb|loading",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:ccg-falkordb|refused",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:ccg-falkordb|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "ccg-falkordb",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:falkor-chat|bad-reply",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:falkor-chat|http-5xx",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:falkor-chat|invalid-config",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:falkor-chat|refused",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:falkor-chat|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkor-chat",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:cypher-mcp|bad-reply",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:cypher-mcp|command-changed",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:cypher-mcp|docker-unreachable",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:cypher-mcp|image-not-built",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:cypher-mcp|invalid-config",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:cypher-mcp|refused",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:cypher-mcp|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "cypher-mcp",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "test-seams",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkordb-dev",
+    "blocked-item"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkordb-dev",
+    "blocked-unit"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkordb-dev",
+    "graph-drift"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkordb-dev",
+    "needs-changes"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkordb-dev",
+    "question"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkordb-dev",
+    "source-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkordb-dev",
+    "test-seams-enabled"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkordb-dev",
+    "unplanned-requirement"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|no-fresh-result",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkordb-dev",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "ccg-falkordb",
+    "blocked-item"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "ccg-falkordb",
+    "blocked-unit"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "ccg-falkordb",
+    "graph-drift"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "ccg-falkordb",
+    "needs-changes"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "ccg-falkordb",
+    "question"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "ccg-falkordb",
+    "source-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "ccg-falkordb",
+    "test-seams-enabled"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "ccg-falkordb",
+    "unplanned-requirement"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|no-fresh-result",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "ccg-falkordb",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkor-chat",
+    "blocked-item"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkor-chat",
+    "blocked-unit"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkor-chat",
+    "graph-drift"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkor-chat",
+    "needs-changes"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkor-chat",
+    "question"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkor-chat",
+    "source-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkor-chat",
+    "test-seams-enabled"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "falkor-chat",
+    "unplanned-requirement"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|no-fresh-result",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "falkor-chat",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "cypher-mcp",
+    "blocked-item"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "cypher-mcp",
+    "blocked-unit"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "cypher-mcp",
+    "graph-drift"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "cypher-mcp",
+    "needs-changes"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "cypher-mcp",
+    "question"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "cypher-mcp",
+    "source-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "cypher-mcp",
+    "test-seams-enabled"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "cypher-mcp",
+    "unplanned-requirement"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|no-fresh-result",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "cypher-mcp",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:coordination|blocked-item",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "blocked-item"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:coordination|blocked-unit",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "blocked-unit"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:coordination|graph-drift",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "graph-drift"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:coordination|needs-changes",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "needs-changes"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:coordination|question",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "question"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "source-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "test-seams-enabled"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:coordination|unplanned-requirement",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "unplanned-requirement"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:coordination|graph-unreadable",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|no-fresh-result",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:coordination|registry-unreadable",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "test-seams",
+    "blocked-item"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "test-seams",
+    "blocked-unit"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "test-seams",
+    "graph-drift"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "test-seams",
+    "needs-changes"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "test-seams",
+    "question"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "test-seams",
+    "source-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "finding:test-seams|test-seams-enabled",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "test-seams",
+    "test-seams-enabled"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "test-seams",
+    "unplanned-requirement"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "bad-reply"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "command-changed"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "docker-unreachable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "graph-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "http-5xx"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "image-not-built"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "invalid-config"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "loading"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|no-fresh-result",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "no-fresh-result"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "parse-error"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "registry-unreadable"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|timeout",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "timeout"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": "notice:*|unexpected",
+   "got": "guidance",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "test-seams",
+    "unexpected"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "no-such-source",
+    "refused"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "service",
+    "falkordb-dev",
+    "brand-new-reason"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "kind",
+    "coordination",
+    "brand-new-kind"
+   ],
+   "rows": 1
+  },
+  {
+   "expectedKey": null,
+   "got": "fallback",
+   "nblocks": 1,
+   "ok": true,
+   "pair": [
+    "notice",
+    "coordination",
+    "brand-new-reason"
+   ],
+   "rows": 1
+  }
+ ],
+ "web": "real"
+}
