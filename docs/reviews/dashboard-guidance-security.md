@@ -48,3 +48,13 @@ Fix (defence in depth, one line in `syncCommand`): reject a path whose `/`-split
 
 1. Are non-ASCII file names legitimate anywhere in the covered tree (`docs/**`, ledgers)? If not, m1's ASCII-only rule is the simplest closure (for the implementers).
 2. i1: does the owner want credential-shaped names withheld from commands? Default recommendation: no change.
+
+## Pass 2
+
+Commit `84b76ec9` (`guidance.js` `syncCommand`). Re-ran the original corpus (`attack.py`, 50 paths, forged snapshots in headless Chromium on a scratch port, bash/shlex round-trip assert) plus direct `Guidance.syncCommand` probes.
+
+**Verdict: approve.** No new findings.
+
+- **m1: fixed.** Offered now: only printable-ASCII paths. Not offered: U+3164, U+2800, U+034F, U+FE0F, U+E0100, U+1160, leading U+0301, Cyrillic `а`, `é` x200 (the former batch of 14/16/6 offered shrank to 8/10/2, all ASCII). The regex has no `m` flag, so `$` does not admit a trailing newline; `\n` is refused.
+- **m2: fixed.** Not offered: `docs/../../etc/passwd`, `docs/./x.md`, `a//b.md`, `x.md/`, `/abs`, leading and trailing space (`' lead.md'`, `'trail '`), `-x`. Offered and round-tripped exactly (argv equals path, 5 words): `a b.md`, `it's.md`, `~x.md`, `$(id).md`, and the earlier shell-metacharacter set.
+- **Residual:** `trail .md` (space inside) is offered, correctly quoted. A 200-character ASCII path is offered, 201 refused.
