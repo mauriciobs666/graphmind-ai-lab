@@ -74,6 +74,10 @@ the reviewed sha with nothing modified or untracked (other directories may diffe
   named: `git -C "$REPO" diff --stat 2d7b92bf "$SHA" -- llm-gateway cpg/ccg cpg/ccg/system.yaml` (`2d7b92bf` is the
   reviewed commit). Anything else in `llm-gateway/src`, `llm-gateway/bin`, `llm-gateway/deploy/install.sh`,
   `cpg/ccg/broker` or `cpg/ccg/manifest.py` is unreviewed code that root or the holder would run: stop and ask.
+  Named as expected since `2d7b92bf` (coordinator-read): `cpg/ccg/manifest.py` gained an optional per-repo `coverage` key
+  (commits `995375cb`, `6e2b8506`: path checks, no network or key handling); `cpg/ccg/front/`, `cpg/ccg/gateway/` (the ccg
+  adopter, D11/D12, reviewed in `docs/reviews/llm-gateway.md` Passes 20-24) and the ccg engine/assembler work (not code that
+  root or the holder runs).
 - **`codeok` is a drift check, not a defence against a hostile same-uid agent.** It reads the checkout's own
   `.git/index` and `.git/config`, which an agent can edit (`update-index --assume-unchanged`, `skip-worktree`,
   `status.showUntrackedFiles=no`, `info/exclude`) to make a modified file look clean; it runs git with
@@ -177,6 +181,9 @@ inst owner-files --gateway-toml "$SCRATCH/gateway.toml" --manifest "$SCRATCH/sys
 file it prints `(new file)`, the **whole** file (control bytes shown as `^[`), its sha256, and asks
 `Install ... [y/N]`. Read it; the manifest's printed sha256 must equal the `sha256sum` line above; answer `y` to
 each. This base config has no hosted provider (the holder starts with none; a hosted provider is step 13).
+The manifest now carries one hosted entry, `anthropic` (`https://api.anthropic.com:443`, `/v1/messages`). It is inert
+here (the tracked repo is `egress: local-only`, so the broker denies every hosted model call, and the holder has no hosted
+provider); confirm that you accept it being authorised in the installed file.
 `local_endpoints` is only an example of a loopback origin.
 
 ## 4. `caller` for the broker and the service
