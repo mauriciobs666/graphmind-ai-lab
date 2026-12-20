@@ -117,6 +117,7 @@ dl {
   font-size: 0.875rem;
 }
 dt { color: var(--text-2); }
+/* every .cmd sits in a dd, which supplies pre-wrap (inherited) */
 dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Problem guidance (FR-15): three labelled sentences, commands as selectable text. */
@@ -134,7 +135,6 @@ p.guidance { margin: 0 0.75rem 0.75rem 8.25rem; font-size: 0.875rem; color: var(
   border-radius: 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 0.875rem;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: all;
 }

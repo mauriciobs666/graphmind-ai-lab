@@ -24,7 +24,7 @@ const Guidance = (() => {
       fix: [
         w(ROOT),
         c('cpg/infra/ccg-falkordb.sh up'),
-        w("It starts empty because it keeps nothing between restarts, so the code graph then has to be rebuilt: create the store users, then run refresh (`cpg/README.md`, \"Running a build and an answer\")."),
+        w("It starts empty because it keeps nothing between restarts, so the code graph then has to be rebuilt: create the store users, then run refresh (cpg/README.md, \"Running a build and an answer\")."),
       ],
       why: "Until it is back and rebuilt, agents get no code-impact answers.",
     }],
@@ -50,7 +50,7 @@ const Guidance = (() => {
       fix: [
         w(ROOT),
         c('cpg/infra/ccg-falkordb.sh status'),
-        w("Only if it reports drift and nobody is building: a clean restart (`down --force`, then `up`) wipes the store and needs a rebuild."),
+        w("Only if it reports drift and nobody is building: a clean restart (take it down, then up again) wipes the store and needs a rebuild."),
       ],
       why: "Agents cannot trust code-impact answers from it.",
     }],
@@ -79,7 +79,7 @@ const Guidance = (() => {
     }],
     ['finding:falkordb-dev|bad-reply', {
       means: "Something answered on port 6379, but not as FalkorDB should (for example it asks for a password).",
-      fix: [w("Check that the program on port 6379 is the one started by `falkor-chat/scripts/start_falkordb.sh`.")],
+      fix: [w("Check that the program on port 6379 is the one started by falkor-chat/scripts/start_falkordb.sh.")],
       why: "The graphs cannot be read or written reliably.",
     }],
     ['finding:falkor-chat|refused', {
@@ -93,27 +93,27 @@ const Guidance = (() => {
     }],
     ['finding:falkor-chat|timeout', {
       means: "The chat server did not answer its health check within 4 seconds (busy, stuck, or the connection never completed).",
-      fix: [w("Wait a minute. If it stays, stop it (Ctrl+C in its terminal) and run `falkor-chat/scripts/start_server.sh` again.")],
+      fix: [w("Wait a minute. If it stays, stop it (Ctrl+C in its terminal) and run falkor-chat/scripts/start_server.sh again.")],
       why: "Chat and agents are slow or stuck.",
     }],
     ['finding:falkor-chat|http-5xx', {
       means: "The chat server answered its health check with an internal error.",
-      fix: [w("Read the error in the server's terminal; restart it with `falkor-chat/scripts/start_server.sh` if it does not recover.")],
+      fix: [w("Read the error in the server's terminal; restart it with falkor-chat/scripts/start_server.sh if it does not recover.")],
       why: "Parts of chat may fail while it is in error.",
     }],
     ['finding:falkor-chat|bad-reply', {
       means: "Something answered at the chat address, but not with the expected \"healthy\" reply (another program, or a wrong address).",
-      fix: [w("Check that the dashboard's `DASHBOARD_FALKOR_CHAT_URL` (default: this machine, port 8200) points at the chat server.")],
+      fix: [w("Check that the dashboard's DASHBOARD_FALKOR_CHAT_URL (default: this machine, port 8200) points at the chat server.")],
       why: "The dashboard cannot tell whether chat works.",
     }],
     ['finding:falkor-chat|invalid-config', {
       means: "The chat address the dashboard was given is not a usable web address.",
-      fix: [w("Correct `DASHBOARD_FALKOR_CHAT_URL` in the dashboard's settings and restart the dashboard (`dashboard/README.md`).")],
+      fix: [w("Correct DASHBOARD_FALKOR_CHAT_URL in the dashboard's settings and restart the dashboard (dashboard/README.md).")],
       why: "Chat is not being checked at all.",
     }],
     ['finding:cypher-mcp|refused', {
-      means: "The graph-query tool agents use (`cypher` MCP server) cannot reach FalkorDB, or found no graph there.",
-      fix: [w("If `falkordb-dev` is also unhealthy, run `falkor-chat/scripts/start_falkordb.sh -d`. If it is healthy, check `FALKORDB_HOST` and `FALKORDB_PORT` in the `cypher` entry of `.mcp.json`.")],
+      means: "The graph-query tool agents use (cypher MCP server) cannot reach FalkorDB, or found no graph there.",
+      fix: [w("If falkordb-dev is also unhealthy, run falkor-chat/scripts/start_falkordb.sh -d. If it is healthy, check FALKORDB_HOST and FALKORDB_PORT in the cypher entry of .mcp.json.")],
       why: "Agents cannot query any graph.",
     }],
     ['finding:cypher-mcp|timeout', {
@@ -127,32 +127,32 @@ const Guidance = (() => {
     }],
     ['finding:cypher-mcp|bad-reply', {
       means: "The graph-query tool started but its answer was not what was expected.",
-      fix: [w("Look in the dashboard's log for the cause (`journalctl --user -u dashboard` if it runs as a service).")],
+      fix: [w("Look in the dashboard's log for the cause (journalctl --user -u dashboard if it runs as a service).")],
       why: "Agents' graph queries may return wrong or no results.",
     }],
     ['finding:cypher-mcp|image-not-built', {
-      means: "The graph-query tool's container image is missing or out of date (any edit under `cypher-mcp/` makes the old one unusable).",
+      means: "The graph-query tool's container image is missing or out of date (any edit under cypher-mcp/ makes the old one unusable).",
       fix: [w(ROOT), c('cypher-mcp/build.sh')],
       why: "Agents' graph queries fail until it is built.",
     }],
     ['finding:cypher-mcp|docker-unreachable', {
       means: "The dashboard cannot reach Docker, which the graph-query tool runs in.",
-      fix: [w("Start Docker; check with `docker ps`. If Docker runs but the dashboard cannot find it, add its folder to `DASHBOARD_PATH` (`dashboard/README.md`).")],
+      fix: [w("Start Docker; check with docker ps. If Docker runs but the dashboard cannot find it, add its folder to DASHBOARD_PATH (dashboard/README.md).")],
       why: "Agents' graph queries fail if Docker is really down.",
     }],
     ['finding:cypher-mcp|command-changed', {
-      means: "The `cypher` entry in `.mcp.json` no longer has the form the dashboard knows.",
-      fix: [w("Restore it to `bash -c 'exec \"$CLAUDE_PROJECT_DIR/cypher-mcp/docker-run.sh\"'`; if the change is intended, see `dashboard/README.md`.")],
+      means: "The cypher entry in .mcp.json no longer has the form the dashboard knows.",
+      fix: [w("Restore it to bash -c 'exec \"$CLAUDE_PROJECT_DIR/cypher-mcp/docker-run.sh\"'; if the change is intended, see dashboard/README.md.")],
       why: "The dashboard no longer tests the tool agents actually use.",
     }],
     ['finding:cypher-mcp|invalid-config', {
-      means: "The FalkorDB host or port in the `cypher` entry of `.mcp.json` is not valid.",
+      means: "The FalkorDB host or port in the cypher entry of .mcp.json is not valid.",
       fix: [w("Correct the host or port in that entry.")],
       why: "The graph-query tool cannot be tested, and may not work.",
     }],
     ['finding:*|unexpected', {
       means: "A check failed in a way the dashboard does not recognise.",
-      fix: [w("Look in the dashboard's log (`journalctl --user -u dashboard` if it runs as a service).")],
+      fix: [w("Look in the dashboard's log (journalctl --user -u dashboard if it runs as a service).")],
       why: "That service's state is unknown: treat it as down until checked.",
     }],
     ['notice:*|timeout', {
@@ -162,21 +162,21 @@ const Guidance = (() => {
     }],
     ['notice:*|no-fresh-result', {
       means: "The dashboard has no recent result for this source (it has just started, or its checker stopped).",
-      fix: [w("Wait a minute after a start. If it stays and the dashboard runs as a service, check `systemctl --user status dashboard`.")],
+      fix: [w("Wait a minute after a start. If it stays and the dashboard runs as a service, check systemctl --user status dashboard.")],
       why: "An all-clear here would be false, so none is shown.",
     }],
     ['notice:*|unexpected', {
       means: "Reading this source failed in a way the dashboard does not recognise.",
-      fix: [w("Look in the dashboard's log (`journalctl --user -u dashboard` if it runs as a service).")],
+      fix: [w("Look in the dashboard's log (journalctl --user -u dashboard if it runs as a service).")],
       why: "What this area shows may be missing something.",
     }],
     ['notice:coordination|graph-unreadable', {
       means: "The database copy of the coordination files cannot be read, or is empty.",
-      fix: [w("Check that `falkordb-dev` is running (see Health). If it runs but the graph is empty, it must be rebuilt from the files (in words, not a copy-ready command: `coordination-graph/coordgraph.sh rebuild --confirm coordination`, with `--dry-run` first).")],
+      fix: [w("Check that falkordb-dev is running (see Health). If it runs but the graph is empty, it must be rebuilt from the files with the coordination graph's rebuild command, run as a dry run first (see coordination-graph/README.md; not offered here as a copy-ready command).")],
       why: "Waiting and Execution cannot be shown, so nothing waiting on you would be seen.",
     }],
     ['notice:coordination|registry-unreadable', {
-      means: "The work-item registry (`.work-items/registry.jsonl`, the list of items and their dependencies) cannot be read.",
+      means: "The work-item registry (.work-items/registry.jsonl, the list of items and their dependencies) cannot be read.",
       fix: [w("Check the file exists in the repo and is readable.")],
       why: "Blocked work cannot be told, so an empty list would wrongly read as \"nothing blocked\".",
     }],
@@ -209,24 +209,24 @@ const Guidance = (() => {
       means: "The database copy of the coordination files is behind the files themselves (called drift), so the lists on this page may be wrong or incomplete.",
       fix: [{
         syncPaths: true,
-        lead: "Run, from the repo root, one command per file named below (`coordination-graph/setup.sh` must have been run once):",
-        else: "For files without a command (more than 20, or a name that cannot be pasted safely), `coordination-graph/coordgraph.sh sync --changed --confirm coordination` brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own `sync` command or `drift` to list it.",
+        lead: "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
+        else: "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.",
       }],
       why: "A question waiting on you, or a blocked item, could be missing from this page.",
     }],
     ['finding:test-seams|test-seams-enabled', {
-      means: "The dashboard is running with its test settings on (`DASHBOARD_TEST_SEAMS=1`), so its environment can steer what it reports.",
-      fix: [w("Unset `DASHBOARD_TEST_SEAMS` and restart the dashboard.")],
+      means: "The dashboard is running with its test settings on (DASHBOARD_TEST_SEAMS=1), so its environment can steer what it reports.",
+      fix: [w("Unset DASHBOARD_TEST_SEAMS and restart the dashboard.")],
       why: "What the dashboard reports can be faked.",
     }],
     ['banner:stale', {
       means: "The dashboard's own checks have stopped refreshing, so nothing shown is current.",
-      fix: [w("Wait a minute: the dashboard process exits after about two minutes of this, and if it runs as a service it restarts itself. If it does not come back, check `systemctl --user status dashboard`.")],
+      fix: [w("Wait a minute: the dashboard process exits after about two minutes of this, and if it runs as a service it restarts itself. If it does not come back, check systemctl --user status dashboard.")],
       why: "A clear area could be false while the data is old.",
     }],
     ['banner:fetch-failed', {
       means: "This page cannot get data from the dashboard (it stopped, restarted or is unreachable).",
-      fix: [w("Reload the page; if it runs as a service, check `systemctl --user status dashboard`. After a WSL restart, check the service came back (`dashboard/README.md`).")],
+      fix: [w("Reload the page; if it runs as a service, check systemctl --user status dashboard. After a WSL restart, check the service came back (dashboard/README.md).")],
       why: "What is shown may be out of date.",
     }],
   ]);

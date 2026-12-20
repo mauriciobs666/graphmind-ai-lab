@@ -50,6 +50,7 @@ from test_web_page import (  # noqa: F401  (fixtures are used by name)
     violations,
 )
 
+from dashboard import compose
 from dashboard.config import load
 from dashboard.model import FINDING_KINDS, REASON_CLASSES
 from dashboard.registry import SEAMS_SOURCE, build_checks
@@ -298,6 +299,37 @@ def test_every_script_the_table_names_exists_and_is_executable(rig, tmp_path):
     assert "cypher-mcp/docker-run.sh" in missing_scripts(table, tmp_path)
 
 
+WIPE_RX = re.compile(r"\b(rebuild|down|reset(?:-p0)?)\b[^.;]*--(confirm|force|yes)\b")
+
+
+def table_text_problems(table: dict) -> list[str]:
+    """Every string of every entry (means, why, words, lead, else, cmd): no markdown backtick
+    (the page prints it literally, and a pasted backtick pair is a shell command substitution)
+    and no wipe/rebuild verb next to a confirming flag (that stays out of the page's text)."""
+    bad = []
+    for key, entry in table.items():
+        for text in _texts_of(entry):
+            if "`" in text:
+                bad.append(f"{key}: backtick in {text[:40]!r}")
+            if WIPE_RX.search(text):
+                bad.append(f"{key}: wipe/rebuild with a confirming flag in {text[:40]!r}")
+    return bad
+
+
+def test_the_text_checker_catches_a_backtick_and_a_confirmed_rebuild():
+    plant = {"k": {"means": "a `b`", "why": "w", "fix": [{"words": "run coordgraph.sh rebuild --confirm x"}, {"words": "down --force"}, {"words": "a reset-p0 then --yes"}]}}
+    assert len(table_text_problems(plant)) == 4
+    assert table_text_problems({"k": {"means": "m", "why": "w", "fix": [{"words": "sync --changed --confirm coordination"}]}}) == []
+
+
+@needs_chrome
+def test_no_table_text_holds_a_backtick_or_a_confirmed_wipe_or_rebuild(rig):
+    _, b = _open(rig, "clear")
+    table = _table(b)
+    assert len(table) >= 30
+    assert table_text_problems(table) == []
+
+
 # ---------------------------------------------------------------------------- snapshot builders
 
 
@@ -321,10 +353,8 @@ def _snapshot(findings=(), notices=(), area="health"):
 
 
 def _notice_text(source, reason):
-    if reason == "no-fresh-result":
-        return f"no fresh result from {source}"
-    label = {"coordination": "coordination graph"}.get(source, source)
-    return f"{label} unreadable: {reason}"
+    """The producer's own wording (labels included), so a changed label turns the pair test red."""
+    return compose._notice(source, None if reason == "no-fresh-result" else reason)["text"]
 
 
 def _pairs():
@@ -840,6 +870,23 @@ def test_every_guidance_element_and_glyph_meets_the_bound(rig, mode):
         assert _count(b, ".cmd") >= 5
 
 
+CLOSED = '"\u25b8"'
+PSEUDO = "getComputedStyle(document.querySelector('%s'), '::before').content"
+
+
+@needs_chrome
+@pytest.mark.parametrize("mode,sel", [("kinds_unreadable", ".notice summary"), ("stale", "#banner summary"), ("503", "#banner summary")])
+def test_a_closed_notice_and_banner_show_the_closed_disclosure_glyph(rig, mode, sel):
+    server, b = _open(rig, "clear")
+    server.mode = mode
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank'")
+    b.goto("/")
+    assert b.wait("document.querySelectorAll('.area').length === 3 && document.getElementById('updated').textContent !== 'never' || !document.getElementById('banner').hidden")
+    assert b.js(f"!document.querySelector('{sel}').parentElement.open")
+    assert b.js(PSEUDO % sel) == CLOSED
+
+
 @needs_chrome
 @pytest.mark.parametrize("rule", [
     ".notice summary::before { color: #3a4049 !important }",
@@ -868,6 +915,7 @@ def test_a_command_copies_as_its_text_with_spaces_and_no_trailing_newline(rig):
     _open(rig, _snapshot([f], area="execution"))
     b.js("document.querySelector('.finding details').open = true")
     assert b.js("getComputedStyle(document.querySelector('.cmd')).whiteSpace") == "pre-wrap"
+    assert b.js("getComputedStyle(document.querySelector('.cmd')).display") == "block"
     assert b.js("getComputedStyle(document.querySelector('.cmd')).userSelect") == "all"
     b.js("document.querySelector('.cmd').scrollIntoView()")
     x, y = b.js("(() => { const r = document.querySelector('.cmd').getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; })()")
