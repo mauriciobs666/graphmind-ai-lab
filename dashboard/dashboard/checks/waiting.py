@@ -54,6 +54,39 @@ _WORDLIKE = re.compile(r"[a-z0-9]+|[A-Z0-9]+|[A-Z][a-z0-9]+")
 _SEGMENT_MAX = 24
 
 
+_AWS_SPLIT = re.compile(r"\bAKIA(?:[ ]?[0-9A-Z]){16}\b")
+_URL_PASSWORD = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:)[^\s@/]+(?=@)")
+_BEARER = re.compile(r"(\bBearer[ ]+)([A-Za-z0-9._~+/=-]{4,})", re.IGNORECASE)
+_KEY_VALUE = re.compile(
+    r"(\b[\w-]*(?:password|passwd|pwd|api[_-]?key|secret|token)"
+    r"[\"']?[ ]*=[ ]*[\"']?)[^\s\"',;})]{4,}",
+    re.IGNORECASE,
+)
+_EMPHASIS = (
+    re.compile(r"(?<!\w)\*\*(?=\S)(.+?)(?<=\S)\*\*"),
+    re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)"),
+)
+
+
+def _bearer(m: re.Match[str]) -> str:
+    """A bearer value is a token when it has a digit, or is 8+ characters of mixed case or
+    separators; a plain lowercase word stays."""
+    value = m.group(2)
+    structured = any(c in value for c in "._-/+=") or (
+        value.lower() != value and value.upper() != value
+    )
+    if any(c.isdigit() for c in value) or (len(value) >= 8 and structured):
+        return m.group(1) + REDACTED
+    return m.group()
+
+
+def strip_emphasis(text: str) -> str:
+    """Drop markdown emphasis markers (`**x**`, `__x__`, backticks) so the line reads plainly."""
+    for pattern in _EMPHASIS:
+        text = pattern.sub(r"\1", text)
+    return text.replace("`", "")
+
+
 def _secret_like(run: str) -> bool:
     """A long run is credential-shaped when it mixes digits and letters and is not made of
     short, plainly worded segments (a slug such as `...-egress-spec3-indexer-security`)."""
@@ -65,15 +98,22 @@ def _secret_like(run: str) -> bool:
 
 def redact(text: str) -> str:
     """Mask credential-shaped substrings, best effort: a PEM block whole, AKIA/sk-/gh*_/xox* tokens,
-    and 32-plus-character runs that look random (this includes hex hashes). Not for paths."""
+    split AWS keys, the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `key=value`
+    forms (password, api_key, secret, token; the key name stays), and 32-plus-character runs that
+    look random (this includes hex hashes). Not for paths."""
     text = _PEM.sub(REDACTED, text)
     text = _TOKEN.sub(REDACTED, text)
+    text = _AWS_SPLIT.sub(REDACTED, text)
+    text = _URL_PASSWORD.sub(lambda m: m.group(1) + REDACTED, text)
+    text = _BEARER.sub(_bearer, text)
+    text = _KEY_VALUE.sub(lambda m: m.group(1) + REDACTED, text)
     return _RUN.sub(lambda m: REDACTED if _secret_like(m.group()) else m.group(), text)
 
 
 def free_text(text: object, limit: int = DETAIL_CLIP) -> str:
-    """Free text from a ledger or review: controls stripped, secrets masked, then clipped."""
-    return clip(redact(strip_controls(str(text)[:MAX_SCAN])), limit)
+    """Free text from a ledger or review: controls stripped, secrets masked, emphasis markers
+    dropped, then clipped."""
+    return clip(strip_emphasis(redact(strip_controls(str(text)[:MAX_SCAN]))), limit)
 
 
 def plain(text: object, limit: int = DETAIL_CLIP) -> str:

@@ -158,3 +158,64 @@ def test_only_the_first_20000_characters_are_examined():
     text = "x" * 30_000
     assert len(plain(text, limit=10**7)) == 20_000
     assert len(free_text(text, limit=10**7)) == 20_000
+
+
+# --- credential shapes beyond the token prefixes; emphasis markers ------------------------------
+
+MASK_CASES = [
+    (
+        "db at postgres://app:hunter22@db.local:5432/x",
+        "db at postgres://app:[redacted]@db.local:5432/x",
+    ),
+    ("sent Bearer abc123 to it", "sent Bearer [redacted] to it"),
+    ("header bearer eyJhbGciOi.payload.sig", "header bearer [redacted]"),
+    ("PASSWORD=hunter22 ok", "PASSWORD=[redacted] ok"),
+    ("export Api_Key=abcd1234,next", "export Api_Key=[redacted],next"),
+    ("db_secret = 'p4ss'", "db_secret = '[redacted]'"),
+    ('{"token"=abcd}', '{"token"=[redacted]}'),
+    ("key AKIA ABCD EFGH 1234 5678 end", "key [redacted] end"),
+    ("key AKIAABCD EFGH12345678 end", "key [redacted] end"),
+]
+
+
+@pytest.mark.parametrize(("raw", "masked"), MASK_CASES)
+def test_credential_shapes_are_masked_keeping_the_key_name(raw, masked):
+    assert redact(raw) == masked
+    assert free_text(raw) == masked
+
+
+PLAIN_CASES = [
+    "docs/plans/token-budget.md",
+    "see `docs/plans/password-reset.md` and docs/plans/api-key-rotation-secret.md",
+    "the bearer of the token budget is the owner",
+    "Bearer authentication is out of scope",
+    "token=ab and password=x are too short",
+    "Bearer ab and bearer okay",
+    "https://example.com/a/b and git@host:repo user:name",
+    "AKIA is a prefix, AKIA short",
+]
+
+
+@pytest.mark.parametrize("text", PLAIN_CASES)
+def test_paths_slugs_and_prose_that_name_credentials_stay_unchanged(text):
+    assert redact(text) == text
+
+
+def test_plain_fields_never_redact_the_new_shapes():
+    for text in ("docs/plans/token=abcd1234.md", "password=hunter22"):
+        assert plain(text) == text
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        ("**paused** waiting on the owner", "paused waiting on the owner"),
+        ("status __paused__ now", "status paused now"),
+        ("run `make test` first", "run make test first"),
+        ("2 * 3 ** 4 and snake_case_name", "2 * 3 ** 4 and snake_case_name"),
+        ("a ** b ** c", "a ** b ** c"),
+    ],
+)
+def test_free_text_drops_emphasis_markers_only(raw, shown):
+    assert free_text(raw) == shown
+    assert "**paused**" not in free_text("**paused**")

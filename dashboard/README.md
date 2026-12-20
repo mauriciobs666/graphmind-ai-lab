@@ -87,11 +87,14 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
   its `.local` form), or a name in `DASHBOARD_ALLOWED_HOSTS`. A router DNS name such as `g15.lan` gets 421 until you add it:
   `DASHBOARD_ALLOWED_HOSTS=g15.lan`. A missing or duplicate `Host`, `localhost.` and look-alikes such as
   `127.0.0.1.evil.example` are refused.
-- **Redaction is best effort.** Free text from ledgers and reviews (questions, status text) is stripped of control characters,
-  clipped to 600 characters and credential-shaped text is replaced by `[redacted]`; paths, slugs, refs and ids are never
-  redacted. Masked: PEM blocks, `AKIA...`, `sk-...`, `ghp_...`/`xox*-...` tokens, and runs of 32+ characters that mix letters
+- **Redaction is best effort.** Free text from ledgers and reviews (questions, status text) is stripped of control characters
+  and markdown emphasis markers (`**`, `__`, backticks), clipped to 600 characters, and credential-shaped text is replaced by
+  `[redacted]`; paths, slugs, refs and ids are never redacted. Masked: PEM blocks, `AKIA...` keys (also split by spaces),
+  `sk-...`, `ghp_...`/`xox*-...` tokens, the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `password=`,
+  `api_key=`, `secret=` and `token=` values of 4+ characters (the key name stays), and runs of 32+ characters that mix letters
   and digits (this includes 40- and 64-character hex such as a git or sha256 hash). **Not masked:** lowercase hyphenated hex
-  such as UUIDs, pure-letter or pure-digit runs, and `ASIA...` keys. Do not put secrets in ledger questions.
+  such as UUIDs, pure-letter or pure-digit runs, `ASIA...` keys, `Basic <base64>`, `Token <value>` headers, and
+  `password: value` or `pass=value` forms. Do not put secrets in ledger questions.
 - **Docker group and repo code.** The owner runs the service and is in the `docker` group (root-equivalent), so any code
   execution in the process is host root. The service imports `coordgraph` and `wilib` from the repo and runs
   `cypher-mcp/docker-run.sh` from the working tree every cycle: an edit to those runs continuously, not once. That is the

@@ -71,14 +71,19 @@
     const section = el('section', 'area');
     section.dataset.area = area.id;
     section.setAttribute('aria-labelledby', 'h-' + area.id);
+    const head = el('div', 'area-head');
     const h = el('h2', null, area.title);
     h.id = 'h-' + area.id;
+    head.appendChild(h);
     if (area.count > 0) {
       const chip = el('span', 'chip', area.count);
+      chip.id = 'c-' + area.id;
+      chip.setAttribute('role', 'img');
       chip.setAttribute('aria-label', area.count + (area.count === 1 ? ' problem' : ' problems'));
-      h.appendChild(chip);
+      head.appendChild(chip);
+      section.setAttribute('aria-describedby', chip.id);
     }
-    section.appendChild(h);
+    section.appendChild(head);
 
     const notices = area.notices || [];
     if (notices.length) {

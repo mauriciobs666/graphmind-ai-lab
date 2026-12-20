@@ -941,3 +941,18 @@ def test_placeholder_headings_match_the_real_area_titles():
 def test_fixture_titles_match_the_real_area_titles():
     for name in NAMES:
         assert {a["id"]: a["title"] for a in _load(name)["areas"]} == dict(AREA_TITLES)
+
+
+@needs_chrome
+def test_heading_is_the_title_only_and_the_count_is_exposed_separately(rig):
+    _, b = _open(rig, "problems")
+    assert _texts(b, "h2") == [AREA_TITLES[a] for a in AREA_ORDER]  # no count glued on
+    assert b.js("document.querySelectorAll('h2 .chip, h2 *').length") == 0
+    chips = b.js(
+        "[...document.querySelectorAll('.chip')].map(c => [c.getAttribute('role'), c.getAttribute('aria-label'), c.closest('section').getAttribute('aria-describedby') === c.id])"
+    )
+    assert chips == [
+        ["img", "10 problems", True],
+        ["img", "2 problems", True],
+        ["img", "1 problem", True],
+    ]
