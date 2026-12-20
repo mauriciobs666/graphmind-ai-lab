@@ -24,13 +24,13 @@ engineering** (Claude Code and OpenCode artifacts).
   (`opencode/agents/tank/README.md`); it builds on the LM Studio manual `opencode/docs/manuals/local-llm.md`.
 - `cpg/` — Code-Property-Graph component code home. Holds the durable CPG reload artifacts
   (`.cpg-artifacts/`, gitignored) for the Joern-built `cpg_<component>` graphs, and the **connected code graph**
-  (`ccg`, C-1001), **P0 and P1 delivered**: the `ccg` package (extractors, packs, linker, assembler, store loader,
-  refresh, answer engine), four clients in `cpg/clients/` (MCP `ccg` tools `ask`/`resolve`/`refresh`/`raw_query`, CLI,
+  (`ccg`, C-1001), **P0, P1 and P3 delivered** (P2 generality is last): the `ccg` package (extractors, packs, linker, assembler, store loader,
+  refresh, answer engine), four clients in `cpg/clients/` (MCP `ccg` tools `ask`/`resolve`/`refresh`/`raw_query`/`preview`, CLI,
   plain-language front, raw read-only query), the egress broker and offline sandbox, and the dedicated
   `ccg-falkordb` store (`127.0.0.1:6390`, no persistence: a restart means a rebuild, `cpg/infra/`), plus fixtures and eval
-  data (`cpg/README.md`). What bites: P1 answers impact and depends-on only; python flow is unavailable, so data-flow items
-  are `possible`; **`raw_query` has no memory cap** (documented limit); `cpg/spikes/vertical-slice/` is frozen, do not edit;
-  which ACs closed is `docs/test-reports/connected-code-graph-p1-closure-report.md`; open ACs carry to P2 (`docs/BACKLOG.md` C-1001); no live spec yet (owed after P2).
+  data (`cpg/README.md`). What bites: `ask` answers impact, depends-on, test map, tests-for-change and review (also over a change preview); python flow is unavailable, so data-flow items
+  are `possible`; tests the coverage run cannot measure are named by the `test-evidence-not-measured` notice, not hidden; **`raw_query` has no memory cap** (documented limit); `cpg/spikes/vertical-slice/` is frozen, do not edit;
+  which ACs closed: `docs/requirements/connected-code-graph.md` decision log and `docs/HISTORY.md`; open items carry in `docs/BACKLOG.md` C-1001; no live spec yet (owed after P2).
   The MCP server for `cpg_*` graphs is **not** here — it's the top-level `cypher-mcp/`, generic rather than
   CPG-specific. **Root `docs/HISTORY.md`/`docs/BACKLOG.md` are this component's own** (their own
   headers say so) though they sit at the repo root — a

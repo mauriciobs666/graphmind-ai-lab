@@ -11,7 +11,7 @@
 > Item IDs use the `C-` prefix (distinct from falkor-chat's `K-`); the hundreds digit tracks the
 > milestone the item was opened under (C-2xx = M2, C-3xx = M3).
 > Status: 🔵 proposed · 🟡 in-progress · ⚪ deferred
-> Last reviewed: 2026-12-18.
+> Last reviewed: 2026-12-20.
 
 **Where the component is:** what is delivered is the entries of [`HISTORY.md`](./HISTORY.md); what is open is below.
 
@@ -28,11 +28,11 @@ code review, test coverage map and security. Requirements: `docs/requirements/co
 architecture proposal: `docs/plans/connected-code-graph.md`. **Phases P0 and P1, and the P1 close-out unit, are delivered**
 (record: `HISTORY.md`, the 2026-12-16 close-out entry and the 2026-11-24 P1 close entry; per-AC status: the 16-row table in
 `docs/test-reports/connected-code-graph-p1-closure-report.md` section 8.1: 5 closed, 8 closed for a stated sub-scope, 3 not
-closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **P3 increments B (change preview), C (test map) and D (change review) are delivered and gated** (record: `HISTORY.md`, the 2026-12-18 and the two 2026-12-19 entries); increment C closed with AC-14 met in part and then, after the recall unit D-9, **met on the registered gates, with stated limits** (record: `HISTORY.md`, the 2026-12-20 entry), increment D with AC-13 met in part, AC-10 met on the fixture only, AC-11 met in part and AC-8 narrowed PASS (decision log 2026-12-19; the three AC-13 narrowings are accepted). **What remains: the P3 close (freeze of the P3 documents, living-document compaction applied by the human, work-item IDs allocated by `teco` with `wi`), then the carried items below, which go to P5 and P2, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
+closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **P3 increments B (change preview), C (test map) and D (change review) are delivered and gated** (record: `HISTORY.md`, the 2026-12-18 and the two 2026-12-19 entries); increment C closed with AC-14 met in part and then, after the recall unit D-9, **met on the registered gates, with stated limits** (record: `HISTORY.md`, the 2026-12-20 entry), increment D with AC-13 met in part, AC-10 met on the fixture only, AC-11 met in part and AC-8 delivered through the witnessed preview (decision log 2026-12-19 and 2026-12-20; the three AC-13 narrowings are accepted). **P3 is closed (its documents are archived, 2026-12-20). What remains: the carried items below, which go to P5 and P2, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
 last, not descoped), then the Arduino `.ino` slot, which needs P2's C/C++ extractor and gates no phase. The feature stays open
 until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live spec is owed at the feature close after P2
 (`analyst` checks it), which is also where the `REVIEW.md` additions the close-out reviews proposed are applied. Owner:
-`teco`. New item IDs are allocated by `teco` with `wi` at the close.
+`teco`.
 
 **Carried to P2 (stakeholder decisions 2026-12-15/16; one pointer each in the closure report section 8.3).**
 
