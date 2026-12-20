@@ -98,10 +98,12 @@ def _entry(row: tuple) -> dict[str, Any]:
     return out
 
 
-def unit_entries(reader: Reader, unit_ids: Iterable[str]) -> list[dict[str, Any]]:
+def unit_entries(reader: Reader, unit_ids: Iterable[str], *, may_lack: Iterable[str] = ()) -> list[dict[str, Any]]:
     """``staleness.units`` for ``unit_ids``: one entry each, read once from the ``units`` query, sorted by ``(repoId, rootPath, unitId)`` (code points; the canonical NFC order is
-    ``ccg.answer.canonicalize``'s). A unit without a ``Unit`` row, or a malformed row, raises :class:`~ccg.engine.reader.GraphDataError`."""
-    need = sorted(set(unit_ids))
+    ``ccg.answer.canonicalize``'s). A unit without a ``Unit`` row, or a malformed row, raises :class:`~ccg.engine.reader.GraphDataError`, except a unit in ``may_lack``
+    (named by the caller as one this graph need not hold, e.g. a head-only unit asked of the base graph): it is read and returned when present, and its absence is no error."""
+    lax = set(may_lack)
+    need = sorted(set(unit_ids) | lax)
     if not need:
         return []
     out: dict[str, dict[str, Any]] = {}
@@ -109,7 +111,7 @@ def unit_entries(reader: Reader, unit_ids: Iterable[str]) -> list[dict[str, Any]
         if len(row) != 10 or not isinstance(row[0], str) or row[0] not in need or row[0] in out:
             raise _bad("a malformed row")
         out[row[0]] = _entry(tuple(row))
-    if len(out) != len(need):
+    if any(u not in out for u in need if u not in lax):
         raise GraphDataError("a unit named by the answer has no Unit row")
     return sorted(out.values(), key=lambda e: (e["repoId"], e["rootPath"], e["unitId"]))
 

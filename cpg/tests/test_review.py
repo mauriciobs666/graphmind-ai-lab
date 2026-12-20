@@ -12,7 +12,7 @@ import pytest
 from pathlib import Path
 from types import SimpleNamespace
 
-from engine_answer_helpers import AnswerReader
+from engine_answer_helpers import AnswerReader, hid
 from review_helpers import (BASE_SNAP, HEAD_SNAP, BASE_OV, KEY, LAUNCH, OV, PLANTED_WIRING, SYSTEM, FakeClient, PlantedReview, ReviewReads, planted_removal, replay_review)
 
 from ccg import answer
@@ -178,6 +178,43 @@ def test_a_change_of_new_symbols_only_has_nothing_to_compare_with_and_the_base_r
     answer.validate(doc)
     assert doc["review"]["existingCount"] == 0 and doc["review"]["existing"] == {"code": []}
     assert {"base_symbol_facts", "base_ran_in", "base_coverage_runs", "base_calls_in", "base_name_in", "base_to_in", "base_snapshot", "base_units"} <= {q["name"] for q in doc["recipe"]["queries"]}
+
+
+def _head_only_unit(w, name="N"):
+    """Move the head symbol ``name`` into a unit the head holds and the base does not (a per-file unit of a file added by the change); returns the new unit id."""
+    rows = w.head_g.rows.nodes
+    uid = hid("u_head_only")
+    rows["Unit"].append({**next(u for u in rows["Unit"] if u["unitId"] == hid("u2")), "unitId": uid, "rootPath": "new.sh", "language": "shell"})
+    next(s for s in rows["Symbol"] if s["symbolId"] == w.ids[name])["unitId"] = uid
+    return uid
+
+
+def test_a_change_that_adds_code_in_a_unit_the_base_does_not_hold_is_a_review_not_a_store_error():
+    w = PlantedReview()
+    uid = _head_only_unit(w)
+    assert uid not in {u["unitId"] for u in w.base_g.rows.nodes["Unit"]}
+    doc = review.build_review_answer(w.head_reader, w.base_reader, w.head_anchors("N"), [])
+    answer.validate(doc)
+    assert ("ov1-base", "units") in w.log                                                         # the base's units read is still made and recorded
+    assert "base_units" in {q["name"] for q in doc["recipe"]["queries"]}
+    assert uid in {u["unitId"] for u in doc["staleness"]["units"]}                               # the head's own unit is the one the answer reports
+
+
+def test_the_base_units_read_still_refuses_a_malformed_row_when_a_head_only_unit_is_tolerated():
+    w = PlantedReview()
+    _head_only_unit(w)
+    br = w.base_reader()
+    br.read = lambda name, params=None: [("x",)] if name == "units" else w.reader(BASE_OV).read(name, params)
+    with pytest.raises(Exception, match="malformed"):
+        review.build_review_answer(w.head_reader, lambda: br, w.head_anchors("N"), [])
+
+
+def test_a_gone_symbol_whose_unit_the_base_lacks_is_still_refused_as_a_graph_defect():
+    w = PlantedReview()
+    gone = w.gone_anchors("H")
+    w.base_g.rows.nodes["Unit"][:] = [u for u in w.base_g.rows.nodes["Unit"] if u["unitId"] != gone[0].unit_id]
+    with pytest.raises(Exception, match="no Unit row"):
+        review.build_review_answer(w.head_reader, w.base_reader, [], gone)
 
 
 def test_a_review_with_no_removed_point_names_no_wiring_read_and_still_the_delta_read():

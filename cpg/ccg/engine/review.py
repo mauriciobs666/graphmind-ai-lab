@@ -205,7 +205,8 @@ def build_review_answer(head_reader: Callable[[], Reader], base_reader: Callable
         _probe(br, [a.symbol_id for a in head])
         btm = None
     ST.stamp(br)                                                                                   # the base's stamp and units are read for every review (V22 requires their twins)
-    ST.unit_entries(br, {a.unit_id for a in (*head, *gone) if a.unit_id})
+    gone_units = {a.unit_id for a in gone if a.unit_id}                                            # met on the base: it holds them, a missing row is a graph defect
+    ST.unit_entries(br, gone_units, may_lack={a.unit_id for a in head if a.unit_id} - gone_units)  # a head symbol's unit may exist only at head (a per-file unit of an added file)
     kept, existing = split_existing(tm, btm)
     tm["code"] = kept
     # (4) the removed points, their wiring in the base and what the head still holds
