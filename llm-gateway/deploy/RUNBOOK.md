@@ -173,6 +173,29 @@ cat >"$SCRATCH/gateway.toml" <<TOML
 holder_uid = $HUID
 holder_socket = "/run/llmholder/holder.sock"
 local_endpoints = ["http://127.0.0.1:1234"]
+
+[providers.lmstudio]
+kind = "lmstudio"
+base_url = "http://127.0.0.1:1234"
+model = "qwen/qwen3-4b-2507"
+
+[scope_sources.ccg-manifest]
+prefix = "ccg:"
+
+[call_sites.ccg_interpret]
+component = "answer.interpret"
+scopes = ["ccg:system:graphmind-ai-lab"]
+chain = ["lmstudio"]
+bind_loaded = true
+optional_settings = ["seed", "repeat_penalty", "frequency_penalty", "presence_penalty"]
+retry = { max = 1, on = ["connection", "timeout", "outage"] }
+
+[call_sites.ccg_summarize]
+component = "answer.summarize"
+scopes = ["ccg:system:graphmind-ai-lab"]
+chain = ["lmstudio"]
+bind_loaded = true
+retry = { max = 1, on = ["connection", "timeout", "outage"] }
 TOML
 sha256sum "$SCRATCH/system.yaml"
 inst owner-files --gateway-toml "$SCRATCH/gateway.toml" --manifest "$SCRATCH/system.yaml"
@@ -180,7 +203,10 @@ inst owner-files --gateway-toml "$SCRATCH/gateway.toml" --manifest "$SCRATCH/sys
 `$SCRATCH/system.yaml` is the manifest as committed in the reviewed sha (`git show`), not the working tree. For each
 file it prints `(new file)`, the **whole** file (control bytes shown as `^[`), its sha256, and asks
 `Install ... [y/N]`. Read it; the manifest's printed sha256 must equal the `sha256sum` line above; answer `y` to
-each. This base config has no hosted provider (the holder starts with none; a hosted provider is step 13).
+each. This base config has no hosted provider (the holder starts with none; a hosted provider is step 13). It carries ccg's
+two call sites (`ccg_interpret`, `ccg_summarize`) on the local `lmstudio` provider: the same content as
+`cpg/ccg/gateway/gateway.sample.toml` at the reviewed sha minus its `anthropic` provider, `[holder]` and `[[run_bounds]]`
+(those arrive with step 13) and its comments, so ccg's start-up check passes. Nothing else differs.
 The manifest now carries one hosted entry, `anthropic` (`https://api.anthropic.com:443`, `/v1/messages`). It is inert
 here (the tracked repo is `egress: local-only`, so the broker denies every hosted model call, and the holder has no hosted
 provider); confirm that you accept it being authorised in the installed file.
@@ -296,7 +322,7 @@ stale requests leave no line.
 ## 13. Optional hosted path (a FAKE key; real TLS to the provider, no cost)
 
 13a. Add a hosted provider and call site (edit `$SCRATCH/gateway.toml`: append, replacing the model id with one your
-account is pinned to), then re-run step 3 (the diff shows only your addition; confirm both prompts):
+account is pinned to), then re-run ONLY the `inst owner-files --gateway-toml "$SCRATCH/gateway.toml" --manifest "$SCRATCH/system.yaml"` line of step 3 (re-running the whole block would overwrite your addition; the diff shows only your addition; confirm both prompts):
 ```toml
 [holder]
 window_seconds = 3600
@@ -306,7 +332,7 @@ unmatched = "refuse"
 
 [providers.anthropic]
 kind = "anthropic"
-base_url = "https://api.anthropic.com"
+base_url = "https://api.anthropic.com:443"
 key_ref = "/var/lib/llmholder/keys/anthropic.key"
 model = "claude-haiku-4-5"
 pinned_models = ["claude-haiku-4-5"]
