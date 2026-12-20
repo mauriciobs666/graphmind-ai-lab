@@ -20,9 +20,10 @@ Documentation-impact scan: root `AGENTS.md` (Structure + Component docs, rewritt
 | D6b title align | `frontend-engineer` | `a0c34a700c9ecfa78` | accepted | page + fixtures say "Execution" (ruled by plan §11 and compose.AREA_TITLES), tied by two tests | in D7 gate | — |
 | D7b docs | `coder` | `a741d81ae5bddcd54` | accepted | `dashboard/README.md`, `AGENTS.md`, `CLAUDE.md`, `docs/BACKLOG.md` (8 items, IDs owed), `docs/HISTORY.md` | analyst Pass 2 A approve w/ suggestions, fixed; committed | — |
 | QA test plan | `qa-engineer` | `ab43d2c21b8ee19fb` | accepted | `docs/test-plans/dashboard.md` | analyst Pass 2 B approve w/ suggestions, fixed; committed | — |
-| QA execution | `qa-engineer` | `a4d155a2b0cfb303b` | in-flight | `docs/test-reports/dashboard-report.md` | — | — |
-| Security final pass | `security-expert` | `aded4db1aefbe4e39` | in-flight | `docs/reviews/dashboard-security.md` Pass 2 | — | — |
-| D8 gates | `qa-engineer` test plan + report vs AC-1..AC-9; `security-expert` final pass; `devops` narrow consult | — | queued | after D7b | — | — |
+| QA execution | `qa-engineer` | `a4d155a2b0cfb303b` | accepted | `docs/test-reports/dashboard-report.md` (26/28 pass; TP-071 owner-run, TP-091 owner-gated; defects D1-D3 fixed) | — | — |
+| Security final pass | `security-expert` | `aded4db1aefbe4e39`, `abb399340a35c6c38`, `aa9a98932a572502e` (three overlapping runs; first two stalled) | accepted | `docs/reviews/dashboard-security.md` Pass 2: major M5 (quadratic redaction regex) found and fixed; hardening added | analyst re-gate Pass 3/4 → approve w/ suggestions | — |
+| Close: live spec, REVIEW.md lines, root AGENTS.md, HISTORY | `coder` `a9edbfe394405ea78` + teco | — | accepted | `dashboard/docs/DESIGN.md`; `REVIEW.md` +3 lines (all widening); root `AGENTS.md` rows; `dashboard/docs/HISTORY.md` | `docs/reviews/dashboard-impl.md` Pass 4 approve w/ suggestions | — |
+| D8 gates (done: QA, security; devops consult skipped, unit hardening verified by security/analyst, firewall is owner-run) | `qa-engineer` test plan + report vs AC-1..AC-9; `security-expert` final pass; `devops` narrow consult | — | queued | after D7b | — | — |
 
 Paused 2026-12-19 before build: stakeholder questions Q1-Q5 (`docs/plans/dashboard.md` §11) relayed to the caller; Q2 (literal FR-6/FR-7 makes the all-clear state unreachable today) is to be answered before D4a, Q4 (Windows firewall + separate-device check) gates AC-7 and the feature close, Q5 (redaction of credential-shaped strings in question text) before D4a. D1, D2, D3, D5, D6 do not depend on the answers.
 
