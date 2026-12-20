@@ -48,8 +48,8 @@ Plan rev 5 accepted: analyst Pass 4 (FR-6(c) rule, coverage line, AC-10, owner c
 |---|---|---|---|---|---|---|
 | Plan delta | `architect` | `ac12c1f0048ebed90` | accepted | `docs/plans/dashboard3.md` (35-row guidance table; `Finding.paths` additive field; `sync --confirm coordination`) | analyst `a7f53b1620c329642` `docs/reviews/dashboard-guidance-plan.md` Pass 1 needs changes, Pass 2 approve w/ suggestions (N1-N5 folded) | — |
 | AC-13 amendment | `tico` | `a321a755a65b660f8` | accepted | `docs/requirements/dashboard.md` (command text, received-whole rule; two decision-log entries to confirm with product owner) | — | — |
-| G1 contract | `tdd-engineer` | — | queued | `Finding.paths`, `is_whole_path`, `drift.py` | — | — |
-| G2 page | `frontend-engineer` | — | queued | `web/guidance.js`, `app.js`, `style.css`, tests | — | — |
-| QA | `qa-engineer` | — | queued | AC-3, AC-13, regression AC-6/10/11/12 | — | — |
-| Security look | `security-expert` | — | queued | command rendering | — | — |
-| Close | spec, README, HISTORY; restart pid 3310825 | — | queued | — | — | — |
+| G1 contract | `tdd-engineer` | `adce3c0dac026245b` | accepted | `Finding.paths`, `is_whole_path`, `drift.py` (984 tests) | analyst `a1e44c880972dbb2a` `docs/reviews/dashboard-guidance.md` G1 approve w/ suggestions, fixed | — |
+| G2 page | `frontend-engineer` | `a9cfeb52c6fc099f2`, fixes `a2d15e382564b860f` | accepted | `web/guidance.js`, `app.js`, `style.css`, tests (1056 passed) | analyst `a92e2716c42316a44` G2 approve w/ suggestions (M1 backticks fixed); security m1/m2 fixed | — |
+| QA | `qa-engineer` | `a3761ff5c4cde0152` | accepted | `docs/test-reports/dashboard-report.md` "Guidance round": pass; O-1 (caused routine row can precede an unrelated urgent one in Health) for product owner | — | — |
+| Security look | `security-expert` | `a694f706592f82406` | accepted | `docs/reviews/dashboard-guidance-security.md` | Pass 2 approve | — |
+| Close | spec `coder`-type writer `a2d15e382564b860f` + teco | — | accepted | DESIGN §2.2/§5.3/§12, HISTORY; dashboard restarted (pid 376464) | `docs/reviews/dashboard-impl.md` Pass 5-6 approve | — |
