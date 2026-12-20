@@ -100,3 +100,4 @@ None.
 2026-12-20 — Guidance wording in `dashboard/dashboard/web/guidance.js` (the flagged rows included) → Approved by the product owner under the stakeholder's "your call, no read-back" (FR-15).
 2026-12-20 — Group a caused problem under its cause, or sort urgent first everywhere? → Keep grouping; AC-12 amended with the exception (AC-12; QA observation O-1).
 2026-12-20 — Sign off the look (AC-11)? → Not yet; the stakeholder has not finished looking (AC-11 stays open).
+2026-12-20 — Sign off the look (AC-11)? → "looks nice", after viewing the restyled page with guidance; AC-11 met (FR-13, AC-11). Overturns the "Not yet" entry above.
