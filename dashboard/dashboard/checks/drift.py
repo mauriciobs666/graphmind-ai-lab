@@ -11,6 +11,7 @@ exactly what this surfaces.
 from __future__ import annotations
 
 import logging
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +40,11 @@ def _state(d: drift.SourceDrift) -> str:
 
 
 def _whole(d: drift.SourceDrift) -> bool:
-    """Received whole: the page may build a command from it (validator's own predicate)."""
+    """Received whole: the validator's predicate plus two stricter producer-side conditions.
+
+    `plain()` equality also refuses whitespace the validator allows (padded or doubled spaces
+    would have been collapsed in `detail.files`); a parse-error file is never offered.
+    """
     return (
         is_whole_path(d.path)
         and plain(d.path, PATH_MAX) == d.path
@@ -48,7 +53,7 @@ def _whole(d: drift.SourceDrift) -> bool:
 
 
 def _paths(drifts: list[drift.SourceDrift]) -> tuple[str, ...]:
-    return tuple(d.path for d in drifts if _whole(d))[:MAX_LISTED]
+    return tuple(islice((d.path for d in drifts if _whole(d)), MAX_LISTED))
 
 
 def collect_drift(

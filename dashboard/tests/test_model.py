@@ -287,3 +287,8 @@ def test_a_finding_built_directly_holds_paths_as_a_tuple():
     )
     assert f.paths == ("a.md",) and isinstance(f.paths, tuple)
     hash(f.paths)
+
+
+def test_json_carries_twenty_paths_in_order():
+    names = [f"a/{i:02d}.md" for i in range(model.MAX_PATHS)]
+    assert model.finding_to_json(_drift_finding(paths=names))["paths"] == names

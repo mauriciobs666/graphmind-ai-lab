@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import pytest
@@ -207,8 +208,16 @@ def sd(path, state="unsynced", note=""):
     return cg_drift.SourceDrift(path, state, note=note)
 
 
-def test_the_listing_cap_and_the_validator_cap_are_one_constant():
+def test_the_listing_cap_is_tied_to_the_validator_cap_in_source():
+    src = Path(dash_drift.__file__).read_text(encoding="utf-8")
+    assert re.search(r"^MAX_LISTED = MAX_PATHS$", src, re.M)
     assert dash_drift.MAX_LISTED == model.MAX_PATHS == 20
+
+
+def test_doubled_spaces_pass_the_validator_but_are_not_whole_for_the_producer():
+    name = "a/docs/reviews/a  b.md"
+    assert model.is_whole_path(name)
+    assert not dash_drift._whole(sd(name))
 
 
 def test_twenty_five_files_give_twenty_paths_the_full_count_and_a_more_marker(
