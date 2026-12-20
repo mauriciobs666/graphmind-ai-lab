@@ -1,0 +1,95 @@
+"""The coordination graph fallen behind its files (FR-11, plan 3.4).
+
+`collect_drift(graph, repo_root)` runs coordgraph's own `drift.check` (a read: it compares each
+covered file's hash with the graph's `Source` rows and re-parses changed files in memory) and
+turns any drift (`changed`, `unsynced`, `gone`, `stale-parser`) into one Execution finding
+listing the repo-relative paths. Raw text from the check (a parse error's message) goes to the
+log, never into the finding. An edit made outside Claude Code, which the hook never saw, is
+exactly what this surfaces.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from coordgraph import drift
+from coordgraph.discover import kind_of
+from coordgraph.sync import Parser
+
+from dashboard.checks.blocked import SourceUnreadable
+from dashboard.checks.waiting import plain
+from dashboard.model import DETAIL_CLIP, Finding
+
+log = logging.getLogger("dashboard.drift")
+
+SOURCE = "coordination"
+MAX_LISTED = 20
+# Sources the Waiting reads come from: a drifted one means Waiting may be silently wrong.
+WAITING_KINDS = frozenset({"review", "requirement", "ledger"})
+MORE_RESERVE = "; +999 more"
+
+
+def _state(d: drift.SourceDrift) -> str:
+    if d.note.startswith("does not parse"):
+        log.warning("drift: %s: %s", d.path, d.note)
+        return f"{d.state}, parse-error"
+    return d.state
+
+
+def collect_drift(
+    graph: Any, repo_root: Path | str, require_populated: bool = False
+) -> list[Finding]:
+    """Zero or one `graph-drift` finding; raises if the graph or the tree cannot be read.
+
+    Sentinel (`require_populated`): an existing graph that holds no `Source` row at all while the
+    tree has covered files is empty or half-built, and every read of it answers `[]`. That is
+    unreadable ("graph-unreadable"), never an all-clear in Waiting; the sentinel is independent of
+    the reads it protects (the file tree is counted by `discover`, the graph by `Source` rows).
+    """
+    parser = Parser.for_root(repo_root)
+    report = drift.check(graph, parser)
+    if require_populated and report.source_count == 0 and parser.found:
+        log.warning("coordination graph holds no sources but the tree has %d", len(parser.found))
+        raise SourceUnreadable("graph-unreadable")
+    if report.clean:
+        return []
+    entries = [f"{plain(d.path, 200)} ({_state(d)})" for d in report.drifts]
+    listed: list[str] = []
+    used = 0
+    for entry in entries[:MAX_LISTED]:
+        if used + len(entry) + len(MORE_RESERVE) > DETAIL_CLIP:
+            break
+        listed.append(entry)
+        used += len(entry) + 2
+    if len(entries) > len(listed):
+        listed.append(f"+{len(entries) - len(listed)} more")
+    n = len(report.drifts)
+    findings = [
+        Finding.create(
+            area="execution",
+            kind="graph-drift",
+            key="coordination-graph",
+            title=f"Coordination graph is behind the files ({n} file{'s' if n != 1 else ''})",
+            source=SOURCE,
+            detail={"count": str(n), "files": "; ".join(listed)},
+        )
+    ]
+    behind = [d for d in report.drifts if kind_of(d.path) in WAITING_KINDS]
+    if behind:
+        names = "; ".join(f"{plain(d.path, 200)} ({d.state})" for d in behind[:MAX_LISTED])
+        findings.append(
+            Finding.create(
+                area="waiting",
+                kind="graph-drift",
+                key="coordination-graph-waiting",
+                title=(
+                    "Waiting list may be incomplete: the graph is behind "
+                    f"{len(behind)} file{'s' if len(behind) != 1 else ''} it reads"
+                ),
+                source=SOURCE,
+                detail={"count": str(len(behind)), "files": names},
+            )
+        )
+    return findings
