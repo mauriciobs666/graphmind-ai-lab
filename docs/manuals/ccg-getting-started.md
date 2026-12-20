@@ -8,6 +8,8 @@ A developer, reviewer, tester or coordinating agent who wants to know **what a c
 
 This manual covers `ccg`, the *connected* code graph. It is not the older Joern graph described in `docs/manuals/cpg-getting-started.md`, which holds one `cpg_<component>` graph per component. `ccg` links those worlds: an HTTP route to the screen that calls it, an MCP tool to its callers, a test to the code it exercises.
 
+**Which graph do I want?** Use `ccg` for questions that cross components or languages: what a change touches, which tests reach it, review of a change. Use the per-component Joern graphs (`docs/manuals/cpg-getting-started.md`) for free-form Cypher inside one component, and for data-flow and "where does this value come from" questions, which `ccg` does not follow for Python. Root-cause analysis and security analysis are not built in `ccg`.
+
 ## Overview
 
 You ask a question about an **anchor**: a function, a file line, an HTTP route, a data label, an environment key or a config key. `ccg` replies with a list. Each entry says what it is, how far it is from your anchor, and how sure `ccg` is.

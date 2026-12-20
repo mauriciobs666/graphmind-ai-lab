@@ -1,6 +1,6 @@
 # Code Property Graph (Joern + FalkorDB) — Getting Started
 
-> **Status:** active · **Owner:** `tico` · **Tracks:** C-201…C-208, C-301…C-307 (M1–M3) · **Last updated:** 2026-09-02 ·
+> **Status:** active · **Owner:** `tico` · **Tracks:** C-201…C-208, C-301…C-307 (M1–M3) · **Last updated:** 2026-12-20 ·
 > **Reviews:** [`docs/reviews/cpg-getting-started.md`](../reviews/cpg-getting-started.md) (analyst, approve with suggestions) ·
 > [`docs/test-reports/cpg-getting-started-report.md`](../test-reports/cpg-getting-started-report.md) (qa-engineer, 1 defect fixed 2026-07-30)
 
@@ -12,6 +12,8 @@ function?", "what would break if I change this?", "where does this value come fr
 practice that's mostly the Claude Code agents (`analyst`, `architect`, `qa-engineer`,
 and `graph-dba` who builds the graph), but this manual is written so a human stakeholder
 can also follow along, ask an agent to do it, or run the pieces by hand.
+
+> **Which graph do I want?** This manual is about the **per-component Joern graphs** (`cpg_<component>`), queried with free-form Cypher: best for questions inside one component, and for data-flow and "where does this value come from" work. For "what does this change touch **across** components and languages", which tests cover it, or reviewing a change, use the connected code graph: `docs/manuals/ccg-getting-started.md`.
 
 ## Overview
 
