@@ -1,0 +1,412 @@
+# Dashboard: live specification
+
+> **Status:** active · **Owner:** `coder` · **Tracks:** GAL-F0056
+
+The current behavior of `dashboard/`: a view-only, owner-only web page and JSON snapshot that show only problems, in three
+areas (Waiting on you, Execution, Health). One Python 3.12 stdlib process, one port, no login. Requirements:
+`docs/requirements/dashboard.md`; the plan it was built from: `docs/plans/dashboard.md`; setup, exposure and owner steps:
+`dashboard/README.md`; agent context: `dashboard/AGENTS.md`. Code symbols below are in `dashboard/dashboard/` unless a path
+says otherwise.
+
+## 1. Overview and process model
+
+- Six sources run as checks (section 4): `falkordb-dev`, `ccg-falkordb`, `falkor-chat`, `cypher-mcp`, `coordination`, plus
+  `test-seams` only when the test seams are on. `registry.build_checks` is the one place a check is added; `registry.validate`
+  refuses duplicate sources, a check with empty `areas`, and a `depends_on` that names itself or closes a cycle.
+- A `scheduler.Scheduler` polls the checks and keeps the last `CheckResult` per source. `compose.compose` turns those results
+  into the snapshot **per request**, never in the poller. `server.DashboardServer` serves it. `server.Watchdog` exits the
+  process when the poller is dead.
+- All components read one clock, `time.monotonic`.
+- Until the first cycle finishes there is no result for any source: every area is `unreadable` with "no fresh result from
+  <source>" notices, `stale` is true and `/healthz` answers 503.
+
+## 2. Snapshot contract (`GET /api/state`)
+
+Body is `json.dumps` of `model.Snapshot`, `Content-Type: application/json`:
+
+```
+{ "schemaVersion": 1, "ageS": <float>, "stale": <bool>, "pollS": 10, "areas": [Area, Area, Area] }
+Area    = { "id", "title", "state", "count", "findings": [Finding], "notices": [Notice], "coverage": [str] }
+Finding = { "id", "area", "kind", "title", "detail": {str: str}, "source", "cause": str | null }
+Notice  = { "source", "text" }
+```
+
+### 2.1 Areas
+
+Always exactly three, always in this order (`model.AREA_ORDER`, titles `compose.AREA_TITLES`): `waiting` "Waiting on you",
+`execution` "Execution", `health` "Health".
+
+- `state`: `unreadable` when the area has any notice; else `problems` when it has any finding; else `clear`. A notice outranks
+  findings, which are still listed.
+- `count`: findings **without** a `cause`, plus the notices. A `cause`-carrying finding is shown but never counted.
+- `coverage`: lines in `execution` only (from `coordination`, when its result is fresh and readable); `[]` elsewhere.
+- Finding order in an area is the registry order of the sources (`falkordb-dev`, `ccg-falkordb`, `falkor-chat`,
+  `cypher-mcp`, `coordination`, `test-seams`), then the order each check emitted them.
+
+### 2.2 Findings
+
+- `id`: `model.finding_id`, the first 12 hex characters of `sha1("kind|source|key")`; stable across cycles.
+- `kind`, a closed set (`model.FINDING_KINDS`): `question`, `unplanned-requirement`, `needs-changes`, `blocked-unit`,
+  `blocked-item`, `graph-drift`, `service-unhealthy`, `source-unreadable`, `test-seams-enabled`. An unknown kind or area
+  raises at construction. (`source-unreadable` is reserved: nothing emits it today; failures surface as notices.)
+- `title`: one line (whitespace collapsed). `detail`: string-to-string drill-down fields, each value clipped to 600
+  characters (`model.DETAIL_CLIP`). `source`: the check's source name.
+- `cause`: a source name, only ever on a Health `service-unhealthy` finding; a `cause` on any other area raises.
+  `compose` attaches it when the finding's check lists, in `depends_on`, a source that is **fresh, readable and itself has a
+  `service-unhealthy` finding** and that dependency does not reach the finding's own source through `depends_on`. The first
+  matching dependency in declared order wins. Declared dependencies: `falkor-chat` and `cypher-mcp` depend on
+  `falkordb-dev`; nothing else depends on anything. Correlation never crosses areas (`coordination` declares none).
+
+### 2.3 Notices and unreadable sources
+
+A source whose result is missing, older than `model.MAX_AGE_S` (45 s), stamped more than 1 s in the future
+(`compose.FUTURE_SKEW_S`) or non-finite is "not fresh": one notice per area it feeds, text
+`no fresh result from <source>`. A fresh result with `unreadable` set yields one notice per area, text
+`<label> unreadable: <reason>`, where `<label>` is the source name except `coordination`, which reads `coordination graph`.
+`<reason>` is always a member of the closed reason set (section 6.3). A source's findings are dropped when its result is not
+usable. Stale results are never merged: a dead poller cannot produce `clear`.
+
+### 2.4 Age and staleness
+
+`ageS` is the largest age over all registered sources: `now - observed_at`, clamped at 0; a source with no result, or an
+untrusted stamp (non-finite or more than 1 s ahead), counts as `MAX_AGE_S + 1` (46.0). With no registered source it is 0.
+`stale` is `ageS > 45`, so a result aged exactly 45.0 s is fresh. `pollS` is the constant `model.POLL_S` (10).
+
+## 3. HTTP surface (`server.py`)
+
+`DashboardServer` is a `ThreadingHTTPServer` (daemon threads, listen backlog 64); responses are HTTP/1.1 and always close the
+connection. It writes no `Server` or `Date` header.
+
+### 3.1 Routes and statuses
+
+Routing uses the path of the request target only (`urlsplit(...).path`); the query string is ignored; there is no
+percent-decoding and no trailing-slash tolerance. An absolute-form target (`GET http://h/x`) is routed by its path and still
+Host-checked.
+
+| Request | Response |
+|---|---|
+| `/api/state` | 200, the snapshot, composed for this request |
+| `/healthz` | 200 `{"status": "ok"}`; 503 `{"status": "stale"}` when the snapshot is stale |
+| `/` | 200, `web/index.html` |
+| `/static/<name>` | 200 for a file in `web/`; else 404 |
+| `/favicon.ico` | 204, empty body |
+| anything else | 404, plain text `Not Found` |
+
+Static rules: a flat name only (`^[A-Za-z0-9_][A-Za-z0-9._-]*$`: no subdirectory, no leading dot, no traversal), an extension
+in `.html .js .css .json .svg .ico .png`, and an existing regular file in `web/`; `/static/` alone and anything else is 404.
+Content types: `text/html`, `text/javascript` and `text/css` carry `; charset=utf-8`; `application/json`, `image/svg+xml`,
+`image/x-icon`, `image/png`.
+
+### 3.2 Methods
+
+Only GET and HEAD route. HEAD gets the GET status and headers (including the GET `Content-Length`) and no body. Every other
+method, known or not (POST, PUT, PATCH, DELETE, OPTIONS, an arbitrary token), gets 405 with `Allow: GET, HEAD`; the stdlib's
+501 is remapped to 405. The stdlib's own protocol errors keep their status in the same plain-text format (malformed request
+line 400, unsupported HTTP version 505, oversized lines 414/431). An unexpected exception in a handler is logged and answered
+500 `internal error`.
+
+### 3.3 Headers
+
+Every response, error responses and the 503 busy reply included, carries exactly (`server.SECURITY_HEADERS`):
+`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+`Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `Connection: close`; plus `Content-Type` and
+`Content-Length`. No CORS header is ever sent. Error bodies are the status phrase as `text/plain; charset=utf-8`.
+
+### 3.4 Host allowlist and 421
+
+The Host check runs before routing, for every route and for non-GET methods too (a disallowed Host on a POST gets 421, not
+405). Exactly one `Host` header must be present, else 421. A value passes (`server.host_allowed`) when its host part is an
+IP literal (IPv4, bracketed IPv6 with or without a port, bare IPv6), or a name in the allowed set, compared case-folded and
+exactly: `localhost`, this machine's `socket.gethostname()` (read once at server construction) and that name plus `.local`,
+and every name in `DASHBOARD_ALLOWED_HOSTS`. A port, when present, is 1-5 digits in 1-65535 and does not change the verdict.
+Refused: whitespace, `, / @ \` anywhere, a missing Host, `localhost.`, and look-alikes such as `127.0.0.1.evil.example`. The
+IP test is `ipaddress.ip_address`, never a prefix match.
+
+### 3.5 Connection and time limits
+
+- Total cap `DASHBOARD_MAX_CONNECTIONS` (default 32); per-source-IP cap fixed at 12 (an IPv4-mapped IPv6 address counts as its
+  IPv4). A connection over either cap is answered 503 `busy` with `Retry-After: 5` and closed **without a handler thread**
+  and without a Host check.
+- Reading the request line and headers has a 3 s whole-deadline; the whole request including the response write has 10 s. Both
+  are timers that shut the socket, so a client dripping bytes cannot hold a slot.
+
+### 3.6 Watchdog
+
+`server.Watchdog` checks every 5 s. The age of a source is `now - observed_at`, or `now - process start` while it has no
+result yet (start is taken before the scheduler starts). When the oldest age exceeds 120 s (`EXIT_AFTER_S`) it logs critical
+and ends the process with `os._exit(1)`, so the service manager restarts it. A check that times out is re-stamped fresh each
+cycle (section 4.1), so a hung dependency never trips it; only a dead poller does.
+
+## 4. Check model
+
+A check (`model.Check`) has `source`, `areas`, `depends_on`, `timeout_s` and `run() -> CheckResult`. A `CheckResult` carries
+`source`, `observed_at`, `findings`, `unreadable` (`None`, or a reason class) and `coverage`. All checks get
+`timeout_s = DASHBOARD_CHECK_TIMEOUT_S`.
+
+| Source | Areas | `depends_on` | Kind of check |
+|---|---|---|---|
+| `falkordb-dev` | health | none | RESP `PING` |
+| `ccg-falkordb` | health | none | RESP `PING`, `-NOAUTH` accepted |
+| `falkor-chat` | health | `falkordb-dev` | HTTP `GET /health` |
+| `cypher-mcp` | health | `falkordb-dev` | MCP session through `cypher-mcp/docker-run.sh` |
+| `coordination` | waiting, execution | none | coordination-graph reads |
+| `test-seams` | health | none | standing alarm, only when seams are on |
+
+### 4.1 Scheduler and freshness
+
+Each cycle starts one daemon worker thread per check, all together, and waits for each until `timeout_s` after the cycle's
+start. A cycle starts every `DASHBOARD_CYCLE_S` (start to start; a slow cycle shortens the sleep, never below zero).
+
+- A finished check stores its result stamped with its own completion time, source overwritten by the scheduler. A check that
+  raises or returns a non-`CheckResult` is stored as unreadable `unexpected`; the raw text goes to the log only.
+- A check that misses its timeout is **replaced** by an unreadable `timeout` result stamped at that moment (never carried
+  over); the worker is abandoned and its late result is discarded.
+- Single-flight: a check whose previous worker is still alive is not started again; the cycle stores a fresh `timeout`.
+- The poll loop catches every exception and continues.
+
+### 4.2 Budget rule
+
+`config.worst_age_s = cycle + check timeout + POLL_S (10) + RENDER_S (1)` is the longest a displayed fact can be old (38 s with
+the defaults). Startup refuses when it exceeds 55 s (`BUDGET_LIMIT_S`). Results older than 45 s are never shown as current
+(section 2.3).
+
+## 5. Check rules
+
+All coordination reads go through section 7's read-only handle. A coordination failure of any kind (graph refusing or hung,
+registry unreadable, anything unexpected) returns one unreadable result: no findings, one reason class (section 6.3), so
+Waiting and Execution both show a counted notice. Mapping (`checks.coordination.reason_for`): a `SourceUnreadable` keeps its own
+reason; `TimeoutError` or the redis timeout is `timeout`; `ConnectionError` or any redis error is `graph-unreadable`;
+anything else `unexpected`.
+
+### 5.1 Waiting (`checks/waiting.py`)
+
+Only non-archived documents count: a ledger, review or requirement whose graph `docStatus` is `archived` never appears.
+
+- **`question`.** Every unit with `statusToken` `paused` in a non-archived ledger (`views.Q_PAUSED`), ordered by `askedOn`.
+  Title `<unit>: <question>` (the question clipped to 140), or `<unit>: paused, no question recorded`. Detail keys:
+  `ledger`, `unit`, `component`, `asked on` (or `not recorded`), `question` (or `not recorded`), `status text`.
+- **`unplanned-requirement`.** Every requirement with `docStatus` `Ready for design` that has no plan. A plan exists when the
+  requirement's `<component>/docs/plans/` directory holds `<slug>.md` or `<slug><digits>.md`. `Interviewing` requirements
+  are not reported. Title `<path>: Ready for design, no plan`; detail `requirement`, `status`, `expected plan`, `component`.
+- **`needs-changes`.** A non-archived review whose latest verdict class is `needs-changes` and which no ledger has resolved
+  (`views.Q_REVIEWS`), counted only while its subject is still open. Detail: `review`, `component`, `pass`, `verdict`,
+  `subject`, `subject status`, `found by`; title `<path>: needs changes`.
+
+**Subject resolution** (`waiting.resolve_subject`), first hit wins, `found by` shows the step:
+
+1. `Reviews: header`: the review's own `Reviews:` header field (backticked paths), else documents under the subject
+   directories (`requirements`, `plans`, `test-plans`, `manuals` of the repo root and of each top-level component) whose
+   `Reviews:` header names this review.
+2. `slug rule`: a document in the review's component (then the repo root) whose basename is the review slug, with a role
+   suffix (`-ml -graph -rca -impl -report -coordination -security`) and trailing digits stripped or not, plus optional digits.
+3. `cited path`: the first backticked `docs/<kind>/x.md` or `<component>/docs/<kind>/x.md` path (subject kinds only, never a
+   `-coordination` ledger) in the review's first 15 lines.
+4. None: `subject not found`.
+
+**Still-open rule** (`Subject.open`): a review counts when no subject is found, when the subject came from step 3 (a guess can
+only keep a review open), or when any step-1/2 subject's header `Status:` is not `archived` or `superseded` (a missing header
+counts as open). Header files are read at most 16 KiB; reads that leave the repo root or are not regular files are ignored.
+
+### 5.2 Execution: blocked work (`checks/blocked.py`)
+
+Raises `SourceUnreadable("registry-unreadable")` when the work-item registry cannot be read, because every dependency would
+otherwise read as unknown, which is "nothing blocked"; the whole coordination result is then unreadable.
+
+- **`blocked-unit`.** A unit in a non-archived ledger with `statusToken` `queued`, `paused` or `in-flight`, with `Needs`
+  recorded, for which coordgraph's own derivation (`needs_view.needs_for`) says `blocked`. Title
+  `<unit>: blocked by <unmet reasons>`; detail `ledger`, `unit`, `status`, `status text`, `needs`, `waiting on`.
+- **`blocked-item`.** An open backlog item whose marker word is `proposed` or `in-progress`, with a `Depends on` list, where a
+  token resolves (`identity.resolve(token, scope)`) to another item that is open and whose marker word is not `rejected`
+  (rejected counts as finished; deferred still blocks). The item itself is excluded; the first such blocker per token is
+  listed. A token that resolves to no item is unknown, never blocked, and is counted. Title `<ref>: blocked by <blockers>`;
+  detail `backlog`, `ref`, `title`, `status`, `depends on`, `waiting on`.
+- **Coverage lines** (always, when readable): `Needs recorded on N of M units; Depends on recorded on N of M items`, over
+  exactly the units and items the rules evaluate; and, only when nonzero,
+  `U unit(s) and T item dependency token(s) could not be resolved (not counted as blocked)`. A clear Execution is only as
+  good as this line.
+
+Blocked titles are clipped to 140 characters (ending `…`).
+
+### 5.3 Execution: drift (`checks/drift.py`)
+
+`coordgraph.drift.check` compares each covered file's hash with the graph's `Source` rows (states `changed`, `unsynced`,
+`gone`, `stale-parser`; a parse failure is suffixed `, parse-error`, its raw text going to the log). Any drift yields one
+`graph-drift` finding in Execution: title `Coordination graph is behind the files (N file[s])`; detail `count` and `files`
+(`path (state)` entries, at most 20 and within the 600-character clip, then `+N more`). When any drifted file is a review,
+requirement or ledger, a second `graph-drift` finding goes to Waiting: `Waiting list may be incomplete: the graph is behind
+N file[s] it reads`, detail `count`, `files`. Sentinel: a graph with no `Source` rows while the tree has covered files is
+`graph-unreadable`, never a clear.
+
+### 5.4 Health probes
+
+A probe that ran and got a bad answer yields one finding (`probe_resp.unhealthy_result`): kind `service-unhealthy`, title
+`<source> is unhealthy: <reason>`, detail `reason` and a fixed `hint` (`probe_resp.HINTS`; empty for a class without one). A
+healthy probe has no finding. A probe never raises. A probe the scheduler had to time out is a notice instead (section 2.3).
+
+- **`falkordb-dev`, `ccg-falkordb`** (`RespProbe`). Connect, send the single inline `PING\r\n`, read one line within 3 s; no
+  credential is sent. `+PONG` is healthy. `-LOADING` is `loading`. `-NOAUTH` is healthy for `ccg-falkordb` (an authenticated
+  server that answers is alive) and `bad-reply` for `falkordb-dev`. No reply in time is `timeout`; reset or broken pipe after
+  connecting is `bad-reply`; any other connection error (refused, unreachable, unresolvable) is `refused`; any other reply
+  is `bad-reply`.
+- **`falkor-chat`** (`HttpHealthProbe`). `GET <DASHBOARD_FALKOR_CHAT_URL path>/health` over plain `http` (no proxy, no
+  redirect following), 4 s whole deadline. 200 is healthy; 5xx `http-5xx`; any other status `bad-reply`; a malformed
+  reply `bad-reply`; timeout `timeout`; connection error `refused`; a non-`http` or unparsable URL `invalid-config`.
+- **`cypher-mcp`** (`CypherMcpProbe`). Execs `<repo_root>/cypher-mcp/docker-run.sh` directly (no shell) in its own process
+  group, cwd `/`, with an environment built from scratch: `PATH` (`DASHBOARD_PATH`), `HOME`, `CYPHER_MCP_NO_AUTOBUILD=1`,
+  `FALKORDB_HOST`/`FALKORDB_PORT` from the `cypher` entry of `DASHBOARD_MCP_CONFIG` when present and valid
+  (`^[A-Za-z0-9.-]{1,253}$`, port 1-65535), and `DOCKER_HOST`/`DOCKER_CONTEXT` when configured. The config file is a
+  tripwire, never an exec source: its `command`/`args` must equal `bash -c 'exec "$CLAUDE_PROJECT_DIR/cypher-mcp/docker-run.sh"'`.
+  The session speaks newline-delimited JSON-RPC: `initialize`, `notifications/initialized`, `tools/call query` with `GRAPHS`,
+  then `RETURN 1` on `coordination` if listed, else the first listed graph. Healthy only when the `GRAPHS` text starts with
+  `graphs=` and lists at least one graph, and the `RETURN 1` text starts with `graph=`. The whole protocol is bounded by
+  `min(6 s, timeout - 6 s)` (at least 0.1 s); afterwards stdin is closed, 3 s grace, SIGTERM to the group, 2 s, SIGKILL to the
+  group. Child output is capped at 1 MiB per line and 8 MiB total.
+
+### 5.5 Test-seams check
+
+With `DASHBOARD_TEST_SEAMS=1`, `test-seams` always reports a Health finding of kind `test-seams-enabled`, title `Test seams
+enabled: this service can be steered by environment`, and startup logs a warning.
+
+## 6. Failure vocabulary
+
+### 6.1 Fixed classes only
+
+`/api/state` carries no raw failure text: no exception message, stderr, host path or URL. Failure reaches it only as a member
+of `model.REASON_CLASSES`; raw text goes to the service log.
+
+### 6.2 Paths
+
+Paths in findings are repo-relative.
+
+### 6.3 Reason classes
+
+`timeout`, `refused`, `bad-reply`, `loading`, `http-5xx`, `image-not-built`, `docker-unreachable`, `command-changed`,
+`invalid-config`, `registry-unreadable`, `graph-unreadable`, `parse-error`, `no-fresh-result`, `unexpected`.
+
+`cypher-mcp` specifics: an unreadable or non-object `cypher` entry, a bad host or port is `invalid-config`; a changed
+command is `command-changed`; no `docker` on `DASHBOARD_PATH` is `docker-unreachable`; a child that exits or closes stdin is
+classified from its stderr (`docker-unreachable`, `image-not-built`, else `bad-reply`); no reply in time `timeout`;
+non-JSON, error reply or an exceeded cap `bad-reply`; a tool error or non-conforming text is `refused` when it mentions
+`refused`, `unreachable` or `connect`, else `bad-reply`; a `GRAPHS` listing no graph `refused`; a failure to start the process
+`unexpected`. Any edit under `cypher-mcp/` changes the image tag, so the probe reports `image-not-built` until
+`cypher-mcp/build.sh` runs.
+
+## 7. Text safety and redaction
+
+Every field built from ledger, review or backlog text passes through `waiting.py`:
+
+- `strip_controls`: removes ANSI escape sequences, C0/C1 control characters, bidi and zero-width characters
+  (U+061C, U+200B-200F, U+202A-202E, U+2060-2064, U+2066-2069, U+FEFF) and collapses all whitespace to single spaces.
+- `redact`: replaces with `[redacted]` a PEM block (to its end marker, or to the end of the text), `AKIA...`, `sk-...`, `gh[pousr]_...`
+  and `xox[abprs]-...` tokens, an `AKIA` key split by spaces, the password of `scheme://user:pass@host`, `Bearer <token>`
+  (when the value has a digit, or is 8+ characters mixing case or separators), `password|passwd|pwd|api_key|secret|token`
+  `=value` forms of 4+ characters (the key name stays), and runs of 32+ characters of `[A-Za-z0-9+/_=-]` that mix digits and
+  letters unless every separator-delimited segment is a short (at most 24 characters) wordlike token. This includes hex
+  hashes that contain a digit.
+- `free_text` (controls, redaction, emphasis markers `**x**`, `__x__` and backticks dropped, clipped to 600) is applied to:
+  a question, status text, a verdict, and a backlog item's title. `plain` (controls and clip only, **never redacted**) is
+  applied to paths, slugs, refs, ids and statuses. At most 20,000 characters of any input are examined.
+
+**Known limits (best effort).** Not masked: UUIDs, runs of only letters or only digits (including an all-letter hex run),
+`ASIA...` keys, `Basic <base64>`, `Token <value>`, `password: value` and `pass=value` forms, a bearer value that is a short
+plain word, and any secret placed in a path, slug or ref. Do not put secrets in ledger questions.
+
+## 8. Read-only guarantee (four layers)
+
+1. **Server side.** The coordination graph is read through `GRAPH.RO_QUERY` only, which FalkorDB refuses for any write.
+2. **No write path in code.** `readonly.ReadOnlyGraph` exposes `ro_query` and no other method, is immutable, and passes a
+   server-side query timeout of 8 s; `readonly.connect_readonly` opens the connection with 2 s connect and 5 s socket
+   timeouts. The other probes send only `PING`, `GET /health` and two constant MCP queries. The work-item registry is read by
+   `identity_ro.ReadOnlyIdentity` from the journal and tracked files with no lock and no write (one retry for a torn read;
+   failure degrades to `registry-unreadable`); coordgraph's locking loader is never called. `wilib` is imported from the
+   pinned `skills/work-items/scripts` only, its origin asserted at startup.
+3. **HTTP.** GET and HEAD only; the page has no form, button or mutating fetch.
+4. **Static guards and wire test** (`dashboard/tests/test_guards_readonly.py`; credential guards `AUTH_GUARD` in `dashboard/tests/test_probe_resp.py` and a no-`AUTH` wire assertion): `subprocess` only in `checks/probe_mcp.py`, `falkordb`
+   only in `checks/coordination.py` and `readonly.py`, `wilib` only in `identity_ro.py`, `coordgraph` only under `checks/`
+   and `identity_ro.py`; calls and tokens such as `execute_command`, `os.system`, `eval`, `GRAPH.QUERY`, `read_state`,
+   `flock` are banned; a recording server asserts only read commands reach the graph.
+
+This is not a credential-level guarantee: the database account itself is not read-only.
+
+## 9. Configuration
+
+Environment only, read once by `config.load`, all optional. Unknown `DASHBOARD_*` names are ignored. A **set but blank** value
+(whitespace only) is refused for every text key except `DASHBOARD_ALLOWED_HOSTS` (blank means no extra names) and
+`DASHBOARD_TEST_SEAMS` (anything but `1` is off).
+
+| Key | Default | Rule |
+|---|---|---|
+| `DASHBOARD_BIND` | `0.0.0.0` | listen address |
+| `DASHBOARD_PORT` | `8300` | plain ASCII integer, at most 9 digits, 1-65535 |
+| `DASHBOARD_REPO_ROOT` | repo containing the component | repo whose files and `cypher-mcp/` are read and run |
+| `DASHBOARD_CYCLE_S` | `15` | seconds, 1-55 (`nan` refused) |
+| `DASHBOARD_CHECK_TIMEOUT_S` | `12` | seconds, 1-55 |
+| `DASHBOARD_ALLOWED_HOSTS` | none | comma list, lowercased, extra Host names |
+| `DASHBOARD_MAX_CONNECTIONS` | `32` | integer 1-1024 |
+| `DASHBOARD_FALKORDB_DEV_HOST` / `_PORT` | `127.0.0.1` / `6379` | probe target |
+| `DASHBOARD_CCG_HOST` / `_PORT` | `127.0.0.1` / `6390` | probe target |
+| `DASHBOARD_FALKOR_CHAT_URL` | `http://127.0.0.1:8200` | `/health` of this URL is probed |
+| `DASHBOARD_COORD_HOST` / `_PORT` / `_KEY` | `127.0.0.1` / `6379` / `coordination` | coordination graph |
+| `DASHBOARD_MCP_CONFIG` | `<repo_root>/.mcp.json` | read for the `cypher` entry only |
+| `DASHBOARD_DOCKER_HOST`, `DASHBOARD_DOCKER_CONTEXT` | unset | forwarded to the probe child |
+| `DASHBOARD_PATH` | `/usr/local/bin:/usr/bin:/bin` | the probe child's `PATH`; when set, each `:` entry must be an absolute existing directory equal to its own realpath (no symlink, so `/usr/bin`, not `/bin`); the unset default is not validated |
+| `DASHBOARD_TEST_SEAMS` | unset | `1` turns seams on |
+| `DASHBOARD_CYPHER_COMMAND`, `DASHBOARD_CYPHER_ENV` | unset | whitespace-split argv and `KEY=VALUE ...`; set without seams is refused, even if blank |
+
+Further refusals: any `COORDGRAPH_*` variable in the environment (coordgraph would read `COORDGRAPH_WI_ROOT` into
+`sys.path`); `cycle + timeout + 10 + 1 > 55` (cycle 33 with timeout 11 passes at exactly 55; cycle 40 with timeout 12 is
+refused); any registry error (duplicate source, empty areas, dependency cycle) or a `wilib` imported from outside the pinned
+directory.
+
+## 10. Startup, exit codes and logging
+
+`python -m dashboard` takes no arguments (any argument exits 2). Order: load config, build and validate checks, bind, start
+scheduler, watchdog and server. A refusal prints `dashboard: refusing to start: <why>` to stderr.
+
+| Exit | Meaning |
+|---|---|
+| 0 | stopped by SIGTERM or SIGINT |
+| 1 | the port cannot be bound (`dashboard: cannot listen on ...`), or the watchdog exit (section 3.6) |
+| 2 | refused configuration, argument, registry, or a check that cannot be built |
+
+Logs go to stderr as `LEVEL logger: message`, so journald stamps the time.
+
+## 11. Deployment
+
+- `run.sh` resolves everything from its own location, requires `dashboard/.venv` (else exits 1 pointing at `setup.sh`),
+  unsets every `COORDGRAPH_*` variable, and runs `.venv/bin/python -I -m dashboard "$@"` (isolated mode: no `PYTHON*`
+  variables, no user site, no working directory on `sys.path`).
+- `deploy/dashboard.service` is a systemd **user** unit template, never installed by code: configuration only through
+  `Environment=` lines (no `EnvironmentFile`; `DASHBOARD_TEST_SEAMS` never appears there or in `run.sh`), `Restart=always`,
+  `RestartSec=5`, `RestartPreventExitStatus=2` (a refused configuration is not restarted), `NoNewPrivileges`, `PrivateTmp`,
+  `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `LockPersonality`, `TasksMax=512`, `MemoryMax=512M`,
+  `KillMode=control-group`. Systemd does not poll `/healthz`; recovery of a dead poller is the watchdog exit.
+- The process runs repo code unattended each cycle (`coordgraph`, `wilib`, `cypher-mcp/docker-run.sh`); the trust domain is
+  the one agents already hold. Binding `0.0.0.0` without login is a stakeholder decision; exposure is in `dashboard/README.md`.
+
+## 12. Page contract (`web/`)
+
+Vanilla JS, no framework; every dynamic string is set with `textContent`; no markup is built from data.
+
+- **Polling.** `GET /api/state` with `cache: no-store`, `credentials: omit`, an 8 s abort. The next poll is scheduled when a
+  request finishes, after `pollS` clamped to 5-60 s (10 s before any data). A new request aborts one in flight. Becoming
+  visible again triggers an immediate fetch.
+- **`valid()` gate.** A body is drawn only when `schemaVersion` is 1, `stale` is a boolean, `ageS` a finite number >= 0,
+  `pollS` a number, and the three areas are present with the expected ids; each area has a known `state`, string-typed
+  findings (`area` equals the area id, `cause` null or string, `detail` all strings), notices, `coverage` as strings, and
+  `count` equal to uncaused findings plus notices; `clear` needs no findings or notices, `problems` at least one finding,
+  `unreadable` at least one notice. Anything else is the failure `unexpected reply`; a render exception drops the data
+  the same way. Failure texts: `server answered <status>`, `unexpected reply`, `no answer within 8 s`, `server unreachable`.
+- **Banner** (a full-width `role="alert"`): on a fetch failure, `Cannot get current data (<why>). What is shown may be out of
+  date.`; when `stale` is true or `ageS > 45` (the flag is not trusted alone), `Data is out of date: the oldest check is N s
+  old. Nothing shown is current.` While a banner shows, a `clear` area reads `Status not current` instead of `Nothing to
+  report`. Before the first answer the areas read `Loading`, or `No data` after a failure.
+- **Rendering.** Areas in id order Waiting, Execution, Health. A count chip with an accessible label appears when `count` > 0.
+  Notices read `Cannot read <source>: <text>`. At most 8 findings are listed per area; the rest, and coverage lines, sit in a
+  drill-down `<details>` labelled `N more`, `N more and coverage` or `Coverage`. Each finding expands to its `detail`
+  rows, then `source`, then `caused by` when a cause is set (caused findings are styled muted). "Updated" shows the time of the
+  oldest result (now minus `ageS`).
+- **Stability.** The DOM is rebuilt only when the content signature changes; the set of opened `<details>`, keyed by area and
+  finding id, and keyboard focus survive a rebuild.
+- `web/index.html` carries a `<noscript>` notice and has no form, button or inline script.

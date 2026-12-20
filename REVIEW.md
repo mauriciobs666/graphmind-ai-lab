@@ -76,6 +76,9 @@
 - A pattern that accepts another program's output is tested on text that program emits (run it, or copy it from the emitting line), never on a hand-written stand-in.
 - A live spec's description of a command-text or path-pattern guard lists each shape it matches. Check every listed shape by feeding the real script one planted positive per syntactic form (a bare redirect, a wrapper before the verb, the token inside an argument or comment) and one near-miss; a sentence that names the shape but not the regex's conjunction is a finding.
 - A live-spec sentence that says a thing has no test, no check or no automation (`have no committed test suite`, `nothing runs it`) is re-verified against the files the feature added, since a unit that ships a test rarely edits the sentence that denies it.
+- A staleness or freshness check that clamps a negative or non-finite age to zero is fed a future stamp, NaN, inf and a stamp from the wrong clock (wall versus monotonic), and must report "not fresh" for each; a test that pins the clamp is a check that cannot fail.
+- A subject or owner resolved by a heuristic over free text may only keep an item visible, never hide it; run it over the whole real corpus and list every item it closes. A planted test for a known-wrong case is built from the real files' shape (read them), not from the plan's description of them.
+- A launcher that scrubs one environment family from an unattended or network-facing process is checked against every other variable that decides what code the interpreter or loader runs (`PYTHONPATH`, `PYTHONSTARTUP`, `LD_PRELOAD`, `BASH_ENV`, `ENV`), one planted value each; the scrub of the named family alone is a bound, not proof.
 
 ## Do not report
 

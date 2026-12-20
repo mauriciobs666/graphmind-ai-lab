@@ -1,0 +1,70 @@
+{
+ "ex1_review": {
+  "pwn": null,
+  "imgs": 0,
+  "scripts": 1,
+  "onattr": 0,
+  "titles": [
+   "a/docs/reviews/rv-<i>x.md: needs changes",
+   "a/docs/reviews/rv-\"q'.md: needs changes"
+  ],
+  "verdicts": [
+   "needs changes <img src=x onerror=\"window.__pwn=9\"> <script>window.__pwn=8</script> javascript:window.__pwn=7 ]]> `x",
+   "needs changes <img src=x onerror=\"window.__pwn=9\"> <script>window.__pwn=8</script> javascript:window.__pwn=7 ]]> `x"
+  ]
+ },
+ "tp055_dom_after_stop": {
+  "secs_to_dom": 14.1,
+  "text": "Dashboard\n\nUpdated 2:08:09 AM\n\nWaiting on you\n1\nCannot read coordination: coordination graph unreadable: graph-unreadable\nExecution\n1\nCannot read coordination: coordination graph unreadable: graph-unreadable\nHealth\n\nNothing to report"
+ },
+ "ex4_all_sources_down": {
+  "states": [
+   [
+    "waiting",
+    "unreadable",
+    1,
+    [
+     "coordination graph unreadable: graph-unreadable"
+    ]
+   ],
+   [
+    "execution",
+    "unreadable",
+    1,
+    [
+     "coordination graph unreadable: graph-unreadable"
+    ]
+   ],
+   [
+    "health",
+    "problems",
+    1,
+    []
+   ]
+  ],
+  "health": [
+   [
+    "falkordb-dev",
+    "refused"
+   ],
+   [
+    "falkor-chat",
+    "refused"
+   ],
+   [
+    "cypher-mcp",
+    "refused"
+   ]
+  ],
+  "proc_alive": true,
+  "healthz": 200
+ },
+ "ex4_docker_unreachable": [
+  [
+   "cypher-mcp",
+   "docker-unreachable"
+  ]
+ ],
+ "ex4_docker_children": "KORDB_HOST=host.docker.internal -e FALKORDB_PORT=6379 cypher-mcp:6664a3966a68\n2082186 docker run -i --rm --init --label cypher-mcp=1 --pull=never --read-only --tmpfs /tmp --add-host=host.docker.internal:host-gateway -e FALKORDB_HOST=host.docker.internal -e FALKORDB_PORT=6379 cypher-mcp:6664a3966a68\n",
+ "ex4_zombies": "Z    2343812 [sleep] <defunct>\nZ    2744491 [python] <defunct>\n"
+}

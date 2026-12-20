@@ -1,0 +1,32 @@
+{
+  "measured_at": "2026-12-20T02:08:24-0300",
+  "cycle_s": 15,
+  "poll_s": 10,
+  "render_s": 1.0,
+  "results": {
+    "AC-1 waiting question reaches the page": {
+      "api_s": 15.04,
+      "displayed_s": 26.04,
+      "budget_s": 60.0,
+      "pass": true
+    },
+    "AC-5 falkordb-dev paused (hang) reported unhealthy": {
+      "api_s": 17.04,
+      "displayed_s": 28.04,
+      "budget_s": 60.0,
+      "pass": true
+    },
+    "AC-5 falkordb-dev unpaused reported healthy again": {
+      "api_s": 12.03,
+      "displayed_s": 23.03,
+      "budget_s": 60.0,
+      "pass": true
+    },
+    "AC-5 falkordb-dev stopped reported unhealthy": {
+      "api_s": 14.03,
+      "displayed_s": 25.03,
+      "budget_s": 60.0,
+      "pass": true
+    }
+  }
+}

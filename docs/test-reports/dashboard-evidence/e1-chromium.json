@@ -1,0 +1,48 @@
+{
+ "lanip": {
+  "title": "Dashboard",
+  "h2": [
+   "Waiting on you19",
+   "Execution1",
+   "Health1"
+  ],
+  "updated": "Updated 1:44:20 AM",
+  "loc": "http://192.168.0.65:8300/",
+  "chips": [
+   "19",
+   "1",
+   "1"
+  ]
+ },
+ "g15": {
+  "title": "Dashboard",
+  "h2": [
+   "Waiting on you19",
+   "Execution1",
+   "Health1"
+  ],
+  "updated": "Updated 1:44:20 AM",
+  "loc": "http://g15:8300/",
+  "chips": [
+   "19",
+   "1",
+   "1"
+  ]
+ },
+ "localhost": {
+  "title": "Dashboard",
+  "h2": [
+   "Waiting on you19",
+   "Execution1",
+   "Health1"
+  ],
+  "updated": "Updated 1:44:36 AM",
+  "loc": "http://localhost:8300/",
+  "chips": [
+   "19",
+   "1",
+   "1"
+  ]
+ },
+ "health_text": "am-engagement-in-other-repos.md: Ready for design, no plan\ndocs/requirements/agent-team-sandbox.md: Ready for design, no plan\nfalkor-chat/docs/requirements/agent-import.md: Ready for design, no plan\nfalkor-chat/docs/requirements/deliverable-provenance.md: Ready for design, no plan\nfalkor-chat/docs/reviews/workflows.md: needs changes\ndocs/reviews/connected-code-graph-p3-test-map-rework.md: needs changes\ndocs/reviews/connected-code-graph-egress-spec3-security.md: needs changes\n11 more\nExecution\n1\nCoordination graph is behind the files (1 file)\nCoverage\nHealth\n1\nccg-falkordb is unhealthy: refused"
+}

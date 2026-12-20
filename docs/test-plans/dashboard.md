@@ -65,6 +65,8 @@ DASHBOARD_CCG_PORT=$P_CCG DASHBOARD_FALKOR_CHAT_URL=http://127.0.0.1:$P_CHAT DAS
 
 **Browser.** Chromium 151 at `~/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome`. No Playwright or Node exists on the WSL side. Probed now: `--headless=new --no-sandbox --disable-gpu --dump-dom <url>` works in 0.6 s (file URL; first http navigation may take ~25 s), and `--remote-debugging-port=P` answers `/json/version`. Driver: a stdlib-only Python CDP client (raw websocket; `Page.navigate`, `Emulation.setDeviceMetricsOverride`, `Runtime.evaluate`, `Page.captureScreenshot`), kept in `$QA/`, not a dashboard dependency. Fallback for static checks: `--dump-dom`/`--screenshot --window-size=1366,768`.
 
+**Run-time corrections (2026-12-20, from the execution).** (a) TP-002's `COORDGRAPH_WI_ROOT` refusal is reachable only by calling the module directly; `run.sh` scrubs it. (b) The scratch `dev` container must also publish on `172.17.0.1:$P_DEV` (docker host-gateway) or the cypher probe reports `refused` for a healthy store; no LAN bind is needed. (c) Notices in `/api/state` are objects (`{source, text}`), not strings. (d) Under `systemd-run` with `PrivateTmp=yes` the scratch repo must not live under `/tmp`. (e) TP-050's `falkor-chat caused by dev` needs a stub that answers 503 while dev is down (`stub_chat.py` mode `follow:<port>`). (f) TP-054(i) fixed class observed is `refused`, not `bad-reply`.
+
 **Pause policy.** `docker pause` is used only on `qa-dash-*` containers (hang path, loses nothing). It is **not** used on `falkordb-dev` or `ccg-falkordb`: that would stall every agent and the coordination hook, and everything the dashboard reads from it; the throwaway covers the same code path. The falkor-chat server on 8200 is only probed (`curl /health`, page shows healthy); its failure paths run against the stub.
 
 ## 5. Test items
@@ -76,7 +78,7 @@ Priority P1 (must pass to close), P2, P3. Types: F functional, E2E, C contract, 
 | ID | Pri | Scenario and procedure | Expected / pass line |
 |---|---|---|---|
 | TP-001 | P1 | Baseline: `cd dashboard && .venv/bin/python -m pytest -m 'not live' -q`; then `-m live`. | Both green, else stop and report (items blocked). |
-| TP-002 | P2 C | Start `run.sh` with `COORDGRAPH_WI_ROOT=/tmp/x` set, then with `DASHBOARD_PORT=` blank, then `DASHBOARD_CYCLE_S=50`. | Each exits non-zero with a message naming the cause; no listener on the port; no marker file. |
+| TP-002 | P2 C | Start `python -I -m dashboard` directly (not `run.sh`, which scrubs every `COORDGRAPH_*` by design and so starts normally) with `COORDGRAPH_WI_ROOT=/tmp/x` set, then `run.sh` with with `DASHBOARD_PORT=` blank, then `DASHBOARD_CYCLE_S=50`. | Each exits non-zero with a message naming the cause; no listener on the port; no marker file. |
 
 ### 5.2 AC-1 freshness (FR-1)
 

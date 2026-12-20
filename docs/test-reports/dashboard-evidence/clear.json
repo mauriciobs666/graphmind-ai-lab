@@ -1,0 +1,138 @@
+{
+ "state_json": {
+  "schemaVersion": 1,
+  "ageS": 1.8504401039972436,
+  "stale": false,
+  "pollS": 10,
+  "areas": [
+   {
+    "id": "waiting",
+    "title": "Waiting on you",
+    "state": "clear",
+    "count": 0,
+    "findings": [],
+    "notices": [],
+    "coverage": []
+   },
+   {
+    "id": "execution",
+    "title": "Execution",
+    "state": "clear",
+    "count": 0,
+    "findings": [],
+    "notices": [],
+    "coverage": [
+     "Needs recorded on 1 of 1 units; Depends on recorded on 0 of 0 items"
+    ]
+   },
+   {
+    "id": "health",
+    "title": "Health",
+    "state": "clear",
+    "count": 0,
+    "findings": [],
+    "notices": [],
+    "coverage": []
+   }
+  ]
+ },
+ "clear_status": [
+  [
+   "waiting",
+   "clear",
+   0,
+   0
+  ],
+  [
+   "execution",
+   "clear",
+   0,
+   0
+  ],
+  [
+   "health",
+   "clear",
+   0,
+   0
+  ]
+ ],
+ "h2": [
+  "Waiting on you",
+  "Execution",
+  "Health"
+ ],
+ "h2y": [
+  61,
+  133,
+  231
+ ],
+ "scroll768": [
+  768,
+  768
+ ],
+ "probs": 0,
+ "nothing": 3,
+ "colors": [],
+ "coverage_cls": [
+  "HTML. rgb(0, 0, 0)",
+  "DETAILS.drill rgb(27, 31, 36)",
+  "SUMMARY. rgb(77, 85, 96)"
+ ],
+ "tp011": {
+  "m": 1,
+  "t1": null,
+  "t2": null
+ },
+ "tp062_static": {
+  "html_len": 613,
+  "js_len": 10116,
+  "form/button/input in html": [],
+  "innerHTML in js": false,
+  "fetch(": [
+   "fetch(API, { method: 'GET', cache: 'no-store', credentials: 'omit', signal: ctl.signal })"
+  ],
+  "href=/src= in js": []
+ },
+ "tp062_dom": {
+  "form": 0,
+  "button": 0,
+  "input": 0,
+  "a": [],
+  "src": [
+   "http://127.0.0.1:27092/static/app.js"
+  ]
+ },
+ "scroll640": [
+  640,
+  640
+ ],
+ "tp041_secs": 9.0,
+ "tp041_findings": [
+  [
+   "waiting",
+   [
+    [
+     "question",
+     "coordination"
+    ]
+   ],
+   []
+  ],
+  [
+   "execution",
+   [],
+   []
+  ],
+  [
+   "health",
+   [
+    [
+     "service-unhealthy",
+     "ccg-falkordb"
+    ]
+   ],
+   []
+  ]
+ ],
+ "console": []
+}

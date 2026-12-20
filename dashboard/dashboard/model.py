@@ -112,7 +112,7 @@ class CheckResult:
     source: str  # falkordb-dev | ccg-falkordb | falkor-chat | cypher-mcp | coordination
     observed_at: float  # time.monotonic() at completion
     findings: tuple[Finding, ...]
-    # None = readable. Else a member of ReasonClass; yields one source-unreadable finding
+    # None = readable. Else a member of ReasonClass; compose turns it into one notice
     # per area. Raw failure text is logged, never stored here.
     unreadable: ReasonClass | None
     coverage: tuple[str, ...] = ()

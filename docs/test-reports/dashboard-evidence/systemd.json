@@ -1,0 +1,42 @@
+{
+ "systemd_run": "Running as unit: qa-dash-unit.service; invocation ID: 3be0706d438a4f30a6dc1b5e4038cd6a",
+ "healthz_after_start_s": 2.0,
+ "props": {
+  "Restart": "always",
+  "RestartUSec": "2s",
+  "RestartPreventExitStatus": "2",
+  "MainPID": "2742657",
+  "NRestarts": "0",
+  "MemoryMax": "536870912",
+  "TasksMax": "512",
+  "PrivateTmp": "yes",
+  "NoNewPrivileges": "yes",
+  "KillMode": "control-group",
+  "ActiveState": "active"
+ },
+ "kill9": {
+  "down_right_after": null,
+  "recovered_s": 4.0,
+  "new_pid": "2742861",
+  "NRestarts": "1"
+ },
+ "after_stop": {
+  "active": "inactive",
+  "listener": null,
+  "run_sh": "2602503 /home/mauricio/prg/graphmind-ai-lab/dashboard/.venv/bin/python -I -m dashboard\n2632247 /home/mauricio/prg/graphmind-ai-lab/dashboard/.venv/bin/python -I -m dashboard\n"
+ },
+ "bad_run": "Running as unit: qa-dash-bad.service; invocation ID: f891508592fa4ba983b0282ca05fc5b3",
+ "bad_props": {
+  "Result": "exit-code",
+  "NRestarts": "0",
+  "ExecMainStatus": "2",
+  "ActiveState": "failed",
+  "SubState": "failed"
+ },
+ "bad_journal": [
+  "dashboard: refusing to start: DASHBOARD_PORT must be a plain integer, got ''"
+ ],
+ "bad_journal_refusal_count": 1,
+ "units_left": "  UNIT LOAD ACTIVE SUB DESCRIPTION\n\n0 loaded units listed.\nTo show all installed unit files use 'systemctl list-unit-files'.\n",
+ "cypher_leftover": []
+}

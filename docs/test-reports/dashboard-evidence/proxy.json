@@ -1,0 +1,99 @@
+{
+ "record": {
+  "elapsed_s": 98,
+  "cycles_approx": 6.5,
+  "tokens": {
+   "dev:PING": 6,
+   "ccg:PING": 6,
+   "coord:CLIENT": 12,
+   "coord:INFO": 12,
+   "coord:GRAPH.RO_QUERY": 44
+  },
+  "raw_first_by_port": {
+   "coord": [
+    "*4\r\n$6\r\nCLIENT\r\n$7\r\nSETINFO\r\n$8\r\nLIB-NAME\r\n$8\r\nF"
+   ],
+   "dev": [
+    "PING\r\n"
+   ],
+   "ccg": [
+    "PING\r\n"
+   ]
+  },
+  "states": [
+   [
+    "drift",
+    true
+   ],
+   [
+    "clear after sync",
+    true
+   ],
+   [
+    "coord/dev healthy",
+    true
+   ]
+  ],
+  "outside_allowlist": []
+ },
+ "deny": {
+  "elapsed_s": 97,
+  "cycles_approx": 6.5,
+  "tokens": {
+   "ccg:PING": 6,
+   "dev:PING": 6,
+   "coord:CLIENT": 12,
+   "coord:INFO": 12,
+   "coord:GRAPH.RO_QUERY": 42
+  },
+  "raw_first_by_port": {
+   "coord": [
+    "*4\r\n$6\r\nCLIENT\r\n$7\r\nSETINFO\r\n$8\r\nLIB-NAME\r\n$8\r\nF"
+   ],
+   "dev": [
+    "PING\r\n"
+   ],
+   "ccg": [
+    "PING\r\n"
+   ]
+  },
+  "states": [
+   [
+    "drift",
+    false
+   ],
+   [
+    "clear after sync",
+    true
+   ],
+   [
+    "coord/dev healthy",
+    true
+   ]
+  ],
+  "outside_allowlist": []
+ },
+ "manual_probe": {
+  "SET qa": "ERR qa-proxy denied",
+  "GRAPH.QUERY coordination": "ERR qa-proxy denied",
+  "AUTH pw": "ERR qa-proxy denied",
+  "GRAPH.RO_QUERY coordination": "1\n1\nCached execution: 0\nQuery internal execution time: 0.129435 milliseconds"
+ },
+ "manual_seen_by_recorder": [
+  "SET",
+  "GRAPH.QUERY",
+  "AUTH",
+  "GRAPH.RO_QUERY"
+ ],
+ "scratch_unchanged": "(nil)",
+ "all_tokens": [
+  "ccg:PING",
+  "coord:AUTH",
+  "coord:CLIENT",
+  "coord:GRAPH.QUERY",
+  "coord:GRAPH.RO_QUERY",
+  "coord:INFO",
+  "coord:SET",
+  "dev:PING"
+ ]
+}

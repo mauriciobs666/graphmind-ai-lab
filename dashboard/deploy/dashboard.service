@@ -21,7 +21,7 @@ Environment=DASHBOARD_PORT=8300
 Environment=DASHBOARD_BIND=0.0.0.0
 # Optional, only when needed:
 #Environment=DASHBOARD_ALLOWED_HOSTS=g15.lan
-#Environment=DASHBOARD_PATH=/usr/local/bin:/usr/bin:/bin
+#Environment=DASHBOARD_PATH=/usr/local/bin:/usr/bin
 
 Restart=always
 # A refused configuration (exit 2) stays failed instead of looping every 5 s; a watchdog exit

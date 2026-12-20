@@ -90,7 +90,7 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
 - **Redaction is best effort.** Free text from ledgers and reviews (questions, status text) is stripped of control characters
   and markdown emphasis markers (`**`, `__`, backticks), clipped to 600 characters, and credential-shaped text is replaced by
   `[redacted]`; paths, slugs, refs and ids are never redacted. Masked: PEM blocks, `AKIA...` keys (also split by spaces),
-  `sk-...`, `ghp_...`/`xox*-...` tokens, the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `password=`,
+  `sk-...`, `ghp_...`/`xox[abprs]-...` tokens, the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `password=`,
   `api_key=`, `secret=` and `token=` values of 4+ characters (the key name stays), and runs of 32+ characters that mix letters
   and digits (this includes 40- and 64-character hex such as a git or sha256 hash). **Not masked:** lowercase hyphenated hex
   such as UUIDs, pure-letter or pure-digit runs, `ASIA...` keys, `Basic <base64>`, `Token <value>` headers, and

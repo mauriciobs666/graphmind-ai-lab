@@ -1,0 +1,203 @@
+{
+ "tp011": {
+  "m": "alive",
+  "t1": "2:00:31",
+  "t2": "2:01:02"
+ },
+ "tp055": {
+  "stop_secs": 9.0,
+  "stop_dom": {
+   "nothing_visible": 3,
+   "text": "Dashboard\n\nUpdated 2:01:18 AM\n\nWaiting on you\n\nNothing to report\n\nExecution\n\nNothing to report\n\nCoverage\nHealth\n\nNothing to report"
+  },
+  "stop_state": [
+   [
+    "waiting",
+    "unreadable",
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: graph-unreadable"
+     }
+    ],
+    1
+   ],
+   [
+    "execution",
+    "unreadable",
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: graph-unreadable"
+     }
+    ],
+    1
+   ],
+   [
+    "health",
+    "clear",
+    [],
+    0
+   ]
+  ],
+  "stop_health_unchanged": [],
+  "restart_empty_secs": 0.0,
+  "restart_empty_state": [
+   [
+    "waiting",
+    "unreadable",
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: graph-unreadable"
+     }
+    ]
+   ],
+   [
+    "execution",
+    "unreadable",
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: graph-unreadable"
+     }
+    ]
+   ],
+   [
+    "health",
+    "clear",
+    []
+   ]
+  ],
+  "restart_empty_nothing_visible": 1,
+  "resync_clear_secs": 13.0,
+  "pause_secs": 19.1,
+  "pause_nothing_visible": 3,
+  "pause_state": [
+   [
+    "waiting",
+    "unreadable",
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: timeout"
+     }
+    ]
+   ],
+   [
+    "execution",
+    "unreadable",
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: timeout"
+     }
+    ]
+   ],
+   [
+    "health",
+    "clear",
+    []
+   ]
+  ],
+  "proc_alive_during_pause": true,
+  "unpause_clear_secs": 12.0
+ },
+ "tp110": {
+  "stop": {
+   "banner": "Cannot get current data (no answer within 8 s). What is shown may be out of date.",
+   "nothing_visible": 0,
+   "text": "Dashboard\n\nUpdated 2:02:04 AM\n\nCannot get current data (no answer within 8 s). What is shown may be out of date.\nWaiting on you\n1\nCannot read coordination: coordination graph unreadable: timeout\nExecution\n1\nCannot read coordination: coordination graph unreadable: timeout\nHealth\n\nStatus not current"
+  },
+  "cont_recovery_s": 7.0,
+  "kill9": {
+   "banner": "Cannot get current data (Failed to fetch). What is shown may be out of date.",
+   "nothing_visible": 0,
+   "text": "Dashboard\n\nUpdated 2:02:38 AM\n\nCannot get current data (Failed to fetch). What is shown may be out of date.\nWaiting on you\n\nStatus not current\n\nExecution\n\nStatus not current\n\nCoverage\nHealth\n\nStatus not current"
+  },
+  "restart_recovery_s": 12.0,
+  "tab_never_reloaded": "alive"
+ },
+ "tp056": {
+  "secs": 14.0,
+  "areas": [
+   [
+    "waiting",
+    "unreadable",
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: graph-unreadable"
+     }
+    ]
+   ],
+   [
+    "execution",
+    "unreadable",
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: graph-unreadable"
+     }
+    ]
+   ],
+   [
+    "health",
+    "problems",
+    []
+   ]
+  ],
+  "nothing_visible": 0,
+  "health": [
+   [
+    "falkordb-dev",
+    "falkordb-dev is unhealthy: refused",
+    null
+   ],
+   [
+    "cypher-mcp",
+    "cypher-mcp is unhealthy: refused",
+    "falkordb-dev"
+   ]
+  ],
+  "grep_home": false,
+  "grep_url": false,
+  "grep_trace": false,
+  "text": "Dashboard\n\nUpdated 2:04:04 AM\n\nWaiting on you\n1\nCannot read coordination: coordination graph unreadable: graph-unreadable\nExecution\n1\nCannot read coordination: coordination graph unreadable: graph-unreadable\nHealth\n1\nfalkordb-dev is unhealthy: refused\ncypher-mcp is unhealthy: refused"
+ },
+ "tp054": {
+  "i_inplace_edit": {
+   "secs": 16.1,
+   "class": [
+    [
+     "cypher-mcp",
+     "refused"
+    ]
+   ]
+  },
+  "iii_seams_absent_image": {
+   "secs_from_start": 1.0,
+   "class": [
+    [
+     "cypher-mcp",
+     "image-not-built"
+    ]
+   ],
+   "seam_finding": [
+    "Test seams enabled: this service can be steered by environment"
+   ]
+  },
+  "iv_hanging_command": {
+   "secs_from_start": 10.0,
+   "class": [
+    [
+     "cypher-mcp",
+     "timeout"
+    ]
+   ],
+   "proc_alive": true
+  },
+  "leak_new_cypher_containers": [],
+  "sleep_procs_left": []
+ }
+}

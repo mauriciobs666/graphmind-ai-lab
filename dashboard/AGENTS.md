@@ -3,7 +3,7 @@
 View-only, owner-only web page (Python 3.12 stdlib server, one process, port 8300) showing only problems in three areas: Waiting
 on you, Execution, Health. User-facing setup, the `DASHBOARD_*` table, exposure and owner steps: `README.md`. Requirements
 `docs/requirements/dashboard.md`; design `docs/plans/dashboard.md`; open items `docs/BACKLOG.md`; record `docs/HISTORY.md`.
-The live spec (`docs/DESIGN.md`) does not exist yet: it is written at the feature's close.
+Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
 
 ## What is true now
 
@@ -28,8 +28,8 @@ The live spec (`docs/DESIGN.md`) does not exist yet: it is written at the featur
   each guard red: when you add a legitimate use, extend the allowlist in the guard test deliberately.
 - **Failure text never reaches `/api/state`**: only the fixed reason classes in `model.py`; raw stderr and exceptions go to the
   log. Free text (questions, status) goes through `waiting.free_text` (controls stripped, redacted, clipped to 600);
-  paths/slugs/ids through `waiting.plain` (never redacted). Redaction is best effort (UUIDs, pure-letter/digit runs and `ASIA`
-  keys are not masked).
+  paths/slugs/ids through `waiting.plain` (never redacted). Emphasis markers are stripped. Redaction is best effort (UUIDs, pure-letter/digit runs, `ASIA`
+  keys, `Basic <base64>`, `Token <value>` and `password: value` are not masked; list in `README.md`).
 - `DASHBOARD_TEST_SEAMS=1` plus `DASHBOARD_CYPHER_COMMAND`/`_CYPHER_ENV` make the cypher probe exec an arbitrary command. They
   must never appear in `run.sh` or `deploy/` (a guard test greps both); a seams-on service shows a permanent Health finding.
 - The cypher probe builds its child environment from scratch (`PATH`=`DASHBOARD_PATH`, whose set entries must be their own realpath: no symlinks, so `/usr/bin` not `/bin`; `HOME`, `CYPHER_MCP_NO_AUTOBUILD=1`,

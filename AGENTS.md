@@ -52,6 +52,11 @@ engineering** (Claude Code and OpenCode artifacts).
   requirements, `BACKLOG.md`, agent `kaizen/plan.md`, registered KB files) into a FalkorDB `coordination`
   graph: read views (in flight, unit status, planned, milestone proposal), a post-edit hook (registered in `.claude/settings.json`), KB freshness.
   Files are the truth.
+- `dashboard/` — Read-only, owner-only summary page for the local network (stdlib Python server on port 8300, no login by
+  stakeholder decision): one screen of problems only, in three areas: waiting on the owner, execution/blocked, and
+  service health. Reads the `coordination` graph through `coordgraph` and probes `falkordb-dev`, `ccg-falkordb`, the
+  falkor-chat server and the `cypher` MCP; within 60 s of a change. View only; run tests with `dashboard/` as cwd.
+  AC-7 (reachable from another device) stays an owner check until recorded.
 - `kiro/` — A checked-in Kiro CLI agent (`falkor-chat-demo`) connecting to `falkor-chat`'s MCP
   server as a client, restricted to `send_message`/`read_messages`, demoing that
   connectivity; plus a broader, still-Draft multi-agent vision in `kiro/DESIGN.md`.
@@ -86,6 +91,7 @@ engineering** (Claude Code and OpenCode artifacts).
 | `cypher-mcp/` | `cypher-mcp/README.md` |
 | `claude/` | `claude/README.md` · `claude/AGENTS.md` |
 | `coordination-graph/` | `coordination-graph/README.md` · `coordination-graph/AGENTS.md` · `skills/coordination-graph/SKILL.md` |
+| `dashboard/` | `dashboard/README.md` · `dashboard/AGENTS.md` · live spec: `dashboard/docs/DESIGN.md` · `docs/requirements/dashboard.md` · `docs/plans/dashboard.md` |
 | `kiro/` | `kiro/README.md` · `kiro/docs/requirements/kiro-demo-agent.md` · `kiro/DESIGN.md` |
 | `mcp-monitor/` | `mcp-monitor/README.md` · `mcp-monitor/AGENTS.md` |
 | `model-bench/` | `model-bench/README.md` · `model-bench/AGENTS.md` · live spec: `model-bench/docs/DESIGN.md` (design), `model-bench/docs/FORMATS.md` (formats) · `docs/requirements/small-model-benchmarking.md` · `docs/plans/small-model-benchmarking.md` |

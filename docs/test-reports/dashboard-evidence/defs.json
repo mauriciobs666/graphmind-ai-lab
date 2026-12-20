@@ -1,0 +1,121 @@
+{
+ "tp042": {
+  "got": {
+   "waiting": [
+    "needs-changes:a/docs/reviews/rv-nosubj.md",
+    "needs-changes:a/docs/reviews/rv-open.md",
+    "question:U4",
+    "unplanned:a/docs/requirements/rq1.md"
+   ],
+   "execution": [
+    "blocked-item:a:K-001",
+    "blocked-item:a:K-005",
+    "blocked-unit:U2"
+   ],
+   "health": []
+  },
+  "expected": {
+   "waiting": [
+    "needs-changes:a/docs/reviews/rv-nosubj.md",
+    "needs-changes:a/docs/reviews/rv-open.md",
+    "question:U4",
+    "unplanned:a/docs/requirements/rq1.md"
+   ],
+   "execution": [
+    "blocked-item:a:K-001",
+    "blocked-item:a:K-005",
+    "blocked-unit:U2"
+   ]
+  },
+  "notices": [
+   [],
+   [],
+   []
+  ],
+  "coverage": [
+   "Needs recorded on 4 of 4 units; Depends on recorded on 5 of 5 items",
+   "1 unit(s) and 1 item dependency token(s) could not be resolved (not counted as blocked)"
+  ],
+  "nosubj_detail": [
+   {
+    "review": "a/docs/reviews/rv-nosubj.md",
+    "component": "a",
+    "pass": "1",
+    "verdict": "needs changes",
+    "subject": "subject not found",
+    "subject status": "unknown",
+    "found by": "subject not found"
+   }
+  ],
+  "match": true
+ },
+ "tp060_e2": {
+  "before": [
+   "count(n)\n28\nCached execution: 0\nQuery internal execution time: 0.666296 milliseconds",
+   "count(e)\n14\nCached execution: 0\nQuery internal execution time: 0.556452 milliseconds",
+   "coordination",
+   "qa"
+  ],
+  "after": [
+   "count(n)\n28\nCached execution: 1\nQuery internal execution time: 0.081992 milliseconds",
+   "count(e)\n14\nCached execution: 1\nQuery internal execution time: 0.079225 milliseconds",
+   "coordination",
+   "qa"
+  ],
+  "equal": false
+ },
+ "tp030_summary_structure": [
+  {
+   "h": "Waiting on you\n15",
+   "rows": 15
+  },
+  {
+   "h": "Execution\n4",
+   "rows": 4
+  },
+  {
+   "h": "Health",
+   "rows": 0
+  }
+ ],
+ "tp030_dom_waiting_html": "<section class=\"area\" data-area=\"waiting\" aria-labelledby=\"h-waiting\"><h2 id=\"h-waiting\">Waiting on you<span class=\"chip\" aria-label=\"15 problems\">15</span></h2><ul class=\"findings\"><li class=\"finding problem\"><details data-key=\"waiting:022e0cca22c2\"><summary>P0: question number 0?</summary><dl><dt>ledger</dt><dd>a/docs/plans/x-coordination.md</dd><dt>unit</dt><dd>P0</dd><dt>component</dt><dd>a</dd><dt>asked on</dt><dd>2026-12-10</dd><dt>question</dt><dd>question number 0?</dd><dt>status text</dt><dd>**paused**</dd><dt>source</dt><dd>coordination</dd></dl></details></li><li class=\"finding problem\"><details data-key=\"waiting:351f59c6691e\"><summary>P1: question number 1?</summary><dl><dt>ledger</dt><dd>a/docs/plans/x-coordination.md</dd><dt>unit</dt><dd>P1</dd><dt>component</dt><dd>a</dd><dt>asked on</dt><dd>2026-12-11</dd><dt>question</dt><dd>question number 1?</dd><dt>status text</dt><dd>**paused**</dd><dt>source</dt><dd>coordination</dd></dl></details></li><li class=\"finding problem\"><details data-key=\"waiting:25404f54d552\"><summary>P2: question number 2?</summary><dl><dt>ledger</dt><dd>a/docs/plans/x-coordination.md</dd><dt>unit</dt><dd>P2</dd><dt>component</dt><dd>a</dd><dt>asked on</dt><dd>2026-12-12</dd><dt>question</dt><dd>question number 2?</dd><dt>status text</dt><dd>**paused**</dd><dt>source</dt><dd>coordination</dd></dl></details></li><li class=\"finding problem\"><details data-key=\"waiting:285bc8d39ed8\"><summary>P3: question number 3?</summary><dl><dt>ledger</dt><dd>",
+ "tp030_text_open": "Dashboard\n\nUpdated 1:46:46 AM\n\nWaiting on you\n15\nP0: question number 0?\nledger\na/docs/plans/x-coordination.md\nunit\nP0\ncomponent\na\nasked on\n2026-12-10\nquestion\nquestion number 0?\nstatus text\n**paused**\nsource\ncoordination\nP1: question number 1?\nledger\na/docs/plans/x-coordination.md\nunit\nP1\ncomponent\na\nasked on\n2026-12-11\nquestion\nquestion number 1?\nstatus text\n**paused**\nsource\ncoordination\nP2: question number 2?\nledger\na/docs/plans/x-coordination.md\nunit\nP2\ncomponent\na\nasked on\n2026-12-12\nquestion\nquestion number 2?\nstatus text\n**paused**\nsource\ncoordination\nP3: question number 3?\nledger\na/docs/plans/x-coordination.md\nunit\nP3\ncomponent\na\nasked on\n2026-12-13\nquestion\nquestion number 3?\nstatus text\n**paused**\nsource\ncoordination\nP4: question number 4?\nledger\na/docs/plans/x-coordination.md\nunit\nP4\ncomponent\na\nasked on\n2026-12-14\nquestion\nquestion number 4?\nstatus text\n**paused**\nsource\ncoordination\nP5: question number 5?\nledger\na/docs/plans/x-coordination.md\nunit\nP5\ncomponent\na\nasked on\n2026-12-15\nquestion\nquestion number 5?\nstatus text\n**paused**\nsource\ncoordination\nP6: question number 6?\nledger\na/docs/plans/x-coordination.md\nunit\nP6\ncomponent\na\nasked on\n2026-12-16\nquestion\nquestion number 6?\nstatus text\n**paused**\nsource\ncoordination\nP7: question number 7?\nledger\na/docs/plans/x-coordination.md\nunit\nP7\ncomponent\na\nasked on\n2026-12-17\nquestion\nquestion number 7?\nstatus text\n**paused**\nsource\ncoordination\n7 more\nP8: question number 8?\nledger\na/docs/plans/x-coordination.md\nunit\nP8\ncomponent\na\nasked on\n2026-12-18\nquestion\nquestion number 8?\nstatus text\n**paused**\nsource\ncoordination\nP9: question number 9?\nledger\na/docs/plans/x-coordination.md\nunit\nP9\ncomponent\na\nasked on\n2026-12-19\nquestion\nquestion number 9?\nstatus text\n**paused**\nsource\ncoordination\nU4: which port?\nledger\na/docs/plans/x-coordination.md\nunit\nU4\ncomponent\na\nasked on\n2026-12-19\nquestion\nwhich port?\nstatus text\n**paused**\nsource\ncoordination\na/docs/requirements/rq1.md: Ready for design, no plan\nrequirement\na/docs/requirements/rq1.md\nstatus\nReady for design\nexpected plan\na/docs/plans/rq1.md\ncomponent\na\nsource\ncoordination\na/docs/reviews/rv-nosubj.md: needs changes\nreview\na/docs/reviews/rv-nosubj.md\ncomponent\na\npass\n1\nverdict\nneeds changes\nsubject\nsubject not found\nsubject status\nunknown\nfound by\nsubject not found\nsource\ncoordination\na/docs/reviews/rv-open.md: needs changes\nreview\na/docs/reviews/rv-open.md\ncomponent\na\npass\n1\nverdict\nneeds changes\nsubject\na/docs/plans/rv-open.md\nsubject status\nactive\nfound by\nslug rule\nsource\ncoordination\nWaiting list may be incomplete: the graph is behind 2 files it reads\ncount\n2\nfiles\na/docs/requirements/rq4.md (changed); a/docs/reviews/rv-ok.md (changed)\nsource\ncoordination\nExecution\n4\nU2: blocked by x:U1: queued\nledger\na/docs/plans/x-coordination.md\nunit\nU2\nstatus\nqueued\nstatus text\n**queued**\nneeds\nx:U1\nwaiting on\nx:U1: queued\nsource\ncoordination\na:K-001: blocked by a:K-002 (a/docs/BACKLOG.md)\nbacklog\na/docs/BACKLOG.md\nref\na:K-001\ntitle\ntitle K-001\nstatus\n\ud83d\udd35 proposed\ndepends on\nK-002\nwaiting on\na:K-002 (a/docs/BACKLOG.md)\nsource\ncoordination\na:K-005: blocked by a:K-006 (a/docs/BACKLOG.md)\nbacklog\na/docs/BACKLOG.md\nref\na:K-005\ntitle\ntitle K-005\nstatus\n\ud83d\udd35 proposed\ndepends on\nK-006\nwaiting on\na:K-006 (a/docs/BACKLOG.md)\nsource\ncoordination\nCoordination graph is behind the files (3 files)\ncount\n3\nfiles\na/docs/BACKLOG.md (changed); a/docs/requirements/rq4.md (changed); a/docs/reviews/rv-ok.md (changed)\nsource\ncoordination\nCoverage\n\nNeeds recorded on 14 of 14 units; Depends on recorded on 5 of 5 items\n\n1 unit(s) and 1 item dependency token(s) could not be resolved (not counted as blocked)\n\nHealth\n\nNothing to report",
+ "tp030_drift_json": [
+  {
+   "id": "cd541c40f756",
+   "area": "execution",
+   "kind": "graph-drift",
+   "title": "Coordination graph is behind the files (3 files)",
+   "detail": {
+    "count": "3",
+    "files": "a/docs/BACKLOG.md (changed); a/docs/requirements/rq4.md (changed); a/docs/reviews/rv-ok.md (changed)"
+   },
+   "source": "coordination",
+   "cause": null
+  }
+ ],
+ "tp030_coverage_json": [
+  "Needs recorded on 14 of 14 units; Depends on recorded on 5 of 5 items",
+  "1 unit(s) and 1 item dependency token(s) could not be resolved (not counted as blocked)"
+ ],
+ "tp030_cov_el": [
+  {
+   "cls": "drill",
+   "color": "rgb(27, 31, 36)",
+   "inner": "Coverage\n\nNeeds recorded on 14 of 14 units; Depends on recorded on 5 of 5 items\n\n1 unit(s) and 1 item dependency token(s) could not be resolved (not counted as blocked)"
+  }
+ ],
+ "tp020_placeholder": {
+  "h2": [
+   "Waiting on you",
+   "Execution",
+   "Health"
+  ],
+  "text": "Dashboard\n\nUpdated never\n\nCannot get current data (Failed to fetch). What is shown may be out of date.\nWaiting on you\n\nNo data\n\nExecution\n\nNo data\n\nHealth\n\nNo data",
+  "nothing_visible": 0
+ },
+ "tp111_vis_after_switch": "hidden",
+ "tp111_hidden_dom_has_marker": false,
+ "tp111_visible_after_s": null,
+ "tp111_vis_final": "visible"
+}
