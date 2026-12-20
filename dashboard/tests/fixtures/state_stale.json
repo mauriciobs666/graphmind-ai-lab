@@ -1,0 +1,52 @@
+{
+  "ageS": 61.4,
+  "areas": [
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-19",
+            "ledger": "docs/plans/x-coordination.md",
+            "unit": "u1"
+          },
+          "id": "925ddf60a9c8",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Which database should u1 use?"
+        }
+      ],
+      "id": "waiting",
+      "notices": [],
+      "state": "problems",
+      "title": "Waiting on you"
+    },
+    {
+      "count": 0,
+      "coverage": [
+        "Needs recorded on 0 of 3 active units",
+        "Depends on recorded on 0 of 12 open items"
+      ],
+      "findings": [],
+      "id": "execution",
+      "notices": [],
+      "state": "clear",
+      "title": "Execution and coordination"
+    },
+    {
+      "count": 0,
+      "coverage": [],
+      "findings": [],
+      "id": "health",
+      "notices": [],
+      "state": "clear",
+      "title": "Health"
+    }
+  ],
+  "pollS": 10,
+  "schemaVersion": 1,
+  "stale": true
+}

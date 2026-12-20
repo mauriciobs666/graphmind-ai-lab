@@ -1,0 +1,38 @@
+{
+  "ageS": 2.4,
+  "areas": [
+    {
+      "count": 0,
+      "coverage": [],
+      "findings": [],
+      "id": "waiting",
+      "notices": [],
+      "state": "clear",
+      "title": "Waiting on you"
+    },
+    {
+      "count": 0,
+      "coverage": [
+        "Needs recorded on 0 of 3 active units",
+        "Depends on recorded on 0 of 12 open items"
+      ],
+      "findings": [],
+      "id": "execution",
+      "notices": [],
+      "state": "clear",
+      "title": "Execution and coordination"
+    },
+    {
+      "count": 0,
+      "coverage": [],
+      "findings": [],
+      "id": "health",
+      "notices": [],
+      "state": "clear",
+      "title": "Health"
+    }
+  ],
+  "pollS": 10,
+  "schemaVersion": 1,
+  "stale": false
+}

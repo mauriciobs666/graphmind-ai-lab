@@ -1,0 +1,57 @@
+{
+  "ageS": 4.0,
+  "areas": [
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [],
+      "id": "waiting",
+      "notices": [
+        {
+          "source": "coordination",
+          "text": "graph-unreadable"
+        }
+      ],
+      "state": "unreadable",
+      "title": "Waiting on you"
+    },
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [],
+      "id": "execution",
+      "notices": [
+        {
+          "source": "coordination",
+          "text": "graph-unreadable"
+        }
+      ],
+      "state": "unreadable",
+      "title": "Execution and coordination"
+    },
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "health",
+          "cause": null,
+          "detail": {
+            "reason": "refused"
+          },
+          "id": "81c6bfc5f963",
+          "kind": "service-unhealthy",
+          "source": "falkordb-dev",
+          "title": "falkordb-dev is unhealthy"
+        }
+      ],
+      "id": "health",
+      "notices": [],
+      "state": "problems",
+      "title": "Health"
+    }
+  ],
+  "pollS": 10,
+  "schemaVersion": 1,
+  "stale": false
+}

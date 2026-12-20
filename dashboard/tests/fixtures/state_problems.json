@@ -1,0 +1,214 @@
+{
+  "ageS": 3.5,
+  "areas": [
+    {
+      "count": 10,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-19",
+            "ledger": "docs/plans/x-coordination.md",
+            "unit": "u1"
+          },
+          "id": "925ddf60a9c8",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Which database should u1 use?"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "path": "docs/requirements/dashboard.md",
+            "status": "Ready for design"
+          },
+          "id": "250727ccc6f6",
+          "kind": "unplanned-requirement",
+          "source": "coordination",
+          "title": "Requirement docs/requirements/dashboard.md has no plan"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "path": "docs/reviews/dashboard-plan.md",
+            "subject": "subject not found"
+          },
+          "id": "f444b6094c99",
+          "kind": "needs-changes",
+          "source": "coordination",
+          "title": "Review docs/reviews/dashboard-plan.md needs changes"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-18",
+            "ledger": "docs/plans/y0-coordination.md",
+            "unit": "u0"
+          },
+          "id": "da3f463c4df9",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Question 4 about a long unit name that goes on and on and on to exercise wrapping of text"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-18",
+            "ledger": "docs/plans/y1-coordination.md",
+            "unit": "u1"
+          },
+          "id": "a56fc4ecaab6",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Question 5 about a long unit name that goes on and on and on to exercise wrapping of text"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-18",
+            "ledger": "docs/plans/y2-coordination.md",
+            "unit": "u2"
+          },
+          "id": "671146d696d8",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Question 6 about a long unit name that goes on and on and on to exercise wrapping of text"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-18",
+            "ledger": "docs/plans/y3-coordination.md",
+            "unit": "u3"
+          },
+          "id": "28ff6a98d6a7",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Question 7 about a long unit name that goes on and on and on to exercise wrapping of text"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-18",
+            "ledger": "docs/plans/y4-coordination.md",
+            "unit": "u4"
+          },
+          "id": "b18ff32e337a",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Question 8 about a long unit name that goes on and on and on to exercise wrapping of text"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-18",
+            "ledger": "docs/plans/y5-coordination.md",
+            "unit": "u5"
+          },
+          "id": "d28ccbc3ccd7",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Question 9 about a long unit name that goes on and on and on to exercise wrapping of text"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "askedOn": "2026-12-18",
+            "ledger": "docs/plans/y6-coordination.md",
+            "unit": "u6"
+          },
+          "id": "b12181f955dc",
+          "kind": "question",
+          "source": "coordination",
+          "title": "Question 10 about a long unit name that goes on and on and on to exercise wrapping of text"
+        }
+      ],
+      "id": "waiting",
+      "notices": [],
+      "state": "problems",
+      "title": "Waiting on you"
+    },
+    {
+      "count": 2,
+      "coverage": [
+        "Needs recorded on 0 of 3 active units",
+        "Depends on recorded on 0 of 12 open items"
+      ],
+      "findings": [
+        {
+          "area": "execution",
+          "cause": null,
+          "detail": {
+            "ledger": "docs/plans/x-coordination.md",
+            "needs": "u2"
+          },
+          "id": "8105b236fb43",
+          "kind": "blocked-unit",
+          "source": "coordination",
+          "title": "u3 is blocked by u2"
+        },
+        {
+          "area": "execution",
+          "cause": null,
+          "detail": {
+            "path": "docs/plans/x.md"
+          },
+          "id": "990b48dc8266",
+          "kind": "graph-drift",
+          "source": "coordination",
+          "title": "Graph is behind docs/plans/x.md"
+        }
+      ],
+      "id": "execution",
+      "notices": [],
+      "state": "problems",
+      "title": "Execution and coordination"
+    },
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [
+        {
+          "area": "health",
+          "cause": null,
+          "detail": {
+            "reason": "refused"
+          },
+          "id": "81c6bfc5f963",
+          "kind": "service-unhealthy",
+          "source": "falkordb-dev",
+          "title": "falkordb-dev is unhealthy"
+        },
+        {
+          "area": "health",
+          "cause": "falkordb-dev",
+          "detail": {
+            "reason": "http-5xx"
+          },
+          "id": "a0f15cabdbdb",
+          "kind": "service-unhealthy",
+          "source": "falkor-chat",
+          "title": "falkor-chat is unhealthy"
+        }
+      ],
+      "id": "health",
+      "notices": [],
+      "state": "problems",
+      "title": "Health"
+    }
+  ],
+  "pollS": 10,
+  "schemaVersion": 1,
+  "stale": false
+}

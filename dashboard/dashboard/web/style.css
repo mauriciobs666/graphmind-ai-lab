@@ -1,0 +1,90 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1b1f24;
+  --muted: #4d5560;
+  --line: #c9ced6;
+  --problem: #b3261e;
+  --problem-bg: #fdecea;
+  --caused: #5c6370;
+  --focus: #1a56db;
+  --banner-bg: #fff4ce;
+  --banner-fg: #5b3a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c;
+    --fg: #e6e8eb;
+    --muted: #aab1bb;
+    --line: #3a4049;
+    --problem: #ff9b92;
+    --problem-bg: #3a1f1d;
+    --caused: #aab1bb;
+    --focus: #8ab4ff;
+    --banner-bg: #4a3a0a;
+    --banner-fg: #ffe9a8;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.top h1 { margin: 0; font-size: 1.25rem; }
+.updated { margin: 0; color: var(--muted); font-size: 0.875rem; }
+.banner {
+  margin: 0;
+  padding: 0.6rem 1rem;
+  background: var(--banner-bg);
+  color: var(--banner-fg);
+  border-bottom: 2px solid var(--problem);
+  font-weight: 600;
+}
+.banner[hidden] { display: none; }
+main { padding: 0.5rem 1rem 1rem; max-width: 80rem; }
+.area { padding: 0.5rem 0 0.75rem; border-bottom: 1px solid var(--line); }
+.area:last-child { border-bottom: 0; }
+.area h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.25rem;
+  font-size: 1.1rem;
+}
+.chip {
+  min-width: 1.6rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--problem);
+  color: var(--bg);
+  font-size: 0.85rem;
+  text-align: center;
+}
+.muted { margin: 0; color: var(--muted); }
+.findings, .notices { margin: 0; padding: 0; list-style: none; }
+.finding, .notice { margin: 0.2rem 0; padding: 0.15rem 0.5rem; border-left: 4px solid var(--line); }
+.finding.caused { color: var(--caused); margin-left: 1.5rem; }
+.notice.problem {
+  border-left-color: var(--problem);
+  background: var(--problem-bg);
+  color: var(--problem);
+  font-weight: 600;
+}
+.finding.problem { border-left-color: var(--problem); }
+details > summary { cursor: pointer; overflow-wrap: anywhere; }
+summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.drill { margin-top: 0.25rem; }
+.drill > summary { color: var(--muted); }
+dl { margin: 0.25rem 0 0.25rem 1rem; display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: 0.1rem 0.75rem; }
+dt { color: var(--muted); }
+dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
