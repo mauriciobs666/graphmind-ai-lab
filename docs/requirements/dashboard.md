@@ -28,6 +28,7 @@ Today the answers live in separate places: coordination state in the `coordinati
 - FR-12: Credential-shaped strings (keys, tokens) in ledger question and status text are masked before display, best-effort; paths and slugs are never altered.
 - FR-13: The page has a deliberate visual design, an always-dark calm theme suited to a tab left open all day. Colour is reserved for problems, so they stand out against a muted background; text keeps comfortable contrast; and spacing and type are consistent, not browser defaults.
 - FR-14: Each finding row and each notice row is easy to scan: its urgency (urgent or routine) is visible without opening it, and it leads with a short title, with a long path or slug shown secondary. Urgent: a service unhealthy, an unreadable source, the graph behind the files, and a question waiting on the owner. Routine: a requirement with no plan, a review needing changes, and blocked work. A kind not listed counts as urgent.
+- FR-15: When the owner expands a problem, it shows four things beside the facts: what it means in one plain sentence, how to fix it (the next step as text), who is responsible, and why it matters. Where a command fixes it, the exact command is shown ready to copy, with the affected file or service filled in. The dashboard only displays it; it never runs a fix. A problem kind with no specific guidance shows a generic line saying so.
 
 ## Out of scope
 - Acting from the dashboard: answering or dismissing a waiting item, restarting services, triggering refreshes. The first version is view-only; acting may come later.
@@ -48,6 +49,7 @@ Today the answers live in separate places: coordination state in the `coordinati
 - AC-10 (FR-12): Given a ledger question containing an AWS-style key id, an `sk-` token, a PEM `-----BEGIN` line and a 40-character mixed token, in the same text as a 50-character review path and slug, then the secrets are absent from every byte of `/api/state` and from the rendered page, the path and slug appear unchanged, and a planted control character and BiDi override are stripped.
 - AC-11 (FR-13): Given the page open on a laptop-sized window, then it uses a dark theme, and body text and problem text meet WCAG AA contrast (4.5:1) against their background. The stakeholder reviews a screenshot and agrees the look is pleasant.
 - AC-12 (FR-14): Given findings of both urgency kinds, then each urgent row is labelled and sorted before routine rows, and each row leads with a short title with its path or slug in a secondary style, in every state (problems, stale, unreadable).
+- AC-13 (FR-15): Given the finding "ccg-falkordb is unhealthy" and the finding "Coordination graph is behind the files", when each is expanded, then each shows what it means, how to fix it, who is responsible and why it matters. For the first, the fix names `cpg/infra/ccg-falkordb.sh up` and states that the store has no persistence, so it needs a rebuild afterwards. For the second, the fix is `coordgraph sync <file>` with the listed file filled in. Given a problem kind with no specific guidance, then a generic line is shown. Given any problem, then the dashboard offers no control that runs the fix.
 - AC-6 (Out of scope): The first version offers no control that changes any item or service, and its access to the graphs and services cannot modify them.
 
 ## Open questions
@@ -84,3 +86,5 @@ None.
 2026-12-20 — Which problems are urgent? → Teco's split: urgent for unhealthy service, unreadable source, graph behind files, a question waiting on the owner; routine for requirement with no plan, review needing changes, blocked work; unknown kinds urgent (FR-14, AC-12; analyst Pass 3).
 2026-12-20 — Always dark, or follow the system setting? → Always dark (FR-13).
 2026-12-20 — Is the look pleasant (AC-11 sign-off)? → Not yet answered: the stakeholder has not looked at the page (AC-11 stays open).
+2026-12-20 — What should an expanded problem tell you besides what is wrong? → What it means, how to fix it, who is responsible, why it matters (FR-15, AC-13). Examples given: the unsynced-file finding and the ccg-falkordb refused finding.
+2026-12-20 — How much should the dashboard offer for the fix? → Text plus a copy-ready command; it never runs the fix (FR-15; AC-6 unchanged).
