@@ -28,7 +28,7 @@ code review, test coverage map and security. Requirements: `docs/requirements/co
 architecture proposal: `docs/plans/connected-code-graph.md`. **Phases P0 and P1, and the P1 close-out unit, are delivered**
 (record: `HISTORY.md`, the 2026-12-16 close-out entry and the 2026-11-24 P1 close entry; per-AC status: the 16-row table in
 `docs/test-reports/connected-code-graph-p1-closure-report.md` section 8.1: 5 closed, 8 closed for a stated sub-scope, 3 not
-closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **P3 increments B (change preview), C (test map) and D (change review) are delivered and gated** (record: `HISTORY.md`, the 2026-12-18 and the two 2026-12-19 entries); increment C closed with AC-14 met in part, increment D with AC-13 met in part, AC-10 met on the fixture only, AC-11 met in part and AC-8 narrowed PASS (decision log 2026-12-19; the AC-13 narrowings await stakeholder confirmation). **What remains: the P3 close (freeze of the P3 documents, living-document compaction applied by the human, work-item IDs allocated by `teco` with `wi`), then the carried items below, which go to P5 and P2, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
+closed). **P3 increment A (code to data) is delivered, its AC-5 data gate recorded NO-GO** (record: `HISTORY.md`, the 2026-12-18 entry; units and gates: `docs/plans/connected-code-graph-p3-coordination.md`). **P3 increments B (change preview), C (test map) and D (change review) are delivered and gated** (record: `HISTORY.md`, the 2026-12-18 and the two 2026-12-19 entries); increment C closed with AC-14 met in part and then, after the recall unit D-9, **met on the registered gates, with stated limits** (record: `HISTORY.md`, the 2026-12-20 entry), increment D with AC-13 met in part, AC-10 met on the fixture only, AC-11 met in part and AC-8 narrowed PASS (decision log 2026-12-19; the three AC-13 narrowings are accepted). **What remains: the P3 close (freeze of the P3 documents, living-document compaction applied by the human, work-item IDs allocated by `teco` with `wi`), then the carried items below, which go to P5 and P2, then P4 onward** in the stakeholder's order P0 → P1 → P3 → P4 → P5 → P2 (P2, generality, is scheduled
 last, not descoped), then the Arduino `.ino` slot, which needs P2's C/C++ extractor and gates no phase. The feature stays open
 until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live spec is owed at the feature close after P2
 (`analyst` checks it), which is also where the `REVIEW.md` additions the close-out reviews proposed are applied. Owner:
@@ -93,10 +93,10 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
   Priority: low; Touches: `cpg/eval/preregistration.jsonl` P1 records). The shipped walk is 1.5, so the P1 gate-mode
   `observed` check was already unequal before 1.5; 1.4 stays pinned as a record only
   (`docs/reviews/connected-code-graph-p3-a8-flow-impl.md`, "What was checked").
-- **`cpg/eval/superset_dev.py` pins are stale** (`tdd-engineer`; Depends on: nothing; Priority: medium, a known red;
-  Touches: `cpg/eval/superset_dev.py`, `cpg/tests/test_superset_dev_tool.py`). Its P1 engine-file pins differ from the files (53
-  of 91 at the A8 flow review) and the test `test_every_cpg_file_the_build_path_imports_or_reads_is_pinned_by_the_record_or_the_tool_line`
-  fails because `cpg/extractors/joern/normalize/launched.py` is unpinned.
+- **`cpg/eval/superset_dev.py` pins still differ from the files** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/eval/superset_dev.py`,
+  `cpg/tests/test_superset_dev_tool.py`). The pin test is green: an explicit allow-list `POST_P1_UNPINNED` (the test file; today `launched.py`, added after P1) admits build-path
+  files the P1 record never pinned, and a new unpinned file still fails (commit `1529e50c`). What remains: the P1 engine-file pins themselves differ from the files (53 of 91 at the
+  A8 flow review, not re-counted since), so the pins do not guard the files they name; re-pin or retire them with the P1 gate records.
 - **Join-isolation spike findings F8 and F9** (`tdd-engineer`; Depends on: a decision to wire the scanner, which changes the
   snapshotId and needs a rebuild; Priority: low; Touches: `cpg/spikes/join-isolation/`). F8 (open, pinned `xfail`): a literal
   `SKIP`/`LIMIT` on rows still multiplied by an optional read is reported isolated; F9 (minor): the mandatory-`MATCH` break in
@@ -117,29 +117,9 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
 
 **Carried from P3 increments B, C and D (each line: Depends on · Priority · Touches; IDs allocated by `teco` with `wi` at the close).**
 
-- **Real-size memory and build seconds for preview and refresh** (`qa-engineer`, `devops`; Depends on: a quiet window of about an hour
-  and a throwaway store; Priority: medium, it gates whether `policy.previewCap` 2 (four graphs) is safe; Touches: `policy.previewCap`,
-  `docs/plans/connected-code-graph-p3.md` section 6.1 risk row). The B gate measured fixture scale only (first range preview 38.077 s;
-  `used_memory` 7271256 live, 15685688 with one preview, 23975056 with two:
-  `docs/test-reports/connected-code-graph-p3-b-report.md`). The C6b run gave seconds on the real system (refresh 2,151 s, preview
-  1,984 s, peak RSS 1.79 GB by `/usr/bin/time`: `docs/test-reports/connected-code-graph-p3-c2-report.md` sections 2 and 5) but no
-  `used_memory` with a real preview; that figure is still owed.
-- **A request flag to lift the 200-test `possible` cap, a way to list the cut tests, out-of-process coverage design, and the
-  raise-injection re-run** (AC-14; `architect`, `tdd-engineer`, `qa-engineer`; Depends on: the flag and the listing first, so the cap's
-  share of D-9 can be measured; Priority: high, AC-14 stays met in part until the re-run; Touches: `cpg/ccg/engine/tests_map.py`
-  (`TESTS_POSSIBLE_MAX`), `cpg/ccg/render/common.py`, `cpg/clients/`, `cpg/ccg/assemble/` (coverage), `cpg/importers/coveragepy/run_coverage.sh`). D-9
-  (87 of 1,024 truth tests missing from `tests-for-change`, 12 of 20 functions complete) has two named causes: tests that run the code as a
-  subprocess or shell are not measured by coverage, and the cap hides `possible` tests; the cut tests are not carried in the answer, so the
-  split is unknown (`docs/test-reports/connected-code-graph-p3-c2-report.md` section 6; decision log 2026-12-19,
-  `docs/requirements/connected-code-graph.md`). The re-run redraws the sample on a new seed after the design.
-- **Review minors R5 to R7** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/ccg/answer.py` (V21),
-  `cpg/importers/coveragepy/run_coverage.sh`, `cpg/tests/`, the answer schema). R5: V21 is looser than the answer's rules in three places (the cap
-  count and nearest distance when `possibleTestsNotListed` is present; `_check_unmeasured` for a test that names the anchor; `possibleTestsCap`
-  optional in the schema but required by V21), each a one-line add with a mutant. R6: no test ties `run_coverage.sh`'s emitted
-  `measuredRoots` to its emitted report paths, and `--out` may create `.ccg-work` at umask mode; state in the README that a root cannot be
-  the repository root. R7: `MEASURED_SUFFIXES` lives in `ccg/answer.py` while the plan names the importer
-  (`docs/reviews/connected-code-graph-p3-c-impl.md`, R5 to R7).
-- **Helper functions in test files are listed as tests** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/packs/test-frameworks/`, `cpg/ccg/engine/tests_map.py`). File-level helpers that call the component (`renderChatView`, `JoinThenChat`, `JoinThenToggleChat`: 3 of 11 `possible` tests listed for `composerNoticeFor`) are listed as tests (`docs/test-reports/connected-code-graph-p3-c2-report.md` section 4).
+- **Memory of two full-size previews** (`qa-engineer`, `devops`; Depends on: a quiet window and a throwaway store; Priority: low, it gates whether `policy.previewCap` 2 (four graphs) is safe at full size; Touches: `policy.previewCap`,
+  `docs/plans/connected-code-graph-p3.md` section 6.1 risk row). One full-size range preview is measured: store `used_memory` 448,338,240 bytes before and 1,317,134,080 with it, 2,840 s, client peak RSS 2.67 GB, sandbox containers peaking at 1.27 GiB
+  (5-s samples, a lower bound) (`docs/test-reports/connected-code-graph-p3-tests-recall-q1b-report.md` section 11). Two previews held at once at full size are not measured.
 - **Front input for branch, base, head and overlay** (`architect`, `tico`; Depends on: the repository/base/head/overlay design; Priority:
   medium, carried to P5; Touches: `cpg/ccg/front/`, `docs/requirements/connected-code-graph.md` AC-11). The plain-language front cannot name
   a branch, base, head or patch, so a plain-language question for a change review returns the typed `not-built`; P3 meets AC-11's review
@@ -150,23 +130,21 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
   Markdown review, `preview drop`), but the two are different previews: the witness loads into a recording store because the host cannot reach the harness's store, and the
   provisioned graph is the engine's small test world. A preview built under the witness and then read by the front would need the store reachable from the build; the repository's
   own full-size preview is the item below.
-- **Review observations from the D5 QA** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/ccg/delta.py`,
-  `cpg/ccg/engine/review.py`, `cpg/ccg/render/`, `cpg/README.md`). **O-1:** removing only a `CREATE TABLE` yields no broken contract; a table counts
-  as removed only when all its writers or definers are gone (the delta's definition), so state it in the README or the review's wording so a
-  reader does not expect a broken-contract row. **O-3:** `<module>` pseudo-symbols (for example `mcp/server.py::<module>`) appear in the review's
-  Untested list as untested code with score 1; noise, harmless. **O-4:** the contract `table:orders` lists the dynamic readers of an unrelated
-  label query (`db/dynamic.py` `match_label`) as `possible` readers, flagged `possible, runtime-built`; honest over-attribution
-  (`docs/test-reports/connected-code-graph-p3-d-report.md` section 7).
-- **A review of a patch against a gone preview answers `base-not-built` when the record still exists** (`tdd-engineer`; Depends on: nothing;
-  Priority: low; Touches: `cpg/ccg/engine/review.py` or the patch-digest check, `cpg/clients/common.py`). D5-2 is fixed for an overlay that is
-  absent, dropped or retired (`preview-expired`, commit `33a450f4`); the residual is a record that still exists with a different digest while its
-  overlay graph is gone, which answers `base-not-built`. Both end in "rebuild", so the harm is a misleading message
+- **A graph that vanished before its recorded expiry answers `base-not-built`, also after a store restart** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/ccg/engine/review.py` or the patch-digest check, `cpg/clients/common.py`, `cpg/ccg/previews.py`).
+  A patch ask on a TTL-expired, dropped or retired preview answers `preview-expired` by a local record check (commits `33a450f4`, `ffeaf288`). The residual is a record that is not expired while its
+  overlay graph is gone (the store has no persistence, so any restart does this): it answers `base-not-built`. Both end in "rebuild", so the harm is a misleading message
   (`docs/test-reports/connected-code-graph-p3-d-report.md` section 7, D5-2).
-- **No full-size run of the review, and no review over a merged coverage run** (`qa-engineer`, `devops`; Depends on: the real-size preview item above
-  (a quiet window and a throwaway store); Priority: medium; Touches: `cpg/ccg/engine/review.py`, `cpg/importers/coveragepy/run_coverage.sh`, the
-  fixture system). The D5 gate ran the review on the fixture system only: a full-size preview of this repository (build time, memory, the real
-  coverage inputs, the 2-per-system cap under load) and a review on a patch that changes a covered function with a merged coverage run were not run;
-  Cypher cost or ordering at scale would not show on the fixture (`docs/test-reports/connected-code-graph-p3-d-report.md` section 8).
+- **A range `review` answer is unreadably large** (`architect`, `tdd-engineer`; Depends on: the AC-13/AC-11 reading for a range review; Priority: medium, carried to P5; Touches: `cpg/ccg/engine/review.py`, `cpg/ccg/render/`, `cpg/ccg/answer.py`). The structured range review of 136 changed units returned 13,504,568 bytes of Markdown, 119,115 lines and 12,119 items (37 confirmed, 12,082 possible) after 1,267 s; it is an answer, not a readable one, and the JSON form at that size was never run. No AC bounds the size; a cap or a ranking of the `possible` items (as the test map caps its `possible` tests) is the candidate (`docs/test-reports/connected-code-graph-p3-tests-recall-q1b-report.md` O-5, `docs/reviews/connected-code-graph-p3-tests-recall.md` Pass 14 (4)).
+- **Parametrized test node ids are cut at the first space in the eval tooling** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/eval/tools/` `baseline.py` and `inject.py` (the `\S+` node-id regexes)). A node id with a space in its parameters is cut, so it has no facts record: 35 ids in sample v1, 56 in v2 and 71 in v3. It cannot hide a miss (a key whose ids lack facts falls to C or U, never to N); the fix is to read the junit or `-rfE` summary instead of a `\S+` match (Pass 14 (4), Q1b report O-6).
+- **The `/out` disk of the offline build container needs a host quota** (`devops`; Depends on: a host-level quota decision (a size-limited volume or filesystem quota); Priority: low while previews are the operator's own work; Touches: `cpg/sandbox/offline-run.sh`, `cpg/sandbox/README.md`). `/out` is a host overlay with no size bound; a `--ulimit fsize` breaks the C# frontend's `dotnetastgen`, so the bound has to come from the host, not the container.
+- **An ENOSPC on the build container's `/tmp` is not named** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/extractors/joern/run.py`, `cpg/sandbox/README.md`). A full `/tmp` tmpfs (`CCG_SBX_TMP_SIZE`) surfaces as whatever the tool reports (the message was not checked); only the memory kill (exit 137) is typed (`RunnerLimitKilled`) and names its override.
+- **Stale mutants in the sandbox mutants table** (`tdd-engineer`; Depends on: nothing; Priority: low; Touches: `cpg/sandbox/tests/`, `cpg/sandbox/README.md`). R03, R04, R05, DT4, H06 and H07 are stale (reported by the coordinator at the P3 close; the reason was not re-checked: find each in `cpg/sandbox/tests/mutants_ac8.py` and the README table); re-point or retire them so the table holds only live mutants.
+- **The component image build needs the network for an unpinned `apt-get install git`** (`devops`; Depends on: nothing; Priority: low; Touches: `cpg/sandbox/ac8/component/Dockerfile`, line 8). The image is not reproducible and cannot be built offline; pin the package version or vendor the layer.
+- **Test-recall residual: 382 coverage-blind tests outside the state-coupled class, forkserver later children, `posix_spawn` and `os.exec*`** (`qa-engineer`, `data-scientist`; Depends on: a measurement design; Priority: low; Touches: `cpg/eval/`, `cpg/importers/coveragepy/`). AC-14 is met on the registered gates with stated limits: the 382 coverage-blind tests that are not state-coupled were never sampled (U = 0 over 2,404 v3 pairs is incidental evidence only), and the child recorder (hooked at `_posixsubprocess.fork_exec`) does not see later children of a forkserver, nor `posix_spawn` or `os.exec*` launches (`docs/test-reports/connected-code-graph-p3-tests-recall-q1b-report.md` section 14; `docs/reviews/connected-code-graph-p3-tests-recall.md` Pass 14 (2)).
+- **The unit-kind symbol count fell by 185 beside e2e 25 to 8** (`qa-engineer`; Depends on: a store being up; Priority: low; Touches: nothing until read). Q1b: 8,332 to 8,147 unit-kind symbols with the e2e fix explaining only 17 of them; confirm by file type with one query when the next store is up (Pass 14 (5)).
+- **No review of a patch that changes a covered function, and no 2-per-system cap under load at full size** (`qa-engineer`, `devops`; Depends on: a quiet window and a throwaway store; Priority: low; Touches: `cpg/ccg/engine/review.py`,
+  `cpg/importers/coveragepy/run_coverage.sh`, the fixture system). The full-size range review ran on a merged coverage run (1,267 s, an answer; Q1b report section 11); a review of a patch that changes a covered function,
+  the `previewCap` under load and the review's Cypher cost on such a patch were not run (`docs/test-reports/connected-code-graph-p3-d-report.md` section 8).
 
 **Product and close-document items (trigger: stated per line).**
 
