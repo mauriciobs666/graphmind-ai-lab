@@ -57,8 +57,9 @@ run from the repo root (a click selects the whole line). The page never runs any
 and copied by hand. The graph-behind-the-files row gets one `coordination-graph/coordgraph.sh sync --confirm coordination '<path>'`
 per file, and only for a file whose path the server states it carried unaltered (`paths` in `/api/state`: printable, at most 200
 characters, not a parse-error file; at most 20 per row); the rest are described in words, with the one command that brings every
-changed, new or stale-parser file up to date (`sync --changed`). A name the page cannot quote safely (a leading `-` or `/`, a
-backslash, a control, format, private-use or separator character, over 200 characters) never gets a command either.
+changed, new or stale-parser file up to date (`sync --changed`). A name the page cannot quote safely never gets a command
+either: anything outside printable ASCII (so no look-alike or invisible character), a backslash, a leading `-`, a leading or
+trailing space, an empty, `.` or `..` segment (`a//b`, `./a`, `a/../b`, a leading or trailing `/`), over 200 characters.
 
 **Where the text lives.** `dashboard/web/guidance.js`, a keyed table of literal entries (no value is ever interpolated into a command
 except a whole path, through `syncCommand`). To add or change one:

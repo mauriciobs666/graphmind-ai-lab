@@ -243,13 +243,18 @@ const Guidance = (() => {
 
   // The shell-safe form of one repo path, or null when the page will not offer a command for it.
   // A second layer on top of the server's rule (`paths`): a forged snapshot cannot yield one.
-  const REJECT = /[\p{C}\p{Zl}\p{Zp}\\]|(?! )\p{Zs}/u;
+  // Only printable ASCII (0x20-0x7e) gets a command: look-alike and invisible characters never do.
+  const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 
   function syncCommand(path) {
     if (!isStr(path) || path === '') return null;
-    if ([...path].length > PATH_MAX) return null;
-    if (path[0] === '-' || path[0] === '/') return null;
-    if (REJECT.test(path)) return null;
+    if (path.length > PATH_MAX) return null;
+    if (!PRINTABLE_ASCII.test(path)) return null;
+    if (path.includes('\\')) return null;
+    if (path[0] === '-') return null;
+    if (path[0] === ' ' || path[path.length - 1] === ' ') return null;
+    // an empty segment covers a leading '/' and a trailing '/'
+    if (path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return null;
     const quoted = "'" + path.replace(/'/g, () => "'\\''") + "'";
     return 'coordination-graph/coordgraph.sh sync --confirm coordination ' + quoted;
   }

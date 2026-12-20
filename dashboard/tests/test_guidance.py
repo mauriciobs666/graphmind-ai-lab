@@ -633,13 +633,15 @@ def test_a_throwing_guidance_costs_the_guidance_never_the_rows(rig):
 
 ACCEPT = [
     "docs/a;b.md", "it's.md", "a'b'c", "''", "'", "$(touch PWNED).md", "`touch PWNED`.md", "$HOME.md",
-    "*", "?*[a]", "~", "a=b", "a b", 'say "hi".md', "!x", "{a,b}.md", "#c", "r\u00e9sum\u00e9 \u00fc.md",
-    "x (y).md", "trailing space ", "a&b|c<d>e.md", "x" * 200, "\U0001f600" * 200, "a%s%n.md", ".hidden",
+    "*", "?*[a]", "~", "a=b", "a b", 'say "hi".md', "!x", "{a,b}.md", "#c", "a/b c/d.md",
+    "x (y).md", "a&b|c<d>e.md", "x" * 200, "a%s%n.md", ".hidden", "a/.hidden/..b", "a..b/c.d",
 ]  # fmt: skip
 REJECT = [
     "", "-x.md", "--confirm", "/etc/passwd", "a\\b.md", "a\\'b", "a\nb.md", "a\tb.md", "a\x1b[201~b",
     "a\x7fb", "a\x85b", "a\u00adb.md", "a\ue000b.md", "a\u2028b.md", "a\u2029b.md", "a\u202eb.md",
     "a\u00a0b.md", "a\u3000b.md", "a\ud800b.md", "x" * 201, "\U0001f600" * 201,
+    "r\u00e9sum\u00e9 \u00fc.md", "\U0001f600" * 200, "a\u3164b", "a\u115fb", "a\u2800b", "a\u034fb", "a\ufe0fb",
+    "\u0301a", "\u0430.md", "a//b", "a/../b", "./a", "a/", " a", "a ", "trailing space ", "a/./b", "..", ".", "a/..",
 ]  # fmt: skip
 
 
@@ -715,13 +717,15 @@ MUTANTS = {
     "unquoted builder": _replace_once(QUOTE_LINE, "const quoted = path;"),
     "first quote only": _replace_once("path.replace(/'/g, () => \"'\\\\''\")", "path.replace(\"'\", () => \"'\\\\''\")"),
     "a different replacement": _replace_once("() => \"'\\\\''\"", "() => \"'\\\\\\\\''\""),
-    "no leading dash rule": _replace_once("path[0] === '-' || ", ""),
-    "no leading slash rule": _replace_once(" || path[0] === '/'", ""),
-    "no backslash rule": _replace_once("\\p{Zp}\\\\]", "\\p{Zp}]"),
-    "no control rule": _replace_once("/[\\p{C}\\p{Zl}", "/[\\p{Zl}"),
-    "utf-16 length": _replace_once("[...path].length", "path.length"),
-    "no length rule": _replace_once("if ([...path].length > PATH_MAX) return null;", ""),
-    "no space-separator rule": _replace_once("|(?! )\\p{Zs}", ""),
+    "no leading dash rule": _replace_once("if (path[0] === '-') return null;", ""),
+    "no backslash rule": _replace_once("if (path.includes('\\\\')) return null;", ""),
+    "no printable-ascii rule": _replace_once("if (!PRINTABLE_ASCII.test(path)) return null;", ""),
+    "no length rule": _replace_once("if (path.length > PATH_MAX) return null;", ""),
+    "no leading-space rule": _replace_once("path[0] === ' ' || ", ""),
+    "no trailing-space rule": _replace_once(" || path[path.length - 1] === ' '", ""),
+    "no empty-segment rule": _replace_once("seg === '' || ", ""),
+    "no dot-segment rule": _replace_once(" || seg === '.' ||", " ||"),
+    "no dotdot-segment rule": _replace_once(" || seg === '..'", ""),
 }
 
 
