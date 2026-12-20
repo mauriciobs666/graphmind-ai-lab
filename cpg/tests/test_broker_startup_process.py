@@ -87,9 +87,7 @@ def spawn(tmp_path: Path, args: list[str], *, module=False, launcher_spec=None, 
     audit, errfile = d / "audit", d.parent / f"{name}.stderr"
     sock = d / "broker.sock"
     argv = [str(a) for a in args]
-    for i, a in enumerate(argv[:-1]):
-        if a == "--system":
-            no_real_model.assert_manifest_off_model_port(Path(argv[i + 1]))  # a subprocess cannot be patched: its endpoint must not be the real one
+    no_real_model.assert_argv_off_model_port(argv)  # a subprocess cannot be patched: its endpoint must not be the real one
     if "--socket" not in argv:
         argv += ["--socket", str(sock)]
     env = {"PATH": os.environ["PATH"], "CCG_AUDIT_DIR": str(audit)}

@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+import no_real_model
 from broker_helpers import (Harness, Upstream, egress, http_reply, load_system, model_call, write_manifest)
 from ccg.broker import framing, server, structured
 from ccg.broker.client import BrokerClient, BrokerError, BrokerUnavailable
@@ -542,6 +543,7 @@ def start(tmp_path: Path, *, args=None, env=None, cwd=None, manifest=None, sock=
     audit = audit or d / "audit"
     e = {"PATH": os.environ["PATH"], "CCG_AUDIT_DIR": str(audit), **(env or {})}
     argv = [sys.executable, "-m", "ccg.broker.server"] + (args if args is not None else ["--system", str(manifest), "--socket", str(sock)])
+    no_real_model.assert_argv_off_model_port(argv)  # a subprocess cannot be patched: its endpoint must not be the real model server's
     p = subprocess.Popen(argv, cwd=str(cwd or d), env=e, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL)
     p.sock = sock
     p.audit = audit

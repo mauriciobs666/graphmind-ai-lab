@@ -10,7 +10,7 @@ import threading
 
 import pytest
 
-from broker_helpers import FakeExchange, Harness, hosted_egress, load_system, write_manifest
+from broker_helpers import LOCAL_PORT, FakeExchange, Harness, hosted_egress, load_system, write_manifest
 from gateway_helpers import ScriptedHolder, load_vectors, secret_of
 from gwstandin import write_config
 from ccg.broker import client as client_mod
@@ -37,11 +37,11 @@ CLAUDE_OK = json.dumps({"id": "msg_1", "model": "claude-x", "content": [{"type":
 
 TOML = f"""
 [deployment]
-local_endpoints = ["http://127.0.0.1:1234"]
+local_endpoints = ["http://127.0.0.1:{LOCAL_PORT}"]
 
 [providers.lm]
 kind = "lmstudio"
-base_url = "http://127.0.0.1:1234"
+base_url = "http://127.0.0.1:{LOCAL_PORT}"
 model = "m"
 
 [providers.claude]
@@ -159,7 +159,7 @@ def test_a_local_call_goes_through_the_broker_to_the_local_model(stack):
     r = s.call("local", "docs", "lib", run_id="eval-1")
     assert (r.provider, r.hosted, r.message["content"]) == ("lm", False, "local")
     [call] = s.exchange.calls
-    assert (call["method"], call["path"], call["port"]) == ("POST", "/v1/chat/completions", 1234)
+    assert (call["method"], call["path"], call["port"]) == ("POST", "/v1/chat/completions", LOCAL_PORT)
     assert json.loads(call["body"])["model"] == "m"
     [d] = [x for x in s.hh.records("decision")]
     assert (d["component"], d["decision"], d["rule"]) == ("answer.interpret", "allow", d["rule"]) and d["rule"].startswith("R1")

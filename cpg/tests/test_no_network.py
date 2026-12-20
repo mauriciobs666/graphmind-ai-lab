@@ -9,7 +9,8 @@ for every imported name (``a`` for ``*``), so ``from ccg import broker`` is ``cc
 * **Network modules** (:data:`NETWORK`: ``socket``/``_socket``, ``ssl``, ``selectors``, ``http``, ``urllib`` but ``urllib.parse``, ``wsgiref``, ``asyncio``, ``anyio``,
   ``ctypes``, web frameworks and clients ...) are imported nowhere in scope.
 * **``falkordb``/``redis``** only in :data:`STORE_CLIENTS`: the modules of ``ccg/store/``, ``ccg/engine/reader.py`` and ``clients/common.py`` (``raw_query``'s ``ccg_raw_<s>`` connection).
-* **``ccg.broker``** only as ``ccg.broker.client`` and only in :data:`BROKER_CLIENTS`: ``ccg/refresh.py``, ``ccg/front/interpret.py``, ``ccg/front/summary.py``.
+* **``ccg.broker``** only as ``ccg.broker.client`` and only in :data:`BROKER_CLIENTS`: ``ccg/refresh.py``, ``ccg/front/interpret.py``, ``ccg/front/summary.py`` and the gateway's
+  transport ``ccg/gateway/brokertransport.py`` (it speaks to the broker over its Unix socket, the one place the gateway does). The rest of ``ccg/gateway/`` has no grant.
 * **The ``mcp`` SDK** only in ``clients/mcp/server.py`` (stdio; an HTTP transport would listen on a socket).
 * **No dynamic import or evaluation** (it hides every rule above): no import of :data:`DYNAMIC_MODULES` (``importlib`` but ``importlib.metadata``/``resources``,
   ``runpy``, ``pkgutil``, ``imp``, ``zipimport``, ``builtins``, ``code``); no name or attribute ``__import__``/``import_module``/``__builtins__``; no string equal to
@@ -58,7 +59,7 @@ STORE_DRIVERS = ("falkordb", "redis")
 STORE_CLIENTS = ("ccg/store/", "ccg/engine/reader.py", "clients/common.py")
 BROKER = "ccg.broker"
 BROKER_CLIENT = "ccg.broker.client"
-BROKER_CLIENTS = ("ccg/refresh.py", "ccg/front/interpret.py", "ccg/front/summary.py")
+BROKER_CLIENTS = ("ccg/refresh.py", "ccg/front/interpret.py", "ccg/front/summary.py", "ccg/gateway/brokertransport.py")
 MCP_SDK = "mcp"
 MCP_SERVERS = ("clients/mcp/server.py",)
 DYNAMIC_MODULES = ("importlib", "runpy", "pkgutil", "imp", "zipimport", "builtins", "code", "codeop")
@@ -327,9 +328,10 @@ def test_no_module_in_scope_can_reach_the_network_outside_its_allow_list():
 def test_the_allow_list_is_used_where_it_is_granted():
     """A rule that never fires on real code could be a scanner that sees nothing: the granted modules really import what they are granted."""
     granted = {rel: [v for v in scan_source("ccg/__x__.py", (CPG / rel).read_text(encoding="utf-8"))] for rel in
-               ("ccg/refresh.py", "ccg/store/loader.py", "clients/common.py", "clients/mcp/server.py")}
+               ("ccg/refresh.py", "ccg/gateway/brokertransport.py", "ccg/store/loader.py", "clients/common.py", "clients/mcp/server.py")}
     rules = {rel: {v.rule for v in vs} for rel, vs in granted.items()}
-    assert rules == {"ccg/refresh.py": {"broker-import"}, "ccg/store/loader.py": {"store-driver-outside-allow-list"},
+    assert rules == {"ccg/refresh.py": {"broker-import"}, "ccg/gateway/brokertransport.py": {"broker-import"},
+                     "ccg/store/loader.py": {"store-driver-outside-allow-list"},
                      "clients/common.py": {"store-driver-outside-allow-list"}, "clients/mcp/server.py": {"mcp-sdk-outside-server"}}
 
 
@@ -488,7 +490,24 @@ ALIAS_MUTANTS = [(label, target, plant, "launcher-alias") for label, target, pla
     ("a launcher bound by a walrus", "ccg/units.py", "\nimport os\nif (go := os.system):\n    pass\n"),
 ]]
 
-MUTANTS = MUTANTS + FAMILY_MUTANTS + BROKER_MUTANTS + DYNAMIC_MUTANTS + COMMAND_MUTANTS + ALIAS_MUTANTS
+#: the gateway's one broker grant is that file's ``ccg.broker.client`` import: a network module, any other broker name, or the client in a sibling module still fails
+GATEWAY_MUTANTS = [(f"{label} [{target}]", target, plant, rule) for target, label, plant, rule in [
+    ("ccg/gateway/brokertransport.py", "import socket", "\nimport socket\n", "network-module"),
+    ("ccg/gateway/brokertransport.py", "import ssl in a function", "\ndef _m():\n    import ssl\n    return ssl\n", "network-module"),
+    ("ccg/gateway/brokertransport.py", "from urllib.request import urlopen", "\nfrom urllib.request import urlopen\n", "network-module"),
+    ("ccg/gateway/brokertransport.py", "from ccg.broker import server", "\nfrom ccg.broker import server\n", "broker-import"),
+    ("ccg/gateway/brokertransport.py", "from ccg.broker.structured import exchange", "\nfrom ccg.broker.structured import exchange\n", "broker-import"),
+    ("ccg/gateway/brokertransport.py", "the run-id pattern has no grant anywhere", "\nfrom ccg.broker.policy import GATEWAY_RUN_ID_RE\n", "broker-import"),
+    ("ccg/gateway/manifestmarkers.py", "the client is not granted to the directory", "\nfrom ccg.broker.client import BrokerClient\n", "broker-import"),
+    ("ccg/gateway/startup.py", "the client is not granted to the directory", "\nimport ccg.broker.client\n", "broker-import"),
+    ("ccg/gateway/__init__.py", "from ccg.broker import client", "\nfrom ccg.broker import client\n", "broker-import"),
+    ("ccg/gateway/startup.py", "import socket", "\nimport socket\n", "network-module"),
+    ("ccg/front/interpret.py", "the run-id pattern imported from the policy", "\nfrom ccg.broker.policy import GATEWAY_RUN_ID_RE\n", "broker-import"),
+    ("ccg/front/interpret.py", "a policy name", "\nfrom ccg.broker.policy import evaluate\n", "broker-import"),
+    ("ccg/front/summary.py", "the run-id pattern has no grant anywhere", "\nfrom ccg.broker.policy import GATEWAY_RUN_ID_RE\n", "broker-import"),
+]]
+
+MUTANTS = MUTANTS + FAMILY_MUTANTS + BROKER_MUTANTS + GATEWAY_MUTANTS + DYNAMIC_MUTANTS + COMMAND_MUTANTS + ALIAS_MUTANTS
 
 
 def _copy_scope(dst: Path) -> None:
@@ -582,7 +601,7 @@ def test_each_reviewed_family_is_banned_in_every_spelling(family):
 def test_the_allow_lists_are_exactly_the_specs():
     """``-egress-spec3.md`` §10.1: the store drivers for ``ccg/store/``, ``ccg/engine/reader.py`` and ``clients/common.py``; ``ccg.broker.client`` for three modules."""
     assert STORE_CLIENTS == ("ccg/store/", "ccg/engine/reader.py", "clients/common.py")
-    assert BROKER_CLIENTS == ("ccg/refresh.py", "ccg/front/interpret.py", "ccg/front/summary.py")
+    assert BROKER_CLIENTS == ("ccg/refresh.py", "ccg/front/interpret.py", "ccg/front/summary.py", "ccg/gateway/brokertransport.py")
     assert EXCLUDED == ("ccg/broker",) and SCOPE == ("ccg", "extractors", "clients")
 
 

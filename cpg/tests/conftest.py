@@ -39,6 +39,14 @@ def _front_gateway_wiring(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def _no_real_model_server(monkeypatch):
-    """No default-tier test connects to the developer's real model server (``no_real_model``; a real process is covered by its manifest's port)."""
-    no_real_model.install(monkeypatch)
+def _no_real_model_server():
+    """No default-tier test connects to the developer's real model server (``no_real_model``; a real process is covered by its manifest's port).
+
+    The patch lives in a ``MonkeyPatch`` this fixture owns (a test's own ``monkeypatch.undo()`` cannot remove it). The guard's raise can be swallowed by an ``except Exception``
+    in the code under test, so every hit is also recorded and fails the test here, at teardown; a test that provokes one on purpose claims it with ``no_real_model.take_hits()``."""
+    no_real_model.HITS.clear()
+    with pytest.MonkeyPatch.context() as mp:
+        no_real_model.install(mp)
+        yield
+    hits = no_real_model.take_hits()
+    assert not hits, f"the test touched the real model server port {no_real_model.MODEL_PORT} (a guard raise may have been swallowed): {hits}"

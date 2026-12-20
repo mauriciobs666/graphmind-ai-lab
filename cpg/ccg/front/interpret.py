@@ -25,6 +25,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,7 +34,6 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from ccg import answer
-from ccg.broker.policy import GATEWAY_RUN_ID_RE
 from ccg.broker.client import BrokerClient, BrokerError, BrokerUnavailable, Decision, RunGrant
 from ccg.front import cache as cache_mod
 from ccg.front.draft import Draft, Group, Reading, Span
@@ -67,6 +67,8 @@ RETRIES = 1
 #: the environment variable the harness or a human session names the gateway run id in; it rides every call as the request's ``run_id`` (the holder's per-run token bound
 #: matches it, and a hosted call no bound matches is refused there)
 RUN_ID_ENV = "CCG_GATEWAY_RUN_ID"
+# a private copy of the broker's run-id pattern (importing ccg.broker.policy would load the broker's outbound exchange into this process); tests/test_front_run_id_pattern.py pins the two equal
+GATEWAY_RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 #: the failure classes one retry covers (the configured call sites' ``retry.on`` says the same; the loaded-models read has no call site, so this is its rule)
 RETRY_ON = frozenset({FailureClass.CONNECTION, FailureClass.TIMEOUT, FailureClass.OUTAGE})
 LOG = logging.getLogger("ccg.front.model")

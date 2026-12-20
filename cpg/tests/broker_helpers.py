@@ -29,7 +29,11 @@ def fake_iface(addresses=(HOST_ADDR, "127.0.0.1", "::1"), bridges=(BRIDGE_NET,),
     return lambda: data
 
 
-def egress(port: int = 1234, local_host: str = "127.0.0.1") -> dict:
+#: the local model entry's port when a test does not name a stand-in's: a harmless unused one, never the real model server's (``no_real_model.MODEL_PORT``)
+LOCAL_PORT = 45671
+
+
+def egress(port: int = LOCAL_PORT, local_host: str = "127.0.0.1") -> dict:
     return {
         "schemaVersion": 1,
         "local": [{"id": "lmstudio", "kind": "model", "endpoint": f"http://{local_host}:{port}",
@@ -146,7 +150,7 @@ class Harness:
         return self.records("decision")[-1]
 
 
-def hosted_egress(endpoint: str = "https://api.hosted.example.com:443", port: int = 1234, **entry) -> dict:
+def hosted_egress(endpoint: str = "https://api.hosted.example.com:443", port: int = LOCAL_PORT, **entry) -> dict:
     """`egress()` with its hosted entry replaced (endpoint, plus any extra entry keys)."""
     eg = egress(port)
     eg["hosted"] = [{**eg["hosted"][0], "endpoint": endpoint, **entry}]
@@ -156,7 +160,7 @@ def hosted_egress(endpoint: str = "https://api.hosted.example.com:443", port: in
 def model_call(**over) -> dict:
     """An answer-run request: answer.interpret / model-call to the local LM Studio entry."""
     r = {"component": "answer.interpret", "purpose": "model-call", "payloadClass": "repo-derived",
-         "endpoint": "http://127.0.0.1:1234", "target": {"method": "POST", "path": "/v1/chat/completions"},
+         "endpoint": f"http://127.0.0.1:{LOCAL_PORT}", "target": {"method": "POST", "path": "/v1/chat/completions"},
          "codebases": ["front", "docs", "lib"]}
     r.update(over)
     return r

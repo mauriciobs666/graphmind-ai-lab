@@ -73,7 +73,7 @@ def test_the_path_sent_is_the_entrys_string_and_a_private_flag_changes_nothing(t
 def test_r1_and_r4_still_use_the_broker_exchanger_and_the_resolver(tmp_path):
     hh = all_hosted(tmp_path)
     g = hh.open("answer", ["a"])
-    hh.ask(g["token"], model_call(codebases=["a"], endpoint="http://127.0.0.1:1234"), {"m": 1})
+    hh.ask(g["token"], model_call(codebases=["a"]), {"m": 1})
     idp = {"component": "access.idp", "purpose": "idp", "payloadClass": "repo-names-and-identity",
            "endpoint": "https://idp.example.com:443", "target": {"method": "POST", "path": "/who"}, "codebases": ["a"]}
     hh.ask(g["token"], idp, {"repoNames": ["a"], "identity": {"subject": "alice"}})
@@ -295,7 +295,7 @@ def _stable(records):
 
 
 @pytest.mark.parametrize("build", [lambda: hosted_call(codebases=["a"]), lambda: hosted_call(codebases=["nosuch"]),
-                                   lambda: model_call(codebases=["a"], endpoint="http://127.0.0.1:1234")])
+                                   lambda: model_call(codebases=["a"])])
 def test_an_unknown_request_key_changes_no_verdict_and_no_record_field(tmp_path, build):
     plain, extra = all_hosted(sub(tmp_path, "p")), all_hosted(sub(tmp_path, "e"))
     for hh, add in ((plain, {}), (extra, {"marker": "unrestricted", "scope": "x", "unrestricted": True, "other": [1]})):
