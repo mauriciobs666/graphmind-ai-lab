@@ -1,6 +1,6 @@
 # Connected code graph P3 B3a (scratch commit) — security review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P3 B3a)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P3 B3a)
 
 Lens: code/app security (advisory). Subject: `cpg/ccg/gitscratch.py` and `cpg/tests/test_gitscratch.py` (commit `b76aa604`), against `docs/plans/connected-code-graph-p3.md` §3.2, `cpg/ccg/gitsafe.py` and `docs/reviews/connected-code-graph-git-hardening-security.md`. Threat: the source repository is hostile; the build host must run nothing from it and write nothing outside the scratch directory.
 

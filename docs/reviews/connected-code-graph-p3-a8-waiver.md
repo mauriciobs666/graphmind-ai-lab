@@ -1,6 +1,6 @@
 # Review: `score --waive noise=...` (census-noise waiver, dev run only)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 A8)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 A8)
 
 ## Scope & verdict
 

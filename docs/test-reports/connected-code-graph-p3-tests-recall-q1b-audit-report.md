@@ -1,6 +1,6 @@
 # Connected code graph P3, Q1b step S0b: the coverage-blind residual audit and the v2 truth data
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Extends:** `docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md`
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Extends:** `docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md`
 
 Step S0b of the plan (3, row S0b). Static reading only: no store, no container, no suite run; the one pytest run was the new loader test. CPG: considered, not relevant (store-error; source read). `~/.local/share/ccg-eval/` and every `*key*` file were not opened. The audit scripts are in the QA scratch and are not durable; this report carries their results.
 

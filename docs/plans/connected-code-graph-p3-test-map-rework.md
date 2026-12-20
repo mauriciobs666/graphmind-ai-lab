@@ -1,6 +1,6 @@
 # Connected code graph P3: test-map rework after the C6 acceptance pass
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P3 C) · **Extends:** `docs/plans/connected-code-graph-p3.md` · **Reviews:** `docs/reviews/connected-code-graph-p3-test-map-rework.md` · **Extended by:** `docs/plans/connected-code-graph-p3-tests-recall.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P3 C) · **Extends:** `docs/plans/connected-code-graph-p3.md` · **Reviews:** `docs/reviews/connected-code-graph-p3-test-map-rework.md` · **Extended by:** `docs/plans/connected-code-graph-p3-tests-recall.md`
 
 Goal: close defects D-1, D-2, D-3, D-5, D-6 of `docs/test-reports/connected-code-graph-p3-c-report.md` so AC-14 can be re-gated. D-4 and D-7 are already in `a01a4181` and are not planned here. The AC-11 test-map half stays partial: its free-prose route (TP-032) needs the egress broker and the interpreter grammar and prompt to know `tests-for-change` (the `test-coverage` alias and the "not built yet" prompt line), which the D phase owns (§7). The plan states only the change against `docs/plans/connected-code-graph-p3.md` §3.3, §3.5 and §4.3 C5b/C6. The answer schema label stays 1.3 for everything below (additive and optional, the decision recorded in §3.5; D2 still owns 1.4).
 

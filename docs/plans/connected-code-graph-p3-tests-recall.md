@@ -1,6 +1,6 @@
 # Connected code graph P3: closing the AC-14 recall debt (D-9)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Extends:** `docs/plans/connected-code-graph-p3-test-map-rework.md` · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md` · **Extended by:** `docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Extends:** `docs/plans/connected-code-graph-p3-test-map-rework.md` · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md` · **Extended by:** `docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md`
 
 Goal: make the raise-injection recall check of AC-14 closable inside P3: measure what the 200-test `possible` cap hides, measure the tests coverage misses today (out-of-process children and shared fixtures), say what stays unmeasurable in a typed notice, and re-run the check with a gate that an undisclosed miss cannot pass. Out of scope: D-8 (head run `merged` on a patch preview), hub collapse, TS/shell coverage (P2), the AC-11 free-prose route, the live spec update (owed at P3 close).
 

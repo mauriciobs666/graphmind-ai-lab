@@ -1,6 +1,6 @@
 # Connected code graph P3, increment B (change preview) — implementation review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 B6, review half)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 B6, review half)
 
 ## Scope & verdict
 

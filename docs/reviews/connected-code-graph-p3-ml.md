@@ -1,6 +1,6 @@
 # Review: connected code graph P3 evaluation method (step E1)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (`docs/requirements/connected-code-graph.md`)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (`docs/requirements/connected-code-graph.md`)
 
 ## Pass 1 (2026-12-17)
 

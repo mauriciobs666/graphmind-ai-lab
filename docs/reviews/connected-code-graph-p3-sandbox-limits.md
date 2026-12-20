@@ -1,6 +1,6 @@
 # Review: offline preview-build container resource limits (F1 debt, commit dfcb1327)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3)
 
 ## Scope & verdict
 

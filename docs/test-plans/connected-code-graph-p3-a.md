@@ -1,6 +1,6 @@
 # Connected code graph P3 increment A (code to data): A8 gate, stage 1, test plan
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 A8, QA half, stage 1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 A8, QA half, stage 1)
 
 Written before execution as a skeleton (2026-12-18); results go to `docs/test-reports/connected-code-graph-p3-a-report.md`.
 

@@ -1,6 +1,6 @@
 # Connected code graph P3 D-9 (AC-14 recall): Q0 baseline split, test plan
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md`
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md`
 
 Plan row: `docs/plans/connected-code-graph-p3-tests-recall.md` section 3 row Q0, with 2.2 (labels), 2.5 (M1 to M5) and 4. This plan covers **Q0 only** (the baseline split); Q1 (the closing re-run) gets its own successor plan.
 

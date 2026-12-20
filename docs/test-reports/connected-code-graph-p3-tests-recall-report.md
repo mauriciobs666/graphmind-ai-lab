@@ -1,6 +1,6 @@
 # Connected code graph P3 D-9 (AC-14 recall): Q0 baseline split, test report
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md`
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md`
 
 Plan: `docs/test-plans/connected-code-graph-p3-tests-recall.md` (TP-Q0-01..07); design: `docs/plans/connected-code-graph-p3-tests-recall.md` row Q0. Every figure below was read from this run's command output (files under the QA scratch `/tmp/claude-1000/s/545725601446/scratchpad/q0/out/`).
 

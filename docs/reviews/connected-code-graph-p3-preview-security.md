@@ -1,6 +1,6 @@
 # Connected code graph P3 preview build — security review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** C-1001 (P3)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** C-1001 (P3)
 
 Lens: code/app security plus secrets/infra hardening (advisory), 2026-12-19. Subject: the preview build of an un-merged, possibly untrusted patch — `cpg/ccg/overlay.py` (`build_preview`), `cpg/ccg/gitscratch.py`, `cpg/ccg/gitsafe.py`, `cpg/extractors/joern/run.py` (`stage_unit`, `extract_unit`, `_run`), `cpg/sandbox/offline-run.sh`, `cpg/ccg/previews.py`, `cpg/clients/common.py` (`preview_create`/`preview_drop`), `cpg/sandbox/ac8/`, against `docs/requirements/connected-code-graph.md` AC-8. Threat: code in the patch (build scripts, config, source parsed by Joern/astgen/pysrc2cpg) executing or exfiltrating during the build. Prior art not repeated: `docs/reviews/connected-code-graph-p3-b3a-security.md` (scratch commit).
 

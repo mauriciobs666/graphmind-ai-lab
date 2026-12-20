@@ -1,6 +1,6 @@
 # Review: ccg P3 increment C, C5b test-map operators (implementation)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 C5b)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 C5b)
 
 ## Scope and verdict
 

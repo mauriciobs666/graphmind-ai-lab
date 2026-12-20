@@ -1,6 +1,6 @@
 # ccg P3 A8: isolating false data-chain joins inside one Cypher statement
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P3) · **Reviews:** `docs/reviews/connected-code-graph-p3-a8-join.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P3) · **Reviews:** `docs/reviews/connected-code-graph-p3-a8-join.md`
 
 Against: `docs/plans/connected-code-graph-p3.md` (A section: data links, walk), `docs/plans/connected-code-graph-p3-a8-diagnosis.md` "Stage 2a" (the `flow-dependent` demotion this builds on), `docs/reviews/connected-code-graph-p3-a8-flow-impl.md`.
 

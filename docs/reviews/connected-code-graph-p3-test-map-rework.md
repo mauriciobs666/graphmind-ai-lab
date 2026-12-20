@@ -1,6 +1,6 @@
 # Review: connected code graph P3 test-map rework (pre-implementation gate)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 C)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 C)
 
 ## Scope and verdict
 

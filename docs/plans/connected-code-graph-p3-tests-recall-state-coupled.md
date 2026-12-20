@@ -1,6 +1,6 @@
 # Connected code graph P3: the declared state-coupled test class (AC-14 Q-D) and the closing re-run Q1b
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Extends:** `docs/plans/connected-code-graph-p3-tests-recall.md` · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Extends:** `docs/plans/connected-code-graph-p3-tests-recall.md` · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md`
 
 Goal: disclose, in the answer and in the instrument, the tests whose verdict does not come from running the code they judge (tests that read what other tests recorded, and tests that read the source text of the code), with a predicate **stated here before any fresh draw**; then close AC-14 with one re-run, Q1b, on a **new** fresh draw (v3) beside the frozen sample. Out of scope: any change to the 200-test cap or the window, D-8, a static link from these tests to the functions they judge (rejected, 2.5), the live spec update (owed at P3 close).
 

@@ -1,6 +1,6 @@
 # Connected code graph P3, increment A (code to data): implementation review (A7)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 A)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 A)
 
 ## 1. Scope and verdict
 

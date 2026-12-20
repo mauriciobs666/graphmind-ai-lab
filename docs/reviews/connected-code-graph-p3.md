@@ -1,6 +1,6 @@
 # Review: connected code graph P3 plan
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001
 
 ## Pass 1 (2026-12-17)
 

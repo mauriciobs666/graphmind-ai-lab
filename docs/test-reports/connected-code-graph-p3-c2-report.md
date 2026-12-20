@@ -1,6 +1,6 @@
 # Connected code graph P3 increment C (test map): C6b re-gate after the rework, test report
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, T8) · **Extends:** `docs/test-reports/connected-code-graph-p3-c-report.md`
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, T8) · **Extends:** `docs/test-reports/connected-code-graph-p3-c-report.md`
 
 Plan rows: `docs/test-plans/connected-code-graph-p3-c.md` section 7 (TP-101..124) and `docs/plans/connected-code-graph-p3-test-map-rework.md` T8 and section 4. This report is written section by section as each part finishes; a section absent below was not yet run when the report was last saved (the final section "Verdict" is last).
 

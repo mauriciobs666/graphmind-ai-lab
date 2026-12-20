@@ -1,6 +1,6 @@
 # Review: ccg P3 A8 stage 2a, the `flow-dependent` demotion (implementation)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 A8)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 A8)
 
 ## Scope and verdict
 

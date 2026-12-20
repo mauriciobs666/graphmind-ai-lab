@@ -1,6 +1,6 @@
 # Connected code graph P3, D1 delta model: graph review
 
-> **Status:** active · **Owner:** `graph-dba` · **Tracks:** C-1001 (P3)
+> **Status:** archived · **Owner:** `graph-dba` · **Tracks:** C-1001 (P3)
 
 Scope: uncommitted `cpg/` diff (`ccg/delta.py`, `ccg/overlay.py`, `ccg/assemble/rows.py`, `ccg/store/loader.py`, `ccg/store/ddl_v1.cypher`, tests) against `docs/plans/connected-code-graph-p3.md` §3.4 and row D1. Static review plus reading the loader statements; no store was started (ccg is down, nothing live was run). The two FalkorDB behaviours I could not run are flagged "verify" and are cheap to check in D2's live test.
 

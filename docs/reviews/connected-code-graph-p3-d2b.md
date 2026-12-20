@@ -1,6 +1,6 @@
 # ccg P3 D2b (the review engine, `useCase: "review"`, schema 1.4): implementation review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 D2b)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 D2b)
 
 ## Scope & verdict
 

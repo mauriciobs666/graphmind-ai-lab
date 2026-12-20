@@ -1,6 +1,6 @@
 # ccg P3 D1 (change-review delta model): implementation review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 D1)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 D1)
 
 ## Scope & verdict
 

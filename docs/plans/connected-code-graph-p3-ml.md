@@ -1,6 +1,6 @@
 # Connected code graph P3: evaluation method (data links, test map)
 
-> **Status:** active · **Owner:** `data-scientist` · **Tracks:** C-1001 (`docs/requirements/connected-code-graph.md`)
+> **Status:** archived · **Owner:** `data-scientist` · **Tracks:** C-1001 (`docs/requirements/connected-code-graph.md`)
 
 Step E1 of `docs/plans/connected-code-graph-p3.md` ("plan"). "EP": `docs/plans/connected-code-graph-eval-protocol-ml.md`, parts cited only.
 ## 1. Decisions and limits

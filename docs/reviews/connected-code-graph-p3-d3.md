@@ -1,6 +1,6 @@
 # ccg P3 Part D, gate D3 (D3a front, D3b renderer, MCP and CLI)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 D3)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 D3)
 
 ## Scope and verdict
 

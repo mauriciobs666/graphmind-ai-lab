@@ -1,6 +1,6 @@
 # Connected code graph P3 increment B (change preview): B6 acceptance gate, test plan
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 B6, QA half)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 B6, QA half)
 
 Written before execution as a skeleton (2026-12-18), completed with the harness design; results are in `docs/test-reports/connected-code-graph-p3-b-report.md`.
 

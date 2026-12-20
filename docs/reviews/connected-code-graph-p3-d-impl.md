@@ -1,6 +1,6 @@
 # ccg P3 Part D as a whole: cross-unit implementation review (gate before D5's QA)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3, increment D)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3, increment D)
 
 ## Scope and verdict
 

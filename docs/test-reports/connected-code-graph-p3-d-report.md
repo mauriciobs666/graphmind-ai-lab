@@ -1,6 +1,6 @@
 # Connected code graph P3 increment D (change review): D5 acceptance gate, test report
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 D5, QA half)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 D5, QA half)
 
 Plan: `docs/test-plans/connected-code-graph-p3-d.md` (TP-D01..D19).
 

@@ -1,6 +1,6 @@
 # Gate D4b: the AC-8 harness extension for `ask --overlay` (C-1001 P3 Part D)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3)
 
 ## Scope and verdict
 

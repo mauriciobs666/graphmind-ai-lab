@@ -1,6 +1,6 @@
 # Connected code graph, phase P3 — Coordination
 
-> **Status:** active · **Owner:** `teco` · **Tracks:** — (`docs/requirements/connected-code-graph.md`)
+> **Status:** archived · **Owner:** `teco` · **Tracks:** — (`docs/requirements/connected-code-graph.md`)
 
 ## Goal & definition of done
 

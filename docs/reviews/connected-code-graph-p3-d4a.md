@@ -1,6 +1,6 @@
 # Connected code graph P3 D4a — patch recipe review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 D4a)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 D4a)
 
 **Scope.** `cpg/clients/ccg-patch.sh` and `cpg/tests/test_patch_recipe.py` (untracked), against `docs/plans/connected-code-graph-p3.md` row D4a (§4.4) and §3.4, and the own-work-only threat model `docs/reviews/connected-code-graph-p3-preview-security.md`. Static read plus runs: the suite (`cd cpg && .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_patch_recipe.py`: 23 passed), the script against throwaway repos under the scratchpad, the real `ccg.change.parse_diff`, and 7 script mutants run against a copy of the suite. This repo's working tree was only read.
 

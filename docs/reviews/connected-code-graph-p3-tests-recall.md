@@ -1,6 +1,6 @@
 # Review: connected code graph P3, closing the AC-14 recall debt (D-9), plan gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3 C, AC-14, D-9)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3 C, AC-14, D-9)
 
 ## Scope and verdict
 

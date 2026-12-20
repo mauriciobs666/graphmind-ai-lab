@@ -1,6 +1,6 @@
 # ccg P3 D4 — `teco` seam text (review and test map of an unmerged change)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** C-1001 (P3, D4)
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** C-1001 (P3, D4)
 
 **Scope.** Uncommitted diff of `claude/teco/teco.md` (two new sub-bullets, lines 119-122), `claude/teco/playbooks/ccg-impact-brief.md` (new pointer section), `skills/cpg-analysis/SKILL.md` (new `###` under section 5), `claude/teco/kaizen/history.md`, against `docs/plans/connected-code-graph-p3.md` row D4 (4.4) and 3.4. Author `cobb`; this is the non-`cobb` gate. Root `REVIEW.md` read and applied.
 

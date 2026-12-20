@@ -1,6 +1,6 @@
 # Connected code graph P3 increment B (change preview): B6 acceptance gate, test report
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 B6, QA half)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 B6, QA half)
 
 ## Summary
 

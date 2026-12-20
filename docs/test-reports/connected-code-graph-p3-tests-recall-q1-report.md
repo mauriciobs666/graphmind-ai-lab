@@ -1,6 +1,6 @@
 # Connected code graph P3 D-9 (AC-14 recall): Q1 closing re-run, test report
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Extends:** `docs/test-reports/connected-code-graph-p3-tests-recall-report.md` · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md`
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 C, AC-14, D-9) · **Extends:** `docs/test-reports/connected-code-graph-p3-tests-recall-report.md` · **Reviews:** `docs/reviews/connected-code-graph-p3-tests-recall.md`
 
 Plan: `docs/test-plans/connected-code-graph-p3-tests-recall.md` section 8 (TP-Q1-01..11); design: `docs/plans/connected-code-graph-p3-tests-recall.md` row Q1, 2.2 to 2.5. Every figure below was read from this run's command output (files under the QA scratch `/tmp/claude-1000/s/545725601446/scratchpad/q1/run/out/`). A fresh `qa-engineer` instance; I wrote none of the code.
 

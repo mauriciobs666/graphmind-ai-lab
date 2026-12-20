@@ -1,6 +1,6 @@
 # Connected code graph P3 increment A (code to data): A8 gate, stage 1, test report
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 A8, QA half, stage 1)
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** C-1001 (P3 A8, QA half, stage 1)
 
 Plan: `docs/test-plans/connected-code-graph-p3-a.md`. Run 2026-12-18 with the engine at `HEAD` `3d82e31c9f832fd989acddd4b449137e11caf598` (tracked `cpg/` clean at start and end, `git rev-parse HEAD` unchanged, nothing committed). Stage 1 only: no label was written, the held-out list was not asked, listed or read.
 

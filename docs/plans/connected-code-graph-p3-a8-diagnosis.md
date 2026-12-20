@@ -1,6 +1,6 @@
 # ccg P3 A8 stage 1: diagnosis of the dev dry-run failures (F-2, F-3)
 
-> **Status:** active · **Owner:** `tdd-engineer` · **Tracks:** C-1001 (P3 A8)
+> **Status:** archived · **Owner:** `tdd-engineer` · **Tracks:** C-1001 (P3 A8)
 
 Source of the failures: `docs/test-reports/connected-code-graph-p3-a-report.md` (F-2: 1 dev miss; F-3: group-only g = 6, limit 4 at n = 90).
 Nothing under `cpg/` was edited. The store was not read. Method: the dev key and per-item outcomes, the code at the cited lines, and a
