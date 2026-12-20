@@ -3,7 +3,7 @@
 ``summarize(doc, run)`` is **aggregate-only**: the model is given counts (:func:`digest`), never a name, path or id, so it cannot learn an entity to disclose.
 
 1. ``ccg.answer.validate(doc)`` runs first; an invalid document raises and nothing is sent or rendered.
-2. One model call (``answer.summarize``, ``purpose: model-call``) through the question's :class:`ccg.front.interpret.ModelRun` (the run is the interpreter's, reused).
+2. One model call (``answer.summarize``, ``purpose: model-call``) through the question's :class:`ccg.front.interpret.ModelRun` (the run is the interpreter's, reused; its gateway call site names the provider and model).
 3. **Kept only if it passes the allow-list** (:func:`rejected_tokens`): the text is one line of letters, digits, spaces and ``. , ; : ! ? ( ) ' " - ` ``; every word is in the digest's
    own vocabulary (its keys and string values, with the singular of a plural one), the fixed function words :data:`FUNCTION_WORDS`, or a language ``answer.EXT_LANG`` mints (the notice's ``langs`` are among them); every digit run is one of the digest's integers; no word is code-shaped (``a.b``, ``a::b``). A sentence with any other word, a spelled-out number,
    a control character or a newline is dropped, and a dropped summary is not shown.
@@ -27,6 +27,7 @@ from ccg.render.common import flow_notice_lines
 COMPONENT = "answer.summarize"
 PROMPT = Path(__file__).resolve().parent / "prompts" / "summary.txt"
 MAX_TOKENS = 200
+SETTINGS = {"temperature": 0, "max_tokens": MAX_TOKENS}
 
 _WORD = re.compile(r"[^\W\d_]+")
 _NUMBER = re.compile(r"\d+")
@@ -94,11 +95,9 @@ def summarize(doc: dict, run) -> Summary:
     """The summary lines of ``doc``. Raises ``AnswerError`` for an invalid document (before any call) and ``ccg.front.errors.ModelError`` when the model cannot be reached."""
     answer.validate(doc)
     dg = digest(doc)
-    body = {"messages": [{"role": "system", "content": PROMPT.read_text(encoding="utf-8")}, {"role": "user", "content": json.dumps(dg, sort_keys=True)}],
-            "temperature": 0, "max_tokens": MAX_TOKENS, "stream": False}
-    model = run.bound_model(COMPONENT)
-    body["model"] = model["id"]
-    text = run.complete(COMPONENT, body).strip()
+    messages = [{"role": "system", "content": PROMPT.read_text(encoding="utf-8")}, {"role": "user", "content": json.dumps(dg, sort_keys=True)}]
+    run.bound_model(COMPONENT)
+    text = run.complete(COMPONENT, messages, SETTINGS).strip()
     keep = bool(text) and not rejected_tokens(text, doc)
     notice = tuple(flow_notice_lines(doc))
     return Summary(text if keep else None, not keep, ((text,) if keep else ()) + notice)

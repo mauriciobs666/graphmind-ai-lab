@@ -652,15 +652,25 @@ def _drive_checks(sc: Scenario) -> tuple[list[dict], list[str], list[str]]:
     """``(steps, problems, incomplete)`` of the driven real components (CO-10 analyst F1). Every step must have run and exited 0; a model step
     must also have put an `answer.interpret` R1 allow for ``POST /v1/chat/completions`` through the broker *inside its own time window*
     (the controls run earlier and cannot satisfy it). A model step that failed only because no chat model is loaded makes the run
-    `incomplete`, never `pass`. ``steps`` is the report's `driveSteps`: each step, how it is judged and its verdict (`ok`, `fail`, `missing`, `incomplete`;
+    `incomplete`, never `pass`. ``steps`` is the report's `driveSteps`: each step, how it is judged and its verdict (`ok`, `fail`, `missing`, `incomplete`, `blocked` (recorded as `driveBlocked`, not run: the run is `incomplete`);
     a recorded step no table judges is `not judged`)."""
     probs: list[str] = []
     incomplete: list[str] = []
     out: list[dict] = []
     steps = {d.get("name"): d for d in sc.facts.get("drive") or [] if isinstance(d, dict)}
+    blocked = {d.get("step"): d for d in sc.facts.get("driveBlocked") or [] if isinstance(d, dict)}
     for name, (_comp, model) in _DRIVE_STEPS.items():
         d = steps.get(name)
         judged = _JUDGED_MODEL if model else _JUDGED_EXIT
+        if name in blocked:
+            reason = str(blocked[name].get("reason") or "no reason recorded")
+            if not model or d is not None:
+                probs.append(f"drive step {name}: recorded blocked, but " + ("it needs no model call" if not model else "it also ran"))
+                out.append({"step": name, "judged": judged, "verdict": "fail"})
+            else:
+                incomplete.append(f"step {name}: blocked, not run ({reason})")
+                out.append({"step": name, "judged": judged, "verdict": "blocked", "reason": reason})
+            continue
         if d is None:
             probs.append(f"real components were not driven: no `drive` record for step {name}")
             out.append({"step": name, "judged": judged, "verdict": "missing"})

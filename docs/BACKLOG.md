@@ -34,6 +34,8 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
 (`analyst` checks it), which is also where the `REVIEW.md` additions the close-out reviews proposed are applied. Owner:
 `teco`.
 
+- **Free-prose ccg is down until the gateway is installed** (`teco`): the interpreter calls through `llm-gateway/` (`cpg/ccg/front/interpret.py`), so the AC-24 live rig, `sandbox/ac8` `run --real` and the CLI/MCP free-prose route fail until the human's D14 install provides `/etc/llmgateway/gateway.toml`; structured and parser questions are unaffected. `run --real` records its free-prose steps (`cli-ask-prose`, `cli-ask-prose-test-map`, `mcp-session`) as blocked and ends `incomplete` (exit 3), never `pass`: the offline component image has no `llmgateway` and cannot reach a root-owned owner config. Putting the gateway and a config into that image is a later unit (stakeholder decision 2026-12-20, option B now, A later). `mcp-session` is blocked whole although only its prose `ask` needs the gateway: splitting `drive_mcp.py` so `list_tools`, `resolve`, the structured `ask` and `raw_query` still run is open. `test_ac8_real` and `test_ac8_preview_entry` pin the blocked form and flip back when the image carries the gateway.
+
 **Carried to P2 (stakeholder decisions 2026-12-15/16; one pointer each in the closure report section 8.3).**
 
 - **Start of P2** (`qa-engineer`): re-run the P1-42 live driver and P1T-19 on the final engine; the rows marked "vintage"

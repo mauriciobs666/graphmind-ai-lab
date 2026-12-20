@@ -6,19 +6,21 @@ grammar-based sampling enforces it, and it warns that models under 7B are not al
 JSON, or does not validate, is **not repaired by a second call**: the question is read as naming nothing (:class:`Interpretation` with ``draft=None``). The fabrication
 guard (every span a verbatim substring of the question) lives in ``ccg.front.resolve`` and runs on every draft, cached or fresh.
 
-* **Run.** :class:`ModelRun` is one question's broker ``answer`` run: opened at the first model call (a fingerprint read, a completion, a summary) and reused for every later one,
-  never opened for a question the parsers resolve; :meth:`ModelRun.close` closes it. A broker that is absent, latched or refusing fails the call with :class:`ModelError`;
-  there is no direct connection in this module (``ccg.broker.client`` is the only broker import).
-* **Sampling.** :data:`SAMPLING` is the one table both the request body and ``samplingHash`` are built from. Only a transport failure (no completed exchange, or a 5xx) is
-  retried, once, and the retry is logged.
-* **Provenance.** The fingerprint ``id|publisher|arch|quantization|loaded_context_length`` is read from ``/api/v0/models`` at call time (the bound model is whatever the endpoint
-  reports; :data:`RECOMMENDED_MODEL` is preferred when loaded); the prompt and grammar hashes are sha256 of the files; ``cacheKey`` is :func:`ccg.front.cache.key_of`.
+* **Run.** :class:`ModelRun` is one question's broker ``answer`` run: opened at the first model call (a loaded-models read, a completion, a summary) and reused for every later
+  one, never opened for a question the parsers resolve; :meth:`ModelRun.close` closes it. Every call goes through the gateway (``llmgateway.Gateway`` over
+  ``ccg.gateway.brokertransport.BrokerTransport``) and so through the broker, nothing else: a broker that is absent, latched or refusing fails the call with :class:`ModelError`;
+  there is no direct connection in this module. The provider, model, endpoint and retry rule come from the owner's gateway configuration, the call sites :data:`CALL_SITES`.
+* **Sampling.** :data:`SAMPLING` is the one table both the request settings and ``samplingHash`` are built from; the request carries it, so it overrides a call site's own settings.
+  The configured call site retries once on ``connection``, ``timeout`` and ``outage`` (no completed exchange, or a 5xx); every failed exchange is logged.
+* **Provenance.** The fingerprint ``id|publisher|arch|quantization|loaded_context_length`` is read from the loaded-models record (``LoadedModel.raw``) at call time (the bound model is
+  the one the gateway binds: the configured model when loaded, else the first loaded chat model); the prompt and grammar hashes are sha256 of the files; ``cacheKey`` is :func:`ccg.front.cache.key_of`.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,19 +28,27 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from ccg import answer
-from ccg.broker.client import BrokerClient, BrokerError, BrokerUnavailable, RunGrant
+from ccg.broker.client import BrokerClient, BrokerError, BrokerUnavailable, Decision, RunGrant
 from ccg.front import cache as cache_mod
 from ccg.front.draft import Draft, Group, Reading, Span
 from ccg.front.errors import ModelError
 from ccg.front.resolve import RESOLVER_VERSION
+from ccg.gateway.brokertransport import BrokerTransport
+from ccg.gateway.manifestmarkers import ManifestMarkers, repo_scope
+from ccg.manifest import ManifestError
+from llmgateway.config import ConfigSource, GatewayConfig, resolve_path
+from llmgateway.engine import DEFAULT_TIMEOUT_S, Gateway
+from llmgateway.load import LoadResidency, Residency, bind_loaded
+from llmgateway.policy import PolicyRefused, ScopeMarkerSource, resolve
+from llmgateway.providers import REGISTRY
+from llmgateway.records import RecordStore
+from llmgateway.service import default_state_dir
+from llmgateway.types import CallFailed, FailureClass, GatewayError, Request
 
 HERE = Path(__file__).resolve().parent
-LOCAL_ENDPOINT = "http://127.0.0.1:1234"
-MODELS_PATH = "/api/v0/models"
-CHAT_PATH = "/v1/chat/completions"
-RECOMMENDED_MODEL = "qwen/qwen3-4b-2507"
 COMPONENT = "answer.interpret"
-PURPOSE = "model-call"
+#: the call site (a ``[call_sites.<name>]`` table of the owner's gateway configuration) each ccg component calls through; the table names the component recorded and audited
+CALL_SITES: dict[str, str] = {"answer.interpret": "ccg_interpret", "answer.summarize": "ccg_summarize"}
 #: the sampler of the interpreter (``-p1-ml.md`` §4.2): the request body and ``samplingHash`` both come from this table. Every parameter LM Studio's chat-completions
 #: documentation lists that shapes decoding is sent explicitly at its neutral value (``top_k`` 0 and ``repeat_penalty`` 1.0 are the llama.cpp "off" values), so a model
 #: preset's own default is never in effect. ``min_p`` is not in that documentation's list, so it is not sent.
@@ -47,6 +57,8 @@ SAMPLING: dict[str, int | float] = {"temperature": 0, "top_p": 1, "top_k": 0, "r
 #: the fractional parameters, hashed in milli-units as ``<name>_milli`` (the temperature is hashed first-class)
 MILLI_PARAMS = frozenset({"top_p", "repeat_penalty", "frequency_penalty", "presence_penalty"})
 RETRIES = 1
+#: the failure classes one retry covers (the configured call sites' ``retry.on`` says the same; the loaded-models read has no call site, so this is its rule)
+RETRY_ON = frozenset({FailureClass.CONNECTION, FailureClass.TIMEOUT, FailureClass.OUTAGE})
 LOG = logging.getLogger("ccg.front.model")
 
 
@@ -82,25 +94,70 @@ def fingerprint(model: dict[str, Any]) -> str:
     return "|".join(str(model.get(k, "")) for k in ("id", "publisher", "arch", "quantization", "loaded_context_length"))
 
 
-def pick_model(models: list[Any]) -> dict[str, Any]:
-    """The loaded chat model the endpoint reports (the recommended one when loaded, else the first by id)."""
-    loaded = sorted((m for m in models if isinstance(m, dict) and m.get("state") == "loaded" and m.get("type") in ("llm", "vlm") and isinstance(m.get("id"), str)),
-                    key=lambda m: m["id"])
-    if not loaded:
-        raise ModelError("the model endpoint reports no loaded chat model", detail={"endpoint": "local"})
-    return next((m for m in loaded if m["id"] == RECOMMENDED_MODEL), loaded[0])
+@dataclass(frozen=True)
+class GatewayWiring:
+    """What a run builds its ``Gateway`` from: the owner configuration (re-read and owner-checked per call), the scope-marker source and the record sink."""
+    config: ConfigSource | GatewayConfig
+    markers: ScopeMarkerSource | None
+    records: Any
+
+    def current(self) -> GatewayConfig:
+        return self.config.get() if isinstance(self.config, ConfigSource) else self.config
+
+
+def default_wiring() -> GatewayWiring:
+    """The installed configuration (``LLMGATEWAY_CONFIG`` or ``/etc/llmgateway/gateway.toml``), the installed manifest's markers and the caller's own record store."""
+    return GatewayWiring(ConfigSource(resolve_path(library=True)), ManifestMarkers(), RecordStore(default_state_dir()))
+
+
+class _Tap:
+    """Between :class:`BrokerTransport` and the broker client: keeps what the last exchanges said, which the gateway's failure classes alone do not carry (the broker's error
+    code, the refusing rule, the HTTP status), and logs each failed exchange. ``_call`` is the one method ``BrokerTransport`` uses."""
+
+    def __init__(self, broker: Any):
+        self._broker = broker
+        self.reset()
+
+    def reset(self) -> None:
+        self.error: BrokerError | BrokerUnavailable | None = None
+        self.denial: Decision | None = None
+        self.status: int | None = None
+        self.sent_model: Any = None
+
+    def _call(self, msg: dict) -> dict:
+        self.error = self.denial = self.status = self.sent_model = None
+        body = msg.get("body")
+        if isinstance(body, dict) and msg["request"]["target"]["method"] == "POST":
+            self.sent_model = body.get("model")
+        try:
+            reply = self._broker._call(msg)
+        except (BrokerUnavailable, BrokerError) as exc:
+            self.error = exc
+            raise
+        decision, resp = reply["decision"], reply.get("response")
+        if decision["decision"] != "allow":
+            self.denial = Decision(decision["decision"], decision["rule"], decision["reason"], decision["auditId"])
+        elif resp is None or resp["status"] >= 500:
+            target = msg["request"]["target"]
+            LOG.warning("model call transport failure (%s %s)", target["method"], target["path"])
+        self.status = resp["status"] if resp else None
+        return reply
 
 
 class ModelRun:
-    """One question's broker run and its model calls (opened lazily, reused, closed by :meth:`close`). ``broker`` is a ``BrokerClient`` (or a double of its three methods)."""
+    """One question's broker run and its model calls (opened lazily, reused, closed by :meth:`close`). ``broker`` is a ``BrokerClient`` (or a double of its ``open_run``,
+    ``close_run`` and ``_call``); ``wiring`` defaults to :func:`default_wiring`, built at the first call."""
 
-    def __init__(self, broker: BrokerClient, system: str | None, repos: tuple[str, ...], endpoint: str = LOCAL_ENDPOINT):
-        self._broker, self._system, self._repos, self._endpoint = broker, system, tuple(repos), endpoint
+    def __init__(self, broker: BrokerClient, system: str | None, repos: Sequence[str], wiring: GatewayWiring | None = None):
+        self._broker, self._system, self._repos, self._wiring = broker, system, tuple(repos), wiring
         self._grant: RunGrant | None = None
         self._model: dict[str, Any] | None = None
+        self._tap = _Tap(broker)
+        self._transport = BrokerTransport(self._tap, lambda: self._grant.token)  # type: ignore[arg-type,union-attr]
+        self._gateway: Gateway | None = None
         self.opened = 0
 
-    def _token(self) -> str:
+    def _open(self) -> None:
         if self._grant is None:
             if not self._system or not self._repos:
                 raise ModelError("no system with repositories is known, so no model run can be opened")
@@ -111,54 +168,109 @@ class ModelRun:
             except BrokerError as exc:
                 raise ModelError(f"the egress broker refused the run ({exc.code})", detail={"cause": exc.code}) from None
             self.opened += 1
-        return self._grant.token
 
-    def _send(self, component: str, method: str, path: str, body: Any) -> Any:
-        token = self._token()
-        req = {"component": component, "purpose": PURPOSE, "payloadClass": "none" if body is None else "repo-derived", "endpoint": self._endpoint,
-               "target": {"method": method, "path": path}, "codebases": list(self._repos)}
-        for attempt in range(RETRIES + 1):
+    def _scopes(self) -> tuple[str, ...]:
+        return tuple(repo_scope(r) for r in self._repos)
+
+    def _wired(self) -> GatewayWiring:
+        if self._wiring is None:
             try:
-                decision, resp = self._broker.request(token, req, body)
-            except BrokerUnavailable as exc:
-                raise ModelError("the egress broker is not reachable, so no model call is made", detail={"cause": type(exc).__name__}) from None
-            except BrokerError as exc:
-                raise ModelError(f"the egress broker refused the call ({exc.code})", detail={"cause": exc.code}) from None
-            if not decision.allowed:
-                raise ModelError(decision.refusal(), detail={"rule": decision.rule, "reason": decision.reason})
-            if resp is not None and resp.status < 500:
-                break
-            LOG.warning("model call transport failure (%s %s, attempt %d of %d)", method, path, attempt + 1, RETRIES + 1)
-        else:
-            raise ModelError("the model endpoint did not answer", detail={"status": getattr(resp, "status", None)})
-        if resp.status != 200:
-            raise ModelError(f"the model endpoint answered HTTP {resp.status}", detail={"status": resp.status})
-        try:
-            return json.loads(resp.body, parse_constant=_no_constant)
-        except ValueError:
-            raise ModelError("the model endpoint sent a reply that is not JSON") from None
+                self._wiring = default_wiring()
+            except (GatewayError, OSError) as exc:
+                raise ModelError("the model gateway cannot be set up", detail={"cause": type(exc).__name__}) from None
+        return self._wiring
+
+    def _config(self, wiring: GatewayWiring) -> GatewayConfig:
+        """The owner configuration, or the cause when there is none to trust: a file that is absent, or not owner-protected, leaves no call site to call through."""
+        config = wiring.current()
+        if not config.protected:
+            raise ModelError("the model gateway has no usable owner configuration (gateway.toml absent or not owner-protected)", detail={"reason": config.reason[:120]})
+        return config
+
+    def _fail(self, exc: Exception) -> ModelError:
+        """The :class:`ModelError` for a gateway failure, worded as the broker-direct call worded it."""
+        tap = self._tap
+        if isinstance(tap.error, BrokerUnavailable):
+            return ModelError("the egress broker is not reachable, so no model call is made", detail={"cause": type(tap.error).__name__})
+        if isinstance(tap.error, BrokerError):
+            return ModelError(f"the egress broker refused the call ({tap.error.code})", detail={"cause": tap.error.code})
+        if tap.denial is not None:
+            return ModelError(tap.denial.refusal(), detail={"rule": tap.denial.rule, "reason": tap.denial.reason})
+        if isinstance(exc, PolicyRefused):
+            return ModelError(f"the model gateway refused the call ({exc.reason})", detail={"reason": exc.reason})
+        failure = getattr(exc, "failure_class", None)
+        if failure in RETRY_ON:
+            return ModelError("the model endpoint did not answer", detail={"status": tap.status})
+        if failure is FailureClass.MODEL_NOT_LOADED:
+            return ModelError("the model endpoint reports no loaded chat model", detail={"endpoint": "local"})
+        if tap.status == 200:
+            return ModelError("the model endpoint sent a reply that is not a usable chat completion")
+        if tap.status is not None:
+            return ModelError(f"the model endpoint answered HTTP {tap.status}", detail={"status": tap.status})
+        return ModelError(f"the model gateway failed the call ({getattr(failure, 'value', type(exc).__name__)})", detail={"cause": type(exc).__name__})
+
+    def _the_gateway(self) -> Gateway:
+        if self._gateway is None:
+            wiring = self._wired()
+            self._gateway = Gateway(wiring.config, self._transport, wiring.records, marker_source=wiring.markers, residency=LoadResidency(self._transport))
+        return self._gateway
 
     def bound_model(self, component: str = COMPONENT) -> dict[str, Any]:
-        """The loaded model the endpoint reports, read once per run (a ``GET`` through it, declared by whichever component reads first) and shared by the interpreter and the summary."""
+        """The loaded model's record (``LoadedModel.raw``) the gateway binds for ``component``'s call site, read once per run and shared by the interpreter and the summary."""
         if self._model is not None:
             return self._model
-        reply = self._send(component, "GET", MODELS_PATH, None)
-        models = reply.get("data") if isinstance(reply, dict) else None
-        if not isinstance(models, list):
-            raise ModelError("the model endpoint's model list is malformed")
-        self._model = pick_model(models)
+        self._open()
+        wiring = self._wired()
+        self._tap.reset()
+        try:
+            config = self._config(wiring)
+            resolution = resolve(config, Request(CALL_SITES[component], (), scopes=self._scopes()), wiring.markers)
+            step = resolution.chain[0]
+            if step.hosted:
+                raise ModelError("the interpreter's call site names a hosted provider, which this run does not bind a loaded model for")
+            site, pconf = config.call_sites[resolution.call_site], config.providers[step.provider]
+            residency = Residency(self._transport, REGISTRY.get(pconf.get("kind", "")), step.provider, pconf, component=resolution.component, scopes=resolution.scopes,
+                                  timeout_s=float(site.get("timeout_s", pconf.get("timeout_s", DEFAULT_TIMEOUT_S))))
+            for attempt in range(RETRIES + 1):
+                try:
+                    loaded = residency.loaded()
+                    break
+                except CallFailed as exc:
+                    if attempt == RETRIES or exc.failure_class not in RETRY_ON:
+                        raise
+            self._model = dict(bind_loaded(loaded, step.model or pconf.get("model")).raw)
+        except (GatewayError, OSError, ManifestError) as exc:
+            raise self._fail(exc) from None
         return self._model
 
-    def complete(self, component: str, body: dict[str, Any]) -> str:
-        """One chat completion; the reply's message content."""
-        reply = self._send(component, "POST", CHAT_PATH, body)
+    def complete(self, component: str, messages: Sequence[Mapping[str, Any]], settings: Mapping[str, Any], response_format: Mapping[str, Any] | None = None) -> str:
+        """One chat completion through ``component``'s call site; the reply's message content."""
+        self._open()
+        gateway = self._the_gateway()
+        self._tap.reset()
         try:
-            content = reply["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError):
-            raise ModelError("the model endpoint's reply has no message") from None
+            self._require_pinned(self._config(self._wired()), CALL_SITES[component], settings)
+            reply = gateway.call(Request(CALL_SITES[component], tuple(messages), scopes=self._scopes(), settings=settings, response_format=response_format))
+        except (GatewayError, OSError, ManifestError) as exc:
+            raise self._fail(exc) from None
+        if component == COMPONENT and self._model is not None and self._tap.sent_model != self._model.get("id"):      # only the interpretation is fingerprinted
+            raise ModelError("a different model answered than the one bound for this run's fingerprint",
+                             detail={"bound": self._model.get("id"), "called": self._tap.sent_model if isinstance(self._tap.sent_model, str) else None})
+        content = reply.message.get("content")
         if not isinstance(content, str):
             raise ModelError("the model endpoint's reply has no text")
         return content
+
+    @staticmethod
+    def _require_pinned(config: GatewayConfig, call_site: str, settings: Mapping[str, Any]) -> None:
+        """Every generation setting that reaches the body is one ``settings`` pins (and so ``samplingHash`` covers): a call site naming another would change decoding unrecorded."""
+        site = config.call_sites.get(call_site) or {}
+        named = set(site.get("settings") or {})
+        for per_provider in (site.get("provider_settings") or {}).values():
+            named |= set(per_provider or {})
+        extra = sorted(named - set(settings))
+        if extra:
+            raise ModelError(f"the call site {call_site!r} sets {', '.join(extra)}, which the interpreter's sampler does not pin", detail={"settings": extra})
 
     def close(self) -> None:
         grant, self._grant = self._grant, None
@@ -169,9 +281,9 @@ class ModelRun:
                 LOG.warning("closing the model run failed")
 
 
-def run_factory(system: str | None, repos: tuple[str, ...], broker: BrokerClient | None = None):
+def run_factory(system: str | None, repos: tuple[str, ...], broker: BrokerClient | None = None, wiring: GatewayWiring | None = None):
     """``() -> ModelRun``: a fresh run per question over the broker client (the default socket unless ``broker`` is given); no connection is made until the first call."""
-    return lambda: ModelRun(broker or BrokerClient(), system, tuple(repos))
+    return lambda: ModelRun(broker or BrokerClient(), system, tuple(repos), wiring)
 
 
 def _no_constant(name: str):
@@ -201,10 +313,10 @@ class Interpreter:
         self.cache = cache if cache is not None else cache_mod.InterpretCache()
         self._validator = Draft202012Validator(grammar())
 
-    def request_body(self, model_id: str, question: str) -> dict[str, Any]:
-        return {"model": model_id, "messages": [{"role": "system", "content": prompt_text()}, {"role": "user", "content": question}],
-                **SAMPLING, "stream": False,
-                "response_format": {"type": "json_schema", "json_schema": {"name": "interpret_draft", "strict": True, "schema": grammar()}}}
+    def call_arguments(self, question: str) -> tuple[list[dict[str, str]], dict[str, int | float], dict[str, Any]]:
+        """``(messages, settings, response_format)`` of the one call: the prompt, the pinned sampler and the grammar-constrained reply."""
+        return ([{"role": "system", "content": prompt_text()}, {"role": "user", "content": question}], dict(SAMPLING),
+                {"type": "json_schema", "json_schema": {"name": "interpret_draft", "strict": True, "schema": grammar()}})
 
     def _valid_reply(self, content: str) -> dict[str, Any] | None:
         try:
@@ -221,7 +333,7 @@ class Interpreter:
         reply = None if bypass else self.cache.get(key, snapshot_id)
         hit = reply is not None
         if reply is None:
-            reply = self._valid_reply(run.complete(COMPONENT, self.request_body(model["id"], question)))
+            reply = self._valid_reply(run.complete(COMPONENT, *self.call_arguments(question)))
             if reply is not None and not bypass:
                 self.cache.put(key, snapshot_id, reply)
         prov: dict[str, Any] = {"modelFingerprint": fp, "promptHash": prompt_hash(), "grammarHash": grammar_hash(), "samplingHash": sampling_hash(),

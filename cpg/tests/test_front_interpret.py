@@ -82,9 +82,9 @@ def test_free_prose_is_one_run_a_model_read_and_one_completion_through_the_broke
     doc = ask(g, broker)
     assert doc["interpretation"]["status"] == "resolved"
     assert broker.opens == [("answer", SYSTEM, "*", None)] and len(broker.opens) == 1
-    assert [r[1]["target"] for r in broker.requests] == [{"method": "GET", "path": "/api/v0/models"}, {"method": "POST", "path": "/v1/chat/completions"}]
+    assert [r[1]["target"] for r in broker.requests] == [{"method": "GET", "path": "/api/v0/models"}] * 2 + [{"method": "POST", "path": "/v1/chat/completions"}]   # the gateway reads residency before each call
     assert {r[0] for r in broker.requests} == {"f" * 64} and broker.closes == ["f" * 64]
-    get, post = (r[1] for r in broker.requests)
+    get, _, post = (r[1] for r in broker.requests)
     assert get == {"component": "answer.interpret", "purpose": "model-call", "payloadClass": "none", "endpoint": "http://127.0.0.1:1234", "target": get["target"],
                    "codebases": [g.repo]}
     assert post["component"] == "answer.interpret" and post["purpose"] == "model-call" and post["payloadClass"] == "repo-derived"
@@ -107,7 +107,8 @@ def test_the_request_body_is_one_system_message_one_user_message_and_the_fixed_s
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][0]["content"] == (FRONT_DIR / "prompts" / "interpret.txt").read_text(encoding="utf-8")
     assert body["messages"][1]["content"] == "if I touch m.py::A who gets hit"                       # the normalized question
-    assert (body["model"], body["temperature"], body["top_p"], body["max_tokens"], body["seed"], body["stream"]) == ("qwen/qwen3-4b-2507", 0, 1, 384, 0, False)
+    assert (body["model"], body["temperature"], body["top_p"], body["max_tokens"], body["seed"]) == ("qwen/qwen3-4b-2507", 0, 1, 384, 0)
+    assert "stream" not in body                                                                       # the provider adapter adds nothing (FR-18); LM Studio's default is no streaming
     schema = json.loads((FRONT_DIR / "grammar" / "interpret.json").read_text(encoding="utf-8"))
     assert body["response_format"] == {"type": "json_schema", "json_schema": {"name": "interpret_draft", "strict": True, "schema": schema}}
 
@@ -119,15 +120,15 @@ def test_two_model_calls_of_one_question_share_one_run_and_one_model_read():
     got = f.answer(Q, reader=FrontReader(g), summary=True)
     assert got.summary is not None
     assert len(broker.opens) == 1 and len(broker.closes) == 1
-    assert [r[1]["target"]["path"] for r in broker.requests] == ["/api/v0/models", "/v1/chat/completions", "/v1/chat/completions"]
-    assert [r[1]["component"] for r in broker.requests] == ["answer.interpret", "answer.interpret", "answer.summarize"]
+    assert [r[1]["target"]["path"] for r in broker.requests] == ["/api/v0/models"] * 2 + ["/v1/chat/completions", "/api/v0/models", "/v1/chat/completions"]
+    assert [r[1]["component"] for r in broker.requests] == ["answer.interpret"] * 3 + ["answer.summarize"] * 2           # the model is bound once; each call reads residency
 
 
 def test_a_parsed_question_with_a_summary_opens_its_run_at_the_summary_only():
     g, _ = world()
     broker = FakeBroker(["one item."])
     got = front_for(g, broker).answer("impact m.py:5", reader=FrontReader(g), summary=True)
-    assert len(broker.opens) == 1 and [r[1]["component"] for r in broker.requests] == ["answer.summarize", "answer.summarize"]
+    assert len(broker.opens) == 1 and [r[1]["component"] for r in broker.requests] == ["answer.summarize"] * 3
     assert got.summary is not None and "provenance" not in got.doc["interpretation"]
 
 
@@ -199,14 +200,20 @@ def test_the_fingerprint_is_read_from_the_endpoint_at_call_time():
     assert prov["modelFingerprint"] == "qwen/qwen3-4b-2507|qwen|qwen3|Q8_0|8192" and prov["quantization"] == "Q8_0"
 
 
-def test_the_bound_model_is_the_recommended_one_when_loaded_else_the_first_loaded_chat_model():
+def test_the_bound_model_is_the_configured_one_when_loaded_else_the_first_listed_loaded_chat_model():
     emb = {**MODEL, "id": "nomic-embed", "type": "embeddings"}
     idle = {**MODEL, "id": "aaa/idle", "state": "not-loaded"}
-    zed = {**MODEL, "id": "zzz/other"}
-    assert I.pick_model([emb, idle, zed, MODEL])["id"] == "qwen/qwen3-4b-2507"
-    assert I.pick_model([emb, idle, zed])["id"] == "zzz/other"
-    with pytest.raises(ModelError):
-        I.pick_model([emb, idle])
+    zed, abe = {**MODEL, "id": "zzz/other"}, {**MODEL, "id": "aaa/second"}
+
+    def bound(models):
+        g, _ = world()
+        broker = FakeBroker([draft_reply()], models=models)
+        prov = ask(g, broker)["interpretation"]["provenance"]
+        return broker.completions[0][2]["model"], prov["modelFingerprint"].split("|")[0]
+    assert bound([emb, idle, zed, MODEL]) == ("qwen/qwen3-4b-2507",) * 2          # the call site's configured model, when loaded
+    assert bound([emb, idle, zed, abe]) == ("zzz/other",) * 2                     # else the first loaded chat model in the endpoint's listing (the gateway's rule), and the fingerprint names the model called
+    with pytest.raises(ModelError, match="no loaded chat model"):
+        bound([emb, idle])
 
 
 def test_no_loaded_model_fails_the_question():
@@ -532,7 +539,7 @@ def test_a_transport_failure_is_retried_once_and_logged(caplog):
     b = FakeBroker([draft_reply()], statuses=[None])
     with caplog.at_level(logging.WARNING, logger="ccg.front.model"):
         doc = ask(g, b)
-    assert doc["interpretation"]["status"] == "resolved" and len(b.requests) == 3        # GET twice, POST once
+    assert doc["interpretation"]["status"] == "resolved" and len(b.requests) == 4        # the model read twice, then the call's residency read and the POST
     assert [r.message for r in caplog.records if "transport failure" in r.message] and len(caplog.records) == 1
 
 

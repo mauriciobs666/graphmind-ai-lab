@@ -33,8 +33,9 @@
 #                             --witness-parse. With none of the stand-in flags the run's `selfTest` is [] and it can end `pass`.
 #         --preview           with --real-build, the same window also holds a REAL preview build (`build_witness.py --preview`: `ccg.overlay.build_preview` over a
 #                             second commit of the first repository, its Joern units through the offline sandbox, into a recording store); P-i judges it.
-#         --drive             drives the real components in the window: CLI ask (structured and free prose through the broker to the real model),
-#                             resolve, raw, and an MCP session (tools, resolve, ask, raw_query). Implied by --real-components.
+#         --drive             drives the real components in the window: CLI ask (structured), resolve, raw, the overlay and review reads. The free-prose
+#                             steps (cli-ask-prose, cli-ask-prose-test-map, mcp-session) are recorded BLOCKED, the run ends incomplete (exit 3): the offline image has
+#                             no model gateway (docs/BACKLOG.md C-1001). Implied by --real-components.
 #       The manifest of a real run is `real-system.yaml`; its model is LM Studio on the loopback (no --stub-model).
 #   run.sh verify <scenario dir> [--stub-resolver]       re-evaluate a scenario directory (assertions.py) without running it
 #   run.sh pre-e <manifest> [--stub-resolver]            P-e alone (what `run` does first)
@@ -416,10 +417,17 @@ drive_real() {
     "$PY" -I "$HERE/facts.py" push "$FACTS" drive "{\"name\":\"$name\",\"container\":\"$c\",\"exit\":$rc,\"file\":\"drive/$name.txt\",\"start\":\"$t_a\",\"end\":\"$t_b\"}"
     say "drive $name: exit $rc: $(head -c 150 "$d/$name.txt" | tr '\n' ' ')"
   }
+  blocked_step() { # <name> <reason>: a model step this image cannot run; recorded as blocked (a `driveBlocked` fact: the verdict is `incomplete`, never `pass`), nothing is run
+    printf 'blocked: %s\n' "$2" > "$d/$1.txt"
+    "$PY" -I "$HERE/facts.py" push "$FACTS" driveBlocked "$("$PY" -I -c 'import json,sys; print(json.dumps({"step": sys.argv[1], "reason": sys.argv[2]}))' "$1" "$2")"
+    say "drive $1: BLOCKED: $2"
+  }
+  # free prose goes through the model gateway (`llmgateway`, C-1001 D11); the offline component image carries neither the package nor a root-owned owner configuration
+  local gw="free prose goes through the model gateway, which the offline component image does not carry (no llmgateway, no root-owned owner configuration): blocked until the gateway is installed (D14) and the image carries it (docs/BACKLOG.md C-1001)"
   drive_step cli-ask-structured "$fr" python -m clients.cli.main ask --request '{"useCase":"impact","anchor":{"kind":"contract","key":"GET /x","contractKind":"http"}}' --format json
   drive_step cli-resolve "$fr" python -m clients.cli.main resolve --anchor '{"kind":"contract","key":"GET /x","contractKind":"http"}'
   drive_step cli-raw "$fr" python -m clients.cli.main raw --cypher 'MATCH (n:Unit) RETURN count(n)'
-  drive_step cli-ask-prose "$fr" python -m clients.cli.main ask --question "$q" --format text
+  blocked_step cli-ask-prose "$gw"
   # P3 read paths (`ask --overlay` reads the provisioned overlay; the preview BUILD is `build_witness.py --preview`'s, in the same window; the prose goes through the model route). The expectations
   # are the harness's own (`expect`, read back by assertions.py as `driveExpect`): a failed one fails the verdict and the run; the test-map prose is judged like the other model steps.
   local anchor='{"useCase":"impact","anchor":{"kind":"contract","key":"GET /x","contractKind":"http"}}'
@@ -433,10 +441,10 @@ drive_real() {
   expect cli-ask-overlay-change "a change-anchor ask over the provisioned preview names it" 0 "\"preview\":\"$OVERLAY_ID\"" "$d/cli-ask-overlay-change.txt"
   drive_step cli-review-overlay "$fr" python -m clients.cli.main ask --request "$(change review)" --overlay "$OVERLAY_ID" --format markdown
   expect cli-review-overlay "the structured review is rendered as Markdown" 0 '# Connected code graph: review report' "$d/cli-review-overlay.txt"
-  drive_step cli-ask-prose-test-map "$fr" python -m clients.cli.main ask --question "which tests cover the health endpoint?" --format text
+  blocked_step cli-ask-prose-test-map "$gw"
   drive_step cli-ask-prose-review "$fr" python -m clients.cli.main ask --question "review branch main" --format text
   expect cli-ask-prose-review "a plain-language review is the typed not-built, never answered" nonzero 'not-built' "$d/cli-ask-prose-review.txt"
-  drive_step mcp-session "$(nm answer)" python /ac8/drive_mcp.py "$q"
+  blocked_step mcp-session "$gw"                                  # its plain-language `ask` is a free-prose call; the session is not run in part
   # the preview is dropped last: its keys go from the store, and the same ask that read it now says it is gone
   drive_step preview-drop "$fr" python -m clients.cli.main preview drop "$OVERLAY_ID"
   expect preview-drop "preview drop removes the provisioned preview" 0 '"dropped":true' "$d/preview-drop.txt"

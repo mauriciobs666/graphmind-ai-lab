@@ -7,6 +7,8 @@ it) and with ``CCG_CREDENTIALS_DIR``/``CCG_CONFIG_DIR`` at a per-test temporary 
 """
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from ccg import atrest
@@ -18,3 +20,18 @@ def _no_real_credentials_dir(monkeypatch, tmp_path_factory):
     monkeypatch.setenv(atrest.FORBID_REAL_ENV, "1")
     monkeypatch.setenv("CCG_CREDENTIALS_DIR", str(env / "credentials"))
     monkeypatch.setenv("CCG_CONFIG_DIR", str(env / "config"))
+
+
+@pytest.fixture(autouse=True)
+def _front_gateway_wiring(monkeypatch, tmp_path):
+    """The interpreter's gateway reads the owner's installed configuration; a test never does. Every run a test makes without its own wiring gets a temporary owner-protected
+    configuration (``front_model_helpers.gateway_wiring``) and record store."""
+    from ccg.front import interpret
+    built, lock = [], threading.Lock()
+
+    def wiring():
+        with lock:
+            if not built:
+                built.append(__import__("front_model_helpers").gateway_wiring(tmp_path))
+            return built[0]
+    monkeypatch.setattr(interpret, "default_wiring", wiring)

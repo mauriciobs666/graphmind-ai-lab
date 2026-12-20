@@ -627,7 +627,7 @@ def test_end_to_end_through_the_real_client_and_front_five_repeats_with_the_bypa
         reps = rec["repeats"]
         assert [x["completions"] for x in reps] == [1] * 5 and [x["cacheHit"] for x in reps] == [False] * 5 and [x["understood"] for x in reps] == [True] * 5
         assert [x["cacheBypass"] for x in reps] == [False, True, True, True, True]
-    assert len(S.completions(rig.log.entries)) == 15 and len(rig.log.entries) == 30          # 15 GET model reads are in the log and not counted
+    assert len(S.completions(rig.log.entries)) == 15 and len(rig.log.entries) == 45          # 30 GET reads (the model read and the gateway's residency read, per ask) are in the log and not counted
     assert len(interp.cache) == 3                                                                # only the three repeat-1 draws wrote the cache
     assert run["interpreterObserved"] == real_interp()
     s = S.summarize(run, items, mode="dev")
@@ -645,7 +645,7 @@ def test_end_to_end_a_duplicate_question_hits_the_cache_on_repeat_1_and_stops_c5
 
 def test_end_to_end_a_5xx_then_success_is_a_logged_retry_at_the_front():
     g, _ = world()
-    rig, _, _ = rig_over(g, [draft_reply()], statuses=[200, 503])                          # GET ok, first POST 503, retried
+    rig, _, _ = rig_over(g, [draft_reply()], statuses=[200, 200, 503])                     # both GET reads ok, first POST 503, retried (the gateway re-reads residency, then POSTs)
     run = S.run_items(e2e_items(g)[:1], rig.client, repeats=1, log=rig.log, cache_len=rig.cache_len, expected_interpreter=real_interp())
     assert run["items"][0]["repeats"][0]["completions"] == 2 and run["items"][0]["repeats"][0]["understood"]
 

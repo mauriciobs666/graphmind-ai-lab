@@ -255,7 +255,7 @@ def test_run_sh_drives_the_overlay_reads_with_their_controls_and_the_preview_is_
     assert '--overlay "$OVERLAY_ID"' in block and '--overlay "$ABSENT_OVERLAY_ID"' in block
     assert re.search(r"expect cli-ask-overlay-expired .* nonzero 'preview-expired'", block)
     assert re.search(r'expect cli-ask-overlay .* 0 "\$OVERLAY_ID"', block)
-    assert "which tests" in block and "review branch main" in block                                   # the test-map and review prose, through the model route
+    assert 'blocked_step cli-ask-prose-test-map "$gw"' in block and "review branch main" in block      # the test-map prose is blocked with the other model steps (no gateway in the image); the review refusal still runs
     code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
     assert not re.search(r"\bpreview\s+create\b|build_preview", code)                                 # run.sh builds no preview: `build_witness.py --preview` does, in the window
     assert "EXPECT_FAIL" in text[text.index("== assertions"):]                                        # a failed expectation fails the run
@@ -269,7 +269,7 @@ def test_run_sh_drives_the_change_anchor_the_review_and_the_drop_over_the_provis
     assert re.search(r'expect cli-ask-overlay-change .* 0 "\\"preview\\":\\"\$OVERLAY_ID\\""', block)             # the change ask names the preview it read
     assert re.search(r'drive_step preview-drop "\$fr" python -m clients.cli.main preview drop "\$OVERLAY_ID"', block) and "expect preview-drop" in block and '"dropped":true' in block
     assert re.search(r"expect cli-ask-overlay-dropped .* nonzero 'preview-expired'", block)
-    order = [block.index(m) for m in ("drive_step cli-ask-overlay-change", "drive_step cli-review-overlay", "drive_step mcp-session", "drive_step preview-drop", "drive_step cli-ask-overlay-dropped")]
+    order = [block.index(m) for m in ("drive_step cli-ask-overlay-change", "drive_step cli-review-overlay", "blocked_step mcp-session", "drive_step preview-drop", "drive_step cli-ask-overlay-dropped")]
     assert order == sorted(order)                                                                    # the drop is after every read of the preview, its control last
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from broker_helpers import Harness
 from front_helpers import FrontReader
-from front_model_helpers import MODEL, draft_reply
+from front_model_helpers import MODEL, draft_reply, gateway_wiring
 from test_front_documents import structured, world
 
 from ccg import manifest as mf
@@ -58,7 +58,7 @@ def lm_studio(replies):
 
     def exchange(scheme, host, port, addr, method, path, body, **kw):
         sent.append((method, path, json.loads(body) if body else None))
-        payload = {"data": [MODEL]} if path == "/api/v0/models" else {"choices": [{"message": {"content": json.dumps(replies.pop(0))}}]}
+        payload = {"data": [MODEL]} if path == "/api/v0/models" else {"model": MODEL["id"], "choices": [{"message": {"content": json.dumps(replies.pop(0))}}]}
         return broker_structured.Exchange("completed", 200, "application/json", json.dumps(payload).encode(), 10, 10)
     return exchange, sent
 
@@ -73,27 +73,27 @@ def shipped_harness(tmp_path, replies):
 def test_the_shipped_local_entry_lists_exactly_the_two_paths_the_client_calls():
     m = mf.load_manifest(SHIPPED)
     (entry,) = m.egress["local"]
-    assert sorted(entry["paths"]) == sorted([I.MODELS_PATH, I.CHAT_PATH]) == ["/api/v0/models", "/v1/chat/completions"]
-    assert entry["endpoint"] == I.LOCAL_ENDPOINT
+    assert sorted(entry["paths"]) == ["/api/v0/models", "/v1/chat/completions"]
+    assert entry["endpoint"] == "http://127.0.0.1:1234"
 
 
 def test_the_front_over_the_real_broker_policy_is_allowed_by_the_local_entry_and_audited(tmp_path):
     g, _ = world()
     h, sent, m = shipped_harness(tmp_path, [draft_reply()])
     repos = tuple(r.repo_id for r in m.repos)
-    f = Front((g.repo,), lambda a, d: structured(g), interpreter=I.Interpreter(), run_factory=I.run_factory(m.system, repos, Bridge(h)))
+    f = Front((g.repo,), lambda a, d: structured(g), interpreter=I.Interpreter(), run_factory=I.run_factory(m.system, repos, Bridge(h), gateway_wiring(tmp_path / "gw", m.system)))
     doc = f("if I touch m.py::A who gets hit", reader=FrontReader(g))
     assert doc["interpretation"]["status"] == "resolved"
-    assert [(s[0], s[1]) for s in sent] == [("GET", "/api/v0/models"), ("POST", "/v1/chat/completions")]
+    assert [(s[0], s[1]) for s in sent] == [("GET", "/api/v0/models")] * 2 + [("POST", "/v1/chat/completions")]
     decisions = h.records("decision")
-    assert [(d["decision"], d["rule"], d["component"], d["purpose"]) for d in decisions] == [("allow", "R1-LOCAL-ENDPOINT", "answer.interpret", "model-call")] * 2
+    assert [(d["decision"], d["rule"], d["component"], d["purpose"]) for d in decisions] == [("allow", "R1-LOCAL-ENDPOINT", "answer.interpret", "model-call")] * 3
     assert len(h.records("policy")) == 1                                      # one run for the question
 
 
 def test_a_path_the_entry_does_not_list_is_denied_by_the_policy(tmp_path):
     h, _, m = shipped_harness(tmp_path, [])
     grant = Bridge(h).open_run("answer", m.system, "*")
-    req = {"component": "answer.interpret", "purpose": "model-call", "payloadClass": "none", "endpoint": I.LOCAL_ENDPOINT,
+    req = {"component": "answer.interpret", "purpose": "model-call", "payloadClass": "none", "endpoint": "http://127.0.0.1:1234",
            "target": {"method": "GET", "path": "/api/v0/embeddings"}, "codebases": [r.repo_id for r in m.repos]}
     decision, resp = Bridge(h).request(grant.token, req, None)
     assert not decision.allowed and decision.reason == "path-not-allowed" and resp is None

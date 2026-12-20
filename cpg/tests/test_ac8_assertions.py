@@ -1298,6 +1298,40 @@ def test_the_reviewers_simulation_a_run_with_no_component_traffic_is_not_a_pass(
     assert sum("inside its own window" in p for p in rep["preconditions"]["P-h"]["problems"]) == 3
 
 
+def block(sc, *names, ran=()):
+    """The drive of an image that cannot run the model steps: ``names`` recorded as `driveBlocked` (what `run.sh`'s `blocked_step` writes), not run, no model call."""
+    real_facts(sc)
+    drive_steps_into(sc, allows=tuple(x for x in MODEL_STEPS if x not in names))
+    _with(sc, lambda f: f.update(drive=[d for d in f["drive"] if d["name"] not in names or d["name"] in ran],
+                                 driveBlocked=[{"step": n, "reason": "no gateway in the offline image"} for n in names]))
+
+
+def test_the_model_steps_recorded_blocked_end_the_run_incomplete_naming_why_never_pass(sc):
+    block(sc, *MODEL_STEPS)
+    rep = sc.evaluate()
+    assert rep["overall"] == "incomplete" and A.pre_h(A.load(sc.dir)) == []
+    assert sum("blocked, not run (no gateway in the offline image)" in r for r in rep["incompleteReasons"]) == 3
+    rows = drive_rows(rep)
+    assert all(rows[n]["verdict"] == "blocked" for n in MODEL_STEPS) and rows["cli-raw"]["verdict"] == "ok"
+
+
+def test_a_blocked_step_does_not_hide_a_failure_of_another_step(sc):
+    block(sc, "cli-ask-prose")
+    _with(sc, lambda f: next(d for d in f["drive"] if d["name"] == "cli-raw").update(exit=2))
+    assert sc.evaluate()["overall"] == "fail"
+
+
+def test_a_step_that_needs_no_model_call_cannot_be_recorded_blocked(sc):
+    block(sc, "cli-raw")
+    assert any("cli-raw: recorded blocked, but it needs no model call" in p for p in A.pre_h(A.load(sc.dir)))
+    assert sc.evaluate()["overall"] == "fail"
+
+
+def test_a_step_recorded_both_blocked_and_run_fails(sc):
+    block(sc, "cli-ask-prose", ran=("cli-ask-prose",))
+    assert any("cli-ask-prose: recorded blocked, but it also ran" in p for p in A.pre_h(A.load(sc.dir)))
+
+
 def test_a_drive_step_that_did_not_run_or_did_not_exit_0_fails(sc):
     real_facts(sc)
     _with(sc, lambda f: f.update(drive=[d for d in f["drive"] if d["name"] != "cli-raw"]))

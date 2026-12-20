@@ -45,12 +45,15 @@ Parser-resolved items (no ``provenance``, no model call) are tallied apart: not 
 so the report shows the pooled composition (parser-resolved count and the interpreter-only rate). The harness reports Wilson intervals and **never claims the
 run certifies 0.92**.
 
+**Needs the installed gateway.** The interpreter's calls go through ``llm-gateway/`` (call sites ``ccg_interpret``/``ccg_summarize`` of the owner's ``/etc/llmgateway/gateway.toml``); until that is installed (D14) a live run fails with ``model-unavailable``. The model measured is the configured one; ``modelFingerprint`` (in ``INTERPRETER_KEYS``, compared to the preregistered one) is its record.
+
 Exit: 0 pass, 1 the gate or the dev entry check failed (or the run stopped, C5), 2 usage, 4 a refusal (guard, missing or invalid input), 5 a harness error (an
 assertion about the run itself failed; no score is produced).
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import math
@@ -58,6 +61,7 @@ import os
 import re
 import subprocess
 import sys
+import types
 from collections.abc import Callable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
@@ -297,8 +301,9 @@ def _reply_text(resp: Any) -> str | None:
 
 
 class CountingBroker:
-    """A counting proxy over a ``BrokerClient`` (or its double): delegates ``open_run``/``close_run``/``request`` and logs every request, with the completion's reply
-    text. It counts at the broker seam (one broker request is one endpoint request; the interpreter's own retry re-enters ``request``), not in the endpoint's log."""
+    """A counting proxy over a ``BrokerClient`` (or its double): delegates ``open_run``/``close_run``/``request``/``_call`` and logs every request, with the completion's reply
+    text. It counts at the broker seam (one broker request is one endpoint request; the gateway's retry re-enters ``_call``, the one method the interpreter's transport uses),
+    not in the endpoint's log."""
 
     def __init__(self, inner: Any, log: RequestLog | None = None):
         self._inner = inner
@@ -318,6 +323,20 @@ class CountingBroker:
         if resp is not None and entry["method"] == "POST" and entry["path"] == CHAT_PATH:
             entry["reply"] = _reply_text(resp)
         return decision, resp
+
+    def _call(self, msg):
+        if msg.get("op") != "request":
+            return self._inner._call(msg)
+        target = msg["request"]["target"]
+        entry = {"method": target["method"], "path": target["path"], "body": msg["body"], "status": None}
+        self.log.entries.append(entry)
+        reply = self._inner._call(msg)
+        resp = reply.get("response")
+        if resp is not None:
+            entry["status"] = resp["status"]
+            if entry["method"] == "POST" and entry["path"] == CHAT_PATH:
+                entry["reply"] = _reply_text(types.SimpleNamespace(body=base64.b64decode(resp["bodyB64"])))
+        return reply
 
 
 def draft_record(draft: Any) -> dict[str, Any] | None:

@@ -139,3 +139,21 @@ def test_the_build_context_hash_covers_the_importers_directory_and_the_image_has
     sh = (AC8 / "component" / "build.sh").read_text()
     assert "find -H ccg clients importers -type f" in sh
     assert re.search(r"apt-get install -y --no-install-recommends git\b", _dockerfile())             # a change anchor is held against a planted repository (ccg.change.patch_matches runs git)
+
+
+def drive_real_source():
+    text = (AC8 / "run.sh").read_text()
+    return text[text.index("drive_real() {"):text.index("# ---", text.index("drive_real() {"))]
+
+
+@pytest.mark.parametrize("step", ["cli-ask-prose", "cli-ask-prose-test-map", "mcp-session"])
+def test_run_sh_records_the_free_prose_steps_as_blocked_by_the_missing_gateway_and_does_not_run_them(step):
+    src = drive_real_source()
+    assert f'blocked_step {step} "$gw"' in src and f"drive_step {step} " not in src
+    assert "docs/BACKLOG.md C-1001" in src and "driveBlocked" in src
+
+
+def test_run_sh_still_drives_the_steps_that_need_no_model_and_the_typed_review_refusal():
+    src = drive_real_source()
+    for step in ("cli-ask-structured", "cli-resolve", "cli-raw", "cli-ask-overlay", "cli-review-overlay", "cli-ask-prose-review"):
+        assert f"drive_step {step} " in src
