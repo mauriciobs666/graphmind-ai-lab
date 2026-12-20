@@ -1,0 +1,69 @@
+# Dashboard — Feature Requirements
+
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-19 · **Item:** `GAL-F0056`
+
+## Intent
+One shared place where a human can see, at a glance, everything relevant that the repo's graphs and components know: first what is waiting on them, then how project execution and coordination are going, then whether the graph and services are healthy. It is a new component meant to serve every other component, not just one.
+
+## Problem & current state
+Today the answers live in separate places: coordination state in the `coordination` graph (read through `coordgraph` on the command line), model call records in the llm-gateway, chat history in falkor-chat, code-graph state in the ccg store. Several earlier requirements docs deferred a dashboard as out of scope (`docs/requirements/llm-gateway-usage-stats.md`, `docs/requirements/cpg-agent-adoption.md`, `mcp-monitor/docs/requirements/mcp-monitor.md`). Nothing in the repo emits OpenTelemetry or Prometheus metrics today.
+
+## User stories
+- As the repo owner, I want to see what is waiting on me, so that I never block the team without noticing.
+- As the repo owner, I want to see project execution and coordination state across components, so that I know what is in flight, blocked or done.
+- As the repo owner, I want to see whether FalkorDB and the MCP servers are healthy, so that I notice a broken environment before an agent hits it.
+
+## Functional requirements
+- FR-1: Data shown is never more than 60 seconds old, and the open page updates itself without a manual reload.
+- FR-2: The landing view is a single summary screen with three areas in priority order: waiting on the owner, project execution and coordination, health of the graph and services. With nothing needing attention it fits a laptop-sized browser window (about 1366x768) without scrolling; when many items need attention, scrolling is allowed.
+- FR-3: Each area of the summary can be opened to show the detail behind it.
+- FR-4: The summary shows only what needs attention: items waiting on the owner, blocked work, and unhealthy services. An area with nothing to report shows no items and no visual problem indicator (alarm).
+- FR-5: The first version covers only: the `coordination` graph, and the health of both FalkorDB instances (the shared `falkordb-dev` and the ccg store, `ccg-falkordb`), the falkor-chat server and the `cypher` MCP server.
+- FR-6: An item counts as waiting on the owner when it is (a) an open stakeholder question on a coordination ledger, (b) a requirements document that is Ready for design with no plan yet (no `docs/plans/<slug>.md`), or (c) a document whose latest review verdict is "needs changes".
+- FR-7: Work counts as blocked when the coordination tooling derives it as blocked: a ledger unit with an unmet `Needs`, or a backlog item whose `Depends on` is not finished (finished as the coordination graph records it).
+- FR-8: A FalkorDB instance or the falkor-chat server is healthy when it answers a trivial request; the `cypher` MCP server is healthy when a query sent through it succeeds.
+- FR-9: The dashboard is reachable from other devices on the owner's local network, not only from the machine it runs on, with no login.
+- FR-10: When a data source cannot be read (graph unreachable, health check failing), its area shows a problem notice naming the source, never an empty or "all clear" state.
+- FR-11: When the coordination graph has fallen behind the coordination files, the summary shows that as a problem.
+
+## Out of scope
+- Acting from the dashboard: answering or dismissing a waiting item, restarting services, triggering refreshes. The first version is view-only; acting may come later.
+- History and trends: the first version shows current state only, with nothing remembered over time. Telemetry protocol and display tool are not stakeholder requirements; the architect chooses them.
+- Access control: no login in the first version, so the architect should note that coordination details are visible to the whole local network.
+- Flagging stalled work (in flight but unchanged for some time).
+- LLM cost and speed (llm-gateway), code-graph freshness, and agent activity: wanted, but after the first version.
+
+## Acceptance criteria
+- AC-1 (FR-1): Given the dashboard open in a browser, when a coordination file changes and the change reaches the `coordination` graph, then the page shows it within 60 seconds of reaching the graph, without a reload.
+- AC-2 (FR-2): Given a fresh load, then the landing view is one screen showing the three areas in the order waiting on the owner, execution and coordination, health.
+- AC-3 (FR-3): Given the summary, when the owner opens an area, then they see the detail behind its entries.
+- AC-4 (FR-4): Given nothing needs attention, then the summary lists no items and shows no problem indicator. Given one open stakeholder question and one stopped FalkorDB instance, then exactly those two appear. Each definition in FR-6 and FR-7 is checked with one example.
+- AC-5 (FR-5, FR-8): Given either FalkorDB instance or the falkor-chat server is stopped, or a query through the `cypher` MCP server fails, then the health area reports that service as unhealthy within 60 seconds.
+- AC-7 (FR-9): Given the dashboard is running, when it is opened from another device on the local network, then the summary loads and no login or credential prompt appears.
+- AC-8 (FR-10): Given the `coordination` graph is unreachable, then its areas show a notice naming it as unreadable, and no area looks empty or healthy.
+- AC-9 (FR-11): Given a coordination file was changed and the graph was not updated, then the summary shows the graph as out of date.
+- AC-6 (Out of scope): The first version offers no control that changes any item or service, and its access to the graphs and services cannot modify them.
+
+## Open questions
+None.
+
+## Decision log
+2026-12-19 — What do you want to know first when you open it? → "What is waiting on me?" first; then project execution and coordination; then health of the graph and services (FalkorDB, the MCP servers); the other candidates (LLM cost and speed, code-graph freshness, agent activity) are also of interest, lower priority (user stories 1-3, FR scope).
+2026-12-19 — Who looks at it, how often? → Only the repo owner, in a browser tab left open all day (user stories; Open question 1 narrowed to freshness; no multi-user needs recorded).
+2026-12-19 — Audience, revised: also a once-or-twice-a-day check, phone use, and other people and agents, not only you → Overturns the entry above ("Only the repo owner, in a browser tab all day"); adds user stories 4-5; opens Open question 1 on access.
+2026-12-19 — Audience, retracted: stakeholder withdrew the extra uses (daily check, phone, other people and agents) → Overturns the previous entry ("Audience, revised"); the 2026-12-19 "Only the repo owner, in a browser tab left open all day" entry stands again; removes user stories 4-5 and the access open question.
+2026-12-19 — View only, or can you act from it? → View only for the first version; acting is out of scope for now (Out of scope; removes the open question).
+2026-12-19 — How fresh must the data be? → Near-live, about a minute is fine (FR-1; removes the open question).
+2026-12-19 — What does "at a glance" mean? → One summary screen with drill-down; shows only problems (FR-2, FR-3, FR-4; removes the open question).
+2026-12-19 — Which components feed the first version? → Coordination graph plus health of FalkorDB, the cypher MCP server, the falkor-chat server and the ccg store; LLM cost/speed, code-graph freshness and agent activity later (FR-5, Out of scope; removes the open question).
+2026-12-19 — History over time, and tooling preference? → Current state only for now; the architect decides the tooling (Out of scope; AC set; removes the open questions).
+2026-12-19 — What counts as waiting on you? → Questions to the owner, requirements not picked up, reviews needing a call (FR-6; analyst B1).
+2026-12-19 — How are blocked and stalled defined? → Blocked from dependencies only; stalled dropped (FR-7, Out of scope; analyst B1).
+2026-12-19 — What does healthy mean per service? → Answers a trivial request; for the cypher MCP server, a query through it succeeds; both FalkorDB instances count (FR-5, FR-8; AC-5; analyst B2).
+2026-12-19 — Where should it be reachable from? → Local network (FR-9, AC-7; opens Open question 1 on access).
+2026-12-19 — Should anything limit who on the network can open it? → No login (FR-9, AC-7; the architect notes the exposure of coordination details on the local network).
+2026-12-19 — What shows when a source cannot be read? → A clear problem notice, never an empty state (FR-10, AC-8; analyst M1).
+2026-12-19 — How to handle a graph behind the files? → Show it as a problem on the summary (FR-11, AC-9; analyst M2).
+2026-12-19 — How strict is the freshness bound? → Within 60 seconds (FR-1, AC-1, AC-5; analyst M3).
+2026-12-19 — What should the landing view fit without scrolling? → A laptop browser window, about 1366x768, when nothing needs attention (FR-2; analyst M3). Wording clarified per analyst Pass 2 (FR-4 to FR-7, AC-1, AC-4, AC-6, AC-7).
+2026-12-19 — Readback confirmed? → Confirmed by the stakeholder; analyst Pass 2 verdict approve with suggestions, suggestions folded in; status flipped to Ready for design.
