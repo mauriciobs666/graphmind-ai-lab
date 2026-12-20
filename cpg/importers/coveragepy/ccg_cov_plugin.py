@@ -1,6 +1,6 @@
 """pytest plugin of the coverage run (C-1001 P3 D-9 U2a, plan 2.3): ``-p ccg_cov_plugin --ccg-run-dir D [--ccg-facts F]``.
 
-It tracks the current test and phase, records every process a test launches (``Popen``, ``os.fork``, ``os.system``) in
+It tracks the current test and phase, records every process a test launches (``Popen``, ``os.fork``, ``os.system``, and ``_posixsubprocess.fork_exec`` for what ``multiprocessing`` starts) in
 ``D/spawns.jsonl`` and puts the setup of a shared (class, module, package, session) fixture under its own coverage context
 ``fixture::<name>#<n>|setup``; ``ccg_childcov`` replaces those by the dependents afterwards. It adds nothing to a child's environment.
 At the end it writes ``D/fixture-deps.json`` and the facts record (``cpg/eval/ac14_recall/facts.py``) without the post-processing keys.
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import _posixsubprocess
 import os
 import subprocess
 import sys
@@ -62,7 +63,8 @@ class ChildCovPlugin:
 
     def install(self):
         plugin, popen_init, fork, system = self, subprocess.Popen.__init__, os.fork, os.system
-        self._saved = {"popen": popen_init, "fork": fork, "system": system}
+        fork_exec = _posixsubprocess.fork_exec
+        self._saved = {"popen": popen_init, "fork": fork, "system": system, "fork_exec": fork_exec}
 
         def init(popen, args, *a, **kw):
             popen_init(popen, args, *a, **kw)
@@ -78,10 +80,19 @@ class ChildCovPlugin:
             plugin.record(None, _first_token(command), "system")
             return system(command)
 
+        def forked_exec(args, *a, **kw):
+            # ``multiprocessing`` (spawn, forkserver) reaches ``_posixsubprocess.fork_exec`` through the module attribute; ``subprocess``
+            # bound its own reference at import, so a ``Popen`` launch never passes here and is not recorded twice.
+            pid = fork_exec(args, *a, **kw)
+            plugin.record(pid, _first_token(args), "popen")
+            return pid
+
         subprocess.Popen.__init__, os.fork, os.system = init, forked, systemed
+        _posixsubprocess.fork_exec = forked_exec
 
     def uninstall(self):
         subprocess.Popen.__init__, os.fork, os.system = self._saved["popen"], self._saved["fork"], self._saved["system"]
+        _posixsubprocess.fork_exec = self._saved["fork_exec"]
 
     # ------------------------------------------------------------ contexts
     def switch(self, ctx):

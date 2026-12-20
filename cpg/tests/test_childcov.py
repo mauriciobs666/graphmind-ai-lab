@@ -267,7 +267,7 @@ def toy_off(tmp_path_factory, toy_venv):
 class TestToyRun:
     def test_the_toy_suite_is_green_with_the_hook(self, toy):
         assert toy.pytest.returncode == 0, toy.pytest.stdout + toy.pytest.stderr
-        assert re.search(r"\b15 passed\b", toy.pytest.stdout), toy.pytest.stdout
+        assert re.search(r"\b17 passed\b", toy.pytest.stdout), toy.pytest.stdout
 
     def test_pytest_is_exec_ed_so_ccg_cov_main_is_its_own_pid(self, toy):
         assert (toy.run_dir / "main.pid").read_text()          # written by the toy test only if CCG_COV_MAIN == getpid()
@@ -342,6 +342,19 @@ class TestChildren:
             assert (ln["dataFile"], ln["attributed"]) == (True, False)
         finally:
             toy.post()
+
+    def test_multiprocessing_spawn_child_is_attributed_to_the_launching_test(self, toy):
+        assert toy.mark_ctxs("mpwork", "mp") == ({LAUNCH + "test_multiprocessing_spawn_child_runs_toylib|run"}, True)
+        launches = toy.launches(LAUNCH + "test_multiprocessing_spawn_child_runs_toylib")
+        assert launches and all((ln["kind"], ln["pythonCapable"], ln["dataFile"], ln["attributed"]) == ("popen", True, True, True) for ln in launches)
+        assert LAUNCH + "test_multiprocessing_spawn_child_runs_toylib" not in toy.facts["unmeasuredTests"]
+
+    def test_every_worker_of_a_spawn_pool_is_credited_and_none_is_counted_unattributed(self, toy):
+        assert toy.mark_ctxs("mpwork", "mpsq")[0] == {LAUNCH + "test_multiprocessing_spawn_pool_of_two_runs_toylib|run"}
+        assert toy.counts["unattributedChildren"] == 1 and toy.facts["unattributedChildren"] == 1    # only the os.system one
+
+    def test_a_subprocess_launch_is_recorded_once_not_twice(self, toy):
+        assert len(toy.launches(LAUNCH + "test_git_is_not_a_python_launch")) == 1
 
     def test_git_launch_is_not_python_capable_and_not_unmeasured(self, toy):
         (ln,) = toy.launches(LAUNCH + "test_git_is_not_a_python_launch")

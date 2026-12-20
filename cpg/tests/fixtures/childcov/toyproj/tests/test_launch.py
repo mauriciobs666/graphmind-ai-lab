@@ -55,3 +55,17 @@ def test_main_process_is_the_exec_ed_pytest():
 def test_fixtureinfo_surface(request):
     info = request.node._fixtureinfo
     assert isinstance(info.name2fixturedefs, dict)
+
+
+def test_multiprocessing_spawn_child_runs_toylib():
+    import multiprocessing
+    from toylib import mpwork
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        assert pool.apply(mpwork.work) == 7
+
+
+def test_multiprocessing_spawn_pool_of_two_runs_toylib():
+    import multiprocessing
+    from toylib import mpwork
+    with multiprocessing.get_context("spawn").Pool(2) as pool:
+        assert pool.map(mpwork.square, [1, 2, 3]) == [1, 4, 9]
