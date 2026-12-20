@@ -818,3 +818,25 @@ One section added; earlier passes untouched.
 
 ### Proposed REVIEW.md lines
 None.
+
+## Pass 21 — D11 fix round (2026-12-20; same uncommitted working tree against Pass 20; execution on the tree and on mutated scratch copies)
+
+**Verdict: needs changes** (one new major, N1; M3 stays open by the stakeholder's fork). Stakeholder answers folded in since Pass 20: land D11 before the D14 install and accept free-prose being down meanwhile → yes (recorded in the `docs/BACKLOG.md` C-1001 bullet); accept the owner configuration choosing the measured model, fingerprint as the record → yes. CPG: considered, not relevant.
+
+**Dispositions**
+- **M1 — fixed.** Probe (model list changes after the first GET): `ModelError` with `{'bound': 'qwen/qwen3-4b-2507', 'called': 'other/model'}` instead of a lying fingerprint. The tap's `sent_model` is set from the body of every POST and cleared at the start of every `_call`, so after a retry it holds the last POST, the one whose reply is returned (a fallback probe showed two POSTs, `qwen/qwen3-4b-2507` then `zzz/other`, and the check used the second). Mutants killed: check disabled (1 failure), tap recording a constant (2).
+- **M2 — fixed.** `stop`, `min_p` (even when `optional_settings`), and a `provider_settings` entry are each refused with a `ModelError` naming the setting. Pinned names an owner sets (`temperature = 0.7, top_p = 0.2`, and `provider_settings.lmstudio.temperature = 0.9`) do not differ on the wire: body had `temperature` 0 and `top_p` 1 (request wins per name, as `_effective_settings` orders it). Mutants killed: refusal removed (2 failures), `extra = []` (2).
+- **M3 — open** (stakeholder fork). README:80 and the BACKLOG bullet now name it.
+- **M4 — fixed (wording), accepted (dependency).** The missing-file message now says gateway.toml is absent or not owner-protected (`_config`).
+- **m2 — fixed:** `ManifestError` is wrapped in `complete` and `bound_model` (a `"!!!"` repo test). **m3 — fixed:** an AST test bars sockets and any transport import but `BrokerTransport`; it is import-level only (a dynamic `importlib` use would pass it), which is enough for this file. The summary's discarded `bound_model` call and the engine re-implementation in `bound_model` remain, nit-level.
+- **Checks:** the 163 tests in `test_front_gateway/interpret/broker/summary` pass; with `test_ac24_smoke`, `test_front_clients`, `test_front_review` the run is 276 passed. I did not repeat the 21-minute full suite; the fix round touches only the files above.
+
+**N1 (major) — the M1 check compares the interpreter's bound model against every call site, so a legitimate configuration fails.** `complete` checks `sent_model` against `self._model`, the model bound once per run from whichever component read first. Probe: `ccg_summarize` on its own provider with model `zzz/other` (both models loaded, the interpreter's call to qwen succeeds): the summary call raises "the model called is not the model bound for this run's fingerprint (the loaded models changed between the two reads)", which is false, and `Front.answer(summary=True)` fails the whole question after a good interpretation. The summary's model is not part of any fingerprint, so the check does not protect anything there. Same wording is wrong for the fallback case (a second chain step answered: `GET×3, POST qwen, GET, POST zzz/other` → refused; failing is right, because the fingerprint would lie, but the message should say a different model answered, not that the loaded models changed). Fix: apply the comparison only to the call whose model the run fingerprints (`COMPONENT`), or bind per component (`self._model` keyed by component); reword the message to "a different model answered than the one bound". Test: summary call site on another model, both loaded → summary succeeds; and the fallback chain → refused with the new wording.
+
+**Interactions checked, no further defect.** (a) M2 refusal runs after the cache lookup, so a misconfigured call site surfaces only on a cache miss, never from a cached reply; `_require_pinned` runs before `gateway.call`, so the refusal sends nothing (read from the code, not asserted by me). (b) A refused or mismatched call is not cached (`reply` is not stored: the raise precedes the cache `put`). (c) The config is read twice per call (`_require_pinned`, then the gateway's own per-call read), so an owner edit between the two could pass the check and change settings; the file is root-owned and the window is one call, so I rate it a nit. (d) Retry re-enters residency GET and POST; `sent_model` reflects the last POST, so a 503 then 200 on the same model passes (covered by the retry tests, still green).
+
+### Growth-stops
+One section added; Pass 20 untouched.
+
+### Proposed REVIEW.md lines
+None.
