@@ -1,6 +1,6 @@
 # Dashboard — Implementation Plan
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056` · **Extended by:** `docs/plans/dashboard2.md`
+> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056` · **Extended by:** `docs/plans/dashboard2.md`, `docs/plans/dashboard3.md`
 
 Requirements: `docs/requirements/dashboard.md` (FR-1..FR-12, AC-1..AC-9 plus the proposed AC-10; Ready for design). Review of those requirements, whose Pass 2 suggestions this plan resolves (§3.1): `docs/reviews/dashboard.md`. Coordination: `docs/plans/dashboard-coordination.md`. Evidence marked "measured" was run on 2026-12-19/20 against the live tree; the cypher-probe measurement is re-runnable as `dashboard/tests/live/measure_cypher_probe.py` (a D3 deliverable). Review of this plan: `docs/reviews/dashboard-plan.md`.
 

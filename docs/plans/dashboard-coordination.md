@@ -41,3 +41,15 @@ Plan rev 5 accepted: analyst Pass 4 (FR-6(c) rule, coverage line, AC-10, owner c
 | R2 QA | `qa-engineer` | `a4d155a2b0cfb303b` | accepted | report `## Restyle round` + re-run | pass, no defect | — |
 | R4 sign-off | stakeholder | — | queued | screenshots in `docs/test-reports/dashboard-restyle-evidence/` | — | — |
 
+
+## Guidance round (GAL-F0056, FR-15/AC-13/FR-3; plan `docs/plans/dashboard3.md`)
+
+| Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
+|---|---|---|---|---|---|---|
+| Plan delta | `architect` | `ac12c1f0048ebed90` | accepted | `docs/plans/dashboard3.md` (35-row guidance table; `Finding.paths` additive field; `sync --confirm coordination`) | analyst `a7f53b1620c329642` `docs/reviews/dashboard-guidance-plan.md` Pass 1 needs changes, Pass 2 approve w/ suggestions (N1-N5 folded) | — |
+| AC-13 amendment | `tico` | `a321a755a65b660f8` | accepted | `docs/requirements/dashboard.md` (command text, received-whole rule; two decision-log entries to confirm with product owner) | — | — |
+| G1 contract | `tdd-engineer` | — | queued | `Finding.paths`, `is_whole_path`, `drift.py` | — | — |
+| G2 page | `frontend-engineer` | — | queued | `web/guidance.js`, `app.js`, `style.css`, tests | — | — |
+| QA | `qa-engineer` | — | queued | AC-3, AC-13, regression AC-6/10/11/12 | — | — |
+| Security look | `security-expert` | — | queued | command rendering | — | — |
+| Close | spec, README, HISTORY; restart pid 3310825 | — | queued | — | — | — |
