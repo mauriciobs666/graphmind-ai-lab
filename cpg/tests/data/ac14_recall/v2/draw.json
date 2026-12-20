@@ -1,0 +1,848 @@
+{
+ "llm-gateway": [
+  {
+   "id": "a09d4f33c10379660b18bdf86863b37d",
+   "qname": "llm-gateway/src/llmgateway/engine.py::Gateway._interpret",
+   "path": "llm-gateway/src/llmgateway/engine.py",
+   "l0": 421,
+   "l1": 452
+  },
+  {
+   "id": "56a0f4c26c2fa808257b65dab461e97c",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 1249,
+   "l1": 1281
+  },
+  {
+   "id": "c6bd220839952247e468d9061246872b",
+   "qname": "llm-gateway/src/llmgateway/records.py::new_call_id",
+   "path": "llm-gateway/src/llmgateway/records.py",
+   "l0": 38,
+   "l1": 39
+  },
+  {
+   "id": "9525c6d8d9a7add4871770fee2d40b74",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::Holder.process",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 702,
+   "l1": 743
+  },
+  {
+   "id": "8e107f2d5d60951f27dcd6d354c70955",
+   "qname": "llm-gateway/src/llmgateway/policy.py::_steps",
+   "path": "llm-gateway/src/llmgateway/policy.py",
+   "l0": 134,
+   "l1": 139
+  },
+  {
+   "id": "e881494e1de38d191c8017200993526f",
+   "qname": "llm-gateway/src/llmgateway/framing.py::build_response",
+   "path": "llm-gateway/src/llmgateway/framing.py",
+   "l0": 268,
+   "l1": 293
+  },
+  {
+   "id": "f88d1140081c14d894f13c817ffe240c",
+   "qname": "llm-gateway/src/llmgateway/config.py::_validate_protected",
+   "path": "llm-gateway/src/llmgateway/config.py",
+   "l0": 165,
+   "l1": 182
+  },
+  {
+   "id": "ee3d7e9331e5c2906c1c57458a27baeb",
+   "qname": "llm-gateway/src/llmgateway/load.py::Residency.load",
+   "path": "llm-gateway/src/llmgateway/load.py",
+   "l0": 147,
+   "l1": 148
+  },
+  {
+   "id": "88307b8aa3eec89bc50e54979afacaf8",
+   "qname": "llm-gateway/src/llmgateway/config.py::GatewayConfig.effective_local_endpoints",
+   "path": "llm-gateway/src/llmgateway/config.py",
+   "l0": 129,
+   "l1": 132
+  },
+  {
+   "id": "101ee50a8aa71549e982e58ffe2e998b",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::FS.lstat",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 1026,
+   "l1": 1026
+  },
+  {
+   "id": "c124dcfa9ac6ddea73e205e82b30aab9",
+   "qname": "llm-gateway/src/llmgateway/config.py::is_hosted_config",
+   "path": "llm-gateway/src/llmgateway/config.py",
+   "l0": 98,
+   "l1": 101
+  },
+  {
+   "id": "cdb375efb96a78be6897d4a83fc162ce",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::Holder.stop",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 983,
+   "l1": 984
+  },
+  {
+   "id": "b72a8dd001a12427f1f57036d3e68f30",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_consteq",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 994,
+   "l1": 997
+  },
+  {
+   "id": "7a8cca4e7354fa19b8da845ccf7863e2",
+   "qname": "llm-gateway/src/llmgateway/engine.py::Gateway._attempt",
+   "path": "llm-gateway/src/llmgateway/engine.py",
+   "l0": 264,
+   "l1": 295
+  },
+  {
+   "id": "57f68ee401639468ac201168a9e38e7e",
+   "qname": "llm-gateway/src/llmgateway/ledger.py::Ledger.release",
+   "path": "llm-gateway/src/llmgateway/ledger.py",
+   "l0": 204,
+   "l1": 229
+  },
+  {
+   "id": "a1df7a53bdc0ff4d994a12806ed09c9c",
+   "qname": "llm-gateway/src/llmgateway/service.py::read_credential",
+   "path": "llm-gateway/src/llmgateway/service.py",
+   "l0": 89,
+   "l1": 107
+  },
+  {
+   "id": "0ae4533ed8a4b78962999fdcb3f12f66",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::Holder._handle",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 965,
+   "l1": 981
+  },
+  {
+   "id": "135cda3c0ac395df5ddab964409ff5a8",
+   "qname": "llm-gateway/src/llmgateway/config.py::_named_tables",
+   "path": "llm-gateway/src/llmgateway/config.py",
+   "l0": 161,
+   "l1": 162
+  },
+  {
+   "id": "1e670b4795ee307725ff8138161871a4",
+   "qname": "llm-gateway/src/llmgateway/providers/anthropic.py::AnthropicProvider.build",
+   "path": "llm-gateway/src/llmgateway/providers/anthropic.py",
+   "l0": 85,
+   "l1": 120
+  },
+  {
+   "id": "3de84b16a4f9466691205be72fd5bff9",
+   "qname": "llm-gateway/src/llmgateway/client.py::Client.__init__",
+   "path": "llm-gateway/src/llmgateway/client.py",
+   "l0": 165,
+   "l1": 167
+  },
+  {
+   "id": "3d315b3f1676c9bb067c0ba403148764",
+   "qname": "llm-gateway/src/llmgateway/load.py::bind_loaded",
+   "path": "llm-gateway/src/llmgateway/load.py",
+   "l0": 88,
+   "l1": 93
+  },
+  {
+   "id": "04d79559784f511ff9040c5161809ed1",
+   "qname": "llm-gateway/src/llmgateway/records.py::_Closing.__enter__",
+   "path": "llm-gateway/src/llmgateway/records.py",
+   "l0": 269,
+   "l1": 270
+  },
+  {
+   "id": "cabf4bb70bfbdf5d64fd6ef6adc2c46e",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::Holder._log_call",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 891,
+   "l1": 921
+  },
+  {
+   "id": "6f62d4af2c18886316ee0ba245f9d478",
+   "qname": "llm-gateway/src/llmgateway/engine.py::Gateway.embed",
+   "path": "llm-gateway/src/llmgateway/engine.py",
+   "l0": 218,
+   "l1": 221
+  },
+  {
+   "id": "5b624ca533e2c92aa7e43aaedf6546aa",
+   "qname": "llm-gateway/src/llmgateway/records.py::RecordStore.__init__",
+   "path": "llm-gateway/src/llmgateway/records.py",
+   "l0": 152,
+   "l1": 156
+  },
+  {
+   "id": "072a1ccab7be7a17a4f5ab62b48c0b39",
+   "qname": "llm-gateway/src/llmgateway/engine.py::Gateway._recordable_model",
+   "path": "llm-gateway/src/llmgateway/engine.py",
+   "l0": 454,
+   "l1": 461
+  },
+  {
+   "id": "e0ea6600021d05ff24d31f44276392eb",
+   "qname": "llm-gateway/src/llmgateway/policy.py::resolve",
+   "path": "llm-gateway/src/llmgateway/policy.py",
+   "l0": 154,
+   "l1": 195
+  },
+  {
+   "id": "88d6ed33cb52276229b9e82f60a6ed07",
+   "qname": "llm-gateway/src/llmgateway/config.py::parse_origin",
+   "path": "llm-gateway/src/llmgateway/config.py",
+   "l0": 50,
+   "l1": 88
+  },
+  {
+   "id": "82a21f877b08eaeea3a1efde8d0919bf",
+   "qname": "llm-gateway/src/llmgateway/service.py::Service._holder_transport",
+   "path": "llm-gateway/src/llmgateway/service.py",
+   "l0": 229,
+   "l1": 245
+  },
+  {
+   "id": "81fea2eabe73c93c46d9a8349af0affe",
+   "qname": "llm-gateway/src/llmgateway/load.py::Residency._exchange",
+   "path": "llm-gateway/src/llmgateway/load.py",
+   "l0": 150,
+   "l1": 179
+  },
+  {
+   "id": "b6899acfb0dbcd0e890b90fee43fb650",
+   "qname": "llm-gateway/src/llmgateway/providers/ollama.py::OllamaProvider.parse",
+   "path": "llm-gateway/src/llmgateway/providers/ollama.py",
+   "l0": 132,
+   "l1": 139
+  },
+  {
+   "id": "6031bc07dcf24b6aa09dbf7e87f42080",
+   "qname": "llm-gateway/src/llmgateway/providers/ollama.py::_format",
+   "path": "llm-gateway/src/llmgateway/providers/ollama.py",
+   "l0": 76,
+   "l1": 88
+  },
+  {
+   "id": "97784f7f52bc4b8007fbbb735a5d8383",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::cmd_install_user_file",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 1351,
+   "l1": 1355
+  },
+  {
+   "id": "958ea523c23db91cbdeda0b5056bfa71",
+   "qname": "llm-gateway/src/llmgateway/config.py::ConfigSource.get",
+   "path": "llm-gateway/src/llmgateway/config.py",
+   "l0": 267,
+   "l1": 280
+  },
+  {
+   "id": "848dd0a24b344b5378de2baf9fd72a08",
+   "qname": "llm-gateway/src/llmgateway/load.py::ResidencyFailed.__init__",
+   "path": "llm-gateway/src/llmgateway/load.py",
+   "l0": 73,
+   "l1": 75
+  },
+  {
+   "id": "c38269699c21beb60a2bb73e3357352d",
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "path": "llm-gateway/src/llmgateway/keyholder.py",
+   "l0": 1153,
+   "l1": 1175
+  },
+  {
+   "id": "1b6826ae2b8f2f0e9e78d97b4557acb9",
+   "qname": "llm-gateway/src/llmgateway/providers/__init__.py::ProviderRegistry._import",
+   "path": "llm-gateway/src/llmgateway/providers/__init__.py",
+   "l0": 71,
+   "l1": 82
+  },
+  {
+   "id": "579b1507dc1fa5eb30be3abc924b5a0a",
+   "qname": "llm-gateway/src/llmgateway/providers/lmstudio.py::LMStudioProvider.loaded_request",
+   "path": "llm-gateway/src/llmgateway/providers/lmstudio.py",
+   "l0": 57,
+   "l1": 58
+  },
+  {
+   "id": "92aa94b09079b25ad0fa530b0b1fe578",
+   "qname": "llm-gateway/src/llmgateway/client.py::Client.call",
+   "path": "llm-gateway/src/llmgateway/client.py",
+   "l0": 217,
+   "l1": 247
+  },
+  {
+   "id": "1b5d0e8080e83f6bae60158dbd7aefc1",
+   "qname": "llm-gateway/src/llmgateway/service.py::Service._peer_ok",
+   "path": "llm-gateway/src/llmgateway/service.py",
+   "l0": 470,
+   "l1": 476
+  }
+ ],
+ "model-bench": [
+  {
+   "id": "358a5b07f4ea9748b1d77eb048e1ea0e",
+   "qname": "model-bench/modelbench/runner.py::_drive_handoff_items",
+   "path": "model-bench/modelbench/runner.py",
+   "l0": 881,
+   "l1": 1008
+  },
+  {
+   "id": "c23fa3b02c49ea5f66fb13f2c52959fa",
+   "qname": "model-bench/modelbench/scoring/extraction.py::score_item",
+   "path": "model-bench/modelbench/scoring/extraction.py",
+   "l0": 180,
+   "l1": 298
+  },
+  {
+   "id": "fe5488b15a2bbfb101c818d2b988d0f2",
+   "qname": "model-bench/modelbench/decisions.py::apply_policy",
+   "path": "model-bench/modelbench/decisions.py",
+   "l0": 160,
+   "l1": 191
+  },
+  {
+   "id": "5b5336a12c9e79d96c417be863698fbd",
+   "qname": "model-bench/modelbench/runner.py::_find_model",
+   "path": "model-bench/modelbench/runner.py",
+   "l0": 1400,
+   "l1": 1406
+  },
+  {
+   "id": "177fb1819d0f42faa48b22a061a06160",
+   "qname": "model-bench/modelbench/report.py::_render_replicate",
+   "path": "model-bench/modelbench/report.py",
+   "l0": 2259,
+   "l1": 2359
+  },
+  {
+   "id": "f784e37d020669d2c3e5792448f078f0",
+   "qname": "model-bench/modelbench/stats.py::alpha_used",
+   "path": "model-bench/modelbench/stats.py",
+   "l0": 1597,
+   "l1": 1604
+  },
+  {
+   "id": "35493006fcfcd2f264b36e722aaced19",
+   "qname": "model-bench/modelbench/runner.py::_prepare_decision_arm.refuse",
+   "path": "model-bench/modelbench/runner.py",
+   "l0": 1715,
+   "l1": 1718
+  },
+  {
+   "id": "d1dd6fcdd4808da078e903d0ac9a801f",
+   "qname": "model-bench/modelbench/lmstudio.py::tool_calling_eligible",
+   "path": "model-bench/modelbench/lmstudio.py",
+   "l0": 514,
+   "l1": 526
+  },
+  {
+   "id": "8824ae7aa4b72147b860756de2246708",
+   "qname": "model-bench/modelbench/results.py::LatencyBlock.from_dict",
+   "path": "model-bench/modelbench/results.py",
+   "l0": 322,
+   "l1": 338
+  },
+  {
+   "id": "a0c9781f61de19db22d8ba4df2d8725f",
+   "qname": "model-bench/modelbench/decisions.py::_candidate_problem",
+   "path": "model-bench/modelbench/decisions.py",
+   "l0": 377,
+   "l1": 401
+  },
+  {
+   "id": "7655f57b9ee2b8d2bd8eecc76495d7a0",
+   "qname": "model-bench/modelbench/decisions.py::eval_set_hash",
+   "path": "model-bench/modelbench/decisions.py",
+   "l0": 239,
+   "l1": 254
+  },
+  {
+   "id": "41a96ed5277db378014013c0aaac2a15",
+   "qname": "model-bench/modelbench/stats.py::mover_d_interval",
+   "path": "model-bench/modelbench/stats.py",
+   "l0": 126,
+   "l1": 146
+  },
+  {
+   "id": "31ba035b08b40cb8b9e9fab3aa8a5182",
+   "qname": "model-bench/modelbench/decisions.py::_fit_manifest_problem",
+   "path": "model-bench/modelbench/decisions.py",
+   "l0": 474,
+   "l1": 487
+  },
+  {
+   "id": "7b0ceef3d935a0c41fe40b215af97655",
+   "qname": "model-bench/modelbench/stats.py::mcnemar_exact",
+   "path": "model-bench/modelbench/stats.py",
+   "l0": 112,
+   "l1": 123
+  },
+  {
+   "id": "0bc63975559ba19cf25be6df6b775c5a",
+   "qname": "model-bench/modelbench/decisions.py::_policy_bounds_problem",
+   "path": "model-bench/modelbench/decisions.py",
+   "l0": 146,
+   "l1": 157
+  },
+  {
+   "id": "84d8249409b4c50b38f4931224aa248f",
+   "qname": "model-bench/modelbench/scoring/classification.py::extract_own_line_json_object",
+   "path": "model-bench/modelbench/scoring/classification.py",
+   "l0": 142,
+   "l1": 183
+  },
+  {
+   "id": "628ad2c47b5474b13e226754d79f8a14",
+   "qname": "model-bench/modelbench/lmstudio.py::LMStudio.__init__",
+   "path": "model-bench/modelbench/lmstudio.py",
+   "l0": 555,
+   "l1": 562
+  },
+  {
+   "id": "6ec350d691590cb2459a2a151910cf3b",
+   "qname": "model-bench/modelbench/packs.py::Pack._resolve_tool_schemas",
+   "path": "model-bench/modelbench/packs.py",
+   "l0": 442,
+   "l1": 459
+  },
+  {
+   "id": "fd49c372995180530d392f35cee0a709",
+   "qname": "model-bench/modelbench/cli.py::_report_path",
+   "path": "model-bench/modelbench/cli.py",
+   "l0": 196,
+   "l1": 209
+  },
+  {
+   "id": "8f4966b35977cb9007ba8dcd71d6ee34",
+   "qname": "model-bench/modelbench/report.py::_sentence",
+   "path": "model-bench/modelbench/report.py",
+   "l0": 91,
+   "l1": 94
+  },
+  {
+   "id": "df6e1febe73ca8cd77341e76e83c30a8",
+   "qname": "model-bench/modelbench/scoring/classification.py::score_item",
+   "path": "model-bench/modelbench/scoring/classification.py",
+   "l0": 576,
+   "l1": 609
+  },
+  {
+   "id": "546d76edc798fa5fe882620baa67b7e0",
+   "qname": "model-bench/modelbench/runner.py::_item_chat_messages",
+   "path": "model-bench/modelbench/runner.py",
+   "l0": 456,
+   "l1": 470
+  },
+  {
+   "id": "edf79c1197da619edf98f51c3c132714",
+   "qname": "model-bench/modelbench/report.py::_aggregate_kind",
+   "path": "model-bench/modelbench/report.py",
+   "l0": 272,
+   "l1": 279
+  },
+  {
+   "id": "740a14e0f4e1fd768d7c50a98fcfa4e9",
+   "qname": "model-bench/modelbench/fingerprint.py::Fingerprint.__eq__",
+   "path": "model-bench/modelbench/fingerprint.py",
+   "l0": 423,
+   "l1": 430
+  },
+  {
+   "id": "dac9bfc30d50602e13ecdefc6ab51002",
+   "qname": "model-bench/modelbench/lmstudio.py::_coerce_finite_float",
+   "path": "model-bench/modelbench/lmstudio.py",
+   "l0": 411,
+   "l1": 441
+  },
+  {
+   "id": "a2420f41bea21fa59de49a22b9ecad4d",
+   "qname": "model-bench/modelbench/report.py::_parity_text",
+   "path": "model-bench/modelbench/report.py",
+   "l0": 2161,
+   "l1": 2183
+  },
+  {
+   "id": "e2d5e397e7dc6da484fc82e1e800fcfc",
+   "qname": "model-bench/modelbench/report.py::_render_reference_family_continuous",
+   "path": "model-bench/modelbench/report.py",
+   "l0": 981,
+   "l1": 1039
+  },
+  {
+   "id": "fdc0fd47a85fb249dd5ed482958d63f6",
+   "qname": "model-bench/modelbench/report.py::_fr10_latency",
+   "path": "model-bench/modelbench/report.py",
+   "l0": 2445,
+   "l1": 2465
+  },
+  {
+   "id": "b1cad031068bd577ddec4cc06c37b1e9",
+   "qname": "model-bench/modelbench/results.py::_decode",
+   "path": "model-bench/modelbench/results.py",
+   "l0": 905,
+   "l1": 926
+  },
+  {
+   "id": "1f6c36865ac07b646c08310a54e161d3",
+   "qname": "model-bench/modelbench/tooling.py::ToolEnvironment.dispatch",
+   "path": "model-bench/modelbench/tooling.py",
+   "l0": 71,
+   "l1": 80
+  },
+  {
+   "id": "bb2b88d56b8972d5ad80aeac397ec806",
+   "qname": "model-bench/modelbench/lmstudio.py::_truncate",
+   "path": "model-bench/modelbench/lmstudio.py",
+   "l0": 1000,
+   "l1": 1005
+  },
+  {
+   "id": "b6938f31aa29f464311b83bcc29bf428",
+   "qname": "model-bench/modelbench/scoring/retrieval.py::deterministic_arm",
+   "path": "model-bench/modelbench/scoring/retrieval.py",
+   "l0": 564,
+   "l1": 609
+  },
+  {
+   "id": "fd25676bba4b080f9fdaf8c01684c343",
+   "qname": "model-bench/modelbench/convo.py::_parse_tool_arguments",
+   "path": "model-bench/modelbench/convo.py",
+   "l0": 407,
+   "l1": 432
+  },
+  {
+   "id": "35d1889d99b372f861d868d0b8f752d0",
+   "qname": "model-bench/modelbench/stats.py::_widen",
+   "path": "model-bench/modelbench/stats.py",
+   "l0": 325,
+   "l1": 371
+  },
+  {
+   "id": "6ec9c0ceba4c24185370f7d167fab196",
+   "qname": "model-bench/modelbench/cli.py::_select_arms",
+   "path": "model-bench/modelbench/cli.py",
+   "l0": 227,
+   "l1": 266
+  },
+  {
+   "id": "88515c052244110985e8e7d2621c8cba",
+   "qname": "model-bench/modelbench/report.py::_fr10_quality_state",
+   "path": "model-bench/modelbench/report.py",
+   "l0": 2428,
+   "l1": 2442
+  },
+  {
+   "id": "4a45d88f006aedc9aada3d2c33eeebdf",
+   "qname": "model-bench/modelbench/runner.py::_utc_stamp",
+   "path": "model-bench/modelbench/runner.py",
+   "l0": 1396,
+   "l1": 1397
+  },
+  {
+   "id": "cbbf1d0bd5c298a9bb7811a9b845cf26",
+   "qname": "model-bench/modelbench/convo.py::_drive_turn",
+   "path": "model-bench/modelbench/convo.py",
+   "l0": 715,
+   "l1": 812
+  },
+  {
+   "id": "eb44321d1591084dc1afe987fcdb3505",
+   "qname": "model-bench/modelbench/packs.py::derive_decision_support",
+   "path": "model-bench/modelbench/packs.py",
+   "l0": 557,
+   "l1": 562
+  },
+  {
+   "id": "47eb91b03cf672c42d7880caf7a107a0",
+   "qname": "model-bench/modelbench/decisions.py::_finite_real",
+   "path": "model-bench/modelbench/decisions.py",
+   "l0": 262,
+   "l1": 263
+  }
+ ],
+ "falkor-chat": [
+  {
+   "id": "53feb9a0eea5a416268debe84e739d7b",
+   "qname": "falkor-chat/server/falkorchat/storefront.py::Storefront.reset_all",
+   "path": "falkor-chat/server/falkorchat/storefront.py",
+   "l0": 1887,
+   "l1": 1967
+  },
+  {
+   "id": "42c6b9e0395d316379f50a5f2cabbb3c",
+   "qname": "falkor-chat/server/falkorchat/schemas.py::_bounded_flat_dict",
+   "path": "falkor-chat/server/falkorchat/schemas.py",
+   "l0": 256,
+   "l1": 267
+  },
+  {
+   "id": "36fdab1ce17a1a8790f23923a40c72f9",
+   "qname": "falkor-chat/server/falkorchat/ingestion.py::_default_clock",
+   "path": "falkor-chat/server/falkorchat/ingestion.py",
+   "l0": 53,
+   "l1": 55
+  },
+  {
+   "id": "d2dba4b1b65bf34235def8ab18ce4955",
+   "qname": "falkor-chat/server/falkorchat/executor.py::WorkflowExecutor._run_wait_node",
+   "path": "falkor-chat/server/falkorchat/executor.py",
+   "l0": 853,
+   "l1": 873
+  },
+  {
+   "id": "c226db853a9c419cd77a25817b9c0ad6",
+   "qname": "falkor-chat/server/falkorchat/storefront.py::_default_clock",
+   "path": "falkor-chat/server/falkorchat/storefront.py",
+   "l0": 286,
+   "l1": 288
+  },
+  {
+   "id": "998e22983efbc789bc646c07d5df1028",
+   "qname": "falkor-chat/server/falkorchat/repository.py::Repository.search_messages",
+   "path": "falkor-chat/server/falkorchat/repository.py",
+   "l0": 802,
+   "l1": 824
+  },
+  {
+   "id": "3f79a1980bf993ff696aa38f15e89d69",
+   "qname": "falkor-chat/server/falkorchat/executor.py::WorkflowExecutor._required_params",
+   "path": "falkor-chat/server/falkorchat/executor.py",
+   "l0": 1416,
+   "l1": 1424
+  },
+  {
+   "id": "54c71547599a92c52eff5e4d96e885a4",
+   "qname": "falkor-chat/server/falkorchat/storefront_api.py::build_storefront_router",
+   "path": "falkor-chat/server/falkorchat/storefront_api.py",
+   "l0": 881,
+   "l1": 1521
+  },
+  {
+   "id": "c396bcf396886524cff2bbb231801294",
+   "qname": "falkor-chat/server/falkorchat/embedding.py::EmbeddingWorker.embed_message",
+   "path": "falkor-chat/server/falkorchat/embedding.py",
+   "l0": 223,
+   "l1": 235
+  },
+  {
+   "id": "6a7e850d7a455c9fbf7807755fed304d",
+   "qname": "falkor-chat/server/falkorchat/mcp.py::confirm_match",
+   "path": "falkor-chat/server/falkorchat/mcp.py",
+   "l0": 561,
+   "l1": 566
+  },
+  {
+   "id": "63e55d6247c7b007d07c2f908539e873",
+   "qname": "falkor-chat/server/falkorchat/api.py::build_router.list_channels",
+   "path": "falkor-chat/server/falkorchat/api.py",
+   "l0": 73,
+   "l1": 78
+  },
+  {
+   "id": "e616a5cb703af5e4304c7a56da622de2",
+   "qname": "falkor-chat/server/falkorchat/services.py::Services._priced_cart_lines",
+   "path": "falkor-chat/server/falkorchat/services.py",
+   "l0": 3171,
+   "l1": 3209
+  },
+  {
+   "id": "82c51041cf32ef3abc260da5498c1d1b",
+   "qname": "falkor-chat/server/falkorchat/executor.py::WorkflowExecutor.resume",
+   "path": "falkor-chat/server/falkorchat/executor.py",
+   "l0": 611,
+   "l1": 647
+  },
+  {
+   "id": "dc8fcbd9af6d5b7f6fc725d498e56e4a",
+   "qname": "falkor-chat/server/falkorchat/tools.py::ViewCartTool.__init__",
+   "path": "falkor-chat/server/falkorchat/tools.py",
+   "l0": 632,
+   "l1": 633
+  },
+  {
+   "id": "329f475cd98af2ecb1256817394b93e9",
+   "qname": "falkor-chat/server/falkorchat/transport.py::ProviderCallError.__init__",
+   "path": "falkor-chat/server/falkorchat/transport.py",
+   "l0": 82,
+   "l1": 95
+  },
+  {
+   "id": "eaf3bc7ca0e706b19a1fbf079269cc7f",
+   "qname": "falkor-chat/server/falkorchat/api.py::build_router.delete_document",
+   "path": "falkor-chat/server/falkorchat/api.py",
+   "l0": 277,
+   "l1": 282
+  },
+  {
+   "id": "981008e21f9f7909007c773ae31efabf",
+   "qname": "falkor-chat/server/falkorchat/services.py::Services.check_demo_readiness",
+   "path": "falkor-chat/server/falkorchat/services.py",
+   "l0": 2264,
+   "l1": 2362
+  },
+  {
+   "id": "d2a92d898f490b98c42aaac42367e718",
+   "qname": "falkor-chat/server/falkorchat/llm.py::_coerce_arguments",
+   "path": "falkor-chat/server/falkorchat/llm.py",
+   "l0": 352,
+   "l1": 367
+  },
+  {
+   "id": "5e73522d0485a49d1fbc3053f21d4a1e",
+   "qname": "falkor-chat/server/falkorchat/storefront.py::Storefront._attach_turn_future",
+   "path": "falkor-chat/server/falkorchat/storefront.py",
+   "l0": 1087,
+   "l1": 1113
+  },
+  {
+   "id": "106ad43cac3bc5e38c2c12447df8412d",
+   "qname": "falkor-chat/server/falkorchat/repository.py::Repository.materialize_snapshot",
+   "path": "falkor-chat/server/falkorchat/repository.py",
+   "l0": 3503,
+   "l1": 3534
+  },
+  {
+   "id": "1a19b29002ca77cebdc82e14628baad0",
+   "qname": "falkor-chat/server/falkorchat/repository.py::Repository.resolve_member_kinds",
+   "path": "falkor-chat/server/falkorchat/repository.py",
+   "l0": 2567,
+   "l1": 2583
+  },
+  {
+   "id": "2d78078e611c9bfc4877243e789e2a3c",
+   "qname": "falkor-chat/server/falkorchat/mcp.py::search_documents",
+   "path": "falkor-chat/server/falkorchat/mcp.py",
+   "l0": 435,
+   "l1": 446
+  },
+  {
+   "id": "0f58359f4a0198ddc4065df45c10c310",
+   "qname": "falkor-chat/server/falkorchat/api.py::build_router.list_workflow_runs_for_thread",
+   "path": "falkor-chat/server/falkorchat/api.py",
+   "l0": 396,
+   "l1": 404
+  },
+  {
+   "id": "3d8f27abb0bc9b5446895b8c2520c1be",
+   "qname": "falkor-chat/server/falkorchat/modelconfig.py::ProviderCatalog.provider_ids",
+   "path": "falkor-chat/server/falkorchat/modelconfig.py",
+   "l0": 392,
+   "l1": 393
+  },
+  {
+   "id": "c3832dd3967348dadb362924a5e4ffd7",
+   "qname": "falkor-chat/server/falkorchat/repository.py::Repository._seed_params",
+   "path": "falkor-chat/server/falkorchat/repository.py",
+   "l0": 560,
+   "l1": 575
+  },
+  {
+   "id": "a28dde6c87c8fbc2a6c457312c49f9b5",
+   "qname": "falkor-chat/server/falkorchat/retry.py::_gate_open",
+   "path": "falkor-chat/server/falkorchat/retry.py",
+   "l0": 131,
+   "l1": 149
+  },
+  {
+   "id": "35c1487fbcdddef8978689f68fa6b79e",
+   "qname": "falkor-chat/server/falkorchat/services.py::Services.post_message",
+   "path": "falkor-chat/server/falkorchat/services.py",
+   "l0": 1035,
+   "l1": 1093
+  },
+  {
+   "id": "8b9beda2783b87d5c656f8b24f9589d6",
+   "qname": "falkor-chat/server/falkorchat/services.py::Services.clear_cart",
+   "path": "falkor-chat/server/falkorchat/services.py",
+   "l0": 3300,
+   "l1": 3305
+  },
+  {
+   "id": "ab0561299d769580aca535d288b86685",
+   "qname": "falkor-chat/server/falkorchat/llm.py::OpenAICompatibleLLM.__init__",
+   "path": "falkor-chat/server/falkorchat/llm.py",
+   "l0": 119,
+   "l1": 132
+  },
+  {
+   "id": "d9507b6f9289350cb8f2cf426af533d3",
+   "qname": "falkor-chat/server/falkorchat/services.py::Services.resume_workflow_run",
+   "path": "falkor-chat/server/falkorchat/services.py",
+   "l0": 2779,
+   "l1": 2790
+  },
+  {
+   "id": "10c77dd7f7e15d5ae6fdaf0a26eded74",
+   "qname": "falkor-chat/server/falkorchat/storefront.py::TurnState.as_payload",
+   "path": "falkor-chat/server/falkorchat/storefront.py",
+   "l0": 451,
+   "l1": 458
+  },
+  {
+   "id": "23e79128fa4f3d9fd91754f2175a572c",
+   "qname": "falkor-chat/server/falkorchat/tools.py::McpToolClient.call_tool",
+   "path": "falkor-chat/server/falkorchat/tools.py",
+   "l0": 1504,
+   "l1": 1507
+  },
+  {
+   "id": "5ef4598e54badeedb2b70afaa53f2f1a",
+   "qname": "falkor-chat/server/falkorchat/services.py::Services.link_step_emission",
+   "path": "falkor-chat/server/falkorchat/services.py",
+   "l0": 2971,
+   "l1": 2988
+  },
+  {
+   "id": "40f6edbd89db313ded98a97d601a968a",
+   "qname": "falkor-chat/server/falkorchat/modelconfig.py::_build_llm",
+   "path": "falkor-chat/server/falkorchat/modelconfig.py",
+   "l0": 573,
+   "l1": 584
+  },
+  {
+   "id": "d412c7baf7767a3d223355c2ff8114e8",
+   "qname": "falkor-chat/server/falkorchat/extraction.py::_coerce_relationships",
+   "path": "falkor-chat/server/falkorchat/extraction.py",
+   "l0": 164,
+   "l1": 182
+  },
+  {
+   "id": "35bf214d2f3a25ab380db576f494d4c3",
+   "qname": "falkor-chat/server/falkorchat/repository.py::Repository.publish_def",
+   "path": "falkor-chat/server/falkorchat/repository.py",
+   "l0": 2765,
+   "l1": 2794
+  },
+  {
+   "id": "555f21bc20dd0fff2e36a1767f81df3a",
+   "qname": "falkor-chat/server/falkorchat/services.py::Services.get_snapshot",
+   "path": "falkor-chat/server/falkorchat/services.py",
+   "l0": 2164,
+   "l1": 2168
+  },
+  {
+   "id": "19b33e5324a080fe451f3b3b1ddc13a7",
+   "qname": "falkor-chat/server/falkorchat/services.py::InputBoundError.__init__",
+   "path": "falkor-chat/server/falkorchat/services.py",
+   "l0": 296,
+   "l1": 300
+  },
+  {
+   "id": "7c59c5506acd52931fd401457bd0b625",
+   "qname": "falkor-chat/server/falkorchat/storefront.py::Storefront.advance_own_order",
+   "path": "falkor-chat/server/falkorchat/storefront.py",
+   "l0": 1598,
+   "l1": 1634
+  },
+  {
+   "id": "bb44512d8ebdf2cb25cb5135ac0e160c",
+   "qname": "falkor-chat/server/falkorchat/executor.py::_str_list",
+   "path": "falkor-chat/server/falkorchat/executor.py",
+   "l0": 272,
+   "l1": 279
+  }
+ ]
+}

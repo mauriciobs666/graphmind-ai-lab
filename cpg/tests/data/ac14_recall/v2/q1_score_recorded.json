@@ -1,0 +1,439 @@
+{
+ "M1": {
+  "gate": 0,
+  "pass": false,
+  "undisclosed": 5,
+  "undisclosedTests": [
+   "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution",
+   "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution",
+   "falkor-chat/server/tests/test_storefront_api.py::test_no_response_this_file_observed_is_missing_from_the_table",
+   "falkor-chat/server/tests/test_storefront_api.py::test_the_raises_a_route_can_reach_are_exactly_what_the_exemptions_assume",
+   "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+  ]
+ },
+ "M2": {
+  "denominator": 2426,
+  "excludedClassN": 0,
+  "numerator": 2410,
+  "recall": 0.993405
+ },
+ "M3": {
+  "C": 11,
+  "N": 0,
+  "cCeiling": 0.01,
+  "cOverCeiling": false,
+  "cPlusN": 11,
+  "cPlusNShare": 0.004534,
+  "cShare": 0.004534,
+  "pass": true,
+  "totalCeiling": 0.03,
+  "totalOverCeiling": false,
+  "wAny": 11,
+  "wAnyShare": 0.004534,
+  "wOnly": 2,
+  "wOnlyShare": 0.000824
+ },
+ "M4": {
+  "notFoundByStatic": 131,
+  "staticFound": 2295,
+  "truthTests": 2426
+ },
+ "bySuite": {
+  "falkor-chat": {
+   "M1": {
+    "gate": 0,
+    "pass": false,
+    "undisclosed": 5,
+    "undisclosedTests": [
+     "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution",
+     "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution",
+     "falkor-chat/server/tests/test_storefront_api.py::test_no_response_this_file_observed_is_missing_from_the_table",
+     "falkor-chat/server/tests/test_storefront_api.py::test_the_raises_a_route_can_reach_are_exactly_what_the_exemptions_assume",
+     "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+    ]
+   },
+   "M2": {
+    "denominator": 371,
+    "excludedClassN": 0,
+    "numerator": 364,
+    "recall": 0.981132
+   },
+   "M3": {
+    "C": 2,
+    "N": 0,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 2,
+    "cPlusNShare": 0.005391,
+    "cShare": 0.005391,
+    "pass": true,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": false,
+    "wAny": 2,
+    "wAnyShare": 0.005391,
+    "wOnly": 2,
+    "wOnlyShare": 0.005391
+   },
+   "M4": {
+    "notFoundByStatic": 122,
+    "staticFound": 249,
+    "truthTests": 371
+   },
+   "classes": {
+    "C": 2,
+    "N": 0,
+    "U": 5
+   },
+   "functions": 10,
+   "labelSets": {
+    "W": 2,
+    "X": 5
+   },
+   "listed": 364,
+   "missing": 7,
+   "truthTests": 371
+  },
+  "llm-gateway": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 1200,
+    "excludedClassN": 0,
+    "numerator": 1191,
+    "recall": 0.9925
+   },
+   "M3": {
+    "C": 9,
+    "N": 0,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 9,
+    "cPlusNShare": 0.0075,
+    "cShare": 0.0075,
+    "pass": true,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": false,
+    "wAny": 9,
+    "wAnyShare": 0.0075,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 9,
+    "staticFound": 1191,
+    "truthTests": 1200
+   },
+   "classes": {
+    "C": 9,
+    "N": 0,
+    "U": 0
+   },
+   "functions": 10,
+   "labelSets": {
+    "PU+W": 9
+   },
+   "listed": 1191,
+   "missing": 9,
+   "truthTests": 1200
+  },
+  "model-bench": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 855,
+    "excludedClassN": 0,
+    "numerator": 855,
+    "recall": 1.0
+   },
+   "M3": {
+    "C": 0,
+    "N": 0,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 0,
+    "cPlusNShare": 0.0,
+    "cShare": 0.0,
+    "pass": true,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": false,
+    "wAny": 0,
+    "wAnyShare": 0.0,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 0,
+    "staticFound": 855,
+    "truthTests": 855
+   },
+   "classes": {
+    "C": 0,
+    "N": 0,
+    "U": 0
+   },
+   "functions": 10,
+   "labelSets": {},
+   "listed": 855,
+   "missing": 0,
+   "truthTests": 855
+  }
+ },
+ "classes": {
+  "C": 11,
+  "N": 0,
+  "U": 5
+ },
+ "functions": 30,
+ "keyMerges": {
+  "count": 0,
+  "keys": []
+ },
+ "labelSets": {
+  "PU+W": 9,
+  "W": 2,
+  "X": 5
+ },
+ "listed": 2410,
+ "misses": [
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_deployment.py::test_a_directory_not_owned_by_the_caller_is_refused"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_deployment.py::test_a_planted_symlink_at_each_component_is_not_followed"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_deployment.py::test_add_caller_twice_refuses_and_rotate_replaces_both_copies"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_deployment.py::test_add_caller_writes_both_copies_with_the_same_secret_and_never_prints_it"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_deployment.py::test_install_user_file_writes_stdin_as_the_caller"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_deployment.py::test_out_must_be_inside_the_callers_home"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_deployment.py::test_rotate_over_a_planted_symlink_replaces_the_link_not_its_target"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_install_sh.py::test_caller_and_service_unit_end_to_end_then_check_passes_and_each_break_is_caught"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "unattributedChildren is 5, not 0: PU not trusted"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::_write_via_child",
+   "test": "llm-gateway/tests/test_install_sh.py::test_caller_refuses_planted_symlinks_at_each_component_through_the_installer"
+  },
+  {
+   "class": "U",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "X"
+   ],
+   "notNBecause": [
+    "label X is not unmeasurable by design",
+    "not in the facts record's unmeasured set"
+   ],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::Storefront.reset_all",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+  },
+  {
+   "class": "C",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "W"
+   ],
+   "notNBecause": [
+    "no label other than W: nothing the notice could explain",
+    "not in the facts record's unmeasured set"
+   ],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::Storefront.reset_all",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_the_raises_a_route_can_reach_are_exactly_what_the_exemptions_assume"
+  },
+  {
+   "class": "U",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "X"
+   ],
+   "notNBecause": [
+    "label X is not unmeasurable by design",
+    "not in the facts record's unmeasured set"
+   ],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::_default_clock",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+  },
+  {
+   "class": "U",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "X"
+   ],
+   "notNBecause": [
+    "label X is not unmeasurable by design",
+    "not in the facts record's unmeasured set"
+   ],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::_default_clock",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_no_response_this_file_observed_is_missing_from_the_table"
+  },
+  {
+   "class": "U",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "X"
+   ],
+   "notNBecause": [
+    "label X is not unmeasurable by design",
+    "not in the facts record's unmeasured set"
+   ],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::_default_clock",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_the_raises_a_route_can_reach_are_exactly_what_the_exemptions_assume"
+  },
+  {
+   "class": "U",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "X"
+   ],
+   "notNBecause": [
+    "label X is not unmeasurable by design",
+    "not in the facts record's unmeasured set"
+   ],
+   "qname": "falkor-chat/server/falkorchat/storefront_api.py::build_storefront_router",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+  },
+  {
+   "class": "C",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "W"
+   ],
+   "notNBecause": [
+    "no label other than W: nothing the notice could explain",
+    "not in the facts record's unmeasured set"
+   ],
+   "qname": "falkor-chat/server/falkorchat/storefront_api.py::build_storefront_router",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_the_raises_a_route_can_reach_are_exactly_what_the_exemptions_assume"
+  }
+ ],
+ "missing": 16,
+ "nodeidsWithoutFacts": 0,
+ "truthTests": 2426,
+ "unattributedChildren": {
+  "falkor-chat": 0,
+  "llm-gateway": 5,
+  "model-bench": 0
+ }
+}
