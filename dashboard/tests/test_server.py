@@ -735,3 +735,14 @@ def test_deadline_timers_are_cancelled_when_a_request_finishes(server):
         assert get(server, "/")[0] == 200
     time.sleep(0.3)
     assert threading.active_count() <= before + 1  # 10 s timers would pile up otherwise
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_favicon_is_204_empty_with_headers(server, method):
+    status, headers, body = get(server, "/favicon.ico", method=method)
+    assert status == 204 and body == b""
+    assert_headers(headers)
+
+
+def test_favicon_is_host_checked(server):
+    assert get(server, "/favicon.ico", host="evil.example")[0] == 421

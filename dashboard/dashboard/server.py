@@ -317,6 +317,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json({"status": "stale" if stale else "ok"}, 503 if stale else 200)
             elif path == "/":
                 self._static("index.html")
+            elif path == "/favicon.ico":
+                self._respond(204, b"")
             elif path.startswith("/static/"):
                 self._static(path[len("/static/") :])
             else:
