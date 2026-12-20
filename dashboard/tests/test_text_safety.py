@@ -1,0 +1,160 @@
+"""Control-character stripping and credential redaction (plan 3.3, FR-12, AC-10)."""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from dashboard.checks.waiting import REDACTED, free_text, plain, redact, strip_controls
+
+REPO = Path(__file__).resolve().parents[2]
+LONG_REVIEW_PATH = "docs/reviews/connected-code-graph-egress-spec3-indexer-security.md"
+LONG_SLUG = (
+    "connected-code-graph-egress-spec3-indexer-security-review"  # 50+ chars, lowercase words
+)
+
+AKIA = "AKIA" + "ABCDEFGH12345678"
+SK = "sk-" + "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"
+MIXED40 = "Zq8Rt2KmL5wPx9YhN4cVb7Dg3Fj6Sa1TeUo0Ixy1"
+HEX64 = "b63891cf" * 8
+GIT_SHA = "217ff7f6" + "0123456789abcdef0123456789ab"[:32]
+PEM = (
+    "-----BEGIN RSA PRIVATE KEY-----\n"
+    "MIIEowIBAAKCAQEA+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/+/\n"
+    "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z/A/B/C/D/E/F/G/H/\n"
+    "+Qw9/Zx8/Yv7/Xu6/Wt5/Vs4/Ur3/Tq2/Sp1/Ro0/Qn9/Pm8/Ol7/Nk6/Mj5/Li4/Kh3/\n"
+    "-----END RSA PRIVATE KEY-----"
+)
+SECRETS = [AKIA, SK, MIXED40, HEX64, "MIIEowIBAAKCAQEA", "a/b/c/d/e/f/g/h", "Ur3/Tq2/Sp1"]
+
+
+# --- control characters -----------------------------------------------------------------------
+
+
+def test_ansi_sequences_are_removed_whole_not_just_the_escape_byte():
+    assert strip_controls("\x1b[31mred\x1b[0m ok") == "red ok"
+    assert strip_controls("a\x1b]0;window title\x07b") == "ab"
+
+
+def test_c0_c1_controls_and_newlines_become_one_line():
+    assert strip_controls("a\x00b\x07c\x7fd\x85e\nf\tg\r\nh") == "a b c d e f g h"
+
+
+def test_bidi_overrides_and_zero_width_characters_are_removed():
+    text = "safe\u202eevil\u202c \u2066x\u2069 a\u200bb\ufeffc\u061cd"
+    assert strip_controls(text) == "safeevil x abcd"
+
+
+def test_free_text_and_plain_both_strip_and_clip_at_600():
+    assert free_text("x\u202ey") == "xy"
+    assert plain("x\u202ey") == "xy"
+    assert len(free_text("w " * 1000)) == 600
+    assert len(plain("w " * 1000)) == 600
+
+
+# --- redaction: planted secrets are caught ------------------------------------------------------
+
+
+@pytest.mark.parametrize("secret", [AKIA, SK, MIXED40, HEX64, GIT_SHA])
+def test_each_credential_shape_is_masked_inside_a_sentence(secret):
+    out = redact(f"the key is {secret} please rotate")
+    assert secret not in out
+    assert REDACTED in out
+    assert out.startswith("the key is ") and out.endswith(" please rotate")
+
+
+def test_a_pem_block_is_masked_whole_including_slash_dense_body_lines():
+    flat = strip_controls(f"before {PEM} after")
+    out = redact(flat)
+    assert out == f"before {REDACTED} after"
+
+
+def test_an_unterminated_pem_block_is_masked_to_the_end_of_the_text():
+    flat = strip_controls("note -----BEGIN PRIVATE KEY----- MIIEvQIBADANBgkqhkiG9w0BAQEFAASC/+/")
+    assert redact(flat) == f"note {REDACTED}"
+
+
+def test_secrets_are_caught_after_controls_are_used_to_split_them():
+    # an escape sequence inside the token must not defeat the filter
+    split = AKIA[:8] + "\x1b[0m" + AKIA[8:]
+    out = free_text(f"key {split}")
+    assert AKIA not in out and REDACTED in out
+
+
+# --- redaction: identifiers survive ------------------------------------------------------------
+
+
+def test_a_long_review_path_and_a_long_slug_inside_a_question_survive():
+    text = f"Please decide on {LONG_REVIEW_PATH}; the slug is {LONG_SLUG}."
+    assert redact(text) == text
+    assert free_text(text) == text
+
+
+def test_ordinary_long_words_and_snake_case_survive():
+    text = "see test_state_coupled_predicate_returns_exactly_the_20_tests and 2026-12-19T10"
+    assert redact(text) == text
+
+
+def test_free_text_secrets_next_to_a_path_mask_only_the_secret():
+    out = free_text(f"{LONG_REVIEW_PATH} leaked {MIXED40} here")
+    assert LONG_REVIEW_PATH in out and MIXED40 not in out
+
+
+def test_a_bare_length_rule_is_not_what_decides():
+    only_letters = "-".join(["alpha"] * 10)  # 59 characters, no digit
+    assert redact(only_letters) == only_letters
+    assert redact(f"x {MIXED40}") != f"x {MIXED40}"
+
+
+# --- redaction: only free text, never an identifier --------------------------------------------
+
+
+def test_plain_never_masks_even_a_secret_shaped_path():
+    path = f"docs/reviews/x-{HEX64[:40]}.md"
+    assert plain(path) == path
+    assert redact(path) != path  # the same text IS masked when it is free text
+
+
+# --- corpus: every real review and requirement path -------------------------------------------
+
+
+def _real_paths() -> list[str]:
+    out = []
+    for dirpath, dirnames, filenames in os.walk(REPO):
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if not d.startswith(".") and d not in {"node_modules", "__pycache__"}
+        ]
+        rel = Path(dirpath).relative_to(REPO).as_posix()
+        if rel.endswith("docs/reviews") or rel.endswith("docs/requirements"):
+            out += [f"{rel}/{n}" for n in filenames if n.endswith(".md")]
+    return sorted(out)
+
+
+def test_real_review_and_requirement_paths_have_zero_redaction_hits():
+    paths = _real_paths()
+    # independent expectations, computed by simple regexes over the file list, not by `redact`
+    long_runs = [p for p in paths if re.search(r"[A-Za-z0-9_-]{32,}", p)]
+    secret_shaped = [
+        p for p in paths if re.search(r"AKIA[0-9A-Z]{16}|\bsk-|BEGIN|[0-9a-f]{32,}", p)
+    ]
+    assert len(paths) >= 300, "the corpus must be the real tree"
+    assert len(long_runs) >= 50, "a bare length rule would hit these: the corpus must contain them"
+    expected_hits = len(secret_shaped)
+    assert expected_hits == 0
+
+    hits = [p for p in paths if redact(p) != p]
+    assert len(hits) == expected_hits, hits
+    # and inside a sentence, where the long run touches ordinary words
+    in_text = [p for p in paths if free_text(f"see {p} for details") != f"see {p} for details"]
+    assert in_text == []
+
+
+def test_only_the_first_20000_characters_are_examined():
+    text = "x" * 30_000
+    assert len(plain(text, limit=10**7)) == 20_000
+    assert len(free_text(text, limit=10**7)) == 20_000

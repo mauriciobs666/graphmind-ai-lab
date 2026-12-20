@@ -1,0 +1,152 @@
+{
+  "compare_differences": [],
+  "needs_changes_by_step": {
+    "1": 4,
+    "2": 2,
+    "3": 3,
+    "None": 5
+  },
+  "needs_changes_rows": 14,
+  "needs_changes_shown": [
+    "docs/reviews/connected-code-graph-egress-spec3-indexer-security.md",
+    "docs/reviews/connected-code-graph-egress-spec3-security.md",
+    "docs/reviews/connected-code-graph-fixtures.md",
+    "docs/reviews/connected-code-graph-p3-a8-join.md",
+    "docs/reviews/connected-code-graph-p3-test-map-rework.md",
+    "docs/reviews/dashboard-d4a.md",
+    "docs/reviews/kaizen-inbox-distillation.md",
+    "docs/reviews/kaizen-team-distillation-u1.md",
+    "docs/reviews/kaizen-team-distillation-u4.md",
+    "docs/reviews/mcp-json-edit-bypass-incident.md",
+    "docs/reviews/team-learnings-followups.md",
+    "falkor-chat/docs/reviews/embedding-migration-manual.md",
+    "falkor-chat/docs/reviews/workflows.md",
+    "model-bench/docs/reviews/small-model-benchmarking.md"
+  ],
+  "needs_changes_subject_closed": 0,
+  "needs_changes_subject_found": 9,
+  "paused_questions": 0,
+  "ready_for_design_disk": 13,
+  "ready_for_design_graph": 13,
+  "reviews": [
+    {
+      "counts": true,
+      "review": "docs/reviews/connected-code-graph-egress-spec3-indexer-security.md",
+      "step": 3,
+      "subjects": {
+        "docs/plans/connected-code-graph-egress-spec3.md": "active"
+      }
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/connected-code-graph-egress-spec3-security.md",
+      "step": 1,
+      "subjects": {
+        "docs/plans/connected-code-graph-egress-spec3.md": "active"
+      }
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/connected-code-graph-fixtures.md",
+      "step": 1,
+      "subjects": {
+        "docs/test-plans/connected-code-graph-fixtures.md": "active"
+      }
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/connected-code-graph-p3-a8-join.md",
+      "step": 1,
+      "subjects": {
+        "docs/plans/connected-code-graph-p3-a8-join.md": "active"
+      }
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/connected-code-graph-p3-test-map-rework.md",
+      "step": 1,
+      "subjects": {
+        "docs/plans/connected-code-graph-p3-test-map-rework.md": "active"
+      }
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/dashboard-d4a.md",
+      "step": 3,
+      "subjects": {
+        "docs/plans/dashboard.md": "active"
+      }
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/kaizen-inbox-distillation.md",
+      "step": null,
+      "subjects": {}
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/kaizen-team-distillation-u1.md",
+      "step": null,
+      "subjects": {}
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/kaizen-team-distillation-u4.md",
+      "step": null,
+      "subjects": {}
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/mcp-json-edit-bypass-incident.md",
+      "step": null,
+      "subjects": {}
+    },
+    {
+      "counts": true,
+      "review": "docs/reviews/team-learnings-followups.md",
+      "step": null,
+      "subjects": {}
+    },
+    {
+      "counts": true,
+      "review": "falkor-chat/docs/reviews/embedding-migration-manual.md",
+      "step": 3,
+      "subjects": {
+        "falkor-chat/docs/manuals/embedding-migration.md": "active"
+      }
+    },
+    {
+      "counts": true,
+      "review": "falkor-chat/docs/reviews/workflows.md",
+      "step": 2,
+      "subjects": {
+        "falkor-chat/docs/manuals/workflows.md": "active",
+        "falkor-chat/docs/test-plans/workflows.md": "active"
+      }
+    },
+    {
+      "counts": true,
+      "review": "model-bench/docs/reviews/small-model-benchmarking.md",
+      "step": 2,
+      "subjects": {
+        "docs/plans/small-model-benchmarking.md": "archived",
+        "docs/requirements/small-model-benchmarking.md": "archived",
+        "model-bench/docs/manuals/small-model-benchmarking.md": "active"
+      }
+    }
+  ],
+  "unplanned_disk": [
+    "claude/docs/requirements/cobb-implementation-boundary.md",
+    "claude/docs/requirements/team-engagement-in-other-repos.md",
+    "docs/requirements/agent-team-sandbox.md",
+    "falkor-chat/docs/requirements/agent-import.md",
+    "falkor-chat/docs/requirements/deliverable-provenance.md"
+  ],
+  "unplanned_graph": [
+    "claude/docs/requirements/cobb-implementation-boundary.md",
+    "claude/docs/requirements/team-engagement-in-other-repos.md",
+    "docs/requirements/agent-team-sandbox.md",
+    "falkor-chat/docs/requirements/agent-import.md",
+    "falkor-chat/docs/requirements/deliverable-provenance.md"
+  ]
+}

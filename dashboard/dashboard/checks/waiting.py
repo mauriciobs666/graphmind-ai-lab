@@ -1,0 +1,441 @@
+"""Waiting on the owner: (a) paused-unit questions, (b) unplanned requirements, (c) open documents
+whose latest review says "needs changes" (plan 3.1, FR-6).
+
+`collect_waiting(graph, repo_root)` reads the coordination graph through a `ReadOnlyGraph` and the
+file tree under `repo_root`, and returns `Finding`s in area `waiting`. It raises on any read
+failure; D4b's `coordination.py` maps that to an unreadable result and assembles the one check.
+
+This module also owns the text-safety helpers every finding built from file or ledger text goes
+through (`strip_controls`, `redact`, `free_text`, `plain`): control and bidi characters are removed
+and text is clipped for every field; credential-shaped strings are masked in the free-text fields
+only (a question, a status text, a verdict), never in a path, slug, ref or id (FR-12, plan 3.3).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from coordgraph.parse.header import header_index, parse_header
+from coordgraph.views import Q_PAUSED, Q_REVIEWS, ro
+
+from dashboard.model import DETAIL_CLIP, Finding, clip
+
+SOURCE = "coordination"
+REDACTED = "[redacted]"
+TITLE_CLIP = 140
+MAX_SCAN = 20_000  # characters examined before redaction (bounds regex work on hostile input)
+
+# --- text safety ---------------------------------------------------------------------------------
+
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]")
+_INVISIBLE = re.compile("[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
+
+
+def strip_controls(text: str) -> str:
+    """Remove ANSI sequences, C0/C1 controls and bidi/zero-width characters; one line out."""
+    text = _ANSI.sub("", text)
+    text = _INVISIBLE.sub("", text)
+    return " ".join(_CONTROL.sub(" ", text).split())
+
+
+_PEM = re.compile(r"-----BEGIN.*?(?:-----END[^-]*-----|\Z)", re.DOTALL)
+_TOKEN = re.compile(
+    r"\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,})"
+)
+_RUN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
+_SEPARATORS = re.compile(r"[-_/+=]+")
+_WORDLIKE = re.compile(r"[a-z0-9]+|[A-Z0-9]+|[A-Z][a-z0-9]+")
+_SEGMENT_MAX = 24
+
+
+def _secret_like(run: str) -> bool:
+    """A long run is credential-shaped when it mixes digits and letters and is not made of
+    short, plainly worded segments (a slug such as `...-egress-spec3-indexer-security`)."""
+    if not (any(c.isdigit() for c in run) and any(c.isalpha() for c in run)):
+        return False
+    segments = [s for s in _SEPARATORS.split(run) if s]
+    return not all(len(s) <= _SEGMENT_MAX and _WORDLIKE.fullmatch(s) for s in segments)
+
+
+def redact(text: str) -> str:
+    """Mask credential-shaped substrings, best effort: a PEM block whole, AKIA/sk-/gh*_/xox* tokens,
+    and 32-plus-character runs that look random (this includes hex hashes). Not for paths."""
+    text = _PEM.sub(REDACTED, text)
+    text = _TOKEN.sub(REDACTED, text)
+    return _RUN.sub(lambda m: REDACTED if _secret_like(m.group()) else m.group(), text)
+
+
+def free_text(text: object, limit: int = DETAIL_CLIP) -> str:
+    """Free text from a ledger or review: controls stripped, secrets masked, then clipped."""
+    return clip(redact(strip_controls(str(text)[:MAX_SCAN])), limit)
+
+
+def plain(text: object, limit: int = DETAIL_CLIP) -> str:
+    """A path, slug, ref or id: controls stripped and clipped, never redacted."""
+    return clip(strip_controls(str(text)[:MAX_SCAN]), limit)
+
+
+def _title(text: str) -> str:
+    return text if len(text) <= TITLE_CLIP else text[: TITLE_CLIP - 1] + "…"
+
+
+# --- filesystem helpers -------------------------------------------------------------------------
+
+_SUBJECT_DIRS = ("requirements", "plans", "test-plans", "manuals")
+_ROLE_SUFFIXES = ("-ml", "-graph", "-rca", "-impl", "-report", "-coordination", "-security")
+_CLOSED = frozenset({"archived", "superseded"})
+_HEAD_BYTES = 16_384
+_PATH_TOKEN = re.compile(r"`([^`\s]+\.md)`")
+_REVIEWS_FIELD = re.compile(r"\*\*Reviews:\*\*(.*?)(?=\s·\s\*\*[^:*]+:\*\*|\Z)")
+_TICKED = re.compile(r"`([^`]+)`")
+_PRUNED_TOP = frozenset({"node_modules"})
+
+
+def _component_of(path: str) -> str:
+    """First path segment; '' for the repo-root `docs/` tree."""
+    parts = PurePosixPath(path).parts
+    return "" if len(parts) < 2 or parts[0] == "docs" else parts[0]
+
+
+def _safe_file(root: Path, rel: str) -> Path | None:
+    """`root/rel` when it is an existing regular file inside `root`, else None."""
+    if not rel or "\x00" in rel or rel.startswith(("/", "\\")):
+        return None
+    try:
+        resolved = (root / rel).resolve()
+        if not resolved.is_relative_to(root.resolve()) or not resolved.is_file():
+            return None
+    except OSError:
+        return None
+    return resolved
+
+
+def _read_head(root: Path, rel: str, limit: int = _HEAD_BYTES) -> str | None:
+    path = _safe_file(root, rel)
+    if path is None:
+        return None
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(limit).decode("utf-8", "replace").removeprefix("\ufeff")
+    except OSError:
+        return None
+
+
+def _doc_status(root: Path, rel: str) -> str | None:
+    """The `Status:` token of a document's header block (None: no header or unreadable)."""
+    text = _read_head(root, rel)
+    header = parse_header(text) if text is not None else None
+    return header.doc_status if header is not None else None
+
+
+def _is_open(status: str | None) -> bool:
+    return status not in _CLOSED
+
+
+def _reviews_tokens(text: str) -> list[str]:
+    """Backticked paths in a header's `Reviews:` field (several may follow, ` · `-separated)."""
+    lines = text.splitlines()
+    idx = header_index(lines)
+    if idx is None:
+        return []
+    m = _REVIEWS_FIELD.search(lines[idx])
+    return _TICKED.findall(m.group(1)) if m else []
+
+
+def _docs_dirs(root: Path) -> list[str]:
+    """Repo-relative directories `<c>/docs/<kind>` (and root `docs/<kind>`) that exist."""
+    tops = [""]
+    try:
+        tops += sorted(
+            e.name
+            for e in os.scandir(root)
+            if e.is_dir(follow_symlinks=False)
+            and not e.name.startswith(".")
+            and e.name not in _PRUNED_TOP
+        )
+    except OSError:
+        pass
+    out = []
+    for top in tops:
+        for kind in _SUBJECT_DIRS:
+            rel = f"{top}/docs/{kind}" if top else f"docs/{kind}"
+            if (root / rel).is_dir():
+                out.append(rel)
+    return out
+
+
+def _listing(root: Path, rel_dir: str) -> list[str]:
+    try:
+        return sorted(e.name for e in os.scandir(root / rel_dir) if e.name.endswith(".md"))
+    except OSError:
+        return []
+
+
+def reviews_index(root: Path) -> dict[str, list[str]]:
+    """`{review path: [documents whose Reviews: header names it]}` over the subject directories.
+
+    A token is also read relative to the citing document's component (`docs/reviews/x.md` in a
+    `model-bench/` plan names `model-bench/docs/reviews/x.md`)."""
+    index: dict[str, list[str]] = {}
+    for rel_dir in _docs_dirs(root):
+        for name in _listing(root, rel_dir):
+            doc = f"{rel_dir}/{name}"
+            text = _read_head(root, doc, 4096)
+            if text is None:
+                continue
+            comp = _component_of(doc)
+            for token in _reviews_tokens(text):
+                key = token
+                if comp and token.startswith("docs/") and _safe_file(root, f"{comp}/{token}"):
+                    key = f"{comp}/{token}"  # the component's own review, when it exists
+                index.setdefault(key, []).append(doc)
+    return index
+
+
+# --- (c) the subject of a review ---------------------------------------------------------------
+
+STEP_LABELS = {1: "Reviews: header", 2: "slug rule", 3: "cited path"}
+NOT_FOUND = "subject not found"
+
+
+@dataclass(frozen=True)
+class Subject:
+    step: int | None  # 1 Reviews: header, 2 slug rule, 3 first cited path, None not found
+    paths: tuple[str, ...]
+    statuses: tuple[str | None, ...]
+
+    @property
+    def found(self) -> bool:
+        return self.step is not None
+
+    @property
+    def open(self) -> bool:
+        """Any subject still open counts; none found falls back to the review itself (open).
+
+        A cited path (step 3) is a guess over prose, so it can only keep a review open."""
+        if not self.found or self.step == 3:
+            return True
+        return any(_is_open(s) for s in self.statuses)
+
+
+def _slug_bases(review_path: str) -> list[str]:
+    slug = PurePosixPath(review_path).name.removesuffix(".md")
+    stripped = slug
+    for suffix in _ROLE_SUFFIXES:
+        if stripped.endswith(suffix):
+            stripped = stripped[: -len(suffix)]
+            break
+    stripped = re.sub(r"\d+$", "", stripped)
+    bases = []
+    for base in (stripped, slug):
+        if base and base not in bases:
+            bases.append(base)
+    return bases
+
+
+def _own_reviews_field(root: Path, review_path: str, comp: str) -> list[str]:
+    text = _read_head(root, review_path, 4096)
+    out = []
+    for token in _reviews_tokens(text or ""):
+        for cand in (token, f"{comp}/{token}" if comp and token.startswith("docs/") else None):
+            if cand and cand != review_path and _safe_file(root, cand) is not None:
+                out.append(cand)
+                break
+    return out
+
+
+def _cited_paths(text: str) -> list[str]:
+    """Backticked `docs/<kind>/x.md` or `<component>/docs/<kind>/x.md` paths, subject kinds only
+    (a review citing another review is not naming its subject)."""
+    out = []
+    for token in _PATH_TOKEN.findall(text):
+        parts = PurePosixPath(token).parts
+        offset = 0 if parts[0] == "docs" else 1 if len(parts) > 1 and parts[1] == "docs" else None
+        if offset is not None and len(parts) == offset + 3 and parts[offset + 1] in _SUBJECT_DIRS:
+            out.append(token)
+    return out
+
+
+def resolve_subject(
+    root: Path, review_path: str, index: Mapping[str, Sequence[str]] | None = None
+) -> Subject:
+    """The reviewed document(s), first hit wins: (1) a `Reviews:` header (the review's own, or a
+    document naming this review), (2) the slug rule over the review's component and the repo root,
+    (3) the first backticked `docs/...` path in the review's first 15 lines, (4) none."""
+    root = Path(root)
+    comp = _component_of(review_path)
+    idx = reviews_index(root) if index is None else index
+
+    step1 = _own_reviews_field(root, review_path, comp)
+    step1 += [d for d in idx.get(review_path, ()) if d != review_path and d not in step1]
+    if step1:
+        return _subject(root, 1, step1)
+
+    bases = _slug_bases(review_path)
+    wanted = [re.compile(re.escape(b) + r"\d*\.md") for b in bases]
+    homes = ["docs"] if not comp else [f"{comp}/docs", "docs"]
+    step2: list[str] = []
+    for home in homes:
+        for kind in _SUBJECT_DIRS:
+            rel_dir = f"{home}/{kind}"
+            for name in _listing(root, rel_dir):
+                if any(w.fullmatch(name) for w in wanted):
+                    step2.append(f"{rel_dir}/{name}")
+    if step2:
+        return _subject(root, 2, step2)
+
+    head = "\n".join((_read_head(root, review_path, 8192) or "").splitlines()[:15])
+    for token in _cited_paths(head):
+        if token.endswith("-coordination.md"):
+            continue  # a ledger is never a reviewed document
+        for cand in (token, f"{comp}/{token}" if comp and token.startswith("docs/") else None):
+            if cand and cand != review_path and _safe_file(root, cand) is not None:
+                return _subject(root, 3, [cand])
+    return Subject(None, (), ())
+
+
+def _subject(root: Path, step: int, paths: Iterable[str]) -> Subject:
+    ordered = tuple(dict.fromkeys(paths))
+    return Subject(step, ordered, tuple(_doc_status(root, p) for p in ordered))
+
+
+@dataclass(frozen=True)
+class ReviewAssessment:
+    row: Mapping[str, Any]
+    subject: Subject
+
+    @property
+    def counts(self) -> bool:
+        return self.subject.open
+
+
+def assess_reviews(rows: Iterable[Mapping[str, Any]], root: Path) -> list[ReviewAssessment]:
+    root = Path(root)
+    rows = list(rows)
+    index = reviews_index(root) if rows else {}
+    return [ReviewAssessment(r, resolve_subject(root, str(r["path"]), index)) for r in rows]
+
+
+# --- (b) a requirement with no plan -------------------------------------------------------------
+
+Q_READY = """MATCH (q:Requirement) WHERE q.docStatus = 'Ready for design'
+RETURN q.component AS component, q.path AS path, q.docStatus AS status, q.syncedAt AS syncedAt
+ORDER BY path"""
+
+
+def has_plan(root: Path, requirement_path: str) -> bool:
+    """`<c>/docs/plans/<slug>.md` or the successor-ordinal form `<slug><digits>.md` exists."""
+    p = PurePosixPath(requirement_path)
+    slug = p.name.removesuffix(".md")
+    plans = p.parent.parent / "plans"
+    pattern = re.compile(re.escape(slug) + r"\d*\.md")
+    return any(pattern.fullmatch(n) for n in _listing(Path(root), plans.as_posix()))
+
+
+# --- the three kinds ---------------------------------------------------------------------------
+
+
+def _questions(rows: Iterable[Mapping[str, Any]]) -> list[Finding]:
+    out = []
+    for r in rows:
+        unit = plain(r.get("unit") or r["key"], 120)
+        question = r.get("question")
+        if question:
+            title = f"{unit}: {free_text(question, TITLE_CLIP)}"
+        else:
+            title = f"{unit}: paused, no question recorded"
+        detail = {
+            "ledger": plain(r["path"]),
+            "unit": unit,
+            "component": plain(r.get("component") or ""),
+            "asked on": plain(r.get("askedOn") or "not recorded"),
+            "question": free_text(question) if question else "not recorded",
+            "status text": free_text(r.get("statusText") or ""),
+        }
+        out.append(
+            Finding.create(
+                area="waiting",
+                kind="question",
+                key=str(r["key"]),
+                title=_title(title),
+                source=SOURCE,
+                detail=detail,
+            )
+        )
+    return out
+
+
+def _unplanned(rows: Iterable[Mapping[str, Any]], root: Path) -> list[Finding]:
+    out = []
+    for r in rows:
+        path = str(r["path"])
+        if has_plan(root, path):
+            continue
+        slug = PurePosixPath(path).name.removesuffix(".md")
+        plans = PurePosixPath(path).parent.parent / "plans" / f"{slug}.md"
+        out.append(
+            Finding.create(
+                area="waiting",
+                kind="unplanned-requirement",
+                key=path,
+                title=_title(f"{plain(path, 120)}: Ready for design, no plan"),
+                source=SOURCE,
+                detail={
+                    "requirement": plain(path),
+                    "status": plain(r.get("status") or ""),
+                    "expected plan": plain(plans.as_posix()),
+                    "component": plain(r.get("component") or ""),
+                },
+            )
+        )
+    return out
+
+
+def _needs_changes(assessments: Iterable[ReviewAssessment]) -> list[Finding]:
+    out = []
+    for a in assessments:
+        if not a.counts:
+            continue
+        row, subject = a.row, a.subject
+        path = str(row["path"])
+        out.append(
+            Finding.create(
+                area="waiting",
+                kind="needs-changes",
+                key=path,
+                title=_title(f"{plain(path, 120)}: needs changes"),
+                source=SOURCE,
+                detail={
+                    "review": plain(path),
+                    "component": plain(row.get("component") or ""),
+                    "pass": plain(row.get("pass") if row.get("pass") is not None else ""),
+                    "verdict": free_text(row.get("verdict") or ""),
+                    "subject": ", ".join(plain(p) for p in subject.paths) or NOT_FOUND,
+                    "subject status": ", ".join(s or "no header" for s in subject.statuses)
+                    or "unknown",
+                    "found by": STEP_LABELS.get(subject.step, NOT_FOUND)
+                    if subject.found
+                    else NOT_FOUND,
+                },
+            )
+        )
+    return out
+
+
+def collect_waiting(graph: Any, repo_root: Path | str) -> list[Finding]:
+    """Waiting (a), (b), (c) findings; raises if the graph cannot be read."""
+    root = Path(repo_root)
+    paused = ro(graph, Q_PAUSED)
+    ready = ro(graph, Q_READY)
+    reviews = ro(graph, Q_REVIEWS)
+    return [
+        *_questions(paused),
+        *_unplanned(ready, root),
+        *_needs_changes(assess_reviews(reviews, root)),
+    ]
