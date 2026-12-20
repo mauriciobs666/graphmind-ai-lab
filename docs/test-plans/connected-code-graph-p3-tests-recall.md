@@ -68,3 +68,23 @@ Plan row: `docs/plans/connected-code-graph-p3-tests-recall.md` section 3 row Q1 
 | TP-Q1-11 | Kind-check sample | stratified draw (25 integration, 25 e2e, 25 unit, 25 nontest), seeded; blind file without the kind, sealed key file | two files written; the key is not read again | medium | exploratory |
 
 Out of scope: any source edit, the live store 6390, held-out data, the labeller (teco's), deciding Q-C, TS and shell coverage.
+
+## 9. Q1b: the closing re-run at the freeze commit (added 2026-12-19; report `docs/test-reports/connected-code-graph-p3-tests-recall-q1b-report.md`)
+
+Procedure: `docs/plans/connected-code-graph-p3-tests-recall-state-coupled.md` 2.6; findings Q1 to Q4 of `docs/reviews/connected-code-graph-p3-tests-recall.md` Pass 13. A fresh `qa-engineer`, freeze commit `F` = `4a0b2dc585c600ba95f044a5a7872262bafad9aa`, one heavy step at a time, own throwaway store, scratch `/tmp/claude-1000/s/545725601446/scratchpad/q1b/`. Guard before and after every heavy step: `git diff --quiet F HEAD -- cpg llm-gateway model-bench falkor-chat salesperson` is 0 and `git status --short` over the same trees is empty; a move stops the run. Predictions are those of plan 2.6 (quoted in the report, outcome per number). This section adds new items only; sections 1 to 8 stay as executed. AC-14 is not decided here.
+
+**Tooling written by this run (QA side, no edit of `classify.py`/`score.py`):** a readback script; a population extractor (store, and a source-level extractor for the v1 control as of `8d1767cc`); an S4 report script (`cpg/eval/ac14_recall/q1b_reports.py`: truth pairs in P per sample, clause per N-by-S pair, list of P tests with clause, `RAN` check); a 3-function copy of `cpg/tests/data/ac14_recall/v2/` for the positive control.
+
+| ID | Title | Steps | Expected | Priority | Type |
+|---|---|---|---|---|---|
+| TP-Q1b-01 | Coverage run with children at F | `run_coverage.sh --out cpg/.ccg-work/coverage-q1b --work <scratch>`; plain facts runs | exit 0; pass counts as Q1; per-component `unattributedChildren` and `stateCoupledTests` printed before any prediction is read | high | integration |
+| TP-Q1b-02 | Refresh at F, own throwaway store | `refresh` with the three sidecars | exit 0; 3 `CoverageRun` nodes `merged` at F | high | integration |
+| TP-Q1b-03 | Readback (guard) | run entries: `stateCoupledTests` falkor-chat 11, llm-gateway 4, model-bench 5, `unattributedChildren` 0; one `tests-for-change` answer prints the union Summary sentence and a state line per component | equal; a mismatch stops Q1b | high | contract |
+| TP-Q1b-04 | Positive control, 3 P-hit v2 functions (post-hoc, not a result) | `git diff --quiet a20268f6 F` over `llm-gateway model-bench falkor-chat/server`; `score.py --sample <3-function copy> --run` | U 0; 5 former U pairs and 2 W-only C pairs N by S; the listed pair stays listed; otherwise instrument defect, stop | high | acceptance |
+| TP-Q1b-05 | Frozen v1 re-run at F | `git diff --quiet 8d1767cc F` over the same paths; `score.py --run` | prediction C 1, N 15, U 0; `unattributedChildren` 0 per component | high | acceptance |
+| TP-Q1b-06 | v3 fresh draw and classification | `draw.py --seed 'ccg-p3-tests-v3|F'`, 30 functions 10/10/10, 2 baselines per component, `sample.py` quota 10, `score.py --run`; S4 reports | prediction U = 0, C at most 1 %, C + N at most 3 %, P pairs 0 to 0.4 %; C/truth under three denominators, W-any and W-only, M1 to M5 | high | acceptance |
+| TP-Q1b-07 | The five C6 anchors | `ask` per anchor | bytes under 600,000; confirmed count; `RAN` delta against Q1 | high | non-functional |
+| TP-Q1b-08 | D-3 re-check | range preview `ed52e489` to F, structured `review`; drop | an answer, not store-error | high | functional |
+| TP-Q1b-09 | e2e kind check | list store symbols with testKind e2e; read the two spec files | only direct `test()`/`it()` callbacks; count against 25 before | medium | functional |
+
+Out of scope: deciding AC-14, the blind-labeller round, any source/plan/review edit, held-out data, `~/.local/share/ccg-eval/`, the live store 6390.

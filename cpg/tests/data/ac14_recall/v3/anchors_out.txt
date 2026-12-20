@@ -1,0 +1,48 @@
+ConfigSource.get 209235 [[301]]
+write_in_home 100766 [[34]]
+falkor-chat llm._default_transport 112815 [[2]]
+falkor-chat embedding._default_transport 92879 [[0]]
+render_cell 121686 [[0]]
+_scan_leading_trivia 116893 [[0]]
+{
+ "anchors": {
+  "ConfigSource.get": {
+   "bytes": 209234,
+   "confirmed": 301,
+   "overBound": false,
+   "ran": 301
+  },
+  "_scan_leading_trivia": {
+   "bytes": 116892,
+   "confirmed": 70,
+   "overBound": false,
+   "ran": 0
+  },
+  "falkor-chat embedding._default_transport": {
+   "bytes": 92878,
+   "confirmed": 9,
+   "overBound": false,
+   "ran": 0
+  },
+  "falkor-chat llm._default_transport": {
+   "bytes": 112814,
+   "confirmed": 56,
+   "overBound": false,
+   "ran": 2
+  },
+  "render_cell": {
+   "bytes": 121685,
+   "confirmed": 82,
+   "overBound": false,
+   "ran": 0
+  },
+  "write_in_home": {
+   "bytes": 100765,
+   "confirmed": 34,
+   "overBound": false,
+   "ran": 34
+  }
+ },
+ "boundBytes": 600000,
+ "pass": true
+}

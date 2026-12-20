@@ -1,0 +1,253 @@
+{
+ "M1": {
+  "gate": 0,
+  "pass": true,
+  "undisclosed": 0,
+  "undisclosedTests": []
+ },
+ "M2": {
+  "denominator": 2400,
+  "excludedClassN": 4,
+  "numerator": 2400,
+  "recall": 1.0
+ },
+ "M3": {
+  "C": 0,
+  "N": 4,
+  "cCeiling": 0.01,
+  "cOverCeiling": false,
+  "cPlusN": 4,
+  "cPlusNShare": 0.001664,
+  "cShare": 0.0,
+  "pass": true,
+  "totalCeiling": 0.03,
+  "totalOverCeiling": false,
+  "wAny": 2,
+  "wAnyShare": 0.000832,
+  "wOnly": 0,
+  "wOnlyShare": 0.0
+ },
+ "M4": {
+  "notFoundByStatic": 531,
+  "staticFound": 1873,
+  "truthTests": 2404
+ },
+ "bySuite": {
+  "falkor-chat": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 249,
+    "excludedClassN": 1,
+    "numerator": 249,
+    "recall": 1.0
+   },
+   "M3": {
+    "C": 0,
+    "N": 1,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 1,
+    "cPlusNShare": 0.004,
+    "cShare": 0.0,
+    "pass": true,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": false,
+    "wAny": 0,
+    "wAnyShare": 0.0,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 91,
+    "staticFound": 159,
+    "truthTests": 250
+   },
+   "classes": {
+    "C": 0,
+    "N": 1,
+    "U": 0
+   },
+   "functions": 10,
+   "labelSets": {
+    "S": 1
+   },
+   "listed": 249,
+   "missing": 1,
+   "nByStateCoupledAlone": 1,
+   "truthTests": 250
+  },
+  "llm-gateway": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 1279,
+    "excludedClassN": 3,
+    "numerator": 1279,
+    "recall": 1.0
+   },
+   "M3": {
+    "C": 0,
+    "N": 3,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 3,
+    "cPlusNShare": 0.00234,
+    "cShare": 0.0,
+    "pass": true,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": false,
+    "wAny": 2,
+    "wAnyShare": 0.00156,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 184,
+    "staticFound": 1098,
+    "truthTests": 1282
+   },
+   "classes": {
+    "C": 0,
+    "N": 3,
+    "U": 0
+   },
+   "functions": 10,
+   "labelSets": {
+    "PU": 1,
+    "PU+W": 2
+   },
+   "listed": 1279,
+   "missing": 3,
+   "nByStateCoupledAlone": 0,
+   "truthTests": 1282
+  },
+  "model-bench": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 872,
+    "excludedClassN": 0,
+    "numerator": 872,
+    "recall": 1.0
+   },
+   "M3": {
+    "C": 0,
+    "N": 0,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 0,
+    "cPlusNShare": 0.0,
+    "cShare": 0.0,
+    "pass": true,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": false,
+    "wAny": 0,
+    "wAnyShare": 0.0,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 256,
+    "staticFound": 616,
+    "truthTests": 872
+   },
+   "classes": {
+    "C": 0,
+    "N": 0,
+    "U": 0
+   },
+   "functions": 10,
+   "labelSets": {},
+   "listed": 872,
+   "missing": 0,
+   "nByStateCoupledAlone": 0,
+   "truthTests": 872
+  }
+ },
+ "classes": {
+  "C": 0,
+  "N": 4,
+  "U": 0
+ },
+ "functions": 30,
+ "keyMerges": {
+  "count": 0,
+  "keys": []
+ },
+ "labelSets": {
+  "PU": 1,
+  "PU+W": 2,
+  "S": 1
+ },
+ "listed": 2400,
+ "misses": [
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/ownercheck.py::read_owner_file",
+   "test": "llm-gateway/tests/test_service_entry.py::test_the_shim_runs_isolated_from_its_own_src_and_ignores_the_environment"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/ownercheck.py::_dir_problem",
+   "test": "llm-gateway/tests/test_service_entry.py::test_the_shim_runs_isolated_from_its_own_src_and_ignores_the_environment"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/records.py::_Closing.__enter__",
+   "test": "llm-gateway/tests/test_service_entry.py::test_the_shim_runs_isolated_from_its_own_src_and_ignores_the_environment"
+  },
+  {
+   "class": "N",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "S"
+   ],
+   "notNBecause": [],
+   "qname": "falkor-chat/server/falkorchat/services.py::Services.ensure_actor",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+  }
+ ],
+ "missing": 4,
+ "nByStateCoupledAlone": 1,
+ "nodeidsWithoutFacts": 0,
+ "truthTests": 2404,
+ "unattributedChildren": {
+  "falkor-chat": 0,
+  "llm-gateway": 0,
+  "model-bench": 0
+ }
+}

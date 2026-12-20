@@ -1,0 +1,396 @@
+{
+ "M1": {
+  "gate": 0,
+  "pass": true,
+  "undisclosed": 0,
+  "undisclosedTests": []
+ },
+ "M2": {
+  "denominator": 1009,
+  "excludedClassN": 15,
+  "numerator": 1008,
+  "recall": 0.999009
+ },
+ "M3": {
+  "C": 1,
+  "N": 15,
+  "cCeiling": 0.01,
+  "cOverCeiling": false,
+  "cPlusN": 16,
+  "cPlusNShare": 0.015625,
+  "cShare": 0.000977,
+  "pass": true,
+  "totalCeiling": 0.03,
+  "totalOverCeiling": false,
+  "wAny": 16,
+  "wAnyShare": 0.015625,
+  "wOnly": 0,
+  "wOnlyShare": 0.0
+ },
+ "M4": {
+  "notFoundByStatic": 16,
+  "staticFound": 1008,
+  "truthTests": 1024
+ },
+ "bySuite": {
+  "falkor-chat": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 36,
+    "excludedClassN": 0,
+    "numerator": 36,
+    "recall": 1.0
+   },
+   "M3": {
+    "C": 0,
+    "N": 0,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 0,
+    "cPlusNShare": 0.0,
+    "cShare": 0.0,
+    "pass": true,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": false,
+    "wAny": 0,
+    "wAnyShare": 0.0,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 0,
+    "staticFound": 36,
+    "truthTests": 36
+   },
+   "classes": {
+    "C": 0,
+    "N": 0,
+    "U": 0
+   },
+   "functions": 6,
+   "labelSets": {},
+   "listed": 36,
+   "missing": 0,
+   "nByStateCoupledAlone": 0,
+   "truthTests": 36
+  },
+  "llm-gateway": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 271,
+    "excludedClassN": 15,
+    "numerator": 270,
+    "recall": 0.99631
+   },
+   "M3": {
+    "C": 1,
+    "N": 15,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 16,
+    "cPlusNShare": 0.055944,
+    "cShare": 0.003497,
+    "pass": false,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": true,
+    "wAny": 16,
+    "wAnyShare": 0.055944,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 16,
+    "staticFound": 270,
+    "truthTests": 286
+   },
+   "classes": {
+    "C": 1,
+    "N": 15,
+    "U": 0
+   },
+   "functions": 7,
+   "labelSets": {
+    "PU+W": 16
+   },
+   "listed": 270,
+   "missing": 16,
+   "nByStateCoupledAlone": 0,
+   "truthTests": 286
+  },
+  "model-bench": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 702,
+    "excludedClassN": 0,
+    "numerator": 702,
+    "recall": 1.0
+   },
+   "M3": {
+    "C": 0,
+    "N": 0,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 0,
+    "cPlusNShare": 0.0,
+    "cShare": 0.0,
+    "pass": true,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": false,
+    "wAny": 0,
+    "wAnyShare": 0.0,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 0,
+    "staticFound": 702,
+    "truthTests": 702
+   },
+   "classes": {
+    "C": 0,
+    "N": 0,
+    "U": 0
+   },
+   "functions": 7,
+   "labelSets": {},
+   "listed": 702,
+   "missing": 0,
+   "nByStateCoupledAlone": 0,
+   "truthTests": 702
+  }
+ },
+ "classes": {
+  "C": 1,
+  "N": 15,
+  "U": 0
+ },
+ "functions": 20,
+ "keyMerges": {
+  "count": 0,
+  "keys": []
+ },
+ "labelSets": {
+  "PU+W": 16
+ },
+ "listed": 1008,
+ "misses": [
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_deployment.py::test_the_cli_check_deployment_reports_and_exits_nonzero"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_holder_process.py::test_check_deployment_code_only_on_the_installed_layout"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_a_bad_key_on_stdin_is_refused_and_not_stored"
+  },
+  {
+   "class": "C",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [
+    "the test also launches another binary: its in-process side is unexplained"
+   ],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_bootstrap_pipeline_extracts_exactly_the_committed_tree_despite_a_hostile_repo"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_caller_and_service_unit_end_to_end_then_check_passes_and_each_break_is_caught"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_caller_refuses_planted_symlinks_at_each_component_through_the_installer"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_dry_run_changes_nothing_and_prints_the_plan"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_holder_account_builds_the_state_tree_unit_and_key_without_echoing_it"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_diff_against_an_installed_file_is_control_byte_safe"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_installs_nothing_if_the_scratch_bytes_change_after_they_were_shown"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_refuses_a_symlinked_source"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_refuses_an_oversized_source_and_installs_nothing"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_shows_a_diff_and_installs_exactly_the_bytes_it_read"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_owner_files_shows_the_whole_file_visibly_with_its_hash_and_installs_those_bytes"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_service_unit_dry_run_succeeds_with_the_shipped_shim"
+  },
+  {
+   "class": "N",
+   "comp": "llm-gateway",
+   "fixtureScopes": [],
+   "labels": [
+    "PU",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "llm-gateway/src/llmgateway/keyholder.py::check_deployment",
+   "test": "llm-gateway/tests/test_install_sh.py::test_service_unit_refuses_while_the_service_shim_is_absent"
+  }
+ ],
+ "missing": 16,
+ "nByStateCoupledAlone": 0,
+ "nodeidsWithoutFacts": 1,
+ "truthTests": 1024,
+ "unattributedChildren": {
+  "falkor-chat": 0,
+  "llm-gateway": 0,
+  "model-bench": 0
+ }
+}

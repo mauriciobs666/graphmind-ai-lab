@@ -1,0 +1,189 @@
+{
+ "M1": {
+  "gate": 0,
+  "pass": true,
+  "undisclosed": 0,
+  "undisclosedTests": []
+ },
+ "M2": {
+  "denominator": 212,
+  "excludedClassN": 7,
+  "numerator": 212,
+  "recall": 1.0
+ },
+ "M3": {
+  "C": 0,
+  "N": 7,
+  "cCeiling": 0.01,
+  "cOverCeiling": false,
+  "cPlusN": 7,
+  "cPlusNShare": 0.031963,
+  "cShare": 0.0,
+  "pass": false,
+  "totalCeiling": 0.03,
+  "totalOverCeiling": true,
+  "wAny": 2,
+  "wAnyShare": 0.009132,
+  "wOnly": 0,
+  "wOnlyShare": 0.0
+ },
+ "M4": {
+  "notFoundByStatic": 103,
+  "staticFound": 116,
+  "truthTests": 219
+ },
+ "bySuite": {
+  "falkor-chat": {
+   "M1": {
+    "gate": 0,
+    "pass": true,
+    "undisclosed": 0,
+    "undisclosedTests": []
+   },
+   "M2": {
+    "denominator": 212,
+    "excludedClassN": 7,
+    "numerator": 212,
+    "recall": 1.0
+   },
+   "M3": {
+    "C": 0,
+    "N": 7,
+    "cCeiling": 0.01,
+    "cOverCeiling": false,
+    "cPlusN": 7,
+    "cPlusNShare": 0.031963,
+    "cShare": 0.0,
+    "pass": false,
+    "totalCeiling": 0.03,
+    "totalOverCeiling": true,
+    "wAny": 2,
+    "wAnyShare": 0.009132,
+    "wOnly": 0,
+    "wOnlyShare": 0.0
+   },
+   "M4": {
+    "notFoundByStatic": 103,
+    "staticFound": 116,
+    "truthTests": 219
+   },
+   "classes": {
+    "C": 0,
+    "N": 7,
+    "U": 0
+   },
+   "functions": 3,
+   "labelSets": {
+    "S": 5,
+    "S+W": 2
+   },
+   "listed": 212,
+   "missing": 7,
+   "nByStateCoupledAlone": 7,
+   "truthTests": 219
+  }
+ },
+ "classes": {
+  "C": 0,
+  "N": 7,
+  "U": 0
+ },
+ "functions": 3,
+ "keyMerges": {
+  "count": 0,
+  "keys": []
+ },
+ "labelSets": {
+  "S": 5,
+  "S+W": 2
+ },
+ "listed": 212,
+ "misses": [
+  {
+   "class": "N",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "S"
+   ],
+   "notNBecause": [],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::Storefront.reset_all",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+  },
+  {
+   "class": "N",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "S",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::Storefront.reset_all",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_the_raises_a_route_can_reach_are_exactly_what_the_exemptions_assume"
+  },
+  {
+   "class": "N",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "S"
+   ],
+   "notNBecause": [],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::_default_clock",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+  },
+  {
+   "class": "N",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "S"
+   ],
+   "notNBecause": [],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::_default_clock",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_no_response_this_file_observed_is_missing_from_the_table"
+  },
+  {
+   "class": "N",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "S"
+   ],
+   "notNBecause": [],
+   "qname": "falkor-chat/server/falkorchat/storefront.py::_default_clock",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_the_raises_a_route_can_reach_are_exactly_what_the_exemptions_assume"
+  },
+  {
+   "class": "N",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "S"
+   ],
+   "notNBecause": [],
+   "qname": "falkor-chat/server/falkorchat/storefront_api.py::build_storefront_router",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_every_row_of_the_table_was_produced_by_execution"
+  },
+  {
+   "class": "N",
+   "comp": "falkor-chat",
+   "fixtureScopes": [],
+   "labels": [
+    "S",
+    "W"
+   ],
+   "notNBecause": [],
+   "qname": "falkor-chat/server/falkorchat/storefront_api.py::build_storefront_router",
+   "test": "falkor-chat/server/tests/test_storefront_api.py::test_the_raises_a_route_can_reach_are_exactly_what_the_exemptions_assume"
+  }
+ ],
+ "missing": 7,
+ "nByStateCoupledAlone": 7,
+ "nodeidsWithoutFacts": 0,
+ "truthTests": 219,
+ "unattributedChildren": {
+  "falkor-chat": 0
+ }
+}
