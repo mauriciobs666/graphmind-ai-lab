@@ -157,7 +157,7 @@ A dispatch is one implementer run: ≤ 3 steps, ≤ 5 production files. **U-S5**
 | D14 | S20 tier 2 | `llm-gateway/tests/deploy/*` | D13; the human runs `install.sh` | — | — |
 | D15 | S21 documentation (§7) | docs | D12 (drafts earlier) | D13 | docs |
 
-**"ccg P1 phase exit closed"** = `docs/plans/connected-code-graph-coordination.md` records the P1-38 phase exit closed (not the deferred gate). S17's golden test: gated configuration → `samplingHash`, `cacheKey`, request body byte-identical.
+**"ccg P1 phase exit closed"** = `docs/plans/connected-code-graph-coordination.md` records the P1-38 phase exit closed (not the deferred gate). S17's golden test: gated configuration → `samplingHash`, `cacheKey` identical, request body identical except that `stream: false` is no longer sent (not a settable name, FR-18).
 
 Step notes:
 - **S2** `ownercheck.py`, `config.py`. **S3** §3.3. **S5** `ScopeMarkerSource`, `policy.resolve`. **S6** engine, no-op `Residency` hook. **S7** lazy registry.
