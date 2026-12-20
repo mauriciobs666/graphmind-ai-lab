@@ -11,6 +11,7 @@ import threading
 
 import pytest
 
+import no_real_model
 from ccg import atrest
 
 
@@ -35,3 +36,9 @@ def _front_gateway_wiring(monkeypatch, tmp_path):
                 built.append(__import__("front_model_helpers").gateway_wiring(tmp_path))
             return built[0]
     monkeypatch.setattr(interpret, "default_wiring", wiring)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_model_server(monkeypatch):
+    """No default-tier test connects to the developer's real model server (``no_real_model``; a real process is covered by its manifest's port)."""
+    no_real_model.install(monkeypatch)

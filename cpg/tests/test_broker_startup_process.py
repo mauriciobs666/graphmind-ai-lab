@@ -26,7 +26,8 @@ from pathlib import Path
 
 import pytest
 
-from broker_helpers import hosted_call, hosted_egress, write_manifest
+import no_real_model
+from broker_helpers import Upstream, egress, hosted_call, hosted_egress, http_reply, write_manifest
 from ccg.broker.audit import read_records
 from ccg.broker.client import BrokerClient
 from gateway_helpers import ScriptedHolder  # also puts llm-gateway/tests on sys.path for `holder_harness`
@@ -86,6 +87,9 @@ def spawn(tmp_path: Path, args: list[str], *, module=False, launcher_spec=None, 
     audit, errfile = d / "audit", d.parent / f"{name}.stderr"
     sock = d / "broker.sock"
     argv = [str(a) for a in args]
+    for i, a in enumerate(argv[:-1]):
+        if a == "--system":
+            no_real_model.assert_manifest_off_model_port(Path(argv[i + 1]))  # a subprocess cannot be patched: its endpoint must not be the real one
     if "--socket" not in argv:
         argv += ["--socket", str(sock)]
     env = {"PATH": os.environ["PATH"], "CCG_AUDIT_DIR": str(audit)}
@@ -114,8 +118,11 @@ def spawn(tmp_path: Path, args: list[str], *, module=False, launcher_spec=None, 
     return proc
 
 
-def manifest(d: Path, **kw) -> Path:
-    return write_manifest(d, name=kw.pop("name", "installed.yaml"), **kw)
+def manifest(d: Path, local_port: int = 45678, **kw) -> Path:
+    """A manifest whose local model endpoint is NOT the real LM Studio port (`no_real_model`); a test that forwards passes its stand-in's port."""
+    eg = kw.pop("eg", None) or egress(port=local_port)
+    eg["local"] = [{**e, "endpoint": e["endpoint"].rsplit(":", 1)[0] + f":{local_port}"} for e in eg["local"]]
+    return write_manifest(d, name=kw.pop("name", "installed.yaml"), eg=eg, **kw)
 
 
 def cred(d: Path, text=SECRET_HEX + "\n", mode=0o600, name="broker.cred") -> Path:
@@ -309,12 +316,13 @@ def test_the_launcher_start_refuses_each_nonconforming_manifest_with_69_and_star
 def test_the_manifest_is_loaded_once_a_later_edit_or_delete_changes_no_decision(tmp_path):
     d = tmp_path / "b"
     d.mkdir(mode=0o700)
-    m = manifest(d)
+    up = Upstream(http_reply())  # the model server is a stand-in on an OS-assigned port, never the real 127.0.0.1:1234
+    m = manifest(d, local_port=up.port)
     p = spawn(tmp_path, ["--system", m, "--require-owner-protected"])
     try:
         c = BrokerClient(str(p.sock), timeout=10)
         req = {"component": "answer.interpret", "purpose": "model-call", "payloadClass": "repo-derived",
-               "endpoint": "http://127.0.0.1:1234", "target": {"method": "POST", "path": "/v1/chat/completions"},
+               "endpoint": f"http://127.0.0.1:{up.port}", "target": {"method": "POST", "path": "/v1/chat/completions"},
                "codebases": ["docs"]}
         g = c.open_run("answer", "shop", ["docs"])
         before = c.request(g.token, req, {"m": 1})[0]
@@ -326,6 +334,8 @@ def test_the_manifest_is_loaded_once_a_later_edit_or_delete_changes_no_decision(
         after = c.request(g2.token, req, {"m": 1})[0]
     finally:
         assert p.stop() == 0
+        up.close()
+    assert before.allowed and after.allowed and len(up.requests) == 2  # both really forwarded, to the stand-in
     assert (before.decision, before.rule, before.reason) == (after.decision, after.rule, after.reason)
 
 
