@@ -208,8 +208,8 @@ two call sites (`ccg_interpret`, `ccg_summarize`) on the local `lmstudio` provid
 `cpg/ccg/gateway/gateway.sample.toml` at the reviewed sha minus its `anthropic` provider, `[holder]` and `[[run_bounds]]`
 (those arrive with step 13) and its comments, so ccg's start-up check passes. Nothing else differs.
 The manifest now carries one hosted entry, `anthropic` (`https://api.anthropic.com:443`, `/v1/messages`). It is inert
-here (the tracked repo is `egress: local-only`, so the broker denies every hosted model call, and the holder has no hosted
-provider); confirm that you accept it being authorised in the installed file.
+here (the tracked repo is `egress: hosted`, so the broker allows a hosted model call, but the holder has no hosted
+provider and no key, so it refuses; step 13d); confirm that you accept it being authorised in the installed file.
 `local_endpoints` is only an example of a loopback origin.
 
 ## 4. `caller` for the broker and the service
@@ -391,6 +391,88 @@ The test itself FAILS (it does not merely warn) if the account is in group `dock
 reachable; if it goes red after the key is installed (the gate passed earlier but the exposure came back), remove the key
 (`sudo rm /var/lib/llmholder/keys/anthropic.key`) and rotate it at the provider. Expected: PASS with `hosted` true; it SKIPS if the fake-key file variable is still exported or the two variables are unset.
 
+### 13d. Hosted delta for ccg free prose (`docs/plans/llm-gateway-hosted-ccg.md` sections 3B, 3C, 6)
+
+Separate from 13a to 13c: it makes ccg's two call sites answer through Anthropic. **What leaves the machine:** the
+question you type about this repo (path, symbol, route, verbatim, echoed into spans), the fixed interpreter system prompt,
+and the summarize call's aggregate counts; nothing else. Anthropic retains per its own policy and a revert cannot recall
+what was sent: type no secret and paste no source. **No agent session runs during steps 1 to 4** (same rule as step 0:
+the agent shares the uid that owns `$SCRATCH` and the checkout), **and no ccg MCP or agent session runs while the
+chains are hosted**: the window is the smoke, then the revert below.
+
+**Step 13c, and so step 3 below, stays barred** until the docker-free store note
+(`docs/plans/llm-gateway-docker-free-store.md`) has been applied **and its block B has passed** with its output pasted
+back (the note's section 5); follow the note, it is not restated here. Change A (the hosted grammar and sampler in
+`cpg/ccg/front/interpret.py`) and the manifest commit must already be gated and committed by you, and the runbook SHA
+retaken (`llm-gateway/` bytes unchanged).
+
+1. Edit `$SCRATCH/gateway.toml` in place (never re-run the whole step-3 block): **delete 13a's whole appended block** if
+   you ran it (from its `[holder]` line to its `deploy-smoke-*` bound), change `chain = ["lmstudio"]` to
+   `chain = ["anthropic"]` on **both** `ccg_interpret` and `ccg_summarize` (no fallback: a local-first chain would send
+   the prompt locally and then to Anthropic), and append this block. It keeps `[scopes.smoke]`, `[call_sites.smoke]` and
+   the `deploy-smoke-*` bound that 13c's `needs_provider_key` test needs, and holds each table once:
+```toml
+[holder]
+window_seconds = 3600
+window_max_tokens = 30000
+window_max_released = 10
+unmatched = "refuse"
+
+[providers.anthropic]
+kind = "anthropic"
+base_url = "https://api.anthropic.com:443"
+key_ref = "/var/lib/llmholder/keys/anthropic.key"
+model = "claude-haiku-4-5-20251001"
+pinned_models = ["claude-haiku-4-5-20251001"]
+max_tokens_ceiling = 512
+
+[scopes.smoke]
+
+[call_sites.smoke]
+component = "deploy.smoke"
+scopes = ["smoke"]
+chain = ["anthropic"]
+
+[[run_bounds]]
+match = "deploy-smoke-*"
+max_tokens = 2000
+
+[[run_bounds]]
+match = "ccg-hosted-*"
+max_tokens = 12000
+```
+   Check that the file still parses (`python3 -c 'import tomllib,sys; tomllib.load(open(sys.argv[1],"rb"))' "$SCRATCH/gateway.toml"`),
+   then re-run ONLY the `owner-files` line of step 3 and confirm both prompts. The run bound is not the cost cap. The
+   fences, in order: a spend limit at the provider (set it where the provider console offers one, per key or per
+   workspace: check which, and use a key that has the limit), then the window ceilings (30000 tokens, 10 releases), then
+   the per-call ceiling (512).
+2. Install the manifest flip (`policy.egress: hosted`, its own commit) with
+   `inst owner-files --manifest "$SCRATCH/system.yaml"` taken from that commit's sha, then restart the broker (step 9)
+   with `--key-holder-socket`.
+3. **Run 13c's gate first** (its `test_agent_account_has_no_docker_access` command) and continue only on green. Then,
+   in a **separate terminal** (never through the agent, never with the `!` prefix: `~/.claude` stores typed text
+   verbatim), type the key at 13c's hidden `read -rs` prompt and install it as 13c shows; clear the clipboard afterwards.
+4. Smoke. First 13c's `needs_provider_key` run (`LLMGATEWAY_DEPLOY_SMOKE_CALL_SITE=smoke`, a `deploy-smoke-*` id). Then one
+   CLI question of about 300 characters (the limit is 1000), the run id given **only as a per-command prefix**, never
+   exported, in a shell with no agent session. The typed question stays in your shell history (optionally set
+   `HISTCONTROL=ignorespace` and start the command with a space):
+```bash
+cd "$REPO/cpg" && CCG_GATEWAY_RUN_ID=ccg-hosted-1 .venv/bin/python -m clients.cli.main ask --question '<about 300 characters>'
+unset CCG_GATEWAY_RUN_ID
+```
+   Never use a `ccg-eval-*` or AC-24 id while the chains are hosted. A 400 (`rejected`) is a finding: read the call log
+   (step 12; status and tokens, never bodies) and widen nothing silently.
+
+**Revert, right after the smoke, in this order.** The key is the standing exposure, so first:
+`sudo rm /var/lib/llmholder/keys/anthropic.key` and revoke the key at Anthropic. Then: `unset CCG_GATEWAY_RUN_ID` in every
+shell; `git revert` the manifest commit; `inst owner-files --manifest` from the revert's sha, where the sha256 its prompt prints
+must equal `git show <revert-sha>:cpg/ccg/system.yaml | sha256sum`; restart the broker; in
+`$SCRATCH/gateway.toml` set both chains back to `["lmstudio"]` and delete the whole 13d block (the provider, the window
+ceilings and the `ccg-hosted-*` bound included), then `owner-files` it. Negative check: `sudo ls /var/lib/llmholder/keys` lists no `anthropic.key`; with the id set as a prefix,
+one question is answered with `endpoint` `local` in the answer's provenance, and the call log
+(step 12) shows no new hosted call (a hosted chain over the reverted manifest is `policy_refused`; `cpg/tests/test_gateway_startup.py`
+pins that offline).
+
 ## 14. Negative rehearsal: a writable code path stops the installer and the holder
 
 No agent session may run during this step (the group-write bit lets any other uid replace files in the code root while
@@ -455,6 +537,6 @@ getent passwd llmholder; getent group llmholder                 # expected: noth
 Stop the step-9 broker (Ctrl-C) first. Its audit directory (`cpg/.audit` by default) and
 `~/.local/state/ccg/broker/` are yours and are not removed here. **Residue you must handle:** the holder's and
 service's lines stay in the systemd journals (names and run ids, no key; `sudo journalctl --vacuum-time=1s` if you
-want them gone); `shred` is advisory on ext4/WSL; and **if step 13c installed a real key, rotate that key at the
+want them gone); `shred` is advisory on ext4/WSL; and **if step 13c or 13d installed a real key, rotate that key at the
 provider now**, because it sat on a disk this teardown cannot overwrite, and (if the account was ever in `docker`
 while it was installed) was readable by the agent.

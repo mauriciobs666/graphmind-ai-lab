@@ -47,8 +47,8 @@ max_tokens = 5000
 [scope_sources.ccg-manifest]
 prefix = "ccg:"
 
-# The tracked system's only repository is `egress: local-only`, so a hosted chain here is REFUSED for it (policy_refused), never kept local: switching `chain` to
-# ["anthropic"] cannot work for this system until a repository the manifest does not mark local-only is asked about.
+# The tracked system's only repository is `egress: hosted` (docs/plans/llm-gateway-hosted-ccg.md), so a hosted chain is allowed by the manifest; it is REFUSED if the installed manifest
+# marks any repository of the system local-only (policy_refused), never kept local. Switching `chain` to ["anthropic"] is the owner's step 13d of llm-gateway/deploy/RUNBOOK.md.
 # `bind_loaded` makes the local step run on the model that is loaded; it is ignored by a hosted step.
 [call_sites.ccg_interpret]
 component = "answer.interpret"
