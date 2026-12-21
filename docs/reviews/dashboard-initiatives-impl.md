@@ -298,3 +298,29 @@ New findings, all nits (no action needed to close the unit):
 - **n5.** The cap of 8 drops a legitimately wide document (a review tracking 9 features) from all of them; it keeps the slug family. Stated limit; fine.
 
 Fix-versus-fix interactions checked: namespace fallback feeds the cap (the fallback resolves first, the cap counts resolved features, so one fallback token cannot widen a document past 8); ambiguous or two-feature fallbacks resolve to no uid and therefore leave the document to the slug family; the ledger discriminator (`unit_paths` comes from all unit rows, ledger paths from matched documents) leaves the Delivered live-unit rule and the dashboard ledgers (F0056, F0057 still show progress and ledgers) unchanged.
+
+## U3 Pass 3 (Pass 2 fixes, commit `7d57b8c7`)
+
+Re-run by execution on scratch repos (git 2.43). CPG: not applicable. `test_gitdates.py` + `test_guards_readonly.py` 176 passed; I did not re-run the full suite. Note: the shared scratchpad directory `mut/` was overwritten by another session mid-run; I redid the mutants in my own copy (`m3/`).
+
+**Verdict: approve with suggestions.** B1 is fixed; no new blocker or major.
+
+### Dispositions
+
+- **B1 fixed.** Plant: committed repo, one doc staged just before the call (racy index entry), then the config and attributes planted. Under `last_changes` the program never ran in any of: clean-only; process-only; `required=true` with clean; dotted name (`a.b.c`); a name that looks like a variable (`x.clean`); non-ASCII/bracket name; a quote and a backslash in the name; filter only via `include.path`; only via `includeIf gitdir:`; `.gitattributes` in `docs/plans/`; `.git/info/attributes`; `config.worktree`; subsection case `Evil`; variable case `CLEAN`; section `FILTER`; old-style `[filter.Evil]` (git lowercases it; with attribute `evil` the naive call fires and the guarded one does not). Positive control: the naive `ls-files -m -o` fired in each of those. Exceptions where the control did not fire (smudge-only, a name with a space the attribute parser cannot carry, attribute case that git itself does not match) prove nothing and are not counted. The enumerated name matches the case git uses at lookup, because `--name-only` prints the subsection verbatim and git compares the subsection case-sensitively.
+- **The `config` call** (`-z --name-only --get-regexp ^filter\.`) with hostile `include.path` (including a missing file), `includeIf onbranch`, `includeIf hasconfig:remote.*.url`, and `core.fsmonitor`/`pager`/filter programs: nothing ran, the `.git` hash (bytes and mtimes) was identical after three runs. A broken config file gives `unexpected` (exit 128), fail-closed. `build_argv` checks only the first three args, so `config -z --name-only --get-regexp ^filter --unset-all` passes the guard; I ran it (also `--unset`, `--remove-section`): git applies the get action and writes nothing (value still set). Not reachable (the one call site is constant); nit n3.
+- **Name refusal.** A driver name containing `=` (planted `filter "a=b"`) makes every date `None` with a quiet note and no notice: fail-safe, but the operator sees only "not recorded" everywhere. Nit n4: say so in the note or raise the `git` notice.
+- **m4 fixed** (mutant `poison-order` killed). **m5** kept strict by decision (docstring says so). **n2 fixed**: an unborn repo returns quiet "no commit yet" (planted: no failure, no notice).
+- **Mutants on the new code (13):** all killed, including `no-process`, `no-clean`, `no-required`, rpartition-to-partition (dotted names), `=` allowed, config call skipped, `ok_codes` widened, unborn check removed, config guard removed, overrides dropped from `log`.
+
+### Interactions and cost
+
+Six calls now (rev-parse, rev-parse HEAD, config, log, ls-files, diff-index) share the one deadline. Real tree, 1026 documents: 0.33 to 0.34 s per cycle (5 runs), unchanged from Pass 2 (0.34 to 0.37 s); 0 `None`, no failure. 200 runs: 6.2 s, fds 4 to 4, no child left. The override list is built once per cycle and passed to `log`, `ls-files` and `diff-index`; the two `rev-parse` calls and `config` run without it, and none of them compares content (checked: marker never fired from them).
+
+### New findings
+
+None above nit: n3 (guard prefix-only, unreachable), n4 (silent refusal note). 
+
+### Proposed REVIEW.md lines
+
+None beyond the Pass 2 proposal (B1), which stands.
