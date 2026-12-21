@@ -398,10 +398,19 @@ def _planted_pkg(tmp_path, module, edit, *, new=False):
 PLANT_LOADING = lambda t: t + '\n\ndef _planted():\n    raise SourceUnreadable("loading")\n'  # noqa: E731
 
 
-@pytest.mark.parametrize("module", ["readonly.py", "identity_ro.py", "model.py", "config.py"])
-def test_a_reason_planted_outside_checks_on_the_initiatives_import_path_turns_the_check_red(tmp_path, module):
+@pytest.mark.parametrize(
+    ("module", "sources"),
+    [
+        ("readonly.py", ["initiatives"]),
+        ("identity_ro.py", ["initiatives"]),
+        ("model.py", ["git", "initiatives"]),  # `gitdates.py` imports it too
+        ("config.py", ["git", "initiatives"]),
+    ],
+)
+def test_a_reason_planted_outside_checks_on_a_page_2_import_path_turns_the_check_red(tmp_path, module, sources):
     src = _planted_pkg(tmp_path, module, PLANT_LOADING)
-    assert page2_missing(page2_notice_pairs(src), set(_keys(JS.read_text()))) == ["notice:initiatives|loading"]
+    got = page2_missing(page2_notice_pairs(src), set(_keys(JS.read_text())))
+    assert got == [f"notice:{s}|loading" for s in sources]
 
 
 def test_a_reason_passed_through_a_module_constant_turns_the_check_red(tmp_path):

@@ -38,6 +38,7 @@ from dashboard.checks.blocked import FINISHED_WORD, Q_ITEMS, SourceUnreadable, m
 from dashboard.checks.waiting import (
     _CLOSED,
     _PRUNED_TOP,
+    _ROLE_SUFFIXES,
     _component_of,
     _docs_dirs,
     _listing,
@@ -123,10 +124,20 @@ class Assessment:
     progress: dict[str, int] | None  # None without unit rows
     blocked_recorded: bool
     delivery_heading: bool  # a delivery-shaped heading names it (the Delivered signal alone)
+    plans: tuple[str, ...] = ()  # live main plans: in `plans/`, open, no role suffix
 
     @property
     def state(self) -> str:
         return {"Delivered": "delivered", "Archived": "archived"}.get(self.stage or "", "open")
+
+
+def is_live_plan(doc: Doc) -> bool:
+    """A main plan in force: in `plans/`, not closed, no role suffix (so not a ledger)."""
+    return (
+        doc.kind == "plans"
+        and doc.status not in _CLOSED
+        and not PurePosixPath(doc.path).stem.endswith(_ROLE_SUFFIXES)
+    )
 
 
 # --- the efforts -------------------------------------------------------------------------------
@@ -390,6 +401,7 @@ def assess_efforts(
                 blocked_recorded=any(u.get("needs") is not None for u in its_units)
                 or any(i.get("dependsOn") is not None for i in its_items),
                 delivery_heading=heading,
+                plans=tuple(d.path for d in mine if is_live_plan(d)),
             )
         )
     return out

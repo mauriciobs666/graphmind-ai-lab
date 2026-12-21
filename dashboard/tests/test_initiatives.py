@@ -735,3 +735,62 @@ def test_a_stamp_in_another_zone_is_shown_in_utc(tmp_path):
     stamp = datetime(2026, 12, 20, 17, 0, 0, tzinfo=timezone(timedelta(hours=5)))
     r = run(repo, dates=dates_of({"alpha.md": stamp})).rows[0]
     assert r.changed == "2026-12-20T12:00:00Z"
+
+
+# --- gate U4 pass 2: what counts as "the effort has a plan" (N1) and attribution (N2) -------
+
+
+def _unplanned_line_row(tmp_path, plan_path, plan_status="active", *, units=None):
+    from graphfakes import req_row
+
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    a = repo.ids["alpha"]
+    repo.write({"a/docs/requirements/alpha.md": edoc("Ready for design")})
+    if plan_path:
+        repo.write({plan_path: edoc(plan_status, tracks=a)})
+    g = ScriptedGraph(ready=[req_row("a/docs/requirements/alpha.md")], units=units or [])
+    return rows_by_id(run(repo, g))[a]
+
+
+@pytest.mark.parametrize(
+    ("plan_path", "status"),
+    [
+        ("a/docs/plans/other-name.md", "superseded"),
+        ("a/docs/plans/other-name.md", "archived"),
+        ("a/docs/plans/alpha-ml.md", "active"),
+        ("a/docs/plans/alpha-graph.md", "active"),
+        ("a/docs/plans/alpha-coordination.md", "active"),  # no unit rows: not a ledger
+        ("a/docs/test-plans/other-name.md", "active"),  # not the `plans` directory
+    ],
+)
+def test_a_plan_that_is_closed_a_role_note_or_elsewhere_does_not_clear_the_unplanned_line(
+    tmp_path, plan_path, status
+):
+    r = _unplanned_line_row(tmp_path, plan_path, status)
+    assert any("no plan" in w for w in r.waiting) and r.flagged is True
+
+
+def test_a_ledger_alone_does_not_clear_the_unplanned_line(tmp_path):
+    ledger = "a/docs/plans/alpha-coordination.md"
+    r = _unplanned_line_row(tmp_path, ledger, units=[unit(ledger, "U1", "accepted")])
+    assert any("no plan" in w for w in r.waiting)
+
+
+def test_an_active_plan_clears_the_unplanned_line(tmp_path):
+    r = _unplanned_line_row(tmp_path, "a/docs/plans/other-name.md", "active")
+    assert r.waiting == [] and r.flagged is False
+
+
+def test_an_unrelated_blocked_item_in_the_same_backlog_is_not_attributed_to_the_effort(tmp_path):
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    a = repo.ids["alpha"]
+    g = ScriptedGraph(
+        items=[
+            item("a/docs/BACKLOG.md", a, "🟡 in-progress", depends_on=["a:K-2"]),
+            item("a/docs/BACKLOG.md", "a:K-2"),
+            item("a/docs/BACKLOG.md", "a:K-9", "🟡 in-progress", depends_on=["a:K-7"]),
+            item("a/docs/BACKLOG.md", "a:K-7"),
+        ]
+    )
+    by = rows_by_id(run(repo, g))[a].blocked["by"]
+    assert len(by) == 1 and "a:K-2" in by[0] and not any("a:K-7" in b for b in by)

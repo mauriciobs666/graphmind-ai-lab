@@ -15,10 +15,10 @@ survive with `changed: null` and the report carries one `git unreadable: <reason
 Every free-text field (title, `waiting`, `blocked.by`) goes through `waiting.free_text` here, at
 each call site: redact, then clip, in that order. The model clips but never masks.
 
-Page 2 drops an `unplanned-requirement` line for an effort that has a matched plan document (the
-collector looks for a plan named after the requirement's slug only, and page 1 still does); a
-document name that looks like a credential is masked in `docs` (a display change: paths elsewhere
-are never redacted).
+Page 2 drops an `unplanned-requirement` line for an effort that has a live matched plan (`plans/`,
+not archived or superseded, no role suffix, not a ledger; the collector looks for a plan named
+after the requirement's slug only, and page 1 still does); a document name that looks like a
+credential is masked in `docs` (a display change: paths elsewhere are never redacted).
 
 Stated limits: attribution of a waiting line or a `blocked.by` entry to an effort goes by the
 ledger, requirement or review path in the finding's detail, so a finding about a path no matched
@@ -31,7 +31,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from coordgraph.views import ro
@@ -122,8 +122,7 @@ def _row(
     if a.blocked_recorded:
         its_items = {(plain(i["path"]), plain(i["ref"], 120)) for i in _open_items(e, items)}
         by = {"by": _by(blocked_findings, set(a.ledgers), its_items)}
-    planned = any(PurePosixPath(d).parent.name == "plans" and d not in a.ledgers for d in a.docs)
-    waiting = _waiting(waiting_findings, set(a.docs), planned)
+    waiting = _waiting(waiting_findings, set(a.docs), bool(a.plans))
     age_days = stale = None
     if changed is not None:
         elapsed = now - changed.timestamp()
