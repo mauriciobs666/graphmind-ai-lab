@@ -160,3 +160,4 @@
 {"evid":"0a366bdfe01345ae","ts":1797555002184078182,"ev":"new","id":"GAL-F0054","type":"F","parent":null,"home":"claude","slug":"frontend-engineer-design-quality","title":"Front-end engineer design quality"}
 {"evid":"0341a17033184bc7","ts":1797556200172011227,"ev":"new","id":"GAL-F0055","type":"F","parent":null,"home":"repo","slug":"cyber-shop-demo","title":"Cyber shop demo"}
 {"evid":"29494956bd064b15","ts":1797725812252122954,"ev":"new","id":"GAL-F0056","type":"F","parent":null,"home":"repo","slug":"dashboard","title":"Dashboard"}
+{"evid":"f40f11d3c3e04e47","ts":1797811733755021921,"ev":"new","id":"GAL-F0057","type":"F","parent":null,"home":"repo","slug":"dashboard-initiatives","title":"Dashboard: initiatives page"}
