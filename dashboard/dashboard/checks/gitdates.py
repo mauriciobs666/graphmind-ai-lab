@@ -9,6 +9,8 @@ shell, `--literal-pathspecs` and a `--` before the pathspecs, under an environme
 scratch (never `os.environ`), stdin closed, its own process group, one deadline for the three and
 a cap on what is read.
 
+A document with any untrustworthy commit date reads "not recorded" (strict: an older good
+date is never substituted).
 A fact that cannot be trusted is `None` ("not recorded"), never a guess: no `.git` entry, a
 shallow clone, a root nested in another repository, an unparsable or naive date, a stamp before
 2000 or more than 3600 s after `wall()`. A stamp is rejected, not clamped to "now" (root
@@ -38,7 +40,7 @@ from dashboard.model import ReasonClass
 
 LOG = logging.getLogger("dashboard.gitdates")
 
-ALLOWED_VERBS = frozenset({"rev-parse", "log", "ls-files", "diff-index"})
+ALLOWED_VERBS = frozenset({"rev-parse", "log", "ls-files", "diff-index", "config"})
 MAX_OUTPUT = 4 * 1024 * 1024  # stdout bytes read from one call; more is a failure
 MAX_BUDGET_S = 5.0
 MAX_FUTURE_S = 3600.0  # a stamp further ahead of `wall()` is not recorded
@@ -82,18 +84,58 @@ def git_env(path: str = DEFAULT_PATH, home: str | None = None) -> dict[str, str]
     }
 
 
-def build_argv(git: str, verb: str, *args: str, pathspecs: Sequence[str] = ()) -> list[str]:
-    """The one place an argv is made; a verb outside `ALLOWED_VERBS` is a programming error."""
+def build_argv(
+    git: str,
+    verb: str,
+    *args: str,
+    pathspecs: Sequence[str] = (),
+    extra_config: Sequence[str] = (),
+) -> list[str]:
+    """The one place an argv is made; a verb outside `ALLOWED_VERBS` is a programming error.
+
+    `config` is allowed only as a read (`--get-regexp`)."""
     if verb not in ALLOWED_VERBS:
         raise ValueError(f"git verb not allowed: {verb}")
+    if verb == "config" and args[:3] != ("-z", "--name-only", "--get-regexp"):
+        raise ValueError("git config is only allowed as a name listing")
     argv = [git, "--no-pager", "--no-optional-locks", "--no-replace-objects", "--literal-pathspecs"]
-    for setting in _FORCED_CONFIG:
+    for setting in (*_FORCED_CONFIG, *extra_config):
         argv += ["-c", setting]
-    argv += [verb, *args, "--", *pathspecs]
+    argv += [verb, *args]
+    if verb != "config":  # `git config` takes no pathspecs, and a trailing `--` breaks it
+        argv += ["--", *pathspecs]
     return argv
 
 
-def _run(argv: list[str], env: Mapping[str, str], cwd: Path, deadline: float) -> bytes:
+def filter_overrides(names: bytes) -> list[str] | None:
+    """`-c` settings that disable every configured filter driver, from `git config -z
+    --name-only` output; `None` when a name cannot be neutralised safely (not recorded).
+
+    A repository's `filter.<name>.clean|smudge|process` is a program git runs when it compares a
+    file's content (`ls-files -m` on a touched file), so each one is emptied before any call
+    that could reach it. A driver name may contain dots; the variable is the last component."""
+    drivers: set[str] = set()
+    for key in names.decode("utf-8", errors="replace").split("\0"):
+        if not key:
+            continue
+        driver, _, _var = key.removeprefix("filter.").rpartition(".")
+        if not key.startswith("filter.") or not driver or "=" in driver or "\n" in driver:
+            return None  # a name `-c` cannot carry: do not run git over it
+        drivers.add(driver)
+    out: list[str] = []
+    for driver in sorted(drivers):
+        out += [f"filter.{driver}.{v}=" for v in ("clean", "smudge", "process")]
+        out.append(f"filter.{driver}.required=false")
+    return out
+
+
+def _run(
+    argv: list[str],
+    env: Mapping[str, str],
+    cwd: Path,
+    deadline: float,
+    ok_codes: Sequence[int] = (0,),
+) -> bytes:
     try:
         proc = subprocess.Popen(  # noqa: S603 - argv list, no shell, fixed verbs
             argv,
@@ -133,7 +175,7 @@ def _run(argv: list[str], env: Mapping[str, str], cwd: Path, deadline: float) ->
             code = proc.wait(max(0.1, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             raise _Failure("timeout", "git did not exit") from None
-        if code != 0:
+        if code not in ok_codes:
             raise _Failure("unexpected", f"git exited {code}")
     finally:
         try:
@@ -268,6 +310,22 @@ def _last_changes(
     if not toplevel or Path(toplevel).resolve() != root.resolve():
         return GitDates(missing, notes=("root is not the repository top level",))
 
+    unborn = _run(
+        build_argv(exe, "rev-parse", "--verify", "--quiet", "HEAD"), env, root, deadline, (0, 1)
+    )
+    if not unborn.strip():  # exit 1 and no output: a repository with no commit yet
+        return GitDates(missing, notes=("no commit yet",))
+    names = _run(
+        build_argv(exe, "config", "-z", "--name-only", "--get-regexp", r"^filter\."),
+        env,
+        root,
+        deadline,
+        (0, 1),  # 1: no filter configured
+    )
+    drivers = filter_overrides(names)
+    if drivers is None:
+        return GitDates(missing, notes=("a filter driver name cannot be neutralised",))
+
     committed = _parse_log(
         _run(
             build_argv(
@@ -278,6 +336,7 @@ def _last_changes(
                 "--format=%x00%cI",
                 "--name-only",
                 pathspecs=dirs,
+                extra_config=drivers,
             ),
             env,
             root,
@@ -286,13 +345,31 @@ def _last_changes(
         now,
     )
     dirty_out = _run(
-        build_argv(exe, "ls-files", "-z", "-m", "-o", "--exclude-standard", pathspecs=dirs),
+        build_argv(
+            exe,
+            "ls-files",
+            "-z",
+            "-m",
+            "-o",
+            "--exclude-standard",
+            pathspecs=dirs,
+            extra_config=drivers,
+        ),
         env,
         root,
         deadline,
     )
     staged_out = _run(
-        build_argv(exe, "diff-index", "--cached", "--name-only", "-z", "HEAD", pathspecs=dirs),
+        build_argv(
+            exe,
+            "diff-index",
+            "--cached",
+            "--name-only",
+            "-z",
+            "HEAD",
+            pathspecs=dirs,
+            extra_config=drivers,
+        ),
         env,
         root,
         deadline,

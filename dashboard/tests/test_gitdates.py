@@ -527,26 +527,37 @@ def verb_of(argv: list[str]) -> str:
 
 def test_the_three_calls_are_read_only_literal_and_separated(repo, tmp_path):
     rel = commit(repo, "a.md", "2026-03-01T00:00:00+00:00")
+    sh(repo, "config", "filter.f.clean", "cat")
     fake, out = recorder(tmp_path)
     res = last_changes(repo, [rel], fake, lambda: WALL)
     assert res.changed[rel] == stamp(2026, 3, 1)
     calls = recorded(out)
-    assert [verb_of(a) for a, _ in calls] == ["rev-parse", "log", "ls-files", "diff-index"]
+    for argv, _env in calls:  # every call that reads content or history neutralises the driver
+        if verb_of(argv) in {"log", "ls-files", "diff-index"}:
+            assert "filter.f.clean=" in argv and "filter.f.process=" in argv, argv
+    assert [verb_of(a) for a, _ in calls] == [
+        "rev-parse",
+        "rev-parse",
+        "config",
+        "log",
+        "ls-files",
+        "diff-index",
+    ]
     for argv, _env in calls:
         assert "--literal-pathspecs" in argv
         assert "--no-literal-pathspecs" not in argv
         assert "--no-optional-locks" in argv
         assert "-c" in argv
-        assert verb_of(argv) in {"rev-parse", "log", "ls-files", "diff-index"}
+        assert verb_of(argv) in {"rev-parse", "config", "log", "ls-files", "diff-index"}
         assert "--no-replace-objects" in argv
         assert argv.index("--literal-pathspecs") < argv.index(verb_of(argv))
-        assert argv.count("--") == 1
-        assert not set(argv) & {"status", "add", "commit", "gc", "fetch", "config", "update-index"}
+        assert argv.count("--") == (0 if verb_of(argv) == "config" else 1)
+        assert not set(argv) & {"status", "add", "commit", "gc", "fetch", "update-index"}
         pairs = [argv[i + 1] for i, tok in enumerate(argv) if tok == "-c"]
         assert {"core.fsmonitor=false", "core.quotePath=false", "log.showSignature=false"} <= set(
             pairs
         )
-    log_argv = calls[1][0]
+    log_argv = calls[3][0]
     assert log_argv[log_argv.index("--") + 1 :] == [DOC_DIR]
     assert "--no-renames" in log_argv and "--name-only" in log_argv
 
@@ -627,7 +638,7 @@ def test_the_environment_is_exactly_the_scrubbed_set(repo, tmp_path):
         "GIT_CONFIG_GLOBAL": "/dev/null",
     }
     calls = recorded(out)
-    assert len(calls) == 4
+    assert len(calls) == 6
     for _argv, env in calls:
         env = {k: v for k, v in env.items() if k not in {"PWD", "SHLVL", "_", "OLDPWD"}}
         assert env == expected
@@ -649,3 +660,117 @@ def test_the_git_directory_is_byte_identical_after_a_read(repo):
     res = run(repo, [a, f"{DOC_DIR}/u.md"], wall=time.time)
     assert res.changed[a] is not None
     assert _tree_bytes(repo / ".git") == before
+
+
+# --- configured filter drivers are programs: they must never run -------------------------------
+
+
+def _filter_repo(repo: Path, tmp_path: Path, section: str, settings: dict[str, str]):
+    """A committed doc, a `.gitattributes` bound to filter `f`, a touched (so content-compared)
+    file, and a marker program that records that it ran."""
+    rel = commit(repo, "a.md", "2026-03-01T00:00:00+00:00", "body")
+    (repo / ".gitattributes").write_text("*.md filter=f\n")
+    marker = tmp_path / "ran"
+    prog = tmp_path / "prog.sh"
+    prog.write_text(f"#!/bin/sh\ntouch {marker}\ncat\n")
+    prog.chmod(0o755)
+    for var, mode in settings.items():
+        value = f"{prog}" if mode == "prog" else mode
+        sh(repo, "config", f"filter.{section}.{var}", value)
+    os.utime(repo / rel, (WALL - 50, WALL - 50))  # unchanged content, changed stat: git compares
+    sh(repo, "add", "--", ".gitattributes")
+    return rel, marker
+
+
+@pytest.mark.parametrize("case", ["clean", "process", "all-three"])
+def test_a_configured_filter_driver_never_runs(repo, tmp_path, case):
+    settings = {
+        "clean": {"clean": "prog"},
+        "process": {"process": "prog"},
+        "all-three": {"clean": "prog", "smudge": "prog", "process": "prog"},
+    }[case]
+    rel, marker = _filter_repo(repo, tmp_path, "f", settings)
+    # positive control: the same repo under a bare `git ls-files -m` does run the driver
+    subprocess.run([GIT, "ls-files", "-m", "-o", "--", DOC_DIR], cwd=repo, capture_output=True)
+    assert marker.exists(), "control: the planted driver must fire without the neutralisation"
+    marker.unlink()
+    res = run(repo, [rel], wall=lambda: WALL)
+    assert not marker.exists()
+    assert res.failure is None
+
+
+def test_a_filter_driver_name_with_dots_never_runs(repo, tmp_path):
+    rel = commit(repo, "a.md", "2026-03-01T00:00:00+00:00", "body")
+    (repo / ".gitattributes").write_text("*.md filter=a.b.c\n")
+    marker = tmp_path / "ran"
+    prog = tmp_path / "prog.sh"
+    prog.write_text(f"#!/bin/sh\ntouch {marker}\ncat\n")
+    prog.chmod(0o755)
+    sh(repo, "config", "filter.a.b.c.clean", str(prog))
+    os.utime(repo / rel, (WALL - 50, WALL - 50))
+    subprocess.run([GIT, "ls-files", "-m", "--", DOC_DIR], cwd=repo, capture_output=True)
+    assert marker.exists(), "control"
+    marker.unlink()
+    assert run(repo, [rel]).failure is None
+    assert not marker.exists()
+
+
+def test_a_required_failing_driver_cannot_fail_the_read(repo, tmp_path):
+    rel, _ = _filter_repo(repo, tmp_path, "f", {"clean": "false", "required": "true"})
+    res = run(repo, [rel])
+    assert res.failure is None
+
+
+def test_a_driver_name_git_cannot_carry_is_not_recorded_quietly(repo):
+    rel = commit(repo, "a.md", "2026-03-01T00:00:00+00:00")
+    sh(repo, "config", "filter.x=y.clean", "true")
+    res = run(repo, [rel])
+    assert res.failure is None
+    assert res.changed == {rel: None}
+
+
+def _off(driver: str) -> list[str]:
+    return [f"filter.{driver}.{v}=" for v in ("clean", "smudge", "process")] + [
+        f"filter.{driver}.required=false"
+    ]
+
+
+@pytest.mark.parametrize(
+    "names,expected",
+    [
+        (b"", []),
+        (b"filter.f.clean\0", _off("f")),
+        (b"filter.a.b.clean\0filter.a.b.process\0", _off("a.b")),
+        (b"filter.f.clean\0filter.g.smudge\0", _off("f") + _off("g")),
+        (b"core.x\0", None),
+        (b"filter.\0", None),
+        (b"filter.x=y.clean\0", None),
+        (b"filter.x\ny.clean\0", None),
+    ],
+)
+def test_filter_overrides_parser(names, expected):
+    assert gitdates.filter_overrides(names) == expected
+
+
+def test_the_config_verb_is_only_a_name_listing():
+    with pytest.raises(ValueError):
+        build_argv("git", "config", "user.name", "x")
+    with pytest.raises(ValueError):
+        build_argv("git", "config", "--unset", "x")
+    build_argv("git", "config", "-z", "--name-only", "--get-regexp", "^x")
+
+
+def test_a_later_bad_date_does_not_keep_an_earlier_good_one(repo):
+    commit(repo, "a.md", "2035-01-01T00:00:00+00:00")
+    a = commit(repo, "a.md", "2026-03-01T00:00:00+00:00")  # newest in log order, good
+    res = run(repo, [a])
+    assert res.failure is None
+    assert res.changed[a] is None
+
+
+def test_a_repository_with_no_commit_is_quietly_not_recorded(repo):
+    (repo / DOC_DIR).mkdir(parents=True)
+    (repo / DOC_DIR / "a.md").write_text("x")
+    res = run(repo, [f"{DOC_DIR}/a.md"])
+    assert res.failure is None
+    assert res.changed == {f"{DOC_DIR}/a.md": None}
