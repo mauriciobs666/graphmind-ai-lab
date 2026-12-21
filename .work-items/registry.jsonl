@@ -161,3 +161,16 @@
 {"evid":"0341a17033184bc7","ts":1797556200172011227,"ev":"new","id":"GAL-F0055","type":"F","parent":null,"home":"repo","slug":"cyber-shop-demo","title":"Cyber shop demo"}
 {"evid":"29494956bd064b15","ts":1797725812252122954,"ev":"new","id":"GAL-F0056","type":"F","parent":null,"home":"repo","slug":"dashboard","title":"Dashboard"}
 {"evid":"f40f11d3c3e04e47","ts":1797811733755021921,"ev":"new","id":"GAL-F0057","type":"F","parent":null,"home":"repo","slug":"dashboard-initiatives","title":"Dashboard: initiatives page"}
+{"evid":"a45a3970abb44406","ts":1797856278163214756,"ev":"new","id":"GAL-F0058","type":"F","parent":null,"home":"cpg","title":"Connected code graph","legacy":{"home":"cpg","name":"C-1001"}}
+{"evid":"b8fb3d1e8a094597","ts":1797856278200676367,"ev":"set","uid":"GAL-F0058","attr":"slug","value":"connected-code-graph"}
+{"evid":"01f3d92e58e34510","ts":1797856278235934270,"ev":"new","id":"GAL-F0059","type":"F","parent":null,"home":"falkor-chat","title":"Workflow data-dependence overlay","legacy":{"home":"falkor-chat","name":"K-032"}}
+{"evid":"f2c3f9dbbe414fbf","ts":1797856278269704861,"ev":"set","uid":"GAL-F0059","attr":"slug","value":"workflow-dependence-overlay"}
+{"evid":"82bccc098f334ae4","ts":1797856278305254407,"ev":"new","id":"GAL-F0060","type":"F","parent":null,"home":"repo","slug":"agent-reading-cost","title":"Agent reading cost"}
+{"evid":"a0fbd45ecfc4424a","ts":1797856278340109971,"ev":"new","id":"GAL-F0061","type":"F","parent":null,"home":"repo","slug":"agent-team-sandbox","title":"Agent team sandbox"}
+{"evid":"48663fca03024cfe","ts":1797856278374531680,"ev":"new","id":"GAL-F0062","type":"F","parent":null,"home":"claude","slug":"cobb-implementation-boundary","title":"Cobb implementation boundary"}
+{"evid":"ab3128c6a0be4b0f","ts":1797856278408889761,"ev":"new","id":"GAL-F0063","type":"F","parent":null,"home":"claude","slug":"team-engagement-in-other-repos","title":"Team engagement in other repos"}
+{"evid":"1c85b5ea2e1c4628","ts":1797856278442589709,"ev":"new","id":"GAL-F0064","type":"F","parent":null,"home":"falkor-chat","slug":"agent-import","title":"Agent import"}
+{"evid":"f7fb41af04ec49c4","ts":1797856278477068836,"ev":"new","id":"GAL-F0065","type":"F","parent":null,"home":"falkor-chat","slug":"deliverable-provenance","title":"Deliverable provenance"}
+{"evid":"ef2a1084cadb40f2","ts":1797856278511625784,"ev":"new","id":"GAL-F0066","type":"F","parent":null,"home":"falkor-chat","slug":"summary-nodes","title":"Summary nodes"}
+{"evid":"206a97ecee504715","ts":1797856278546726565,"ev":"new","id":"GAL-F0067","type":"F","parent":null,"home":"falkor-chat","slug":"workflow-composition","title":"Workflow composition"}
+{"evid":"ee91d84de8e64c31","ts":1797856278580601211,"ev":"new","id":"GAL-F0068","type":"F","parent":null,"home":"kiro","slug":"kiro-vision-followups","title":"Kiro vision follow-ups"}
