@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Tracked commit-msg hook: scans the commit message with the same matcher (never prints a value).
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+command -v python3 >/dev/null 2>&1 || { echo "secret-scan: python3 not found; commit blocked" >&2; exit 1; }
+exec python3 -I "$here/secret_scan.py" --msg "$1"

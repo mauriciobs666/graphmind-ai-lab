@@ -212,5 +212,45 @@ __marimo__/
 # Claude Code account-synced Anthropic skills (arrive via the ~/.claude/skills symlink)
 skills/synced/
 
+# Secret-bearing filenames (docs/reviews/secrets-hygiene-security.md M2). Documented
+# samples stay tracked via the negations; scripts/githooks/ scans staged content too.
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials
+credentials.json
+credentials.yaml
+credentials.yml
+credentials.toml
+credentials.env
+credentials.txt
+credentials.ini
+credentials.cfg
+secrets
+secrets.json
+secrets.yaml
+secrets.yml
+secrets.toml
+secrets.env
+secrets.txt
+secrets.ini
+secrets.cfg
+*.token
+*.cred
+.netrc
+.npmrc
+*.rdb
+kubeconfig
+*.kdbx
+gateway.toml
+
 # P1-11 config-extractor golden corpus (synthetic fixture; no real secret)
 !cpg/tests/data/config/repo1/.env

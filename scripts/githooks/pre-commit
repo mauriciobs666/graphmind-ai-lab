@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Tracked pre-commit hook: staged-diff secret scan. See scripts/githooks/README.md.
+# Human escape: git commit --no-verify (agents must not use it).
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "secret-scan: python3 not found; commit blocked (human escape: --no-verify)" >&2
+  exit 1
+fi
+exec python3 -I "$here/secret_scan.py"
