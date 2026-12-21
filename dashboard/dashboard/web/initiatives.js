@@ -143,12 +143,16 @@ const Initiatives = (() => {
     return !prefs.attention || needsOwner(r);
   }
 
-  // shown + noStage + other = every registered effort, whatever the prefs.
+  // shown + noStage + other = every registered effort, whatever the prefs. An effort with no stage
+  // is counted in noStage (and its "Show them with Stage: Everything" hint) only when Everything
+  // would show it, i.e. it passes the component and attention filters; otherwise it is `other`.
   function select(rows, prefs) {
     const out = { shown: [], noStage: [], other: 0 };
     for (const r of rows) {
-      if (prefs.stage === 'default' && r.stage === null) out.noStage.push(r);
-      else if (passes(r, prefs)) out.shown.push(r);
+      if (prefs.stage === 'default' && r.stage === null) {
+        if (passes(r, { ...prefs, stage: 'all' })) out.noStage.push(r);
+        else out.other += 1;
+      } else if (passes(r, prefs)) out.shown.push(r);
       else out.other += 1;
     }
     out.shown.sort(comparator(prefs.sort));
@@ -200,6 +204,8 @@ const Initiatives = (() => {
     return out.join(' \u00B7 ');
   }
 
+  // The date is the UTC calendar date of the stamp; the age is elapsed time (ageDays), so a change
+  // 20 hours ago can read "(today)" next to yesterday's date just after midnight UTC.
   function secondary(r) {
     return [
       'Stage: ' + (r.stage === null ? NOT_RECORDED : r.stage),

@@ -7,6 +7,7 @@ poll, page 2's own gate and the remembered controls. Headless Chromium, the harn
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import re
@@ -251,21 +252,25 @@ def _bad_sections():
 
 
 @needs_chrome
+@pytest.mark.parametrize("module", ["with-module", "module-absent"])
 @pytest.mark.parametrize("name", sorted(_bad_sections()))
-def test_a_bad_section_fails_page_2_only_and_page_1_still_renders(rig, name):
+def test_a_bad_section_fails_page_2_only_and_page_1_still_renders(rig, name, module):
+    """Run with and without `initiatives.js`: with it, `Initiatives.valid` answers first and shadows the
+    shell's own gate (`validInitiativesShape`), which only a module-less page exercises."""
     server, b = rig
     snap = copy.deepcopy(_load("initiatives"))
     snap["initiatives"] = _bad_sections()[name]
     server.mode = snap
-    b.goto("/#initiatives")
-    assert b.wait(READY), "page 1 did not render"
-    assert b.js("document.getElementById('init-body').textContent") == "Cannot show initiatives: unexpected reply"
-    assert b.js("document.getElementById('banner').hidden") is True  # no page-wide failure
-    assert _count(b, ".area") == 3
-    b.js("location.hash = '#summary'")
-    assert b.wait("!document.getElementById('areas').hidden")
-    assert _count(b, ".area") == 3 and _count(b, "li.finding") > 0
-    assert b.console_problems() == []
+    with _no_module(server) if module == "module-absent" else contextlib.nullcontext():
+        b.goto("/#initiatives")
+        assert b.wait(READY), "page 1 did not render"
+        assert b.js("document.getElementById('init-body').textContent") == "Cannot show initiatives: unexpected reply"
+        assert b.js("document.getElementById('banner').hidden") is True  # no page-wide failure
+        assert _count(b, ".area") == 3
+        b.js("location.hash = '#summary'")
+        assert b.wait("!document.getElementById('areas').hidden")
+        assert _count(b, ".area") == 3 and _count(b, "li.finding") > 0
+        assert b.console_problems() == []
 
 
 @needs_chrome

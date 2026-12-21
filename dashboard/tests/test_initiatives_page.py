@@ -132,7 +132,14 @@ def explicit_order(rows, sort):
 
 def wants(rows, p):
     p = {**DEFAULT, **p}
-    n = [r for r in rows if p["stage"] == "default" and r["stage"] is None]
+
+    def passes_others(r):  # the component and attention filters alone
+        if p["component"] and r["component"] != p["component"]:
+            return False
+        return not p["attention"] or bool((r["blocked"] and r["blocked"]["by"]) or r["waiting"])
+
+    # no stage is counted (and hinted at) only when "Stage: Everything" would show it
+    n = [r for r in rows if p["stage"] == "default" and r["stage"] is None and passes_others(r)]
     rest = [r for r in rows if r not in n]
 
     def ok(r):
@@ -247,6 +254,63 @@ def test_every_filter_combination_shows_what_the_oracle_says_and_the_counts_add_
     shown = len(w["open"]) + len(w["folded"])
     assert shown + w["N"] + w["M"] == len(MIX)  # the invariant: shown (the section included) + N + M = registered
     assert _controls(b) == {"sort": "default", "stage": stage, "component": component, "attention": attention}
+
+
+ALL_COMBOS_JS = """((sorts, stages, comps) => {
+  const out = [];
+  const set = (id, v) => { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('change', {bubbles: true})); };
+  const att = document.getElementById('init-attention');
+  for (const so of sorts) for (const st of stages) for (const c of comps) for (const a of [false, true]) {
+    set('init-sort', so); set('init-stage', st); set('init-component', c);
+    att.checked = a; att.dispatchEvent(new Event('change', {bubbles: true}));
+    const h = document.getElementById('init-hidden');
+    const ids = (q) => [...document.querySelectorAll(q)].map((e) => e.dataset.id);
+    out.push({k: [so, st, c, a], open: ids(%s), folded: ids(%s), hidden: h.hidden ? null : h.textContent});
+  }
+  return out;
+})(%s, %s, %s)"""
+
+
+@needs_chrome
+@pytest.mark.parametrize("which", ["fixture", "mix"])
+def test_every_sort_stage_component_attention_combination_matches_the_python_oracle(rig, which):
+    """All combinations on one page load: order, sections, the hidden sentence and shown + N + M = total."""
+    rows = _load("initiatives")["initiatives"]["rows"] if which == "fixture" else MIX
+    _, b, _ = show(rig, rows)
+    sorts = ["default", "stage", "component", "changed"]
+    stages = ["default", "all", "none", *STAGES]
+    comps = ["", *sorted({r["component"] for r in rows})]
+    got = b.js(ALL_COMBOS_JS % (json.dumps(OPEN_ROWS), json.dumps(FOLDED_ROWS), json.dumps(sorts), json.dumps(stages), json.dumps(comps)))
+    assert len(got) == len(sorts) * len(stages) * len(comps) * 2
+    mismatches = []
+    for g in got:
+        so, st, c, a = g["k"]
+        w = wants(rows, {"sort": so, "stage": st, "component": c, "attention": a})
+        assert len(w["open"]) + len(w["folded"]) + w["N"] + w["M"] == len(rows)
+        if (g["open"], g["folded"], g["hidden"]) != (w["open"], w["folded"], sentence(w)):
+            mismatches.append(g["k"])
+    assert mismatches == []
+
+
+@needs_chrome
+def test_an_unstaged_effort_is_counted_as_hidden_by_stage_only_if_everything_would_show_it(rig):
+    rows = [
+        E(1, stage="Design", age=1, component="alpha"),
+        E(2, stage=None, age=2, component="alpha", waiting=["Which one?"]),
+        E(3, stage=None, age=3, component="beta", waiting=["Other?"]),
+        E(4, stage=None, component="alpha"),
+    ]
+    _, b, _ = show(rig, rows, {"component": "alpha"})
+    hint = "Show them with Stage: Everything."
+    assert hidden_text(b) == f"2 efforts with no recorded stage hidden (1 flagged). 1 more hidden by your filter. {hint}"
+    choose(b, "init-stage", "all")  # Everything shows exactly the two the line counted, plus the one shown already
+    assert sorted(ids(b, ALL_ROWS)) == ["GAL-F0001", "GAL-F0002", "GAL-F0004"]
+    assert hidden_text(b) == "1 effort hidden by your filter."
+    choose(b, "init-stage", "default")
+    choose(b, "init-attention", True)  # of the alpha efforts only F2 needs the owner
+    assert hidden_text(b) == f"1 effort with no recorded stage hidden (1 flagged). 3 more hidden by your filter. {hint}"
+    choose(b, "init-component", "")
+    assert hidden_text(b) == f"2 efforts with no recorded stage hidden (2 flagged). 2 more hidden by your filter. {hint}"
 
 
 @needs_chrome
@@ -417,6 +481,28 @@ def test_documents_list_whole_paths_then_the_count_of_the_rest(rig):
     b.js("document.querySelectorAll('details').forEach(d => { d.open = true })")
     dd = b.js("Object.fromEntries([...document.querySelectorAll('li.effort')].map(l => [l.dataset.id, [...l.querySelectorAll('dt')].find(t => t.textContent === 'documents').nextElementSibling.textContent]))")
     assert dd == {"GAL-F0001": "docs/plans/a.md\ndocs/plans/b.md\nand 7 more", "GAL-F0002": "docs/plans/c.md"}
+
+
+@needs_chrome
+def test_a_progress_with_other_efforts_says_so_and_a_long_title_is_clipped_in_the_lead_only(rig):
+    long = "T" * 99 + "Z"  # 100 characters
+    rows = [
+        E(1, age=1, progress={"done": 19, "inFlight": 6, "notStarted": 0, "other": 1}),
+        E(2, age=2, title=long, progress={"done": 1, "inFlight": 0, "notStarted": 0, "other": 0}),
+    ]
+    _, b, _ = show(rig, rows)
+    sec = b.js("Object.fromEntries([...document.querySelectorAll('li.effort')].map(l => [l.dataset.id, l.querySelector('summary .secondary').textContent]))")
+    assert "Progress: 19 done, 6 in flight, 0 not started, 1 other" in sec["GAL-F0001"]
+    assert "other" not in sec["GAL-F0002"]  # nothing unexplained is added when `other` is 0
+    dd = "(l, name) => [...l.querySelectorAll('dt')].find(t => t.textContent === name)"
+    prog = b.js(f"({dd})(document.querySelector('li.effort[data-id=\"GAL-F0001\"]'), 'progress').nextElementSibling.textContent")
+    assert prog == "19 done, 6 in flight, 0 not started, 1 other"
+    lead = b.js("document.querySelector('li.effort[data-id=\"GAL-F0002\"] summary .lead').textContent")
+    assert lead == "T" * 79 + "\u2026" and len(lead) == 80
+    full = b.js(f"({dd})(document.querySelector('li.effort[data-id=\"GAL-F0002\"]'), 'title').nextElementSibling.textContent")
+    assert full == long
+    short = b.js(f"!!({dd})(document.querySelector('li.effort[data-id=\"GAL-F0001\"]'), 'title')")
+    assert short is False  # a title that fits has no separate title row
 
 
 @needs_chrome
