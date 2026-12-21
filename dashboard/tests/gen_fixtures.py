@@ -1,4 +1,6 @@
-"""Regenerate `tests/fixtures/state_kinds.json`, `state_kinds_unreadable.json` (restyle R1) and
+"""Regenerate `tests/fixtures/state_initiatives.json` and `state_initiatives_unreadable.json`
+(initiatives page U1: a hand-built report through the real `compose`; the real check's own
+output joins them in U4's parity test), `tests/fixtures/state_kinds.json`, `state_kinds_unreadable.json` (restyle R1) and
 `state_drift.json` (guidance round G1: hostile file names in `paths`).
 
 The page leads each row with a short label and puts the path or ref on a secondary line, so it
@@ -35,12 +37,19 @@ from dashboard.checks.drift import collect_drift  # noqa: E402
 from dashboard.checks.probe_resp import unhealthy_result  # noqa: E402
 from dashboard.checks.waiting import collect_waiting  # noqa: E402
 from dashboard.compose import compose  # noqa: E402
-from dashboard.model import CheckResult  # noqa: E402
+from dashboard.model import (  # noqa: E402
+    CheckResult,
+    InitiativeCoverage,
+    InitiativeRow,
+    InitiativesReport,
+)
 from dashboard.registry import SeamsEnabledCheck  # noqa: E402
 
 TARGET = HERE / "fixtures" / "state_kinds.json"
 TARGET_UNREADABLE = HERE / "fixtures" / "state_kinds_unreadable.json"
 TARGET_DRIFT = HERE / "fixtures" / "state_drift.json"
+TARGET_INITIATIVES = HERE / "fixtures" / "state_initiatives.json"
+TARGET_INITIATIVES_UNREADABLE = HERE / "fixtures" / "state_initiatives_unreadable.json"
 NOW = 1000.0
 AGE = 3.5
 
@@ -169,6 +178,80 @@ def build_snapshot(coordination_unreadable: bool = False, drift_only: bool = Fal
     return compose(results, checks, NOW)  # type: ignore[arg-type]
 
 
+def _row(id_: str, **over) -> InitiativeRow:
+    kw: dict = dict(
+        id=id_, title=f"Effort {id_}", slug=None, component="repo", state="open", stage=None,
+        progress=None, blocked=None, waiting=[], changed=None, ageDays=None, stale=False,
+        flagged=False, docs=[], docsMore=0,
+    )  # fmt: skip
+    return InitiativeRow(**(kw | over))
+
+
+def initiatives_report() -> InitiativesReport:
+    """Every stage, an open row each of flagged, stale and undated, rows with nothing recorded."""
+    prog = {"done": 2, "inFlight": 1, "notStarted": 3, "other": 0}
+    rows = [
+        _row("GAL-F0001", title="Requirements only", component="dashboard", stage="Requirements",
+             changed="2026-12-20T09:30:00Z", ageDays=1, docs=["docs/requirements/a.md"]),
+        _row("GAL-F0002", title="Designed", slug="designed", component="dashboard", stage="Design",
+             changed="2026-12-18T00:00:00Z", ageDays=3, docs=["docs/plans/designed.md"]),
+        _row("GAL-F0003", title="Building, blocked and asking", slug="building",
+             component="falkor-chat", stage="Building", progress=prog,
+             blocked={"by": ["GAL-F0002:U1", "K-2"]}, waiting=["Which database should it use?"],
+             changed="2026-12-21T08:00:00Z", ageDays=0, flagged=True,
+             docs=[f"docs/plans/building-{i}.md" for i in range(12)], docsMore=4),
+        _row("GAL-F0004", title="Testing, stale", component="cpg", stage="Testing",
+             changed="2026-12-01T00:00:00Z", ageDays=20, stale=True, flagged=True,
+             docs=["docs/test-plans/t.md"]),
+        _row("GAL-F0005", title="Delivered long ago", component="cpg", state="delivered",
+             stage="Delivered", changed="2026-10-01T00:00:00Z", ageDays=81),
+        _row("GAL-F0006", title="Archived", component="claude", state="archived",
+             stage="Archived", changed="2026-09-01T00:00:00Z", ageDays=111),
+        _row("GAL-F0007", title="Open without a date", stage="Design", docs=["docs/plans/u.md"]),
+        _row("GAL-F0008", title="Blocked, nothing unmet", stage="Building", progress=prog,
+             blocked={"by": []}, changed="2026-12-20T00:00:00Z", ageDays=1),
+        _row("GAL-F0009", title="Migrated backlog item"),
+        _row("GAL-F0010", title="Another migrated backlog item", component="skills"),
+        _row("GAL-F0011", title="Hostile <b>title</b> & \"quotes\" " + "x" * 200),
+    ]
+    stage = sum(r.stage is not None for r in rows)
+    return InitiativesReport(
+        rows=rows,
+        coverage=InitiativeCoverage(
+            total=len(rows),
+            stage=stage,
+            progress=sum(r.progress is not None for r in rows),
+            blocked=sum(r.blocked is not None for r in rows),
+            changed=sum(r.changed is not None for r in rows),
+        ),
+        notices=[{"source": "git", "text": "git unreadable: timeout"}],
+    )
+
+
+def build_initiatives_snapshot(unreadable: bool = False) -> dict:
+    """The page-2 fixtures: one fresh `initiatives` result (or its outage) plus drift."""
+    with tempfile.TemporaryDirectory() as tmp:
+        coordination = drift_result(Path(tmp))
+    if unreadable:
+        initiatives = CheckResult("initiatives", NOW - AGE, (), "graph-unreadable")
+        coordination = CheckResult("coordination", NOW - AGE, (), "graph-unreadable")
+    else:
+        initiatives = CheckResult(
+            "initiatives", NOW - AGE, (), None, initiatives=initiatives_report()
+        )
+    checks = {
+        "coordination": FakeCheck("coordination", areas=("waiting", "execution")),
+        "initiatives": FakeCheck("initiatives", areas=()),
+    }
+    results = {"coordination": coordination, "initiatives": initiatives}
+    return compose(results, checks, NOW)  # type: ignore[arg-type]
+
+
+def render_initiatives(unreadable: bool = False) -> str:
+    snap = build_initiatives_snapshot(unreadable)
+    return json.dumps(snap, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
 def _at(result: CheckResult) -> CheckResult:
     return result
 
@@ -186,4 +269,9 @@ if __name__ == "__main__":
     TARGET.write_text(render(), encoding="utf-8")
     TARGET_UNREADABLE.write_text(render(True), encoding="utf-8")
     TARGET_DRIFT.write_text(render_drift(), encoding="utf-8")
-    print(f"wrote {TARGET}, {TARGET_UNREADABLE} and {TARGET_DRIFT}")
+    TARGET_INITIATIVES.write_text(render_initiatives(), encoding="utf-8")
+    TARGET_INITIATIVES_UNREADABLE.write_text(render_initiatives(True), encoding="utf-8")
+    print(
+        f"wrote {TARGET}, {TARGET_UNREADABLE}, {TARGET_DRIFT}, "
+        f"{TARGET_INITIATIVES} and {TARGET_INITIATIVES_UNREADABLE}"
+    )

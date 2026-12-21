@@ -184,10 +184,11 @@ def test_snapshot_json_matches_golden():
 
 def test_golden_shape_matches_the_declared_snapshot_types():
     golden = json.loads(GOLDEN.read_text())
-    assert set(golden) == set(typing.get_type_hints(model.Snapshot))
+    # `initiatives` is optional: present only when the check is registered (the golden has none)
     area_keys = set(typing.get_type_hints(model.AreaJson))
     finding_keys = set(typing.get_type_hints(model.FindingJson))
     optional = {"paths"}  # emitted only when non-empty; the golden has no drift
+    assert set(golden) | {"initiatives"} == set(typing.get_type_hints(model.Snapshot))
     assert [a["id"] for a in golden["areas"]] == list(AREA_ORDER)
     for area in golden["areas"]:
         assert set(area) == area_keys
@@ -292,3 +293,170 @@ def test_a_finding_built_directly_holds_paths_as_a_tuple():
 def test_json_carries_twenty_paths_in_order():
     names = [f"a/{i:02d}.md" for i in range(model.MAX_PATHS)]
     assert model.finding_to_json(_drift_finding(paths=names))["paths"] == names
+
+
+# ---------------------------------------------------------------- initiatives page (GAL-F0057, U1)
+
+
+def _row(**over):
+    kw = dict(
+        id="GAL-F0057", title="Initiatives page", slug="dashboard", component="dashboard",
+        state="open", stage="Building",
+        progress={"done": 1, "inFlight": 1, "notStarted": 0, "other": 0},
+        blocked={"by": ["GAL-F0056:U2"]}, waiting=["Which colour?"],
+        changed="2026-12-20T10:00:00Z", ageDays=1, stale=False, flagged=True,
+        docs=["docs/plans/dashboard4.md"], docsMore=0,
+    )  # fmt: skip
+    return model.InitiativeRow(**(kw | over))
+
+
+def test_the_stages_are_the_six_in_order_and_the_stale_window_is_fourteen_days():
+    assert model.STAGES == (
+        "Requirements", "Design", "Building", "Testing", "Delivered", "Archived",
+    )  # fmt: skip
+    assert model.STALE_DAYS == 14
+
+
+def test_a_valid_row_serialises_every_plan_field():
+    out = model.row_to_json(_row())
+    assert out == {
+        "id": "GAL-F0057", "title": "Initiatives page", "slug": "dashboard",
+        "component": "dashboard", "state": "open", "stage": "Building",
+        "progress": {"done": 1, "inFlight": 1, "notStarted": 0, "other": 0},
+        "blocked": {"by": ["GAL-F0056:U2"]}, "waiting": ["Which colour?"],
+        "changed": "2026-12-20T10:00:00Z", "ageDays": 1, "stale": False, "flagged": True,
+        "docs": ["docs/plans/dashboard4.md"], "docsMore": 0,
+    }  # fmt: skip
+    json.dumps(out)
+
+
+def test_a_row_may_carry_nothing_recorded():
+    out = model.row_to_json(
+        _row(stage=None, progress=None, blocked=None, waiting=[], changed=None, ageDays=None,
+             flagged=False, docs=[])
+    )  # fmt: skip
+    assert out["stage"] is None and out["progress"] is None and out["blocked"] is None
+    assert out["changed"] is None and out["ageDays"] is None
+
+
+@pytest.mark.parametrize("stage", ["Done", "building", "", "Delivered "])
+def test_a_row_refuses_an_unknown_stage(stage):
+    with pytest.raises(ValueError, match="stage"):
+        _row(stage=stage, state="open")
+
+
+@pytest.mark.parametrize(
+    "stage,state",
+    [("Delivered", "open"), ("Archived", "open"), ("Building", "delivered"), (None, "archived")],
+)
+def test_a_row_state_follows_its_stage(stage, state):
+    with pytest.raises(ValueError, match="state"):
+        _row(stage=stage, state=state, stale=False, flagged=False)
+
+
+def test_delivered_and_archived_rows_are_valid_and_never_stale_or_flagged():
+    for stage in ("Delivered", "Archived"):
+        assert _row(stage=stage, state=stage.lower(), stale=False, flagged=False).state
+        with pytest.raises(ValueError, match="open"):
+            _row(stage=stage, state=stage.lower(), stale=True, flagged=False)
+        with pytest.raises(ValueError, match="open"):
+            _row(stage=stage, state=stage.lower(), stale=False, flagged=True)
+
+
+@pytest.mark.parametrize("key", ["done", "inFlight", "notStarted", "other"])
+def test_a_row_refuses_a_negative_progress_count(key):
+    prog = {"done": 0, "inFlight": 0, "notStarted": 0, "other": 0} | {key: -1}
+    with pytest.raises(ValueError, match="progress"):
+        _row(progress=prog)
+
+
+def test_a_row_refuses_malformed_progress_and_docs_more():
+    with pytest.raises(ValueError, match="progress"):
+        _row(progress={"done": 1})
+    with pytest.raises(ValueError, match="progress"):
+        _row(progress={"done": 1, "inFlight": True, "notStarted": 0, "other": 0})
+    with pytest.raises(ValueError, match="docsMore"):
+        _row(docsMore=-1)
+
+
+@pytest.mark.parametrize("field,cap", [("waiting", 5), ("docs", 12)])
+def test_a_row_list_holds_exactly_its_cap_and_no_more(field, cap):
+    assert len(getattr(_row(**{field: ["x"] * cap}), field)) == cap
+    with pytest.raises(ValueError, match=field):
+        _row(**{field: ["x"] * (cap + 1)})
+
+
+def test_blocked_by_is_capped_at_five():
+    assert len(_row(blocked={"by": ["x"] * 5}).blocked["by"]) == 5
+    with pytest.raises(ValueError, match="by"):
+        _row(blocked={"by": ["x"] * 6})
+    assert _row(blocked={"by": []}).blocked == {"by": []}
+
+
+def test_row_strings_are_clipped_title_at_140_others_at_200():
+    r = _row(title="t" * 500, waiting=["w" * 500], blocked={"by": ["b" * 500]})
+    assert len(r.title) == 140
+    assert len(r.waiting[0]) == 200 and len(r.blocked["by"][0]) == 200
+
+
+def test_row_docs_are_whole_paths():
+    with pytest.raises(ValueError, match="docs"):
+        _row(docs=["a" * 201])
+    with pytest.raises(ValueError, match="docs"):
+        _row(docs=["bad\npath"])
+
+
+@pytest.mark.parametrize("changed", ["2026-12-20", "2026-12-20T10:00:00", "2026-12-20 10:00:00Z",
+                                     "not a date", "", "2026-12-20T10:00:00+00:00"])  # fmt: skip
+def test_a_row_refuses_a_changed_that_is_not_utc_seconds(changed):
+    with pytest.raises(ValueError, match="changed"):
+        _row(changed=changed)
+
+
+def test_age_days_is_present_iff_changed_is_and_never_negative():
+    with pytest.raises(ValueError, match="ageDays"):
+        _row(changed=None, ageDays=3)
+    with pytest.raises(ValueError, match="ageDays"):
+        _row(ageDays=None)
+    with pytest.raises(ValueError, match="ageDays"):
+        _row(ageDays=-1)
+
+
+def test_a_stale_row_needs_a_known_change_date():
+    with pytest.raises(ValueError, match="stale"):
+        _row(changed=None, ageDays=None, stale=True)
+
+
+def _coverage(**over):
+    return model.InitiativeCoverage(**({"total": 5, "stage": 3, "progress": 2, "blocked": 1,
+                                        "changed": 4} | over))  # fmt: skip
+
+
+def test_coverage_serialises_five_counts_and_refuses_bad_ones():
+    assert model.coverage_to_json(_coverage()) == {
+        "total": 5, "stage": 3, "progress": 2, "blocked": 1, "changed": 4,
+    }  # fmt: skip
+    for key in ("total", "stage", "progress", "blocked", "changed"):
+        with pytest.raises(ValueError, match="coverage"):
+            _coverage(**{key: -1})
+    for key in ("stage", "progress", "blocked", "changed"):
+        with pytest.raises(ValueError, match="coverage"):
+            _coverage(**{key: 6})
+
+
+def test_a_report_holds_rows_coverage_and_notices():
+    rep = model.InitiativesReport(rows=[_row()], coverage=_coverage())
+    assert isinstance(rep.rows, tuple) and rep.notices == ()
+    assert rep.coverage.total == 5
+
+
+def test_a_report_refuses_a_non_row():
+    with pytest.raises(ValueError, match="rows"):
+        model.InitiativesReport(rows=[{"id": "x"}], coverage=_coverage())  # type: ignore[list-item]
+
+
+def test_check_result_carries_an_optional_initiatives_report():
+    assert CheckResult("x", 0.0, (), None).initiatives is None
+    rep = model.InitiativesReport(rows=(), coverage=_coverage(total=0, stage=0, progress=0,
+                                                              blocked=0, changed=0))  # fmt: skip
+    assert CheckResult("x", 0.0, (), None, initiatives=rep).initiatives is rep

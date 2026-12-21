@@ -404,3 +404,222 @@ def test_a_dependency_cycle_not_passing_through_the_source_terminates():
     causes = {f["source"]: f["cause"] for f in h["findings"]}
     assert causes["a"] == "b"  # b is unhealthy and does not depend back on a
     assert causes["b"] is None and causes["c"] is None
+
+
+# ------------------------------------------------------------ initiatives section (GAL-F0057, U1)
+
+from dashboard import model  # noqa: E402
+from dashboard.model import CheckResult, Finding  # noqa: E402
+
+
+def _irow(id_="GAL-F0001", **over):
+    kw = dict(
+        id=id_, title="An effort", slug=None, component="repo", state="open", stage="Design",
+        progress=None, blocked=None, waiting=[], changed=None, ageDays=None, stale=False,
+        flagged=False, docs=[], docsMore=0,
+    )  # fmt: skip
+    return model.InitiativeRow(**(kw | over))
+
+
+def _report(*rows, notices=()):
+    n = len(rows)
+    cov = model.InitiativeCoverage(total=n, stage=n, progress=0, blocked=0, changed=0)
+    return model.InitiativesReport(rows=rows, coverage=cov, notices=notices)
+
+
+def _ires(at=100.0, report=None, unreadable=None):
+    rep = _report(_irow()) if report is None and unreadable is None else report
+    return CheckResult("initiatives", at, (), unreadable, initiatives=rep)
+
+
+def _ichecks(coordination=False):
+    checks = {"initiatives": FakeCheck("initiatives", areas=())}
+    if coordination:
+        checks["coordination"] = FakeCheck("coordination", areas=("waiting", "execution"))
+    return checks
+
+
+def _drift():
+    return Finding.create(
+        area="execution", kind="graph-drift", key="d", title="drift", source="coordination",
+        paths=("docs/a.md",),
+    )
+
+
+def test_no_initiatives_key_unless_the_check_is_registered():
+    snap = compose({"falkordb-dev": result("falkordb-dev", 100.0)}, one(), 101.0)
+    assert "initiatives" not in snap
+
+
+def test_a_registered_check_with_a_fresh_result_emits_the_section():
+    snap = compose({"initiatives": _ires()}, _ichecks(), 101.0)
+    sec = snap["initiatives"]
+    assert list(sec) == ["state", "notices", "findings", "staleDays", "coverage", "rows"]
+    assert (sec["state"], sec["notices"], sec["findings"], sec["staleDays"]) == ("ok", [], [], 14)
+    assert sec["coverage"] == {"total": 1, "stage": 1, "progress": 0, "blocked": 0, "changed": 0}
+    assert [r["id"] for r in sec["rows"]] == ["GAL-F0001"]
+    assert sec["rows"][0] == model.row_to_json(_irow())
+    json.dumps(snap)
+
+
+def test_the_section_leaves_the_areas_and_the_schema_version_alone():
+    with_sec = compose({"initiatives": _ires()}, _ichecks(), 101.0)
+    assert with_sec["schemaVersion"] == SCHEMA_VERSION == 1
+    assert all(a["state"] == "clear" and a["count"] == 0 for a in with_sec["areas"])
+    assert all(a["notices"] == [] and a["findings"] == [] for a in with_sec["areas"])
+
+
+def test_a_missing_result_gives_an_unreadable_section_with_no_fresh_result():
+    snap = compose({}, _ichecks(), 101.0)
+    sec = snap["initiatives"]
+    assert sec["state"] == "unreadable" and sec["rows"] == []
+    assert sec["notices"] == [{"source": "initiatives", "text": "no fresh result from initiatives"}]
+    assert sec["coverage"] == {"total": 0, "stage": 0, "progress": 0, "blocked": 0, "changed": 0}
+    assert snap["stale"] is True  # the source counts toward ageS like any other
+
+
+def test_an_old_result_gives_the_same_notice_and_no_rows():
+    snap = compose({"initiatives": _ires(at=100.0)}, _ichecks(), 100.0 + MAX_AGE_S + 0.5)
+    sec = snap["initiatives"]
+    assert sec["state"] == "unreadable" and sec["rows"] == []
+    assert sec["notices"][0]["text"] == "no fresh result from initiatives"
+
+
+def test_a_failed_check_gives_unreadable_with_the_reason_and_no_rows():
+    snap = compose(
+        {"initiatives": _ires(report=None, unreadable="graph-unreadable")}, _ichecks(), 101.0
+    )
+    sec = snap["initiatives"]
+    assert sec["state"] == "unreadable" and sec["rows"] == []
+    assert sec["notices"] == [
+        {"source": "initiatives", "text": "initiatives unreadable: graph-unreadable"}
+    ]
+
+
+def test_a_readable_result_without_a_report_is_unreadable_unexpected():
+    snap = compose({"initiatives": CheckResult("initiatives", 100.0, (), None)}, _ichecks(), 101.0)
+    assert snap["initiatives"]["state"] == "unreadable"
+    assert snap["initiatives"]["notices"][0]["text"] == "initiatives unreadable: unexpected"
+
+
+def test_the_checks_own_notices_are_kept():
+    n = {"source": "git", "text": "git unreadable: timeout"}
+    snap = compose({"initiatives": _ires(report=_report(_irow(), notices=[n]))}, _ichecks(), 101.0)
+    assert snap["initiatives"]["notices"] == [n]
+    assert len(snap["initiatives"]["rows"]) == 1
+
+
+def test_fresh_coordination_drift_is_copied_into_the_section_only():
+    d = _drift()
+    res = {"initiatives": _ires(), "coordination": result("coordination", 100.0, d)}
+    snap = compose(res, _ichecks(coordination=True), 101.0)
+    assert [f["id"] for f in snap["initiatives"]["findings"]] == [d.id]
+    assert snap["initiatives"]["findings"][0] == model.finding_to_json(d)
+    assert [f["id"] for f in area(snap, "execution")["findings"]] == [d.id]  # page 1 keeps it
+
+
+def test_only_graph_drift_findings_are_copied():
+    q = Finding.create(area="waiting", kind="question", key="q", title="q", source="coordination")
+    b = Finding.create(
+        area="execution", kind="blocked-unit", key="b", title="b", source="coordination"
+    )
+    res = {"initiatives": _ires(), "coordination": result("coordination", 100.0, q, b, _drift())}
+    snap = compose(res, _ichecks(coordination=True), 101.0)
+    assert [f["kind"] for f in snap["initiatives"]["findings"]] == ["graph-drift"]
+
+
+def test_stale_coordination_drift_is_not_copied_and_its_notice_is_added():
+    res = {"initiatives": _ires(), "coordination": result("coordination", 10.0, _drift())}
+    snap = compose(res, _ichecks(coordination=True), 100.5)
+    sec = snap["initiatives"]
+    assert sec["findings"] == [] and sec["state"] == "ok"
+    assert sec["notices"] == [
+        {"source": "coordination", "text": "no fresh result from coordination"}
+    ]
+
+
+def test_an_unreadable_coordination_adds_its_notice_and_no_findings():
+    res = {
+        "initiatives": _ires(),
+        "coordination": result("coordination", 100.0, _drift(), unreadable="graph-unreadable"),
+    }
+    sec = compose(res, _ichecks(coordination=True), 101.0)["initiatives"]
+    assert sec["findings"] == []
+    assert sec["notices"] == [
+        {"source": "coordination", "text": "coordination graph unreadable: graph-unreadable"}
+    ]
+
+
+def test_the_coordination_notice_is_added_only_while_initiatives_is_readable():
+    res = {
+        "initiatives": _ires(report=None, unreadable="graph-unreadable"),
+        "coordination": result("coordination", 100.0, unreadable="graph-unreadable"),
+    }
+    sec = compose(res, _ichecks(coordination=True), 101.0)["initiatives"]
+    assert [n["source"] for n in sec["notices"]] == ["initiatives"]  # one notice per outage
+    sec = compose({}, _ichecks(coordination=True), 101.0)["initiatives"]
+    assert [n["source"] for n in sec["notices"]] == ["initiatives"]
+
+
+def test_a_clean_coordination_adds_nothing():
+    res = {"initiatives": _ires(), "coordination": result("coordination", 100.0)}
+    sec = compose(res, _ichecks(coordination=True), 101.0)["initiatives"]
+    assert sec["findings"] == [] and sec["notices"] == []
+
+
+def test_the_section_does_not_mutate_its_inputs():
+    res = {"initiatives": _ires(), "coordination": result("coordination", 100.0, _drift())}
+    checks = _ichecks(coordination=True)
+    a = compose(res, checks, 101.0)
+    a["initiatives"]["rows"][0]["docs"].append("x")
+    assert compose(res, checks, 101.0)["initiatives"]["rows"][0]["docs"] == []
+
+
+# ---------------------------------------------------------------- initiatives fixtures (U1)
+
+from pathlib import Path  # noqa: E402
+
+import gen_fixtures  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.mark.parametrize(
+    "name,unreadable", [("initiatives", False), ("initiatives_unreadable", True)]
+)
+def test_initiatives_fixtures_are_exactly_what_the_generator_produces(name, unreadable):
+    got = (FIXTURES / f"state_{name}.json").read_text(encoding="utf-8")
+    assert got == gen_fixtures.render_initiatives(unreadable), (
+        f"state_{name}.json is stale: run `python tests/gen_fixtures.py` and review the diff"
+    )
+
+
+def test_the_initiatives_fixture_covers_every_stage_and_state():
+    sec = json.loads((FIXTURES / "state_initiatives.json").read_text())["initiatives"]
+    assert {r["stage"] for r in sec["rows"]} == {*model.STAGES, None}
+    assert {r["state"] for r in sec["rows"]} == {"open", "delivered", "archived"}
+    assert any(r["stale"] for r in sec["rows"]) and any(r["flagged"] for r in sec["rows"])
+    assert any(r["state"] == "open" and r["changed"] is None for r in sec["rows"])
+    assert sec["coverage"]["total"] == len(sec["rows"]) > sec["coverage"]["stage"]
+    assert sec["findings"] and sec["notices"]
+
+
+def test_the_unreadable_initiatives_fixture_has_no_rows_and_one_notice_per_outage():
+    sec = json.loads((FIXTURES / "state_initiatives_unreadable.json").read_text())["initiatives"]
+    assert sec["state"] == "unreadable" and sec["rows"] == [] and sec["findings"] == []
+    assert [n["source"] for n in sec["notices"]] == ["initiatives"]
+
+
+def test_the_older_fixtures_carry_no_initiatives_section():
+    for p in FIXTURES.glob("state_*.json"):
+        if "initiatives" not in p.name:
+            assert "initiatives" not in json.loads(p.read_text()), p.name
+
+
+def test_an_unusable_initiatives_check_raises_no_summary_notice_and_no_area_problem():
+    # its failures belong to the page that shows its data (plan dashboard4 2.1)
+    broken = {"initiatives": _ires(report=None, unreadable="graph-unreadable")}
+    for results in ({}, broken):
+        snap = compose(results, _ichecks(), 101.0)
+        assert all(a["state"] == "clear" and a["count"] == 0 for a in snap["areas"])
+        assert all(a["notices"] == [] and a["findings"] == [] for a in snap["areas"])

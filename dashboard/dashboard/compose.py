@@ -15,14 +15,18 @@ from dashboard.model import (
     MAX_AGE_S,
     POLL_S,
     SCHEMA_VERSION,
+    STALE_DAYS,
     AreaId,
     AreaJson,
     Check,
     CheckResult,
     Finding,
+    InitiativesJson,
     NoticeJson,
     Snapshot,
+    coverage_to_json,
     finding_to_json,
+    row_to_json,
 )
 
 AREA_TITLES: dict[str, str] = {
@@ -32,6 +36,9 @@ AREA_TITLES: dict[str, str] = {
 }
 SOURCE_LABELS: dict[str, str] = {"coordination": "coordination graph"}
 COVERAGE_AREA: AreaId = "execution"
+INITIATIVES_SOURCE = "initiatives"
+DRIFT_SOURCE = "coordination"  # whose `graph-drift` findings the Initiatives page repeats
+EMPTY_COVERAGE = {"total": 0, "stage": 0, "progress": 0, "blocked": 0, "changed": 0}
 FUTURE_SKEW_S = 1.0  # a stamp further ahead of `now` than this is not trusted
 NO_RESULT_AGE_S = MAX_AGE_S + 1.0  # age reported when a source has no result at all
 
@@ -91,6 +98,41 @@ def _attach_cause(
     return replace(f, cause=cause)
 
 
+def _initiatives(usable: Mapping[str, CheckResult], checks: Mapping[str, Check]) -> InitiativesJson:
+    """The Initiatives page's section (plan dashboard4 2.1); only called when the check exists."""
+    res = usable.get(INITIATIVES_SOURCE)
+    section: InitiativesJson = {
+        "state": "unreadable",
+        "notices": [],
+        "findings": [],
+        "staleDays": STALE_DAYS,
+        "coverage": dict(EMPTY_COVERAGE),
+        "rows": [],
+    }
+    if res is None:
+        section["notices"].append(_notice(INITIATIVES_SOURCE, None))
+        return section
+    report = res.initiatives
+    if res.unreadable is not None or report is None:
+        section["notices"].append(_notice(INITIATIVES_SOURCE, res.unreadable or "unexpected"))
+        return section
+    section["state"] = "ok"
+    section["notices"].extend({"source": n["source"], "text": n["text"]} for n in report.notices)
+    section["coverage"] = coverage_to_json(report.coverage)
+    section["rows"] = [row_to_json(r) for r in report.rows]
+    if DRIFT_SOURCE in checks:
+        coord = usable.get(DRIFT_SOURCE)
+        if coord is None:
+            section["notices"].append(_notice(DRIFT_SOURCE, None))
+        elif coord.unreadable is not None:
+            section["notices"].append(_notice(DRIFT_SOURCE, coord.unreadable))
+        else:
+            section["findings"] = [
+                finding_to_json(f) for f in coord.findings if f.kind == "graph-drift"
+            ]
+    return section
+
+
 def compose(
     results: Mapping[str, CheckResult], checks: Mapping[str, Check], now: float
 ) -> Snapshot:
@@ -132,10 +174,13 @@ def compose(
         )
 
     age_s = max(ages.values(), default=0.0)
-    return {
+    snapshot: Snapshot = {
         "schemaVersion": SCHEMA_VERSION,
         "ageS": age_s,
         "stale": age_s > MAX_AGE_S,
         "pollS": POLL_S,
         "areas": areas,
     }
+    if INITIATIVES_SOURCE in checks:
+        snapshot["initiatives"] = _initiatives(usable, checks)
+    return snapshot

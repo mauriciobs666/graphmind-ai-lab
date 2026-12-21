@@ -7,7 +7,8 @@ declared here only as the signatures others import.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, NotRequired, Protocol, TypedDict, get_args
 
@@ -39,6 +40,17 @@ ReasonClass = Literal[
     "unexpected",
 ]
 REASON_CLASSES: frozenset[str] = frozenset(get_args(ReasonClass))
+
+Stage = Literal["Requirements", "Design", "Building", "Testing", "Delivered", "Archived"]
+STAGES: tuple[Stage, ...] = get_args(Stage)  # tuple order is the lifecycle order
+STALE_DAYS = 14  # an open effort unchanged for this long is stale (FR-4)
+ROW_TITLE_MAX = 140
+ROW_TEXT_MAX = 200
+ROW_LIST_MAX = 5  # `blocked.by` and `waiting`
+ROW_DOCS_MAX = 12
+PROGRESS_KEYS = ("done", "inFlight", "notStarted", "other")
+COVERAGE_KEYS = ("total", "stage", "progress", "blocked", "changed")
+CHANGED_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 FindingKind = Literal[
     "question",
@@ -128,6 +140,107 @@ class Finding:
         )
 
 
+def _state_of(stage: str | None) -> str:
+    return {"Delivered": "delivered", "Archived": "archived"}.get(stage or "", "open")
+
+
+def _count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+@dataclass(frozen=True)
+class InitiativeRow:
+    """One effort on the Initiatives page (plan `docs/plans/dashboard4.md` 2.1).
+
+    Validated at construction like `Finding`: an invalid row never reaches `/api/state`.
+    """
+
+    id: str
+    title: str
+    slug: str | None
+    component: str
+    state: Literal["open", "delivered", "archived"]
+    stage: str | None  # a member of STAGES; None reads "not recorded"
+    progress: Mapping[str, int] | None
+    blocked: Mapping[str, list[str]] | None  # {"by": [...]}; None = no Needs recorded
+    waiting: Sequence[str]
+    changed: str | None  # UTC `YYYY-MM-DDTHH:MM:SSZ`
+    ageDays: int | None  # display only
+    stale: bool
+    flagged: bool
+    docs: Sequence[str]
+    docsMore: int
+
+    def __post_init__(self) -> None:
+        if self.stage is not None and self.stage not in STAGES:
+            raise ValueError(f"unknown stage {self.stage!r}")
+        if self.state != _state_of(self.stage):
+            raise ValueError(f"state {self.state!r} does not follow stage {self.stage!r}")
+        if self.state != "open" and (self.stale or self.flagged):
+            raise ValueError("only an open row may be stale or flagged")
+        object.__setattr__(self, "title", clip(" ".join(self.title.split()), ROW_TITLE_MAX))
+        if self.progress is not None:
+            prog = dict(self.progress)
+            if set(prog) != set(PROGRESS_KEYS) or not all(_count(v) for v in prog.values()):
+                raise ValueError("progress needs the four non-negative integer counts")
+            object.__setattr__(self, "progress", prog)
+        if self.blocked is not None:
+            by = [clip(str(b), ROW_TEXT_MAX) for b in dict(self.blocked).get("by", [])]
+            if len(by) > ROW_LIST_MAX:
+                raise ValueError(f"blocked.by holds at most {ROW_LIST_MAX} entries")
+            object.__setattr__(self, "blocked", {"by": by})
+        if len(self.waiting) > ROW_LIST_MAX:
+            raise ValueError(f"waiting holds at most {ROW_LIST_MAX} entries")
+        object.__setattr__(self, "waiting", [clip(str(w), ROW_TEXT_MAX) for w in self.waiting])
+        if len(self.docs) > ROW_DOCS_MAX:
+            raise ValueError(f"docs holds at most {ROW_DOCS_MAX} entries")
+        if not all(is_whole_path(d) for d in self.docs):
+            raise ValueError("docs entries must be whole paths (printable, non-empty, <=200)")
+        object.__setattr__(self, "docs", list(self.docs))
+        if not _count(self.docsMore):
+            raise ValueError("docsMore must be a non-negative integer")
+        if self.changed is not None and not CHANGED_RE.fullmatch(self.changed):
+            raise ValueError(f"changed must be UTC YYYY-MM-DDTHH:MM:SSZ, got {self.changed!r}")
+        if (self.changed is None) != (self.ageDays is None):
+            raise ValueError("ageDays is present exactly when changed is")
+        if self.ageDays is not None and not _count(self.ageDays):
+            raise ValueError("ageDays must be a non-negative integer")
+        if self.stale and self.changed is None:
+            raise ValueError("a stale row needs a known changed date")
+
+
+@dataclass(frozen=True)
+class InitiativeCoverage:
+    """How many of the `total` non-retired features have each fact recorded."""
+
+    total: int
+    stage: int
+    progress: int
+    blocked: int
+    changed: int
+
+    def __post_init__(self) -> None:
+        if not all(_count(getattr(self, k)) for k in COVERAGE_KEYS):
+            raise ValueError("coverage counts must be non-negative integers")
+        if any(getattr(self, k) > self.total for k in COVERAGE_KEYS):
+            raise ValueError("coverage count above total")
+
+
+@dataclass(frozen=True)
+class InitiativesReport:
+    """What the `initiatives` check returns: every row plus the coverage line."""
+
+    rows: Sequence[InitiativeRow]
+    coverage: InitiativeCoverage
+    notices: Sequence[Mapping[str, str]] = ()  # the check's own, e.g. a degraded git read
+
+    def __post_init__(self) -> None:
+        if not all(isinstance(r, InitiativeRow) for r in self.rows):
+            raise ValueError("rows must all be InitiativeRow")
+        object.__setattr__(self, "rows", tuple(self.rows))
+        object.__setattr__(self, "notices", tuple(dict(n) for n in self.notices))
+
+
 @dataclass(frozen=True)
 class CheckResult:
     source: str  # falkordb-dev | ccg-falkordb | falkor-chat | cypher-mcp | coordination
@@ -137,6 +250,7 @@ class CheckResult:
     # per area. Raw failure text is logged, never stored here.
     unreadable: ReasonClass | None
     coverage: tuple[str, ...] = ()
+    initiatives: InitiativesReport | None = None  # only the `initiatives` check sets it
 
     def __post_init__(self) -> None:
         if self.unreadable is not None and self.unreadable not in REASON_CLASSES:
@@ -186,6 +300,33 @@ class AreaJson(TypedDict):
     coverage: list[str]
 
 
+class InitiativeRowJson(TypedDict):
+    id: str
+    title: str
+    slug: str | None
+    component: str
+    state: str
+    stage: str | None
+    progress: dict[str, int] | None
+    blocked: dict[str, list[str]] | None
+    waiting: list[str]
+    changed: str | None
+    ageDays: int | None
+    stale: bool
+    flagged: bool
+    docs: list[str]
+    docsMore: int
+
+
+class InitiativesJson(TypedDict):
+    state: Literal["ok", "unreadable"]
+    notices: list[NoticeJson]
+    findings: list[FindingJson]
+    staleDays: int
+    coverage: dict[str, int]
+    rows: list[InitiativeRowJson]
+
+
 class Snapshot(TypedDict):
     """The `GET /api/state` body."""
 
@@ -194,6 +335,7 @@ class Snapshot(TypedDict):
     stale: bool
     pollS: int
     areas: list[AreaJson]
+    initiatives: NotRequired[InitiativesJson]  # only when the `initiatives` check is registered
 
 
 def finding_to_json(f: Finding) -> FindingJson:
@@ -209,6 +351,30 @@ def finding_to_json(f: Finding) -> FindingJson:
     if f.paths:
         out["paths"] = list(f.paths)
     return out
+
+
+def row_to_json(r: InitiativeRow) -> InitiativeRowJson:
+    return {
+        "id": r.id,
+        "title": r.title,
+        "slug": r.slug,
+        "component": r.component,
+        "state": r.state,
+        "stage": r.stage,
+        "progress": None if r.progress is None else dict(r.progress),
+        "blocked": None if r.blocked is None else {"by": list(r.blocked["by"])},
+        "waiting": list(r.waiting),
+        "changed": r.changed,
+        "ageDays": r.ageDays,
+        "stale": r.stale,
+        "flagged": r.flagged,
+        "docs": list(r.docs),
+        "docsMore": r.docsMore,
+    }
+
+
+def coverage_to_json(c: InitiativeCoverage) -> dict[str, int]:
+    return {k: getattr(c, k) for k in COVERAGE_KEYS}
 
 
 class ComposeFn(Protocol):

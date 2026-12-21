@@ -93,6 +93,27 @@ def test_an_empty_areas_is_refused():
         validate([FakeCheck("a", areas=())])
 
 
+def test_an_empty_areas_is_accepted_only_for_the_initiatives_page():
+    class _Paged(FakeCheck):
+        page = "initiatives"
+
+    validate([_Paged("initiatives", areas=())])
+    for page in ("summary", "", "Initiatives", None):
+        c = FakeCheck("initiatives", areas=())
+        c.page = page  # type: ignore[attr-defined]
+        with pytest.raises(RegistryError, match="no areas"):
+            validate([c])
+
+
+def test_a_paged_check_with_areas_is_still_valid_and_other_checks_stay_checked():
+    class _Paged(FakeCheck):
+        page = "initiatives"
+
+    validate([_Paged("initiatives", areas=("health",))])
+    with pytest.raises(RegistryError, match="no areas"):
+        validate([_Paged("initiatives", areas=()), FakeCheck("b", areas=())])
+
+
 def test_a_self_dependency_is_refused():
     with pytest.raises(RegistryError, match="depends on itself"):
         validate([FakeCheck("a", depends_on=("a",))])

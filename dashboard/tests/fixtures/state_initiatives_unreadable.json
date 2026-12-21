@@ -1,0 +1,64 @@
+{
+  "ageS": 3.5,
+  "areas": [
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [],
+      "id": "waiting",
+      "notices": [
+        {
+          "source": "coordination",
+          "text": "coordination graph unreadable: graph-unreadable"
+        }
+      ],
+      "state": "unreadable",
+      "title": "Waiting on you"
+    },
+    {
+      "count": 1,
+      "coverage": [],
+      "findings": [],
+      "id": "execution",
+      "notices": [
+        {
+          "source": "coordination",
+          "text": "coordination graph unreadable: graph-unreadable"
+        }
+      ],
+      "state": "unreadable",
+      "title": "Execution"
+    },
+    {
+      "count": 0,
+      "coverage": [],
+      "findings": [],
+      "id": "health",
+      "notices": [],
+      "state": "clear",
+      "title": "Health"
+    }
+  ],
+  "initiatives": {
+    "coverage": {
+      "blocked": 0,
+      "changed": 0,
+      "progress": 0,
+      "stage": 0,
+      "total": 0
+    },
+    "findings": [],
+    "notices": [
+      {
+        "source": "initiatives",
+        "text": "initiatives unreadable: graph-unreadable"
+      }
+    ],
+    "rows": [],
+    "staleDays": 14,
+    "state": "unreadable"
+  },
+  "pollS": 10,
+  "schemaVersion": 1,
+  "stale": false
+}
