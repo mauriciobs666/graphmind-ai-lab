@@ -15,8 +15,7 @@ State of record for the initiatives-page round (requirements `docs/requirements/
 | U6 view | `frontend-engineer` | `aca4913398d8fe711` | accepted (fixes committed) | `web/initiatives.js`, `tests/test_initiatives_page.py` | analyst `a2d3cea8eb4a039a2` `## U6` approve w/ suggestions; m1-m3 fixed | — |
 | U7 guards + evidence | `frontend-engineer` | `ace0100dd01fbf988` | accepted (d7a7761d, 1984 passed) | allowlist scan, AC-13 both views, screenshots | analyst `ace6cff68e3b7abaa` `## U7` approve w/ suggestions; M1, m1-m4 fixed | — |
 | Security pass | `security-expert` | `a5837e101e2549068` | accepted | `docs/reviews/dashboard-initiatives-security.md` | `docs/reviews/dashboard-initiatives-security.md` Pass 2 approve w/ suggestions; R2 fixed, R3 stated limit | — |
-
-Requirements wordings (FR-2, FR-7) confirmed by the stakeholder 2026-12-21 (commit `ef63d652`); build unpaused. U2-U7 queued, strictly sequential per `docs/plans/dashboard4.md` §3.
-
 | QA | `qa-engineer` | `aa42ac5dcefb831c7` | in-flight | `docs/test-reports/dashboard-report.md` `## Initiatives round` | — | — |
 | Spec/docs close | `tdd-engineer` | `abb79e3faf1c3f2aa` | in-flight | `dashboard/docs/DESIGN.md`, README, AGENTS | — | — |
+
+Requirements wordings (FR-2, FR-7) confirmed by the stakeholder 2026-12-21 (commit `ef63d652`); build unpaused. U2-U7 queued, strictly sequential per `docs/plans/dashboard4.md` §3.
