@@ -104,7 +104,7 @@ Environment only, read once at start, all optional. A **set but blank** value is
 | `DASHBOARD_MCP_CONFIG` | `<repo_root>/.mcp.json` | Read only for the `cypher` server's `FALKORDB_HOST`/`FALKORDB_PORT` |
 | `DASHBOARD_DOCKER_HOST` | unset | Passed to the cypher probe's `docker` as `DOCKER_HOST` |
 | `DASHBOARD_DOCKER_CONTEXT` | unset | Passed as `DOCKER_CONTEXT` |
-| `DASHBOARD_PATH` | `/usr/local/bin:/usr/bin:/bin` | `PATH` of the cypher probe child; absolute existing directories that equal their own realpath (no symlinks: write `/usr/bin`, not `/bin`, where `/bin` links to `usr/bin`); the unset default is not validated |
+| `DASHBOARD_PATH` | `/usr/local/bin:/usr/bin:/bin` | `PATH` of the cypher probe child and of the `git` the Initiatives page runs to date each effort (a `git` outside it makes every last-changed date read "not recorded"; the "git setting" the dashboard names in that notice is this one); absolute existing directories that equal their own realpath (no symlinks: write `/usr/bin`, not `/bin`, where `/bin` links to `usr/bin`); the unset default is not validated |
 | `DASHBOARD_TEST_SEAMS` | unset | Test-only, see below |
 | `DASHBOARD_CYPHER_COMMAND` / `_CYPHER_ENV` | unset | Test-only; refused unless `DASHBOARD_TEST_SEAMS=1` |
 

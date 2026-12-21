@@ -24,6 +24,7 @@ from coordgraph.views import Q_PAUSED, Q_REVIEWS, Q_UNITS
 from graphfakes import WRITE_WORDS, FakeResult
 
 from dashboard.checks.blocked import Q_DEP, Q_ITEMS
+from dashboard.checks.efforts import Q_ALL_UNITS
 from dashboard.checks.waiting import Q_READY
 from dashboard.identity_ro import WILIB_REL, import_pinned_wilib
 
@@ -106,7 +107,10 @@ class ScriptedGraph:
         paused: list[dict] | None = None,
         ready: list[dict] | None = None,
         reviews: list[dict] | None = None,
+        all_units: list[dict[str, Any]] | None = None,
     ) -> None:
+        # rows of `efforts.Q_ALL_UNITS` (path, ledgerStatus, status, needs); default: `units`
+        self.all_units = all_units
         self.units = units or []
         self.items = items or []
         self.sources = sources or []
@@ -180,6 +184,16 @@ class ScriptedGraph:
         if q == Q_NEED_UNITS_ITEM:
             return FakeResult(
                 [self._unit_rows(u) for u in self.units if u["item_id"] in p["candidates"]]
+            )
+        if q == Q_ALL_UNITS:
+            if self.all_units is not None:
+                return FakeResult(self.all_units)
+            return FakeResult(
+                [
+                    {"path": u["ledger"], "ledgerStatus": "active", "status": u["status"],
+                     "needs": u["needs"]}
+                    for u in self.units
+                ]
             )
         if q == Q_NEED_LEDGERS:
             return FakeResult([])

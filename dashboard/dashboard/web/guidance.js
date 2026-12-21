@@ -180,6 +180,21 @@ const Guidance = (() => {
       fix: [w("Check the file exists in the repo and is readable.")],
       why: "Blocked work cannot be told, so an empty list would wrongly read as \"nothing blocked\".",
     }],
+    ['notice:initiatives|graph-unreadable', {
+      means: "The database copy of the coordination files cannot be read, so the efforts list is incomplete.",
+      fix: [w("Check that falkordb-dev is running (see Health).")],
+      why: "Efforts and their status cannot be shown.",
+    }],
+    ['notice:initiatives|registry-unreadable', {
+      means: "The work-item registry (.work-items/registry.jsonl) cannot be read.",
+      fix: [w("Check the file exists in the repo and is readable.")],
+      why: "The list of efforts cannot be built.",
+    }],
+    ['notice:git|invalid-config', {
+      means: "The dashboard's git setting is not valid, so last-changed dates cannot be read.",
+      fix: [w("Correct the git setting described in dashboard/README.md.")],
+      why: "Every effort's last-changed date reads not recorded.",
+    }],
     ['finding:coordination|question', {
       means: "A unit of work is paused and waiting for your answer.",
       fix: [w("Read the question in the details and answer it where the work is being coordinated; the ledger shown records it.")],

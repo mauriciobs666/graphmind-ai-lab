@@ -91,7 +91,9 @@ def test_every_table_key_belongs_to_the_enumeration():
         else:
             source, _, last = rest.partition("|")
             if area == "notice":
-                ok = last in REASON_CLASSES and (source == "*" or source in everything)
+                ok = last in REASON_CLASSES and (
+                    source == "*" or source in everything or source in PAGE2_ONLY_SOURCES
+                )
             elif last in REASON_CLASSES:  # a service-unhealthy reason: a health source, or wildcard
                 ok = source == "*" or source in health
             else:
@@ -124,10 +126,11 @@ MODULE_SOURCES = {
     "checks/coordination.py": {"coordination"},
     "checks/blocked.py": {"coordination"},
     "checks/drift.py": {"coordination"},
+    "checks/initiatives.py": {"initiatives"},
 }
 HEALTH_MODULES = {"checks/probe_resp.py", "checks/probe_http.py", "checks/probe_mcp.py"}
 SCHEDULER_REASONS = {"timeout", "unexpected"}  # scheduler.py stores them for every source
-PRODUCING_CALLS = {"_fail", "unhealthy_result", "ProbeFailure", "SourceUnreadable"}
+PRODUCING_CALLS = {"_fail", "unhealthy_result", "ProbeFailure", "SourceUnreadable", "_Failure"}
 CLASSIFIERS = {"classify_reply", "reason_for", "classify_stderr", "classify_tool_error"}
 
 
@@ -210,6 +213,62 @@ def test_no_producible_reason_lacks_an_entry():
     keys = set(_keys(JS.read_text()))
     _, everything = _enumeration()
     assert missing_entries(_scan(SRC), keys, set(everything)) == []
+
+
+# Notices page 2 can show: `initiatives` (the check's own failure, whose reasons come from the
+# modules it runs through `coordination.reason_for`) and `git` (a degraded read; its source is not
+# a registry check). Derived from the code by the same scanner, crossed with their source.
+PAGE2_NOTICES = {
+    "initiatives": (
+        "checks/initiatives.py",
+        "checks/efforts.py",
+        "checks/blocked.py",
+        "checks/drift.py",
+        "checks/coordination.py",
+    ),
+    "git": ("checks/gitdates.py",),
+}
+PAGE2_ONLY_SOURCES = ["git"]  # notice sources that are not a registered check
+
+
+def page2_notice_pairs(src: Path = SRC) -> set[tuple[str, str]]:
+    pairs = set()
+    for source, modules in PAGE2_NOTICES.items():
+        reasons = set(SCHEDULER_REASONS) | {"no-fresh-result"}
+        for module in modules:
+            reasons |= produced_reasons(ast.parse((src / module).read_text()))
+        pairs |= {(source, r) for r in reasons}
+    return pairs
+
+
+def page2_missing(pairs, keys) -> list[str]:
+    return sorted(
+        f"notice:{s}|{r}" for s, r in pairs if not ({f"notice:{s}|{r}", f"notice:*|{r}"} & keys)
+    )
+
+
+def test_the_page2_scanner_finds_the_known_notice_reasons():
+    pairs = page2_notice_pairs()
+    assert {("initiatives", "graph-unreadable"), ("initiatives", "registry-unreadable"),
+            ("initiatives", "timeout"), ("initiatives", "unexpected"),
+            ("git", "invalid-config"), ("git", "timeout"), ("git", "unexpected")} <= pairs
+
+
+def test_every_notice_reason_page_2_can_produce_has_an_exact_or_wildcard_entry():
+    assert page2_missing(page2_notice_pairs(), set(_keys(JS.read_text()))) == []
+
+
+def test_the_page2_check_turns_red_for_a_missing_exact_entry_and_for_a_planted_reason(tmp_path):
+    keys = set(_keys(JS.read_text()))
+    assert page2_missing(page2_notice_pairs(), keys - {"notice:git|invalid-config"}) == ["notice:git|invalid-config"]
+    assert page2_missing(page2_notice_pairs(), keys - {"notice:initiatives|graph-unreadable"}) == [
+        "notice:initiatives|graph-unreadable"
+    ]
+    src = tmp_path / "src"
+    shutil.copytree(SRC / "checks", src / "checks", ignore=shutil.ignore_patterns("__pycache__"))
+    path = src / "checks" / "gitdates.py"
+    path.write_text(path.read_text() + '\n\ndef _planted():\n    raise _Failure("loading", "x")\n')
+    assert page2_missing(page2_notice_pairs(src), keys) == ["notice:git|loading"]
 
 
 def _planted(tmp_path, module, edit):
@@ -365,6 +424,8 @@ def _pairs():
     for s in everything:
         pairs += [("kind", s, k, [f"finding:{s}|{k}"]) for k in sorted(FINDING_KINDS - {"service-unhealthy"})]
         pairs += [("notice", s, r, [f"notice:{s}|{r}", f"notice:*|{r}"]) for r in sorted(REASON_CLASSES)]
+    for s in PAGE2_ONLY_SOURCES:
+        pairs += [("notice", s, r, [f"notice:{s}|{r}", f"notice:*|{r}"]) for r in sorted(REASON_CLASSES)]
     return pairs
 
 
@@ -434,6 +495,8 @@ def test_every_pair_shows_its_entry_or_the_fallback_never_empty_never_another(ri
         row = rows[i]
         assert len(row["blocks"]) == 1 and row["nDetails"] == 1, (pairs[i], row)
         key = next((k for k in keys if k in table), None)
+        if kind == "notice" and (source, last) in page2_notice_pairs():
+            assert key is not None, ("page 2 shows the fallback for", source, last)
         hits += key is not None
         _expect_block(row["blocks"][0], table.get(key), pairs[i])
     assert 0 < hits < len(pairs)  # both outcomes occur

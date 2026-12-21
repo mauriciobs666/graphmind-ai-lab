@@ -10,22 +10,24 @@ from dashboard.config import load
 from dashboard.registry import SEAMS_SOURCE, RegistryError, build_checks, validate
 
 FIVE = ["falkordb-dev", "ccg-falkordb", "falkor-chat", "cypher-mcp", "coordination"]
+SIX = [*FIVE, "initiatives"]
 
 
 def by_source(checks):
     return {c.source: c for c in checks}
 
 
-def test_the_five_checks_are_built_with_the_documented_attributes():
+def test_the_six_checks_are_built_with_the_documented_attributes():
     cfg = load({})
     checks = by_source(build_checks(cfg))
-    assert sorted(checks) == sorted(FIVE)
+    assert sorted(checks) == sorted(SIX)
     assert {s: c.areas for s, c in checks.items()} == {
         "falkordb-dev": ("health",),
         "ccg-falkordb": ("health",),
         "falkor-chat": ("health",),
         "cypher-mcp": ("health",),
         "coordination": ("waiting", "execution"),
+        "initiatives": (),
     }
     assert {s: c.depends_on for s, c in checks.items()} == {
         "falkordb-dev": (),
@@ -33,6 +35,7 @@ def test_the_five_checks_are_built_with_the_documented_attributes():
         "falkor-chat": ("falkordb-dev",),
         "cypher-mcp": ("falkordb-dev",),
         "coordination": (),
+        "initiatives": (),
     }
     assert {c.timeout_s for c in checks.values()} == {cfg.check_timeout_s}
 
@@ -64,7 +67,7 @@ def test_no_seams_check_unless_the_seams_are_on():
 def test_seams_on_adds_a_permanent_health_finding():
     cfg = load({"DASHBOARD_TEST_SEAMS": "1"})
     checks = by_source(build_checks(cfg))
-    assert sorted(checks) == sorted([*FIVE, SEAMS_SOURCE])
+    assert sorted(checks) == sorted([*SIX, SEAMS_SOURCE])
     seams = checks[SEAMS_SOURCE]
     assert seams.areas == ("health",)
     for _ in range(2):  # every cycle, not once
@@ -154,3 +157,13 @@ def test_the_empty_areas_exception_needs_the_initiatives_source_too():
 
     with pytest.raises(RegistryError, match="no areas"):
         validate([_Paged("other", areas=())])
+
+
+def test_both_coordination_checks_share_one_registry_reader_and_the_git_path():
+    cfg = load({})
+    checks = by_source(build_checks(cfg))
+    assert checks["coordination"]._identity is checks["initiatives"]._identity
+    assert checks["initiatives"].page == "initiatives"
+    assert checks["initiatives"]._path == cfg.path
+    init = checks["initiatives"]
+    assert (init.port, init.key) == (cfg.coord_port, cfg.coord_key)

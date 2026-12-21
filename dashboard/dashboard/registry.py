@@ -1,9 +1,9 @@
 """The registry: builds the checks the process runs from `Config` (plan 4.1, 9).
 
-Five sources (`falkordb-dev`, `ccg-falkordb`, `falkor-chat`, `cypher-mcp`, `coordination`), plus
-a sixth, `test-seams`, only when the test seams are on: a seams-on service carries a permanent
-Health finding so it is itself an alarm (plan 3.6, security review M4). A new source (plan 9)
-is one more entry in `build_checks`.
+Six sources (`falkordb-dev`, `ccg-falkordb`, `falkor-chat`, `cypher-mcp`,
+`coordination`, `initiatives`), plus a seventh, `test-seams`, only when the test seams are on:
+a seams-on service carries a permanent Health finding so it is itself an alarm (plan 3.6,
+security review M4). A new source (plan 9) is one more entry in `build_checks`.
 
 `validate` refuses what `compose` could not make sense of: duplicate sources, a check with no
 `areas` (no area would ever show its failure; only the `initiatives` source, with
@@ -19,10 +19,12 @@ import time
 from collections.abc import Mapping, Sequence
 
 from dashboard.checks.coordination import CoordinationCheck
+from dashboard.checks.initiatives import InitiativesCheck
 from dashboard.checks.probe_http import falkor_chat_probe
 from dashboard.checks.probe_mcp import CypherMcpProbe
 from dashboard.checks.probe_resp import ccg_probe, falkordb_dev_probe
 from dashboard.config import Config
+from dashboard.identity_ro import ReadOnlyIdentity
 from dashboard.model import Check, CheckResult, Finding
 
 log = logging.getLogger("dashboard.registry")
@@ -97,13 +99,28 @@ def _on_a_cycle(start: str, by_source: Mapping[str, Check]) -> bool:
 
 def build_checks(cfg: Config) -> list[Check]:
     """The validated checks for this configuration, in display-independent order."""
+    identity = ReadOnlyIdentity(cfg.repo_root)  # one registry reader for both coordination checks
     checks: list[Check] = [
         falkordb_dev_probe(cfg),
         ccg_probe(cfg),
         falkor_chat_probe(cfg),
         CypherMcpProbe.from_config(cfg),
         CoordinationCheck(
-            cfg.repo_root, cfg.coord_host, cfg.coord_port, cfg.coord_key, cfg.check_timeout_s
+            cfg.repo_root,
+            cfg.coord_host,
+            cfg.coord_port,
+            cfg.coord_key,
+            cfg.check_timeout_s,
+            identity=identity,
+        ),
+        InitiativesCheck(
+            cfg.repo_root,
+            cfg.coord_host,
+            cfg.coord_port,
+            cfg.coord_key,
+            cfg.check_timeout_s,
+            identity=identity,
+            path=cfg.path,
         ),
     ]
     if cfg.test_seams:
