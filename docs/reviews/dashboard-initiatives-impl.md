@@ -382,3 +382,35 @@ Fix: one planted test per bullet (two efforts, one item for one of them; a revie
 
 Source: M1 (this unit; also U2 Pass 2 mutant results).
 - Under "Always check", add: "A function that caps or clips a list a validating model rejects when over (a `[:N]` slice before a constructor that raises) is mutated by removing the slice; the caller pays the whole record when no test plants N+1."
+
+## U4 Pass 2 (gate fixes, commit `c6c85c69`)
+
+**Verdict: approve with suggestions.** M1, m1, m3, m4, n1 and n3 are fixed and re-verified by execution; m2 is fixed with a defect of its own (N1, minor); no blocker or major remains. CPG: not applicable (same basis as the U4 pass).
+
+Checks run: `git archive HEAD` (`dadea649`, the code is `c6c85c69`) **1479 passed, 20 deselected**. 26 mutants of `initiatives.py` against `test_initiatives.py` + `test_registry.py`: **22 killed, 4 survived** (the 13 earlier survivors are all killed or ruled equivalent; the 4 are below). Probes on scratch trees through the real `compose`.
+
+Dispositions:
+- **M1 fixed.** `by: all blocked-item`, both `review` and `requirement` waiting keys, a third mutant dropping the `ledger` key, both caps, `_whole_docs` (the whole filter, each half, and `is_whole_path` alone), `coverage.changed` open-only, id tie-break absent and reversed, title slug fallback, id fallback, `_utc`: **all killed**. The implementer's claim holds: `item match on ref only` survives and is **equivalent** (`_open_items` owns by `ref` alone and every finding's own row is in `items`, so `(backlog, ref) in items` is true exactly when `ref` is owned). My extra mutant **`item path only`** (finding's backlog path in the effort's item paths) survives: see N2.
+- **m1 fixed.** `\x07\x07`, `U+200B` and `U+00AD` titles read the slug, then the ID (mutants `slug fallback dropped`, `id fallback dropped`, `no sanitise-then-fallback`: killed).
+- **m2 fixed, with N1 below.** The filter drops only `unplanned-requirement` lines (mutants `drops all waiting kinds`, `ignores kind`, `always False`, `always True`, `any docs dir`: killed); a shared plan naming two efforts clears both; a plan of another effort alone does not clear this one; a `test-plans/` document alone does not (run).
+- **m3 fixed in part.** Wording is now pinned (rewording `why` goes red). The module list is derived (`checks/*.py` minus `probe_*`, `gitdates*`, `__init__`); the `waiting.py` plant is red, a plant in a new `checks/newmod.py` is red. See N3 for what still fools it.
+- **m4 fixed.** The ok fixture is compared by nested key paths and types (renaming `inFlight` in the committed fixture goes red); the unreadable section has its own test, shape only (a changed `staleDays` value in that fixture stays green, which a shape test is allowed to do).
+- **n1 fixed.** `docs` are `redact`ed after the whole-path filter: the planted `ghp_…` file name now reads `[redacted].md`, nothing else leaks (probe over all seven credential shapes: no hit). `redact` over all 1,322 real `.md` paths of the tree changes **none**. Two secret-named files would show as two identical `[redacted].md` entries (cosmetic).
+- **n2 not fixed** (private `_open_items`; the `load_identity` guard gap): both stated no-change by the caller's list, unchanged.
+- **n3 fixed, additive.** `_INVISIBLE` gains `U+00AD` only; it applies to `plain` and `free_text` everywhere, so page 1 changes for text containing a soft hyphen and for nothing else. The fixture diff is exactly two files, `state_drift.json` and `state_initiatives.json`, each only the `a<U+00AD>b.md` display string becoming `ab.md` (two entries then read alike in the drift list). Reverting the character turns 4 tests red (`test_text_safety`, the drift fixture test, the compose fixture test, the title test), so nothing pins the wrong value. A path with a soft hyphen is still dropped from `paths` and `docs` (raw `is_whole_path` is false), so no command can name a stripped, different file.
+
+### New findings
+
+**N1 (minor, verified): the plan-aware filter hides a requirement that is still waiting.** `planned` is true for any matched `plans/` document that is not a ledger, whatever its status or role. Run, requirement `Ready for design`: a lone `superseded` plan, a lone `archived` plan, a lone `alpha-ml.md` specialist note, and a `alpha-coordination.md` with no unit rows each give `waiting == []`, not flagged. Page 1 still lists the first three. Fix: count a plan only when its status is not archived or superseded and it is not a role-suffix note (`Assessment` carries paths only, so carry the matched documents' status, or reuse the stage rule's plan test); plant the four cases. Two filter conditions are unpinned: `d not in a.ledgers` (mutant `planned counts ledgers`) and the exact `plans` directory (mutant `test-plans too`) both survive.
+
+**N2 (minor, verified by mutation): an unrelated blocked item in the same backlog is attributed to the effort by path.** `item path only` survives. Plant two open items in one backlog file, one owned by `alpha` with `Depends on` recorded, one foreign and blocked: no test requires the foreign one to stay out of `alpha.by`. The code is right today; the attribution test needs this case.
+
+**N3 (minor, verified): the derived guidance list is still fooled.** Planted `SourceUnreadable("loading")`: in `dashboard/readonly.py` and in `dashboard/identity_ro.py` (outside `checks/`, both on the initiatives path): green; in a new `checks/probe_helper.py` and `checks/gitdates_extra.py` (excluded by prefix): green; through a module constant (`R = "loading"; SourceUnreadable(R)`) or a differently shaped producer: green (the scanner's pre-existing shape bound). Only a new `checks/<other name>.py` is red. Fix: scan the modules `initiatives.py` imports transitively, plus a test that names every `checks/` module excluded and why; the shape bound stays stated.
+
+### Fixes against each other
+
+The title chain, the `redact` of `docs`, the plan filter and the soft-hyphen change do not interact: `redact` runs after the `plain(p) == p` filter so `docsMore` stays `len(a.docs) - shown`; the soft hyphen leaves `plain` before `is_whole_path` matters because `is_whole_path` reads the raw name; the plan filter changes `waiting` before `flagged` is computed, so a filtered line also un-flags the row (intended; N1 is its edge).
+
+### Proposed REVIEW.md lines
+
+None beyond the U4 proposal, which stands.
