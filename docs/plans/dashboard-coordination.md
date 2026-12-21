@@ -53,9 +53,3 @@ Plan rev 5 accepted: analyst Pass 4 (FR-6(c) rule, coverage line, AC-10, owner c
 | QA | `qa-engineer` | `a3761ff5c4cde0152` | accepted | `docs/test-reports/dashboard-report.md` "Guidance round": pass; O-1 (caused routine row can precede an unrelated urgent one in Health) for product owner | — | — |
 | Security look | `security-expert` | `a694f706592f82406` | accepted | `docs/reviews/dashboard-guidance-security.md` | Pass 2 approve | — |
 | Close | spec `coder`-type writer `a2d15e382564b860f` + teco | — | accepted | DESIGN §2.2/§5.3/§12, HISTORY; dashboard restarted (pid 376464) | `docs/reviews/dashboard-impl.md` Pass 5-6 approve | — |
-
-## Initiatives-page round (GAL-F0057; requirements `docs/requirements/dashboard-initiatives.md`; plan `docs/plans/dashboard4.md`)
-
-| Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
-|---|---|---|---|---|---|---|
-| Plan delta | `architect` | — | in-flight | `docs/plans/dashboard4.md` | — | — |
