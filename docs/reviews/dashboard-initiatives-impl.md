@@ -218,3 +218,83 @@ Docstring and plan say newest; the code takes the first commit in `git log` orde
 ### Proposed REVIEW.md lines
 
 None proposed. M3's class (a "future-stamp rejected" test passing because the planted file's real mtime is already rejected, hiding a mutant) is already covered by the "a check that can fail and pass" line; this is one instance.
+
+## U3 Pass 2 (gate fixes, commit `a0ae6f88`)
+
+### Scope & verdict
+
+Re-ran on scratch repos (git 2.43) every Pass 1 finding against `a0ae6f88`, mutated the new code on copies (15 mutants), and re-planted the hostile configuration with the added `diff-index` call. CPG: not applicable (execution on scratch repos). `test_gitdates.py` passes on a copy (101 passed).
+
+**Verdict: needs changes.** One blocker, and it is a correction to my own Pass 1: **B1**, a repo-configured filter driver runs a program under `ls-files -m`. Pass 1 reported "nothing ran" for filter drivers; that plant did not reach the code path (see B1), so that line of Pass 1 is withdrawn. All three Pass 1 majors are fixed.
+
+### Disposition of Pass 1 findings
+
+- **M1 fixed.** A staged edit and a staged new file are both dated by file time (planted, wall=real); `diff-index --cached` lists them, a staged `rm` keeps its commit date; mutants `drop-diffindex-union` and `diffindex-no-cached` killed. Residual n2.
+- **M2 fixed.** The planted `refs/replace` now reads 2026-03-01 (was 2026-12-01); mutant `no-replace` killed.
+- **M3 fixed.** Mutants `exclude-std`, `stdin` and `home-leak` (a `LANG` key) are now killed. `no-ext-diff` still survives, inert as Pass 1 said (nit, leave it).
+- **m1 fixed.** Max over listed commits: the skewed history (May then February) reads 2026-05-01; real tree: 1026 documents, 0 mismatches against per-path `git log -1`, 0 `None`.
+- **m2 fixed.** `core.excludesFile=/dev/null` beats both `$HOME/.config/git/ignore` and a repo-config `core.excludesFile` (planted both: both documents dated). Repo-local `.git/info/exclude` still hides a document (`None`, fail-safe; acceptable).
+- **m3 fixed.** A NaN/inf clock now returns all `None` with a quiet note instead of a traceback and a `git` notice; mutant `clock-guard` killed.
+- **n1 unchanged** (quoted names read `None`).
+
+### Findings
+
+**B1 (blocker, reproduced): `ls-files -m` executes a repo-configured filter driver.**
+To decide whether a tracked file is modified, git compares content when the index entry's stat data is ambiguous (a racily-clean entry, i.e. a file staged or checked out in the same second as the index write). That comparison runs the file's `clean` conversion. Planted: `.gitattributes` `*.md filter=f`, `.git/config` `[filter "f"] clean=smudge=process=<logging program>`, one doc staged and unchanged. The built argv (`build_argv(.. "ls-files","-z","-m","-o","--exclude-standard")` under `git_env()`) ran the program (marker written) and exited 128 (`the remote end hung up unexpectedly`, the process filter failing), so the dates all read `None` with an `unexpected` notice. Same call with `-c filter.f.clean= -c filter.f.process= -c filter.f.smudge=` ran nothing. `--attr-source=<empty tree>` did **not** help (worktree attributes still read; marker fired). `log`, `rev-parse` and `diff-index --cached` ran nothing in the same repo (each checked alone). The `core.fsmonitor`, pager, hooks, diff and textconv plants from Pass 1 remain inert; my Pass 1 filter plant used a modified file whose size differed, which git decides without reading content, so it never reached the conversion.
+Impact: a checkout whose config declares a filter (git-lfs does, by design) runs that program on every 15 s cycle inside the dashboard process's identity; without one, no effect. This repo has no `filter.*` config today (`git config --get-regexp '^filter\.'` empty), so today it is latent; the requirement that the read neutralise repo-local config does not hold.
+Fix, implementer's choice, each needs the planted test (racy staged file, clean-only and process filters, a driver name containing a dot): (a) list the configured drivers with one more read (`git config -z --name-only --get-regexp '^filter\..*\.(clean|smudge|process)$'`) and force each to empty with `-c`, or refuse (`None`, note) when any is configured; (b) detect modified files without content conversion, e.g. by comparing the index entry stat with `lstat` in Python from `ls-files --debug -z`. A passing test must go red when the `-c` list is emptied (the existing `fsmonitor` mutant shows the pattern).
+
+**m4 (minor, mutant survives): the poisoning rule is tested in one order only.**
+`_parse_log` poisons a path when any listed date is untrustworthy. Mutant "a later bad date keeps an earlier good one" (`no-poison`) survives all 101 tests: only the bad-listed-first order is pinned. Add the planted case (good newer commit, then an older pre-2000 or future commit for the same path) and assert `None`.
+
+**m5 (minor, design, reproduced): poisoning is broader than its reason.**
+A pre-2000 date can never exceed a good date, so poisoning on it discards a known-good newest date; one such commit (an epoch-0 import, a rebase artefact) makes every document it touched "not recorded" for good, as does one future-dated bulk commit (>3600 s of skew) over every document it touched. Planted: `a.md` with a 1999 commit then a 2026 commit reads `None`. Real tree: not hit (earliest commit 2025-11-15, none in the future), so this is a judgement call: if "never a guess" is the rule, keep it and state it in DESIGN; otherwise ignore pre-2000 stamps when a good one exists, and poison only on future/naive/unparsable. Poison does not leak to sibling documents (checked) and a dirty document with a good file time is dated by that time, which is right (an edit is newer than any commit).
+
+**n2 (nit, reproduced): a repository with no commit yet fails.** `log` and `diff-index ... HEAD` exit 128 on an unborn HEAD, so a fresh repo with staged documents yields an `unexpected` notice, as before the fix for `log`. Harmless for this lab; say so or treat it as "not recorded".
+
+### Interactions and measurements
+
+- **Fixes against each other:** the max rule and poisoning compose as stated (m4/m5); the clock guard runs before any call, so a bad clock cannot reach the bounds code; a dirty path overrides poison with a good mtime and `None` for a bad mtime, with the bound check unchanged; `--no-replace-objects` leaves the shallow and top-level checks as they were (cases pass).
+- **Fourth call vs the shared deadline:** `diff-index` takes the same deadline as the others; the budget is `min(5, timeout/2)` = 5 s for a 10 s check.
+- **Read-only:** `.git` hash (bytes and mtimes, index included) identical before and after `last_changes` with a staged file, dirty file, hostile config and `gc.auto=1`; no `packed-refs`/`FETCH_HEAD`. `diff-index --cached` reads the tree and index only.
+- **Cost on the real tree:** 1026 documents, four calls: 0.34 to 0.37 s per cycle (5 runs); 200 runs of a 20-document set 6.4 s, fds 4 to 4, no child left.
+- **Mutants run (15):** killed 13; survivors `no-poison` (m4) and `no-ext-diff` (inert).
+
+### What's solid
+
+- Staged-file handling, replace-ref immunity, excludes neutralisation and the clock guard are each pinned by a test that goes red under its own mutant.
+- The environment test now pins literal keys; the verb allowlist is mutation-checked (`status` added turns a test red).
+- Cost and leaks unchanged in kind by the fourth call.
+
+### Open questions
+
+1. B1: option (a) or (b)? (a) keeps git as the single source; (b) removes the exposure entirely.
+2. m5: keep strict poisoning or ignore pre-2000 stamps when a good one exists?
+
+### Proposed REVIEW.md lines
+
+Source: B1 (this review; Pass 1 plant missed it).
+- Under "Always check", add: "A claim that a git call (or any tool that reads repo-local configuration) runs nothing from a hostile repository is checked with a plant that reaches each execution path, not only a config key being set: for git, a filter driver with a racily-clean staged file (content comparison), a `clean` and a `process` driver, a driver name containing a dot, alongside fsmonitor, pager, hooks, textconv and gpg; with a positive control that the plant fires on a naive call."
+
+## U2 Pass 2 (gate fixes, commit `278af8b2`)
+
+**Verdict: approve with suggestions.** B1, M1, M2, m1, m2, n1 and n2 are fixed and re-verified by execution; no blocker or major remains. m3 stands as a requirements-wording matter for the caller. CPG: not applicable (same basis as the U2 pass).
+
+Checks run: committed tree (`git archive HEAD`, `.venv` symlinked) **1390 passed, 20 deselected**. Real tree re-measured (the registry has since gained F0058 to F0063, so the stage counts moved: None 44, Requirements 12, Archived 3, Delivered 3, Building 3, Testing 2, Design 1). 14 mutants run against the efforts and guard tests, **14 of 14 killed**: exact-ref-only items, no hyphen boundary, sub-history probe dropped, namespace fallback without the exactly-one rule, namespace fallback off, cap off, ledger-by-name, ledger without graph rows, ledger without the table test, in-root symlink check off, and three originals (heading-only Delivered, no live-unit check, monotone Archived, slug-only matching).
+
+Dispositions:
+- **B1 fixed.** `_owns` accepts a candidate or `<candidate>-...`; planted `<id>-S01` and `<id>-FR1` items now keep a heading-delivered feature open, and `alpha`'s item no longer matches `alpha0` (hyphen boundary). The marker-text case is now a stated limit in the module docstring (`teco:K-016 ... (GAL-F0053)`); it should reach the live spec at close.
+- **M1 fixed.** `history_files` gives 24, includes `skills/work-items/docs/HISTORY.md`, and a test compares with `git ls-files` for the two names (the `no-subhistory` mutant is killed by it and by the per-shape test).
+- **M2 fixed.** My own count over the frozen fixture: `K-030` 31 documents (30 whose header names it plus 1 slug-family), `C-1001` 253 (248 plus 5 slug-family); no header-naming document is unclaimed for either. Own planted cases: with `cobb:K-030` and `a:K-030` both features, a bare `K-030` in `claude/docs` is unresolved; a longer `K-0300` links nothing.
+- **m1 fixed.** `cross-initiative-coordination.md` now has 0 ledgers and is a plan on the real tree (F0003 Design with 5 documents). A coordination-named plan is a ledger with a unit table in its head or with graph unit rows. Checked against the Delivered live-unit rule: a ledger with a table in its head and a `queued` graph row stays open; a ledger whose table lies past 16 KiB is still a ledger when the graph has its rows, so its queued units still hold the effort open (planted). A late-table ledger with no graph rows reads as a plan, but then no unit rows exist either, so nothing is lost.
+- **m2 fixed.** Appended to `efforts.py` and run through `test_guards_readonly`: `open` with `'w'`, `mode='ab'`, `'r+'`; `Path.write_text`, `.unlink`, `.mkdir`, `.touch`, `.open('w')`; `os.remove`, `os.rename`, `os.makedirs`, `os.symlink`, `os.open(O_WRONLY)`, `shutil.rmtree`, `io.open('w')`; `coordgraph.store` in three import forms: all red. `open(p, 'rb')`, `import tempfile` stay green.
+- **m3 stands** for the caller: FR-7 versus the plan on archived ledgers (code unchanged, pinned by test).
+- **n1 fixed.** An in-root symlinked document and a symlinked directory are not counted (planted both, one document remains).
+- **n2 fixed.** A header naming 9 or more efforts names none and falls back to the slug family (planted 8, 9 and 10: 8 claims 8, 9 claims only the slug effort, 10 claims none by an unrelated stem).
+
+New findings, all nits (no action needed to close the unit):
+- **n3.** A bare legacy ID unresolved in the document's scope is claimed by the one registered *feature* among its namespace homes even when another home holds the same ID as a non-feature item (`a:K-030` a `K` item, `cobb:K-030` the feature: a `claude/docs` header `K-030` links to the feature). The "several owners" rule counts features only. Matches the repo's convention that `claude/docs` K- IDs are cobb's; say so in the docstring or require no other registered owner of any type.
+- **n4.** The write guard does not see a non-literal open mode (`m='w'; open(p, m)`), `os.utime` or `os.chmod`; `import shutil` and `import tempfile` alone pass (their write calls are caught). Low value; the module has no such call.
+- **n5.** The cap of 8 drops a legitimately wide document (a review tracking 9 features) from all of them; it keeps the slug family. Stated limit; fine.
+
+Fix-versus-fix interactions checked: namespace fallback feeds the cap (the fallback resolves first, the cap counts resolved features, so one fallback token cannot widen a document past 8); ambiguous or two-feature fallbacks resolve to no uid and therefore leave the document to the slug family; the ledger discriminator (`unit_paths` comes from all unit rows, ledger paths from matched documents) leaves the Delivered live-unit rule and the dashboard ledgers (F0056, F0057 still show progress and ledgers) unchanged.
