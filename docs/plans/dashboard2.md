@@ -1,6 +1,6 @@
 # Dashboard — Restyle (FR-13, FR-14)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056` · **Extends:** `docs/plans/dashboard.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056` · **Extends:** `docs/plans/dashboard.md`
 
 States only the change. Requirements: `docs/requirements/dashboard.md` (FR-13, FR-14, AC-11, AC-12); derivation of the questions below: `docs/reviews/dashboard.md` `## Pass 3`. Spec touched: `dashboard/docs/DESIGN.md` §12 (page contract) only; §2 (snapshot contract), §7 (redaction) and §8 (read-only layers) are unchanged and a test pins that.
 

@@ -1,6 +1,6 @@
 # Dashboard problem guidance (plan `docs/plans/dashboard3.md`): plan review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
 
 ## Scope and verdict
 

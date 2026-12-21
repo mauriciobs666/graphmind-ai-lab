@@ -1,6 +1,6 @@
 # Dashboard — test plan
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0056, GAL-F0057 · **Item:** `GAL-F0056`
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** GAL-F0056, GAL-F0057 · **Item:** `GAL-F0056`
 
 ## 1. Scope and objective
 

@@ -1,6 +1,6 @@
 # Dashboard problem guidance: implementation gates
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
 
 Per-unit implementation gates of the guidance round (plan `docs/plans/dashboard3.md` §5; plan review `docs/reviews/dashboard-guidance-plan.md`).
 

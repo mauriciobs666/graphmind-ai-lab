@@ -1,6 +1,6 @@
 # Dashboard D7a (wiring and ops) — analyst gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
 
 **Scope.** Unit D7a of `docs/plans/dashboard.md` (§3.5, §3.6, §4.1, §5 row D7, §6), uncommitted on `main`: `dashboard/dashboard/{__main__,registry}.py`, `config.py` (`Config.path`), `checks/probe_mcp.py` (`from_config`), `run.sh`, `deploy/dashboard.service`, `tests/{test_registry,test_main,test_deploy_guard,test_measure_latency}.py`, `tests/e2e/measure_latency.py`, `tests/fixtures/state_golden.json`, `tests/test_{model,config,probe_mcp}.py`. Against `docs/requirements/dashboard.md`, `docs/reviews/dashboard-security.md` (M1, M3, M4, m6), and the gates D2/D3/D5. Root `REVIEW.md` applied; no `dashboard/REVIEW.md` exists. **Not in scope (D7b, still being written):** `README.md`, `AGENTS.md`, `docs/`, the `systemctl --user` install and WSL-restart/linger check, the `devops` unit consult. The README's notes on the Host allowlist, docker group and masked hashes are therefore unchecked here.
 

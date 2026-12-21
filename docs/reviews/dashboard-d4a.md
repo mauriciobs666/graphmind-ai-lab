@@ -1,6 +1,6 @@
 # Dashboard D4a (Waiting and read plumbing): implementation gate
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056
 
 ## 1. Scope and verdict
 

@@ -1,6 +1,6 @@
 # Dashboard D1 (foundation) — code review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056
 
 ## Scope and verdict
 

@@ -1,6 +1,6 @@
 # Dashboard — Problem guidance (FR-3, FR-15)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056` · **Extends:** `docs/plans/dashboard.md`, `docs/plans/dashboard2.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056` · **Extends:** `docs/plans/dashboard.md`, `docs/plans/dashboard2.md`
 
 States only the change. Requirements: `docs/requirements/dashboard.md` (FR-3, FR-15, AC-13, log of 2026-12-20); constraints: `docs/reviews/dashboard.md` Pass 4 to Pass 7; plan review: `docs/reviews/dashboard-guidance-plan.md`. Spec touched at close: `dashboard/docs/DESIGN.md` §2 (Finding shape), §5.3 (drift), §12 (page, incl. the one-font-family invariant of `docs/plans/dashboard2.md`). Unchanged and pinned by tests: redaction (§7, FR-12/AC-10), the four read-only layers (§8), the CSP (§3.3), the dependency list, the poll and request pattern.
 

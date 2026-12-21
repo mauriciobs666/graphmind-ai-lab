@@ -1,6 +1,6 @@
 # Dashboard D5 (server) — code review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056
 
 **Scope:** `dashboard/dashboard/server.py` (383 lines), `dashboard/tests/test_server.py`, `dashboard/tests/test_server_integration.py`, against `docs/plans/dashboard.md` §3.5, §3.6, §4.2, §4.3, §5 row D5; `docs/requirements/dashboard.md` (FR-1, FR-9, FR-10, AC-1, AC-6, AC-7); `docs/reviews/dashboard-security.md` (m3, m4, m5, M4); `docs/reviews/dashboard-plan.md` (n4, N3, N5). Root `REVIEW.md` applied; no component `REVIEW.md` for `dashboard/`. D2's `compose.py`/`scheduler.py` read only where D5 depends on them.
 

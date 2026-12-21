@@ -1,6 +1,6 @@
 # Dashboard plan — security review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** GAL-F0056
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** GAL-F0056
 
 **Lens:** 1 (code/app, design-level) plus 3 (infra/exposure), advisory. **Artifact:** `docs/plans/dashboard.md` (requirements `docs/requirements/dashboard.md`), reviewed against the real code it relies on: `cypher-mcp/docker-run.sh`, `cypher-mcp/image-tag.sh`, repo-root `.mcp.json`, `coordination-graph/coordgraph/{identity,drift,views,lint,commands_propose}.py`, `skills/work-items/scripts/wilib/{store,alloc,project}.py`, `cpg/infra/ccg-falkordb.sh`, `docs/reviews/mcp-json-edit-bypass-incident.md`. Static plus read-only probes (one inline `PING` to the local throwaway ccg store on `127.0.0.1:16390`; `docker ps`, `ss -ltn`). No exploitation, nothing written outside this file. `dashboard/` does not exist yet, so this is a design review; every item below is a thing the build/gate units must check.
 

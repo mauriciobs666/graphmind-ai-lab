@@ -1,6 +1,6 @@
 # Review: Dashboard requirements
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Item:** `GAL-F0056`
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** — · **Item:** `GAL-F0056`
 
 ## Scope & verdict
 

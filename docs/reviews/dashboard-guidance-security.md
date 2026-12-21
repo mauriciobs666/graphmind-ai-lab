@@ -1,6 +1,6 @@
 # Dashboard guidance round: security review (command rendering)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** GAL-F0056
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** GAL-F0056
 
 **Lens:** 1 (code/app), targeted, advisory. **Artifact:** the guidance round's `dashboard/dashboard/web/guidance.js`, `web/app.js`, `model.py` (`is_whole_path`, `Finding.paths`), `checks/drift.py` (`_whole`), `server.py` (CSP, methods), against `docs/plans/dashboard3.md`, FR-15/AC-13/FR-12 of `docs/requirements/dashboard.md`. G1/G2 results (`docs/reviews/dashboard-guidance.md`) and the earlier pass (`docs/reviews/dashboard-security.md`) were read; their proven points are not repeated. Root `REVIEW.md` applied; no `dashboard/REVIEW.md` checked.
 

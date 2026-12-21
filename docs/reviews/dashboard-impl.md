@@ -1,6 +1,6 @@
 # Dashboard — live-spec check against the shipped code (feature close, step 3)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056
 
 **Scope.** `dashboard/docs/DESIGN.md` (untracked, 413 lines, 12 numbered sections) checked against the committed code at `6e0180b7` (which includes the QA fixes: broader credential masking, emphasis stripped, heading holds the title only), plus `dashboard/AGENTS.md`'s pointer to it and the README's redaction list. Baseline is the code, not the plan (root `REVIEW.md`). Every claim group below was run, not only read: snapshot, routes, config, probes, redaction, exit codes, page gate. Not re-run: the 769-test suite (unchanged since Pass 2 of `docs/reviews/dashboard-d7.md`), live Docker tests, the Windows/LAN steps.
 

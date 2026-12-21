@@ -1,6 +1,6 @@
 # Review: Dashboard plan
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
 
 ## Scope & verdict
 

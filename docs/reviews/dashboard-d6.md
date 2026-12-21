@@ -1,6 +1,6 @@
 # Dashboard D6 (web page) — implementation review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0056
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0056
 
 ## Scope & verdict
 

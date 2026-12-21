@@ -1,6 +1,6 @@
 # Dashboard — Coordination
 
-> **Status:** active · **Owner:** `teco` · **Tracks:** `GAL-F0056` · **Reviews:** `docs/reviews/dashboard.md`
+> **Status:** archived · **Owner:** `teco` · **Tracks:** `GAL-F0056` · **Reviews:** `docs/reviews/dashboard.md`
 
 Requirements (Ready for design, stakeholder-confirmed 2026-12-19): `docs/requirements/dashboard.md`. Scope: design, build and QA of the new `dashboard/` component (FR-1..FR-11, AC-1..AC-9). Home `dashboard` declared in `.work-items/project.json` 2026-12-19.
 

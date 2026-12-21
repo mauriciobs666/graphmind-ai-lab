@@ -1,6 +1,6 @@
 # Dashboard — test report
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0056, GAL-F0057
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** GAL-F0056, GAL-F0057
 
 Plan: `docs/test-plans/dashboard.md` (run-time corrections added to §4). Evidence: `docs/test-reports/dashboard-evidence/` (re-runnable scripts `tp_*.py` + `qalib.py`, raw JSON, `shots/*.png`). Commit under test `8178b24d`, run 2026-12-20, host `g15` (WSL2), Chromium 151 headless driven over CDP by a stdlib client. Every script is run with `dashboard/.venv/bin/python`.
 
