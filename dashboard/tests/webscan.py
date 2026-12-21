@@ -60,6 +60,9 @@ class _Html(HTMLParser):
 
     def handle_starttag(self, tag, attrs):  # noqa: C901 - one flat allowlist reads better split nowhere
         a = dict(attrs)
+        names = [name for name, _ in attrs]
+        if len(names) != len(set(names)):  # a browser uses the first, dict() keeps the last
+            self.problems.append(f"duplicate attribute on <{tag}>")
         if tag not in TAGS:
             self.problems.append(f"element <{tag}> is not on the allowlist")
         for name in a:
@@ -130,21 +133,41 @@ def _blank(s: str) -> str:
 
 
 _REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+# A `/` after one of these words starts a regex, not a division (`return /'/.test(s)`).
+_REGEX_WORDS = {"return", "typeof", "case", "do", "else", "in", "of", "delete", "void", "throw", "yield", "await", "instanceof", "new"}
+_PAREN_KEYWORDS = {"if", "while", "for", "with"}  # `if (x) /re/`: the `)` ends a head, a regex may follow
+
+
+class ScanDesync(ValueError):
+    """The scanner ended inside a string, template, comment or regex: the scan cannot be trusted."""
 
 
 def split_js(src: str) -> tuple[str, str]:
     """(code, bare): comments removed in both; in `bare` string and regex contents are blanked too.
 
-    The two strings have the same length, so a position in one is a position in the other.
+    The two strings have the same length, so a position in one is a position in the other. A
+    hand-written lexer can lose sync on an idiom it does not model (and then blank everything up to
+    the next quote), so it raises `ScanDesync` whenever it ends inside an open construct: a clean
+    tree never does, and a desync becomes a red test instead of a silent blind spot.
     """
     code: list[str] = []
     bare: list[str] = []
     i, n = 0, len(src)
     last = ""  # last significant character, to tell a division from a regex literal
+    heads: list[bool] = []  # per open "(": was it the head of if/while/for/with
+    closed_head = False  # the last ")" closed such a head
 
     def put(c: str, b: str | None = None) -> None:
         code.append(c)
         bare.append(c if b is None else b)
+
+    def regex_context() -> bool:
+        if last == "" or last in _REGEX_AFTER or last == "}":
+            return True
+        if last == ")":
+            return closed_head
+        m = re.search(r"([A-Za-z_$][\w$]*)\s*$", "".join(code[-40:]))
+        return bool(m and m.group(1) in _REGEX_WORDS)
 
     while i < n:
         c = src[i]
@@ -156,18 +179,24 @@ def split_js(src: str) -> tuple[str, str]:
             i = j
         elif c == "/" and nxt == "*":
             j = src.find("*/", i + 2)
-            j = n if j < 0 else j + 2
+            if j < 0:
+                raise ScanDesync("unterminated block comment")
+            j += 2
             put(_blank(src[i:j]))
             i = j
         elif c in "'\"`":
             j = i + 1
             while j < n and src[j] != c:
+                if c != "`" and src[j] == "\n":
+                    raise ScanDesync("unterminated string")
                 j += 2 if src[j] == "\\" else 1
-            j = min(j + 1, n)
-            put(src[i:j], c + _blank(src[i + 1 : j - 1]) + (c if j - 1 > i else ""))
+            if j >= n:
+                raise ScanDesync("unterminated string or template")
+            j += 1
+            put(src[i:j], c + _blank(src[i + 1 : j - 1]) + c)
             last = c
             i = j
-        elif c == "/" and (last == "" or last in _REGEX_AFTER):
+        elif c == "/" and regex_context():
             j, cls = i + 1, False
             while j < n and (cls or src[j] != "/") and src[j] != "\n":
                 if src[j] == "\\":
@@ -177,16 +206,26 @@ def split_js(src: str) -> tuple[str, str]:
                 elif src[j] == "]":
                     cls = False
                 j += 1
-            j = min(j + 1, n)
+            if j >= n or src[j] != "/":
+                raise ScanDesync("unterminated regex literal")
+            j += 1
             put(src[i:j], "/" + _blank(src[i + 1 : j - 1]) + "/")
             last = "/"
             i = j
         else:
+            if c == "(":
+                m = re.search(r"([A-Za-z_$][\w$]*)\s*$", "".join(code[-12:]))
+                heads.append(bool(m and m.group(1) in _PAREN_KEYWORDS))
+            elif c == ")":
+                closed_head = heads.pop() if heads else False
             put(c)
             if not c.isspace():
                 last = c
             i += 1
-    return "".join(code), "".join(bare)
+    out_code, out_bare = "".join(code), "".join(bare)
+    if len(out_code) != len(out_bare) or len(out_code) != len(src):
+        raise ScanDesync("scanner output length differs from the source")
+    return out_code, out_bare
 
 
 SAFE_TAGS = {"p", "span", "ul", "li", "summary", "details", "section", "h2", "h3", "dt", "dl", "dd", "div", "option", "code"}
@@ -209,6 +248,7 @@ BARE_BANS: list[tuple[str, str]] = [
     ),
     ("window or document used as a value", r"\b(window|document)\b(?!\s*\.)"),
     ("global alias", r"\b(globalThis|opener|frames)\b|\b(top|parent|self|window|document|location|history)\s*\["),
+    ("eval or Function as a value", r"\beval\b|\bFunction\b"),
     ("reflection", r"\b(Reflect|Proxy|__proto__)\b|\.\s*constructor\b|\bwith\s*\("),
     (
         "attribute or markup API",
@@ -220,6 +260,7 @@ BARE_BANS: list[tuple[str, str]] = [
 ]
 # (label, regex) over `code` (string contents kept).
 CODE_BANS: list[tuple[str, str]] = [
+    ("helper reached through a string key", r"\[\s*['\"`](?:el|element)['\"`]\s*\]"),
     ("string-keyed access to a sink", rf"\[\s*['\"`]\s*(?:{SINKS})\s*['\"`]\s*\]"),
 ]
 
@@ -254,7 +295,7 @@ def js_violations(name: str, src: str) -> list[str]:
         break
 
     # attributes: literal role or aria-* only
-    calls = len(re.findall(r"\.\s*setAttribute\s*\(", bare))
+    calls = len(re.findall(r"\bsetAttribute\b", bare))  # every mention, so `.call(a, 'href')` and `.prototype.` count
     safe = len(re.findall(rf"\.\s*setAttribute\(\s*(['\"`]){SAFE_ATTR}\1\s*,", code))
     if calls != safe:
         out.append("setAttribute with a name other than role or aria-*")
@@ -278,8 +319,11 @@ def js_violations(name: str, src: str) -> list[str]:
     return sorted(set(out))
 
 
+CSS_REQUEST = r"@import\b|\\[0-9a-f]{1,6}\s*rl\s*\(|(?<![\w-])(url|src|image|image-set|cross-fade|-webkit-image-set)\s*\("
+
+
 def css_violations(src: str) -> list[str]:
-    return [m for m, rx in (("css request", r"@import\b|\burl\s*\(|\bimage-set\s*\("),) if re.search(rx, src, re.I)]
+    return [m for m, rx in (("css request", CSS_REQUEST),) if re.search(rx, src, re.I)]
 
 
 def asset_violations(name: str, text: str) -> list[str]:
@@ -290,11 +334,12 @@ def asset_violations(name: str, text: str) -> list[str]:
     return css_violations(text)
 
 
-# What a text scan cannot see; each is covered at run time by `test_router.py` (the control
-# inventory and the request inventory: GET only, one path set, no console problem), or is inert.
+# What a text scan cannot see: name -> the run-time net that covers it (`test_router.py`: the control
+# inventory and the request inventory, GET only, one path set, no console problem) or why it is
+# inert. `test_web_page.BLIND_SHAPES` holds one passing shape per name and pins the exact set.
 BLIND = {
-    "a key assembled from data at run time: `el2[k] = v` with k = 'href'": "the control inventory (an `a` with href outside the nav is stray)",
-    "`const w = self; w[k]` style aliases of a global through a property read": "the request inventory",
-    "a popup or a `ping` sent by a link: a popup is blocked in headless Chromium and a `ping` on a non-link sends nothing": "the attribute scan of index.html and the inventory (`[ping]`) catch the markup forms; the pure-JS forms are bounded by the bare bans above",
-    "a decision taken from data (a hostile hash) that reaches a sink only through concatenation in another expression": "the hostile-input tests (no markup from data, textContent only)",
+    "key from data": "the control inventory: an `a`, `input` or `button` element with a link or ping is stray",
+    "concatenated key on a non-global object": "the control inventory and the request inventory",
+    "method call on an element": "inert: `click()`, `submit()` and `dispatchEvent` need a control, and none exists outside the allowlist",
+    "clone of an existing element": "the control inventory (a cloned nav link outside the nav is stray)",
 }  # fmt: skip

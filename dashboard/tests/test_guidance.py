@@ -549,7 +549,17 @@ def table_text_problems(table: dict) -> list[str]:
                 bad.append(f"{key}: backtick in {text[:40]!r}")
             if WIPE_RX.search(text):
                 bad.append(f"{key}: wipe/rebuild with a confirming flag in {text[:40]!r}")
+            if AGENT_RX.search(text):  # the whole table, rendered by a fixture or not
+                bad.append(f"{key}: agent name in {text[:40]!r}")
     return bad
+
+
+@pytest.mark.parametrize("key", ["notice:initiatives|registry-unreadable", "notice:git|invalid-config"])
+@pytest.mark.parametrize("name", ["teco", "cobb", "Frontend-Engineer"])
+def test_the_text_checker_catches_an_agent_name_in_an_entry_no_fixture_renders(key, name):
+    entry = {"means": f"Ask {name} about it.", "why": "w", "fix": [{"words": "x"}]}
+    assert table_text_problems({key: entry}) == [f"{key}: agent name in {entry['means'][:40]!r}"]
+    assert table_text_problems({key: {"means": "m", "why": "w", "fix": [{"words": "x"}]}}) == []
 
 
 def test_the_text_checker_catches_a_backtick_and_a_confirmed_rebuild():

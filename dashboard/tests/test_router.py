@@ -569,6 +569,7 @@ def test_a_200_character_component_name_does_not_widen_page_2_on_a_phone(rig):
     snap = _load("initiatives")
     for r in snap["initiatives"]["rows"][:3]:
         r["component"] = "c" * 200  # one unbroken word: the worst case for wrapping
+        r["title"] = "t" * 200
     _, b = rig
     _viewport(b, 360, 640)
     try:
@@ -577,6 +578,7 @@ def test_a_200_character_component_name_does_not_widen_page_2_on_a_phone(rig):
         b.js("document.querySelectorAll('details').forEach(d => { d.open = true })")
         time.sleep(0.2)
         assert "c" * 200 in b.js("document.getElementById('init-body').textContent")
+        assert "t" * 200 in b.js("document.getElementById('init-body').textContent")
         assert b.js("document.documentElement.scrollWidth") <= 360
         assert b.js(STRAY_WIDE) == []
     finally:

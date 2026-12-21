@@ -219,6 +219,23 @@ SHAPES: dict[str, tuple[str, str, str, str]] = {
     "Image beacon": ("initiatives.js", "", "new Image().src = '/x';", "transport"),
     "css url": ("style.css", "", "body { background: url(/x); }", "css request"),
     "css import": ("style.css", "", "@import '/x.css';", "css request"),
+    "desync: return regex then history": ("initiatives.js", "", "function f(s) { return /'/.test(s); }\nhistory.pushState(null, '', '/x');", "history"),
+    "desync: if-head regex then history": ("initiatives.js", "", "if (x) /'/.test(y);\nhistory.pushState(null, '', '/x');", "history"),
+    "desync: typeof regex then history": ("initiatives.js", "", "const t = typeof /'/;\nhistory.pushState(null, '', '/x');", "history"),
+    "desync: case regex then window.open": ("initiatives.js", "", "switch (k) { case /'/: window.open('/x'); }", "open()"),
+    "duplicate href on a nav link": (IDX, '<a href="#initiatives">', '<a href="/api/state" href="#initiatives">', "duplicate attribute"),
+    "duplicate script src": (IDX, '<script src="/static/app.js" defer>', '<script src="https://x.example/a.js" src="/static/app.js" defer>', "duplicate attribute"),
+    "duplicate link href": (IDX, '<link rel="stylesheet" href="/static/style.css">', '<link rel="stylesheet" href="/x.css" href="/static/style.css">', "duplicate attribute"),
+    "ctx['el']('button')": ("initiatives.js", "", "ctx['el']('button');", "string key"),
+    "optional ctx?.['el']": ("initiatives.js", "", "ctx?.['el']('button');", "string key"),
+    "setAttribute.call": ("initiatives.js", "", "a.setAttribute.call(a, 'href', x);", "setAttribute"),
+    "Element.prototype.setAttribute.call": ("initiatives.js", "", "Element.prototype.setAttribute.call(a, 'href', x);", "setAttribute"),
+    "(0, eval)": ("initiatives.js", "", "(0, eval)(x);", "eval or Function"),
+    "eval aliased": ("initiatives.js", "", "const e = eval; e(x);", "eval or Function"),
+    "Function aliased": ("initiatives.js", "", "const F = Function; F('return 1')();", "eval or Function"),
+    "css escaped url": ("style.css", "", "body { background: \\75rl(/x); }", "css request"),
+    "css src()": ("style.css", "", "body { background: src('/x'); }", "css request"),
+    "css image()": ("style.css", "", "body { background: image('/x'); }", "css request"),
 }  # fmt: skip
 
 
@@ -249,18 +266,46 @@ def test_a_native_open_property_and_literal_safe_tags_are_accepted():
     assert webscan.js_violations("initiatives.js", ok) == []
 
 
-# What the text scan cannot see is named in `webscan.BLIND`; these shapes pass it (the bound), and
-# the run-time inventory in test_router.py is what covers them.
+# What the text scan cannot see is named in `webscan.BLIND`; each name has one shape that passes the
+# scan (the bound), and the run-time inventory in test_router.py covers it. The set is pinned.
 BLIND_SHAPES = {
     "key from data": "const k = state.key; node[k] = x;",
-    "concatenated bracket on another object": "obj['hr' + 'ef'] = x;",
+    "concatenated key on a non-global object": "obj['hr' + 'ef'] = x;",
+    "method call on an element": "node.click(); form.submit(); node.dispatchEvent(ev);",
+    "clone of an existing element": "const c = nav.cloneNode(true);",
+}
+BLIND_NAMES = {
+    "key from data",
+    "concatenated key on a non-global object",
+    "method call on an element",
+    "clone of an existing element",
 }
 
 
-@pytest.mark.parametrize("shape", BLIND_SHAPES)
+def test_the_blind_list_is_exactly_the_pinned_set_and_every_entry_has_a_shape_and_a_net():
+    assert set(webscan.BLIND) == BLIND_NAMES == set(BLIND_SHAPES)
+    assert all(webscan.BLIND.values())
+
+
+@pytest.mark.parametrize("shape", sorted(BLIND_SHAPES))
 def test_the_shapes_a_text_scan_cannot_see_are_still_named_as_blind(shape):
     assert webscan.js_violations("initiatives.js", BLIND_SHAPES[shape]) == [], shape
-    assert webscan.BLIND
+
+
+@pytest.mark.parametrize("shape", ["self.fetch('/x');", "self.open('/x');", "self.history.go(1);", "self['x'] = 1;"])
+def test_self_aliases_are_caught_not_blind(shape):
+    assert webscan.js_violations("initiatives.js", shape) != [], shape
+
+
+@pytest.mark.parametrize("src", ["const s = 'abc;\nhistory.pushState();", "const t = `abc", "/* never closed", "const r = /abc\nx;", "const r = /ab"])
+def test_the_scanner_fails_loudly_when_it_ends_inside_an_open_construct(src):
+    with pytest.raises(webscan.ScanDesync):
+        webscan.split_js(src)
+
+
+def test_regex_after_a_keyword_or_an_if_head_keeps_the_scanner_in_sync():
+    code, bare = webscan.split_js("function f(s) { return /'/.test(s); }\nif (x) /'/.test(y);\nconst d = (a + b) / 2; const q = 'x';")
+    assert len(code) == len(bare) and "' '" in bare and "/'/" not in bare
 
 
 def test_app_uses_the_required_mechanisms():
