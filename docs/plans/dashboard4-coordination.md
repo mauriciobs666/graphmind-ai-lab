@@ -7,6 +7,7 @@ State of record for the initiatives-page round (requirements `docs/requirements/
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
 | Plan delta | `architect` | `ac31ef11da4061c4f` | accepted | `docs/plans/dashboard4.md` (U1-U7, strictly sequential) | analyst `a80f84e2412706b7b` `docs/reviews/dashboard-initiatives-plan.md` Pass 1 needs changes (B1 Delivered rule, M1-M7), Pass 2 approve w/ suggestions (P2-1..4 folded) | — |
-| U1 contract | `tdd-engineer` | `a7cabe9d64d8c0d14` | in-flight | `model.py`, `compose.py`, `registry.py`, fixtures | — | — |
+| U1 contract | `tdd-engineer` | `a7cabe9d64d8c0d14` | delivered, committed | `model.py`, `compose.py`, `registry.py`, fixtures (1113 passed, 42 mutants) | analyst `a19a313476ea68d72` `docs/reviews/dashboard-initiatives-impl.md` `## U1` in flight | — |
+| U2 efforts | `tdd-engineer` | `a17c06fddd51da577` | in-flight | `checks/efforts.py`, `waiting.py` kinds | — | — |
 
 Requirements wordings (FR-2, FR-7) confirmed by the stakeholder 2026-12-21 (commit `ef63d652`); build unpaused. U2-U7 queued, strictly sequential per `docs/plans/dashboard4.md` §3.
