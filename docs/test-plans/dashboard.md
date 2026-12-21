@@ -1,6 +1,6 @@
 # Dashboard — test plan
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0056 · **Item:** `GAL-F0056`
+> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0056, GAL-F0057 · **Item:** `GAL-F0056`
 
 ## 1. Scope and objective
 
@@ -170,3 +170,52 @@ Common method: t0 = the instant `docker stop`/`kill` returns; poll the open tab'
 - **S4 nit:** wording.
 
 Defects: title, severity, reproduction commands, expected, actual, evidence.
+
+## Initiatives round
+
+> Appended 2026-12-21 for GAL-F0057 (`docs/requirements/dashboard-initiatives.md`, FR-1..FR-10, AC-1..AC-8; plan `docs/plans/dashboard4.md`), HEAD `d7a7761d`. IDs are **TP-15x..TP-18x** because TP-110..112 already belong to the resilience items above. The earlier sections are untouched.
+
+**Scope.** The second page (`#initiatives`), the new top menu on both pages, the `initiatives` section of `/api/state`, and the page-1 regression ACs the change can disturb (page-1 AC-2, 3, 4, 6, 10, 11, 12, 13 in `docs/requirements/dashboard.md`; FR-15/AC-13 as amended by FR-8). Black-box through the real process (`dashboard/run.sh`, scratch port, never 8300), headless Chromium over the repo's stdlib CDP client (`dashboard/tests/test_web_page.py: Browser`; the repo has no Playwright harness: the "Playwright" in the brief is the Chromium build `~/.cache/ms-playwright/chromium-1234` driven over CDP) and `python -I` scripts (no curl).
+
+**Oracles (independent of `dashboard.*`, `coordgraph`, `wilib`).** `qa-oracle.py`: registry fold written from the journal format, document headers by regex, history delivery headings by regex, units and backlog items by my own `GRAPH.RO_QUERY` reads, dates from `git log --name-only` and `os.stat` for modified/untracked documents. `qa-lib.py: model()`: FR-5/FR-9/FR-10 filter, hidden-count and order semantics written from the requirements, not from `initiatives.js`. Stage, progress, blocked-recorded, state, changed, coverage and title are compared for every registered feature.
+
+**Environments.** E1 = my scratch dashboard (port 8398) over the real tree, real `coordination` graph, read-only. E2 = scratch stack (`docs/test-reports/dashboard-evidence/qalib.py`: own FalkorDB containers `qa-dash-*`, scratch git repo with a scratch registry, scratch graph written only by the scratch `coordgraph`) for every planted or edited state. The real tree and the live service on 8300 are never edited, stopped or restarted.
+
+**Risk ranking.** (1) wrong or silently partial status presented as fact (stage/blocked/waiting/stale); (2) a degraded source shown as clear or as a wrong date (graph, git, registry); (3) credential or hostile text from titles, backlog, ledger on an open LAN page; (4) page-1 regression from the shared shell (menu, tab order, one-screen); (5) phone use (stakeholder's device): sideways scroll, legibility; (6) a control that changes data. Not tested: LAN reachability from another device (AC-7 of the dashboard, **deferred by the stakeholder**: reported open/unverified), load and connection caps (earlier unit gates), screen-reader output.
+
+| ID | Pri | Type | Scenario | Pass line |
+|---|---|---|---|---|
+| TP-151 | P1 | baseline | `cd dashboard && .venv/bin/pytest -q`; `.venv/bin/ruff check .` | Green (about 1984 passed, 20 deselected); ruff clean. Red stops the pass. |
+| TP-152 | P1 | oracle | E1: for every registered feature compare page data with `qa-oracle.py` | Same id set; same component, stage, state, progress, blocked-recorded, changed (+-2 s), title (modulo documented marker stripping); same coverage line numbers. |
+| TP-153 | P1 | AC-1 | E1 page 2: open list first, delivered/archived in one collapsed section, `Open efforts (N)`, shown + hidden = registered, "N efforts with no recorded stage hidden", Stage=Everything and No recorded stage | Counts equal the model; section closed on load. |
+| TP-154 | P1 | AC-2 | "not recorded" wording in stage/progress/blocked/changed slots; coverage line = counts over all registered | No blank, no `0` for a missing fact; line equals API coverage and the oracle. |
+| TP-155 | P1 | AC-3 | Land on `/`, hash routes, menu on both pages, back/forward, unknown hash | Summary lands; two static links; `aria-current`; no link leaves the origin. |
+| TP-156 | P1 | AC-4 | Marker presence/reason vs API flags; staleness recomputed with my clock; delivered/archived never marked; undated never stale | Equal for every row. |
+| TP-157 | P1 | AC-5 | All sort x stage x component x attention combinations (864) against the model | Shown set, hidden text, invariant shown+N+M=registered. |
+| TP-158 | P1 | AC-5 | Reload, 25 s of polls, fresh browser profile, 11 garbage stored values, blocked storage | Kept / default / one field falls back alone; markup never reaches the DOM. |
+| TP-160 | P1 | AC-8 | Order of the open list by default and of each section under each explicit sort | Flagged first then newest first; explicit sort holds in both sections. |
+| TP-161 | P1 | AC-7 (FR-8) | Every request during use is GET; controls inventory; no control in rows; **planted control** in a scratch copy of `web/` turns the repo's guard tests red; FR-15/AC-13 wording in `docs/requirements/dashboard.md` | Only the two links, three selects, one checkbox; planted control caught; wording agrees with FR-8. |
+| TP-163 | P1 | AC-2 E2 | Plant one effort per stage (Requirements, Design, Building, Testing, Delivered, Archived) + one with nothing; then finish the last unit, add a test report, add a new active document to the archived one | Each stage as planted; no fall-back after the later states; the nothing-effort reads "not recorded", is open, never stale; Archived returns to the earlier stage when a document becomes active (FR-7, accepted). |
+| TP-164 | P1 | AC-4 E2 | Commit dates 14 d + 2 min, 13 d 23 h, 30 d (delivered and archived); a blocked item; a paused unit question | 14 d marked "Stale: 14 days", 13 d not; delivered/archived none; blocked and waiting each marked. |
+| TP-165 | P1 | AC-1/AC-6 E2 | Register a new feature in the scratch registry; edit a document; time to page | Appears and changes within 60 s (samples recorded). |
+| TP-166 | P1 | AC-6 E2 | Coordination FalkorDB down | Page 2 states unreadable with the source named, no stale rows presented as current; page 1 shows its own notice; no raw error text in the API. |
+| TP-167 | P1 | AC-6 E2 | `DASHBOARD_PATH` invalid; `DASHBOARD_PATH` without git | One git notice on page 2, dates "not recorded", page 1 and every other fact fine. |
+| TP-168 | P1 | AC-6 E2 | Registry unreadable (corrupt journal line / unreadable file) | One notice, no rows presented as complete, page 1 fine. |
+| TP-169 | P1 | AC-6 E2 | Credential-shaped text (placeholders in the report) in a registry title, a backlog item, a ledger question | Absent from `/api/state` and the DOM; `[redacted]` present. |
+| TP-170 | P1 | AC-11-like | Contrast >= 4.5:1 on page 2 and page 1 with the menu, everything expanded; dark theme | Minimum ratio recorded. |
+| TP-171 | P2 | a11y | Tab order and focus ring on both pages; Enter on a row | Menu first; controls in order; rows in visual order; ring visible. |
+| TP-172 | P1 | phone | 320, 360, 390 px, both pages | No sideways scroll, nothing beyond the right edge, text >= 12 px; screenshots. |
+| TP-173 | P1 | AC-2 (page 1) | 1366x768 clear Summary with the menu (fixture) fits one screen; real tree no horizontal scroll | `scrollHeight <= innerHeight` on the clear fixture. |
+| TP-174 | P1 | regression | Page-1 AC-2, 3, 4, 6, 10, 11, 12, 13 re-driven: the repo's page-1 tests plus my own drives (expand, notices, methods, redaction, guidance) | Unchanged results. |
+| TP-175 | P2 | AC-6/FR-6 | Host matrix on the scratch instance (IP, localhost, hostname, look-alike, missing, duplicate); no `WWW-Authenticate`/`Set-Cookie`; the six non-GET verbs on `/` and `/api/state` | 200 or 421 as designed, 405 for others, security headers present. |
+| TP-176 | P3 | AC-7 LAN | Reach the page from another LAN device | **Deferred by the stakeholder; reported open/unverified, not attempted.** |
+| TP-181 | P2 | exploratory | 5 MB registry title | Process stays up; page 2 still serves; title clipped; time per cycle recorded. |
+| TP-182 | P2 | exploratory | 1,000 features in a scratch registry | Page works, cycle time and payload size recorded, freshness holds. |
+| TP-183 | P2 | exploratory | Document with a commit date in the future; a file with a future mtime; clock skew | "not recorded" for that document, never clamped to now; effort never stale because of it. |
+| TP-184 | P2 | exploratory | An effort with two plans; a requirement whose plan has a different slug (real F0057 `dashboard-initiatives`/`dashboard4`) | Both documents belong to the effort; stage and date use both. |
+| TP-185 | P2 | exploratory | Effort renamed by aliases; a minted legacy ID (real F0058/C-1001) | Documents naming the old ID attach to the effort; delivery under the old ID counts. |
+| TP-186 | P2 | exploratory | Hostile titles and document names (markup, bidi, control, very long) | Nothing executes, nothing injected, layout intact. |
+
+**Entry:** HEAD `d7a7761d`, venv present, Chromium launches, Docker answers. **Exit (pass):** all P1 items pass or have a recorded defect of severity S3/S4 only; severities as in section 7 above. **Defects** are reported with reproduction steps; no code is changed.
+
+**Run-time changes (2026-12-21).** Added TP-168b (graph behind the files shown on page 2, FR-6) to TP-168; TP-157 ran as 864 combinations; TP-161 ran six planted-control mutants against the repo's guard tests in a scratch copy; TP-181/182 used a scratch registry (5 MB title, 1003 features); TP-162 and TP-159 are unused numbers. HEAD and five uncommitted dashboard files moved during the run: the passes are described in the report.

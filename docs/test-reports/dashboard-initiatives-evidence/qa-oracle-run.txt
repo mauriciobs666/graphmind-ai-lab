@@ -1,0 +1,4 @@
+features 76 page rows 76
+coverage oracle {'total': 76, 'stage': 24, 'progress': 10, 'blocked': 8, 'changed': 24}
+coverage page   {'total': 76, 'stage': 24, 'progress': 10, 'blocked': 8, 'changed': 24}
+mismatches: 0

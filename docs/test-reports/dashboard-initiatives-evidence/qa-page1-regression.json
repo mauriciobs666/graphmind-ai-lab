@@ -1,0 +1,147 @@
+[
+ {
+  "name": "TP-173 page-1 AC-2 clear landing at 1366x768 with the menu: one screen (scrollHeight <= innerHeight), no sideways scroll, areas in order Waiting / Execution / Health, menu present, initiatives view hidden",
+  "ok": true,
+  "info": {
+   "sh": 768,
+   "ih": 768,
+   "sw": 1366,
+   "iw": 1366,
+   "h2": [
+    "Waiting on you",
+    "Execution",
+    "Health"
+   ],
+   "nav": [
+    "Summary",
+    "Initiatives"
+   ],
+   "nothing": 3,
+   "probs": 0,
+   "vis": true
+  }
+ },
+ {
+  "name": "TP-174 page-1 AC-4 clear: no problem rows or chips and three 'Nothing to report' lines (1366x768)",
+  "ok": true,
+  "info": {
+   "sh": 768,
+   "ih": 768,
+   "sw": 1366,
+   "iw": 1366,
+   "h2": [
+    "Waiting on you",
+    "Execution",
+    "Health"
+   ],
+   "nav": [
+    "Summary",
+    "Initiatives"
+   ],
+   "nothing": 3,
+   "probs": 0,
+   "vis": true
+  }
+ },
+ {
+  "name": "TP-173 page-1 AC-2 clear landing at 1366x640 with the menu: one screen (scrollHeight <= innerHeight), no sideways scroll, areas in order Waiting / Execution / Health, menu present, initiatives view hidden",
+  "ok": true,
+  "info": {
+   "sh": 640,
+   "ih": 640,
+   "sw": 1366,
+   "iw": 1366,
+   "h2": [
+    "Waiting on you",
+    "Execution",
+    "Health"
+   ],
+   "nav": [
+    "Summary",
+    "Initiatives"
+   ],
+   "nothing": 3,
+   "probs": 0,
+   "vis": true
+  }
+ },
+ {
+  "name": "TP-174 page-1 AC-4 clear: no problem rows or chips and three 'Nothing to report' lines (1366x640)",
+  "ok": true,
+  "info": {
+   "sh": 640,
+   "ih": 640,
+   "sw": 1366,
+   "iw": 1366,
+   "h2": [
+    "Waiting on you",
+    "Execution",
+    "Health"
+   ],
+   "nav": [
+    "Summary",
+    "Initiatives"
+   ],
+   "nothing": 3,
+   "probs": 0,
+   "vis": true
+  }
+ },
+ {
+  "name": "TP-174 page-1 AC-3: expanding a problem reveals detail",
+  "ok": true,
+  "info": 404
+ },
+ {
+  "name": "TP-174 page-1 AC-13: every expanded row/notice carries What it means / How to fix it / Why it matters; no button, form, input, onclick, role=button or a[href] in rows",
+  "ok": true,
+  "info": {
+   "n": 19,
+   "noguid": 0,
+   "labels": 0,
+   "ctl": 0
+  }
+ },
+ {
+  "name": "TP-174 page-1 AC-12: every row labelled Urgent/Routine in words; urgent before routine within each area (a caused row grouped under its root is the documented exception, earlier observation O-1)",
+  "ok": true,
+  "info": [
+   [
+    "\u25b2 Urgent",
+    "\u25b2 Urgent",
+    "\u25b2 Urgent",
+    "\u25b2 Urgent",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine",
+    "\u25cb Routine"
+   ],
+   [
+    "\u25b2 Urgent",
+    "\u25cb Routine",
+    "\u25cb Routine"
+   ],
+   [
+    "\u25b2 Urgent",
+    "\u25cb Routine",
+    "\u25b2 Urgent"
+   ]
+  ]
+ },
+ {
+  "name": "TP-174 page-1 AC-6/FR-8: requests while loading, expanding and navigating are GET only",
+  "ok": true,
+  "info": [
+   "GET"
+  ]
+ },
+ {
+  "name": "TP-171 page-1 first Tab stop is the Summary menu link",
+  "ok": true,
+  "info": "Summary"
+ }
+]

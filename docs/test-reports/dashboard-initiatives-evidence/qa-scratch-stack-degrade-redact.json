@@ -1,0 +1,236 @@
+[
+ {
+  "name": "TP-168b file edited without a sync: page 2 shows the 'graph behind the files' problem within 60 s (observed 15 s), with guidance and a sync command for the file, no control",
+  "ok": true,
+  "info": [
+   "\u25b2 URGENT\nCoordination graph is behind the files (1 file)\nOpen for the list of 1 file\n\u25b2 URGENT\nWaiting list may be incomp",
+   {
+    "guid": true,
+    "cmds": [
+     "coordination-graph/coordgraph.sh sync --confirm coordination 'a/docs/plans/s-wait-coordination.md'"
+    ],
+    "ctl": 0
+   }
+  ]
+ },
+ {
+  "name": "TP-168b after the sync the drift problem leaves page 2",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-166 coordination FalkorDB down: page-2 section is unreadable with one notice 'initiatives unreadable: graph-unreadable' (names the page's source and the reason class), no rows presented (observed 16 s after the stop)",
+  "ok": true,
+  "info": [
+   {
+    "source": "initiatives",
+    "text": "initiatives unreadable: graph-unreadable"
+   }
+  ]
+ },
+ {
+  "name": "TP-166 page 1 meanwhile: its own 'Cannot read' notice for the coordination graph; not a clear",
+  "ok": true,
+  "info": [
+   [
+    {
+     "source": "coordination",
+     "text": "coordination graph unreadable: graph-unreadable"
+    }
+   ],
+   [
+    {
+     "source": "coordination",
+     "text": "coordination graph unreadable: graph-unreadable"
+    }
+   ],
+   []
+  ]
+ },
+ {
+  "name": "TP-166 /api/state carries no raw failure text (paths, socket, stack, driver names)",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-166 page 2 text says it cannot read the source (a notice, expandable with guidance); no effort rows and no 'No registered features' all-clear wording",
+  "ok": true,
+  "info": "\u25b2 URGENT\nCannot read initiatives\ninitiatives unreadable: graph-unreadable"
+ },
+ {
+  "name": "TP-166 page 1 still renders its three areas and shows the problem (no 'Nothing to report' for the unreadable sources)",
+  "ok": true,
+  "info": "Waiting on you\n1\n\u25b2 URGENT\nCannot read coordination\ncoordination graph unreadable: graph-unreadable\nExecution\n1\n\u25b2 URGENT\nCannot read coordination\ncoordination graph unreadable: graph-unreadable\nHealth\n"
+ },
+ {
+  "name": "TP-166 graph back + re-sync: page 2 recovers by itself (no restart), rows return",
+  "ok": false,
+  "info": 20
+ },
+ {
+  "name": "TP-167 DASHBOARD_PATH=/bin (a symlink): the service refuses to start (exit 2, one line) instead of running with a wrong git",
+  "ok": true,
+  "info": 2
+ },
+ {
+  "name": "TP-167 DASHBOARD_PATH without git: ONE git notice, all dates 'not recorded', every row's changed is null and the coverage 'last change' count is 0, the other facts still present",
+  "ok": true,
+  "info": [
+   [
+    {
+     "source": "git",
+     "text": "git unreadable: invalid-config"
+    }
+   ],
+   {
+    "total": 20,
+    "stage": 19,
+    "progress": 3,
+    "blocked": 4,
+    "changed": 0
+   }
+  ]
+ },
+ {
+  "name": "TP-167 \u2026and no effort is stale or flagged-stale from an unknown date; page 1 unaffected (3 areas, no initiatives notice there)",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-167 page 2 shows the git notice and rows with 'Changed: not recorded'",
+  "ok": true,
+  "info": "\u25b2 URGENT\nCannot read git\ngit unreadable: invalid-config\nRecorded: stage 19 of 20, progress 3 of 20, what blocks it 4 of 20, last change 0 of 20\nOpen efforts (15)\n\u25cb ROUTINE\nBuilding stage\nBlocked\nStage: Building \u00b7 Progress: 1 done, 1 in flight, 1 not started \u00b7 Blocked by: U2: in-flight \u00b7 Changed: not"
+ },
+ {
+  "name": "TP-167 notice text is the fixed class, no PATH or stderr text in the API",
+  "ok": true,
+  "info": [
+   "git unreadable: invalid-config"
+  ]
+ },
+ {
+  "name": "TP-168 corrupt registry journal: one notice naming the registry (not an empty/clear list), no rows presented as complete",
+  "ok": true,
+  "info": [
+   {
+    "source": "initiatives",
+    "text": "initiatives unreadable: registry-unreadable"
+   }
+  ]
+ },
+ {
+  "name": "TP-168 page 1 unaffected by a registry fault on page 2's source (its own areas intact)",
+  "ok": true,
+  "info": [
+   [
+    "waiting",
+    0,
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: registry-unreadable"
+     }
+    ]
+   ],
+   [
+    "execution",
+    0,
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: registry-unreadable"
+     }
+    ]
+   ],
+   [
+    "health",
+    0,
+    []
+   ]
+  ]
+ },
+ {
+  "name": "TP-168 journal restored: page 2 recovers within a poll cycle",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-169 credential-shaped text in a registry title, a backlog dependency and a ledger question: none of the 4 secrets is present anywhere in /api/state",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-169 '[redacted]' is present in the title and waiting (the backlog dependency's free text is not shown at all: blocked.by lists only resolved unmet references) of that effort",
+  "ok": true,
+  "info": [
+   {
+    "id": "GAL-F0021",
+    "title": "Title [redacted] and [redacted] [redacted]",
+    "slug": "s-secret",
+    "component": "a",
+    "state": "open",
+    "stage": "Building",
+    "progress": {
+     "done": 0,
+     "inFlight": 1,
+     "notStarted": 0,
+     "other": 0
+    },
+    "blocked": {
+     "by": []
+    },
+    "waiting": [
+     "U1: Use [redacted] [redacted] [redacted] [redacted]?"
+    ],
+    "changed": "2026-12-21T18:30:15Z",
+    "ageDays": 0,
+    "stale": false,
+    "flagged": true,
+    "docs": [
+     "a/docs/plans/s-secret-coordination.md",
+     "a/docs/requirements/s-secret.md"
+    ],
+    "docsMore": 0
+   }
+  ]
+ },
+ {
+  "name": "TP-169 none of the 4 secrets in page 2 text or HTML (rows expanded, filter Everything)",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-169 page 1 (same ledger question as a Waiting finding, expanded) also free of the secrets",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-175 Host matrix (IP, localhost, LOCALHOST, look-alikes, missing, duplicate): 200 / 421 as designed, never a login challenge or cookie",
+  "ok": true,
+  "info": {}
+ },
+ {
+  "name": "TP-175 POST/PUT/PATCH/DELETE/OPTIONS/TRACE on '/', '/api/state', '/static/initiatives.js' all refused (405/4xx), none 2xx",
+  "ok": true,
+  "info": {}
+ },
+ {
+  "name": "TP-175 the new static file is served with the pinned headers (nosniff, no-store, CSP default-src 'self'), no CORS",
+  "ok": true,
+  "info": {
+   "content-type": "text/javascript; charset=utf-8",
+   "content-length": "14892",
+   "cache-control": "no-store",
+   "x-content-type-options": "nosniff",
+   "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+   "referrer-policy": "no-referrer",
+   "cross-origin-resource-policy": "same-origin",
+   "connection": "close"
+  }
+ },
+ {
+  "name": "TP-175 no new route: '/initiatives' is a 404 (the hash route needs no server surface)",
+  "ok": true,
+  "info": 404
+ }
+]

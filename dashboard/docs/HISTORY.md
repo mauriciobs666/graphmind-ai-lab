@@ -2,6 +2,32 @@
 
 > Dated log of actual changes to the `dashboard` component. Most recent first.
 
+## 2026-12-21 — Initiatives page: every registered feature and its status (GAL-F0057 delivered)
+
+**What:** a second page, reached from a menu on both pages (hash route `#summary` / `#initiatives`), lists every
+registered feature with its stage (Requirements, Design, Building, Testing, Delivered, Archived: furthest reached,
+Archived read now), progress, what blocks it and when it last changed; open efforts first, flagged (blocked, waiting, or
+unchanged for 14 days) before the rest, delivered and archived folded away, efforts with no recorded stage hidden with a
+count. Sort and filter controls (stage, component, attention) are remembered in the browser; every hidden effort is
+counted; "not recorded" is never blank or zero, with a coverage line. Back-end: one new check `initiatives` (own section
+of `/api/state`, `schemaVersion` still 1), registered-feature fold, document linking by header then slug, a bounded
+read-only `git` pass for last-changed dates (six calls, scrubbed environment, filter drivers neutralised), a deadline of
+its own, bounded history reads, non-blocking regular-file opens, a wider invisible-character and credential redaction
+view, masked drift file names with no sync command for a masked name. Front-end: strict page-2 gate, structural allowlist
+scan (nav links and four static controls only) with planted bypass shapes. FR-15/AC-13 now read "no control that changes
+data". Plan `docs/plans/dashboard4.md`; live spec `docs/DESIGN.md` §1, §2.5, §4, §5.6, §7, §8, §9, §11, §12; README and
+`AGENTS.md`; implementation check `docs/reviews/dashboard-impl.md` Pass 8 (approve); security pass
+`docs/reviews/dashboard-initiatives-security.md` (approve with suggestions, two passes); QA pass
+`docs/test-reports/dashboard-report.md` "Initiatives round" (pass; evidence
+`docs/test-reports/dashboard-initiatives-evidence/`). Suite 1997 passed. Eight standing checks added to root
+`REVIEW.md`.
+
+**Open:** AC-7 (page reachable from another device on the network) is deferred by the stakeholder after a first failed
+attempt and stays unverified, for both pages. Known limits: page-1 waiting findings show credential-shaped ledger,
+requirement and review file names unmasked (page 2 and drift mask them); page 1 matches a requirement to its plan by slug
+only, so a requirement whose plan has another name still shows "no plan" there. The eight backlog items minted as
+`GAL-F0069`..`GAL-F0076` are in `docs/BACKLOG.md`.
+
 ## 2026-12-20 — problem guidance: every problem, notice and banner says what it means, how to fix it, why it matters (GAL-F0056 delivered)
 
 **What:** each expanded problem row, notice and the stale-data banner now shows what it means, how to fix it and why it

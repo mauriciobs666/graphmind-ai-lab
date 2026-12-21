@@ -1,6 +1,6 @@
 # Dashboard initiatives round: security review (git subprocess, document reads, redaction, page 2 browser code)
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** GAL-F0057
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** GAL-F0057
 
 **Lens:** 1 (code/app), targeted, advisory. **Artifact:** `dashboard/dashboard/checks/gitdates.py`, `efforts.py`, `initiatives.py`, `waiting.py` (redaction), `registry.py`, `compose.py`, `model.py`, `web/app.js`, `web/initiatives.js`, `web/index.html`, `server.py`, `run.sh` at HEAD `c9c546b2`, against `docs/plans/dashboard4.md` §2 and §6 (items a to e). The previous pass (`docs/reviews/dashboard-guidance-security.md`) and the unit gates in `docs/reviews/dashboard-initiatives-impl.md` were read; only what this round adds or changes is judged. Root `REVIEW.md` applied; there is no `dashboard/REVIEW.md`.
 

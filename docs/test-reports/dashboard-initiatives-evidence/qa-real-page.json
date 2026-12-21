@@ -1,0 +1,620 @@
+[
+ {
+  "name": "TP-103 landing '/' shows the Summary (3 areas, initiatives view hidden, nav links)",
+  "ok": true,
+  "info": "http://127.0.0.1:8398/"
+ },
+ {
+  "name": "TP-103 page 2 menu marks Initiatives current; summary view hidden",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-103 default: shown + 'no recorded stage hidden' = registered",
+  "ok": true,
+  "info": [
+   24,
+   52,
+   76
+  ]
+ },
+ {
+  "name": "TP-103 hidden line wording and count",
+  "ok": true,
+  "info": "52 efforts with no recorded stage hidden. Show them with Stage: Everything."
+ },
+ {
+  "name": "TP-103 open section first, delivered+archived in ONE collapsed <details> (not opened by page)",
+  "ok": true,
+  "info": [
+   [
+    "Open efforts (18)"
+   ],
+   "Delivered and archived (6)",
+   false
+  ]
+ },
+ {
+  "name": "TP-103 folded section holds exactly the delivered/archived rows with a stage",
+  "ok": true,
+  "info": [
+   6,
+   6
+  ]
+ },
+ {
+  "name": "TP-103 every open row precedes the section in DOM and has state open",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-103 'Open efforts (N)' N equals shown open rows",
+  "ok": true,
+  "info": [
+   "Open efforts (18)"
+  ]
+ },
+ {
+  "name": "TP-103 coverage line states stage/progress/blocked/changed counts over ALL registered",
+  "ok": true,
+  "info": "Recorded: stage 24 of 76, progress 10 of 76, what blocks it 8 of 76, last change 24 of 76"
+ },
+ {
+  "name": "TP-103 Stage=Everything: all registered rows shown, hidden line gone",
+  "ok": true,
+  "info": [
+   76,
+   ""
+  ]
+ },
+ {
+  "name": "TP-103 Stage=No recorded stage: exactly the null-stage rows, no hidden-count line",
+  "ok": false,
+  "info": [
+   52,
+   "24 efforts hidden by your filter."
+  ]
+ },
+ {
+  "name": "TP-103 null-stage rows are open, unflagged unless blocked/waiting, read 'Stage: not recorded'",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-104 'not recorded' appears in the same slot for progress/changed on rows with no data (no blank, no 0)",
+  "ok": true,
+  "info": 52
+ },
+ {
+  "name": "TP-107 sort x stage x component x attention (864 combos): displayed id set equals the independent model",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-107 hidden-count text equals the model in every combo (wording, flagged part, 'more hidden')",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-107 invariant shown + no-stage-hidden + more-hidden = registered in every combo",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-110 order within open section and within delivered/archived section is consistent with the chosen sort/default (AC-8)",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-110 default open list: every flagged row precedes every unflagged row",
+  "ok": true,
+  "info": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false
+  ]
+ },
+ {
+  "name": "TP-106 marker ('\u25cb Routine' + reason) present iff API flagged; none on delivered/archived",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-106 marker reason text lists Blocked / Waiting on you / Stale: N days as the API says",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-106 API stale == (open and age >= 14 d) recomputed with my clock for every dated row",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-106 no delivered/archived row is stale or flagged",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-106 undated efforts are never stale",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-108 choice survives a reload (selects)",
+  "ok": true,
+  "info": {
+   "sort": "changed",
+   "stage": "Requirements",
+   "component": "claude",
+   "attention": false
+  }
+ },
+ {
+  "name": "TP-108 stored value is the v1 JSON with the four fields",
+  "ok": true,
+  "info": "{\"v\":1,\"sort\":\"changed\",\"stage\":\"Requirements\",\"component\":\"claude\",\"attention\":false}"
+ },
+ {
+  "name": "TP-108 two+ polls (25 s) do not reset the choice or redraw different rows",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-108 a fresh browser context (own profile) starts at the defaults",
+  "ok": true,
+  "info": {
+   "sort": "default",
+   "stage": "default",
+   "component": "",
+   "attention": false
+  }
+ },
+ {
+  "name": "TP-108 garbage / invalid / wrong-version / oversize / prototype-name / markup stored values fall back to defaults (a stale component falls back alone)",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-108 storage blocked (access throws): page 2 still renders with defaults, no console error",
+  "ok": false,
+  "info": [
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+ },
+ {
+  "name": "TP-105 hash routes: #initiatives -> page 2, #summary -> page 1, back -> page 2, forward -> page 1, unknown hash -> Summary",
+  "ok": true,
+  "info": [
+   "true,false,Initiatives",
+   "false,true,Summary",
+   "true,false,Initiatives",
+   "false,true,Summary",
+   "false,true,Summary"
+  ]
+ },
+ {
+  "name": "TP-105 deep link /#initiatives opens page 2 directly",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-105 clicking the Summary link returns to page 1 and focus lands on a heading/region",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-111 every request while using page 2 (controls changed, rows expanded, 12 s of polling) is GET; only the page, /static/* and /api/state",
+  "ok": true,
+  "info": [
+   "/",
+   "/api/state",
+   "/favicon.ico",
+   "/static/app.js",
+   "/static/guidance.js",
+   "/static/initiatives.js",
+   "/static/style.css"
+  ]
+ },
+ {
+  "name": "TP-111 the only controls on the page: two static nav links, 3 selects, 1 checkbox; no button/form/other input/external link",
+  "ok": true,
+  "info": "A[#summary] A[#initiatives] SELECT#init-sort:select-one SELECT#init-stage:select-one SELECT#init-component:select-one INPUT#init-attention:checkbox"
+ },
+ {
+  "name": "TP-111 inside expanded rows: no button, form, input, a[href], onclick, role=button",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-111 no control changed any data: API rows equal before/after UI use (modulo poll)",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-120 page 2 (everything shown, all rows and sections expanded): minimum text contrast >= 4.5:1 over 1421 text nodes",
+  "ok": true,
+  "info": {
+   "worst": 6.5905740546641605,
+   "wel": "SPAN.secondary:Stage: Testing \u00b7 Progress: 20 ",
+   "n": 1421,
+   "low": [],
+   "bgLum": 0.008453551749833298,
+   "scheme": "dark"
+  }
+ },
+ {
+  "name": "TP-120 dark theme: color-scheme dark, body background luminance < 0.05",
+  "ok": true,
+  "info": {
+   "worst": 6.5905740546641605,
+   "wel": "SPAN.secondary:Stage: Testing \u00b7 Progress: 20 ",
+   "n": 1421,
+   "low": [],
+   "bgLum": 0.008453551749833298,
+   "scheme": "dark"
+  }
+ },
+ {
+  "name": "TP-120 page 1 with the menu (rows expanded): minimum text contrast >= 4.5:1 over 421 text nodes",
+  "ok": true,
+  "info": {
+   "worst": 6.5905740546641605,
+   "wel": "SPAN.secondary:claude/docs/requirements/cobb-",
+   "n": 421,
+   "low": [],
+   "bgLum": 0.008453551749833298,
+   "scheme": "dark"
+  }
+ },
+ {
+  "name": "TP-121 page 1 first Tab targets: Summary link, then Initiatives link, then the problem rows (menu precedes the rows)",
+  "ok": true,
+  "info": [
+   {
+    "t": "A",
+    "id": "",
+    "txt": "Summary",
+    "ow": 3,
+    "os": "solid",
+    "top": 31
+   },
+   {
+    "t": "A",
+    "id": "",
+    "txt": "Initiatives",
+    "ow": 3,
+    "os": "solid",
+    "top": 31
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Requirement has no plan \u00b7 cobb",
+    "ow": 3,
+    "os": "solid",
+    "top": 119
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Requirement has no plan \u00b7 team",
+    "ow": 3,
+    "os": "solid",
+    "top": 188
+   }
+  ]
+ },
+ {
+  "name": "TP-121 page 1 focus ring visible (outline >= 2px) on every tabbed element",
+  "ok": true,
+  "info": [
+   {
+    "t": "A",
+    "id": "",
+    "txt": "Summary",
+    "ow": 3,
+    "os": "solid",
+    "top": 31
+   },
+   {
+    "t": "A",
+    "id": "",
+    "txt": "Initiatives",
+    "ow": 3,
+    "os": "solid",
+    "top": 31
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Requirement has no plan \u00b7 cobb",
+    "ow": 3,
+    "os": "solid",
+    "top": 119
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Requirement has no plan \u00b7 team",
+    "ow": 3,
+    "os": "solid",
+    "top": 188
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Requirement has no plan \u00b7 agen",
+    "ow": 3,
+    "os": "solid",
+    "top": 257
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Requirement has no plan \u00b7 dash",
+    "ow": 3,
+    "os": "solid",
+    "top": 326
+   }
+  ]
+ },
+ {
+  "name": "TP-121 page 2 Tab order: Summary, Initiatives, Sort, Stage, Component, Blocked checkbox, then the coverage/row summaries in page order",
+  "ok": false,
+  "info": [
+   "With a recorde|init-stage",
+   "All components|init-component",
+   "|init-attention",
+   "Recorded: stag|",
+   "\u25cb ROUTINE Conn|",
+   "\u25cb ROUTINE llm-|",
+   "\u25cb ROUTINE Cros|",
+   "\u25cb ROUTINE Team|",
+   "\u25cb ROUTINE Agen|",
+   "\u25cb ROUTINE Kiro|",
+   "\u25cb ROUTINE Deli|",
+   "\u25cb ROUTINE Cobb|"
+  ]
+ },
+ {
+  "name": "TP-121 after the controls, Tab moves down the list monotonically (rows in visual order)",
+  "ok": false,
+  "info": [
+   451,
+   541,
+   631,
+   686,
+   343,
+   433
+  ]
+ },
+ {
+  "name": "TP-121 page 2 focus ring visible on every tabbed element",
+  "ok": true,
+  "info": [
+   {
+    "t": "SELECT",
+    "id": "init-stage",
+    "txt": "With a recorded stage Everything Require",
+    "ow": 3,
+    "os": "solid",
+    "top": 148
+   },
+   {
+    "t": "SELECT",
+    "id": "init-component",
+    "txt": "All components claude coordination-graph",
+    "ow": 3,
+    "os": "solid",
+    "top": 148
+   },
+   {
+    "t": "INPUT",
+    "id": "init-attention",
+    "txt": "",
+    "ow": 3,
+    "os": "solid",
+    "top": 154
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "Recorded: stage 24 of 76, progress 10 of",
+    "ow": 3,
+    "os": "solid",
+    "top": 213
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Connected code graph Waiting o",
+    "ow": 3,
+    "os": "solid",
+    "top": 271
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE llm-gateway-usage-stats Stale:",
+    "ow": 3,
+    "os": "solid",
+    "top": 361
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Cross-initiative coordination ",
+    "ow": 3,
+    "os": "solid",
+    "top": 451
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Team engagement in other repos",
+    "ow": 3,
+    "os": "solid",
+    "top": 541
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Agent team sandbox Waiting on ",
+    "ow": 3,
+    "os": "solid",
+    "top": 631
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Kiro vision follow-ups Stale: ",
+    "ow": 3,
+    "os": "solid",
+    "top": 686
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Deliverable provenance Waiting",
+    "ow": 3,
+    "os": "solid",
+    "top": 343
+   },
+   {
+    "t": "SUMMARY",
+    "id": "",
+    "txt": "\u25cb ROUTINE Cobb implementation boundary W",
+    "ow": 3,
+    "os": "solid",
+    "top": 433
+   }
+  ]
+ },
+ {
+  "name": "TP-121 Enter on a focused row summary expands it (keyboard operable)",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-122 320px #summary: no sideways scroll (scrollWidth <= innerWidth), nothing past the right edge, smallest text >= 12px",
+  "ok": true,
+  "info": {
+   "iw": 320,
+   "sw": 320,
+   "bw": 320,
+   "over": [],
+   "minfs": 12
+  }
+ },
+ {
+  "name": "TP-122 320px #initiatives: no sideways scroll (scrollWidth <= innerWidth), nothing past the right edge, smallest text >= 12px",
+  "ok": true,
+  "info": {
+   "iw": 320,
+   "sw": 320,
+   "bw": 320,
+   "over": [],
+   "minfs": 12
+  }
+ },
+ {
+  "name": "TP-122 320px page 2 contrast >= 4.5:1",
+  "ok": true,
+  "info": {
+   "worst": 6.5905740546641605,
+   "wel": "SPAN.secondary:Stage: Testing \u00b7 Progress: 20 ",
+   "n": 1421,
+   "low": [],
+   "bgLum": 0.008453551749833298,
+   "scheme": "dark"
+  }
+ },
+ {
+  "name": "TP-122 360px #summary: no sideways scroll (scrollWidth <= innerWidth), nothing past the right edge, smallest text >= 12px",
+  "ok": true,
+  "info": {
+   "iw": 360,
+   "sw": 360,
+   "bw": 360,
+   "over": [],
+   "minfs": 12
+  }
+ },
+ {
+  "name": "TP-122 360px #initiatives: no sideways scroll (scrollWidth <= innerWidth), nothing past the right edge, smallest text >= 12px",
+  "ok": true,
+  "info": {
+   "iw": 360,
+   "sw": 360,
+   "bw": 360,
+   "over": [],
+   "minfs": 12
+  }
+ },
+ {
+  "name": "TP-122 360px page 2 contrast >= 4.5:1",
+  "ok": true,
+  "info": {
+   "worst": 6.5905740546641605,
+   "wel": "SPAN.secondary:Stage: Testing \u00b7 Progress: 20 ",
+   "n": 1421,
+   "low": [],
+   "bgLum": 0.008453551749833298,
+   "scheme": "dark"
+  }
+ },
+ {
+  "name": "TP-122 390px #summary: no sideways scroll (scrollWidth <= innerWidth), nothing past the right edge, smallest text >= 12px",
+  "ok": true,
+  "info": {
+   "iw": 390,
+   "sw": 390,
+   "bw": 390,
+   "over": [],
+   "minfs": 12
+  }
+ },
+ {
+  "name": "TP-122 390px #initiatives: no sideways scroll (scrollWidth <= innerWidth), nothing past the right edge, smallest text >= 12px",
+  "ok": true,
+  "info": {
+   "iw": 390,
+   "sw": 390,
+   "bw": 390,
+   "over": [],
+   "minfs": 12
+  }
+ },
+ {
+  "name": "TP-122 390px page 2 contrast >= 4.5:1",
+  "ok": true,
+  "info": {
+   "worst": 6.5905740546641605,
+   "wel": "SPAN.secondary:Stage: Testing \u00b7 Progress: 20 ",
+   "n": 1421,
+   "low": [],
+   "bgLum": 0.008453551749833298,
+   "scheme": "dark"
+  }
+ },
+ {
+  "name": "TP-123 page 1 at 1366x768 on the real tree: no horizontal scroll; header (menu + Updated) on one line",
+  "ok": true,
+  "info": null
+ }
+]

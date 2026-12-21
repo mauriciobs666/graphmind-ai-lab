@@ -1,6 +1,6 @@
 # Dashboard: initiatives page — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Extends:** `docs/requirements/dashboard.md` · **Last updated:** 2026-12-20 · **Item:** `GAL-F0057`
+> **Status:** archived · **Owner:** `tico` · **Tracks:** — · **Extends:** `docs/requirements/dashboard.md` · **Last updated:** 2026-12-20 · **Item:** `GAL-F0057`
 
 ## Intent
 A second page of the dashboard where the owner sees each feature or large effort in the repo, with its status, to understand where the whole body of work stands, not only what needs attention today.

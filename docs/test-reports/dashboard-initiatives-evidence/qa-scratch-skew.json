@@ -1,0 +1,40 @@
+[
+ {
+  "name": "TP-183 untouched committed document: changed = its commit date (about 20 days ago), stale",
+  "ok": true,
+  "info": [
+   "2026-12-01T18:08:56Z",
+   true
+  ]
+ },
+ {
+  "name": "TP-183 modified document with mtime 2 days in the FUTURE: the implausible mtime is ignored, never shown as 'now' or the future; effort not shown as fresh because of it",
+  "ok": true,
+  "info": [
+   null,
+   false,
+   null
+  ]
+ },
+ {
+  "name": "TP-183 modified document with an OLD mtime: newest of commit date and mtime = commit date (about 20 days)",
+  "ok": true,
+  "info": [
+   "2026-12-01T18:08:56Z"
+  ]
+ },
+ {
+  "name": "TP-153 a retired feature leaves the list; coverage total drops to match (registered less retired)",
+  "ok": true,
+  "info": [
+   {
+    "total": 4,
+    "stage": 4,
+    "progress": 0,
+    "blocked": 0,
+    "changed": 3
+   },
+   4
+  ]
+ }
+]

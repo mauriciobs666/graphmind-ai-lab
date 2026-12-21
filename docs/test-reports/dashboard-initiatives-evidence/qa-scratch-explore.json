@@ -1,0 +1,60 @@
+[
+ {
+  "name": "TP-181 5 MB registry title: process up, page-2 section ok, title clipped to <= 140 chars, /api/state stays small",
+  "ok": true,
+  "info": [
+   "ok",
+   140,
+   2293,
+   []
+  ]
+ },
+ {
+  "name": "TP-186/TP-169 a ledger Needs cell holding credential-shaped text and <script>: effort is blocked/recorded, the secrets are not in /api/state, markup stays text",
+  "ok": true,
+  "info": {
+   "by": []
+  }
+ },
+ {
+  "name": "TP-181 \u2026and keeps cycling: result age stays under the 60 s bound after 35 s more; page 1 unaffected; RSS recorded",
+  "ok": true,
+  "info": [
+   6.868227531987941,
+   false,
+   35
+  ]
+ },
+ {
+  "name": "TP-181 browser: page 2 renders, no sideways scroll at 1366 with the clipped title",
+  "ok": true,
+  "info": 2
+ },
+ {
+  "name": "TP-182 1,002 registered features: page-2 section ok with every row (observed 1003), first response after 2 s",
+  "ok": true,
+  "info": [
+   "ok",
+   1003,
+   []
+  ]
+ },
+ {
+  "name": "TP-182 browser renders the 1,000-row page (2 rows with the default filter, hidden line: '1001 efforts with no recorded stage hidden. Show them with S'; load+render 0.5 s)",
+  "ok": true,
+  "info": "1001 efforts with no recorded stage hidden. Show them with Stage: Everything."
+ },
+ {
+  "name": "TP-182 Stage=Everything: all 1003 rows drawn, interaction responsive",
+  "ok": true,
+  "info": 1003
+ },
+ {
+  "name": "TP-182 results stay fresh under the large registry (oldest result age ageS < 60 s and not stale, 30 s after the first full response)",
+  "ok": true,
+  "info": [
+   12.959421001985902,
+   false
+  ]
+ }
+]

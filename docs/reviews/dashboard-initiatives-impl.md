@@ -1,6 +1,6 @@
 # Review: Dashboard initiatives page, implementation (`docs/plans/dashboard4.md`)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0057
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0057
 
 Later units append their own `## U<n>` section below.
 

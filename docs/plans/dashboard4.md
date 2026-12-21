@@ -1,6 +1,6 @@
 # Dashboard — Initiatives page (GAL-F0057)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0057 · **Extends:** `docs/plans/dashboard.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** GAL-F0057 · **Extends:** `docs/plans/dashboard.md`
 
 States only the change. Requirements: `docs/requirements/dashboard-initiatives.md` (FR-1..FR-10, AC-1..AC-8); the first document's FR-1, FR-9 to FR-12, FR-15 and AC-13 as amended (`docs/requirements/dashboard.md`); data-availability findings: `docs/reviews/dashboard-initiatives.md` Pass 1 to 4; plan review: `docs/reviews/dashboard-initiatives-plan.md`. Live spec touched at close: `dashboard/docs/DESIGN.md` §1, §2, §4, §5 (new §5.6), §7, §8, §12 (§4 below). Unchanged and pinned: the CSP and every header (§3.3), the routes and methods (§3.1, §3.2), the Host allowlist, redaction rules (§7), the four read-only layers (§8), the poll pattern, the budget formula (§4.2), the dependency list.
 

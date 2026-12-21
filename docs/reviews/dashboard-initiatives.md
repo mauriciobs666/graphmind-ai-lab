@@ -1,6 +1,6 @@
 # Review: Dashboard initiatives page (requirements)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0057
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0057
 
 ## Scope & verdict
 

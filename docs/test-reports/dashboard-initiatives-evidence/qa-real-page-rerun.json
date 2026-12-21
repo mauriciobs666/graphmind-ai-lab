@@ -1,0 +1,79 @@
+[
+ {
+  "name": "TP-153 Stage=No recorded stage: exactly the null-stage rows shown; the 'no recorded stage hidden' line is gone (the page then says how many OTHER efforts the filter hides)",
+  "ok": true,
+  "info": [
+   52,
+   "24 efforts hidden by your filter."
+  ]
+ },
+ {
+  "name": "TP-158 storage blocked (window.localStorage getter throws): page 2 renders with defaults, controls still work in memory, no script error",
+  "ok": true,
+  "info": [
+   [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   [
+    [
+     404,
+     "/nonexistent"
+    ]
+   ]
+  ]
+ },
+ {
+  "name": "TP-161 no control changed any data: the registered id set and every row's own facts are unchanged by using the controls for 12 s (set comparison; order may follow the data)",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-171 page 2 Tab order starts: Sort, Stage, Component, Blocked checkbox, coverage summary (menu links precede them when focus starts at the top)",
+  "ok": true,
+  "info": [
+   "init-sort",
+   "init-stage",
+   "init-component",
+   "init-attention",
+   "Recorded: stage "
+  ]
+ },
+ {
+  "name": "TP-171 each next Tab target is later in the document (12 targets, rows in DOM/visual order)",
+  "ok": true,
+  "info": [
+   559,
+   565,
+   576,
+   590,
+   594,
+   603,
+   627,
+   651,
+   675,
+   699,
+   723,
+   747,
+   771
+  ]
+ },
+ {
+  "name": "TP-171 focus ring (outline >= 2 px) on each of the 13 targets",
+  "ok": true,
+  "info": [
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3
+  ]
+ }
+]

@@ -1,0 +1,471 @@
+[
+ {
+  "name": "TP-163 planted stages: each effort shows the stage it was planted at",
+  "ok": true,
+  "info": {}
+ },
+ {
+  "name": "TP-163 Delivered/Archived efforts have state delivered/archived; the others open; nothing-effort reads null stage, open",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-163 nothing-effort: no changed date, never stale, not flagged, no progress, no blocked record",
+  "ok": true,
+  "info": {
+   "id": "GAL-F0007",
+   "title": "Nothing recorded",
+   "slug": "s-none",
+   "component": "a",
+   "state": "open",
+   "stage": null,
+   "progress": null,
+   "blocked": null,
+   "waiting": [],
+   "changed": null,
+   "ageDays": null,
+   "stale": false,
+   "flagged": false,
+   "docs": [],
+   "docsMore": 0
+  }
+ },
+ {
+  "name": "TP-163 Building progress counted from the ledger units: 1 done, 1 in flight, 1 not started",
+  "ok": true,
+  "info": {
+   "done": 1,
+   "inFlight": 1,
+   "notStarted": 1,
+   "other": 0
+  }
+ },
+ {
+  "name": "TP-164 14 d + 2 min old open effort: stale and flagged with ageDays 14; 13 d 23 h: not stale, not flagged",
+  "ok": true,
+  "info": [
+   {
+    "id": "GAL-F0008",
+    "title": "Stale 14d",
+    "slug": "s-stale14",
+    "component": "a",
+    "state": "open",
+    "stage": "Requirements",
+    "progress": null,
+    "blocked": null,
+    "waiting": [],
+    "changed": "2026-12-07T18:17:59Z",
+    "ageDays": 14,
+    "stale": true,
+    "flagged": true,
+    "docs": [
+     "a/docs/requirements/s-stale14.md"
+    ],
+    "docsMore": 0
+   },
+   {
+    "id": "GAL-F0009",
+    "title": "Fresh 13d",
+    "slug": "s-fresh13",
+    "component": "a",
+    "state": "open",
+    "stage": "Requirements",
+    "progress": null,
+    "blocked": null,
+    "waiting": [],
+    "changed": "2026-12-07T19:19:59Z",
+    "ageDays": 13,
+    "stale": false,
+    "flagged": false,
+    "docs": [
+     "a/docs/requirements/s-fresh13.md"
+    ],
+    "docsMore": 0
+   }
+  ]
+ },
+ {
+  "name": "TP-164 delivered and archived efforts 30 days old carry no marker",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-164 effort whose backlog item Depends on an open item: blocked.by names it, flagged",
+  "ok": true,
+  "info": {
+   "by": [
+    "GAL-F0013 (a/docs/BACKLOG.md)"
+   ]
+  }
+ },
+ {
+  "name": "TP-164 effort with a unit Needs on an in-flight unit is blocked (unit needs recorded)",
+  "ok": true,
+  "info": {
+   "by": [
+    "U2: in-flight"
+   ]
+  }
+ },
+ {
+  "name": "TP-164 paused unit question: waiting on you, flagged, question text shown",
+  "ok": true,
+  "info": [
+   "U1: Which colour should the bar be?"
+  ]
+ },
+ {
+  "name": "TP-184 an effort with two plans lists both documents; the requirement/plan of different slugs both attach to one effort",
+  "ok": true,
+  "info": [
+   [
+    "a/docs/plans/s-two.md",
+    "a/docs/plans/s-two2.md"
+   ],
+   [
+    "a/docs/plans/beta-plan.md",
+    "a/docs/requirements/alpha-req.md"
+   ]
+  ]
+ },
+ {
+  "name": "TP-185 minted legacy ID K-900: documents naming it (Tracks and Aliases) attach to the effort",
+  "ok": true,
+  "info": [
+   "a/docs/plans/s-legacy-plan.md",
+   "a/docs/requirements/s-legacy.md"
+  ]
+ },
+ {
+  "name": "TP-183 document committed 2 days in the future: changed is 'not recorded' (null), never clamped to now, never stale",
+  "ok": true,
+  "info": [
+   null,
+   false
+  ]
+ },
+ {
+  "name": "TP-163 uncommitted document: last change = file mtime (within 2 min of now)",
+  "ok": true,
+  "info": "2026-12-21T18:20:03Z"
+ },
+ {
+  "name": "TP-163 coverage counts all registered: total = 20, stage = efforts with a stage",
+  "ok": true,
+  "info": {
+   "total": 20,
+   "stage": 19,
+   "progress": 3,
+   "blocked": 4,
+   "changed": 18
+  }
+ },
+ {
+  "name": "TP-186 hostile title: API carries the markup as text (no raw '<' in free text path?) and bidi stripped",
+  "ok": true,
+  "info": "<img src=x onerror=alert(1)> evil"
+ },
+ {
+  "name": "TP-163 no fall-back: last unit completes -> still Building (3 done); test report added -> still Testing",
+  "ok": true,
+  "info": [
+   "Building",
+   "Testing"
+  ]
+ },
+ {
+  "name": "TP-163 Archived is read now: a new active document returns the archived effort to Design (FR-7 as written)",
+  "ok": true,
+  "info": "Design"
+ },
+ {
+  "name": "TP-165 a newly registered feature appears on page 2 within 60 s (observed 15.1 s)",
+  "ok": true,
+  "info": 15.077448844909668
+ },
+ {
+  "name": "TP-165 a new requirements document for it moves its stage within 60 s (observed 15.1 s)",
+  "ok": true,
+  "info": 15.076809644699097
+ },
+ {
+  "name": "TP-165 a backlog dependency (after the scratch graph sync) reaches page 2 within 60 s of the sync (observed 15.1 s)",
+  "ok": true,
+  "info": 15.102744102478027
+ },
+ {
+  "name": "TP-156 scratch page: flagged rows carry '\u25cb Routine' + reasons (Stale: 14 days / Blocked / Waiting on you); s-fresh13 and delivered/archived do not",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-156 markers on the page: stale14, blocked, wait flagged; fresh13, deliv30(folded), arch30(folded) unflagged",
+  "ok": true,
+  "info": {
+   "s-stale14": true,
+   "s-blocked": true,
+   "s-wait": true,
+   "s-fresh13": false,
+   "s-deliv30": false,
+   "s-arch30": false
+  }
+ },
+ {
+  "name": "TP-156 reason words",
+  "ok": true,
+  "info": {
+   "s-stale14": "Stale: 14 days",
+   "s-blocked": "Blocked",
+   "s-wait": "Waiting on you"
+  }
+ },
+ {
+  "name": "TP-157 'Blocked or waiting on me' shows only blocked/waiting efforts (stale-only s-stale14, s-build now finished: not included; the newly registered blocked one is)",
+  "ok": true,
+  "info": [
+   "GAL-F0021",
+   "GAL-F0012",
+   "GAL-F0014"
+  ]
+ },
+ {
+  "name": "TP-186 hostile title shown as text: no <img> element, no event handler fired, no console error",
+  "ok": true,
+  "info": {
+   "txt": "<img src=x onerror=alert(1)> evil",
+   "imgs": 0,
+   "html": false
+  }
+ },
+ {
+  "name": "TP-184 expanded row lists both plans, ID, component, progress 'not recorded', changed with age",
+  "ok": true,
+  "info": "ID\nGAL-F0015\ncomponent\na\nstage\nDesign\ndocuments\na/docs/plans/s-two.md\na/docs/plans/s-two2.md\nprogress\nnot recorded\nblocked by\nnot recorded\nwaiting on you\nnothing\nchanged\n2026-12-19T18:19:59Z (2 days ago)"
+ },
+ {
+  "name": "TP-158 a data change redraws the list (new document appears) yet the expanded row stays open and keeps keyboard focus",
+  "ok": true,
+  "info": [
+   true,
+   {
+    "open": true,
+    "focus": true
+   }
+  ]
+ },
+ {
+  "name": "TP-166 coordination FalkorDB down: page-2 section is unreadable with a notice naming the source, no rows presented (observed 10 s after the stop)",
+  "ok": false,
+  "info": [
+   {
+    "source": "initiatives",
+    "text": "initiatives unreadable: graph-unreadable"
+   }
+  ]
+ },
+ {
+  "name": "TP-166 page 1 meanwhile: its own 'Cannot read' notice for the coordination graph; not a clear",
+  "ok": true,
+  "info": [
+   [
+    {
+     "source": "coordination",
+     "text": "coordination graph unreadable: graph-unreadable"
+    }
+   ],
+   [
+    {
+     "source": "coordination",
+     "text": "coordination graph unreadable: graph-unreadable"
+    }
+   ],
+   []
+  ]
+ },
+ {
+  "name": "TP-166 /api/state carries no raw failure text (paths, socket, stack, driver names)",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-166 page 2 text says it cannot read the source (a notice, expandable with guidance); no effort rows and no 'No registered features' all-clear wording",
+  "ok": true,
+  "info": "\u25b2 URGENT\nCannot read initiatives\ninitiatives unreadable: graph-unreadable"
+ },
+ {
+  "name": "TP-166 page 1 still renders its three areas and shows the problem (no 'Nothing to report' for the unreadable sources)",
+  "ok": true,
+  "info": "Waiting on you\n1\n\u25b2 URGENT\nCannot read coordination\ncoordination graph unreadable: graph-unreadable\nExecution\n1\n\u25b2 URGENT\nCannot read coordination\ncoordination graph unreadable: graph-unreadable\nHealth\n"
+ },
+ {
+  "name": "TP-166 graph back + re-sync: page 2 recovers by itself (no restart), rows return",
+  "ok": true,
+  "info": 21
+ },
+ {
+  "name": "TP-167 DASHBOARD_PATH=/bin (a symlink): the service refuses to start (exit 2, one line) instead of running with a wrong git",
+  "ok": true,
+  "info": 2
+ },
+ {
+  "name": "TP-167 DASHBOARD_PATH without git: ONE git notice, all dates 'not recorded', every row's changed is null and the coverage 'last change' count is 0, the other facts still present",
+  "ok": true,
+  "info": [
+   [
+    {
+     "source": "git",
+     "text": "git unreadable: invalid-config"
+    }
+   ],
+   {
+    "total": 21,
+    "stage": 20,
+    "progress": 3,
+    "blocked": 5,
+    "changed": 0
+   }
+  ]
+ },
+ {
+  "name": "TP-167 \u2026and no effort is stale or flagged-stale from an unknown date; page 1 unaffected (3 areas, no initiatives notice there)",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-167 page 2 shows the git notice and rows with 'Changed: not recorded'",
+  "ok": true,
+  "info": "\u25b2 URGENT\nCannot read git\ngit unreadable: invalid-config\nRecorded: stage 20 of 21, progress 3 of 21, what blocks it 5 of 21, last change 0 of 21\nOpen efforts (17)\n\u25cb ROUTINE\nBlocked effort\nBlocked\nStage: Requirements \u00b7 Progress: not recorded \u00b7 Blocked by: GAL-F0013 (a/docs/BACKLOG.md) \u00b7 Changed: not r"
+ },
+ {
+  "name": "TP-167 notice text is the fixed class, no PATH or stderr text in the API",
+  "ok": true,
+  "info": [
+   "git unreadable: invalid-config"
+  ]
+ },
+ {
+  "name": "TP-168 corrupt registry journal: one notice naming the registry (not an empty/clear list), no rows presented as complete",
+  "ok": true,
+  "info": [
+   {
+    "source": "initiatives",
+    "text": "initiatives unreadable: registry-unreadable"
+   }
+  ]
+ },
+ {
+  "name": "TP-168 page 1 unaffected by a registry fault on page 2's source (its own areas intact)",
+  "ok": true,
+  "info": [
+   [
+    "waiting",
+    0,
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: registry-unreadable"
+     }
+    ]
+   ],
+   [
+    "execution",
+    0,
+    [
+     {
+      "source": "coordination",
+      "text": "coordination graph unreadable: registry-unreadable"
+     }
+    ]
+   ],
+   [
+    "health",
+    0,
+    []
+   ]
+  ]
+ },
+ {
+  "name": "TP-168 journal restored: page 2 recovers within a poll cycle",
+  "ok": true,
+  "info": null
+ },
+ {
+  "name": "TP-169 credential-shaped text in a registry title, a backlog dependency and a ledger question: none of the 4 secrets is present anywhere in /api/state",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-169 '[redacted]' is present in the title, blocked.by and waiting of that effort",
+  "ok": false,
+  "info": [
+   {
+    "id": "GAL-F0022",
+    "title": "Title [redacted] and [redacted] [redacted]",
+    "slug": "s-secret",
+    "component": "a",
+    "state": "open",
+    "stage": "Building",
+    "progress": {
+     "done": 0,
+     "inFlight": 1,
+     "notStarted": 0,
+     "other": 0
+    },
+    "blocked": {
+     "by": []
+    },
+    "waiting": [
+     "U1: Use [redacted] [redacted] [redacted] [redacted]?"
+    ],
+    "changed": "2026-12-21T18:23:55Z",
+    "ageDays": 0,
+    "stale": false,
+    "flagged": true,
+    "docs": [
+     "a/docs/plans/s-secret-coordination.md",
+     "a/docs/requirements/s-secret.md"
+    ],
+    "docsMore": 0
+   }
+  ]
+ },
+ {
+  "name": "TP-169 none of the 4 secrets in page 2 text or HTML (rows expanded, filter Everything)",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-169 page 1 (same ledger question as a Waiting finding, expanded) also free of the secrets",
+  "ok": true,
+  "info": []
+ },
+ {
+  "name": "TP-175 Host matrix (IP, localhost, LOCALHOST, look-alikes, missing, duplicate): 200 / 421 as designed, never a login challenge or cookie",
+  "ok": true,
+  "info": {}
+ },
+ {
+  "name": "TP-175 POST/PUT/PATCH/DELETE/OPTIONS/TRACE on '/', '/api/state', '/static/initiatives.js' all refused (405/4xx), none 2xx",
+  "ok": true,
+  "info": {}
+ },
+ {
+  "name": "TP-175 the new static file is served with the pinned headers (nosniff, no-store, CSP default-src 'self'), no CORS",
+  "ok": true,
+  "info": {
+   "content-type": "text/javascript; charset=utf-8",
+   "content-length": "14892",
+   "cache-control": "no-store",
+   "x-content-type-options": "nosniff",
+   "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+   "referrer-policy": "no-referrer",
+   "cross-origin-resource-policy": "same-origin",
+   "connection": "close"
+  }
+ },
+ {
+  "name": "TP-175 no new route: '/initiatives' is a 404 (the hash route needs no server surface)",
+  "ok": true,
+  "info": 404
+ }
+]
