@@ -174,3 +174,11 @@
 {"evid":"ef2a1084cadb40f2","ts":1797856278511625784,"ev":"new","id":"GAL-F0066","type":"F","parent":null,"home":"falkor-chat","slug":"summary-nodes","title":"Summary nodes"}
 {"evid":"206a97ecee504715","ts":1797856278546726565,"ev":"new","id":"GAL-F0067","type":"F","parent":null,"home":"falkor-chat","slug":"workflow-composition","title":"Workflow composition"}
 {"evid":"ee91d84de8e64c31","ts":1797856278580601211,"ev":"new","id":"GAL-F0068","type":"F","parent":null,"home":"kiro","slug":"kiro-vision-followups","title":"Kiro vision follow-ups"}
+{"evid":"101b548a97564f72","ts":1797861258290712386,"ev":"new","id":"GAL-F0069","type":"F","parent":null,"home":"dashboard","title":"LLM cost and speed check"}
+{"evid":"a7809ac71440437c","ts":1797861258325668019,"ev":"new","id":"GAL-F0070","type":"F","parent":null,"home":"dashboard","title":"Code-graph freshness check"}
+{"evid":"264a5e1b64284932","ts":1797861258359615865,"ev":"new","id":"GAL-F0071","type":"F","parent":null,"home":"dashboard","title":"Agent activity check"}
+{"evid":"ed5b06699d0141ef","ts":1797861258393663810,"ev":"new","id":"GAL-F0072","type":"F","parent":null,"home":"dashboard","title":"Database-level read-only credential for the coordination read"}
+{"evid":"624d90cd79a04e49","ts":1797861258428273796,"ev":"new","id":"GAL-F0073","type":"F","parent":null,"home":"dashboard","title":"Source-CIDR allowlist"}
+{"evid":"a6b9dea2e9c1489a","ts":1797861258465797498,"ev":"new","id":"GAL-F0074","type":"F","parent":null,"home":"dashboard","title":"Stable public read API in coordgraph"}
+{"evid":"4832748941634aa9","ts":1797861258503637841,"ev":"new","id":"GAL-F0075","type":"F","parent":null,"home":"dashboard","title":"Drift debounce"}
+{"evid":"9b663f7387cb4721","ts":1797861258540716896,"ev":"new","id":"GAL-F0076","type":"F","parent":null,"home":"dashboard","title":"Muted \"expected down\" row for an owner opt-out of a service"}
