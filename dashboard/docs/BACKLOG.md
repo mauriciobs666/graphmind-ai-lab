@@ -2,11 +2,11 @@
 
 Living backlog, per the module documentation convention (root `AGENTS.md`) — forward-looking only:
 delivered work leaves this file and is recorded in `HISTORY.md`. Items below are proposed from
-`docs/plans/dashboard.md` §9 (deferred, seams only); work-item IDs are not yet minted.
+`docs/plans/dashboard.md` §9 (deferred, seams only).
 
 ## Open items
 
-### LLM cost and speed check
+### GAL-F0069 — LLM cost and speed check
 
 - **Status:** 🔵 proposed
 - **Depends on:** a requirement for it (out of scope of `docs/requirements/dashboard.md`)
@@ -16,7 +16,7 @@ delivered work leaves this file and is recorded in `HISTORY.md`. Items below are
 One more `Check` (new `source`, `areas`, `Finding` kinds) built in `registry.py`. `CheckResult` is already one gauge per
 check, shaped for a later `/metrics`; time series would reopen the OTel/Prometheus decision (`docs/plans/dashboard.md` §3.2).
 
-### Code-graph freshness check
+### GAL-F0070 — Code-graph freshness check
 
 - **Status:** 🔵 proposed
 - **Depends on:** a requirement for it
@@ -25,7 +25,7 @@ check, shaped for a later `/metrics`; time series would reopen the OTel/Promethe
 
 One more `Check`, as above. Today an empty `ccg-falkordb` after a restart is not a finding (only liveness is probed).
 
-### Agent activity check
+### GAL-F0071 — Agent activity check
 
 - **Status:** 🔵 proposed
 - **Depends on:** a requirement for it
@@ -34,7 +34,7 @@ One more `Check`, as above. Today an empty `ccg-falkordb` after a restart is not
 
 One more `Check`, as above.
 
-### Database-level read-only credential for the coordination read
+### GAL-F0072 — Database-level read-only credential for the coordination read
 
 - **Status:** 🔵 proposed
 - **Depends on:** `devops` (it changes the shared `falkordb-dev` configuration)
@@ -44,7 +44,7 @@ One more `Check`, as above.
 A FalkorDB ACL user limited to `GRAPH.RO_QUERY`, `PING` and `GRAPH.LIST` would turn the read-only guarantee from "the code path
 cannot write and the server rejects writes on the one data command used" into a credential-level one.
 
-### Source-CIDR allowlist
+### GAL-F0073 — Source-CIDR allowlist
 
 - **Status:** 🔵 proposed
 - **Depends on:** none (the Windows firewall rule already limits the subnet when the owner applies it)
@@ -53,7 +53,7 @@ cannot write and the server rejects writes on the one data command used" into a 
 
 Refuse requests by client address range inside the process, in addition to the Host allowlist.
 
-### Stable public read API in `coordgraph`
+### GAL-F0074 — Stable public read API in `coordgraph`
 
 - **Status:** 🔵 proposed
 - **Depends on:** `coordination-graph/` (the API is owned there)
@@ -63,7 +63,7 @@ Refuse requests by client address range inside the process, in addition to the H
 The dashboard imports `views.Q_*`, `needs_view.needs_for`, `drift.check`, `identity.Registry` and the `wilib` fold and journal
 readers. Until a public API exists, `tests/live` pins the imported symbols against the real package.
 
-### Drift debounce
+### GAL-F0075 — Drift debounce
 
 - **Status:** 🔵 proposed
 - **Depends on:** none
@@ -73,7 +73,7 @@ readers. Until a public API exists, `tests/live` pins the imported symbols again
 Edits during an active agent session can flash the "Coordination graph is behind the files" finding for one cycle; accepted
 for v1. A debounce would require the drift to persist across cycles before it shows.
 
-### Muted "expected down" row for an owner opt-out of a service
+### GAL-F0076 — Muted "expected down" row for an owner opt-out of a service
 
 - **Status:** 🔵 proposed
 - **Depends on:** a stakeholder decision (the stakeholder chose to alarm as specified)
