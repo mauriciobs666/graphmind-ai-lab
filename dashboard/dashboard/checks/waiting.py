@@ -206,8 +206,9 @@ def _reviews_tokens(text: str) -> list[str]:
     return _TICKED.findall(m.group(1)) if m else []
 
 
-def _docs_dirs(root: Path) -> list[str]:
-    """Repo-relative directories `<c>/docs/<kind>` (and root `docs/<kind>`) that exist."""
+def _docs_dirs(root: Path, kinds: Sequence[str] = _SUBJECT_DIRS) -> list[str]:
+    """Repo-relative directories `<c>/docs/<kind>` (and root `docs/<kind>`) that exist, for the
+    subject kinds unless `kinds` names others."""
     tops = [""]
     try:
         tops += sorted(
@@ -221,7 +222,7 @@ def _docs_dirs(root: Path) -> list[str]:
         pass
     out = []
     for top in tops:
-        for kind in _SUBJECT_DIRS:
+        for kind in kinds:
             rel = f"{top}/docs/{kind}" if top else f"docs/{kind}"
             if (root / rel).is_dir():
                 out.append(rel)
