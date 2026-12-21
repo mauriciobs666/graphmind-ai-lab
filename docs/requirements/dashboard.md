@@ -1,6 +1,6 @@
 # Dashboard — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-19 · **Item:** `GAL-F0056` · **Extended by:** `docs/requirements/dashboard-initiatives.md`
+> **Status:** archived · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-21 · **Item:** `GAL-F0056` · **Extended by:** `docs/requirements/dashboard-initiatives.md`
 
 ## Intent
 One shared place where a human can see, at a glance, everything relevant that the repo's graphs and components know: first what is waiting on them, then how project execution and coordination are going, then whether the graph and services are healthy. It is a new component meant to serve every other component, not just one.
@@ -103,3 +103,4 @@ None.
 2026-12-20 — Sign off the look (AC-11)? → "looks nice", after viewing the restyled page with guidance; AC-11 met (FR-13, AC-11). Overturns the "Not yet" entry above.
 2026-12-20 — May the no-control rule of FR-15 relax for the second page's menu and view controls? → Yes: no control that changes data; the controls are allowed outside expanded rows (FR-15, AC-13; successor `docs/requirements/dashboard-initiatives.md` FR-8). Narrows the earlier FR-15 clause "no control that changes anything or leaves the page".
 2026-12-21 — Verify reachability from another device (AC-7) now? → Skipped for now by the stakeholder after the first attempt from a phone did not load; AC-7 stays unverified and open (FR-9, AC-7).
+2026-12-21 — Freeze the first feature's documents with AC-7 still open? → Yes ("do all"); delivered and accepted, AC-7 stays a known open owner step recorded here and in `dashboard/docs/HISTORY.md` (AC-7).
