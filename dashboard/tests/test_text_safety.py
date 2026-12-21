@@ -351,3 +351,10 @@ def test_a_keyword_preceded_by_41_word_characters_is_not_masked_and_40_is():
 def test_short_or_one_class_colon_values_are_not_masked():
     for text in ("password: 12345678", "password: Abcdefgh", "password: ab1"):
         assert redact(text) == text
+
+
+def test_a_soft_hyphen_is_removed_and_cannot_split_a_credential():
+    from dashboard.checks.waiting import free_text
+
+    assert free_text("pass\u00adword") == "password"
+    assert "sk-" not in free_text("key sk-abcdefgh\u00adijklmnopqrstuvwxyz0123")

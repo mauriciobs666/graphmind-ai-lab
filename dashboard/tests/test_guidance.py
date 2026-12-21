@@ -218,22 +218,27 @@ def test_no_producible_reason_lacks_an_entry():
 # Notices page 2 can show: `initiatives` (the check's own failure, whose reasons come from the
 # modules it runs through `coordination.reason_for`) and `git` (a degraded read; its source is not
 # a registry check). Derived from the code by the same scanner, crossed with their source.
-PAGE2_NOTICES = {
-    "initiatives": (
-        "checks/initiatives.py",
-        "checks/efforts.py",
-        "checks/blocked.py",
-        "checks/drift.py",
-        "checks/coordination.py",
-    ),
-    "git": ("checks/gitdates.py",),
-}
+PAGE_2_NOT_INITIATIVES = ("probe_", "gitdates", "__init__")  # health probes; `git`'s own module
+
+
+def _page2_modules(src: Path = SRC) -> dict[str, tuple[str, ...]]:
+    """Every `checks/*.py` that is not a health probe feeds the `initiatives` source (it runs
+    the waiting, blocked, drift and efforts reads and `coordination.reason_for`); a new module
+    is covered the day it appears, with no list to keep."""
+    mods = sorted(
+        f"checks/{p.name}"
+        for p in (src / "checks").glob("*.py")
+        if not p.stem.startswith(PAGE_2_NOT_INITIATIVES)
+    )
+    return {"initiatives": tuple(mods), "git": ("checks/gitdates.py",)}
+
+
 PAGE2_ONLY_SOURCES = ["git"]  # notice sources that are not a registered check
 
 
 def page2_notice_pairs(src: Path = SRC) -> set[tuple[str, str]]:
     pairs = set()
-    for source, modules in PAGE2_NOTICES.items():
+    for source, modules in _page2_modules(src).items():
         reasons = set(SCHEDULER_REASONS) | {"no-fresh-result"}
         for module in modules:
             reasons |= produced_reasons(ast.parse((src / module).read_text()))
@@ -256,6 +261,48 @@ def test_the_page2_scanner_finds_the_known_notice_reasons():
 
 def test_every_notice_reason_page_2_can_produce_has_an_exact_or_wildcard_entry():
     assert page2_missing(page2_notice_pairs(), set(_keys(JS.read_text()))) == []
+
+
+def test_a_reason_planted_in_a_module_the_old_hand_list_missed_turns_the_check_red(tmp_path):
+    keys = set(_keys(JS.read_text()))
+    src = tmp_path / "src"
+    shutil.copytree(SRC / "checks", src / "checks", ignore=shutil.ignore_patterns("__pycache__"))
+    path = src / "checks" / "waiting.py"
+    path.write_text(path.read_text() + '\n\ndef _planted():\n    raise SourceUnreadable("loading")\n')
+    assert page2_missing(page2_notice_pairs(src), keys) == ["notice:initiatives|loading"]
+
+
+def _entry(key: str) -> tuple[str, str, str]:
+    block = re.search(r"\['" + re.escape(key) + r"', \{(.*?)\n    \}\],", JS.read_text(), re.S)
+    assert block, key
+    means = re.search(r'means: "(.*?)",\n', block.group(1)).group(1)
+    fix = re.search(r'fix: \[w\("(.*?)"\)\],', block.group(1)).group(1)
+    why = re.search(r'why: "(.*?)",', block.group(1)).group(1)
+    return means, fix, why
+
+
+PAGE2_WORDING = {
+    "notice:initiatives|graph-unreadable": (
+        "The database copy of the coordination files cannot be read, so the efforts list is incomplete.",
+        "Check that falkordb-dev is running (see Health).",
+        "Efforts and their status cannot be shown.",
+    ),
+    "notice:initiatives|registry-unreadable": (
+        "The work-item registry (.work-items/registry.jsonl) cannot be read.",
+        "Check the file exists in the repo and is readable.",
+        "The list of efforts cannot be built.",
+    ),
+    "notice:git|invalid-config": (
+        "The dashboard's git setting is not valid, so last-changed dates cannot be read.",
+        "Correct the git setting described in dashboard/README.md.",
+        "Every effort's last-changed date reads not recorded.",
+    ),
+}
+
+
+@pytest.mark.parametrize("key", PAGE2_WORDING)
+def test_the_three_page_2_entries_carry_the_product_owners_wording(key):
+    assert _entry(key) == PAGE2_WORDING[key]
 
 
 def test_the_page2_check_turns_red_for_a_missing_exact_entry_and_for_a_planted_reason(tmp_path):

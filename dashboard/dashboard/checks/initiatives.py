@@ -15,6 +15,11 @@ survive with `changed: null` and the report carries one `git unreadable: <reason
 Every free-text field (title, `waiting`, `blocked.by`) goes through `waiting.free_text` here, at
 each call site: redact, then clip, in that order. The model clips but never masks.
 
+Page 2 drops an `unplanned-requirement` line for an effort that has a matched plan document (the
+collector looks for a plan named after the requirement's slug only, and page 1 still does); a
+document name that looks like a credential is masked in `docs` (a display change: paths elsewhere
+are never redacted).
+
 Stated limits: attribution of a waiting line or a `blocked.by` entry to an effort goes by the
 ledger, requirement or review path in the finding's detail, so a finding about a path no matched
 document names belongs to no effort; `ageDays` is display only (`stale` is the raw elapsed time).
@@ -26,7 +31,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from coordgraph.views import ro
@@ -35,7 +40,7 @@ from dashboard.checks.blocked import Q_ITEMS, collect_blocked
 from dashboard.checks.coordination import DEFAULT_KEY, IdentityReader, reason_for
 from dashboard.checks.efforts import Q_ALL_UNITS, Assessment, _open_items, assess_efforts
 from dashboard.checks.gitdates import GitDates, last_changes
-from dashboard.checks.waiting import collect_waiting, free_text, plain
+from dashboard.checks.waiting import collect_waiting, free_text, plain, redact
 from dashboard.config import DEFAULT_PATH
 from dashboard.identity_ro import ReadOnlyIdentity
 from dashboard.model import (
@@ -87,10 +92,12 @@ def _by(findings: Iterable[Finding], ledgers: set[str], items: set[tuple[str, st
     return out[:ROW_LIST_MAX]
 
 
-def _waiting(findings: Iterable[Finding], paths: set[str]) -> list[str]:
+def _waiting(findings: Iterable[Finding], paths: set[str], planned: bool) -> list[str]:
     """Titles of the waiting-on-owner findings whose file is one of the effort's documents."""
     out: list[str] = []
     for f in findings:
+        if planned and f.kind == "unplanned-requirement":
+            continue  # the effort has a plan, only not under the requirement's slug
         if any(f.detail.get(k) in paths for k in WAITING_PATH_KEYS):
             out.append(free_text(f.title, ROW_TEXT_MAX))
     return out[:ROW_LIST_MAX]
@@ -115,7 +122,8 @@ def _row(
     if a.blocked_recorded:
         its_items = {(plain(i["path"]), plain(i["ref"], 120)) for i in _open_items(e, items)}
         by = {"by": _by(blocked_findings, set(a.ledgers), its_items)}
-    waiting = _waiting(waiting_findings, set(a.docs))
+    planned = any(PurePosixPath(d).parent.name == "plans" and d not in a.ledgers for d in a.docs)
+    waiting = _waiting(waiting_findings, set(a.docs), planned)
     age_days = stale = None
     if changed is not None:
         elapsed = now - changed.timestamp()
@@ -125,7 +133,9 @@ def _row(
     docs = _whole_docs(sorted(a.docs))
     return InitiativeRow(
         id=plain(e.id),
-        title=free_text((e.title or "").strip() or e.slug or e.id, ROW_TITLE_MAX),
+        title=free_text(e.title or "", ROW_TITLE_MAX)
+        or free_text(e.slug or "", ROW_TITLE_MAX)
+        or plain(e.id),
         slug=plain(e.slug) if e.slug else None,
         component=plain(e.home) or "repo",
         state=a.state,  # type: ignore[arg-type]
@@ -137,7 +147,7 @@ def _row(
         ageDays=age_days,
         stale=stale,
         flagged=open_state and bool(by and by["by"] or waiting or stale),
-        docs=docs[:ROW_DOCS_MAX],
+        docs=[redact(d) for d in docs[:ROW_DOCS_MAX]],
         docsMore=len(a.docs) - len(docs[:ROW_DOCS_MAX]),
     )
 

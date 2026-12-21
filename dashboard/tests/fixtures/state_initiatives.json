@@ -10,7 +10,7 @@
           "cause": null,
           "detail": {
             "count": "9",
-            "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); docs/reviews/a­b.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed)"
+            "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed)"
           },
           "id": "72035867afa0",
           "kind": "graph-drift",
@@ -38,7 +38,7 @@
           "cause": null,
           "detail": {
             "count": "10",
-            "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); -x.md (unsynced); docs/reviews/a­b.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed, parse-error)"
+            "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); -x.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed, parse-error)"
           },
           "id": "cd541c40f756",
           "kind": "graph-drift",
@@ -82,7 +82,7 @@
         "cause": null,
         "detail": {
           "count": "10",
-          "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); -x.md (unsynced); docs/reviews/a­b.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed, parse-error)"
+          "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); -x.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed, parse-error)"
         },
         "id": "cd541c40f756",
         "kind": "graph-drift",
@@ -101,7 +101,7 @@
         "cause": null,
         "detail": {
           "count": "9",
-          "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); docs/reviews/a­b.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed)"
+          "files": "docs/reviews/a;b.md (changed); docs/reviews/it's.md (unsynced); docs/reviews/x (y).md (unsynced); docs/reviews/$(touch X).md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/ab.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/a b.md (unsynced); docs/reviews/broken.md (changed)"
         },
         "id": "72035867afa0",
         "kind": "graph-drift",

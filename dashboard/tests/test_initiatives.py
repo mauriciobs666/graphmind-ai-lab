@@ -466,25 +466,75 @@ def test_one_graph_outage_is_one_notice_on_page_2_and_the_summary_keeps_its_own(
     assert {a["id"]: len(a["notices"]) for a in snap["areas"]}["waiting"] == 1
 
 
-def test_the_real_checks_section_has_exactly_the_fixtures_shape(tmp_path):
-    fixture = json.loads(
-        (Path(__file__).parent / "fixtures" / "state_initiatives.json").read_text()
-    )["initiatives"]
+def shape(v, path=""):
+    """Every (path, type) a JSON value holds, lists as `[]`: nested keys, entry shapes, types."""
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield from shape(x, f"{path}.{k}")
+    elif isinstance(v, list):
+        yield (path + "[]", "list")
+        for x in v:
+            yield from shape(x, path + "[]")
+    else:
+        yield (path, type(v).__name__)
+
+
+def fixture_section(name):
+    text = (Path(__file__).parent / "fixtures" / name).read_text()
+    return json.loads(text)["initiatives"]
+
+
+def rich_section(tmp_path):
+    """Every row field recorded, a copied drift finding, a git notice: from the real check."""
+    from coordgraph.parse.source import PARSER_VERSION
+    from graphfakes import req_row
+
     repo = make_repo(tmp_path, {"alpha": "Alpha", "beta": "Beta"})
-    repo.write({"a/docs/requirements/alpha.md": edoc("Ready for design")})
-    check = make_check(repo, dates=dates_of({"alpha.md": ago(days=20)}))
+    a = repo.ids["alpha"]
+    repo.write(
+        {
+            LEDGER: edoc(tracks=a),
+            "a/docs/requirements/alpha.md": edoc("Ready for design"),
+            "a/docs/reviews/gone.md": edoc(),
+        }
+    )
+    graph = ScriptedGraph(
+        units=[unit(LEDGER, "U1", "queued"), unit(LEDGER, "U2", "queued", needs=["x:U1"])],
+        paused=[paused_row("U9", "q?", path=LEDGER)],
+        ready=[req_row("a/docs/requirements/alpha.md")],
+        sources=[["a/docs/reviews/gone.md", "x", 1, PARSER_VERSION]],
+    )
+    init, coord = both(repo, graph)
+    init._dates = dates_of({"alpha.md": ago(days=20)}, failure="timeout")
+    ri, rc = init.run(), coord.run()
+    checks = {"initiatives": init, "coordination": coord}
+    now = max(ri.observed_at, rc.observed_at)
+    return compose({"initiatives": ri, "coordination": rc}, checks, now=now)["initiatives"]
+
+
+def test_the_real_checks_section_matches_the_ok_fixture_nested_shape_and_types(tmp_path):
+    fixture = fixture_section("state_initiatives.json")
+    section = rich_section(tmp_path)
+    real, committed = set(shape(section)), set(shape(fixture))
+    assert real <= committed, sorted(real - committed)
+    keys = lambda pairs: {p for p, _ in pairs}  # noqa: E731
+    assert keys(real) == keys(committed)  # every nested key the fixture documents, no more
+    assert section["state"] == "ok" and section["findings"] and section["notices"]
+    row = next(r for r in section["rows"] if r["blocked"] and r["waiting"] and r["progress"])
+    assert row["stale"] and row["flagged"] and row["docs"]
+
+
+def test_the_real_checks_unreadable_section_matches_the_unreadable_fixture(tmp_path):
+    fixture = fixture_section("state_initiatives_unreadable.json")
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    check = make_check(repo)
+    check._connect = lambda *a: (_ for _ in ()).throw(ConnectionError("down"))
     res = check.run()
     section = compose({check.source: res}, {check.source: check}, now=res.observed_at)[
         "initiatives"
     ]
-    assert set(section) == set(fixture)
-    assert set(section["coverage"]) == set(fixture["coverage"])
-    assert section["staleDays"] == fixture["staleDays"] and section["state"] == "ok"
-    for row in section["rows"]:
-        assert set(row) == set(fixture["rows"][0])
-        for k, v in row.items():
-            kinds = {type(f[k]) for f in fixture["rows"] if f[k] is not None}
-            assert v is None or type(v) in kinds, (k, v)
+    assert set(shape(section)) == set(shape(fixture))
+    assert section["state"] == "unreadable" and section["rows"] == []
 
 
 # --- attribution, caps and the inputs handed to the git pass --------------------------------
@@ -545,3 +595,143 @@ def test_a_feature_without_a_slug_or_title_reads_its_id(tmp_path):
     fid = alloc.new(tmp_path, "F", parent=init, home="a")
     r = rows_by_id(run(repo))[fid]
     assert (r.slug, r.title) == (None, fid)
+
+
+# --- gate U4: attribution keys, caps, hostile names, ordering, titles, UTC ------------------
+
+
+def test_a_blocked_item_belongs_to_its_effort_only(tmp_path):
+    repo = make_repo(tmp_path, {"alpha": "Alpha", "beta": "Beta"})
+    a = repo.ids["alpha"]
+    repo.write({LEDGER: edoc(tracks=repo.ids["beta"])})
+    g = ScriptedGraph(
+        units=[unit(LEDGER, "U1", "accepted"), unit(LEDGER, "U2", "queued", needs=["x:U1"])],
+        items=[
+            item("a/docs/BACKLOG.md", a, "🟡 in-progress", depends_on=["a:K-2"]),
+            item("a/docs/BACKLOG.md", "a:K-2"),
+        ],
+    )
+    rows = rows_by_id(run(repo, g))
+    assert len(rows[a].blocked["by"]) == 1 and "a:K-2" in rows[a].blocked["by"][0]
+    assert rows[repo.ids["beta"]].blocked == {"by": []}  # recorded, nothing unmet
+
+
+def test_a_requirement_and_a_review_waiting_line_reach_their_own_effort_only(tmp_path):
+    from graphfakes import req_row, review_row
+
+    repo = make_repo(tmp_path, {"alpha": "Alpha", "beta": "Beta"})
+    a = repo.ids["alpha"]
+    repo.write(
+        {
+            "a/docs/requirements/alpha.md": edoc("Ready for design"),
+            "a/docs/plans/zzz.md": edoc(tracks=a),  # a plan, not named after the requirement
+            "a/docs/reviews/alpha.md": edoc(tracks=a),
+        }
+    )
+    g = ScriptedGraph(
+        ready=[req_row("a/docs/requirements/alpha.md")],
+        reviews=[review_row("a/docs/reviews/alpha.md")],
+    )
+    rows = rows_by_id(run(repo, g))
+    assert [w for w in rows[a].waiting if "needs changes" in w]
+    assert rows[repo.ids["beta"]].waiting == []
+
+
+def test_an_unplanned_requirement_line_is_shown_only_while_the_effort_has_no_plan(tmp_path):
+    from graphfakes import req_row
+
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    a = repo.ids["alpha"]
+    repo.write({"a/docs/requirements/alpha.md": edoc("Ready for design")})
+    g = ScriptedGraph(ready=[req_row("a/docs/requirements/alpha.md")])
+    assert any("no plan" in w for w in rows_by_id(run(repo, g))[a].waiting)
+    repo.write({"a/docs/plans/other-name.md": edoc(tracks=a)})
+    r = rows_by_id(run(repo, g))[a]
+    assert r.waiting == [] and r.flagged is False
+
+
+def test_six_waiting_lines_and_six_blocked_entries_are_cut_to_five_and_the_page_stays_readable(
+    tmp_path,
+):
+    repo = ledger_repo(tmp_path)
+    units = [unit(LEDGER, "U0", "queued")] + [
+        unit(LEDGER, f"U{i}", "queued", needs=["x:U0"]) for i in range(1, 7)
+    ]
+    g = ScriptedGraph(
+        units=units, paused=[paused_row(f"P{i}", "q?", path=LEDGER) for i in range(6)]
+    )
+    r = rows_by_id(run(repo, g))[repo.ids["alpha"]]
+    assert len(r.waiting) == 5 and len(r.blocked["by"]) == 5
+
+
+def test_a_document_name_the_row_cannot_carry_whole_is_left_out_and_counted(tmp_path):
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    a = repo.ids["alpha"]
+    names = {
+        "ok.md": "ok",
+        "x" * 230 + ".md": "too long",
+        "line\nbreak.md": "newline",
+        "two  spaces.md": "collapsed by plain()",
+        "pua\ue000.md": "printable-looking, not printable",
+    }
+    repo.write({f"a/docs/reviews/{n}": edoc(tracks=a) for n in names})
+    r = run(repo).rows[0]
+    assert r.docs == ["a/docs/reviews/ok.md"] and r.docsMore == 4
+
+
+def test_a_credential_shaped_document_name_is_masked_in_docs(tmp_path):
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    repo.write({f"a/docs/reviews/ghp_{'A1' * 20}.md": edoc(tracks=repo.ids["alpha"])})
+    r = run(repo).rows[0]
+    assert len(r.docs) == 1 and "A1A1A1" not in r.docs[0] and "[redacted]" in r.docs[0]
+
+
+def test_coverage_changed_counts_delivered_and_archived_efforts_too(tmp_path):
+    repo = make_repo(tmp_path, {"gone": "Gone", "open": "Open", "none": "None"})
+    repo.write(
+        {"a/docs/plans/gone.md": edoc("archived"), "a/docs/requirements/open.md": edoc("Ready")}
+    )
+    c = run(repo, dates=dates_of(default=ago(days=40))).coverage
+    assert (c.total, c.changed, c.stage) == (3, 2, 2)
+
+
+def test_equal_flag_and_date_order_by_id_whatever_the_input_order(tmp_path):
+    from dashboard.checks.initiatives import _default_order
+
+    repo = make_repo(tmp_path, {s: s for s in ("one", "two", "three")})
+    for s in ("one", "two", "three"):
+        repo.write({f"a/docs/requirements/{s}.md": edoc("Ready")})
+    rows = run(repo, dates=dates_of(default=ago(days=1))).rows
+    ids = sorted(r.id for r in rows)
+    assert [r.id for r in rows] == ids
+    assert [r.id for r in _default_order(list(reversed(rows)))] == ids
+
+
+def test_an_effort_with_a_slug_and_no_title_reads_its_slug(tmp_path):
+    from effortfakes import alloc
+
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    init = alloc.new(tmp_path, "I", title="two")
+    fid = alloc.new(tmp_path, "F", parent=init, slug="gamma", home="a")
+    assert rows_by_id(run(repo))[fid].title == "gamma"
+
+
+@pytest.mark.parametrize("junk", ["\x07\x07", "\u200b", "\u00ad"])
+def test_a_title_that_sanitises_to_nothing_reads_the_slug_then_the_id(tmp_path, junk):
+    from effortfakes import alloc
+
+    repo = make_repo(tmp_path, {"alpha": junk})
+    init = alloc.new(tmp_path, "I", title="two")
+    bare = alloc.new(tmp_path, "F", parent=init, title=junk, home="a")
+    rows = rows_by_id(run(repo))
+    assert rows[repo.ids["alpha"]].title == "alpha" and rows[bare].title == bare
+
+
+def test_a_stamp_in_another_zone_is_shown_in_utc(tmp_path):
+    from datetime import timezone
+
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    repo.write({"a/docs/requirements/alpha.md": edoc("Ready")})
+    stamp = datetime(2026, 12, 20, 17, 0, 0, tzinfo=timezone(timedelta(hours=5)))
+    r = run(repo, dates=dates_of({"alpha.md": stamp})).rows[0]
+    assert r.changed == "2026-12-20T12:00:00Z"
