@@ -23,7 +23,7 @@ Documentation-impact scan: root `AGENTS.md` (Structure + Component docs, rewritt
 | QA execution | `qa-engineer` | `a4d155a2b0cfb303b` | accepted | `docs/test-reports/dashboard-report.md` (26/28 pass; TP-071 owner-run, TP-091 owner-gated; defects D1-D3 fixed) | — | — |
 | Security final pass | `security-expert` | `aded4db1aefbe4e39`, `abb399340a35c6c38`, `aa9a98932a572502e` (three overlapping runs; first two stalled) | accepted | `docs/reviews/dashboard-security.md` Pass 2: major M5 (quadratic redaction regex) found and fixed; hardening added | analyst re-gate Pass 3/4 → approve w/ suggestions | — |
 | Close: live spec, REVIEW.md lines, root AGENTS.md, HISTORY | `coder` `a9edbfe394405ea78` + teco | — | accepted | `dashboard/docs/DESIGN.md`; `REVIEW.md` +3 lines (all widening); root `AGENTS.md` rows; `dashboard/docs/HISTORY.md` | `docs/reviews/dashboard-impl.md` Pass 4 approve w/ suggestions | — |
-| D8 gates (done: QA, security; devops consult skipped, unit hardening verified by security/analyst, firewall is owner-run) | `qa-engineer` test plan + report vs AC-1..AC-9; `security-expert` final pass; `devops` narrow consult | — | queued | after D7b | — | — |
+| D8 gates (done: QA, security; devops consult skipped, unit hardening verified by security/analyst, firewall is owner-run) | `qa-engineer` test plan + report vs AC-1..AC-9; `security-expert` final pass; `devops` narrow consult | — | accepted | after D7b | — | — |
 
 Paused 2026-12-19 before build: stakeholder questions Q1-Q5 (`docs/plans/dashboard.md` §11) relayed to the caller; Q2 (literal FR-6/FR-7 makes the all-clear state unreachable today) is to be answered before D4a, Q4 (Windows firewall + separate-device check) gates AC-7 and the feature close, Q5 (redaction of credential-shaped strings in question text) before D4a. D1, D2, D3, D5, D6 do not depend on the answers.
 
@@ -39,7 +39,7 @@ Plan rev 5 accepted: analyst Pass 4 (FR-6(c) rule, coverage line, AC-10, owner c
 | Plan delta | `architect` | `a6fe4f21c20f5daed` | accepted | `docs/plans/dashboard2.md` | gate skipped: page-only delta, gated on the diff | — |
 | R1 build | `frontend-engineer` | `a0c34a700c9ecfa78` | accepted | `web/*`, tests, generated fixtures, screenshots | `docs/reviews/dashboard-restyle.md` Pass 1-3 approve w/ suggestions | — |
 | R2 QA | `qa-engineer` | `a4d155a2b0cfb303b` | accepted | report `## Restyle round` + re-run | pass, no defect | — |
-| R4 sign-off | stakeholder | — | queued | screenshots in `docs/test-reports/dashboard-restyle-evidence/` | — | — |
+| R4 sign-off | stakeholder | — | accepted | screenshots in `docs/test-reports/dashboard-restyle-evidence/` | stakeholder: "looks nice" (requirements log 2026-12-20, commit 1299e485) | — |
 
 
 ## Guidance round (GAL-F0056, FR-15/AC-13/FR-3; plan `docs/plans/dashboard3.md`)
