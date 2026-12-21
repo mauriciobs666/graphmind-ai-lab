@@ -169,3 +169,30 @@ p.guidance { margin: 0 0.75rem 0.75rem 8.25rem; font-size: 0.875rem; color: var(
 }
 .banner dl.guidance, .banner p.guidance { margin: 0.5rem 0 0 1.5rem; font-weight: 400; color: var(--banner-fg); }
 .banner dt { color: var(--banner-fg); font-weight: 600; }
+
+/* Page 2: one row per effort. A flagged row wears the Summary's routine look (text label, reason, bar). */
+.view h3.sub { margin: 0.5rem 0 0; font-size: 0.875rem; font-weight: 600; color: var(--text-2); }
+.efforts { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.effort { background: var(--row); border-left: 4px solid var(--line); border-radius: 4px; }
+.effort.tier-routine { border-left-color: var(--routine-bar); }
+.effort summary {
+  display: grid;
+  grid-template-columns: 1.25rem 6rem 1fr;
+  column-gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 4px;
+}
+.effort summary::-webkit-details-marker { display: none; }
+.effort summary::before { content: "\25B8"; color: var(--text-2); }
+.effort details[open] > summary::before { content: "\25BE"; }
+.effort .lead, .effort .secondary { unicode-bidi: isolate; }
+.effort .reason { grid-column: 3; color: var(--routine); font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
+.view .drill .efforts { margin-top: 0.5rem; }
+.view .drill > summary { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .effort summary { grid-template-columns: 1.25rem 1fr; }
+  .effort .tier, .effort .lead, .effort .reason, .effort .secondary { grid-column: 2; }
+  .effort dl { margin-left: 2.25rem; }
+}

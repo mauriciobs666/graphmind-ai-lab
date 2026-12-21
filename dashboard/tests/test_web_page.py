@@ -37,7 +37,7 @@ WEB = Path(
     os.environ.get("DASHBOARD_TEST_WEB_DIR") or ROOT / "dashboard" / "web"
 )  # override: mutation runs
 FIX = ROOT / "tests" / "fixtures"
-ASSETS = ("index.html", "app.js", "guidance.js", "style.css")
+ASSETS = ("index.html", "app.js", "guidance.js", "initiatives.js", "style.css")
 
 # ---------------------------------------------------------------------------- source guards
 
@@ -684,6 +684,7 @@ def test_visibilitychange_refetches_immediately_and_only_get_is_sent(rig):
         "/api/state",
         "/static/app.js",
         "/static/guidance.js",
+        "/static/initiatives.js",
         "/static/style.css",
         "/favicon.ico",
     }

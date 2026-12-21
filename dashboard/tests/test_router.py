@@ -34,6 +34,14 @@ from test_web_page import (  # noqa: F401  (fixtures are used by name)
 KEY = "dashboard.initiatives.view.v1"  # plan dashboard4.md 2.6 is the design of record
 READY = "document.querySelectorAll('.area').length === 3 && document.getElementById('updated').textContent !== 'never'"
 NOT_YET = "The initiatives list is not available in this version of the page."
+TAG = '<script src="/static/initiatives.js" defer></script>\n'
+NO_MODULE = ({"index.html": [(TAG, "")]}, ("initiatives.js",))  # a page without the view module (_scratch_web arguments)
+
+
+def _no_module(server):
+    from test_guidance import _scratch_web
+
+    return _scratch_web(server, NO_MODULE[0], remove=NO_MODULE[1])
 
 
 def _route_state(b):
@@ -79,7 +87,8 @@ def test_index_has_a_static_nav_in_the_header_and_a_hidden_second_view():
     assert 'aria-current="page"' in nav
     assert re.search(r'<section id="initiatives-view"[^>]*\bhidden\b', html)
     assert "<script" not in html.split("</head>")[1]
-    assert "initiatives.js" not in html  # U6 adds it
+    tags = re.findall(r'<script src="(/static/[a-z]+\.js)" defer></script>', html)
+    assert tags == ["/static/guidance.js", "/static/initiatives.js", "/static/app.js"]  # the view module loads before app.js
     assert "default-src 'self'" not in html  # the CSP is the server's header, unchanged
 
 
@@ -204,11 +213,13 @@ def test_the_banner_is_shared_across_views(rig):
 
 @needs_chrome
 def test_without_the_module_a_good_section_shows_the_shell_note_and_feeds_the_component_list(rig):
-    _, b = _fresh(rig, "initiatives", "#initiatives")
-    assert b.wait(f"document.getElementById('init-body').textContent === {json.dumps(NOT_YET)}")
-    comps = b.js("[...document.getElementById('init-component').options].map(o => o.value)")
-    assert comps[0] == "" and comps[1:] == sorted(set(comps[1:])) and len(comps) > 1
-    assert b.console_problems() == []
+    server, b = rig
+    with _no_module(server):
+        _fresh(rig, "initiatives", "#initiatives")
+        assert b.wait(f"document.getElementById('init-body').textContent === {json.dumps(NOT_YET)}")
+        comps = b.js("[...document.getElementById('init-component').options].map(o => o.value)")
+        assert comps[0] == "" and comps[1:] == sorted(set(comps[1:])) and len(comps) > 1
+        assert b.console_problems() == []
 
 
 @needs_chrome
@@ -260,7 +271,7 @@ def test_a_bad_section_fails_page_2_only_and_page_1_still_renders(rig, name):
 @needs_chrome
 def test_a_section_that_turns_bad_after_good_data_replaces_the_page_2_note(rig):
     server, b = _fresh(rig, "initiatives", "#initiatives")
-    assert b.wait(f"document.getElementById('init-body').textContent === {json.dumps(NOT_YET)}")
+    assert b.wait("document.querySelectorAll('#init-body li.effort').length > 0")
     snap = copy.deepcopy(_load("initiatives"))
     snap["initiatives"]["rows"] = "no"
     server.mode = snap
@@ -430,7 +441,18 @@ def test_a_setitem_that_throws_is_harmless(rig):
 
 @needs_chrome
 def test_page_2_shell_meets_contrast_and_stays_neutral(rig):
-    _, b = _fresh(rig, "initiatives", "#initiatives")
+    """A calm section (one unflagged effort, no problem): the shell and the row add no hue."""
+    server, b = rig
+    snap = copy.deepcopy(_load("clear"))
+    snap["initiatives"] = {
+        "state": "ok", "notices": [], "findings": [], "staleDays": 14,
+        "coverage": {"total": 1, "stage": 1, "progress": 0, "blocked": 0, "changed": 1},
+        "rows": [{"id": "GAL-F1", "title": "Calm", "slug": None, "component": "dashboard", "state": "open", "stage": "Design",
+                  "progress": None, "blocked": None, "waiting": [], "changed": "2026-12-20T09:30:00Z", "ageDays": 1,
+                  "stale": False, "flagged": False, "docs": ["docs/plans/x.md"], "docsMore": 0}],
+    }
+    _fresh(rig, snap, "#initiatives")
+    assert b.wait("document.querySelectorAll('#init-body li.effort').length === 1")
     _expect_contrast(b, "page 2 shell")
     out = _contrast(b)
     assert any(t["tag"] in ("LABEL", "H2", "P") for t in out["text"]) and any(t["tag"] == "A" for t in out["text"])
@@ -457,6 +479,8 @@ def test_page_2_shell_meets_contrast_and_stays_neutral(rig):
 def test_the_view_module_gets_the_checked_prefs_and_the_shared_renderers(rig):
     """A stub `Initiatives` stands in for U6: what `render` receives is the contract."""
     server, b = rig
+    stack = _no_module(server)
+    stack.__enter__()
     stub = """window.Initiatives = { valid: () => true, render(section, view, prefs, ctx) {
       window.__seen = { section: section.id, state: view.state, prefs: {...prefs}, ctx: Object.keys(ctx).sort(), notCurrent: ctx.notCurrent,
         openIsSet: ctx.open instanceof Set, node: ctx.el('p', 'x', '<b>t</b>').textContent }; } };"""
@@ -482,6 +506,7 @@ def test_the_view_module_gets_the_checked_prefs_and_the_shared_renderers(rig):
         assert b.wait("document.getElementById('init-body').textContent === 'Cannot show initiatives: unexpected reply'")
         assert _count(b, ".area") == 3
     finally:
+        stack.__exit__(None, None, None)
         b.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": ident}, sess=True)
         b.goto("/blank")
 
@@ -569,7 +594,7 @@ INVENTORY = """(() => {
   if (document.querySelectorAll('#initiatives-view select').length !== 3 || document.querySelectorAll('#initiatives-view input[type=checkbox]').length !== 1) bad.push('control counts');
   return bad;
 })()""" % json.dumps(",".join(ALLOWED_IDS))
-POLL_ONLY_PATHS = {"/", "/blank", "/static/style.css", "/static/guidance.js", "/static/app.js", "/api/state"}
+POLL_ONLY_PATHS = {"/", "/blank", "/static/style.css", "/static/guidance.js", "/static/initiatives.js", "/static/app.js", "/api/state"}
 
 
 def _exercise(b):
