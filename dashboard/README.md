@@ -1,6 +1,7 @@
 # dashboard
 
-A view-only web page for the owner that shows **only problems**, in three areas, in this order:
+A view-only web page for the owner with two pages. The **Summary** (the landing page) shows **only problems**, in three areas,
+in this order:
 
 1. **Waiting on you** — a paused unit with its question; a requirement `Ready for design` with no plan yet; a review with verdict
    "needs changes" whose reviewed document is still open.
@@ -8,8 +9,10 @@ A view-only web page for the owner that shows **only problems**, in three areas,
 3. **Health** — `falkordb-dev`, `ccg-falkordb`, the falkor-chat server and the `cypher` MCP server, up or down with a short
    reason.
 
-An area with nothing to report shows its heading and one muted line, "Nothing to report". The page polls every 10 s and shows
-nothing older than 60 s. It cannot act on anything: no buttons, no forms, GET and HEAD only.
+An area with nothing to report shows its heading and one muted line, "Nothing to report". The second page, **Initiatives**,
+lists every registered feature with where it stands (see "The Initiatives page"). The page polls every 10 s and shows
+nothing older than 60 s. It cannot change anything: the only controls are the two menu links and the Initiatives page's sort and
+filter controls, which change what is shown and nothing else; no form, no action button; GET and HEAD only.
 
 One host process (Python 3.12 stdlib server, one runtime dependency: `falkordb`, plus the in-repo `coordination-graph`),
 one port (8300), no login. Requirements and design: `docs/requirements/dashboard.md`, `docs/plans/dashboard.md`.
@@ -28,7 +31,9 @@ would run foreign code inside a LAN-facing process. `run.sh` itself is a bash sc
 from the starting environment is sourced once before the scrub runs: keep both unset in the user manager or shell that starts it.
 
 Then open `http://127.0.0.1:8300/`. Routes: `/` and `/static/*` (the page), `/api/state` (the JSON snapshot), `/healthz`
-(200, or 503 when the snapshot is stale). Any other method than GET/HEAD returns 405.
+(200, or 503 when the snapshot is stale). Any other method than GET/HEAD returns 405. The two pages are one document: the menu
+at the top switches between `#summary` and `#initiatives` (an empty or unknown address fragment is the Summary), so the second page
+is `http://127.0.0.1:8300/#initiatives` and needs no extra route.
 
 ## Reading the page
 
@@ -49,12 +54,66 @@ Then open `http://127.0.0.1:8300/`. Routes: `/` and `/static/*` (the page), `/ap
 - Failure reasons are fixed words (`timeout`, `refused`, `bad-reply`, `loading`, `http-5xx`, `image-not-built`,
   `docker-unreachable`, `command-changed`, `invalid-config`, ...). The raw text goes to the service log only.
 
+## The Initiatives page
+
+The menu at the top ("Summary", "Initiatives") opens it. It lists **every registered feature** (work item of type feature, not
+retired), open ones first, and says for each one where it stands. It is not a list of problems: most rows are ordinary. Each row
+shows, on one line under its title: **Stage**, **Progress**, **Blocked by** and **Changed**; expand it for the ID, component, its
+documents and the detail.
+
+- **Stage** is the furthest point the files prove the effort has reached, in this order: Requirements (a requirements document
+  exists for it), Design (a plan exists), Building (its coordination ledger has had a unit started), Testing (a test plan
+  exists), Delivered (its history records a delivery **and** it has no open backlog item and no unit still queued, running or
+  paused), Archived (its documents are all archived or superseded, at least one archived). A stage is not lost when a later state
+  changes, except Archived, which is read now. A document belongs to an effort when its header names it (`Item:`, `Aliases:`
+  or `Tracks:`); a document naming no registered feature belongs to the effort with the same slug.
+- **Progress** counts the units of the effort's coordination ledgers: done, in flight, not started (and other, when any).
+- **Blocked by** lists what a recorded `Needs` or `Depends on` is still waiting on; "nothing unmet" means a dependency is recorded
+  and met.
+- **Changed** is the date of the newest commit that touched the effort's documents, or, for a document you have edited but not
+  committed, its file time. It needs `git` (see below).
+- **"not recorded"** means the files do not say, **not** zero and not "no". An effort with no coordination ledger has no
+  progress recorded; one with no `Needs` or `Depends on` anywhere has nothing recorded about what blocks it; work kept only in
+  prose has no stage. The coverage line above the list ("Recorded: stage N of M, ...", expand it) says how many efforts each fact is
+  recorded for. A "not recorded" is also what you get for a date git cannot vouch for (see below).
+- **Markers.** An open effort that is blocked, waits on you (a question, an unplanned requirement, a review that needs changes
+  on one of its documents) or has gone **14 days or more** without a change is marked `○ Routine` with its reason (`Blocked`,
+  `Waiting on you`, `Stale: N days`) and listed first. Delivered and archived efforts are never marked. An effort changed
+  today is not stale.
+- **Delivered and archived** efforts sit in a collapsed section "Delivered and archived (N)" that the page never opens itself.
+
+**Controls** (they change only what you see, never any data, and send no request): **Sort** by default order (marked first,
+then newest change), stage, component or last change; **Stage** filter (by default only efforts with a recorded stage; "Everything"
+and "No recorded stage" show the rest); **Component**; and **Blocked or waiting on me**. When efforts are hidden the page says
+how many: "N efforts with no recorded stage hidden (K flagged)" and "M more hidden by your filter"; the shown, the N and the M
+always add up to the registered features. Choosing "Everything", "All components" or Default resets a control.
+
+**Remembered view.** Your choices are kept in this browser (`localStorage`, key `dashboard.initiatives.view.v1`) and survive a
+reload and the 10-second refresh. Another browser, another device, and another address for the same dashboard (an IP versus a
+host name) each keep their own. A blocked or corrupt store silently gives the defaults; a component that no longer exists
+resets to "All components". With two tabs open, the last control changed wins and the other tab only catches up on reload.
+
+**The git setting.** "Changed" is read with `git` over your repo, the way `cypher-mcp` is run: with a minimal environment and
+only read-only commands. `git` is looked up in `DASHBOARD_PATH` (the "git setting"): a `git` outside it shows the notice "git
+unreadable: invalid-config" and every date reads "not recorded". Dates also read "not recorded", with no notice, when the
+repo has no `.git`, is a shallow clone, has no commit yet, or `DASHBOARD_REPO_ROOT` is a folder nested inside another repository;
+and for one document whose newest commit date is in the future (beyond one hour), before 2000 or unparsable. A date is a commit
+date, so a rebase or amend re-dates it. A repository that configures a git filter (git-lfs, for one) has it switched off for
+these reads.
+
+**Limits worth knowing.** A feature ID mentioned only inside a backlog item's status text (not as the item's ref or the start
+of it) does not make that item the feature's. A requirement that is `Ready for design` and has a plan not named after its slug
+is flagged on the Summary but not on its Initiatives row. A registry over 2,000 features, or any value above the page's
+caps, makes the Initiatives page (only) say "Cannot show initiatives: unexpected reply". If the page's document scan runs out
+of its own time (40% of the check timeout), it says "initiatives incomplete: timeout" and efforts it did not reach read "not
+recorded".
+
 ## Problem guidance
 
 Every problem row, every notice ("Cannot read ...") and the out-of-date banner expands to the facts behind it and then three labelled
 sentences: **What it means**, **How to fix it**, **Why it matters**. Where a command fixes it, it is shown as selectable text, to
-run from the repo root (a click selects the whole line). The page never runs anything and has no button or link: guidance is read
-and copied by hand. The graph-behind-the-files row gets one `coordination-graph/coordgraph.sh sync --confirm coordination '<path>'`
+run from the repo root (a click selects the whole line). The page never runs anything and a guidance block has no button or link:
+guidance is read and copied by hand. The graph-behind-the-files row gets one `coordination-graph/coordgraph.sh sync --confirm coordination '<path>'`
 per file, and only for a file whose path the server states it carried unaltered (`paths` in `/api/state`: printable, at most 200
 characters, not a parse-error file; at most 20 per row); the rest are described in words, with the one command that brings every
 changed, new or stale-parser file up to date (`sync --changed`). A name the page cannot quote safely never gets a command
@@ -71,6 +130,10 @@ except a whole path, through `syncCommand`). To add or change one:
    `{cmd}` (one fixed command, shown as selectable text) and, only for the drift row, `{syncPaths, lead, else}`. Put a command in
    `{cmd}` only when the entry presents it as its own instruction; anything that wipes or rebuilds (`down --force`, `reset-p0`,
    `rebuild`) stays in words. Every `*.sh` path named in an entry must exist and be executable (a test checks).
+   The Initiatives page adds three notice entries: `notice:initiatives|graph-unreadable` (the coordination graph cannot be read:
+   check `falkordb-dev`), `notice:initiatives|registry-unreadable` (the work-item registry file cannot be read) and
+   `notice:git|invalid-config` (the git setting is invalid: correct `DASHBOARD_PATH`, see "The git setting"). The notice "initiatives
+   incomplete: timeout" is not keyed and shows the fallback line.
 3. A reason a check can produce with no entry fails `tests/test_guidance.py` (the ratchet reads the checks' source); the page itself
    never breaks: a missing, malformed or unknown entry shows "No specific guidance for this kind of problem yet. See
    dashboard/README.md." (this section is that pointer's target). A missing or failing `guidance.js` costs the guidance only.
@@ -116,16 +179,17 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
 
 - **Bound `0.0.0.0` with no login, by stakeholder decision (FR-9).** Anyone on the local network can read every title the page
   shows: waiting question text, review and requirement paths and slugs, ledger names, blocked item refs, service up/down and
-  short failure reasons. It carries no credentials and cannot change anything. It is far smaller than the existing exposure of
+  short failure reasons; and, on the Initiatives page, every registered feature's title, ID and component and the paths of its
+  documents. It carries no credentials and cannot change anything. It is far smaller than the existing exposure of
   `falkordb-dev` (unauthenticated, writable, `0.0.0.0:6379`).
 - **Host allowlist (DNS-rebinding defence).** Every route, `/healthz` and static files included, answers **421** unless the
   `Host` header is an IP literal (IPv4, or bracketed IPv6, with or without port), `localhost`, this machine's hostname (and
   its `.local` form), or a name in `DASHBOARD_ALLOWED_HOSTS`. A router DNS name such as `g15.lan` gets 421 until you add it:
   `DASHBOARD_ALLOWED_HOSTS=g15.lan`. A missing or duplicate `Host`, `localhost.` and look-alikes such as
   `127.0.0.1.evil.example` are refused.
-- **Redaction is best effort.** Free text from ledgers and reviews (questions, status text) is stripped of control characters
+- **Redaction is best effort.** Free text from ledgers and reviews (questions, status text, an effort's title and its waiting and blocked-by lines) is stripped of control characters
   and markdown emphasis markers (`**`, `__`, backticks), clipped to 600 characters, and credential-shaped text is replaced by
-  `[redacted]`; paths, slugs, refs and ids are never redacted, and whitespace is collapsed first and then only the first 4,000 characters are examined.
+  `[redacted]`; paths, slugs, refs and ids are never redacted (the one exception: a document path that looks like a credential is masked in an Initiatives row's document list), and whitespace is collapsed first and then only the first 4,000 characters are examined.
   Masked: PEM blocks, `AKIA...` keys (also split by spaces), `sk-...`, `ghp_...`/`xox[abprs]-...` tokens, a JWT
   (`eyJ...eyJ...`), the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `password=`, `api_key=`, `secret=` and
   `token=` values of 4+ characters, the same keys with `:` when the value is 8+ characters mixing letters and digits (the key
@@ -142,8 +206,10 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
   in `run.sh` or `deploy/`, and while on, Health carries a permanent "Test seams enabled" finding and the log says so.
 - **Read-only guarantee, four layers.** (1) The coordination graph is read through `GRAPH.RO_QUERY` only, which the server
   rejects writes on; (2) the code has no write path (a wrapper exposing only `ro_query`, the other probes send only `PING`,
-  `GET /health` and two constant MCP queries; the work-item registry is read from files without taking its lock); (3) HTTP is
-  GET/HEAD only and the page has no form, button or mutating fetch; (4) static guards and a recording-server test in the suite
+  `GET /health` and two constant MCP queries; the work-item registry is read from files without taking its lock; the only other
+  process is read-only `git`, restricted to a fixed set of read commands); (3) HTTP is
+  GET/HEAD only and the page has no control that changes data (the menu and the sort and filter controls only change what is shown)
+  and no mutating fetch; (4) static guards and a recording-server test in the suite
   fail on any new write call. This is not a credential-level guarantee (a read-only database user is deferred, see
   `docs/BACKLOG.md`).
 - **Failure text never leaves the process:** `/api/state` carries fixed reason classes only; paths in it are repo-relative.

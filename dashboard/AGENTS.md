@@ -1,8 +1,10 @@
 # dashboard — context for AI agents working here
 
-View-only, owner-only web page (Python 3.12 stdlib server, one process, port 8300) showing only problems in three areas: Waiting
-on you, Execution, Health. User-facing setup, the `DASHBOARD_*` table, exposure and owner steps: `README.md`. Requirements
-`docs/requirements/dashboard.md`; design `docs/plans/dashboard.md`; open items `docs/BACKLOG.md`; record `docs/HISTORY.md`.
+View-only, owner-only web page (Python 3.12 stdlib server, one process, port 8300): the Summary shows only problems in three
+areas (Waiting on you, Execution, Health); the Initiatives page (`#initiatives`, same document and poll) lists every registered
+feature with its stage. User-facing setup, the `DASHBOARD_*` table, exposure and owner steps: `README.md`. Requirements
+`docs/requirements/dashboard.md`, `docs/requirements/dashboard-initiatives.md`; design `docs/plans/dashboard.md`,
+`docs/plans/dashboard4.md`; open items `docs/BACKLOG.md`; record `docs/HISTORY.md`.
 Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
 
 ## What is true now
@@ -13,8 +15,13 @@ Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
 - `tests/`, `tests/live/` and `tests/fakes/` have no `__init__.py`, and `tests/fakes/` must not get one: tests import helpers
   as top-level modules (`from fakes import FakeCheck` resolves to `tests/fakes.py`; `tests/fakes/` holds the fake MCP/TCP
   servers, `fake_tcp` imported after a `sys.path` insert, `fake_mcp.py` run by path). Adding an `__init__.py` makes that directory shadow the module.
+- **Page 2 state and controls.** The remembered view is the one `localStorage` key `dashboard.initiatives.view.v1` (read at load,
+  every field checked against its control's set); the controls are static HTML outside rows. `index.html` and the scripts are held
+  to an exact structural allowlist (`tests/webscan.py`, run by `tests/test_web_page.py`): a new element, link, control or request
+  path is a deliberate edit of that allowlist and the live spec's section 12. `Initiatives.valid` is a strict gate (2,000 rows,
+  field caps); a row field added in `model.py` needs the gate, the fixtures and `docs/DESIGN.md` section 2.5.
 - **The page tests drive headless Chromium** (`tests/test_web_page.py`, skipped when none is found; the first navigation takes ~25 s,
-  so one browser is shared per module). `tests/fixtures/state_kinds*.json` are generated: after changing a check's title or
+  so one browser is shared per module). `tests/fixtures/state_kinds*.json` and `state_initiatives*.json` are generated: after changing a check's title or
   `detail` keys run `.venv/bin/python tests/gen_fixtures.py` and review the diff (a drift test fails otherwise); the page's lead and
   secondary lines depend on those shapes (`docs/DESIGN.md` §12). `tests/qa/screenshots.py` regenerates the sign-off images.
 - **No `COORDGRAPH_*` in the environment**: `config.load` refuses to start with one (it would put foreign code on `sys.path`),
@@ -22,12 +29,13 @@ Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
 - Plain `ruff check .` only; **do not run `ruff format .` across the tree** (it reformats files outside your change; some
   files carry `# fmt: skip`). Format only files you touch.
 - Layout: `dashboard/config.py` (env only, the single budget formula), `model.py` (interfaces, `schemaVersion: 1`),
-  `registry.py` (the one place a new `Check` is added), `scheduler.py` (single-flight checks, a hung check is replaced by an
+  `registry.py` (the one place a new `Check` is added; `initiatives` is the one check with no area), `scheduler.py` (single-flight checks, a hung check is replaced by an
   unreadable result, never carried over), `compose.py` (per request: a result older than 45 s or missing is an unreadable
   notice, never a clear), `server.py` (Host allowlist, caps, headers, `Watchdog`), `identity_ro.py`, `readonly.py`,
-  `checks/*`, `web/*` (vanilla JS, `textContent` only). `deploy/dashboard.service` is a template, never installed by code.
-- **Read-only is structural and guard-tested**: only `checks/probe_mcp.py` and `checks/gitdates.py` (read-only `git` verbs, scratch
-  environment) may import `subprocess`, only `checks/coordination.py` and `readonly.py` `falkordb`, only `identity_ro.py` `wilib`.
+  `checks/*` (`initiatives.py` builds page 2's rows from `efforts.py`, pure stage/link rules, and `gitdates.py`, last-changed
+  dates), `web/*` (vanilla JS, `textContent` only; `initiatives.js` is page 2's gate and view). `deploy/dashboard.service` is a template, never installed by code.
+- **Read-only is structural and guard-tested**: only `checks/probe_mcp.py` and `checks/gitdates.py` (read-only `git` verbs pinned in
+  `ALLOWED_VERBS`, scratch environment, configured filter drivers neutralised, `git` found on `DASHBOARD_PATH`) may import `subprocess`, only `checks/coordination.py` and `readonly.py` `falkordb`, only `identity_ro.py` `wilib`.
   The read surface is the graph, the work-item registry, the repo's documents (opened non-blocking, regular files only) and `git` history. Never call `coordgraph.identity.load_identity`/`Store.read_state`
   (it takes the work-items flock and may write); `identity_ro.py` reads the journal and tracked file. A planted violation turns
   each guard red: when you add a legitimate use, extend the allowlist in the guard test deliberately.
