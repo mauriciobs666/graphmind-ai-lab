@@ -26,8 +26,9 @@ Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
   unreadable result, never carried over), `compose.py` (per request: a result older than 45 s or missing is an unreadable
   notice, never a clear), `server.py` (Host allowlist, caps, headers, `Watchdog`), `identity_ro.py`, `readonly.py`,
   `checks/*`, `web/*` (vanilla JS, `textContent` only). `deploy/dashboard.service` is a template, never installed by code.
-- **Read-only is structural and guard-tested**: only `checks/probe_mcp.py` may import `subprocess`, only `checks/coordination.py`
-  and `readonly.py` `falkordb`, only `identity_ro.py` `wilib`. Never call `coordgraph.identity.load_identity`/`Store.read_state`
+- **Read-only is structural and guard-tested**: only `checks/probe_mcp.py` and `checks/gitdates.py` (read-only `git` verbs, scratch
+  environment) may import `subprocess`, only `checks/coordination.py` and `readonly.py` `falkordb`, only `identity_ro.py` `wilib`.
+  The read surface is the graph, the work-item registry, the repo's documents (opened non-blocking, regular files only) and `git` history. Never call `coordgraph.identity.load_identity`/`Store.read_state`
   (it takes the work-items flock and may write); `identity_ro.py` reads the journal and tracked file. A planted violation turns
   each guard red: when you add a legitimate use, extend the allowlist in the guard test deliberately.
 - **Failure text never reaches `/api/state`**: only the fixed reason classes in `model.py`; raw stderr and exceptions go to the

@@ -687,3 +687,149 @@ def test_a_bare_legacy_name_with_no_scope_is_ambiguous_and_still_resolves_throug
     assert res.state == "ambiguous"  # `K-` has several declared homes
     repo.write({"a/docs/plans/q.md": edoc(tracks="K-030")})
     assert run(repo)[kid].docs == ("a/docs/plans/q.md",)
+
+
+# --- worst-case input (security pass M1, M2) -----------------------------------------------------
+
+import time  # noqa: E402
+
+from dashboard.checks.efforts import Doc, Effort, match_all  # noqa: E402
+
+
+def _one_line_history(nbytes: int) -> str:
+    unit = "x delivered "
+    return "## " + unit * (nbytes // len(unit)) + "\n"
+
+
+@pytest.mark.parametrize("nbytes", [1_000_000, 16 * 1024 * 1024])
+def test_a_single_huge_history_line_does_not_stall_the_heading_read(tmp_path, nbytes):
+    repo = make_repo(tmp_path, ["alpha"])
+    repo.write({"docs/HISTORY.md": _one_line_history(nbytes)})
+    started = time.monotonic()
+    ident = repo.identity()
+    efforts.delivery_heading_efforts(repo.root, ident, efforts.registered_efforts(ident))
+    assert time.monotonic() - started < 2.0
+
+
+def test_a_real_sized_heading_after_a_huge_line_is_still_read(tmp_path):
+    repo = make_repo(tmp_path, ["alpha"])
+    rid = repo.ids["alpha"]
+    repo.write({"docs/HISTORY.md": _one_line_history(300_000) + f"## {rid} delivered\n"})
+    assert run(repo)[rid].stage == "Delivered"
+
+
+def test_a_long_heading_keeps_its_leading_subject(tmp_path):
+    repo = make_repo(tmp_path, ["alpha"])
+    rid = repo.ids["alpha"]
+    repo.write({"docs/HISTORY.md": f"## {rid} delivered " + "y " * 20_000 + "\n"})
+    assert run(repo)[rid].stage == "Delivered"
+
+
+def _fake_efforts_and_docs(n_efforts, n_docs):
+    es = [
+        Effort(f"u{i}", f"GAL-F{i:04d}", f"slug{i}", None, "a", frozenset())
+        for i in range(n_efforts)
+    ]
+    ds = [
+        Doc(
+            f"a/docs/plans/slug{i % (n_efforts * 2)}{'-impl' if i % 3 == 0 else ''}.md",
+            "plans",
+            "active",
+            frozenset({f"u{i % n_efforts}"}) if i % 4 == 0 else frozenset(),
+        )
+        for i in range(n_docs)
+    ]
+    return es, ds
+
+
+def test_match_all_gives_what_matched_docs_gives_in_document_order():
+    es, ds = _fake_efforts_and_docs(40, 500)
+    got = match_all(es, ds)
+    for e in es:
+        assert got[e.uid] == efforts.matched_docs(e, ds)
+
+
+def test_matching_a_large_registry_is_not_quadratic():
+    es, ds = _fake_efforts_and_docs(300, 10_000)  # 3 million pairs
+    started = time.monotonic()
+    match_all(es, ds)
+    assert time.monotonic() - started < 2.0
+
+
+def test_assessment_stops_at_its_deadline_and_leaves_the_rest_unrecorded(tmp_path):
+    repo = make_repo(tmp_path, {"alpha": "A", "beta": "B", "gamma": "C"})
+    repo.write({PLAN.format(s): edoc() for s in ("alpha", "beta", "gamma")})
+    ticks = iter(range(1000))
+    got = assess_efforts(
+        repo.root, repo.identity(), [], [], deadline=2.5, clock=lambda: next(ticks)
+    )
+    assert got.timed_out
+    assert len(got) == 3  # every effort keeps a row
+    assert any(a.stage is None and not a.docs and a.progress is None for a in got)
+
+
+def test_assessment_within_its_deadline_is_complete(tmp_path):
+    repo = make_repo(tmp_path, ["alpha"])
+    repo.write({PLAN.format("alpha"): edoc()})
+    got = assess_efforts(repo.root, repo.identity(), [], [], deadline=1e12, clock=lambda: 0.0)
+    assert not got.timed_out
+    assert got[0].stage == "Design"
+
+
+# --- a file swapped for a FIFO between the check and the open (security pass m4) ------------------
+
+import os  # noqa: E402
+import threading  # noqa: E402
+
+from dashboard.checks import waiting  # noqa: E402
+
+
+def _returns_within(fn, seconds, fifo):
+    """Run `fn` in a thread; True when it returned in time. A blocked open() is released after."""
+    done = threading.Event()
+    threading.Thread(target=lambda: (fn(), done.set()), daemon=True).start()
+    finished = done.wait(seconds)
+    if not finished:  # unblock the reader so the thread ends
+        fd = os.open(fifo, os.O_RDWR)
+        os.close(fd)
+    return finished
+
+
+def test_a_document_swapped_for_a_fifo_is_skipped_not_waited_on(tmp_path, monkeypatch):
+    fifo = tmp_path / "x.md"
+    os.mkfifo(fifo)
+    monkeypatch.setattr(waiting, "_safe_file", lambda root, rel: fifo)  # the swap already happened
+    out = []
+    assert _returns_within(lambda: out.append(waiting._read_head(tmp_path, "x.md")), 2, fifo)
+    assert out == [None]
+
+
+def test_a_history_swapped_for_a_fifo_is_skipped_not_waited_on(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path, ["alpha"])
+    fifo = tmp_path / "docs" / "HISTORY.md"
+    fifo.parent.mkdir(exist_ok=True)
+    os.mkfifo(fifo)
+    monkeypatch.setattr(efforts, "history_files", lambda root: ["docs/HISTORY.md"])
+    monkeypatch.setattr(efforts, "_safe_file", lambda root, rel: fifo)
+    es = efforts.registered_efforts(repo.identity())
+    assert _returns_within(
+        lambda: efforts.delivery_heading_efforts(repo.root, repo.identity(), es), 2, fifo
+    )
+
+
+def test_a_document_swapped_for_a_symlink_is_not_followed(tmp_path, monkeypatch):
+    target = tmp_path / "secret.md"
+    target.write_text("# not for the page\n")
+    link = tmp_path / "x.md"
+    link.symlink_to(target)
+    monkeypatch.setattr(waiting, "_safe_file", lambda root, rel: link)
+    assert waiting._read_head(tmp_path, "x.md") is None
+
+
+def test_an_expired_deadline_reads_no_history_file(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path, ["alpha"])
+    repo.write({"docs/HISTORY.md": history(f"{repo.ids['alpha']} delivered")})
+    opened = []
+    monkeypatch.setattr(efforts, "open_regular", lambda path: opened.append(path))
+    got = assess_efforts(repo.root, repo.identity(), [], [], deadline=0.0, clock=lambda: 1.0)
+    assert got.timed_out and opened == []

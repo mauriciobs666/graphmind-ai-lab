@@ -123,6 +123,21 @@ def test_paths_stay_repo_relative_and_controls_are_stripped(tmp_path, monkeypatc
     assert str(tmp_path) not in repr(f)
 
 
+def test_a_credential_shaped_file_name_is_masked_in_both_findings_as_it_is_in_docs(
+    tmp_path, monkeypatch
+):
+    token = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+    path = f"a/docs/requirements/{token}.md"
+    report = cg_drift.DriftReport(1, None, None, [cg_drift.SourceDrift(path, "unsynced")])
+    monkeypatch.setattr(dash_drift.drift, "check", lambda *a, **k: report)
+    found = collect_drift(ScriptedGraph(), tmp_path)
+    assert {f.area for f in found} == {"execution", "waiting"}
+    for f in found:
+        assert token not in repr(f)
+        assert "[redacted]" in f.detail["files"]
+        assert f.paths and all("[redacted]" in p for p in f.paths)
+
+
 def test_drift_reads_only(tree):
     g = ScriptedGraph(sources=[])
     collect_drift(g, tree)
@@ -232,7 +247,7 @@ def test_twenty_five_files_give_twenty_paths_the_full_count_and_a_more_marker(
 def test_paths_are_unaffected_by_the_700_character_clip_of_detail_files(
     monkeypatch, tmp_path
 ):
-    names = [f"a/docs/reviews/{'n' * 60}{i:02d}.md" for i in range(20)]
+    names = [f"a/docs/reviews/{'n' * 20}-{'m' * 20}-{i:02d}.md" for i in range(20)]
     (f,), _ = run_with(monkeypatch, tmp_path, *(sd(n) for n in names))
     assert "+" in f.detail["files"] and len(f.detail["files"].split("; ")) < 20  # clipped
     assert f.paths == tuple(names)  # not clipped
@@ -303,7 +318,7 @@ def test_the_waiting_finding_carries_paths_from_the_sources_it_reads_only(monkey
 
 
 def test_the_waiting_paths_are_capped_and_not_clipped(monkeypatch, tmp_path):
-    names = [f"a/docs/reviews/{'n' * 60}{i:02d}.md" for i in range(25)]
+    names = [f"a/docs/reviews/{'n' * 20}-{'m' * 20}-{i:02d}.md" for i in range(25)]
     _, (w,) = run_with(monkeypatch, tmp_path, *(sd(n) for n in names))
     assert w.paths == tuple(names[:20]) and w.detail["count"] == "25"
 

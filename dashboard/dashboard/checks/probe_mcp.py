@@ -5,7 +5,8 @@ environment built from scratch, speaks newline-delimited JSON-RPC over its stdio
 `RETURN 1`), then closes stdin and escalates TERM then KILL on the whole process group.
 
 Only a closed `ReasonClass` leaves this module: the wrapper's stderr is classified here and
-logged, never returned. The only module in the package that imports `subprocess`.
+logged, never returned. One of two modules that import `subprocess` (the other is
+`checks/gitdates.py`).
 """
 
 from __future__ import annotations

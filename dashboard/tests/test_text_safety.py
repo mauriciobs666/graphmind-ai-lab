@@ -358,3 +358,59 @@ def test_a_soft_hyphen_is_removed_and_cannot_split_a_credential():
 
     assert free_text("pass\u00adword") == "password"
     assert "sk-" not in free_text("key sk-abcdefgh\u00adijklmnopqrstuvwxyz0123")
+
+
+# --- security pass m1/m2: more invisible splitters, more credential shapes -----------------------
+
+GHP = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+AKIA_KEY = "AKIAABCDEFGHIJKLMNOP"
+SPLITTERS = [
+    "\U000e0041",  # a tag character
+    "\U000e0000",
+    "\U000e007f",
+    "\ufe0f",
+    "\ufe00",
+    "\u034f",
+    "\u180e",
+    "\u3164",
+    "\u2800",
+    "\u2028",
+    "\u2029",
+    "\u3000",
+]
+
+
+@pytest.mark.parametrize("ch", SPLITTERS, ids=lambda c: f"U+{ord(c):04X}")
+@pytest.mark.parametrize("key", [GHP, AKIA_KEY, "sk-" + "A1b2C3d4E5f6G7h8I9j0K1l2"])
+def test_an_invisible_character_inside_a_credential_cannot_hide_it(ch, key):
+    mid = len(key) // 2
+    out = free_text(f"key {key[:mid]}{ch}{key[mid:]} end")
+    assert out == "key [redacted] end"
+
+
+@pytest.mark.parametrize("ch", SPLITTERS, ids=lambda c: f"U+{ord(c):04X}")
+def test_an_invisible_character_is_removed_from_free_text(ch):
+    assert free_text(f"a{ch}b") == "ab"
+
+
+def test_the_earlier_invisible_characters_are_still_stripped():
+    assert free_text("a\u00ad\u200b\u202e\u2060\ufeff\u061cb") == "ab"
+
+
+@pytest.mark.parametrize(
+    ("raw", "masked"),
+    [
+        ("cache redis://:pw1secret@host:6379/0 up", "cache redis://:[redacted]@host:6379/0 up"),
+        ("pg postgres://u:pw@h/db", "pg postgres://u:[redacted]@h/db"),
+        ("tok glpat-abcdefghij0123456789 end", "tok [redacted] end"),
+        ("tok glpat-ab_cd-efghij0123456789xyz end", "tok [redacted] end"),
+    ],
+)
+def test_empty_user_url_passwords_and_gitlab_tokens_are_masked(raw, masked):
+    assert redact(raw) == masked
+    assert free_text(raw) == masked
+
+
+@pytest.mark.parametrize("text", ["see glpat-short and glpat", "http://host:8300/x and a://b"])
+def test_the_new_shapes_leave_ordinary_text_alone(text):
+    assert redact(text) == text

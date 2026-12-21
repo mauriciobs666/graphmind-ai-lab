@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import IO, Any
 
 from coordgraph.parse.header import header_index, parse_header
 from coordgraph.views import Q_PAUSED, Q_REVIEWS, ro
@@ -34,7 +35,14 @@ MAX_SCAN = 4_000  # characters examined before redaction (bounds regex work; out
 # --- text safety ---------------------------------------------------------------------------------
 
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]")
-_INVISIBLE = re.compile("[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+# Soft hyphen, Arabic letter mark, zero-width and bidi characters, plus the ones that render as
+# nothing or as a blank and so can hide a split credential: combining grapheme joiner, Mongolian
+# vowel separator, line/paragraph separators, ideographic space, Hangul filler, variation
+# selectors, braille blank, tag characters.
+_INVISIBLE = re.compile(
+    "[\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069"
+    "\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\U000e0000-\U000e007f]"
+)
 _CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
 
 
@@ -47,7 +55,7 @@ def strip_controls(text: str) -> str:
 
 _PEM = re.compile(r"-----BEGIN.*?(?:-----END[^-]*-----|\Z)", re.DOTALL)
 _TOKEN = re.compile(
-    r"\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,})"
+    r"\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,})"
 )
 _RUN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
 _SEPARATORS = re.compile(r"[-_/+=]+")
@@ -56,7 +64,7 @@ _SEGMENT_MAX = 24
 
 
 _AWS_SPLIT = re.compile(r"\bAKIA(?:[ ]?[0-9A-Z]){16}\b")
-_URL_PASSWORD = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:)[^\s@/]+(?=@)")
+_URL_PASSWORD = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:)[^\s@/]+(?=@)")
 _BEARER = re.compile(r"(\bBearer[ ]+)([A-Za-z0-9._~+/=-]{4,})", re.IGNORECASE)
 _KEY_NAME = r"\b[\w-]{0,40}(?:password|passwd|pwd|api[_-]?key|secret|token)[\"']?[ ]*"
 _KEY_VALUE = re.compile(rf"({_KEY_NAME}=[ ]*[\"']?)[^\s\"',;}})]{{4,}}", re.IGNORECASE)
@@ -174,12 +182,35 @@ def _safe_file(root: Path, rel: str) -> Path | None:
     return resolved
 
 
+def open_regular(path: Path) -> IO[bytes] | None:
+    """The file open for reading, only when it is a regular file at the moment of the open.
+
+    `_safe_file` checks and the open follows, so a file swapped for a FIFO in between would block
+    forever: the open is non-blocking, refuses a symlink in the last component and checks the
+    descriptor itself (`fstat`). None when it is not a regular file or cannot be opened."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            return None
+        return os.fdopen(fd, "rb")
+    except OSError:
+        os.close(fd)
+        return None
+
+
 def _read_head(root: Path, rel: str, limit: int = _HEAD_BYTES) -> str | None:
     path = _safe_file(root, rel)
     if path is None:
         return None
+    fh = open_regular(path)
+    if fh is None:
+        return None
     try:
-        with open(path, "rb") as fh:
+        with fh:
             return fh.read(limit).decode("utf-8", "replace").removeprefix("\ufeff")
     except OSError:
         return None

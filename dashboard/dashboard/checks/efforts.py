@@ -23,7 +23,8 @@ Stated limits (for the live spec):
 from __future__ import annotations
 
 import os
-from collections.abc import Collection, Iterable, Mapping, Sequence
+import time
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -45,6 +46,7 @@ from dashboard.checks.waiting import (
     _read_head,
     _safe_file,
     _slug_bases,
+    open_regular,
 )
 from dashboard.model import PROGRESS_KEYS, STAGES, Stage
 
@@ -52,7 +54,11 @@ ALL_KINDS = ("requirements", "plans", "test-plans", "test-reports", "reviews", "
 MAX_EFFORTS_PER_DOC = (
     8  # a header naming more efforts than this names none (no document blocks all)
 )
-HISTORY_MAX_BYTES = 16 * 1024 * 1024  # a longer file is read to here (later headings unseen)
+# Real corpus (24 history files): largest 735 KiB, longest line 3,809 characters, longest `##`
+# heading 362. A longer file is read to HISTORY_MAX_BYTES (later headings unseen); a longer line is
+# cut to HISTORY_LINE_MAX before parsing (`delivery_headings` is quadratic in one line's length).
+HISTORY_MAX_BYTES = 4 * 1024 * 1024
+HISTORY_LINE_MAX = 8192
 BUILDING_TOKENS = frozenset({"in-flight", "paused", "delivered", "gated", "accepted"})
 LIVE_TOKENS = frozenset({"queued", "in-flight", "paused"})
 _PROGRESS_OF = {
@@ -79,6 +85,7 @@ __all__ = [
     "Effort",
     "assess_efforts",
     "history_files",
+    "match_all",
     "matched_docs",
     "registered_efforts",
     "scan_docs",
@@ -129,6 +136,12 @@ class Assessment:
     @property
     def state(self) -> str:
         return {"Delivered": "delivered", "Archived": "archived"}.get(self.stage or "", "open")
+
+
+class AssessmentList(list[Assessment]):
+    """The assessments, one per registered effort; `timed_out` when the deadline cut the work."""
+
+    timed_out: bool = False
 
 
 def is_live_plan(doc: Doc) -> bool:
@@ -211,8 +224,12 @@ def _has_unit_table(text: str) -> bool:
     return False
 
 
-def scan_docs(root: Path | str, identity: Any) -> list[Doc]:
-    """Every regular document under `<c>/docs/<kind>/*.md`, header read from its first 16 KiB."""
+def scan_docs(
+    root: Path | str, identity: Any, expired: Callable[[], bool] = lambda: False
+) -> list[Doc]:
+    """Every regular document under `<c>/docs/<kind>/*.md`, header read from its first 16 KiB.
+
+    Stops (returning what it has) when `expired()` turns true; the caller must treat that as cut."""
     root = Path(root)
     legacy_paths = load_legacy_paths(root)
     real_root = root.resolve()
@@ -220,6 +237,8 @@ def scan_docs(root: Path | str, identity: Any) -> list[Doc]:
     for rel_dir in _docs_dirs(root, ALL_KINDS):
         kind = rel_dir.rsplit("/", 1)[1]
         for name in _listing(root, rel_dir):
+            if expired():
+                return docs
             path = f"{rel_dir}/{name}"
             if (root / path).resolve() != real_root / path:
                 continue  # a symlink (even inside the root) would count the document twice
@@ -244,6 +263,28 @@ def matched_docs(effort: Effort, docs: Iterable[Doc]) -> list[Doc]:
         for d in docs
         if effort.uid in d.efforts or (not d.efforts and slug_matches(d.path, effort.slug))
     ]
+
+
+def match_all(efforts: Sequence[Effort], docs: Sequence[Doc]) -> dict[str, list[Doc]]:
+    """`matched_docs` for every effort in one pass over the documents (documents keep their order).
+
+    The documents are indexed once: by each effort uid their header names and, for those naming
+    none, by each slug base of their stem; a lookup per effort replaces the pair loop."""
+    by_uid: dict[str, list[int]] = {}
+    by_base: dict[str, list[int]] = {}
+    for i, d in enumerate(docs):
+        for uid in d.efforts:
+            by_uid.setdefault(uid, []).append(i)
+        if not d.efforts:
+            for base in _slug_bases(d.path):
+                by_base.setdefault(base, []).append(i)
+    out: dict[str, list[Doc]] = {}
+    for e in efforts:
+        idx = set(by_uid.get(e.uid, ()))
+        if e.slug:
+            idx.update(by_base.get(e.slug, ()))
+        out[e.uid] = [docs[i] for i in sorted(idx)]
+    return out
 
 
 # --- delivery headings ---------------------------------------------------------------------------
@@ -284,8 +325,16 @@ def history_files(root: Path | str) -> list[str]:
     return sorted(found)
 
 
+def _bounded_lines(text: str) -> str:
+    """The text with every line cut to `HISTORY_LINE_MAX` (the line count is unchanged)."""
+    return "\n".join(line[:HISTORY_LINE_MAX] for line in text.splitlines())
+
+
 def delivery_heading_efforts(
-    root: Path | str, identity: Any, efforts: Sequence[Effort]
+    root: Path | str,
+    identity: Any,
+    efforts: Sequence[Effort],
+    expired: Callable[[], bool] = lambda: False,
 ) -> frozenset[str]:
     """Uids of the efforts a delivery-shaped heading of some history file names, by candidates."""
     root = Path(root)
@@ -296,14 +345,19 @@ def delivery_heading_efforts(
             owners.setdefault(cand, set()).add(effort.uid)
     hit: set[str] = set()
     for rel in history_files(root):
+        if expired():
+            break
         path = _safe_file(root, rel)
         if path is None:
             continue
         backlog = backlog_path_for(rel)
         scope = (scope_of(backlog, legacy_paths) if backlog else None) or ""
-        with open(path, "rb") as fh:
+        fh = open_regular(path)
+        if fh is None:
+            continue
+        with fh:
             text = fh.read(HISTORY_MAX_BYTES).decode("utf-8", "replace")
-        for heading in delivery_headings(text):
+        for heading in delivery_headings(_bounded_lines(text)):
             for token in heading.tokens:
                 for cand in identity.candidates(token, scope):
                     hit |= owners.get(cand, set())
@@ -369,26 +423,54 @@ def _stage(
     return max(reached, key=STAGES.index) if reached else None
 
 
+def _unrecorded(effort: Effort) -> Assessment:
+    """What a cut-off assessment says about an effort: nothing recorded."""
+    return Assessment(effort, (), (), None, None, False, False)
+
+
 def assess_efforts(
     root: Path | str,
     identity: Any,
     units: Iterable[Mapping[str, Any]],
     items: Iterable[Mapping[str, Any]],
-) -> list[Assessment]:
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> AssessmentList:
     """One `Assessment` per registered effort.
 
-    `units` are the rows of `Q_ALL_UNITS`, `items` the rows of `blocked.Q_ITEMS`."""
+    `units` are the rows of `Q_ALL_UNITS`, `items` the rows of `blocked.Q_ITEMS`. Past `deadline`
+    (an absolute `clock()` reading) the work stops cooperatively and `timed_out` is set: a cut
+    document scan or history read leaves every effort unrecorded (a partial scan could claim
+    Archived), a cut effort loop leaves only the remaining efforts unrecorded."""
     root = Path(root)
     efforts = registered_efforts(identity)
-    docs = scan_docs(root, identity)
+    cut = False
+
+    def expired() -> bool:
+        nonlocal cut
+        cut = cut or (deadline is not None and clock() >= deadline)
+        return cut
+
+    docs = scan_docs(root, identity, expired)
     units, items = list(units), list(items)
-    delivered = delivery_heading_efforts(root, identity, efforts)
+    delivered = frozenset() if cut else delivery_heading_efforts(root, identity, efforts, expired)
+    out = AssessmentList()
+    if cut:
+        out.extend(_unrecorded(e) for e in efforts)
+        out.timed_out = True
+        return out
     unit_paths = {u["path"] for u in units}
-    out = []
+    units_of: dict[str, list[Mapping[str, Any]]] = {}
+    for u in units:
+        units_of.setdefault(u["path"], []).append(u)
+    matched = match_all(efforts, docs)
     for effort in efforts:
-        mine = matched_docs(effort, docs)
+        if expired():
+            out.append(_unrecorded(effort))
+            continue
+        mine = matched[effort.uid]
         ledgers = tuple(d.path for d in mine if d.is_ledger(unit_paths))
-        its_units = [u for u in units if u["path"] in ledgers]
+        its_units = [u for p in dict.fromkeys(ledgers) for u in units_of.get(p, ())]
         its_items = _open_items(effort, items)
         heading = effort.uid in delivered
         out.append(
@@ -404,4 +486,5 @@ def assess_efforts(
                 plans=tuple(d.path for d in mine if is_live_plan(d)),
             )
         )
+    out.timed_out = cut
     return out

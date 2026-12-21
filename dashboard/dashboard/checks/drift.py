@@ -20,7 +20,7 @@ from coordgraph.discover import kind_of
 from coordgraph.sync import Parser
 
 from dashboard.checks.blocked import SourceUnreadable
-from dashboard.checks.waiting import plain
+from dashboard.checks.waiting import plain, redact
 from dashboard.model import DETAIL_CLIP, MAX_PATHS, PATH_MAX, Finding, is_whole_path
 
 log = logging.getLogger("dashboard.drift")
@@ -52,8 +52,13 @@ def _whole(d: drift.SourceDrift) -> bool:
     )
 
 
+def _shown(path: str) -> str:
+    """A path as shown: a credential-shaped file name is masked, as in a row's `docs`."""
+    return redact(plain(path, PATH_MAX))
+
+
 def _paths(drifts: list[drift.SourceDrift]) -> tuple[str, ...]:
-    return tuple(islice((d.path for d in drifts if _whole(d)), MAX_LISTED))
+    return tuple(islice((_shown(d.path) for d in drifts if _whole(d)), MAX_LISTED))
 
 
 def collect_drift(
@@ -73,7 +78,7 @@ def collect_drift(
         raise SourceUnreadable("graph-unreadable")
     if report.clean:
         return []
-    entries = [f"{plain(d.path, PATH_MAX)} ({_state(d)})" for d in report.drifts]
+    entries = [f"{_shown(d.path)} ({_state(d)})" for d in report.drifts]
     listed: list[str] = []
     used = 0
     for entry in entries[:MAX_LISTED]:
@@ -97,7 +102,7 @@ def collect_drift(
     ]
     behind = [d for d in report.drifts if kind_of(d.path) in WAITING_KINDS]
     if behind:
-        names = "; ".join(f"{plain(d.path, PATH_MAX)} ({d.state})" for d in behind[:MAX_LISTED])
+        names = "; ".join(f"{_shown(d.path)} ({d.state})" for d in behind[:MAX_LISTED])
         findings.append(
             Finding.create(
                 area="waiting",

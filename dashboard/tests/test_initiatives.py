@@ -327,6 +327,27 @@ def test_a_git_failure_keeps_the_rows_undated_and_adds_one_git_notice(tmp_path):
     assert report.rows[0].changed is None and report.rows[0].stage == "Requirements"
 
 
+def test_a_check_past_its_own_deadline_keeps_every_row_unrecorded_with_a_timeout_notice(tmp_path):
+    repo = make_repo(tmp_path, {"alpha": "Alpha", "beta": "Beta"})
+    repo.write({"a/docs/requirements/alpha.md": edoc("Ready for design")})
+    ticks = iter(range(0, 10_000, 100))  # every reading is 100 s later than the last
+    res = make_check(repo, clock=lambda: next(ticks), timeout_s=12.0).run()
+    assert res.unreadable is None
+    report = res.initiatives
+    assert len(report.rows) == 2 and report.coverage.total == 2
+    assert all(r.stage is None and r.docs == [] for r in report.rows)
+    assert [dict(n) for n in report.notices] == [
+        {"source": "initiatives", "text": "initiatives incomplete: timeout"}
+    ]
+
+
+def test_a_check_within_its_deadline_has_no_timeout_notice(tmp_path):
+    repo = make_repo(tmp_path, {"alpha": "Alpha"})
+    repo.write({"a/docs/requirements/alpha.md": edoc("Ready for design")})
+    report = make_check(repo, clock=lambda: 0.0).run().initiatives
+    assert report.notices == () and report.rows[0].stage == "Requirements"
+
+
 def test_a_healthy_git_read_adds_no_notice(tmp_path):
     assert run(make_repo(tmp_path, {"alpha": "Alpha"})).notices == ()
 

@@ -7,6 +7,10 @@ item read (`blocked.Q_ITEMS`), the document scan and history read (`efforts.asse
 one bounded git pass (`gitdates.last_changes`). Rows, coverage, `stale` and `flagged` are built
 here, server-side, so the page needs no clock.
 
+The document scan, history read and effort loop have a deadline of their own (`ASSESS_SHARE` of
+`timeout_s`, cooperative): past it the efforts not reached stay unrecorded (no stage, no documents)
+and one `initiatives incomplete: timeout` notice is added; the git pass keeps its own budget.
+
 Failure boundaries (plan 2.1): the graph, the registry or anything unexpected makes the whole
 result **unreadable** with one closed `ReasonClass` (`coordination.reason_for`; raw text goes to
 the log only), which `compose` turns into one notice on page 2. A failed git read does not: rows
@@ -64,6 +68,7 @@ log = logging.getLogger("dashboard.initiatives")
 SOURCE = "initiatives"
 PAGE = "initiatives"
 DAY_S = 86400
+ASSESS_SHARE = 0.4  # of `timeout_s`: the document and history work stops at its own deadline
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 WAITING_PATH_KEYS = ("ledger", "requirement", "review")  # where a waiting finding names its file
 
@@ -190,6 +195,7 @@ class InitiativesCheck:
         wall: Callable[[], float] = time.time,
         dates: DatesFn = last_changes,
         path: str = DEFAULT_PATH,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.repo_root = Path(repo_root)
         self.host, self.port, self.key = host, port, key
@@ -199,6 +205,7 @@ class InitiativesCheck:
         self._wall = wall
         self._dates = dates
         self._path = path
+        self._clock = clock
 
     def _report(self) -> InitiativesReport:
         graph = self._connect(self.host, self.port, self.key)
@@ -207,7 +214,14 @@ class InitiativesCheck:
         blocked = collect_blocked(graph, identity)  # raises when the registry is degraded
         units = ro(graph, Q_ALL_UNITS)
         items = ro(graph, Q_ITEMS)
-        assessments = assess_efforts(self.repo_root, identity, units, items)
+        assessments = assess_efforts(
+            self.repo_root,
+            identity,
+            units,
+            items,
+            deadline=self._clock() + ASSESS_SHARE * self.timeout_s,
+            clock=self._clock,
+        )
         wanted = {p for a in assessments for p in a.docs}
         git = self._dates(
             self.repo_root, wanted, wall=self._wall, timeout_s=self.timeout_s, path=self._path
@@ -222,6 +236,8 @@ class InitiativesCheck:
         notices = (
             [{"source": "git", "text": f"git unreadable: {git.failure}"}] if git.failure else []
         )
+        if assessments.timed_out:
+            notices.append({"source": SOURCE, "text": "initiatives incomplete: timeout"})
         return InitiativesReport(_default_order(rows), _coverage(rows), notices)
 
     def run(self) -> CheckResult:
