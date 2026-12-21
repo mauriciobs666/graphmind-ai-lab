@@ -486,3 +486,30 @@ No scan reads `<a>`, `<input>`, `<select>`, `<textarea>` in the source (`GUARDS`
 Source: M1 and m1 of this unit.
 - Under "Always check", add: "A change to a header or a row of controls shared by every page is run at 320, 360 and 390 px against the parent commit, for horizontal scroll (`scrollWidth > innerWidth`) and for a taller header; the plan's desktop fit is a bound, not proof."
 - Under "Always check", add: "A unit that narrows a document-wide scan to a subtree (`details *` instead of the page) plants a control in every region the narrowing drops (the banner outside its `<details>`, the empty-state line) and runs the old and new test against it."
+
+## U5 Pass 2 (gate fixes, commit `1dfd742c`)
+
+**Verdict: approve with suggestions.** M1 and m1-m5 are fixed and re-verified by execution; m6 is fixed except three bypass shapes of a regex scan (n1). No blocker or major remains. CPG: considered, not relevant (same basis as the U5 pass).
+
+Checks run: the working tree already carried the U6 work in flight (`initiatives.js`, `index.html`, `style.css`, two test files), so I reviewed `git archive 1dfd742c` in scratch. In the real tree, whole suite: **1596 passed, 5 failed** (1601 tests, the implementer's count): the five are `test_router.py` tests that U6's uncommitted edits change (`NOT_YET` note, `window.__seen` stub); `ruff check .` clean. In the scratch archive the browser files (`test_web_page`, `test_router`, `test_guidance`) pass (261 passed on every surviving mutant run); its 18 other failures are corpus/`test_main` tests that read the repo's own git, which the scratch lacks (not a finding). 35 mutants of `web/`, probes through `compose`-shaped fixtures.
+
+Dispositions:
+- **M1 fixed.** 80 cases (five data sets, both routes, eight viewports: 320x640, 360x740, 375x667, 390x844, 412x915, landscape 667x375, 1366x768, 1366x640): `scrollWidth <= innerWidth` in all 80. The data sets include a 200-character unbroken component name, a 195-character name of words, a 200-character title and 190-character page-1 finding titles. Header height: 87 px at 360-412, 114 px at 320, 62 px at 667 and above. Desktop against the **parent** `c55c7401^` (my own capture: every element under `main`, all `details` open, rect, colour, font size, outline): `clear`, `problems`, `kinds` at 1366x768 and 1366x640, all six identical (16, 318, 550 elements), header 62, `scrollHeight` 768/640 fits. The mutant "remove `flex-wrap`" (N1) is red in `test_neither_page_scrolls_sideways_on_a_phone[kinds--320]`.
+- **m1 fixed.** J13 (button in the banner outside its `<details>`) is red in `test_both_pages_hold_exactly_the_allowed_controls...[-stale]`.
+- **m2 fixed.** H13 (`<h2>` in the header) is red in both heading tests (rerun alone: `test_clear_shows_no_alarm...`, `test_heading_is_the_title_only...`).
+- **m3 fixed.** Key `dashboard.initiatives.view.v1`; a value under the old key is ignored (controls stay default); N13 (key reverted) red.
+- **m4 fixed.** C1, C2, C4, C5, C9 all red in `test_the_shell_focus_rings_text_and_accent_are_pinned_by_computed_style` (ring 3 px `rgb(138,180,255)` on nav link, checkbox, select; select text; hover via a real `mouseMoved`; accent chroma).
+- **m5 fixed.** Stored component `claude`, server 503: a Sort change then a checkbox change both keep `"component":"claude"`; when the data arrives the select shows it; an explicit "All components" writes `""`; a stored component that vanished from the data becomes `""` on the next change (as designed). N14 (revert) red.
+- **m6 fixed.** H4 `ping`, H7 second select, H8 second checkbox, J6 `window.open`, J8 fetch of another URL: all red now. Your extra forms: `<a href="javascript:...">` (N2), `<form>` in the view (H5), `<iframe>` (N3), `<meta http-equiv=refresh>` (N4, harness error on navigation), `<link rel=prefetch>` (N5), `<img src>` (N6), `<script src>` to another path (N7), `fetch(API + '/x')` (N9), an aliased `fetch` (N10), `top.location =` (N16), `document.location.replace` (N18), `ping` glued after a quote (N21), `<a/ping=...>` (N22): **all red** (N3, N6, N7, N9, N10 by a console 404 or the hostile-name test rather than a named check; the planted forms of the new tests are the named ones).
+- **Sentinel `''`.** Observed on the committed page: nothing stored, stored `""`, stored `"all"` with no such component: All components. Stored `"all"` with a component literally named `all`: that option is selected (its text `all`), and a real All choice stores `""`. Stored `" "` with a component named `" "`: selected and restored after reload (choosing it stores `" "`). A component `""` in the data (the model forbids it; I fed it) adds no option and reads All. No console entries in any case.
+- **Fixes against each other.** Wrap vs focus order: Tab gives `A:#summary, A:#initiatives, SUMMARY` at 320 and 360 px (nav wraps to its own line, DOM order unchanged); one-screen fit at 1366x640 and 768 with a 62 px header. The stricter GET inventory vs the poll: three `visibilitychange` refetches plus both routes and every control gave 4 `GET /api/state`, requests only for `/`, `/static/{app.js,guidance.js,style.css}`, `/api/state`; inventory empty, `_requests_ok` true.
+
+### New findings
+
+**n1 (nit, verified): three bypass shapes of the regex scan survive the whole suite.** N11 `const u = '/x'; open(u);` (the second `window.open` alternative needs a string literal), N12 `window['open']('/x')`, N23 `a['ping'] = '/x'` (`.ping =` needs a dot). The runtime inventory does not see them either: a popup is blocked in headless Chromium, and a `ping` property on a non-link element sends nothing. The scan is a bound by nature (alias and bracket forms); name the three shapes in its comment or accept. N24 (`history.replaceState`) survives and changes no data.
+
+**n2 (nit): the phone test does not pin the long-name case.** It uses ordinary fixture names; my 200-character component and title cases pass today. One `PHONES` case with `rows[0]["component"] = "c" * 200` (the model allows 200) would keep it so.
+
+### Proposed REVIEW.md lines
+
+None beyond the U5 proposals, which stand.
