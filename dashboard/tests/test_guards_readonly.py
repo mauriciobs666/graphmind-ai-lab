@@ -22,7 +22,7 @@ SRC = Path(__file__).resolve().parents[1] / "dashboard"
 
 # module -> the one set of files (relative to the package) that may import it
 IMPORT_ALLOWLIST: dict[str, set[str]] = {
-    "subprocess": {"checks/probe_mcp.py"},
+    "subprocess": {"checks/probe_mcp.py", "checks/gitdates.py"},
     "falkordb": {"checks/coordination.py", "readonly.py"},
     "wilib": {"identity_ro.py"},
 }
@@ -113,6 +113,7 @@ def token_violations(root: Path) -> list[str]:
 
 PLANTED_IMPORTS = {
     "subprocess outside the probe": ("checks/waiting.py", "import subprocess\n"),
+    "subprocess in the efforts check": ("checks/efforts.py", "import subprocess\n"),
     "falkordb outside its homes": ("scheduler.py", "from falkordb import FalkorDB\n"),
     "wilib outside identity_ro": ("checks/waiting.py", "import wilib\n"),
     "wilib by import_module": (
@@ -142,6 +143,7 @@ def test_import_guard_accepts_the_allowed_homes(tmp_path):
         tmp_path,
         {
             "checks/probe_mcp.py": "import subprocess\n",
+            "checks/gitdates.py": "import subprocess\n",
             "checks/coordination.py": "import falkordb\nfrom coordgraph import drift\n",
             "readonly.py": "from falkordb import FalkorDB\n",
             "identity_ro.py": (

@@ -1,0 +1,287 @@
+"""Last change of each document: its newest commit date, or its file time while uncommitted
+(plan `docs/plans/dashboard4.md` 2.5).
+
+Three read-only git calls per cycle over the documents' directories, never one per file:
+`rev-parse` (is this a full repository whose top level is the root?), `log` (newest commit date
+of every path) and `ls-files -m -o` (modified or untracked documents, dated by file time, since a
+commit-only rule would call active uncommitted work stale). Every call is an argv list with no
+shell, `--literal-pathspecs` and a `--` before the pathspecs, under an environment built from
+scratch (never `os.environ`), stdin closed, its own process group, one deadline for the three and
+a cap on what is read.
+
+A fact that cannot be trusted is `None` ("not recorded"), never a guess: no `.git` entry, a
+shallow clone, a root nested in another repository, an unparsable or naive date, a stamp before
+2000 or more than 3600 s after `wall()`. A stamp is rejected, not clamped to "now" (root
+`REVIEW.md`). A failure becomes a closed `ReasonClass` on the result; nothing raises into the
+check. The second (and only other) module that imports `subprocess`; it never writes: the verbs
+are `rev-parse`, `log` and `ls-files`, pinned by `tests/test_gitdates.py`.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+
+from dashboard.config import DEFAULT_PATH
+from dashboard.model import ReasonClass
+
+LOG = logging.getLogger("dashboard.gitdates")
+
+ALLOWED_VERBS = frozenset({"rev-parse", "log", "ls-files"})
+MAX_OUTPUT = 4 * 1024 * 1024  # stdout bytes read from one call; more is a failure
+MAX_BUDGET_S = 5.0
+MAX_FUTURE_S = 3600.0  # a stamp further ahead of `wall()` is not recorded
+EARLIEST = datetime(2000, 1, 1, tzinfo=UTC)
+# git settings forced on every call: no quoting of non-ASCII names, no fsmonitor hook, no
+# signature verification (it would run gpg).
+_FORCED_CONFIG = ("core.quotePath=false", "core.fsmonitor=false", "log.showSignature=false")
+
+
+@dataclass(frozen=True)
+class GitDates:
+    """`changed[path]` is a timezone-aware UTC datetime, or `None` for "not recorded"."""
+
+    changed: Mapping[str, datetime | None]
+    failure: ReasonClass | None = None  # set when git could not be used (a notice is owed)
+    notes: tuple[str, ...] = field(default=())  # why dates are quietly absent (log only)
+
+
+class _Failure(Exception):
+    def __init__(self, reason: ReasonClass, raw: str = "") -> None:
+        super().__init__(reason)
+        self.reason: ReasonClass = reason
+        self.raw = raw
+
+
+def git_env(path: str = DEFAULT_PATH, home: str | None = None) -> dict[str, str]:
+    """From scratch: every `GIT_*`, `LD_*`, `PAGER` and proxy variable of the parent is absent."""
+    return {
+        "PATH": path,
+        "HOME": home if home is not None else os.path.expanduser("~"),
+        "LC_ALL": "C",
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+    }
+
+
+def build_argv(git: str, verb: str, *args: str, pathspecs: Sequence[str] = ()) -> list[str]:
+    """The one place an argv is made; a verb outside `ALLOWED_VERBS` is a programming error."""
+    if verb not in ALLOWED_VERBS:
+        raise ValueError(f"git verb not allowed: {verb}")
+    argv = [git, "--no-pager", "--no-optional-locks", "--literal-pathspecs"]
+    for setting in _FORCED_CONFIG:
+        argv += ["-c", setting]
+    argv += [verb, *args, "--", *pathspecs]
+    return argv
+
+
+def _run(argv: list[str], env: Mapping[str, str], cwd: Path, deadline: float) -> bytes:
+    try:
+        proc = subprocess.Popen(  # noqa: S603 - argv list, no shell, fixed verbs
+            argv,
+            env=dict(env),
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        raise _Failure("unexpected", f"cannot start {argv[0]}: {exc!r}") from None
+    chunks: list[bytes] = []
+    state = {"total": 0, "over": False}
+
+    def pump() -> None:
+        assert proc.stdout is not None
+        try:
+            while chunk := proc.stdout.read1(65536):
+                state["total"] += len(chunk)
+                if state["total"] > MAX_OUTPUT:
+                    state["over"] = True
+                    return
+                chunks.append(chunk)
+        except (OSError, ValueError):
+            pass
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    try:
+        reader.join(max(0.0, deadline - time.monotonic()))
+        if reader.is_alive():
+            raise _Failure("timeout", "git timed out")
+        if state["over"]:
+            raise _Failure("unexpected", "git output over the cap")
+        try:
+            code = proc.wait(max(0.1, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            raise _Failure("timeout", "git did not exit") from None
+        if code != 0:
+            raise _Failure("unexpected", f"git exited {code}")
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # the call is done or abandoned: the group goes
+        except (ProcessLookupError, PermissionError):
+            pass
+        proc.wait()
+        if proc.stdout is not None:
+            proc.stdout.close()
+    return b"".join(chunks)
+
+
+def _in_bounds(stamp: datetime, now: float) -> bool:
+    return EARLIEST <= stamp <= datetime.fromtimestamp(now + MAX_FUTURE_S, UTC)
+
+
+def _commit_stamp(text: str, now: float) -> datetime | None:
+    try:
+        stamp = datetime.fromisoformat(text.strip())
+    except ValueError:
+        return None
+    if stamp.tzinfo is None or stamp.utcoffset() is None:
+        return None
+    stamp = stamp.astimezone(UTC)
+    return stamp if _in_bounds(stamp, now) else None
+
+
+def _file_stamp(path: Path, now: float) -> tuple[bool, datetime | None]:
+    """(file exists, stamp or None when out of bounds)."""
+    try:
+        st = path.lstat()
+    except OSError:
+        return False, None
+    if not stat.S_ISREG(st.st_mode) and not stat.S_ISLNK(st.st_mode):
+        return False, None
+    mtime = st.st_mtime
+    if not math.isfinite(mtime) or not math.isfinite(now):
+        return True, None
+    try:
+        stamp = datetime.fromtimestamp(mtime, UTC)
+    except (OverflowError, OSError, ValueError):
+        return True, None
+    return True, stamp if _in_bounds(stamp, now) else None
+
+
+def _parse_log(out: bytes, now: float) -> dict[str, datetime | None]:
+    """First (newest) commit per path wins, as `git log -1 -- path` would answer."""
+    newest: dict[str, datetime | None] = {}
+    text = out.decode("utf-8", errors="replace")
+    for block in text.split("\0")[1:]:
+        date_line, _, names = block.partition("\n")
+        stamp = _commit_stamp(date_line, now)
+        for name in names.split("\n"):
+            if name and name not in newest:
+                newest[name] = stamp
+    return newest
+
+
+def _dirs_of(paths: Iterable[str]) -> list[str]:
+    return sorted({PurePosixPath(p).parent.as_posix() for p in paths})
+
+
+def last_changes(
+    root: Path,
+    doc_paths: Iterable[str],
+    git: str = "git",
+    wall: Callable[[], float] = time.time,
+    timeout_s: float = 10.0,
+    *,
+    path: str = DEFAULT_PATH,
+    home: str | None = None,
+) -> GitDates:
+    """Last change of each repo-relative document path; never raises."""
+    paths = sorted(set(doc_paths))
+    missing: dict[str, datetime | None] = dict.fromkeys(paths)
+    if not paths:
+        return GitDates(missing)
+    root = Path(root)
+    try:
+        return _last_changes(root, paths, git, wall, timeout_s, path, home)
+    except _Failure as failure:
+        LOG.warning("git read failed (%s): %s", failure.reason, failure.raw[-1000:])
+        return GitDates(missing, failure.reason)
+    except Exception:  # noqa: BLE001 - a read never raises into the check
+        LOG.exception("git read crashed")
+        return GitDates(missing, "unexpected")
+
+
+def _last_changes(
+    root: Path,
+    paths: list[str],
+    git: str,
+    wall: Callable[[], float],
+    timeout_s: float,
+    path: str,
+    home: str | None,
+) -> GitDates:
+    missing: dict[str, datetime | None] = dict.fromkeys(paths)
+    if not os.path.lexists(root / ".git"):  # a file (a worktree) or a directory
+        return GitDates(missing, notes=("no .git at the root",))
+    exe = shutil.which(git, path=path)
+    if exe is None:
+        raise _Failure("invalid-config", f"no {git!r} on PATH={path}")
+    env = git_env(path, home)
+    deadline = time.monotonic() + min(MAX_BUDGET_S, max(0.1, timeout_s / 2))
+    now = wall()
+    dirs = _dirs_of(paths)
+
+    head = _run(
+        build_argv(exe, "rev-parse", "--is-shallow-repository", "--show-toplevel"),
+        env,
+        root,
+        deadline,
+    ).decode("utf-8", errors="replace")
+    lines = head.split("\n")
+    if lines[0].strip() != "false":
+        return GitDates(missing, notes=("shallow repository",))
+    toplevel = lines[1].strip() if len(lines) > 1 else ""
+    if not toplevel or Path(toplevel).resolve() != root.resolve():
+        return GitDates(missing, notes=("root is not the repository top level",))
+
+    committed = _parse_log(
+        _run(
+            build_argv(
+                exe,
+                "log",
+                "--no-renames",
+                "--no-ext-diff",
+                "--format=%x00%cI",
+                "--name-only",
+                pathspecs=dirs,
+            ),
+            env,
+            root,
+            deadline,
+        ),
+        now,
+    )
+    dirty_out = _run(
+        build_argv(exe, "ls-files", "-z", "-m", "-o", "--exclude-standard", pathspecs=dirs),
+        env,
+        root,
+        deadline,
+    )
+    dirty = {n for n in dirty_out.decode("utf-8", errors="replace").split("\0") if n}
+
+    result: dict[str, datetime | None] = {}
+    for rel in paths:
+        stamp = committed.get(rel)
+        if rel in dirty:
+            exists, mtime = _file_stamp(root / rel, now)
+            if exists:
+                # a bad file time makes the whole document "not recorded", never the older date
+                stamp = None if mtime is None else max(filter(None, (stamp, mtime)))
+        result[rel] = stamp
+    return GitDates(result)
