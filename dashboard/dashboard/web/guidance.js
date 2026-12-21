@@ -180,6 +180,11 @@ const Guidance = (() => {
       fix: [w("Check the file exists in the repo and is readable.")],
       why: "Blocked work cannot be told, so an empty list would wrongly read as \"nothing blocked\".",
     }],
+    ['notice:initiatives|timeout', {
+      means: "The efforts list was cut short because reading the files took too long, so some efforts show less than they should.",
+      fix: [w("Wait for the next refresh. If it keeps happening, check how busy this computer is.")],
+      why: "Stages and dates of some efforts may be missing for now.",
+    }],
     ['notice:initiatives|graph-unreadable', {
       means: "The database copy of the coordination files cannot be read, so the efforts list is incomplete.",
       fix: [w("Check that falkordb-dev is running (see Health).")],
@@ -225,7 +230,7 @@ const Guidance = (() => {
       fix: [{
         syncPaths: true,
         lead: "Run, from the repo root, one command per file named below (coordination-graph/setup.sh must have been run once):",
-        else: "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it.",
+        else: "For files without a command (more than 20, or a name that cannot be pasted safely), coordination-graph/coordgraph.sh sync --changed --confirm coordination brings every changed, new or \"stale-parser\" file (stored by an older reader) up to date; a file that no longer exists needs its own sync command or drift to list it. A name shown as [redacted] is hidden by the dashboard, so it gets no command: the owner runs the sync from the repo and finds the real file name there.",
       }],
       why: "A question waiting on you, or a blocked item, could be missing from this page.",
     }],
@@ -266,6 +271,7 @@ const Guidance = (() => {
     if (path.length > PATH_MAX) return null;
     if (!PRINTABLE_ASCII.test(path)) return null;
     if (path.includes('\\')) return null;
+    if (path.includes('[redacted]')) return null; // the server's mask token: not a real file name
     if (path[0] === '-') return null;
     if (path[0] === ' ' || path[path.length - 1] === ' ') return null;
     // an empty segment covers a leading '/' and a trailing '/'
@@ -355,6 +361,8 @@ const Guidance = (() => {
     if (n.text === 'no fresh result from ' + n.source) return 'no-fresh-result';
     const head = (LABEL.has(n.source) ? LABEL.get(n.source) : n.source) + ' unreadable: ';
     if (n.text.startsWith(head) && n.text.length > head.length) return n.text.slice(head.length);
+    const incomplete = n.source + ' incomplete: ';
+    if (n.text.startsWith(incomplete) && n.text.length > incomplete.length) return n.text.slice(incomplete.length);
     return null;
   }
 
@@ -362,7 +370,9 @@ const Guidance = (() => {
     if (!n || !isStr(n.source) || !isStr(n.text)) return fallbackNode();
     const reason = noticeReason(n);
     if (reason === null) return fallbackNode();
-    return render(['notice:' + n.source + '|' + reason, 'notice:*|' + reason], null);
+    const exact = 'notice:' + n.source + '|' + reason;
+    // a wildcard says the source's state is unknown; an incomplete list is not that
+    return render(n.text.startsWith(n.source + ' incomplete: ') ? [exact] : [exact, 'notice:*|' + reason], null);
   }
 
   function forBanner(kind) {

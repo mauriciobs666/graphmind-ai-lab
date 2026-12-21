@@ -1,12 +1,13 @@
 """Last change of each document: its newest commit date, or its file time while uncommitted
 (plan `docs/plans/dashboard4.md` 2.5).
 
-Three read-only git calls per cycle over the documents' directories, never one per file:
-`rev-parse` (is this a full repository whose top level is the root?), `log` (newest commit date
-of every path) and `ls-files -m -o` (modified or untracked documents, dated by file time, since a
+Six read-only git calls per cycle (`rev-parse` twice, `config`, `log`, `ls-files`, `diff-index`)
+over the documents' directories, never one per file. They ask: is this a full repository whose
+top level is the root (`rev-parse`); what is the newest commit date of every path (`log`); which
+documents are modified or untracked (`ls-files -m -o`, dated by file time, since a
 commit-only rule would call active uncommitted work stale). Every call is an argv list with no
 shell, `--literal-pathspecs` and a `--` before the pathspecs, under an environment built from
-scratch (never `os.environ`), stdin closed, its own process group, one deadline for the three and
+scratch (never `os.environ`), stdin closed, its own process group, one deadline for the six and
 a cap on what is read.
 
 A document with any untrustworthy commit date reads "not recorded" (strict: an older good
@@ -15,8 +16,9 @@ A fact that cannot be trusted is `None` ("not recorded"), never a guess: no `.gi
 shallow clone, a root nested in another repository, an unparsable or naive date, a stamp before
 2000 or more than 3600 s after `wall()`. A stamp is rejected, not clamped to "now" (root
 `REVIEW.md`). A failure becomes a closed `ReasonClass` on the result; nothing raises into the
-check. The second (and only other) module that imports `subprocess`; it never writes: the verbs
-are `rev-parse`, `log` and `ls-files`, pinned by `tests/test_gitdates.py`.
+check. The second (and only other) module that imports `subprocess`; it never writes: the five
+verbs are `rev-parse`, `config`, `log`, `ls-files` and `diff-index`,
+pinned by `tests/test_gitdates.py`.
 """
 
 from __future__ import annotations

@@ -20,8 +20,9 @@ says otherwise.
 - A `scheduler.Scheduler` polls the checks and keeps the last `CheckResult` per source. `compose.compose` turns those results
   into the snapshot **per request**, never in the poller. `server.DashboardServer` serves it. `server.Watchdog` exits the
   process when the poller is dead.
-- All components read one clock, `time.monotonic`, except `initiatives` and `checks/gitdates.py`, which read the wall clock
-  (`time.time`, injectable) for dates and ages.
+- Scheduling, freshness, deadlines and the watchdog read one clock, `time.monotonic`. The dates and ages on page 2 (`last
+  changed`, `ageDays`, `stale`) read the wall clock (`time.time`, injectable) in `checks/initiatives.py` and
+  `checks/gitdates.py`.
 - Until the first cycle finishes there is no result for any source: every area is `unreadable` with "no fresh result from
   <source>" notices, `stale` is true and `/healthz` answers 503.
 
@@ -61,7 +62,9 @@ Always exactly three, always in this order (`model.AREA_ORDER`, titles `compose.
   20 (`model.MAX_PATHS`), each a string of 1 to 200 code points that is printable (`model.is_whole_path`, the one predicate the
   `Finding` validator and the drift producer share). The key is absent when the list is empty; any other kind carrying
   paths, more than 20, or a non-whole entry raises at construction. The page treats `paths` as the server's statement that a
-  name arrived unaltered, and nothing else.
+  name arrived unaltered, and nothing else. A credential-shaped file name is carried masked: the part `redact` recognises
+  is replaced by `[redacted]` in `paths` and in `detail.files` alike (section 5.3), so an entry may name `[redacted]`; "unaltered" means
+  by clipping or whitespace collapsing, not "equal to the file name". The page offers no command for such a path.
 - `cause`: a source name, only ever on a Health `service-unhealthy` finding; a `cause` on any other area raises.
   `compose` attaches it when the finding's check lists, in `depends_on`, a source that is **fresh, readable and itself has a
   `service-unhealthy` finding** and that dependency does not reach the finding's own source through `depends_on`. The first
@@ -101,13 +104,15 @@ Row = { "id", "title", "slug": str | null, "component", "state": "open" | "deliv
 - **Rows.** One per registered, non-retired feature (`F` item of the work-item registry fold), `[]` when `state` is
   `unreadable`. `title` is the registry title, else the slug, else the ID; `component` is the registry `home` (`repo` for the
   root). `state` follows `stage`: `Delivered` is `delivered`, `Archived` is `archived`, anything else, a null stage included,
-  is `open`. `ageDays` is `max(0, floor((now - changed) / 86400))` and is display only; it is null exactly when `changed` is.
+  is `open`. `ageDays` is `max(0, floor((now - changed) / 86400))` and is null exactly when `changed` is.
   `stale` is true for an open row whose `changed` is known and whose raw elapsed time is at least 14 days
-  (`model.STALE_DAYS`, sent as `staleDays`); `flagged` is true for an open row that is blocked (`blocked.by` non-empty), has a
-  `waiting` line, or is stale. Both are false for a delivered or archived row. The server owns both so the page needs no
+  (`model.STALE_DAYS`, sent as `staleDays`), which is the same as `ageDays >= 14`; the model and the page gate both enforce
+  that equality for open rows. `flagged` is true for an open row that is blocked (`blocked.by` non-empty), has a
+  `waiting` line, or is stale; the model refuses a row whose `flagged` differs from that rule. Both are false for a delivered
+  or archived row. The server owns both so the page needs no
   clock. A null `progress`, `blocked`, `stage` or `changed` is "not recorded", never zero; `blocked.by` may be empty (a
   dependency is recorded and nothing is unmet).
-- **Caps.** Title 140 characters; `waiting` and `by` entries 200; `waiting` and `by` at most 5 each; `docs` at most 12 whole
+- **Caps.** The server clips a title to 140 characters (the page gate accepts up to 200); `waiting` and `by` entries 200; `waiting` and `by` at most 5 each; `docs` at most 12 whole
   paths of at most 200 characters (`docsMore` counts the rest and any path that cannot be carried whole). A row that breaks a
   cap or a rule above raises at construction; no invalid row reaches `/api/state`.
 - **Coverage.** Five integers over all non-retired features, shown or not: `total`, and how many have a stage, a progress, a
@@ -118,7 +123,7 @@ Row = { "id", "title", "slug": str | null, "component", "state": "open" | "deliv
   `initiatives unreadable: <reason>` (the graph, the registry or anything unexpected failed: `state` is `unreadable`, no
   rows), `no fresh result from initiatives`, `coordination graph unreadable: <reason>` or `no fresh result from coordination`
   (only while `initiatives` itself is readable, so an outage shows once), `git unreadable: <reason>` (rows keep `changed:
-  null`) and `initiatives incomplete: timeout` (section 5.6). Reasons are members of section 6.3.
+  null`) and `initiatives incomplete: timeout` (section 5.6; guidance entry `notice:initiatives|timeout`). Reasons are members of section 6.3.
 - **Freshness.** `initiatives` is a source like any other for `ageS`, staleness, the watchdog and the budget.
 
 ## 3. HTTP surface (`server.py`)
@@ -284,7 +289,9 @@ Blocked titles are clipped to 140 characters (ending `…`).
 `gone`, `stale-parser`; a parse failure is suffixed `, parse-error`, its raw text going to the log). Any drift yields one
 `graph-drift` finding in Execution: title `Coordination graph is behind the files (N file[s])`; detail `count` and `files`
 (`path (state)` entries, at most 20 and within the 600-character clip, then `+N more`; the text is unchanged by `paths`).
-`paths` lists, in drift order and at most 20, the files `_whole` accepts: `is_whole_path`, `plain(path, 200) == path` (so
+Each path shown, in `files` and in `paths`, is `redact(plain(path, 200))`: a credential-shaped file name is masked
+(`[redacted]` in place of the recognised part), as in an Initiatives row's `docs`. `paths` lists, in drift order and at
+most 20, the files `_whole` accepts: `is_whole_path`, `plain(path, 200) == path` (so
 a name with padded or doubled whitespace, which `files` would collapse, is not offered) and not a parse-error file (a note
 starting `does not parse`). A parse-error file is therefore in `files` but never in `paths`, in both findings. When any drifted file is a review,
 requirement or ledger, a second `graph-drift` finding goes to Waiting: `Waiting list may be incomplete: the graph is behind
@@ -446,7 +453,7 @@ Every field built from ledger, review or backlog text passes through `waiting.py
   or a blank, then collapses all whitespace to single spaces. The invisible class is defined by rule: Unicode category `Cf`,
   `Zl` and `Zp`, the Default_Ignorable_Code_Point set (Hangul fillers, variation selectors, tag characters, Khmer inherent
   vowels, Mongolian selectors, soft hyphen, bidi marks and isolates, zero-width characters, `U+FEFF`), the ideographic space
-  and the braille blank; kept are the `Cf` characters that draw a visible mark (Arabic, Syriac, Brahmi and Kaithi number
+  and the braille blank; kept are the `Cf` characters that draw a visible mark (Arabic, Syriac and Kaithi number
   signs). Display and redaction share this one view, so an emoji ZWJ sequence or `U+FE0F` loses its joiner or selector.
 - `redact`: replaces with `[redacted]` a PEM block (to its end marker, or to the end of the text), `AKIA...`, `sk-...`, `gh[pousr]_...`
   and `xox[abprs]-...` and `glpat-...` tokens, an `AKIA` key split by spaces, the password of `scheme://user:pass@host`, a JWT (`eyJ...eyJ...`), `Bearer <token>`
@@ -458,8 +465,9 @@ Every field built from ledger, review or backlog text passes through `waiting.py
 - `free_text` (controls, redaction, emphasis markers `**x**`, `__x__` and backticks dropped, clipped to 600) is applied to:
   a question, status text, a verdict, a backlog item's title, and, on the Initiatives page, an effort's title, its `waiting`
   lines and its `blocked.by` entries (clipped to their row caps). `plain` (controls and clip only, **never redacted**) is
-  applied to paths, slugs, refs, ids and statuses, with one display exception: a document path in an Initiatives row's `docs`
-  is masked with `redact` when it looks like a credential. Whitespace is collapsed first (at most 100,000 characters read), then at most 4,000 characters are examined.
+  applied to paths, slugs, refs, ids and statuses, with two display exceptions that apply `redact` to a credential-shaped
+  file name: a document path in an Initiatives row's `docs`, and every path of a `graph-drift` finding (`detail.files` and
+  `paths`, section 5.3). Whitespace is collapsed first (at most 100,000 characters read), then at most 4,000 characters are examined.
 
 **Known limits (best effort).** Not masked: UUIDs, runs of only letters or only digits (including an all-letter hex run),
 `ASIA...` keys, `Basic <base64>`, `Token <value>`, `pass=value` forms, a bearer value that is a short
@@ -566,7 +574,8 @@ document (`web/index.html`, `app.js`, `guidance.js`, `initiatives.js`, `style.cs
   is out of date: the oldest check is N s old. Nothing shown is current.` While a banner shows, a `clear` area reads `Status
   not current` instead of `Nothing to report`. Before the first answer the areas read `Loading`, or `No data` after a failure.
 - **Theme.** Always dark (`color-scheme: dark`, no `prefers-color-scheme` branch), system sans font stack (plus one monospace stack on `.cmd` only, see Problem guidance), no web font or asset.
-  Page 2 uses the same tokens and the sans stack only (no monospace: it shows no command). Colour is reserved for problems: page, cards, rules and text are near-neutral greys; urgent rows use a coral family,
+  Page 2 uses the same tokens; its own rows use the sans stack only, and the monospace stack appears only on `.cmd` inside the
+  guidance of a copied drift finding or notice. Colour is reserved for problems: page, cards, rules and text are near-neutral greys; urgent rows use a coral family,
   routine rows a sand family, the banner amber; the focus ring (3 px `:focus-visible` outline) is the one non-problem accent.
   Each area is a card; a clear area shows only its heading and `Nothing to report` (no label, glyph, chip or accent).
 - **Urgency.** Every finding and notice row is urgent or routine. Urgent: `service-unhealthy`, `graph-drift`,
@@ -623,8 +632,10 @@ document (`web/index.html`, `app.js`, `guidance.js`, `initiatives.js`, `style.cs
   never costs the row. Every reason a check can produce has an entry or is covered by a wildcard (a test scans the
   checks' source, including `initiatives` and `git` crossed with every reason class, and fails on the fallback for any such
   pair); a new finding kind needs none. Page 2 adds the entries `notice:initiatives|graph-unreadable`,
-  `notice:initiatives|registry-unreadable` and `notice:git|invalid-config`. The notice text `initiatives incomplete:
-  timeout` does not have the `<source> unreadable: <reason>` shape the key is parsed from, so it shows the fallback line.
+  `notice:initiatives|registry-unreadable`, `notice:git|invalid-config` and `notice:initiatives|timeout`. A notice of the shape
+  `<source> incomplete: <reason>` (the `initiatives incomplete: timeout` notice) is looked up by its exact key only, with no
+  `notice:*|<reason>` wildcard, since a wildcard says a source's state is unknown; so `git incomplete: timeout`, which has no
+  exact entry, shows the fallback line.
   - **Where it shows.** Inside each finding and notice `<details>`, and inside the banner's `<details>` (the bar's text is
     its `<summary>`, so the alert is announced once and closed guidance is not read). A block is a `<dl>` labelled `What it
     means`, `How to fix it`, `Why it matters`. Open state and focus survive the per-poll rebuild: notice keys are
@@ -640,7 +651,7 @@ document (`web/index.html`, `app.js`, `guidance.js`, `initiatives.js`, `style.cs
     shown, or no command was built.
   - **`syncCommand(path)`** returns `coordination-graph/coordgraph.sh sync --confirm coordination '<path>'`, the path
     single-quoted with each `'` written `'\''`, and returns nothing (words only) when the path: is not a string or is empty;
-    exceeds 200 code points; holds any character outside printable ASCII (0x20-0x7e); holds a backslash; starts with `-`;
+    exceeds 200 code points; holds any character outside printable ASCII (0x20-0x7e); holds a backslash; contains the literal `[redacted]` (the server's mask token, not a file name); starts with `-`;
     starts or ends with a space; or has an empty, `.` or `..` segment (which also refuses a leading or trailing `/`). Spaces
     inside a name and parentheses are allowed.
   - **Table text.** Plain text: no markdown backtick, no wipe, `down` or rebuild verb next to `--confirm`, `--force` or
@@ -674,7 +685,8 @@ document (`web/index.html`, `app.js`, `guidance.js`, `initiatives.js`, `style.cs
     or a `waiting` line (not on stale).
   - **Hidden count.** With Stage on its default, efforts with no recorded stage are hidden and the line reads `N efforts with
     no recorded stage hidden`, plus `(K flagged)` when K > 0, then `M more hidden by your filter` for every other hidden
-    effort, then the hint to choose Stage: Everything. A no-stage effort counts in N only when Everything would show it (it
+    effort (with N = 0 the sentence reads `M efforts hidden by your filter`, and there is no hint), then the hint to choose
+    Stage: Everything. A no-stage effort counts in N only when Everything would show it (it
     passes the component and checkbox filters), otherwise in M. Shown (the folded section included) + N + M equals the registered
     features. `Everything` and `No recorded stage` remove the N part.
   - **Coverage line.** A collapsed `<details>` reading `Recorded: stage N of M, progress N of M, what blocks it N of M, last

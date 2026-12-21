@@ -528,6 +528,37 @@ def test_stale_is_tied_to_age_days_for_a_dated_open_row(age, stale):
         _row(ageDays=age, stale=stale)
 
 
+def test_a_flagged_row_must_carry_a_reason_the_page_can_show():
+    with pytest.raises(ValueError, match="flagged"):
+        _row(blocked=None, waiting=[], stale=False, flagged=True)
+    with pytest.raises(ValueError, match="flagged"):
+        _row(blocked={"by": []}, waiting=[], stale=False, flagged=True)  # empty `by`: no reason
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        dict(blocked=None, waiting=["Which colour?"], ageDays=1, stale=False),
+        dict(blocked={"by": ["GAL-F0056:U2"]}, waiting=[], ageDays=1, stale=False),
+        dict(blocked=None, waiting=[], ageDays=20, stale=True),
+    ],
+)
+def test_an_open_row_with_a_reason_must_be_flagged(over):
+    with pytest.raises(ValueError, match="flagged"):
+        _row(flagged=False, **over)
+    assert _row(flagged=True, **over).flagged is True
+
+
+def test_an_open_row_with_no_reason_is_not_flagged():
+    assert _row(blocked={"by": []}, waiting=[], stale=False, flagged=False).flagged is False
+
+
+def test_a_stale_delivered_row_is_refused_whether_flagged_or_not():
+    for flagged in (True, False):
+        with pytest.raises(ValueError):
+            _row(stage="Delivered", state="delivered", ageDays=20, stale=True, flagged=flagged)
+
+
 @pytest.mark.parametrize("age,stale", [(13, False), (14, True), (400, True), (0, False)])
 def test_stale_matches_the_window_at_the_boundary(age, stale):
     assert _row(ageDays=age, stale=stale, flagged=True).stale is stale

@@ -333,6 +333,41 @@ def page2_missing(pairs, keys) -> list[str]:
     )
 
 
+INCOMPLETE_RX = re.compile(r"^(\w+) incomplete: ([\w-]+)$")
+
+
+def page2_incomplete_pairs(src: Path = SRC) -> set[tuple[str, str]]:
+    """`<source> incomplete: <reason>` literals on a page-2 path: the shape `noticeReason` parses
+    besides `unreadable`. Rows exist in that case, so only an exact entry may answer it."""
+    pairs = set()
+    for modules in _page2_modules(src).values():
+        for module in modules:
+            for node in ast.walk(ast.parse((src / module).read_text())):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    if m := INCOMPLETE_RX.match(node.value):
+                        pairs.add((m.group(1), m.group(2)))
+    return pairs
+
+
+def page2_incomplete_missing(pairs, keys) -> list[str]:
+    return sorted(f"notice:{s}|{r}" for s, r in pairs if f"notice:{s}|{r}" not in keys)  # no wildcard
+
+
+def test_the_incomplete_literal_is_derived_and_needs_its_own_exact_entry(tmp_path):
+    keys = set(_keys(JS.read_text()))
+    assert page2_incomplete_pairs() == {("initiatives", "timeout")}
+    assert ("initiatives", "timeout") in page2_notice_pairs()
+    assert page2_incomplete_missing(page2_incomplete_pairs(), keys) == []
+    assert "notice:*|timeout" in keys  # present, and does not count
+    assert page2_incomplete_missing(page2_incomplete_pairs(), keys - {"notice:initiatives|timeout"}) == [
+        "notice:initiatives|timeout"
+    ]
+    src = _planted_pkg(
+        tmp_path, "checks/initiatives.py", lambda t: t.replace("initiatives incomplete: timeout", "initiatives incomplete: partial")
+    )
+    assert page2_incomplete_missing(page2_incomplete_pairs(src), keys) == ["notice:initiatives|partial"]
+
+
 def test_the_page2_scanner_finds_the_known_notice_reasons():
     pairs = page2_notice_pairs()
     assert {("initiatives", "graph-unreadable"), ("initiatives", "registry-unreadable"),
@@ -372,6 +407,11 @@ PAGE2_WORDING = {
         "The work-item registry (.work-items/registry.jsonl) cannot be read.",
         "Check the file exists in the repo and is readable.",
         "The list of efforts cannot be built.",
+    ),
+    "notice:initiatives|timeout": (
+        "The efforts list was cut short because reading the files took too long, so some efforts show less than they should.",
+        "Wait for the next refresh. If it keeps happening, check how busy this computer is.",
+        "Stages and dates of some efforts may be missing for now.",
     ),
     "notice:git|invalid-config": (
         "The dashboard's git setting is not valid, so last-changed dates cannot be read.",
@@ -1016,6 +1056,49 @@ def test_one_command_per_whole_file_none_for_the_rest_and_words_without_paths(ri
     assert b.console_problems() == []
 
 
+MASKED = "docs/[redacted].md"
+HIDDEN_NAME_WORDS = "is hidden by the dashboard"  # the sentence the owner reads in place of a command
+
+
+def _masked_finding(i=1, paths=(MASKED,), count="1"):
+    return _finding(i, "coordination", "graph-drift", {"count": count, "files": "x (changed)"}, area="execution", paths=list(paths))
+
+
+def _masked_blocks(b):
+    return b.js(READ_BLOCKS)["findings"]
+
+
+@needs_chrome
+def test_a_masked_drift_name_gets_no_command_and_the_owner_is_told_the_name_is_hidden(rig):
+    server, b = rig
+    ok = "docs/ok.md"
+    only = _masked_finding(1)
+    mixed = _masked_finding(2, paths=[MASKED, ok], count="2")
+    bracket = _finding(3, "coordination", "graph-drift", {"count": "1", "files": "x (changed)"}, area="execution", paths=["docs/[a].md"])
+    _open(rig, _snapshot([only, mixed, bracket], area="execution"))
+    rows = {r["id"]: r["blocks"][0] for r in _masked_blocks(b)}
+    assert rows[f"{1:012x}"]["cmds"] == [] and HIDDEN_NAME_WORDS in rows[f"{1:012x}"]["dds"][1]
+    assert rows[f"{2:012x}"]["cmds"] == [f"{SYNC}'{ok}'"] and HIDDEN_NAME_WORDS in rows[f"{2:012x}"]["dds"][1]
+    assert rows[f"{3:012x}"]["cmds"] == [f"{SYNC}'docs/[a].md'"]  # brackets alone are a real name
+    assert b.console_problems() == []
+
+
+@needs_chrome
+def test_a_masked_drift_name_copied_onto_page_2_gets_no_command_either(rig):
+    b = _open_view(rig, _page2_snapshot(extra_findings=[_masked_finding(7)]), "#initiatives")
+    _expand_everything(b)
+    row = next(r for r in _masked_blocks(b) if r["id"] == f"{7:012x}")["blocks"][0]
+    assert row["cmds"] == [] and HIDDEN_NAME_WORDS in row["dds"][1]
+
+
+@needs_chrome
+def test_dropping_the_masked_name_refusal_turns_the_masked_name_tests_red(rig):
+    server, b = rig
+    with _scratch_web(server, {"guidance.js": [("    if (path.includes('[redacted]')) return null; // the server's mask token: not a real file name\n", "")]}):
+        _open(rig, _snapshot([_masked_finding(1)], area="execution"))
+        assert _masked_blocks(b)[0]["blocks"][0]["cmds"] != []  # the mutant offers the command: the plant is live
+
+
 @needs_chrome
 @pytest.mark.parametrize("bad", [None, "docs/a.md", {"0": "a"}, [1], ["a", None]])
 def test_a_paths_field_of_the_wrong_type_is_an_unexpected_reply(rig, bad):
@@ -1157,6 +1240,26 @@ def test_page_2_rows_notices_and_efforts_have_no_control_backtick_or_agent_name(
     if mode == "initiatives":
         assert b.js("document.querySelectorAll('#init-body li.effort details dl').length") >= 5
         assert b.js("document.querySelectorAll('#init-body li.finding, #init-body li.notice').length") >= 3
+
+
+INCOMPLETE_NOTICE = {"source": "initiatives", "text": "initiatives incomplete: timeout"}
+
+
+@needs_chrome
+def test_page_2_shows_the_incomplete_timeout_entry_not_the_fallback_nor_the_wildcard(rig):
+    b = _open_view(rig, _page2_snapshot([INCOMPLETE_NOTICE]), "#initiatives")
+    means, fix, why = PAGE2_WORDING["notice:initiatives|timeout"]
+    mine = _check_blocks(b, page2=True)
+    hits = [x for x in mine if means in x["text"]]
+    assert len(hits) == 1 and fix in hits[0]["text"] and why in hits[0]["text"] and not hits[0]["fallback"]
+    assert not any(x["fallback"] for x in mine)
+
+
+@needs_chrome
+def test_an_incomplete_notice_of_another_source_gets_no_wildcard_entry(rig):
+    b = _open_view(rig, _page2_snapshot([{"source": "git", "text": "git incomplete: timeout"}]), "#initiatives")
+    mine = _check_blocks(b, page2=True)
+    assert [x["text"] for x in mine if x["fallback"]] == [FALLBACK]
 
 
 @needs_chrome

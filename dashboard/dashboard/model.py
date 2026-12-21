@@ -244,6 +244,9 @@ class InitiativeRow:
         if self.state == "open" and self.ageDays is not None:
             if self.stale != (self.ageDays >= STALE_DAYS):
                 raise ValueError(f"stale must equal (ageDays >= {STALE_DAYS})")
+        reason = bool((self.blocked and self.blocked["by"]) or self.waiting or self.stale)
+        if self.flagged != (self.state == "open" and reason):
+            raise ValueError("flagged exactly when an open row is stale, blocked or waiting")
 
 
 @dataclass(frozen=True)

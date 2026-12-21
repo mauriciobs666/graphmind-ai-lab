@@ -23,7 +23,7 @@ Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
 - **The page tests drive headless Chromium** (`tests/test_web_page.py`, skipped when none is found; the first navigation takes ~25 s,
   so one browser is shared per module). `tests/fixtures/state_kinds*.json` and `state_initiatives*.json` are generated: after changing a check's title or
   `detail` keys run `.venv/bin/python tests/gen_fixtures.py` and review the diff (a drift test fails otherwise); the page's lead and
-  secondary lines depend on those shapes (`docs/DESIGN.md` §12). `tests/qa/screenshots.py` regenerates the sign-off images.
+  secondary lines depend on those shapes (`docs/DESIGN.md` §12). `tests/qa/screenshots.py`, `screenshots_guidance.py` and `screenshots_initiatives.py` regenerate the sign-off images.
 - **No `COORDGRAPH_*` in the environment**: `config.load` refuses to start with one (it would put foreign code on `sys.path`),
   and `run.sh` unsets them. Tests that need a clean env must not set one either.
 - Plain `ruff check .` only; **do not run `ruff format .` across the tree** (it reformats files outside your change; some

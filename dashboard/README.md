@@ -15,7 +15,7 @@ nothing older than 60 s. It cannot change anything: the only controls are the tw
 filter controls, which change what is shown and nothing else; no form, no action button; GET and HEAD only.
 
 One host process (Python 3.12 stdlib server, one runtime dependency: `falkordb`, plus the in-repo `coordination-graph`),
-one port (8300), no login. Requirements and design: `docs/requirements/dashboard.md`, `docs/plans/dashboard.md`.
+one port (8300), no login. Requirements and design: `docs/requirements/dashboard.md` with `docs/plans/dashboard.md` (Summary), `docs/requirements/dashboard-initiatives.md` with `docs/plans/dashboard4.md` (Initiatives).
 
 ## Setup and run
 
@@ -115,10 +115,10 @@ sentences: **What it means**, **How to fix it**, **Why it matters**. Where a com
 run from the repo root (a click selects the whole line). The page never runs anything and a guidance block has no button or link:
 guidance is read and copied by hand. The graph-behind-the-files row gets one `coordination-graph/coordgraph.sh sync --confirm coordination '<path>'`
 per file, and only for a file whose path the server states it carried unaltered (`paths` in `/api/state`: printable, at most 200
-characters, not a parse-error file; at most 20 per row); the rest are described in words, with the one command that brings every
+characters, not a parse-error file; at most 20 per row; a credential-shaped file name arrives masked as `[redacted]` and gets no command; the owner finds the real name in the repo); the rest are described in words, with the one command that brings every
 changed, new or stale-parser file up to date (`sync --changed`). A name the page cannot quote safely never gets a command
 either: anything outside printable ASCII (so no look-alike or invisible character), a backslash, a leading `-`, a leading or
-trailing space, an empty, `.` or `..` segment (`a//b`, `./a`, `a/../b`, a leading or trailing `/`), over 200 characters.
+trailing space, the text `[redacted]` (a masked name), an empty, `.` or `..` segment (`a//b`, `./a`, `a/../b`, a leading or trailing `/`), over 200 characters.
 
 **Where the text lives.** `dashboard/web/guidance.js`, a keyed table of literal entries (no value is ever interpolated into a command
 except a whole path, through `syncCommand`). To add or change one:
@@ -133,7 +133,8 @@ except a whole path, through `syncCommand`). To add or change one:
    The Initiatives page adds three notice entries: `notice:initiatives|graph-unreadable` (the coordination graph cannot be read:
    check `falkordb-dev`), `notice:initiatives|registry-unreadable` (the work-item registry file cannot be read) and
    `notice:git|invalid-config` (the git setting is invalid: correct `DASHBOARD_PATH`, see "The git setting"). The notice "initiatives
-   incomplete: timeout" is not keyed and shows the fallback line.
+   incomplete: timeout" has its own entry, `notice:initiatives|timeout`; a notice of the shape "<source> incomplete: <reason>" is
+   looked up by its exact key only (no wildcard), so one without an entry shows the fallback line.
 3. A reason a check can produce with no entry fails `tests/test_guidance.py` (the ratchet reads the checks' source); the page itself
    never breaks: a missing, malformed or unknown entry shows "No specific guidance for this kind of problem yet. See
    dashboard/README.md." (this section is that pointer's target). A missing or failing `guidance.js` costs the guidance only.
@@ -187,11 +188,11 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
   its `.local` form), or a name in `DASHBOARD_ALLOWED_HOSTS`. A router DNS name such as `g15.lan` gets 421 until you add it:
   `DASHBOARD_ALLOWED_HOSTS=g15.lan`. A missing or duplicate `Host`, `localhost.` and look-alikes such as
   `127.0.0.1.evil.example` are refused.
-- **Redaction is best effort.** Free text from ledgers and reviews (questions, status text, an effort's title and its waiting and blocked-by lines) is stripped of control characters
-  and markdown emphasis markers (`**`, `__`, backticks), clipped to 600 characters, and credential-shaped text is replaced by
-  `[redacted]`; paths, slugs, refs and ids are never redacted (the one exception: a document path that looks like a credential is masked in an Initiatives row's document list), and whitespace is collapsed first and then only the first 4,000 characters are examined.
-  Masked: PEM blocks, `AKIA...` keys (also split by spaces), `sk-...`, `ghp_...`/`xox[abprs]-...` tokens, a JWT
-  (`eyJ...eyJ...`), the password of a `scheme://user:pass@host` URL, `Bearer <token>`, `password=`, `api_key=`, `secret=` and
+- **Redaction is best effort.** Free text from ledgers and reviews (questions, status text, an effort's title and its waiting and blocked-by lines) is stripped of control characters, invisible
+  characters (format, zero-width and filler characters, variation selectors) and markdown emphasis markers (`**`, `__`, backticks), clipped to 600 characters, and credential-shaped text is replaced by
+  `[redacted]`; paths, slugs, refs and ids are never redacted (two exceptions: a document path that looks like a credential is masked in an Initiatives row's document list, and so is every path of the graph-behind-the-files row, in its file list and in the paths a command may be built from), and whitespace is collapsed first and then only the first 4,000 characters are examined.
+  Masked: PEM blocks, `AKIA...` keys (also split by spaces), `sk-...`, `ghp_...`/`xox[abprs]-...`/`glpat-...` tokens, a JWT
+  (`eyJ...eyJ...`), the password of a `scheme://user:pass@host` URL (the user part may be empty), `Bearer <token>`, `password=`, `api_key=`, `secret=` and
   `token=` values of 4+ characters, the same keys with `:` when the value is 8+ characters mixing letters and digits (the key
   name stays), and runs of 32+ characters that mix letters and digits (this includes 40- and 64-character hex such as a git
   or sha256 hash). **Not masked:** lowercase hyphenated hex such as UUIDs, pure-letter or pure-digit runs, `ASIA...` keys,
