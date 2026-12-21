@@ -151,3 +151,70 @@ FR-7 says Delivered needs "none of its ledger's units is queued, in flight or pa
 ### Proposed REVIEW.md lines
 
 Target `REVIEW.md`, heading "Always check" (source: U2 M1): add "A corpus test's 'independent' enumeration of tracked files is checked against `git ls-files` for the whole file class (equality of the two sets), not a regex over the shapes the code under test already knows; a `>= N` bound is a check that cannot fail on a missed shape." The existing line "A parser of free-text documents ... is run over the whole real corpus" stays; this one adds the enumeration leg.
+
+## U3 (git last-changed dates: `checks/gitdates.py`, `tests/test_gitdates.py`, guard allowlist; commit `173f6bc5`)
+
+### Scope & verdict
+
+Reviewed `git show HEAD` against `docs/plans/dashboard4.md` 2.5, 3 U3, 5.2 item 6, the plan gate (M4, M5, P2-4), FR-2/FR-4, root `REVIEW.md`. Everything below was run on scratch repos under the session scratchpad (git 2.43); the real repository was only read.
+
+**Verdict: approve with suggestions.** No blocker: no call writes, no hostile repo-local config ran a program, no stamp is forged or clamped, and processes and fds do not leak. Three majors (M1 to M3) should be closed before U4 consumes the result; M1 changes what the page says about active work.
+
+CPG: not applicable — no code graph in this component's scope; the review is by execution on scratch repos.
+
+Baseline: `test_gitdates.py` + `test_guards_readonly.py` 149 passed (91 + guards). The first full run gave 1340 passed, 3 failed, 20 deselected: the 3 are `test_efforts_corpus.py`, which pass alone (9 passed). Another agent is editing U2 files and fixtures in the working tree (`efforts.py`, `efforts_corpus.json.gz`, `test_guards_readonly.py` show modified), so the failures are concurrent churn, not U3. I did not get a clean full-suite run.
+
+### Findings
+
+**M1 (major, reproduced): staged-but-uncommitted documents are not detected, so active work still reads stale or "not recorded".**
+`ls-files -m -o` lists worktree changes against the *index*, not against HEAD. Planted: a committed doc (2026-03-01) edited and `git add`ed, plus a new doc `git add`ed. `last_changes` returns the old commit date for the first and `None` for the second; `git ls-files -m -o --exclude-standard` prints nothing. This is the M5 case (active uncommitted work looks stale) for anyone who stages before committing, which the agents here do. Plan 2.5 says "modified or untracked in the working tree"; staged is neither.
+Fix: add one more read-only call, `git diff-index --cached --name-only -z HEAD -- <dirs>` (checked: it lists both planted files, exit 0, writes nothing), add `diff-index` to `ALLOWED_VERBS`, and union its output into `dirty`. Test: the planted staged edit and staged new file, each with a file time inside bounds. Note a fresh repo with no HEAD makes `diff-index` fail; fall back to `git ls-files -s` or treat the failure as "no staged set" explicitly and test it.
+
+**M2 (major, reproduced): `refs/replace` hijacks commit dates; neither the env scrub nor the flags cover it.**
+Planted `git replace -f <c1> <fake>` where `fake` carries committer date 2026-12-01 over the same tree. Result: `docs/plans/a.md` reads 2026-12-01; `git --no-replace-objects log -1 --format=%cI -- a.md` says 2026-03-01. The env scrub removes `GIT_REPLACE_REF_BASE` and `GIT_NO_REPLACE_OBJECTS` but the *repo* holds the refs. A replace ref is a local, silent edit of history that this "not recorded, never a guess" module then reports as a date. Fix: add `--no-replace-objects` to `build_argv` (global option, also stops `.git/info/grafts`). Test by the same planted ref, expected date computed from the commit's own `GIT_COMMITTER_DATE`.
+
+**M3 (major, reproduced by mutation): two checks cannot fail, and the environment test reads its expectation from the function it checks.**
+- `test_a_gitignored_untracked_file_has_no_date` passes with `--exclude-standard` removed (mutant `ls-no-excl` survives): the planted file has mtime of the real now (2026-12-21) while the test clock is 2026-06-01, so the stamp is rejected as "future" and `None` results for the wrong reason. With the real clock the mutant returns the date (checked). Fix: `os.utime` the ignored file to `WALL - 3600`, as the sibling untracked test does.
+- `test_the_environment_is_exactly_the_scrubbed_set` compares the recorded env to `git_env(...)` itself, so any key added to `git_env` passes (mutant adding `LANG` survives). Fix: pin the literal key set (`{PATH, HOME, LC_ALL, GIT_OPTIONAL_LOCKS, GIT_TERMINAL_PROMPT, GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL}`) in the test.
+- Surviving mutants with no detecting test: `stdin-inherit` (drop `stdin=DEVNULL`) and `no-ext-diff` (drop `--no-ext-diff`). The second is inert (`log` without `-p` runs no diff driver; checked below), so keep it or drop it; the first needs a test that git sees an empty/closed stdin (the recorder can `cat /proc/self/fd/0` or `test -t`/read to EOF).
+
+**m1 (minor, reproduced): "newest commit date" is really "first commit listed".**
+Docstring and plan say newest; the code takes the first commit in `git log` order. A history with a newer commit that has an older committer date (clock skew, `--date`) reports the older date (planted: 2026-05-01 then 2026-02-01 committed after it reads 2026-02-01). The real tree is unaffected: over all 1026 tracked documents under the six docs kinds, first == max committer date for every one, and the result equals per-path `git log -1` for every non-dirty one (0 mismatches). Accept the behaviour and say "first listed" in the docstring and DESIGN bound next to the `%cI` rebase bound, or take the max over the listed commits (cheap: dates are already parsed).
+
+**m2 (minor, reproduced): user-level ignore file still read.**
+`GIT_CONFIG_GLOBAL=/dev/null` does not stop `$HOME/.config/git/ignore`; with `u.md` listed there an untracked doc reads `None`. The failure is toward "not recorded", never a wrong date. Pass a throw-away `HOME` (nothing in these three calls needs the real one) or document it. `home` is already a parameter.
+
+**m3 (minor, reproduced): a non-finite `wall()` is a `git` failure, not "not recorded".**
+`wall = nan` or `inf` raises in `_in_bounds` (`datetime.fromtimestamp`), caught by the blanket handler: result is `failure="unexpected"` with a logged traceback and every date `None`. The mtime path checks `math.isfinite(now)`, the commit path does not. Harmless (fails closed) but it raises a `git` notice for a clock fault; guard `now` once at the top of `_last_changes`.
+
+**n1 (nit): names that git quotes read `None`.** A document whose name contains a newline, tab, `"` or `\` is printed in quotes by `log --name-only` (only non-ASCII is unquoted by `core.quotePath=false`) and never matches: `None`, fail-safe. Could use `-z` for `log` too (the format then needs a different separator); not needed for the real corpus.
+
+### Answers to the brief
+
+- **Does any of the three calls write?** No. `.git` tree hash (every file's bytes and mtime, index included) identical before/after on a repo with a dirty and an untracked doc, a hostile config and `gc.auto=1`, `gc.autoDetach=false`; no `packed-refs`, `FETCH_HEAD` appeared. The committed test compares bytes only (no mtimes), a bound.
+- **Hostile repo-local config:** planted one executable that logs its invocation, wired to `core.fsmonitor`, `core.pager`, `core.sshCommand`, `core.hooksPath`, `core.editor`, `core.askPass`, `core.gitProxy`, `core.attributesFile`, `log.showSignature`+`gpg.program`, `diff.external`, `diff.textconv`, `diff.d.textconv/command`, `filter.f.clean/smudge/process` (with `.gitattributes` using them), `include.path` (to a file setting `core.fsmonitor`), `alias.log`, `uploadpack.packObjectsHook`, `safe.directory=*`, `gc.auto`. Under `last_changes` nothing ran (marker never created). Positive control: a naive `git status` / `git log -p` on the same repo fired it. Mutant check: removing `-c core.fsmonitor=false` makes it fire (test killed it too), so that `-c` is load-bearing; the others are inert for these verbs (no diff, no checkout, no network, no commit). `--no-pager` mutant is killed. Residual: `.git` as a *file* with `gitdir:` pointing elsewhere is followed, and the compare of `--show-toplevel` with root catches a mismatch only by path; accepted.
+- **Env scrub vs variables git/libc read:** the env is built from scratch, so `GIT_CONFIG_COUNT/KEY/VALUE`, `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM`, `GIT_NAMESPACE`, `GIT_SHALLOW_FILE`, `LD_*`, `TZ`, `LANG`, `XDG_CONFIG_HOME` are absent (test plants 40+; a parent `GIT_DIR` etc. is killed by the `env-os` mutant). `LC_ALL=C` and a different parent `TZ` (Pacific/Auckland) do not change `%cI` parsing: `2026-03-01T10:00:00+02:00` gives 08:00 UTC. Not covered by the scrub: repo contents (`refs/replace`, M2) and `$HOME/.config/git/{ignore,attributes}` (m2).
+- **Future/naive/bounds:** +3600 s accepted, +3601 rejected (mutants `future-le`, `future-plus1` killed); naive and pre-2000 rejected; `clamp-commit`/`clamp-file` mutants killed (the clamp rule holds). Dirty file with a bad mtime reads `None`, not the older commit (mutant killed); this is the implementer's deviation and it matches P2-4. The deviation is sound but note a forgotten dirty file with a *future* mtime then hides the effort's date entirely.
+- **Parsing hostile input:** subject and author are not in the format; the stream is split on NUL, which neither a path nor a date can contain. Planted a commit message containing newlines, a date-lookalike line and a path-lookalike line: no effect. Planted names with newline, tab, quote, backslash, dash prefix, space, non-ASCII: the first four quoted and read `None` (n1), the rest dated correctly. The format cannot be forged by a name or a message.
+- **Timeout, process group, leaks:** 200 runs against the real tree, 0.10 s each, fds 4 to 4, threads 1 to 1, no children. 20 timeouts against a fake git that backgrounds `sleep 30` and sleeps (0.2 s budget): all returned `timeout`, fds 4 to 4, no `sleep` left. Mutants `no-killpg`, `kill-proc-only`, `no-newsession` are killed. Bound: a descendant that leaves the session (`setsid`) would hold the pipe and `stdout.close()` could block on the reader's lock; git does not do this and the hostile-config run showed nothing spawned.
+- **Output cap:** `cap-off` and `pump-nolimit` killed; the real tree's log is about 0.5 MB against 4 MiB.
+- **Topologies:** symlinked root, linked worktree (`.git` is a file), full clone, nested copy, shallow, no `.git`, merge history all dated or rejected as planned (merge-only conflict resolutions are not listed by `log --name-only`, the same as `git log -1`). Grafts: `.git/info/grafts` did not change the planted result; covered anyway by M2's flag.
+- **Deviations:** (a) directory pathspecs: sound; mutant `dirs-from-paths` killed, real-tree 0.15 s for 542 docs; (b) first listed commit, no fallback: sound for no-fallback (`fallback-older` killed), see m1 for "first"; (c) bad dirty mtime `None`: sound.
+- **Guard change:** `IMPORT_ALLOWLIST` is keyed by the path relative to the package (`checks/gitdates.py`), so another module cannot borrow it; a planted `import subprocess` in `checks/efforts.py` is caught and the allowed-homes test accepts the new home. Pre-existing bound, not new: the guard names module imports, so `asyncio.create_subprocess_exec`, `os.popen`, `os.spawn*` and `pty` anywhere are not refused. Whether to widen it is U3-independent; mention for the DESIGN layer-4 sentence.
+- **Real-tree cost:** one pass over 542 matched documents 0.15 s (plan: 0.26 s for the plan's tree); 1026 documents of the six kinds repo-wide agree with independent per-path `git log -1` in 0 of 1026 mismatches, and one dirty document (`claude/docs/reviews/coordination-graph-guard.md`) is dated by file time. 20 000 distinct directory pathspecs timed out rather than failed on argv; not reachable from real registry paths.
+
+### What's solid
+
+- Argv builder is the single place verbs are named; literal pathspecs and `--` are pinned by real-repo tests (`a[1].md`, a dash-leading name) and by mutants.
+- The clamp rule is respected on both stamp paths; "not recorded" is never replaced by a guess.
+- Failure handling reaches a closed `ReasonClass`, raw text stays in the log, and `invalid-config` and `timeout` are separate.
+- Process handling: group kill in `finally`, bounded reads, one shared deadline. No leak in 200 cycles.
+
+### Open questions
+
+1. M1: is staged-only work meant to count as "uncommitted" for FR-2? The plan's wording says working tree; I read the intent (M5) as including the index.
+2. m1: keep "first listed" (matches `git log -1`) or take the max committer date?
+
+### Proposed REVIEW.md lines
+
+None proposed. M3's class (a "future-stamp rejected" test passing because the planted file's real mtime is already rejected, hiding a mutant) is already covered by the "a check that can fail and pass" line; this is one instance.

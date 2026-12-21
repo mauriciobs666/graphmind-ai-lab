@@ -28,6 +28,31 @@ IMPORT_ALLOWLIST: dict[str, set[str]] = {
 }
 # coordgraph internals are confined to the checks and the identity read (plan 10)
 COORDGRAPH_HOMES = ("checks/", "identity_ro.py")
+# coordgraph modules that write the graph or the repo: never imported by the dashboard
+BANNED_COORDGRAPH = {
+    "store",
+    "commands_store",
+    "commands_hook",
+    "commands_kb",
+    "commands_propose",
+    "kbsync",
+}
+WRITE_ATTRS = {"write_text", "write_bytes", "unlink", "rmdir", "touch", "mkdir", "symlink_to"}
+WRITE_OS = {
+    "remove",
+    "unlink",
+    "rename",
+    "replace",
+    "makedirs",
+    "mkdir",
+    "rmdir",
+    "symlink",
+    "rmtree",
+    "copy",
+    "copyfile",
+    "copytree",
+    "move",
+}
 BANNED_NAMES = {"eval", "exec", "execute_command", "send_command"}
 BANNED_ATTRS = {"execute_command", "send_command", "system"}  # `system` only on `os`
 TOKENS = (
@@ -67,10 +92,63 @@ def _imports(tree: ast.AST):
             yield node.args[0].value.split(".")[0]
 
 
+def _coordgraph_modules(tree: ast.AST):
+    """`coordgraph.<sub>` names imported, including `from coordgraph import <sub>`."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name.startswith("coordgraph."):
+                    yield a.name.split(".")[1]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module == "coordgraph":
+                yield from (a.name for a in node.names)
+            elif node.module.startswith("coordgraph."):
+                yield node.module.split(".")[1]
+
+
+def _write_mode(call: ast.Call) -> bool:
+    """`open(..., mode)` / `.open(mode)` with a write, append, create or update mode."""
+    modes = [a for a in call.args[1:2]] + [k.value for k in call.keywords if k.arg == "mode"]
+    if isinstance(call.func, ast.Attribute):  # Path.open(mode): the mode is the first argument
+        modes = call.args[:1] + [k.value for k in call.keywords if k.arg == "mode"]
+    return any(
+        isinstance(m, ast.Constant) and isinstance(m.value, str) and set(m.value) & set("wax+")
+        for m in modes
+    )
+
+
+def write_violations(root: Path) -> list[str]:
+    """File writes: a write-mode `open`, `Path.write_text` and kin, `os.remove` and kin."""
+    out = []
+    for path in _py_files(root):
+        rel = path.relative_to(root).as_posix()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Name) and func.id == "open" and _write_mode(node):
+                out.append(f"{rel}:{node.lineno}: open in a write mode")
+            elif isinstance(func, ast.Attribute):
+                if func.attr == "open" and _write_mode(node):
+                    out.append(f"{rel}:{node.lineno}: .open in a write mode")
+                elif func.attr in WRITE_ATTRS:
+                    out.append(f"{rel}:{node.lineno}: calls .{func.attr}")
+                elif (
+                    func.attr in WRITE_OS
+                    and isinstance(func.value, ast.Name)
+                    and func.value.id in {"os", "shutil"}
+                ):
+                    out.append(f"{rel}:{node.lineno}: calls {func.value.id}.{func.attr}")
+    return out
+
+
 def import_violations(root: Path) -> list[str]:
     out = []
     for path in _py_files(root):
         rel = path.relative_to(root).as_posix()
+        for sub in set(_coordgraph_modules(ast.parse(path.read_text(encoding="utf-8")))):
+            if sub in BANNED_COORDGRAPH:
+                out.append(f"{rel}: imports coordgraph.{sub}")
         for mod in set(_imports(ast.parse(path.read_text(encoding="utf-8")))):
             if mod in IMPORT_ALLOWLIST and rel not in IMPORT_ALLOWLIST[mod]:
                 out.append(f"{rel}: imports {mod}")
@@ -121,7 +199,34 @@ PLANTED_IMPORTS = {
         "import importlib\nimportlib.import_module('wilib.store')\n",
     ),
     "coordgraph outside checks": ("server.py", "from coordgraph import views\n"),
+    "coordgraph.store in the efforts check": (
+        "checks/efforts.py",
+        "from coordgraph.store import Store\n",
+    ),
+    "coordgraph store by from-import": ("checks/efforts.py", "from coordgraph import store\n"),
+    "coordgraph commands module": ("checks/efforts.py", "import coordgraph.commands_store\n"),
 }
+PLANTED_WRITES = {
+    "open w": "open('/tmp/x', 'w')\n",
+    "open append by keyword": "open('/tmp/x', mode='a')\n",
+    "open exclusive create": "open('/tmp/x', 'x')\n",
+    "open read-write": "open('/tmp/x', 'r+')\n",
+    "Path.open w": "from pathlib import Path\nPath('x').open('w')\n",
+    "write_text": "from pathlib import Path\nPath('x').write_text('y')\n",
+    "write_bytes": "from pathlib import Path\nPath('x').write_bytes(b'y')\n",
+    "unlink": "from pathlib import Path\nPath('x').unlink()\n",
+    "os.remove": "import os\nos.remove('x')\n",
+    "os.replace": "import os\nos.replace('a', 'b')\n",
+    "shutil.rmtree": "import shutil\nshutil.rmtree('x')\n",
+}
+NEAR_MISSES = (
+    "open('/tmp/x', 'rb')\n",
+    "open('/tmp/x')\n",
+    "open('/tmp/x', mode='r')\n",
+    "write_text = 1\nprint(write_text)\n",
+    "'a-b'.replace('a', 'b')\n",
+    "from pathlib import Path\nPath('x').open('rb')\n",
+)
 PLANTED_CALLS = {
     "execute_command": "g.execute_command('GRAPH.QUERY', 'k', 'q')\n",
     "send_command": "conn.send_command('FLUSHALL')\n",
@@ -154,6 +259,19 @@ def test_import_guard_accepts_the_allowed_homes(tmp_path):
     assert import_violations(tmp_path) == []
 
 
+@pytest.mark.parametrize("name", PLANTED_WRITES)
+@pytest.mark.parametrize("home", ["checks/efforts.py", "checks/gitdates.py"])
+def test_write_guard_catches_each_planted_file_write(tmp_path, name, home):
+    build(tmp_path, {home: PLANTED_WRITES[name]})
+    assert write_violations(tmp_path), name
+
+
+@pytest.mark.parametrize("code", NEAR_MISSES)
+def test_write_guard_accepts_reads_and_look_alikes(tmp_path, code):
+    build(tmp_path, {"checks/efforts.py": code})
+    assert write_violations(tmp_path) == []
+
+
 @pytest.mark.parametrize("name", PLANTED_CALLS)
 def test_call_guard_catches_each_banned_call(tmp_path, name):
     build(tmp_path, {"x.py": PLANTED_CALLS[name]})
@@ -174,6 +292,7 @@ def test_token_guard_catches_each_listed_token(tmp_path, token):
 def test_the_real_sources_pass_every_guard():
     assert import_violations(SRC) == []
     assert call_violations(SRC) == []
+    assert write_violations(SRC) == []
     assert token_violations(SRC) == []
     assert _py_files(SRC), "the guards must be looking at real sources"
 

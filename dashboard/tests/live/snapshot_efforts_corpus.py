@@ -35,6 +35,14 @@ def header_line(rel: str) -> str | None:
     return None
 
 
+def has_unit_table(path: Path) -> bool:
+    from coordgraph.parse.ledger import map_columns
+    from coordgraph.parse.tables import find_tables
+
+    text = path.read_text(encoding="utf-8", errors="replace")[:16384]
+    return any({"unit", "status"} <= set(map_columns(t.header)) for t in find_tables(text))
+
+
 def heading_lines(rel: str) -> list[str]:
     """The `#` lines outside fenced code (a fenced `#` line is a comment, not a heading)."""
     out, in_fence = [], False
@@ -50,6 +58,11 @@ def main() -> None:
     units, items = graph_rows(REPO)
     data = {
         "docs": {p: header_line(p) for p in ind.doc_paths(REPO)},
+        "ledger_tables": [
+            p
+            for p in ind.doc_paths(REPO)
+            if p.endswith("-coordination.md") and has_unit_table(REPO / p)
+        ],
         "histories": {p: heading_lines(p) for p in ind.history_paths(REPO)},
         "registry": (REPO / ".work-items" / "registry.jsonl").read_text(encoding="utf-8"),
         "project": (REPO / ".work-items" / "project.json").read_text(encoding="utf-8"),

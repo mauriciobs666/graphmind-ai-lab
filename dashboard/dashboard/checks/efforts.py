@@ -9,18 +9,29 @@ header (`Item:`, `Aliases:`, `Tracks:`) names, resolved through the registry; a 
 no registered effort belongs to the effort sharing its slug (the "link rule"). Stage is the
 furthest signal ever reached, except Archived, which is read now; Delivered needs a delivery
 heading **and** nothing left open, so a partial-delivery heading can never hide an open effort.
+
+Stated limits (for the live spec):
+- An open backlog item is the effort's when its ref is one of the effort's identity strings or
+  a descendant (`<ID>-S01`). A feature ID cited only in an item's marker text
+  (`teco:K-016 ... in-progress (GAL-F0053)`) does not count.
+- A bare legacy ID in a header that does not resolve in the document's scope is tried in each
+  home of its namespace and counts only when exactly one registered feature owns it.
+- A header naming more than `MAX_EFFORTS_PER_DOC` efforts names none. A symlinked document is
+  not read. A `<slug>-coordination` plan is a ledger only with a unit table or graph unit rows.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from coordgraph.history import backlog_path_for, delivery_headings, find_id_tokens
 from coordgraph.parse.header import parse_header
+from coordgraph.parse.ledger import map_columns
+from coordgraph.parse.tables import find_tables
 from coordgraph.scope import load_legacy_paths, scope_of
 
 from dashboard.checks.blocked import FINISHED_WORD, Q_ITEMS, SourceUnreadable, marker_word
@@ -37,6 +48,9 @@ from dashboard.checks.waiting import (
 from dashboard.model import PROGRESS_KEYS, STAGES, Stage
 
 ALL_KINDS = ("requirements", "plans", "test-plans", "test-reports", "reviews", "manuals")
+MAX_EFFORTS_PER_DOC = (
+    8  # a header naming more efforts than this names none (no document blocks all)
+)
 HISTORY_MAX_BYTES = 16 * 1024 * 1024  # a longer file is read to here (later headings unseen)
 BUILDING_TOKENS = frozenset({"in-flight", "paused", "delivered", "gated", "accepted"})
 LIVE_TOKENS = frozenset({"queued", "in-flight", "paused"})
@@ -87,10 +101,17 @@ class Doc:
     kind: str  # the `docs/<kind>` directory
     status: str | None  # the header's canonical Status token, None without a header
     efforts: frozenset[str]  # uids of the registered features its header names
+    ledger_table: bool = False  # its first 16 KiB hold a unit table (`Unit` and `Status` columns)
 
     @property
-    def is_ledger(self) -> bool:
+    def named_ledger(self) -> bool:
+        """Named like one (the rule the graph's file discovery uses); see `is_ledger`."""
         return self.kind == "plans" and PurePosixPath(self.path).stem.endswith("-coordination")
+
+    def is_ledger(self, unit_paths: Collection[str]) -> bool:
+        """A `<slug>-coordination` plan is a ledger when it holds a unit table or the graph has
+        unit rows for it; `docs/plans/cross-initiative-coordination.md` is a plan."""
+        return self.named_ledger and (self.ledger_table or self.path in unit_paths)
 
 
 @dataclass(frozen=True)
@@ -144,36 +165,64 @@ def _doc_scope(path: str, legacy_paths: Mapping[str, str]) -> str:
     return scope_of(backlog, legacy_paths) or ""
 
 
+def _feature_uid(token: str, scope: str, identity: Any) -> str | None:
+    """The registered feature a header token names, or None.
+
+    A scheme ID or a legacy name resolves through the registry. A bare legacy ID that does not
+    resolve in the document's scope (`K-030` in `claude/docs/...`, a scope that is no home of
+    its namespace) is tried as `<home>:<ID>` for each home of its namespace and accepted only
+    when exactly one registered feature owns it (none, or several, leave it unresolved)."""
+    res = identity.resolve(token, scope)
+    if res.state == "resolved":
+        return res.uid if res.type == "F" and res.uid else None
+    if res.route != "legacy-bare" or res.state not in {"unknown", "unminted", "ambiguous"}:
+        return None
+    homes = identity.registry.namespaces.get(token[:2], [])
+    owners = set()
+    for home in homes:
+        qualified = identity.resolve(f"{home}:{token}", "")
+        if qualified.state == "resolved" and qualified.type == "F" and qualified.uid:
+            owners.add(qualified.uid)
+    return owners.pop() if len(owners) == 1 else None
+
+
 def _named_features(header: Any, scope: str, identity: Any) -> frozenset[str]:
     tokens = [*header.item_tokens, *header.alias_tokens, *find_id_tokens(header.tracks or "")]
-    uids = set()
-    for token in tokens:
-        res = identity.resolve(token, scope)
-        if res.state == "resolved" and res.type == "F" and res.uid:
-            uids.add(res.uid)
-    return frozenset(uids)
+    uids = {_feature_uid(token, scope, identity) for token in tokens} - {None}
+    return frozenset(uids) if len(uids) <= MAX_EFFORTS_PER_DOC else frozenset()
+
+
+def _has_unit_table(text: str) -> bool:
+    for table in find_tables(text):
+        cols = map_columns(table.header)
+        if "unit" in cols and "status" in cols:
+            return True
+    return False
 
 
 def scan_docs(root: Path | str, identity: Any) -> list[Doc]:
     """Every regular document under `<c>/docs/<kind>/*.md`, header read from its first 16 KiB."""
     root = Path(root)
     legacy_paths = load_legacy_paths(root)
+    real_root = root.resolve()
     docs = []
     for rel_dir in _docs_dirs(root, ALL_KINDS):
         kind = rel_dir.rsplit("/", 1)[1]
         for name in _listing(root, rel_dir):
             path = f"{rel_dir}/{name}"
+            if (root / path).resolve() != real_root / path:
+                continue  # a symlink (even inside the root) would count the document twice
             text = _read_head(root, path)
             if text is None:
                 continue
             header = parse_header(text)
+            table = _has_unit_table(text) if path.endswith("-coordination.md") else False
             if header is None:
-                docs.append(Doc(path, kind, None, frozenset()))
+                docs.append(Doc(path, kind, None, frozenset(), table))
                 continue
             scope = _doc_scope(path, legacy_paths)
-            docs.append(
-                Doc(path, kind, header.doc_status, _named_features(header, scope, identity))
-            )
+            named = _named_features(header, scope, identity)
+            docs.append(Doc(path, kind, header.doc_status, named, table))
     return docs
 
 
@@ -190,8 +239,9 @@ def matched_docs(effort: Effort, docs: Iterable[Doc]) -> list[Doc]:
 
 
 def history_files(root: Path | str) -> list[str]:
-    """`docs/HISTORY.md`, `<top>/docs/HISTORY.md`, `<top>/kaizen/history.md` and
-    `<top>/<sub>/kaizen/history.md` (the agents' own), regular files inside the root, sorted."""
+    """`docs/HISTORY.md`, `<top>/docs/HISTORY.md`, `<top>/kaizen/history.md`,
+    `<top>/<sub>/kaizen/history.md` (the agents' own) and `<top>/<sub>/docs/HISTORY.md` (a
+    sub-component such as `skills/work-items`), regular files inside the root, sorted."""
     root = Path(root)
     found: set[str] = set()
 
@@ -219,6 +269,7 @@ def history_files(root: Path | str) -> list[str]:
             subs = []
         for sub in subs:
             probe(f"{top}/{sub}/kaizen/history.md")
+            probe(f"{top}/{sub}/docs/HISTORY.md")
     return sorted(found)
 
 
@@ -251,12 +302,22 @@ def delivery_heading_efforts(
 # --- stage and facts -----------------------------------------------------------------------------
 
 
+def _owns(effort: Effort, ref: object) -> bool:
+    """A backlog ref is the effort's when it is one of its candidates or a descendant of one
+    (`GAL-F0057-S01`; the hyphen keeps `GAL-F0005` apart from `GAL-F00050`)."""
+    if not isinstance(ref, str):
+        return False
+    return ref in effort.candidates or any(ref.startswith(c + "-") for c in effort.candidates)
+
+
 def _open_items(effort: Effort, items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """Open backlog items of the effort whose marker word is not `rejected`."""
+    """Open backlog items of the effort (itself or a story under it) whose marker word is not
+    `rejected`. Stated limit: a feature ID cited only inside an item's marker text
+    (`teco:K-016 ... in-progress (GAL-F0053)`) does not count."""
     return [
         i
         for i in items
-        if i.get("ref") in effort.candidates and marker_word(i.get("marker")) != FINISHED_WORD
+        if _owns(effort, i.get("ref")) and marker_word(i.get("marker")) != FINISHED_WORD
     ]
 
 
@@ -271,6 +332,7 @@ def _progress(units: Sequence[Mapping[str, Any]]) -> dict[str, int] | None:
 
 def _stage(
     docs: Sequence[Doc],
+    ledger_paths: Collection[str],
     units: Sequence[Mapping[str, Any]],
     heading: bool,
     open_item: bool,
@@ -285,7 +347,7 @@ def _stage(
     reached: list[Stage] = []
     if any(d.kind == "requirements" for d in docs):
         reached.append("Requirements")
-    if any(d.kind == "plans" and not d.is_ledger for d in docs):
+    if any(d.kind == "plans" and d.path not in ledger_paths for d in docs):
         reached.append("Design")
     if any(u["status"] in BUILDING_TOKENS for u in units):
         reached.append("Building")
@@ -310,10 +372,11 @@ def assess_efforts(
     docs = scan_docs(root, identity)
     units, items = list(units), list(items)
     delivered = delivery_heading_efforts(root, identity, efforts)
+    unit_paths = {u["path"] for u in units}
     out = []
     for effort in efforts:
         mine = matched_docs(effort, docs)
-        ledgers = tuple(d.path for d in mine if d.is_ledger)
+        ledgers = tuple(d.path for d in mine if d.is_ledger(unit_paths))
         its_units = [u for u in units if u["path"] in ledgers]
         its_items = _open_items(effort, items)
         heading = effort.uid in delivered
@@ -322,7 +385,7 @@ def assess_efforts(
                 effort=effort,
                 docs=tuple(d.path for d in mine),
                 ledgers=ledgers,
-                stage=_stage(mine, its_units, heading, bool(its_items)),
+                stage=_stage(mine, ledgers, its_units, heading, bool(its_items)),
                 progress=_progress(its_units),
                 blocked_recorded=any(u.get("needs") is not None for u in its_units)
                 or any(i.get("dependsOn") is not None for i in its_items),

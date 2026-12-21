@@ -160,6 +160,13 @@ def scratch(tmp_path_factory):
     )
 
 
+def _has_open(a, open_refs) -> bool:
+    """An open item that is the effort's own ref or a story/AC under it (`<ref>-S01`)."""
+    return any(
+        r in a.effort.candidates or r.rsplit("-", 1)[0] in a.effort.candidates for r in open_refs
+    )
+
+
 def delivered(assessments):
     return {a.effort.id for a in assessments if a.stage == "Delivered"}
 
@@ -223,10 +230,43 @@ def test_the_two_dashboard_rounds_resolve_apart_on_the_real_tree(real):
     )
 
 
-def test_the_history_files_found_equal_the_independent_enumeration(real):
+def test_a_plan_that_merely_ends_in_coordination_is_not_a_ledger_on_the_real_tree(real):
+    root, _identity, assessments, *_ = real
+    path = "docs/plans/cross-initiative-coordination.md"
+    assert (root / path).is_file()
+    f0003 = next(a for a in assessments if a.effort.slug == "cross-initiative-coordination")
+    assert path in f0003.docs and path not in f0003.ledgers
+    # the real dashboard ledgers still are ledgers
+    assert (
+        "docs/plans/dashboard-coordination.md"
+        in next(a for a in assessments if a.effort.slug == "dashboard").ledgers
+    )
+
+
+def test_the_history_files_found_are_every_history_file_git_knows(real):
+    """Compared with `git ls-files` (read-only), not with a regex of the same shapes: a history
+    file in a place the code does not look fails here."""
     root, *_ = real
-    assert efforts.history_files(root) == ind.history_paths(root)
-    assert len(ind.history_paths(root)) >= 20
+    listed = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "*HISTORY.md",
+            "*history.md",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    expected = sorted(p for p in listed if p.rsplit("/", 1)[-1] in {"HISTORY.md", "history.md"})
+    assert len(expected) >= 24
+    assert "skills/work-items/docs/HISTORY.md" in expected
+    assert efforts.history_files(root) == expected
+    assert ind.history_paths(root) == expected
 
 
 # --- 4: Delivered over every history heading and backlog item ------------------------------------
@@ -258,7 +298,7 @@ def test_a_delivered_effort_has_no_open_item_and_no_live_unit(real):
     }
     for a in assessments:
         if a.stage == "Delivered":
-            assert not (a.effort.candidates & open_refs), a.effort.id
+            assert not (_has_open(a, open_refs)), a.effort.id
             assert not (set(a.ledgers) & live_paths), a.effort.id
 
 
@@ -287,12 +327,12 @@ def test_planting_a_delivery_heading_for_every_effort_never_hides_an_open_one(sc
     kept_open = [
         a.effort.id
         for a in after
-        if (a.effort.candidates & open_refs or set(a.ledgers) & live) and a.stage != "Delivered"
+        if (_has_open(a, open_refs) or set(a.ledgers) & live) and a.stage != "Delivered"
     ]
     assert kept_open, "the real tree has efforts with open items or live units"
     archived = {a.effort.id for a in after if a.stage == "Archived"}  # outranks Delivered
     assert delivered(after) == expected - archived
     assert delivered(after) > delivered(before), "the plant delivers the efforts with nothing open"
     for a in after:
-        if a.effort.candidates & open_refs or set(a.ledgers) & live:
+        if _has_open(a, open_refs) or set(a.ledgers) & live:
             assert a.stage != "Delivered", a.effort.id

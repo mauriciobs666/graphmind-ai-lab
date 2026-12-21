@@ -12,6 +12,7 @@ from dashboard.checks.efforts import assess_efforts, scan_docs, slug_matches
 PLAN = "a/docs/plans/{}.md"
 REQ = "a/docs/requirements/{}.md"
 LEDGER = "a/docs/plans/{}-coordination.md"
+LEDGER_TABLE = "| Unit | Owner | Status |\n|---|---|---|\n| U1 | `coder` | queued |\n"
 
 
 def by_id(assessments):
@@ -133,11 +134,33 @@ def test_a_legacy_name_in_tracks_matches_only_once_minted(tmp_path):
     assert a[repo.ids["alpha"]].docs == ()
 
 
-def test_a_bare_legacy_name_of_another_home_does_not_match(tmp_path):
+def test_a_bare_legacy_name_resolves_through_the_namespace_when_one_effort_owns_it(tmp_path):
     repo = make_repo(tmp_path, [])
     kid = repo.mint("cobb:K-030", "k030")
-    repo.write({"a/docs/plans/q.md": edoc(tracks="K-030")})  # `a:K-030`, not minted
-    assert run(repo)[kid].docs == ()
+    repo.write(
+        {"claude/docs/plans/q.md": edoc(tracks="K-030"), "b/docs/plans/r.md": edoc(tracks="K-030")}
+    )
+    assert run(repo)[kid].docs == ("b/docs/plans/r.md", "claude/docs/plans/q.md")
+
+
+def test_a_bare_legacy_name_owned_by_two_efforts_stays_unresolved_outside_their_homes(tmp_path):
+    repo = make_repo(tmp_path, [])
+    in_a, in_cobb = repo.mint("a:K-1", "ka"), repo.mint("cobb:K-1", "kc")
+    repo.write(
+        {
+            "a/docs/plans/q.md": edoc(tracks="K-1"),  # scope a: `a:K-1`
+            "b/docs/plans/q.md": edoc(tracks="K-1"),  # two owners: ambiguous, claimed by none
+        }
+    )
+    got = run(repo)
+    assert got[in_a].docs == ("a/docs/plans/q.md",)
+    assert got[in_cobb].docs == ()
+
+
+def test_an_unminted_bare_legacy_name_matches_nothing_through_the_namespace(tmp_path):
+    repo = make_repo(tmp_path, ["alpha"])
+    repo.write({"claude/docs/plans/q.md": edoc(tracks="K-030")})
+    assert run(repo)[repo.ids["alpha"]].docs == ()
 
 
 def test_a_document_naming_a_non_effort_item_falls_back_to_the_slug_family(tmp_path):
@@ -211,7 +234,7 @@ def test_a_requirements_document_is_the_requirements_stage(tmp_path):
 def test_a_plan_is_the_design_stage_but_a_ledger_alone_is_not(tmp_path):
     _, a = one(tmp_path, {PLAN.format("alpha"): edoc()})
     assert a.stage == "Design"
-    _, b = one(tmp_path / "x", {LEDGER.format("alpha"): edoc()})
+    _, b = one(tmp_path / "x", {LEDGER.format("alpha"): edoc(body=LEDGER_TABLE)})
     assert b.stage is None  # a ledger is not a design document
 
 
@@ -359,7 +382,7 @@ def test_the_heading_alone_is_the_rejected_signal_and_it_is_recorded_separately(
 def test_a_partial_delivery_heading_with_an_open_backlog_item_stays_open(tmp_path):
     repo = make_repo(tmp_path, ["alpha"])
     rid = repo.ids["alpha"]
-    repo.write({"docs/HISTORY.md": history(f"{rid} phase 1 delivered")})
+    repo.write({"docs/HISTORY.md": history(f"{rid} delivered (phase 1)")})
     a = run(repo, items=[item_row(rid)])[rid]
     assert (a.stage, a.state) == (None, "open")
 
@@ -420,7 +443,13 @@ def test_prose_that_is_not_a_heading_never_delivers(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "path", ["a/docs/HISTORY.md", "a/kaizen/history.md", "claude/tico/kaizen/history.md"]
+    "path",
+    [
+        "a/docs/HISTORY.md",
+        "a/kaizen/history.md",
+        "claude/tico/kaizen/history.md",
+        "skills/work-items/docs/HISTORY.md",
+    ],
 )
 def test_every_history_file_shape_is_read(tmp_path, path):
     repo = make_repo(tmp_path, ["alpha"])
@@ -526,14 +555,10 @@ def test_a_needs_cell_on_an_unmatched_ledger_is_not_this_efforts_fact(tmp_path):
 
 def test_a_bare_legacy_name_in_a_header_is_read_in_the_scope_of_the_documents_component(tmp_path):
     repo = make_repo(tmp_path, [])
-    kid = repo.mint("a:K-1", "k1")
-    repo.write(
-        {
-            "a/docs/plans/q.md": edoc(tracks="K-1"),  # `a:K-1`: minted
-            "b/docs/plans/q.md": edoc(tracks="K-1"),  # `b:K-1`: not a declared home
-        }
-    )
-    assert run(repo)[kid].docs == ("a/docs/plans/q.md",)
+    in_a = repo.mint("a:K-1", "ka")
+    repo.mint("cobb:K-1", "kc")
+    repo.write({"a/docs/plans/q.md": edoc(tracks="K-1"), "b/docs/plans/q.md": edoc(tracks="K-1")})
+    assert run(repo)[in_a].docs == ("a/docs/plans/q.md",)
 
 
 def test_a_bare_legacy_name_in_a_history_heading_is_read_in_that_files_scope(tmp_path):
@@ -571,3 +596,94 @@ def test_a_history_file_is_read_only_up_to_the_byte_cap(tmp_path, monkeypatch):
     got = run(repo)
     assert got[a].stage == "Delivered"
     assert got[b].stage is None  # beyond the cap: unseen, so the effort stays visible
+
+
+# --- gate U2 fixes ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("suffix", ["-S01", "-S01-T01", "-AC1"])
+def test_an_open_story_item_keeps_a_heading_delivered_feature_open(tmp_path, suffix):
+    repo = make_repo(tmp_path, ["alpha"])
+    rid = repo.ids["alpha"]
+    repo.write({"docs/HISTORY.md": history(f"{rid} delivered (phase 1)")})
+    assert run(repo)[rid].stage == "Delivered"  # the heading does deliver it when nothing is open
+    a = run(repo, items=[item_row(rid + suffix)])[rid]
+    assert (a.stage, a.state) == (None, "open")
+
+
+def test_an_open_item_of_a_longer_feature_id_is_not_a_descendant(tmp_path):
+    repo = make_repo(tmp_path, ["alpha"])
+    rid = repo.ids["alpha"]
+    repo.write({"docs/HISTORY.md": history(f"{rid} delivered")})
+    assert run(repo, items=[item_row(rid + "0"), item_row(rid + "0-S01")])[rid].stage == "Delivered"
+
+
+def test_a_feature_id_cited_only_in_an_items_marker_text_does_not_keep_it_open(tmp_path):
+    # the stated limit: `teco:K-016 ... 🟡 in-progress (GAL-F0053)` names the feature only in prose
+    repo = make_repo(tmp_path, ["alpha"])
+    rid = repo.ids["alpha"]
+    repo.write({"docs/HISTORY.md": history(f"{rid} delivered")})
+    cited = item_row("teco:K-016", marker=f"🟡 in-progress ({rid})")
+    assert run(repo, items=[cited])[rid].stage == "Delivered"
+
+
+def test_a_plan_named_coordination_without_a_ledger_table_is_a_design_not_a_ledger(tmp_path):
+    repo = make_repo(tmp_path, ["x-coordination"])  # slug `x-coordination`
+    path = PLAN.format("x-coordination")
+    repo.write(
+        {path: edoc(body="| Step | Owner | Needs |\n|---|---|---|\n| X1 | `coder` | S1 |\n")}
+    )
+    got = run(repo)[repo.ids["x-coordination"]]
+    assert (got.stage, got.ledgers) == ("Design", ())
+
+
+def test_a_coordination_plan_with_a_unit_table_is_a_ledger(tmp_path):
+    repo = make_repo(tmp_path, ["x"])
+    path = LEDGER.format("x")
+    repo.write({path: edoc(body=LEDGER_TABLE)})
+    got = run(repo)[repo.ids["x"]]
+    assert (got.stage, got.ledgers) == (None, (path,))
+
+
+def test_a_ledger_whose_table_lies_past_the_head_is_one_when_the_graph_has_its_units(tmp_path):
+    repo = make_repo(tmp_path, ["x"])
+    path = LEDGER.format("x")
+    repo.write({path: edoc(body="filler\n" * 4000 + LEDGER_TABLE)})
+    assert run(repo)[repo.ids["x"]].ledgers == ()
+    got = run(repo, units=[unit_row(path, "in-flight")])[repo.ids["x"]]
+    assert (got.stage, got.ledgers) == ("Building", (path,))
+
+
+def test_an_in_root_symlink_to_a_document_is_not_a_second_document(tmp_path):
+    repo = make_repo(tmp_path, ["alpha"])
+    repo.write({PLAN.format("alpha"): edoc()})
+    (repo.root / "a/docs/plans/alpha-link.md").symlink_to(repo.root / PLAN.format("alpha"))
+    (repo.root / "b/docs").mkdir(parents=True)
+    (repo.root / "b/docs/plans").symlink_to(repo.root / "a/docs/plans", target_is_directory=True)
+    assert [d.path for d in scan_docs(repo.root, repo.identity())] == [PLAN.format("alpha")]
+
+
+def test_a_header_naming_more_than_the_cap_of_efforts_names_none(tmp_path):
+    cap = efforts.MAX_EFFORTS_PER_DOC
+    repo = make_repo(tmp_path, [f"e{i}" for i in range(cap + 1)])
+    ids = [repo.ids[f"e{i}"] for i in range(cap + 1)]
+    repo.write(
+        {
+            "a/docs/plans/few.md": edoc(tracks=", ".join(ids[:cap])),
+            "a/docs/plans/many.md": edoc(tracks=", ".join(ids)),
+        }
+    )
+    docs = {d.path: d for d in scan_docs(repo.root, repo.identity())}
+    assert len(docs["a/docs/plans/few.md"].efforts) == cap
+    assert docs["a/docs/plans/many.md"].efforts == frozenset()
+
+
+def test_a_bare_legacy_name_with_no_scope_is_ambiguous_and_still_resolves_through_the_namespace(
+    tmp_path,
+):
+    repo = make_repo(tmp_path, [], legacy_paths={})  # no document has a scope
+    kid = repo.mint("cobb:K-030", "k030")
+    res = repo.identity().resolve("K-030", "")
+    assert res.state == "ambiguous"  # `K-` has several declared homes
+    repo.write({"a/docs/plans/q.md": edoc(tracks="K-030")})
+    assert run(repo)[kid].docs == ("a/docs/plans/q.md",)

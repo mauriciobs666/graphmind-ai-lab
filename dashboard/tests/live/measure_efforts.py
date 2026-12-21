@@ -60,6 +60,12 @@ def registry_features(repo: Path, extra: dict[str, dict] | None = None) -> dict[
         ev = json.loads(line)
         if ev["ev"] == "new" and ev["type"] == "F":
             feats[ev["id"]] = {"slug": ev.get("slug"), "home": ev["home"], "uid": ev["id"]}
+            if ev.get("legacy"):  # a minted legacy effort is also named `<home>:<name>`
+                feats[ev["id"]]["legacy"] = f"{ev['legacy']['home']}:{ev['legacy']['name']}"
+        elif ev["ev"] == "set" and ev["attr"] == "slug" and ev["uid"] in feats:
+            feats[ev["uid"]]["slug"] = ev["value"]
+        elif ev["ev"] == "retire" and ev["uid"] in feats:
+            del feats[ev["uid"]]
     return feats
 
 
@@ -91,11 +97,7 @@ def header_names(repo: Path, rel: str) -> tuple[str | None, list[str]]:
             status = re.match(r"> \*\*Status:\*\*\s*`?([A-Za-z ]+?)(?:\s*·|$|[`.,])", line)
             tokens: list[str] = []
             for _label, value in FIELD_RE.findall(line):
-                scope = scope_of_path(rel)
-                for m in ID_RE.findall(value):
-                    tokens.append(
-                        m if ":" in m or not re.fullmatch(r"[A-Z]-\d+", m) else f"{scope}:{m}"
-                    )
+                tokens += ID_RE.findall(value)  # as written: scope is applied by the caller
             word = status.group(1).strip().lower() if status else None
             for known in ("ready for design", "interviewing", "active", "superseded", "archived"):
                 if word and word.startswith(known):
@@ -111,17 +113,37 @@ def slug_family(rel: str, slug: str | None) -> bool:
     return stem == slug or re.fullmatch(rf"{re.escape(slug)}\d*(?:-(?:{ROLES}))?", stem) is not None
 
 
+def _spellings(feats: dict[str, dict], names: dict[str, set[str]]) -> dict[str, set[str]]:
+    return {
+        id_: {id_} | names.get(id_, set()) | ({f["legacy"]} if f.get("legacy") else set())
+        for id_, f in feats.items()
+    }
+
+
+def owning_effort(token: str, rel: str, owner: dict[str, str]) -> str | None:
+    """The effort a header token names: an exact spelling; a bare legacy token first as
+    `<scope>:<token>` and then, when exactly one effort is spelled `<home>:<token>` for some
+    home, that one (the namespace rule; a second owner leaves it unresolved)."""
+    if not re.fullmatch(r"[A-Z]-\d+", token):
+        return owner.get(token)
+    scoped = owner.get(f"{scope_of_path(rel)}:{token}")
+    if scoped:
+        return scoped
+    owners = {i for s, i in owner.items() if s.endswith(":" + token)}
+    return owners.pop() if len(owners) == 1 else None
+
+
 def documents_per_effort(
     repo: Path, names: dict[str, set[str]], extra: dict[str, dict] | None = None
 ) -> dict[str, list[str]]:
     """`{effort id: [doc path]}` by the link rule, independently computed."""
     feats = registry_features(repo, extra)
-    spelled = {id_: {id_} | names.get(id_, set()) for id_ in feats}
+    spelled = _spellings(feats, names)
     owner: dict[str, str] = {s: id_ for id_, group in spelled.items() for s in group}
     out: dict[str, list[str]] = {id_: [] for id_ in feats}
     for rel in doc_paths(repo):
         _status, tokens = header_names(repo, rel)
-        named = {owner[t] for t in tokens if t in owner}
+        named = {i for i in (owning_effort(t, rel, owner) for t in tokens) if i}
         if named:
             for id_ in named:
                 out[id_].append(rel)
@@ -137,7 +159,7 @@ def history_paths(repo: Path) -> list[str]:
         f
         for f in disk_files(repo)
         if re.fullmatch(
-            r"(?:docs/HISTORY\.md|[^/]+/docs/HISTORY\.md|[^/]+/kaizen/history\.md|[^/]+/[^/]+/kaizen/history\.md)",
+            r"(?:docs/HISTORY\.md|[^/]+/docs/HISTORY\.md|[^/]+/kaizen/history\.md|[^/]+/[^/]+/kaizen/history\.md|[^/]+/[^/]+/docs/HISTORY\.md)",
             f,
         )
     )
@@ -163,7 +185,7 @@ def delivery_heading_efforts(
     repo: Path, names: dict[str, set[str]], extra: dict[str, dict] | None = None
 ) -> set[str]:
     feats = registry_features(repo, extra)
-    owner = {s: id_ for id_ in feats for s in ({id_} | names.get(id_, set()))}
+    owner = {s: id_ for id_, group in _spellings(feats, names).items() for s in group}
     hit: set[str] = set()
     for rel in history_paths(repo):
         scope = scope_of_path(rel)
@@ -251,13 +273,13 @@ def expected_delivered(
 ) -> set[str]:
     """Heading AND no open backlog item AND no live ledger row (the plan's rule, recomputed)."""
     feats = registry_features(repo, extra)
-    spelled = {id_: {id_} | names.get(id_, set()) for id_ in feats}
+    spelled = _spellings(feats, names)
     open_refs = {ref for ref, _ in open_items(repo)}
     docs = documents_per_effort(repo, names, extra)
     live = ledger_live_rows(repo)
     out = set()
     for id_ in delivery_heading_efforts(repo, names, extra):
-        if spelled[id_] & open_refs:
+        if any(r == n or r.startswith(n + "-") for r in open_refs for n in spelled[id_]):
             continue
         if any(live.get(p, 0) for p in docs[id_] if p in live):
             continue

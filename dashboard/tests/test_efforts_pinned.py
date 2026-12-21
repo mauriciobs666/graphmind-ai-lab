@@ -20,6 +20,7 @@ from effortfakes import REPO
 from dashboard.checks import efforts
 from dashboard.identity_ro import WILIB_REL, ReadOnlyIdentity
 
+UNIT_TABLE = "| Unit | Status |\n|---|---|\n| U1 | queued |\n"
 FIXTURE = Path(__file__).parent / "fixtures" / "efforts_corpus.json.gz"
 
 
@@ -30,12 +31,12 @@ def frozen(tmp_path_factory):
     data = json.loads(gzip.open(FIXTURE, "rt", encoding="utf-8").read())
     root = tmp_path_factory.mktemp("frozen")
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    tables = set(data["ledger_tables"])
     for rel, header in data["docs"].items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            "# T\n\n" + (header + "\n\n" if header else "") + "body\n", encoding="utf-8"
-        )
+        body = UNIT_TABLE if rel in tables else "body\n"
+        path.write_text("# T\n\n" + (header + "\n\n" if header else "") + body, encoding="utf-8")
     for rel, headings in data["histories"].items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -57,31 +58,32 @@ def frozen(tmp_path_factory):
 
 def test_the_frozen_corpus_is_the_real_size(frozen):
     by_id, _ids, data, _root = frozen
-    assert len(data["docs"]) == 990
-    assert len(data["histories"]) == 23
-    assert len(by_id) == 59  # 57 registered features and the two minted legacy ones
+    assert len(data["docs"]) == 991
+    assert len(data["histories"]) == 24  # includes skills/work-items/docs/HISTORY.md
+    assert len(by_id) == 69  # 68 registered features (C-1001 among them) and the minted K-030
 
 
 def test_documents_per_effort_are_the_pinned_counts(frozen):
     by_id, ids, _data, _root = frozen
     counts = {i: len(a.docs) for i, a in by_id.items() if a.docs}
     assert counts["GAL-F0056"] == 23
-    assert counts["GAL-F0057"] == 5
+    assert counts["GAL-F0057"] == 6
     assert counts["GAL-F0046"] == 9
     assert counts["GAL-F0053"] == 10
     assert counts["GAL-F0002"] == 11
     assert counts[ids["C-1001"]] == 253  # by header; its slug alone would find about 5
-    assert counts[ids["K-030"]] == 15
-    assert sum(counts.values()) == 4 + 11 + 5 + 2 + 3 + 2 + 9 + 1 + 10 + 1 + 1 + 23 + 5 + 253 + 15
+    # by the namespace rule, a bare `K-030` header resolves; the slug family alone found 15
+    assert counts[ids["K-030"]] == 31
+    assert sum(counts.values()) == 376
 
 
 def test_the_stage_counts_are_the_pinned_ones(frozen):
     by_id, _ids, _data, _root = frozen
     assert dict(Counter(a.stage for a in by_id.values())) == {
         None: 44,
-        "Requirements": 3,
+        "Requirements": 12,
         "Design": 1,
-        "Building": 2,
+        "Building": 3,
         "Testing": 2,
         "Delivered": 4,
         "Archived": 3,
@@ -92,6 +94,17 @@ def test_the_delivered_set_is_the_pinned_one(frozen):
     by_id, ids, _data, _root = frozen
     delivered = {i for i, a in by_id.items() if a.stage == "Delivered"}
     assert delivered == {"GAL-F0036", "GAL-F0039", "GAL-F0056", ids["K-030"]}
+
+
+def test_k030_is_found_by_header_in_claude_docs_not_only_by_slug(frozen):
+    by_id, ids, _data, root = frozen
+    identity = ReadOnlyIdentity(root, REPO / WILIB_REL).load()
+    uid = ids["K-030"]
+    by_header = [d.path for d in efforts.scan_docs(root, identity) if uid in d.efforts]
+    assert len(by_header) == 30  # 31 documents in all: one is found by its slug family only
+    assert any(d.startswith("claude/docs/") for d in by_header)
+    assert any(d.startswith("falkor-chat/docs/") for d in by_header)
+    assert set(by_header) <= set(by_id[uid].docs)
 
 
 def test_c1001_has_delivery_headings_and_stays_open_because_its_item_is_open(frozen):
