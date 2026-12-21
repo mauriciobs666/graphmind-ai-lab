@@ -1039,9 +1039,12 @@ def test_the_generated_drift_fixture_shows_commands_for_whole_files_only(rig):
 # ---------------------------------------------------------------------------- no controls, no request
 
 CONTROLS = "button, form, [onclick], [role=button], a[href], input, select, textarea"
-# The menu and page 2's sort/filter controls are allowed (dashboard-initiatives FR-8); what stays
-# forbidden is a control inside a row, notice, banner or guidance block: every <details> subtree.
-IN_DETAILS = ", ".join("details " + part.strip() for part in CONTROLS.split(","))
+# The menu and page 2's sort/filter controls are allowed (dashboard-initiatives FR-8); everywhere
+# else the whole document is scanned (rows, notices, the banner outside its <details>, empty-state lines).
+STRAY = (
+    f"[...document.querySelectorAll({json.dumps(CONTROLS)})]"
+    ".filter(e => !e.closest('header nav') && !e.closest('#initiatives-view .controls')).map(e => e.outerHTML)"
+)
 
 
 def _expand_everything(b):
@@ -1059,7 +1062,7 @@ def test_no_expanded_row_notice_or_banner_has_a_control(rig, mode):
         assert b.wait("!document.getElementById('banner').hidden")
     _expand_everything(b)
     assert _count(b, ".guidance") >= 1
-    assert _count(b, IN_DETAILS) == 0, b.js(f"[...document.querySelectorAll({json.dumps(IN_DETAILS)})].map(e => e.outerHTML)")
+    assert b.js(STRAY) == []
     assert b.js("[...document.querySelectorAll('summary')].every(s => s.matches('summary') && !s.matches('" + CONTROLS + "'))")
 
 
@@ -1070,7 +1073,24 @@ def test_a_planted_button_in_a_guidance_block_turns_the_check_red(rig):
     with _scratch_web(server, edit):
         _open(rig, "kinds")
         _expand_everything(b)
-        assert _count(b, IN_DETAILS) > 0
+        assert b.js(STRAY) != []
+
+
+@needs_chrome
+@pytest.mark.parametrize("mode", ["stale", "503"])
+def test_a_planted_button_in_the_banner_outside_its_details_turns_the_check_red(rig, mode):
+    server, b = rig
+    edit = {"app.js": [("banner.replaceChildren(d);", "banner.replaceChildren(d, el('button', null, 'go'));")]}
+    with _scratch_web(server, edit):
+        server.mode = "clear" if mode == "503" else mode
+        b.goto("/")
+        assert b.wait("document.querySelectorAll('.area').length === 3")
+        if mode == "503":
+            server.mode = "503"
+            _reload_data(b)
+        assert b.wait("!document.getElementById('banner').hidden")
+        assert b.js("document.querySelectorAll('#banner details').length") == 1
+        assert b.js(STRAY) != []
 
 
 @needs_chrome

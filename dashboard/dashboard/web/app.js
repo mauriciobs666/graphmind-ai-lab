@@ -463,11 +463,11 @@
       }
       ctlComponent.replaceChildren(...opts);
     }
-    // The stored name is only a lookup key into the current set; anything else means "all".
+    // The stored name is only a lookup key into the current set; anything else means All components.
     // With no rows (an unreadable check) the set is unknown: keep the choice until data returns.
-    if (names.length > 0 && !names.includes(app.prefs.component)) app.prefs.component = 'all';
+    if (names.length > 0 && !names.includes(app.prefs.component)) app.prefs.component = '';
     if (names.includes(app.prefs.component)) ctlComponent.value = app.prefs.component;
-    else ctlComponent.value = 'all';
+    else ctlComponent.value = '';
   }
 
   function renderInitiatives(notCurrent) {
@@ -487,6 +487,8 @@
       return showInitiativesNote('The initiatives list is not available in this version of the page.');
     }
     try {
+      // notCurrent: true while the shared banner says the data is stale or failed, so the view must
+      // not print an all-clear sentence (the Summary's `hideNothing`); the other seven are the Summary's own helpers.
       const ctx = { el, details, findingItem, noticeItem, guidanceFor, clip, open: app.open, notCurrent };
       Initiatives.render(initBody, d.initiatives, app.prefs, ctx);
     } catch (e) {
@@ -515,10 +517,10 @@
 
   // Remembered controls: one versioned key, every stored value checked against the control's own
   // closed set; a blocked or throwing localStorage costs the memory, never the page.
-  const PREF_KEY = 'dashboard.initiatives.v1';
+  const PREF_KEY = 'dashboard.initiatives.view.v1';
   const PREF_MAX_RAW = 512;
   const PREF_MAX_COMPONENT = 200;
-  const PREF_DEFAULTS = { sort: 'default', stage: 'default', component: 'all', attention: false };
+  const PREF_DEFAULTS = { sort: 'default', stage: 'default', component: '', attention: false }; // component '' = All components: no component can be named ''
 
   function storeGet() {
     try {
@@ -564,11 +566,13 @@
     // the component select holds only "All components" until data arrives; syncComponents applies it
   }
 
-  function onControlChange() {
+  function onControlChange(ev) {
+    // The component select holds only the options of the data seen so far: until it holds the
+    // remembered name, a change to another control must write the remembered one through.
     app.prefs = {
       sort: ctlSort.value,
       stage: ctlStage.value,
-      component: ctlComponent.value,
+      component: ev && ev.target === ctlComponent ? ctlComponent.value : app.prefs.component,
       attention: ctlAttention.checked,
     };
     storeSet(JSON.stringify({ v: 1, ...app.prefs }));

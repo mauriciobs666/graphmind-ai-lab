@@ -31,7 +31,7 @@ from test_web_page import (  # noqa: F401  (fixtures are used by name)
     violations,
 )
 
-KEY = "dashboard.initiatives.v1"
+KEY = "dashboard.initiatives.view.v1"  # plan dashboard4.md 2.6 is the design of record
 READY = "document.querySelectorAll('.area').length === 3 && document.getElementById('updated').textContent !== 'never'"
 NOT_YET = "The initiatives list is not available in this version of the page."
 
@@ -66,7 +66,7 @@ def _controls(b):
       component: document.getElementById('init-component').value, attention: document.getElementById('init-attention').checked})""")
 
 
-DEFAULTS = {"sort": "default", "stage": "default", "component": "all", "attention": False}
+DEFAULTS = {"sort": "default", "stage": "default", "component": "", "attention": False}  # "" = All components
 
 # ---------------------------------------------------------------------------- static shape
 
@@ -207,7 +207,7 @@ def test_without_the_module_a_good_section_shows_the_shell_note_and_feeds_the_co
     _, b = _fresh(rig, "initiatives", "#initiatives")
     assert b.wait(f"document.getElementById('init-body').textContent === {json.dumps(NOT_YET)}")
     comps = b.js("[...document.getElementById('init-component').options].map(o => o.value)")
-    assert comps[0] == "all" and comps[1:] == sorted(set(comps[1:])) and len(comps) > 1
+    assert comps[0] == "" and comps[1:] == sorted(set(comps[1:])) and len(comps) > 1
     assert b.console_problems() == []
 
 
@@ -351,7 +351,7 @@ def test_a_hostile_stored_name_is_never_put_in_the_page(rig):
     evil = "<img src=x onerror=alert(1)>"
     store = json.dumps({"v": 1, "component": evil})
     _, b = _fresh(rig, "initiatives", "#initiatives", store=store)
-    assert b.js("document.getElementById('init-component').value") == "all"
+    assert b.js("document.getElementById('init-component').value") == ""
     assert b.js(f"document.documentElement.outerHTML.includes({json.dumps(evil)})") is False
     assert _count(b, "img") == 0
 
@@ -362,7 +362,7 @@ def test_a_control_change_is_stored_under_the_versioned_key_and_survives_a_reloa
     b.js("""(() => { const s = document.getElementById('init-sort'); s.value = 'changed'; s.dispatchEvent(new Event('change', {bubbles: true}));
       const c = document.getElementById('init-attention'); c.checked = true; c.dispatchEvent(new Event('change', {bubbles: true})); })()""")
     stored = json.loads(b.js(f"localStorage.getItem({json.dumps(KEY)})"))
-    assert stored == {"v": 1, "sort": "changed", "stage": "default", "component": "all", "attention": True}
+    assert stored == {"v": 1, "sort": "changed", "stage": "default", "component": "", "attention": True}
     _reload_data(b)
     time.sleep(0.4)
     assert _controls(b) == {**DEFAULTS, "sort": "changed", "attention": True}
@@ -382,7 +382,7 @@ def test_a_stored_component_that_is_gone_from_the_data_becomes_all(rig):
             r["component"] = "other"
     server.mode = snap
     _reload_data(b)
-    assert b.wait("document.getElementById('init-component').value === 'all'")
+    assert b.wait("document.getElementById('init-component').value === ''")
 
 
 @needs_chrome
@@ -463,7 +463,7 @@ def test_the_view_module_gets_the_checked_prefs_and_the_shared_renderers(rig):
     ident = b.call("Page.addScriptToEvaluateOnNewDocument", {"source": stub}, sess=True)["identifier"]
     try:
         for stored, want in (
-            (json.dumps({"v": 1, "component": "no-such-component", "sort": "stage"}), {"component": "all", "sort": "stage"}),
+            (json.dumps({"v": 1, "component": "no-such-component", "sort": "stage"}), {"component": "", "sort": "stage"}),
             (json.dumps({"v": 1, "component": "dashboard"}), {"component": "dashboard", "sort": "default"}),
         ):
             _fresh(rig, "initiatives", "#initiatives", store=stored)
@@ -497,3 +497,274 @@ def test_only_own_properties_of_the_stored_object_are_read(rig):
     finally:
         b.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": ident}, sess=True)
         b.goto("/blank")
+
+
+# ---------------------------------------------------------------------------- phones (review M1)
+
+PHONES = (320, 360, 375, 390)
+STRAY_WIDE = """[...document.querySelectorAll('body *')].filter(e => e.getClientRects().length > 0)
+  .map(e => [e.tagName + (e.id ? '#' + e.id : ''), e.getBoundingClientRect()])
+  .filter(([, r]) => r.right > innerWidth + 0.5 || r.left < -0.5).map(([n, r]) => n + ' ' + Math.round(r.left) + '..' + Math.round(r.right))"""
+
+
+def _viewport(b, width, height):
+    b.call(
+        "Emulation.setDeviceMetricsOverride",
+        {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False},
+        sess=True,
+    )
+
+
+@needs_chrome
+@pytest.mark.parametrize("width", PHONES)
+@pytest.mark.parametrize("hash_", ["", "#initiatives"])
+@pytest.mark.parametrize("mode", ["kinds", "stale"])
+def test_neither_page_scrolls_sideways_on_a_phone(rig, width, hash_, mode):
+    _, b = rig
+    _viewport(b, width, 700)
+    try:
+        _fresh(rig, mode, hash_)
+        assert b.js("innerWidth") == width
+        assert b.js("document.documentElement.scrollWidth") <= width
+        assert b.js("document.body.scrollWidth") <= width
+        assert b.js(STRAY_WIDE) == []  # nav links, "Updated" line, rows, controls: all inside the viewport
+        links = b.js("[...document.querySelectorAll('header nav a')].map(a => Math.round(a.getBoundingClientRect().right))")
+        assert len(links) == 2 and max(links) <= width
+    finally:
+        _viewport(b, 1366, 640)
+
+
+@needs_chrome
+@pytest.mark.parametrize("height", [768, 640])
+def test_the_header_is_still_one_row_and_the_clear_page_one_screen_on_a_laptop(rig, height):
+    _, b = rig
+    _viewport(b, 1366, height)
+    try:
+        _fresh(rig, "clear")
+        m = b.js("""(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+          return {head: r('header.top').height, tops: ['header h1', 'header nav a', '.updated'].map((s) => Math.round(r(s).top)),
+                  fit: document.scrollingElement.scrollHeight <= innerHeight}; })()""")
+        assert m["head"] <= 62 and m["fit"] is True, m  # 62 px and fitting are the parent commit's figures
+        assert max(m["tops"]) - min(m["tops"]) < 12, m  # one row: nothing wrapped
+    finally:
+        _viewport(b, 1366, 640)
+
+
+# ---------------------------------------------------------------------------- the controls and requests are exactly the allowed ones (review m1, m6)
+
+ALLOWED_IDS = ["init-sort", "init-stage", "init-component", "init-attention"]
+INVENTORY = """(() => {
+  const bad = [];
+  const sel = 'button, form, [onclick], [role=button], a, area, input, select, textarea, [contenteditable], [ping], [download], [formaction], [target]';
+  const nav = [...document.querySelectorAll('header nav a')];
+  const ctl = [...document.querySelectorAll('#initiatives-view .controls select, #initiatives-view .controls input')];
+  for (const e of document.querySelectorAll(sel)) {
+    if (nav.includes(e)) continue;
+    if (ctl.includes(e)) continue;
+    bad.push('stray ' + e.outerHTML.slice(0, 80));
+  }
+  if (nav.map((a) => a.getAttribute('href')).join() !== '#summary,#initiatives') bad.push('nav hrefs');
+  for (const a of nav) if (a.getAttributeNames().some((n) => !['href', 'aria-current'].includes(n))) bad.push('nav attribute');
+  if (ctl.map((e) => e.id).join() !== %s) bad.push('control ids ' + ctl.map((e) => e.id).join());
+  if (document.querySelectorAll('#initiatives-view select').length !== 3 || document.querySelectorAll('#initiatives-view input[type=checkbox]').length !== 1) bad.push('control counts');
+  return bad;
+})()""" % json.dumps(",".join(ALLOWED_IDS))
+POLL_ONLY_PATHS = {"/", "/blank", "/static/style.css", "/static/guidance.js", "/static/app.js", "/api/state"}
+
+
+def _exercise(b):
+    """Everything an owner can do: both routes, every control, every row open."""
+    b.js("document.querySelectorAll('details').forEach(d => { d.open = true })")
+    for h in ("#initiatives", "#summary", "#initiatives"):
+        b.js(f"location.hash = {json.dumps(h)}")
+        time.sleep(0.1)
+    b.js("""(() => { for (const id of ['init-sort', 'init-stage']) { const s = document.getElementById(id); s.selectedIndex = 1; s.dispatchEvent(new Event('change', {bubbles: true})); }
+      const c = document.getElementById('init-attention'); c.checked = true; c.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+    time.sleep(0.2)
+
+
+def _requests_ok(server):
+    paths = [p.split("?")[0] for m, p in server.requests]
+    methods_ok = all(m == "GET" for m, _ in server.requests)
+    once = all(paths.count(p) == 1 for p in POLL_ONLY_PATHS - {"/api/state"} if p in paths)
+    return methods_ok and set(paths) <= POLL_ONLY_PATHS and once
+
+
+@needs_chrome
+@pytest.mark.parametrize("mode", ["kinds", "stale", "503", "initiatives"])
+@pytest.mark.parametrize("hash_", ["", "#initiatives"])
+def test_both_pages_hold_exactly_the_allowed_controls_and_make_only_the_poll_request(rig, mode, hash_):
+    server, b = rig
+    server.requests.clear()
+    if mode == "503":
+        _fresh(rig, "clear", hash_)
+        server.mode = "503"
+        _reload_data(b)
+        assert b.wait("!document.getElementById('banner').hidden")
+    else:
+        _fresh(rig, mode, hash_)
+    _exercise(b)
+    assert b.js(INVENTORY) == []
+    assert _requests_ok(server), server.requests
+    if mode != "503":  # the 503 answer is itself a logged console error
+        assert b.console_problems() == []
+
+
+def _plant(file, old, new):
+    return {file: [(old, new)]}
+
+
+PLANTS = {
+    "a second select": (_plant("index.html", '<option value="all">Everything</option>', '<option value="all">Everything</option></select><select id="x"><option>1</option>'), "inventory"),
+    "a second checkbox": (_plant("index.html", '<p id="init-hidden"', '<label><input type="checkbox" id="x">x</label><p id="init-hidden"'), "inventory"),
+    "a ping on a nav link": (_plant("index.html", '<a href="#initiatives">', '<a href="#initiatives" ping="/x">'), "inventory"),
+    "a target on a nav link": (_plant("index.html", '<a href="#initiatives">', '<a href="#initiatives" target="_blank">'), "inventory"),
+    "a download on a nav link": (_plant("index.html", '<a href="#initiatives">', '<a href="#initiatives" download>'), "inventory"),
+    "a third nav link": (_plant("index.html", "</nav>", '<a href="#elsewhere">x</a></nav>'), "inventory"),
+    "a button in the view": (_plant("index.html", '<div id="init-body">', '<button>x</button><div id="init-body">'), "inventory"),
+    "a GET to another URL": (_plant("app.js", "  refresh();\n  load();\n})();", "  refresh();\n  load();\n  fetch('/static/style.css', { method: 'GET' });\n})();"), "requests"),
+    "a GET to a missing URL": (_plant("app.js", "  refresh();\n  load();\n})();", "  refresh();\n  load();\n  fetch('/elsewhere', { method: 'GET' });\n})();"), "requests"),
+}
+
+
+@needs_chrome
+@pytest.mark.parametrize("name", sorted(PLANTS))
+def test_a_planted_extra_control_or_request_turns_the_checks_red(rig, name):
+    from test_guidance import _scratch_web
+
+    server, b = rig
+    edits, kind = PLANTS[name]
+    with _scratch_web(server, edits):
+        server.requests.clear()
+        server.mode = "initiatives"
+        b.goto("/#initiatives")
+        assert b.wait(READY)
+        time.sleep(0.4)
+        _exercise(b)
+        if kind == "inventory":
+            assert b.js(INVENTORY) != []
+        else:
+            assert not _requests_ok(server), server.requests
+
+
+STATIC_PLANTS = {
+    "window.open": "window.open('/api/state');",
+    "location.assign": "location.assign('/x');",
+    "location.replace": "location.replace('/x');",
+    "location.href": "location.href = '/x';",
+    "new Image": "new Image().src = '/x';",
+    "ping attribute": '<a href="#summary" ping="/x">',
+    "target attribute": '<a href="#summary" target="_blank">',
+    "download attribute": '<a href="#summary" download>',
+    "formaction attribute": '<input formaction="/x">',
+    "a GET to another URL": "fetch('/static/app.js', { method: 'GET' });",
+    "a GET to an absolute URL": "fetch(`/x`);",
+}
+
+
+@pytest.mark.parametrize("name", sorted(STATIC_PLANTS))
+def test_the_source_scan_goes_red_on_each_planted_navigation_or_request(name):
+    from test_web_page import ASSETS
+
+    assert violations(STATIC_PLANTS[name]) != [], name
+    for asset in ASSETS:
+        assert violations((WEB / asset).read_text()) == []
+
+
+# ---------------------------------------------------------------------------- shell styling that the plan states (review m4)
+
+
+@needs_chrome
+def test_the_shell_focus_rings_text_and_accent_are_pinned_by_computed_style(rig):
+    ring = """(() => { const cs = getComputedStyle(document.activeElement);
+      return {id: document.activeElement.id, tag: document.activeElement.tagName, width: cs.outlineWidth, style: cs.outlineStyle, colour: cs.outlineColor}; })()"""
+    # nav links: first Tab from a fresh page, the same ring as the summaries
+    _, b = _fresh(rig, "initiatives", "")
+    b.key("Tab", "Tab")
+    link = b.js(ring)
+    assert link["tag"] == "A" and link["width"] == "3px" and link["style"] == "solid" and link["colour"] == "rgb(138, 180, 255)", link
+    # the checkbox: reached by keyboard on page 2 (heading, then the four controls)
+    b.js("location.hash = '#initiatives'")
+    assert b.wait("!document.getElementById('initiatives-view').hidden")
+    for _ in range(4):
+        b.key("Tab", "Tab")
+    box = b.js(ring)
+    assert box["id"] == "init-attention" and box["width"] == "3px" and box["style"] == "solid" and box["colour"] == "rgb(138, 180, 255)", box
+    # selects: 3 px ring too
+    b.js("document.getElementById('initiatives-h').focus()")
+    b.key("Tab", "Tab")
+    sel = b.js(ring)
+    assert sel["id"] == "init-sort" and sel["width"] == "3px" and sel["colour"] == "rgb(138, 180, 255)", sel
+    # the select's own text, the checkbox accent and the hover colour
+    worst = b.js(
+        CONTRAST_JS.replace(
+            "return out;",
+            "return Math.min(...['init-sort', 'init-stage', 'init-component'].map((id) => { const e = document.getElementById(id); return ratio(over(parse(getComputedStyle(e).color), bg(e)), bg(e)); }));",
+        )
+    )
+    assert worst >= 4.5, worst
+    accent = b.js("getComputedStyle(document.getElementById('init-attention')).accentColor")
+    m = re.match(r"rgb\((\d+), (\d+), (\d+)\)", accent)
+    assert m, accent
+    assert _oklab_chroma(tuple(int(x) for x in m.groups())) < CHROMA_MAX, accent
+    x, y = b.js("(() => { const r = document.querySelector('header nav a[href=\"#summary\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    b.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y}, sess=True)
+    time.sleep(0.2)
+    hover = b.js(
+        CONTRAST_JS.replace(
+            "return out;",
+            "const e = document.querySelector('header nav a[href=\"#summary\"]'); return {hover: e.matches(':hover'), ratio: ratio(over(parse(getComputedStyle(e).color), bg(e)), bg(e))};",
+        )
+    )
+    assert hover["hover"] is True and hover["ratio"] >= 4.5, hover
+
+
+# ---------------------------------------------------------------------------- the remembered component (review m5, n3)
+
+
+@needs_chrome
+def test_a_remembered_component_survives_a_control_change_made_before_the_data_arrives(rig):
+    server, b = rig
+    server.mode = "503"
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank' && document.readyState === 'complete'")
+    b.js(f"localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps({'v': 1, 'component': 'dashboard'}))})")
+    b.goto("/#initiatives")
+    assert b.wait("!document.getElementById('banner').hidden")
+    b.js("""(() => { const s = document.getElementById('init-sort'); s.value = 'stage'; s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+    assert json.loads(b.js(f"localStorage.getItem({json.dumps(KEY)})"))["component"] == "dashboard"
+    server.mode = "initiatives"  # the data arrives: the choice is applied
+    _reload_data(b)
+    assert b.wait("document.getElementById('init-component').value === 'dashboard'")
+
+
+@needs_chrome
+def test_an_unreadable_section_with_no_rows_keeps_the_remembered_component_on_a_change(rig):
+    _, b = _fresh(rig, "initiatives_unreadable", "#initiatives", store=json.dumps({"v": 1, "component": "dashboard"}))
+    b.js("""(() => { const c = document.getElementById('init-attention'); c.checked = true; c.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+    assert json.loads(b.js(f"localStorage.getItem({json.dumps(KEY)})"))["component"] == "dashboard"
+
+
+@needs_chrome
+def test_a_component_literally_named_all_is_not_the_all_components_choice(rig):
+    server, b = rig
+    snap = copy.deepcopy(_load("initiatives"))
+    snap["initiatives"]["rows"][0]["component"] = "all"
+    server.mode = snap
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank' && document.readyState === 'complete'")
+    b.js(f"localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps({'v': 1, 'component': 'all'}))})")
+    b.goto("/#initiatives")
+    assert b.wait(READY)
+    assert b.js("document.getElementById('init-component').value") == "all"
+    assert b.js("document.getElementById('init-component').selectedOptions[0].textContent") == "all"
+    assert b.js("document.getElementById('init-component').options[0].value") == ""
+    # and the real "All components" choice is still reachable and stored apart from it
+    b.js("(() => { const s = document.getElementById('init-component'); s.value = ''; s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+    assert json.loads(b.js(f"localStorage.getItem({json.dumps(KEY)})"))["component"] == ""
+
+
+def test_the_storage_key_is_the_plans_and_the_all_components_option_has_the_empty_value():
+    js = (WEB / "app.js").read_text()
+    assert "'dashboard.initiatives.view.v1'" in js and "dashboard.initiatives.v1'" not in js
+    assert '<option value="" selected>All components</option>' in (WEB / "index.html").read_text()

@@ -68,6 +68,17 @@ GUARDS: list[tuple[str, str]] = [
     ("external url", r"https?://"),
     ("string timer", r"set(Timeout|Interval)\s*\(\s*['\"`]"),
     ("module import", r"\bimport\s*\(|\bimport\s+[\w{*]"),
+    # What may leave the page or send a request without a click on a data control (FR-8: nothing
+    # changes data, no link leaves the dashboard, the one poll is the only request).
+    ("window.open", r"\bwindow\s*\.\s*open\s*\(|\bopen\s*\(\s*['\"`]"),
+    ("location navigation", r"\blocation\s*\.\s*(assign|replace|href)\b|\blocation\s*=(?!=)"),
+    ("image or beacon request", r"new\s+Image\b|navigator\s*\.\s*sendBeacon"),
+    (
+        "link attribute that sends or leaves",
+        r"<[^>]*\s(ping|target|download|formaction)\b(?!-)|\.\s*(ping|download|formAction)\s*=(?!=)"
+        r"|setAttribute\(\s*['\"`]\s*(ping|target|download|formaction)\b",
+    ),
+    ("fetch of anything but the poll", r"\bfetch\s*\(\s*(?!API\b)"),
 ]
 
 PLANTED = {
@@ -93,6 +104,11 @@ PLANTED = {
     "external url": "<script src='https://cdn.example/x.js'>",
     "string timer": "setTimeout('run()', 5);",
     "module import": "import x from './x.js';",
+    "window.open": "window.open('/api/state');",
+    "location navigation": "location.assign('/elsewhere');",
+    "image or beacon request": "new Image().src = '/x';",
+    "link attribute that sends or leaves": "<a href='#summary' ping='/x'>",
+    "fetch of anything but the poll": "fetch('/static/app.js', { method: 'GET' });",
 }
 
 
@@ -502,7 +518,7 @@ def test_clear_shows_no_alarm_and_fits_one_screen(rig):
     assert _count(b, ".problem, .chip, .finding") == 0
     assert _texts(b, ".nothing") == ["Nothing to report"] * 3
     assert b.js("document.getElementById('banner').hidden") is True
-    assert _texts(b, "main h2") == [AREA_TITLES[a] for a in AREA_ORDER]  # page 2 has its own (hidden) heading
+    assert _texts(b, "h2:not(#initiatives-h)") == [AREA_TITLES[a] for a in AREA_ORDER]  # page 2 has its own (hidden) heading
     # No red/amber/any hue anywhere in main: every colour is neutral (channels within 40 of each other).
     colours = b.js(
         "[...document.querySelectorAll('main *')].map(e => getComputedStyle(e).color + '|' + getComputedStyle(e).backgroundColor + '|' + getComputedStyle(e).borderLeftColor + '|' + getComputedStyle(e).borderBottomColor + '|' + getComputedStyle(e).borderTopColor)"
@@ -960,7 +976,7 @@ def test_fixture_titles_match_the_real_area_titles():
 @needs_chrome
 def test_heading_is_the_title_only_and_the_count_is_exposed_separately(rig):
     _, b = _open(rig, "problems")
-    assert _texts(b, "main h2") == [AREA_TITLES[a] for a in AREA_ORDER]  # no count glued on
+    assert _texts(b, "h2:not(#initiatives-h)") == [AREA_TITLES[a] for a in AREA_ORDER]  # no count glued on
     assert b.js("document.querySelectorAll('h2 .chip, h2 *').length") == 0
     chips = b.js(
         "[...document.querySelectorAll('.chip')].map(c => [c.getAttribute('role'), c.getAttribute('aria-label'), c.closest('section').getAttribute('aria-describedby') === c.id])"
