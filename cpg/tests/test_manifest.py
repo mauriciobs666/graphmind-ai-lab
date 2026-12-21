@@ -61,13 +61,23 @@ def egress_codes(egress: dict) -> tuple[str, ...]:
 # --- the two shipped manifests -----------------------------------------------------------------------------------
 
 
-def test_the_proving_system_manifest_loads_with_the_fixed_repo_id_and_a_local_only_mode():
+def test_the_proving_system_manifest_loads_with_the_fixed_repo_id_and_the_hosted_mode():
     m = mf.load_manifest(SYSTEM_YAML)
     assert m.system == "graphmind-ai-lab"
     assert [r.repo_id for r in m.repos] == ["graphmind-ai-lab"]
     assert m.repos[0].path == "."
-    assert m.repos[0].policy.egress == "local-only"
+    assert m.repos[0].policy.egress == "hosted"
     assert m.egress["local"][0]["endpoint"] == "http://127.0.0.1:1234"
+    assert [e["id"] for e in m.egress["hosted"]] == ["anthropic"]
+
+
+def test_only_the_tracked_proving_repository_is_hosted_the_fixture_manifests_stay_local_only():
+    # Covers ccg/system.yaml and fixtures/*/system.yaml only; sandbox/ac8/real-system.yaml is a hosted-by-design rig, not shipped.
+    modes = {(path.parent.name, r.repo_id): r.policy.egress
+             for path in [SYSTEM_YAML, *sorted(FIXTURE_YAML.parent.parent.glob("*/system.yaml"))]
+             for r in mf.load_manifest(path).repos}
+    assert modes.pop(("ccg", "graphmind-ai-lab")) == "hosted"
+    assert modes and set(modes.values()) == {"local-only"}
 
 
 def test_the_fixture_system_manifest_has_its_four_repos_each_with_a_mode():

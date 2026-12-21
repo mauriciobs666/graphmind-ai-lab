@@ -2,13 +2,14 @@
 
 ``Broker`` runs in process over the shipped manifest with an exchange stub standing in for LM Studio; a bridge gives ``ModelRun`` the three ``BrokerClient`` methods over
 ``Broker.handle`` (the same messages the socket carries). The test shows that the ``local`` entry's ``paths`` are what the client calls (the model list and the chat
-completion), that a local-only repository's question is allowed by ``R1``, that the answer run's decisions are audited, and that a path the entry does not list is denied.
+completion), that the local model call is allowed by ``R1``, that the answer run's decisions are audited, that a path the entry does not list is denied, that the tracked ``hosted`` repository's Anthropic call is allowed by ``R7`` and forwarded to the holder, and that a local-only repository added to the system restores ``R5``.
 
     cd cpg && .venv/bin/python -m pytest tests/test_front_broker.py
 """
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 from pathlib import Path
 
@@ -97,3 +98,26 @@ def test_a_path_the_entry_does_not_list_is_denied_by_the_policy(tmp_path):
            "target": {"method": "GET", "path": "/api/v0/embeddings"}, "codebases": [r.repo_id for r in m.repos]}
     decision, resp = Bridge(h).request(grant.token, req, None)
     assert not decision.allowed and decision.reason == "path-not-allowed" and resp is None
+
+
+def anthropic_call(m):
+    return {"component": "answer.interpret", "purpose": "model-call", "payloadClass": "repo-derived", "endpoint": "https://api.anthropic.com:443",
+            "target": {"method": "POST", "path": "/v1/messages"}, "codebases": [r.repo_id for r in m.repos], "gatewayRunId": "ccg-hosted-1"}
+
+
+def test_the_shipped_hosted_repository_has_its_anthropic_model_call_allowed_by_r7_and_forwarded_to_the_holder(tmp_path):
+    h, _, m = shipped_harness(tmp_path, [])
+    grant = Bridge(h).open_run("answer", m.system, "*")
+    decision, _ = Bridge(h).request(grant.token, anthropic_call(m), {"m": 1})
+    assert (decision.allowed, decision.rule) == (True, "R7-HOSTED-SERVICE")
+    assert [(c["endpoint"], c["path"], c["gateway_run_id"]) for c in h.hosted.calls] == [("https://api.anthropic.com:443", "/v1/messages", "ccg-hosted-1")]
+
+
+def test_a_local_only_repository_added_to_the_shipped_system_restores_r5_for_the_anthropic_call(tmp_path):
+    m = mf.load_manifest(SHIPPED)
+    extra = mf.load_manifest(Path(__file__).resolve().parent.parent / "fixtures" / "system1" / "system.yaml")
+    mixed = dataclasses.replace(m, repos=[*m.repos, extra.repos[0]])
+    h = Harness(tmp_path, systems={m.system: policy.LoadedSystem.from_manifest(mixed)}, exchanger=lm_studio([])[0])
+    grant = Bridge(h).open_run("answer", m.system, "*")
+    decision, _ = Bridge(h).request(grant.token, anthropic_call(mixed), {"m": 1})
+    assert not decision.allowed and decision.rule == "R5-SYSTEM-LOCAL-MODEL" and h.hosted.calls == []

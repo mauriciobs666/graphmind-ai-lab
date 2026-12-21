@@ -218,22 +218,28 @@ def test_the_sample_carries_no_key_only_a_credential_file_path():
     assert "sk-" not in text and 'key_ref = "/var/lib/llmholder/keys/anthropic.key"' in text
 
 
-def test_over_the_tracked_manifest_the_sample_resolves_a_local_chain_for_a_local_only_repository(tmp_path):
+def test_over_the_tracked_manifest_the_sample_still_resolves_a_local_chain_for_the_hosted_repository(tmp_path):
     cfg = sample_config(tmp_path)
     tracked, root = protected(tmp_path / "m", "system.yaml", source=TRACKED_MANIFEST)
     markers = ManifestMarkers(tracked, UID, anchor=root)
     res = resolve(cfg, Request("ccg_interpret", (), scopes=(repo_scope("graphmind-ai-lab"),)), markers)
-    assert [s.provider for s in res.chain] == ["lmstudio"] and not res.has_hosted and res.markers[repo_scope("graphmind-ai-lab")] == "restricted"
+    assert [s.provider for s in res.chain] == ["lmstudio"] and not res.has_hosted and res.markers[repo_scope("graphmind-ai-lab")] == "unrestricted"
 
 
-def test_a_hosted_chain_of_the_sample_is_refused_for_the_local_only_repository(tmp_path):
+def test_over_the_tracked_hosted_manifest_a_hosted_chain_is_allowed_and_a_local_only_copy_refuses_it(tmp_path):
     from dataclasses import replace
+    from llmgateway.policy import PolicyRefused
     cfg = sample_config(tmp_path)
     hosted = replace(cfg, call_sites={s: {**dict(cfg.call_sites[s]), "chain": ["anthropic"]} for s in SITES})
+    request = Request("ccg_interpret", (), scopes=(repo_scope("graphmind-ai-lab"),))
     tracked, root = protected(tmp_path / "m", "system.yaml", source=TRACKED_MANIFEST)
-    from llmgateway.policy import PolicyRefused
+    res = resolve(hosted, request, ManifestMarkers(tracked, UID, anchor=root))
+    assert [s.provider for s in res.chain] == ["anthropic"] and res.has_hosted
+    flipped = TRACKED_MANIFEST.read_text(encoding="utf-8").replace("egress: hosted", "egress: local-only")
+    assert flipped != TRACKED_MANIFEST.read_text(encoding="utf-8")
+    local_only, root2 = protected(tmp_path / "n", "system.yaml", text=flipped)
     with pytest.raises(PolicyRefused):
-        resolve(hosted, Request("ccg_interpret", (), scopes=(repo_scope("graphmind-ai-lab"),)), ManifestMarkers(tracked, UID, anchor=root))
+        resolve(hosted, request, ManifestMarkers(local_only, UID, anchor=root2))
 
 
 def test_the_sample_hosted_step_can_carry_the_interpreters_sampler_to_the_anthropic_adapter(tmp_path):
