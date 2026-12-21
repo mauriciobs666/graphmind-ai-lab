@@ -414,3 +414,75 @@ The title chain, the `redact` of `docs`, the plan filter and the soft-hyphen cha
 ### Proposed REVIEW.md lines
 
 None beyond the U4 proposal, which stands.
+
+## U5 (page shell: nav, hash route, static controls, remembered view; commit `c55c7401`)
+
+**Verdict: needs changes** (one major: M1, a regression of page 1 on phones; the rest are minor). CPG: considered, not relevant — no `cpg_dashboard` graph is loaded; the unit is vanilla JS/CSS/HTML read by file.
+
+Scope: `c55c7401` against its parent, `web/index.html`, `app.js`, `style.css`, `tests/test_router.py` (new), the edits to `test_web_page.py` and `test_guidance.py`; against plan `docs/plans/dashboard4.md` 2.6, 3 (U5), 5.2 items 8-9, requirements FR-1/FR-8..FR-10, AC-5..AC-8, `docs/requirements/dashboard.md` FR-15/AC-13, root and `dashboard/AGENTS.md`. Run on copies (scratch `repo/dashboard`, `DASHBOARD_TEST_WEB_DIR` pointing at mutated copies of `web/`); nothing in the tree edited.
+
+Checks run: whole suite at the working tree = commit: **1532 passed, 20 deselected** (187 s), `ruff check .` clean. 42 mutants of `web/` (below); 18 probe tests of my own (viewports, route, back/forward, 12 bad sections, ~40 stored values, hostile names); a geometry diff of page 1 against the parent commit.
+
+### M1 (major, verified by execution): the nav makes page 1 scroll sideways on every phone width below 412 px
+
+Parent `c55c7401^`, `clear` mode, `scrollWidth`/`innerWidth`: 320 -> 320/320, 360 -> 360/360, 390 -> 390/390. This commit: 320, 360, 375, 390 -> **407**/viewport (412 -> 412 fits). The header grows from 62 to 102 px, and at 320 the nav links themselves cross the right edge. Cause: `.top` (`style.css:32-39`) is `display:flex` with no wrap, `h1 + nav(flex:1) + .updated` need 407 px, and the `<p class="updated">` overflows. Same on page 2 and in every fixture mode. Desktop is untouched: at 1366x768 and 1366x640 the clear page fits and the header is 62 px; the geometry of every element under `main` (318 elements in `problems`, 550 in `kinds`, all `details` open: rect, colour, font size, outline) is identical to the parent. No test runs below 1366 px, so 1532 green hides it. The user's own report in this session is a phone that could not open the dashboard; the first thing it will show now is a scrolling header.
+Fix: `.top { flex-wrap: wrap }` and `.top nav { flex: 1 1 auto }` (or let `.updated` drop to its own line below 480 px). Add a Chromium test at 320, 360 and 390 px, both routes, asserting `documentElement.scrollWidth <= innerWidth` and header height; mutant: remove the wrap, it goes red (I only measured the failure, not that suggested CSS: the implementer runs it).
+
+### m1 (minor, verified by mutation): the scoped control scan misses a control in the banner outside its `<details>`
+
+`IN_DETAILS` (`test_guidance.py` 1041-1044) counts controls only under `details`. Mutant J13, `banner.replaceChildren(d, el('button', null, 'go'))` (`app.js:317`): **the whole U5 suite stays green (208 passed)**; the parent commit's `test_guidance.py` is red on it in 4 modes (`kinds`, `kinds_unreadable`, `drift`, ...). Reason: `test_router`'s stray scan runs in `kinds` mode only, where the banner is empty. The plan sanctioned the scoping (3, U5), so the gap is the interim state until U7, but it is cheap to close now and the stale and failed banner are exactly where a control would hide. Fix: keep the document-wide count and exclude only the allowed places, in the same five parametrised modes: `[...document.querySelectorAll(CONTROLS)].filter(e => !e.closest('header nav') && !e.closest('#initiatives-view .controls'))` must be empty; the planted-button test then keeps `IN_DETAILS`-style red. Mutants J1-J4, J10, J14 (control in the "Nothing to report" line, red in the `503` mode) show the other regions are covered.
+
+### m2 (minor, verified): `main h2` scoping lets an `<h2>` outside `main` through
+
+`test_web_page.py:505` and `:963` changed `h2` to `main h2` so page 2's own heading does not count. Mutant H13 (`<h2>Extra</h2>` in the header): the parent's two tests (`test_clear_shows_no_alarm...`, `test_heading_is_the_title_only...`) are **red** on it, the U5 versions **green**. Fix: `h2:not(#initiatives-h)` keeps the exclusion to the one known heading. (An earlier red of H13 in my first batch was a flake under 3 parallel browsers, rerun alone: green; stated so the table is not misread.)
+
+### m3 (minor): the storage key differs from the plan, and the one place this matters is before anyone stores a value
+
+`app.js:518` `dashboard.initiatives.v1`; plan 2.6 `dashboard.initiatives.view.v1`. The plan is the design of record, the code comment cites it, and nothing records the change. Nothing depends on the shorter name today: `test_router.py:34` holds its own literal (equal to the code), no doc or other file names either key (unfiltered grep over `*.md`, `*.py`, `*.js`), and `Initiatives.render` receives prefs through `ctx`, not the key. Renaming after an owner has stored a choice silently resets it, so decide now: align the constant and `KEY` to the plan (my preference: it leaves room for a second record under `dashboard.initiatives.*`), or amend plan 2.6 once.
+
+### m4 (minor, verified by mutation): shell styling that the plan states is not pinned
+
+Surviving CSS mutants (U5 suite green): C1 drop `a:focus-visible` (nav links fall back to the UA ring; only `select` and the summaries are asserted 3 px), C2 drop `input:focus-visible` (the checkbox ring), C4 select text `#4a525c` on `--row` (the contrast routine measures only elements with an own text node; a `<select>`'s text is in its `option`s, which have no client rects), C5 nav `:hover` colour `#3a4048` (no test hovers), C9 checkbox `accent-color: #ff0000` (the chroma scan reads text, background and border colours only). I computed the shipped values (nav and labels 7.28:1 worst on page 2, ring `rgb(138,180,255)` 3 px on both nav links and the summaries) so none is wrong today. Fix in `test_page_2_shell_meets_contrast...`: assert the computed outline on the first nav link and on the checkbox after Tab; compute the select's own `color` against its background; add `Input.dispatchMouseEvent` hover for a nav link; include `accentColor` in the chroma list.
+
+### m5 (minor, verified): a remembered component is overwritten by any control change made before the data arrives
+
+Stored `{"v":1,"component":"<real>"}`, server answering 503, change Sort: storage becomes `{"v":1,"sort":"stage",...,"component":"all",...}` (`onControlChange`, `app.js:567-575`, reads `ctlComponent.value`, which still holds only "All components"). Plan 2.6 says the component is "kept unrendered before" the data. The same happens during an `unreadable` section with no rows. Fix: when the select does not yet hold `app.prefs.component` (no data, or an empty set), write `app.prefs.component` through instead of the select's value; one test: the stored component survives a sort change taken while the server answers 503.
+
+### m6 (minor, interim): what the static scan and the runtime scans still let through, for U7's list
+
+No scan reads `<a>`, `<input>`, `<select>`, `<textarea>` in the source (`GUARDS` has `form`/`button` only); the new runtime test replaces that. Mutants that **survive** the whole suite: H4 `<a ... ping="/x">` (a POST on click), H7 a second `<select>` inside `.controls`, H8 a second checkbox there, J6 `window.open('/api/state')`, J8 `fetch('/static/app.js', {method:'GET'})`. `target="_blank"` (H3) and `download` (H19) are red only by accident (the keyboard test's Enter then opens a window / downloads), J7 `location.assign` turns the harness into an error, J9 `new Image().src` by a 404 console entry. Plan 5.2 item 10 already lists second `<select>`, `<form>`, `<a href=external>`, `el('button')`; add `ping`/`target`/`download`/`formaction`, `window.open`, `location.assign|replace`, and a GET to any URL but the one poll (the plan says "no network call outside app.js's one GET"), and an allowlist count of selects and checkboxes (3 and 1), not just ids.
+
+### Nits
+
+- **n1 (verified):** the stored record is last-writer-wins as a whole, with no `storage` listener: tab A sets stage and attention, a stale tab B then changes Sort and rewrites A's fields back. By plan ("read at load"); worth one line in DESIGN 12 at close.
+- **n2:** `ctx` carries an eighth key, `notCurrent` (`app.js:490`), that plan 2.6 (b) does not list; `test_router` pins eight. Amend the plan so U6 does not re-derive it.
+- **n3:** a component literally named `all` has the sentinel's value (`<option value="all">`) and would read as "All components". Registry components do not use that name; a one-line `valid()` refusal in U6 would settle it.
+- **n4:** the 3-Tab loop in `test_contrast_meets_aa_in_every_state` does not weaken the order check: the SUMMARY tag assertion stays, and `test_router`'s first-Tab test pins `A:#summary, A:#initiatives, SUMMARY`; mutants H12 and H18 (extra link, extra select in the nav) are red.
+
+### Verified clean (what I tried to break and could not)
+
+- **Route.** `""`, `#`, `#summary`, `#nope`, `#Initiatives`, `#initiatives2`, `#__proto__`, `#toString`, `#%00`, `#/initiatives`: Summary, `aria-current` on Summary, no focus move, clean console. Deep link `#initiatives` at load: page 2 shown, focus untouched. `hashchange` moves focus to `#initiatives-h` / `#areas`; back and forward over `#initiatives, #nope, #initiatives` retrace both ways (six steps, run); nav click keeps `scrollY` 0; a stale snapshot banner shows on both routes.
+- **Page 2 fails alone.** Section absent, string, number, array, `{}`, `__proto__` object, a finding with no `area`, `coverage` a string, rows as an object: page 2 shows the note or `Cannot show initiatives: unexpected reply`; page 1 renders its three areas, banner hidden, console clean in every case. A throwing `Initiatives.render` stub is contained (test). 3000 rows: no failure.
+- **Storage.** About 40 raw values (every field set to number, true, null, array, object, a 300-character string, `__proto__`; duplicate keys; own `__proto__: null`; a 5 MB string; a 201-character component; NUL in a name): only the valid ones change a control, each field falls back alone, no console entry; `Object.prototype` pollution is not read (test, run); blocked `localStorage` and a throwing `setItem` leave the page working (tests, run). Written only on `change`; one key only (J12 mutant, a second key written, is red).
+- **DOM safety.** No `innerHTML`, `insertAdjacentHTML`, `eval`, `new Function`, `.href =` anywhere in `web/*.js` (unfiltered grep; the guards also red on the planted J11). Hostile component names (`<img onerror>`, `</option><script>`, a 5000-character name, a bidi override, `__proto__`, `constructor`) become option text and value only: 0 `img`, 0 inline `script`, console clean, and the stored copy is only the lookup string. CSP `default-src 'self'` unchanged (`server.py:46-49`); no inline script, style or handler in `index.html` (guards, H16 red).
+- **Page 1 behaviour.** First Tab: Summary link, Initiatives link, first summary; 3 px `--focus` ring on both links; 10 s poll unchanged (2 `GET /api/state` in 25 s); four control changes issue no request; one-screen fit at 1366x768 and 1366x640 with the nav; area headings unchanged; the shared banner and `aria-current` work. Contrast 4.5:1 and chroma on page 2 and the nav pass in the suite (worst text 7.28:1).
+- **FR-15 amended wording vs the shell.** Nav (two static `#` links, no external, no target), three `select`s and one checkbox; `onControlChange` writes only to `localStorage` and calls `refresh()` (render, no fetch). Nothing changes data. The `ping`/`window.open` gaps are in m6, not in the shell as shipped.
+
+### Mutant table (scratch copies of `web/`; each run through `test_web_page.py` (guard first), `test_router.py`, `test_guidance.py`; red by the named test)
+
+| Result | Mutants |
+|---|---|
+| Red (26) | H1/H2/H15 external, `/api/state`, `//evil` href (static-nav test); H5 form, H6 button, H9 text input, H10 textarea, H11 select in header, H14 checkbox in header, H17 submit input (stray scan); H12 duplicate link; H16 `onclick` (guard); H18 select in nav (Tab order); J1 helper `el('button')`, J2, J3 inside `details()`, J4 `createElement('a')`+`setAttribute`, J10 checkbox via `el` (stray scan); J5 an `a` in the note (the note-text test); J11 `innerHTML` (guard); J12 second storage key; J14 select in "Nothing to report" (`503` mode); C3 nav colour, C6 accent chroma, C8 label colour (page-2 shell test); C7 drop `main[hidden]` (route state) |
+| Red by accident (4) | H3 `target=_blank`, H19 `download` (keyboard test); J7 `location.assign` (harness error); J9 `new Image().src` (404 console entry) |
+| Survived (12) | H4 `ping`, H7 second `select`, H8 second checkbox, H13 `h2` in header (m2), J6 `window.open`, J8 other GET, J13 button in banner (m1), C1, C2, C4, C5, C9 (m4) |
+
+### Open questions
+
+1. m3: align the code to the plan's key, or amend plan 2.6? Needs a decision before an owner stores a value.
+2. M1: is a 320 px viewport in scope or 360 only? The fix and test above cover both; the regression exists at both.
+
+### Proposed REVIEW.md lines
+
+Source: M1 and m1 of this unit.
+- Under "Always check", add: "A change to a header or a row of controls shared by every page is run at 320, 360 and 390 px against the parent commit, for horizontal scroll (`scrollWidth > innerWidth`) and for a taller header; the plan's desktop fit is a bound, not proof."
+- Under "Always check", add: "A unit that narrows a document-wide scan to a subtree (`details *` instead of the page) plants a control in every region the narrowing drops (the banner outside its `<details>`, the empty-state line) and runs the old and new test against it."
