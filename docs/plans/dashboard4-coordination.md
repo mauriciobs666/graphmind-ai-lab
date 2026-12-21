@@ -7,4 +7,6 @@ State of record for the initiatives-page round (requirements `docs/requirements/
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
 | Plan delta | `architect` | `ac31ef11da4061c4f` | accepted | `docs/plans/dashboard4.md` (U1-U7, strictly sequential) | analyst `a80f84e2412706b7b` `docs/reviews/dashboard-initiatives-plan.md` Pass 1 needs changes (B1 Delivered rule, M1-M7), Pass 2 approve w/ suggestions (P2-1..4 folded) | — |
-| U1-U7 build | `tdd-engineer` / `frontend-engineer` | — | paused | not dispatched: waiting for the stakeholder to see the four proposed requirements wordings (plan §6) | — | — |
+| U1 contract | `tdd-engineer` | `a7cabe9d64d8c0d14` | in-flight | `model.py`, `compose.py`, `registry.py`, fixtures | — | — |
+
+Requirements wordings (FR-2, FR-7) confirmed by the stakeholder 2026-12-21 (commit `ef63d652`); build unpaused. U2-U7 queued, strictly sequential per `docs/plans/dashboard4.md` §3.
