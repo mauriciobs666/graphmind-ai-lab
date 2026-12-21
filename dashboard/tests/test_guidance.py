@@ -1093,6 +1093,82 @@ def test_a_planted_button_in_the_banner_outside_its_details_turns_the_check_red(
         assert b.js(STRAY) != []
 
 
+# ---- AC-13 over both views (every expandable row of page 2 through ctx.findingItem / ctx.noticeItem)
+
+AGENT_RX = re.compile(
+    r"\b(" + "|".join(sorted(p.name for p in (REPO / "claude").iterdir() if (p / f"{p.name}.md").is_file())) + r")\b", re.I
+)
+UNKNOWN_NOTICE = {"source": "initiatives", "text": "initiatives unreadable: a-reason-nobody-wrote-yet"}
+BLOCKS = "[...document.querySelectorAll('.guidance')].map(g => ({text: g.textContent, fallback: g.classList.contains('fallback'), controls: g.querySelectorAll(%s).length, inInit: !!g.closest('#initiatives-view')}))" % json.dumps(CONTROLS)
+
+
+def _page2_snapshot(extra_notices=(), extra_findings=()):
+    snap = _load("initiatives")
+    snap["initiatives"]["notices"] = list(snap["initiatives"]["notices"]) + list(extra_notices)
+    snap["initiatives"]["findings"] = list(snap["initiatives"]["findings"]) + list(extra_findings)
+    return snap
+
+
+def _open_view(rig, mode, hash_):
+    server, b = rig
+    server.mode = mode
+    b.goto("/blank")
+    assert b.wait("location.pathname === '/blank'")
+    b.goto("/" + hash_)
+    assert b.wait("document.querySelectorAll('.area').length === 3 && document.getElementById('updated').textContent !== 'never'")
+    if hash_:
+        assert b.wait("document.querySelectorAll('#init-body li').length > 0")
+    return b
+
+
+def _check_blocks(b, *, page2):
+    _expand_everything(b)
+    assert b.js(STRAY) == []  # nothing but the menu and the controls, in rows, notices and efforts alike
+    blocks = b.js(BLOCKS)
+    assert blocks and any(x["inInit"] == page2 for x in blocks)
+    for x in blocks:
+        assert x["controls"] == 0 and "`" not in x["text"] and not AGENT_RX.search(x["text"]), x
+    return [x for x in blocks if x["inInit"] == page2]
+
+
+@needs_chrome
+@pytest.mark.parametrize("mode", ["kinds", "kinds_unreadable", "drift"])
+def test_page_1_guidance_blocks_have_no_control_backtick_or_agent_name(rig, mode):
+    b = _open_view(rig, mode, "")
+    assert _check_blocks(b, page2=False)
+
+
+@needs_chrome
+@pytest.mark.parametrize("mode", ["initiatives", "initiatives_unreadable"])
+def test_page_2_rows_notices_and_efforts_have_no_control_backtick_or_agent_name(rig, mode):
+    b = _open_view(rig, mode, "#initiatives")
+    mine = _check_blocks(b, page2=True)
+    assert mine and not any(x["fallback"] for x in mine)  # every pair page 2 shows today has an entry
+    if mode == "initiatives":
+        assert b.js("document.querySelectorAll('#init-body li.effort details dl').length") >= 5
+        assert b.js("document.querySelectorAll('#init-body li.finding, #init-body li.notice').length") >= 3
+
+
+@needs_chrome
+def test_an_unknown_key_on_page_2_shows_the_exact_fallback_line(rig):
+    snap = _page2_snapshot([UNKNOWN_NOTICE])
+    b = _open_view(rig, snap, "#initiatives")
+    mine = _check_blocks(b, page2=True)
+    fallbacks = [x for x in mine if x["fallback"]]
+    assert [x["text"] for x in fallbacks] == [FALLBACK]
+    assert b.console_problems() == []
+
+
+@needs_chrome
+def test_a_planted_button_in_an_effort_row_turns_the_page_2_check_red(rig):
+    server, b = rig
+    edit = {"initiatives.js": [("dl.appendChild(ctx.el('dt', null, name));", "dl.appendChild(document.createElement('button')); dl.appendChild(ctx.el('dt', null, name));")]}
+    with _scratch_web(server, edit):
+        b = _open_view(rig, "initiatives", "#initiatives")
+        _expand_everything(b)
+        assert b.js(STRAY) != []
+
+
 @needs_chrome
 def test_expanding_and_collapsing_everything_makes_no_request(rig):
     server, b = _open(rig, "kinds")

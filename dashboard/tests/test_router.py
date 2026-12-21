@@ -560,6 +560,25 @@ def test_neither_page_scrolls_sideways_on_a_phone(rig, width, hash_, mode):
 
 
 @needs_chrome
+def test_a_200_character_component_name_does_not_widen_page_2_on_a_phone(rig):
+    snap = _load("initiatives")
+    for r in snap["initiatives"]["rows"][:3]:
+        r["component"] = "c" * 200  # one unbroken word: the worst case for wrapping
+    _, b = rig
+    _viewport(b, 360, 640)
+    try:
+        _fresh(rig, snap, "#initiatives")
+        assert b.wait("document.querySelectorAll('#init-component option').length > 1")
+        b.js("document.querySelectorAll('details').forEach(d => { d.open = true })")
+        time.sleep(0.2)
+        assert "c" * 200 in b.js("document.getElementById('init-body').textContent")
+        assert b.js("document.documentElement.scrollWidth") <= 360
+        assert b.js(STRAY_WIDE) == []
+    finally:
+        _viewport(b, 1366, 640)
+
+
+@needs_chrome
 @pytest.mark.parametrize("height", [768, 640])
 def test_the_header_is_still_one_row_and_the_clear_page_one_screen_on_a_laptop(rig, height):
     _, b = rig

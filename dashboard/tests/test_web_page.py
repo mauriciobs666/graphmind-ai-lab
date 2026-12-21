@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+import webscan
 
 from dashboard.compose import AREA_TITLES
 from dashboard.model import AREA_ORDER, FINDING_KINDS, MAX_AGE_S, REASON_CLASSES
@@ -58,8 +59,11 @@ GUARDS: list[tuple[str, str]] = [
     ("data: url", r"\bdata\s*:\s*text/html"),
     ("href/src assignment", r"\.\s*(href|src|srcdoc|action)\s*=(?!=)"),
     ("handler property", r"\.\s*on[a-z]+\s*=(?!=)"),
-    ("form element", r"<\s*form\b"),
-    ("button element", r"<\s*button\b"),
+    # No asset holds a control, an embedding or a request-sending element in its text; index.html
+    # is held to the exact allowlist below (`html_violations`), the scripts to `js_violations`.
+    ("control or embedding element", r"<\s*(form|button|textarea|iframe|frame|frameset|object|embed|applet|base)\b"),
+    ("meta refresh or prefetching link", r"http-equiv\s*=|\brel\s*=\s*['\"]?\s*(prefetch|preload|prerender|preconnect|dns-prefetch|modulepreload|next)\b"),
+    ("css request", r"@import\b|\burl\s*\(|\bimage-set\s*\("),
     ("non-GET fetch method", r"method['\"]?\s*:\s*['\"`](?!GET['\"`])"),
     ("other transport", r"XMLHttpRequest|sendBeacon|WebSocket|EventSource"),
     ("inline handler attribute", r"<[^>]*\son[a-z]+\s*=\s*['\"]"),
@@ -94,8 +98,9 @@ PLANTED = {
     "data: url": "const u = 'data:text/html,x';",
     "href/src assignment": "a.href = state.url;",
     "handler property": "el.onclick = f;",
-    "form element": "<form action='/x'>",
-    "button element": "<button>go</button>",
+    "control or embedding element": "<form action='/x'>",
+    "meta refresh or prefetching link": "<meta http-equiv='refresh' content='0;url=/x'>",
+    "css request": "body { background: url(/x); }",
     "non-GET fetch method": "fetch(API, { method: 'POST' });",
     "other transport": "new XMLHttpRequest();",
     "inline handler attribute": "<body onload='x()'>",
@@ -136,6 +141,126 @@ def test_guards_pass_on_a_get_fetch_and_textcontent():
 def test_web_assets_have_no_forbidden_construct(name):
     assert (WEB / name).is_file()
     assert violations((WEB / name).read_text()) == []
+
+
+@pytest.mark.parametrize("name", ASSETS)
+def test_web_assets_meet_the_structural_allowlist(name):
+    assert webscan.asset_violations(name, (WEB / name).read_text()) == []
+
+
+# Bypass shapes (impl review U5 n1, m6; plan 5.2 item 10): each is planted into a copy of the real
+# asset text and must turn the allowlist (or the text guards) red for its own reason.
+IDX = "index.html"
+TAIL = "\n"  # appended after the script's last line: the scan is textual, position is irrelevant
+SHAPES: dict[str, tuple[str, str, str, str]] = {
+    # name: (asset, old, new, expected label fragment); old "" appends `new`
+    "extra button": (IDX, '<div id="init-body">', '<button>x</button><div id="init-body">', "control or embedding"),
+    "extra button, uppercase": (IDX, '<div id="init-body">', '<BUTTON>x</BUTTON><div id="init-body">', "control or embedding"),
+    "form": (IDX, '<div id="init-body">', '<form action="/x"></form><div id="init-body">', "control or embedding"),
+    "link outside the nav": (IDX, '<h2 id="initiatives-h"', '<a href="#summary">x</a><h2 id="initiatives-h"', "outside header nav"),
+    "external link in the nav": (IDX, '<a href="#initiatives">', '<a href="https://example.com">', "nav links"),
+    "ping on a nav link": (IDX, '<a href="#initiatives">', '<a href="#initiatives" ping="/x">', "not on the allowlist"),
+    "ping glued to a quote": (IDX, '<a href="#initiatives">', '<a href="#initiatives"/ping="/x">', "not on the allowlist"),
+    "target on a nav link": (IDX, '<a href="#initiatives">', '<a href="#initiatives" target="_blank">', "not on the allowlist"),
+    "second select": (IDX, "</select>\n    </label>\n    <label class=\"control check\"", '</select><select id="x"></select>\n    </label>\n    <label class="control check"', "selects are"),
+    "second checkbox": (IDX, '<p id="init-hidden"', '<input type="checkbox" id="x"><p id="init-hidden"', "only input"),
+    "text input": (IDX, '<p id="init-hidden"', '<input type="text" id="x"><p id="init-hidden"', "only input"),
+    "textarea": (IDX, '<p id="init-hidden"', "<textarea></textarea><p id=\"init-hidden\"", "control or embedding"),
+    "iframe": (IDX, '<div id="init-body">', '<iframe src="/x"></iframe><div id="init-body">', "control or embedding"),
+    "object": (IDX, '<div id="init-body">', '<object data="/x"></object><div id="init-body">', "control or embedding"),
+    "embed": (IDX, '<div id="init-body">', '<embed src="/x"><div id="init-body">', "control or embedding"),
+    "base": (IDX, "<title>", '<base href="https://example.com/"><title>', "control or embedding"),
+    "meta refresh": (IDX, "<title>", '<meta http-equiv="refresh" content="0;url=/x"><title>', "meta refresh"),
+    "link prefetch": (IDX, "<title>", '<link rel="prefetch" href="/x"><title>', "prefetching link"),
+    "img": (IDX, '<div id="init-body">', '<img src="/x"><div id="init-body">', "<img>"),
+    "inline handler": (IDX, '<h2 id="initiatives-h"', '<h2 onclick="x()" id="initiatives-h"', "handler"),
+    "script to another path": (IDX, '<script src="/static/app.js" defer>', '<script src="/static/other.js" defer></script><script src="/static/app.js" defer>', "scripts are"),
+    "innerHTML": ("initiatives.js", "", "node.innerHTML = x;", "innerHTML"),
+    "insertAdjacentHTML": ("initiatives.js", "", "node.insertAdjacentHTML('beforeend', x);", "insertAdjacent"),
+    "outerHTML": ("initiatives.js", "", "node.outerHTML = x;", "outerHTML"),
+    "document.write": ("initiatives.js", "", "document.write(x);", "document.write"),
+    "helper-routed el('button')": ("initiatives.js", "", "const b = ctx.el('button', null, 'go');", "variable or interactive tag"),
+    "helper-routed el with a computed tag": ("initiatives.js", "", "const b = ctx.el('but' + 'ton');", "variable or interactive tag"),
+    "helper-routed el with a variable": ("initiatives.js", "", "const t = 'a'; const b = ctx.el(t);", "variable or interactive tag"),
+    "el aliased": ("initiatives.js", "", "const make = ctx.el; make('button');", "aliased"),
+    "createElement with a variable tag": ("initiatives.js", "", "const t = 'a'; document.createElement(t);", "createElement outside"),
+    "createElement('button') in app.js": ("app.js", "", "const b2 = document.createElement('button');", "createElement outside"),
+    "setAttribute href": ("initiatives.js", "", "node.setAttribute('href', x);", "setAttribute"),
+    "setAttribute with a variable name": ("initiatives.js", "", "node.setAttribute(k, x);", "setAttribute"),
+    "href assignment": ("initiatives.js", "", "node.href = x;", "navigation property"),
+    "ping assignment": ("initiatives.js", "", "node.ping = x;", "navigation property"),
+    "ping through brackets": ("initiatives.js", "", "a['ping'] = '/x';", "string-keyed"),
+    "href through brackets": ("initiatives.js", "", "a['href'] = '/x';", "string-keyed"),
+    "open through a variable": ("initiatives.js", "", "const u = '/x'; open(u);", "open()"),
+    "window.open": ("initiatives.js", "", "window.open('/x');", "open()"),
+    "window['open']": ("initiatives.js", "", "window['open']('/x');", "global alias"),
+    "alias of window": ("initiatives.js", "", "const w = window; w.go();", "used as a value"),
+    "globalThis": ("initiatives.js", "", "globalThis.x();", "global alias"),
+    "history.pushState": ("initiatives.js", "", "history.pushState(null, '', '/x');", "history"),
+    "history.replaceState": ("initiatives.js", "", "window.history.replaceState(null, '', '/x');", "history"),
+    "location assignment": ("initiatives.js", "", "location = '/x';", "location"),
+    "location.href": ("initiatives.js", "", "window.location.href = '/x';", "location"),
+    "location.assign": ("initiatives.js", "", "location.assign('/x');", "location"),
+    "document.location": ("initiatives.js", "", "document.location = '/x';", "location"),
+    "top.location": ("initiatives.js", "", "top.location = '/x';", "location"),
+    "location hash written": ("app.js", "", "window.location.hash = '#x';", "location used"),
+    "fetch in initiatives.js": ("initiatives.js", "", "fetch('/x');", "network call"),
+    "fetch of a variable": ("initiatives.js", "", "const u = '/x'; fetch(u);", "network call"),
+    "aliased fetch": ("initiatives.js", "", "const f = fetch; f('/x');", "network call"),
+    "window.fetch": ("initiatives.js", "", "window.fetch('/x');", "network call"),
+    "second fetch in app.js": ("app.js", "", "fetch(API + '/x', { method: 'GET' });", "network call"),
+    "fetch to another path in app.js": ("app.js", "", "fetch('/x', { method: 'GET' });", "network call"),
+    "API reassigned": ("app.js", "", "API = '/x';", "network call"),
+    "XMLHttpRequest": ("initiatives.js", "", "new XMLHttpRequest();", "transport"),
+    "sendBeacon": ("initiatives.js", "", "navigator.sendBeacon('/x');", "transport"),
+    "sendBeacon through brackets": ("initiatives.js", "", "navigator['sendBeacon']('/x');", "transport"),
+    "EventSource": ("initiatives.js", "", "new EventSource('/x');", "transport"),
+    "WebSocket": ("initiatives.js", "", "new WebSocket('ws://x');", "transport"),
+    "Image beacon": ("initiatives.js", "", "new Image().src = '/x';", "transport"),
+    "css url": ("style.css", "", "body { background: url(/x); }", "css request"),
+    "css import": ("style.css", "", "@import '/x.css';", "css request"),
+}  # fmt: skip
+
+
+def _plant(asset: str, old: str, new: str) -> str:
+    text = (WEB / asset).read_text()
+    if not old:
+        return text + TAIL + new + TAIL
+    assert old in text, f"mutation target missing: {old!r}"
+    return text.replace(old, new, 1)
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_each_bypass_shape_turns_the_allowlist_scan_red_for_its_own_reason(shape):
+    asset, old, new, why = SHAPES[shape]
+    planted = _plant(asset, old, new)
+    found = webscan.asset_violations(asset, planted) + violations(planted)
+    assert found, f"{shape}: not caught"
+    assert any(why.lower() in f.lower() for f in found), (shape, found)
+
+
+def test_a_comment_or_a_string_that_mentions_a_sink_is_not_a_violation():
+    ok = "// open(x) and location = y and history.pushState\nconst t = 'window.open(x) fetch(y)';\nconst r = /'/g;\nd.open = true;\nconst h = window.location.hash.slice(1);"
+    assert webscan.js_violations("initiatives.js", ok) == []
+
+
+def test_a_native_open_property_and_literal_safe_tags_are_accepted():
+    ok = "d.open = app.open.has(k); ctx.el('p', null, x); ctx.el(\"span\"); node.setAttribute('aria-current', 'page');"
+    assert webscan.js_violations("initiatives.js", ok) == []
+
+
+# What the text scan cannot see is named in `webscan.BLIND`; these shapes pass it (the bound), and
+# the run-time inventory in test_router.py is what covers them.
+BLIND_SHAPES = {
+    "key from data": "const k = state.key; node[k] = x;",
+    "concatenated bracket on another object": "obj['hr' + 'ef'] = x;",
+}
+
+
+@pytest.mark.parametrize("shape", BLIND_SHAPES)
+def test_the_shapes_a_text_scan_cannot_see_are_still_named_as_blind(shape):
+    assert webscan.js_violations("initiatives.js", BLIND_SHAPES[shape]) == [], shape
+    assert webscan.BLIND
 
 
 def test_app_uses_the_required_mechanisms():

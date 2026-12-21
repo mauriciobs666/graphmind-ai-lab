@@ -1,0 +1,79 @@
+{
+  "chromium": "Chrome/151.0.7922.34",
+  "dpr": 1,
+  "files": {
+    "page1-with-menu-360x640.png": {
+      "component": null,
+      "hiddenLine": null,
+      "pageHeight": 2251,
+      "viewport": [
+        360,
+        640
+      ]
+    },
+    "page1-with-menu.png": {
+      "component": null,
+      "hiddenLine": null,
+      "pageHeight": 1032,
+      "viewport": [
+        1366,
+        768
+      ]
+    },
+    "page2-default-360x640.png": {
+      "component": null,
+      "hiddenLine": "52 efforts with no recorded stage hidden. Show them with Stage: Everything.",
+      "pageHeight": 3598,
+      "viewport": [
+        360,
+        640
+      ]
+    },
+    "page2-default.png": {
+      "component": null,
+      "hiddenLine": "52 efforts with no recorded stage hidden. Show them with Stage: Everything.",
+      "pageHeight": 1905,
+      "viewport": [
+        1366,
+        768
+      ]
+    },
+    "page2-filter-hidden-count-360x640.png": {
+      "component": "claude",
+      "hiddenLine": "52 efforts with no recorded stage hidden. 19 more hidden by your filter. Show them with Stage: Everything.",
+      "pageHeight": 1318,
+      "viewport": [
+        360,
+        640
+      ]
+    },
+    "page2-filter-hidden-count.png": {
+      "component": "claude",
+      "hiddenLine": "52 efforts with no recorded stage hidden. 19 more hidden by your filter. Show them with Stage: Everything.",
+      "pageHeight": 768,
+      "viewport": [
+        1366,
+        768
+      ]
+    },
+    "page2-show-no-stage-360x640.png": {
+      "component": null,
+      "hiddenLine": "24 efforts hidden by your filter.",
+      "pageHeight": 7782,
+      "viewport": [
+        360,
+        640
+      ]
+    },
+    "page2-show-no-stage.png": {
+      "component": null,
+      "hiddenLine": "24 efforts hidden by your filter.",
+      "pageHeight": 3920,
+      "viewport": [
+        1366,
+        768
+      ]
+    }
+  },
+  "source": "real check output (own read-only server, scratch port)"
+}
