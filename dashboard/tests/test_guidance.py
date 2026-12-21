@@ -134,24 +134,42 @@ PRODUCING_CALLS = {"_fail", "unhealthy_result", "ProbeFailure", "SourceUnreadabl
 CLASSIFIERS = {"classify_reply", "reason_for", "classify_stderr", "classify_tool_error"}
 
 
+def _module_constants(tree: ast.AST) -> dict[str, str]:
+    """Module-level `NAME = "<reason class>"` assignments (the one name-passing shape derived)."""
+    return {
+        t.id: node.value.value
+        for node in getattr(tree, "body", [])
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and node.value.value in REASON_CLASSES
+        for t in node.targets
+        if isinstance(t, ast.Name)
+    }
+
+
 def produced_reasons(tree: ast.AST) -> set[str]:
     """Reason classes a module can report, by call shape.
 
     Scanned: a ReasonClass constant (also inside a conditional expression) passed to `_fail`,
     `unhealthy_result`, `ProbeFailure` or `SourceUnreadable`; assigned to
     `CheckResult(..., unreadable=...)`; returned by `classify_reply`, `reason_for`,
-    `classify_stderr` or `classify_tool_error`. Known bound, not scanned: `scheduler.py`
+    `classify_stderr` or `classify_tool_error`; a module-level string constant passed by name counts.
+    Known bound, not scanned: `scheduler.py`
     stores its reasons through `self._store(source, "timeout")` and `self.outcome =
     "unexpected"`, so those two are listed by hand (SCHEDULER_REASONS); and a producer written in
     any other shape is invisible here (the planted mutants below pin the shapes that are scanned).
     """
 
+    named = _module_constants(tree)
+
     def consts(node: ast.AST) -> set[str]:
-        return {
+        out = {
             n.value
             for n in ast.walk(node)
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in REASON_CLASSES
         }
+        # a module-level `NAME = "reason"` passed by name
+        return out | {named[n.id] for n in ast.walk(node) if isinstance(n, ast.Name) and n.id in named}
 
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -218,19 +236,82 @@ def test_no_producible_reason_lacks_an_entry():
 # Notices page 2 can show: `initiatives` (the check's own failure, whose reasons come from the
 # modules it runs through `coordination.reason_for`) and `git` (a degraded read; its source is not
 # a registry check). Derived from the code by the same scanner, crossed with their source.
-PAGE_2_NOT_INITIATIVES = ("probe_", "gitdates", "__init__")  # health probes; `git`'s own module
+# Modules under `checks/` that are not on the `initiatives` import path, each with its reason; a
+# `checks/` module that is neither imported by it nor listed here fails `unaccounted_modules`.
+EXCLUDED_CHECKS = {
+    "checks/__init__.py": "package marker",
+    "checks/probe_http.py": "health probe (page 1, its own sources)",
+    "checks/probe_mcp.py": "health probe (page 1, its own sources)",
+    "checks/probe_resp.py": "health probe (page 1, its own sources)",
+}
+GIT_MODULE = "checks/gitdates.py"  # the `git` notice source: its own module, scanned on its own
+
+
+def _imports(src: Path, module: str) -> set[str]:
+    """`dashboard.*` modules (as `x.py` / `checks/y.py`) a module imports, by its AST."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse((src / module).read_text())):
+        names = []
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("dashboard"):
+            names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+        elif isinstance(node, ast.Import):
+            names = [a.name for a in node.names if a.name.startswith("dashboard")]
+        for name in names:
+            rel = name.removeprefix("dashboard.").replace(".", "/") + ".py" if name != "dashboard" else ""
+            if rel and (src / rel).is_file():
+                found.add(rel)
+    return found
+
+
+def _closure(src: Path, root: str, stop: set[str] = frozenset()) -> list[str]:
+    seen, todo = {root}, [root]
+    while todo:
+        for m in _imports(src, todo.pop()) - seen - stop:
+            seen.add(m)
+            todo.append(m)
+    return sorted(seen)
 
 
 def _page2_modules(src: Path = SRC) -> dict[str, tuple[str, ...]]:
-    """Every `checks/*.py` that is not a health probe feeds the `initiatives` source (it runs
-    the waiting, blocked, drift and efforts reads and `coordination.reason_for`); a new module
-    is covered the day it appears, with no list to keep."""
-    mods = sorted(
+    """The modules `initiatives.py` imports, transitively (so `readonly.py`, `identity_ro.py`,
+    `model.py` and every `checks/` helper it reaches), minus the `git` module, which is the
+    `git` source on its own; the same walk from `gitdates.py` for `git`."""
+    return {
+        "initiatives": tuple(_closure(src, "checks/initiatives.py", {GIT_MODULE})),
+        "git": tuple(_closure(src, GIT_MODULE)),
+    }
+
+
+def unaccounted_modules(src: Path = SRC) -> list[str]:
+    """`checks/` modules on no page-2 path and not in `EXCLUDED_CHECKS`: nobody decided about them."""
+    on_path = {m for mods in _page2_modules(src).values() for m in mods}
+    return sorted(
         f"checks/{p.name}"
         for p in (src / "checks").glob("*.py")
-        if not p.stem.startswith(PAGE_2_NOT_INITIATIVES)
+        if f"checks/{p.name}" not in on_path and f"checks/{p.name}" not in EXCLUDED_CHECKS
     )
-    return {"initiatives": tuple(mods), "git": ("checks/gitdates.py",)}
+
+
+def unresolved_producers(src: Path = SRC) -> list[str]:
+    """Producer calls on a page-2 path whose reason argument is not a literal, a constant or a
+    conditional of them (e.g. a parameter): their reasons cannot be derived, so they fail here."""
+    bad = []
+    for module in sorted({m for mods in _page2_modules(src).values() for m in mods}):
+        tree = ast.parse((src / module).read_text())
+        named = _module_constants(tree)
+
+        def derivable(e: ast.expr) -> bool:
+            if isinstance(e, ast.Constant):
+                return isinstance(e.value, str)
+            if isinstance(e, ast.Name):
+                return e.id in named
+            return isinstance(e, ast.IfExp) and derivable(e.body) and derivable(e.orelse)
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) in PRODUCING_CALLS - {"_fail", "unhealthy_result", "ProbeFailure"}:
+                if node.args and not derivable(node.args[0]):
+                    bad.append(f"{module}:{getattr(node.func, 'id', None) or node.func.attr}")
+    return sorted(set(bad))
 
 
 PAGE2_ONLY_SOURCES = ["git"]  # notice sources that are not a registered check
@@ -303,6 +384,46 @@ PAGE2_WORDING = {
 @pytest.mark.parametrize("key", PAGE2_WORDING)
 def test_the_three_page_2_entries_carry_the_product_owners_wording(key):
     assert _entry(key) == PAGE2_WORDING[key]
+
+
+def _planted_pkg(tmp_path, module, edit, *, new=False):
+    """A scratch copy of the whole package (not `web/`), one module edited or created."""
+    src = tmp_path / "pkg"
+    shutil.copytree(SRC, src, ignore=shutil.ignore_patterns("__pycache__", "web"))
+    path = src / module
+    path.write_text(edit("" if new else path.read_text()))
+    return src
+
+
+PLANT_LOADING = lambda t: t + '\n\ndef _planted():\n    raise SourceUnreadable("loading")\n'  # noqa: E731
+
+
+@pytest.mark.parametrize("module", ["readonly.py", "identity_ro.py", "model.py", "config.py"])
+def test_a_reason_planted_outside_checks_on_the_initiatives_import_path_turns_the_check_red(tmp_path, module):
+    src = _planted_pkg(tmp_path, module, PLANT_LOADING)
+    assert page2_missing(page2_notice_pairs(src), set(_keys(JS.read_text()))) == ["notice:initiatives|loading"]
+
+
+def test_a_reason_passed_through_a_module_constant_turns_the_check_red(tmp_path):
+    src = _planted_pkg(
+        tmp_path, "checks/blocked.py", lambda t: t + '\n\nR = "loading"\n\n\ndef _planted():\n    raise SourceUnreadable(R)\n'
+    )
+    assert page2_missing(page2_notice_pairs(src), set(_keys(JS.read_text()))) == ["notice:initiatives|loading"]
+
+
+def test_every_checks_module_is_on_a_page_2_path_or_named_as_excluded_with_its_reason(tmp_path):
+    assert unaccounted_modules(SRC) == []
+    for new in ("checks/probe_helper.py", "checks/gitdates_extra.py", "checks/newmod.py"):
+        src = _planted_pkg(tmp_path / Path(new).stem, new, PLANT_LOADING, new=True)
+        assert unaccounted_modules(src) == [new]
+
+
+def test_a_producer_whose_reason_cannot_be_derived_fails_instead_of_passing_silently(tmp_path):
+    assert unresolved_producers(SRC) == []
+    src = _planted_pkg(
+        tmp_path, "checks/blocked.py", lambda t: t + "\n\ndef _planted(r):\n    raise SourceUnreadable(r)\n"
+    )
+    assert unresolved_producers(src) == ["checks/blocked.py:SourceUnreadable"]
 
 
 def test_the_page2_check_turns_red_for_a_missing_exact_entry_and_for_a_planted_reason(tmp_path):
@@ -909,6 +1030,9 @@ def test_the_generated_drift_fixture_shows_commands_for_whole_files_only(rig):
 # ---------------------------------------------------------------------------- no controls, no request
 
 CONTROLS = "button, form, [onclick], [role=button], a[href], input, select, textarea"
+# The menu and page 2's sort/filter controls are allowed (dashboard-initiatives FR-8); what stays
+# forbidden is a control inside a row, notice, banner or guidance block: every <details> subtree.
+IN_DETAILS = ", ".join("details " + part.strip() for part in CONTROLS.split(","))
 
 
 def _expand_everything(b):
@@ -926,7 +1050,7 @@ def test_no_expanded_row_notice_or_banner_has_a_control(rig, mode):
         assert b.wait("!document.getElementById('banner').hidden")
     _expand_everything(b)
     assert _count(b, ".guidance") >= 1
-    assert _count(b, CONTROLS) == 0, b.js(f"[...document.querySelectorAll({json.dumps(CONTROLS)})].map(e => e.outerHTML)")
+    assert _count(b, IN_DETAILS) == 0, b.js(f"[...document.querySelectorAll({json.dumps(IN_DETAILS)})].map(e => e.outerHTML)")
     assert b.js("[...document.querySelectorAll('summary')].every(s => s.matches('summary') && !s.matches('" + CONTROLS + "'))")
 
 
@@ -937,7 +1061,7 @@ def test_a_planted_button_in_a_guidance_block_turns_the_check_red(rig):
     with _scratch_web(server, edit):
         _open(rig, "kinds")
         _expand_everything(b)
-        assert _count(b, CONTROLS) > 0
+        assert _count(b, IN_DETAILS) > 0
 
 
 @needs_chrome

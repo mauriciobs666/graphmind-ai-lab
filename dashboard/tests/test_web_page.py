@@ -502,7 +502,7 @@ def test_clear_shows_no_alarm_and_fits_one_screen(rig):
     assert _count(b, ".problem, .chip, .finding") == 0
     assert _texts(b, ".nothing") == ["Nothing to report"] * 3
     assert b.js("document.getElementById('banner').hidden") is True
-    assert _texts(b, "h2") == [AREA_TITLES[a] for a in AREA_ORDER]
+    assert _texts(b, "main h2") == [AREA_TITLES[a] for a in AREA_ORDER]  # page 2 has its own (hidden) heading
     # No red/amber/any hue anywhere in main: every colour is neutral (channels within 40 of each other).
     colours = b.js(
         "[...document.querySelectorAll('main *')].map(e => getComputedStyle(e).color + '|' + getComputedStyle(e).backgroundColor + '|' + getComputedStyle(e).borderLeftColor + '|' + getComputedStyle(e).borderBottomColor + '|' + getComputedStyle(e).borderTopColor)"
@@ -960,7 +960,7 @@ def test_fixture_titles_match_the_real_area_titles():
 @needs_chrome
 def test_heading_is_the_title_only_and_the_count_is_exposed_separately(rig):
     _, b = _open(rig, "problems")
-    assert _texts(b, "h2") == [AREA_TITLES[a] for a in AREA_ORDER]  # no count glued on
+    assert _texts(b, "main h2") == [AREA_TITLES[a] for a in AREA_ORDER]  # no count glued on
     assert b.js("document.querySelectorAll('h2 .chip, h2 *').length") == 0
     chips = b.js(
         "[...document.querySelectorAll('.chip')].map(c => [c.getAttribute('role'), c.getAttribute('aria-label'), c.closest('section').getAttribute('aria-describedby') === c.id])"
@@ -1270,7 +1270,8 @@ def test_contrast_meets_aa_in_every_state(rig):
     _expect_contrast(b, "problems, everything open")
     # keyboard focus on a row: text contrast holds and the ring is a visible, 3:1 accent
     b.js("document.activeElement && document.activeElement.blur()")
-    b.key("Tab", "Tab")
+    for _ in range(3):  # the two menu links come first (plan dashboard4.md 2.6), then the first row
+        b.key("Tab", "Tab")
     ring = b.js("""(() => { const e = document.activeElement; const cs = getComputedStyle(e);
       return {tag: e.tagName, width: parseFloat(cs.outlineWidth), style: cs.outlineStyle, colour: cs.outlineColor}; })()""")
     assert ring["tag"] == "SUMMARY" and ring["style"] == "solid" and ring["width"] >= 2, ring

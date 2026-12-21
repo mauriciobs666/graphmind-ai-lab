@@ -22,11 +22,22 @@
     timer: null,
     sig: '',
     open: new Set(), // data-key of every <details> the owner opened
+    route: 'summary',
+    prefs: null, // the page-2 controls' values, see readPrefs
   };
 
   const root = document.getElementById('areas');
   const banner = document.getElementById('banner');
   const updated = document.getElementById('updated');
+  const view = document.getElementById('initiatives-view');
+  const viewHead = document.getElementById('initiatives-h');
+  const initBody = document.getElementById('init-body');
+  const initHidden = document.getElementById('init-hidden');
+  const navLinks = [...document.querySelectorAll('header nav a')];
+  const ctlSort = document.getElementById('init-sort');
+  const ctlStage = document.getElementById('init-stage');
+  const ctlComponent = document.getElementById('init-component');
+  const ctlAttention = document.getElementById('init-attention');
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -327,6 +338,8 @@
     }
     root.replaceChildren(frag);
 
+    renderInitiatives(notCurrent);
+
     if (focusKey) {
       for (const d of document.querySelectorAll('details')) {
         if (d.dataset.key === focusKey) {
@@ -339,7 +352,14 @@
 
   function signature() {
     const d = app.data;
-    return JSON.stringify([app.failure, d ? [isStale(d), d.areas, isStale(d) ? Math.round(d.ageS) : 0] : null]);
+    // Page 2's section and the controls' values are part of it: a row that changes between two
+    // polls, or a control that changes, must redraw page 2.
+    return JSON.stringify([
+      app.failure,
+      d ? [isStale(d), d.areas, isStale(d) ? Math.round(d.ageS) : 0] : null,
+      d ? d.initiatives : null,
+      app.prefs,
+    ]);
   }
 
   function refresh() {
@@ -403,6 +423,158 @@
     );
   }
 
+  // --- page 2: the section's own gate, the route, the remembered controls (plan dashboard4.md 2.6) ---
+
+  // The shell's shape gate; `Initiatives.valid` (when the module is loaded) is the strict one. A
+  // bad section fails page 2 only: valid() above never looks at it.
+  function validInitiativesShape(x) {
+    return (
+      isObj(x) && (x.state === 'ok' || x.state === 'unreadable') && isObj(x.coverage) &&
+      Array.isArray(x.rows) &&
+      x.rows.every((r) => isObj(r) && isStr(r.id) && (r.component === null || isStr(r.component))) &&
+      Array.isArray(x.findings) && x.findings.every((f) => isObj(f) && validFinding(f, f.area)) &&
+      Array.isArray(x.notices) && x.notices.every((n) => isObj(n) && isStr(n.source) && isStr(n.text))
+    );
+  }
+
+  const BAD_SECTION = 'Cannot show initiatives: unexpected reply';
+
+  function setHiddenLine(text) {
+    initHidden.hidden = !text;
+    initHidden.textContent = text || '';
+  }
+
+  function showInitiativesNote(text) {
+    setHiddenLine('');
+    initBody.replaceChildren(el('p', 'muted', text));
+  }
+
+  // The component list is data-driven and changes rarely: rebuild the options only when the set
+  // changes, so an open dropdown and its focus survive a poll.
+  function syncComponents(rows) {
+    const names = [...new Set(rows.map((r) => r.component).filter((c) => c !== null && c !== ''))].sort();
+    const have = [...ctlComponent.options].slice(1).map((o) => o.value);
+    if (names.length !== have.length || names.some((n, i) => n !== have[i])) {
+      const opts = [ctlComponent.options[0]];
+      for (const n of names) {
+        const o = el('option', null, n);
+        o.value = n;
+        opts.push(o);
+      }
+      ctlComponent.replaceChildren(...opts);
+    }
+    // The stored name is only a lookup key into the current set; anything else means "all".
+    // With no rows (an unreadable check) the set is unknown: keep the choice until data returns.
+    if (names.length > 0 && !names.includes(app.prefs.component)) app.prefs.component = 'all';
+    if (names.includes(app.prefs.component)) ctlComponent.value = app.prefs.component;
+    else ctlComponent.value = 'all';
+  }
+
+  function renderInitiatives(notCurrent) {
+    const d = app.data;
+    if (!d) return showInitiativesNote(app.failure ? 'No data' : 'Loading');
+    if (d.initiatives === undefined) return showInitiativesNote('No initiatives data from the server.');
+    let ok = false;
+    try {
+      ok = validInitiativesShape(d.initiatives) &&
+        (typeof Initiatives === 'undefined' || Initiatives.valid(d.initiatives) === true);
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) return showInitiativesNote(BAD_SECTION);
+    syncComponents(d.initiatives.rows);
+    if (typeof Initiatives === 'undefined') {
+      return showInitiativesNote('The initiatives list is not available in this version of the page.');
+    }
+    try {
+      const ctx = { el, details, findingItem, noticeItem, guidanceFor, clip, open: app.open, notCurrent };
+      Initiatives.render(initBody, d.initiatives, app.prefs, ctx);
+    } catch (e) {
+      showInitiativesNote(BAD_SECTION);
+    }
+  }
+
+  // Hash route: #summary (default) and #initiatives; anything else is the summary.
+  const ROUTES = ['summary', 'initiatives'];
+
+  function routeFromHash() {
+    const h = window.location.hash.slice(1);
+    return ROUTES.includes(h) ? h : 'summary';
+  }
+
+  function applyRoute(moveFocus) {
+    app.route = routeFromHash();
+    root.hidden = app.route !== 'summary';
+    view.hidden = app.route !== 'initiatives';
+    for (const a of navLinks) {
+      if (a.getAttribute('href') === '#' + app.route) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+    if (moveFocus) (app.route === 'initiatives' ? viewHead : root).focus({ preventScroll: true });
+  }
+
+  // Remembered controls: one versioned key, every stored value checked against the control's own
+  // closed set; a blocked or throwing localStorage costs the memory, never the page.
+  const PREF_KEY = 'dashboard.initiatives.v1';
+  const PREF_MAX_RAW = 512;
+  const PREF_MAX_COMPONENT = 200;
+  const PREF_DEFAULTS = { sort: 'default', stage: 'default', component: 'all', attention: false };
+
+  function storeGet() {
+    try {
+      return window.localStorage.getItem(PREF_KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function storeSet(text) {
+    try {
+      window.localStorage.setItem(PREF_KEY, text);
+    } catch (e) {
+      // in-memory only
+    }
+  }
+
+  const optionValues = (select) => [...select.options].map((o) => o.value);
+
+  function readPrefs() {
+    const out = { ...PREF_DEFAULTS };
+    const raw = storeGet();
+    if (typeof raw !== 'string' || raw.length > PREF_MAX_RAW) return out;
+    let o;
+    try {
+      o = JSON.parse(raw);
+    } catch (e) {
+      return out;
+    }
+    if (!isObj(o) || !Object.hasOwn(o, 'v') || o.v !== 1) return out;
+    const field = (name) => (Object.hasOwn(o, name) ? o[name] : undefined);
+    if (isStr(field('sort')) && optionValues(ctlSort).includes(o.sort)) out.sort = o.sort;
+    if (isStr(field('stage')) && optionValues(ctlStage).includes(o.stage)) out.stage = o.stage;
+    if (isStr(field('component')) && o.component.length <= PREF_MAX_COMPONENT) out.component = o.component;
+    if (field('attention') === true) out.attention = true;
+    return out;
+  }
+
+  function applyPrefsToControls() {
+    ctlSort.value = app.prefs.sort;
+    ctlStage.value = app.prefs.stage;
+    ctlAttention.checked = app.prefs.attention;
+    // the component select holds only "All components" until data arrives; syncComponents applies it
+  }
+
+  function onControlChange() {
+    app.prefs = {
+      sort: ctlSort.value,
+      stage: ctlStage.value,
+      component: ctlComponent.value,
+      attention: ctlAttention.checked,
+    };
+    storeSet(JSON.stringify({ v: 1, ...app.prefs }));
+    refresh();
+  }
+
   function load() {
     clearTimeout(app.timer);
     if (app.ctl) app.ctl.abort(); // a newer request supersedes an in-flight one
@@ -455,6 +627,12 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') load();
   });
+
+  app.prefs = readPrefs();
+  applyPrefsToControls();
+  applyRoute(false);
+  window.addEventListener('hashchange', () => applyRoute(true));
+  for (const c of [ctlSort, ctlStage, ctlComponent, ctlAttention]) c.addEventListener('change', onControlChange);
 
   refresh();
   load();

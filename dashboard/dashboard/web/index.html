@@ -13,10 +13,51 @@
 <div id="banner" class="banner" role="alert" hidden></div>
 <header class="top">
   <h1>Dashboard</h1>
+  <nav aria-label="Pages">
+    <a href="#summary" aria-current="page">Summary</a>
+    <a href="#initiatives">Initiatives</a>
+  </nav>
   <p class="updated">Updated <time id="updated">never</time></p>
 </header>
-<main id="areas" aria-label="Problems by area">
+<main id="areas" aria-label="Problems by area" tabindex="-1">
   <noscript><p class="banner">This page needs JavaScript to show the current state.</p></noscript>
 </main>
+<section id="initiatives-view" class="view" aria-labelledby="initiatives-h" hidden>
+  <h2 id="initiatives-h" tabindex="-1">Initiatives</h2>
+  <div class="controls">
+    <label class="control" for="init-sort">Sort
+      <select id="init-sort">
+        <option value="default" selected>Default</option>
+        <option value="stage">Stage</option>
+        <option value="component">Component</option>
+        <option value="changed">Last change</option>
+      </select>
+    </label>
+    <label class="control" for="init-stage">Stage
+      <select id="init-stage">
+        <option value="default" selected>With a recorded stage</option>
+        <option value="all">Everything</option>
+        <option value="Requirements">Requirements</option>
+        <option value="Design">Design</option>
+        <option value="Building">Building</option>
+        <option value="Testing">Testing</option>
+        <option value="Delivered">Delivered</option>
+        <option value="Archived">Archived</option>
+        <option value="none">No recorded stage</option>
+      </select>
+    </label>
+    <label class="control" for="init-component">Component
+      <select id="init-component">
+        <option value="all" selected>All components</option>
+      </select>
+    </label>
+    <label class="control check" for="init-attention">
+      <input type="checkbox" id="init-attention">
+      Blocked or waiting on me
+    </label>
+  </div>
+  <p id="init-hidden" class="muted" hidden></p>
+  <div id="init-body"></div>
+</section>
 </body>
 </html>

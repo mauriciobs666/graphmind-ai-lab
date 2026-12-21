@@ -38,6 +38,18 @@ body {
   padding: 1.5rem 1rem 0.5rem;
 }
 .top h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: 0.01em; }
+.top nav { display: flex; flex: 1; gap: 0.25rem; }
+.top nav a {
+  padding: 0 0.5rem;
+  color: var(--text-2);
+  border-bottom: 2px solid transparent;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.top nav a:hover { color: var(--text); }
+.top nav a[aria-current="page"] { color: var(--text); border-bottom-color: var(--text-2); }
+a:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
 .updated { margin: 0; color: var(--text-2); font-size: 0.875rem; }
 .banner {
   grid-column: 1 / -1;
@@ -52,6 +64,22 @@ body {
 .banner summary { cursor: pointer; list-style: none; }
 .banner summary::before { content: "\25B8"; margin-right: 0.5rem; }
 .banner details[open] > summary::before { content: "\25BE"; }
+main[hidden], .view[hidden] { display: none; }
+.view { grid-column: 2; display: grid; gap: 1rem; align-content: start; padding: 0.5rem 1rem 2rem; }
+.view > h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; padding: 0.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.control { display: grid; gap: 0.25rem; color: var(--text-2); font-size: 0.875rem; }
+.control.check { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0; }
+.control select {
+  min-width: 10rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--row);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 0.875rem;
+}
+.control input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--text-2); }
 main { grid-column: 2; display: grid; gap: 1rem; padding: 0.5rem 1rem 2rem; }
 noscript .banner { display: block; }
 
