@@ -102,3 +102,4 @@ None.
 2026-12-20 — Sign off the look (AC-11)? → Not yet; the stakeholder has not finished looking (AC-11 stays open).
 2026-12-20 — Sign off the look (AC-11)? → "looks nice", after viewing the restyled page with guidance; AC-11 met (FR-13, AC-11). Overturns the "Not yet" entry above.
 2026-12-20 — May the no-control rule of FR-15 relax for the second page's menu and view controls? → Yes: no control that changes data; the controls are allowed outside expanded rows (FR-15, AC-13; successor `docs/requirements/dashboard-initiatives.md` FR-8). Narrows the earlier FR-15 clause "no control that changes anything or leaves the page".
+2026-12-21 — Verify reachability from another device (AC-7) now? → Skipped for now by the stakeholder after the first attempt from a phone did not load; AC-7 stays unverified and open (FR-9, AC-7).
