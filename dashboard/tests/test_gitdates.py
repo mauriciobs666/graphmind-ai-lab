@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from dashboard.checks import gitdates
-from dashboard.checks.gitdates import build_argv, git_env, last_changes
+from dashboard.checks.gitdates import build_argv, last_changes
 
 GIT = shutil.which("git") or "git"
 WALL = datetime(2026, 6, 1, tzinfo=UTC).timestamp()
@@ -128,7 +128,83 @@ def test_a_gitignored_untracked_file_has_no_date(repo):
     (repo / ".gitignore").write_text("ig.md\n")
     ig = f"{DOC_DIR}/ig.md"
     (repo / ig).write_text("n")
+    os.utime(repo / ig, (WALL - 100, WALL - 100))  # in bounds: only the ignore rule can hide it
     assert run(repo, [ig]).changed[ig] is None
+
+
+def test_a_staged_edit_counts_by_file_time(repo):
+    a = commit(repo, "a.md", "2026-01-01T00:00:00+00:00")
+    (repo / a).write_text("staged edit")
+    sh(repo, "add", "--", a)
+    mt = WALL - 7200
+    os.utime(repo / a, (mt, mt))
+    assert run(repo, [a]).changed[a] == datetime.fromtimestamp(mt, UTC)
+
+
+def test_a_staged_new_file_counts_by_file_time(repo):
+    commit(repo, "a.md", "2026-01-01T00:00:00+00:00")
+    new = f"{DOC_DIR}/new.md"
+    (repo / new).write_text("n")
+    sh(repo, "add", "--", new)
+    mt = WALL - 7200
+    os.utime(repo / new, (mt, mt))
+    assert run(repo, [new]).changed[new] == datetime.fromtimestamp(mt, UTC)
+
+
+def test_a_planted_replace_ref_cannot_redate_a_document(repo):
+    commit(repo, "a.md", "2026-01-01T00:00:00+00:00")
+    a = commit(repo, "a.md", "2026-02-01T00:00:00+00:00")
+    sha = subprocess.run(
+        [GIT, "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    fake = subprocess.run(
+        [GIT, "rev-parse", "HEAD~1"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    # replace HEAD by its parent: `git log` would then show the January commit, or nothing newer
+    sh(repo, "replace", sha, fake)
+    assert run(repo, [a]).changed[a] == stamp(2026, 2, 1)
+
+
+def test_the_newest_committer_date_wins_over_log_order(repo):
+    commit(repo, "a.md", "2026-05-01T00:00:00+00:00")
+    a = commit(repo, "a.md", "2026-03-01T00:00:00+00:00")  # listed first, older (clock skew)
+    assert run(repo, [a]).changed[a] == stamp(2026, 5, 1)
+
+
+def test_a_user_level_ignore_file_cannot_hide_a_document(repo, tmp_path):
+    commit(repo, "a.md", "2026-01-01T00:00:00+00:00")
+    home = tmp_path / "home"
+    (home / ".config" / "git").mkdir(parents=True)
+    (home / ".config" / "git" / "ignore").write_text("*.md\n")
+    new = f"{DOC_DIR}/new.md"
+    (repo / new).write_text("n")
+    os.utime(repo / new, (WALL - 100, WALL - 100))
+    res = last_changes(repo, [new], GIT, lambda: WALL, home=str(home))
+    assert res.changed[new] == datetime.fromtimestamp(WALL - 100, UTC)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf"), 1e30])
+def test_an_unusable_clock_is_not_recorded_and_not_a_git_failure(repo, bad):
+    a = commit(repo, "a.md", "2026-03-01T00:00:00+00:00")
+    res = last_changes(repo, [a], GIT, lambda: bad)
+    assert res.failure is None
+    assert res.changed == {a: None}
+
+
+def test_git_runs_with_stdin_closed(repo, tmp_path):
+    rel = commit(repo, "a.md", "2026-03-01T00:00:00+00:00")
+    out = tmp_path / "stdin"
+    fake = script(tmp_path, f'readlink /proc/self/fd/0 > {out}\nexec {GIT} "$@"\n')
+    r, w = os.pipe()
+    saved = os.dup(0)
+    os.dup2(r, 0)  # the parent's stdin is a live pipe: an inheriting child would show it
+    try:
+        last_changes(repo, [rel], fake, lambda: WALL)
+    finally:
+        os.dup2(saved, 0)
+        for fd in (r, w, saved):
+            os.close(fd)
+    assert out.read_text().strip() == "/dev/null"
 
 
 def test_a_deleted_document_keeps_its_commit_date(repo):
@@ -162,7 +238,9 @@ def test_commit_date_bounds(repo, date, ok):
 def test_a_bad_newest_commit_is_not_replaced_by_an_older_good_one(repo):
     commit(repo, "a.md", "2026-01-01T00:00:00+00:00")
     a = commit(repo, "a.md", "2035-01-01T00:00:00+00:00")
-    assert run(repo, [a]).changed[a] is None
+    res = run(repo, [a])
+    assert res.failure is None
+    assert res.changed[a] is None
 
 
 @pytest.mark.parametrize("delta,ok", [(3600, True), (3601, False)])
@@ -453,13 +531,14 @@ def test_the_three_calls_are_read_only_literal_and_separated(repo, tmp_path):
     res = last_changes(repo, [rel], fake, lambda: WALL)
     assert res.changed[rel] == stamp(2026, 3, 1)
     calls = recorded(out)
-    assert [verb_of(a) for a, _ in calls] == ["rev-parse", "log", "ls-files"]
+    assert [verb_of(a) for a, _ in calls] == ["rev-parse", "log", "ls-files", "diff-index"]
     for argv, _env in calls:
         assert "--literal-pathspecs" in argv
         assert "--no-literal-pathspecs" not in argv
         assert "--no-optional-locks" in argv
         assert "-c" in argv
-        assert verb_of(argv) in {"rev-parse", "log", "ls-files"}
+        assert verb_of(argv) in {"rev-parse", "log", "ls-files", "diff-index"}
+        assert "--no-replace-objects" in argv
         assert argv.index("--literal-pathspecs") < argv.index(verb_of(argv))
         assert argv.count("--") == 1
         assert not set(argv) & {"status", "add", "commit", "gc", "fetch", "config", "update-index"}
@@ -538,14 +617,20 @@ def test_the_environment_is_exactly_the_scrubbed_set(repo, tmp_path):
     rel = commit(repo, "a.md", "2026-03-01T00:00:00+00:00")
     fake, out = recorder(tmp_path)
     last_changes(repo, [rel], fake, lambda: WALL, home="/home/x")
-    for _argv, env in recorded(out):
+    expected = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": "/home/x",
+        "LC_ALL": "C",
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+    }
+    calls = recorded(out)
+    assert len(calls) == 4
+    for _argv, env in calls:
         env = {k: v for k, v in env.items() if k not in {"PWD", "SHLVL", "_", "OLDPWD"}}
-        assert env == {**git_env(home="/home/x")}
-    e = git_env()
-    assert e["GIT_OPTIONAL_LOCKS"] == "0"
-    assert e["GIT_CONFIG_NOSYSTEM"] == "1"
-    assert e["GIT_CONFIG_GLOBAL"] == "/dev/null"
-    assert e["GIT_TERMINAL_PROMPT"] == "0"
+        assert env == expected
 
 
 def _tree_bytes(git_dir: Path) -> dict[str, bytes]:

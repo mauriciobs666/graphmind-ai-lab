@@ -38,14 +38,19 @@ from dashboard.model import ReasonClass
 
 LOG = logging.getLogger("dashboard.gitdates")
 
-ALLOWED_VERBS = frozenset({"rev-parse", "log", "ls-files"})
+ALLOWED_VERBS = frozenset({"rev-parse", "log", "ls-files", "diff-index"})
 MAX_OUTPUT = 4 * 1024 * 1024  # stdout bytes read from one call; more is a failure
 MAX_BUDGET_S = 5.0
 MAX_FUTURE_S = 3600.0  # a stamp further ahead of `wall()` is not recorded
 EARLIEST = datetime(2000, 1, 1, tzinfo=UTC)
 # git settings forced on every call: no quoting of non-ASCII names, no fsmonitor hook, no
 # signature verification (it would run gpg).
-_FORCED_CONFIG = ("core.quotePath=false", "core.fsmonitor=false", "log.showSignature=false")
+_FORCED_CONFIG = (
+    "core.quotePath=false",
+    "core.fsmonitor=false",
+    "log.showSignature=false",
+    "core.excludesFile=/dev/null",  # the user-level ignore file must not hide a document
+)
 
 
 @dataclass(frozen=True)
@@ -81,7 +86,7 @@ def build_argv(git: str, verb: str, *args: str, pathspecs: Sequence[str] = ()) -
     """The one place an argv is made; a verb outside `ALLOWED_VERBS` is a programming error."""
     if verb not in ALLOWED_VERBS:
         raise ValueError(f"git verb not allowed: {verb}")
-    argv = [git, "--no-pager", "--no-optional-locks", "--literal-pathspecs"]
+    argv = [git, "--no-pager", "--no-optional-locks", "--no-replace-objects", "--literal-pathspecs"]
     for setting in _FORCED_CONFIG:
         argv += ["-c", setting]
     argv += [verb, *args, "--", *pathspecs]
@@ -175,15 +180,24 @@ def _file_stamp(path: Path, now: float) -> tuple[bool, datetime | None]:
 
 
 def _parse_log(out: bytes, now: float) -> dict[str, datetime | None]:
-    """First (newest) commit per path wins, as `git log -1 -- path` would answer."""
+    """Newest committer date per path over every commit listed (log order is not date order).
+
+    One untrustworthy date (future, naive, before 2000) makes the path "not recorded": an older
+    good one is never substituted for it."""
     newest: dict[str, datetime | None] = {}
     text = out.decode("utf-8", errors="replace")
     for block in text.split("\0")[1:]:
         date_line, _, names = block.partition("\n")
         stamp = _commit_stamp(date_line, now)
         for name in names.split("\n"):
-            if name and name not in newest:
+            if not name:
+                continue
+            if name not in newest:
                 newest[name] = stamp
+            elif newest[name] is None or stamp is None:
+                newest[name] = None
+            else:
+                newest[name] = max(newest[name], stamp)
     return newest
 
 
@@ -235,6 +249,10 @@ def _last_changes(
     env = git_env(path, home)
     deadline = time.monotonic() + min(MAX_BUDGET_S, max(0.1, timeout_s / 2))
     now = wall()
+    try:
+        datetime.fromtimestamp(now + MAX_FUTURE_S, UTC)
+    except (OverflowError, OSError, ValueError, TypeError):
+        return GitDates(missing, notes=("the clock is not a usable time",))  # NaN, inf, huge
     dirs = _dirs_of(paths)
 
     head = _run(
@@ -273,7 +291,18 @@ def _last_changes(
         root,
         deadline,
     )
-    dirty = {n for n in dirty_out.decode("utf-8", errors="replace").split("\0") if n}
+    staged_out = _run(
+        build_argv(exe, "diff-index", "--cached", "--name-only", "-z", "HEAD", pathspecs=dirs),
+        env,
+        root,
+        deadline,
+    )
+    dirty = {
+        n
+        for out in (dirty_out, staged_out)
+        for n in out.decode("utf-8", errors="replace").split("\0")
+        if n
+    }
 
     result: dict[str, datetime | None] = {}
     for rel in paths:
