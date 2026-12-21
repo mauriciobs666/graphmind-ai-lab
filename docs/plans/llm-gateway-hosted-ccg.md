@@ -80,7 +80,7 @@ A hosted run records `endpoint: hosted`, fingerprint `anthropic|claude-haiku-4-5
 2. Schema stripping: one planted case per composition axis (`properties`, `items`, `anyOf`, `$defs`/`$ref`, nested arrays) plus a property named `maxLength` that must survive; a test-side guard that no unsupported keyword remains anywhere in the stripped schema.
 3. A hosted bound step sends no stripped keyword and only `temperature` and `max_tokens`; the validator still rejects a 4-anchor or 301-character-span reply.
 4. Hosted provenance: `grammarHash` full-file, `samplingHash` hosted, cache key differs from local.
-5. Question limit: 1001 characters is refused before any send; **the REAL hosted body for a maximal (1000-character, worst-case encoding) question, built through `call_arguments` and the Anthropic adapter, satisfies `max_tokens + len(body)` at most half of 12000**; the 300-character smoke question likewise.
+5. Question limit: 1001 characters is refused before any send; **the REAL hosted body for a maximal (1000-character, worst-case encoding) question, built through `call_arguments` and the Anthropic adapter, satisfies `max_tokens + len(body)` at most 12000, so one admission fits alone (about 6.9k for plain text, about 11.9k for 1000 control characters: fail-closed past that), and `settled + reserve(next)` fits for the 300-character smoke question (about 3 questions per run; the 2.5k settled figure is unmeasured)**.
 6. Manifest flip: R7 allows a model call for the shipped manifest; a second local-only repo restores R5.
 7. `git grep` finds no key-shaped string; nothing writes a key anywhere.
 

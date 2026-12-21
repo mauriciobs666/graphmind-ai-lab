@@ -14,7 +14,7 @@ guard (every span a verbatim substring of the question) lives in ``ccg.front.res
   The configured call site retries once on ``connection``, ``timeout`` and ``outage`` (no completed exchange, or a 5xx); every failed exchange is logged.
 * **Hosted.** A call site whose first step is hosted is bound with no residency read: the provider pins the exact model id, and the fingerprint is ``<provider kind>|<model id>``.
   ``endpoint`` in the provenance is ``hosted`` or ``local`` from the bound step, and every fingerprinted call is checked against the gateway's own record of it (a fallback to the other
-  kind fails the call); a hosted interpretation has no ``quantization`` and is not comparable with a local one (the answer schema's ``hosted`` shape). ``CCG_GATEWAY_RUN_ID`` is the
+  kind fails the call); a hosted interpretation has no ``quantization`` and is not comparable with a local one (the answer schema's ``hosted`` shape). A hosted step sends :func:`hosted_grammar` and :data:`HOSTED_SAMPLING` (``samplingHash`` follows the sampler sent; ``grammarHash`` stays the full file's, which still validates every reply). ``CCG_GATEWAY_RUN_ID`` is the
   run id of every request. The first use of a run runs :func:`ccg.gateway.startup.check` (the call-site endpoints against the installed manifest's allow-list).
 * **Provenance.** The fingerprint ``id|publisher|arch|quantization|loaded_context_length`` is read from the loaded-models record (``LoadedModel.raw``) at call time (the bound model is
   the one the gateway binds: the configured model when loaded, else the first loaded chat model); the prompt and grammar hashes are sha256 of the files; ``cacheKey`` is :func:`ccg.front.cache.key_of`.
@@ -63,6 +63,15 @@ SAMPLING: dict[str, int | float] = {"temperature": 0, "top_p": 1, "top_k": 0, "r
                                     "max_tokens": 384, "seed": 0}
 #: the fractional parameters, hashed in milli-units as ``<name>_milli`` (the temperature is hashed first-class)
 MILLI_PARAMS = frozenset({"top_p", "repeat_penalty", "frequency_penalty", "presence_penalty"})
+#: the sampler of a *hosted* step (``docs/plans/llm-gateway-hosted-ccg.md`` §3A): Anthropic's adapter has wire fields for ``top_p`` and ``top_k``, and the newer models refuse them, so only these two are sent
+HOSTED_SAMPLING: dict[str, int | float] = {"temperature": 0, "max_tokens": 384}
+#: the schema keywords Anthropic's structured outputs answer 400 to (its schema-rules page): string and array-size limits and the numeric constraints it names (``minimum``, ``maximum``, ``multipleOf``); ``$schema`` is dropped defensively. The full grammar still validates every reply here.
+HOSTED_UNSUPPORTED = frozenset({"minLength", "maxLength", "maxItems", "minimum", "maximum", "multipleOf", "$schema"})
+#: keys whose value maps *names* to subschemas (a property may be called ``maxLength``) and keys whose value is data, not schema: neither is read as keywords
+_NAME_MAPS = frozenset({"properties", "$defs", "definitions"})
+_DATA_KEYS = frozenset({"enum", "const", "default", "examples", "required"})
+#: a free-prose question longer than this is refused before a hosted send, so the body provably fits the holder's run bound (plan §4)
+HOSTED_QUESTION_LIMIT = 1000
 RETRIES = 1
 #: the environment variable the harness or a human session names the gateway run id in; it rides every call as the request's ``run_id`` (the holder's per-run token bound
 #: matches it, and a hosted call no bound matches is refused there)
@@ -84,6 +93,41 @@ def prompt_text() -> str:
 
 def grammar() -> dict[str, Any]:
     return json.loads((HERE / "grammar" / "interpret.json").read_text(encoding="utf-8"))
+
+
+def _strip(node: Any) -> Any:
+    if isinstance(node, list):
+        return [_strip(v) for v in node]
+    if not isinstance(node, dict):
+        return node
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        if key in HOSTED_UNSUPPORTED:
+            continue
+        if key in _NAME_MAPS and isinstance(value, dict):
+            out[key] = {name: _strip(sub) for name, sub in value.items()}
+        else:
+            out[key] = value if key in _DATA_KEYS else _strip(value)
+    return out
+
+
+def hosted_grammar(schema: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``schema`` (default: the grammar file) with the :data:`HOSTED_UNSUPPORTED` keywords removed everywhere they are keywords; a copy."""
+    return _strip(grammar() if schema is None else schema)
+
+
+def check_hosted_question(question: str) -> None:
+    """:class:`ModelError` (echoing none of the question) for a question a hosted step is not sent: over :data:`HOSTED_QUESTION_LIMIT` characters, or not encodable as UTF-8 (a lone surrogate)."""
+    if len(question) > HOSTED_QUESTION_LIMIT:
+        raise ModelError(f"the question is longer than {HOSTED_QUESTION_LIMIT} characters, which a hosted model is not sent")
+    try:
+        question.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ModelError("the question cannot be encoded as UTF-8, so it is not sent to a hosted model") from None
+
+
+def hosted_sampler() -> dict[str, int | float]:
+    return dict(HOSTED_SAMPLING)
 
 
 def prompt_hash() -> str:
@@ -246,7 +290,7 @@ class ModelRun:
         if code:                                                            # a key-holder refusal (run_unmatched, run_bound_reached, ...): the code is the cause
             return ModelError(f"the model gateway refused the call ({code})", detail={"reason": code, "class": getattr(failure, "value", None)})
         if failure is FailureClass.REJECTED and self.endpoint == "hosted":
-            return ModelError(f"the hosted provider rejected the request (HTTP {tap.status}); the interpreter's grammar may exceed the provider's structured-output subset, or the pinned sampler's temperature together with top_p may be one the model refuses (neither verified)",
+            return ModelError(f"the hosted provider rejected the request (HTTP {tap.status}); the schema keywords and sampler parameters it is known to refuse are removed by design, so this is unexpected: read the key holder's call log (status and tokens)",
                               detail={"cause": "rejected", "status": tap.status})
         if failure in RETRY_ON:
             return ModelError("the model endpoint did not answer", detail={"status": tap.status})
@@ -368,10 +412,14 @@ class Interpreter:
         self.cache = cache if cache is not None else cache_mod.InterpretCache()
         self._validator = Draft202012Validator(grammar())
 
-    def call_arguments(self, question: str) -> tuple[list[dict[str, str]], dict[str, int | float], dict[str, Any]]:
-        """``(messages, settings, response_format)`` of the one call: the prompt, the pinned sampler and the grammar-constrained reply."""
-        return ([{"role": "system", "content": prompt_text()}, {"role": "user", "content": question}], dict(SAMPLING),
-                {"type": "json_schema", "json_schema": {"name": "interpret_draft", "strict": True, "schema": grammar()}})
+    def call_arguments(self, question: str, model: Mapping[str, Any]) -> tuple[list[dict[str, str]], dict[str, int | float], dict[str, Any]]:
+        """``(messages, settings, response_format)`` of the one call: the prompt, the pinned sampler and the grammar-constrained reply. For a hosted bound ``model`` the sampler is
+        :data:`HOSTED_SAMPLING`, the grammar its :func:`hosted_grammar` and a question over :data:`HOSTED_QUESTION_LIMIT` characters is a :class:`ModelError` (nothing is sent)."""
+        hosted = bool(model.get("hosted"))
+        if hosted:
+            check_hosted_question(question)
+        return ([{"role": "system", "content": prompt_text()}, {"role": "user", "content": question}], hosted_sampler() if hosted else dict(SAMPLING),
+                {"type": "json_schema", "json_schema": {"name": "interpret_draft", "strict": True, "schema": hosted_grammar() if hosted else grammar()}})
 
     def _valid_reply(self, content: str) -> dict[str, Any] | None:
         try:
@@ -384,14 +432,17 @@ class Interpreter:
         """``question`` is the normalized question. With ``bypass`` the cache is neither read nor written, the interpreter is called, and the provenance records it."""
         model = run.bound_model()
         fp = fingerprint(model)
-        key = cache_mod.key_of(question, snapshot_id, fp, prompt_hash(), grammar_hash(), sampling_hash(), RESOLVER_VERSION)
+        if model.get("hosted"):                                              # before the cache key, which hashes the question's bytes
+            check_hosted_question(question)
+        sampling = sampling_hash(HOSTED_SAMPLING if model.get("hosted") else None)
+        key = cache_mod.key_of(question, snapshot_id, fp, prompt_hash(), grammar_hash(), sampling, RESOLVER_VERSION)
         reply = None if bypass else self.cache.get(key, snapshot_id)
         hit = reply is not None
         if reply is None:
-            reply = self._valid_reply(run.complete(COMPONENT, *self.call_arguments(question)))
+            reply = self._valid_reply(run.complete(COMPONENT, *self.call_arguments(question, model)))
             if reply is not None and not bypass:
                 self.cache.put(key, snapshot_id, reply)
-        prov: dict[str, Any] = {"modelFingerprint": fp, "promptHash": prompt_hash(), "grammarHash": grammar_hash(), "samplingHash": sampling_hash(),
+        prov: dict[str, Any] = {"modelFingerprint": fp, "promptHash": prompt_hash(), "grammarHash": grammar_hash(), "samplingHash": sampling,
                                 "resolverVersion": RESOLVER_VERSION, "endpoint": run.endpoint, "temperatureMilli": round(SAMPLING["temperature"] * 1000),
                                 "cacheKey": key, "cacheHit": hit}
         if not model.get("hosted"):                                          # a hosted model has no quantization to report (the answer schema forbids the key)

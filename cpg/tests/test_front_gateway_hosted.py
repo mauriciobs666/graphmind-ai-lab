@@ -104,7 +104,7 @@ def test_a_hosted_first_step_is_interpreted_with_no_residency_read_and_is_marked
     assert prov["endpoint"] == "hosted" and prov["modelFingerprint"] == f"anthropic|{CLAUDE}" and "quantization" not in prov
     assert b.gets == [] and len(b.hosted) == 1 and b.completions == []
     assert not list(provenance_validator().iter_errors(prov))                                  # the answer schema's hosted shape: no quantization
-    assert prov["cacheKey"] != GOLDEN_CACHE_KEY and prov["samplingHash"] == I.sampling_hash()
+    assert prov["cacheKey"] != GOLDEN_CACHE_KEY and prov["samplingHash"] == I.sampling_hash(I.HOSTED_SAMPLING) != I.sampling_hash()
 
 
 def test_the_hosted_call_is_recorded_hosted_under_the_pinned_model_and_audited_as_the_hosted_endpoint(tmp_path):
@@ -165,32 +165,16 @@ def test_a_fallback_from_hosted_to_a_local_model_of_the_same_id_is_still_a_diffe
     assert b.completions[0][2]["model"] == CLAUDE
 
 
-def test_the_interpreter_grammar_exceeds_the_anthropic_structured_output_subset_and_the_gateways_answer_is_a_rejected_call(tmp_path):
-    """Plan §6: ``interpret.json`` uses keywords the provider's subset lacks (checked against its schema rules 2026-12-20), FR-18 forbids editing it, so a 400 is a ``rejected`` call:
-    one request, no retry, nothing cached, a message naming the likely cause."""
-    unsupported = {"minLength", "maxLength", "maxItems", "minimum", "maximum", "multipleOf", "oneOf", "not", "$ref"}
-    found = set()
-
-    def walk(node):
-        if isinstance(node, dict):
-            found.update(k for k in node if k in unsupported)
-            for k, v in node.items():
-                if k != "properties":
-                    walk(v)
-            for v in node.get("properties", {}).values():
-                walk(v)
-        elif isinstance(node, list):
-            for v in node:
-                walk(v)
-    walk(I.grammar())
-    assert found == {"minLength", "maxLength", "maxItems"}
+def test_a_hosted_400_is_a_rejected_call_not_retried_nothing_cached_and_worded_as_unexpected(tmp_path):
+    """Plan §3A: after change A the grammar and sampler a hosted step sends are the ones the provider accepts (``tests/test_front_hosted_request.py``), so a 400 is a ``rejected`` call:
+    one request, no retry, nothing cached, a message that says the known causes are removed by design and points at the holder's call log."""
     g, _ = world()
     bad = (400, "application/json", b'{"type":"error","error":{"type":"invalid_request_error","message":"schema"}}')
     b = HostedBroker([draft_reply()], hosted_replies=[bad])
     front = front_over(g, b, gateway_wiring(tmp_path, toml=HOSTED_TOML))
-    with pytest.raises(ModelError, match="structured-output subset") as e:
+    with pytest.raises(ModelError, match="removed by design") as e:
         front(Q, reader=FrontReader(g))
-    assert "temperature together with top_p" in str(e.value)
+    assert "key holder's call log" in str(e.value) and "neither verified" not in str(e.value)
     assert e.value.detail == {"cause": "rejected", "status": 400} and len(b.hosted) == 1 and len(front._interpreter.cache) == 0
 
 
