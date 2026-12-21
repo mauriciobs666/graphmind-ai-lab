@@ -414,3 +414,68 @@ def test_empty_user_url_passwords_and_gitlab_tokens_are_masked(raw, masked):
 @pytest.mark.parametrize("text", ["see glpat-short and glpat", "http://host:8300/x and a://b"])
 def test_the_new_shapes_leave_ordinary_text_alone(text):
     assert redact(text) == text
+
+
+# --- security pass 2, R2: the invisible class by rule (Cf + default-ignorable + line separators) --
+
+import unicodedata  # noqa: E402
+
+# Written out here independently of the code: Unicode 15 Default_Ignorable_Code_Point, plus the
+# separators and blanks the earlier pass listed.
+_DEFAULT_IGNORABLE = [
+    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160), (0x17B4, 0x17B5),
+    (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164),
+    (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF),
+]  # fmt: skip
+_EXTRA = [0x2028, 0x2029, 0x2800, 0x3000]
+# Cf characters that render as visible marks (Arabic/Syriac number signs, Kaithi/Brahmi number
+# joiners): kept, because stripping them changes the text a reader sees.
+_VISIBLE_CF = [(0x0600, 0x0605), (0x06DD, 0x06DD), (0x070F, 0x070F), (0x0890, 0x0891),
+               (0x08E2, 0x08E2), (0x110BD, 0x110BD), (0x110CD, 0x110CD)]  # fmt: skip
+
+
+def _in(cp, ranges):
+    return any(lo <= cp <= hi for lo, hi in ranges)
+
+
+def _is_hidden(cp):
+    if _in(cp, _VISIBLE_CF):
+        return False
+    return (
+        unicodedata.category(chr(cp)) in ("Cf", "Zl", "Zp")
+        or _in(cp, _DEFAULT_IGNORABLE)
+        or cp in _EXTRA
+    )
+
+
+_EDGE_EXTRAS = {0x1D173, 0x1D17A, 0x13430, 0x13440, 0xE01EF, 0xE0100, 0x206A, 0x206F}
+_RANGE_EDGES = {e for lo, hi in _DEFAULT_IGNORABLE for e in (lo, hi)}
+R2_EDGES = sorted(_RANGE_EDGES | set(_EXTRA) | _EDGE_EXTRAS)
+
+
+@pytest.mark.parametrize("cp", R2_EDGES, ids=lambda c: f"U+{c:04X}")
+def test_every_hidden_character_class_is_stripped_and_cannot_split_a_credential(cp):
+    ch = chr(cp)
+    if not _is_hidden(cp):
+        pytest.skip("not hidden")
+    assert strip_controls(f"a{ch}b") == "ab"
+    assert free_text(f"key {GHP[:10]}{ch}{GHP[10:]} end") == "key [redacted] end"
+    assert free_text(f"key {AKIA_KEY[:9]}{ch}{AKIA_KEY[9:]} end") == "key [redacted] end"
+
+
+def test_the_whole_code_space_is_stripped_exactly_as_the_rule_says():
+    mismatches = []
+    for cp in range(0x110000):
+        if 0xD800 <= cp <= 0xDFFF or cp < 0xA0 or unicodedata.category(chr(cp)) in ("Cc",):
+            continue
+        stripped = strip_controls(f"a{chr(cp)}b") == "ab"
+        # whitespace other than the listed ones collapses, never vanishes
+        if stripped != _is_hidden(cp):
+            mismatches.append(hex(cp))
+    assert mismatches == []
+
+
+@pytest.mark.parametrize("cp", [0x0600, 0x0605, 0x06DD, 0x070F, 0x08E2, 0x110BD])
+def test_cf_characters_that_render_visibly_are_kept(cp):
+    assert strip_controls(f"a{chr(cp)}1") == f"a{chr(cp)}1"

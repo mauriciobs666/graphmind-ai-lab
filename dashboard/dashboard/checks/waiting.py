@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -35,14 +36,44 @@ MAX_SCAN = 4_000  # characters examined before redaction (bounds regex work; out
 # --- text safety ---------------------------------------------------------------------------------
 
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]")
-# Soft hyphen, Arabic letter mark, zero-width and bidi characters, plus the ones that render as
-# nothing or as a blank and so can hide a split credential: combining grapheme joiner, Mongolian
-# vowel separator, line/paragraph separators, ideographic space, Hangul filler, variation
-# selectors, braille blank, tag characters.
-_INVISIBLE = re.compile(
-    "[\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069"
-    "\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\U000e0000-\U000e007f]"
+# What renders as nothing (or as a blank) is removed before redaction and before display, so it can
+# neither split a credential past the patterns nor hide text. By rule: Unicode category Cf (format),
+# Zl/Zp (line and paragraph separators), the Default_Ignorable_Code_Point set (Hangul fillers,
+# variation selectors, tag characters, Khmer inherent vowels, Mongolian selectors, ...), the
+# ideographic space and the braille blank. Kept: the Cf characters that draw a visible mark (Arabic
+# and Syriac number signs, Brahmi/Kaithi number signs), since stripping them changes what a reader
+# sees. Display and redaction share this one view; emoji ZWJ sequences and `U+FE0F` therefore lose
+# their joiner and presentation selector (the tracked corpus holds `U+FE0F` only).
+_DEFAULT_IGNORABLE = (
+    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160), (0x17B4, 0x17B5),
+    (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164),
+    (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF),
+)  # fmt: skip
+_BLANKS = (0x2800, 0x3000)
+_VISIBLE_CF = frozenset(
+    {*range(0x0600, 0x0606), 0x06DD, 0x070F, 0x0890, 0x0891, 0x08E2, 0x110BD, 0x110CD}
 )
+
+
+def _invisible_pattern() -> re.Pattern[str]:
+    hidden = {cp for lo, hi in _DEFAULT_IGNORABLE for cp in range(lo, hi + 1)} | set(_BLANKS)
+    # Cf, Zl and Zp occur only below U+20000 and in the tag block (covered above)
+    hidden |= {
+        cp
+        for cp in range(0x20000)
+        if unicodedata.category(chr(cp)) in ("Cf", "Zl", "Zp") and cp not in _VISIBLE_CF
+    }
+    ranges: list[list[int]] = []
+    for cp in sorted(hidden - _VISIBLE_CF):
+        if ranges and cp == ranges[-1][1] + 1:
+            ranges[-1][1] = cp
+        else:
+            ranges.append([cp, cp])
+    return re.compile("[" + "".join(f"\\U{lo:08x}-\\U{hi:08x}" for lo, hi in ranges) + "]")
+
+
+_INVISIBLE = _invisible_pattern()
 _CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
 
 
@@ -441,6 +472,8 @@ def _questions(rows: Iterable[Mapping[str, Any]]) -> list[Finding]:
         else:
             title = f"{unit}: paused, no question recorded"
         detail = {
+            # Stated limit: these paths (here, `requirement` and `review`) are `plain`, not masked;
+            # a credential-shaped file name shows whole on page 1 while page 2 and drift mask it.
             "ledger": plain(r["path"]),
             "unit": unit,
             "component": plain(r.get("component") or ""),

@@ -52,6 +52,8 @@ def _whole(d: drift.SourceDrift) -> bool:
     )
 
 
+# Stated limit: the masked path also reaches `Finding.paths`, which the page quotes in the sync
+# command ("carried unaltered"); for a credential-shaped name that command names `[redacted]`.
 def _shown(path: str) -> str:
     """A path as shown: a credential-shaped file name is masked, as in a row's `docs`."""
     return redact(plain(path, PATH_MAX))
