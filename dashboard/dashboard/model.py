@@ -10,6 +10,7 @@ import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal, NotRequired, Protocol, TypedDict, get_args
 
 SCHEMA_VERSION = 1
@@ -144,6 +145,30 @@ def _state_of(stage: str | None) -> str:
     return {"Delivered": "delivered", "Archived": "archived"}.get(stage or "", "open")
 
 
+def _text(value: object, name: str, *, empty: bool = False) -> str:
+    """A bounded, printable (so control-free) string, or ValueError naming the field."""
+    ok = isinstance(value, str) and len(value) <= ROW_TEXT_MAX and value.isprintable()
+    if not ok or (not empty and not value):
+        raise ValueError(f"{name} must be a printable string of 1..{ROW_TEXT_MAX} characters")
+    return str(value)
+
+
+def _strings(value: object, name: str) -> list[str]:
+    if isinstance(value, str) or not isinstance(value, Sequence):
+        raise ValueError(f"{name} must be a list of strings, not {type(value).__name__}")
+    return [str(v) for v in value]
+
+
+def _utc_stamp(value: object) -> bool:
+    if not isinstance(value, str) or not CHANGED_RE.fullmatch(value):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
 def _count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
@@ -172,6 +197,10 @@ class InitiativeRow:
     docsMore: int
 
     def __post_init__(self) -> None:
+        _text(self.id, "id")
+        _text(self.component, "component")
+        if self.slug is not None:
+            _text(self.slug, "slug")
         if self.stage is not None and self.stage not in STAGES:
             raise ValueError(f"unknown stage {self.stage!r}")
         if self.state != _state_of(self.stage):
@@ -185,21 +214,26 @@ class InitiativeRow:
                 raise ValueError("progress needs the four non-negative integer counts")
             object.__setattr__(self, "progress", prog)
         if self.blocked is not None:
-            by = [clip(str(b), ROW_TEXT_MAX) for b in dict(self.blocked).get("by", [])]
+            blocked = dict(self.blocked)
+            if "by" not in blocked:
+                raise ValueError("blocked needs a `by` list")
+            by = [clip(b, ROW_TEXT_MAX) for b in _strings(blocked["by"], "by")]
             if len(by) > ROW_LIST_MAX:
                 raise ValueError(f"blocked.by holds at most {ROW_LIST_MAX} entries")
             object.__setattr__(self, "blocked", {"by": by})
-        if len(self.waiting) > ROW_LIST_MAX:
+        waiting = _strings(self.waiting, "waiting")
+        if len(waiting) > ROW_LIST_MAX:
             raise ValueError(f"waiting holds at most {ROW_LIST_MAX} entries")
-        object.__setattr__(self, "waiting", [clip(str(w), ROW_TEXT_MAX) for w in self.waiting])
+        object.__setattr__(self, "waiting", [clip(w, ROW_TEXT_MAX) for w in waiting])
+        docs = _strings(self.docs, "docs")
+        object.__setattr__(self, "docs", docs)
         if len(self.docs) > ROW_DOCS_MAX:
             raise ValueError(f"docs holds at most {ROW_DOCS_MAX} entries")
         if not all(is_whole_path(d) for d in self.docs):
             raise ValueError("docs entries must be whole paths (printable, non-empty, <=200)")
-        object.__setattr__(self, "docs", list(self.docs))
         if not _count(self.docsMore):
             raise ValueError("docsMore must be a non-negative integer")
-        if self.changed is not None and not CHANGED_RE.fullmatch(self.changed):
+        if self.changed is not None and not _utc_stamp(self.changed):
             raise ValueError(f"changed must be UTC YYYY-MM-DDTHH:MM:SSZ, got {self.changed!r}")
         if (self.changed is None) != (self.ageDays is None):
             raise ValueError("ageDays is present exactly when changed is")
@@ -207,6 +241,9 @@ class InitiativeRow:
             raise ValueError("ageDays must be a non-negative integer")
         if self.stale and self.changed is None:
             raise ValueError("a stale row needs a known changed date")
+        if self.state == "open" and self.ageDays is not None:
+            if self.stale != (self.ageDays >= STALE_DAYS):
+                raise ValueError(f"stale must equal (ageDays >= {STALE_DAYS})")
 
 
 @dataclass(frozen=True)
@@ -226,6 +263,16 @@ class InitiativeCoverage:
             raise ValueError("coverage count above total")
 
 
+def _notice_of(raw: object) -> dict[str, str]:
+    """A check-level notice, validated and clipped so `compose` can never raise on it."""
+    if not isinstance(raw, Mapping):
+        raise ValueError("notice must be a mapping with `source` and `text`")
+    source, text = raw.get("source"), raw.get("text")
+    if not isinstance(source, str) or not isinstance(text, str):
+        raise ValueError("notice needs string `source` and `text`")
+    return {"source": clip(source, ROW_TEXT_MAX), "text": clip(text, DETAIL_CLIP)}
+
+
 @dataclass(frozen=True)
 class InitiativesReport:
     """What the `initiatives` check returns: every row plus the coverage line."""
@@ -238,7 +285,7 @@ class InitiativesReport:
         if not all(isinstance(r, InitiativeRow) for r in self.rows):
             raise ValueError("rows must all be InitiativeRow")
         object.__setattr__(self, "rows", tuple(self.rows))
-        object.__setattr__(self, "notices", tuple(dict(n) for n in self.notices))
+        object.__setattr__(self, "notices", tuple(_notice_of(n) for n in self.notices))
 
 
 @dataclass(frozen=True)

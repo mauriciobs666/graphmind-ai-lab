@@ -152,7 +152,7 @@ def compose(
         elif res.unreadable is not None:
             for a in check.areas:
                 notices[a].append(_notice(source, res.unreadable))
-        else:
+        elif source != INITIATIVES_SOURCE:  # its data reaches the Initiatives section only
             for f in res.findings:
                 findings[f.area].append(_attach_cause(f, check, usable, checks))
             coverage[COVERAGE_AREA].extend(res.coverage)

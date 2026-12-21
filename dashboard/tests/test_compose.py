@@ -623,3 +623,15 @@ def test_an_unusable_initiatives_check_raises_no_summary_notice_and_no_area_prob
         snap = compose(results, _ichecks(), 101.0)
         assert all(a["state"] == "clear" and a["count"] == 0 for a in snap["areas"])
         assert all(a["notices"] == [] and a["findings"] == [] for a in snap["areas"])
+
+
+def test_an_initiatives_result_own_findings_and_coverage_never_reach_the_areas():
+    f = Finding.create(
+        area="health", kind="service-unhealthy", key="k", title="t", source="initiatives"
+    )
+    rep = _report(_irow())
+    res = CheckResult("initiatives", 100.0, (f,), None, ("Needs recorded on 1 of 1",), rep)
+    snap = compose({"initiatives": res}, _ichecks(), 101.0)
+    for a in snap["areas"]:
+        assert a["findings"] == [] and a["coverage"] == [] and a["count"] == 0
+    assert snap["initiatives"]["findings"] == []

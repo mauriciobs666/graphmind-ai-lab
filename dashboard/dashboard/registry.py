@@ -6,9 +6,10 @@ Health finding so it is itself an alarm (plan 3.6, security review M4). A new so
 is one more entry in `build_checks`.
 
 `validate` refuses what `compose` could not make sense of: duplicate sources, a check with no
-`areas` (no area would ever show its failure; only a check with `page == "initiatives"` shows
-its failures on that page instead), and a `depends_on` that names itself or closes
-a cycle (every finding would count as "caused", leaving a red area with a zero chip).
+`areas` (no area would ever show its failure; only the `initiatives` source, with
+`page == "initiatives"`, shows its failures on that page instead), and a `depends_on` that
+names itself or closes a cycle (every finding would count as "caused", leaving a red area with
+a zero chip).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from dashboard.model import Check, CheckResult, Finding
 log = logging.getLogger("dashboard.registry")
 
 SEAMS_SOURCE = "test-seams"
+INITIATIVES_SOURCE = "initiatives"
 INITIATIVES_PAGE = "initiatives"  # the one page whose check may declare no Summary area
 
 
@@ -56,6 +58,12 @@ class SeamsEnabledCheck:
         return CheckResult(SEAMS_SOURCE, time.monotonic(), (finding,), None)
 
 
+def _is_initiatives_check(check: Check) -> bool:
+    return (
+        check.source == INITIATIVES_SOURCE and getattr(check, "page", "summary") == INITIATIVES_PAGE
+    )
+
+
 def validate(checks: Sequence[Check]) -> None:
     """Raise `RegistryError` for duplicate sources, empty `areas`, self or cyclic `depends_on`."""
     by_source: dict[str, Check] = {}
@@ -64,7 +72,7 @@ def validate(checks: Sequence[Check]) -> None:
             raise RegistryError(f"duplicate check source {check.source!r}")
         by_source[check.source] = check
     for check in checks:
-        if not check.areas and getattr(check, "page", "summary") != INITIATIVES_PAGE:
+        if not check.areas and not _is_initiatives_check(check):
             raise RegistryError(f"check {check.source!r} declares no areas")
     for check in checks:
         if _on_a_cycle(check.source, by_source):

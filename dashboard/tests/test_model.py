@@ -460,3 +460,74 @@ def test_check_result_carries_an_optional_initiatives_report():
     rep = model.InitiativesReport(rows=(), coverage=_coverage(total=0, stage=0, progress=0,
                                                               blocked=0, changed=0))  # fmt: skip
     assert CheckResult("x", 0.0, (), None, initiatives=rep).initiatives is rep
+
+
+# ---------------------------------------------------------------- U1 gate fixes (M1, m1)
+
+
+def _report(**over):
+    kw = dict(rows=[], coverage=_coverage(total=0, stage=0, progress=0, blocked=0, changed=0))
+    return model.InitiativesReport(**(kw | over))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"source": "git"}, {"text": "x"}, {"source": 1, "text": "x"}, {"source": "git", "text": None},
+     {"source": "git", "text": ["x"]}, "git unreadable", None, 5],
+)  # fmt: skip
+def test_a_report_refuses_a_malformed_notice(bad):
+    with pytest.raises(ValueError, match="notice"):
+        _report(notices=[bad])
+
+
+def test_report_notice_text_and_source_are_clipped_and_extra_keys_dropped():
+    rep = _report(notices=[{"source": "s" * 500, "text": "t" * 100001, "extra": "x"}])
+    (n,) = rep.notices
+    assert set(n) == {"source", "text"}
+    assert len(n["text"]) == model.DETAIL_CLIP and len(n["source"]) == model.ROW_TEXT_MAX
+
+
+@pytest.mark.parametrize("field", ["id", "component"])
+@pytest.mark.parametrize("bad", ["", "a" * 201, "a\nb", "a\x00b", "a\x1bb", 5, None])
+def test_id_and_component_are_bounded_printable_strings(field, bad):
+    with pytest.raises(ValueError, match=field):
+        _row(**{field: bad})
+
+
+@pytest.mark.parametrize("bad", ["", "a" * 201, "a\nb", 5])
+def test_slug_is_none_or_a_bounded_printable_string(bad):
+    with pytest.raises(ValueError, match="slug"):
+        _row(slug=bad)
+    assert _row(slug=None).slug is None
+
+
+@pytest.mark.parametrize("field", ["waiting", "docs"])
+def test_a_string_is_not_a_list(field):
+    with pytest.raises(ValueError, match=field):
+        _row(**{field: "docs/a.md"})
+
+
+def test_blocked_by_must_be_a_list_not_a_string():
+    with pytest.raises(ValueError, match="by"):
+        _row(blocked={"by": "GAL-F0001"})
+    with pytest.raises(ValueError, match="by"):
+        _row(blocked={})
+
+
+@pytest.mark.parametrize("changed", ["2026-13-20T10:00:00Z", "2026-02-30T10:00:00Z",
+                                     "2026-12-20T25:00:00Z", "2026-12-20T10:61:00Z",
+                                     "2026-12-20T10:00:61Z", "0000-01-01T00:00:00Z"])  # fmt: skip
+def test_changed_must_be_a_real_calendar_date_time(changed):
+    with pytest.raises(ValueError, match="changed"):
+        _row(changed=changed)
+
+
+@pytest.mark.parametrize("age,stale", [(13, True), (14, False), (20, False), (0, True)])
+def test_stale_is_tied_to_age_days_for_a_dated_open_row(age, stale):
+    with pytest.raises(ValueError, match="stale"):
+        _row(ageDays=age, stale=stale)
+
+
+@pytest.mark.parametrize("age,stale", [(13, False), (14, True), (400, True), (0, False)])
+def test_stale_matches_the_window_at_the_boundary(age, stale):
+    assert _row(ageDays=age, stale=stale, flagged=True).stale is stale

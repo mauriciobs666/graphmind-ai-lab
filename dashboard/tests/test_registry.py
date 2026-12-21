@@ -146,3 +146,11 @@ def test_a_diamond_and_a_dependency_on_a_missing_source_are_accepted():
 def test_a_duplicate_source_is_refused():
     with pytest.raises(RegistryError, match="duplicate"):
         validate([FakeCheck("a"), FakeCheck("a")])
+
+
+def test_the_empty_areas_exception_needs_the_initiatives_source_too():
+    class _Paged(FakeCheck):
+        page = "initiatives"
+
+    with pytest.raises(RegistryError, match="no areas"):
+        validate([_Paged("other", areas=())])
