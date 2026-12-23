@@ -11,7 +11,7 @@ touches. The sandbox images (`toolchain/`, incl. the P1 `indexer` image) are des
 |---|---|
 | Container | `ccg-falkordb` (label `ccg-falkordb=1`) |
 | Image | `falkordb/falkordb:v4.18.11`, pinned, same as `falkordb-dev` |
-| Binding | `127.0.0.1:6390` only (`falkordb-dev` publishes `0.0.0.0`, so don't copy its `-p` form) |
+| Binding | `127.0.0.1:6390` only (`falkordb-dev` also publishes on the Docker bridge, so don't copy its `-p` form) |
 | Memory | `maxmemory 1536mb`, `maxmemory-policy noeviction` |
 | Persistence | none: `save ""`, `appendonly no`, no volume, so the first query after a restart is a rebuild |
 | Module config (P1) | `GRAPH.CONFIG SET TIMEOUT_MAX 10000`, `MAX_INFO_QUERIES 0`, applied by `up` (`-p0-graph.md` §6 rows 5, 12); `QUERY_MEM_CAPACITY 268435456` (256 MiB, module-wide, per query; **a `raw_query` can still kill the instance**: the cap refuses only some shapes, see `docs/plans/connected-code-graph-p1-raw-query-memory-graph.md`) |

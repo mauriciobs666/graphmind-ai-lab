@@ -37,7 +37,7 @@ set -euo pipefail
 #    ccg-falkordb.throwaway=1 label, so they can never stop or remove `ccg-falkordb` itself.
 #  - The key-count guard and every Redis call go to the port the target container itself
 #    publishes (`docker port`), never to a $CCG_FALKORDB_PORT that might name another instance.
-#  - Binds 127.0.0.1 only. `falkordb-dev` publishes 0.0.0.0, so do not copy its `-p` form.
+#  - Binds 127.0.0.1 only. `falkordb-dev` also publishes on the Docker bridge: do not copy its `-p` form.
 #  - The admin password lives in ~/.config/ccg/falkordb-admin.pass (mode 600, outside the repo),
 #    created on first `up` if absent, never printed, never on a command line, never in a
 #    container env var (`docker inspect` would show it). It reaches redis-server through a

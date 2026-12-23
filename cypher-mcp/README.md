@@ -548,12 +548,15 @@ FalkorDB runs in its **own** container (`falkordb-dev`, started by
 `falkor-chat/scripts/start_falkordb.sh`, shared with `falkor-chat` and `salesperson`) and publishes
 `6379` on the host. From inside the `cypher` container `127.0.0.1` would mean *that container*, so
 `docker-run.sh` passes `--add-host=host.docker.internal:host-gateway` and the image defaults
-`FALKORDB_HOST=host.docker.internal`. This rides the **already-published host port** that
-`redis-cli`, `falkor-chat` and `salesperson` all use, so it adds no new coupling — it inherits an
-existing one. `--network host` was rejected (whole-host network namespace for one outbound TCP
-connection, and it behaves differently under Docker Desktop); a shared user-defined network was
-rejected because reaching it means either re-creating the shared FalkorDB container or a manual,
-non-persistent `docker network connect`.
+`FALKORDB_HOST=host.docker.internal`. On a native Linux engine that name is the Docker bridge
+gateway, where `start_falkordb.sh` publishes `6379` **for containers only**; `redis-cli`,
+`falkor-chat` and `salesperson` use `127.0.0.1`. The gateway publish has a cost, accepted for now
+(GAL-I01-D0006, `falkor-chat/docs/BACKLOG.md`): a device on the same network that adds a route to
+that address through this host can reach the database, which has no password. `--network host` was
+rejected (whole-host network namespace for one outbound TCP connection, and it behaves differently
+under Docker Desktop); a shared user-defined network was rejected because reaching it means either
+re-creating the shared FalkorDB container or a manual, non-persistent `docker network connect`, and
+is being reconsidered in GAL-I01-D0006.
 
 ### Launch flags, and why each one is there
 
@@ -689,7 +692,7 @@ printf '%s\n' \
 | `FalkorDB unreachable at 127.0.0.1:6379` from the container | `FALKORDB_HOST` reached the container as `127.0.0.1`, which means the container itself. Use `host.docker.internal` (what `.mcp.json` and the image default set). |
 | `FalkorDB unreachable at host.docker.internal:6379` | FalkorDB is down (`./falkor-chat/scripts/start_falkordb.sh -d`), **or** the session is on a different Docker context (`docker context ls`) where `falkordb-dev` does not exist. |
 | A query **hangs** until the 60 s tool timeout instead of failing fast | A host firewall that **DROP**s traffic from `docker0` (rather than rejecting it) turns a fast `ECONNREFUSED` into a hang, so the curated "unreachable" message never appears. |
-| It worked, then stopped after FalkorDB was "hardened" | The container path depends on FalkorDB publishing on **`0.0.0.0`**, not just "to the host". `start_falkordb.sh` uses `-p "${FALKORDB_PORT}:6379"` (all interfaces). If that ever becomes `-p 127.0.0.1:6379:6379`, the container path needs `--network host` or a user-defined network instead. |
+| It worked, then stopped after FalkorDB's published ports changed | The container path needs `6379` published on the address `host.docker.internal` resolves to, not only on loopback. On a native Linux engine that is the Docker bridge gateway: `start_falkordb.sh` publishes there and on `127.0.0.1`, and prints a NOTE when it cannot. `falkor-chat/compose.yaml` publishes on loopback only; its opt-in overlay `falkor-chat/compose.bridge.yaml` adds the gateway. Check with `docker port falkordb-dev`. |
 | `No such image: cypher-mcp:<tag>` | `--pull=never` doing its job on a local-only name. Run `cypher-mcp/build.sh`. |
 | Build fails at `[internal] load metadata` | Offline with `python:3.12-slim` absent from the local image store. `docker pull python:3.12-slim` while connected, or fall back to `cypher-mcp/run.sh`. |
 | Server fails at session start with a read-only/permission error | Drop `--read-only --tmpfs /tmp` from `docker-run.sh` and re-run the protocol probe above. |

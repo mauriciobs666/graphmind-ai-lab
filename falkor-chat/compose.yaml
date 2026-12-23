@@ -9,6 +9,10 @@
 # `events`, `exec`) cannot start a container. So compose never starts FalkorDB on the image's own
 # module args by accident.
 #
+# Every port is published on this host's loopback only: neither FalkorDB nor this server has a
+# login. The `cypher` MCP runs in a container and cannot reach a loopback port on a native Linux
+# engine; add the opt-in overlay compose.bridge.yaml when it must query this stack.
+#
 # The falkordb service is the same image/ports/volume as scripts/start_falkordb.sh —
 # stop the `falkordb-dev` container first if it is running (both bind :6379 and
 # open the same data volume; running two engines on one volume corrupts it).
@@ -23,8 +27,8 @@ services:
       # This REPLACES the image's own FALKORDB_ARGS; sizing: falkor-chat/docs/plans/graph-config-defaults-graph.md.
       FALKORDB_ARGS: "THREAD_COUNT ${FALKORDB_THREAD_COUNT:?run docker compose --env-file config/falkordb.env} ${FALKORDB_MODULE_ARGS:?run docker compose --env-file config/falkordb.env}"
     ports:
-      - "${FALKORDB_PORT:-6379}:6379"
-      - "${FALKORDB_WEB_PORT:-3000}:3000"
+      - "127.0.0.1:${FALKORDB_PORT:-6379}:6379"
+      - "127.0.0.1:${FALKORDB_WEB_PORT:-3000}:3000"
     volumes:
       # The image's Redis `dir` is /var/lib/falkordb/data (FALKORDB_DATA_PATH),
       # NOT /data — mounting at /data silently persists nothing (live-verified
@@ -41,7 +45,7 @@ services:
   server:
     build: .
     ports:
-      - "${FALKORCHAT_SERVER_PORT:-8000}:8000"
+      - "127.0.0.1:${FALKORCHAT_SERVER_PORT:-8000}:8000"
     environment:
       FALKORDB_HOST: falkordb          # compose service name, not localhost
       FALKORDB_PORT: "6379"

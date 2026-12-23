@@ -3,6 +3,12 @@ set -euo pipefail
 
 # Starts FalkorDB in Docker.
 # Ports: Redis/FalkorDB on ${FALKORDB_PORT:-6379}, web console on ${FALKORDB_WEB_PORT:-3000}.
+# Published on this host's loopback only, plus Redis/FalkorDB (never the console) on Docker's
+# bridge gateway, which is what `host.docker.internal:host-gateway` means to a container
+# (cypher-mcp/docker-run.sh). Never on all interfaces: the instance has no password.
+# ACCEPTED RISK (GAL-I01-D0006, falkor-chat/docs/BACKLOG.md): a device on the same network that adds
+# a route to the bridge gateway address through this host can still connect to Redis/FalkorDB and
+# read or write everything. Loopback ports are not exposed that way on Docker 28.0.0 or later.
 # Override defaults with env vars:
 #   FALKORDB_IMAGE, FALKORDB_PORT, FALKORDB_WEB_PORT, FALKORDB_CONTAINER_NAME,
 #   FALKORDB_VOLUME (default falkordb-data; a scratch host dir for a dry run, never the live volume),
@@ -89,8 +95,26 @@ if [ -z "${FALKORDB_ARGS:-}" ]; then
   FALKORDB_ARGS="THREAD_COUNT ${FALKORDB_THREAD_COUNT:?set in $FALKORDB_ENV_FILE} ${FALKORDB_MODULE_ARGS:?set in $FALKORDB_ENV_FILE}"
 fi
 
+# Every -p names a host address: a bare "port:port" publishes on all interfaces.
+PUBLISH=(-p "127.0.0.1:${FALKORDB_PORT}:6379" -p "127.0.0.1:${FALKORDB_WEB_PORT}:3000")
+# The gateway is bindable only where the engine shares this host's network (a native engine, WSL2
+# included). Docker Desktop and rootless keep it in their own VM or namespace, where binding it
+# would fail the start; Desktop's host.docker.internal reaches the host's loopback anyway.
+gateway="$(docker network inspect bridge --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' 2>/dev/null \
+  | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1 || true)"
+host_addrs="$(ip -4 -o addr show 2>/dev/null || true)"
+if [ -n "$gateway" ] && [[ "$host_addrs" == *" inet $gateway/"* ]]; then
+  PUBLISH+=(-p "${gateway}:${FALKORDB_PORT}:6379")
+  containers_note="${gateway}:${FALKORDB_PORT} (host.docker.internal)"
+else
+  containers_note="loopback only"
+  echo "start_falkordb.sh: NOTE: Docker bridge gateway '${gateway:-unknown}' is not an address of this host; publishing on 127.0.0.1 only." >&2
+  echo "  Docker Desktop containers still connect through host.docker.internal; on any other engine they cannot." >&2
+fi
+
 echo "Starting FalkorDB container '${FALKORDB_CONTAINER_NAME}' (${FALKORDB_IMAGE})..."
 echo "Redis/FalkorDB endpoint: localhost:${FALKORDB_PORT}"
+echo "From containers:         ${containers_note}"
 echo "Web console:             http://localhost:${FALKORDB_WEB_PORT}"
 echo "Data volume:             ${FALKORDB_VOLUME} (persists across restarts)"
 echo "Module args:             ${FALKORDB_ARGS}"
@@ -98,8 +122,7 @@ echo "Module args:             ${FALKORDB_ARGS}"
 if [ "$DETACH" -eq 1 ]; then
   docker run \
     --name "${FALKORDB_CONTAINER_NAME}" \
-    -p "${FALKORDB_PORT}:6379" \
-    -p "${FALKORDB_WEB_PORT}:3000" \
+    "${PUBLISH[@]}" \
     -e FALKORDB_ARGS="${FALKORDB_ARGS}" \
     -v "${FALKORDB_VOLUME}":/var/lib/falkordb/data \
     --rm -d "${FALKORDB_IMAGE}"
@@ -107,8 +130,7 @@ if [ "$DETACH" -eq 1 ]; then
 else
   docker run \
     --name "${FALKORDB_CONTAINER_NAME}" \
-    -p "${FALKORDB_PORT}:6379" \
-    -p "${FALKORDB_WEB_PORT}:3000" \
+    "${PUBLISH[@]}" \
     -e FALKORDB_ARGS="${FALKORDB_ARGS}" \
     -v "${FALKORDB_VOLUME}":/var/lib/falkordb/data \
     --rm -it "${FALKORDB_IMAGE}"

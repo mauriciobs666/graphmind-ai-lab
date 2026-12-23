@@ -42,6 +42,23 @@ Follow-ups filed out of a closed milestone are **not** green-gates for it; they 
 
 Each was filed out of a closed milestone's gates or a later investigation; none gates M5.
 
+### GAL-I01-D0006 — FalkorDB is reachable from the same network through the Docker bridge gateway
+
+- **Status:** 🔵 proposed — `docs/reviews/falkordb-network-exposure.md` M1, 2026-12-23. The stakeholder accepted the risk for now.
+
+> `scripts/start_falkordb.sh` publishes 6379 on loopback and on the Docker bridge gateway address,
+> which the containerized `cypher` MCP needs. By Docker's documented routing behaviour, another
+> device on the same network can reach that address by routing to it through the host. FalkorDB has
+> no password, so such a device could read and change every graph. This has not been tried from a
+> second device. The opt-in `compose.bridge.yaml` has the same exposure.
+- **Until fixed:** use networks you trust.
+- **Options:** a private Docker network shared by FalkorDB and the `cypher` MCP (the stakeholder-facing
+  recommendation, untried); running the MCP outside Docker; a per-machine firewall rule. The choice is
+  a design decision.
+- **Done when:** another device that routes to the bridge gateway address cannot reach 6379, and the
+  `cypher` MCP, the `:8200` server and host clients still work on the laptop and on the WSL2 box.
+- **Owner:** `devops`.
+
 ### GAL-I02-K0002 — Live-verify the K-102 embed-timeout retry on the MCP ingest path
 
 - **Status:** 🔵 proposed — `docs/test-reports/embed-order-swaps-report.md`, 2026-11-20

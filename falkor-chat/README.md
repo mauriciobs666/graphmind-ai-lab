@@ -86,6 +86,22 @@ Need it in the **background** instead? Use the `-d` / `--detach` flag:
 docker stop falkordb-dev           # to stop
 ```
 
+Both ports are published on `127.0.0.1`, and `6379` also on the Docker bridge gateway address so
+the containerized `cypher` MCP can connect. There is no password. **Accepted risk**
+(GAL-I01-D0006, `falkor-chat/docs/BACKLOG.md`): a device on the same network that adds a route to
+that gateway address through this host can still reach `6379`. Keeping the `127.0.0.1` ports off the
+network needs Docker 28.0.0 or later (`docker version`).
+
+Published addresses are fixed when the container is created, so one started by an older version of
+the script stays open on all interfaces, and the start scripts accept it as "already serving".
+Check it, and re-create it if any line shows `0.0.0.0` or `[::]`:
+```bash
+docker port falkordb-dev           # expect 127.0.0.1 and the bridge gateway only
+redis-cli SAVE                     # must print OK before you stop it
+docker stop falkordb-dev           # the data stays in the falkordb-data volume
+./scripts/start_falkordb.sh -d
+```
+
 Wipe all data and start fresh:
 ```bash
 docker volume rm falkordb-data
@@ -120,6 +136,12 @@ The FalkorDB service uses the same image, ports, and `falkordb-data` volume as t
 so pick one at a time: stop `falkordb-dev` before `compose up` (they share the ports *and*
 the volume). The server container connects via `FALKORDB_HOST=falkordb` and healthchecks
 on `GET /health`.
+
+Compose publishes all three ports on `127.0.0.1` only, so no other device can reach them (Docker
+28.0.0 or later; older releases let devices on the same network segment in). On a
+native Linux engine that also keeps out other containers, the `cypher` MCP included; to let them
+query this stack, add the opt-in overlay described in `compose.bridge.yaml`. To show the storefront
+on phones, use `./scripts/start_demo.sh`.
 
 ### 2 — Verify the instance
 
@@ -273,6 +295,7 @@ falkor-chat/
 ├── web/                     # minimal browser client (index.html + app.js) served by app.py
 ├── Dockerfile               # server image (uvicorn, non-root, /health healthcheck)
 ├── compose.yaml             # FalkorDB + server dev stack (falkordb-data volume, external)
+├── compose.bridge.yaml      # opt-in overlay: FalkorDB reachable from other containers on this host
 └── README.md
 ```
 

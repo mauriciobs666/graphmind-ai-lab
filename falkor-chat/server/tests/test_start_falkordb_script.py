@@ -1,11 +1,13 @@
 """`start_falkordb.sh`'s module-arg composition (K-098, `falkor-chat/docs/plans/graph-config-defaults-graph.md`
 §5 Steps 1-3): the script builds the image's `FALKORDB_ARGS` from `config/falkordb.env`, which
-REPLACES the image's own string, and `compose.yaml` must render the same string.
+REPLACES the image's own string, and `compose.yaml` must render the same string. Also the
+published addresses of both: loopback, plus the Docker bridge gateway for 6379 (compose: only with
+the opt-in overlay), never all interfaces.
 
 The real script runs in a throwaway copy of the `falkor-chat/` tree with `docker` stubbed on
-`PATH` (the stub records its argv), so no container starts and no FalkorDB is needed. The
-compose-parity tests call the real `docker compose ... config`, which only renders the file
-(no daemon call); they skip when the `docker` CLI is absent.
+`PATH` (the stub records its `run` argv and answers `network inspect`), and `ip` stubbed too, so
+no container starts and no FalkorDB is needed. The compose tests call the real
+`docker compose ... config`, which only renders the file (no daemon call); they skip when the `docker` CLI is absent.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]  # .../falkor-chat
 _SCRIPT = _REPO_ROOT / "scripts" / "start_falkordb.sh"
 _ENV_FILE = _REPO_ROOT / "config" / "falkordb.env"
 _COMPOSE = _REPO_ROOT / "compose.yaml"
+_COMPOSE_BRIDGE = _REPO_ROOT / "compose.bridge.yaml"
 
 # The note's falkordb-dev values (§3, §4.1, §5 Step 1), as the image receives them.
 _EXPECTED_ARGS = ("THREAD_COUNT 8 OMP_THREAD_COUNT 1 CACHE_SIZE 25 MAX_QUEUED_QUERIES 320 "
@@ -32,8 +35,20 @@ _DATA_DIR = "/var/lib/falkordb/data"
 
 _DOCKER_STUB = f'''#!{sys.executable}
 import json, os, sys
+if sys.argv[1:4] == ["network", "inspect", "bridge"]:
+    gateway = os.environ["STUB_GATEWAY"]
+    if gateway == "<error>":
+        sys.exit("Cannot connect to the Docker daemon")
+    print(gateway + "\\n")
+    sys.exit(0)
 with open(os.environ["STUB_RECORD"], "a") as fh:
     fh.write(json.dumps(sys.argv[1:]) + "\\n")
+'''
+
+_IP_STUB = '''#!/bin/sh
+[ "$STUB_HOST_ADDRS" = "<no ip>" ] && exit 127
+n=0
+for a in $STUB_HOST_ADDRS; do n=$((n+1)); echo "$n: if$n    inet $a scope global if$n"; done
 '''
 
 
@@ -49,7 +64,10 @@ def _tree(tmp: Path, env_text: str | None = None) -> Path:
     stub = tmp / "stubbin" / "docker"
     stub.parent.mkdir()
     stub.write_text(_DOCKER_STUB)
-    stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+    ip = stub.parent / "ip"
+    ip.write_text(_IP_STUB)
+    for f in (stub, ip):
+        f.chmod(f.stat().st_mode | stat.S_IXUSR)
     return root
 
 
@@ -58,7 +76,8 @@ def _run(tmp: Path, *args: str, env_text: str | None = None,
     root = _tree(tmp, env_text)
     record = tmp / "record.jsonl"
     env = {"HOME": str(tmp), "PATH": f"{tmp / 'stubbin'}:/usr/bin:/bin",
-           "STUB_RECORD": str(record), **extra}
+           "STUB_RECORD": str(record), "STUB_GATEWAY": "172.17.0.1",
+           "STUB_HOST_ADDRS": "127.0.0.1/8 192.168.0.25/24 172.17.0.1/16", **extra}
     out = subprocess.run(["bash", str(root / "scripts" / "start_falkordb.sh"), *args],
                          env=env, capture_output=True, text=True, timeout=30)
     calls = ([json.loads(line) for line in record.read_text().splitlines()]
@@ -82,6 +101,45 @@ def test_default_passes_the_env_file_string_in_both_branches(tmp_path, mode):
     assert _flag(argv, "-e") == [f"FALKORDB_ARGS={_EXPECTED_ARGS}"]
     assert _flag(argv, "-v") == [f"falkordb-data:{_DATA_DIR}"]
     assert ("-d" in argv) == bool(mode)
+
+
+_LOOPBACK = ["127.0.0.1:6379:6379", "127.0.0.1:3000:3000"]
+
+
+@pytest.mark.parametrize("mode", [("-d",), ()], ids=["detached", "foreground"])
+def test_publishes_loopback_and_bridge_gateway_only(tmp_path, mode):
+    out, calls = _run(tmp_path, *mode)
+    argv = _docker_run(out, calls)
+    assert _flag(argv, "-p") == [*_LOOPBACK, "172.17.0.1:6379:6379"]
+    assert "NOTE" not in out.stderr
+
+
+def test_ipv4_gateway_is_used_when_the_bridge_lists_an_ipv6_one_first(tmp_path):
+    argv = _docker_run(*_run(tmp_path, "-d", STUB_GATEWAY="fd00::1\n172.17.0.1"))
+    assert _flag(argv, "-p") == [*_LOOPBACK, "172.17.0.1:6379:6379"]
+
+
+def test_gateway_and_port_overrides_are_followed(tmp_path):
+    argv = _docker_run(*_run(tmp_path, "-d", STUB_GATEWAY="10.9.0.1", STUB_HOST_ADDRS="10.9.0.1/24",
+                             FALKORDB_PORT="6380", FALKORDB_WEB_PORT="3001"))
+    assert _flag(argv, "-p") == ["127.0.0.1:6380:6379", "127.0.0.1:3001:3000",
+                                 "10.9.0.1:6380:6379"]
+
+
+@pytest.mark.parametrize("gateway, addrs", [
+    ("172.17.0.1", "127.0.0.1/8 192.168.65.3/24"),
+    ("172.17.0.1", "127.0.0.1/8 172.17.0.10/16"),
+    ("172.17.0.1", "<no ip>"),
+    ("", "127.0.0.1/8 172.17.0.1/16"),
+    ("0.0.0.0", "127.0.0.1/8 172.17.0.1/16"),
+    ("fd00::1", "127.0.0.1/8 172.17.0.1/16"),
+    ("<error>", "127.0.0.1/8 172.17.0.1/16"),
+], ids=["desktop-or-rootless", "prefix-of-another-address", "no-ip-command", "no-gateway",
+        "wildcard-gateway", "ipv6-gateway", "inspect-fails"])
+def test_unusable_gateway_falls_back_to_loopback_never_all_interfaces(tmp_path, gateway, addrs):
+    out, calls = _run(tmp_path, "-d", STUB_GATEWAY=gateway, STUB_HOST_ADDRS=addrs)
+    assert _flag(_docker_run(out, calls), "-p") == _LOOPBACK
+    assert "publishing on 127.0.0.1 only" in out.stderr
 
 
 def test_banner_echoes_module_args(tmp_path):
@@ -206,6 +264,42 @@ def test_compose_refuses_without_each_var(present, missing):
     assert out.returncode != 0
     assert f"required variable {missing} is missing" in out.stderr
     assert "--env-file config/falkordb.env" in out.stderr
+
+
+def _published(*args: str, **extra: str) -> list[tuple[str, str, str, int]]:
+    out = _compose("--env-file", str(_ENV_FILE), *args, **extra)
+    assert out.returncode == 0, out.stderr
+    return sorted((name, p.get("host_ip", "<all>"), p["published"], p["target"])
+                  for name, svc in json.loads(out.stdout)["services"].items()
+                  for p in svc.get("ports", []))
+
+
+@needs_compose
+@pytest.mark.parametrize("ports", [("6379", "3000", "8000"), ("6380", "3001", "8001")],
+                         ids=["defaults", "overrides"])
+def test_compose_publishes_on_loopback_only(ports):
+    db, web, server = ports
+    env = {} if db == "6379" else {"FALKORDB_PORT": db, "FALKORDB_WEB_PORT": web,
+                                   "FALKORCHAT_SERVER_PORT": server}
+    assert _published(**env) == [("falkordb", "127.0.0.1", web, 3000),
+                                 ("falkordb", "127.0.0.1", db, 6379),
+                                 ("server", "127.0.0.1", server, 8000)]
+
+
+@needs_compose
+def test_compose_bridge_overlay_adds_only_the_given_address_for_6379():
+    base = _published()
+    with_bridge = _published("-f", str(_COMPOSE_BRIDGE), FALKORDB_BRIDGE_IP="172.17.0.1")
+    assert sorted(set(with_bridge) - set(base)) == [("falkordb", "172.17.0.1", "6379", 6379)]
+    assert set(base) < set(with_bridge)
+
+
+@needs_compose
+@pytest.mark.parametrize("env", [{}, {"FALKORDB_BRIDGE_IP": ""}], ids=["unset", "empty"])
+def test_compose_bridge_overlay_refuses_without_an_address(env):
+    out = _compose("--env-file", str(_ENV_FILE), "-f", str(_COMPOSE_BRIDGE), **env)
+    assert out.returncode != 0
+    assert "FALKORDB_BRIDGE_IP" in out.stderr
 
 
 # Every grammar axis on which compose's dotenv reader and the script's reader could differ

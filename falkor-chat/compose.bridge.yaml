@@ -1,0 +1,16 @@
+# Opt-in overlay for compose.yaml: also publish FalkorDB's 6379 on the Docker bridge gateway, so
+# other containers on this host (the `cypher` MCP, cypher-mcp/docker-run.sh) reach it through
+# host.docker.internal. Native Linux engine only: Docker Desktop does not need it.
+#
+#   export FALKORDB_BRIDGE_IP="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+#   docker compose --env-file config/falkordb.env -f compose.yaml -f compose.bridge.yaml up --build
+#
+# ACCEPTED RISK (GAL-I01-D0006, falkor-chat/docs/BACKLOG.md): with this overlay, a device on the
+# same network that adds a route to the bridge gateway address through this host can connect to
+# FalkorDB, which has no password, and read or write everything. Never set FALKORDB_BRIDGE_IP to
+# 0.0.0.0 or a network address: that opens it to every device without any routing.
+
+services:
+  falkordb:
+    ports:
+      - "${FALKORDB_BRIDGE_IP:?set it to the Docker bridge gateway, see compose.bridge.yaml}:${FALKORDB_PORT:-6379}:6379"

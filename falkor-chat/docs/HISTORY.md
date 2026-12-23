@@ -5,6 +5,29 @@
 > [`BACKLOG.md`](./BACKLOG.md) + this file; file paths in old entries have been
 > updated so they still resolve.)
 
+## 2026-12-23 — FalkorDB and the compose stack no longer publish on all interfaces
+
+- **Why.** `start_falkordb.sh` and `compose.yaml` published `6379`, `3000` and `8000` on every
+  interface, and FalkorDB has no password: any device on the same network could read or write it.
+- **What (`devops`).**
+  - `scripts/start_falkordb.sh` publishes both ports on `127.0.0.1`, and `6379` also on the Docker
+    bridge gateway, looked up at run time, for the containerized `cypher` MCP. When the gateway is
+    not an address of the host it publishes on loopback only and prints a NOTE.
+  - `compose.yaml` publishes all three ports on `127.0.0.1`. The new `compose.bridge.yaml` is an
+    opt-in overlay that adds the gateway for `6379`.
+- **Accepted risk, still open (GAL-I01-D0006, `docs/BACKLOG.md`).** The database is **not** fully
+  closed to the network. A device on the same network that adds a route to the bridge gateway
+  address through the host can still connect to `6379`, without a password, and read or write
+  everything. The stakeholder accepted this for now. The loopback ports need Docker 28.0.0 or later
+  to stay closed.
+- **Rollout step.** Published addresses apply only when the container is created: on every other
+  machine, check `docker port falkordb-dev` and re-create the container (`README.md`, "Start
+  FalkorDB"). Done on the temporary laptop only; graph list and node and edge counts were identical.
+- **Verified.** `server/tests/test_start_falkordb_script.py`; on the laptop, connections to its own
+  network addresses were refused and the `cypher` MCP answered. Not tested: a second device, WSL2,
+  Docker Desktop, or a real compose start (the config was only rendered).
+- **Gate.** `docs/reviews/falkordb-network-exposure.md`.
+
 ## 2026-12-23 — GAL-F0077 delivered: the start scripts use this machine's own model file
 
 - **Why.** `claude/teco/hooks/ensure-environment.sh` starts the agent-team server under a stripped

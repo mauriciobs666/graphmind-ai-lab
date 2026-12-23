@@ -10,3 +10,4 @@ scripts/
 .dockerignore
 Dockerfile
 compose.yaml
+compose.bridge.yaml

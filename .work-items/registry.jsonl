@@ -185,3 +185,4 @@
 {"evid":"cd97fe172a534271","ts":1798039693050915624,"ev":"new","id":"GAL-I01-D0005","type":"D","parent":"GAL-I01","home":"coordination-graph","slug":"kb-sync-extraction-failed","title":"kb-sync deletes a new document that is embedded when only extraction failed"}
 {"evid":"809837459de043f5","ts":1798039693248485507,"ev":"new","id":"GAL-F0077","type":"F","parent":null,"home":"falkor-chat","slug":"machine-model-overlay","title":"Per-machine model overlay file found by falkor-chat bring-up"}
 {"evid":"008d7385d4004bb9","ts":1798042582609451674,"ev":"new","id":"GAL-F0078","type":"F","parent":null,"home":"coordination-graph","slug":"kb-replacement-search-gap","title":"KB replacement can leave a claim with no searchable document"}
+{"evid":"8e0ce18fe54f457c","ts":1798060923550168817,"ev":"new","id":"GAL-I01-D0006","type":"D","parent":"GAL-I01","home":"falkor-chat","title":"FalkorDB is reachable from the same network through the Docker bridge gateway"}

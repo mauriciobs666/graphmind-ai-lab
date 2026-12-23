@@ -62,6 +62,10 @@ Run these from `falkor-chat/`, and pass `--env-file config/falkordb.env` to ever
 (`ps` and `logs` too): that file holds this deployment's FalkorDB settings, and without it compose
 refuses to run rather than start FalkorDB on the image's defaults.
 Notable details baked into the compose file:
+- All three ports are published on this machine only (`127.0.0.1`); with Docker 28.0.0 or
+  later, other devices cannot connect.
+  The `cypher` MCP, which runs in a container, needs the opt-in described in `compose.bridge.yaml`
+  to query this stack on a native Linux engine.
 - The FalkorDB image's actual data directory is `/var/lib/falkordb/data`, **not** `/data` —
   mounting at `/data` silently persists nothing.
 - The server container reaches FalkorDB via the Compose service name `falkordb`, not `localhost`.

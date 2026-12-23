@@ -181,8 +181,9 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
 - **Bound `0.0.0.0` with no login, by stakeholder decision (FR-9).** Anyone on the local network can read every title the page
   shows: waiting question text, review and requirement paths and slugs, ledger names, blocked item refs, service up/down and
   short failure reasons; and, on the Initiatives page, every registered feature's title, ID and component and the paths of its
-  documents. It carries no credentials and cannot change anything. It is far smaller than the existing exposure of
-  `falkordb-dev` (unauthenticated, writable, `0.0.0.0:6379`).
+  documents. It carries no credentials and cannot change anything. `falkordb-dev` has no password and
+  accepts writes. It is not published on the local network's addresses, but a device there that adds a route to the Docker
+  bridge gateway address through this host can still reach port 6379: an accepted risk (GAL-I01-D0006, `falkor-chat/docs/BACKLOG.md`).
 - **Host allowlist (DNS-rebinding defence).** Every route, `/healthz` and static files included, answers **421** unless the
   `Host` header is an IP literal (IPv4, or bracketed IPv6, with or without port), `localhost`, this machine's hostname (and
   its `.local` form), or a name in `DASHBOARD_ALLOWED_HOSTS`. A router DNS name such as `g15.lan` gets 421 until you add it:
