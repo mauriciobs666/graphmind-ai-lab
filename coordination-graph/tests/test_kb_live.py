@@ -315,3 +315,91 @@ def test_an_unsearchable_failed_document_is_resubmitted_counted_and_the_count_cl
     assert new != old and live.observer.observe([new])[new].ready and live.observer.observe([old])[old].exists is False
     assert "retryCount" not in row_of(live, key)
     assert run_sync(eng, doc)["Fact"].status == "unchanged"
+
+
+# --- the server's own jobs fail (GAL-I01-D0005): no hand-set status --------------------------------------
+
+class SettledObserver(Observer):
+    """Real reads, answered only once falkor-chat has finished with every document asked about, so the engine
+    sees the final `status` and not the moment between the last embed and the failing extraction."""
+
+    def observe(self, ids):
+        wait_for(lambda: all(o.status != "processing" for o in super(SettledObserver, self).observe(ids).values()),
+                 "background jobs settled")
+        return super().observe(ids)
+
+
+def produced(live, *hashes):
+    """`(id, current)` of the `kb-mirror` documents carrying one of `hashes`."""
+    return [(r[0], r[2]) for r in live.observer.produced_by("kb-mirror") if r[1] in hashes]
+
+
+@pytest.mark.parametrize("how", ["sync", "finish"])
+def test_a_chat_model_that_fails_every_extraction_leaves_each_section_mapped_searchable_and_posted_once(live, how):
+    tag = uuid.uuid4().hex[:8]
+    long = " ".join(f"Sentence {i} of the long {tag} claim." for i in range(80))  # several chunks
+    doc = kb(f"# T\n\n## Short\n\nHeron {tag} waits.\n\n## Long\n\n{long}\n", f"live/{tag}.md")
+    hashes = [s.claims[0].claim_hash for s in doc.sections]
+    live.fake.failing = {"chat"}
+    refused, posts = live.fake.refused_calls["chat"], []
+    real_post = live.http.post_document
+    live.http.post_document = lambda title, text: posts.append(title) or real_post(title, text)
+    try:
+        if how == "sync":
+            eng = live.engine(budget_s=30.0)
+            eng.observer = SettledObserver(live.observer.graph)
+            out = run_sync(eng, doc)
+        else:
+            eng = live.engine(budget_s=0.0)
+            live.fake.set_mode("slow", 1.0)  # no embed can land before the zero budget is over
+            live.fake.failing = {"chat"}
+            out = run_sync(eng, doc)
+            assert {o.status for o in out.values()} == {"pending"}
+            eng.observer = SettledObserver(live.observer.graph)
+            out = {o.heading: o for o in eng.finish(once=True)}
+        assert {h: o.status for h, o in out.items()} == {"Short": "degraded", "Long": "degraded"}
+        ids = produced(live, *hashes)
+        assert len(ids) == 2 and all(current for _, current in ids)
+        obs = live.observer.observe([i for i, _ in ids]).values()
+        assert all(o.status == "failed" and o.ready for o in obs) and max(o.chunks for o in obs) > 1
+        assert live.fake.refused_calls["chat"] - refused >= 2  # the server's extraction really called the fake
+        for _ in range(2):
+            assert {o.status for o in run_sync(live.engine(), doc).values()} == {"degraded"}
+    finally:
+        live.fake.set_mode("ok")
+    assert posts == ["Short", "Long"] and produced(live, *hashes) == ids
+    for section in doc.sections:
+        [mapped] = row_of(live, kbsync.section_key(doc.path, section))["documentIds"]
+        assert mapped in search(live, section.claims[0].text)
+
+
+def test_an_embed_that_fails_for_good_is_deleted_counted_held_and_an_edit_starts_over(live):
+    tag = uuid.uuid4().hex[:8]
+    path = f"live/{tag}.md"
+    doc = kb(f"# T\n\n## Fact\n\nIbis {tag}.\n", path)
+    key = kbsync.section_key(path, doc.sections[0])
+    text = doc.sections[0].claims[0].claim_hash
+
+    def row_retry():
+        r = row_of(live, key)
+        return r.get("retryCount"), r.get("retrySectionHash"), r.get("retryMode")
+
+    live.fake.failing = {"embed"}
+    try:
+        assert run_sync(live.engine(), doc)["Fact"].status == "failed"
+        assert row_retry() == (None, doc.sections[0].section_hash, "whole") and produced(live, text) == []
+        assert run_sync(live.engine(), doc)["Fact"].status == "failed"
+        assert row_retry() == (1, doc.sections[0].section_hash, "whole")
+        now = live.mirror.query("RETURN timestamp()").result_set[0][0]
+        assert 0 <= now - row_of(live, key)["lastRetryAt"] < 60_000
+        refused = live.fake.refused_calls["embed"]
+        out = run_sync(live.engine(), doc)["Fact"]
+        assert "retry backoff" in out.detail and live.fake.refused_calls["embed"] == refused
+        rows, _ = live.engine().read_all()
+        [line] = [ln for ln in kbsync.status([doc], rows, 1).lines if ln.path == path]
+        assert line.kind == "unmirrored" and "retry 1 of 3" in line.detail
+    finally:
+        live.fake.set_mode("ok")
+    edited = kb(f"# T\n\n## Fact\n\nIbis {tag}, edited.\n", path)
+    assert run_sync(live.engine(), edited)["Fact"].status == "synced"
+    assert not [k for k in row_of(live, key) if k.startswith(("retry", "lastRetry"))]

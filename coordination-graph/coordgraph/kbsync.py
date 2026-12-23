@@ -18,12 +18,17 @@ by the budget) for every new chunk to carry an embedding, then deletes the old i
 section stays `pending` (old claim still served and flagged by `kb-status`) and `finish` completes it.
 Unchanged claims (same normalised text) are kept, not re-posted.
 
+Bounded retries: `retrySectionHash`/`retryMode` name the text last submitted without success, `retryCount` its
+re-submissions. The next submission of that text is a retry (limit, backoff, per-run cap); any other text, or a
+success, starts over.
+
 Additions to note 2.4 (reported to its owner): `mode`, `needsResplit` on a section; `pendingClaimTitles`,
 `pendingKeepHashes`, `pendingMode` while pending (the swap keeps unchanged old claims, so the pending set
 is the *new* documents only).
 """
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import time
@@ -40,11 +45,13 @@ from .parse.kb import _BULLET, Claim, KbDoc, Section, claim_hash, duplicate_clai
 from .store import StoreError
 
 PRODUCER = "kb-mirror"
+_RETRY_FIELDS = ("retryCount", "lastRetryAt", "retrySectionHash", "retryMode")
 TTL_MS = LEASE_TTL_S * 1000
 FINISH_CAP_MS = 15 * 60 * 1000  # plan 3.5: per-section cap of the detached `kb-finish`
-RETRY_MAX = 3  # failed-document re-submissions per section until an edit (or a success) resets the count
+RETRY_MAX = 3  # re-submissions of one failed section text until an edit (or a success) resets the count
 RETRY_BACKOFF_MS = 30 * 60 * 1000  # doubles per attempt (30 min, 60 min): longer than the 15 min `kb-finish` cap
 RETRY_RUN_CAP = 4  # sections one run may re-submit: a saturated embedder is what failed them
+RETRY_LIMIT = "retry limit reached"  # opens the hold reason of a text that is no longer retried
 POLL_S = 0.5
 TITLE_LIMIT = 200  # falkor-chat's `ingest_document` title bound
 
@@ -86,10 +93,13 @@ SWAP = (_FENCE + "SET ks.documentIds = $ids, ks.claimHashes = $hashes, ks.claimT
         "ks.sectionHash = $sectionHash, ks.mode = $mode, ks.needsResplit = $needsResplit, ks.heading = $heading, "
         "ks.ord = $ord, ks.state = 'synced', ks.syncedAt = timestamp(), "
         f"{_CLEAR_PENDING}, ks.pendingSince = null, ks.leaseToken = null, ks.leaseUntil = null, "
-        "ks.retryCount = null, ks.lastRetryAt = null\nRETURN count(ks) AS n")
-# one failed-document re-submission is about to start (kept by GIVE_UP, cleared by SWAP): the bound on retries
-RETRY = (_FENCE + "SET ks.retryCount = coalesce(ks.retryCount, 0) + 1, ks.lastRetryAt = timestamp()\n"
-         "RETURN count(ks) AS n")
+        "ks.retryCount = null, ks.lastRetryAt = null, ks.retrySectionHash = null, ks.retryMode = null\n"
+        "RETURN count(ks) AS n")
+# the bound on retries: the text (hash and mode) being submitted and how many re-submissions it has had. Written
+# before the first POST, so a crash, a lost lease and a `kb-finish` give-up are all counted; kept by GIVE_UP,
+# cleared by SWAP, and all null to forget it
+RETRY = (_FENCE + "SET ks.retryCount = $count, ks.lastRetryAt = $last, ks.retrySectionHash = $sectionHash, "
+         "ks.retryMode = $mode\nRETURN count(ks) AS n")
 REMOVE = _FENCE + "DETACH DELETE ks\nRETURN count(ks) AS n"
 READ_ONE = "MATCH (ks:KbSection {key: $key}) RETURN properties(ks) AS p, timestamp() AS now"
 READ_ALL = "MATCH (ks:KbSection) RETURN properties(ks) AS p, timestamp() AS now"
@@ -114,10 +124,14 @@ PRODUCED = ("MATCH (d:Document)-[:INGESTED_BY]->(a:Agent {agentId: $agent}) "
 
 class KbHttpError(RuntimeError):
     """A falkor-chat REST call that did not return a usable answer. `timed_out` means the client gave up
-    while the server may still have committed: the outcome is unknown (review P4-m1)."""
+    while the server may still have committed (review P4-m1). `not_accepted` is set only when the server cannot
+    have stored anything: it refused the connection, or answered 4xx (falkor-chat rejects before it writes). Every
+    other error leaves the outcome unknown: falkor-chat commits a document before it answers."""
 
-    def __init__(self, message: str, *, status: int | None = None, timed_out: bool = False):
+    def __init__(self, message: str, *, status: int | None = None, timed_out: bool = False,
+                 not_accepted: bool = False):
         super().__init__(message)
+        self.not_accepted = not_accepted
         self.status = status
         self.timed_out = timed_out
 
@@ -144,16 +158,21 @@ class KbHttp:
         except urllib.error.HTTPError as exc:
             if exc.code == 404 and ok404:
                 return {}
-            detail = exc.read()[:200].decode("utf-8", "replace")
-            raise KbHttpError(f"{method} {path}: HTTP {exc.code} {detail}", status=exc.code) from exc
+            try:
+                detail = exc.read()[:200].decode("utf-8", "replace")
+            except (OSError, http.client.HTTPException):  # the connection went away inside the error body
+                detail = "(error body unreadable)"
+            raise KbHttpError(f"{method} {path}: HTTP {exc.code} {detail}", status=exc.code,
+                              not_accepted=400 <= exc.code < 500) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise KbHttpError(f"{method} {path}: client timeout after {self.timeout:g}s", timed_out=True) from exc
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (TimeoutError, socket.timeout)):
                 raise KbHttpError(f"{method} {path}: client timeout after {self.timeout:g}s", timed_out=True) from exc
-            raise KbHttpError(f"{method} {path}: {exc.reason}") from exc
-        except OSError as exc:
-            raise KbHttpError(f"{method} {path}: {exc}") from exc
+            raise KbHttpError(f"{method} {path}: {exc.reason}",
+                              not_accepted=isinstance(exc.reason, ConnectionRefusedError)) from exc
+        except (OSError, http.client.HTTPException) as exc:  # dropped, or not an HTTP answer
+            raise KbHttpError(f"{method} {path}: {type(exc).__name__}: {exc}") from exc
         try:
             return json.loads(raw or b"{}")
         except ValueError as exc:
@@ -196,6 +215,25 @@ class Obs:
     @property
     def failed(self) -> bool:
         return self.status == "failed"
+
+
+def submission_state(seen: list[Obs | None]) -> str:
+    """Where the documents one submission posted stand: `failed`, `embedding`, `degraded` or `ready`.
+
+    A fully embedded document is searchable whatever its `status` (extraction is enrichment), so `ready` is
+    tested before `failed`: with every document embedded, a `failed` one only makes the submission `degraded`.
+    A document that is `failed` and not fully embedded never gets there: falkor-chat's `POST /documents` runs a
+    document's jobs one after the other, all embeds first, and a job reports its failure only after its own
+    retries, so the missing embedding is a final failure and not one still on its way."""
+    if any(o is None or not o.exists or (o.failed and not o.ready) for o in seen):
+        return "failed"
+    if not all(o.ready for o in seen):
+        return "embedding"
+    return "degraded" if any(o.failed for o in seen) else "ready"
+
+
+def _degraded_note(ids: Iterable[str]) -> str:
+    return f"extraction failed, still searchable: {', '.join(sorted(ids))}"
 
 
 class Observer:
@@ -377,6 +415,22 @@ def make_plan(section: Section, row: dict, bad_ids: frozenset[str] = frozenset()
     return Plan(keep, new, remove, resplit=section.mode == "whole" and len(ids) > 1)
 
 
+def _way_out(count: int) -> str:
+    """What releases a text held after `count` re-submissions; the settings allow exactly one more attempt."""
+    return ("edit the section to start over, or, once embeds work again, rerun with "
+            f"COORDGRAPH_KB_RETRY_MAX={count + 1} COORDGRAPH_KB_RETRY_BACKOFF_S=0")
+
+
+def retry_budget(row: dict, section: Section) -> dict | None:
+    """The retry fields of `row` when they are about this very text, else None: a counter never speaks for
+    another text. A row written before the text was recorded counts re-submissions of its mapped text."""
+    if row.get("retrySectionHash") is None and row.get("retryCount") is None:
+        return None
+    text = ((row["retrySectionHash"], row.get("retryMode")) if row.get("retrySectionHash") is not None
+            else (row.get("sectionHash"), row.get("mode")))
+    return {k: row.get(k) for k in _RETRY_FIELDS} if text == (section.section_hash, section.mode) else None
+
+
 # --- the engine ---------------------------------------------------------------------------------------
 
 class KbSync:
@@ -471,25 +525,33 @@ class KbSync:
             for name in ("pendingDocumentIds", "pendingClaimHashes", "pendingClaimTitles", "pendingKeepHashes",
                          "pendingMode", "pendingSectionHash"):
                 row.pop(name, None)
+        budget = retry_budget(row, section)
+        if budget is None and any(row.get(k) is not None for k in _RETRY_FIELDS):  # another text: start over
+            self._set_retry(key, token, {})
+        retry: frozenset[str] = frozenset()
         if row.get("state") == "synced" and row.get("sectionHash") == section.section_hash \
                 and row.get("mode") == section.mode:
-            retry, degraded = self._failed_ids(row)  # one read under the lease; `failed` is terminal
-            hold = self._retry_hold(row, now) if retry else None
-            if retry and hold is None:
-                if not self._fenced(RETRY, key, token):
-                    raise LeaseLost("lease lost counting a retry")
-                self._run_retries += 1
-                bad_ids = bad_ids | retry
-            elif not force:
-                if hold:
-                    return out("failed", f"{len(retry)} document(s) failed and are not searchable; {hold}")
-                if degraded:
-                    return out("degraded", f"extraction failed, still searchable: {', '.join(sorted(degraded))}")
-                return out("unchanged")
+            retry, degraded, intact = self._mapped_state(row)  # one read under the lease; `failed` is terminal
+            if not retry and not force:
+                if budget is not None and intact:  # repaired outside the engine: the text is healthy again
+                    self._set_retry(key, token, {})
+                return out("degraded", _degraded_note(degraded)) if degraded else out("unchanged")
+            bad_ids = bad_ids | retry
         reason = ctx.refusal(key, section)
         if reason:
             return out("refused", reason)
         plan = make_plan(section, row, bad_ids)
+        counted = bool(retry) or budget is not None  # this very text was submitted before, without success
+        if plan.new:
+            hold = self._retry_hold(budget or {}, now) if counted else None
+            if hold:
+                why = (f"{len(retry)} document(s) failed and are not searchable" if retry
+                       else "the last submission of this text failed")
+                return out("failed", f"{why}; {hold}")
+            count = int((budget or {}).get("retryCount") or 0) + 1 if counted else None
+            self._set_retry(key, token, {"retryCount": count, "lastRetryAt": now if counted else None,
+                                         "retrySectionHash": section.section_hash, "retryMode": section.mode})
+            self._run_retries += counted
         if not self._fenced(MARK, key, token, sectionHash=section.section_hash, mode=section.mode,
                             keep=[h for _, h, _ in plan.keep], ttlMs=self.ttl_ms):
             raise LeaseLost("lease lost writing the pending marker")
@@ -500,7 +562,10 @@ class KbSync:
                 receipt = self.http.post_document(claim_title(path, section, claim), claim.text)
             except KbHttpError as exc:
                 note = ("; the server may still have committed it (outcome unknown): a retry supersedes it"
-                        if exc.timed_out else "")
+                        if not exc.not_accepted else "")
+                if not posted and exc.not_accepted:  # nothing can have been stored: not a failure of the text
+                    self._set_retry(key, token, budget or {})
+                    self._run_retries -= counted
                 return self._abort(key, token, posted, out, f"{exc}{note}")
             new_id = receipt["documentId"]
             posted.append((new_id, claim.claim_hash, claim_title(path, section, claim)))
@@ -511,34 +576,47 @@ class KbSync:
                                 titles=[p[2] for p in posted]):
                 self.http.delete_document(new_id)  # L2: clean up your own POST
                 raise LeaseLost("lease lost recording a submission (its document was deleted)")
+        degraded: list[str] = []
         if posted:
-            wait = self._wait_embedded(key, token, [p[0] for p in posted])
+            wait, degraded = self._wait_embedded(key, token, [p[0] for p in posted])
             if wait == "failed":
                 return self._abort(key, token, posted, out, "a submitted document failed or vanished before embedding")
-            if wait == "budget":
+            if wait == "embedding":
                 return out("pending", "submitted, not yet searchable; old version served and flagged")
         self._swap(key, token, path, section, plan, posted, row)
         ctx.update(key, path, section.heading, [c.claim_hash for c in section.claims])
-        return out("synced", f"{len(posted)} new, {len(plan.keep)} kept, {len(plan.remove)} removed")
+        counts = f"{len(posted)} new, {len(plan.keep)} kept, {len(plan.remove)} removed"
+        return out("degraded", f"{counts}; {_degraded_note(degraded)}") if degraded else out("synced", counts)
 
-    def _failed_ids(self, row: dict) -> tuple[frozenset[str], frozenset[str]]:
-        """`(retry, degraded)`: the section's mapped documents falkor-chat marked `failed` (terminal), one batched
-        read. A failed document whose chunks are all embedded is still searchable (extraction is enrichment) and
-        re-posting it would retire it at once (auto-supersede flips `documentCurrent`): it is `degraded`, never
-        retried; only an unsearchable one is."""
+    def _mapped_state(self, row: dict) -> tuple[frozenset[str], frozenset[str], bool]:
+        """`(retry, degraded, intact)` of the section's mapped documents, one batched read.
+
+        `retry` and `degraded` are the ones falkor-chat marked `failed` (terminal). A failed document whose chunks
+        are all embedded is still searchable (extraction is enrichment) and re-posting it would retire it at once
+        (auto-supersede flips `documentCurrent`): it is `degraded`, never retried; only an unsearchable one is.
+        `intact`: every document is embedded and carries its claim, so `kb-reconcile` has nothing to re-ingest
+        either. A missing or mismatched one needs no retry here, but the same count bounds its re-ingest."""
         ids = row.get("documentIds") or []
         obs = self.observer.observe(ids)
         failed = [obs[i] for i in ids if obs.get(i) is not None and obs[i].failed]
-        return (frozenset(o.id for o in failed if not o.ready), frozenset(o.id for o in failed if o.ready))
+        intact = all((o := obs.get(i)) is not None and o.ready and o.hash == h
+                     for i, h in zip(ids, row.get("claimHashes") or [], strict=False))
+        return (frozenset(o.id for o in failed if not o.ready), frozenset(o.id for o in failed if o.ready),
+                intact)
 
-    def _retry_hold(self, row: dict, now: int) -> str | None:
-        """Why a failed-document retry must wait or stop (None: go): the attempt limit, the doubling backoff, then
-        the per-run cap (graph note 2.4: `retryCount`, `lastRetryAt`)."""
-        count = int(row.get("retryCount") or 0)
+    def _set_retry(self, key: str, token: str, fields: dict) -> None:
+        if not self._fenced(RETRY, key, token, count=fields.get("retryCount"), last=fields.get("lastRetryAt"),
+                            sectionHash=fields.get("retrySectionHash"), mode=fields.get("retryMode")):
+            raise LeaseLost("lease lost recording the retry count")
+
+    def _retry_hold(self, budget: dict, now: int) -> str | None:
+        """Why a re-submission of a failed text must wait or stop (None: go): the attempt limit, the doubling
+        backoff, then the per-run cap (graph note 2.4: `retryCount`, `lastRetryAt`)."""
+        count = int(budget.get("retryCount") or 0)
         if count >= self.retry_max:
-            return f"retry limit reached ({count}); edit the section to start over"
+            return f"{RETRY_LIMIT} ({count}); {_way_out(count)}"
         wait = self.retry_backoff_ms * 2 ** (count - 1) if count else 0
-        left = int(row.get("lastRetryAt") or 0) + wait - now
+        left = int(budget.get("lastRetryAt") or 0) + wait - now
         if count and left > 0:
             return f"retry backoff: next attempt in {left // 1000} s"
         if self._run_retries >= self.retry_run_cap:
@@ -575,17 +653,15 @@ class KbSync:
             raise LeaseLost("lease lost giving up")
         return out("failed", reason)
 
-    def _wait_embedded(self, key, token, ids: list[str]) -> str:
+    def _wait_embedded(self, key, token, ids: list[str]) -> tuple[str, list[str]]:
+        """`(submission_state, ids whose extraction failed)` once settled, or when the budget runs out."""
         deadline = self.monotonic() + self.budget_s
         while True:
             obs = self.observer.observe(ids)
             seen = [obs.get(i) for i in ids]
-            if any(o is None or not o.exists or o.failed for o in seen):
-                return "failed"
-            if all(o.ready for o in seen):
-                return "ready"
-            if self.monotonic() >= deadline:
-                return "budget"
+            state = submission_state(seen)
+            if state != "embedding" or self.monotonic() >= deadline:
+                return state, [o.id for o in seen if o is not None and o.failed]
             self._renew(key, token)
             self.sleep(self.poll_s)
 
@@ -679,8 +755,8 @@ class KbSync:
             capped = now - int(row.get("pendingSince") or now) > self.cap_ms
             obs = self.observer.observe(ids)
             seen = [obs.get(i) for i in ids]
-            bad = any(o is None or not o.exists or o.failed for o in seen)
-            if ids and not bad and all(o.ready for o in seen):
+            state = submission_state(seen) if ids else "embedding"  # nothing recorded: only the cap ends it
+            if state in ("ready", "degraded"):
                 for document_id in self._stale_ids(row):
                     self._delete(key, token, document_id)
                 wanted_keep = set(row.get("pendingKeepHashes") or [])
@@ -697,14 +773,17 @@ class KbSync:
                                     sectionHash=row.get("pendingSectionHash"), mode=mode,
                                     needsResplit=True if resplit else None, heading=heading, ord=row.get("ord")):
                     raise LeaseLost("lease lost during the swap")
-                return out("synced", f"{len(ids)} submitted document(s) now searchable")
-            if bad or capped:
+                done = f"{len(ids)} submitted document(s) now searchable"
+                if state == "degraded":
+                    return out("degraded", f"{done}; {_degraded_note(o.id for o in seen if o.failed)}")
+                return out("synced", done)
+            if state == "failed" or capped:
                 for document_id in ids:
                     self._delete(key, token, document_id)
                 if not self._fenced(GIVE_UP, key, token):
                     raise LeaseLost("lease lost giving up")
                 return out("failed", "a submitted document failed or the cap passed; the old claim stays "
-                           "mapped and flagged stale; the next kb-sync retries")
+                           "mapped and flagged stale; kb-sync retries it within its retry limit")
             return out("pending", "embeds not landed yet")
         except LeaseLost as exc:
             return out("pending", str(exc))
@@ -827,13 +906,14 @@ class StatusReport:
         return f"KB mirror: last sync {when}"
 
 
-def _failed_doc_note(row: dict, retry_max: int) -> str:
-    """The detail of a `failed-doc` line: why it is listed and the section's retry budget (attempts used of the
-    maximum, when the last was, UTC). At the limit `kb-sync` stops: only an edit or a success resets the count."""
-    head = "document failed and is not searchable; `kb-sync` "
+def _retry_note(budget: dict | None, retry_max: int) -> str:
+    """What `kb-sync` does next with a failed text and its retry budget (attempts used of the maximum, when the
+    last was, UTC). At the limit `kb-sync` stops, and the note names the way out."""
+    head = "`kb-sync` "
+    budget = budget or {}
     try:
-        count = int(row.get("retryCount") or 0)
-        last = row.get("lastRetryAt")
+        count = int(budget.get("retryCount") or 0)
+        last = budget.get("lastRetryAt")
         when = ""
         if last:
             when = f", last {datetime.fromtimestamp(int(last) / 1000, UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}"
@@ -842,7 +922,7 @@ def _failed_doc_note(row: dict, retry_max: int) -> str:
     if not count:
         return head + f"retries it (no retry yet; limit {retry_max})"
     if count >= retry_max:
-        return head + f"no longer retries it (retry {count} of {retry_max}{when}); edit the section to start over"
+        return head + f"no longer retries it (retry {count} of {retry_max}{when}); {_way_out(count)}"
     return head + f"retries it (retry {count} of {retry_max}{when})"
 
 
@@ -854,7 +934,8 @@ def status(docs: list[KbDoc], rows: list[dict], last_sync_ms: int | None,
     the sections holding one of them; (b), (c) and an id mapped by no section are always listed. With `obs` (one
     `Observer.observe` over every mapped id) a synced section's `failed` document is listed: `degraded` when
     still searchable (extraction failed; never retried), `failed-doc` when not (`kb-sync` retries it; the line
-    ends with the section's retry budget against `retry_max`)."""
+    ends with the section's retry budget against `retry_max`), and so does the line of a `stale` or `unmirrored`
+    section whose current text was submitted without success."""
     report = StatusReport(last_sync_ms)
     wanted = None if ids is None else set(ids)
     by_key = {r["key"]: r for r in rows}
@@ -873,20 +954,24 @@ def status(docs: list[KbDoc], rows: list[dict], last_sync_ms: int | None,
             held = {*(row.get("documentIds") or []), *(row.get("pendingDocumentIds") or [])} if row else set()
             relevant = wanted is None or bool(held & wanted)
             read = f"read `{doc.path}` § `{s.heading}`"
+            budget = retry_budget(row, s) if row else None
+            tried = ("; its last submission failed; " + _retry_note(budget, retry_max)
+                     if budget and row.get("state") != "pending" else "")  # pending: still in flight, not failed
             if not row or not row.get("documentIds"):
-                report.lines.append(StatusLine("unmirrored", doc.path, s.heading, "no document yet: " + read))
+                report.lines.append(StatusLine("unmirrored", doc.path, s.heading,
+                                               "no document yet: " + read + tried))
             elif row.get("state") == "pending" or row.get("pendingDocumentIds"):
                 if relevant:
                     report.lines.append(StatusLine("pending", doc.path, s.heading,
                                                    "stale — " + read + " (new version submitted, not yet searchable)"))
             elif row.get("sectionHash") != s.section_hash:
                 if relevant:
-                    report.lines.append(StatusLine("stale", doc.path, s.heading, "stale — " + read))
+                    report.lines.append(StatusLine("stale", doc.path, s.heading, "stale — " + read + tried))
             elif obs and relevant and (bad := [obs[i] for i in row["documentIds"] if i in obs and obs[i].failed]):
                 for o in bad:
                     kind = "degraded" if o.ready else "failed-doc"
                     note = ("extraction failed, still searchable" if o.ready
-                            else _failed_doc_note(row, retry_max))
+                            else "document failed and is not searchable; " + _retry_note(budget, retry_max))
                     report.lines.append(StatusLine(kind, doc.path, s.heading, f"{o.id}: {note}"))
             elif row.get("needsResplit") and relevant:
                 report.lines.append(StatusLine("coarse", doc.path, s.heading,

@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import socket
 import struct
@@ -40,6 +41,7 @@ FALKORDB_IMAGE = "falkordb/falkordb:v4.18.11"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 FALKOR_CHAT = Path(os.environ.get("COORDGRAPH_FALKOR_CHAT_DIR", REPO_ROOT / "falkor-chat"))
 FC_VENV_BIN = Path(os.environ.get("COORDGRAPH_FC_VENV", FALKOR_CHAT / "server" / ".venv")) / "bin"
+_CREDENTIAL = re.compile(r"ANTHROPIC|OPENAI|API_?KEY|TOKEN|SECRET|PASSWORD", re.I)
 SHARED_PORTS = {6379, 6390, 3000}  # never allowed as a fixture port
 
 
@@ -122,7 +124,9 @@ def fake_vector(text: str, dim: int) -> list[float]:
 
 class FakeEmbedServer:
     """Modes: ok | down (HTTP 503 on every route) | slow (sleep `delay` s, then answer).
-    Switch live with .set_mode(), or over HTTP: POST /_control {"mode": "slow", "delay": 3}."""
+    Switch live with .set_mode(), or over HTTP: POST /_control {"mode": "slow", "delay": 3}.
+    `.failing` names routes ("chat", "embed") that answer HTTP 400 while the others work: falkor-chat does not
+    retry a 400, so the job ends `failed` at once (a 503 is retried for about a minute)."""
 
     EMBED_MODEL = "fake-embed"
     CHAT_MODEL = "fake-chat"
@@ -132,8 +136,10 @@ class FakeEmbedServer:
         self.port = port or free_port()
         self.mode = "ok"
         self.delay = 0.0
+        self.failing: set[str] = set()
         self.embed_calls = 0
         self.chat_calls = 0
+        self.refused_calls = {"embed": 0, "chat": 0}
         self._srv: ThreadingHTTPServer | None = None
 
     @property
@@ -143,6 +149,7 @@ class FakeEmbedServer:
     def set_mode(self, mode: str, delay: float = 0.0) -> None:
         assert mode in ("ok", "down", "slow")
         self.mode, self.delay = mode, delay
+        self.failing = set()
 
     def start(self) -> "FakeEmbedServer":
         outer = self
@@ -185,6 +192,10 @@ class FakeEmbedServer:
                     outer.set_mode(body.get("mode", "ok"), float(body.get("delay", 0)))
                     return self._send(200, {"mode": outer.mode, "delay": outer.delay})
                 if not self._gate(): return
+                route = {"/v1/embeddings": "embed", "/v1/chat/completions": "chat"}.get(self.path)
+                if route in outer.failing:
+                    outer.refused_calls[route] += 1
+                    return self._send(400, {"error": {"message": f"fake {route} endpoint refuses this request"}})
                 if self.path == "/v1/embeddings":
                     outer.embed_calls += 1
                     inp = body.get("input", "")
@@ -263,9 +274,12 @@ class ScratchFalkorChat:
         return {"FALKORCHAT_OPENCODE_CONFIG": str(oc), "FALKORCHAT_MODEL_CONFIG": str(ov)}
 
     def _env(self) -> dict[str, str]:
+        # Nothing of the machine's real provider set-up may leak in: no inherited falkor-chat setting, no
+        # credential, and a HOME of its own. Both config files are explicit and name the fake only.
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("FALKORCHAT_", "FALKORDB_"))}
+               if not k.startswith(("FALKORCHAT_", "FALKORDB_")) and not _CREDENTIAL.search(k)}
         env.update(self._write_configs())
+        env["HOME"] = str(self.tmp)
         env.update({
             "FALKORDB_HOST": self.db.host, "FALKORDB_PORT": str(self.db.port),
             "FALKORCHAT_WS_ID": self.workspace, "FALKORCHAT_USER_ID": "u1",

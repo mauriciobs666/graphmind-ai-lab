@@ -182,3 +182,5 @@
 {"evid":"a6b9dea2e9c1489a","ts":1797861258465797498,"ev":"new","id":"GAL-F0074","type":"F","parent":null,"home":"dashboard","title":"Stable public read API in coordgraph"}
 {"evid":"4832748941634aa9","ts":1797861258503637841,"ev":"new","id":"GAL-F0075","type":"F","parent":null,"home":"dashboard","title":"Drift debounce"}
 {"evid":"9b663f7387cb4721","ts":1797861258540716896,"ev":"new","id":"GAL-F0076","type":"F","parent":null,"home":"dashboard","title":"Muted \"expected down\" row for an owner opt-out of a service"}
+{"evid":"cd97fe172a534271","ts":1798039693050915624,"ev":"new","id":"GAL-I01-D0005","type":"D","parent":"GAL-I01","home":"coordination-graph","slug":"kb-sync-extraction-failed","title":"kb-sync deletes a new document that is embedded when only extraction failed"}
+{"evid":"809837459de043f5","ts":1798039693248485507,"ev":"new","id":"GAL-F0077","type":"F","parent":null,"home":"falkor-chat","slug":"machine-model-overlay","title":"Per-machine model overlay file found by falkor-chat bring-up"}

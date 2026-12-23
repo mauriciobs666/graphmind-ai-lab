@@ -129,13 +129,14 @@ class FakeMirror:
                       sectionHash=p["sectionHash"], mode=p["mode"], needsResplit=p["needsResplit"],
                       heading=p["heading"], ord=p["ord"], state="synced", syncedAt=self.now,
                       **dict.fromkeys(self._PENDING), pendingSince=None, leaseToken=None, leaseUntil=None,
-                      retryCount=None, lastRetryAt=None)
+                      retryCount=None, lastRetryAt=None, retrySectionHash=None, retryMode=None)
         return Result([[1 if s else 0]])
 
     def _retry(self, p):
         s = self._fenced(p)
         if s:
-            self._set(s, retryCount=int(s.get("retryCount") or 0) + 1, lastRetryAt=self.now)
+            self._set(s, retryCount=p["count"], lastRetryAt=p["last"], retrySectionHash=p["sectionHash"],
+                      retryMode=p["mode"])
         return Result([[1 if s else 0]])
 
     def _remove(self, p):
@@ -168,8 +169,12 @@ class FakeChat:
         self._ids = itertools.count(1)
         self.held: set[str] = set()  # documents whose embeds have not landed
         self.failed: set[str] = set()
+        self.partial: dict[str, int] = {}  # document -> chunks embedded so far, when fewer than all of them
+        self.new_chunks = 1  # chunks of each document posted from now on
+        self.outcome: str | None = None  # how falkor-chat ends each document posted from now on, see `_settle`
         self.timeout_mode: str | None = None  # 'commit' | 'late' | 'lost': client times out
         self.late: list[dict] = []
+        self.error_after_commit: KbHttpError | None = None  # the document is stored, then the POST answers with this
         self.supersede_foreign: str | None = None  # force a receipt naming this victim
         self.hold_new = False
         self.during_post = None  # callable run after the server commits, before the receipt returns
@@ -186,6 +191,23 @@ class FakeChat:
     def release_embeds(self) -> None:
         self.held.clear()
 
+    def _settle(self, doc: dict) -> None:
+        """The background jobs of one posted document, all embeds before all extracts (falkor-chat's REST path)."""
+        i = doc["id"]
+        if self.outcome == "extract_failed":  # every chunk embedded: searchable, but `status = failed`
+            self.failed.add(i)
+        elif self.outcome == "embed_failed":  # no chunk embedded
+            self.failed.add(i)
+            self.held.add(i)
+        elif self.outcome == "partly_embedded":  # one chunk's embed failed for good, its siblings landed
+            self.failed.add(i)
+            self.partial[i] = doc["chunks"] - 1
+        else:
+            assert self.outcome is None, self.outcome
+
+    def _embedded(self, doc: dict) -> int:
+        return 0 if doc["id"] in self.held else self.partial.get(doc["id"], doc["chunks"])
+
     def flush_late(self) -> None:
         for doc in self.late:
             self._commit(doc)
@@ -194,9 +216,10 @@ class FakeChat:
     def searchable(self, claim_hash_: str) -> int:
         """How many documents search would return for this claim: falkor-chat reads `documentCurrent = true`
         chunks only (a superseded document is invisible whatever its status) and an unembedded chunk is not
-        findable; the document `status` is not consulted, so a `failed` but embedded one counts."""
+        findable; the document `status` is not consulted, so a `failed` but embedded one counts. A partly
+        embedded document does not count: part of the claim cannot be found."""
         return sum(1 for d in self.docs.values() if d["hash"] == claim_hash_ and d["current"]
-                   and d["chunks"] > 0 and d["id"] not in self.held)
+                   and d["chunks"] > 0 and self._embedded(d) == d["chunks"])
 
     def current(self, producer: str = kbsync.PRODUCER) -> list[dict]:
         return [d for d in self.docs.values() if d["producer"] == producer and d["current"]]
@@ -207,14 +230,15 @@ class FakeChat:
         self.docs[doc["id"]] = doc
         if victim:
             victim["current"] = False
-        return {"documentId": doc["id"], "chunkCount": 1, "status": "processing",
+        return {"documentId": doc["id"], "chunkCount": doc["chunks"], "status": "processing",
                 "autoSuperseded": victim is not None, "supersededDocumentId": victim["id"] if victim else None}
 
     def post_document(self, title: str, text: str) -> dict:
         self.calls.append(("post", title))
         i = f"d{next(self._ids)}"
         doc = {"id": i, "title": title, "text": text, "hash": claim_hash(text), "producer": kbsync.PRODUCER,
-               "current": True, "status": "processing", "chunks": 1, "embedded": 0}
+               "current": True, "status": "processing", "chunks": self.new_chunks, "embedded": 0}
+        self._settle(doc)
         if self.hold_new:
             self.held.add(i)
         if self.timeout_mode == "late":
@@ -223,6 +247,8 @@ class FakeChat:
         receipt = self._commit(doc)
         if self.timeout_mode == "commit":
             raise KbHttpError("POST /documents: client timeout after 10s", timed_out=True)
+        if self.error_after_commit:
+            raise self.error_after_commit
         if self.supersede_foreign:
             receipt.update(autoSuperseded=True, supersededDocumentId=self.supersede_foreign)
         if self.during_post:
@@ -244,8 +270,7 @@ class FakeChat:
                 out[i] = kbsync.Obs(i, None, None, None, 0, 0)
                 continue
             status = "failed" if i in self.failed else d["status"]
-            embedded = 0 if i in self.held else d["chunks"]
-            out[i] = kbsync.Obs(i, d["hash"], status, d["current"], d["chunks"], embedded)
+            out[i] = kbsync.Obs(i, d["hash"], status, d["current"], d["chunks"], self._embedded(d))
         return out
 
     def describe(self, document_id):

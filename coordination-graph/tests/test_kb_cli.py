@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -84,18 +85,61 @@ def test_a_client_timeout_is_flagged_outcome_unknown_and_a_refused_connection_is
     server.plan[("POST", "/documents")] = (201, {"documentId": "d1"}, 1.0)
     with pytest.raises(KbHttpError) as slow:
         KbHttp(server.url, 0.2).post_document("T", "B")
-    assert slow.value.timed_out
+    assert slow.value.timed_out and not slow.value.not_accepted
     server.srv.shutdown()
     server.srv.server_close()
     with pytest.raises(KbHttpError) as down:
         KbHttp(server.url, 0.5).post_document("T", "B")
-    assert not down.value.timed_out
+    assert not down.value.timed_out and down.value.not_accepted
 
 
 def test_a_receipt_without_a_document_id_is_an_error(server):
     server.plan[("POST", "/documents")] = (201, {"chunkCount": 1}, 0)
     with pytest.raises(KbHttpError, match="without documentId"):
         KbHttp(server.url, 2).post_document("T", "B")
+
+
+@pytest.fixture
+def raw_server():
+    """`raw_server(bytes)` answers one request, read in full, with exactly those bytes and closes."""
+    def start(answer: bytes) -> str:
+        listener = socket.create_server(("127.0.0.1", 0))
+
+        def serve():
+            conn, _ = listener.accept()
+            with listener, conn:
+                got = conn.recv(65536)
+                while b"\r\n\r\n" not in got:
+                    got += conn.recv(65536)
+                head, body = got.split(b"\r\n\r\n", 1)
+                length = next(h for h in head.split(b"\r\n") if h.lower().startswith(b"content-length"))
+                size = int(length.split(b":")[1])
+                while len(body) < size:
+                    body += conn.recv(65536)
+                conn.sendall(answer)
+
+        threading.Thread(target=serve, daemon=True).start()
+        return f"http://127.0.0.1:{listener.getsockname()[1]}"
+
+    return start
+
+
+@pytest.mark.parametrize(("answer", "not_accepted"), [
+    (b"", False),  # dropped before any answer
+    (b"garbage\r\n\r\n", False),
+    (b"HTTP/1.1 201 Created\r\nContent-Length: 99\r\n\r\n{\"docum", False),  # dropped inside the receipt
+    (b"HTTP/1.1 201 Created\r\nContent-Length: 3\r\n\r\nabc", False),
+    (b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\n{}", False),  # a receipt without a document id
+    (b"HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n", False),
+    (b"HTTP/1.1 500 Oops\r\nContent-Length: 99\r\n\r\nInter", False),  # dropped inside the error body
+    (b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n", False),
+    (b"HTTP/1.1 400 Bad\r\nContent-Length: 0\r\n\r\n", True),
+    (b"HTTP/1.1 404 No agent\r\nContent-Length: 0\r\n\r\n", True),
+])
+def test_only_an_answer_that_rules_out_a_stored_document_is_flagged_not_accepted(raw_server, answer, not_accepted):
+    with pytest.raises(KbHttpError) as err:
+        KbHttp(raw_server(answer), 2).post_document("T", "B")
+    assert err.value.not_accepted is not_accepted
 
 
 def test_health(server):
@@ -305,3 +349,20 @@ def test_kb_status_failed_doc_line_uses_the_configured_retry_maximum(repo, monke
     capsys.readouterr()
     assert cli.main(["kb-status"]) == 2
     assert "(retry 1 of 9, last 2023-11-14T22:13:20Z)" in capsys.readouterr().out
+
+
+# --- the closing line of an incomplete run ---------------------------------------------------------------
+
+def test_the_incomplete_line_promises_a_retry_only_for_what_will_be_retried(capsys):
+    held = kbsync.KbOutcome("a.md", "H", "failed", "the last submission failed; retry limit reached (3); x")
+    waiting = kbsync.KbOutcome("a.md", "P", "pending", "submitted")
+
+    def closing(*outcomes):
+        assert commands_kb._report(list(outcomes), "kb-sync") == 2
+        err = capsys.readouterr().err
+        assert "this update is not complete — say so" in err
+        return "retried by the next `kb-sync`" in err, "at its retry limit is not retried" in err
+
+    assert closing(waiting) == (True, False)
+    assert closing(held) == (False, True)
+    assert closing(held, waiting) == (True, True)

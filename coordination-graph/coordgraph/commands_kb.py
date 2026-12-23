@@ -72,9 +72,15 @@ def _report(outcomes: list[kbsync.KbOutcome], name: str, verbose: bool = False) 
             print(o.render())
     bad = [o for o in outcomes if o.incomplete]
     print(f"{name}: {len(outcomes)} section(s), {len(bad)} not complete", file=sys.stderr)
+    held = [o for o in bad if kbsync.RETRY_LIMIT in o.detail]
     if bad:
-        print(f"{name}: this update is not complete — say so; it is completed by `coordgraph kb-finish` or "
-              "retried by the next `kb-sync`", file=sys.stderr)
+        how = []
+        if len(held) < len(bad):
+            how.append("it is completed by `coordgraph kb-finish` or retried by the next `kb-sync`")
+        if held:
+            how.append("a section at its retry limit is not retried: edit it, or rerun with the "
+                       "COORDGRAPH_KB_RETRY_* settings its line names")
+        print(f"{name}: this update is not complete — say so; {'; '.join(how)}", file=sys.stderr)
     return 2 if bad else 0
 
 

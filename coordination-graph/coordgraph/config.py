@@ -72,9 +72,9 @@ class Config:
     kb_budget_s: float
     kb_http_timeout_s: float
     hook_disabled: bool
-    kb_retry_max: int = 3  # COORDGRAPH_KB_RETRY_MAX: failed-document re-submissions per section
+    kb_retry_max: int = 3  # COORDGRAPH_KB_RETRY_MAX: re-submissions of one failed section text
     kb_retry_backoff_s: float = 1800.0  # COORDGRAPH_KB_RETRY_BACKOFF_S: first wait; doubles per attempt
-    kb_retry_run_cap: int = 4  # COORDGRAPH_KB_RETRY_RUN_CAP: sections one run may re-submit
+    kb_retry_run_cap: int = 4  # COORDGRAPH_KB_RETRY_RUN_CAP: sections one run may retry (never first posts)
     shared_confirm: str | None = None  # COORDGRAPH_SHARED_CONFIRM: the standing (env) shared-instance confirmation
 
     @classmethod
