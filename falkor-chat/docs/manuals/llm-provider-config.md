@@ -277,32 +277,34 @@ read the table before writing the query:
 
 | To override... | ...set this property |
 |---|---|
-| the assistant that replies to `@mention`s | `agentModelOverride` |
+| the assistant that replies to `@mention`s | `responderModelOverride` |
 | workflow step nodes | `agentModelOverride` |
 | guard judges | `guardModelOverride` |
-| embeddings | `embeddingModelOverride` |
+| embeddings | `embeddingModelOverride` — don't change it here, see the warning below |
 
-> Yes — both "the `@mention` assistant" and "workflow step nodes" land on the **same**
-> `agentModelOverride` property (there's also an unused `responderModelOverride` slot reserved
-> internally; don't use it). If you only intend to override one of the two, there's currently no
-> way to separate them at the workspace level — the override is coarser than the per-kind default
-> is.
+> **`agentModelOverride` is not the assistant.** It is named after the workflow's "agent" step type.
+> With workflows enabled, an `@mention` can start a workflow, and its reply then comes from a
+> workflow step, so `agentModelOverride` decides that one. To force one model on both, set both
+> properties.
+
+This example changes only the assistant's model:
 
 ```cypher
 MERGE (c:WorkspaceConfig {workspaceConfigId: 'default'})
-SET c.agentModelOverride     = 'openai/gpt-4o-mini',
-    c.guardModelOverride     = null,
-    c.embeddingModelOverride = null,
+SET c.responderModelOverride = 'openai/gpt-4o-mini',
     c.modelOverrideUpdatedAt = timestamp(),
     c.modelOverrideUpdatedBy = 'you@example.com'
 ```
 
 Run it against the target workspace's own graph (`ws:<workspaceId>`), not the shared `reference`
-graph. Setting a property to `null` **clears** that kind's override (falls back to whatever the
-step/guard/agent would otherwise have used); leaving a property out of the `SET` list entirely
-does *not* clear it — always name all four explicitly, as above, so you know exactly what state
-you're leaving them in. Takes effect on the workspace's very next run — no restart needed (this
-one *is* read live, unlike the two config files).
+graph. A property you leave out of the `SET` list keeps its current value. Setting one to `null`
+**clears** that override (falls back to whatever the step/guard/assistant would otherwise have
+used). Takes effect on the workspace's next run or reply — no restart needed (this one *is* read
+live, unlike the two config files).
+
+> **Leave `embeddingModelOverride` out of this query.** It usually holds the workspace's pinned
+> embedding model, which keeps new text searchable alongside what is already stored. Clearing or
+> changing it here can break search. See `docs/manuals/embedding-migration.md`.
 
 ### 7. Checking which concrete model actually answered a run
 
@@ -373,8 +375,9 @@ currently no way to see that — see the callout in Walkthrough 7. Turning on
 `FALKORCHAT_WORKFLOW_ENABLED` gets you the per-step record; there's no equivalent for the plain
 responder path.
 
-**I set a workspace override but only wanted to affect the assistant, not workflow steps (or vice
-versa).** You can't — they share the same `agentModelOverride` slot today (Walkthrough 6's table).
+**I set a workspace override but the assistant still uses its old model.** You probably set
+`agentModelOverride`, which covers workflow steps. The assistant's own property is
+`responderModelOverride` (Walkthrough 6's table).
 
 **Does this work the same way when the server runs in Docker?** The two config files and the
 model-resolution logic don't change under Docker — but the *paths and endpoints* you reference
