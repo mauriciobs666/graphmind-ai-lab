@@ -1,6 +1,6 @@
 # Review: kb-sync keeps an embedded document whose extraction failed (GAL-I01-D0005, unit U1)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-I01-D0005
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-I01-D0005
 
 ## Scope and verdict
 

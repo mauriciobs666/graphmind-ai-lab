@@ -1,6 +1,6 @@
 # Review: feature close of GAL-I01-D0005 (spec update and hook wording)
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-I01-D0005
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-I01-D0005
 
 ## Scope and verdict
 

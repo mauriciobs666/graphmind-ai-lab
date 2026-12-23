@@ -1,6 +1,6 @@
 # kb-sync keeps an embedded document whose extraction failed: coordination
 
-> **Status:** active · **Owner:** `teco` · **Tracks:** GAL-I01-D0005
+> **Status:** archived · **Owner:** `teco` · **Tracks:** GAL-I01-D0005
 
 Goal (stakeholder, 2026-12-23): `coordgraph kb-sync` must not delete a newly submitted document that is fully embedded when only entity extraction failed. Baseline commit: `7c6cb0c4`.
 
