@@ -54,6 +54,8 @@ class Run:
     deferred: dict[str, float] = field(default_factory=dict)  # retry only: path -> epoch s it may be tried again
     reached: bool = False  # FalkorDB answered and the guard let us in
     silent: bool = False  # first run, FalkorDB down: say nothing, retry later
+    kb: set[str] = field(default_factory=set)  # registered KB files: `sync` skips them, `kb-sync` takes them
+    remedies: dict[str, set[str]] = field(default_factory=dict)  # KB file -> `KbOutcome.remedy` of what is incomplete
     refused: str | None = None  # the guard refused the endpoint: a policy fact, never queued as a retryable failure
 
     def fail_all(self, paths, reason: str, dep: str | None = None) -> None:
@@ -69,7 +71,7 @@ def process(args, cfg: Config, root: Path, paths: list[str], *, first_run: bool 
     run = Run()
     key = getattr(args, "graph", None) or cfg.key
     confirm = commands_store.confirmation(args, cfg)
-    kb_set = set(kb_files(root))
+    kb_set = run.kb = set(kb_files(root))
     if first_run:
         paths = [f.path for f in discover(root)] + sorted(kb_set)
     present = []
@@ -164,6 +166,7 @@ def _sync_kb(args, cfg, root, db, graph, kb_paths, confirm, run: Run, retry: boo
         if bad:
             run.failed[p] = "; ".join(f"{o.heading}: {o.status}" + (f" ({o.detail})" if o.detail else "")
                                       for o in bad)
+            run.remedies[p] = {o.remedy for o in bad}
             pending = pending or any(o.status == "pending" for o in bad)
         else:
             run.ok.add(p)
@@ -196,19 +199,37 @@ def record(state: HookState, root: Path, run: Run, now: float) -> None:
         state.save_failed(failed)
 
 
+def _command(paths, kb: set[str]) -> str:
+    """The command that mirrors `paths` by hand (`sync` skips a KB file); both when they are mixed or unknown."""
+    paths = set(paths)
+    if paths and paths <= kb:
+        return "`coordgraph kb-sync <file>`"
+    return "`coordgraph sync <file>`" + ("" if paths and not paths & kb else
+                                         " (`coordgraph kb-sync <file>` for a KB file)")
+
+
 def _message(run: Run) -> str:
     lines = [f"coordgraph: {len(run.failed)} mirrored file(s) not synced:"]
     lines += [f"  {p}: {reason}" for p, reason in sorted(run.failed.items())]
-    back = " and ".join(sorted(run.deps)) or "the cause"
-    lines.append("this update is not complete — say so; it is retried automatically, or run "
-                 f"`coordgraph sync <file>` once {back} is back")
+    how = []
+    retried = {p for p in run.failed if "failed" in run.remedies.get(p, {"failed"})}
+    if retried:
+        back = " and ".join(sorted(run.deps)) or "the cause"
+        how.append(f"it is retried automatically, or run {_command(retried, run.kb)} once {back} is back")
+    kinds = set().union(*run.remedies.values())
+    if "pending" in kinds:  # still embedding, or its lease is held by another run
+        how.append("a pending section is completed by `coordgraph kb-finish`, already launched, or by the automatic "
+                   "retry")
+    how += [text for kind, text in commands_kb.ADVICE.items() if kind in kinds]
+    lines.append(f"this update is not complete — say so; {'; '.join(how)}")
     return "\n".join(lines)
 
 
 def _refusal(run: Run, paths: list[str]) -> str:
     named = f" (not mirrored: {', '.join(paths[:5])}{' ...' if len(paths) > 5 else ''})" if paths else ""
     return (f"coordgraph: refused by the guard: {run.refused}{named}; nothing is queued or retried: fix the "
-            "configuration, or set COORDGRAPH_HOOK_DISABLED=1 to silence the hook, then run `coordgraph sync <file>`")
+            "configuration, or set COORDGRAPH_HOOK_DISABLED=1 to silence the hook, then run "
+            f"{_command(paths, run.kb)}")
 
 
 def hook_sync_cmd(args) -> int:

@@ -39,11 +39,44 @@ section whose file is no longer registered.
 
 - **Status:** 🔵 proposed — defaulted; owner confirms status
 
-Four edges in the retry path (`coordgraph/kbsync.py`): a `refused` section has already burned a retry
-count before the refusal check; the `embedded < chunks` snapshot can race an embed still in flight and
-read a document as unsearchable; an already-superseded document that is failed but embedded reads
-`degraded`; once the hook is registered, a section held by the retry bound reports "not synced" on every
-edit of its file. What remains: decide and fix each, or record it as accepted.
+Four edges of how `coordgraph/kbsync.py` judges a mapped document (rules: `docs/DESIGN.md` §9). What remains: decide and
+fix each, or record it as accepted.
+
+- **A superseded document reads "still searchable".** `_mapped_state` and `status` do not read `currentVersion`. After a
+  failed retry the mapped document is superseded, so running `falkor-chat/scripts/reembed_unembedded_chunks.py` on it
+  always ends here: `degraded` in `kb-sync` and `kb-status`, retry count cleared, 0 searchable copies, no re-post. Only
+  `kb-reconcile` shows it (`non-current`). Until fixed, the retry settings named at the limit are the better route.
+- **An adopted document can have no embed job.** A POST that stores the document and then answers 500 schedules no
+  jobs (read in `falkor-chat/server/falkorchat/api.py`, not reproduced). `kb-reconcile` can adopt that document for a section without one, because `_adopt` does not check that it is
+  embedded; `kb-sync` then says `unchanged` and `kb-status` prints no line, with 0 searchable copies.
+- **An embed still in flight can read as a final failure.** The jobs of a document ingested over MCP run in
+  parallel, so once adopted it can be `failed` while an embed is still coming, and `kb-sync` re-posts it. Documents
+  posted by `kb-sync` are not affected (all embeds run before the extracts).
+- **A held section fails its whole file in the hook.** Every edit of that file reports it as not synced, and
+  `retry-failed` keeps trying the file (backoff up to 15 minutes), although nothing is posted.
+
+### GAL-F0078 — KB replacement can leave a claim with no searchable document
+
+- **Status:** 🔵 proposed — filed 2026-12-23
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** file:coordination-graph/coordgraph/kbsync.py; file:coordination-graph/tests/test_kbsync.py; file:coordination-graph/docs/DESIGN.md
+
+`kb-sync` keeps the old document of a replaced section until the new one is searchable, but in these known cases the
+old copy goes first, and a failing embed then takes the claim from one searchable document to none:
+
+- **An edit during a first submission.** The pending document is already embedded but not yet mapped; the edit
+  cancels and deletes it before the new text is posted.
+- **A renamed heading.** It is a new section plus a removed one: the POST under the new heading supersedes the old
+  heading's document (same text), and the old section is then removed.
+- **A claim that moves to another section.** One way (a bullet moved from A to B: A ends `synced` and only B is
+  flagged), or two headings that exchange claims: the POST supersedes the other section's document.
+
+`kb-status` flags the receiving section (`unmirrored` or `stale`), and `kb-sync` retries within the retry budget, so
+at the limit the claim stays out of search until someone acts. What remains: choose how to keep or restore the old copy.
+In all but the first case falkor-chat retires it inside the POST, so ordering alone does not help; the options are
+remapping an existing document whose text is unchanged instead of posting it again, or a slow automatic retry after
+the limit.
 
 ### GAL-F0040 — Discovery classes a role-suffixed topic slug as a ledger
 

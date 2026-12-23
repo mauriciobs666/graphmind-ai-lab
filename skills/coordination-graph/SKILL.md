@@ -46,12 +46,13 @@ Edit fires no event**. Other permission modes and teammate sessions are unverifi
 3. **Never call a mirrored-file edit complete on silence.** After you edit a mirrored file (ledger,
    backlog, review, requirements, `plan.md`, registered KB file): if the hook reports exit 2, the
    file is written but not mirrored — say so in the same turn, name the file and the printed
-   reason, and do not call the update done (the hook retries; `coordgraph sync <file>` forces it).
+   reason, and do not call the update done; the message says what is retried and which command forces it.
    **If no hook report appears** — the hook is unregistered, or you are in a context where it may not
    fire — run `coordgraph sync <file>` yourself after the edit, and `coordgraph drift <file>` when
-   unsure; a non-zero exit is reported the same way. Do this for every such edit until the hook is
-   registered and your context is one S0 covered (unverified: modes other than `auto`, teammates). A
-   failed Edit never triggers the hook, but it also wrote nothing.
+   unsure. **For a registered KB file run `coordgraph kb-sync <file>` and `coordgraph kb-status` instead:**
+   `sync` skips it and still exits 0. A non-zero exit is reported the same way. Do this for every such
+   edit until the hook is registered and your context is one S0 covered (unverified: modes other than
+   `auto`, teammates). A failed Edit never triggers the hook, but it also wrote nothing.
 4. **A proposal never takes effect without explicit stakeholder approval.** `propose` is a pure
    planner that writes nothing; relay it for approval. Only after the stakeholder approves each
    placement in conversation do you record `Milestone` on the items, by a normal file edit. An agent

@@ -74,9 +74,9 @@ Every store-backed command takes `--graph KEY` (default `COORDGRAPH_KEY`, itself
 
 | Command | What it does |
 |---|---|
-| `kb-sync [-v] [--detach-finish] [PATH...]` | Mirror the registered KB files (`kb-files.txt`) into `ws:agent-team`, section by section; a section's leading `Event:` line is not mirrored (`docs/FORMATS.md` §6). A mapped document that ended `failed` in falkor-chat is re-submitted only when it is not searchable (a `processing` one is left alone; an embedded one is reported `degraded`, never re-posted: re-posting retires the searchable copy at once). Retries are bounded per section (`RETRY_MAX`, doubling `RETRY_BACKOFF_S`) and per run (`RETRY_RUN_CAP`). `--detach-finish` launches a detached `kb-finish` when a section is pending. |
-| `kb-status [--ids ID...]` | Last sync time; stale, pending, unmirrored and duplicate claims; a `failed` document as `degraded` (still searchable, informational) or `failed-doc` (not searchable; the line shows the retry count against `KB_RETRY_MAX` and the last retry time). |
-| `kb-reconcile` | Check every mapped KB document against `ws:agent-team`; a missing or hash-mismatched document is re-ingested, a `failed` one follows the `kb-sync` retry rule. |
+| `kb-sync [-v] [--detach-finish] [PATH...]` | Mirror the registered KB files (`kb-files.txt`) into `ws:agent-team`, section by section; a section's leading `Event:` line is not mirrored (`docs/FORMATS.md` §6). A document whose chunks are all embedded is kept even when falkor-chat marks it `failed` (extraction only): the section is `degraded`, never re-posted. A text whose submission failed is retried within a budget (`KB_RETRY_*`, below). `--detach-finish` launches a detached `kb-finish` when a section is pending. |
+| `kb-status [--ids ID...]` | Last sync time; stale, pending, unmirrored and duplicate claims; a `failed` document as `degraded` (embedded, informational) or `failed-doc` (not searchable). A `failed-doc` line, and a `stale` or `unmirrored` one whose last submission failed, shows the retry count against `KB_RETRY_MAX` and, at the limit, how to release it. |
+| `kb-reconcile` | Check every mapped KB document against `ws:agent-team`; a missing or hash-mismatched document is re-ingested and a `failed` one follows the `kb-sync` rule, both within the same retry budget. Release a hold it prints by rerunning `kb-reconcile`, not `kb-sync`. |
 | `kb-finish [--once]` | Complete or give up pending sections; loops until settled unless `--once`; one instance at a time (`kb-finish.lock`). |
 
 **Hook (called by `hooks/post-tool-sync.sh`, not by hand; both routine, both take `--graph`/`--confirm`):**
@@ -158,6 +158,11 @@ the package's repo), `STATE_DIR` (default `coordination-graph/.state`), `FALKORD
 (default `ws:agent-team`), `EMBED_URL`, `KB_BUDGET_S`, `KB_HTTP_TIMEOUT_S` (must be < 20), `KB_RETRY_MAX` (3), `KB_RETRY_BACKOFF_S` (1800, doubling), `KB_RETRY_RUN_CAP` (4),
 `HOOK_DISABLED`, and `WI_ROOT` (where `wilib` is imported from, read side only).
 
+The `KB_RETRY_*` values bound the retries of one failed section text (attempts, wait, sections per run;
+`docs/DESIGN.md` §9). To release a text at its limit, edit it or, once embeds work again, run `kb-sync` with
+the settings its line names, on every run until it is synced. After a failed bulk fill raise
+`COORDGRAPH_KB_RETRY_RUN_CAP`, or each run retries only 4 sections.
+
 ## Exit codes
 
 - `lint`: 0 clean, 1 on an error finding (warnings do not fail). `migrate`: 0 ok, 1 a failed
@@ -166,7 +171,7 @@ the package's repo), `STATE_DIR` (default `coordination-graph/.state`), `FALKORD
   unreachable endpoint, a failed source, failed parity; `drift` also 1 when it found drift).
 - `unit` and `planned`: 1 also when the lookup finds nothing.
 - `kb-*`: 0 settled, 2 not complete (a section pending, refused or failed; for `kb-status`
-  anything flagged), 1 the command could not run.
+  anything flagged; for `kb-reconcile` also a `degraded`, `orphan` or `non-current` result), 1 the command could not run.
 - `hook-sync`: 0 synced or nothing to do, 2 a file failed or is pending; `retry-failed`: 0.
 
 ## The post-edit hook
@@ -196,7 +201,8 @@ result. **It is registered in `.claude/settings.json`** (settings block and kill
   warning. KB sync waits at most `COORDGRAPH_KB_BUDGET_S`; a section still embedding is *pending*
   and a detached `kb-finish` completes it.
 - **Exit 2** (stderr names each file, the reason, "this update is not complete — say so") whenever
-  an edited mirrored file could not be synced or is pending; **every such edit warns again**, no
+  an edited mirrored file could not be synced or is pending, and what completes each kind of failure
+  (`docs/DESIGN.md` §8.3); **every such edit warns again**, no
   throttle. A call that edited no mirrored file never warns or waits. An exit other than 0/2 from
   `hook-sync` (venv missing, exception, killed by the timeout) is the hook's own fault: the shell
   exits 2 naming up to 20 files (then "and N more") and queues them all in `failed.pending`.
@@ -204,7 +210,7 @@ result. **It is registered in `.claude/settings.json`** (settings block and kill
   (also written to `hook.log`), queues nothing and promises no retry (for instance
   `COORDGRAPH_EPHEMERAL_PORT` exported in the hook's environment); a first run's refusal sets `retry-due` 15
   minutes ahead: until then edits are neither mirrored nor warned about, and a configuration fix
-  takes up to 15 minutes to take effect (delete `.state/retry-due` to retry at once). Edits refused meanwhile are healed by `coordgraph sync <file>` or `sync --all`.
+  takes up to 15 minutes to take effect (delete `.state/retry-due` to retry at once). Edits refused meanwhile are healed by `coordgraph sync <file>`, or `coordgraph kb-sync <file>` for a KB file (`sync`, `--all` included, skips one).
   The guard runs before the FalkorDB ping, so a refused run sends nothing to the listener.
 - **Failure state** in `$COORDGRAPH_STATE_DIR` (default `coordination-graph/.state/`):
   `failed.json` (per repo-relative path: `sha256`, `error`, `attempts`, `nextRetryAt`), `failed.pending`

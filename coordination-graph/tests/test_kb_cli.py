@@ -6,6 +6,7 @@ import json
 import socket
 import threading
 import time
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -140,6 +141,18 @@ def test_only_an_answer_that_rules_out_a_stored_document_is_flagged_not_accepted
     with pytest.raises(KbHttpError) as err:
         KbHttp(raw_server(answer), 2).post_document("T", "B")
     assert err.value.not_accepted is not_accepted
+
+
+def test_a_connection_lost_while_sending_the_request_is_not_flagged_not_accepted(monkeypatch):
+    # `urlopen` wraps an error of the sending side in `URLError`, like a refused connection; only the refusal
+    # proves that falkor-chat stored nothing
+    def reset(*_, **__):
+        raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+
+    monkeypatch.setattr(kbsync.urllib.request, "urlopen", reset)
+    with pytest.raises(KbHttpError, match="reset by peer") as err:
+        KbHttp("http://127.0.0.1:1", 2).post_document("T", "B")
+    assert not err.value.not_accepted and not err.value.timed_out
 
 
 def test_health(server):
@@ -366,3 +379,15 @@ def test_the_incomplete_line_promises_a_retry_only_for_what_will_be_retried(caps
     assert closing(waiting) == (True, False)
     assert closing(held) == (False, True)
     assert closing(held, waiting) == (True, True)
+    refused = kbsync.KbOutcome("a.md", "R", "refused", "claim text duplicates 'X' (b.md)")
+    assert closing(refused) == (False, False) and closing(refused, waiting) == (True, False)
+
+
+@pytest.mark.parametrize("limit", ["", "; retry limit reached (3); y"])
+def test_the_closing_follows_a_line_that_names_kb_reconcile(capsys, limit):
+    def closing(detail):
+        commands_kb._report([kbsync.KbOutcome("a.md", "H", "failed", detail)], "kb-finish")
+        return "where a line names `kb-reconcile`, run that instead of `kb-sync`" in capsys.readouterr().err
+
+    assert closing(f"x{limit}; `kb-reconcile`, not `kb-sync`, submits it again")
+    assert not closing(f"x{limit}; `kb-sync` submits it again")

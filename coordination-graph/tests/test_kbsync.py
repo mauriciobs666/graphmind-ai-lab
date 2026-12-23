@@ -1537,8 +1537,8 @@ def test_the_operator_run_still_obeys_the_run_cap_and_an_outage_during_it_change
     assert [s["retryCount"] for s in mirror.sections.values()] == [3] * 4 + [2] * 2
 
 
-def spent_then(engine, mirror, chat, clock, repair):
-    """A mapped unsearchable document at its retry limit, then `repair`, seen by one `kb-sync`."""
+def spent_then(engine, mirror, chat, clock, change):
+    """A mapped unsearchable document at its retry limit, then `change`, seen by one `kb-sync`."""
     _, doc = sync(engine, mirror, ONE)
     [old] = row(mirror, doc, "Alpha")["documentIds"]
     chat.failed.add(old)
@@ -1546,13 +1546,14 @@ def spent_then(engine, mirror, chat, clock, repair):
     chat.outcome = "embed_failed"
     sync_often(engine, mirror, clock, ONE)
     assert row(mirror, doc, "Alpha")["retryCount"] == 2
-    repair(old)
+    change(old)
     sync(engine, mirror, ONE)
     return doc, old
 
 
-def test_a_recovery_made_outside_the_engine_clears_the_spent_count():
-    # `reembed_unembedded_chunks.py` embeds the chunks of the mapped document: the text is healthy again
+def test_embedding_the_mapped_document_outside_the_engine_clears_the_spent_count():
+    # `reembed_unembedded_chunks.py` embeds the chunks of the mapped document, so nothing is left to re-submit. The
+    # claim is not searchable again: the failed retry superseded this document (GAL-F0038)
     engine, mirror, chat, clock = make_engine(**QUICK)
     doc, old = spent_then(engine, mirror, chat, clock, lambda i: chat.held.discard(i))
     assert not [k for k in row(mirror, doc, "Alpha") if k.startswith(("retry", "lastRetry"))]
@@ -1562,12 +1563,14 @@ def test_a_recovery_made_outside_the_engine_clears_the_spent_count():
 
 
 @pytest.mark.parametrize("damage", ["missing", "mismatched"])
-def test_kb_sync_between_reconciles_never_resets_the_bound_of_a_failing_reingest(damage):
-    # rules out clearing whenever nothing needs a retry (missing) or whenever every mapped document is ready:
-    # one whose text is not the claim is ready too, and `kb-reconcile` re-ingests it
+@pytest.mark.parametrize(("text", "heading"), [(ONE, "Alpha"), (BULLETS, "Facts")], ids=["whole", "one-of-three"])
+def test_kb_sync_between_reconciles_never_resets_the_bound_of_a_failing_reingest(text, heading, damage):
+    # rules out clearing whenever nothing needs a retry (missing), whenever every mapped document is ready (one
+    # whose text is not the claim is ready too, and `kb-reconcile` re-ingests it), or whenever some document of a
+    # split section is intact
     engine, mirror, chat, clock = make_engine(**QUICK)
-    _, doc = sync(engine, mirror, ONE)
-    [old] = row(mirror, doc, "Alpha")["documentIds"]
+    _, doc = sync(engine, mirror, text)
+    old = row(mirror, doc, heading)["documentIds"][-1]
     if damage == "missing":
         del chat.docs[old]
     else:
@@ -1576,7 +1579,7 @@ def test_kb_sync_between_reconciles_never_resets_the_bound_of_a_failing_reingest
     chat.calls.clear()
     for _ in range(8):
         engine.reconcile([doc])
-        sync(engine, mirror, ONE)
+        sync(engine, mirror, text)
         clock.sleep(3600)
     assert len(chat.posts()) == 3
 
@@ -1620,3 +1623,108 @@ def test_a_degraded_split_section_names_only_the_bullet_whose_extraction_failed(
         [res] = engine.finish(once=True)
     [bad] = chat.failed
     assert res.status == "degraded" and res.detail.endswith(f"; extraction failed, still searchable: {bad}")
+
+
+# --- the attempt that uses up the budget says so at once ------------------------------------------------
+
+LAST = "retry limit reached (2); edit the section to start over, or, "
+
+
+@pytest.mark.parametrize("how", ["embed_failed", "commit_500", "foreign"])
+def test_the_failed_attempt_that_reaches_the_limit_names_the_way_out_and_the_ones_before_do_not(how):
+    engine, mirror, chat, clock = make_engine(**QUICK)
+    if how == "embed_failed":
+        chat.outcome = how
+    elif how == "commit_500":
+        chat.error_after_commit = COMMITTED_500
+    else:
+        chat.supersede_foreign = "zz"
+    details = []
+    for _ in range(3):
+        details.append(sync(engine, mirror, ONE)[0]["Alpha"].detail)
+        clock.sleep(3600)
+    assert [LAST in d for d in details] == [False, False, True] and len(chat.posts()) == 3
+    assert not details[2].startswith("retry limit")  # the attempt's own failure comes first
+
+
+def test_a_refunded_last_attempt_does_not_say_the_limit_is_reached(monkeypatch):
+    engine, mirror, chat, clock = make_engine(**QUICK)
+    chat.outcome = "embed_failed"
+    for _ in range(2):
+        sync(engine, mirror, ONE)
+        clock.sleep(3600)
+    refuse_posts(chat, monkeypatch, REFUSED)
+    assert sync(engine, mirror, ONE)[0]["Alpha"].detail == str(REFUSED)
+
+
+@pytest.mark.parametrize("nothing_recorded", [False, True])
+def test_kb_finish_giving_up_the_last_attempt_names_the_way_out(nothing_recorded):
+    engine, mirror, chat, clock = make_engine(**QUICK)
+    chat.hold_new = True
+    seen = []
+    for _ in range(3):
+        sync(engine, mirror, ONE)
+        if nothing_recorded:
+            for name in ("pendingDocumentIds", "pendingClaimHashes", "pendingClaimTitles"):
+                next(iter(mirror.sections.values())).pop(name, None)
+        clock.sleep(engine.cap_ms / 1000 + 3600)
+        [res] = engine.finish(once=True)
+        assert res.status == "failed"
+        seen.append((LAST in res.detail, "`kb-sync` submits it again within its retry limit" in res.detail))
+    assert seen == [(False, True), (False, True), (True, False)]
+
+
+@pytest.mark.parametrize(("damage", "names"), [("missing", True), ("mismatched", True), ("failed-doc", False)])
+def test_kb_finish_giving_up_a_reingest_names_kb_reconcile_only_where_kb_sync_does_nothing(damage, names):
+    engine, mirror, chat, clock = make_engine(**QUICK)
+    _, doc = sync(engine, mirror, ONE)
+    [old] = row(mirror, doc, "Alpha")["documentIds"]
+    if damage == "missing":
+        del chat.docs[old]
+    elif damage == "mismatched":
+        chat.docs[old]["hash"] = "another text"
+    else:
+        chat.failed.add(old)
+        chat.held.add(old)
+    chat.hold_new = True
+    engine.reconcile([doc])
+    clock.sleep(engine.cap_ms / 1000 + 3600)
+    [res] = engine.finish(once=True)
+    assert res.status == "failed" and ("`kb-reconcile`, not `kb-sync`, submits it again" in res.detail) is names
+    chat.calls.clear()
+    chat.hold_new = False
+    assert sync(engine, mirror, ONE)[0]["Alpha"].status == ("unchanged" if names else "synced")
+    assert "re-ingested" in [o.status for o in engine.reconcile([doc])] or not names
+
+
+def test_kb_finish_never_charges_the_pending_text_with_a_count_that_is_about_another():
+    # a row of the previous version: its count, without a text, is about the mapped document
+    engine, mirror, chat, clock = make_engine(**QUICK)
+    _, doc = sync(engine, mirror, ONE)
+    chat.hold_new = True
+    sync(engine, mirror, EDITED)
+    r = row(mirror, doc, "Alpha")
+    r.pop("retrySectionHash")
+    r.pop("retryMode")
+    r["retryCount"] = 2
+    clock.sleep(engine.cap_ms / 1000 + 1)
+    [res] = engine.finish(once=True)
+    assert "`kb-sync` submits it again within its retry limit" in res.detail
+
+
+@pytest.mark.parametrize("start", ["failed-doc", "edited"])
+def test_kb_status_with_a_limit_of_zero_says_what_kb_sync_does(start):
+    engine, mirror, chat, clock = make_engine(retry_max=0)
+    _, doc = sync(engine, mirror, ONE)
+    [old] = row(mirror, doc, "Alpha")["documentIds"]
+    text = ONE
+    if start == "failed-doc":
+        chat.failed.add(old)
+        chat.held.add(old)
+    else:
+        text, chat.outcome = EDITED, "embed_failed"
+        sync(engine, mirror, text)
+    chat.calls.clear()
+    assert "retry limit reached (0)" in sync(engine, mirror, text)[0]["Alpha"].detail and chat.posts() == []
+    [line] = status([kb(text)], list(mirror.sections.values()), 1, obs=chat.observe([old]), retry_max=0).lines
+    assert "`kb-sync` no longer retries it (retry 0 of 0); " in line.detail and "RETRY_MAX=1 " in line.detail

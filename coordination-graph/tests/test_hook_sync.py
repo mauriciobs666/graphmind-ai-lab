@@ -196,6 +196,20 @@ def test_a_refused_endpoint_is_reported_as_a_refusal_not_an_outage_and_is_never_
     assert not env.state.failed_json.exists() and not env.state.retry_due.exists()
 
 
+@pytest.mark.parametrize(("paths", "command"), [
+    ([L], "then run `coordgraph sync <file>`"),
+    ([KB], "then run `coordgraph kb-sync <file>`"),
+    ([L, KB], "then run `coordgraph sync <file>` (`coordgraph kb-sync <file>` for a KB file)"),
+    (["--first-run"], "then run `coordgraph sync <file>` (`coordgraph kb-sync <file>` for a KB file)"),
+], ids=["coordination", "kb", "both", "first-run"])
+def test_a_refusal_names_the_command_that_mirrors_each_kind_of_file(env, monkeypatch, capsys, paths, command):
+    put(env.root, "coordination-graph/kb-files.txt", f"{KB}\n")
+    put(env.root, KB, KB_TEXT)
+    refuse_guard(monkeypatch)
+    assert cli.main(["hook-sync", *paths]) == 2
+    assert capsys.readouterr().err.strip().endswith(command)
+
+
 def test_a_refusal_does_not_touch_entries_already_in_the_failure_state(env, monkeypatch):
     env.state.ensure()
     entry = {"sha256": "x", "error": "e", "attempts": 2, "nextRetryAt": NOW - 1}
@@ -303,7 +317,7 @@ def kb(env, monkeypatch):
     engine, mirror, chat, clock = make_engine()
     monkeypatch.setattr(commands_kb, "_engine", lambda cfg, db, graph: engine)
     monkeypatch.setattr(commands_hook, "http_ok", lambda url, timeout=2.0: None)
-    return type("K", (), {"mirror": mirror, "chat": chat, "env": env})
+    return type("K", (), {"mirror": mirror, "chat": chat, "env": env, "engine": engine})
 
 
 def test_a_kb_edit_is_mirrored_in_the_foreground(kb):
@@ -339,6 +353,128 @@ def test_a_pending_section_exits_2_and_launches_the_detached_finish(kb, monkeypa
     assert cli.main(["hook-sync", "--confirm", "coordination", KB]) == 2
     assert "pending" in capsys.readouterr().err and launched == ["coordination"]
     assert KB in failed(kb.env)
+
+
+def last_line(capsys):
+    return capsys.readouterr().err.strip().splitlines()[-1]
+
+
+def test_a_failed_kb_file_names_kb_sync_because_sync_skips_a_kb_file(kb, capsys):
+    kb.chat.outcome = "embed_failed"
+    assert cli.main(["hook-sync", KB]) == 2
+    line = last_line(capsys)
+    assert "retried automatically, or run `coordgraph kb-sync <file>` once" in line
+    assert "`coordgraph sync <file>`" not in line and "retry limit" not in line
+
+
+def test_a_mixed_failure_names_the_command_of_each_kind(kb, monkeypatch, capsys):
+    down(monkeypatch)
+    assert cli.main(["hook-sync", L, KB]) == 2
+    assert "run `coordgraph sync <file>` (`coordgraph kb-sync <file>` for a KB file) once FalkorDB" in last_line(capsys)
+
+
+HELD = "a section at its retry limit is not retried: edit it, or run `coordgraph kb-sync <file>` with the"
+PENDING = "a pending section is completed by `coordgraph kb-finish`, already launched, or by the automatic retry"
+REFUSED = "a refused section stays out until its duplicate claim text leaves the file"
+
+
+def closings(capsys):
+    """Which of the four closings the last message carries, in their fixed order."""
+    line = last_line(capsys)
+    assert line.startswith("this update is not complete — say so; ")
+    return [name for name, text in (("retried", "retried automatically"), ("pending", PENDING), ("held", HELD),
+                                    ("refused", REFUSED)) if text in line]
+
+
+@pytest.fixture
+def sections(kb, monkeypatch):
+    """`sections(kind, ...)` edits the KB file to hold one section that ends in each kind, syncs it by the hook."""
+    monkeypatch.setattr(commands_kb, "detach_finish", lambda *a: None)
+    kb.engine.retry_max, kb.engine.retry_backoff_ms = 1, 0
+    kb.engine.budget_s = 0
+    real = kb.chat.post_document
+
+    def post(title, text):  # the outcome of each document is named by its text
+        kb.chat.outcome = "embed_failed" if "bad" in text else None
+        kb.chat.hold_new = "slow" in text
+        return real(title, text)
+
+    kb.chat.post_document = post
+    body = {"held": "## Held\n\nbad held.\n", "failed": "## Failed\n\nbad new.\n", "pending": "## Slow\n\nslow.\n",
+            "refused": "## R1\n\nsame.\n\n## R2\n\nsame.\n"}
+
+    def run(*kinds, before=()):
+        if "held" in kinds:
+            put(kb.env.root, KB, "# T\n\n" + body["held"])
+            assert [cli.main(["hook-sync", KB]) for _ in range(2)] == [2, 2]
+        put(kb.env.root, KB, "# T\n\n" + "\n".join(body[k] for k in kinds))
+        return cli.main(["hook-sync", *before, KB])
+
+    return run
+
+
+@pytest.mark.parametrize(("kinds", "expected"), [
+    (["failed"], ["retried"]), (["held"], ["held"]), (["pending"], ["pending"]), (["refused"], ["refused"]),
+    (["failed", "held"], ["retried", "held"]), (["failed", "pending"], ["retried", "pending"]),
+    (["held", "pending"], ["pending", "held"]), (["held", "refused"], ["held", "refused"]),
+    (["failed", "held", "pending", "refused"], ["retried", "pending", "held", "refused"]),
+], ids="+".join)
+def test_the_closing_says_what_happens_to_each_kind_of_incomplete_section_and_nothing_else(sections, capsys, kinds,
+                                                                                          expected):
+    assert sections(*kinds) == 2
+    assert closings(capsys) == expected
+
+
+@pytest.mark.parametrize("kind", ["held", "pending", "refused"])
+def test_a_coordination_file_that_fails_with_a_kb_file_is_told_sync_only(sections, env, monkeypatch, capsys, kind):
+    # rules out: naming `kb-sync` for the retry because a KB file is among the failures, though none is retried
+    real = sync.sync_paths
+    monkeypatch.setattr(sync, "sync_paths", lambda g, p, paths: [sync.Outcome(L, "failed", "x")] if paths else
+                        real(g, p, paths))
+    assert sections(kind, before=[L]) == 2
+    line = last_line(capsys)
+    assert "it is retried automatically, or run `coordgraph sync <file>` once the cause is back; " in line
+
+
+def test_the_attempt_that_uses_up_the_budget_already_promises_no_retry(kb, capsys):
+    kb.chat.outcome = "embed_failed"
+    kb.engine.retry_max, kb.engine.retry_backoff_ms = 1, 0
+    assert cli.main(["hook-sync", KB]) == 2
+    assert closings(capsys) == ["retried"]
+    for _ in range(2):  # the last attempt, then the hold: the same advice, one post
+        assert cli.main(["hook-sync", KB]) == 2
+        err = capsys.readouterr().err
+        assert "COORDGRAPH_KB_RETRY_MAX=2 " in err and HELD in err and "retried automatically" not in err
+        assert len(kb.chat.posts()) == 2
+
+
+@pytest.mark.parametrize("kind", ["failed", "held", "pending", "refused"])
+def test_the_command_named_for_each_kind_settles_it(sections, kb, kind):
+    assert sections(kind) == 2
+    kb.chat.post_document = type(kb.chat).post_document.__get__(kb.chat)  # embeds work again
+    kb.chat.outcome, kb.chat.hold_new = None, False
+    kb.chat.release_embeds()
+    if kind == "pending":
+        assert cli.main(["kb-sync", KB]) == 2  # why `kb-sync` is not what the message names
+        assert cli.main(["kb-finish"]) == 0
+    elif kind == "refused":
+        assert cli.main(["kb-sync", KB]) == 2
+        put(kb.env.root, KB, "# T\n\n## R1\n\nsame.\n")
+    elif kind == "held":
+        assert cli.main(["kb-sync", KB]) == 2
+        kb.engine.retry_max = 2  # COORDGRAPH_KB_RETRY_MAX=2, as the line names it
+    assert cli.main(["kb-sync", KB]) == 0
+    assert cli.main(["kb-status"]) == 0 and len(kb.chat.current()) == 1
+
+
+@pytest.mark.parametrize(("path", "command", "other"), [(L, "sync", "kb-sync"), (KB, "kb-sync", "sync")])
+def test_the_command_named_after_a_refusal_mirrors_that_kind_of_file_and_the_other_does_not(kb, path, command, other):
+    def mirrored():
+        return bool(kb.chat.posts()) if path == KB else path in kb.env.graph.sources
+
+    cli.main([other, path])
+    assert not mirrored()
+    assert cli.main([command, path]) == 0 and mirrored()
 
 
 def test_an_unchanged_kb_file_is_not_health_checked(kb, monkeypatch):

@@ -93,8 +93,9 @@ disposable check, not a real source edit:
   (or set `COORDGRAPH_HOOK_DISABLED=1` in the session environment). The script exits 0 at once and the
   sync header reads `Hook: disabled`. Re-enable with `rm coordination-graph/.state/disabled`. Edits
   made while disabled stay newer than `.state/stamp`, so the first hook call after re-enabling syncs
-  them; run `./coordgraph.sh sync --all --confirm coordination` from `coordination-graph/` if you
-  want that done at once.
+  them; run `./coordgraph.sh sync --all --confirm coordination` and, for registered KB files (which `sync`
+  skips), `./coordgraph.sh kb-sync --confirm coordination` from `coordination-graph/` if you want that done
+  at once.
 - **Deregister (stakeholder):** delete both event entries from the settings file, confirm with
   `/hooks`. Leave `.state/` in place (gitignored) or delete it to force a first-run sync on re-register.
 
@@ -121,7 +122,8 @@ the agent's own) are not mirrored by the hook but remain newer than the stamp, s
 and the stamp is already touched, so a source that failed in step 2 is never re-entered by the hook until
 someone edits it again. If step 2 reports a failed source or step 3 shows drift, re-run
 `./coordgraph.sh sync --all --confirm coordination` (or `sync <file> --confirm coordination`) until
-`drift` is clean, and only then do step 4.
+`drift` is clean, and only then do step 4. Neither command covers registered KB files: run
+`./coordgraph.sh kb-sync --confirm coordination` for those.
 
 Then record in `coordination-graph/docs/HISTORY.md` one dated entry: the settings block registered and
 when, the `sync --all` counts and any source that needed a re-run, the stamp time, the final clean
@@ -130,7 +132,8 @@ when, the `sync --all` counts and any source that needed a re-run, the stamp tim
 **Guard refusal on first run.** If `.state/stamp` is absent and the guard refuses the endpoint, the hook
 sets a 15-minute `retry-due`; until it passes, edits are neither mirrored nor warned about
 (`coordination-graph/README.md`, "The post-edit hook"). Initialising the stamp in step 1 avoids the
-first-run path, but if the stamp is ever lost, expect this window and run `sync --all` by hand.
+first-run path, but if the stamp is ever lost, expect this window and run `sync --all` and
+`kb-sync` by hand.
 
 ## 6. S0 probe result and what remains unverified
 

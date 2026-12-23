@@ -268,7 +268,7 @@ PATH arguments may be absolute (made repo-relative) or repo-relative.
 | `query` | ok | failure | |
 | `inflight` | ok | failure | |
 | `unit` (also with `--needs`), `planned` | something found | nothing found, or a failure | |
-| `kb-sync`, `kb-finish`, `kb-reconcile` | settled | the command could not run | a section pending, refused or failed (`kb-reconcile`: any result to review) |
+| `kb-sync`, `kb-finish`, `kb-reconcile` | settled | the command could not run | a section pending, refused or failed; `kb-reconcile` also for `degraded`, `orphan` and `non-current` |
 | `kb-status` | nothing flagged (`coarse`/`degraded` are informational) | could not run | anything flagged |
 | `hook-sync` | synced, or nothing to do | | a file failed or is pending, or the guard refused |
 | `retry-failed` | always | | |
@@ -431,10 +431,21 @@ The changed files run `hook-sync --confirm coordination PATH...` in the foregrou
 
 ### 8.3 Exit 2 and the relay
 
-`hook-sync` exits 2 (stderr names each file and the reason, then "this update is not complete — say
-so; it is retried automatically, or run `coordgraph sync <file>` once <dependency> is back") whenever
-an edited mirrored file could not be synced or is pending. **Every such edit warns again**, with no
-throttle; a call that edited no mirrored file never warns or waits. The shell relays exit 2 to the
+`hook-sync` exits 2 whenever an edited mirrored file could not be synced or is pending. stderr names each
+file and the reason, then "this update is not complete — say so; " and one clause per kind of failure
+present:
+
+| What is incomplete | The clause says |
+|---|---|
+| a coordination file, or a KB file or section that failed | it is retried automatically, or run the file's command once <dependency, else "the cause"> is back |
+| a pending KB section | `coordgraph kb-finish`, already launched, or the automatic retry completes it |
+| a KB section at its retry limit (§9), from the attempt that uses up the budget on | not retried: edit it, or run `kb-sync` with the settings its line names |
+| a refused KB section | it stays out until its duplicate claim text leaves the file |
+
+**The file's command** is `coordgraph sync <file>` for a coordination file and `coordgraph kb-sync <file>`
+for a registered KB file: `sync`, `--all` included, skips a KB file and exits 0.
+
+**Every such edit warns again**, with no throttle; a call that edited no mirrored file never warns or waits. The shell relays exit 2 to the
 agent. An exit other than 0 or 2 from `hook-sync` (venv missing, exception, killed by the timeout) is
 the hook's own fault: the shell appends all the files to `failed.pending`, sets `retry-due` to 60 s
 ahead, and exits 2 naming up to 20 files (then `and N more`). The stamp advances to the call's start
@@ -446,9 +457,9 @@ A refusal is not an outage: `hook-sync` exits 2 with `refused by the guard: <rea
 `hook.log`), queues nothing and promises no retry (for example `COORDGRAPH_EPHEMERAL_PORT` exported in
 the hook's environment). A first run's refusal sets `retry-due` 15 minutes ahead: until then edits are
 neither mirrored nor warned about, and a configuration fix takes up to 15 minutes to take effect
-(deleting `.state/retry-due` retries at once). Edits refused meanwhile are healed by `coordgraph sync
-<file>` or `sync --all`. `retry-failed` on a refusal leaves the failure state, paces the next look 60 s
-ahead and exits 0.
+(deleting `.state/retry-due` retries at once). Edits refused meanwhile are healed by the file's command
+(§8.3), which the message names, or by `sync --all` plus `kb-sync` for everything. `retry-failed` on a
+refusal leaves the failure state, paces the next look 60 s ahead and exits 0.
 
 ### 8.5 Failure state and retry
 
@@ -478,7 +489,7 @@ the stamp at the call's start. FalkorDB down then is silent, leaves the stamp ab
   `COORDGRAPH_SHARED_CONFIRM` and exports none. The guards of §7 are unchanged, so the hook acts only
   on the shared instance and the real falkor-chat.
 - **Not covered, by construction:** an edit made outside Claude Code (the sync header flags it), a file
-  deletion (healed by `sync --all`), a worktree edit before it is merged.
+  deletion (healed by `sync --all`; a KB file's sections: §9), a worktree edit before it is merged.
 - **Test seams** (the script only; never set in production): `COORDGRAPH_HOOK_CLI` (entry point) and
   `COORDGRAPH_HOOK_TIMEOUT_S`.
 
@@ -505,43 +516,79 @@ written with producer `kb-mirror`.
   records them as pending, waits up to the budget (`COORDGRAPH_KB_BUDGET_S`, default 10 s, polling
   every 0.5 s) for every new chunk to carry an embedding, then deletes the old ids under a freshly
   renewed lease and swaps the mapping. Over budget the section stays `pending`: the old claim is still
-  served and `kb-status` flags it stale. An edit during a pending submission deletes that submission
-  first; the same text already in flight is left to `kb-finish`.
+  served and `kb-status` flags it `pending`. Known cases where a claim is not served throughout:
+  GAL-F0078 (`docs/BACKLOG.md`). An edit during a pending submission deletes that submission first; the
+  same text already in flight is left to `kb-finish`.
 - **Receipt check.** falkor-chat auto-supersedes a current document with the same normalised text. A
   receipt reporting `autoSuperseded` is accepted only when the victim is this section's own old
   document, a vanished section's, one whose section's file text no longer carries that claim, or an
-  unmapped `kb-mirror` document of this very text (the twin of our own timed-out POST, which is then
-  deleted). Any other victim aborts the section: delete everything this run submitted, keep the old
+  unmapped `kb-mirror` document of this very text (the twin of our own POST whose answer was lost, which
+  is then deleted). Any other victim aborts the section: delete everything this run submitted, keep the old
   mapping, report `failed`.
 - **Refusals.** A section is `refused` when two of its claims, or a claim and another section's, have
   the same normalised text (dedupe in the file).
 - **Removed section or file.** A heading gone from a registered file has its documents deleted and its
   mapping dropped (`removed`). A file dropped from the registry first is not cleaned up by the engine.
 - **Section outcomes:** `synced`, `unchanged`, `degraded`, `pending`, `refused`, `failed`, `removed`.
-  Incomplete (exit 2) are `pending`, `refused`, `failed`.
-- **Failed documents.** falkor-chat marks a document `failed` terminally. If its chunks are all
-  embedded it is still searchable (extraction is enrichment) and re-posting it would retire it at
-  once: it is **`degraded`** (reported, never re-posted). An unsearchable one is **`failed-doc`**: an
-  otherwise unchanged section re-posts it, bounded by `COORDGRAPH_KB_RETRY_MAX` attempts per section
-  (default 3, until an edit or a success resets the count), a doubling backoff starting at
-  `COORDGRAPH_KB_RETRY_BACKOFF_S` (default 1800: 30 min, then 60 min) and `COORDGRAPH_KB_RETRY_RUN_CAP`
-  sections per run (default 4). The hold reason (`retry limit reached`, `retry backoff: next attempt in
-  <n> s`, `per-run retry cap reached`) is the `failed` outcome's detail.
+  Incomplete are `pending`, `refused`, `failed` (exit codes: §5).
+- **Embedded means searchable, whatever the status.** A document is *ready* when it exists, has chunks and
+  every chunk carries an embedding. falkor-chat's `status` `failed` is terminal but may concern extraction
+  only, which is enrichment, so readiness is tested before it.
+  - *Submitted documents*, one rule for `kb-sync`, `kb-finish` and a `kb-reconcile` re-ingest: one that
+    vanished, or is `failed` and not ready, fails the submission; otherwise one not ready keeps it waiting;
+    otherwise the mapping is swapped and the outcome is `synced`, or `degraded` when a submitted document is
+    `failed` (the detail names it).
+  - *Mapped documents* of an otherwise unchanged section: a `failed` one that is ready is **`degraded`**:
+    reported, never re-posted (that would retire it at once). One that is not ready is **`failed-doc`** and
+    is re-posted within the retry budget. This check does not read `currentVersion`: a superseded document
+    reads `degraded` too (GAL-F0038).
+- **Retry budget.** It belongs to one section text: the section hash and the split mode (stored fields:
+  FORMATS §9).
+  - *An attempt* is a re-submission of a text already submitted without success; a mapped `failed-doc`
+    counts as submitted. The first submission of a text, or a re-ingest of one that has no budget yet, is
+    not an attempt and is not held. The attempt is recorded before the first POST and kept by a give-up,
+    so a crash, a lost lease, a give-up by `kb-finish` and a POST with an unknown outcome (timeout,
+    dropped connection, 5xx, unreadable answer) all count. It is given back only when falkor-chat cannot have stored anything: the section's first
+    POST of the run got a refused connection or a 4xx. A `refused` section is not an attempt.
+  - *It starts over* when any sync of the section (`kb-sync`, the hook, `kb-reconcile`) sees another text or
+    mode, on a successful swap, and when such a sync finds every mapped document ready and carrying its
+    claim's hash.
+  - *The bounds*, tested in this order (defaults: §11): `COORDGRAPH_KB_RETRY_MAX` attempts; a wait since the
+    last attempt of `COORDGRAPH_KB_RETRY_BACKOFF_S`, doubled for each further one, with none before the
+    first attempt; `COORDGRAPH_KB_RETRY_RUN_CAP` sections retried per run.
+  - *A hold* posts nothing and is a `failed` outcome. Its detail is `<k> document(s) failed and are not
+    searchable` or `the last submission of this text failed`, then `; ` and one of: `retry limit reached
+    (<n>); edit the section to start over, or, once embeds work again, rerun with
+    COORDGRAPH_KB_RETRY_MAX=<n+1> COORDGRAPH_KB_RETRY_BACKOFF_S=0`; `retry backoff: next attempt in <s> s`;
+    `per-run retry cap reached; the next run retries`. The attempt that uses up the budget ends its own
+    failure with the same `retry limit reached` text.
+  - *Releasing a text at the limit* without editing it: run `kb-sync` with the two settings its line names,
+    which allow one more attempt. They hold for that run only, so give them on each run, also for the
+    sections it left at the per-run cap. On the shared instance the command also needs `--confirm
+    coordination` or, except for `kb-reconcile`, the standing variable (§7). A missing or mismatched document
+    is the exception: only `kb-reconcile` submits it again, while `kb-sync` says `unchanged` and `kb-status`
+    prints no line. So rerun `kb-reconcile` for a hold it printed, and where `kb-finish` names it.
+  - *After a failed bulk fill* every section needs a retry and each run takes only the capped number: raise
+    `COORDGRAPH_KB_RETRY_RUN_CAP`.
 - **`kb-sync [PATH...]`** syncs every registered file (or the named ones; a name not in the registry is
   `failed`: `not a registered KB file`), section by section; an unreadable file is a `failed` outcome,
   not an abort. When incomplete, stderr says so and that `kb-finish` or the next `kb-sync` completes
-  it. `--detach-finish` launches a detached `kb-finish` when any section is pending.
+  it, or, for a section at its retry limit, that it is not retried and how to release it.
+  `--detach-finish` launches a detached `kb-finish` when any section is pending.
 - **`kb-finish [--once]`** completes or gives up each `pending` section under its own lease: all new
-  documents embedded swaps (old ids not kept are deleted first); a failed or vanished new document, or
-  a section pending longer than 15 minutes, deletes the submission and gives up, keeping the old
-  mapping and the old `sectionHash` (so `kb-status` keeps flagging it stale). Without `--once` it
-  loops (5 s between passes) until none is pending. One instance at a time (`kb-finish.lock`); a
-  second exits 0 saying so.
+  documents ready swaps, `synced` or `degraded` (old ids not kept are deleted first); a failed
+  submission, or a section pending longer than 15 minutes, deletes the submission and gives up
+  (`failed`), keeping the old mapping, the old `sectionHash` (so `kb-status` keeps flagging it stale)
+  and the attempt count; the detail names the command that submits the text again. Without `--once` it
+  loops (5 s between passes) until none is pending. One instance at a time (`kb-finish.lock`); a second
+  exits 0 saying so.
 - **`kb-reconcile`** (flag-only) runs `kb-finish --once`, then: a section with no mapping whose claims
   all have a current document of the same hash is **adopted** without re-embedding (a marker-stripped
   match is adopted and re-ingested by the next `kb-sync`); a synced section whose mapped id is missing
-  or hash-mismatched is **re-ingested**; a mapped document with `currentVersion` false is reported
-  `non-current` (never re-ingested); a `kb-mirror` document no section maps is an `orphan`.
+  or hash-mismatched is **re-ingested** by the `kb-sync` flow, so it can also end `degraded`, `pending`
+  or held by the retry budget; a mapped `failed` document follows the `kb-sync` rule; a mapped document
+  with `currentVersion` false is reported `non-current` (never re-ingested); a
+  `kb-mirror` document no section maps is an `orphan`.
 - **`kb-status [--ids ID...]`** prints `KB mirror: last sync <time>` and one line per finding:
   `stale` (file text no longer matches the synced hash), `pending`, `unmirrored` (no document yet),
   `coarse` (one document for a section that once mapped several, informational), `degraded`
@@ -549,13 +596,14 @@ written with producer `kb-mirror`.
   `unregistered` (a mapped section whose heading or file is not in the registry) and `unmapped-id`
   (an `--ids` value no section maps). With `--ids`, `stale`, `pending`, `coarse` and the failed
   kinds cover only the sections holding one of them.
-  A `failed-doc` line ends with the section's retry budget, read from `retryCount`/`lastRetryAt`
-  (`docs/FORMATS.md` §9) against `COORDGRAPH_KB_RETRY_MAX`, the last retry in UTC:
-  `` `kb-sync` retries it (no retry yet; limit <max>) ``, `` `kb-sync` retries it (retry <n> of <max>, last
-  <YYYY-MM-DDTHH:MM:SSZ>) `` below the limit, and at or above it `` `kb-sync` no longer retries it (retry <n> of
-  <max>, last <time>); edit the section to start over ``. A count with no timestamp prints without the
-  `, last` part; an unreadable counter prints `` (retry count unreadable) `` and never fails the command. A
-  `degraded` line carries no count (it is never retried).
+  A `failed-doc` line ends with the text's retry budget against `COORDGRAPH_KB_RETRY_MAX`, and so does a
+  `stale` or `unmirrored` line whose current text was submitted without success (after `; its last
+  submission failed; `). The forms, with the last attempt in UTC: `` `kb-sync` retries it (no retry yet; limit
+  <max>) ``; `` `kb-sync` retries it (retry <n> of <max>, last <YYYY-MM-DDTHH:MM:SSZ>) ``; at the limit
+  (also one of 0), `` `kb-sync` no longer retries it (retry <n> of <max>, last <time>); `` and the same release text as the
+  hold. A count with no timestamp prints without the `, last` part; an unreadable counter prints `` (retry
+  count unreadable) `` and never fails the command. A count of another text is never shown, and a `degraded` or
+  `pending` line carries none.
 - **Ephemeral rehearsal.** `kb-*` refuse a non-loopback `COORDGRAPH_KB_URL` and port 8200 in
   ephemeral mode; a rehearsal points `COORDGRAPH_KB_URL` at a scratch falkor-chat and
   `COORDGRAPH_FALKORDB_PORT` / `COORDGRAPH_EPHEMERAL_PORT` at the ephemeral container.
@@ -634,7 +682,7 @@ All values are `COORDGRAPH_*`, read in `coordgraph/config.py`; tests set every o
 | `EMBED_URL` | else `FALKORCHAT_EMBEDDING_BASE_URL`, else `http://localhost:1234/v1` |
 | `KB_BUDGET_S` | 10 |
 | `KB_HTTP_TIMEOUT_S` | 10; must be above 0 and below 20, else a configuration error at start-up |
-| `KB_RETRY_MAX`, `KB_RETRY_BACKOFF_S`, `KB_RETRY_RUN_CAP` | 3, 1800, 4 |
+| `KB_RETRY_MAX`, `KB_RETRY_BACKOFF_S`, `KB_RETRY_RUN_CAP` | 3 attempts, 1800 s, 4 sections; the retry budget of §9 |
 | `HOOK_DISABLED` | the kill switch values of §8.6 |
 | `WI_ROOT` | where `wilib` is imported from (read side only) |
 

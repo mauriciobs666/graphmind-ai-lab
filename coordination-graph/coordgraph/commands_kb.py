@@ -56,6 +56,14 @@ def load_docs(root: Path) -> tuple[list[KbDoc], list[kbsync.KbOutcome]]:
     return docs, problems
 
 
+# what releases a section that nothing retries, by `KbOutcome.remedy` (the hook's message uses them too)
+ADVICE = {
+    "held": "a section at its retry limit is not retried: edit it, or run `coordgraph kb-sync <file>` with the "
+            "COORDGRAPH_KB_RETRY_* settings its line names",
+    "refused": "a refused section stays out until its duplicate claim text leaves the file",
+}
+
+
 def _fail(name: str, exc: Exception) -> int:
     print(f"{name}: {exc}", file=sys.stderr)
     return 1
@@ -72,14 +80,14 @@ def _report(outcomes: list[kbsync.KbOutcome], name: str, verbose: bool = False) 
             print(o.render())
     bad = [o for o in outcomes if o.incomplete]
     print(f"{name}: {len(outcomes)} section(s), {len(bad)} not complete", file=sys.stderr)
-    held = [o for o in bad if kbsync.RETRY_LIMIT in o.detail]
     if bad:
+        kinds = {o.remedy for o in bad}
         how = []
-        if len(held) < len(bad):
+        if kinds & {"pending", "failed"}:
             how.append("it is completed by `coordgraph kb-finish` or retried by the next `kb-sync`")
-        if held:
-            how.append("a section at its retry limit is not retried: edit it, or rerun with the "
-                       "COORDGRAPH_KB_RETRY_* settings its line names")
+        how += [text for kind, text in ADVICE.items() if kind in kinds]
+        if any("`kb-reconcile`" in o.detail for o in bad):  # `kb-finish` gave up a re-ingest: `kb-sync` does nothing
+            how.append("where a line names `kb-reconcile`, run that instead of `kb-sync`")
         print(f"{name}: this update is not complete — say so; {'; '.join(how)}", file=sys.stderr)
     return 2 if bad else 0
 

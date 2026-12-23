@@ -283,9 +283,11 @@ Written into the mirror graph (not into falkor-chat).
 - **Pending.** While a changed section is awaiting embeds: `pendingSince`, `pendingSectionHash`,
   `pendingMode`, `pendingDocumentIds`, `pendingClaimHashes`, `pendingClaimTitles`,
   `pendingKeepHashes` (hashes of unchanged old claims that survive the swap).
-- **Retry.** `retryCount`, `lastRetryAt` (epoch ms): the failed-document re-submissions since the
-  last successful swap; cleared by the swap, kept by a give-up. `kb-status` prints both on a `failed-doc`
-  line (`docs/DESIGN.md` §9).
+- **Retry.** The budget of one section text; when it is written, kept and cleared is in `docs/DESIGN.md` §9.
+  `retrySectionHash` and `retryMode`: the hash and split mode of the text last submitted and not yet
+  swapped in. `retryCount`: its re-submissions, absent while only its first submission was made.
+  `lastRetryAt` (epoch ms): the last of them. A row with `retryCount` but no `retrySectionHash` is read as
+  counting its mapped text (`sectionHash`, `mode`).
 
 ## 10. Hook state files
 

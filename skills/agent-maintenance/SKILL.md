@@ -593,7 +593,9 @@ distills — on request, and folded into every certification pass (§4):
      and is now one document) → re-split it (bullets marker or separate headings), then re-sync.
      `duplicate` → dedupe the claim text in the file. `stale`/`pending` → `kb-sync <file>` (a pending
      section completes by itself via `kb-finish`). `unmirrored` → fix the heading or `kb-sync <file>`.
-     `failed-doc` (not searchable) → **you** run `kb-sync <file>`, which retries it (bounded). `degraded`
+     `failed-doc` (not searchable) → **you** run `kb-sync <file>`, which retries it (bounded). A `stale`,
+     `unmirrored` or `failed-doc` line that says "no longer retries it" is at its retry limit: edit the
+     section, or, once embeds work again, rerun with the settings the line names. `degraded`
      is informational (extraction failed, still searchable; never re-post it by hand).
      `kb-reconcile` is flag-only (`--confirm coordination`); the distiller runs it when drift is
      suspected.

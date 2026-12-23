@@ -18,7 +18,8 @@ Documentation impact: `docs/DESIGN.md` §9, `docs/FORMATS.md` §9, `README.md`, 
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
 | U1 fix, offline and live (ephemeral) tests | `tdd-engineer` | `a0938e8f6e19f4424` | accepted | `coordination-graph/coordgraph/`, `coordination-graph/tests/` (reworked) | `analyst` `a04cb87db14170811` → Pass 2 approve with suggestions (Pass 1 needs changes; `coordination-graph/docs/reviews/kb-sync-extraction-failed.md`) | 229k / 56, then 315k / 49 |
-| U2 feature close: spec, README, AGENTS, history | `tdd-engineer` | — | queued | `coordination-graph/docs/`, `README.md`, `AGENTS.md` | `analyst` → — (`reviews/kb-sync-extraction-failed-impl.md`) | — |
+| U2 feature close: Pass 2 leftovers, spec, README, AGENTS, backlog | `tdd-engineer` | `a2374e60b47c022a1` | accepted | `coordination-graph/docs/`, `README.md`, `AGENTS.md`, `coordination-graph/coordgraph/` messages | `analyst` `ac1276cb1aa84c980` → Pass 2 approve with suggestions (Pass 1 needs changes; `coordination-graph/docs/reviews/kb-sync-extraction-failed-impl.md`) | 211k / 26, then 307k / 21 |
+| U3 Pass 2 leftovers m5, m6, n3 (`kb-finish` names the working command) | `tdd-engineer` | — | queued | `coordination-graph/coordgraph/kbsync.py`, `coordination-graph/tests/test_kbsync.py`, `coordination-graph/docs/DESIGN.md` §9 | teco, against the review's own test case | — |
 
 ## Notes
 
@@ -29,3 +30,6 @@ Documentation impact: `docs/DESIGN.md` §9, `docs/FORMATS.md` §9, `README.md`, 
 - Backlog item owed at U2: three older losses (the two above, and two headings exchanging claims while embeds fail). The gate agrees none breaks contract point 4.
 - U1 rework check: offline 1420 passed and the same one failure; the two surviving mutants are now killed, and so is the run-cap one.
 - Left for U2 from Pass 2: m4, n2, n3, n4 (tests, the hook's closing line, wording), and the older losses to record in the backlog.
+- U1 committed (`d9e65cb2`).
+- Held out of commits until the owner has seen them: `coordination-graph/docs/BACKLOG.md` and `skills/agent-maintenance/SKILL.md`. U2 edited both through a script, so the `tdd-engineer` write guard's approval prompt never fired (teco's brief had routed them there). Reported 2026-12-23; the coordinator session relayed the owner's go-ahead to commit both exactly as shown (43 and 4 changed lines). Any later change to either needs a new look first, through the normal edit prompt.
+- Older wrong text left for its owners: `claude/AGENTS.md` ("runs `coordgraph sync <file>` itself", `cobb`) and `claude/docs/manuals/agent-team.md` (`tico`), which omit `kb-sync` for KB files.

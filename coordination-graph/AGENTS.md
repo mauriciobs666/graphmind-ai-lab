@@ -36,8 +36,10 @@ consumers: `skills/coordination-graph/SKILL.md`.
 - **Per-source atomic replace**: one statement per source; a failed replace leaves the previous
   subgraph, and one is skipped when sha256 and `parserVersion` match. `rebuild` forces every
   source, prunes, sweeps orphans and proves parity against a fresh parse, never the graph itself.
-- **KB retry**: `kb-sync` re-posts a `failed` document only if unsearchable (the POST supersedes the old
-  same-text copy); an embedded one is `degraded`. Bounded by `COORDGRAPH_KB_RETRY_*`.
+- **KB retry**: test embedded before `failed`: a `failed` but embedded document is `degraded`, kept, never
+  re-posted (the POST supersedes the old same-text copy). Retries are bounded per section text by
+  `COORDGRAPH_KB_RETRY_*`; the count is written before the POST and given back only when nothing can have been
+  stored (`docs/DESIGN.md` §9).
 - **The KB mirror has no parser version** (`PARSER_VERSION` covers `:Source` only). A change to
   claim extraction reaches existing rows only if it also changes `sectionHash`: derive both from
   the same body.
