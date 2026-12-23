@@ -32,13 +32,13 @@ existing workspace at once unless something stops it. Two capabilities close tha
 - **`pin`** — records a workspace's embedding model as an explicit, permanent choice, so a later
   global-default change can never silently affect it. **Shipped and reviewed**, and wired into
   every real-workspace creation path (`start_server.sh`, `start_demo.sh`, `start_agent_team.sh`
-  all go through `create_workspace.sh`) — so it fires automatically for any workspace created from
-  here on. **It has not yet been run retroactively against any workspace that already existed
-  before this feature shipped** — see the callout in Walkthrough 1 before assuming your existing
-  workspaces are protected.
+  all go through `create_workspace.sh`) — so a workspace is pinned the first time one of those
+  scripts starts it, including one that existed before this feature. A workspace not started since
+  then may still be unpinned — see the callout in Walkthrough 1.
 - **`migrate`** — re-embeds a workspace's existing data to a new model and rebuilds its vector
-  index to match. **Code-complete, extensively tested, but not yet signed off** — see the callout
-  in its walkthrough below before relying on it for anything that matters.
+  index to match. **Shipped, reviewed, and tested end to end** with real embedding models on a
+  throwaway workspace. It rewrites every stored vector, so try it on a workspace you can afford to
+  lose first (Walkthrough 3).
 
 ```mermaid
 flowchart LR
@@ -53,7 +53,7 @@ flowchart LR
     Cfg -- "read once, at pin time" --> Pin
     Pin -- "governs every future embed" --> Data
     Data -- "must match dimension of" --> Idx
-    Migrate["migrate (pending sign-off)"] -. "re-embeds + rebuilds, then moves the pin" .-> Pin
+    Migrate["migrate"] -. "re-embeds + rebuilds, then moves the pin" .-> Pin
     Migrate -. re-embeds .-> Data
     Migrate -. rebuilds .-> Idx
 ```
@@ -103,27 +103,20 @@ What happens:
   script. This is deliberate: some workspaces (see the FAQ) are meant to run without that
   configuration present at all, and a hard failure there would break them.
 
-> ⚠️ **Every real workspace that existed before this feature shipped is still unprotected today.**
-> The one-time sweep to pin them retroactively (`docs/plans/embedding-migration.md` §5 step 3) is
-> a designed, but not-yet-run, runbook step — as of this writing, `ws:acme`, `ws:demo`, `ws:eval`,
-> and `ws:agent-team` all have zero `WorkspaceConfig` node, i.e. none is pinned. Editing
-> `config/models.json`'s global default today would silently change embedding behavior for every
-> one of them on their next write. Until the sweep runs, `pin` only reliably protects a workspace
-> created *after* this feature shipped — run it explicitly against your existing workspaces first:
+> ⚠️ **Before you change the global default, pin every workspace you want to keep on its current
+> model.** `pin` records whatever the default is *when it runs*, and so does starting an unpinned
+> workspace, so doing either after the change pins it to the new model. This is safe to run on
+> workspaces that are already pinned; name only workspaces that exist on this machine:
 >
 > ```bash
 > ./scripts/pin_workspace_embedding_model.sh acme demo eval agent-team
 > ```
 
-### 2. Migrating a workspace to a new embedding model (⚠️ pending sign-off)
+### 2. Migrating a workspace to a new embedding model
 
-> **This capability is code-complete and has an extensive automated test suite behind it
-> (idempotent-resume, mid-batch-crash recovery, and more — see Configuration & integration below),
-> but it has not yet cleared its independent review gate.** Treat everything below as "this is how
-> it's designed to work," not yet as "this is safe to run against anything you can't afford to
-> lose." Check the current gate status in `falkor-chat/docs/plans/embedding-migration-coordination.md`
-> before running this against real data, and prefer running it against a disposable/validation
-> workspace first regardless (see Walkthrough 3).
+> **Back up first, and rehearse.** The capability is reviewed and passed an acceptance run with real
+> embedding models, but that run used a small throwaway workspace. Take a copy of the database, and
+> migrate a workspace you can afford to lose before one you can't (see Walkthrough 3).
 
 Once a workspace needs to move to a genuinely different model — most often because the old one no
 longer fits the host's memory budget — `migrate` re-embeds every message and chunk, rebuilds the
@@ -270,18 +263,15 @@ flowchart TB
 ## FAQ / troubleshooting
 
 **Is it safe to run `migrate` against a production workspace today?**
-Not yet recommended — it hasn't cleared its independent review gate (see the callout in
-Walkthrough 2). It has passed an extensive automated test suite, including forced mid-batch-crash
-and interrupted-resume scenarios, but hasn't yet had an independent specialist review of the
-implementation itself. Check `falkor-chat/docs/plans/embedding-migration-coordination.md` for the
-current gate status before relying on it for real data.
+It is reviewed, and passed both its automated tests (including forced mid-batch-crash and
+interrupted-resume scenarios) and an acceptance run with real embedding models. That run used a
+small throwaway workspace, so back up the database and rehearse first (Walkthroughs 2 and 3).
 
 **Is my existing workspace already protected against a global default change?**
-Only if someone has already pinned it explicitly — check by asking whether `pin` reported a
-no-op (already pinned) or a fresh pin the last time it ran against that workspace id. As of this
-writing, no workspace created before this feature shipped has been swept — see the callout in
-Walkthrough 1. When in doubt, just re-run `pin_workspace_embedding_model.sh <wsId>`; it's always
-safe and tells you which case you're in.
+Yes, if it is pinned. Starting a workspace with `start_server.sh`, `start_demo.sh` or
+`start_agent_team.sh` pins it, unless the model configuration couldn't be read. When in doubt, run
+`pin_workspace_embedding_model.sh <wsId>` *before* changing the default: it leaves an existing pin
+alone and tells you which case you're in.
 
 **I ran `pin` and nothing seemed to happen — is that a bug?**
 No — if the workspace was already pinned, `pin` is designed to be a silent no-op (it prints the
