@@ -122,7 +122,8 @@ It is **not** `start_server.sh` with different flags — `start_server.sh` also 
 `access-request` defs the demo doesn't need and defaults to `--reload`, which a live demo doesn't
 want. Env overrides live in the script's own header comment.
 
-To iterate on the SPA alone without the full bring-up script, the equivalent manual sequence
+To iterate on the SPA alone without the full bring-up script, the equivalent manual sequence, also
+run from `falkor-chat/`
 (server venv installed as `start_server.sh` does it — `python3 -m venv server/.venv &&
 server/.venv/bin/pip install -e 'server[dev]'`):
 
@@ -134,7 +135,7 @@ EMBEDDING_DIM=1024 ./scripts/bootstrap_schema.sh demo   # ws:demo, NOT the "acme
 ./scripts/seed_salesperson.sh demo                      # publishes salesperson@v9
 ./scripts/verify_salesperson.sh demo && ./scripts/verify_catalog.sh   # read-only checks
 
-cd salesperson && ./build.sh && cd ../server && \
+cd ../salesperson && ./build.sh && cd ../falkor-chat/server && \
   FALKORCHAT_WS_ID=demo FALKORCHAT_EMBEDDING_DIM=1024 \
   FALKORCHAT_ENABLE_AGENT=1 FALKORCHAT_WORKFLOW_ENABLED=1 \
   FALKORCHAT_TRIGGER_DEF_KEY=salesperson FALKORCHAT_TRIGGER_DEF_VERSION=v9 \
