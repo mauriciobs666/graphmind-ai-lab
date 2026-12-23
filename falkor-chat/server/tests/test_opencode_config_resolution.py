@@ -204,7 +204,9 @@ import json, os, sys
 with open(os.environ["STUB_RECORD"], "a") as fh:
     fh.write(json.dumps({{"argv0": os.path.basename(sys.argv[0]),
                          "opencode": os.environ.get("FALKORCHAT_OPENCODE_CONFIG"),
-                         "agent_name": os.environ.get("FALKORCHAT_AGENT_NAME")}}) + "\\n")
+                         "agent_name": os.environ.get("FALKORCHAT_AGENT_NAME"),
+                         "overlay": os.environ.get("FALKORCHAT_MODEL_CONFIG"),
+                         "args": sys.argv[1:]}}) + "\\n")
 sys.exit(int(os.environ.get("STUB_RC_" + os.path.basename(sys.argv[0]).replace(".", "_"), "0")))
 '''
 
@@ -212,15 +214,14 @@ _REDIS_CLI = '#!/bin/sh\necho PONG\n'
 
 
 class Tree:
-    """`<tmp>/falkor-chat/` holding a real copy of one entry-point script + the helper;
-    every callee is a stub appending `{argv0, opencode}` to STUB_RECORD."""
+    """`<tmp>/falkor-chat/` holding a real copy of one entry-point script + the helpers;
+    every callee is a stub appending its argv and config env to STUB_RECORD."""
 
     def __init__(self, tmp: Path, script: str):
         self.root = tmp / "falkor-chat"
         self.script = self.root / "scripts" / script
-        (self.root / "scripts" / "shlib").mkdir(parents=True)
+        shutil.copytree(_SCRIPTS / "shlib", self.root / "scripts" / "shlib")
         shutil.copy2(_SCRIPTS / script, self.script)
-        shutil.copy2(_HELPER, self.root / "scripts" / "shlib" / "opencode_config.sh")
         (self.root / "config").mkdir()
         (self.root / "config" / "logging.json").write_text("{}")
         for callee in ("create_workspace.sh", "seed_demo.sh", "seed_workflows.sh",
@@ -228,8 +229,8 @@ class Tree:
             if callee != script:
                 _exe(self.root / "scripts" / callee, _RECORD_ENV)
         venv = self.root / "server" / ".venv" / "bin"
-        _exe(venv / "pip", _RECORD_ENV)
-        _exe(venv / "uvicorn", _RECORD_ENV)
+        for tool in ("pip", "python", "uvicorn"):
+            _exe(venv / tool, _RECORD_ENV)
         self.bin = tmp / "stubbin"
         _exe(self.bin / "redis-cli", _REDIS_CLI)
         self.record = tmp / "record.jsonl"

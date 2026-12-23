@@ -259,6 +259,7 @@ def _check_server_reachable() -> None:
             "with FALKORCHAT_ENABLE_AGENT=1 (Services.ingest_document alone "
             "does not trigger background extraction — see this script's own "
             "module docstring). Start one, e.g.:\n\n"
+            '  FALKORCHAT_MODEL_CONFIG="$PWD/config/models.json" \\\n'
             "  FALKORCHAT_WS_ID=nlq-eval FALKORCHAT_USER_ID=nlq-author \\\n"
             "  EMBEDDING_DIM=1024 FALKORCHAT_ENABLE_AGENT=1 "
             "FALKORCHAT_WORKFLOW_ENABLED=0 \\\n"

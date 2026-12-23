@@ -24,9 +24,13 @@ set -euo pipefail
 #                          resolves: the env var as-is; else
 #                          $HOME/.config/opencode/opencode.local.json if present
 #                          (INFO line); else the shared opencode.json (WARNING).
-#   FALKORCHAT_MODEL_CONFIG(default: falkor-chat/config/models.json, set by
-#                          config.py itself — no need to export it here) — K-042:
-#                          falkor-chat's own overlay (per-kind defaults/settings).
+#   FALKORCHAT_MODEL_CONFIG(default: resolved by scripts/shlib/model_overlay.sh)
+#                          — K-042: falkor-chat's own overlay (per-kind
+#                          defaults/settings). The env var as-is; else
+#                          $HOME/.config/graphmind-ai-lab/models.json if present,
+#                          checked before step 3 (chat models may differ per machine,
+#                          the embedding model may not); else the shipped
+#                          falkor-chat/config/models.json.
 #   FALKORCHAT_WORKFLOW_ENABLED(default: 1)  — wire the M3 LLM-native workflow executor
 #                          + trigger (@mention starts the triage run; a plain reply
 #                          resumes a waiting one). Seeds the triage def first (a def MUST
@@ -92,8 +96,9 @@ Env overrides: FALKORCHAT_WS_ID, FALKORCHAT_USER_ID, FALKORDB_HOST,
                FALKORCHAT_TRIGGER_DEF_KEY (default triage), FALKORCHAT_TRIGGER_DEF_VERSION
                (default v1), FALKORCHAT_OPENCODE_CONFIG (unset:
                ~/.config/opencode/opencode.local.json if present, else
-               opencode.json), FALKORCHAT_MODEL_CONFIG
-               (default falkor-chat/config/models.json)
+               opencode.json), FALKORCHAT_MODEL_CONFIG (unset:
+               ~/.config/graphmind-ai-lab/models.json if present, else
+               falkor-chat/config/models.json)
 EOF
 }
 
@@ -135,6 +140,9 @@ UVICORN_ARGS="${UVICORN_ARGS:---reload}"
 # shellcheck source=shlib/opencode_config.sh
 . "$(dirname "$0")/shlib/opencode_config.sh"
 resolve_opencode_config
+# shellcheck source=shlib/model_overlay.sh
+. "$(dirname "$0")/shlib/model_overlay.sh"
+resolve_model_overlay
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SERVER_DIR="$REPO_DIR/server"
@@ -192,6 +200,8 @@ if [ ! -d "$VENV_DIR" ]; then
   python3 -m venv "$VENV_DIR"
 fi
 "$VENV_DIR/bin/pip" install -q -e "$SERVER_DIR[dev]"
+# Before step 3, which pins the workspace's embedding model from the overlay.
+check_model_overlay "$VENV_DIR/bin/python"
 
 # ── 3. Bootstrap schema ───────────────────────────────────────────────────────
 echo "[3/6] Bootstrapping schema for workspace '$FALKORCHAT_WS_ID' (dim $EMBEDDING_DIM)..."
@@ -245,8 +255,6 @@ export FALKORCHAT_WORKFLOW_ENABLED
 export FALKORCHAT_TRIGGER_DEF_KEY FALKORCHAT_TRIGGER_DEF_VERSION
 export FALKORCHAT_WORKFLOW_SWEEP_INTERVAL_S
 # K-042: the shared, pristine OpenCode file (providers only). FALKORCHAT_MODEL_CONFIG
-# is left unexported — config.py's own default (falkor-chat/config/models.json) is
-# right for the vast majority of runs; export it yourself to point at a different
-# overlay.
+# was already exported, or unset, by resolve_model_overlay.
 export FALKORCHAT_OPENCODE_CONFIG
 exec "$VENV_DIR/bin/uvicorn" falkorchat.app:app $UVICORN_ARGS ${LOG_CONFIG_ARGS[@]+"${LOG_CONFIG_ARGS[@]}"}

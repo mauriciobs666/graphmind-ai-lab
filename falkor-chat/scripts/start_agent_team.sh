@@ -25,12 +25,10 @@ set -euo pipefail
 # 8000; load_test.sh uses 8100 for its own throwaway runs) — this process must
 # coexist with whichever of those a developer also has running locally.
 #
-# **Must NOT diverge the model-config overlay.** Do not export
-# FALKORCHAT_MODEL_CONFIG here, and do not add a `ws:agent-team`-specific entry
-# to that overlay's workspace-override section. An unconfigured workspace
-# falls through to the shared default correctly by itself (`ModelGateway`) —
-# adding an override here would silently invalidate the retrieval calibration
-# work planned for Track 2 (plan §4.3, `analyst`'s Pass 2 finding).
+# **Chat models may differ per machine; the embedding model and its settings may
+# not** (GAL-F0077). This machine's overlay is checked for that before anything
+# is pinned (scripts/shlib/model_overlay.sh). Never add a model override for
+# ws:agent-team alone.
 #
 # Deliberately NOT run: seed_workflows.sh (no workflow engine needed — this
 # process only serves `ingest_document`/`search_documents`/`list_documents`/
@@ -66,9 +64,9 @@ set -euo pipefail
 #                          claude/qa-engineer/qa-testing-techniques.md) would
 #                          leave every embed/search call failing with no
 #                          obvious cause. Never edit the shared file.
-#   FALKORCHAT_MODEL_CONFIG — deliberately NOT set/defaulted here. Leave unset
-#                          so config.py's own shared default overlay applies
-#                          unchanged. See the model-config note above.
+#   FALKORCHAT_MODEL_CONFIG(default: $HOME/.config/graphmind-ai-lab/models.json if
+#                          present, checked; else falkor-chat/config/models.json).
+#                          A value set here is used unchecked, with a warning.
 #   UVICORN_ARGS           (default: --port ${AGENT_TEAM_PORT}) — deliberately
 #                          NOT `--reload` (§ lifecycle note below: this is an
 #                          always-on process many independent agent sessions
@@ -145,12 +143,13 @@ fi
 # shellcheck source=shlib/opencode_config.sh
 . "$(dirname "$0")/shlib/opencode_config.sh"
 resolve_opencode_config
-if [ -n "${FALKORCHAT_MODEL_CONFIG:-}" ]; then
-  echo "WARNING: FALKORCHAT_MODEL_CONFIG is set. This process must use the same," >&2
-  echo "         default model-config overlay as the rest of the deployment —" >&2
-  echo "         a ws:agent-team-specific override would silently invalidate the" >&2
-  echo "         retrieval calibration work planned for Track 2. Unset it unless" >&2
-  echo "         you are certain this override applies repo-wide, not just here." >&2
+# shellcheck source=shlib/model_overlay.sh
+. "$(dirname "$0")/shlib/model_overlay.sh"
+resolve_model_overlay
+if [ "$MODEL_OVERLAY_SOURCE" = env ]; then
+  echo "WARNING: FALKORCHAT_MODEL_CONFIG is set, so its overlay is not checked. An" >&2
+  echo "         embedding model or settings other than the shipped ones would break" >&2
+  echo "         search over what is already stored." >&2
 fi
 # `:-` substitutes on unset OR empty. Deliberately not `--reload` — see the
 # lifecycle note in the header comment.
@@ -234,6 +233,8 @@ else
   "$VENV_DIR/bin/pip" install -q -e "$SERVER_DIR[dev]"
   if [ -n "$want_stamp" ]; then echo "$want_stamp" > "$INSTALL_STAMP" || true; fi
 fi
+# Before step 3, which pins the workspace's embedding model from the overlay.
+check_model_overlay "$VENV_DIR/bin/python"
 
 # ── 3. Bootstrap schema ───────────────────────────────────────────────────────
 echo "[3/$TOTAL_STEPS] Bootstrapping schema for workspace '$FALKORCHAT_WS_ID' (dim $EMBEDDING_DIM)..."
@@ -259,7 +260,7 @@ echo "      ══════════════════════�
 echo "      Workspace: ws:${FALKORCHAT_WS_ID}  (pinned — never config.py's 'acme' default)"
 echo "      Dim: $EMBEDDING_DIM  |  AI/embedder enabled=$FALKORCHAT_ENABLE_AGENT"
 echo "      Workflow engine: OFF (not needed)  |  Storefront: OFF (not needed)"
-echo "      Model config: opencode=$FALKORCHAT_OPENCODE_CONFIG  overlay=${FALKORCHAT_MODEL_CONFIG:-<falkor-chat>/config/models.json (shared default — do not override)}"
+echo "      Model config: opencode=$FALKORCHAT_OPENCODE_CONFIG  overlay=${FALKORCHAT_MODEL_CONFIG:-<falkor-chat>/config/models.json}"
 echo "      MCP endpoint: http://127.0.0.1:${AGENT_TEAM_PORT}/mcp"
 echo "      Health:       http://127.0.0.1:${AGENT_TEAM_PORT}/health"
 echo "      UVICORN_ARGS: $UVICORN_ARGS  (--reload OFF — always-on process, see header note)"
@@ -274,5 +275,5 @@ export FALKORCHAT_ENABLE_AGENT
 export FALKORCHAT_OPENCODE_CONFIG
 # FALKORCHAT_WORKFLOW_ENABLED / FALKORCHAT_STOREFRONT_ENABLED intentionally NOT
 # exported — config.py's own defaults (both off) are exactly right here.
-# FALKORCHAT_MODEL_CONFIG intentionally NOT exported — see the header note.
+# FALKORCHAT_MODEL_CONFIG was already exported, or unset, by resolve_model_overlay.
 exec "$VENV_DIR/bin/uvicorn" falkorchat.app:app $UVICORN_ARGS ${LOG_CONFIG_ARGS[@]+"${LOG_CONFIG_ARGS[@]}"}

@@ -99,8 +99,8 @@ overridden explicitly. `start_server.sh` already passes 1024.
 **Three traps when bumping `SALESPERSON_DEF`.** (1) `config.tools`, `systemPrompt` and
 `config.model` are **create-only** — changing any of them requires a new version, and every new
 version must repeat `config.model` or **both** the `assistant` step and `query_graph_data` (which
-inherits the step's model) silently fall back to the shared `step` default (`qwen/qwen3-4b-2507`)
-and undo K-056's Ministral re-point. Topology is byte-identical
+inherits the step's model) silently fall back to the overlay's `step` default (shipped:
+`qwen/qwen3-4b-2507`; may differ per machine) and undo K-056's Ministral re-point. Topology is byte-identical
 across versions, so a bump never hits K-034's `409`. (2) **`v6` is burned** — denoted a reverted K-060 experiment; the stray copy it left in `ws:acme`
 (`config` create-only, so unfixable in place) was removed in a 2026-09-18 graph cleanup
 (`docs/HISTORY.md`), but the version number itself stays retired; never reuse it. (3) **`salesperson` is chat-triggered, not startable via a bare
@@ -114,10 +114,10 @@ REST route. Per-version history lives in `proof_defs.py`'s `SALESPERSON_DEF` com
 LLM, `ministral-3-3b` (the `assistant` step, and, inherited from it, `query_graph_data`'s internal
 call), plus the embedding model (at its own 2048 context); bring-up loads whichever is missing and **refuses** while any other
 model (e.g. `qwen/qwen3-4b-2507`) is loaded or ministral's context isn't 8192 — unloading is the
-operator's call, since the `:8200` agent-team server may be using `qwen`. Bring-up checks once:
-keep `:8200` idle for the whole demo (no `ingest_document`, no `@bot1`) — its `IngestionPipeline`'s
-`extraction` default is still `qwen`, which would JIT-load onto the same GPU and evict the demo's
-models (the storefront process itself mounts no `/mcp`, `app.py` `dev_surface`). The check runs
+operator's call, since the `:8200` agent-team server may be using it. Bring-up checks once:
+keep `:8200` idle for the whole demo (no `ingest_document`, no `@bot1`) — a local `extraction`
+default (shipped: `qwen`; may differ per machine) would JIT-load onto the same GPU and evict the
+demo's models (the storefront process itself mounts no `/mcp`, `app.py` `dev_surface`). The check runs
 against the `lmstudio` baseURL in `FALKORCHAT_OPENCODE_CONFIG`, so it fails loudly when that URL is
 unreachable rather than serving a storefront whose every turn would fail. Left unset, it resolves to
 `~/.config/opencode/opencode.local.json` when present (INFO line) — the reachable one on the usual
@@ -140,7 +140,12 @@ same, so neither suite touches the live `reference` (guard: `server/tests/test_r
 embedding consumer resolves through `falkorchat.modelconfig.ModelGateway` — the pristine, shared
 `FALKORCHAT_OPENCODE_CONFIG` (providers only; no product default, `scripts/start_server.sh` sets
 the dev convenience default) and falkor-chat's own overlay, `FALKORCHAT_MODEL_CONFIG` (per-kind
-defaults/timeouts, per-model settings; defaults to the shipped `config/models.json`). The four
+defaults/timeouts, per-model settings). The start scripts and `ensure_demo_models.sh` resolve the overlay as: the variable
+(unchecked) → `~/.config/graphmind-ai-lab/models.json` → the shipped `config/models.json`; a bare
+`uvicorn`, the tests and the one-off scripts skip the per-machine file. **Chat models may differ per
+machine; the embedding model and its settings may not** — bring-up stops on a per-machine file that
+breaks this or cannot be used, so a shipped embedding, `dim` or kind change must be copied into it
+(`scripts/check_model_overlay.py`; proof: `scripts/test_machine_model_overlay.sh`, needs Docker). The four
 legacy per-provider/per-model env vars are gone — `config.assert_no_legacy_model_env()` (see
 `config.LEGACY_MODEL_ENV_VARS`) refuses to start if any is still set. Also: a ref with no `/`
 resolves as a **role** to an ordered fallback chain; a per-workspace override is a **hard cap**

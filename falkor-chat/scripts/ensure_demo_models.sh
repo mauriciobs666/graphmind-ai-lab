@@ -40,7 +40,10 @@
 #                              Unset: $HOME/.config/opencode/opencode.local.json if present
 #                              (INFO line), else the shared opencode.json (WARNING) — the
 #                              same order as start_demo.sh (scripts/shlib/opencode_config.sh).
-#   FALKORCHAT_MODEL_CONFIG    (default: falkor-chat/config/models.json, via config.py)
+#   FALKORCHAT_MODEL_CONFIG    the overlay. Unset: $HOME/.config/graphmind-ai-lab/models.json
+#                              if present, checked before anything is loaded; else the
+#                              shipped falkor-chat/config/models.json
+#                              (scripts/shlib/model_overlay.sh).
 #
 # Options: --print-set   print the derived set and LM Studio URL as JSON, then exit.
 # Workspace model overrides on ws:demo are not read (see the .py docstring's LIMIT).
@@ -58,6 +61,9 @@ set -euo pipefail
 # shellcheck source=shlib/opencode_config.sh
 . "$(dirname "$0")/shlib/opencode_config.sh"
 resolve_opencode_config
+# shellcheck source=shlib/model_overlay.sh
+. "$(dirname "$0")/shlib/model_overlay.sh"
+resolve_model_overlay
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PY="$REPO_DIR/server/.venv/bin/python"
@@ -66,6 +72,7 @@ PY="$REPO_DIR/server/.venv/bin/python"
   echo "ERROR: venv missing at $REPO_DIR/server/.venv — run: cd server && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'" >&2
   exit 1
 }
+check_model_overlay "$PY"
 
 export FALKORCHAT_OPENCODE_CONFIG
 exec "$PY" "$REPO_DIR/scripts/ensure_demo_models.py" "$@"

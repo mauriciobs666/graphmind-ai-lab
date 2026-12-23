@@ -311,10 +311,13 @@ match the workspace's vector index (1024 for `ws:acme`).
 a pristine, unmodified OpenCode `opencode.json` (providers only; see
 `config/opencode.example.json`). There is no product default (`start_server.sh` sets the dev
 convenience default for you: `$HOME/.config/opencode/opencode.local.json` if present, else
-`$HOME/.config/opencode/opencode.json`). falkor-chat's own overlay
-(per-kind defaults/settings) defaults to the shipped `config/models.json` — override with
-`FALKORCHAT_MODEL_CONFIG` if you want a different one. Missing/malformed/legacy-env-var-set all
-fail startup loudly, naming the variable and the shipped example.
+`$HOME/.config/opencode/opencode.json`). falkor-chat's own overlay (per-kind defaults/settings) is
+`FALKORCHAT_MODEL_CONFIG` if set; else, for the start scripts and `ensure_demo_models.sh`,
+`$HOME/.config/graphmind-ai-lab/models.json` if present; else the shipped `config/models.json`. That
+per-machine file, a full copy of the shipped one, may change the chat models but not the embedding
+model or its settings: the scripts check it and stop on a bad one. A bare `uvicorn` ignores it.
+Missing/malformed/legacy-env-var-set all fail startup loudly, naming the variable and the shipped
+example.
 
 Run the server test suite (needs FalkorDB up; uses an isolated `ws:test` graph; offline — no LM Studio):
 

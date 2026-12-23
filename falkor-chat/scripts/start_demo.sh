@@ -79,8 +79,12 @@ set -euo pipefail
 #                          if present (INFO line); else the shared opencode.json
 #                          (WARNING). Required whenever ENABLE_AGENT/WORKFLOW_ENABLED
 #                          is on (K-042 §4.1); the product itself has no default.
-#   FALKORCHAT_MODEL_CONFIG(default: falkor-chat/config/models.json, config.py's
-#                          own default — no need to export it here)
+#   FALKORCHAT_MODEL_CONFIG(default: resolved by scripts/shlib/model_overlay.sh) —
+#                          the env var as-is; else
+#                          $HOME/.config/graphmind-ai-lab/models.json if present,
+#                          checked before step 3 (chat models may differ per machine,
+#                          the embedding model may not); else the shipped
+#                          falkor-chat/config/models.json.
 #   DEMO_ENSURE_MODELS     (default: 1) — 0 skips step 3's LM Studio model ensure
 #                          (see the K-066 note above); anything else runs it.
 #   LMS_CLI                (default: unset — `lms`, then `lms.exe`, on PATH) — the
@@ -175,6 +179,9 @@ DEMO_ENSURE_MODELS="${DEMO_ENSURE_MODELS:-1}"
 # shellcheck source=shlib/opencode_config.sh
 . "$(dirname "$0")/shlib/opencode_config.sh"
 resolve_opencode_config
+# shellcheck source=shlib/model_overlay.sh
+. "$(dirname "$0")/shlib/model_overlay.sh"
+resolve_model_overlay
 # `:-` substitutes on unset OR empty — see the header note. Default is
 # deliberately not `--reload`.
 UVICORN_ARGS="${UVICORN_ARGS:---host 0.0.0.0}"
@@ -241,6 +248,8 @@ if [ ! -d "$VENV_DIR" ]; then
   python3 -m venv "$VENV_DIR"
 fi
 "$VENV_DIR/bin/pip" install -q -e "$SERVER_DIR[dev]"
+# Before step 3, which loads the overlay's embedding model.
+check_model_overlay "$VENV_DIR/bin/python"
 
 # ── 3. LM Studio: ensure the demo's models are loaded (K-066) ────────────────
 # Before any seeding, so a refusal costs nothing. Never unloads — see header.

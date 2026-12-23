@@ -108,7 +108,11 @@ unreachable, bring-up stops at that step. With `FALKORCHAT_OPENCODE_CONFIG` unse
 `~/.config/opencode/opencode.local.json` if it exists (and says so on an INFO line), else the shared
 `~/.config/opencode/opencode.json` with a WARNING. On the usual dev box the shared file's baseURL is
 stale and the local one is right, so no env var is needed; set `FALKORCHAT_OPENCODE_CONFIG` only to
-point somewhere else. Run it from `falkor-chat/`:
+point somewhere else. The model overlay is `FALKORCHAT_MODEL_CONFIG` if set, else
+`~/.config/graphmind-ai-lab/models.json` if it exists (checked: its embedding model and
+settings must be the shipped ones, or bring-up stops), else the shipped `falkor-chat/config/models.json`; a bare
+`uvicorn`, as in the manual sequence below, ignores the per-machine file. Run it from
+`falkor-chat/`:
 
 ```bash
 ./scripts/start_demo.sh

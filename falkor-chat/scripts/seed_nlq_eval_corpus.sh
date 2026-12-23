@@ -30,7 +30,9 @@ set -euo pipefail
 #   # 1. Bootstrap the workspace once (idempotent):
 #   EMBEDDING_DIM=1024 ./scripts/bootstrap_schema.sh nlq-eval
 #
-#   # 2. Start a dedicated server for it (separate terminal / background):
+#   # 2. Start a dedicated server for it (separate terminal / background), on the
+#   #    shipped models, never this machine's own overlay:
+#   FALKORCHAT_MODEL_CONFIG="$PWD/config/models.json" \
 #   FALKORCHAT_WS_ID=nlq-eval FALKORCHAT_USER_ID=nlq-author \
 #   EMBEDDING_DIM=1024 FALKORCHAT_ENABLE_AGENT=1 FALKORCHAT_WORKFLOW_ENABLED=0 \
 #   UVICORN_ARGS='--port 8010' ./scripts/start_server.sh
@@ -81,6 +83,7 @@ curl -sf -m 5 "${NLQ_EVAL_BASE_URL}/health" >/dev/null 2>&1 || {
   echo "(document ingestion's background extraction is wired only in the" >&2
   echo "REST/MCP transport, never in Services.ingest_document alone). Start one:" >&2
   echo "" >&2
+  echo "  FALKORCHAT_MODEL_CONFIG=\"\$PWD/config/models.json\" \\" >&2
   echo "  FALKORCHAT_WS_ID=nlq-eval FALKORCHAT_USER_ID=nlq-author \\" >&2
   echo "  EMBEDDING_DIM=1024 FALKORCHAT_ENABLE_AGENT=1 FALKORCHAT_WORKFLOW_ENABLED=0 \\" >&2
   echo "  UVICORN_ARGS='--port 8010' ./scripts/start_server.sh" >&2

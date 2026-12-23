@@ -3,7 +3,7 @@
 
 The real script runs end-to-end in a throwaway copy of the `falkor-chat/` tree, the same
 way `test_opencode_config_resolution.py` drives it: every callee (sibling scripts, the
-venv's `pip`/`uvicorn`, `redis-cli`, `salesperson/build.sh`) is a stub, and the uvicorn
+venv's `pip`/`python`/`uvicorn`, `redis-cli`, `salesperson/build.sh`) is a stub, and the uvicorn
 stub records the env it was exec'd with. No FalkorDB, no LM Studio, no network, no real
 venv; never touches `reference`.
 """
@@ -25,7 +25,10 @@ import json, os, sys
 with open(os.environ["STUB_RECORD"], "a") as fh:
     fh.write(json.dumps({{"argv0": os.path.basename(sys.argv[0]),
                          "turn_workers": os.environ.get("FALKORCHAT_STOREFRONT_TURN_WORKERS"),
-                         "agent_name": os.environ.get("FALKORCHAT_AGENT_NAME")}}) + "\\n")
+                         "agent_name": os.environ.get("FALKORCHAT_AGENT_NAME"),
+                         "overlay": os.environ.get("FALKORCHAT_MODEL_CONFIG"),
+                         "args": sys.argv[1:]}}) + "\\n")
+sys.exit(int(os.environ.get("STUB_RC_" + os.path.basename(sys.argv[0]).replace(".", "_"), "0")))
 '''
 
 # PONG for the readiness pings; echoing the args back satisfies step 5's Agent check,
@@ -45,17 +48,15 @@ def _exe(path: Path, body: str) -> None:
 
 def _run_demo(tmp: Path, **extra: str) -> tuple[subprocess.CompletedProcess, list[dict]]:
     root = tmp / "falkor-chat"
-    (root / "scripts" / "shlib").mkdir(parents=True)
+    shutil.copytree(_SCRIPTS / "shlib", root / "scripts" / "shlib")
     shutil.copy2(_SCRIPTS / "start_demo.sh", root / "scripts" / "start_demo.sh")
-    shutil.copy2(_SCRIPTS / "shlib" / "opencode_config.sh",
-                 root / "scripts" / "shlib" / "opencode_config.sh")
     (root / "config").mkdir()
     (root / "config" / "logging.json").write_text("{}")
     for callee in _CALLEES:
         _exe(root / "scripts" / callee, _RECORD_ENV)
     venv = root / "server" / ".venv" / "bin"
-    _exe(venv / "pip", _RECORD_ENV)
-    _exe(venv / "uvicorn", _RECORD_ENV)
+    for tool in ("pip", "python", "uvicorn"):
+        _exe(venv / tool, _RECORD_ENV)
     spa = tmp / "salesperson"  # the script's default SALESPERSON_DIR (<repo-root>/salesperson)
     _exe(spa / "build.sh", "#!/bin/sh\nexit 0\n")
     (spa / "dist").mkdir()
