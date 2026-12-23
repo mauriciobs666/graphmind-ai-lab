@@ -166,7 +166,7 @@ substitutions inside the model-config files (§1.8). A boolean flag is on for `1
 | `FALKORDB_SOCKET_TIMEOUT` | `10` (s) | Client-side bound on each command round-trip; long reads pass a per-query `timeout=` instead. |
 | `FALKORCHAT_EMBEDDING_DIM` | `1536` | The vector dimension assumed when the resolved embedding model declares no `dim` in the overlay (§1.8), and the default length the repository validates an embedding against before writing it (`EmbeddingDimensionError` on a mismatch). Served GraphRAG workspaces are 1024-dim, so a served app runs with `1024` or a model that declares it (`scripts/start_server.sh` sets it). |
 | `FALKORCHAT_OPENCODE_CONFIG` | unset (no product default) | Path to the pristine OpenCode `opencode.json` (providers) — §1.8. Required only when an LLM consumer is wired. |
-| `FALKORCHAT_MODEL_CONFIG` | `falkor-chat/config/models.json` | Path to falkor-chat's model overlay (per-kind defaults, timeouts, roles, per-model settings) — §1.8. |
+| `FALKORCHAT_MODEL_CONFIG` | `falkor-chat/config/models.json` | Path to falkor-chat's model overlay (per-kind defaults, timeouts, roles, per-model settings). Four bring-up scripts look for a per-machine file before this default — §1.8. |
 | `FALKORCHAT_AGENT_ID` | `assistant` | The workspace `Agent` the responder, the workflow trigger and the storefront post as and listen for; must match the `agentId` the seed scripts register. |
 | `FALKORCHAT_ENABLE_AGENT` | off | **On:** `_build_default_app` builds one `ModelGateway` and wires the embedding worker (every posted message and ingested chunk is embedded), the `IngestionPipeline` (per-chunk entity extraction) and the `AgentResponder` (§1.12). **Off:** the app is network-free and nothing out-of-band runs. |
 | `FALKORCHAT_WORKFLOW_ENABLED` | off | Read **only when `ENABLE_AGENT` is on**: also wires the workflow executor, the built-in tool registry (§1.11), the LLM guard judge, the `WorkflowTrigger` (§1.12) and the periodic due-run sweep. With `ENABLE_AGENT` off it changes nothing. Which routes answer `503` with the engine unwired: §1.4's run error map. |
@@ -686,10 +686,11 @@ count with no FalkorDB connection and no writes — the correct way to check a p
 
 - **A wired agent requires the two config files of §1.8.** `tests/conftest.py`'s
   `_model_config_env` autouse fixture points both at `tests/data/` fixtures for every test — the suite must pass on a machine with **no**
-  `~/.config/opencode/opencode.json` (verified: `HOME=<empty dir> pytest -q` is green). A test that
-  needs a different value must override both the env var **and** the `falkorchat.config` module
-  attribute (`monkeypatch.setattr`) — `config.py` resolves its env vars once at *import* time
-  (no reload path), so a bare `monkeypatch.setenv` alone never reaches
+  `~/.config/opencode/opencode.json` (verified: `HOME=<empty dir> pytest -q` is green), and must not
+  read a per-machine model overlay (§1.8) on one that has it: a test that runs a bring-up script sets
+  `FALKORCHAT_MODEL_CONFIG` or a temporary `HOME`. A test that needs a different value must override
+  both the env var **and** the `falkorchat.config` module attribute (`monkeypatch.setattr`) —
+  `config.py` resolves its env vars once at *import* time (no reload path), so a bare `monkeypatch.setenv` alone never reaches
   `ModelGateway.from_env()` once the module is already imported.
 
 **QA/acceptance-testing gotchas, black-box-observed (distinct from the pytest hazards above):**
@@ -819,8 +820,8 @@ new kind needs its own override property, or it escapes the hard cap the same wa
 
 **Two hand-edited files** feed the gateway (`FALKORCHAT_OPENCODE_CONFIG` — a pristine, unmodified
 OpenCode `opencode.json`, providers only, no product default; `FALKORCHAT_MODEL_CONFIG` —
-falkor-chat's own overlay, default the shipped `config/models.json`, carrying per-kind `defaults`
-and `timeouts`, per-model `models.<ref>` settings such as `dim` and `temperature`,
+falkor-chat's own overlay, `config.py` default the shipped `config/models.json`, carrying per-kind
+`defaults` and `timeouts`, per-model `models.<ref>` settings such as `dim` and `temperature`,
 `providers.<id>` overrides and `roles`; unknown top-level keys are logged, never rejected). Both
 are read once at wiring time (`ModelGateway.from_env()` — no reload path); `{env:NAME}` and
 `{file:PATH}` references inside them are substituted, and an unresolved one is a startup error.
@@ -828,6 +829,31 @@ are read once at wiring time (`ModelGateway.from_env()` — no reload path); `{e
 `config.LEGACY_MODEL_ENV_VARS` (`FALKORCHAT_LLM_BASE_URL`, `FALKORCHAT_LLM_MODEL`,
 `FALKORCHAT_EMBEDDING_BASE_URL`, `FALKORCHAT_EMBEDDING_MODEL`) is set. Every provider
 needs an explicit `options.baseURL` — there is no per-npm-package default.
+
+**The per-machine overlay.** `start_server.sh`, `start_agent_team.sh`, `start_demo.sh` and
+`ensure_demo_models.sh` choose the overlay in this order, and each prints an
+`INFO: model overlay:` line on stderr naming the file in use:
+
+1. a non-empty `FALKORCHAT_MODEL_CONFIG`, not checked (`start_agent_team.sh` prints a WARNING);
+2. `$HOME/.config/graphmind-ai-lab/models.json`, checked (`XDG_CONFIG_HOME` is ignored);
+3. the shipped file.
+
+A bare `uvicorn` and the one-off scripts skip step 2. The per-machine file replaces the shipped one
+whole; nothing is merged. **Chat models may differ per machine; the embedding model and its settings
+may not** (`timeout` aside), because stored vectors are searchable only with the model and settings
+that made them.
+
+A per-machine file that exists but fails the check stops the script with exit 1 and one `ERROR` line,
+before any workspace is touched or model loaded; it never falls back to the shipped file. Refused: a
+path that is not a readable, non-empty regular file, or whose directory cannot be searched; content
+that does not load; a missing per-kind default; a changed embedding model or setting, or a
+changed `providers` override (`baseURL`, `protocol`) for its provider, whose address belongs in the
+providers file; a provider or role that does not resolve. A providers file without the shipped embedding provider also stops the
+script; any other fault in that file is only a `NOTE`, since the server itself refuses it when it
+needs it. Shipped
+`models`, `roles` or `providers` entries the per-machine file lacks give a `WARNING`. The exact rules
+are in the docstring of `scripts/check_model_overlay.py`. The check runs only at bring-up: under
+`--reload`, a restarted worker reads an edited file unchecked.
 
 **The `/v1` normalization rule.** LM Studio's `baseURL` convention omits `/v1`, and a missing
 `/v1` is not an HTTP error — it is a `200` carrying an error envelope (a string on one

@@ -1,6 +1,6 @@
 # Review: per-machine model overlay plan
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0077
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0077
 
 ## Pass 1 (2026-12-23)
 

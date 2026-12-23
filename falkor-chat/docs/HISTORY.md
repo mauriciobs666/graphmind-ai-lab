@@ -5,6 +5,35 @@
 > [`BACKLOG.md`](./BACKLOG.md) + this file; file paths in old entries have been
 > updated so they still resolve.)
 
+## 2026-12-23 — GAL-F0077 delivered: the start scripts use this machine's own model file
+
+- **Why.** `claude/teco/hooks/ensure-environment.sh` starts the agent-team server under a stripped
+  environment, and a start by hand after a reboot has nothing exported either. Both came up on the
+  shipped chat model, whatever the machine could run. The stakeholder chose a per-machine file over
+  widening the hook's allowlist; the hook, `config.py` and `modelconfig.py` are unchanged.
+- **What (commit `857de5b1`, `coder`).**
+  - `scripts/shlib/model_overlay.sh` resolves the overlay for `start_agent_team.sh`,
+    `start_server.sh`, `start_demo.sh` and `ensure_demo_models.sh`: `FALKORCHAT_MODEL_CONFIG`, else
+    `~/.config/graphmind-ai-lab/models.json`, else the shipped `config/models.json`.
+  - `scripts/check_model_overlay.py` stops the bring-up on a per-machine file that is broken or
+    changes the embedding model or its settings.
+  - `scripts/test_machine_model_overlay.sh` is the isolated proof, through the real hook.
+- **Verified.** Full server suite on a throwaway FalkorDB: 3884 passed, 2 skipped, 2 xfailed. The proof
+  with `--controls` exits 0. Acceptance `docs/test-reports/machine-model-overlay-report.md`: PASS on
+  all six criteria, both by-hand starts included, with a fake provider; no hosted provider was called.
+- **Gates.** Plan `docs/reviews/machine-model-overlay.md`: Pass 1 and Pass 2 needed changes, then
+  accepted by `teco` against Pass 2's stopping condition. Build
+  `docs/reviews/machine-model-overlay-impl.md` Pass 1: approve with suggestions, all applied.
+- **Live spec updated** (`coder`): SERVER §1.3, §1.7 and §1.8. Checked by
+  `docs/reviews/machine-model-overlay-impl.md` Pass 2: approve with suggestions, all applied.
+- **REVIEW.md.** Two lines added to `falkor-chat/REVIEW.md` `## Always check`, neither narrowing:
+  isolation of a test that runs a bring-up script, and the per-machine step of an embedding change.
+- **Manuals** (`tico`): `docs/manuals/llm-provider-config.md`, `docs/manuals/embedding-migration.md`,
+  `claude/docs/manuals/team-knowledge-base.md`.
+- **Known limits.** The refusal for invalid JSON names `FALKORCHAT_MODEL_CONFIG`, which the user never
+  set. No committed test drives `start_server.sh` end to end. The server log prints each provider's
+  `baseURL`, so a key written inside one would appear there.
+
 ## 2026-11-21 — K-093 closed: the dormant `Message→Entity` `MENTIONS` expansion and `relatedContext` dropped from hybrid search
 
 - **Decision.** The stakeholder picked option B (drop) from `architect`'s decision note

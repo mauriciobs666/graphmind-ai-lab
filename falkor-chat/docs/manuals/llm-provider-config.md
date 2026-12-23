@@ -25,6 +25,7 @@ flowchart LR
     GW --> S["Workflow step nodes"]
     GW --> G["Guard judges\n(the yes/no evaluators\nbetween workflow steps)"]
     GW --> E["Embeddings\n(making messages searchable)"]
+    GW --> X["Extraction\n(finding names\nin added documents)"]
 ```
 
 - **The shared file** (`opencode.json`, path set by `FALKORCHAT_OPENCODE_CONFIG`) is the same
@@ -32,19 +33,22 @@ flowchart LR
   (an endpoint + credentials) and, under each provider, the models available there. falkor-chat
   never writes to this file and doesn't require you to edit it for falkor-chat's sake — if you
   already have one for OpenCode, point falkor-chat at it as-is.
-- **falkor-chat's own file** (`models.json`, path set by `FALKORCHAT_MODEL_CONFIG`, defaults to
-  the shipped `config/models.json` if you don't set the variable) is where falkor-chat-specific
-  choices live: which model each of the four places above uses **by default**, per-model settings
+- **falkor-chat's own file** (`models.json`) is where falkor-chat-specific
+  choices live: which model each of the places above uses **by default**, per-model settings
   like request timeout, and (optional) **roles** — a stable name you can re-point at a different
-  model later without touching a workflow definition.
+  model later without touching a workflow definition. One whole file is used, never a mix. The
+  start scripts take the first of:
+  1. the file named by `FALKORCHAT_MODEL_CONFIG`, used without the checks in Walkthrough 3;
+  2. this machine's own file, `$HOME/.config/graphmind-ai-lab/models.json`, if it exists;
+  3. the shipped `config/models.json`.
 - A model is always named the same way everywhere: **`<provider>/<model-id>`** — e.g.
   `lmstudio/qwen/qwen3-4b-2507`. The provider id must match one declared in the shared file.
 - **Changes take effect on server restart** — there is no live reload. Edit a file, restart the
   server, done.
 
-**Who can name a model, and what wins when more than one does.** Any of the four places may name
-its own model (or a role); any of them may also name nothing, in which case it falls back to the
-default for its kind. Independently, a **workspace** can force everything running in it onto a
+**Who can name a model, and what wins when more than one does.** A workflow step or guard may name
+its own model (or a role); whatever names nothing falls back to the default for its kind.
+Independently, a **workspace** can force everything running in it, except extraction, onto a
 specific model, overriding everyone's own choice:
 
 ```mermaid
@@ -78,11 +82,15 @@ disappearing.
    `$HOME/.config/opencode/opencode.json`, with a warning. Creating that `opencode.local.json` is
    the way to fix a provider address that isn't reachable from your machine without editing the
    shared file other tools read.)
-3. Optionally set `FALKORCHAT_MODEL_CONFIG` to your own overlay file. If you skip this, falkor-chat
-   uses the shipped `config/models.json` as-is.
-4. Start the server. If a file is missing, unreadable, or malformed, **the server refuses to
-   start** and the error names the environment variable, the path it tried, and the shipped
-   example to copy from — it never starts up silently misconfigured.
+3. Optionally choose this machine's own chat models (Walkthrough 3). With no file of your own and
+   `FALKORCHAT_MODEL_CONFIG` unset, falkor-chat uses the shipped `config/models.json`.
+4. Start the server. The four scripts print which file they use:
+   `INFO: model overlay: <path> (per-machine file)`, `(shared default)` or
+   `(set by FALKORCHAT_MODEL_CONFIG)`. With a per-machine file, `start_demo.sh` prints a second
+   line, from its model step, saying `(set by FALKORCHAT_MODEL_CONFIG)`; go by the first.
+   If a file you named is missing, or a file in use is unreadable or malformed, **the server
+   refuses to start** and the error names the path it tried — it never starts up silently
+   misconfigured.
 
 ### 2. Declaring a provider and its models (the shared file)
 
@@ -133,7 +141,9 @@ A few things worth knowing:
   it actually resolved to, so if a model call is going to the wrong place, that's the first thing
   to check. If the automatic rule ever guesses wrong for some endpoint, set that provider's
   `baseURL` explicitly in your **overlay** file (`providers.<id>.baseURL`) — it always wins over
-  the automatic rule, and you don't have to touch the shared file to do it.
+  the automatic rule, and you don't have to touch the shared file to do it. The exception is the
+  embedding provider (`lmstudio` as shipped): a per-machine file may not set its address, so put
+  that `baseURL` in the providers file (`opencode.local.json`, Walkthrough 1).
 
 **Three kinds of provider are supported today:** a local OpenAI-compatible endpoint (LM Studio), a
 second OpenAI-compatible host anywhere on your network, and hosted cloud providers — OpenAI
@@ -150,9 +160,10 @@ In `models.json`:
     "agent": "lmstudio/qwen/qwen3-4b-2507",
     "step": "lmstudio/qwen/qwen3-4b-2507",
     "guard": "lmstudio/qwen/qwen3-4b-2507",
-    "embedding": "lmstudio/text-embedding-qwen3-embedding-0.6b"
+    "embedding": "lmstudio/text-embedding-qwen3-embedding-0.6b",
+    "extraction": "lmstudio/qwen/qwen3-4b-2507"
   },
-  "timeouts": { "agent": 180, "step": 180, "guard": 180, "embedding": 30 },
+  "timeouts": { "agent": 180, "step": 180, "guard": 180, "embedding": 30, "extraction": 180 },
   "models": {
     "lmstudio/text-embedding-qwen3-embedding-0.6b": { "dim": 1024 },
     "openai/gpt-4o-mini": { "timeout": 60, "temperature": 0.2 }
@@ -160,12 +171,50 @@ In `models.json`:
 }
 ```
 
-- `defaults` is what each of the four places uses when it doesn't name a model of its own.
+- `defaults` is what each kind uses when nothing names a model of its own.
 - `timeouts` sets a request timeout per kind; `models.<ref>` can override settings (timeout,
   temperature, and other generation parameters your provider accepts) for one specific model.
 - For an **embedding** model, declare its `dim` (vector dimension) here — falkor-chat uses it to
   catch a mismatch against a workspace's search index before it ever writes a bad vector
   (Walkthrough 8).
+
+#### Choosing this machine's own chat models
+
+From `falkor-chat/`, copy the shipped file to this path outside the repository, then edit the copy:
+
+```bash
+mkdir -p ~/.config/graphmind-ai-lab
+cp -i config/models.json ~/.config/graphmind-ai-lab/models.json
+```
+
+Under `defaults`, change `agent`, `step`, `guard` or `extraction`, using providers your providers
+file declares. Leave the embedding model and its settings as shipped: stored text is searchable
+only with the model that indexed it. Then restart.
+
+The four scripts in Walkthrough 1 use this file; a bare `uvicorn`, Docker, the tests and one-off
+scripts ignore it. Before choosing a hosted model, read "A rule specific to this workspace" in
+`claude/docs/manuals/team-knowledge-base.md`.
+
+A file that can't be used stops the start before any workspace is touched:
+
+```
+ERROR: per-machine model overlay <path>: <reason>. Fix it, remove it, or set FALKORCHAT_MODEL_CONFIG.
+```
+
+Removing it returns you to the shipped file. To keep it:
+
+| The reason includes | Do this |
+|---|---|
+| `is empty`, `cannot be loaded` | Repair the file as the message says. |
+| `is not readable`, `is not a regular file`, `is not a searchable directory` | Fix the path or its permissions. |
+| `missing defaults` | Add the kinds it lists. |
+| `embedding model must stay`, `embedding settings of` | Copy that entry from the shipped file. |
+| `embedding provider` | Remove that line; put the address in the providers file. |
+| `unusable provider or reference` | Fix the name, or declare the provider in the providers file. |
+
+`ERROR: providers file <path>: does not declare lmstudio` also stops the start: declare
+that provider in the providers file. A `WARNING` that your file `lacks shipped` entries doesn't stop
+the start; copy any you need.
 
 ### 4. Naming a specific model for one workflow step or guard
 
@@ -222,9 +271,9 @@ into on purpose, for a model you expect might occasionally be unreachable.
 > running a Cypher write directly against the workspace's graph. Treat this as an operator-level
 > action, not something to hand to an end user.
 
-The four override slots are named a little differently from the four "kinds" described elsewhere
-in this manual — this is the single easiest thing to get backwards, so read the table before
-writing the query:
+The four override slots are named a little differently from the "kinds" described elsewhere
+in this manual, and extraction has none — this is the single easiest thing to get backwards, so
+read the table before writing the query:
 
 | To override... | ...set this property |
 |---|---|
@@ -307,7 +356,8 @@ to read them.
 
 **I edited `models.json` and nothing changed.** Both config files are read once at server startup
 — restart the server. (The one exception is a workspace override, which is read live — see
-Walkthrough 6.)
+Walkthrough 6.) If that doesn't help, check the `INFO: model overlay:` line: you may have edited
+the shipped file while this machine's own is in use.
 
 **Why did my workflow publish get rejected?** Most likely a step or guard names a model or role
 that isn't declared anywhere reachable — check the error message, it names the exact step and

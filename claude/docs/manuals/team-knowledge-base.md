@@ -206,9 +206,9 @@ title-prefix naming convention (`"<family-slug> — <claim-title>"`), recoverabl
 `list_documents`, not automatically by `search_documents`. This was a conscious trade-off (see
 FAQ) rather than an oversight.
 
-`falkor-chat`'s ingestion pipeline can also extract "entities" (named things mentioned in text)
-into separate graph nodes in the background — that machinery exists in `falkor-chat` generally,
-but `search_documents` for this workspace does not currently use it; retrieval here works purely
+`falkor-chat`'s ingestion pipeline also extracts "entities" (named things mentioned in text)
+from every added document into separate graph nodes, in the background, with a chat model —
+but `search_documents` for this workspace does not currently use them; retrieval here works purely
 at the chunk level.
 
 ## Configuration & integration
@@ -228,13 +228,23 @@ by that process specifically.
 | `AGENT_TEAM_PORT` | `8200` | This process's own port, separate from every other `falkor-chat` deployment's `8000`. |
 | `EMBEDDING_DIM` | `1024` | Must match this lab's standing embedding model (Qwen3-Embedding); set at bootstrap time, before any data exists. |
 | `FALKORCHAT_ENABLE_AGENT` | `1` | Required on — `search_documents` needs the embedding worker wired up; never set this to `0` for this process. |
-| `FALKORCHAT_OPENCODE_CONFIG` | (resolved) | Provider config for the embedding model — this is an always-on process nobody may be watching when it cold-restarts, so it has an extra fallback tier beyond `start_server.sh`'s convention (see the script's own header comment). |
+| `FALKORCHAT_OPENCODE_CONFIG` | (resolved) | Provider config for the embedding and extraction models — this is an always-on process nobody may be watching when it cold-restarts, so it has an extra fallback tier beyond `start_server.sh`'s convention (see the script's own header comment). |
 | `FALKORDB_HOST` / `FALKORDB_PORT` | `127.0.0.1` / `6379` | Where FalkorDB itself is reached. |
 
-**A rule specific to this workspace:** nobody should add a `ws:agent-team`-specific override to
-the shared model-config overlay (`FALKORCHAT_MODEL_CONFIG`). Leaving it unconfigured lets it fall
-through correctly to the shared default model; adding an override here would silently change
-which embedding model retrieval is calibrated against.
+**A rule specific to this workspace:** never change its embedding model or that model's settings,
+whether for one machine or with an override for `ws:agent-team` alone: search would stop matching
+what is already stored. Chat models may differ per machine, through
+`~/.config/graphmind-ai-lab/models.json` (`falkor-chat/docs/manuals/llm-provider-config.md`,
+Walkthrough 3). `start_agent_team.sh` refuses a file that changes the embedding. It does not check
+one named by `FALKORCHAT_MODEL_CONFIG`; it only warns.
+
+> ⚠️ **A hosted chat model in that file spends money without asking.** A `teco` session starts this
+> server automatically when it is down, and the server uses the file. If `extraction` names a hosted
+> model, the text of every document added to this workspace is sent to that provider.
+
+The automatic start doesn't see your shell's variables, so give a provider's key as `{file:…}`, not
+`{env:…}`. If the server doesn't come up, the reason is in
+`~/.local/state/graphmind-ai-lab/agent-team-8200.log`; the next `teco` session tries again.
 
 **For an agent that wants to write with attribution:** its `agentId` must already exist as an
 `Agent` node in `ws:agent-team` before its first `produced_by`-carrying write — this is a one-time

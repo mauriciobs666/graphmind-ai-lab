@@ -36,6 +36,8 @@
 - When a query's correctness or cost rests on a clause planning as an index scan, a pytest EXPLAINs the text the method actually sends (captured at the graph call). It asserts the presence of `Node By Index Scan | (<var>:<Label>)` for that clause. Absence of `All Node Scan` doesn't count: a `Label Scan` regression, or an error string, passes it.
 - A per-query memory or size bound sized from measured reads is checked at the read's full fan-out. Per-seed aggregation scales with k (the ANN fan-out) and with each seed's edges, so a measurement with one heavy seed among k is a bound, not the worst case.
 - When a query has variants (scoped/unscoped, optional clauses), EXPLAIN each variant's sent text and derive its cost terms from that plan; the bound's coverage probe varies every cardinality the plan's anchor and traversals scan, not only the axes the design named.
+- A test or proof that runs a real bring-up script on scratch ports is run once with the scratch FalkorDB dead and Docker unreachable (`scripts/test_machine_model_overlay.sh`, case 1, is the model): the start scripts then call `start_falkordb.sh`, whose defaults are the live container name and data volume. Its waits need evidence that the launch began, not only a free lock.
+- A plan or change that edits the embedding default, a `dim` entry or the set of `defaults` kinds in `config/models.json` says when each machine's `~/.config/graphmind-ai-lab/models.json` gets the same edit. An *added* `dim` entry or kind goes there first. A *changed* embedding default or `dim` cannot: while the two files differ, in either order, every bring-up on that machine is refused, so the plan names that window.
 
 ## Evidence bar
 

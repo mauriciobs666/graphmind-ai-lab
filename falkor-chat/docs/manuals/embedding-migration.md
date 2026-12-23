@@ -24,7 +24,8 @@ things depend on that model staying consistent for a given workspace:
   on write, but silently invisible to search.
 
 This deployment's embedding model is a **global default** in `config/models.json`. Changing that
-default (a config edit + restart, `falkor-chat/docs/DESIGN.md` §1.3) is easy — but by itself it
+default (a config edit + restart, `falkor-chat/docs/DESIGN.md` §1.3, plus Walkthrough 4 on any
+machine with its own model file) is easy — but by itself it
 does nothing to fix already-stored vectors, and it would silently change behavior for *every*
 existing workspace at once unless something stops it. Two capabilities close that gap:
 
@@ -67,6 +68,17 @@ normally nothing to do:
 ```bash
 EMBEDDING_DIM=1024 ./scripts/create_workspace.sh acme
 ```
+
+Run by hand, this script, `pin_workspace_embedding_model.sh` and `migrate_embeddings.sh` read
+`~/.config/opencode/opencode.json`, never the `opencode.local.json` the start scripts prefer. If you
+use the local file, run this first:
+
+```bash
+export FALKORCHAT_OPENCODE_CONFIG=~/.config/opencode/opencode.local.json
+```
+
+If the file they read is missing, `create_workspace.sh` still exits 0, but prints a `WARNING` and
+leaves the workspace unpinned.
 
 `create_workspace.sh` runs the existing schema setup, then pins the new workspace's embedding
 model to whatever the global default is *at that moment*. From then on, that workspace keeps using
@@ -127,7 +139,8 @@ database connection, no model-config read) until you confirm this:
     --i-have-stopped-traffic
 ```
 
-(Omit the flag and run it from a terminal, and it prompts you interactively instead.)
+(Omit the flag and run it from a terminal, and it prompts you interactively instead.) If it stops
+with `FALKORCHAT_OPENCODE_CONFIG file not found`, set that variable as in Walkthrough 1.
 
 What happens, in order:
 
@@ -156,7 +169,8 @@ A few properties worth knowing about, all directly relevant to running this safe
   over after the re-embed pass, the tool aborts *before* touching the index — you're never left
   with an index rebuilt against partially-migrated data.
 - **You must restart the server process afterward**, before resuming traffic. The tool prints this
-  as its last line; it cannot do this step for you, since it isn't the process that's running.
+  when it finishes; it cannot do this step for you, since it isn't the process that's running.
+  If this machine has its own model file, do Walkthrough 4 first or the restart is refused.
   Skipping it leaves the running process comparing new writes against the old, now-stale vector
   dimension.
 - **A row that vanishes mid-migration (deleted concurrently) is skipped and logged, not treated as
@@ -171,6 +185,25 @@ against a baseline, without touching any real workspace. Once a candidate looks 
 recommended path is to migrate the dedicated evaluation workspace (`ws:eval`) first, confirm its
 existing recall/MRR check still holds, and only then consider a production workspace. See the
 model-bench manual for how to run that comparison.
+
+### 4. Matching each machine's own model file after a change
+
+A machine may have its own `~/.config/graphmind-ai-lab/models.json`, which can change chat models
+but not the embedding (`falkor-chat/docs/manuals/llm-provider-config.md`, Walkthrough 3). After you
+change `defaults.embedding`, or add or change an entry with a `dim`, in `config/models.json`, the
+start scripts refuse that file until it matches, before touching any workspace. The error contains
+one of:
+
+```
+embedding model must stay <model>, the shipped default
+embedding settings of <model> must stay {"dim": 1024}, as shipped
+```
+
+On each such machine, copy the named entry from `config/models.json` into the file and start again;
+if several differ, each start names the next one.
+
+`create_workspace.sh`, `pin_workspace_embedding_model.sh` and `migrate_embeddings.sh`, run by hand,
+read `config/models.json` (or `FALKORCHAT_MODEL_CONFIG`), never the per-machine file.
 
 ## Graph data structures
 
@@ -210,8 +243,8 @@ flowchart TB
 
 | Setting | Where | Purpose |
 |---|---|---|
-| `config/models.json` → `defaults.embedding` | global config file | The model every *newly pinned* workspace inherits. Editing this + restarting changes the global default — it never touches an already-pinned workspace. |
-| `config/models.json` → `models.<ref>.dim` | global config file | Must be declared for any model `migrate` targets — the tool refuses to start against an undeclared dimension rather than guess. |
+| `config/models.json` → `defaults.embedding` | global config file | The model every *newly pinned* workspace inherits. Editing this + restarting changes the global default — it never touches an already-pinned workspace. A per-machine model file must match it (Walkthrough 4). |
+| `config/models.json` → `models.<ref>.dim` | global config file | Must be declared for any model `migrate` targets — the tool refuses to start against an undeclared dimension rather than guess. A per-machine model file must carry the same entry (Walkthrough 4). |
 | `EMBEDDING_DIM` | env var, `create_workspace.sh` / `bootstrap_schema.sh` | Sets a *brand-new* workspace's vector index dimension at creation time (default `1536`). Unrelated to `migrate`, which reads the target dimension from `models.json` instead and rebuilds the index to match. |
 | `FALKORCHAT_OPENCODE_CONFIG` | env var, both scripts | The shared model-provider config `pin`/`migrate` need to resolve a real model. Missing/invalid: `pin` degrades to a warning and no-op; `migrate` treats this as fatal (it has no way to re-embed without a real model). |
 | `--batch-size` | `migrate_embeddings.sh` flag | Rows read per page during re-embedding (default 50). Larger batches mean fewer round trips but a longer window before progress is checkpointed. |

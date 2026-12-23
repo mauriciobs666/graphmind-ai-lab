@@ -1,6 +1,6 @@
 # Per-machine model overlay for falkor-chat's bring-up
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0077 · **Version:** 3 (2026-12-23: fault attribution, embedding rule, test and proof commands made exact) · **Extends:** `claude/docs/plans/agent-knowledge-base-strategy.md` (replaces only its §4.3 rule on the model overlay) · **Reviews:** `falkor-chat/docs/reviews/machine-model-overlay.md`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** GAL-F0077 · **Version:** 3 (2026-12-23: fault attribution, embedding rule, test and proof commands made exact) · **Extends:** `claude/docs/plans/agent-knowledge-base-strategy.md` (replaces only its §4.3 rule on the model overlay) · **Reviews:** `falkor-chat/docs/reviews/machine-model-overlay.md`
 
 ## 1. Goal and scope
 

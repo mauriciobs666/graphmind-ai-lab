@@ -7,7 +7,8 @@ parses the overlay, the shipped overlay and the providers file
 (`FALKORCHAT_OPENCODE_CONFIG`) with the server's own `falkorchat.modelconfig`.
 
 Chat models may differ per machine; the embedding model and its settings may not, because
-other servers search the same stored vectors. In order, first failure wins:
+stored vectors are searchable only with the model and settings that made them. In order,
+first failure wins:
 
   1. the overlay loads;
   2. it has a default for every kind the shipped file has one for;

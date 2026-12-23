@@ -3,6 +3,7 @@
 > **Status:** active — Stage 0 closed; Track 1 (FR-8/FR-9, raw-capture migration) and Track 2
 > (FR-2–FR-7, distilled-knowledge ingestion) below are the current design, ready for
 > implementation dispatch · **Owner:** `architect` · **Tracks:** K-030 (`claude/cobb/kaizen/plan.md`)
+> · **Extended by:** `falkor-chat/docs/plans/machine-model-overlay.md`
 > · **Reviews:** `claude/docs/reviews/agent-knowledge-base-strategy.md` (Pass 2, approve with
 > suggestions — see the closing section for the one reasoning-only correction it required)
 
