@@ -2,6 +2,23 @@
 
 > Dated log of actual changes to the `coordination-graph` component. Most recent first.
 
+## 2026-12-23 — `kb-sync` keeps an embedded document whose extraction failed (GAL-I01-D0005 closed)
+
+With a chat model that failed every extraction, `kb-sync` deleted each new document although it was fully embedded, and
+posted it again on the next run without limit: `_wait_embedded` and `_finish_one` tested `failed` before the embeddings.
+Spec: `docs/DESIGN.md` §8.3, §8.4, §9 and `docs/FORMATS.md` §9. Reviews:
+`coordination-graph/docs/reviews/kb-sync-extraction-failed.md` and `coordination-graph/docs/reviews/kb-sync-extraction-failed-impl.md`
+(both approve with suggestions).
+
+- One rule, `submission_state`, decides for `kb-sync`, `kb-finish` and `kb-reconcile`: embedded documents are kept, and
+  the section ends `degraded` when an extraction failed. A later sync neither posts nor duplicates it.
+- The retry budget belongs to a section text (`retrySectionHash`, `retryMode`), so a text that never had a document is
+  bounded too. A refused connection or a 4xx does not count. The limit stays hard; its message names the settings that
+  allow one more attempt.
+- The hook, `kb-sync` and `kb-finish` name a recovery command that works for the kind of file and state.
+- Not changed: cases where a replaced claim ends with no searchable document (GAL-F0078) and four edges of the mapped
+  document rules (GAL-F0038).
+
 ## 2026-12-18 — `unit --needs` reports each unit's needs status (GAL-F0036 delivered)
 
 Need resolution (`identity.resolve_need`, `needs_status`) was library code with no command that called it. `coordgraph unit

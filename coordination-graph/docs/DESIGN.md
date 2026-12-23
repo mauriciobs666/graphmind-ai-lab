@@ -566,22 +566,25 @@ written with producer `kb-mirror`.
     which allow one more attempt. They hold for that run only, so give them on each run, also for the
     sections it left at the per-run cap. On the shared instance the command also needs `--confirm
     coordination` or, except for `kb-reconcile`, the standing variable (§7). A missing or mismatched document
-    is the exception: only `kb-reconcile` submits it again, while `kb-sync` says `unchanged` and `kb-status`
-    prints no line. So rerun `kb-reconcile` for a hold it printed, and where `kb-finish` names it.
+    is the exception: only `kb-reconcile` submits it again, while `kb-sync` skips it (`unchanged`, or a failed
+    sibling's outcome) and `kb-status` prints no line for it. So rerun `kb-reconcile` for a hold it
+    printed, and where `kb-finish` names it.
   - *After a failed bulk fill* every section needs a retry and each run takes only the capped number: raise
     `COORDGRAPH_KB_RETRY_RUN_CAP`.
 - **`kb-sync [PATH...]`** syncs every registered file (or the named ones; a name not in the registry is
   `failed`: `not a registered KB file`), section by section; an unreadable file is a `failed` outcome,
-  not an abort. When incomplete, stderr says so and that `kb-finish` or the next `kb-sync` completes
-  it, or, for a section at its retry limit, that it is not retried and how to release it.
+  not an abort. When incomplete, stderr says so and, for each kind present: that `kb-finish` or the next
+  `kb-sync` completes it (pending or failed); that a section at its retry limit is not retried and how to
+  release it; that a refused section stays out until its duplicate claim text leaves the file.
   `--detach-finish` launches a detached `kb-finish` when any section is pending.
 - **`kb-finish [--once]`** completes or gives up each `pending` section under its own lease: all new
   documents ready swaps, `synced` or `degraded` (old ids not kept are deleted first); a failed
   submission, or a section pending longer than 15 minutes, deletes the submission and gives up
   (`failed`), keeping the old mapping, the old `sectionHash` (so `kb-status` keeps flagging it stale)
-  and the attempt count; the detail names the command that submits the text again. Without `--once` it
-  loops (5 s between passes) until none is pending. One instance at a time (`kb-finish.lock`); a second
-  exits 0 saying so.
+  and the attempt count; the detail names the command that submits the text again: `kb-reconcile` when it is
+  the mapped text (in either split mode) and any mapped document is missing or mismatched, even
+  beside a `failed-doc` one, else `kb-sync`. Without `--once` it loops (5 s between
+  passes) until none is pending. One instance at a time (`kb-finish.lock`); a second exits 0 saying so.
 - **`kb-reconcile`** (flag-only) runs `kb-finish --once`, then: a section with no mapping whose claims
   all have a current document of the same hash is **adopted** without re-embedding (a marker-stripped
   match is adopted and re-ingested by the next `kb-sync`); a synced section whose mapped id is missing

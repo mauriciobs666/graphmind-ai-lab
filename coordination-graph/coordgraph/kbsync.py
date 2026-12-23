@@ -814,12 +814,18 @@ class KbSync:
             self._release(key, token)
 
     def _was_reingest(self, row: dict) -> bool:
-        """The submission was `kb-reconcile`'s, for a missing or mismatched document of the mapped text: `kb-sync`
-        sees that text as `unchanged`, so only `kb-reconcile` submits it again."""
-        if (row.get("sectionHash"), row.get("mode")) != (row.get("pendingSectionHash"), row.get("pendingMode")):
+        """The submission was of the mapped text and a mapped document is missing or mismatched: `kb-sync` does not
+        see that, even when it retries a `failed` sibling, while `kb-reconcile` repairs both. The split mode is not
+        compared: a claim that is the same in both modes keeps its missing document under `kb-sync`."""
+        if row.get("sectionHash") != row.get("pendingSectionHash"):
             return False
-        retry, _, intact = self._mapped_state(row)
-        return not retry and not intact
+        return bool(self._to_reingest(row, self.observer.observe(row.get("documentIds") or [])))
+
+    @staticmethod
+    def _to_reingest(row: dict, obs: dict[str, Obs]) -> frozenset[str]:
+        """The mapped documents `kb-reconcile` re-ingests: gone, or not carrying their claim's hash."""
+        return frozenset(i for i, h in zip(row.get("documentIds") or [], row.get("claimHashes") or [], strict=False)
+                         if obs.get(i) is None or not obs[i].exists or obs[i].hash != h)
 
     @staticmethod
     def _stale_ids(row: dict) -> list[str]:
@@ -887,10 +893,9 @@ class KbSync:
                    + ("" if exact else "; marker-stripped text: the next kb-sync re-ingests it"))
 
     def _verify(self, path: str, section: Section, row: dict, ctx: Context) -> list[KbOutcome]:
-        ids, hashes = row.get("documentIds") or [], row.get("claimHashes") or []
+        ids = row.get("documentIds") or []
         obs = self.observer.observe(ids)
-        bad = frozenset(i for i, h in zip(ids, hashes, strict=False)
-                        if obs.get(i) is None or not obs[i].exists or obs[i].hash != h)
+        bad = self._to_reingest(row, obs)
         results = [KbOutcome(path, section.heading, "non-current", f"{i} is superseded (currentVersion = false): "
                              "two headings hold one claim; reported, not re-ingested")
                    for i in ids if i not in bad and obs[i].current is False]

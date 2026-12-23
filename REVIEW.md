@@ -88,6 +88,8 @@
 - A unit that loads a module which re-validates input that an earlier layer already validated moves the earlier layer's tests onto a page without the module (or keeps both configurations in the parametrisation); the earlier gate is mutated with the module absent.
 - A hand-written lexer behind a security scan is checked for **desync**: plant one common-idiom construct that could confuse its string/regex state (`return /'/…`, a quote inside a template expression) before a known sink, and require the sink to stay red; the lexer must also fail loudly when it ends in an open string.
 - A check or collector that reads files it does not control and feeds them to a parser is run once with a planted worst-case input per axis (one very long line, one very large file at the read cap, very many small files) and its wall time compared with its own budget; a cap on bytes is not a cap on work. The planted run is a test, not a one-off.
+- A retry counter that is given back when a remote write fails is checked against every error the client can raise after the server has committed (a 5xx, a connection closed before the response, an unreadable body), not only a timeout; a test double commits and then raises each one, and the attempt must stay counted.
+- A message, spec line or skill that names a recovery command is checked by running that command once for each kind of subject the message can be about (each file class, each state). A command that exits 0 and changes nothing is a finding, and every other copy of the instruction is swept, skills included.
 
 ## Do not report
 

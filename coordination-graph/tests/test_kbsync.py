@@ -1697,6 +1697,134 @@ def test_kb_finish_giving_up_a_reingest_names_kb_reconcile_only_where_kb_sync_do
     assert "re-ingested" in [o.status for o in engine.reconcile([doc])] or not names
 
 
+FACTS = "# T\n\n## Facts\n<!-- kb-split: bullets -->\n\n- one fact\n- two fact\n"
+FACT_HASHES = [claim_hash("- one fact"), claim_hash("- two fact")]
+STATES = ["intact", "missing", "mismatched", "failed-doc", "degraded"]
+BY_RECONCILE = "`kb-reconcile`, not `kb-sync`, submits it again"
+BY_SYNC = "`kb-sync` submits it again"
+
+
+def damage_doc(chat, document_id, state):
+    if state == "missing":
+        del chat.docs[document_id]
+    elif state == "mismatched":
+        chat.docs[document_id]["hash"] = "another text"
+    elif state != "intact":
+        chat.failed.add(document_id)
+        if state == "failed-doc":
+            chat.held.add(document_id)
+
+
+def run_command(command, engine, mirror, text):
+    return engine.reconcile([kb(text)]) if command == "kb-reconcile" else list(sync(engine, mirror, text)[0].values())
+
+
+def given_up(states, submitter, **kw):
+    """Two mapped documents in `states`, submitted again by `submitter`, then what `kb-finish` says past the cap."""
+    engine, mirror, chat, clock = make_engine(**{**QUICK, **kw})
+    _, doc = sync(engine, mirror, FACTS)
+    for document_id, state in zip(row(mirror, doc, "Facts")["documentIds"], states, strict=True):
+        damage_doc(chat, document_id, state)
+    chat.hold_new = True
+    run_command(submitter, engine, mirror, FACTS)
+    chat.hold_new = False
+    clock.sleep(engine.cap_ms / 1000 + 3600)
+    return engine, mirror, chat, engine.finish(once=True)
+
+
+def one_searchable_document_per_claim(chat):
+    return [chat.searchable(h) for h in FACT_HASHES] == [1, 1] and len(chat.docs) == 2
+
+
+@pytest.mark.parametrize("submitter", ["kb-sync", "kb-reconcile"])
+@pytest.mark.parametrize("second", STATES)
+@pytest.mark.parametrize("first", STATES)
+def test_the_command_kb_finish_names_repairs_every_document_of_a_split_section(first, second, submitter):
+    # rules out: naming `kb-sync` because one document is `failed-doc`, while another is missing or mismatched
+    states = {first, second}
+    submits = {"failed-doc"} if submitter == "kb-sync" else {"failed-doc", "missing", "mismatched"}
+    engine, mirror, chat, gave_up = given_up((first, second), submitter)
+    if not states & submits:
+        assert gave_up == []  # nothing was submitted, so there is no message
+        return
+    [res] = gave_up
+    needs_reconcile = bool(states & {"missing", "mismatched"})
+    assert res.status == "failed"
+    assert (BY_RECONCILE in res.detail, BY_SYNC in res.detail) == (needs_reconcile, not needs_reconcile)
+    run_command("kb-reconcile" if needs_reconcile else "kb-sync", engine, mirror, FACTS)
+    assert one_searchable_document_per_claim(chat)
+    engine, mirror, chat, _ = given_up((first, second), submitter)
+    run_command("kb-sync", engine, mirror, FACTS)
+    assert one_searchable_document_per_claim(chat) is not needs_reconcile  # `kb-reconcile` is named only when needed
+
+
+@pytest.mark.parametrize("damage", ["missing", "mismatched"])
+def test_at_the_retry_limit_the_command_kb_finish_names_repairs_a_mixed_section_too(damage):
+    engine, mirror, chat, [res] = given_up((damage, "failed-doc"), "kb-reconcile", retry_max=1)
+    assert "retry limit reached (1)" in res.detail and BY_RECONCILE in res.detail
+    assert "COORDGRAPH_KB_RETRY_MAX=2 COORDGRAPH_KB_RETRY_BACKOFF_S=0" in res.detail
+    engine.retry_max, engine.retry_backoff_ms = 2, 0
+    run_command("kb-reconcile", engine, mirror, FACTS)
+    assert one_searchable_document_per_claim(chat)
+
+
+def test_kb_finish_names_kb_sync_when_the_mapped_document_is_whole_again_by_the_time_it_gives_up():
+    # rules out: naming `kb-reconcile` for every give-up of the mapped text
+    engine, mirror, chat, clock = make_engine(**QUICK)
+    _, doc = sync(engine, mirror, ONE)
+    [old] = row(mirror, doc, "Alpha")["documentIds"]
+    damage_doc(chat, old, "mismatched")
+    chat.hold_new = True
+    engine.reconcile([doc])
+    chat.docs[old]["hash"] = OLD_HASH
+    clock.sleep(engine.cap_ms / 1000 + 1)
+    [res] = engine.finish(once=True)
+    assert res.status == "failed" and BY_SYNC in res.detail and BY_RECONCILE not in res.detail
+    assert run_command("kb-sync", engine, mirror, ONE)[0].status == "unchanged" and chat.searchable(OLD_HASH) == 1
+
+
+def test_kb_finish_giving_up_an_edited_text_names_kb_sync_although_the_mapped_document_is_missing():
+    # rules out: looking at the mapped documents only; `kb-reconcile` skips a section whose text changed
+    engine, mirror, chat, clock = make_engine(**QUICK)
+    _, doc = sync(engine, mirror, ONE)
+    damage_doc(chat, row(mirror, doc, "Alpha")["documentIds"][0], "missing")
+    chat.hold_new = True
+    sync(engine, mirror, EDITED)
+    chat.hold_new = False
+    clock.sleep(engine.cap_ms / 1000 + 3600)
+    [res] = engine.finish(once=True)
+    assert res.status == "failed" and BY_SYNC in res.detail and BY_RECONCILE not in res.detail
+    run_command("kb-reconcile", engine, mirror, EDITED)
+    assert chat.searchable(NEW_HASH) == 0
+    run_command("kb-sync", engine, mirror, EDITED)
+    assert chat.searchable(NEW_HASH) == 1
+
+
+@pytest.mark.parametrize(("bullets", "state", "submitter", "names"), [
+    (1, "missing", "kb-reconcile", "kb-reconcile"), (1, "mismatched", "kb-reconcile", "kb-reconcile"),
+    (2, "intact", "kb-sync", "kb-sync")])
+@pytest.mark.parametrize("marker", ["added", "removed"])
+def test_the_command_kb_finish_names_repairs_a_section_of_which_only_the_split_mode_changed(
+        marker, bullets, state, submitter, names):
+    # rules out: taking another split mode for another text. One bullet is the same claim in both modes, so `kb-sync`
+    # keeps its missing document and ends `synced`
+    split = FACTS if bullets == 2 else FACTS.replace("- two fact\n", "")
+    whole = split.replace("<!-- kb-split: bullets -->\n", "")
+    old, new = (whole, split) if marker == "added" else (split, whole)
+    engine, mirror, chat, clock = make_engine(**QUICK)
+    _, doc = sync(engine, mirror, old)
+    damage_doc(chat, row(mirror, doc, "Facts")["documentIds"][0], state)
+    chat.hold_new = True
+    run_command(submitter, engine, mirror, new)
+    chat.hold_new = False
+    clock.sleep(engine.cap_ms / 1000 + 3600)
+    [res] = engine.finish(once=True)
+    assert res.status == "failed" and (BY_RECONCILE if names == "kb-reconcile" else BY_SYNC) in res.detail
+    run_command(names, engine, mirror, new)
+    claims = kb(new).sections[0].claims
+    assert [chat.searchable(c.claim_hash) for c in claims] == [1] * len(claims) and len(chat.docs) == len(claims)
+
+
 def test_kb_finish_never_charges_the_pending_text_with_a_count_that_is_about_another():
     # a row of the previous version: its count, without a text, is about the mapped document
     engine, mirror, chat, clock = make_engine(**QUICK)
