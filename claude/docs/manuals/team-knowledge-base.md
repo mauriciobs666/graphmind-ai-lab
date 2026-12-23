@@ -23,8 +23,9 @@ The team keeps two kinds of knowledge in one place — a dedicated `falkor-chat`
   historical (see the FAQ below if you're wondering what happened to what was in it).
 - **Distilled knowledge** — the curated, "this is worth remembering" version `cobb` produces by
   reviewing raw capture over time. It still lives first as git-tracked Markdown files (each
-  agent's own on-demand knowledge-base file); those files get *ingested* into `ws:agent-team` too,
-  so their content becomes searchable the same way raw capture is.
+  agent's own on-demand knowledge-base file); registered files are then *mirrored* into
+  `ws:agent-team` with `coordgraph kb-sync`, so their content becomes searchable the same way raw
+  capture is.
 
 Both kinds are stored the same way — as **documents** — and read back the same way — by
 **searching**, not by opening a named file and reading it end to end. That's the actual point of
@@ -45,7 +46,7 @@ flowchart LR
         R1["Any agent<br/>(situation-based query)"]
     end
     A1 -- "ingest_document" --> D
-    A2 -- "ingest_document<br/>(one call per claim)" --> D
+    A2 -- "kb-sync<br/>(one document per section)" --> D
     D -- "search_documents /<br/>get_document" --> R1
 ```
 
@@ -53,9 +54,9 @@ flowchart LR
 
 ### 1. Writing a learning into the knowledge base (the API)
 
-Every write goes through one MCP tool, `ingest_document`, served by a dedicated `falkor-chat`
-process (see "Configuration & integration" below). There is no separate write tool for "raw"
-vs. "distilled" content — the difference is only in *what* gets written and *who* writes it.
+Agents write raw capture through one MCP tool, `ingest_document`, served by a dedicated
+`falkor-chat` process (see "Configuration & integration" below). Distilled files reach the same
+process through the `kb-sync` command instead.
 
 ```
 mcp__falkor-chat-agent-team__ingest_document(
@@ -73,9 +74,11 @@ mcp__falkor-chat-agent-team__ingest_document(
   `text`, and retry); `text` is four labeled paragraphs — `Fact:` / `Evidence:` / `Context:` /
   `Suggested home:` — one per field, so a short entry stays one chunk and a longer one splits
   along field boundaries rather than mid-sentence.
-- **A distilled-knowledge entry** (`cobb`, curating): one call per **claim**, not per file and
-  not per heading — a heading that bundles several independently-attributed techniques becomes
-  several calls, one per claim, each self-contained with its own example. `produced_by='cobb'`.
+- **A distilled-knowledge entry** is never written by hand. `cobb` edits the Markdown file, then
+  runs `coordination-graph/coordgraph.sh kb-sync --confirm coordination <file>`, which stores one
+  document per `##` section (or per bullet, where marked that way), attributed to `kb-mirror`. Only files listed in
+  `coordination-graph/kb-files.txt` are mirrored. Calling `ingest_document` or `delete_document` for
+  one of these sections makes the workspace and the file disagree.
 
 `produced_by` is optional but, when given, is checked against a real `Agent` node already
 registered in the workspace — an unregistered name fails loudly (`AgentNotFoundError`) rather
@@ -200,10 +203,9 @@ flowchart TB
 - **`DocumentDeletion`** is the audit trail left behind by `delete_document` — the document node
   itself is gone, but the fact that it existed and was deleted, by whom and when, is not.
 
-There is one deliberate limitation worth knowing: a distilled claim that was split from a larger
-heading during migration has no graph edge linking it back to its siblings — only a shared
-title-prefix naming convention (`"<family-slug> — <claim-title>"`), recoverable by eye via
-`list_documents`, not automatically by `search_documents`. This was a conscious trade-off (see
+There is one deliberate limitation worth knowing: a distilled claim stored per bullet has no graph
+edge linking it back to its siblings — only a shared title prefix (`"<file name> — <claim>"`),
+recoverable by eye via `list_documents`, not automatically by `search_documents`. This was a conscious trade-off (see
 FAQ) rather than an oversight.
 
 `falkor-chat`'s ingestion pipeline also extracts "entities" (named things mentioned in text)
@@ -228,7 +230,7 @@ by that process specifically.
 | `AGENT_TEAM_PORT` | `8200` | This process's own port, separate from every other `falkor-chat` deployment's `8000`. |
 | `EMBEDDING_DIM` | `1024` | Must match this lab's standing embedding model (Qwen3-Embedding); set at bootstrap time, before any data exists. |
 | `FALKORCHAT_ENABLE_AGENT` | `1` | Required on — `search_documents` needs the embedding worker wired up; never set this to `0` for this process. |
-| `FALKORCHAT_OPENCODE_CONFIG` | (resolved) | Provider config for the embedding and extraction models — this is an always-on process nobody may be watching when it cold-restarts, so it has an extra fallback tier beyond `start_server.sh`'s convention (see the script's own header comment). |
+| `FALKORCHAT_OPENCODE_CONFIG` | (resolved) | Provider config for the embedding and extraction models. Found the same way as in `start_server.sh`: this variable if set, else `~/.config/opencode/opencode.local.json` if it exists, else `~/.config/opencode/opencode.json`, with a warning. |
 | `FALKORDB_HOST` / `FALKORDB_PORT` | `127.0.0.1` / `6379` | Where FalkorDB itself is reached. |
 
 **A rule specific to this workspace:** never change its embedding model or that model's settings,
