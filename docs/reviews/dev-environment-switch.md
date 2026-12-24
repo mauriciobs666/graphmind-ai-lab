@@ -382,3 +382,55 @@ Keep it small: no registry file and no second system now. Test it with **two** f
 ### Questions only the stakeholder can answer
 
 None new. The FR-9 sentence above is a wording change for `tico` to confirm with the stakeholder.
+
+## Pass 5 — 2026-12-24: plan version 4 and the U0a results
+
+**Verdict: approve with suggestions** (0 blockers, 2 majors, 5 minors). Both majors are local to §3.4 and must be in the text before U6a.
+
+Evidence: diff from `3e6732ff`, U0a's logs, transcripts and scripts, Claude Code documentation, read-only process listings. Nothing was started.
+
+CPG: considered, not relevant — hooks, shell and process control.
+
+**Growth-stops check: pass.** 7,998 to 9,454 words, nearly all new behaviour (third hook, unit states, waiter, label). Nit: §6 repeats two §3.4 facts; cite them.
+
+### Earlier points
+
+- **M3** and **m1** of `docs/reviews/dev-environment-switch-impl.md` (U0b): fixed in §3.2, §3.9, §5. The plan side of its **M2** (printed number, waiter ended): fixed in §3.5.
+
+### U0a results: supported
+
+- **Wake on exit 2:** 3 of 3, session idle, nothing typed to trigger it; exit 0 in S1r stayed silent.
+- **Exit 0 output lost:** shown on a resume (S1r) and a startup (S3). Control in S3: the `async: true` hook's text arrived.
+- **No refusal:** 121 is 11 runs of 11 calls; every result carries an "accept" decision and matches the stub log. A silent refusal would show as an error; the planted `ask` rule proves that prompts are seen.
+- The other rows match.
+
+### Majors
+
+**M19 (verified by reading). The reconnect step is left out when another start launched the server (§3.4, FR-7).** The report gives it only "when this start launched that server". Open two sessions together: both give up after about 4 s, the second start finds the server "already running", and its session has no tools and no remedy. *Fix:* always include the sentence, which already says "if the tools are missing". Test: two openings, the second report carries it.
+
+**M20 (verified by reading). A failure is never told if the run hook dies after leaving its ticket (§3.4, FR-6).** The success hook then reads a result other than 0 and stays silent. *Fix:* the run hook leaves a "told" mark just before exit 2; on any other outcome than 0, the success hook waits 30 s for that mark and otherwise reports the failure itself. Test: kill the run hook after the ticket, with a failing stub.
+
+Every other ending examined is told, apart from m31 to m33: partial failure, limit reached, launcher killed, two sessions, start after a stop.
+
+### Minors
+
+- **m31 (unmeasured premise).** Exit 2 was measured only on an idle session. A turn still running, the common case, and `/clear` before the start ends are untested. Say so in §4.1; add both to U9's live row.
+- **m32 (inferred).** A session closed before its ticket is taken and resumed within 60 s can read the old result as new. Accept only a ticket launched no earlier than 5 s before the success hook's own start.
+- **m33.** The offer is lost in the "not finished" and "no ticket" texts, which only name `dev-env status`. Add the project lookup and the offer to both. "Exactly one speaks" is also untrue after the limit. The report should say when the start waited for a stop (FR-6).
+- **m34. `headersHelper`.** The plan is complete without it: FR-7 allows the reconnect. But U6a's done-condition requires the measurement: write "measured if the owner agrees, otherwise left out". "Four attempts, about 40 s" does not match S1 and S6r, which open only two connections, 4 to 5 s apart; expect about 24 s (*inferred*). Without it, §6's "may have to type" is "will usually have to" after a cold start.
+- **m35.** §6 should state that `auto` mode can still refuse a tool call later; the start itself runs from a hook and is not affected.
+
+### The label (§3.5): sound
+
+Both live `docker run` processes are direct children of listed sessions. A reused number fails the same-label check. The image tag does not cover `docker-run.sh`: no rebuild. Containers opened before the change have no label: `stop` lists them, asks, and leaves them running. That is safe and ends when the session is reopened.
+
+### Consistency and owner decisions
+
+- **U1 and U3:** nothing changes; §3.6 and §3.8 are untouched. U0a confirms that `CLAUDE_PROJECT_DIR` is the opened project, as U3 needs.
+- **Owner decisions:** kept, but "nothing lost silently" needs M20.
+
+### Which units may start
+
+This revision holds back only U6a (M19, M20, m34's wording first; then after U5). In plan order: U2 after U1; U4 after U0b's re-check and U1 to U3; U5 after U4; U7 after U0b and U4.
+
+**Optional question for the owner:** two more short Haiku sessions to measure `headersHelper`?
