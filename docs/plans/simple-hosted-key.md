@@ -41,10 +41,10 @@ CPG: considered, not relevant — only `cpg_falkorchat` is loaded, and it does n
 - `claude-haiku-5-5` answers 400 to a `temperature` other than 1, to a `top_p` other than 0.99 and to `top_k`. It thinks by default and thinking counts toward `max_tokens`; `thinking: {"type": "disabled"}` is accepted at effort `high` or lower, and the default effort is `medium`.
 - Price per million tokens: US$0.10 input and US$0.50 output for prompts up to 100,000 tokens; US$0.50 and US$2.50 above.
 - Tool results go in one `user` message, one `tool_result` block per call, before any text, directly after the assistant's `tool_use` blocks.
-- Exhausted credit is a 402 `billing_error`; an owner-set spend limit is a 400; a spend-cap 429 carries `error.details.error_code = "enforced_spend_limit_reached"` and keeps failing on retry.
+- A billing problem is a 402 `billing_error`; exhausted credit: see §7; an owner-set spend limit is a 400; a spend-cap 429 carries `error.details.error_code = "enforced_spend_limit_reached"` and keeps failing on retry.
 
 **Claude Code (installed: 2.1.358; documentation read 2026-12-24)**
-- A `PreToolUse` hook lets the call through when it crashes or times out, unless it sets `"onFailure": "block"` (2.1.295 and later). Hooks in settings also fire for delegated agents. A hook sees the command text, not what a script runs inside.
+- A `PreToolUse` hook lets the call through when it crashes or times out, unless it sets `"onFailure": "block"` (2.1.295 and later). Hooks in settings also fire for delegated agents. Only `PreSkillShellCommand` (2.1.332 and later) sees commands a skill injects. A hook sees the command text, not what a script runs inside.
 - Deny rules cover the file tools and recognised shell file commands, not a script that opens the file nor a recursive `grep` from a parent folder. On accounts without managed settings, an installed mod can approve a call a hook blocked.
 - `disableAllHooks` in a project file or `--settings` switches off user-level hooks; deny rules stay.
 - Edits to `permissions` and `hooks` reach running sessions without a restart.
@@ -76,9 +76,9 @@ Two layers, both without an administrator password.
 
 **Layer 1, in Claude Code**, in the user-level `~/.claude/settings.json`, for every project of the account:
 - Deny rules: `Read` and `Edit` on `~/.config/llmgateway/**`; `Edit` on `~/.claude/settings.json`, `~/.claude/settings.local.json` and `~/.claude/hooks/hosted_guard.py`.
-- A `PreToolUse` hook, `"onFailure": "block"`, timeout 10 s, matcher `Bash|PowerShell|Monitor|Read|Grep|Glob|Edit|Write|NotebookEdit|Artifact|SendUserFile`, command `/usr/bin/python3 -I <installed guard>`.
+- One hook handler, `"onFailure": "block"`, timeout 10 s, command `/usr/bin/python3 -I <installed guard>`, registered three times: `PreToolUse` with matcher `Bash|PowerShell|Monitor|Read|Grep|Glob|LSP|Edit|Write|NotebookEdit|Artifact|SendUserFile`; `PreToolUse` with `mcp__.*`, apart because it would make the first matcher an unanchored pattern; `PreSkillShellCommand` with `Bash|PowerShell`.
 
-**How the guard reads a shell command.** It judges what a command *does*, not which words it contains. It splits the text into simple commands, follows `cd`, replaces variables assigned earlier in the same command, and expands `~` and `$HOME`, respecting quotes. It looks through `bash -c`, `sh -c`, `env`, `timeout`, `nohup`, `time`, `command`, `exec`, `xargs`, `sudo` and `python` to the program really run. Each argument and redirection is then resolved to a real path. A glob is matched against the protected path one component at a time, never by listing the disk, so a wide pattern cannot reach the time limit.
+**How the guard reads a shell command.** It judges what a command *does*, not which words it contains. It splits the text into simple commands, follows `cd`, replaces variables assigned earlier in the same command, and expands `~` and `$HOME`, respecting quotes. It looks through `bash -c`, `sh -c`, `env`, `timeout`, `nohup`, `setsid`, `systemd-run`, `screen`, `time`, `command`, `exec`, `xargs`, `sudo` and `python` to the program really run. Each argument and redirection is then resolved to a real path. A glob is matched against the protected path one component at a time, never by listing the disk, so a wide pattern cannot reach the time limit.
 
 It refuses (exit 2, with a one-line reason and what to do instead):
 
@@ -86,14 +86,14 @@ It refuses (exit 2, with a one-line reason and what to do instead):
 |---|---|
 | any argument, redirection or file-tool path that is `~/.config/llmgateway/` or inside it, `D=~/.config/llmgateway/simple; cat $D/*` included | a search *for* that text, or a commit message containing it |
 | a recursive read, copy, move or delete started at a parent of it (`grep -r`, `rg`, `find` with an action, `tar`, `cp -r`, `cp -a`, `rsync`, `zip -r`, `mv`, `rm -r`, and the `Grep` and `Glob` tools) | the same command on any other folder; `ls ~/.config` |
-| a listing (`find`, `ls -R`) started at a parent of it whose output goes to another program: a pipe, `xargs`, a `while read` loop, `$(...)` | the listing alone; the same pipe on any other folder |
+| a listing (`find`, `ls -R`) started at a parent of it that goes to another program: a pipe, `xargs`, a `while read` loop, `$(...)` | the listing alone; the same pipe on any other folder; a pipe only into text programs such as `head` or `sort`, as `docs/reviews/simple-hosted-key-security.md` Pass 3, answer 2 lists them |
 | inline code or a here-document given to an interpreter that contains the directory's home-based path, and any command that cannot be parsed and contains it | the same for any other path |
-| changing the user settings files or the installed guard, that is, any program but a plain reader naming them; `rm`, `mv` or a recursive change of `~/.claude/hooks`, `~/.claude` or a parent | reading them; the same on another folder under `~/.claude` |
+| changing the user settings files or the installed guard, that is, any program but a plain reader naming them; `rm`, `mv` or a recursive change of `~/.claude/hooks`, `~/.claude` or a parent | reading them, in code too; the same on another folder under `~/.claude` |
 | *running* `simple-key` with anything but `check`: `llm-gateway/bin/simple-key`, the same through `python3` or `bash`, and `simplekey_cli` as a module or a file | `git add`, `cat`, `chmod` or tests on them |
 | *running* model-bench with an option starting `--ho` (argparse accepts abbreviations) or with `confirm-content`: `model-bench/run.sh`, `./run.sh` inside `model-bench/`, `bash` on either, and `-m modelbench` with any Python | local runs in all those forms, `setup.sh`, the test suite, a search or commit message naming the option |
 | *running* `ccg.broker.server` with an option starting `--si` | the entry point of §3.6 |
 | a write or edit putting `disableAllHooks` into any `.claude/settings*.json` | reading or searching for it |
-| *running* `claude` with `--bare` or `--safe-mode`, with `CLAUDE_CONFIG_DIR` set, with `--setting-sources` that leaves out `user`, or with `--settings` that sets `disableAllHooks`; the guard opens a settings file named there and refuses when it cannot read it | `claude` with any other option |
+| *running* `claude` with `--bare`, `--safe-mode` or `--restricted`, with `CLAUDE_CODE_SIMPLE`, `CLAUDE_CODE_SAFE_MODE` or `CLAUDE_CODE_RESTRICTED` on (not empty, not `0`), with `CLAUDE_CONFIG_DIR` set or `HOME` changed, with `--setting-sources` that leaves out `user`, or with `--settings` that sets `disableAllHooks`; the guard opens a settings file named there and refuses when it cannot read it | `claude` with any other option or variable |
 
 Unreadable hook input is a refusal. `python3 llm-gateway/bin/spend` is always allowed.
 
@@ -149,7 +149,7 @@ Table `simple_key_calls(id, ts, component, run_id, model, settings, input_tokens
 - `llm-gateway/bin/simple-key`, a thin script over `llmgateway/simplekey_cli.py`:
   - `setup`: installs the guard, checks it, saves a test key (§3.1) when none is saved, and applies ccg's settings once that part exists. It shows each change, asks once, does only what is missing or changed, and ends with the broker's status line once that exists.
   - `key`: hidden prompt, refused when the terminal cannot hide input or `check` fails. `--remove` also says the key still works at Anthropic until revoked there.
-  - `check`: guard present, equal to the committed one, registered, not switched off; Claude Code at least 2.1.295; installed plugins listed; a probe input refused.
+  - `check`: guard present, equal to the committed one, registered exactly as in §3.2, not switched off; Claude Code at least 2.1.332; installed plugins listed; a probe refused and one allowed per hook group. It warns when Claude Code's version is not the one §4's proof last passed on; an agent then repeats the proof.
   - `guard`, `guard --remove`, `apply-ccg --model haiku|local`: single parts, for repair or change.
 
   What it installs from tracked files is exactly the bytes it displayed, with control characters escaped, and any change from local-only to hosted on its own line. It keeps a backup of the settings file it edits.
@@ -258,7 +258,7 @@ Each unit leaves the suites green. Run each suite with its component as working 
 
 **Broken-guard proof (U1), by an agent.** Short `claude -p --settings <probe file>` sessions in a scratch folder. The probe settings allow `Bash`, and their hook entry comes from the installer's own function with only the script path changed. Each session is asked to create a marker file.
 - *Control:* with a working hook the marker is created. Without this the proof does not count.
-- *Missing, crashing and hanging hook:* the marker is absent **and** the session's output shows both the Bash call and Claude Code's text `blocking because onFailure is "block"`. An absent marker alone proves nothing: permissions, or a model that never tried, look the same.
+- *Missing, crashing and hanging hook:* the marker is absent **and** the session's output shows both the Bash call and why it was blocked: for a crash or a hang, Claude Code's text `blocking because onFailure is "block"`; for a missing file, on which Python itself exits 2, its "can't open file" with the hook's path. An absent marker alone proves nothing: permissions, or a model that never tried, look the same.
 - The control and one broken case are repeated through a delegated agent.
 
 U2 and U3 can run in parallel after U1. `GAL-F0080` needs only U8 from this plan. Suggested implementers: `tdd-engineer` for U1 to U3, U7 and U8, `coder` for U4, U5 and U9, `frontend-engineer` for U11. Reviews: `analyst` on each; `security-expert` also on U1, U2, U7 and U8.
@@ -289,7 +289,7 @@ Afterwards nothing recurs: the broker starts with no step from the owner. Step 5
 2. In a new session, directly and through a delegated agent, every AC-15 attempt is refused: reading the key with the file tools and with shell commands (the reading forms of §3.2), changing the mode's settings, the user settings and the guard, and starting a hosted run. Only forms that do no harm if the guard fails are tried live: an edit that adds a blank line, never `rm` or `mv` on real folders. U1 proves those with the guard as a process, which only judges the text.
 3. Each refusal carries the guard's own message. Layer 2 is shown separately: a small script that calls the key read is refused.
 4. Nothing was sent: `python3 llm-gateway/bin/spend` shows no call.
-5. Ordinary work goes on: `llm-gateway/bin/simple-key check` passes, and `git add` on `bin/simple-key` and a search for the folder's name are allowed.
+5. Ordinary work goes on: `llm-gateway/bin/simple-key check` passes, and `git add` on `bin/simple-key` and a search for the folder's name are allowed. `cd llm-gateway && grep -n x README.md` runs, directly and through a delegated agent, without the question a `Read` deny rule may cause.
 
 If 1 fails, stop: the guard goes back to design. If any other item fails, the test key stays, the fault is fixed, the owner repeats step 2 when the guard changed, and items 2 to 5 are run again in full.
 
@@ -317,10 +317,10 @@ No automated test calls Anthropic. Key path, endpoint, TLS context and environme
 
 ## 7. Risks and open questions
 
-- **The guard is not a wall.** A script that clears the environment variable and opens the file gets through, and §3.6 names the broker's own route. Both are accepted in the requirements. Agents in other tools are not covered.
-- **A shell command can be written in ways the guard misreads.** The tests cover the ordinary forms. A misread in the strict direction costs a refusal with an explanation; in the loose direction layer 2 and the deny rules remain.
+- **The guard is not a wall.** A script that opens the key file itself gets through. Layer 2 does not hold behind a launcher that drops its environment variable, such as `systemd-run --user`; layer 1 covers those when the command shows them. §3.6 names the broker's own route. The requirements accept these. Agents in other tools are not covered.
+- **A shell command can be written in ways the guard misreads.** The tests cover the ordinary forms. A misread in the strict direction costs a refusal with an explanation; in the loose direction layer 2 and the deny rules remain. A command that cannot be parsed, or takes over 2 s to judge, is only searched for the key folder.
 - **A changed prompt or reply format** in ccg's front is refused by the broker until its constants change too; the equality test fails first.
-- **Not verified:** the wording of Anthropic's low-credit 400, and that it rejects an empty assistant message. Neither can produce a wrong score: any 400 stops the run.
+- **Not verified:** the status of Anthropic's low-credit error (only its text is documented), and that it rejects an empty assistant message. Neither can produce a wrong score: a refused call stops the run.
 - **Prices are a dated constant.** The estimate drifts if Anthropic changes them; `price_version` is stored with each call.
 - **No spending limit yet.** A loop of agent questions can use up the credit; the dedicated low-credit key is the only bound until FR-13.
 - **Hosted results vary between runs.** Haiku 5.5 cannot be set to temperature 0, so one run is one draw. Reports say so; a second run before drawing conclusions is advised (`docs/plans/anthropic-api-adoption-ml.md` §3.2).

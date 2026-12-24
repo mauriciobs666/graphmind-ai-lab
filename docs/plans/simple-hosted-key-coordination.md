@@ -6,9 +6,12 @@ Plan (units, order, tests, owner steps): `docs/plans/simple-hosted-key.md`. Requ
 
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
-| U1 Guard | `tdd-engineer` | — | queued | plan §3.2, §4 U1, broken-guard proof included | `analyst` + `security-expert` + `cobb` → — | — |
+| U1a Guard program, premise probe | `tdd-engineer` | `a4e887b5f8aa6df66` | gated | `llm-gateway/guard/hosted_guard.py`, `tests/proof/broken_guard_proof.py`; proof passed 6 of 6; uncommitted until gated; 35 probes run by teco | `security-expert` `a49c2ffdd453da876` → approve with suggestions (Pass 3; G1 to G3 close before a real key); `cobb` `afc0b46909e2bcba8` → needs small changes; `analyst` `abd278549a43e70f6` → approve with suggestions (impl Pass 1); revision in flight | 326k / 75 |
+| U1c Guard revision | `tdd-engineer` | `a25f2ffbd676bcabc` | in-flight | closes the U1a review findings (security Pass 3, impl Pass 1, cobb); row 3 of plan §3.2 loosened to text-only pipes by teco on the security review's answer 2 | `analyst` + `security-expert` → — | — |
+| U1d Plan alignment | `architect` | `a1d4b305f94da6cec` | accepted | `docs/plans/simple-hosted-key.md` wording: §2, §3.2, §3.3, §4, §7 | teco read the diff | — |
+| U1b Guard install and check, full proof | `tdd-engineer` | `a585e713fe8d8bcc0` | in-flight | `bin/simple-key guard, check`, `simplekey.py` (`simple_dir`, `refuse_in_agent_session`), broken-guard proof; after U1a | with U1a → — | — |
 | U2 Gateway core | `tdd-engineer` | — | queued | plan §3.3, §4 U2; after U1 | `analyst` + `security-expert` → — | — |
-| U3 Adapter | `tdd-engineer` | — | queued | plan §3.3, §4 U3; after U1 | `analyst` → — | — |
+| U3 Adapter | `tdd-engineer` | `a0a63753952e26098` | accepted | plan §3.3, §4 U3; after U1 | `analyst` `a96108e32cbf82cfc` → approve with suggestions (impl Pass 2); m1 (unsendable tool arguments) goes to U2, m2 to U4 and U5 | 311k / 54 |
 | U4 Hosted run | `coder` | — | queued | plan §3.4, §4 U4; after U2, U3 | `analyst` → — | — |
 | U5 Reports | `coder` | — | queued | plan §3.4, §4 U5; after U4 | `analyst` → — | — |
 | U6 Step 1 docs | `coder` | — | queued | plan §4 U6, without the owner steps; after U5 | `analyst` (AC-12) → — | — |

@@ -28,6 +28,9 @@ PRODUCTION_TRUSTED_UIDS: frozenset[int] = frozenset({0})
 SCOPE_ID = re.compile(r"[a-z0-9:._-]{1,128}")
 MARKERS = frozenset({"restricted", "unrestricted"})
 _LOCAL_KINDS = frozenset({"lmstudio", "ollama", "openai_compat"})
+# The accepted values of `[providers.<id>] wire_profile`, an `anthropic` provider's optional key
+# (`providers/anthropic.py` says what each turns on).
+WIRE_PROFILES = frozenset({"haiku-5-5"})
 
 # (scheme, canonical IP literal, port)
 Origin = tuple[str, str, int]
@@ -99,6 +102,10 @@ def is_hosted_config(provider: Mapping[str, Any]) -> bool:
     """A provider table with a `key_ref` is hosted whatever its origin: the key holder injects
     the key. The one definition behind `GatewayConfig.provider_is_hosted` and the adapters."""
     return bool(provider.get("key_ref"))
+
+
+def is_wire_profile(value: object) -> bool:
+    return isinstance(value, str) and value in WIRE_PROFILES
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +187,15 @@ def _validate_protected(raw: Mapping[str, Any]) -> None:
                 )
             if scope["marker"] not in MARKERS:
                 raise ConfigError(f"scope {scope_id!r}: marker must be one of {sorted(MARKERS)}")
+    for pid, prov in _named_tables(raw, "providers").items():
+        if "wire_profile" not in prov:
+            continue
+        if not is_wire_profile(prov["wire_profile"]):
+            raise ConfigError(
+                f"provider {pid!r}: wire_profile must be one of {sorted(WIRE_PROFILES)}"
+            )
+        if prov.get("kind") != "anthropic":
+            raise ConfigError(f"provider {pid!r}: wire_profile applies to kind 'anthropic' only")
 
 
 def _build_protected(raw: Mapping[str, Any]) -> GatewayConfig:

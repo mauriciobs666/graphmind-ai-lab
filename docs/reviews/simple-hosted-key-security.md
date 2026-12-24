@@ -190,3 +190,92 @@ The plan grew with new scope: the request shapes, the pause, exit codes and the 
 None.
 
 No additions or prunes to any `REVIEW.md` are proposed beyond the line in Pass 1.
+
+## Pass 3 — 2026-12-24 (unit U1a, the guard program)
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 3 majors, 6 minors). U1a may be committed once G1 to G3 are fixed or have an owner. **No real key before G1 to G3 are closed:** each is an ordinary command that AC-15 or a row of §3.2 says is refused.
+
+Code-security review of `hosted_guard.py` (sha256 `30fd9b01…`), `guard_settings_entries`, their tests and the proof, against §3.2, §7, FR-14, AC-15 and the Risk paragraph. The `guard` and `check` commands were not reviewed.
+
+About 400 commands of my own went to the guard as a process with a throwaway home. I also ran it on 2,012 real commands and about 29,000 random mutations of them. The author's tests pass (775). Nothing was installed, no `claude` session was started and no key was involved.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+### New findings
+
+**G1 (major). `systemd-run` passes both layers.** All of these exit 0:
+- `systemd-run --user model-bench/run.sh run --hosted-model x`
+- `systemd-run --user llm-gateway/bin/simple-key key`
+- `systemd-run --user bash -c 'cat ~/.config/llmgateway/simple/simple-mode.key'`
+
+Layer 2 does not help: I ran `systemd-run --user --pipe` from this agent's shell, and `CLAUDE_CODE_CHILD_SESSION` was not set inside. Once U4 exists, the first line is a paid run. This is an ordinary form here: `docs/plans/dev-environment-switch.md` makes `systemd-run --user` the normal way to start services. `screen -dm` and `unshare` are missed too.
+*Fix:* add `systemd-run` to `WRAPPERS` (short options with a value: `H M C E p u`; long ones include `unit`, `property`, `description`, `slice`, `working-directory`, `setenv`), plus `screen` and `unshare`. Judge the text given to `tmux new-session`, `tmux send-keys`, `at`, `su -c` and `crontab -` as a command. Near miss: `systemd-run --user --collect --unit=x cpg/infra/ccg-broker.sh start`.
+
+**G2 (major). `tar -C` reads the folder.** `tar -C ~/.config -cf x.tar llmgateway` and `tar czf x.tgz -C ~ .config/llmgateway` pass. `archived()` joins the folder correctly, but only `check_roots` sees the result, and that refuses parents of the folder, not the folder itself.
+*Fix:* also run `check_key` on each archived path. Near miss: `tar -C ~/.config -cf x.tar other`.
+
+**G3 (major). Ordinary Python that sets a path in two steps is missed (rows 4 and 5).** These pass:
+- `p = Path("~/.claude/settings.json").expanduser()`, then `p.write_text(...)`
+- `HOME = os.path.expanduser("~")`, then `os.path.join(HOME, ".claude", "settings.json")` opened with `"w"`
+- `c = Path.home()/".config"`, then `(c/"llmgateway"/…).read_text()`
+
+This is how agents usually edit JSON. Neither the deny rules nor layer 2 covers a script that opens the file. The first two can remove the guard in every project with no message.
+*Fix:* replace a name by the home-based value assigned to it before searching, and accept `.expanduser()` and `.resolve()` after the path. Limit this to texts up to about 200 KB: without a limit my prototype added over 1 s on 5 MB.
+
+**Minor**
+- **G4. Other ways to start `claude` without the guard.** `HOME=/x claude`, `CLAUDE_CODE_SIMPLE=1 claude` (documented as equal to `--bare`) and `CLAUDE_CODE_SAFE_MODE=1 claude` pass. *Fix:* refuse all three in `check_claude`.
+- **G5. A cut-off guard lets everything through.** An empty file, and 58 of 106 truncations at a line end, exit 0 on a key read. `onFailure` cannot see that. *Fix:* the installer writes a new file, compares it with the committed version and renames it. `check` compares every byte. Test an empty file.
+- **G6. `git diff --no-index ~/.config x` prints file contents and passes.** *Fix:* treat its operands as recursive. In the same change, treat `du -a` as a listing (`du -a ~/.config | cut -f2 | xargs cat` passes) and `gzip -r` as recursive.
+- **G7. The guard's folder can be closed.** `chmod 000 ~/.claude/hooks` or `chmod 0 ~/.claude` passes, and every project then loses its tools. *Fix:* apply the removal rule to non-recursive `chmod` and `chown` of `~/.claude` and `~/.claude/hooks`.
+- **G8. Overwriting `~/.claude` in bulk.** `cp -r dir/. ~/.claude/`, `rsync -a dir/ ~/.claude/`, and `tar -x` or `unzip` into it can replace the settings. *Fix, may follow later:* refuse when the target is exactly `~/.claude`. Until then `check` and the broker's status line show it.
+- **G9. False refusals on the guard's own files.** `bash -n llm-gateway/bin/simple-key`, `simple-key --help` and `yq . ~/.claude/settings.json` are refused. *Fix:* allow these three.
+
+### Answers
+
+1. **What gets through, and what must close before a real key?** G1, G2 and G3 must close. G4 to G7 are cheap and belong in the same change. The author's list:
+
+| Form | Ruling |
+|---|---|
+| `HOME=/x claude` | close (G4) |
+| `git diff --no-index` | close (G6) |
+| `cp -r dir/. ~/.claude/` | may follow later (G8) |
+| `docker -v ~/.config:/c`, `http.server -d ~/.config` | accept: unusual, and the key is not printed by the command itself |
+| unknown variable values | accept: refusing them would block ordinary work |
+| a listing saved and read later | accept: two deliberate steps |
+| code that walks `~/.config` | accept: named in the Risk paragraph |
+
+2. **Listing piped into text programs: safe, under these conditions.** *Every* later stage up to the end must qualify, and the pipeline's own output must not go on. `… | head | xargs cat`, `cat $(… | head -1)`, `{ …; } | xargs cat` and `while read … < <(… | head)` stay refused.
+   - A stage qualifies only as a plain command whose first word is the program itself. It has no wrapper (`xargs head` reads the files), no function of that name, and no `$(...)` or `>(...)`.
+   - `head`, `tail`, `cut`, `uniq`: any option.
+   - `wc`: only `-c -l -L -m -w` and their long names.
+   - `sort`: only `-b -d -f -g -h -i -M -n -r -R -s -u -V -z -k -t` and the matching long names. **Never `--files0-from`, also abbreviated:** `find … -print0 | sort --files0-from=-` prints the files' contents (reproduced). Never `--compress-program`, which runs a program.
+   - `grep`: any short option except `-r -R -d -f`; of the long ones only `--color`.
+   - `numfmt` may be added. `awk`, `sed`, `less`, `tee` and `xargs` may not: they can run programs, open files or pass the list on.
+   - A prototype kept 23 such dangerous forms refused and allowed the ordinary ones. It freed 3 of the 8 refused real commands. `numfmt` and a `$HOME` inside a `grep` pattern would free up to 3 more; the other two use `awk` or `sed`.
+   - The plan's row 3 needs the same wording, and the test case `ls -lR ~ | head` moves to the allowed list.
+3. **The three deviations: accept all.**
+   - *`--restricted`:* the CLI reference says it loads only managed settings and `--settings`, so the guard would be absent.
+   - *Reading `settings.json` in code:* reading is allowed in row 5; the write side needs G3.
+   - *Text search after 2 s:* the slowest real command took 0.12 s, and refusing would block honest work. The fallback looks only for the key folder, so `simple-key key; coproc N { ls; }` passes. Valid text the parser cannot read (that form and `!(a|b)`) is rare: 1 of 2,012 real commands did not parse. Say this in §7.
+4. **The missing-file proof is sound.** Exit 2 blocks a `PreToolUse` call whatever `onFailure` says (`/hooks`). The transcript shows the call, no marker, and Python's "can't open file" with the hook's own path in that call's result; the control created its marker. It proves the block, not the setting; the crash and hang cases prove the setting. An unreadable file also exits 2, and a syntax error exits 1. §4 of the plan should state this text for the missing case.
+
+### What is solid
+
+- No crash or false "could not judge" in about 29,000 mutated commands. On the 2,012 real commands, the only refusals of unrelated work were the 8 listings.
+- The cost is about 50 ms per call above Python's own start.
+- Tests run the guard as a process, have a near miss per row, and cannot reach the real folder.
+
+### Evidence limits
+
+- A prototype of the fixes for G1 (wrappers), G2, G3, G4 (`HOME`) and `git diff --no-index`, plus answer 2, ran against the author's shell, syntax, tool and hostile tests: 764 passed, 2 failed. One is the `ls -lR ~ | head` case above. The other is the 6 s limit on a 5 MB line, at load 15 on 4 cores; the G3 size limit addresses the time the prototype added.
+- The prototype refused none of the 2,012 real commands that the guard now allows.
+- The fixes for G5 and G7 to G9, and the text forms in G1 (`tmux`, `at`, `su`, `crontab`), are proposals I did not run.
+- That `CLAUDE_CODE_SAFE_MODE=1` alone acts like the flag is inferred from the CLI reference.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, under "Always check" (source: G1, G5):
+- A guard that recognises programs behind wrappers is run with every launcher the repository's own plans and scripts use (`systemd-run`, `setsid`, `screen`). A second layer that relies on an inherited environment variable is checked under each launcher that does not pass the environment on.
+- A guard whose silence means "allowed" is run as an empty and a truncated file, not only missing, crashing and hanging.
