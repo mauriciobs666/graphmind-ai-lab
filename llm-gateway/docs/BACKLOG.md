@@ -5,16 +5,25 @@
 Forward-looking only. Delivery record: `llm-gateway/docs/HISTORY.md` (written at feature close).
 Design: `docs/plans/llm-gateway.md`; requirements: `docs/requirements/llm-gateway.md`; ledger:
 `docs/plans/llm-gateway-coordination.md`. Usage and statistics reports are their own feature,
-`GAL-F0047` (`docs/requirements/llm-gateway-usage-stats.md`, Interviewing), not listed here.
+`GAL-F0047` (`docs/requirements/llm-gateway-usage-stats.md`, parked), not listed here.
 Priority: P1 next, P2 when touched, P3 opportunistic.
+
+**Only the simple key mode is active** (`GAL-F0079`, with the parts of `GAL-F0048` and `GAL-F0051` it
+needs). The stakeholder parked the rest: no other item below is started until they reopen it, nor are
+the root-owned install and its tier-2 run (ledger D14), that install's live proof and the feature close.
 
 ## Features
 
+### GAL-F0079 Simple key mode
+Depends on: requirements ready for design · Priority: P1 · Touches: `llm-gateway/`, `model-bench/`, `cpg/`, `.claude/`, `dashboard/`
+Hosted calls with only a saved key and no root-owned install: model-bench first, then ccg.
+Requirements: `docs/requirements/simple-hosted-key.md`. Remains: design and build.
+
 ### GAL-F0048 Anthropic tool-call translation
-Depends on: GAL-F0050 · Priority: P2 · Touches: `llm-gateway/src/llmgateway/providers/anthropic.py`
+Depends on: — · Priority: P1 · Touches: `llm-gateway/src/llmgateway/providers/anthropic.py`
 The Anthropic adapter refuses a call carrying `tools`, naming them (`ctx.tools is not None` fails
 the call); OpenAI-style tool-call messages are not converted to content blocks. ccg sends no
-tools. The stakeholder deferred it on 2026-11-24 to the falkor-chat adoption, which needs it.
+tools. model-bench's shop-assistant pack needs it first (`GAL-F0079`), falkor-chat later.
 Remains: tool and tool-result message conversion both ways, and tests against the stand-in.
 
 ### GAL-F0049 Embeddings
@@ -24,17 +33,17 @@ refusal). FR-14 commits them as a follow-on, driven by falkor-chat's embedder. R
 path through providers, records and the holder for hosted ones.
 
 ### GAL-F0050 falkor-chat adopts the gateway
-Depends on: ccg switchover (ledger D11-D13) · Priority: P2 · Touches: `falkor-chat/`
-FR-14 follow-on. Must keep per-workspace resolution and fallback. Unblocks GAL-F0048 and
+Depends on: the stakeholder reopens this item · Priority: P2 · Touches: `falkor-chat/`
+FR-14 follow-on. Must keep per-workspace resolution and fallback. Unblocks
 GAL-F0049. Not started; needs its own requirements and plan.
 
 ### GAL-F0051 model-bench adopts the gateway
-Depends on: ccg switchover · Priority: P3 · Touches: `model-bench/`
-FR-14 follow-on. Must keep LM Studio run handling, load behaviour and fingerprints; hosted
-arms were deferred here from the Anthropic adoption plan. Not started.
+Depends on: GAL-F0079 · Priority: P3 · Touches: `model-bench/`
+FR-14 follow-on. Hosted runs come with `GAL-F0079`. Remains: whether local runs move onto the gateway
+too, keeping LM Studio run handling, load behaviour and fingerprints.
 
 ### GAL-F0052 decision-models adopts the gateway
-Depends on: ccg switchover · Priority: P3 · Touches: `decision-models/`
+Depends on: the stakeholder reopens this item · Priority: P3 · Touches: `decision-models/`
 FR-14 follow-on. Must keep the independent generator and labeller. Not started.
 
 ## Kaizen
@@ -87,7 +96,7 @@ The agent account is in the `docker` group, which is root-equivalent, so
 `test_agent_account_has_no_docker_access` fails by design and the hosted half of AC-5 cannot close
 while it stays. Tools run as that account need docker (`cypher-mcp/docker-run.sh`,
 `cpg/infra/ccg-falkordb.sh`). Remains: remove the account from the group and run those tools
-another way, or accept AC-5 open; do so before any real key exists. Tier 2 has not run.
+another way, or accept AC-5 open; do so before a key is given to the key holder. Tier 2 has not run.
 
 ## Defects
 

@@ -1,6 +1,6 @@
 # LLM gateway usage and statistics — Feature Requirements
 
-> **Status:** Interviewing · **Owner:** `tico` · **Tracks:** — · **Extends:** `docs/requirements/llm-gateway.md` · **Last updated:** 2026-11-23 · **Item:** `GAL-F0047`
+> **Status:** Interviewing (parked 2026-12-23 with `docs/requirements/llm-gateway.md`) · **Owner:** `tico` · **Tracks:** — · **Extends:** `docs/requirements/llm-gateway.md` · **Last updated:** 2026-12-23 · **Item:** `GAL-F0047`
 
 Split from `docs/requirements/llm-gateway.md` (FR-21 to FR-25, AC-15, AC-16) at the analyst's finding M6. The call record these reports read is defined there (FR-5; one record per attempt); this document adds no record fields. Phase: after the gateway's first delivery; the exact phase is an open question.
 

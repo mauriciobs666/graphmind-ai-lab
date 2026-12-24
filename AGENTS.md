@@ -73,7 +73,7 @@ engineering** (Claude Code and OpenCode artifacts).
   and versioned here). **Delivered and closed (S0–S8)**, plus the three typed-decision-point packs
   (guard, join-in, message type). Live spec: `model-bench/docs/DESIGN.md`, `FORMATS.md`. Requirements/plan live at the **repo root**; working
   state: `model-bench/AGENTS.md`, record: `model-bench/docs/HISTORY.md`.
-- `llm-gateway/` — Common LLM gateway (stdlib Python): provider choice, fallback, loading, call records and hosted token ceilings by configuration; ccg is the first adopter (`docs/plans/llm-gateway.md`). Under construction.
+- `llm-gateway/` — Common LLM gateway (stdlib Python): provider choice, fallback, loading, call records and hosted token ceilings by configuration; ccg is the first adopter (`docs/plans/llm-gateway.md`). Built through ccg. Active: the simple key mode, no full install (`docs/requirements/simple-hosted-key.md`), for model-bench, then ccg; everything else is parked.
 - `decision-models/` — Synthetic, labelled datasets and fitted candidates for `model-bench/` (`docs/requirements/typed-decision-models.md`).
 - `skills/` — **Agent Skills home** (`SKILL.md` packages, the open `agentskills.io` standard) for
   cross-tool / Claude-Code-oriented capabilities: `agent-maintenance` + `agent-standards` (cobb's
