@@ -5,13 +5,18 @@ Common LLM gateway: library core, key-holding process, service and client. Desig
 delivery ledger: `docs/plans/llm-gateway-coordination.md`. No live spec yet (it lands at feature
 close).
 
-- **Built (D1-D10, in `src/llmgateway/`):** types; ownercheck, config, failures; records, policy;
+- **Built (D1-D13, in `src/llmgateway/`):** types; ownercheck, config, failures; records, policy;
   engine, transport, providers (lmstudio, ollama, openai_compat, anthropic); load; key holder,
   ledger, framing, `deploy/install.sh`; service, single-file client, `HolderTransport`. The
-  ccg side is in `cpg/`: `cpg/ccg/gateway/` (`BrokerTransport`) and the broker's holder forward
-  (`cpg/ccg/broker/holderclient.py`, `server.py`).
-- **Not done:** the ccg `ModelRun` swap (D11/D12) waits for the ccg P1 phase exit; suites (D13);
-  the tier-2 run against a real root-owned install (D14) needs a human `sudo`.
+  ccg side is in `cpg/`: `cpg/ccg/gateway/` (`BrokerTransport`, start-up check), the interpreter's
+  calls through it (`cpg/ccg/front/interpret.py`), the broker's holder forward
+  (`cpg/ccg/broker/holderclient.py`, `server.py`) and the cross-component suites
+  (`cpg/tests/test_gateway_suite_fr*.py`).
+- **Active:** the simple key mode (`GAL-F0079`, `docs/requirements/simple-hosted-key.md`): a saved
+  key and no root-owned install, for model-bench first, then ccg. Plan `docs/plans/simple-hosted-key.md`; nothing built yet.
+- **Parked by the stakeholder; start none of it:** the root-owned install and its tier-2 run (D14,
+  needs a human `sudo`), that install's live hosted proof, the falkor-chat and decision-models
+  adoptions, the usage reports, and the feature close.
 - **Not supported:** embeddings (refused at first delivery), Anthropic `tools` (a call with tools
   fails naming them), grammar passthrough (`Request.response_format` is JSON-schema or
   `json_object` only; FR-18 names a grammar field).

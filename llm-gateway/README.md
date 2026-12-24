@@ -4,7 +4,8 @@ One gateway for every component's LLM calls: provider choice (LM Studio, Ollama,
 generic OpenAI-compatible), fallback, local-model loading, call records and hosted token
 ceilings, all by configuration. Python 3.12, stdlib only.
 
-**Status: library, key holder, service and client built; not yet adopted by a caller.** Design:
+**Status: built; ccg's code uses it, but it does not run without root-owned configuration. Active: the simple key mode, not built yet
+(`docs/requirements/simple-hosted-key.md`); the root-owned install is parked.** Design:
 `docs/plans/llm-gateway.md` (repo root); requirements: `docs/requirements/llm-gateway.md`;
 delivery record: `docs/plans/llm-gateway-coordination.md`.
 
@@ -19,9 +20,9 @@ delivery record: `docs/plans/llm-gateway-coordination.md`.
 | Service and single-file client | `service.py`, `bin/service.py`, `client.py` | built |
 | Holder-backed transport | `transport.py` (`HolderTransport`) | built |
 | ccg egress-broker transport and holder forward | `cpg/ccg/gateway/`, `cpg/ccg/broker/holderclient.py` | built (in `cpg/`) |
-| ccg `ModelRun` swap | `cpg/` | not built; waits for the ccg P1 phase exit |
-| Suites | | not built |
-| Tier-2 run against a real root-owned install | `deploy/install.sh` | pending a human `sudo` |
+| ccg `ModelRun` swap | `cpg/ccg/front/interpret.py` | built (in `cpg/`) |
+| Cross-component suites | `cpg/tests/test_gateway_suite_fr*.py` | built |
+| Tier-2 run against a real root-owned install | `deploy/install.sh` | parked; needs a human `sudo` |
 
 Not supported at first delivery: embeddings, Anthropic `tools`, a grammar field on `Request`.
 

@@ -17,7 +17,7 @@ the root-owned install and its tier-2 run (ledger D14), that install's live proo
 ### GAL-F0079 Simple key mode
 Depends on: requirements ready for design · Priority: P1 · Touches: `llm-gateway/`, `model-bench/`, `cpg/`, `.claude/`, `dashboard/`
 Hosted calls with only a saved key and no root-owned install: model-bench first, then ccg.
-Requirements: `docs/requirements/simple-hosted-key.md`. Remains: design and build.
+Plan: `docs/plans/simple-hosted-key.md`. Remains: build (`docs/plans/simple-hosted-key-coordination.md`).
 
 ### GAL-F0048 Anthropic tool-call translation
 Depends on: — · Priority: P1 · Touches: `llm-gateway/src/llmgateway/providers/anthropic.py`
