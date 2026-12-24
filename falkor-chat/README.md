@@ -46,10 +46,17 @@ then from `falkor-chat/`:
 ```
 
 One command does it all: starts FalkorDB (detached) → creates the `server/.venv` → bootstraps
-`ws:acme` **at `EMBEDDING_DIM=1024`** → seeds the `assistant` agent + a `#general` channel /
-`Welcome` thread → launches uvicorn with the AI responder enabled. Then open
-**http://localhost:8000/**, go to `#general` → `Welcome`, and post `@assistant <your question>` —
-a graph-grounded reply (with `EMITTED` provenance) appears within a few seconds.
+`ws:acme` **at `EMBEDDING_DIM=1024`** → seeds the `assistant` agent and the workflow that answers
+a mention → launches uvicorn with the AI responder enabled. Then open **http://localhost:8000/**,
+create a channel and a thread, and post `@assistant <your question>` — a graph-grounded reply
+(with `EMITTED` provenance) appears within a few seconds.
+
+**Sample data** is not loaded by the server. To get a `#general` channel with a `Welcome` thread
+and the example workflow `access-request`, run this once, after the first start:
+
+```bash
+./scripts/load_sample_data.sh            # ws:acme; or name another workspace
+```
 
 **B — Chat core only, no LM Studio / GPU.** Same UI/REST/MCP on `:8000`, minus the AI responder:
 
@@ -282,7 +289,8 @@ falkor-chat/
 ├── scripts/
 │   ├── bootstrap_schema.sh  # create indexes + constraints for any workspace
 │   ├── start_falkordb.sh    # spin up FalkorDB in Docker
-│   ├── start_server.sh      # one-shot: FalkorDB + venv + bootstrap@1024 + seed + uvicorn
+│   ├── start_server.sh      # one-shot: FalkorDB + venv + bootstrap@1024 + agent + uvicorn
+│   ├── load_sample_data.sh  # by hand: demo channel/thread + example workflow (idempotent)
 │   ├── seed_demo.sh         # register the AI agent + a demo channel/thread (idempotent)
 │   ├── test_queries.sh      # end-to-end query test suite
 │   ├── load_test.sh         # append-path load harness + hot-read PROFILE (M1 DoD)
@@ -326,7 +334,7 @@ share one `services.py`.
 
 The AI responder is **off by default** so imports stay network-free; set `FALKORCHAT_ENABLE_AGENT=1`
 (and have LM Studio up) to wire the live embedder + LLM + `@mention` responder — or just use
-`start_server.sh`, which enables it and seeds the demo agent. `FALKORCHAT_EMBEDDING_DIM` **must**
+`start_server.sh`, which enables it and seeds the agent. `FALKORCHAT_EMBEDDING_DIM` **must**
 match the workspace's vector index (1024 for `ws:acme`).
 
 **K-042: model/provider choice is a config file, not an env var.** `FALKORCHAT_ENABLE_AGENT=1`

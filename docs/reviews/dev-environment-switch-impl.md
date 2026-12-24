@@ -74,3 +74,77 @@ CPG: considered, not relevant — standalone proof scripts that no graph covers.
 **N2 (minor, verified). A second signal during cleanup leaves the throwaway behind.** A second SIGTERM 0.8 or 1.1 s after the first left a running container and its volume; at 0.3 and 0.5 s it did not. *Fix:* ignore the three signals from the start of `cleanup()`, or limit the README's "cleans up after itself" to one signal.
 
 **N3 (minor, verified). The README's cleanup control does not match the current code.** Without the held-back signal alone, nothing was left in 13 of 13 tries, because the label search finds the container. Only without both was something left, in 6 of 8. *Fix:* say that the control removes both, and record it in `runs/`, where it is missing.
+
+## U3 — Pass 1
+
+**Scope.** Uncommitted `cpg/` changes against plan §3.6 (without `--rebuild-ccg`), §5 and FR-7, FR-8, FR-11. All changed code read; probes on two own throwaways, mutants on scratch copies.
+
+CPG: considered, not relevant — the change is small, and the new modules are in no graph.
+
+**Verdict: approve with suggestions.** Fix M1 before U4 calls `ready`.
+
+### Findings
+
+**M1 (major, verified). `ready` aimed at another store replaces the live store's credentials file.** `ccg-falkordb.sh --throwaway up` uses `~/.config/ccg` and its admin password by default, and the credentials file does not say which store it belongs to. With two throwaways sharing one directory, `CCG_FALKORDB_PORT=<B> python -m ccg.store.ready` exited 0, rewrote the file, and clients of A got `store-auth`. The next `ready` on A renews again and ends its sessions, a running rebuild included.
+*Fix:* in `_create_users`, refuse when the endpoint is not `127.0.0.1:6390` and `CCG_CREDENTIALS_DIR` is not set. Tried: the probe is refused and the 26 tests stay green, so none covers this; add one.
+
+**m1 (minor, verified). A graph written between the count and the stop is lost.** With the limits refused and the store empty, a graph written as `docker stop` began was gone, and `up` exited 0.
+*Fix:* `CLIENT PAUSE <ms> WRITE` before `key_count`, `CLIENT UNPAUSE` if keys are found. Tried on a new write only, not on one already running.
+
+**m2 (minor, verified). No test requires the repair to be tried first on an empty store.** A mutant that recreates an empty store at once passes all 607 checks; the replaced `U3` cases used an empty store, the new ones hold 7 keys. The cost is ccg's users and open sessions.
+*Fix:* add `lost 0 tmax=0`, expecting `limits_back && same_container`.
+
+**m3 (minor, verified). An unknown system named explicitly gets a misleading error.** All five tools answer with an error, never another project's data: `no-credentials` (`preview` drop: `store-error`, "not reachable"). `refresh` and preview creation also refuse a manifest of another system (read).
+*Fix:* in `client_of`, a typed error that lists the known systems.
+
+**m4 (minor, verified; owner of the dashboard text). `guidance.js:53` still says that drift needs a restart that wipes the store.** After this change `up` repairs lost limits and keeps the graph.
+*Fix:* offer `up` first.
+
+**m5 (minor, verified). "Another checkout … belongs to none" holds only for the main checkout's lookup.** The worktree's own copy calls the worktree `graphmind-ai-lab`, so its server reads, and `refresh` would rebuild, the shared graph. Not new; correct the docstring.
+
+**Nit.** Ignoring `CCG_FALKORDB_HOST` in `ready._connected` breaks no test.
+
+### Answers
+
+1. **Only a valid `INFO keyspace` reply with no keys counts as empty.** A busy store or unreadable count is not empty; a refused password or timeout stops earlier, at `PING` (read); `docker rm` refuses a paused container. Only m1 remains.
+2. **Passwords are renewed only on a refused engine password or a missing file.** Transient failures and a broken file renew nothing; two runs renew once. No password in any output I read or ran.
+3. **Lookup correct** for links, subdirectories, prefixes, missing directories and broken manifests; errors exit 1, never 3. A second system changes only `sources()`, for the callers that exist now.
+4. **Every tool goes through the check,** both `preview` forms and the change question included; bypass mutants fail. `CCG_SYSTEM` counts only without `CLAUDE_PROJECT_DIR`.
+5. **Only m2 was lost** from the replaced checks.
+6. **Run by me (Python 3.14):** the three new test files and 17 that reach the changed code, 1,619 passed, 2 failed, 1 skipped; shell checks 607 of 607; live tests 3 of 3. The two failures (`test_atrest.py`, allow-list guard) are the same at `HEAD`. The rest of the suite was not run.
+7. **The tests fail for the right reasons:** 12 of 16 mutants were caught. Survivors: m2, the host nit, an unclosed connection, one equivalent.
+
+## U1 — Pass 1
+
+**Scope.** The uncommitted U1 diff against plan §3.8, §3.2 "Python packages" and the AC-4 row of §5. Run on a throwaway database: the default server pytest (3950 passed, 2 skipped, 14 deselected), `test_no_sample_data.py --controls` (PASS, four controls red), `test_start_agent_team.sh`, `mcp-monitor/tests/test_demo_script.py`, the web tests under `node`; real pip on a scratch copy. Not run: `test_queries.sh`, `start_demo.sh` for real, the web page in a browser.
+
+CPG: considered, not relevant — mostly shell; the one changed method was read in full.
+
+**Verdict: approve with suggestions.** M1 needs a decision before U9, not before this commit.
+
+### Findings
+
+**M1 (major, verified; owner `tico`, then `architect`). AC-4 does not hold on the agents' server, and plan §2 gives the wrong reason.** `ws:agent-team` has no workflow copy at all, so its badge stays "Not ready" because of `triage`. It also has no `assistant` agent, so nobody answers a mention there. Both are intended. FR-5 is met there (nothing is loaded), but AC-4 says "started by this command", and the command starts this server too.
+
+| Option | What a reader wrongly believes |
+|---|---|
+| Leave it | the server is broken or needs seeding; following the hint adds a workflow that never runs |
+| `triage` not required when the engine is off | "Ready to demo": a mention would be answered. |
+| Third state: grey "Workflow engine off" | nothing |
+
+*Fix:* the third state. The report gains the server's engine flag, `app.js` shows it, `ready` keeps its meaning. Do not put the flag into `is_sample_def`: `verify_workflows.sh` shares it, and the flag is off by default in a shell, so that check could no longer fail. AC-4 then says that mentions concern the main server.
+
+**m1 (minor, verified). An interrupted first venv creation blocks every later start.** After a kill during `python3 -m venv`, `.venv` exists without pip, and each start ends with "pip: No such file". Not new, but U5 will stop services that are still starting. *Fix:* test for `$venv/bin/pip` instead of the directory; running `python3 -m venv` again repaired it.
+
+**m2 (minor, verified). Two mutants survive.** (a) Without the `readiness-text.js` tag in `index.html`, pytest and the proof stay green, while `app.js` calls an undefined function. (b) Without the server path in the stamp, pytest and `test_start_agent_team.sh` stay green; a copied tree would then keep running the original's code. *Fix:* one assertion each.
+
+**m3 (minor, verified by reading). The hard-coded `falkordb-dev` breaks nothing for U4.** §5 makes Docker unreachable when the database is dead, and `dev-env` skips the servers without a database. If U2 changes it, all three start scripts have it, and there is a trap: with a container name set but no `FALKORDB_VOLUME`, a start beside the live container would then mount `falkordb-data` a second time. *Fix:* leave it, or refuse a custom name without a custom volume.
+
+**m4 (minor, verified). `operations.md`, "run the full query suite", still says `test_queries.sh` deletes `reference`.** It uses `reference-test`. *Fix:* drop the warning there and in the script table.
+
+### Answers
+
+- **`start_demo.sh`:** unchanged, and it calls the seeds without the new options. It still runs pip without the lock, as the plan has it.
+- **`server_venv.sh`, real pip:** two starts at once gave one install and one skip; pip outliving a killed start still blocked the next; a failed install left no stamp; the server does not hold the lock. The wait has no limit of its own, so a hung pip holds up later starts, with a message; `dev-env`'s 120 s limit reports it.
+- **Mutants that went red:** `verify_workflows.sh` always printing the short repair; the example optional even as trigger; the stamp written before pip. A demo seed added to `start_agent_team.sh` is caught only by the proof script, not by pytest.
+- **Documents:** no current instruction still says that a start loads the demo thread or both workflows. `SERVER.md` §1.4 lacks `optional` until the close (§4.6).

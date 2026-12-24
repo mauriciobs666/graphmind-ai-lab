@@ -316,7 +316,8 @@ flowchart LR
     Ent["Entity<br/>(reserved, currently empty)"]
 ```
 
-**Try it:**
+**Try it** (`access-request` is sample data; if both queries return nothing, load it with
+`falkor-chat/scripts/load_sample_data.sh`):
 
 ```cypher
 // The entry step of a definition
@@ -480,8 +481,8 @@ read/written by key, not traversed.
 **Try it:**
 
 ```cypher
-// Read a thread top to bottom (replace THREAD_ID with a real threadId;
-// the cypher tool takes no query parameters)
+// Read a thread top to bottom (replace THREAD_ID with a real threadId, or load the sample
+// data and use 'demo-welcome'; the cypher tool takes no query parameters)
 MATCH (t:Thread {threadId: 'THREAD_ID'})-[:HEAD]->(first:Message)
 MATCH (first)-[:NEXT*0..]->(m:Message)
 RETURN m.text, m.role, m.createdAt ORDER BY m.createdAt

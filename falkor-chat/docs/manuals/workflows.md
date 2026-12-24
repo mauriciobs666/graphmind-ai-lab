@@ -121,7 +121,8 @@ the API directly. This is the one part of this manual aimed at a more technical 
 operator, not a typical chat user.
 
 A worked example — requesting access, using the `access-request` process definition that ships as
-a demo:
+sample data. Starting the server does not load it; whoever runs the server loads it once with
+`./scripts/load_sample_data.sh <workspace>` (from `falkor-chat/`). Without it, step 1 answers `404`:
 
 ```mermaid
 flowchart TD

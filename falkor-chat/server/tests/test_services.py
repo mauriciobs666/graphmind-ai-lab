@@ -14,6 +14,7 @@ import pytest
 from redis.exceptions import ResponseError
 
 from falkorchat import config
+from falkorchat import services as services_module
 from falkorchat.config import CallContext
 from falkorchat.modelconfig import ModelResolutionError
 from falkorchat.repository import DocumentWriteStatus, MessageWriteStatus
@@ -3883,6 +3884,86 @@ def test_check_demo_readiness_flags_multi_start_tripwire():
         f"{key}@{version}: reference def has 2 START edges (a, b) — see K-034",
         f"{key}@{version}: ws:{CTX.ws} snapshot has 2 START edges (a, b) — see K-034",
     ]
+
+
+# ── GAL-F0080 (AC-4): the example workflow is sample data, optional per workspace ──
+#
+# The names are written out, not read from `DEMO_EXPECTED_DEFS`: which of the two is
+# optional is the point of these tests.
+
+TRIAGE = ("triage", "v1")
+ACCESS_REQUEST = ("access-request", "v1")
+
+
+def test_check_demo_readiness_marks_only_the_example_workflow_optional():
+    out = make_service(FakeRepo()).check_demo_readiness(CTX)
+
+    assert [(d["key"], d["version"], d["optional"]) for d in out["defs"]] == [
+        ("triage", "v1", False), ("access-request", "v1", True),
+    ]
+
+
+@pytest.mark.parametrize("reference", [
+    pytest.param(None, id="never published"),
+    pytest.param(("s",), id="published for another workspace"),
+    pytest.param(("a", "b"), id="published with two START edges"),
+])
+def test_check_demo_readiness_ignores_an_example_with_no_copy_here(reference):
+    # `reference` is shared: another workspace may have loaded the sample data.
+    repo = FakeRepo()
+    _seed_pair(repo, *TRIAGE)
+    if reference:
+        repo.def_structures[ACCESS_REQUEST] = _raw_structure(start_keys=reference)
+
+    out = make_service(repo).check_demo_readiness(CTX)
+
+    assert out["ready"] is True
+    entry = out["defs"][1]
+    assert entry["defPresent"] is (reference is not None)
+    assert entry["snapshotPresent"] is False
+    assert entry["problems"] == []
+
+
+def test_check_demo_readiness_compares_an_example_that_has_a_copy_here():
+    repo = FakeRepo()
+    _seed_pair(repo, *TRIAGE)
+    repo.def_structures[ACCESS_REQUEST] = _raw_structure(name="A")
+    repo.snapshot_structures[ACCESS_REQUEST] = _raw_structure(name="B")
+
+    out = make_service(repo).check_demo_readiness(CTX)
+
+    assert out["ready"] is False
+    assert out["defs"][1]["problems"] == [
+        f"access-request@v1: reference def and ws:{CTX.ws} snapshot diverge "
+        f"(1 differences)"
+    ]
+
+
+def test_check_demo_readiness_reports_an_example_copy_whose_def_is_gone():
+    repo = FakeRepo()
+    _seed_pair(repo, *TRIAGE)
+    repo.snapshot_structures[ACCESS_REQUEST] = _raw_structure()
+
+    out = make_service(repo).check_demo_readiness(CTX)
+
+    assert out["ready"] is False
+    assert out["defs"][1]["problems"] == [
+        "access-request@v1: not published in `reference` at this version"
+    ]
+
+
+def test_check_demo_readiness_requires_the_example_when_a_mention_starts_it(monkeypatch):
+    # `FALKORCHAT_TRIGGER_DEF_KEY=access-request`: it now answers mentions, so its
+    # absence is a fault, in both of its entries.
+    monkeypatch.setattr(services_module, "DEMO_EXPECTED_DEFS",
+                        (ACCESS_REQUEST, ACCESS_REQUEST))
+    monkeypatch.setattr(config, "TRIGGER_DEF_KEY", "access-request")
+
+    out = make_service(FakeRepo()).check_demo_readiness(CTX)
+
+    assert out["ready"] is False
+    assert [d["optional"] for d in out["defs"]] == [False, False]
+    assert all(d["problems"] for d in out["defs"])
 
 
 # ── K-039 item 3: `postSuccess` (recent triage post-success signal) ─────────────

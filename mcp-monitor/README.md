@@ -115,6 +115,7 @@ mcp-monitor/.venv/bin/pytest mcp-monitor/tests -q
 |---|---|---|
 | 1. Unit | `test_config.py`, `test_matcher.py`, `test_launcher.py` | No network, no subprocess — config validation, regex/dedupe logic, stdin/env payload shape (subprocess exec stubbed). |
 | 2. Component, in-memory | `test_watch_loop.py` | Full poll→match→dedupe→launch loop against `mcp.shared.memory.create_connected_server_and_client_session` (same technique `falkor-chat/server/tests/test_mcp_client.py` uses) — no real process/socket. |
+| 3. Component, real subprocess | `test_demo_script.py` | The AC-3 runbook below, against a stand-in for falkor-chat's MCP endpoint: stops without the demo thread, passes with it. |
 | 3. Component, real subprocess | `test_fake_server_integration.py` | Real `fake_mcp_server/server.py` subprocess + real mcp-monitor watch loop, driven via `set_state.py`-equivalent state writes; asserts AC-4/AC-5/AC-6 via a marker file launched commands append to. |
 
 **AC-3 (the live falkor-chat demo) is a manual runbook, not a pytest test** — no falkor-chat
@@ -122,12 +123,14 @@ server exists in the default test environment:
 
 ```bash
 ./falkor-chat/scripts/start_falkordb.sh -d
-./falkor-chat/scripts/start_server.sh
+./falkor-chat/scripts/start_server.sh          # keep it running; the rest in a second terminal
+./falkor-chat/scripts/load_sample_data.sh      # the demo thread; the server does not load it
 mcp-monitor/scripts/demo_falkor_chat.sh
 ```
 
-The script starts mcp-monitor against a throwaway config watching falkor-chat's seeded
-`demo-welcome` thread, posts a message containing `@mcp-monitor` via `send_message`, and reports
+The script starts mcp-monitor against a throwaway config watching falkor-chat's sample
+`demo-welcome` thread (without it, the script stops and says to load it), posts a
+message containing `@mcp-monitor` via `send_message`, and reports
 PASS/FAIL on whether the watch fired within 30s.
 
 ## Files

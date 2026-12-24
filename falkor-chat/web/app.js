@@ -620,10 +620,10 @@ function renderReadinessBadge(report) {
 }
 
 function renderReadinessPanel(report) {
-  const problems = (report.defs || []).flatMap((d) => d.problems || []);
-  const defsHtml = problems.length
-    ? `<ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>`
-    : '<div class="sub">All expected definitions are published, materialized, and in sync.</div>';
+  const { problems, notes } = readinessText(report.defs);
+  const defsHtml = (problems.length
+    ? `<ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>` : "")
+    + notes.map((n) => `<div class="sub">${escapeHtml(n)}</div>`).join("");
   $("readiness-content").innerHTML = defsHtml + renderPostSuccess(report.postSuccess);
 }
 

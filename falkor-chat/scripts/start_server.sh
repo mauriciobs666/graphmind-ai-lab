@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# One-shot script: ensure FalkorDB is up, bootstrap schema, seed the demo agent,
-# and start the server (REST + MCP + AI responder).
+# One-shot script: ensure FalkorDB is up, bootstrap schema, seed what the server needs
+# (the user, the AI agent, the workflow that answers a mention), and start the server
+# (REST + MCP + AI responder). It loads no sample data: no demo channel or thread, no
+# example workflow. ./scripts/load_sample_data.sh does that, by hand.
 #
 # Override defaults with env vars:
 #   FALKORCHAT_WS_ID       (default: acme)
@@ -42,7 +44,9 @@ set -euo pipefail
 #   FALKORCHAT_TRIGGER_DEF_KEY     (default: triage) — which def an @mention resolves/starts
 #   FALKORCHAT_TRIGGER_DEF_VERSION (default: v1)       (config.TRIGGER_DEF_KEY/_VERSION).
 #                          Override for a demo/QA session (e.g. `access-request`/`v1`) to
-#                          point the trigger at a different published def. K-037: this is
+#                          point the trigger at a different def. It must already be in the
+#                          workspace (load_sample_data.sh loads `access-request`), or an
+#                          @mention starts nothing. K-037: this is
 #                          fully decoupled from `seed_workflows.sh`'s own
 #                          FALKORCHAT_TRIAGE_DEF_KEY/_VERSION — overriding this pair no
 #                          longer affects what that script publishes.
@@ -52,6 +56,9 @@ set -euo pipefail
 #                          WORKFLOW_SWEEP_INTERVAL_S). Only ticks when WORKFLOW_ENABLED is
 #                          also on (the sweep needs the same executor the trigger does);
 #                          `POST /workflow-runs/due` is the manual/cron entry point either way.
+#   AGENT_TEAM_FORCE_INSTALL (default: unset) — 1 runs pip even when the install stamp is
+#                          current (scripts/shlib/server_venv.sh, shared with
+#                          start_agent_team.sh).
 #   UVICORN_ARGS           (default: --reload)
 #   UVICORN_LOG_CONFIG     (default: falkor-chat/config/logging.json) — K-069: the
 #                          dictConfig passed as uvicorn's --log-config. Every line
@@ -79,11 +86,14 @@ Usage: start_server.sh [-h|--help]
 
 Starts everything in one terminal:
   1. Starts FalkorDB (detached) if not already running
-  2. Creates/updates Python venv in server/.venv
+  2. Creates the Python venv in server/.venv; pip-installs only when pyproject.toml changed
   3. Bootstraps schema for the configured workspace (EMBEDDING_DIM)
-  4. Seeds the AI agent + a demo channel/thread (idempotent)
+  4. Seeds the user and the AI agent (idempotent)
   5. Seeds the M3 triage workflow def (idempotent)
   6. Starts uvicorn with the AI responder + workflow engine enabled (reload by default)
+
+Loads no sample data. For the demo channel, its thread and the example workflow:
+  ./scripts/load_sample_data.sh [<workspaceId>]
 
 Stop with Ctrl+C; FalkorDB keeps running in the background.
 Stop FalkorDB: docker stop falkordb-dev
@@ -140,6 +150,8 @@ UVICORN_ARGS="${UVICORN_ARGS:---reload}"
 # shellcheck source=shlib/opencode_config.sh
 . "$(dirname "$0")/shlib/opencode_config.sh"
 resolve_opencode_config
+# shellcheck source=shlib/server_venv.sh
+. "$(dirname "$0")/shlib/server_venv.sh"
 # shellcheck source=shlib/model_overlay.sh
 . "$(dirname "$0")/shlib/model_overlay.sh"
 resolve_model_overlay
@@ -196,10 +208,7 @@ fi
 
 # ── 2. venv + deps ────────────────────────────────────────────────────────────
 echo "[2/6] Setting up Python venv..."
-if [ ! -d "$VENV_DIR" ]; then
-  python3 -m venv "$VENV_DIR"
-fi
-"$VENV_DIR/bin/pip" install -q -e "$SERVER_DIR[dev]"
+ensure_server_venv "$SERVER_DIR"
 # Before step 3, which pins the workspace's embedding model from the overlay.
 check_model_overlay "$VENV_DIR/bin/python"
 
@@ -207,12 +216,12 @@ check_model_overlay "$VENV_DIR/bin/python"
 echo "[3/6] Bootstrapping schema for workspace '$FALKORCHAT_WS_ID' (dim $EMBEDDING_DIM)..."
 EMBEDDING_DIM="$EMBEDDING_DIM" "$REPO_DIR/scripts/create_workspace.sh" "$FALKORCHAT_WS_ID"
 
-# ── 4. Seed the agent + demo channel/thread ──────────────────────────────────
-echo "[4/6] Seeding agent '$FALKORCHAT_AGENT_ID' + demo channel/thread..."
+# ── 4. Seed the user + agent (no demo channel/thread: that is sample data) ────
+echo "[4/6] Seeding the user and agent '$FALKORCHAT_AGENT_ID'..."
 FALKORCHAT_WS_ID="$FALKORCHAT_WS_ID" FALKORCHAT_USER_ID="$FALKORCHAT_USER_ID" \
 FALKORCHAT_AGENT_ID="$FALKORCHAT_AGENT_ID" FALKORCHAT_AGENT_NAME="$FALKORCHAT_AGENT_NAME" \
 FALKORDB_HOST="$FALKORDB_HOST" FALKORDB_PORT="$FALKORDB_PORT" \
-  "$REPO_DIR/scripts/seed_demo.sh" "$FALKORCHAT_WS_ID"
+  "$REPO_DIR/scripts/seed_demo.sh" --agent-only "$FALKORCHAT_WS_ID"
 
 # ── 5. Seed the M3 triage workflow def ────────────────────────────────────────
 # Must run before uvicorn: the trigger's @mention-to-start resolves the def by
@@ -230,7 +239,7 @@ if [ "$WF_ON" = "1" ]; then
   echo "[5/6] Seeding the triage workflow def..."
   FALKORCHAT_WS_ID="$FALKORCHAT_WS_ID" \
   FALKORDB_HOST="$FALKORDB_HOST" FALKORDB_PORT="$FALKORDB_PORT" \
-    "$REPO_DIR/scripts/seed_workflows.sh" "$FALKORCHAT_WS_ID"
+    "$REPO_DIR/scripts/seed_workflows.sh" --only triage "$FALKORCHAT_WS_ID"
 else
   echo "[5/6] Workflow engine disabled — skipping triage def seed."
 fi

@@ -9,10 +9,12 @@ response instead, and REST keeps working alongside it.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
 import warnings
+from pathlib import Path
 from typing import NamedTuple
 
 import pytest
@@ -1313,3 +1315,17 @@ def test_the_storefront_error_map_refuses_to_be_wired_before_the_app_wide_one():
 
     with pytest.raises(RuntimeError, match="must run after"):
         storefront_api.register_storefront_error_handlers(FastAPI())
+
+
+# ── the shipped dev web UI ────────────────────────────────────────────────────
+
+
+def test_the_dev_page_loads_every_helper_script_before_app_js():
+    """`app.js` calls what the helper scripts put on `window`: a missing tag breaks the page
+    only in a browser."""
+    web = Path(__file__).resolve().parents[2] / "web"
+    helpers = {p.name for p in web.glob("*.js")} - {"app.js"}
+    tags = re.findall(r'<script src="([^"]+)"', (web / "index.html").read_text())
+
+    assert helpers and set(tags) == helpers | {"app.js"}
+    assert tags[-1] == "app.js"

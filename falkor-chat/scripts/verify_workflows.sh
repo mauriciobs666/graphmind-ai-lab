@@ -8,7 +8,7 @@
 #
 # ⚠️ STRICTLY READ-ONLY — this script must never gain a "let me just re-seed that for
 # you" fallback. It publishes nothing, materializes nothing, deletes nothing. When a def
-# is missing it prints the `seed_workflows.sh` command and exits non-zero; running that
+# is missing it prints the seed command and exits non-zero; running that
 # command is the operator's decision, not this script's. Repairing a *divergence* is not
 # a re-seed at all (a create-only re-publish cannot overwrite anything) and deleting a
 # snapshot breaks live WorkflowRuns via OF_DEF/AT_STEP — a destructive shared-state op.
@@ -20,13 +20,17 @@
 #
 # Per def — `triage@v1` (from config.TRIGGER_DEF_KEY/TRIGGER_DEF_VERSION) and
 # `access-request@v1` (from falkorchat.proof_defs.ACCESS_REQUEST_DEF), the same pair
-# `seed_workflows.sh` seeds — it checks:
+# `seed_workflows.sh` seeds in full — it checks:
 #   1. the def is published in `reference` AT THE EXPECTED VERSION (the version-staleness
 #      check the /diff endpoint structurally cannot do — it is version-qualified);
 #   2. the snapshot exists in ws:<id> at that version;
 #   3. the two are `inSync` per `services.diff_def_snapshot`, printing every difference;
 #   4. the def declares exactly ONE start key (`startKeys` present ⇒ more than one START
 #      edge ⇒ a re-publish added one — see K-034).
+#
+# `access-request@v1` is sample data (GAL-F0080): with no snapshot in ws:<id> it is reported
+# as "sample not loaded", with the load command, and is not a failure, whatever `reference`
+# holds (`reference` is shared: another workspace may have loaded it).
 #
 # Exit 0 = all green. Exit 1 = anything missing or divergent.
 #
@@ -70,12 +74,17 @@ from redis.exceptions import ResponseError
 
 from falkorchat import config, db
 from falkorchat.repository import Repository
-from falkorchat.services import DEMO_EXPECTED_DEFS, Services, WorkflowDefNotFoundError
+from falkorchat.services import (
+    DEMO_EXPECTED_DEFS,
+    Services,
+    WorkflowDefNotFoundError,
+    is_sample_def,
+)
 
 # The expected (key, version) pairs come from `services.DEMO_EXPECTED_DEFS` — the
 # SAME constant `GET /workspaces/{ws}/readiness` (K-036 FR-10) checks, itself
-# built from the SAME sources `seed_workflows.sh` publishes from. One shared
-# constant, not two hand-kept lists, is what keeps this script and the HTTP
+# built from the SAME sources `seed_workflows.sh` publishes from; `is_sample_def` says
+# which of them may be absent. One shared definition, not two hand-kept lists, is what keeps this script and the HTTP
 # readiness endpoint from silently drifting apart. Check 1 — "published at the
 # EXPECTED version" — is exactly this pairing: the /diff route is version-
 # qualified and can never answer it on its own.
@@ -101,6 +110,8 @@ def read(fn, absent=None):
 
 
 failures = []
+missing = []  # keys, for the repair command
+checked = 0
 
 for key, version in DEFS:
     label = f"{key}@{version}"
@@ -117,6 +128,14 @@ for key, version in DEFS:
           f"{'present' if def_present else 'MISSING'}")
     print(f"    {snap_label:<{width}} : "
           f"{'present' if snap_present else 'MISSING'}")
+
+    if is_sample_def(key, version) and not snap_present:
+        print(f"    sample not loaded (optional). To load it: "
+              f"./scripts/load_sample_data.sh {ctx.ws}")
+        continue
+    checked += 1
+    if not (def_present and snap_present):
+        missing.append(key)
 
     if not def_present:
         failures.append(f"{label}: not published in `reference` at this version")
@@ -163,11 +182,14 @@ if failures:
     for f in failures:
         print(f"  ✗ {f}")
     print("")
+    # The full seed also loads the example, so it is offered only to repair the example.
+    only = "--only triage " if missing == ["triage"] else ""
     print("If a def or snapshot is MISSING, re-seed:")
-    print(f"  ./scripts/seed_workflows.sh {ctx.ws}")
+    print(f"  ./scripts/seed_workflows.sh {only}{ctx.ws}")
     print("If they DIVERGE, do NOT re-seed — a create-only re-publish cannot overwrite")
     print("the stored def, and deleting a snapshot breaks live WorkflowRuns. Report it.")
     sys.exit(1)
 
-print(f"RESULT: OK — {len(DEFS)} defs in sync between `reference` and ws:{ctx.ws}")
+print(f"RESULT: OK — {checked} def{'' if checked == 1 else 's'} in sync "
+      f"between `reference` and ws:{ctx.ws}")
 PY

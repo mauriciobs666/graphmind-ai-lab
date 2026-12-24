@@ -1995,7 +1995,7 @@ def test_diff_both_absent_is_404(wf_client):
 
 _READINESS_KEYS = {"ready", "defs", "postSuccess"}
 _READINESS_ENTRY_KEYS = {
-    "key", "version", "defPresent", "snapshotPresent", "inSync", "problems",
+    "key", "version", "optional", "defPresent", "snapshotPresent", "inSync", "problems",
 }
 _POST_SUCCESS_KEYS = {
     "defKey", "defVersion", "sampleSize", "postedCount", "rate", "status",
@@ -2013,11 +2013,15 @@ def test_readiness_route_not_ready_when_nothing_seeded(wf_client):
     for entry in body["defs"]:
         assert set(entry) == _READINESS_ENTRY_KEYS
         assert (entry["defPresent"], entry["snapshotPresent"]) == (False, False)
-        label = f"{entry['key']}@{entry['version']}"
-        assert entry["problems"] == [
-            f"{label}: not published in `reference` at this version",
-            f"{label}: not materialized into ws:test at this version",
-        ]
+    # the workflow that answers a mention is missing; the example is just not loaded
+    triage, access_request = body["defs"]
+    assert triage["optional"] is False
+    assert triage["problems"] == [
+        "triage@v1: not published in `reference` at this version",
+        "triage@v1: not materialized into ws:test at this version",
+    ]
+    assert access_request["optional"] is True
+    assert access_request["problems"] == []
     # no WorkflowRuns exist in this fresh ws:test graph — "no data", not 0%
     post_success = body["postSuccess"]
     assert set(post_success) == _POST_SUCCESS_KEYS

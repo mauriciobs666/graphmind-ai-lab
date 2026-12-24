@@ -79,6 +79,8 @@ Notable details baked into the compose file:
 **B — Scripts** (`./scripts/start_falkordb.sh` + `./scripts/start_server.sh` / manual `uvicorn`):
 the faster dev loop, same FalkorDB image/ports/volume as Compose — **stop `falkordb-dev` before
 switching to Compose**, and vice versa, or you'll run two engines on one volume and corrupt it.
+`start_server.sh` creates the user, the agent and the workflow that answers a mention, and loads
+no sample data; `load_sample_data.sh` does that (Walkthrough 9).
 
 Either way, verify the engine is actually up before doing anything else:
 ```bash
@@ -121,9 +123,8 @@ expected end to end:
 ```bash
 ./scripts/test_queries.sh
 ```
-> ⚠️ This **deletes the `reference` graph** at teardown, wiping published workflow definitions
-> (workspace snapshots survive). If you have workflows seeded, re-run `seed_workflows.sh <wsId>`
-> afterward, or check drift first with `verify_workflows.sh <wsId>`.
+It creates and deletes only its own two graphs, `ws:test` and `reference-test`: your workspaces and
+the published workflow definitions in `reference` stay as they are.
 
 ### 3. How the GraphRAG vector index actually works
 
@@ -317,12 +318,13 @@ don't assume any of this is live in the current deployment):
 |---|---|---|
 | `start_falkordb.sh` | Bring FalkorDB up (foreground by default; `-d` for headless) | Shares port/volume with Compose — don't run both |
 | `bootstrap_schema.sh <ws>...` | Create/verify indexes, constraints, vector index for one or more workspaces | Vector dimension is a one-way door (Walkthrough 2) |
-| `test_queries.sh` | End-to-end query suite against a live instance | **Deletes `reference`** at teardown — re-seed workflows after |
+| `test_queries.sh` | End-to-end query suite against a live instance | Deletes only its own graphs, `ws:test` and `reference-test` |
 | `backfill_thread_ids.sh <ws>...` | One-off: stamp `Message.threadId` on pre-K-007 messages | Idempotent — safe to re-run |
 | `load_test.sh` | Load-test the append path + `GRAPH.PROFILE` the four hot reads + measure RAM delta | Runs against a throwaway `ws:load` |
-| `seed_demo.sh [<ws>]` | Register the demo AI agent + a demo channel/thread | Idempotent |
-| `seed_workflows.sh [<ws>]` | Publish + materialize the two proof workflow defs | Topology-immutable per version — re-running after an edited def's steps/transitions fails loudly (409); republish a new version instead |
-| `verify_workflows.sh [<ws>]` | Read-only check that `reference` and the workspace snapshot agree | Never re-seeds — safe to run anytime, including with no server running |
+| `load_sample_data.sh [<ws>]` | Load the sample data: the `demo-general` channel, its `demo-welcome` thread and the example workflow `access-request` | By hand only — starting the server does not load it, and does not bring back a demo channel you removed. Start the server on that workspace once first |
+| `seed_demo.sh [--agent-only] [<ws>]` | Register the user and the AI agent + a demo channel/thread; `--agent-only` leaves the channel and thread out (what `start_server.sh` runs) | Idempotent |
+| `seed_workflows.sh [--only triage] [<ws>]` | Publish + materialize the two proof workflow defs; `--only triage` leaves the example out (what `start_server.sh` runs) | Topology-immutable per version — re-running after an edited def's steps/transitions fails loudly (409); republish a new version instead |
+| `verify_workflows.sh [<ws>]` | Read-only check that `reference` and the workspace snapshot agree; an example workflow this workspace never loaded is reported as "sample not loaded", not as a failure | Never re-seeds — safe to run anytime, including with no server running |
 
 ---
 

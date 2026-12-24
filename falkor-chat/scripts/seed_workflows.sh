@@ -2,9 +2,13 @@
 # seed_workflows.sh — publish + materialize the M3 proof workflows (K-022 U13, K-024 U4).
 #
 # Usage:
-#   ./scripts/seed_workflows.sh [<workspaceId>]     # default: $FALKORCHAT_WS_ID or "acme"
+#   ./scripts/seed_workflows.sh [--only triage] [<workspaceId>]   # default: $FALKORCHAT_WS_ID or "acme"
 #
-# What it seeds — TWO defs, additive-only, idempotent (safe to re-run). Each is published
+#   --only triage   the workflow that answers a mention, which the server needs, without the
+#                   example `access-request`, which is sample data. start_server.sh passes it;
+#                   by hand, load_sample_data.sh loads both.
+#
+# What it seeds in full — TWO defs, additive-only, idempotent (safe to re-run). Each is published
 # as a WorkflowDef into the GLOBAL `reference` graph and materialized as a
 # WorkflowDefSnapshot into ws:<id> (the workspace copy the executor actually drives):
 #
@@ -53,7 +57,7 @@
 #   1. ./scripts/bootstrap_schema.sh <wsId>   (indexes + constraints for `reference` + ws;
 #                                               or `create_workspace.sh`, which also pins the
 #                                               embedding-model override, FR-2)
-#   2. ./scripts/seed_demo.sh <wsId>          (the `assistant` Agent + a channel/thread to @mention)
+#   2. ./scripts/seed_demo.sh --agent-only <wsId>   (the `assistant` Agent to @mention)
 # It depends on the workspace graph + its schema existing; it does NOT touch chat or demo data.
 # `test_queries.sh` and the pytest suite use the throwaway `reference-test` graph
 # (FALKORCHAT_REFERENCE_GRAPH, GAL-I01-D0001), so they no longer require a re-seed.
@@ -96,9 +100,24 @@
 
 set -euo pipefail
 
+usage() { echo "Usage: seed_workflows.sh [--only triage] [<workspaceId>]" >&2; }
+ONLY=""
+WS_ARG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --only) if [ "${2:-}" != triage ]; then
+              echo "seed_workflows.sh: --only takes 'triage', nothing else" >&2; usage; exit 2
+            fi
+            ONLY=triage; shift 2 ;;
+    -*) echo "seed_workflows.sh: unknown option '$1'" >&2; usage; exit 2 ;;
+    *) if [ -n "$WS_ARG" ]; then echo "seed_workflows.sh: one workspace at a time" >&2; usage; exit 2; fi
+       WS_ARG="$1"; shift ;;
+  esac
+done
+
 HOST="${FALKORDB_HOST:-127.0.0.1}"
 PORT="${FALKORDB_PORT:-6379}"
-WS_ID="${1:-${FALKORCHAT_WS_ID:-acme}}"
+WS_ID="${WS_ARG:-${FALKORCHAT_WS_ID:-acme}}"
 # K-037: dedicated to THIS script's inline triage literal — never read from
 # FALKORCHAT_TRIGGER_DEF_KEY/_VERSION (the app's real @mention-trigger override). See the
 # header comment above for the full rationale.
@@ -129,7 +148,9 @@ redis-cli -h "$HOST" -p "$PORT" PING | grep -q PONG || {
   exit 1
 }
 
-echo "── seeding workflow defs '${TRIAGE_DEF_KEY}@${TRIAGE_DEF_VERSION}' + '${PROCESS_DEF_KEY}@${PROCESS_DEF_VERSION}' into reference + ws:${WS_ID} ──"
+EXAMPLE=" + '${PROCESS_DEF_KEY}@${PROCESS_DEF_VERSION}'"
+if [ "$ONLY" = triage ]; then EXAMPLE=""; fi
+echo "── seeding workflow defs '${TRIAGE_DEF_KEY}@${TRIAGE_DEF_VERSION}'${EXAMPLE} into reference + ws:${WS_ID} ──"
 
 # The triage def content lives in the service-layer payload below (the access-request def is
 # imported from `falkorchat.proof_defs`); the def spec (start-key derivation, opaque-JSON
@@ -141,6 +162,7 @@ FALKORDB_HOST="$HOST" FALKORDB_PORT="$PORT" \
 FALKORCHAT_TRIAGE_DEF_KEY="$TRIAGE_DEF_KEY" FALKORCHAT_TRIAGE_DEF_VERSION="$TRIAGE_DEF_VERSION" \
 FALKORCHAT_PROCESS_DEF_KEY="$PROCESS_DEF_KEY" \
 FALKORCHAT_PROCESS_DEF_VERSION="$PROCESS_DEF_VERSION" \
+SEED_ONLY="$ONLY" \
 "$VENV_PY" - <<'PY'
 import os
 import sys
@@ -296,6 +318,9 @@ DEFS = [
     },
 ]
 
+if os.environ["SEED_ONLY"] == "triage":
+    DEFS = DEFS[:1]
+
 services = Services(Repository(db.connect()))
 ctx = config.get_context()
 
@@ -343,9 +368,13 @@ for spec in DEFS:
 PY
 
 echo ""
-echo "Both workflow defs seeded (idempotent, create-only)."
+echo "Seeded (idempotent, create-only):"
 echo "  ${TRIAGE_DEF_KEY}@${TRIAGE_DEF_VERSION}: trigger it by turning the workflow engine on"
 echo "    (FALKORCHAT_WORKFLOW_ENABLED=1, done by start_server.sh) and @mentioning the agent."
+if [ "$ONLY" = triage ]; then
+  echo "Example workflow not loaded; to load the sample data: ./scripts/load_sample_data.sh ${WS_ID}"
+  exit 0
+fi
 echo "  ${PROCESS_DEF_KEY}@${PROCESS_DEF_VERSION}: start it over REST —"
 echo "    POST /workflow-runs {\"defKey\":\"${PROCESS_DEF_KEY}\",\"version\":\"${PROCESS_DEF_VERSION}\",\"maxSteps\":24}"
 echo "    then POST /workflow-runs/{runId}/input to advance it."
