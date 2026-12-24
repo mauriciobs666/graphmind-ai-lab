@@ -2,10 +2,13 @@
 
     cd cpg && .venv/bin/python -m clients.mcp.server
 
-Configuration is the environment the client reads (``clients/common.py``): ``CCG_SYSTEM`` (default: the default manifest's ``system``), ``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT``
+**Which system answers.** A tool's optional ``system`` argument, else the system of the project the session was opened in: ``CLAUDE_PROJECT_DIR``, looked up in ``ccg.projects`` (never the
+server's working directory, which is this repository in every session). A project of no system is the typed error ``no-graph-for-project``, for all five tools, naming the systems that exist.
+Only when ``CLAUDE_PROJECT_DIR`` is not set (other clients, tests) does ``CCG_SYSTEM`` apply (default: the default manifest's ``system``). A known system is read and rebuilt with its own manifest and root.
+
+The rest of the configuration is the environment the client reads (``clients/common.py``): ``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT``
 (default ``127.0.0.1:6390``; 6379 is refused), ``CCG_MANIFEST``, ``CCG_REPO_ROOT`` and ``CCG_WORK_ROOT`` (manifest file, the directory its repository paths join to, and the work root for bundles,
-preview records and the refresh lock; defaults ``ccg/system.yaml``, the monorepo root, ``cpg/.ccg-work``; a work root not named ``.ccg-work`` must be mode 0700), and the credentials directory of ``ccg.store.acl``. A tool's optional ``system`` argument overrides ``CCG_SYSTEM`` for that call,
-as the CLI's ``--system`` does. A configuration the client refuses stops the server at start, exit 2, with the typed error on stderr.
+preview records and the refresh lock; defaults ``ccg/system.yaml``, the monorepo root, ``cpg/.ccg-work``; a work root not named ``.ccg-work`` must be mode 0700), and the credentials directory of ``ccg.store.acl``. A configuration the client refuses stops the server at start, exit 2, with the typed error on stderr.
 
 Each tool is a thin wrapper over :class:`clients.common.Client` (one per system, kept for the server's life: the interpretation cache of the plain-language front lives in it) (``docs/plans/connected-code-graph-p1-answers.md`` P1-25 (1)-(9)); no rule is re-implemented here:
 
@@ -22,6 +25,7 @@ Each tool is a thin wrapper over :class:`clients.common.Client` (one per system,
 """
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from collections.abc import Callable
@@ -30,21 +34,67 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 
-from ccg import answer
+from ccg import answer, projects
 from clients import common
-from clients.common import Client, ClientError
+from clients.common import BadRequest, Client, ClientError
 
 NAME = "ccg"
 INSTRUCTIONS = ("Connected code graph: impact, depends-on, tests-for-change, test-map and review answers over the local store. ask takes a structured request {useCase, anchor} "
                 "(useCase impact, depends-on, tests-for-change, test-map or review; the two test ones answer a testMap section, not items; a review is asked of a change anchor with the overlay of its preview, "
                 "optional showExisting, and answers the impact walk plus a review section); resolve lists an anchor's candidates; refresh rebuilds the system; raw_query runs read-only Cypher as the "
                 "ccg_raw_<system> role; preview builds a preview of a change (or drops one), which ask (request field overlay), resolve and raw_query (argument overlay) "
-                "then read instead of the live graph. Results are canonical JSON; errors are {\"error\": {code, message}}.")
+                "then read instead of the live graph. A call without system answers for the project the session was opened in; no-graph-for-project means ccg serves none there and names the systems it "
+                "does serve: pass one as the system argument only to ask about it on purpose. Results are canonical JSON; errors are {\"error\": {code, message}}.")
 
 ClientFactory = Callable[[str | None], Client]
 #: the most systems whose client the server keeps (a tool's ``system`` argument is caller-chosen); past it the least recently used goes. The interpretation cache each client holds is
 #: bounded on its own (``ccg.front.cache.MAX_ENTRIES``).
 MAX_CLIENTS = 8
+#: the folder the session was opened in (Claude Code sets it for the servers it starts)
+PROJECT_DIR = "CLAUDE_PROJECT_DIR"
+
+
+class NoGraphForProject(ClientError):
+    """The session's project belongs to no system ccg serves. ``detail`` names the project and the systems that exist."""
+    code = "no-graph-for-project"
+
+
+class UnknownSystem(ClientError):
+    """The call names a system ccg does not serve. ``detail`` names it and the systems that exist."""
+    code = "unknown-system"
+
+
+def project_system() -> str | None:
+    """The system of a call that names none: the one of the session's project, or ``None`` when no project directory is set (the client then takes ``CCG_SYSTEM``)."""
+    directory = os.environ.get(PROJECT_DIR)
+    if directory is None:
+        return None
+    if not os.path.isabs(directory):
+        raise BadRequest(f"{PROJECT_DIR} is not an absolute path")
+    try:
+        found = projects.find(directory)
+        systems = [p.system for p in projects.known()]
+    except projects.ProjectsError as exc:
+        raise BadRequest(f"the project's system cannot be looked up from {PROJECT_DIR}: {exc}"[:300]) from None
+    if found is None:
+        raise NoGraphForProject(f"ccg has no graph for this project; the systems that exist: {', '.join(systems)}. To ask about one of them on purpose, name it in the system argument.",
+                                detail={"project": directory, "systems": systems})
+    return found.system
+
+
+def client_of(system: str | None) -> Client:
+    """The client of ``system`` (``None``: ``CCG_SYSTEM``, else the default manifest's), reading a known system's own manifest and root. A name no manifest has is
+    :class:`UnknownSystem`, except the configured ``CCG_SYSTEM``: a process that only answers needs the graph and not the manifest."""
+    name = common.resolve_system(system)
+    try:
+        known = projects.known()
+    except projects.ProjectsError as exc:
+        raise BadRequest(f"the systems ccg serves cannot be read: {exc}"[:300]) from None
+    project = next((p for p in known if p.system == name), None)
+    if project is None and system is not None and system != os.environ.get("CCG_SYSTEM"):
+        systems = [p.system for p in known]
+        raise UnknownSystem(f"ccg serves no system {name!r}; the systems that exist: {', '.join(systems)}", detail={"system": name, "systems": systems})
+    return Client(name) if project is None else Client(name, manifest=project.manifest, repo_root=project.root)
 
 
 class _Clients:
@@ -94,11 +144,14 @@ def _call(produce: Callable[[], str]) -> CallToolResult:
         return _error({"error": {"code": "internal-error", "message": f"unexpected failure ({type(exc).__name__})"}})
 
 
-def build_server(client_factory: ClientFactory = Client) -> FastMCP:
-    """The FastMCP server whose five tools use ``client_factory(system)`` (default: ``Client``, configured from the environment), built once per system and kept
-    (:class:`_Clients`)."""
+def build_server(client_factory: ClientFactory = client_of) -> FastMCP:
+    """The FastMCP server whose five tools use ``client_factory(system)`` (default: :func:`client_of`, configured from the environment), built once per system and kept
+    (:class:`_Clients`). ``system`` is the tool's argument, else :func:`project_system`."""
     server = FastMCP(NAME, instructions=INSTRUCTIONS)
-    client_factory = _Clients(client_factory)
+    clients = _Clients(client_factory)
+
+    def client_for(system: Any) -> Client:
+        return clients(project_system() if system is None else system)
 
     @server.tool()
     def ask(request: Any = None, question: Any = None, cacheBypass: Any = False, overlay: Any = None, system: Any = None) -> CallToolResult:  # noqa: N803 - the answer spec's field name
@@ -108,26 +161,26 @@ def build_server(client_factory: ClientFactory = Client) -> FastMCP:
         if overlay is not None:                                                      # not an ask argument: it would be dropped and the live graph would answer
             return _error({"error": {"code": "bad-request", "message": "overlay is not an argument of ask: put the preview id in the request's overlay field"}})
         if common.is_change_request(request) and question is None:                  # P3 B6: the change report beside the answer
-            return _call(lambda: common.render_change_ask(*client_factory(system).ask_with_change(request), "json"))
-        return _call(lambda: common.render_answer(client_factory(system).ask(request, question=question, cache_bypass=cacheBypass), "json"))
+            return _call(lambda: common.render_change_ask(*client_for(system).ask_with_change(request), "json"))
+        return _call(lambda: common.render_answer(client_for(system).ask(request, question=question, cache_bypass=cacheBypass), "json"))
 
     @server.tool()
     def resolve(anchor: Any, overlay: Any = None, system: Any = None) -> CallToolResult:
         """List the candidates of an anchor with their ids. The anchor is {"kind": "symbol", "repo", "qname"}, {"kind": "name", "name", "repo"?},
         {"kind": "location", "repo", "path", "line"? | "symbol"?}, {"kind": "contract", "key", "contractKind"?} or {"kind": "config", "repo", "path", "keyPath"?}. overlay (optional) is a preview id: resolve in it, not in the live graph."""
-        return _call(lambda: common.dump_json(client_factory(system).resolve(anchor, **_overlay_kw(overlay))))
+        return _call(lambda: common.dump_json(client_for(system).resolve(anchor, **_overlay_kw(overlay))))
 
     @server.tool()
     def refresh(scope: Any = None, system: Any = None) -> CallToolResult:
         """Rebuild the system from its local clones; scope is a list of repoIds to rebuild (default: all). Returns the refresh summary."""
-        return _call(lambda: common.dump_json(client_factory(system).refresh(scope)))
+        return _call(lambda: common.dump_json(client_for(system).refresh(scope)))
 
     @server.tool()
     def raw_query(cypher: Any, timeoutMs: Any = None, overlay: Any = None, system: Any = None) -> CallToolResult:  # noqa: N803 - camelCase like every request field
         """Read-only Cypher (GRAPH.RO_QUERY) on the live graph as the ccg_raw_<system> role; the database refuses a write. timeoutMs defaults to the pinned
         TIMEOUT_MAX and the server refuses a larger one; a time limit bounds wall time, not memory. Available to the local OS user in P1 (access control is P4). overlay (optional) is a preview id, the one an answer's
         recipe.overlay names: the query then runs on that preview's graph, not the live one (replaying a preview answer's recipe)."""
-        return _call(lambda: common.dump_json(client_factory(system).raw_query(cypher, timeout_ms=timeoutMs, **_overlay_kw(overlay))))
+        return _call(lambda: common.dump_json(client_for(system).raw_query(cypher, timeout_ms=timeoutMs, **_overlay_kw(overlay))))
 
     @server.tool()
     def preview(change: Any = None, drop: Any = None, system: Any = None) -> CallToolResult:
@@ -137,7 +190,7 @@ def build_server(client_factory: ClientFactory = Client) -> FastMCP:
         def run() -> str:
             if (change is None) == (drop is None):
                 raise common.BadRequest("preview takes change (create) or drop, one of them")
-            client = client_factory(system)
+            client = client_for(system)
             return common.dump_json(client.preview_create(change) if change is not None else client.preview_drop(drop))
         return _call(run)
 
@@ -146,7 +199,11 @@ def build_server(client_factory: ClientFactory = Client) -> FastMCP:
 
 def main() -> int:
     try:
-        Client()                                   # validate the configuration (system, endpoint) before serving; opens no connection
+        try:
+            system = project_system()
+        except NoGraphForProject as exc:             # still served: each call gets the error, or names a system on purpose
+            system = exc.detail["systems"][0]
+        client_of(system)                           # validate the configuration (system, endpoint) before serving; opens no connection
     except ClientError as exc:
         sys.stderr.write(common.dump_json(exc.payload()) + "\n")
         return 2

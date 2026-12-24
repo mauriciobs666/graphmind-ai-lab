@@ -138,6 +138,8 @@ The live tier stands up its own throwaway stores (`infra/ccg-falkordb.sh --throw
 | `ccg/store/` — loader.py | `loader.py` (`load(store, rows, system, report)` loads the empty `ccg_<s>__build_<id>`, `:Snapshot` last; owns build keys only; edges are `CREATE`d, never `MERGE`d) |
 | `ccg/store/` — swap.py | `swap.py` (`swap(build_conn, verdict_conn, system, build_id)`: the lock, `RENAME build live`, stamp check) and |
 | `ccg/store/` — acl.py | `acl.py` (`create_users(admin, system)` makes the four `ccg_<role>_<s>` users; **a second call rotates the passwords** and drops any hand-added grant; secrets go only through `ccg.atrest.write_acl`). |
+| `ccg/store/` — ready.py | `python -I -m ccg.store.ready`: ccg can read its store, one line per known system (`system=<name> graph=present`, `empty` or `unknown reason=…`; exit 0/1/2). It makes the ACL users itself, and only when the store refuses the engine password or the credentials file is missing. A store on another port needs its own `CCG_CREDENTIALS_DIR`, or no users are made. Tests: `tests/test_store_ready.py`, `-m live` `tests/test_store_ready_live.py` (restarts its throwaway) |
+| `ccg/projects.py` | which system a directory belongs to, the one lookup: `python -I -m ccg.projects --for DIR` (exit 0 and `system=… manifest=… root=…`, TAB-separated; `none` and exit 3) or `--all`. A second repository is added in its `sources()` only. Tests: `tests/test_projects.py` |
 | `ccg/store/` — refusals | The loader refuses any indexed string over 4,096 UTF-8 bytes or edged with ASCII whitespace (`claude/graph-dba/falkordb-quirks.md`). |
 | `ccg/store/` — tests | Tests: `tests/test_loader_unit.py`, `tests/test_loader_swap_unit.py`, `tests/test_acl_unit.py`, and `-m live` `tests/test_{loader,acl}_live.py`, `tests/test_fuzz_idhash_live.py` against a **throwaway** instance only (`CCG_FALKORDB_PORT` + a scratch `CCG_CONFIG_DIR`); a gate runs `CCG_REQUIRE_LIVE=1 pytest -m live tests/test_loader_live.py` and asserts `0 skipped`, because without the switch a missing instance skips and exits 0 |
 | `ccg/staleness.py` | the closed `FAIL_REASONS` of `Unit.failReason` (`docs/plans/connected-code-graph-p1-graph.md` §1 G4); `unit_staleness(unit, head, repo=, mode="files"\|"commits")` compares a unit's built commit with the **local** clone's head (files changed under the unit root, or commits behind; no fetch; `HEAD_NOTE` = "head is the local clone's"), `local_head(repo)` reads that head. Tests: `tests/test_staleness.py` |
@@ -216,8 +218,8 @@ All from `cpg/` with the venv of Setup. Order matters: store, users, build, ask.
 # 1. The dedicated store (127.0.0.1:6390, no persistence: every restart means a rebuild)
 infra/ccg-falkordb.sh up
 
-# 2. The four per-system ACL users, once per store. Writes ~/.config/ccg/keys/<system>.acl; run it as the
-#    store's operator with the admin credential from ~/.config/ccg/falkordb-admin.pass (`ccg.store.acl.create_users`)
+# 2. The four per-system ACL users (~/.config/ccg/keys/<system>.acl, with the admin password `up` made): created only when missing or refused
+.venv/bin/python -I -m ccg.store.ready
 
 # 3. Build and load the system: units are extracted from the local clones, linked, assembled, loaded, swapped in
 CCG_SYSTEM=graphmind-ai-lab .venv/bin/python -m clients.cli.main refresh            # --scope REPO_ID ... to rebuild some
@@ -249,7 +251,8 @@ CCG_SYSTEM=graphmind-ai-lab .venv/bin/python -m clients.cli.main refresh --trigg
   map that to 75 (skipped). `--if-stale` reads the built commits from the live graph through a read-only engine-role connection and reads no `build`/`verdict` credential when it skips. The cron wrapper `infra/ccg-refresh-cron.sh` and CI script `infra/ccg-refresh-ci.sh` (store-guarded, `infra/README.md` "Refresh triggers") are
   one command each: `refresh --trigger schedule --if-stale N`, `refresh --trigger ci`. The MCP `refresh` tool has no trigger argument yet (it is `demand`). Tests: `tests/test_refresh_triggers.py`.
 - The same operations are the MCP tools `ask`, `resolve`, `refresh`, `raw_query` and `preview` of the `ccg` server in the
-  repo-root `.mcp.json` (`CCG_SYSTEM`, `CCG_FALKORDB_HOST`, `CCG_FALKORDB_PORT`; Claude-Code-only wiring).
+  repo-root `.mcp.json` (`CCG_SYSTEM`, `CCG_FALKORDB_HOST`, `CCG_FALKORDB_PORT`; Claude-Code-only wiring). A tool called without `system` uses the system of
+  `CLAUDE_PROJECT_DIR`; a project of none is the typed error `no-graph-for-project`, a named system that does not exist `unknown-system`; `CCG_SYSTEM` applies only when that variable is not set.
 - **Previews** (`docs/plans/connected-code-graph-p3.md` §3.2; `ccg/overlay.py` builds, `ccg/previews.py` records): a preview lives in the key `ccg_<s>__ov_<ID>`; `ask` reads it through the request field `overlay`, `resolve` and
   `raw_query` through `overlay`, and the answer's `recipe.overlay` names it, so its recipe replays through `raw_query` with that id on the preview's own facts (on the live graph it does not). At most `policy.previewCap` of the system manifest per system (default 2; the smallest over its repositories): one more retires the
   least recently used (head key, base key, bundle area, record; uses are recorded in `<work>/previews/state.json`).
@@ -276,7 +279,7 @@ CCG_SYSTEM=graphmind-ai-lab .venv/bin/python -m clients.cli.main refresh --trigg
 - Every answer carries the snapshot stamp and per-unit staleness; python flow is unavailable at P1, so data-flow items are
   `possible` and the answer carries a flow notice (`docs/plans/connected-code-graph-answer-spec2.md` §5).
 - **A `raw_query` can still kill the instance** (a documented limit). `ccg-falkordb.sh up` sets `QUERY_MEM_CAPACITY` 256 MiB, which refuses only some shapes; a cross product feeding an aggregate (`MATCH (a:C),(b:C) WITH a,b LIMIT n RETURN collect([...])`) is not counted by it, and concurrent queries of that shape can reach the 2g container cap before the 10 s time limit stops them.
-  A kill drops the no-persistence snapshot: graphs, ACL users and runtime config; recover with `infra/ccg-falkordb.sh up` and `create_users` (which rotates the secrets), then `refresh`. An instance started before the cap needs `down --force` + `up` (`docs/plans/connected-code-graph-p1-raw-query-memory-graph.md`). Per-user limits are P4.
+  A kill drops the no-persistence snapshot: graphs, ACL users and runtime config; recover with `infra/ccg-falkordb.sh up` and `python -I -m ccg.store.ready`, then `refresh`. On a running instance `up` sets a lost cap again and keeps the graph (`docs/plans/connected-code-graph-p1-raw-query-memory-graph.md`). Per-user limits are P4.
 - Joern and the indexers run only in the offline sandbox (`sandbox/`), and the egress broker (below) mediates anything
   that leaves the host. Joern needs the toolchain image of `infra/toolchain/README.md`.
 - Per-AC status and open items: `docs/test-reports/connected-code-graph-p1-closure-report.md`.

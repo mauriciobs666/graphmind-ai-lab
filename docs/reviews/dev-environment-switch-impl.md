@@ -114,6 +114,42 @@ CPG: considered, not relevant — the change is small, and the new modules are i
 6. **Run by me (Python 3.14):** the three new test files and 17 that reach the changed code, 1,619 passed, 2 failed, 1 skipped; shell checks 607 of 607; live tests 3 of 3. The two failures (`test_atrest.py`, allow-list guard) are the same at `HEAD`. The rest of the suite was not run.
 7. **The tests fail for the right reasons:** 12 of 16 mutants were caught. Survivors: m2, the host nit, an unclosed connection, one equivalent.
 
+## U3 — Pass 2
+
+**Scope.** The fixes to Pass 1, uncommitted. Run on own throwaways with a temporary home. The ordinary start was shown by moving only `ready.DEFAULT_PORT` to the throwaway's port; 6390 was not used.
+
+CPG: considered, not relevant — the change is small, and the new modules are in no graph.
+
+**Verdict: approve with suggestions.** M1 is closed; N1 is a small gap in the added mirror rule.
+
+### Earlier findings
+
+- **M1: fixed.** From another port with the users gone, the default directory was refused and its file unchanged for every spelling tried: unset, named, trailing slash, `/.`, `//`, relative, links to it or to a parent; `..` is refused earlier. The ordinary start makes the users, a second run renews nothing, and after a restart the users are made again and clients can read.
+- **m1: fixed.** A writer arriving at the stop was held back and got a connection error, not a lost graph. A long write already running showed its key at once.
+- **m2: fixed.** `U3i` covers it: without the first repair attempt, nine checks fail.
+- **m3: fixed.** `unknown-system` from all five tools (tests run). Letting the configured `CCG_SYSTEM` through is sound: it is the system the server already answers for.
+- **m4: fixed.** `up` comes first, the wipe last. 35 guidance tests passed; 70 need a browser and were skipped.
+- **m5: fixed.** The docstring now matches what I saw.
+- **Nit (host): fixed,** with a test (read and run).
+
+### The pause
+
+| Ending | Writes |
+|---|---|
+| keys found; `docker stop` fails; SIGINT | resumed at once |
+| SIGTERM or SIGKILL at the stop | resume by themselves after about 30 s |
+
+During such a pause `ready` works, and a new `up` repairs the limits in 1 s and exits 0, but writes stay held until the 30 s end. No ending lost a graph. m1 and m2 do not disturb each other: the repair comes first and pauses nothing when it works. Counting before the pause, or not resuming when keys are found, turns the checks red.
+
+### New findings
+
+**N1 (minor, verified). Other spellings of the local host get past the mirror rule.** With `CCG_CREDENTIALS_DIR` elsewhere and the everyday port, `CCG_FALKORDB_HOST` set to `LOCALHOST`, `localhost.`, `0.0.0.0`, `127.1`, `2130706433` or `::ffff:127.0.0.1` renewed the users, and clients using the default file were cut off. `127.0.0.1` and `localhost` are refused; `::1` does not reach the store. It takes two unusual settings together, and the next ordinary start repairs it.
+*Fix:* in the second condition only, treat any host that resolves to a loopback or unspecified address (IPv4-mapped included) as the everyday one. Tried on a scratch copy: all six are refused, the ordinary start still works, 36 tests pass; none of them covers these spellings, so add one. Keep the first condition strict: there an odd spelling is refused, which is safe.
+
+**Nit (verified).** Shortening the pause to 10 s, the length of `docker stop`'s own wait, breaks no check. Require at least 20000 in `U3j`.
+
+**Tests.** `cpg/`: 582 passed in nine files, the same 2 `test_atrest.py` failures as at `HEAD`; live 3 of 3; the repair block of the shell checks 18 of 18. The complete shell run did not finish here (machine busy, temporary disk full) and the full suite was not run.
+
 ## U1 — Pass 1
 
 **Scope.** The uncommitted U1 diff against plan §3.8, §3.2 "Python packages" and the AC-4 row of §5. Run on a throwaway database: the default server pytest (3950 passed, 2 skipped, 14 deselected), `test_no_sample_data.py --controls` (PASS, four controls red), `test_start_agent_team.sh`, `mcp-monitor/tests/test_demo_script.py`, the web tests under `node`; real pip on a scratch copy. Not run: `test_queries.sh`, `start_demo.sh` for real, the web page in a browser.

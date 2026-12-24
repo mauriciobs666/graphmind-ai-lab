@@ -50,7 +50,9 @@ const Guidance = (() => {
       fix: [
         w(ROOT),
         c('cpg/infra/ccg-falkordb.sh status'),
-        w("Only if it reports drift and nobody is building: a clean restart (take it down, then up again) wipes the store and needs a rebuild."),
+        w("If it reports drift, this sets lost limits again and keeps the graph:"),
+        c('cpg/infra/ccg-falkordb.sh up'),
+        w("Only if the drift stays and nobody is building: a clean restart (take it down, then up again) wipes the store and needs a rebuild."),
       ],
       why: "Agents cannot trust code-impact answers from it.",
     }],
@@ -87,7 +89,7 @@ const Guidance = (() => {
       fix: [
         w(ROOT),
         c('falkor-chat/scripts/start_server.sh'),
-        w("Leave that terminal open. It also starts FalkorDB if needed, sets up its Python environment and seeds the demo agent and workflows (repeatable, harmless)."),
+        w("Leave that terminal open. It also starts FalkorDB if needed, sets up its Python environment and seeds the AI agent and the workflow that answers a mention (repeatable, harmless)."),
       ],
       why: "Chat, the shop and agents that talk through it are unreachable.",
     }],
