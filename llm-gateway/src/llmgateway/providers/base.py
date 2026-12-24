@@ -72,10 +72,13 @@ class ParsedReply:
     raw: Mapping[str, Any] = field(default_factory=dict)
 
 
-def encode_body(payload: Mapping[str, Any]) -> bytes:
+def encode_body(payload: Mapping[str, Any], *, allow_nan: bool = True) -> bytes:
     """The one body serializer: values are dumped as given, keys in insertion order, so a seed
-    or a JSON schema reaches the wire exactly as the caller supplied it (FR-18)."""
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    or a JSON schema reaches the wire exactly as the caller supplied it (FR-18). Text with a lone
+    surrogate is a `ValueError`; so is a non-finite number, which is not JSON, on request."""
+    return json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":"), allow_nan=allow_nan
+    ).encode("utf-8")
 
 
 def map_settings(

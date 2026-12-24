@@ -8,7 +8,8 @@ table; a chain longer than one step) and only on temporary failures; the caller 
 either off and gets the first failure unmasked.
 
 Shapes this module defines where the plan leaves them open (all in `[call_sites.<name>]`):
-  * `retry = {max = N, on = [<failure class>, ...]}` (same step, per step; absent: no retry);
+  * `retry = {max = N, on = [<failure class>, ...]}` (same step, per step; absent: no retry), with
+    an optional `wait_s = [<seconds>, ...]`: the wait before each retry, one per retry of a step;
   * `settings` (neutral name -> value), `provider_settings.<provider id>` (per-provider
     overrides) and `optional_settings = [names]`: the settings profile; the request's own
     settings override the profile's per name; every name is required unless listed optional;
@@ -126,6 +127,7 @@ class NoResidency:
 class _Retry:
     max: int = 0
     on: frozenset[FailureClass] = frozenset()
+    wait_s: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +135,11 @@ class _Failure:
     failure_class: FailureClass
     message: str
     code: str | None = None
+
+
+def _is_wait(value: object) -> bool:
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return number and 0 <= value < float("inf")
 
 
 def _retry_policy(site: Mapping[str, Any]) -> _Retry:
@@ -145,10 +152,17 @@ def _retry_policy(site: Mapping[str, Any]) -> _Retry:
             raise ValueError("max")
         if not isinstance(on, list):
             raise ValueError("on")
-        return _Retry(count, frozenset(FailureClass(c) for c in on))
+        waits = raw.get("wait_s", [])
+        if not isinstance(waits, list) or not all(map(_is_wait, waits)):
+            raise ValueError("wait_s")
+        if "wait_s" in raw and len(waits) != count:
+            raise ValueError("wait_s")
+        return _Retry(count, frozenset(FailureClass(c) for c in on), tuple(waits))
     except (KeyError, TypeError, ValueError) as exc:
         raise CallFailed(
-            FailureClass.CONFIG, "call site retry is invalid: want {max = N, on = [classes]}"
+            FailureClass.CONFIG,
+            "call site retry is invalid: want {max = N, on = [classes]} and optionally "
+            "wait_s = [N numbers of seconds]",
         ) from exc
 
 
@@ -206,6 +220,7 @@ class Gateway:
         marker_source: ScopeMarkerSource | None = None,
         residency: ResidencyHook | None = None,
         clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], object] = time.sleep,
     ) -> None:
         self._get_config = config.get if isinstance(config, ConfigSource) else (lambda: config)
         self._transport = transport
@@ -214,6 +229,7 @@ class Gateway:
         self._markers = marker_source
         self._residency: ResidencyHook = residency or NoResidency()
         self._clock = clock
+        self._sleep = sleep
 
     def embed(self, *args: object, **kwargs: object) -> None:
         raise EmbeddingsNotAvailable(
@@ -251,6 +267,8 @@ class Gateway:
                 classes.append(result.failure_class)
                 fc = result.failure_class
                 if fc.temporary and retries_left > 0 and fc in retry.on:
+                    if retry.wait_s:
+                        self._sleep(retry.wait_s[retry.max - retries_left])
                     retries_left -= 1
                     kind, reason = "retry", fc
                     continue

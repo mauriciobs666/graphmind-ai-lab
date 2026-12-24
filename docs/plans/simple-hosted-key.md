@@ -60,6 +60,7 @@ The private directory is `~/.config/llmgateway/simple/` (directory 0700, files 0
 |---|---|---|
 | `simple-mode.key` | the key | `simple-key setup` (a generated test key), `simple-key key` |
 | `confirmed.json` | confirmed packs: pack id and content hash | `model-bench/run.sh confirm-content` |
+| `guard-note.json` | which settings entries the installer added, for `guard --remove` | `simple-key setup`, `simple-key guard` |
 | `gateway.toml`, `ccg-system.yaml` | ccg's gateway configuration and its manifest copy, local-only marks included | `simple-key setup` |
 
 Two things live elsewhere on purpose. The installed guard is `~/.claude/hooks/hosted_guard.py`, so deleting the private directory never breaks agents. The spending record is `~/.local/state/llmgateway/simple-key.sqlite3`.
@@ -145,7 +146,7 @@ Table `simple_key_calls(id, ts, component, run_id, model, settings, input_tokens
 **Thinking is disabled** because the packs cap replies at 256 to 1,024 tokens and thinking would use that budget; `docs/plans/anthropic-api-adoption-ml.md` §3.1 reached the same setting.
 
 **Commands**, standard-library scripts that find their own source, as `bin/service.py` does, and need no virtual environment:
-- `python3 llm-gateway/bin/spend` (FR-15): calls, tokens, estimated US$, calls refused by the provider (an error status in `http_status`, no usage) and, apart from those, calls with unknown usage, overall and per component. Read-only. The logic is `llmgateway/spend.py:totals(path) -> SpendTotals`.
+- `python3 llm-gateway/bin/spend` (FR-15): calls, tokens, estimated US$, calls refused by the provider (an error status in `http_status`, no usage; 408, 504 and 524 may still be billed and count as unknown) and, apart from those, calls with unknown usage, overall and per component. Read-only. The logic is `llmgateway/spend.py:totals(path) -> SpendTotals`.
 - `llm-gateway/bin/simple-key`, a thin script over `llmgateway/simplekey_cli.py`:
   - `setup`: installs the guard, checks it, saves a test key (§3.1) when none is saved, and applies ccg's settings once that part exists. It shows each change, asks once, does only what is missing or changed, and ends with the broker's status line once that exists.
   - `key`: hidden prompt, refused when the terminal cannot hide input or `check` fails. `--remove` also says the key still works at Anthropic until revoked there.

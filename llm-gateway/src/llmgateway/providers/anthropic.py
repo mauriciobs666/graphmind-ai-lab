@@ -113,6 +113,16 @@ def _bad_input(ctx: BuildContext, where: str, what: str) -> CallFailed:
     return CallFailed(FailureClass.REJECTED, f"provider {ctx.provider_id!r}: {where}: {what}")
 
 
+def _encode(ctx: BuildContext, payload: Mapping[str, Any]) -> bytes:
+    """A model can write a lone surrogate or a number that reads as infinite, and the caller then
+    replays it."""
+    try:
+        return encode_body(payload, allow_nan=False)
+    except ValueError:
+        pass  # raised below: the error at hand may hold the whole request
+    raise _bad_input(ctx, "request", "a text or number in it cannot be written as JSON in UTF-8")
+
+
 def _wire_tools(ctx: BuildContext) -> list[dict[str, Any]]:
     out = []
     for i, tool in enumerate(ctx.tools or ()):
@@ -298,7 +308,7 @@ class AnthropicProvider(Provider):
             payload["output_config"] = {
                 "format": {"type": "json_schema", "schema": rf["json_schema"]["schema"]}
             }
-        return BuiltRequest(PATH, encode_body(payload))
+        return BuiltRequest(PATH, _encode(ctx, payload) if profiled else encode_body(payload))
 
     def parse(self, body: bytes, ctx: BuildContext) -> ParsedReply:
         data = json.loads(body)

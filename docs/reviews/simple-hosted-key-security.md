@@ -384,3 +384,120 @@ None.
 Root `REVIEW.md`, under "Always check" (sources: H1, and the comparison above):
 - A guard that looks through a wrapper program is tested with each wrapper option that changes the folder, the user or the environment, and with the wrapper's own default folder.
 - A program that predicts what a shell will do is compared with the real shell on random scripts over planted data; hand-written cases alone are a bound.
+
+## Pass 5 — 2026-12-24 (U2a, key use and spending record)
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 2 majors, 7 minors). The unit may be committed. **No real key before K1 and K2 are closed.**
+
+Lens: code security, against plan §3.1, §3.3, §7. Reviewed: `simplekey.py` `8ce72831…`, `spend.py` `ab8a9afd…`, `engine.py` `30ef0679…`, `providers/base.py` `3af49175…`, `providers/anthropic.py` `3d7229dc…` (sha256), and `bin/spend`. Not reviewed: `simplekey_cli.py`, the guard.
+
+Run on a scratch copy with fake keys, a temporary home and local stand-ins; no hosted call. The unit's five test files: 312 passed. All findings were reproduced unless marked inferred. The fixes for K1 to K5 were tried on the copy: 312 passed, after the tests passed `key_path` explicitly (K1).
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+### New findings
+
+**Major**
+
+- **K1. The saved key goes to any https address a caller names, also from an agent's session.** `SimpleKeyClient("c", endpoint=<stand-in>, tls=…, environ={})` without `key_path` reads the default key file and sends it. In this shell, with `CLAUDE_CODE_CHILD_SESSION` set, the stand-in received the saved (fake) key. The keywords are "for tests" by docstring only. The likely accident is a test in another component that copies these options but not the `home` fixture: the stand-in stores the headers, and a failed assertion prints them. The block on the real folder in `llm-gateway/tests/conftest.py` does not cover other components' suites, and model-bench's new `modelbench/hosted.py` (in progress, not reviewed) already hands on such options as `client_options`. *Fix:* in `_usable_key`, when `key_path` is None, refuse if `endpoint` is not `ENDPOINT` or if `environ` or `tls` was given. The tests then pass `key_path`.
+- **K2. A common debugging switch prints the key.** With `http.client.HTTPConnection.debuglevel = 1` set anywhere in the process, a call prints the whole request to standard output, `x-api-key` and prompt included. Any component that debugs its own `http.client` calls this way triggers it. *Fix:* `connection.set_debuglevel(0)` in `_post`, with a test.
+
+**Minor**
+
+- **K3. On Python 3.12 one question can be paid four times.** `SpendLog._check_place` runs outside the `try`. In 3.12 `Path.is_symlink` raises `PermissionError`, which `finish` lets out after the paid reply; the engine takes it for a connection failure and retries. Shown in a 3.12.16 container by making the record's folder inaccessible during the call: 4 sends, 4 unknown rows, no reply. This machine runs 3.14.4, where it does not happen, but `pyproject.toml` allows 3.12. *Fix:* move `_check_place()` inside the `try`; 3.12 then sends once and returns the reply.
+- **K4. The comparison of an error with the prompt has no work limit.** `_error_text` with a 400,000-character prompt took 1.8 s for a 10,000-character message, 17 s for 100,000 and 131 s for 1,000,000, outside `timeout_s`. *Fix:* cut `said` to 300 characters after `scrub` and before the comparison; every size then takes about 0.1 s or less.
+- **K5. The key is a local variable while a call runs.** After Ctrl-C during a call, a tool that prints locals (`pytest --showlocals`, `rich`) shows it. The ordinary Python traceback does not, and `HostedStopped` never carries it. *Fix:* return a `str` subclass whose `repr` is a fixed text. `read_key`'s own `raw` and `text` still show the file's content when it refuses a malformed file; clear them before raising.
+- **K6. A possibly paid call is counted as "refused".** Statuses 408, 504 and 524 appear as refused, without the note that the real cost may be higher. `keyholder.UNRELEASED_STATUSES` treats these three as possibly billed. *Fix:* count them as unknown. This narrows the plan's sentence on "refused", so the architect should confirm it.
+- **K7. The withholding of error text misses some text and hides some needlessly.** Shown although it is request text: tool definitions, and tool-call arguments whose field is called `name`, `type` or `id` (a customer's name, for example), because `_texts` skips those names at every depth. Hidden needlessly: a prompt that is just `credit`, `text` or `1024` withholds "Your credit balance is too low…". The status, type and stop reason stay right. *Fix:* skip the names only on format blocks, not inside `input`; include `tools`; compare short texts as whole words in quotation marks, or accept that part.
+- **K8. After a crash in the middle of a write, `spend` fails until the next hosted call.** It says "attempt to write a readonly database" with exit code 1. It never shows zero, and nothing is lost. *Fix:* say that the next hosted call repairs it.
+- **K9. A core file could hold the key** (inferred, not run). Core files are off in this shell, but the system passes crashes to `apport`, and the key holder's own protection (`PR_SET_DUMPABLE`) is absent here. *Fix:* set it in the processes that make hosted calls (the broker, a hosted model-bench run), not in the library.
+
+### Answers
+
+1. **Where the key can go.** Not into `HostedStopped` or what it was raised from, `repr`, the database, its journal, the environment, a proxy or a redirect. A wrong DNS answer fails the certificate check before the key is sent. Open: K1, K2, K5, K9. `SSL_CERT_FILE` in the environment adds trusted authorities (run); it matters only together with a false address, which I accept.
+2. **Key file.** The checks are made on the opened file, so replacing it between check and read gains nothing. Links, other owners, open modes and an extra-user ACL are refused; a file system without modes shows open ones and is refused (inferred). No message quotes the text. Two accepted gaps: a hard link elsewhere is not noticed, and neither is a home folder tracked by a bare repository (`yadm` style), which has no `.git` there (inferred).
+3. **Layer 2.** The check comes first in `read_key`, the only reader in this module, and so runs on every attempt. Only the `environ` keyword gets past it (K1). The test key is refused for the real address, in other spellings too, before any lookup and without a row.
+4. **Record.** The row exists before the connection; no ordinary failure on 3.14 lost or doubled a call. A lost completion, a kill and a timeout stay unknown. The text columns take only checked identifiers, fixed settings or `[a-z_]` words, so prompt text cannot get in unless a caller passes it as a name. Links at the file or its folder are refused; a link further up is followed by design.
+5. **Error text.** The key is removed before the cut, and control characters are replaced. See K4 and K7.
+6. **TLS and limits.** Certificate and host name are verified, TLS 1.2 at least, `SSLKEYLOGFILE` ignored. The 32 MB cap holds and an oversized reply is not asked for again. The time limit stops slow replies and a silent handshake (1.0 s for a limit of 1 s). A certificate failure is reported as "temporary" and retried for 40 s, leaving four unknown rows for calls that never left; a clearer message would help.
+
+### What is solid
+
+Writing the row before sending, raising outside the handler so that nothing is attached, checks on the open file, and the closed set of values allowed into the record.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass only adds its own section. The plan was not revised for this unit.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, under "Always check" (sources: K1, K2):
+- A "for tests only" parameter that changes where a secret goes, or skips a check on it, is called without the test fixtures: it must not reach the real secret by default.
+- Code that sends a secret over `http.client` is run once with the class-wide `debuglevel` on, and the output is searched for the secret.
+
+## Pass 6 — 2026-12-24 (U2b, `key`, `key --remove`, `setup`, repairs I1 to I4)
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 1 major, 5 minors). The unit may be committed. **No real key before L1 is closed.**
+
+Lens: code security. Reviewed on a frozen copy: `simplekey_cli.py` `687487ad…` (sha256), with `simplekey.py` `4fc72c3a…` and the guard `53375cdf…` as they stood, neither judged here. Fake keys, temporary homes, real shells in pseudo-terminals; nothing installed. My own `claude doctor` runs were in a throwaway container without network; the author's test ran it once in a temporary home. The unit's three test files on the copy: 317 passed.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+### New findings
+
+**Major**
+
+- **L1. The key can appear on the screen, and once in the shell's history, in three ordinary ways.** All seen with bash:
+  - *Pasted too early.* `key` first runs the check, which takes seconds, with the terminal still echoing. A key pasted then is shown and thrown away.
+  - *Ctrl-Z, then `fg`.* bash turns the echo back on and the command goes on waiting. The key is shown, and saved. (dash keeps it hidden.)
+  - *Enter first, then paste.* The empty line ends the command, and the paste goes to the shell: shown, and written to the history file, which agents can read.
+
+  *Fix:* start `_hidden_input` before the check; set the hidden mode again on `SIGCONT`; on an empty line ask again instead of ending. I ran the first two: nothing is shown any more, a key pasted early is saved, and `test_simplekey_key.py` passes. The third is not tried.
+
+**Minor**
+
+- **L2. A kill between paste and Enter shows the key.** After SIGTERM, SIGHUP or SIGKILL the waiting text goes to bash, which shows it, not run and not in the history. *Fix:* treat SIGTERM and SIGHUP like Ctrl-C, which throws the text away (run for both). Nothing can be done for SIGKILL.
+- **L3. `guard --remove` overlooks a key in a leftover file.** With the test key saved and a real one in `.simple-mode.key.*.tmp`, left by a killed save, the guard is removed and the file stays. *Fix:* `_real_key_saved` also returns true when `_leftovers()` finds any.
+- **L4. Layer 2 is only in `main`.** A script in an agent's session that calls `simplekey_cli.remove_key()` removes the real key; the guard allows the command. It costs the owner a new key and exposes nothing. *Fix:* `refuse_in_agent_session(os.environ)` in `remove_key`, `_save_key` and `confirm_and_apply`.
+- **L5. `check` does not judge the settings file's own mode.** With `settings.json` at 0666, or `~/.claude` or the home at 0777, it passes, although another account could then take the hooks out. See answer 5 for the rule.
+- **L6. The change shown can include tokens from the settings.** When the file is not laid out as the command writes it (all on one line, for example), the difference shows the whole file, `env` values included. An owner may copy that text to an agent. *Fix:* say above it that it may hold values from `env`, or show only added lines when just the layout differs.
+
+### Answers
+
+1. **Key entry.** Besides L1 and L2: not in an argument list, a backup or an error. The temporary file is private from the start and in the guarded folder; a killed save leaves it there until the next `key` or `key --remove`. A typed argument is refused without repeating it, and the text says to revoke that key, because the shell already has it. Ctrl-C clears the input, as Ctrl-Z does with text already pasted. Extra lines of one paste are thrown away. A terminal that cannot hide input is refused. A shell inside an editor that shows input itself (Emacs) cannot be detected (inferred).
+2. **Agents.** The guard refuses all 10 ordinary forms I tried of `setup`, `key`, `key --remove` and of deleting the key file, through `script`, `env -u`, `yes |` and `tmux send-keys` too. In an agent's session the commands refuse as well. Code that opens its own terminal passes the guard, but not that second check. `check` runs for agents and only reads. **`key --remove` without a question is right:** it is the safe direction, it is what an owner needs in a hurry, and it says that the key still works at Anthropic.
+3. **Leaks and programs.**
+   - *The note* is in the guarded folder, must be private, and counts only while the guard's hooks are in the settings.
+   - *`claude doctor`:* I planted key and token helpers, hooks, a status line, a marketplace, a proxy and a token in the settings. Nothing ran, nothing was sent and the token was not printed. The control without the quiet variable did try to reach Anthropic. The copy is in a folder only the owner can open; a kill leaves it in the temporary folder.
+   - *git:* 22 program settings, a promisor remote and hooks planted in the repository ran nothing. A missing guard object is a fault, not a download.
+   - *PATH:* `git` and Python have fixed places. `claude` comes from the owner's PATH, as in daily use; a program of that name in the project folder runs only if PATH has an empty or relative entry.
+4. **I1 to I4:** see below.
+5. **`~/.claude` at 0775 is acceptable here,** because the group is the owner's own and has no other member. The reason is not that the machine has one user: it has a second ordinary account, which is not in that group. *Rule for `check`:* for `~/.claude` and `settings.json`, a fault when others may write, or when the group may write and is not the owner's own or has another member. The second account can read `settings.json` (0664, in a home at 0755), so tokens do not belong there; it cannot enter `~/.config` (0750), where the key is.
+
+### Earlier findings
+
+- **I1** fixed: with a committed guard that allows everything, `guard` and `setup` stop before the question and write nothing. The question names commit and branch (the author's test, read).
+- **I2** fixed for the three files named. A change in a module they import (`keyholder.py`) gives no warning; add `src/llmgateway/*.py` if cheap.
+- **I3** fixed another way: the note moved into the guarded folder. A note at the old place has no effect. A rule named in the real note is still removed without being checked against the known ones, but it is shown first and agents cannot write there. Accepted.
+- **I4** fixed: 0666 and 0664 on the guard, 0775 and 0777 on its folder are faults. The rest is L5.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass only adds its own section.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, under "Always check" (source: L1):
+- A prompt that hides a secret is run in a real shell in a pseudo-terminal: typed before the prompt appears, stopped with Ctrl-Z and resumed, killed with text waiting, and after an empty line; screen and history are searched for the secret.

@@ -90,6 +90,14 @@ def test_without_the_key_every_failure_class_is_as_before(row):
     assert got.value == row["class"]
 
 
+def test_without_the_key_what_cannot_be_written_as_json_fails_or_passes_as_before():
+    """The adapter of aa323525 did `json.dumps(...).encode("utf-8")` and nothing about it."""
+    with pytest.raises(UnicodeEncodeError):
+        P.build(ctx([{"role": "user", "content": "tent \ud83d"}], config=OFF))
+    settings = {"max_tokens": 9, "temperature": float("inf")}
+    assert b'"temperature":Infinity' in P.build(ctx(config=OFF, settings=settings)).body
+
+
 # --- settings ---
 
 
@@ -309,6 +317,45 @@ def test_a_tool_message_without_an_id_or_with_an_unknown_field_is_refused(change
 def test_call_arguments_that_are_not_a_json_object_are_refused_and_never_sent(arguments):
     said = refused(USER, asks(call("toolu_7", arguments=arguments)))
     assert "message 1" in said and "arguments" in said and "oops" not in said
+
+
+# Python reads these three from a model's reply and from a caller, but they are not JSON or UTF-8.
+LONE = "PRIVATE \ud83d"
+UNSENDABLE = {
+    "text": ((USER, {"role": "user", "content": LONE}), None),
+    "a number in call arguments": ((USER, asks(call("a", arguments='{"q": 1e999}'))), None),
+    "text in call arguments": ((USER, asks(call("a", arguments='{"q": "\\ud83d"}'))), None),
+    "a tool result": ((USER, asks(call("a")), result("a", LONE)), None),
+    "a tool definition": (
+        (USER,),
+        ({**TOOL, "function": {**TOOL["function"], "parameters": {"maximum": float("inf")}}},),
+    ),
+}
+
+
+@pytest.mark.parametrize("where", UNSENDABLE)
+def test_a_value_the_wire_cannot_carry_is_a_classified_refusal_that_quotes_nothing(where):
+    messages, tools = UNSENDABLE[where]
+    with pytest.raises(CallFailed, match="cannot be written") as exc:
+        P.build(ctx(messages, tools=tools))
+    assert exc.value.failure_class is F.REJECTED and "PRIVATE" not in str(exc.value)
+    # A UnicodeEncodeError holds the whole request.
+    assert exc.value.__context__ is None and exc.value.__cause__ is None
+
+
+def test_large_numbers_and_paired_surrogates_are_still_sent():
+    (_, wire) = sent(USER, asks(call("a", arguments='{"q": 1e300, "s": "\\ud83d\\ude00"}')))
+    assert wire["content"][0]["input"] == {"q": 1e300, "s": "\U0001f600"}
+
+
+def test_a_lone_surrogate_ends_a_gateway_call_as_a_recorded_failure(tmp_path):
+    e = Env(tmp_path, "anthropic", hosted=True, model=MODEL, extra='wire_profile = "haiku-5-5"\n')
+    try:
+        got = e.fail(settings={"max_tokens": 64}, tools=({**TOOL, "function": {"name": LONE}},))
+        assert got.failure_class is F.REJECTED and e.sent == []
+        assert [r["failure_class"] for r in e.records.attempts()] == ["rejected"]
+    finally:
+        e.close()
 
 
 @pytest.mark.parametrize(

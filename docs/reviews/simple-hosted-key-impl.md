@@ -202,3 +202,154 @@ Guard before entries on install, entries before guard on removal, each file repl
 ### Open questions
 
 None.
+
+## Pass 4 — U2a, the gateway core and the spend command — 2026-12-24
+
+### Scope and verdict
+
+**Verdict: approve with suggestions.** No blocker, 1 major, 6 minors. M1 must be closed before U7 is built on the case table; it does not hold up U4.
+
+Reviewed uncommitted on top of `aaa1ce83`: `simplekey.py`, `spend.py`, `bin/spend`, `wait_s` in `engine.py`, `providers/base.py` and `providers/anthropic.py`, and their tests, stand-ins and case table. Baseline: plan §3.1, §3.3 to §3.5, §4 U2, §6 (AC-3, 5, 6, 9, 10, 14). Root `REVIEW.md` applied. Not reviewed: the guard, `simplekey_cli.py` and its tests; secrecy (`security-expert`).
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+Run by me:
+- The seven test files of this unit: 565 passed. The suite without the guard and command tests of U1: 1683 passed, 2 failed. One failure is the known `test_ownercheck` host difference; the other is in `test_simplekey_key.py`, which someone else is writing.
+- 63 mutants in a copy: 38 caught, 25 survived. Those that matter are in M1, m3 and m4.
+- Old and new code side by side, 150 kills of a writing process, a lock held during a call, and a second implementation written to be wrong.
+
+### Major
+
+**M1. The case table does not determine the rules (verified).** A deliberately wrong second implementation passes every key, price, usage, model and stop-reason case, with 0 failures. A broker built from the table alone could differ like this:
+
+| Wrong behaviour that passes | Effect |
+|---|---|
+| only `end_turn` and `max_tokens` are known stop reasons | a `refusal` is recorded as `invalid` |
+| the count limit is 2^63 instead of 10^9 | the cost no longer fits SQLite's integer; in Python that is an `OverflowError`, not an `sqlite3.Error` |
+| `claude-haiku-5-5-20261007-x` counts as the same model | another model is priced as Haiku |
+| a cached count of `false` counts as absent | malformed usage is priced |
+| a name of any length, or `<b>`, is recorded as a model | free text gets into the record |
+| every linked folder is refused, not only one into a git tree | the gateway accepts a key that the broker refuses |
+
+The table also leaves out where the key and the record are, and what a row holds at each stage. A broker writing to another file passes, and `spend` then shows nothing for ccg.
+
+*Improve:* add these cases, with the gateway's present results:
+- counts of 10^9 (known) and 10^9 + 1 (unknown), and a cached `false`;
+- models `claude-haiku-5-5-20261007-x`, `<b>` and 201 letters;
+- stop reasons `refusal`, `tool_use` and one long word outside the pattern;
+- a key in a folder that is a link to a plain folder (accepted);
+- the two paths relative to the home folder;
+- expected rows for: just begun; a 200; an error status whose body has a `usage` (figures stay unknown); a 3xx; a 200 that is not JSON.
+
+I ran the usage, model and stop-reason values through both implementations: the gateway gives the results named here, the wrong one fails at least one value of each kind. These are examples. U7 should vary each field over type, limit, length and alphabet, not only repeat this list.
+
+### Minors
+
+**m1. After a kill at the wrong moment, `spend` fails until the next hosted call (verified).** In 2 of 150 kills SQLite left an unfinished journal. A read-only connection may not roll it back, so the command ends with "attempt to write a readonly database". Nothing is lost, and the next recorded call repairs it, but the owner cannot know that; the dashboard would show the same. *Improve:* open with `mode=rw`, which still creates nothing. I ran it: the sums come back and `test_spend.py` stays green. Add a test with a killed writer.
+
+**m2. Checking a long error message can take far longer than the time limit (verified).** `_quotes` compares every position of the provider's message with every text of the request, after the timer has stopped. A message of 100,000 characters against 50,000 of conversation took 5.4 s, and a reply may be 32 MB. *Improve:* cut `said` to 600 characters after the key is removed and before the comparison; only 300 are shown. I ran it: 0.08 s, transport tests green.
+
+**m3. Costly behaviour that no test pins (verified, each mutant survived).**
+- *A reply more than one byte over the size limit.* The test exceeds it by exactly one byte. Without `len(data) <= max_bytes` a larger one counts as a lost connection, so a paid call is sent four times.
+- *Only calls with unknown usage.* The command could say "No hosted calls are recorded" and hide them. Test one timeout row alone.
+- *The adapter without the profile.* Text that is not valid UTF-8 could change from today's error to the new refusal. AC-9 asks for a case.
+- *The trusted certificates.* Without `load_default_certs` every real call fails, first seen on the owner's first run. Assert that the context holds some.
+- *A failed save.* `_write_private` also serves saving the key. If the rename fails, nothing checks that the temporary copy is deleted.
+
+**m4. Smaller gaps (verified, survived).** `spend` waiting for a lock; the time limit when the connection itself is slow (the timer could start over); the way `cut_off` closes the socket, whose reason stands only in a comment.
+
+**m5. Two statements are not exact.**
+- `HostedReply` says its cost is "the one recorded". When the row cannot be completed, the reply carries 15000 and the row stays unknown (run with a held lock).
+- `spend` says unknown calls "are not in the sums". For another model's reply the tokens are in the sums and only the cost is missing.
+
+**m6. `chat` promises at most 4 × `timeout_s` + 40 s, but it can take longer (from reading; the lock wait was run).** Each attempt can also wait 5 s twice for a locked record, and connecting can use the full time once per address of the host. *Improve:* say "about" and name both.
+
+### Answers to the brief
+
+- **FR-5.** No failure reaches the caller as a reply. Rate limit, 5xx, timeout and lost connection stop as `temporary` after 4 attempts, everything else after 1. model-bench's drivers catch only `LMStudioCallTimeout` and `LMStudioCallFailed` around a chat call, so `HostedStopped` ends the run (read, not run; the hosted run is U4).
+- **Time budget.** model-bench allows 120 s per call, 180 s on decision packs: at worst 8 min 40 s or 12 min 40 s before the run stops. That is acceptable, since it happens once and then ends the run. U4 should print a line while it waits.
+- **`retry-after` is ignored.** Anthropic asks callers to wait at least that long. If it is over 30 s, the last retry may be too early and the run is lost, never wrongly scored. I would leave it until it happens.
+- **Prices** agree with Anthropic's page today, both tiers. The page confirms that cached tokens count toward the 100,000 and that each request is priced alone. Cached input has other prices; this mode never asks for caching.
+- **Lock, kills, two processes.** Locked before sending: nothing is sent, `not-recorded` after 5 s. Locked after the reply: it is returned, sent once, row unknown. Every readable record after a kill had correct sums. Two processes creating the record together lose no row.
+- **No network.** Each attempt leaves an unknown row although nothing was sent, so four per call. This follows from the plan's order.
+- **Key-holder path.** 1,138 results from the old and new code (bodies, error classes, replies, retry sequences) are equal, except the wording of the error for an invalid `retry`.
+- **Pass 2 m1** — fixed: both values end as a classified refusal that quotes nothing.
+- **For U4.** `model_context_window_exceeded` also means a cut-off reply. Treat it like `max_tokens`.
+- **Unnecessary parts.** Little: `key_ref` in the built configuration does nothing, and `finish` need not test `create`. I would not split the module.
+
+### What is solid
+
+The order key, row, connection. One transport per call, so nothing carries over. No default for a new failure class. The time limit covers a slow trickle. Expected costs are written by hand and agree with my own calculation.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+Target: root `REVIEW.md`, "Always check". Source: M1.
+
+- A case table that holds two implementations equal is checked by writing a second implementation that is wrong on purpose and passes it. Each difference found becomes a case. The table also states where shared files are and what a record holds at each stage.
+
+## Pass 5 — U2b, `key`, `setup` and the answers to Pass 3 — 2026-12-24
+
+### Scope and verdict
+
+**Verdict: needs changes.** No blocker; 1 major (M1) that must be fixed before the owner runs `setup`, and 4 minors. All are small.
+
+Reviewed: a frozen copy of `llm-gateway/src/llmgateway/simplekey_cli.py`, `bin/simple-key` and `tests/{test_simplekey_key.py,test_simplekey_guard_cli.py,test_simplekey_check.py,simplekey_harness.py}`, with the guard of `aaa1ce83`. Baseline: plan §3.1, §3.3, §5; FR-3, FR-14, AC-15; root `REVIEW.md`. `simplekey.py` was only read where these commands use it.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+### Findings of Pass 3
+
+- **M1** (settings Claude Code ignores): fixed. The original case is now a fault. See m1 below for updates.
+- **M2** (the question): fixed. The summary stands directly before the question, warnings included.
+- **m1** (setting saved at the last moment): fixed; the planted write survives.
+- **m2** (`--remove`): fixed for his own rules, earlier rules and empty parts. The note that does this brings the new M1 and m2.
+- **m3** (worktree): fixed, both directions; the last line names the folder's project.
+- **m4** (built-in plugins, deleted folder): fixed.
+- **m5** (unpinned behaviour): fixed; Ctrl-C handling while writing is gone, and stopping is still safe. I killed the process before each of 92 file operations, the new note included: 0 violations.
+
+### Major
+
+**M1. After a repair of the deny rules, `guard --remove` crashes and removes nothing (verified in a pseudo-terminal).** Reproduction: `guard`; delete one of our deny rules from `settings.json`; `guard` again, as `check` tells the owner to; `guard --remove`. It ends with `ValueError: list.remove(x): x not in list` and a Python traceback. `guard_changes` adds the repaired rule to the note a second time, and `without_guard` removes it twice. This is the way out the summary promises if the guard ever stops his agents. *Improve:* write each rule once: `note["rules"] = list(dict.fromkeys([*note["rules"], *_missing_rules(settings)]))`. I ran it: removal works and gives back the first file byte for byte. Also let `without_guard` accept a note that already holds a rule twice. Add the sequence as a test.
+
+### Minors
+
+**m1. A reworded `claude doctor` blocks saving a key, more easily than it needs to (verified with wrappers around the real program).** The approach is sound, see below. But a changed heading, a colon after it or another bullet already makes `check` fail, and Claude Code updates itself. *Improve:*
+- Read the list as now. Only when the planted mistake is not found in it, look for file paths anywhere in the output: the planted file must be named, and any line naming the copy, also written as `~/.claude/settings.json`, is a mistake. I ran this: the three changes above are read correctly, a wrong value is still found, right settings pass. Of the `doctor` tests only the cases "other heading" and "other list" then fail, because they demand today's strictness; turn them into cases that must pass. Looking for paths alone is not enough: it loses a mistake listed for another file, which a test rightly pins.
+- Keep "cannot be understood" a fault. The guard may then be off without anyone knowing, an agent can mend it, `key --remove` still works, and a saved key goes on working.
+- Change the message. "Run it yourself" gives him nothing to do. Suggested: "It cannot be told whether Claude Code accepts <path>. This is probably not your mistake: Claude Code may have changed. Ask an agent: `simple-key check` no longer understands `claude doctor`, please mend it. Until then no new key can be saved."
+
+**m2. When the note is gone, `--remove` says something untrue (verified).** After the private folder is deleted, which AC-15 allows, or after the hooks were lost and repaired, all five rules stay and he reads "this command did not add them". `setup` does not bring the note back. Leaving the rules is right, since nobody can tell whose they are. *Improve:* say "because there is no record that this command added them".
+
+**m3. After saving the real key, nothing says what comes next (verified).** `key` ends with "It is used from the next call on", and `setup` then says "there is nothing left for you to do". Plan §5 still has step 5: without `model-bench/run.sh confirm-content`, the first hosted run is refused. *Improve:* one line after saving: "Next, once: `model-bench/run.sh confirm-content`." Use it in `setup` too, instead of "nothing left".
+
+**m4. Behaviour no test pins (35 one-element mutants, 5 survived the tests I chose for each).** Add a case for the first two:
+- the warning about uncommitted code in the summary of `setup`;
+- `note["empty"]` being kept over a repair of the settings;
+- throwing away what was typed before the key prompt;
+- a git folder shared under another name than `.git`;
+- `ECHONL`, which changes nothing here and can go.
+
+### Answers to the brief
+
+- **`doctor` on a copy, with a planted mistake.** Sound, and it covers the case I found. In a home without login, `strace` shows no internet connection. A missing, failing or silent `doctor` is a fault. It also reports entries Claude Code merely skips, such as an unknown event; that is the safe side.
+- **The owner's sequence.** Walked in a pseudo-terminal with the real `claude` 2.1.358, a throwaway clone and a copy of his settings. All ten commands ended as they should, and his settings came back byte for byte. No key text appeared on the screen or stayed in a file. What was pasted after the key was thrown away. A command takes 1 to 5 s.
+- **What he reads at each question.**
+  - `setup`, first time: "Puts the guard program (commit …) in …", "Puts the guard's entries into … Your other settings stay; a copy of the file is kept beside it", "Saves a made-up test key, which can spend nothing. You replace it later", how to undo it, "Do this? [y/N]". Clear and short enough.
+  - `setup` again: no question, "Everything is already set up; nothing was changed", and the next steps.
+  - `key`: "Paste the key and press Enter (nothing is shown while you do):". Clear. A second key adds that the old one "still works at Anthropic until you revoke it there". Good.
+  - `key --remove`: no question; right, since the key can be saved again.
+  - `guard --remove`: refused while a real key is saved, with the command to run first. Then "Takes the guard out …", "Agents are then no longer kept away from the hosted key's folder", "Remove the guard? [y/N]". Clear.
+  - One leftover: "Installed plugins: none. A plugin can let through …" needs no second sentence when there are none.
+  - No step is needless.
+- **`guard-note.json`.** The private folder is the right place: agents cannot write there, and the note decides what a removal deletes. Deleting the folder leaves the guard, and so the agents, working. Plan §3.1's file table does not list it yet (`architect`).
+- **Fixes together.** Apart from M1 I found no conflict. A note without hooks in the settings is ignored, so an interrupted installation or removal cannot mislead the next one.
+
+Run by me: the four `simplekey` command test files, 322 passed in 616 s on a machine busy with other agents' tests. Two earlier runs were spoiled by the full `/tmp` and by the shared pytest folder being cleared; I count neither.
+
+### Open questions
+
+None.
