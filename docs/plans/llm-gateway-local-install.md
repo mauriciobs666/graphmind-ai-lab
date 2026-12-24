@@ -1,6 +1,6 @@
 # llm-gateway: a local-only dev mode (no sudo, no holder)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0046 · **Extends:** `docs/plans/llm-gateway.md`
+> **Status:** superseded · **Owner:** `architect` · **Tracks:** GAL-F0046 · **Extends:** `docs/plans/llm-gateway.md` · **Superseded by:** `docs/plans/simple-hosted-key.md`
 
 `docs/plans/llm-gateway.md` stays authoritative. This note states what a one-laptop, local-providers-only user needs of it. Full hardening is deferred, not dropped (section 5). No code changes are made by this note.
 

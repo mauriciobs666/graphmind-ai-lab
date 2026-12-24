@@ -1,6 +1,6 @@
 # Simple hosted key for experiments: requirements review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/simple-hosted-key.md` · **Last updated:** 2026-12-24
+> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/simple-hosted-key.md` (Pass 1 to 3), `docs/plans/simple-hosted-key.md` (Pass 4) · **Last updated:** 2026-12-24
 
 ## Pass 1 — 2026-12-23
 
@@ -245,3 +245,160 @@ The growth, about 680 words, is new scope (FR-14 to FR-16, AC-14, AC-15) and its
 No additions or prunes to any `REVIEW.md` are proposed.
 
 **Sources**, fetched 2026-12-24: `https://code.claude.com/docs/en/permissions`, `/permission-modes`, `/hooks`, `/sandboxing`, `/sandbox-setup`, `/sandbox-reference` and `/settings-reference` on the same site.
+
+## Pass 4 — 2026-12-24 (reviews the plan)
+
+### Scope and verdict
+
+**Verdict: needs changes** (1 blocker, 6 majors, 8 minors). The design is sound and the phase order is right. The blocker is a small change to who records ccg's calls; settle it before U2, which defines the table. U1 can start once R3 is settled.
+
+This pass reviews `docs/plans/simple-hosted-key.md`, not the requirements, against `docs/requirements/simple-hosted-key.md` (including the broker-start change made after Pass 3) and `docs/requirements/dev-environment-switch.md`. Code read: the gateway engine, transport, records, adapter, configuration and holder checks; model-bench's runner, fingerprint and command line; ccg's broker, front and gateway wiring. Root and `model-bench/REVIEW.md` applied; `llm-gateway/` and `cpg/` have none. A security review of the guard and the key runs separately.
+
+CPG: considered, not relevant — no loaded graph covers `llm-gateway/`, `model-bench/` or `cpg/`.
+
+Run: small probes named in the findings. No suite was run, because no code changed. No hosted call was made.
+
+### Blocker
+
+**R1. ccg's spending is recorded by the asker, not by the process that spends (§3.3, §3.5, §3.6; FR-7, FR-15).** `SpendTap` runs in ccg's front, while the broker holds the key and sends the call. FR-7 asks for tokens and cost of *every* hosted call and FR-15 for the total. The plan itself says a script that talks to the broker is missing from the spend command, so both fail as written. An ordinary case fails too: the broker may wait 300 s for a reply (`cpg/ccg/broker/framing.py:19`), and if the asking session ends in that time, the call is paid for and never recorded.
+
+Fix: the broker's exchanger records the call, and the front does not.
+- The exchanger already holds the request body, the reply and its usage. It writes to the same `simple_key_calls` table with the standard library's `sqlite3`; no gateway import is needed. Table shape and prices join the shared case table that already keeps the two copies equal.
+- It inserts the row as "unknown" before sending and fills in the usage after. No row, no send. A crash then leaves an unknown, not a gap. Use the same order for model-bench.
+- Component is `ccg`. Today the gateway would record `answer.interpret` and `answer.summarize`, which is not what "per component" means to the owner.
+- Both sides use the same home-based path. The gateway's default follows `XDG_STATE_HOME`, which the broker's closed environment drops.
+- FR-13's later limit then has its total where ccg's calls are sent.
+
+Test: a client that bypasses the front, and one killed mid-call, both appear in the spend command. Checked: a store opened by today's code keeps working after another connection adds a table. The recording design itself is a proposal, not run.
+
+### Majors
+
+**R2. FR-14's text does not match the design; change the text (§3.6, §7).** Both readings are acceptable, but the requirement should say them.
+- *Start command.* A guard cannot see which program called the entry point, and the environment's command is still being specified, so step 2 could not close under the present text. Suggested: "an agent only through the broker's one fixed entry point, which the environment's start command also uses and which never shows it the key". End of AC-15: "also when an agent started the broker through that entry point".
+- *Settings and code.* The plan makes the allowed model, prices and provider address constants in tracked code, then exempts code from the rule. Suggested: "The configuration the mode obeys (which model a component uses, the local-only marks, the confirmed packs) is kept outside the repository; a change to a tracked copy takes effect only when the owner applies it. The allowed model, its prices and the provider's address are fixed in the program code, which runs from the repository."
+- *Risk* must then add: "The broker and model-bench run from the repository, so code changed by an agent runs with access to the key at the next start." This goes to the stakeholder (question 1).
+
+**R3. The guard refuses the project's own work (§3.2 rule 3, U2, U4, U9).** Read against the rule's text:
+- `model-bench/setup.sh --hosted` names `model-bench` and an option starting `--ho`, so no agent can install or test step 1. Rename the option, for example `--with-gateway`.
+- `git add llm-gateway/bin/simple-key` names `bin/simple-key`. U9 edits that file after the guard is installed.
+- A search or commit message that mentions `--hosted-model` beside `model-bench` is refused. §7 admits this side effect only for the key directory.
+
+Fix: match the command being run, not any mention. Put the owner command's logic in a module so later edits do not touch `bin/simple-key`. Add these as allowed cases to the U1 tests, with one refused case for each form that does run the command. The security review should confirm the final rule.
+
+**R4. "Local models work before any setup" is false (§3.6; AC-13).** The broker would start on the tracked manifest, but ccg's front still needs a gateway configuration. With neither the simple files nor `/etc/llmgateway`, a question stops with "no usable owner configuration" (run against the current code). The broker would report ready while no question can be answered. Fix: say so in the plan; `start` and `status` print "not set up: the owner runs `simple-key apply-ccg`"; in §6 the "no setup" case checks that message, and the local answer is tested after `apply-ccg --model local`.
+
+**R5. The spend command does not run as written (§3.3, §5 step 6; FR-15).** `python -m llmgateway.spend` fails here: there is no `python`, and with `python3` the module is not found. `llm-gateway/run.sh` needs a virtual environment that does not exist and that no owner step creates. Fix: a standard-library script such as `llm-gateway/bin/spend`, which finds its own source as `bin/service.py` does, and stays outside the guard's list. U2's done-condition runs that exact command from the repository root.
+
+**R6. A stale applied copy fails without saying why (§3.5).** The broker and the front read the owner's copy of `system.yaml`; ccg's clients and refresh read the tracked file (`cpg/clients/common.py:67`, `cpg/ccg/refresh.py:83`). A repository added to the tracked file is unknown to the copy, so hosted questions about it are refused until the owner applies again. Agents maintain that file. Fix: `start` and `status` compare the parts that matter (`egress`, and each repository's id and policy, not the exclusion lists) and print "settings changed, the owner has not applied them". The refusal message says the same.
+
+**R7. The owner's one-time setup is longer than it needs to be, and one part is missing (§5, §6).** As written: guard, check, fake key, real key, model-bench setup, seven pack confirmations, apply. §6 also wants a missing, a crashing and a hanging guard checked in a real session; only the owner could stage that, and §5 does not list it. Suggested:
+- one `simple-key setup` that installs the guard, checks it, saves a generated fake key and applies ccg's settings (in step 2), with the single commands kept for repairs; `simple-key key` then saves the real key, only after the proof;
+- one `confirm-content` that lists all packs and asks once, repeated only for a changed pack;
+- an agent runs the model-bench setup, as §5 already allows for ccg;
+- the three broken-guard checks run by an agent in a throwaway Claude Code configuration, before the owner is involved.
+
+The owner is left with: the key at Anthropic, `setup`, one short proof, `key`, one confirmation.
+
+### Minors
+
+- **R8. "The key-holder path sends the same bytes" is true for ccg, not in general.** ccg sends only a system and a user message and no tools. But leaving out an empty assistant message, and joining tool messages, changes the body without the new keys: today the empty message is sent (run). The 429 spend-cap rule also changes that path from `rate_limit` to `out_of_credit`, so a configured retry no longer happens. Apply all three only when a new provider key asks for it, and put an empty assistant turn in the U3 byte comparison.
+- **R9. Cut `retry-after`.** Three waits of 2, 8 and 30 s meet FR-5, and the broker drops that header anyway, so it would work only for model-bench. That removes a field from a shared type.
+- **R10. `stop` does not say what happens when 10 s are not enough.** The broker waits up to 5 s for each open call in turn (`server.py`, `shutdown`), so three calls can exceed it. Name a non-zero exit code and the message "still stopping, N s waited", and give `start` one for "not ready". `GAL-F0080` FR-1 and FR-2 need both. Otherwise the entry point fits that document. Whether agents may stop it is that document's open question 2.
+- **R11. Order.** The requirements say ccg comes once model-bench works; the plan lets U7 to U9 start after U3. State that they start after step 1 is accepted, or that the coordinator may overlap them.
+- **R12. Hosted latency is undefined.** The runner stores a wall-clock time per call and `compare` prints it. With waits of up to 40 s inside one call, define it as the last attempt only, or withhold it.
+- **R13. Answer schema 1.5.** Version labels carry rules, and 1.4 is only for reviews (`cpg/ccg/answer.py:78-112`). Say that 1.5 follows the 1.3 rules, and test each plain-language use case with it (inferred from reading).
+- **R14. Closing.** "Step 1 can close" conflicts with root `AGENTS.md`, where the backlog item closes once. Say "is delivered".
+- **R15. Pointers.** `docs/plans/llm-gateway.md` has no `Extended by:` for this plan. `docs/plans/llm-gateway-local-install.md` is still `active` with a rule this plan reverses, and its build was abandoned; mark it superseded.
+
+### Claims checked
+
+- **Confirmed in code:** the transport seam and hosted gate; `ConfigSource` accepting other owners; retries without waits; the runner's two caught failures, with every other exception ending the run unstored; a failure without a status leaving the scoring; schema 1 accepting a profile with new field names; the broker's rule R7, lock and restart in a closed environment; the ban on importing the gateway.
+- **The added cost table is safe** for running programs (run, see R1). Reading the store read-only also works, but leaves two small side files (`-wal`, `-shm`) beside it; this check left them beside the real, empty store.
+- **Confirmed in documentation:** Haiku prices and the 100,000-token step, thinking on by default and able to be turned off, sampling settings to be left out; `onFailure: "block"` from Claude Code 2.1.295, and user hooks firing for delegated agents. `CLAUDE_CODE_CHILD_SESSION=1` is set in this agent's shell.
+
+### Coverage
+
+Every FR and AC of steps 1 and 2 has a unit and a test. The gaps are the ones above: FR-7, FR-15 and AC-14 for ccg (R1, R5), AC-13 without setup (R4), AC-15's broken-guard check (R7). The guard comes before any key. Step 1 stands alone; step 2 does once R2 is folded in.
+
+### Over-building
+
+Apart from R7 and R9, little to cut. The side-by-side view, `settingsSent`, the pack confirmation and the two copies of the key rules each follow from a requirement or from the broker's isolation. U11 is rightly optional.
+
+### Growth-stops check
+
+First version of the plan, so there is no rework growth. One fact has two homes: the exposure in §3.6 and again in §7; keep §3.6. The requirements' growth since Pass 3 is new scope (broker start) with its log entry.
+
+### Questions for the stakeholder
+
+1. Starting the broker with no step from you means it runs whatever broker code is in the repository, including changes an agent has just made, with access to the key. Is that accepted, on the same footing as the rest of the Risk paragraph?
+2. The guard is installed for your whole user account, so it checks agents in your other projects too. If it breaks, agents there also stop until you repair it. Is that acceptable?
+3. Closing this feature requires, under the repository's rules, a first full specification of `llm-gateway/` and of `cpg/`, although the gateway's own close is parked. Do it now, or allow this feature to close without them?
+
+No additions or prunes to any `REVIEW.md` are proposed.
+
+**Sources**, fetched 2026-12-24: `https://code.claude.com/docs/en/hooks`, `https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide`, `https://platform.claude.com/docs/en/about-claude/pricing`.
+
+## Pass 5 — 2026-12-24 (reviews the revised plan)
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 1 major, 5 minors). **U1 can start** as far as this review goes; the guard's rules are the security review's to judge. S1 to S3 belong in the plan before U2, U7 and U8 are built, S4 before U1's tests are written.
+
+Reviewed: `docs/plans/simple-hosted-key.md` as revised, the changed FR-14, FR-15, AC-15, Risk and log of `docs/requirements/simple-hosted-key.md`, and today's `docs/requirements/dev-environment-switch.md`. Root and `model-bench/REVIEW.md` applied. No suite was run (no code changed) and no hosted call was made.
+
+CPG: considered, not relevant — no loaded graph covers `llm-gateway/`, `model-bench/` or `cpg/`.
+
+### Pass 4 findings
+
+- **R1** fixed: the sender writes its own row before sending (§3.3, §3.5; AC-14 tests). See S2 for what is left.
+- **R2** fixed in FR-14, AC-15 and Risk.
+- **R3** fixed: §3.2 judges what a command runs, each row with a near miss; the setup option is `--with-gateway`.
+- **R4** fixed: §2 and §3.6 state it, and `start` says "not set up".
+- **R5** fixed: `python3 llm-gateway/bin/spend`, run from the repository root in U2.
+- **R6** fixed: §3.5 compares only `egress` and each repository's id and policy.
+- **R7** fixed: one `setup`, one confirmation, and the broken-guard proof done by an agent in U1.
+- **R8** fixed: everything new hangs on `wire_profile`; without it the existing tests stay unchanged.
+- **R9** fixed: the header handling is gone. **R10** fixed: exit codes, and one 8 s limit for all open calls.
+- **R11** fixed (§1). **R12** fixed: no speed figures; stored results already allow a missing timing. **R13** fixed (§3.5). **R14** fixed.
+- **R15** not fixed, correctly left out of the plan. Still owed by `architect` or `teco`: `Extended by: docs/plans/simple-hosted-key.md` in the header of `docs/plans/llm-gateway.md`; `superseded` plus `Superseded by:` in `docs/plans/llm-gateway-local-install.md`, with the matching `Supersedes:` here.
+
+Stakeholder answers folded in: does hosted ccg pause on uncommitted broker code? → yes (FR-14, AC-15, §3.6). May the guard cover all projects? → yes (FR-14, Risk, §3.2). First full specifications? → left to `teco`'s close; the plan rightly no longer mentions them.
+
+### Major
+
+**S1. After a pause, nobody is assigned to turn hosted use back on, and the notice may not reach the asker (§3.5, §3.6, §5, §7).** `start` only *says* that a paused broker's code is now clean. The environment's start command leaves a running service as it is, so ccg stays paused after a commit until someone runs `restart`. "Afterwards nothing recurs" is then untrue for the owner in practice. The reason can also get lost: the gateway engine keeps the refusal code and drops the reply's body, where `simpleKeyReason` is, so today's `ModelRun._fail` would report only `body_invalid` (`engine.py:_interpret`, `interpret.py:_fail`).
+
+Fix, with no owner step:
+- the refusal message ends with the remedy: "commit the change, then run `cpg/infra/ccg-broker.sh restart`; an agent may do this";
+- `status` and `start` print the same command;
+- U9 reads `simpleKeyReason` in the front's `_Tap`, which does see the whole reply, before the generic refusal text;
+- the U10 text tells whoever commits a change to the broker's code to restart it;
+- the AC-15 test in U8 starts from the message an MCP client receives, not from the broker's reply.
+
+### Minors
+
+- **S2. Three edges of the spending record.** Nothing is missed or counted twice: the question and the summary are one row each, every retry has its own, and the gateway's older store is not read by the spend command. Still to state:
+  - *Completing the row fails after a paid reply:* return the reply, leave the row unknown, and do not send again.
+  - *Order:* write the row last before sending, after the key, body and address checks, so a refused call leaves no row.
+  - *A provider refusal (401, 402, 429):* it carries no usage, so three waits on a rate limit add up to four "unknown" calls. Show them as "refused by the provider", using `http_status`, apart from the true unknowns.
+  - Set a wait for a locked database, since the broker and model-bench may write at once.
+- **S3. Fit with the environment document.** The verbs, exit codes, 10 s limit and simultaneous starts fit. Three gaps:
+  - the lock covers only `start`; use one lock for `start`, `stop` and `restart`, because FR-6 there says they never overlap;
+  - FR-2 there waits, lists, and asks before cutting work off, while this `stop` cuts calls off after 8 s. Reading `status` first is workable, since ccg's calls are short, but give the open-call count a fixed form such as `open=2` and test it;
+  - after `restart` exits 5, the old broker ends and none runs. The message should say to run `start` again.
+- **S4. The model-bench commands do not run as written (§3.4, §5).** There is no `model-bench` program on this machine; the entry is `model-bench/run.sh`, or `python -m modelbench`. Write the owner's steps 5 and 6 with `model-bench/run.sh`, and name both forms in the guard's "running model-bench" row and in U1's tests.
+- **S5. Suggested order for step 7.** `setup` applies Haiku to ccg and restarts the broker. If the broker's code is uncommitted then, hosted use stays paused right after setup. U10 should commit U7 to U9 first, and `setup` should end by showing the broker's status line.
+- **S6. Growth-stops check.** The growth, about 760 words, is new scope: the pause, `restart` and exit codes, the exact request check, guard removal, the fuller guard table. No finding is cited by history and there is no resolution table. Two facts have two homes: the pause (§3.6, §7) and "no question is answered without setup" (§2, §3.6); keep §3.6. The requirements' growth is new scope with log entries.
+
+### Checked
+
+- **The uncommitted-code check works as designed.** I ran the comparison through `ccg/gitsafe.py` on the listed files: 16 files, about 5 ms, all equal to the last commit. The list of modules the broker loads matches §2. In a linked git worktree that helper refuses, so hosted use would be paused there, which is the safe side.
+- **Ordinary work seldom triggers the pause:** six commits to those files since late November, none in the last days.
+- **The owner's steps are each needed.** Steps 1, 2, 4, 5 and 7 change something only the owner may change, step 3 is the go-ahead before a real key, and step 6 is the use itself. Afterwards only a changed pack or changed ccg settings bring the owner back, once S1 is folded in.
+- **Requirements against plan:** the changed FR-14, FR-15 and AC-15 each have a design and a test.
+
+### Questions for the stakeholder
+
+None.
+
+No additions or prunes to any `REVIEW.md` are proposed.

@@ -1,6 +1,6 @@
 # Common LLM gateway — implementation plan (first delivery: ccg)
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0046 · **Item:** `GAL-F0046` · **Reviews:** `docs/reviews/llm-gateway.md` (Pass 5, 6), `docs/reviews/llm-gateway-security.md` (Pass 1, 2) · **Extended by:** `docs/plans/llm-gateway-hosted-ccg.md`
+> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0046 · **Item:** `GAL-F0046` · **Reviews:** `docs/reviews/llm-gateway.md` (Pass 5, 6), `docs/reviews/llm-gateway-security.md` (Pass 1, 2) · **Extended by:** `docs/plans/llm-gateway-hosted-ccg.md`, `docs/plans/simple-hosted-key.md`
 
 Requirements: `docs/requirements/llm-gateway.md` (cited by FR/AC id); extension `docs/requirements/llm-gateway-usage-stats.md` (seams only, §3.10); coordination `docs/plans/llm-gateway-coordination.md`. Stakeholder decisions D-1 to D-5 are in the requirements' decision log; this plan owns D-2 (Ollama gaps, as §3.2/§3.8 state them). D-3: a provider URL appears once in `gateway.toml` and again, as authorization, in the ccg manifest. D-4: loosening a ccg marker needs a manifest reinstall and a broker restart; tightening applies on the next call.
 
