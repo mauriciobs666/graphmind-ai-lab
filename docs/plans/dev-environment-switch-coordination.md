@@ -9,9 +9,9 @@ This ledger is on the branch, so the coordination graph does not mirror it until
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
 | U0a Claude Code probes | `cobb` | `a8dca391c8cb4ed08` | accepted | results below, plan §4.1 | `analyst` → Pass 5: approve | 202k / 53 |
-| U0b Database and unit proofs | `devops` | `a94439fe268f73670` | gated | `docs/reviews/dev-environment-switch-evidence/`, plan §4.2 | `analyst` → Pass 2: approve with suggestions; N2, N3 in work, N1 with `architect` | 263k / 58 |
+| U0b Database and unit proofs | `devops` | `a94439fe268f73670` | accepted | `docs/reviews/dev-environment-switch-evidence/`, plan §4.2 | `analyst` → Pass 2: approve with suggestions, all settled | 303k / 82 |
 | P Plan revision after the probes | `architect` | `a8e99c2584249d32e` | accepted | `docs/plans/dev-environment-switch.md` §3.2, §3.4, §3.5, §3.9, §5 | `analyst` → Pass 5: approve with suggestions, folded in; re-read at U6a | 171k / 25 |
-| U1 No sample data | `tdd-engineer` | `aac03046d00d2e05b` | in-flight | plan §3.8, `server_venv.sh` | `analyst` → — | — |
+| U1 No sample data | `tdd-engineer` | `aac03046d00d2e05b` | delivered | plan §3.8, `server_venv.sh` | `analyst` → — | 172k / 94 |
 | U2 Drain and count | `tdd-engineer` | — | queued | plan §3.5, after U1 | `analyst` + `devops` → — | — |
 | U3 ccg | `tdd-engineer` | `af6c6458f20ee0dd1` | in-flight | plan §3.6, beside U1 and U2 | `analyst` → — | — |
 | U4 `start` and `status` | `tdd-engineer` | — | queued | `dev-env/`, after U0b, U1, U2, U3 | `analyst` + `devops` + `security-expert` → — | — |

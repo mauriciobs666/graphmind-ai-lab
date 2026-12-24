@@ -1,0 +1,25 @@
+{"row": "header", "ok": true, "script": "transient_unit_proof.py", "sha256_with_throwaway_py": "ff3ac32dcb55259250f29a8bf3af63b8c7903b02222a17b13119602393210d6f", "at": "2026-12-24T17:37:13-0300"}
+{"row": "unit survives the end of the launching shell", "ok": true, "pid": 717175, "state": {"ActiveState": "active", "MainPID": "717175"}}
+{"row": "control: a setsid process of the same shell does not survive", "ok": true, "same_group_as_shell": true}
+{"row": "--scope child, started in the background, survives too", "ok": true, "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/devenv-u0b-inner-717040-b6c822.scope"}
+{"row": "own control group", "ok": true, "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/devenv-u0b-stub-717040-b6c822.service"}
+{"row": "working directory is the unit's", "ok": true}
+{"row": "log file: mode stays 0600 and holds the output", "ok": true}
+{"row": "a second launch under a running unit's name is refused", "ok": true, "exit": 1, "said": "Failed to start transient service unit: Unit <unit>.service was already loaded or has a fragment file."}
+{"row": "polite service: SIGTERM received, then gone", "ok": true}
+{"row": "no unit file left", "ok": true, "runtime_files_while_running": ["/run/user/1000/systemd/transient/devenv-u0b-stub-<token>.service", "/run/user/1000/systemd/units/invocation:devenv-u0b-stub-<token>.service"]}
+{"row": "--collect: nothing left loaded", "ok": true}
+{"row": "SIGTERM first, SIGKILL after the limit (3 s)", "ok": true, "lived_after_sigterm_s": 3.17, "stop_took_s": 3.21, "journal": ["devenv-u0b-stubborn-<token>.service: State 'stop-sigterm' timed out. Killing.", "devenv-u0b-stubborn-<token>.service: Killing process 717518 (python3) with signal SIGKILL.", "devenv-u0b-stubborn-<token>.service: Killing process 717594 (python3) with signal SIGKILL."]}
+{"row": "KillMode=mixed: a stubborn child gets no SIGTERM and is gone afterwards", "ok": true}
+{"row": "--collect: the failed unit is not left loaded", "ok": true}
+{"row": "flock --no-fork: the service is the main process, gets SIGTERM, lock held then free", "ok": true}
+{"row": "control: plain flock is the main process and the service gets no SIGTERM", "ok": true}
+{"row": "the journal does not show the command (fixed description)", "ok": true}
+{"row": "control: with the default description the journal shows it", "ok": true}
+{"row": "ExecStopPost records the exit status after --collect removed the unit", "ok": true, "recorded": "exited 7"}
+{"row": "between restarts: activating (auto-restart), and a second launch is refused", "ok": true, "state": {"ActiveState": "activating", "SubState": "auto-restart"}, "exit": 1}
+{"row": "after the last attempt the unit is gone; only its log remains", "ok": true, "attempts": 3, "load_state": "not-found"}
+{"row": "control: a unit without env -i sees the planted variable", "ok": true, "manager_variables_seen": 53}
+{"row": "the designed launch does not see it", "ok": true, "environment": ["HOME", "LC_CTYPE", "PATH"]}
+{"row": "UnsetEnvironment= alone also drops a manager variable", "ok": true}
+{"row": "the variable is gone from the user manager and nothing else changed", "ok": true}

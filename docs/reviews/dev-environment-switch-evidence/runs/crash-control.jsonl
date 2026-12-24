@@ -1,0 +1,11 @@
+{"case": "header", "script": "shutdown_save_proof.py", "sha256_with_throwaway_py": "4ce35e5119bc8d28454c25f1650fad4bebc9bb222cff5cd22ff4b3ac775b6c54", "at": "2026-12-24T17:46:13-0300"}
+{"case": "crash", "by": "signal", "run": 0, "wait_reply": "139", "wait_rc": 0, "as_expected": true}
+{"case": "crash", "by": "signal", "run": 1, "wait_reply": null, "still_running": true, "ping": "PONG", "as_expected": false}
+{"case": "crash", "by": "signal", "run": 2, "wait_reply": "139", "wait_rc": 0, "as_expected": true}
+{"case": "crash", "by": "signal", "run": 3, "wait_reply": null, "still_running": true, "ping": "PONG", "as_expected": false}
+{"case": "crash", "by": "signal", "run": 4, "wait_reply": null, "still_running": true, "ping": "PONG", "as_expected": false}
+{"case": "crash", "by": "signal", "run": 5, "wait_reply": null, "still_running": true, "ping": "PONG", "as_expected": false}
+{"case": "crash", "by": "signal", "run": 6, "wait_reply": null, "still_running": true, "ping": "PONG", "as_expected": false}
+{"case": "crash", "by": "signal", "run": 7, "wait_reply": "139", "wait_rc": 0, "as_expected": true}
+{"case": "crash", "by": "signal", "run": 8, "wait_reply": null, "still_running": true, "ping": "PONG", "as_expected": false}
+{"case": "crash", "by": "signal", "run": 9, "wait_reply": null, "still_running": true, "ping": "PONG", "as_expected": false}

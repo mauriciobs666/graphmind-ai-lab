@@ -1,0 +1,24 @@
+{"row": "header", "ok": true, "script": "cleanup_proof.py", "sha256_with_throwaway_py": "7c14ff734404dc4dde1b8c30a27e6e04236de67f1e09bbe50572885896e051c8", "at": "2026-12-24T17:32:31-0300"}
+{"row": "planted variable removed after a planted failure", "ok": true, "exit": 1}
+{"row": "planted variable removed after SIGTERM", "ok": true, "was_planted": true, "exit": 143}
+{"row": "a hanging cleanup ends at its limit (3 s here)", "ok": true, "took_s": 3.0, "exit": 70}
+{"row": "a hanging cleanup ends at its limit (3 s here), signalled", "ok": true, "took_s": 3.0, "exit": 70}
+{"row": "SIGTERM 0 s into `docker run`: nothing left", "ok": true, "docker_run_still_running": true, "left": [], "exit": 143}
+{"row": "SIGTERM 0.05 s into `docker run`: nothing left", "ok": true, "docker_run_still_running": true, "left": [], "exit": 143}
+{"row": "SIGTERM 0.1 s into `docker run`: nothing left", "ok": true, "docker_run_still_running": true, "left": [], "exit": 143}
+{"row": "SIGTERM 0.2 s into `docker run`: nothing left", "ok": true, "docker_run_still_running": true, "left": [], "exit": 143}
+{"row": "SIGTERM 0.4 s into `docker run`: nothing left", "ok": true, "docker_run_still_running": true, "left": [], "exit": 143}
+{"row": "SIGTERM under load, again after 0.05 s: nothing left", "ok": true, "second_during_cleanup": true, "left": [], "exit": 143}
+{"row": "SIGTERM under load, again after 0.3 s: nothing left", "ok": true, "second_during_cleanup": true, "left": [], "exit": 143}
+{"row": "SIGTERM under load, again after 0.5 s: nothing left", "ok": true, "second_during_cleanup": true, "left": [], "exit": 143}
+{"row": "SIGTERM under load, again after 0.8 s: nothing left", "ok": true, "second_during_cleanup": true, "left": [], "exit": 143}
+{"row": "SIGTERM under load, again after 1.1 s: nothing left", "ok": true, "second_during_cleanup": true, "left": [], "exit": 143}
+{"row": "SIGTERM under load, again after 1.4 s: nothing left", "ok": true, "second_during_cleanup": true, "left": [], "exit": 143}
+{"row": "most second signals did arrive during the cleanup", "ok": true, "of": 6, "during": 6}
+{"row": "Ctrl-C twice (SIGINT to the whole group): nothing left", "ok": true, "left": [], "exit": 130}
+{"row": "signals every 0.05 s until it ends: nothing left", "ok": true, "signals": 43, "left": [], "exit": -15}
+{"row": "a container name in use is refused, its owner untouched", "ok": true, "exit": 64}
+{"row": "a volume name in use is refused, its owner untouched", "ok": true, "exit": 64}
+{"row": "this script's own throwaway is gone", "ok": true}
+{"row": "control, without the protections: SIGTERM during `docker run` leaves something", "ok": true, "left_in": 3, "of": 4, "left": [[], ["ps", "volume"], ["ps", "volume"], ["ps", "volume"]]}
+{"row": "control, without the protections: a second SIGTERM leaves something", "ok": true, "left_in": 6, "of": 6, "left": [["ps", "volume"], ["ps", "volume"], ["ps", "volume"], ["ps", "volume"], ["ps", "volume"], ["ps", "volume"]]}

@@ -1,0 +1,14 @@
+ok  container=falkordb-dev volume=devenv-u0b-selftest exit=64 changing_docker_calls=0 REFUSED: container name 'falkordb-dev' is a live name
+ok  container=ccg-falkordb volume=devenv-u0b-selftest exit=64 changing_docker_calls=0 REFUSED: container name 'ccg-falkordb' is a live name
+ok  container=devenv-u0b-selftest volume=falkordb-data exit=64 changing_docker_calls=0 REFUSED: volume name 'falkordb-data' is a live name
+ok  container=graphmind-main volume=devenv-u0b-selftest exit=64 changing_docker_calls=0 REFUSED: container name 'graphmind-main' is a live name
+ok  container=some-other-container volume=devenv-u0b-selftest exit=64 changing_docker_calls=0 REFUSED: container name 'some-other-container' does not start with devenv-u0b-
+ok  container=devenv-u0b-taken volume=devenv-u0b-selftest exit=64 changing_docker_calls=0 REFUSED: container 'devenv-u0b-taken' already exists
+ok  container=devenv-u0b-selftest volume=devenv-u0b-taken exit=64 changing_docker_calls=0 REFUSED: volume 'devenv-u0b-taken' already exists
+ok  container=devenv-u0b-selftest volume=devenv-u0b-selftest exit=1 changing_docker_calls=4 AssertionError: not-an-id
+ok  transient_unit_proof.py --unit graphmind-dashboard exit=64 launches=0 REFUSED: unit name 'graphmind-dashboard' is a live name
+ok  transient_unit_proof.py --unit devenv-u0b-ok exit=1 launches=1 RuntimeError: systemctl --user show-environment... exit 1:
+ok  dashboard_unit_proof.py --only run --unit graphmind-dashboard exit=64 launches=0 REFUSED: unit name 'graphmind-dashboard' is a live name
+ok  dashboard_unit_proof.py --only run --port 8300 exit=64 launches=0 REFUSED: port 8300 is a live port
+ok  dashboard_unit_proof.py --only run --port 6379 exit=64 launches=0 REFUSED: port 6379 is a live port
+ok  dashboard_unit_proof.py --only run --port 18398 exit=1 launches=1 RuntimeError
