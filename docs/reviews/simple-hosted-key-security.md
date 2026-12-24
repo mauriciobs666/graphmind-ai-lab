@@ -279,3 +279,108 @@ This is how agents usually edit JSON. Neither the deny rules nor layer 2 covers 
 Root `REVIEW.md`, under "Always check" (source: G1, G5):
 - A guard that recognises programs behind wrappers is run with every launcher the repository's own plans and scripts use (`systemd-run`, `setsid`, `screen`). A second layer that relies on an inherited environment variable is checked under each launcher that does not pass the environment on.
 - A guard whose silence means "allowed" is run as an empty and a truncated file, not only missing, crashing and hanging.
+
+## Pass 4 — 2026-12-24 (U1c guard revision, U1b installer)
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 1 major, 7 minors). The guard may be committed. **No real key before H1 is closed.** The installer's security side has no blocker or major.
+
+- *Guard:* `hosted_guard.py`, sha256 `b45a2adc…`, with `guard_settings_entries`, the changed tests and the private-directory block.
+- *Installer:* a frozen copy of `simplekey_cli.py`, sha256 `30194cf1…`. The file was edited further during this pass; the later version is not covered. In `simplekey.py`, only `simple_dir`, `refuse_in_agent_session` and the test-key prefix.
+
+Same limits as Pass 3: throwaway homes, nothing installed, no `claude` session, no key. The harness findings were checked in the entries and the guard only, not in a session.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+### When this gate is final
+
+New findings now come mostly from fixes, so the gate closes on these four checks and not on "no more ideas". All four run on one frozen sha of the guard:
+
+1. **Named forms.** H1's forms are refused, their near misses pass, and every earlier case keeps its verdict.
+2. **Comparison with bash.** Random scripts (`cd`, variables, functions, `local`, `&`, pipes, subshells, `trap`) run in real bash over a fake key and are judged by the guard. Over at least 5,000 scripts from each of two new seeds, no script prints the key while the guard allows it, except in these accepted classes:
+   - a `cd` that fails because the folder does not exist;
+   - an exit `trap` that runs in a later state than where it was set;
+   - a value from `read`, from an unknown program or from an unset variable;
+   - a loop that changes folder more than once.
+3. **Real commands.** On the 2,012 commands, no refusal beyond today's 12; no crash in 20,000 mutations.
+4. **Mutants.** Each changed line, reverted alone, fails at least one test.
+
+This revision already meets 2, 3 and 4. After closure, a new finding reopens the gate only if it is one ordinary command, not built to avoid the guard, that prints the key, changes the settings or the guard, or starts a hosted run with layer 2 not holding. Anything else goes to the backlog.
+
+The comparison is `oracle2.py <guard> <seed> <seconds>` in the session scratchpad (`shk/sec-p4/`), which does not last. It should become a test in `llm-gateway/tests/`.
+
+### New findings
+
+**H1 (major, rest of G1). `systemd-run` with a working folder still passes both layers.** The guard reads the wrapper but ignores its folder. These exit 0:
+- `systemd-run --user --working-directory=$PWD/model-bench ./run.sh run --hosted-model x`, and the same with `-p WorkingDirectory=…`
+- `systemd-run --user --working-directory=~/.config cat llmgateway/x`
+- `systemd-run --user grep -rn x .`, because the service starts in the home
+
+The first is the natural form, because the service does not start in the caller's folder. `CLAUDE_CODE_CHILD_SESSION` is absent there (Pass 3), so it is a paid run once U4 exists.
+*Fix:* follow `--working-directory` and `-p WorkingDirectory=`. Without either, and without `-d`, `--same-dir` or `--scope`, add the home to the possible folders. Do the same for `unshare --wd` and `tmux new-session -c`. I ran this: all are refused, the author's 881 shell cases keep their verdicts, and no real command changes.
+
+**Minor**
+- **H2. Two one-line gaps, best closed with H1.** `git diff ~/.config x` compares folders without `--no-index` when they are outside the repository; treat two folder operands the same. `claude --settings '{"env":{"CLAUDE_CODE_SIMPLE":"1"}}'` should be refused like `disableAllHooks`. Whether Claude Code acts on it there is not verified.
+- **H3. A recursive function drops the later commands to the text check.** `r() { ls && r; }; r; model-bench/run.sh run --hosted-model x` passes; a key path is still found. *Fix, optional:* treat a function already being judged as unknown instead of giving up on the whole command.
+- **H4. Code: one miss and one false refusal.** `t = p.with_suffix(".tmp"); t.write_text(…); t.replace(p)` passes, although it is a common safe-write form; `os.replace(t, p)` is refused. `shutil.copy(p, "/tmp/x")`, a plain backup, is refused. *Fix:* also match `.replace(` and `.rename(` with the path as argument, and look only at the target of a copy.
+- **I1. The installer installs a guard that does not work.** With a committed guard that allows everything, `guard` shows the change, installs it, and only then reports the failed test calls. *Fix:* run the test calls on the new bytes first and refuse to install when they fail. Also show the commit's id and branch in the summary, since `guard` run in another worktree installs that branch's guard.
+- **I2. `check` does not say that its own code differs from the commit.** Only the guard file is compared. With an edited `simplekey_cli.py` and a guard that allows everything, `check` exited 0 without a warning. That edit was deliberate, but an unfinished one could do it too. *Fix:* the same warning for `bin/simple-key`, `simplekey.py` and `simplekey_cli.py`.
+- **I3. The removal note is trusted too far.** An agent may write `~/.claude/hooks/hosted_guard.installed.json`. A rule of the owner's named there is deleted by `guard --remove`. The change is shown first. *Fix:* use only rules that `guard_settings_entries` knows.
+- **I4. A guard file others may write to passes `check`.** Mode 0666 gives no warning. *Fix:* report a mode with group or other write permission.
+
+### The forms left open
+
+| Form | Ruling |
+|---|---|
+| `systemd-run --working-directory=~/.config cat llmgateway/x`, and its default folder | **close before a real key** (H1) |
+| `git diff ~/.config x` | close with H1 if convenient (H2); not a condition |
+| `claude --settings` with `CLAUDE_CODE_SIMPLE` in `env` | the same (H2) |
+| `(crontab -l; echo …) \| crontab -` | accept: layer 2 does not hold in cron either, but scheduling a hosted run or a key read is not an accident |
+| `screen -X stuff` | accept |
+| an MCP tool that writes `~/.claude/settings.json` | accept: none of this repository's three MCP servers writes files. Revisit when one that does is added |
+
+### Can an agent get around the installer?
+
+No ordinary route found.
+
+| Route | Result |
+|---|---|
+| Caller's git variables, `PYTHONPATH` | no effect |
+| Repository configuration (`core.worktree`), no commit, a nested repository with another guard | reported as a fault, never as "works" |
+| Changed working copy of the guard | warning; the committed one is installed |
+| Its own terminal (a pty) with the agent variable set, also empty | refused for `guard` and `guard --remove` |
+| `script`, `systemd-run`, `screen`, `env -u` before the command | refused by layer 1 |
+| `~/.claude/hooks` as a link | `check` passes; the guard protects both names |
+| `disableAllHooks` in another project | not seen from here, and the message claims only "this folder's project" |
+| Committing a weaker guard | a fault until the owner runs `guard`, then installed (I1) |
+
+Removing the variable *and* making a terminal in code gets through. That is the deliberate agent of the Risk paragraph.
+
+### Earlier findings
+
+- **G1** fixed for the wrapper forms of Pass 3, `tmux`, `at`, `su -c` and `crontab -`; the rest is H1. **G2** fixed. **G4** fixed. **G5** fixed: new file, read back, renamed; `check` compares every byte and makes test calls. **G6** fixed. **G7** fixed. **G9** fixed.
+- **G3** fixed, and the author's changes are right. Following names in chains catches more than I asked for. Searching only the settings and guard files after replacement keeps edits under `~/.claude/skills` allowed. The 100 KB limit keeps the longest hostile input near 2 s.
+- **G8** not fixed, as agreed; it may follow later.
+- **Code review M1** (`&`), **M2** (`..` after an unknown folder) and **M3** (violations outside a test) fixed: I ran its rows, and planted swallowed opens at import, in a module setup and in its teardown; each fails the run.
+- **Code review m1** fixed. **m2** fixed for the forms I ran (`bash <key>`, `bash edit.sh <settings>`, `chmod 700 ~/.config`, `tar -C ~ … prg/lab`, `modelbench` as a file). **m3** partly: the counters are gone, the rare wrappers stay, which I accept. **m4** fixed: 1,000 long paths and 200,000 strings are refused after 2.2 s. **m5** limit raised to 8 s. **m6** fixed: `symlink`, `chown`, `utime` and `file:` addresses are seen.
+- **Harness findings:** the MCP group, the `PreSkillShellCommand` event, `LSP`, the three variables, `ugrep -r`/`ag -r` and the new texts are in place.
+
+### How the fixes work together
+
+- About 700 commands, the lists of Pass 3 included. The background subshell, functions judged where called, `X= cmd` and the text programs hold together: 25 ways to call a function that reads the key are all refused.
+- The text-only pipe rule kept every dangerous form refused, also inside functions, `eval`, `bash -c`, `watch`, `flock`, `su -c` and `if` or `while` tests.
+- Comparison with bash, same seed, about 5,200 scripts: the first version missed 72 of 860 leaks, this one 10 of 892, all in the accepted classes. A second seed with the H1 fix: 14 of 1,328, the same classes.
+- 40 one-line mutants of the changed parts: all caught by the author's shell cases.
+- Real commands: 12 refusals instead of 18, none new; the slowest took under 0.1 s. The text programs free 6 of the 8 false refusals.
+- The author's guard, private-directory and installer tests on the frozen copy: 1,660 passed, 5 failed. All five are installer tests. The copy was taken while that file was being edited, so source and tests did not match (for example, `remove` already leaves rules it did not add); I take them as that, not as defects. Repeat the suite on the finished file.
+
+### Decisions for the stakeholder
+
+None.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, under "Always check" (sources: H1, and the comparison above):
+- A guard that looks through a wrapper program is tested with each wrapper option that changes the folder, the user or the environment, and with the wrapper's own default folder.
+- A program that predicts what a shell will do is compared with the real shell on random scripts over planted data; hand-written cases alone are a bound.

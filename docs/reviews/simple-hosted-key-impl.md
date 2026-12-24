@@ -132,3 +132,73 @@ Run by me: the provider, config and failure tests, 448 passed. The rest of the `
 ### Open questions
 
 None.
+
+## Pass 3 — U1b, the `simple-key` commands — 2026-12-24
+
+### Scope and verdict
+
+**Verdict: approve with suggestions.** No blocker, 2 majors, 5 minors. Fix M1 and M2 before the owner first runs `setup`.
+
+Reviewed: a copy, taken at the start, of `llm-gateway/bin/simple-key`, `src/llmgateway/{simplekey.py,simplekey_cli.py}` (without `guard_settings_entries`) and `tests/{test_simplekey.py,test_simplekey_guard_cli.py,test_simplekey_check.py,simplekey_harness.py,simplekey_launcher.py}`, all untracked. Later changes are not covered. Baseline: plan §3.2, §3.3, §4 (U1), §5, §6; FR-14, AC-15; root `REVIEW.md`.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+### Majors
+
+**M1. `check` passes while Claude Code ignores the whole settings file (verified; the effect is from the documentation).** `check` reads the file as JSON only. Claude Code also checks the type of each setting, and one wrong value makes it drop the file, "including hooks, permission rules" (`https://code.claude.com/docs/en/settings`, "Broken settings in a `-p` run"). With `"cleanupPeriodDays": "thirty"` added to a right installation, `check` says "The guard is installed and works" and exits 0, while `claude doctor` 2.1.358 lists the file under "Invalid settings". `check` is what allows the real key to be saved. *Improve:* have `check` run `claude doctor` and report each line under "Invalid settings" that names the user's `settings.json`.
+- I ran this with the real program in a private home: right file passes, wrong value fails, valid value passes. It took 0.8 s and wrote nothing. Set `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` for that call; it then skips its connection test.
+- A `doctor` that fails, or whose output is not recognised, must be a fault too. My trial did not do that.
+- `doctor` also lists single entries that Claude Code merely skips. Treating those as faults is the safe side. A copy of the owner's present file has none, before or after the entries are added.
+
+**M2. At the question, the owner does not see what he is deciding (verified).** On a first install 2,378 lines come before it. What remains on the screen is about 60 lines of JSON and "Install this guard for every project of your account?". Nothing says what the guard does, that a fault in it stops agents everywhere, or how to undo it. The warning about uncommitted changes is printed first, so it has scrolled away. *Improve (smallest change):* keep the full text, and print this just before the question, with only the lines that apply and the warning repeated:
+
+```
+In short (the full text is above; you do not have to read it):
+- Puts the guard program in <path>. Claude Code asks it before agents use files or
+  commands, in every project. It refuses what would reach the hosted key.
+- Adds the guard's entries to <path>. Your other settings stay; a copy of the file is
+  kept beside it.
+If the guard breaks, agents stop working in all projects until you run this command again.
+To take it out: `llm-gateway/bin/simple-key guard --remove`.
+```
+
+I ran this text in a copy, without the repeated warning; both command test files stayed green. `setup` in U2 needs the same.
+
+### Minors
+
+**m1. A setting saved in the last moment is lost (verified by a planted write).** The files are compared once, before the first write. If Claude Code saves a setting after that and before the settings file is replaced, the change is gone, from the backup too, and the command reports success. The window is a few disk writes long. *Improve:* compare again in `_write`, directly before `os.replace`. I ran it: the change survives, the command stops, nothing is left over. Its message must not say "nothing was written", since the guard file may be.
+
+**m2. `--remove` does not always return to what was there (verified).**
+- A deny rule the owner already had that equals one of ours is deleted. The list shown before the question includes it, but does not say that it was his.
+- Rules of an earlier set of entries stay for good; only the current five are known.
+- Empty lists or objects (`"deny": []`, `"hooks": {}`) disappear.
+
+The owner's present file has no deny rules and no hooks, and on a copy of it adding and removing the entries gives back the same bytes. *Improve:* when the entries change, keep the old rules in a second constant that `--remove` also takes out. For the first point one sentence before the question is enough: these rules go, also if you had added them yourself.
+
+**m3. `check` misses hooks switched off for a git worktree (verified).** Claude Code reads `.claude/settings.local.json` from the main checkout. With `disableAllHooks` there, `check` fails in the main checkout and passes in its worktree. *Improve:* follow the worktree's `.git` file to the main checkout; I ran it in both directions. `check` also looks only at the project it is started in, so its last line should say "in this folder's project".
+
+**m4. Two rough edges in `check` (verified).**
+- The real `claude plugin list --json` also lists six or seven built-in plugins (`…@builtin`). The owner is told to "keep only those you trust" about names he never installed. Leave out `@builtin`; the stand-in in the tests has none.
+- Started in a folder that was deleted, it ends in a Python traceback.
+
+**m5. Behaviour no test pins (verified: 40 one-element mutants, 14 survived).**
+- *Add a case:* the owner's own empty hook group (`"hooks": []`) must survive; a `permissions` object that only held our rules must go; the installed guard's mode 0644; escaping in the error line and in a path; `CLAUDE_CONFIG_DIR` given as a link to `~/.claude`; the given `PATH` and environment, not the process's own, choose `claude`.
+- *Can go, or needs a test:* ignoring Ctrl-C while writing. Stopping at any point is safe without it, see below.
+- *Fine as they are:* the last folder sync, the normalised home path, git's two fetch switches (each covers for the other; removing both is caught) and git's empty global configuration.
+
+### Answers to the brief
+
+- **Files like the owner's.** Order, nesting, other events and groups, non-ASCII text, indentation, a missing last line break, a link and file modes are all kept. One-line lists and Windows line ends are rewritten in the standard form, with the same values; removal does not restore that layout.
+- **Interruption.** No moment has the hook registered with the guard missing, empty or partial. I killed the process before each of its 64 file operations, over a first install, an install over old entries, a new guard version and a removal: 0 violations. With the order reversed, the same probe finds 9 on a first install and 9 on a removal.
+- **`check` failing while all is right.** Not found, apart from a value such as `CLAUDE_CODE_SIMPLE=false`, which counts as on, as in the plan. It needs `claude` on `PATH`; an alias is not enough, and the message says so. On this machine it is on `PATH` in an agent's shell. `check` passes in an agent session.
+- **Settings imposed by an organisation** (`allowManagedHooksOnly`) are not looked at. This machine has no `/etc/claude-code`, so I would leave that out.
+- **Test time.** 231 passed in 320 s, 319 s of it in these tests. About 130 s are cases of plain functions and can run in the test process: the hook fields, matchers, deny rules and groups (`_hook_faults`, `_missing_rules`), the switched-off cases (`_switched_off`), versions and plugins (`_check_claude`), unreadable settings (`_read_settings`). Keep one process case for each. I moved 29 cases as a trial: 0.5 s, and loosening the `disableAllHooks` test still fails them. The hanging guard waits 10 s in each of three groups; a shorter limit through `entries_become` should save most of that (not run). The terminal, interruption, git and test-call cases must stay processes.
+- **Unnecessary parts.** Only the Ctrl-C handling in m5.
+
+### What is solid
+
+Guard before entries on install, entries before guard on removal, each file replaced whole. Files it could not write back safely are refused untouched. Expected entries in the tests are written out by hand. `check` compares every field of each entry and runs the installed guard once for a refusal and once for a pass per group.
+
+### Open questions
+
+None.
