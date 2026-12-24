@@ -1,0 +1,335 @@
+# One command to start and stop the development environment: implementation plan
+
+> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0080 · **Version:** 3 (2026-12-24, after the second `analyst` and `devops` reviews) · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Item:** `GAL-F0080`
+
+## 1. Goal and scope
+
+Build `dev-env/dev-env start | stop | status`, a small program that runs the start scripts this repository already has, and make opening a `teco` or `tico` session run its `start` in any project. Requirements: `docs/requirements/dev-environment-switch.md` (FR and AC numbers below are its own).
+
+Out of scope: starting after a reboot, freeing disk space, deleting data, managing the local model server, and the broker itself (`docs/plans/simple-hosted-key.md` §3.6, unit U8). Units U1 to U7 deliver the other five services without the broker; U8 adds it.
+
+## 2. Context and findings
+
+CPG: considered, not relevant — only `cpg_falkorchat` is loaded, and the change is mostly shell, hooks and process control outside it.
+
+**What exists**
+
+| Service | Started today by | Address | Facts that matter |
+|---|---|---|---|
+| Main database | `falkor-chat/scripts/start_falkordb.sh -d` | 127.0.0.1:6379, console :3000 | container `falkordb-dev`, `--rm`, no label, volume `falkordb-data`; a taken port 3000 makes the whole start fail; Redis is process 1 in the container and runs as root |
+| Agents' server | `falkor-chat/scripts/start_agent_team.sh` | :8200 | workspace `agent-team`, no reload |
+| Main server | `falkor-chat/scripts/start_server.sh` | :8000 | workspace `acme`; default `UVICORN_ARGS=--reload`; `pip install` on every start; loads the sample data |
+| ccg's database | `cpg/infra/ccg-falkordb.sh up` | 127.0.0.1:6390 | labelled `ccg-falkordb=1`; empty after a stop, its read users included |
+| Dashboard | `dashboard/run.sh` | :8300, `/healthz` | |
+| Broker | `cpg/infra/ccg-broker.sh start`, not built yet | socket | |
+
+- Both falkor-chat servers and the storefront demo run the same command from the same venv, `falkor-chat/server/.venv`. Both start scripts accept **any** database that answers PONG on 6379, so the check of whose database it is must come before them.
+- The tank agent's stack (`falkor-chat/compose.yaml`) uses the same volume `falkordb-data` and has `restart: unless-stopped`. Two databases on one volume corrupt it.
+- `claude/teco/hooks/ensure-environment.sh` starts the main database and the agents' server and reports CPG freshness. It does nothing outside this repository. It launches under a lock file, `~/.local/state/graphmind-ai-lab/agent-team-8200.lock`, held for the server's whole life.
+- falkor-chat runs MCP background jobs in untracked daemon threads (`falkor-chat/server/falkorchat/mcp.py:_default_schedule`); REST background work runs inside its request. A reply or an embedding in progress has no record in the database, and a resumed run keeps its old start time, so the database alone cannot say what is unfinished. A kill leaves a document at `processing` or a run at `running` for ever. uvicorn has no shutdown time limit set, and open MCP streams would make it wait.
+- The web UI badge and `falkor-chat/scripts/verify_workflows.sh` share one list, `services.py:DEMO_EXPECTED_DEFS`: the workflow that answers a mention (`triage`) and an example (`access-request`). The mention trigger does not check channel membership, so a new channel needs no seeding. Definitions are published in the shared graph `reference` and copied into each workspace: here `access-request` is published but not copied into `agent-team`, whose badge says not ready for that reason.
+- No container on this machine has a restart policy today, and the dashboard's systemd unit was never installed.
+- The machine is native Ubuntu (systemd 259, a user manager, no lingering), not WSL2. A process started from a terminal or an agent session stays in that terminal's control group even after `setsid`: the memory guard (`systemd-oomd`) ends whole groups, so a heavy process could take the session and all services with it, and a logout ends them without a clean stop.
+- Knowledge-base search needs an embedding model from the local model server, which this feature does not start.
+
+**Claude Code (2.1.358, official documentation read on 2026-12-24)**
+- `mcpServers` in an agent's frontmatter accepts full server definitions, which connect when the agent runs as the main session or as a delegate. Definitions and hooks in `~/.claude/agents/` need no trust step; those in a project's `.claude/agents/` do.
+- `SessionStart` matchers tell `startup`, `resume`, `clear`, `compact` and `fork` apart. The hook does not fire for a delegate.
+- A command hook with `asyncRewake` runs in the background; exit code 2 wakes the agent with the text on stderr, and exit code 0 with JSON `additionalContext` reaches the agent on its next turn. Neither is shown to the owner directly. With `-p`, a background hook is killed when the run ends.
+- An HTTP MCP server that is down when a session opens gets about 7 s of retries, then shows as failed.
+- `claude agents --json` lists open sessions with project, status and process id. It worked without a terminal.
+- `~/.claude/agents` is a link to this repository's `claude/`, so the repository is found from any project with nothing to install.
+
+What the documentation does not settle is probed in U0a (§4.1).
+
+## 3. Design and rationale
+
+### 3.1 The command
+
+New top-level component `dev-env/`: Python standard library, no venv, no installation. The entry `dev-env/dev-env` runs `/usr/bin/python3 -I`. Files: `devenv/config.py` (the services table and paths as one `Config`), `identity.py`, `services.py`, `sessions.py`, `cli.py`.
+
+| Call | Does | Exit codes |
+|---|---|---|
+| `start [--rebuild-ccg [<system>]] [--only <service>] [--json]` | starts what is down | 0 all ready; 1 at least one service not ready |
+| `stop [--yes]` | §3.5 | 0 stopped; 1 something failed or is still running; 3 nothing was stopped: confirmation needed or declined |
+| `status [--json]` | reads only, takes no lock; also shows a leftover drain (§3.5) and each rebuild's state | 0 all ready; 1 otherwise |
+| any | | 64 wrong use; 2 another `dev-env` still held the lock after 10 minutes, nothing done |
+
+`start` prints one line per service: name, `ready` / `already running` / `not ready`, address, reason. It then prints notes: the graph of each ccg system (§3.6), present or empty, sessions that may need to reconnect, free memory, a server without drain support, and whether the local model server answers ("knowledge-base search will not work" if not; its address comes from the configuration files the falkor-chat scripts resolve, and nothing else in them is printed). A broker that is not built yet reads "not available yet" and does not change the exit code. `--only` serves tests and repairs. Tests pass their own `Config` through a runner in `dev-env/tests/`; the shipped entry has no test switch.
+
+*Why a new component:* the command spans four components, and a shell version of the identity, lock and session logic would be harder to test. *Rejected:* extending `ensure-environment.sh` (one agent's hook, no stop); a Compose file (replaces scripts that work); installed systemd unit files (they invite starting at login; the transient units of §3.2 leave no file).
+
+### 3.2 Start
+
+1. Take the lock `~/.local/state/graphmind-ai-lab/dev-env.lock`. `start` and `stop` share it, so they never overlap; the later caller says it is waiting, for at most 10 minutes. No child inherits the lock.
+2. Main database, then the agents' server. Then in parallel: main server, ccg's database, dashboard, broker.
+3. If the main database is not ready, the two falkor-chat servers are reported as skipped for that reason; the rest still starts.
+
+**Launch.** Each server, the dashboard and a ccg rebuild run in their own transient user unit: `systemd-run --user --collect --unit=graphmind-<service> --description=<service>`. This needs no password and no file, and nothing remains after a reboot. A memory problem then ends one service, not the session, and a logout stops the servers cleanly.
+- The unit gets the working directory, `KillMode=mixed`, `TimeoutStopSec=30`, one log file per service (created first, mode 0600) and `env -i` with an explicit environment: the allowlist of `ensure-environment.sh` (`KEEP_ENV`) and the service's own settings. The user manager's environment does not get through; `UnsetEnvironment=` drops `LD_PRELOAD`, `BASH_ENV`, `ENV` and `PYTHONPATH` as well, because `env -i` itself would still load them. The description is fixed, because the default one writes the whole command, a proxy password included, to the journal.
+- The dashboard's unit carries the settings of today's `dashboard/deploy/dashboard.service`, hardening and limits included, with `KillMode=control-group`, `Restart=on-failure`, `RestartSec=5`, `RestartPreventExitStatus=2` and a limit of 5 starts in 300 s, so that a taken port does not loop for ever. Its watchdog, which exits and expects a supervisor, keeps working.
+- `ccg-broker.sh start` runs under `systemd-run --user --scope`, which only gives it its own control group. The scope has no fixed name, so a second one cannot collide.
+- If no user manager answers, services are launched with `setsid` and the output says that they share the caller's control group.
+- Every falkor-chat launch gets `FALKORDB_CONTAINER_NAME`, `FALKORDB_VOLUME` and `FALKORDB_WEB_PORT` from `Config`, so a test can never fall back to the live names. The scripts get absolute paths; the command resolves its own real path once.
+- The two servers get `UVICORN_ARGS="--port <port> --timeout-graceful-shutdown 10"`, so there is no reload. `start_server.sh` keeps `--reload` when run by hand.
+- `start` reads a unit's state before launching: if it is active, it waits for the service and launches nothing.
+- The agents' server keeps its lock file, now taken with `flock --no-fork`, so that uvicorn is the unit's main process and receives the stop signal. If that lock is held and the port is silent, the server is "already starting": `start` waits for `/health` and launches nothing.
+
+**Ready** means: PONG and `GRAPH.LIST` for the main database; HTTP 200 on `/health` (servers) and `/healthz` (dashboard); §3.6 for ccg; exit 0 for the broker. Each wait has a limit (120 s for a server, because a first installation is slow). A service past its limit is "not ready, still starting" if its unit is alive. A failure quotes the last lines of the log.
+
+- **Port 3000 taken:** 3001 is tried once and reported; if that is taken too, the database is reported as not ready, with the reason.
+- **Python packages.** The install stamp in `start_agent_team.sh` moves to `falkor-chat/scripts/shlib/server_venv.sh` with a file lock. `start_server.sh` uses it too, so the two servers cannot install into one venv at once and a normal start skips pip.
+
+### 3.3 Telling our services from others
+
+A service is ours only when all its signs match. The name or the port alone never decides.
+
+| Service | Signs |
+|---|---|
+| Main database | container `falkordb-dev` + volume `falkordb-data` mounted at `/var/lib/falkordb/data` + it publishes port 6379. One published on all interfaces (started before that was closed) is still ours, and this is reported |
+| ccg's database | container `ccg-falkordb` + label `ccg-falkordb=1` + no throwaway label |
+| falkor-chat servers | the process **listening** on the port, same user, command line with this repository's `falkor-chat/server/.venv` and `falkorchat.app:app`, and `/proc/<pid>/environ` with the expected workspace and no `FALKORCHAT_STOREFRONT_ENABLED`. With `--reload`, the parent process is the one identified |
+| Dashboard | the listening process, same user, this repository's `dashboard/.venv` and `-m dashboard` |
+| Broker | `ccg-broker.sh` checks its own process |
+
+- A server of this repository with another workspace or port, started by hand, is "ours, not managed": listed, never stopped.
+- The container's full id is read together with its signs, and only that id is used afterwards.
+- Anything else on the port is "something else": it is named and nothing is sent to it, not even a PING.
+- The tank stack is recognised by the label `com.docker.compose.project=falkor-chat` and reported as something else.
+- `start` also refuses to start the main database while any other running container mounts `falkordb-data`.
+- Signals go through a process handle (`os.pidfd_open`) opened before the last identity check, so a reused process number cannot be hit.
+
+### 3.4 Opening `teco` or `tico`
+
+Both agents get the same two `SessionStart` hooks, matcher `startup|resume`, from one shared `bash` script, `claude/scripts/start-dev-env.sh`:
+
+1. **Notice** (ordinary hook): a `systemMessage`, shown to the owner at once, that the environment is being brought up. The session is usable straight away.
+2. **Run** (`asyncRewake`, limit 15 minutes): launches `dev-env start --json` detached, waits for its result, then reports. A service that failed: exit 2, which wakes the agent to tell the owner. Everything ready: `additionalContext` with the addresses and, where it applies, the instruction to offer the ccg rebuild with the last measured duration. Every report carries the time, because Claude Code drops a repeated identical message.
+
+- The start is detached, so the hook's limit or a closed session never cuts it short. Two sessions opening together are two starts, which the lock puts in order.
+- **Where the rebuild is offered:** only when ccg's own lookup (§3.6) finds a system for the session's project **and** that system's graph is empty. The offer names that system. A project added to ccg later gets the offer with no change here.
+- **Reconnecting.** The report tells the agent to call the server's tool once, and only if that fails to ask the owner for `/mcp` and Reconnect (the step FR-7 allows). Whether the first part is true is a U0a row.
+- `ensure-environment.sh` keeps its name, its CPG freshness report, its matcher and its limit to this repository, and loses its two launches. The rules its launch messages carry (retry once after PONG, never restart a shared service, `docker start` is no recovery path, destructive steps go to `devops`, a failed start goes to `devops`) move into the failure text of `start-dev-env.sh`, and their rows in `claude/teco/checks/mapping.tsv` point there. teco's step 1 becomes `dev-env start`, then that script. This also covers a delegated `teco`, for which no hook fires.
+
+*Rejected:* one ordinary hook that waits for the start: a cold start can exceed any reasonable limit and blocks the session.
+
+### 3.5 Stop
+
+**What is unfinished** has one source: each everyday falkor-chat server counts its own work and shows it on `/health`, as `inFlight` (`requests`, `mcpJobs`, `sweep`) and `draining`. A request that is not a read counts from its start to the end of its background work, an MCP thread for its whole life, a sweep while it runs. The database is asked only to name the documents and runs behind the numbers. Documents at `processing` or runs at `running` while the count is zero are stuck from an earlier cut; they are shown separately and do not cause the question.
+
+1. Take the lock (§3.2).
+2. **List:**
+   - the open agent sessions (`claude agents --json`) with project and state; the caller's own is marked by `CLAUDE_CODE_SESSION_ID` or by process ancestry. If the list cannot be read, that is said and counts as a reason to ask;
+   - each server's unfinished work, and the broker's `open=` count;
+   - a running ccg rebuild of any known system (each has its own lock, `refresh-<system>.lock`), naming the session when one holds it;
+   - every program connected to the main database that is not a managed service, another project's included, by name. Two sources are combined: `ss -tnp` for programs on the host and containers that come through the published port, and `CLIENT LIST` for any address other than the bridge gateway, which is a container connected directly to the database's container. Addresses are matched to container names. A `cypher-mcp` container is listed without causing the question only if its `docker run` process belongs to a listed session or to the dashboard; any other causes it;
+   - a service still starting, or one of this repository's start scripts still running;
+   - a server that cannot drain (started before this feature, or without `FALKORCHAT_DRAIN_FILE` in `/proc/<pid>/environ`): "cannot stop accepting work or say what is unfinished".
+
+   One line always says that agents in other tools may not be seen.
+3. If the list holds anything but the caller's own session: ask. `--yes` skips the question, no answer in 120 s means no, and with no terminal the command stops nothing and exits 3.
+4. **Drain.** Create the file `drain` in the state directory. While it exists, both servers answer 503 to every request that is not a read by HTTP method, MCP calls included, and the workflow sweep pauses. `/health` must confirm `draining`. Wait up to 60 s for the counts and the broker's calls to reach zero. The rebuild is not waited for. ccg itself still accepts questions until its own stop.
+5. If anything is unfinished, list it and ask again, same rules. On "no", with no terminal, on Ctrl-C and on any other early exit, `drain` is removed and everything keeps running. `start` removes a leftover one.
+6. Stop the dashboard, main server, agents' server and broker. A service still starting in its own unit is stopped with that unit. A start script run by hand is left alone and named; the main database is then saved but not stopped, exit 1. A service in its own unit is stopped with `systemctl --user stop`, after the identity check has placed its process in that unit; any other gets SIGTERM and, after 30 s, SIGKILL through its process handle. The report names every service that had to be ended by force. The broker is never forced. A rebuild is ended, through a process handle, only if its lock holder is this repository's `clients.cli.main refresh`; one held by a session's ccg server is left, and the report names the session, says that the rebuild is lost and that closing the session frees its memory.
+7. `cpg/infra/ccg-falkordb.sh down --force`, with the same built environment as at the start.
+8. **Main database, by container id only.** Look once more for start scripts run by hand (step 6). Check that `CONFIG GET dir` is the mounted volume. `SAVE`, repeated while a background save runs, for at most 120 s: only the reply `OK` counts. Then start `docker wait <id>`, and run `docker exec <id> redis-cli SHUTDOWN SAVE`, which saves once more and exits in one step: a write that arrives in between is kept, and a failed save leaves the database running.
+   - Stopped: `docker wait` returns exit code 0 within 60 s.
+   - Another exit code: "stopped, last save not confirmed", with the time of the last good `SAVE`, exit 1. The container's disappearance alone proves nothing, because `--rm` removes a crashed one too.
+   - Still running: it is left as it is, saved, exit 1.
+
+   `docker stop` and `docker kill` are never used: they end the database after a time limit even when its last save failed. `dev-env` has no exception; the only one is a step by hand, the restore of a damaged database in §4.5.
+9. **Report** what stopped, what was left and why, that ccg's graph is gone and how long a rebuild takes, whether ports 6379, 8000 and 8200 are free, and what still runs: local model server, `cypher-mcp` containers, storefront demo, tank stack, and the programs that lost the database.
+
+If a server does not end, the main database is saved but not stopped, and the exit code is 1. Whenever the database is left running, the report says that `dev-env start` brings the other services back. A broker that is still stopping does not hold back the database, which it does not use; the exit code is still 1.
+
+**If the proof of step 8 (U0b) fails,** `dev-env stop` leaves the main database running and saved, with exit 1, and the design comes back to `architect`.
+
+**In falkor-chat.** `FALKORCHAT_DRAIN_FILE`, set by both everyday start scripts to the path above, turns on one outermost plain ASGI middleware and the two new `/health` fields, which the 503 reply for an unreachable database carries too; the counters live in a new `falkorchat/inflight.py`, used by the middleware, `mcp.py:_default_schedule` and `app.py:_sweep_loop`. Unset, `/health` and everything else stay as they are, the storefront demo included. The new 503 and the fields are documented in `falkor-chat/docs/SERVER.md`.
+
+*Rejected:* refusing only the MCP tools that start work (a list to keep in step for a gain of under a minute); a new admin endpoint to drain (one more surface that any local process can call); deriving unfinished work from the database (it misses replies, embeddings and resumed runs).
+
+### 3.6 ccg
+
+- **Lost settings are repaired, not wiped.** A running `ccg-falkordb` whose limits were lost makes `ccg-falkordb.sh up` demand a `down --force` today, which would destroy the graph. `up` now checks ownership, applies the three limits again (`apply_module_config`) and verifies them. Only if that fails **and** the store is empty does it recreate the container; otherwise it is "not ready" with the reason, and the graph stays.
+- **Ready when ccg can read it.** `python -m ccg.store.ready` (new, `cpg/ccg/store/ready.py`) reads as ccg's engine user. If the store refuses the password, or the credentials file is missing, it runs `acl.create_users` once and reads again. Passwords are renewed only then, so a running ccg is not cut off. It prints one line per known system, `system=<name> graph=present` or `graph=empty`.
+- **Which project belongs to which system** is answered by ccg alone: `python -m ccg.projects --for <dir>` (new, `cpg/ccg/projects.py`) returns the system, its manifest and its root, or "none"; `--all` lists the known systems. Today it reads the one default manifest. When ccg serves a second repository, with its own manifest and root, only this lookup changes. No registry and no second system are built now.
+- **`--rebuild-ccg [<system>]`** launches `python -m clients.cli.main refresh` for that system in its unit, `graphmind-ccg-rebuild-<system>`, and returns; the name may be left out while there is only one system; an `ExecStopPost` line records the exit status, so `status` shows it running, finished or failed. Exit 75 means one is already running. With less than 3.5 GB of memory available the command warns and goes on (a rebuild needs up to 2.2 GB, its store 0.4 GB and its sandboxes 0.8 GB).
+- **Another project.** `cpg/clients/mcp/server.py` asks the same lookup about `CLAUDE_PROJECT_DIR`. Any of the five tools called without a `system` uses the system found. If there is none, it returns the typed error `no-graph-for-project`, which names the systems that exist and how to ask for one on purpose. `CCG_SYSTEM` applies only when `CLAUDE_PROJECT_DIR` is not set (other clients, tests).
+
+### 3.7 Connections in every project
+
+`claude/teco/teco.md` and `claude/tico/tico.md` get `mcpServers` with the three servers of `.mcp.json`, same names, and without ccg's `CCG_SYSTEM`, which would answer every project from this one. The commands run in `bash` and first resolve the repository's real path from `$HOME/.claude/agents` (`..` through a link fails in `sh`). Both also get `mcp__ccg__ask` and `mcp__ccg__resolve` in `tools:`. Setup: none, if the probes of U0a hold.
+
+`.mcp.json` stays as it is: the other agents use it here, and the dashboard's probe requires its exact form. `claude/scripts/audit-team.sh` gains a check that both agents' definitions match it, apart from that variable.
+
+*Rejected:* `claude mcp add --scope user`. It needs a one-time step and starts a container and a Python process in every session of every agent in every project, on a machine with 7 GB. The cost of the choice made: a `teco` or `tico` session in any project adds those two processes for itself, and **other agents opened directly in another project still have no connections**, which FR-11 does not ask for.
+
+### 3.8 Sample data
+
+- `seed_demo.sh --agent-only`: the user and the AI agent, no channel or thread. `seed_workflows.sh --only triage`: the workflow that answers a mention. `start_server.sh` uses both.
+- New `falkor-chat/scripts/load_sample_data.sh [<workspace>]` runs both scripts in full, by hand only. `start_demo.sh` does not change.
+- `access-request` becomes optional in `check_demo_readiness`: with **no copy in this workspace** it is "sample not loaded" and does not affect `ready`, whatever `reference` holds; with a copy, it is compared as today. Each entry of the response's `defs` gains `optional`. `verify_workflows.sh` prints "sample not loaded" and the load command. The panel text in `falkor-chat/web/app.js` no longer claims that all expected definitions are published.
+- Instructions that rely on `demo-general` or `demo-welcome` say to load it first: `mcp-monitor/scripts/demo_falkor_chat.sh` (which also checks for the thread and stops with that message), `mcp-monitor/README.md`, `mcp-monitor/config.example.toml`, `kiro/README.md` (its agent's prompt has a fixed thread), `salesperson/README.md`, `falkor-chat/README.md`, `falkor-chat/AGENTS.md`, `falkor-chat/docs/manuals/operations.md`, `falkor-chat/docs/manuals/workflows.md`, `docs/manuals/graph-ontology.md`.
+
+### 3.9 Nothing starts by itself
+
+- `falkor-chat/compose.yaml`: both services get `restart: "no"`.
+- `dashboard/deploy/dashboard.service` and its instructions are removed. Its limits, hardening and crash restart live on in the transient unit (§3.2), and the checks of `dashboard/tests/test_deploy_guard.py` on those settings move to `dev-env/tests/`.
+- `dashboard/README.md` and the scripts this plan touches lose their WSL2 reasoning where it is wrong for this machine.
+
+## 4. Implementation units
+
+Units U0b to U8 are built in a separate worktree (§4.4). Each unit leaves its tree working. `analyst` reviews each; `devops` also reviews U2, U4 and U5; `security-expert` also reviews U4 and U6.
+
+| Unit | Who | Files | Done when |
+|---|---|---|---|
+| **U0a Claude Code probes** | `cobb` | temporary, never committed, removed afterwards; results in the ledger | every row of §4.1 has a result and its branch |
+| **U0b Database and unit proofs** | `devops` | script and results in `docs/reviews/dev-environment-switch-evidence/` | §4.2 |
+| **U1 No sample data** | `tdd-engineer` | §3.8, `server_venv.sh` (§3.2), existing readiness tests in `falkor-chat/server/tests/test_services.py` and `test_api.py` | AC-4 rows of §5 |
+| **U2 Drain and count** | `tdd-engineer` | `falkorchat/inflight.py`, `app.py`, `api.py`, `mcp.py`, `config.py`, both everyday start scripts | drain rows of §5; suites green |
+| **U3 ccg** | `tdd-engineer` | §3.6: `cpg/infra/ccg-falkordb.sh`, `ccg/store/ready.py`, `ccg/projects.py`, `clients/mcp/server.py`, tests, a line in `cpg/README.md` | rows of §5 |
+| **U4 `start` and `status`** | `tdd-engineer` | `dev-env/` with `README.md`, `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `docs/HISTORY.md`; both tables of root `AGENTS.md`; `.work-items/project.json`; regenerated `cpg/tests/golden/system-units.json` | rows of §5 for the five services |
+| **U5 `stop`** | `tdd-engineer` | `dev-env/` | rows of §5 |
+| **U6a Agents** | `cobb` | `claude/scripts/start-dev-env.sh` and its test; `claude/teco/teco.md`, `claude/tico/tico.md`, `claude/devops/devops.md` (outside its shared-persona block), `ensure-environment.sh` and its test, `claude/teco/checks/mapping.tsv`, `claude/README.md`, `claude/AGENTS.md`, `claude/devops/ops-quirks.md`, `skills/agent-standards/claude-code.md`, `audit-team.sh`; `falkor-chat/scripts/test_machine_model_overlay.sh` launches through `dev-env --only` | hook rows of §5; `audit-team.sh` and `claude/teco/checks/` green in the worktree |
+| **U7 Nothing by itself** | `devops` | §3.9: `falkor-chat/compose.yaml`, `dashboard/deploy/`, `dashboard/README.md`, `dashboard/AGENTS.md`, `dashboard/tests/test_deploy_guard.py`; the stop section of `falkor-chat/README.md` points at `dev-env stop`. The unit file goes only after U4 carries its settings and U0b has proven them | rows of §5 |
+| **STOP: live gate** | `teco` | — | the hosted-key build (`docs/plans/simple-hosted-key-coordination.md`) has no unit in flight, **and** the owner agrees at that moment, told what is lost: for the activation, one full stop and start of everything, every open session's connections until it reconnects, and ccg's graph if one is loaded (about 36 minutes to rebuild). For the activation the owner is also asked not to open or resume a `teco` or `tico` session until the start is done and compared |
+| **U6b Activation** | `teco` merges, `devops` runs the live steps | §4.5, only after its rehearsal has passed | the comparison after the start (§4.5 step 7) shows no difference, or the owner has decided on it; `status` shows five services managed, and the broker managed or "not available yet"; `audit-team.sh` green |
+| **U8 Broker** | `tdd-engineer` | `dev-env/`, after U8 of `docs/plans/simple-hosted-key.md` | the exit codes and `open=` of its §3.6 are mapped; its second line (the exact command to run) is passed on |
+| **U9 Acceptance** | `qa-engineer` | `docs/test-plans/dev-environment-switch.md`, `docs/test-reports/dev-environment-switch-report.md` | §5, memory use of the whole environment measured |
+
+**Order.** U0a and U0b first. U1, then U2 (both touch `start_server.sh`), with U3 in parallel. Then U4, U5, U6a, U7. Before the gate, nothing starts, stops, restarts or writes to a live service, and nothing on the branch reaches the live tree. After the gate: U6b, then U9. Every later step that touches the live environment passes the gate again: U9's live rows (§5), and U8's first real start of the broker. U8's code may be written once the entry point exists; if U6b is done by then, it comes back in the same way (§4.4).
+
+### 4.1 U0a: conditions and branches
+
+A uniquely named temporary agent under `claude/` (the user level, as in production), started from a scratch folder outside the repository, in an **interactive** session driven through a pseudo-terminal, with stub MCP servers that log their calls. Its description says "do not use". A stub stands at `dev-env/dev-env`, the real path, because a permission check judges the command text. Nothing live is started. It uses a few real Claude turns.
+
+| Premise | Passes when | If it fails |
+|---|---|---|
+| exit 2 of an `asyncRewake` `SessionStart` hook wakes an idle session | the agent speaks with no input | the notice hook launches the detached start, and the agent runs `dev-env status` at its first turn: a failure is told on the next turn |
+| `additionalContext` of that hook arrives on the next turn | the agent quotes a planted word | same |
+| same server name in frontmatter and in the project's `.mcp.json` | one stub process, tools work | back to `architect` |
+| a delegate of the **main** session calls the inline server, both with a `tools:` list and without | the stub logs the call | the same definitions go into the delegates' own agent files, which is documented to work, at the cost of two processes per delegate; `architect` sizes it before U6a |
+| a delegate of a **delegated** agent does too | the stub logs the call | nothing: FR-11 states this limit |
+| no permission prompt in another project for the three servers' tools and `dev-env start`, main and delegate | the stub logs the call **and** no prompt appears, several calls each: in `auto` mode a call can be refused without a prompt | a `PreToolUse` hook in the two agents' own frontmatter that allows exactly these; probed as part of this row, delegates included |
+| a failed HTTP server reconnects when its tool is called | the stub logs the call after a late start | the report names `/mcp` only |
+
+A fallback that would need an owner step (a rule in `~/.claude/settings.json`, which the hosted-key guard stops agents from editing, or `claude mcp add --scope user`) is not taken: U0a stops there and the coordinator asks the owner.
+
+### 4.2 U0b: proofs on throwaways
+
+**Isolation.** Its own `docker run` of the live image, labelled as a test, with unique container and volume names and **no published port**, reached only through `docker exec <id>`. The script refuses to run if any name or volume equals a live one. It cleans up by id, and only what carries its label.
+
+**`SHUTDOWN SAVE`**, on an ordinary throwaway volume. Load: several connections writing with `GRAPH.QUERY` and recording what was acknowledged.
+1. **Control, known to lose data:** the load is ended with `docker kill`. After a restart, acknowledged writes must be missing. If none is, the test proves nothing and is repaired first.
+2. **Normal case:** the same load is ended as in §3.5 step 8. After a restart no acknowledged write is missing, and `docker wait` gave 0.
+3. **Refused save:** after one good `SAVE`, a directory named `temp-1.rdb` is created in the data directory (Redis is process 1 and writes to that name). First shown: `SAVE` now fails, also for root. Then `SHUTDOWN SAVE` must be refused, with the database still answering and the late write readable.
+4. **Why not `docker stop`:** in the state of case 3 it loses the late write.
+
+**Transient units**, with a stub service: it survives the end of the shell that started it, sits in its own control group, gets SIGTERM first and SIGKILL after the limit, and leaves no unit file. One harmless variable with a unique name is planted in the user manager, is not seen by the service, and is removed by a cleanup that also runs on failure. Nothing else is ever planted there: it is the owner's live desktop session.
+
+**Dashboard settings.** The real dashboard runs once with the unit's settings on a spare port, bound to 127.0.0.1: `/healthz` answers 200, and its Docker and `cypher` checks work. It only reads the live services, as the running copy does. This matters because Ubuntu restricts some of what these settings need.
+
+### 4.3 Notes for the units
+
+**Rules for the agents (U6).** `teco`, `tico` and `devops` state: run `stop` only when the owner asks; never because your own work is done; with exit 3, show the owner the list and use `--yes` only after they agree; run `start` and `stop` in the background or with a 10-minute limit, because they can outlast the shell tool's 2 minutes. `tico`'s "never do it unannounced" and "you don't touch Docker" get one exception, `dev-env start`. Paths given to agents are the resolved ones.
+
+**Shelved scripts.** `falkor-chat/scripts/migrate_agent_team_wrapper.sh` and `rehearse_agent_team_wrapper.sh` depend on the old hook's launch. Their migration is shelved by the stakeholder, so U6a only adds a header note that they must be adapted first if it is revived.
+
+### 4.4 Where it is built, and how it comes back
+
+The hosted-key build uses this working tree, and an edit here is live at once for hooks, start scripts and new sessions. So:
+
+- **Where.** `teco` commits this feature's documents, then creates the branch `dev-environment-switch` in a worktree beside the repository (`git worktree add ../graphmind-ai-lab-dev-env -b dev-environment-switch`). U0b to U8 are written, reviewed and committed there, unit by unit; U0a needs the live link and leaves nothing behind. Briefs name the worktree's absolute path.
+- **Own Python environments.** The worktree gets its own `falkor-chat/server/.venv`, `cpg/.venv` and `dashboard/.venv`. The main tree's are editable installs that would silently test the main tree's code; each suite's first run shows that the imported package lies in the worktree.
+- **Not isolated by the worktree:** ports, containers, volumes and the user manager. The rules of §5 cover those. Agent files on the branch are not live, because `~/.claude/agents` points at the main tree.
+- **Before the gate opens,** `teco` merges `main` into the branch and runs every affected suite there. `analyst` reviews the result if the merge had a conflict or `main` changed one of this feature's files.
+- **Coming back** is one merge into `main`, step 4 of §4.5. The files it changes must be clean in the main tree. `teco` checks that the merge brought exactly the reviewed files with the reviewed content, and nothing of the hosted-key work.
+
+### 4.5 U6b: the activation
+
+**Rehearsed before the gate,** on throwaway volumes: steps 2, 3, 5, 6 and 7 and the restore. One planted missing graph and one graph with fewer nodes must be caught. Also shown: a `SAVE` and a shutdown in the checking container leave the backup's SHA-256 unchanged; the restored data is still there after a further `SAVE` and a second restart; a `dev-env start` launched during the restore waits for the lock; the restore works from a database that refuses to save. The script lives with U0b's evidence and touches the live volume only with an explicit `--live`.
+
+After the owner's yes:
+
+The owner is asked not to open or resume a `teco` or `tico` session until step 7 is done. Every step on the live volume uses its exact name. Helper containers that read it mount it read-only.
+
+1. **Nothing in progress.** The server now running can neither drain nor count, so `devops` checks by hand: no recent document at `processing` or run at `running`, and a quiet log. Repeated just before step 5.
+2. **First copy.** `SAVE` until `OK`, then copy `dump.rdb` out of the container to `~/.local/state/graphmind-ai-lab/backup/<time>/before.rdb`, mode 0600, and record its SHA-256. **The backup file is never mounted in any container.** To check it, a second copy goes into a new throwaway volume, loaded by a labelled container of the same image and module settings, with no published port and `CONFIG SET save ""`. The script refuses `falkordb-data` as that volume. Afterwards the backup's SHA-256 must be unchanged.
+3. **First inventory.** From that throwaway: every graph with its node and relationship counts, except `ws:test`. It must list the same graphs as the live database.
+4. **Merge** (§4.4).
+5. **Stop.** `devops` runs `dev-env stop`. Without a terminal it stops nothing, prints the list and exits 3: this is expected. The owner sees the list and agrees, then `dev-env stop --yes`. Unless that ends with exit 0, nothing further is stopped, started or restored until the reason is understood.
+6. **Second copy, with the database down.** Holding `dev-env.lock`, check that no running container mounts `falkordb-data`, copy its `dump.rdb` to `after-stop.rdb` in the same way as step 2, check it the same way and take its inventory. A graph missing since step 3, or a lower count that known work does not explain, goes to the owner before anything starts. Release the lock.
+7. **Start and compare.** `dev-env start`, then compare with the inventory of step 6. A missing graph or a lower count is a difference; more is expected.
+
+**On a difference,** nothing is restored until the owner has seen it and chosen the copy: `after-stop.rdb` loses only what was written since the start; `before.rdb` loses everything since step 2. Then:
+1. `dev-env stop --yes`. If the database is damaged and will not save, copy its current `dump.rdb` first; `docker stop` by container id is then allowed, in this case only and with the owner's explicit yes, because its data is being replaced.
+2. Take `dev-env.lock` and check that no running container mounts `falkordb-data`. If one does, release the lock and begin again.
+3. In a helper container on the volume: rename the current `dump.rdb` to `dump.rdb.replaced-<time>`, copy the chosen backup in under a temporary name, compare its SHA-256, then rename it to `dump.rdb`.
+4. If the code is the cause, revert the merge now, while everything is down.
+5. Release the lock, start (`dev-env start`, or the old scripts after a revert) and compare with that copy's inventory.
+
+Both copies are kept until U9 is accepted.
+
+These copies belong to the activation only; an everyday stop makes none.
+
+### 4.6 At close
+
+Live specs `claude/docs/SPEC.md` §2.1, §2.2, §7, §12; `falkor-chat/docs/SERVER.md` §1.3, §1.4, §1.7, §1.12, §2; `dashboard/docs/DESIGN.md` §11; a first `dev-env/docs/DESIGN.md`; and `cobb`'s K-055 in `claude/cobb/kaizen/plan.md`, which this work largely settles. The worktree and its branch are removed.
+
+## 5. Test strategy
+
+**Nothing before the live gate touches the live services or their data.**
+- Tests run with a temporary home, state directory and `Config`: spare ports, unique container, volume and unit names, stubs for `docker`, `claude`, `systemd-run` and `ccg-broker.sh` where the real one is not needed.
+- **Every falkor-chat suite, `scripts/test_queries.sh` included, runs with `FALKORDB_PORT` on a throwaway database.** By default they delete and rebuild `ws:test` in the live one.
+- The harness refuses to run if any value equals a live port, container, volume, unit or state path, `FALKORCHAT_DRAIN_FILE` included: a test's drain file at the live path would make both live servers refuse work. It also reads the environment that each launch would really get and refuses if the three database variables of §3.2 are missing or live. A planted live value proves both refusals.
+- **A test with a dead database runs with Docker unreachable** (`DOCKER_HOST` on a missing socket), because the start scripts would otherwise start the live database under its default name. The model is case 1 of `falkor-chat/scripts/test_machine_model_overlay.sh`.
+- **No test runs the real `ccg-broker.sh` or writes to its key folder:** the broker finds that folder without looking at `HOME`. Here a stub stands in; the real entry point is tested with a fake key by `docs/plans/simple-hosted-key.md` (its AC-6).
+- Hosted models are replaced by a stand-in.
+- The rehearsal of §4.5 follows the same rules; what it must show is listed there.
+
+| AC | Test | Must fail when |
+|---|---|---|
+| AC-1 | U4: sandbox start of five services, each address answers. One service made to fail, in turn for each: reason shown, independent ones ready. U7: no tracked compose service or unit file starts by itself. Reboot part: owner check (§6) | a dependent is started without the database |
+| AC-2 | U5: write, stop, start, read back on a throwaway volume. Save refused (the `temp-1.rdb` directory of §4.2): container still running, exit 1. **First save good, second refused** (the directory appears between the two): same. A database that crashes during the shutdown: "last save not confirmed", exit 1. A client writing during the stop loses no acknowledged write. Document and reply held past the wait: count 1, listed, nothing stopped, `drain` removed | `docker stop` replaces `SHUTDOWN SAVE`; the reply `OK` or the exit code of `docker wait` is not checked; MCP threads are not counted |
+| AC-3 | U4, U5: planted look-alikes: a container with a similar name, one with our name but another volume, a process with a similar command line from another path, a storefront demo, a compose-labelled stack, a `cypher-mcp` container, a model server stub. All survive a stop and are listed. Foreign database on the port: its `MONITOR` output shows no command at all | any single sign of §3.3 is dropped (one mutant each) |
+| AC-4 | U1: empty workspace, both start paths: no channel, thread or copy of `access-request`; a mention in a new channel starts a run with a stand-in model; readiness is `ready`. **Sample loaded in workspace A: B is still `ready`.** After the load command the sample data is there. A removed demo channel stays away after a restart | the seeds run in full; "absent" is read from `reference` |
+| AC-5 | U6a: hook run with each `source` value in this and another project; only `startup` and `resume` start. Start during a stop waits and then starts. Failing service: exit 2 and its reason. U9, live: one real session of each agent, in a scratch project | the matcher includes `clear` |
+| AC-6 | U8: start with no terminal and a stub broker that prints a planted marker on its error output and in fields `dev-env` does not know: state and remedy are passed on, the marker is nowhere in output, logs or result files; the same search finds a planted copy. U9, live: an agent's start leaves the real broker ready | broker output is copied through unfiltered |
+| AC-7 | U4: second start, and two at once: same process and container ids. Touch a file in `falkor-chat/server/`: same process id | the lock is removed; `--reload` is passed |
+| AC-8 | U3, U4: empty store reported, no refresh launched; with the option, a stub refresh runs for the named system. U3, U6a: **two fixture manifests with different roots:** a session in the second project gets the offer for the second system, and a third folder gets none. U9, live: a session offers and does not start it | an empty store launches the refresh; the lookup returns the default system |
+| AC-9 | U5, with a pseudo-terminal: other session listed → asks; "no" keeps all; `--yes` skips; only the own session → no question; no terminal → exit 3, nothing stopped; session list unreadable → asks; a foreign program, a foreign container through the published port, one connected directly to the database's container, and a `cypher-mcp` container of no listed session → each named, asks; the caller's own `cypher-mcp` container → no question | own session is counted; only this repository's clients are listed |
+| AC-10 | U6a: `audit-team.sh` checks for the rule in the three files | the rule is deleted from one |
+| AC-11 | U9, live, with the local model server answering: `teco` in a scratch project: it and a delegate each query the main database and search the knowledge base. U3: each of the five tools called from a project of no system gives `no-graph-for-project`, and from the second fixture project uses the second system | the project check is dropped |
+
+Further cases:
+- **Launch (U4):** planted `PYTHONPATH`, `LD_PRELOAD`, `BASH_ENV`, `ENV`, `CCG_FALKORDB_NAME` and `FALKORCHAT_*` have no effect in the caller's shell, and the built command clears them; only §4.2's harmless variable is ever planted in the user manager; the journal does not show a planted proxy password; each service is in its own control group; the `setsid` fallback says so; the lock is free once `start` returns; a held agents' server lock launches nothing; exit 2 after the lock limit (shortened).
+- **Stop (U5):** a server that ignores SIGTERM is named as forced; a surviving child of the reload parent; a background save already running; Ctrl-C during the wait; a stop killed halfway, then a start; a service still starting in its unit is stopped with it; a start script run by hand, present at the list or appearing just before step 8, is left and named, and the database keeps running; a rebuild held by a session's ccg server is left and named.
+- **Drain (U2):** POST and an MCP call give 503 and GET works; the sweep pauses; removing the file restores all three; each kind of work held open shows in its count and returns to zero, errors included; a run resumed from before the server started is counted; with the database down, the 503 reply still carries both fields; a server without the variable keeps today's `/health` and is reported by U5; an open MCP stream does not hold the shutdown past its limit.
+- **ccg (U3):** passwords are not renewed when the first read succeeds; a container restarted behind the script keeps its graph and gets its limits back.
+
+**Live rows of U9:** opening `teco` and `tico`, the delegate and knowledge-base check, one stop with a list and a question, one start, and the memory measurement. The stop cuts off every open session's connections and loses ccg's graph.
+
+## 6. Risks and open questions
+
+**Owner steps.** No setup and no administrator password.
+1. Agree to each live step when asked (the gate, §4): the activation, the acceptance, the broker's first start. During the activation: open or resume no `teco` or `tico` session until told that it is done, agree to the stop after seeing its list, and decide on any difference found (§4.5).
+2. After the activation: close and reopen any `teco` or `tico` session, because an open one keeps its old settings.
+3. Once, after a reboot: check that nothing runs, then open `teco` or `tico` (AC-1).
+4. For hosted ccg questions only: the broker feature's own key setup.
+
+**Limits**
+- **Resume and fork.** Choosing another conversation with `/resume` inside the session that ran a stop starts everything again. `claude --resume <id> --fork-session` opens a closed session but counts as a fork and starts nothing.
+- A session opened by a script (`claude -p --agent teco`, as `mcp-monitor` can do) also brings everything up.
+- A program connected to the database only for a moment, between two looks, is not listed. The final save still keeps what it wrote.
+
+**Risks**
+- **Logging out** stops the servers in order, but a background job in progress in an agent's (MCP) thread is still cut off; the databases are containers and stay. The next start brings the servers back.
+- **Memory.** About 5 GB is available today with part of the environment running; the rest is estimated at about 1 GB, which leaves roughly 1 GB during a rebuild. U9 measures it.
+- **Network.** The dashboard is visible on the local network as soon as any session opens (accepted in the requirements).
+- **Rollback.** During the activation: §4.5, where the owner chooses which copy is restored, if any. Later: `dev-env stop`, then revert the merge, which brings back the old hook and scripts. No data format changes.
+
+**Open questions:** none.
+
+## 7. Ready to implement
+
+Implement the plan at `docs/plans/dev-environment-switch.md`: U0a and U0b prove the premises on throwaways. In a separate worktree, U1 to U3 prepare falkor-chat and ccg, U4 and U5 build `dev-env start`, `status` and `stop` on the existing scripts, and U6a and U7 prepare the agents and remove the automatic starts. Then the live gate, the activation (§4.5) and the acceptance; U8 adds the broker when its entry point exists.

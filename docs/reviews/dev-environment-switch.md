@@ -1,6 +1,6 @@
 # One command to start and stop the development environment: requirements review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0080 · **Reviews:** `docs/requirements/dev-environment-switch.md` · **Last updated:** 2026-12-24
+> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0080 · **Reviews:** `docs/requirements/dev-environment-switch.md`, `docs/plans/dev-environment-switch.md` · **Last updated:** 2026-12-24
 
 ## Pass 1 — 2026-12-24
 
@@ -181,3 +181,204 @@ FR-10 raises no conflict: opening a session only starts things.
 - **Q5.** Confirm the reading: opening `teco` **or** `tico` brings up **all six** services, the main falkor-chat server and the network-visible dashboard included, even after you stopped everything. Recommended: yes, with clearing a session not counting as opening.
 - **Q6.** Confirm that documents agents save and mentions in falkor-chat may use paid Haiku, although you said agents spend only through ccg.
 - **Q7.** After each stop or reboot ccg stays empty until someone asks for a rebuild of about 36 minutes. You said the agents are of little use without the environment: keep the rebuild on request, or have the agent offer it when a session opens? Recommended: offer it, never start it unasked.
+
+## Pass 3 — 2026-12-24: the implementation plan
+
+### Scope and verdict
+
+**Verdict: needs changes** (1 blocker, 6 majors, 11 minors). The design is sound and does not need rework; every finding is a local change to the text. B3 comes first, because U0 is the first unit.
+
+This pass reviews `docs/plans/dev-environment-switch.md` (first version, uncommitted) against the requirements, `docs/plans/simple-hosted-key.md` and the code. It also covers the FR-6, FR-8, FR-9 and FR-11 text that changed after Pass 2. `devops` reviews service identification, saving and stopping in parallel, so depth there is left to it. The requirements gained one decision during this pass (remove the dashboard unit); it is taken into account.
+
+Evidence: static reading, the raw Claude Code documentation fetched today, the installed `claude` 2.1.358, and read-only probes. No service was changed, no suite was run, no Claude session or paid call was made. Findings are verified by reading or probe unless marked *inferred*. Root and `falkor-chat/` `REVIEW.md` applied.
+
+CPG: considered, not relevant — `cpg_falkorchat` is loaded, but the change is scripts, hooks and process control; the few falkor-chat functions were read directly.
+
+**Growth-stops check: pass.** The plan is a first version stating the current design only. The requirements grew by new scope (any project, the offer, connections), and the entries log it as one question, one answer. One stale item: the dashboard question in the plan's §3.9, §6 and U7 is now answered and must be folded in and removed.
+
+### Earlier findings and answers
+
+- **M8, M9, m7 to m13** fixed in the requirements. **m6** documents to align: covered by the plan's U6, U7 and close list, with the gaps in m17 and m21.
+- Q5, all six services on opening? → Yes, in any project. Q6, paid Haiku in falkor-chat? → Accepted. Q7, rebuild? → Offered, never started unasked. Dashboard unit? → Removed.
+
+### Blocker
+
+**B3. U0 cannot give the answers the plan depends on (§2, §3.4, §3.7, U0).**
+- **Wrong conditions.** It describes a temporary agent *in a scratch project*. Production uses an agent in `~/.claude/agents/`. The documentation treats the two differently: an inline server or hook in a project's `.claude/agents/` waits for folder trust, a user-level one does not. A project-level probe tests another path.
+- **Session type not stated.** With `-p`, a background hook still running at the end is killed, and there is no idle session to wake. The wake-up must be probed in an interactive session.
+- **A premise is missing.** §2 and §6 call it documented that delegates of the *main* session get its inline servers. The documentation says that delegates inherit the MCP tools "available in the main conversation", and that an inline definition is "scoped to this subagent only". It never says what a delegate of a main agent with inline servers gets. AC-11 rests on this and is first tested in U9, after everything is built.
+- **A premise has no fallback.** "Permission prompts in other projects" is on the list, but no branch is given. `mcp__cypher__query` and `Bash` are allowed only in this repository's `.claude/settings.json`. The obvious remedy, a user-level allow rule, becomes an owner step once the guard of `docs/plans/simple-hosted-key.md` §3.2 is installed, because agents may then not edit `~/.claude/settings.json`. That would break "Setup: none".
+- **A premise is used but not listed.** "Calling one of its tools by name connected again" contradicts the documentation (Reconnect from `/mcp`) and `skills/agent-standards/claude-code.md`. U6 rewrites `teco`'s instructions on it.
+
+Suggested U0: a uniquely named temporary agent under `claude/`, started from a scratch folder, interactively, with stub servers, removed afterwards. One table row per premise, with its pass sign, its fail sign and the branch taken:
+
+| Premise | If it fails |
+|---|---|
+| exit 2 wakes an idle interactive session | §3.4's fallback |
+| `additionalContext` arrives on the next turn | same |
+| same server name in both files: one connection | back to `architect` |
+| delegate of a main `teco` in another project calls the inline server, with a `tools:` list and without one | back to `architect` before U6; user-scope servers are the known alternative |
+| delegate of a delegated `teco` | the FR-11 limit |
+| no permission prompt for the MCP tools and for `dev-env start`, main and delegate | an allow decision from a hook in the two agents' own frontmatter (*not verified, probe it too*); failing that, one owner step, named in §6 |
+| a failed server reconnects when its tool is called | the instructions name `/mcp` only |
+
+### Majors
+
+**M10. A new workspace on this machine would still show "Not ready" (§3.8, AC-4).** The plan ignores `access-request` when "absent" but reports it when "present but out of step". Definitions are published in the shared `reference` graph and copied into each workspace. `reference` here already holds `access-request@v1`, so in a workspace that never loaded the sample it is published but not copied. The running agents' server shows exactly that state today (`GET /workspaces/agent-team/readiness`: `defPresent` true, `snapshotPresent` false, a problem listed). AC-4's test on an empty store would pass and miss it. Define "sample not loaded" as **no copy in this workspace**, whatever `reference` holds. Compare only when a copy exists. Add the test: load the sample in workspace A, then check that B is ready.
+
+**M11. The FR-2 limit on untracked replies is avoidable; do not relax the requirement for it (§3.5, §6).** A reply started through MCP is a background thread. Step 4 waits only for documents and runs, so it would not wait for that reply, and up to 5 s at shutdown is short for a model call. U2 already keeps those threads in a set. Let each server report how many are unfinished, plus the write requests still in progress (REST background work runs inside its request), for example as `pendingJobs` on `/health`, which stays readable while draining. Step 2 lists the number and step 4 waits for it. The assertion that catches a wrong version: a reply held open makes the count 1, the stop lists it, and without a terminal nothing is stopped.
+
+**M12. The test sandbox can start the live database (§5).** `start_server.sh` and `start_agent_team.sh` start `start_falkordb.sh -d` whenever the database does not answer. Its defaults are the live name `falkordb-dev` and the live volume `falkordb-data`. AC-1's own mutant ("a dependent is started without the database") does exactly this. Checking the harness's `Config` does not help, because the launch environment comes from an allowlist without `FALKORDB_CONTAINER_NAME`, `FALKORDB_VOLUME` or `FALKORDB_WEB_PORT`. Two changes: `dev-env` passes those three to every falkor-chat launch from its `Config`, and tests with a dead database run with Docker unreachable (`falkor-chat/REVIEW.md`; model: case 1 of `falkor-chat/scripts/test_machine_model_overlay.sh`).
+
+**M13. AC-6's test cannot be written as described (U8, §5).** The broker finds its private directory from the password database, never from `HOME`, and its script accepts no other location (`docs/plans/simple-hosted-key.md` §3.1, §3.6). A temporary home therefore does not redirect it: the test would use the real key folder and the real broker, and the guard refuses an agent that writes there. Split it. `dev-env` is tested against a stub `ccg-broker.sh` that prints a planted marker, to prove what `dev-env` prints and logs. The real entry point with a fake key is covered by the other plan's launcher (its AC-6). Name the mutant too; that cell is empty for AC-6 and AC-8.
+
+**M14. Building and accepting this would disturb the live machine, and the plan does not say so (§4, §5).** U9's "one real session in each agent" starts the whole live environment, and proving a stop there cuts off everyone. `teco` is working under a rule that the running databases and server stay untouched (`docs/plans/simple-hosted-key-coordination.md`, *Standing limits*). Once U6 lands, *any* opening of `teco` or `tico` starts all services. State which U9 steps are live, that they need the owner's word at that moment, and that U6 and U9 wait until the other plan has no unit in flight. Also, a server started before U2 ignores `drain`: the one now on port 8200 is such a server, and `start` would report it as "already running". `status` and `stop` must say "started without drain support", or the switch-over must include one approved restart.
+
+**M15. The start hides that knowledge-base search may not work (FR-7, FR-11, AC-11).** Search and saved documents use an embedding model from the local model server, on this machine too (`~/.config/graphmind-ai-lab/models.json`). `dev-env` rightly does not manage that server, but as designed it would report "ready" while AC-11's search fails. Add a note to `start` and `status`, "local model server: answering / not answering, so knowledge-base search will not work", and make it a precondition of AC-11's test.
+
+### Minors
+
+- **m14. The rebuild left running.** The limit is acceptable, but a rebuild inside a session can keep about 1.8 GB after a stop made to free the machine (*how soon it fails is inferred, not measured*). The stop report should name that session and say that closing it ends the rebuild.
+- **m15. New questions during a stop.** `drain` covers falkor-chat only; ccg still accepts questions and a new rebuild until its own stop. Say so in §3.5, or stop the broker before the wait.
+- **m16. `/resume` and forks.** Choosing another conversation with `/resume` inside the session that ran the stop starts everything again. `claude --resume <id> --fork-session`, which does open a closed session, starts nothing. Both follow from the matcher; list them as limits in §6.
+- **m17. The renamed hook loses rules.** `claude/teco/checks/mapping.tsv` maps 27 rows to text inside `ensure-environment.sh`. Most belong to the launches being removed: retry once after PONG, never restart a shared service, `docker start` is not a recovery path, destructive steps go to `devops`. Name where each rule lives afterwards. Not renaming the script is cheaper; the name is the only thing wrong with it.
+- **m18. The report may not reach the owner.** A background hook's messages go to the agent only and are never shown to the user. The notice should therefore be shown directly (`systemMessage`), as today. An identical background message is dropped on a later resume unless other hook text came between, so put the time in it.
+- **m19. Paths through the link.** `cd "$HOME/.claude/agents/../cpg"` works in `bash` but fails in `sh` and in `bash --posix` (run). The hooks, the server definitions and their tests must use `bash` or resolve the path first. Instructions to agents should give the resolved path, because file tools shorten `..` textually (*inferred*).
+- **m20. Project check in ccg.** Say what happens when `CLAUDE_PROJECT_DIR` is not set (other clients, tests): today's behaviour. Say that `refresh`, `preview` and `raw_query` are covered too; a rebuild started from another project is the costliest mistake.
+- **m21. What a new component needs.** Beyond the root `AGENTS.md` rows (Structure *and* the entry-doc table): `dev-env/CLAUDE.md` with `@AGENTS.md`, `dev-env/docs/HISTORY.md` for the delivery entry (root `docs/HISTORY.md` belongs to `cpg/`), `dev-env` in `.work-items/project.json`, and a regenerated `cpg/tests/golden/system-units.json`, whose test compares it with the units found in the repository. Assign each to U4.
+- **m22. Sample-data list.** Missing: `salesperson/README.md` (says `start_server.sh` loads both workflows), the prompt in `kiro/.kiro/agents/falkor-chat-demo.json` (fixed thread; at least a note in its README), `falkor-chat/docs/SERVER.md` §1 for the changed readiness response, and the existing readiness tests in `test_services.py` and `test_api.py`, which expect both workflows. The panel text in `falkor-chat/web/app.js` would also claim that "all expected definitions" are published.
+- **m23. Checks still missing.** The sweep pausing during a drain; the 10-minute lock limit and its exit code; `stop --yes` from an agent, which can outlast the shell tool's default 2 minutes (tell the agents to run it in the background or raise the limit); the list of what `stop` leaves running, of which only the storefront demo is tested.
+- **m24. Requirement text that lags.** AC-1 still says a session "opened here"; it should say "in any project". Intent says "when working here". The plan has no `Reviews:` field.
+
+### The three reported limits
+
+| Limit | Judgement | Wording for the requirement |
+|---|---|---|
+| Rebuild inside a session | Accept. FR-9 asks only that it is listed, which holds | FR-2, add: "A ccg rebuild is not waited for: it is listed and is lost with the graph. One started inside an agent session cannot be ended by the command, which names the session." |
+| Untracked replies | Do not accept; fix it (M11) | none |
+| Delegates of a delegated `teco` | Accept, if U0 confirms it. In this repository they are covered by `.mcp.json` | FR-11, add: "In another project this covers a `teco` or `tico` opened as the session and the agents it starts. When `teco` is itself started by another agent, the agents it starts there may lack the connections." |
+
+A wording change to a confirmed requirement goes through `tico` and the stakeholder.
+
+### Coverage
+
+Every FR and AC has a unit and a test. The gaps are M10 (AC-4), M11 (FR-2), M13 (AC-6), B3 (AC-11's delegate) and m23. The changed requirements are consistent with each other apart from m24:
+- **FR-6, FR-8:** met. An "all ready" report and the rebuild offer reach an idle session only at its next message (documented); a failure wakes it at once.
+- **FR-9:** met. `claude agents --json` returned project folder, state and process id for both open sessions, idle one included.
+- **FR-11:** depends on B3.
+
+### Claude Code claims
+
+- **Confirmed in the documentation:** user-level frontmatter hooks and servers need no trust step and work for a main session and a delegate; the five `SessionStart` sources; `asyncRewake` with exit code 2 waking an idle session, with its time limit enforced; retries of a failed first connection; `CLAUDE_PROJECT_DIR` set for stdio servers.
+- **Confirmed locally:** version 2.1.358; the `~/.claude/agents` link; a frontmatter `SessionStart` hook firing for a main session and not for a delegate (recorded in `skills/agent-standards/claude-code.md`; the delegate part is inferred there). A delegated `teco` therefore relies on its step 1, which the plan covers.
+- **Not documented:** the rows of B3.
+
+### Over-building
+
+The new component is justified. The command spans four components, needs a lock, process identity and session listing, and no existing script stops anything. Cuts worth making: the rename (m17), and the search of ports 3001 to 3009 for the console, which no requirement asks for (one fixed second choice, or a reported failure, is enough). `status`, `--only` and the drain switch earn their place.
+
+### Conflicts with `docs/plans/simple-hosted-key.md`
+
+- **The guard blocks nothing `dev-env` runs.** It judges agents' tool calls, not hooks or what a program does inside. `claude agents --json`, `ccg-broker.sh` and the rebuild command are all allowed. It does block two things around it: a permission added to the user settings (B3) and a key planted in the real folder (M13).
+- **Hosted use is not paused by this work.** U3's files (`cpg/clients/mcp/server.py`, `cpg/ccg/store/ready.py`) are outside the broker's list of watched files.
+- **Shared files:** root `AGENTS.md` (U4 here, U10 there) and, only if the optional U11 is built, `dashboard/` documents and guard tests (U7 here). `cpg/README.md` is changed there by U10 and needs a line here for the new readiness step. No overlap in code. One tree and one coordinator: commit by explicit path and do not run the overlapping units together.
+- **Order.** U8 here waits for U8 there, as stated; add M14's rule for U6 and U9.
+
+### What is solid
+
+Reusing the existing scripts, the lock shared by start and stop, "all signs must match", `SAVE` accepted only on `OK`, no reload, the separate notice and run hooks, and keeping `.mcp.json` as it is. The mutants named for most ACs are the right ones.
+
+### Questions only the stakeholder can answer
+
+- **Q8.** The offer to rebuild ccg would appear on every opening in every project while the graph is empty, although the graph covers only this repository. Offer it everywhere as confirmed, or only here? Recommended: only here. That changes FR-8 and AC-8.
+- **Q9.** Accept the two wording changes above (rebuild inside a session, delegates of a delegated `teco`)? Recommended: yes.
+- **Q10.** When may the live acceptance run, which stops and starts everything once? Recommended: after the hosted-key work has nothing in flight.
+
+## Pass 4 — 2026-12-24: the implementation plan, version 2
+
+**Verdict: approve with suggestions** (0 blockers, 3 majors, 6 minors). B3 and all six majors of Pass 3 are fixed. The new majors are local, and each must be in the text before the unit it names. `devops` re-checks the service side in parallel; saving, stopping and transient units are judged here only for safety before the live gate.
+
+Evidence: static reading and read-only probes; one ccg path check was run. No service, session or suite was started. *Inferred* is marked.
+
+CPG: considered, not relevant — scripts, hooks and process control; the ccg and falkor-chat code was read directly.
+
+**Growth-stops check: pass, with m30.** The plan grew from 4,106 to 6,266 words. The growth is new behaviour (counts, transient units, live gate, probe tables). No finding is re-argued, and there is no disposition list. The requirements' new log entries name the entries they correct or narrow.
+
+### Earlier findings and answers
+
+- **B3** fixed: §4.1 has real conditions, a pass sign and a branch for each premise. One pass sign is too weak (m25).
+- **M10** fixed: "no copy in this workspace" decides, with the two-workspace test (§3.8, AC-4).
+- **M11** fixed: `/health` counts requests, MCP threads and sweeps; the wait and AC-2 use the count.
+- **M12** fixed: the three database variables are passed explicitly, the harness reads the launch environment, and Docker is unreachable in dead-database tests.
+- **M13** fixed: stub broker here, the real one in the other plan, mutants named.
+- **M14** mostly fixed by the gate. Gaps: M16, M17, m27.
+- **M15** fixed: the note in `start` and `status`, and a precondition in AC-11.
+- **m14 to m24** fixed. The offer of m18 and AC-8 now depend on M18.
+- Q8, where is the rebuild offered? → Only in a project ccg is set up for, extending as ccg does (FR-8, AC-8). The plan does not reflect it yet (M18).
+- Q9, wording? → Applied in FR-2, FR-11 and AC-1. Q10, when may the live run happen? → At the gate, with the owner's word.
+
+### Majors
+
+**M16. The first live stop has no copy, no inventory and no way back (U6b; before U6b).** U6b runs `dev-env stop` and `start` on the real database for the first time. Root `REVIEW.md` asks five things of a step that restarts a shared stateful service. The plan has the confirmed save, but not the copy, the inventory, the rollback, or a rehearsal of "restarted, but with wrong data". "Rollback: no data format changes" does not cover lost data. Add to U6b:
+1. record every graph with its node and relationship counts;
+2. after a good `SAVE`, copy the saved file out of the volume and check the copy;
+3. compare the inventory after the start, for all graphs;
+4. on a difference, stop using the environment and restore the copy with the database down, so that a later save cannot overwrite it;
+5. rehearse once on a throwaway volume, with a planted missing graph that the comparison must catch.
+
+This is for the activation only, not for every everyday stop.
+
+**M17. Two kinds of test before the gate still touch live state (§4, §5; before U1 and U0b).**
+- **The falkor-chat suites.** U1 and U2 must leave them green. By default they connect to port 6379, delete `ws:test` and rebuild it, which is a write to the live database (`falkor-chat/server/tests/conftest.py`, `config.py`); `scripts/test_queries.sh` does the same. The harness refusal covers only `dev-env`'s own tests. State that every suite run before the gate sets `FALKORDB_PORT` to a throwaway database.
+- **The user manager.** U0b and U4 plant variables in "the user manager's environment", and U4's list includes `PYTHONPATH`, `LD_PRELOAD` and `BASH_ENV`. That is the owner's real desktop session: any program it starts meanwhile inherits them. Plant only a harmless, uniquely named variable there and remove it in a cleanup that also runs on failure. Prove the dangerous names from the built command and in the caller's shell only. Note also that `env -i` cannot protect itself: a preload set in the manager already acts on `env` (*inferred*). If that matters, clear those names in the unit's own settings.
+
+**M18. The rebuild offer and the project check need one list, owned by ccg (§3.4, §3.6; before U3's project check and U4).** `OFFER_REBUILD` cannot express FR-8: "everywhere" is wrong, and `this-repo` would need a change here for each new project.
+
+Reading `cpg/ccg/system.yaml` directly from `dev-env` is not enough either. One manifest is one system, and its paths must lie under one root: `../other` and an absolute path are both refused (run). A project outside this repository will therefore need its own manifest and root, and ccg has no list of systems today.
+
+Use one lookup in ccg, for example `python -m ccg.projects --for <dir>`: it returns the system, its manifest and root, or "none". Today it reads the one default manifest; later only ccg changes. Its callers:
+
+| Place in the plan | Hard-coded today | Instead |
+|---|---|---|
+| offer hook (§3.4) | the constant | offer only when the lookup finds a system **and** that system's graph is empty |
+| `no-graph-for-project` (§3.6) | compares with one manifest | same lookup |
+| server definition (§3.7) | copies `CCG_SYSTEM: graphmind-ai-lab`, so a second project would be answered from this one | a call without `system` uses the system found for the project; `CCG_SYSTEM` applies only when there is no project directory |
+| `--rebuild-ccg`, `status`, `ready` (§3.1, §3.6) | one graph, one `graph=` value, one rebuild unit | one line per known system; the rebuild takes an optional system, and the offer passes the one found |
+| rebuild lock at a stop (§3.5) | "its lock file" | the lock is per system (`refresh-<system>.lock`): look at each |
+
+Keep it small: no registry file and no second system now. Test it with **two** fixture manifests with different roots: a session in the second project gets the offer for the second system, and a third folder gets none. The mutant that returns the default system must turn it red. Remove the constant, its two-value test and the open question in §6.
+
+### Minors
+
+- **m25. "No prompt appears" can pass when the call was refused (§4.1; before U0a).** This machine's default mode is `auto`, where a call can be denied without a prompt. Pass only when the stub logs the call **and** no prompt appears, main and delegate, several calls each. `dev-env start` does not exist at U0a: put a stub at its real path, since the check judges the command text, and remove it afterwards.
+- **m26. U6a's patch can be lost or go stale.** The scratchpad belongs to one session and is cleared by a reboot, and the gate may stay shut for days while others edit `teco.md`. Keep the patch in `docs/reviews/dev-environment-switch-evidence/`. At U6b, re-apply it, and have it reviewed again if it no longer applies cleanly.
+- **m27. The command is advertised before it may be used.** U4 adds it to root `AGENTS.md`, which every session here loads, and U7 points `falkor-chat/README.md` at `dev-env stop`. An agent or the owner could then run it live before the gate. Move both edits to U6b.
+- **m28. Edits to existing scripts are live at once.** Until U6b the old hook runs `start_agent_team.sh` from the working tree when the server is down, and each new session here loads ccg's server code from it. A half-edited file in U1 to U3 can break those. Build these units in a separate git worktree, or say that the risk is accepted.
+- **m29. U6b's done-condition cannot be met yet.** "Six lines, all managed" fails while the broker is not built. Say five managed, and the broker "not available yet" or ready.
+- **m30. The gate is stated in six places** (§4 table, *Order*, §4.1, §5, §6, §7). Keep the table row and *Order*; elsewhere cite them.
+
+### The brief's questions
+
+- **U0a and owner steps:** every undocumented premise has a test, a sign and a branch. No branch adds an owner step silently: the two that would need one stop and ask. The fallback for delegates (definitions in their own files) is documented to work and needs no owner step.
+- **U0a's temporary agent:** safe through the link. It shows in other sessions' agent lists while it exists, but its hooks and servers act only when it runs. Give it a "do not use" description and never commit it.
+- **U6a:** safe. The new script is called by nothing until U6b.
+- **Before the gate, therefore:** nothing in the plan starts, stops or restarts a live service. Writes and live changes remain possible through M17, m27 and m28.
+- **Difference 1, session containers listed but not asked about: accept.** Their sessions are listed and already cause the question, and asking about the caller's own container would break AC-9. Two conditions: a `cypher-mcp` container whose `docker run` process belongs to no listed session, nor to the dashboard's own check, counts as an unknown user and causes the question. And FR-9 now says "anything else connected", so it needs this addition: "The containers that listed agent sessions start for themselves are listed with them and do not by themselves cause the question."
+- **Difference 2, a broker still stopping does not hold back the database: accept.** Its code has no use of either database (searched), and the exit code still reports it.
+
+### Which units may start
+
+| Unit | Start |
+|---|---|
+| U0b | after M17's second point |
+| U0a | after m25 |
+| U1, then U2 | after M17's first point, and m28 decided |
+| U3 | the limits repair and `ready` for one system now; the project check and per-system output after M18 |
+| U4, U5 | after U0b passes and M18 is in the text |
+| U6a | after U0a passes and M18 is in the text |
+| U7 | in its place, without the README pointer (m27) |
+| U6b, U9 | only through the gate, with M16 in the text |
+
+### Questions only the stakeholder can answer
+
+None new. The FR-9 sentence above is a wording change for `tico` to confirm with the stakeholder.
