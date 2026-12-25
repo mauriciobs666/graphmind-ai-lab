@@ -24,7 +24,9 @@ export type Route =
   | 'resetMine'
   | 'presenterSession'
   | 'presenterParticipants'
-  | 'presenterResetAll';
+  | 'presenterResetAll'
+  | 'presenterSpend'
+  | 'presenterSpendAck';
 
 /** Whether a call was fired by the 2 s poll timer or by something the
  * participant/presenter did. §5.3 C9: this is genuinely not derivable from
@@ -36,6 +38,7 @@ export type Trigger = 'user' | 'poll';
 export type RereadTarget =
   | { endpoint: 'state' }
   | { endpoint: 'presenterParticipants' }
+  | { endpoint: 'presenterSpend' }
   | { endpoint: 'messagesAndState' }
   | { endpoint: 'none' };
 
@@ -81,6 +84,8 @@ const PRESENTER_ROUTES: ReadonlySet<Route> = new Set([
   'presenterSession',
   'presenterParticipants',
   'presenterResetAll',
+  'presenterSpend',
+  'presenterSpendAck',
 ]);
 
 // C11 — "who supplied the value" is the discriminator, not the route. A
@@ -98,6 +103,7 @@ const C4_REREAD: Partial<Record<Route, RereadTarget>> = {
   orderAdvance: { endpoint: 'state' },
   resetMine: { endpoint: 'state' },
   presenterResetAll: { endpoint: 'presenterParticipants' },
+  presenterSpendAck: { endpoint: 'presenterSpend' },
 };
 
 export function resolveErrorAction(route: Route, error: ApiError, trigger: Trigger): ErrorAction {

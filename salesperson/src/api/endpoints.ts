@@ -1,9 +1,10 @@
-// The eleven `/shop/api` routes (docs/plans/salesperson-ui.md §5.2), typed.
+// The `/shop/api` routes (docs/plans/salesperson-ui.md §5.2; the two spending
+// routes: docs/plans/cyber-storefront.md §3.3), typed.
 // One function per route, aggregated as `apiClient` — the third symbol S12a's
 // row names alongside `useSession()`/`useShopState()`. No route here decides
 // what a failure means; that is `./dispatch`'s job against the `ApiError`
 // these throw.
-import { type ApiFetchOptions, apiFetch } from './client';
+import { ApiError, type ApiFetchOptions, apiFetch } from './client';
 
 const API_PREFIX = '/shop/api';
 
@@ -243,6 +244,83 @@ export function presenterResetAll(
   });
 }
 
+/** One open spending notice. `calls` is `null` for a US$ step (`id` is the
+ * step, `"10"`) and the number of calls not dismissed yet for the notice about
+ * unknown costs (`id` is `"unknown:<at>"`). A step's `total` is the total when
+ * it was reached, not the total now. */
+export interface SpendNotice {
+  id: string;
+  total: number;
+  at: number;
+  calls: number | null;
+}
+
+/** What the shop's paid model calls cost so far, in US dollars. `total` and
+ * `unknownCalls` are `null` when the server cannot read its record. */
+export interface PresenterSpendResponse {
+  counting: boolean;
+  total: number | null;
+  unknownCalls: number | null;
+  notices: SpendNotice[];
+}
+
+const isAmount = (value: unknown) => value === null || typeof value === 'number';
+
+function isSpendAnswer(answer: PresenterSpendResponse | null | undefined): boolean {
+  return (
+    typeof answer?.counting === 'boolean' &&
+    isAmount(answer.total) &&
+    isAmount(answer.unknownCalls) &&
+    Array.isArray(answer.notices) &&
+    answer.notices.every(
+      (notice: SpendNotice | null) =>
+        typeof notice?.id === 'string' &&
+        isAmount(notice.calls) &&
+        // Without `calls` it is a US$ step, and its `id` is the amount.
+        (notice.calls !== null || /^\d+(\.\d+)?$/.test(notice.id)),
+    )
+  );
+}
+
+/** An answer of another shape (an older server, a proxy page) becomes a failed
+ * call, so it can never break the presenter page while rendering. */
+async function spendFetch(
+  method: 'GET' | 'POST',
+  path: string,
+  opts: Pick<ApiFetchOptions, 'authHeader' | 'body' | 'signal'>,
+): Promise<PresenterSpendResponse> {
+  const answer = await apiFetch<PresenterSpendResponse>({
+    method,
+    path,
+    credential: 'presenter',
+    ...opts,
+  });
+  if (!isSpendAnswer(answer)) {
+    throw new ApiError({ status: 200, body: null, method, path, credential: 'presenter' });
+  }
+  return answer;
+}
+
+export function presenterSpend(
+  authHeader: string,
+  signal?: AbortSignal,
+): Promise<PresenterSpendResponse> {
+  return spendFetch('GET', `${API_PREFIX}/presenter/spend`, { authHeader, signal });
+}
+
+/** Dismisses the notice with this `id` everywhere; answers what is left. */
+export function presenterSpendAck(
+  authHeader: string,
+  id: string,
+  signal?: AbortSignal,
+): Promise<PresenterSpendResponse> {
+  return spendFetch('POST', `${API_PREFIX}/presenter/spend/ack`, {
+    authHeader,
+    body: { id },
+    signal,
+  });
+}
+
 export const apiClient = {
   getHealth,
   joinSession,
@@ -255,4 +333,6 @@ export const apiClient = {
   presenterSession,
   presenterParticipants,
   presenterResetAll,
+  presenterSpend,
+  presenterSpendAck,
 };

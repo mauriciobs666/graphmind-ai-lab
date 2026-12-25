@@ -26,3 +26,25 @@ export function formatDate(
   const date = value instanceof Date ? value : new Date(value);
   return new Intl.DateTimeFormat(locale, options).format(date);
 }
+
+function formatUsd(amount: number, locale: string, options: Intl.NumberFormatOptions): string {
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', ...options })
+    .formatToParts(amount)
+    .map((part) => (part.type === 'currency' && part.value === '$' ? 'US$' : part.value))
+    .join('');
+}
+
+/** An amount really spent, in US dollars, always with "US$" (`formatCurrency`
+ * gives a bare "$" in English). Rounded down to whole cents, as the server
+ * does in its terminal, so a total below US$10 never reads as US$10. */
+export function formatSpend(amount: number, locale: string): string {
+  return formatUsd(amount, locale, { roundingMode: 'floor' });
+}
+
+/** A spending step: "US$10", "US$2.50". */
+export function formatSpendStep(amount: number, locale: string): string {
+  return formatUsd(amount, locale, {
+    trailingZeroDisplay: 'stripIfInteger',
+    maximumFractionDigits: 9,
+  });
+}

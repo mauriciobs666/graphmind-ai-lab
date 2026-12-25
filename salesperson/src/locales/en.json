@@ -164,6 +164,22 @@
         "nothingChanged": "Something went wrong and nothing was reset. Please try again.",
         "unhandled": "Unexpected response from the server (status {{status}}). Please try again."
       }
+    },
+    "spend": {
+      "label": "Shop spending",
+      "step": "The shop's paid calls have passed {{step}}. Total so far: {{total}}.",
+      "stepWithUnknown_one": "The shop's paid calls have passed {{step}}. Total so far: {{total}}, plus {{count}} call of unknown cost.",
+      "stepWithUnknown_other": "The shop's paid calls have passed {{step}}. Total so far: {{total}}, plus {{count}} calls of unknown cost.",
+      "unknown_one": "{{count}} of the shop's paid calls has an unknown cost. Known total so far: {{total}}.",
+      "unknown_other": "{{count}} of the shop's paid calls have an unknown cost. Known total so far: {{total}}.",
+      "lessThan": "less than {{amount}}",
+      "notCounting": "The shop's paid calls are not being counted right now. The total and the warnings may be incomplete.",
+      "unreadable": "The shop's spending record can't be read right now, so warnings may be missing.",
+      "unavailable": "Couldn't load the shop's spending warnings. Retrying automatically…",
+      "dismiss": "Dismiss",
+      "dismissing": "Dismissing…",
+      "closed": "Notice closed.",
+      "dismissError": "This notice couldn't be dismissed, so it stays here. Please try again."
     }
   }
 }

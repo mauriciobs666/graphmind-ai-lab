@@ -418,3 +418,36 @@ None.
 Source: N-1. Root `REVIEW.md`, *Always check*, addition:
 
 - A list whose items have a button that removes the item (dismiss, delete) is double-clicked in a real browser against a fast server: only one item may go. A test that clicks elements by reference does not see the list move under the pointer.
+
+### Pass 2 — the fixes, 2026-12-25
+
+**Verdict: approve with suggestions.** N-1 to N-4 are fixed and do not disturb each other. One new minor finding on tests (N-6).
+
+**Reviewed:** `PresenterSpendNotices.tsx` (sha256 `f61e5a63…`), its test (`47fd16fc…`), `endpoints.ts` (`c247b698…`) and `presenter.spec.ts`; no other file under `salesperson/` changed since pass 1. CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Run**, in a scratch copy: all component tests, 323 passed (19 of them mine); `tsc -b` clean; `presenter.spec.ts` in Chromium, 10 passed; the built page against the real server routes; 15 planted edits, 12 caught.
+
+- **N-1: fixed.** Double clicks with 60 to 500 ms between the clicks: one notice gone each time, 4 of 4. The answers to the questions about the new one-second rule:
+  - *Keyboard:* Enter and Space straight after a move were accepted, and so was a click made by a program, which is how many screen readers press a button. All three arrive with `detail` 0. A tap on a touch screen arrives with 1 and waits. Some phone screen readers send a real tap (not tried); they wait at most the same second after a move.
+  - *Refresh:* it does not block. With normal polling 29 of 29 clicks were sent, and 30 of 30 with a total that changed at every read. Only a line or notice that comes or goes starts the second again. With every second read failing, 11 of 33 clicks were sent, so pressing again works even then.
+  - *No sign for an ignored click:* acceptable. It can only leave a notice standing, never lose one, and the next click works. The person who notices is one clearing several notices quickly. Dimming the buttons would flash all of them at every change.
+- **N-2: fixed.** 19 bodies produced by the real routes, for reading and dismissing, all pass the check unchanged: no notices, no record, an unreadable record with nulls (with and without a waiting call), unknown calls only, steps of 2.5, 0.01 and 0.010000001, and totals up to US$9,000,000,000. By reading: amounts come from whole numbers in SQLite, so they are always plain JSON numbers, and the view writes a step only as digits with an optional decimal part. A refused answer now shows the "Couldn't load…" line, never a wrong total.
+- **N-3: fixed.** The false "Notice closed." and the `401` on the read alone each turn a test red.
+- **N-4: fixed.** Writing the text as markup turns the new test red.
+- **N-5: not done, accepted.** The author's reason was not in my brief, so this is my own view. The server's tests pin whole bodies, the client refuses any other shape, and the refusal is visible on the page. What stays possible is a change of meaning under the same shape, which a shared file of bodies would not catch either. U7a's run against a real server covers the rest.
+
+**Minor, new**
+
+- **N-6 — Three planted edits stay green** (run). The code is right today; each would break something the owner needs.
+
+| Edit | What it would cause | Test to add |
+|---|---|---|
+| restart the second at every render, not only when something moved | with totals that keep changing, mouse clicks are ignored about half of the time (inferred) | a read that changes only the total, then at once a click: it is sent. The helper `click` moves the clock on by a second, so use `user.click` |
+| accept only whole steps in the check of `id` | with `FALKORCHAT_SPEND_WARN_USD=2.5` the page refuses correct answers and shows no warning | a notice with `id` `2.5` is shown as US$2.50 |
+| leave `unavailable` and `problem` out of what counts as a move | a click just after the message above the list appears or goes may hit another notice | a read with `counting: false`, then at once a click: nothing is sent |
+
+## U3 part 1 — prices, catalogue, clicks
+
+*(review in progress, 2026-12-25; verdict and mutant results follow)*
+
+So far, run on the frozen copy: 62 own probes pass (random interleavings, threads, money, query texts equal the graph note's).

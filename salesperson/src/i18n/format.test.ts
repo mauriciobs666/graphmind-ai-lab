@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCurrency, formatDate } from './format';
+import { formatCurrency, formatDate, formatSpend, formatSpendStep } from './format';
 
 describe('formatCurrency', () => {
   it('uses locale-appropriate decimal separators', () => {
@@ -30,5 +30,28 @@ describe('formatDate', () => {
   it('accepts an epoch-ms number, matching this API surface\'s wire format', () => {
     const ms = Date.UTC(2026, 0, 15, 10, 30);
     expect(formatDate(ms, 'en')).toBe(formatDate(new Date(ms), 'en'));
+  });
+});
+
+describe('formatSpend and formatSpendStep', () => {
+  // `Intl` puts a no-break space between the sign and the number.
+  const plain = (text: string) => text.replace(/\u00a0/g, ' ');
+
+  it('names the dollar in every language', () => {
+    expect(formatSpend(10.03, 'en')).toBe('US$10.03');
+    expect(plain(formatSpend(10.03, 'pt-BR'))).toBe('US$ 10,03');
+    expect(plain(formatSpend(10.03, 'es'))).toBe('10,03 US$');
+  });
+
+  it('rounds down to whole cents, so a total never reads as a step it has not reached', () => {
+    expect(formatSpend(9.999, 'en')).toBe('US$9.99');
+    expect(formatSpend(0.29, 'en')).toBe('US$0.29');
+    expect(formatSpend(1.1, 'en')).toBe('US$1.10');
+  });
+
+  it('writes a step without empty cents', () => {
+    expect(formatSpendStep(10, 'en')).toBe('US$10');
+    expect(formatSpendStep(2.5, 'en')).toBe('US$2.50');
+    expect(plain(formatSpendStep(10, 'pt-BR'))).toBe('US$ 10');
   });
 });

@@ -29,7 +29,12 @@ describe('C1 — every 401/403 is dispatched per credential, never by one global
 });
 
 describe('C2 — a presenter-route 401/403 clears only the presenter credential', () => {
-  const authenticatedPresenterRoutes: Route[] = ['presenterParticipants', 'presenterResetAll'];
+  const authenticatedPresenterRoutes: Route[] = [
+    'presenterParticipants',
+    'presenterResetAll',
+    'presenterSpend',
+    'presenterSpendAck',
+  ];
 
   for (const route of authenticatedPresenterRoutes) {
     it(`${route}: 401 presenter_session_gone -> clearPresenter`, () => {
@@ -94,6 +99,7 @@ describe('C4 — after a 504, re-read from the surviving credential\'s own endpo
     { route: 'orderAdvance', via: { endpoint: 'state' } },
     { route: 'resetMine', via: { endpoint: 'state' } },
     { route: 'presenterResetAll', via: { endpoint: 'presenterParticipants' } },
+    { route: 'presenterSpendAck', via: { endpoint: 'presenterSpend' } },
   ];
 
   const shapes: Array<{ label: string; body: Record<string, unknown> | null }> = [

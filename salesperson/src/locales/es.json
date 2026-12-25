@@ -164,6 +164,22 @@
         "nothingChanged": "Algo salió mal y nada se restableció. Inténtalo de nuevo.",
         "unhandled": "Respuesta inesperada del servidor (estado {{status}}). Inténtalo de nuevo."
       }
+    },
+    "spend": {
+      "label": "Gastos de la tienda",
+      "step": "Las llamadas de pago de la tienda han superado los {{step}}. Total hasta ahora: {{total}}.",
+      "stepWithUnknown_one": "Las llamadas de pago de la tienda han superado los {{step}}. Total hasta ahora: {{total}}, más {{count}} llamada de coste desconocido.",
+      "stepWithUnknown_other": "Las llamadas de pago de la tienda han superado los {{step}}. Total hasta ahora: {{total}}, más {{count}} llamadas de coste desconocido.",
+      "unknown_one": "{{count}} llamada de pago de la tienda tiene un coste desconocido. Total conocido hasta ahora: {{total}}.",
+      "unknown_other": "{{count}} llamadas de pago de la tienda tienen un coste desconocido. Total conocido hasta ahora: {{total}}.",
+      "lessThan": "menos de {{amount}}",
+      "notCounting": "Las llamadas de pago de la tienda no se están contabilizando en este momento. El total y los avisos pueden estar incompletos.",
+      "unreadable": "No se puede leer el registro de gastos de la tienda en este momento, así que pueden faltar avisos.",
+      "unavailable": "No se pudieron cargar los avisos de gastos de la tienda. Reintentando automáticamente…",
+      "dismiss": "Descartar",
+      "dismissing": "Descartando…",
+      "closed": "Aviso cerrado.",
+      "dismissError": "No se pudo descartar este aviso, así que sigue aquí. Inténtalo de nuevo."
     }
   }
 }
