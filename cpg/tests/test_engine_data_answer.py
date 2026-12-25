@@ -160,7 +160,7 @@ def valid():
 
 
 def test_the_labels_are_1_0_to_1_4():
-    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3", "1.4")
+    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3", "1.4", "1.5")
 
 
 def test_a_group_member_may_start_at_a_data_point_only():

@@ -60,7 +60,7 @@ def random_key(length: int = 40) -> str:
 def home(tmp_path, monkeypatch):
     """The account's home, by the password database, is a private folder."""
     folder = tmp_path / "home"
-    folder.mkdir()
+    folder.mkdir(mode=0o755)                                                 # not writable by the group, whatever the umask: the owner check refuses such a home
     real = pwd.getpwuid(os.getuid())
     entry = pwd.struct_passwd((*real[:5], str(folder), real[6]))
     monkeypatch.setattr(pwd, "getpwuid", lambda uid: entry)

@@ -75,12 +75,12 @@ ARRAY_RULES = {
 IDENTITY_KEYS = frozenset({"qname", "path", "keyPath", "calleeName", "keyNorm", "name", "rootPath", "urlPath", "verbPath", "accessPath", "paths", "measuredRoots", "key"})
 SUBJECT_ID = {"symbol": "symbolId", "config": "entryId", "unit": "unitId"}
 #: spec2 §1.1: the labels the validator accepts, against one schema; V17-V20 say what each label may carry.
-ANSWER_SCHEMA_VERSIONS = ("1.0", "1.1", "1.2", "1.3", "1.4")
+ANSWER_SCHEMA_VERSIONS = ("1.0", "1.1", "1.2", "1.3", "1.4", "1.5")
 #: spec2 §1.1: V17's bound, V18, V19, the ``facts_bytes`` projection and the hop flag hold from this label on (the labels after ``"1.0"``).
 _FROM_1_1 = frozenset(ANSWER_SCHEMA_VERSIONS[1:])
-#: the labels that carry ``notices`` and the callee run of V18 (``"1.2"``, and ``"1.3"`` and ``"1.4"`` which extend it)
+#: the labels that carry ``notices`` and the callee run of V18 (``"1.2"``, and the later ones, which extend it)
 _FROM_1_2 = frozenset(ANSWER_SCHEMA_VERSIONS[2:])
-#: the labels that walk the data rows (``"1.3"``, and ``"1.4"`` which extends it): V4's data-point member, V17's unreadable-query notice, V19's ``DEFINED_BY`` release and V20 (d)
+#: the labels that walk the data rows (``"1.3"``, and ``"1.4"`` and ``"1.5"`` which extend it): V4's data-point member, V17's unreadable-query notice, V19's ``DEFINED_BY`` release and V20 (d)
 _FROM_1_3 = frozenset(ANSWER_SCHEMA_VERSIONS[3:])
 #: spec2 §5.1: the one ``Notice.code`` of P1 (the schema's enum is the source; V20 reads it by name).
 FLOW_NOTICE = "flow-not-enumerated"
@@ -110,6 +110,9 @@ _TIER_RANK = {"scored": 0, "reachability-uncertain": 1}
 #: P3 D2a (``docs/plans/connected-code-graph-p3.md`` §3.4, §3.5): ``"1.4"`` is the label of the ``review`` use case and of nothing else; its answer is the impact walks plus the top-level ``review`` section
 REVIEW_USE_CASE = "review"
 REVIEW_VERSION = "1.4"
+#: ``docs/plans/simple-hosted-key.md`` §3.5: ``"1.5"`` is the label of an answer whose question a hosted model of the simple key mode read, and of nothing else: its provenance has ``settingsSent``.
+#: It is a ``"1.3"`` answer in every other rule; the label says nothing about the facts, so :func:`facts_bytes` reads it as ``"1.3"``
+SETTINGS_SENT_VERSION = "1.5"
 #: the contract kinds a review reports (``ccg.delta.DELTA_KINDS``), and the access each makes: an endpoint or tool is consumed, a table, label or environment key is read
 REVIEW_KINDS = {"http": "CONSUMES", "mcp_tool": "CONSUMES", "data_entity": "READS", "env_var": "READS"}
 #: the reads a review's ``recipe.queries`` names besides the walk's: the delta read, always, and the wiring reads (§3.4), the last two on the base graph only (their names carry no ``base_`` twin); the wiring reads
@@ -677,6 +680,8 @@ def facts_bytes(doc: dict) -> bytes:
     deliberately does not re-validate, so facts of a document under construction can be compared, and an invalid one
     gives bytes, not an error."""
     d = canonicalize(doc)
+    if d["answerSchemaVersion"] == SETTINGS_SENT_VERSION:       # the label of a provenance field
+        d["answerSchemaVersion"] = "1.3"
     interp = d["interpretation"]
     interp.pop("provenance", None)
     if interp["status"] == "resolved":
@@ -1024,11 +1029,13 @@ _BOUND_1_1_FIELDS = ("launch", "port", "portOrigin", "packId")
 
 def _check_labels(doc: dict) -> None:  # V17
     """Version labels (spec2 §7.2): a ``"1.0"`` document carries no 1.1 construct; a resolved ``"1.1"`` or ``"1.2"`` one is
-    bounded at >= 2; a ``"1.0"`` or ``"1.1"`` one carries no ``notices``."""
+    bounded at >= 2; a ``"1.0"`` or ``"1.1"`` one carries no ``notices``; ``settingsSent`` rides exactly the ``"1.5"`` ones."""
     if doc["answerSchemaVersion"] not in _FROM_1_2 and "notices" in doc:
         _fail("V17", "notices", "notices is a 1.2 field")
     if doc["answerSchemaVersion"] not in _FROM_1_3 and any(n["code"] == UNREADABLE_NOTICE for n in doc.get("notices", [])):     # P3 A5
         _fail("V17", "notices", "the unreadable-query notice is a 1.3 field")
+    if ("settingsSent" in doc["interpretation"].get("provenance", {})) != (doc["answerSchemaVersion"] == SETTINGS_SENT_VERSION):
+        _fail("V17", "interpretation.provenance.settingsSent", f"settingsSent rides exactly the {SETTINGS_SENT_VERSION} answers")
 
     if is_1_1_or_later(doc):
         if doc["interpretation"]["status"] == "resolved" and doc["depthBound"].get("bound", 0) < 2:
@@ -1230,7 +1237,7 @@ def _check_possible_cap(tm: dict, window: dict | None = None) -> None:
 
 
 def _check_test_map(doc: dict) -> None:  # V21
-    """P3 C5b: the ``testMap`` section of a ``tests-for-change`` or ``test-map`` answer: it rides exactly the test use cases (a ``"1.3"`` document, direction ``impact``, no items or groups,
+    """P3 C5b: the ``testMap`` section of a ``tests-for-change`` or ``test-map`` answer: it rides exactly the test use cases (a ``"1.3"`` or ``"1.5"`` document, direction ``impact``, no items or groups,
     the reverse-reach algorithm, symbol anchors; ``tests-for-change`` lists no code), and the object itself is held by :func:`_check_test_map_section`."""
     request = doc["interpretation"].get("request", {})
     use_case = request.get("useCase")
@@ -1239,7 +1246,7 @@ def _check_test_map(doc: dict) -> None:  # V21
         _fail("V21", "testMap", "testMap rides exactly the tests-for-change and test-map answers")
     if tm is None:
         return
-    if doc["answerSchemaVersion"] != "1.3" or request["direction"] != "impact" or doc["items"] or doc["groups"]:
+    if doc["answerSchemaVersion"] not in ("1.3", SETTINGS_SENT_VERSION) or request["direction"] != "impact" or doc["items"] or doc["groups"]:
         _fail("V21", "testMap", f"a {use_case} answer is schema 1.3, direction impact, with no items and no groups")
     if doc["recipe"]["algorithm"]["id"] != TEST_ALGORITHM or any(a["type"] != "symbol" for a in request["anchors"]):
         _fail("V21", "recipe.algorithm", f"a {use_case} answer names the {TEST_ALGORITHM} algorithm and asks about symbols")

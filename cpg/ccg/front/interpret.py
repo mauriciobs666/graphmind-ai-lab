@@ -15,12 +15,16 @@ guard (every span a verbatim substring of the question) lives in ``ccg.front.res
 * **Hosted.** A call site whose first step is hosted is bound with no residency read: the provider pins the exact model id, and the fingerprint is ``<provider kind>|<model id>``.
   ``endpoint`` in the provenance is ``hosted`` or ``local`` from the bound step, and every fingerprinted call is checked against the gateway's own record of it (a fallback to the other
   kind fails the call); a hosted interpretation has no ``quantization`` and is not comparable with a local one (the answer schema's ``hosted`` shape). A hosted step sends :func:`hosted_grammar` and :data:`HOSTED_SAMPLING` (``samplingHash`` follows the sampler sent; ``grammarHash`` stays the full file's, which still validates every reply). ``CCG_GATEWAY_RUN_ID`` is the
-  run id of every request. The first use of a run runs :func:`ccg.gateway.startup.check` (the call-site endpoints against the installed manifest's allow-list).
+  run id of every request.
+* **Simple key mode** (``docs/plans/simple-hosted-key.md`` §3.5). A step whose provider has ``wire_profile = "haiku-5-5"`` uses :data:`HAIKU_55_SAMPLING`, and its provenance says what was
+  sent (``settingsSent``, answer schema 1.5). Only the model that was asked may answer. A refusal or failure of such a call says why, what helps and that no other model was used.
+  The first use of a run runs :func:`ccg.gateway.startup.check` (the call-site endpoints against the installed manifest's allow-list).
 * **Provenance.** The fingerprint ``id|publisher|arch|quantization|loaded_context_length`` is read from the loaded-models record (``LoadedModel.raw``) at call time (the bound model is
   the one the gateway binds: the configured model when loaded, else the first loaded chat model); the prompt and grammar hashes are sha256 of the files; ``cacheKey`` is :func:`ccg.front.cache.key_of`.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -41,16 +45,18 @@ from ccg.front.errors import ModelError
 from ccg.front.resolve import RESOLVER_VERSION
 from ccg.gateway.brokertransport import BrokerTransport
 from ccg.gateway import startup
+from ccg.gateway.simplesettings import UNUSABLE, SimpleSettings, simple_settings
 from ccg.gateway.manifestmarkers import ManifestMarkers, repo_scope
 from ccg.manifest import ManifestError
-from llmgateway.config import ConfigSource, GatewayConfig, resolve_path
+from llmgateway.config import DEFAULT_PATH, ConfigError, ConfigSource, GatewayConfig, resolve_path
 from llmgateway.engine import DEFAULT_TIMEOUT_S, Gateway
+from llmgateway.failures import REFUSAL_CONTENT_TYPE, REFUSAL_STATUS
 from llmgateway.load import LoadResidency, Residency, bind_loaded
 from llmgateway.policy import PolicyRefused, ScopeMarkerSource, resolve
 from llmgateway.providers import REGISTRY
 from llmgateway.records import RecordStore
 from llmgateway.service import default_state_dir
-from llmgateway.types import CallFailed, FailureClass, GatewayError, Request
+from llmgateway.types import IDENT, CallFailed, FailureClass, GatewayError, Request
 
 HERE = Path(__file__).resolve().parent
 COMPONENT = "answer.interpret"
@@ -65,6 +71,10 @@ SAMPLING: dict[str, int | float] = {"temperature": 0, "top_p": 1, "top_k": 0, "r
 MILLI_PARAMS = frozenset({"top_p", "repeat_penalty", "frequency_penalty", "presence_penalty"})
 #: the sampler of a *hosted* step (``docs/plans/llm-gateway-hosted-ccg.md`` §3A): Anthropic's adapter has wire fields for ``top_p`` and ``top_k``, and the newer models refuse them, so only these two are sent
 HOSTED_SAMPLING: dict[str, int | float] = {"temperature": 0, "max_tokens": 384}
+#: the provider table's ``wire_profile`` of the simple key mode, and the sampler of its step: ``temperature`` 1 is the provider's own fixed value (the adapter sends none) and ``thinking`` 0
+#: says that it is switched off (the adapter does it, so it is hashed and recorded, not requested)
+HAIKU_55 = "haiku-5-5"
+HAIKU_55_SAMPLING: dict[str, int | float] = {"temperature": 1, "max_tokens": 384, "thinking": 0}
 #: the schema keywords Anthropic's structured outputs answer 400 to (its schema-rules page): string and array-size limits and the numeric constraints it names (``minimum``, ``maximum``, ``multipleOf``); ``$schema`` is dropped defensively. The full grammar still validates every reply here.
 HOSTED_UNSUPPORTED = frozenset({"minLength", "maxLength", "maxItems", "minimum", "maximum", "multipleOf", "$schema"})
 #: keys whose value maps *names* to subschemas (a property may be called ``maxLength``) and keys whose value is data, not schema: neither is read as keywords
@@ -130,6 +140,18 @@ def hosted_sampler() -> dict[str, int | float]:
     return dict(HOSTED_SAMPLING)
 
 
+def _sampling_of(model: Mapping[str, Any]) -> dict[str, int | float]:
+    """The sampler that is hashed and recorded for the bound ``model``."""
+    if not model.get("hosted"):
+        return SAMPLING
+    return HAIKU_55_SAMPLING if model.get("profile") == HAIKU_55 else HOSTED_SAMPLING
+
+
+def _same_model(asked: Any, answered: str) -> bool:
+    """The model that was asked, or the dated name of its snapshot."""
+    return isinstance(asked, str) and re.fullmatch(re.escape(asked) + r"(-[0-9]{8})?", answered) is not None
+
+
 def prompt_hash() -> str:
     return _sha256(HERE / "prompts" / "interpret.txt")
 
@@ -161,14 +183,63 @@ class GatewayWiring:
     markers: ScopeMarkerSource | None
     records: Any
     manifest: startup.InstalledManifest
+    #: the simple key mode's files when the configuration is that of the private folder, else None
+    simple: SimpleSettings | None = None
 
     def current(self) -> GatewayConfig:
         return self.config.get() if isinstance(self.config, ConfigSource) else self.config
 
 
+def _is_there(path: str) -> bool:
+    """Also when it may not be looked at, or is a dangling link: an installation that is broken is reported, never passed over."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        pass
+    return True
+
+
 def default_wiring() -> GatewayWiring:
-    """The installed configuration (``LLMGATEWAY_CONFIG`` or ``/etc/llmgateway/gateway.toml``), the installed manifest's markers and the caller's own record store."""
-    return GatewayWiring(ConfigSource(resolve_path(library=True)), ManifestMarkers(), RecordStore(default_state_dir()), startup.InstalledManifest())
+    """The installed configuration (``LLMGATEWAY_CONFIG``, or ``/etc/llmgateway/gateway.toml`` when it is there) with the installed manifest, both root-owned; else the simple key mode's two
+    files in the owner's private folder, which the account itself may own at that one place. The record store is the caller's own."""
+    path, records = resolve_path(library=True), RecordStore(default_state_dir())
+    if path != DEFAULT_PATH or _is_there(path):
+        return GatewayWiring(ConfigSource(path), ManifestMarkers(), records, startup.InstalledManifest())
+    simple = simple_settings()
+    return GatewayWiring(ConfigSource(simple.config, simple.trusted_uids), ManifestMarkers(simple.manifest, simple.trusted_uids), records,
+                         startup.InstalledManifest(simple.manifest, simple.trusted_uids), simple)
+
+
+#: where the clients cut a message (``clients/common.py``); a remedy after that would be lost
+MESSAGE_LIMIT = 300
+_SAVE_KEY = "The owner saves one with `llm-gateway/bin/simple-key key`."
+_NO_OTHER = "No other model was used."
+#: per ``simpleKeyReason`` of the broker (``ccg.broker.simplekey.REASONS``): what comes before its own ``simpleKeyDetail``, and the remedy where that has none
+_REFUSED = {"no-key": ("no usable key (key_missing): ", ""), "test-key": ("no usable key (key_missing): ", ""), "unsafe-key": ("no usable key (key_missing): ", _SAVE_KEY),
+            "code-changed": ("", ""), "not-recorded": ("", "Ask again; if it stays, the owner checks that file."),
+            "not-a-ccg-request": ("the broker sent nothing (body_invalid): ", "Run `cpg/infra/ccg-broker.sh restart` and restart ccg's client: one of them runs older code.")}
+_FAILED = {FailureClass.AUTH: ("key-rejected", "the hosted provider rejected the saved key (HTTP {}). The owner saves a valid one with `llm-gateway/bin/simple-key key`."),
+           FailureClass.OUT_OF_CREDIT: ("no-credit", "no credit is left at the hosted provider, or its spending limit is reached (HTTP {}). The owner adds credit or raises the limit there."),
+           FailureClass.RATE_LIMIT: ("temporary", "the hosted provider did not answer the question (HTTP {}). Ask again later.")}
+_FAILED |= {FailureClass.PERMISSION: _FAILED[FailureClass.AUTH], **dict.fromkeys(RETRY_ON, _FAILED[FailureClass.RATE_LIMIT])}
+
+
+def _shortened(text: str, room: int) -> str:
+    """At most ``room`` characters. The middle goes: a cause comes first and its remedy last."""
+    if len(text) <= room:
+        return text
+    tail = min(room * 2 // 3, 110)
+    return text[:room - tail - 3] + "..." + text[-tail:]
+
+
+def _message(cause: str, *then: str) -> str:
+    """``cause`` and the sentences after it, within :data:`MESSAGE_LIMIT`; only the cause is shortened."""
+    rest = "".join(f" {s}" for s in then if s)
+    if rest and not cause.endswith("."):
+        cause += "."
+    return _shortened(cause, MESSAGE_LIMIT - len(rest)) + rest
 
 
 class _Tap:
@@ -184,12 +255,28 @@ class _Tap:
         self.denial: Decision | None = None
         self.status: int | None = None
         self.sent_model: Any = None
+        self.haiku_55 = False                                               # the last request was built with that profile, the only one that sends `thinking`
+        self.simple_key_reason: str | None = None
+        self.simple_key_detail = ""
+
+    def _refusal(self, resp: Mapping[str, Any]) -> None:
+        """Keep what the broker's simple key mode says about a call it did not send; the gateway keeps only the code of the key holder's form."""
+        if (resp["status"], resp["contentType"]) != (REFUSAL_STATUS, REFUSAL_CONTENT_TYPE):
+            return
+        try:
+            said = json.loads(base64.b64decode(resp["bodyB64"]))
+        except ValueError:
+            return
+        reason = said.get("simpleKeyReason") if isinstance(said, dict) else None
+        if isinstance(reason, str) and reason in _REFUSED:                  # a provider could send this form too: only known reasons, and nothing that cannot be printed
+            self.simple_key_reason = reason
+            self.simple_key_detail = "".join(c for c in " ".join(str(said.get("simpleKeyDetail") or "").split()) if c.isprintable())
 
     def _call(self, msg: dict) -> dict:
-        self.error = self.denial = self.status = self.sent_model = None
+        self.reset()
         body = msg.get("body")
         if isinstance(body, dict) and msg["request"]["target"]["method"] == "POST":
-            self.sent_model = body.get("model")
+            self.sent_model, self.haiku_55 = body.get("model"), "thinking" in body
         try:
             reply = self._broker._call(msg)
         except (BrokerUnavailable, BrokerError) as exc:
@@ -202,6 +289,8 @@ class _Tap:
             target = msg["request"]["target"]
             LOG.warning("model call transport failure (%s %s)", target["method"], target["path"])
         self.status = resp["status"] if resp else None
+        if resp:
+            self._refusal(resp)
         return reply
 
 
@@ -228,7 +317,7 @@ class ModelRun:
             except BrokerUnavailable as exc:
                 raise ModelError("the egress broker is not reachable, so no model call is made", detail={"cause": type(exc).__name__}) from None
             except BrokerError as exc:
-                raise ModelError(f"the egress broker refused the run ({exc.code})", detail={"cause": exc.code}) from None
+                raise self._noted(ModelError(f"the egress broker refused the run ({exc.code})", detail={"cause": exc.code})) from None
             self.opened += 1
 
     @staticmethod
@@ -262,19 +351,58 @@ class ModelRun:
 
     def _config(self, wiring: GatewayWiring) -> GatewayConfig:
         """The owner configuration, or the cause when there is none to trust: a file that is absent, or not owner-protected, leaves no call site to call through. The first
-        use of a run also runs the start-up check (every call-site endpoint is in the installed manifest's allow-list); a failed check is a failed start, repeated on the next call."""
-        config = wiring.current()
+        use of a run also runs the start-up check (every call-site endpoint is in the installed manifest's allow-list); a failed check is a failed start, repeated on the next call.
+        In the simple key mode every call checks that no second model can answer: the file is read again for each, and may have changed since the last."""
+        try:
+            config = wiring.current()
+        except ConfigError as exc:
+            raise self._fail(exc) from None
         if not config.protected:
-            raise ModelError("the model gateway has no usable owner configuration (gateway.toml absent or not owner-protected)", detail={"reason": config.reason[:120]})
-        if not self._started:
-            try:
+            raise self._noted(ModelError("the model gateway has no usable owner configuration (gateway.toml absent or not owner-protected)", detail={"reason": config.reason[:120]}))
+        try:
+            if not self._started:
                 startup.check(config, wiring.manifest, CALL_SITES.values())
-            except startup.StartupError as exc:
-                raise ModelError(str(exc), detail={"endpoints": list(exc.endpoints)}) from None
-            self._started = True
+            if wiring.simple is not None:
+                startup.check_one_model(config, CALL_SITES.values())
+        except startup.StartupError as exc:
+            raise self._noted(ModelError(str(exc), detail={"endpoints": list(exc.endpoints)}), otherwise=UNUSABLE) from None
+        self._started = True
         return config
 
+    def _noted(self, error: ModelError, *then: str, otherwise: str | None = None) -> ModelError:
+        """``error`` with the sentences after it and, in the simple key mode, what the owner still has to do about ccg's settings (``otherwise`` when nothing is found): a refusal may
+        come from settings that moved on."""
+        fault = self._wiring.simple.fault() or otherwise if self._wiring is not None and self._wiring.simple is not None else None
+        if fault is None and not any(then):
+            return error
+        return ModelError(_message(str(error), *then, fault or ""), detail={**error.detail, **({"settings": fault} if fault else {})})
+
+    def _fail_simple_key(self, exc: Exception) -> ModelError | None:
+        """The failure of a hosted call of the simple key mode; None for any other. The classes are the gateway's own, which tells no credit from other 400 and 429 replies.
+        A ``simpleKeyReason`` comes from a broker in that mode, whatever configuration is read here; what the provider answered concerns the saved key in that wiring only."""
+        tap = self._tap
+        if tap.simple_key_reason is not None:
+            before, remedy = _REFUSED[tap.simple_key_reason]
+            detail = {"reason": tap.simple_key_reason, "simpleKeyDetail": tap.simple_key_detail}
+            return self._noted(ModelError(before + (tap.simple_key_detail or tap.simple_key_reason), detail=detail), remedy, _NO_OTHER)
+        if self._wiring is None or self._wiring.simple is None or not tap.haiku_55 or tap.error is not None or tap.denial is not None or getattr(exc, "code", None):
+            return None
+        failure = getattr(exc, "failure_class", None)
+        cause, text = _FAILED.get(failure, ("rejected", "the hosted provider refused the request, or its reply could not be used (HTTP {})."))
+        error = ModelError(_message(text.format(tap.status or "none"), _NO_OTHER), detail={"cause": cause, "status": tap.status})
+        return error if cause == "temporary" else self._noted(error)
+
     def _fail(self, exc: Exception) -> ModelError:
+        """The :class:`ModelError` for a failed call."""
+        simple = self._fail_simple_key(exc)
+        if simple is not None:
+            return simple
+        error = self._fail_other(exc)
+        if self._wiring is None or self._wiring.simple is None or getattr(exc, "failure_class", None) in RETRY_ON:
+            return error
+        return self._noted(error, _NO_OTHER if self._tap.denial is not None or isinstance(exc, PolicyRefused) else "", otherwise=UNUSABLE if isinstance(exc, ConfigError) else None)
+
+    def _fail_other(self, exc: Exception) -> ModelError:
         """The :class:`ModelError` for a gateway failure, worded as the broker-direct call worded it."""
         tap = self._tap
         if isinstance(tap.error, BrokerUnavailable):
@@ -283,6 +411,8 @@ class ModelRun:
             return ModelError(f"the egress broker refused the call ({tap.error.code})", detail={"cause": tap.error.code})
         if tap.denial is not None:
             return ModelError(tap.denial.refusal(), detail={"rule": tap.denial.rule, "reason": tap.denial.reason})
+        if isinstance(exc, PolicyRefused) and exc.reason == "restricted_hosted" and self._wiring is not None and self._wiring.simple is not None:
+            return ModelError("a codebase of this system is marked local-only, so nothing is sent to the hosted model (restricted_hosted).", detail={"reason": exc.reason})
         if isinstance(exc, PolicyRefused):
             return ModelError(f"the model gateway refused the call ({exc.reason})", detail={"reason": exc.reason})
         failure = getattr(exc, "failure_class", None)
@@ -325,7 +455,7 @@ class ModelRun:
                 model_id = step.model or pconf.get("model")
                 if not isinstance(model_id, str) or not model_id:
                     raise ModelError(f"the call site {resolution.call_site!r} names a hosted provider with no model")
-                self._model = {"id": model_id, "hosted": True, "kind": str(pconf.get("kind", "")), "provider": step.provider}
+                self._model = {"id": model_id, "hosted": True, "kind": str(pconf.get("kind", "")), "provider": step.provider, "profile": pconf.get("wire_profile")}
                 return self._model
             residency = Residency(self._transport, REGISTRY.get(pconf.get("kind", "")), step.provider, pconf, component=resolution.component, scopes=resolution.scopes,
                                   run_id=self._run_id(), timeout_s=float(site.get("timeout_s", pconf.get("timeout_s", DEFAULT_TIMEOUT_S))))
@@ -355,6 +485,10 @@ class ModelRun:
             # only the interpretation is fingerprinted
             raise ModelError("a different model answered than the one bound for this run's fingerprint",
                              detail={"bound": self._model.get("id"), "called": self._tap.sent_model if isinstance(self._tap.sent_model, str) else None})
+        if self._tap.haiku_55 and not _same_model(self._tap.sent_model, reply.model):
+            name = reply.model if IDENT.fullmatch(reply.model) else "a name that cannot be shown"
+            raise ModelError(_message(f"another model than {self._tap.sent_model} answered ({name}), so its reply is not used. The spending record has the call, its cost unknown."),
+                             detail={"cause": "other-model", "asked": self._tap.sent_model, "answered": name})
         content = reply.message.get("content")
         if not isinstance(content, str):
             raise ModelError("the model endpoint's reply has no text")
@@ -414,11 +548,11 @@ class Interpreter:
 
     def call_arguments(self, question: str, model: Mapping[str, Any]) -> tuple[list[dict[str, str]], dict[str, int | float], dict[str, Any]]:
         """``(messages, settings, response_format)`` of the one call: the prompt, the pinned sampler and the grammar-constrained reply. For a hosted bound ``model`` the sampler is
-        :data:`HOSTED_SAMPLING`, the grammar its :func:`hosted_grammar` and a question over :data:`HOSTED_QUESTION_LIMIT` characters is a :class:`ModelError` (nothing is sent)."""
+        :data:`HOSTED_SAMPLING` (:data:`HAIKU_55_SAMPLING` with that profile), the grammar its :func:`hosted_grammar` and a question over :data:`HOSTED_QUESTION_LIMIT` characters is a :class:`ModelError` (nothing is sent)."""
         hosted = bool(model.get("hosted"))
         if hosted:
             check_hosted_question(question)
-        return ([{"role": "system", "content": prompt_text()}, {"role": "user", "content": question}], hosted_sampler() if hosted else dict(SAMPLING),
+        return ([{"role": "system", "content": prompt_text()}, {"role": "user", "content": question}], {k: v for k, v in _sampling_of(model).items() if k != "thinking"},
                 {"type": "json_schema", "json_schema": {"name": "interpret_draft", "strict": True, "schema": hosted_grammar() if hosted else grammar()}})
 
     def _valid_reply(self, content: str) -> dict[str, Any] | None:
@@ -434,7 +568,8 @@ class Interpreter:
         fp = fingerprint(model)
         if model.get("hosted"):                                              # before the cache key, which hashes the question's bytes
             check_hosted_question(question)
-        sampling = sampling_hash(HOSTED_SAMPLING if model.get("hosted") else None)
+        sampler = _sampling_of(model)
+        sampling = sampling_hash(sampler)
         key = cache_mod.key_of(question, snapshot_id, fp, prompt_hash(), grammar_hash(), sampling, RESOLVER_VERSION)
         reply = None if bypass else self.cache.get(key, snapshot_id)
         hit = reply is not None
@@ -443,10 +578,12 @@ class Interpreter:
             if reply is not None and not bypass:
                 self.cache.put(key, snapshot_id, reply)
         prov: dict[str, Any] = {"modelFingerprint": fp, "promptHash": prompt_hash(), "grammarHash": grammar_hash(), "samplingHash": sampling,
-                                "resolverVersion": RESOLVER_VERSION, "endpoint": run.endpoint, "temperatureMilli": round(SAMPLING["temperature"] * 1000),
+                                "resolverVersion": RESOLVER_VERSION, "endpoint": run.endpoint, "temperatureMilli": round(sampler["temperature"] * 1000),
                                 "cacheKey": key, "cacheHit": hit}
         if not model.get("hosted"):                                          # a hosted model has no quantization to report (the answer schema forbids the key)
             prov["quantization"] = str(model.get("quantization") or "unknown")
+        if sampler is HAIKU_55_SAMPLING:
+            prov["settingsSent"] = {"maxTokens": sampler["max_tokens"], "thinking": "disabled"}
         if bypass:
             prov["cacheBypass"] = True
         return Interpretation(to_draft(reply) if reply is not None else None, prov)

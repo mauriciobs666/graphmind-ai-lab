@@ -37,6 +37,8 @@ from ccg.front.resolve import RESOLVER_VERSION, NotBuiltAsk, Outcome, refuse_unb
 __all__ = ["Answered", "Front", "ModelError", "NotBuiltAsk", "RESOLVER_VERSION", "asking_document"]
 
 ANSWER_SCHEMA_VERSION = "1.3"
+#: the label of an answer whose provenance has ``settingsSent`` (a hosted model of the simple key mode read the question)
+SETTINGS_SENT_VERSION = answer.SETTINGS_SENT_VERSION
 
 
 def asking_document(reader, outcome: Outcome) -> dict[str, Any]:
@@ -146,6 +148,8 @@ class Front:
     def _finish(doc: dict[str, Any], provenance: dict[str, Any] | None) -> dict[str, Any]:
         if provenance is not None:
             doc = {**doc, "interpretation": {**doc["interpretation"], "provenance": dict(provenance)}}
+            if "settingsSent" in provenance:
+                doc["answerSchemaVersion"] = SETTINGS_SENT_VERSION
         answer.validate(doc)
         return answer.canonicalize(doc)
 

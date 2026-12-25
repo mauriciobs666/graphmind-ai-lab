@@ -106,7 +106,7 @@ def a_review(**kw):
 # ------------------------------------------------------------------------------------------------------ the label and the schema
 
 def test_the_version_set_gains_exactly_1_4():
-    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3", "1.4")
+    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3", "1.4", "1.5")
     assert answer.is_1_1_or_later({"answerSchemaVersion": "1.4"})
 
 
