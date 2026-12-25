@@ -64,7 +64,7 @@ and the example workflow `access-request`, run this once, after the first start:
 FALKORCHAT_ENABLE_AGENT=0 ./scripts/start_server.sh
 ```
 
-Stop with **Ctrl+C** (FalkorDB keeps running; `docker stop falkordb-dev` to stop it too).
+Stop with **Ctrl+C** (FalkorDB keeps running; see [Stopping](#stopping) to stop it too).
 Prefer to wire things up step by step, or run just FalkorDB? See **Dev environment** below.
 
 ---
@@ -85,12 +85,11 @@ The script runs FalkorDB in the **foreground** so you see the logs. Open a dedic
 | Web console (browser UI) | `http://localhost:3000` |
 | Data volume | `falkordb-data` (persists across restarts) |
 
-Stop with **Ctrl+C**. Data survives in the Docker volume.
+**Ctrl+C** ends that foreground run. Data survives in the Docker volume.
 
 Need it in the **background** instead? Use the `-d` / `--detach` flag:
 ```bash
 ./scripts/start_falkordb.sh -d     # run headless
-docker stop falkordb-dev           # to stop
 ```
 
 Both ports are published on `127.0.0.1`, and `6379` also on the Docker bridge gateway address so
@@ -104,9 +103,8 @@ the script stays open on all interfaces, and the start scripts accept it as "alr
 Check it, and re-create it if any line shows `0.0.0.0` or `[::]`:
 ```bash
 docker port falkordb-dev           # expect 127.0.0.1 and the bridge gateway only
-redis-cli SAVE                     # must print OK before you stop it
-docker stop falkordb-dev           # the data stays in the falkordb-data volume
-./scripts/start_falkordb.sh -d
+../dev-env/dev-env stop            # stops everything, at a cost: see "Stopping" below
+../dev-env/dev-env start
 ```
 
 Wipe all data and start fresh:
@@ -135,6 +133,9 @@ docker compose --env-file config/falkordb.env up --build   # FalkorDB :6379/:300
 docker compose --env-file config/falkordb.env down         # stop — data persists in falkordb-data; never `down -v`
 ```
 
+Neither service has a restart policy that starts it by itself (`restart: "no"`): after a reboot or a
+crash, run the command again.
+
 Pass `--env-file config/falkordb.env` to every compose command. Without it, any command that
 loads `compose.yaml` (`up`, `ps` and `down` included) refuses, so compose never starts FalkorDB on
 the image's own module args.
@@ -149,6 +150,21 @@ Compose publishes all three ports on `127.0.0.1` only, so no other device can re
 native Linux engine that also keeps out other containers, the `cypher` MCP included; to let them
 query this stack, add the opt-in overlay described in `compose.bridge.yaml`. To show the storefront
 on phones, use `./scripts/start_demo.sh`.
+
+#### Stopping
+
+`dev-env/dev-env stop`, from the repo root, stops the whole development environment. It lists what
+is unfinished, asks if anything is or if other agent sessions are open (`--yes` skips the question),
+gives the servers up to 90 s to finish, stops them, then saves this database and shuts it down with
+`SHUTDOWN SAVE`. If the save fails, the database keeps running and the command says so. The data
+stays in the `falkordb-data` volume.
+
+**What a full stop costs:** ccg's graph is gone and takes about 36 minutes to rebuild
+(`dev-env/dev-env start --rebuild-ccg`), and open agent sessions lose their connection to the servers
+and may have to reconnect.
+
+Do not use `docker stop falkordb-dev` instead: it ends the database after a time limit even when its
+last save has failed.
 
 ### 2 — Verify the instance
 

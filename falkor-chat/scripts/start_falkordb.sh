@@ -97,8 +97,8 @@ fi
 
 # Every -p names a host address: a bare "port:port" publishes on all interfaces.
 PUBLISH=(-p "127.0.0.1:${FALKORDB_PORT}:6379" -p "127.0.0.1:${FALKORDB_WEB_PORT}:3000")
-# The gateway is bindable only where the engine shares this host's network (a native engine, WSL2
-# included). Docker Desktop and rootless keep it in their own VM or namespace, where binding it
+# The gateway is bindable only where the engine shares this host's network (a native Linux
+# engine). Docker Desktop and rootless keep it in their own VM or namespace, where binding it
 # would fail the start; Desktop's host.docker.internal reaches the host's loopback anyway.
 gateway="$(docker network inspect bridge --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' 2>/dev/null \
   | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1 || true)"
@@ -126,7 +126,11 @@ if [ "$DETACH" -eq 1 ]; then
     -e FALKORDB_ARGS="${FALKORDB_ARGS}" \
     -v "${FALKORDB_VOLUME}":/var/lib/falkordb/data \
     --rm -d "${FALKORDB_IMAGE}"
-  echo "Started in the background. Stop with: docker stop ${FALKORDB_CONTAINER_NAME}"
+  if [ "$FALKORDB_CONTAINER_NAME" = falkordb-dev ]; then
+    echo "Started in the background. Stop with the whole environment, saved first: dev-env/dev-env stop (repo root)"
+  else
+    echo "Started in the background. Stop with: docker exec ${FALKORDB_CONTAINER_NAME} redis-cli SHUTDOWN SAVE"
+  fi
 else
   docker run \
     --name "${FALKORDB_CONTAINER_NAME}" \

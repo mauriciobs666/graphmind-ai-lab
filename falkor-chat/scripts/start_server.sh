@@ -101,7 +101,7 @@ Loads no sample data. For the demo channel, its thread and the example workflow:
   ./scripts/load_sample_data.sh [<workspaceId>]
 
 Stop with Ctrl+C; FalkorDB keeps running in the background.
-Stop FalkorDB: docker stop falkordb-dev
+Stop FalkorDB with the whole environment, saved first: dev-env/dev-env stop (repo root)
 
 Env overrides: FALKORCHAT_WS_ID, FALKORCHAT_USER_ID, FALKORDB_HOST,
                FALKORDB_PORT, EMBEDDING_DIM (default 1024), UVICORN_ARGS,

@@ -15,8 +15,8 @@
 #      untracked, hand-maintained override beside the shared file; one INFO line on
 #      stderr so the run's own output shows which file is in play;
 #   3. else the shared $HOME/.config/opencode/opencode.json — a WARNING on stderr,
-#      because this is the fallback that goes stale silently (e.g. a LAN IP that is
-#      unreachable under WSL2); the warning names the local-override path.
+#      because this is the fallback that goes stale silently (e.g. another machine's
+#      old LAN IP); the warning names the local-override path.
 # Never writes either file: the shared opencode.json is read by other tools/sessions.
 
 resolve_opencode_config() {
@@ -35,7 +35,7 @@ resolve_opencode_config() {
     FALKORCHAT_OPENCODE_CONFIG="$shared_default"
     echo "WARNING: FALKORCHAT_OPENCODE_CONFIG not set and no $local_override found —" >&2
     echo "         falling back to the shared $shared_default. Its provider baseURL(s)" >&2
-    echo "         may not be reachable from this box (e.g. a stale LAN IP under WSL2 — see" >&2
+    echo "         may not be reachable from this box (e.g. another machine's old LAN IP — see" >&2
     echo "         claude/qa-engineer/qa-testing-techniques.md). To fix without touching that" >&2
     echo "         shared file, create $local_override with a corrected baseURL." >&2
   fi

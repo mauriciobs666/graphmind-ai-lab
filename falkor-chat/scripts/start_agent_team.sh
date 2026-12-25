@@ -60,7 +60,7 @@ set -euo pipefail
 #                          goes stale silently). It matters most here: this is
 #                          an always-on process nobody may be watching when it
 #                          is cold-restarted, so a provider baseURL unreachable
-#                          from this box (e.g. a stale LAN IP under WSL2 — see
+#                          from this box (e.g. another machine's old LAN IP — see
 #                          claude/qa-engineer/qa-testing-techniques.md) would
 #                          leave every embed/search call failing with no
 #                          obvious cause. Never edit the shared file.
@@ -110,7 +110,7 @@ Brings up the dedicated falkor-chat server process for ws:agent-team:
   5. Starts uvicorn on its own port (default 8200), --reload OFF
 
 Stop with Ctrl+C; FalkorDB keeps running in the background.
-Stop FalkorDB: docker stop falkordb-dev
+Stop FalkorDB with the whole environment, saved first: dev-env/dev-env stop (repo root)
 
 Every env override is documented in this script's own header comment. The
 workspace defaults to 'agent-team', never falkorchat.config's 'acme' default.

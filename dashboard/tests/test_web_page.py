@@ -626,7 +626,7 @@ needs_chrome = pytest.mark.skipif(_chrome() is None, reason="no Chromium on this
 
 @pytest.fixture(scope="module")
 def _shared():
-    # One Chromium per module: its first navigation takes ~25 s on this host (WSL), later ones
+    # One Chromium per module: its first navigation takes ~25 s on a slow host, later ones
     # are instant.
     server = _Server()
     threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -40,7 +40,7 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
-    restart: unless-stopped
+    restart: "no"
 
   server:
     build: .
@@ -68,7 +68,7 @@ services:
     depends_on:
       falkordb:
         condition: service_healthy
-    restart: unless-stopped
+    restart: "no"
 
 volumes:
   falkordb-data:

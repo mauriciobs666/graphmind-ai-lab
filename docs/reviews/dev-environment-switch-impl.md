@@ -299,3 +299,141 @@ CPG: considered, not relevant — two small functions and three texts, read in f
 - **The warning cannot raise, block or flood.** A file that has gone is ignored (tested; without the guard the test is red). It adds one `stat`, the same kind of call the drain check already makes. It logs again only for a new or touched file, and `stop` creates it once.
 - **The start scripts still start** under `set -euo pipefail`: with a file whose name has a space and `%`, a dangling link, an unreadable directory, and no path. With the two real scripts and a stub server, the tests show the same with and without the file.
 - **Test value: good.** Red: warning every time, no guard, a script that removes the file, a warning function that fails without a file, a script that does not call it. Surviving: comparing only the inode or only the time; either alone still tells the tested files apart.
+
+## U4a — Pass 1 (devops)
+
+**Scope.** Commit `7412e95f` from an archive copy: plan §3.2, §3.3 and §5, from the operations side. Run: `start` through the test runner on stub services in real user units; throwaway containers; and, against the live services, only the read-only look (`identity.find`) with the everyday `Config`. Not run: the shipped entry, the real-container suite, an empty machine.
+
+**Verdict: approve with suggestions.** m1 and m2 should be fixed before the live gate.
+
+### Findings
+
+**m1 (minor, verified). An interrupted database launch can block every later start.** Ctrl-C, SIGTERM and the 120 s limit kill the start script's whole process group. On real Docker, 3 of 15 `docker run --rm -d` clients killed within the first half second left a container in state `Created`, which `--rm` does not remove. `start` then says "has the name, but it is created", each time, with no way out named. A port conflict leaves nothing behind.
+*Fix:* when a container with our name and our volume is `created`, so it never ran, remove it by id without `--force` and launch, as `ccg-falkordb.sh` does with its own stopped one. At least name the repair.
+
+**m2 (minor, verified). One failed question to systemd is read as "the unit is gone".** With a single `systemctl show` failing during the wait, `start` said "it ended", exit 1, while the server was still starting; it was up 5 s later. A 20 s timeout on a loaded machine has the same effect.
+*Fix:* keep "no answer" apart from "not found", and go on waiting until the limit.
+
+**m3 (minor, read). On a machine without the image, the first database start is cut off.** `start_falkordb.sh` may pull it, and the 120 s limit kills that. Not a risk here: the image is present.
+*Fix:* check for the image first and name the `docker pull`.
+
+**Nits.**
+- Logs and `.ends` files only grow (read). Fine for months at today's rate; `status` could give their size.
+- A start from a Claude Code session passes on its `PATH`, whose first folder is that session's own `rm` wrapper. Drop `~/.claude/rm-guard/*`.
+- The agents' server's log has a new name; `SERVER.md` and `team-knowledge-base.md` still name `agent-team-8200.log` (§4.6).
+
+### Answers
+
+- **Unit command: sound.** systemd shows the restart limits (5 in 5 min, 5 s apart), stop time and kill modes as built.
+- **Locks:** nothing launched keeps `dev-env.lock`. The live agents' server lock is recognised as held. If the terminal closes during a start, the script goes on without the lock; a second start still ended ready.
+- **Docker silent:** ends after 62 s, both databases with the reason, dashboard ready. Docker taking 4 s per call: all ready in 52 s.
+- **Proxy password:** not in the journal or the logs, which are 0600. It is visible to every user in `ps` for a moment, and to the owner in `systemctl --user show` while the unit runs. No proxy is set here.
+- **Environment: nothing missing.** Beside the running agents' server, only the two model paths and three defaults are absent, and the start script sets those itself. Docker uses its default context; Python and `redis-cli` are in `/usr/bin`; no `node` is needed.
+- **First real run:** the running main database, agents' server and ccg's database are recognised as ours, the other two as absent. The live venv's install stamp matches, so pip is skipped. What remains untried is the entry itself with the live `Config`: in §4.5, run `dev-env status` after the merge and before the stop, and go on only if it agrees with this.
+
+## U4a — Pass 1 (analyst)
+
+**Scope.** `start` in commit `7412e95f`, from an archive copy, against plan §3.1 to §3.3, §3.6, §5 and AC-1, AC-3, AC-7. Run under a load of about 30: the unit suite (61 passed), the stub suite (43 passed), nine planted failures, twelve mutants, and trial fixes for M1 and M2. Not run: `tests/sandbox`, and the shipped entry. One command of mine that called the entry (help, wrong use, and a `start` with an unknown service) together with a read-only live look was denied by the permission check; nothing in it ran and I did not repeat it.
+
+CPG: considered, not relevant — none covers `dev-env/`, and all of it was read in full.
+
+**Verdict: needs changes** (M1, M2). Both break the rule that nothing is launched beside something running, and both have a small fix.
+
+### Findings
+
+**M1 (major, verified). Docker failing between two calls is read as "no containers", and the database is launched on a volume in use.** `identity.containers` runs `docker ps`, then `docker inspect` with its exit status ignored (`may_fail=True`). With an unreachable daemon the real `docker inspect` prints `[]` and exits 1, so the answer is "absent", not "unknown". Planted: a tank container on our volume with no published port, and `inspect` failing until the launch. `start` ran `start_falkordb.sh` and reported ready; the control without the failure refused, naming the tank stack. The window is short, but a Docker restart opens it, the tank stack then comes back by itself, and two databases on one volume corrupt it (plan §2). The same holds if `inspect` leaves out one existing container.
+*Fix (tried: refuses here, `test_identity` stays green):* after `inspect`, ask `docker ps -a -q --no-trunc` again; if an id that was not described is still listed, raise `DockerError`. A container that really ended still passes.
+
+**M2 (major, verified). The `setsid` fallback launches a second main server or dashboard.** Only the agents' server has a lock that says "already starting".
+- *No user manager:* a server slower than the limit is reported "still starting"; the next `start` launches it again. Seen for the main server and the dashboard, two launches each.
+- *The manager is there but fails to answer once* (`manager_answers`, 20 s limit): with the unit still starting, `start` launched a second main server outside it, and said "no user manager answers".
+
+The loser normally ends on the taken port, but first it runs the schema and seed steps, and the winner may be the one that no unit manages.
+*Fix (tried: one launch in each case, the fallback and lock tests stay green):* fall back only if `$XDG_RUNTIME_DIR/systemd/private` does not exist; otherwise "not ready, the user manager does not answer". In the fallback, start these two under a lock file of their own, as the agents' server is, and treat a held lock as "already starting".
+
+**m1 (minor, verified). A main server started by hand and not listening yet is not seen:** `start` launches a second one. §3.2 asks for this check only for the agents' server, so this is for `architect`: accept it, or look for a running `start_server.sh` of this repository, which `stop` must find anyway (§3.5).
+
+**m2 (minor, verified). The agents' server's lock taken between look and launch gives "it ended with exit status 75".** The server came up seconds later. `ensure-environment.sh` launches under that lock until U6b.
+*Fix:* on `LOCK_HELD`, look again instead of reporting an end.
+
+**m3 (minor, verified). Closing the terminal leaves the start script running without the lock.** SIGTERM ends it; SIGHUP does not, against the rule in `launch.execute`.
+*Fix:* handle SIGHUP like SIGTERM.
+
+**m4 (minor, verified). A reader that goes away stops the start halfway.** With standard output closed, the database came up, nothing else was launched, and the message was "cannot use None: Broken pipe".
+*Fix:* ignore a failed print and go on.
+
+**m5 (minor, verified). A database script past its limit is reported without its log lines,** against §3.2. The script is ended and the container not looked at again, so one that came up in time is still "not ready" (read).
+*Fix:* treat `TooSlow` like a failed exit: look again, quote the log.
+
+**m6 (minor; the sum is read, the two reads were run). The limits do not add up below the lock's 10 minutes.** Database 135 s, agents' server 240 s (an ending unit 60, the launch 60, the wait 120), then ccg 240 s: 615 s, before slow Docker calls of up to 20 s each. A second `start` can then exit 2 though the first succeeds. Also, `probe.redis` and `probe.http_get` limit each receive, not the whole read: with a limit of 1 s and a peer sending a byte every 0.5 s, both took 6 s.
+*Fix:* give one `start` a total deadline below `lock_wait_s`, and each probe a deadline of its own.
+
+**m7 (minor, verified). Twelve silent corruptions survive the unit and stub suites.** Eleven ran together, all green; the last alone, against the tests that could see it. By reading, `tests/sandbox` catches none of them either.
+- *Wrong target:* the dashboard's `DASHBOARD_FALKORDB_DEV_PORT` and `DASHBOARD_COORD_PORT` point at ccg's database; its `DASHBOARD_FALKOR_CHAT_URL` points at the main server; `DOCKER_HOST`, `DOCKER_CONTEXT` and `DOCKER_CONFIG` are dropped, so another Docker is asked.
+- *Only the everyday `Config` reaches it:* the two `if`s around `CCG_CONFIG_DIR` and `CCG_CREDENTIALS_DIR` are removed. The live launch then gets the folder name `None`, and every test passes, because every test `Config` sets both.
+- *Look:* the dashboard's port is searched on 127.0.0.1 only, although it binds 0.0.0.0; an IPv4-mapped listener is ignored; there is no second look; there is no wait for a container being removed.
+- *Limits:* no time limit on `docker`, none on `systemctl`; 1 s for `/health`, where a busy server needs 30.
+- *Result:* the `unit` of a running service is always empty.
+
+*Fix:* one assertion each. First the launches built from `Config.live("/repo", …)`, compared whole with values written out, which closes the first two groups; then a `docker` and a `systemctl` that hang, and `STUB_HEALTH_DELAY`, which exists and is never used.
+
+The state read that fails once was reproduced here too: m2 (devops).
+
+### Answers
+
+- **Second instance or foreign service:** yes, by M1, M2 and m1. Otherwise no: each sign is tested alone, a foreign port gets no byte, and a stolen unit name is refused by systemd and read again.
+- **"Ready" when it is not:** not found. The signs, the reply and `draining` are checked on each pass. No endless wait found; the sums are in m6.
+- **Environment:** clean on every path: unit, fallback and child. The three database names are always set, so the live default is out of reach. `%`, `$`, `${HOME}`, `\` and quotes in a value arrive unchanged through the real `systemd-run`.
+- **Shipped path:** the tests run the real `cli.main` and `launch.execute` through a wrapper that only checks. **Unproven without the entry:** its own path set-up under `-I` and through a link; that it passes the right repository; and the launches of the everyday `Config`, whose empty ccg folders and 0.0.0.0 no test uses. The live signs were checked by `devops`. A test that calls the entry with wrong use only (exit 64, before any service code) would cover the first point safely.
+
+### What is solid
+
+The lock (no child keeps it, the waiting is told), the systemd quoting, ccg's identity check before any password is sent, and the harness, which checks the command really about to run.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, *Always check* (source: M1, M2, and m2 of devops):
+
+- A look that decides whether to launch and takes several calls (`docker ps` then `inspect`, a manager probe then a state read) is tested with each call failing alone, using the output the real tool gives on failure; the result must be "unknown", never "absent".
+
+## U7 — Pass 1
+
+**Scope.** `git diff HEAD -- falkor-chat cpg/infra dashboard`, with the new `dev-env/tests/unit/test_dashboard_settings.py` and `test_nothing_by_itself.py`, uncommitted, against plan §3.2 (Launch), §3.5, §3.9, the U7 row and AC-1. The texts about `stop` were checked against the plan, because `stop` is not built. Other changes in the worktree were not reviewed.
+
+CPG: considered, not relevant — no program code of `falkor-chat/` changed, and no graph covers `dashboard/` or `dev-env/`. ccg unavailable: store-auth.
+
+**Verdict: approve with suggestions.** Nothing that starts one of our services by itself is left. M1 should be fixed before the live gate.
+
+### Findings
+
+**M1 (major, traced by reading). Three other help texts on the page send the owner to the wrong server.** The dashboard checks the agents' server on 8200 (`dashboard/dashboard/config.py:183`; `dev-env` passes the same). `finding:falkor-chat|refused`, `|timeout` and `|http-5xx` in `guidance.js` name `falkor-chat/scripts/start_server.sh`, which starts the main server on 8000 (`start_server.sh:257`). The owner follows the text and the finding stays. The wrong script was there before this unit. New with this feature: "leave that terminal open", "Ctrl+C in its terminal" and "the server's terminal" describe a terminal that no longer exists.
+*Fix:* `refused`: `dev-env/dev-env start`. `timeout` and `http-5xx`: the log `~/.local/state/graphmind-ai-lab/agents-server.log`, then `systemctl --user stop graphmind-agents-server` and `dev-env/dev-env start`, because `start` alone restarts nothing that runs. Not run: the live services are off limits. `dashboard/docs/DESIGN.md` lists the page's commands and follows at close. The test that every named script exists (`test_guidance.py:533`) matches only `*.sh`, so it does not cover `dev-env/dev-env`: widen it.
+
+**m1 (minor, verified). Four start scripts still tell the owner to do what the README now forbids.** `falkor-chat/README.md` says not to use `docker stop falkordb-dev`. `start_falkordb.sh:129` prints it after every background start, and the help of `start_server.sh:104`, `start_agent_team.sh:113` and `start_demo.sh:142` names it. No unit of the plan has these lines, and this unit already edits two of the files.
+*Fix:* name `dev-env/dev-env stop` for the everyday container. For another container name (`FALKORDB_CONTAINER_NAME`), which `dev-env` does not manage, `docker exec <name> redis-cli SHUTDOWN SAVE` (the way of §3.5, proven in U0b).
+
+**m2 (minor, checked against the plan). The new texts do not say what a full stop costs, and one is inexact.** `dev-env stop` empties ccg's graph (about 36 minutes to rebuild) and cuts every open agent session's connections. Neither `falkor-chat/README.md`, `dashboard/README.md` nor the manual says so. The recipe in `falkor-chat/README.md` for re-creating one container with old port addresses now stops everything without a word about it. That README also says the command "asks first" always; §3.5 step 3 asks only when something besides the caller's own session is listed.
+*Fix:* one sentence in "Stopping", pointed to from the recipe and from the manual's step 3; "asks first if anything is".
+
+**m3 (minor, verified). The check does not see the likeliest way back.** Our databases are started by scripts with `docker run`. Planted and not found: `docker run --restart=always` and `--restart unless-stopped`, `docker update --restart`, `systemctl enable`, a crontab line, an autostart `.desktop` file, and a unit written with `echo` or `printf`. The two forms that AC-1 names are found. The module's first sentence, "Nothing in this repository starts by itself", promises more.
+*Fix:* add `docker run|create|update … --restart` with any value but `no`, and either cover the rest or name it in the docstring as not covered. The pattern must be tried on the whole tree: `cpg/eval/headless/run-writer.sh` has an unrelated `--restart`. Vary the axes (value after `=` or a space, line continuation, a variable as value), not only these examples.
+
+**m4 (minor, verified). The dashboard's listen address is not pinned.** With `DASHBOARD_BIND` fixed to `127.0.0.1` in `launch.py`, `tests/unit` stays green (the one error there comes from my partial copy, and is the same without the change), because every test `Config` uses that address. The page would then be unreachable from other devices (FR-9 of `docs/requirements/dashboard.md`). This is the gap of m7 in "U4a — Pass 1 (analyst)" for this service.
+*Fix:* in `test_dashboard_settings.py`, build the launch from `Config.live("/repo", …)` and compare the six settings with values written out.
+
+**n1 (nit).** `cpg/infra/README.md:19` still says "the 6 GB WSL host", the wording this unit removed from `ccg-falkordb.sh`.
+
+### Answers
+
+- **Does anything still start by itself?** No. An unfiltered search of all tracked and new files for restart policies, unit activation, timers, cron, autostart and lingering finds, outside documents, only `llm-gateway/`. The crontab line of `cpg/infra/README.md` is an example, "not installed". On this machine: no unit of ours, no crontab, no lingering, and both database containers have the restart policy `no`.
+- **The exception `install.sh` is justified.** It writes its two units only when the owner runs it as root from `/opt/llmgateway`, enables neither, and is parked; nothing of it is installed here. If that installation is ever taken up again, its `RUNBOOK.md` (`systemctl enable --now`, `enable-linger`) contradicts FR-4 and needs a decision then.
+- **Lost settings or checks:** none without the plan saying so. `After=network.target` has no use for a unit started by hand. An added `EnvironmentFile=`, `Restart=always`, a dropped setting, a refused setting and `DASHBOARD_TEST_SEAMS` each turn the new tests red; `COORDGRAPH_*` turns `test_units.py` red.
+- **`DASHBOARD_ALLOWED_HOSTS` and `DASHBOARD_PATH`:** nothing that works today is taken away. No dashboard runs, no unit is installed, both lines were comments in the template, and no shell file sets them. An IP address, this machine's name and its `.local` form are accepted without the setting (tried with the real function); only a router name such as `<name>.lan` gets 421. `docker` and `git` are in the default path. The plan does not mention the two settings; the README does, and says where to add them. Access from another device (AC-7) was never confirmed.
+- **The other new texts are true:** log and `.ends` paths, unit name, restart limits, exit codes, and what the hardening does and does not protect, which matches the measured evidence.
+- **Script changes:** comments only, in all three scripts and `test_web_page.py` (compared without comment lines).
+
+**Run.** The two new test files: 7 passed. `test_deploy_guard.py`: 6 passed. `test_web_page.py` with `test_guidance.py`: 161 passed, 121 skipped, no Chromium here, so the page was not seen in a browser. `dashboard/docs/DESIGN.md` §11 still describes the removed unit; the plan updates it at close (§4.6).
+
+### What is solid
+
+The settings test has its own written-out list and lets systemd itself check every name and value, with two misspelt controls. The README's section on protection says plainly which settings do nothing here.

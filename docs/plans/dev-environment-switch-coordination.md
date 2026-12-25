@@ -17,11 +17,11 @@ This ledger is on the branch, so the coordination graph does not mirror it until
 | U2 Drain and count | `tdd-engineer` | `a5e5c6a89dc25d03a` | accepted | plan §3.5, after U1 | `analyst` + `devops` → both approve with suggestions, settled, except devops m1 and two comments: the edits were denied by the permission check, question with the stakeholder | 314k / 78 + 151k / 42 |
 | U2b Leftover drain is visible | `tdd-engineer` | `a07467002cd845e86` | accepted | warning, log line, refusal text name the file and `dev-env start`; edits approved by the stakeholder after a permission denial (relayed by the coordinator) | `analyst` → Pass 1: approve with suggestions, wording settled | +30k |
 | U3 ccg | `tdd-engineer` | `af6c6458f20ee0dd1` | accepted | plan §3.6, beside U1 and U2 | `analyst` → Pass 2: approve with suggestions, settled | ~240k / 175 |
-| U4a `start` | `tdd-engineer` | `afd66b0c3d4c25839` | gated | `dev-env/`: config, identity, launch, lock, harness | `analyst` + `devops` + `security-expert` → — | 124k / 96 |
-| U4b `status`, notes, rebuild, documents | `tdd-engineer` | — | queued | `dev-env/`, root `AGENTS.md`, registry, golden file, cold start time; after U4a | `analyst` + `devops` + `security-expert` → — | — |
+| U4a `start` | `tdd-engineer` | `afd66b0c3d4c25839` | gated | `dev-env/`: config, identity, launch, lock, harness | `analyst` `a2e869570b7359644` Pass 1: needs changes (M1, M2); `devops` `a3c28558722b9b81c` and `security-expert` `a7daeb41b8518c6f6`: approve with suggestions; fixes with U4b, plan points with `architect` | 124k / 96 |
+| U4b `status`, notes, rebuild, documents | `tdd-engineer` | `afd66b0c3d4c25839` | in-flight | `dev-env/`, root `AGENTS.md`, registry, golden file, cold start time; after U4a | `analyst` + `devops` + `security-expert` → — | — |
 | U5 `stop` | `tdd-engineer` | — | queued | `dev-env/`, after U4 | `analyst` + `devops` → — | — |
 | U6a Agents | `cobb` | — | queued | plan §3.4, §3.7, §4.3, after U0a, U5 | `analyst` + `security-expert` → — | — |
-| U7 Nothing by itself | `devops` | — | queued | plan §3.9, after U0b, U4 | `analyst` → — | — |
+| U7 Nothing by itself | `devops` | `a6c44d5302e571c13` | accepted | plan §3.9, after U0b, U4 | `analyst` `a89cb4f1a596e4840` → Pass 1: approve with suggestions, settled | 277k / 60 |
 | R Rehearsal of the activation | `devops` | — | queued | plan §4.5, script beside U0b's evidence, after U5 | `analyst` → — | — |
 | M Merge of `main` into the branch, all suites | `teco` | — | queued | plan §4.4 | `analyst` if conflicts or shared files → — | — |
 | U6b Activation | `devops` | — | queued | live gate: the owner's yes needed | — → — | — |
@@ -64,4 +64,5 @@ Measured on 2026-12-24 with Claude Code 2.1.358, interactive sessions, mode `aut
 - `docker wait` prints the container's exit code, its own status says nothing; `redis-cli` exits 0 on an error reply; a SIGSEGV sent to process 1 of a container often does not end it.
 - A lock descriptor closed for the child loses the lock when the parent is killed while the child goes on; `flock` on the directory itself leaves no lock file.
 - `timeout` on a mutation runner kills it before it restores the file: limit the test process instead, or mutate a copy.
+- From 2026-12-25 on the hosted-key guard (GAL-F0079) may be active in the owner's settings and judge every agent's commands, `HOME=` on a command line included. A refusal is reported with command and text, never worked around.
 - `ccg/gitsafe.py` refuses a linked worktree (its `.git` is a file), so ccg's staleness check and `test-ccg-refresh.sh` fail there.

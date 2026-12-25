@@ -29,14 +29,16 @@ flowchart LR
 
 ## Starting it and opening it
 
-1. From the repo root, run `dashboard/run.sh` (to keep it running after you close the terminal:
-   `setsid nohup dashboard/run.sh`). First-time setup is `dashboard/setup.sh`.
+1. From the repo root, run `dev-env/dev-env start`. It starts the dashboard together with the services it watches, and it keeps
+   running after you close the terminal. First-time setup is `dashboard/setup.sh`.
 2. Open `http://localhost:8300` in a browser on the same computer.
    The Initiatives page is `http://localhost:8300/#initiatives`.
-3. To stop it, end the process you started (`kill <pid>`).
+3. To stop only the dashboard: `systemctl --user stop graphmind-dashboard`. To stop everything: `dev-env/dev-env stop`. That
+   also loses the code graph (`ccg-falkordb`, about 36 minutes to rebuild) and cuts the connections of open agent sessions; it
+   asks first when work is unfinished or other sessions are open.
 
-Opening it from your phone or another computer is not confirmed to work yet. It needs a firewall step on the Windows
-machine, described in `dashboard/README.md`, section "Reaching it from the LAN".
+Opening it from your phone or another computer is not confirmed to work yet. The steps to check it are in
+`dashboard/README.md`, section "Reaching it from the LAN".
 
 ## Walkthrough: reading the Summary
 
@@ -121,6 +123,6 @@ files and the command to bring each up to date. Run it yourself from the repo ro
 
 **All dates read "not recorded".** The dashboard cannot use `git`. Expand the "git unreadable" notice.
 
-**The computer or WSL restarted.** Start the dashboard again; an open tab shows the out-of-date banner meanwhile.
+**The computer restarted.** Nothing starts by itself: run `dev-env/dev-env start`; an open tab shows the out-of-date banner meanwhile.
 
-**I can open it on the computer but not from my phone.** See "Starting it and opening it": the firewall step is still open.
+**I can open it on the computer but not from my phone.** See "Starting it and opening it": this is not confirmed yet.

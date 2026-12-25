@@ -107,7 +107,7 @@ POLICY="noeviction"
 # Container memory cap. maxmemory bounds only Redis's accounted used_memory, checked when a
 # command starts; allocator fragmentation, client buffers and one admitted query's overshoot
 # are outside it. 2g = maxmemory + 512 MiB (~1.33x) covers those, and keeps a runaway inside
-# this container instead of the 6 GB VM's OOM killer, which could take falkordb-dev or a timed
+# this container instead of the host's own OOM killer, which could take falkordb-dev or a timed
 # Joern JVM. memory-swap == memory means no swap: a would-be-swapping instance (silently
 # distorted S20 timings) becomes a loud OOM kill instead, which costs nothing here because
 # nothing persists.
@@ -357,7 +357,7 @@ cmd_up() {
       return 0 ;;
     absent) ;;
     *)
-      # Our own container, stopped (e.g. after a Docker/WSL restart). It holds no data
+      # Our own container, stopped (e.g. after a Docker restart). It holds no data
       # (no persistence), so removing it to recreate with current config loses nothing.
       own_container
       log "$NAME exists in state '$st' — removing the stopped container and recreating"
@@ -375,7 +375,7 @@ run_container() {
   ensure_password
   write_conf
   log "starting $NAME ($IMAGE) on $HOST:$PORT, memory cap $MEM_CAP (no swap)"
-  # BROWSER=0: skip the bundled Node web console (saves RAM on the 6 GB host; no port 3000).
+  # BROWSER=0: skip the bundled Node web console (saves RAM on a small host; no port 3000).
   # REDIS_ARGS: the image's run.sh puts it first on redis-server's argv, which is where a
   #   config-file path must go. FALKORDB_ARGS is deliberately NOT passed, so the image's
   #   module defaults stay as they are on falkordb-dev (bare `-e VAR` would delete them).

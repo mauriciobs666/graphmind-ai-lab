@@ -16,7 +16,7 @@ touches. The sandbox images (`toolchain/`, incl. the P1 `indexer` image) are des
 | Persistence | none: `save ""`, `appendonly no`, no volume, so the first query after a restart is a rebuild |
 | Module config (P1) | `GRAPH.CONFIG SET TIMEOUT_MAX 10000`, `MAX_INFO_QUERIES 0`, applied by `up` (`-p0-graph.md` §6 rows 5, 12); `QUERY_MEM_CAPACITY 268435456` (256 MiB, module-wide, per query; **a `raw_query` can still kill the instance**: the cap refuses only some shapes, see `docs/plans/connected-code-graph-p1-raw-query-memory-graph.md`) |
 | Container memory | `--memory 2g --memory-swap 2g` (cap, no swap; see below) |
-| Web console | off (`BROWSER=0`), which saves RAM on the 6 GB WSL host |
+| Web console | off (`BROWSER=0`), which saves RAM on a small host |
 | Admin password | `~/.config/ccg/falkordb-admin.pass` (mode 600, outside the repo, created on first `up`) |
 
 ## Commands

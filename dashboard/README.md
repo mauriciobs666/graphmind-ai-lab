@@ -22,13 +22,14 @@ one port (8300), no login. Requirements and design: `docs/requirements/dashboard
 ```bash
 dashboard/setup.sh            # creates dashboard/.venv (Python >= 3.12), installs dashboard[dev] and ../coordination-graph
 dashboard/setup.sh --recreate # rebuild the venv from scratch
-dashboard/run.sh              # foreground; configure with DASHBOARD_* environment variables
+dev-env/dev-env start         # the everyday start, with the other services (see "Keeping it running")
+dashboard/run.sh              # by hand, in the foreground; configure with DASHBOARD_* environment variables
 ```
 
 `run.sh` resolves everything from its own location (any working directory works), removes every `COORDGRAPH_*` variable
 and starts `python -I -m dashboard` (isolated mode: no `PYTHON*` variables, no user site, no working directory on `sys.path`). The service itself refuses to start with a `COORDGRAPH_*` variable set: `coordgraph` reads `COORDGRAPH_WI_ROOT` into `sys.path`, which
 would run foreign code inside a LAN-facing process. `run.sh` itself is a bash script, so a `BASH_ENV` or `ENV` inherited
-from the starting environment is sourced once before the scrub runs: keep both unset in the user manager or shell that starts it.
+from the starting environment is sourced once before the scrub runs: `dev-env start` drops both; keep them unset in a shell that runs it by hand.
 
 Then open `http://127.0.0.1:8300/`. Routes: `/` and `/static/*` (the page), `/api/state` (the JSON snapshot), `/healthz`
 (200, or 503 when the snapshot is stale). Any other method than GET/HEAD returns 405. The two pages are one document: the menu
@@ -147,6 +148,10 @@ changed deliberately, with its tests, and the restore text in `guidance.js` foll
 
 ## Configuration
 
+`dev-env start` sets the address, the port and the addresses of the services it checks, and passes no other `DASHBOARD_*`
+variable of your shell on: every other key keeps its default. To set one for a single run, use `dashboard/run.sh`; for every
+start, it has to be added to the dashboard's settings in `dev-env/devenv/launch.py`.
+
 Environment only, read once at start, all optional. A **set but blank** value is refused (the service exits 2 with
 `dashboard: refusing to start: ...`) for every key except `DASHBOARD_ALLOWED_HOSTS` (blank means no extra names) and
 `DASHBOARD_TEST_SEAMS` (anything but `1` is off): omit the line instead of leaving it empty. An unknown `DASHBOARD_*` name is ignored.
@@ -186,8 +191,8 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
   bridge gateway address through this host can still reach port 6379: an accepted risk (GAL-I01-D0006, `falkor-chat/docs/BACKLOG.md`).
 - **Host allowlist (DNS-rebinding defence).** Every route, `/healthz` and static files included, answers **421** unless the
   `Host` header is an IP literal (IPv4, or bracketed IPv6, with or without port), `localhost`, this machine's hostname (and
-  its `.local` form), or a name in `DASHBOARD_ALLOWED_HOSTS`. A router DNS name such as `g15.lan` gets 421 until you add it:
-  `DASHBOARD_ALLOWED_HOSTS=g15.lan`. A missing or duplicate `Host`, `localhost.` and look-alikes such as
+  its `.local` form), or a name in `DASHBOARD_ALLOWED_HOSTS`. A router DNS name such as `myhost.lan` gets 421 until you add it:
+  `DASHBOARD_ALLOWED_HOSTS=myhost.lan` (see Configuration for where). A missing or duplicate `Host`, `localhost.` and look-alikes such as
   `127.0.0.1.evil.example` are refused.
 - **Redaction is best effort.** Free text from ledgers and reviews (questions, status text, an effort's title and its waiting and blocked-by lines) is stripped of control characters, invisible
   characters (format, zero-width and filler characters, variation selectors) and markdown emphasis markers (`**`, `__`, backticks), clipped to 600 characters, and credential-shaped text is replaced by
@@ -205,7 +210,7 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
   `cypher-mcp/docker-run.sh` from the working tree every cycle: an edit to those runs continuously, not once. That is the
   trust domain agents already hold; breakage shows up in Health.
 - **Test seams.** `DASHBOARD_TEST_SEAMS=1` turns `DASHBOARD_CYPHER_COMMAND` into an exec channel. It is for tests only, never
-  in `run.sh` or `deploy/`, and while on, Health carries a permanent "Test seams enabled" finding and the log says so.
+  in `run.sh` or among the settings `dev-env start` gives it, and while on, Health carries a permanent "Test seams enabled" finding and the log says so.
 - **Read-only guarantee, four layers.** (1) The coordination graph is read through `GRAPH.RO_QUERY` only, which the server
   rejects writes on; (2) the code has no write path (a wrapper exposing only `ro_query`, the other probes send only `PING`,
   `GET /health` and two constant MCP queries; the work-item registry is read from files without taking its lock; the only other
@@ -223,52 +228,55 @@ about 5,760 a day; it shows in the `falkordb-dev` query log), with a from-scratc
 So any edit under `cypher-mcp/` changes the image tag and the probe reports `image-not-built` until `cypher-mcp/build.sh` runs,
 where an agent session would silently build it. That is the intended signal, not a dashboard fault.
 
-## Reaching it from the LAN (Windows host, WSL2)
+## Reaching it from the LAN
 
-The facts (read from the Windows side, not re-verified here): `.wslconfig` has `networkingMode=mirrored`, the machine is `g15`,
-LAN address `192.168.0.65`. In mirrored mode a LAN client reaches a WSL service only if the Hyper-V firewall admits it. **Owner
-checklist; AC-7 stays unverified until you record it.**
+The dashboard listens on every address of this machine, so another device on the same network reaches it unless a firewall
+blocks the port. **Owner checklist; AC-7 stays unverified until you record it.**
 
-1. Start the dashboard and confirm inside WSL: `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8300/healthz` prints `200`.
-2. In an **administrator PowerShell**, allow inbound TCP 8300 from the LAN subnet only (use your subnet if not `192.168.0.0/24`):
-   `New-NetFirewallHyperVRule -Name "dashboard-8300" -DisplayName "dashboard 8300" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8300 -RemoteAddresses 192.168.0.0/24`
-   If still unreachable, the ordinary rule may also be needed (not effective on a Public network profile; switch to Private):
-   `New-NetFirewallRule -DisplayName "dashboard 8300" -Direction Inbound -Protocol TCP -LocalPort 8300 -RemoteAddress LocalSubnet -Action Allow -Profile Private`
-3. Undo: `Remove-NetFirewallHyperVRule -Name "dashboard-8300"` and `Remove-NetFirewallRule -DisplayName "dashboard 8300"`.
-4. From a **different device on the same LAN**, open `http://192.168.0.65:8300`, then `http://g15:8300`. If `g15` does not
-   resolve there, that is that device's name resolution: use the IP, or add the router's name to `DASHBOARD_ALLOWED_HOSTS`.
+1. Confirm on this machine: `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8300/healthz` prints `200`.
+2. Find this machine's address on the network: `ip -4 -br addr` (the Wi-Fi or Ethernet line).
+3. Check the firewall: `sudo ufw status`. If it is inactive, nothing is needed. If it is active, admit the local network only (use
+   your subnet): `sudo ufw allow from 192.168.0.0/24 to any port 8300 proto tcp`. Undo it with `sudo ufw delete` and the same
+   words from `allow` on.
+4. From a **different device on the same LAN**, open `http://<address>:8300`, then `http://<hostname>:8300`. If the name does not
+   resolve there, that is that device's name resolution: use the address.
 5. A pass: the summary loads in a few seconds, no login prompt, the three areas in order Waiting, Execution, Health, and the
-   "Updated" time advances without a reload. `421` means the Host name is not allowed; a timeout means the firewall rule or
-   the bind is wrong.
+   "Updated" time advances without a reload. `421` means the Host name is not allowed; a timeout means a firewall, or a router
+   that keeps its devices apart.
 6. Tell `teco` the date, the device and the URL that worked; QA records it as the AC-7 evidence.
 
-## Keeping it running (systemd user unit)
+## Keeping it running
 
-The template is `deploy/dashboard.service`; nothing is installed automatically. It sets all configuration with `Environment=`
-lines and deliberately has no `EnvironmentFile` inside the repo (an agent-editable file would steer the service on its next
-restart). Edit `ExecStart` if the repo is not at `~/prg/graphmind-ai-lab`, then:
+The dashboard does not start by itself, at boot or at login. From the repo root:
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp dashboard/deploy/dashboard.service ~/.config/systemd/user/dashboard.service
-systemctl --user daemon-reload
-systemctl --user enable --now dashboard
-loginctl enable-linger "$USER"      # without linger a user unit stops with the last login session
-journalctl --user -u dashboard      # the only place a startup refusal (bad config) shows
+dev-env/dev-env start                     # starts it with the other services; what already runs is left alone
+dev-env/dev-env start --only dashboard    # only the dashboard
+dev-env/dev-env status                    # what runs; for a dashboard that gave up: when, and the last lines of its log
+dev-env/dev-env stop                      # stops the whole environment, at a cost (below)
+systemctl --user stop graphmind-dashboard # stops only the dashboard
 ```
 
-- The unit has `Restart=always`, `RestartSec=5`, `RestartPreventExitStatus=2` (a refused configuration exits 2 and is **not**
-  restarted, so it does not loop; fix the setting and `systemctl --user restart dashboard`; until then the unit stays stopped, so check `systemctl --user status dashboard` and `journalctl --user -u dashboard`; exit 1, a watchdog exit or a bind failure, is still restarted) and hardening: `NoNewPrivileges`, `PrivateTmp`,
-  `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `LockPersonality`, `ProtectKernelTunables`, `ProtectKernelModules`,
-  `ProtectControlGroups`, `RestrictRealtime`, `RestrictNamespaces`, `UMask=0077`, `SystemCallFilter=@system-service`, an empty
-  `CapabilityBoundingSet` (all tried with the docker CLI and the cypher-mcp probe), `TasksMax=512`, `MemoryMax=512M`,
-  `KillMode=control-group` (reaps a leaked `docker run`). Mount-level directives such as `ProtectHome` are not set; `devops`
-  verifies each directive against the docker CLI's `~/.docker` reads. Do not set `DASHBOARD_TEST_SEAMS` in it.
-- `/healthz` returns 503 when the snapshot is stale, but systemd does not poll HTTP: the process itself **exits non-zero**
-  when its oldest result is over 120 s old (a dead poller), and `Restart=always` brings it back. A hung dependency does not
-  trigger this: a timed-out check is re-stamped fresh each cycle.
-- **Owner step: after a WSL restart, check the service came back** (`systemctl --user status dashboard`). WSL2 idle shutdown
-  stops the dashboard with the VM; an open tab shows the stale banner.
+- **A full stop** asks first when work is unfinished or other agent sessions are open. It loses ccg's graph (about 36 minutes to
+  rebuild) and the connections of open agent sessions; for the dashboard alone, use the last command.
+- **A transient unit.** `dev-env start` runs `run.sh` in the systemd user unit `graphmind-dashboard`. No unit file is installed;
+  after a stop, a logout or a reboot nothing of the unit remains.
+- **Its log** is `~/.local/state/graphmind-ai-lab/dashboard.log`, a startup refusal included. The journal has only systemd's own
+  lines about the unit. The file `graphmind-dashboard.ends` beside it has one line for each time the process ended, and why.
+- **After a crash** systemd starts it again after 5 s, at most 5 starts in 300 s; then it gives up and the unit is gone. That covers
+  a watchdog exit and a taken port (exit 1). A refused configuration (exit 2) is not tried again. When it has given up, read the
+  log, correct the cause and run `dev-env start`.
+- **A dead poller.** `/healthz` returns 503 when the snapshot is stale, but systemd does not poll HTTP: the process itself **exits
+  non-zero** when its oldest result is over 120 s old, and the unit starts it again. A hung dependency does not trigger this: a
+  timed-out check is re-stamped fresh each cycle. Run by hand with `run.sh`, nothing starts it again.
+- **What its settings protect.** Their one home is `DASHBOARD_PROPERTIES` in `dev-env/devenv/launch.py`. Measured on this machine
+  (`docs/reviews/dev-environment-switch-evidence/README.md`): the process and its children cannot gain privileges, use other socket
+  families than Unix and IP, create namespaces, or make system calls outside systemd's `@system-service` group; new files
+  are private to the owner; it is limited to 512 tasks and 512 MB; and a stop ends every process of the unit, a leaked `docker run`
+  included. **No protection here:** `PrivateTmp`, `ProtectKernelTunables` and `ProtectControlGroups` are accepted but have no
+  effect, so the dashboard sees the shared `/tmp` like any other program of yours. `ProtectKernelModules` and
+  `CapabilityBoundingSet` are left out because the unit would not start with them. None of this limits what the `docker` group
+  allows (see Exposure).
 
 ## Day-one reading
 
