@@ -19,6 +19,8 @@ PREFIX = "DASHBOARD_"
 BUDGET_LIMIT_S = 55.0  # cycle + check timeout + poll + 1 must not exceed this (plan 3.5)
 RENDER_S = 1.0
 DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"  # the cypher probe child's PATH (plan 3.3)
+# the shop's own default; whoever changes FALKORCHAT_SPEND_DB must set DASHBOARD_SHOP_SPEND_DB too
+DEFAULT_SHOP_SPEND_DB = "~/.local/state/graphmind-ai-lab/spend.sqlite3"
 
 
 class ConfigError(Exception):
@@ -43,6 +45,8 @@ class Config:
     coord_port: int
     coord_key: str
     mcp_config: Path
+    shop_spend_db: Path
+    shop_spend_db_is_set: bool  # set explicitly: a missing file is then a wrong path
     docker_host: str | None
     docker_context: str | None
     path: str
@@ -127,6 +131,17 @@ def _path(env: Mapping[str, str]) -> str:
     return value
 
 
+def _shop_spend_db(env: Mapping[str, str]) -> Path:
+    raw = _get(env, "SHOP_SPEND_DB", None)
+    try:
+        path = Path(DEFAULT_SHOP_SPEND_DB).expanduser() if raw is None else Path(raw)
+    except RuntimeError as exc:  # no home directory
+        raise ConfigError(f"{PREFIX}SHOP_SPEND_DB must be set: {exc}") from None
+    if not path.is_absolute():
+        raise ConfigError(f"{PREFIX}SHOP_SPEND_DB must be an absolute path, got {str(path)!r}")
+    return path
+
+
 def _parse_cypher_env(raw: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for part in raw.split():
@@ -185,6 +200,8 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         coord_port=_port(env, "COORD_PORT", 6379),
         coord_key=_get(env, "COORD_KEY", "coordination"),
         mcp_config=Path(_get(env, "MCP_CONFIG", str(repo_root / ".mcp.json"))),
+        shop_spend_db=_shop_spend_db(env),
+        shop_spend_db_is_set=PREFIX + "SHOP_SPEND_DB" in env,
         docker_host=_get(env, "DOCKER_HOST", None),
         docker_context=_get(env, "DOCKER_CONTEXT", None),
         path=_path(env),

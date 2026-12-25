@@ -1,9 +1,9 @@
 """The registry: builds the checks the process runs from `Config` (plan 4.1, 9).
 
-Six sources (`falkordb-dev`, `ccg-falkordb`, `falkor-chat`, `cypher-mcp`,
-`coordination`, `initiatives`), plus a seventh, `test-seams`, only when the test seams are on:
-a seams-on service carries a permanent Health finding so it is itself an alarm (plan 3.6,
-security review M4). A new source (plan 9) is one more entry in `build_checks`.
+Seven sources (`falkordb-dev`, `ccg-falkordb`, `falkor-chat`, `cypher-mcp`,
+`coordination`, `shop-spend`, `initiatives`), plus an eighth, `test-seams`, only when the test
+seams are on: a seams-on service carries a permanent Health finding so it is itself an alarm
+(plan 3.6, security review M4). A new source (plan 9) is one more entry in `build_checks`.
 
 `validate` refuses what `compose` could not make sense of: duplicate sources, a check with no
 `areas` (no area would ever show its failure; only the `initiatives` source, with
@@ -23,6 +23,7 @@ from dashboard.checks.initiatives import InitiativesCheck
 from dashboard.checks.probe_http import falkor_chat_probe
 from dashboard.checks.probe_mcp import CypherMcpProbe
 from dashboard.checks.probe_resp import ccg_probe, falkordb_dev_probe
+from dashboard.checks.shop_spend import ShopSpendCheck
 from dashboard.config import Config
 from dashboard.identity_ro import ReadOnlyIdentity
 from dashboard.model import Check, CheckResult, Finding
@@ -98,7 +99,8 @@ def _on_a_cycle(start: str, by_source: Mapping[str, Check]) -> bool:
 
 
 def build_checks(cfg: Config) -> list[Check]:
-    """The validated checks for this configuration, in display-independent order."""
+    """The validated checks for this configuration, in display order: sources that share an area
+    show their findings in this order (within a tier), and a long area hides its last ones."""
     identity = ReadOnlyIdentity(cfg.repo_root)  # one registry reader for both coordination checks
     checks: list[Check] = [
         falkordb_dev_probe(cfg),
@@ -112,6 +114,12 @@ def build_checks(cfg: Config) -> list[Check]:
             cfg.coord_key,
             cfg.check_timeout_s,
             identity=identity,
+        ),
+        # after `coordination`: spending rows must not push the owner's questions out of sight
+        ShopSpendCheck(
+            cfg.shop_spend_db,
+            path_is_set=cfg.shop_spend_db_is_set,
+            timeout_s=cfg.check_timeout_s,
         ),
         InitiativesCheck(
             cfg.repo_root,

@@ -147,7 +147,8 @@ def test_max_connections_bounds():
 
 @pytest.mark.parametrize(
     "key", ["REPO_ROOT", "BIND", "COORD_KEY", "CCG_HOST", "FALKOR_CHAT_URL", "MCP_CONFIG",
-            "FALKORDB_DEV_HOST", "COORD_HOST", "DOCKER_HOST", "DOCKER_CONTEXT", "PATH"],
+            "FALKORDB_DEV_HOST", "COORD_HOST", "DOCKER_HOST", "DOCKER_CONTEXT", "PATH",
+            "SHOP_SPEND_DB"],
 )  # fmt: skip
 @pytest.mark.parametrize("value", ["", "   ", "\t"])
 def test_blank_text_settings_refused(key, value):
@@ -174,7 +175,9 @@ def test_every_default_is_pinned():
         allowed_hosts=(), max_connections=32, falkordb_dev_host="127.0.0.1",
         falkordb_dev_port=6379, ccg_host="127.0.0.1", ccg_port=6390,
         falkor_chat_url="http://127.0.0.1:8200", coord_host="127.0.0.1", coord_port=6379,
-        coord_key="coordination", mcp_config=root / ".mcp.json", docker_host=None,
+        coord_key="coordination", mcp_config=root / ".mcp.json",
+        shop_spend_db=Path.home() / ".local/state/graphmind-ai-lab/spend.sqlite3",
+        shop_spend_db_is_set=False, docker_host=None,
         docker_context=None, path="/usr/local/bin:/usr/bin:/bin", test_seams=False,
         cypher_command=None, cypher_env=None,
     )  # fmt: skip
@@ -205,3 +208,13 @@ def test_path_refuses_relative_empty_dot_missing_and_non_directory_entries(value
 def test_a_blank_path_is_refused_as_empty_not_as_a_bad_entry(value):
     with pytest.raises(ConfigError, match="set but empty"):
         load({"DASHBOARD_PATH": value})
+
+
+def test_the_spending_record_path_is_absolute_and_known_to_be_set():
+    cfg = load({"DASHBOARD_SHOP_SPEND_DB": "/x y/#1/spend.sqlite3"})
+    assert (cfg.shop_spend_db, cfg.shop_spend_db_is_set) == (Path("/x y/#1/spend.sqlite3"), True)
+    default = str(load({}).shop_spend_db)  # the default written out is still an explicit setting
+    assert load({"DASHBOARD_SHOP_SPEND_DB": default}).shop_spend_db_is_set is True
+    for value in ("spend.sqlite3", "./x", "~/spend.sqlite3", "file:///x"):
+        with pytest.raises(ConfigError, match="DASHBOARD_SHOP_SPEND_DB must be an absolute path"):
+            load({"DASHBOARD_SHOP_SPEND_DB": value})

@@ -1175,6 +1175,8 @@ EXPECTED_TIER = {
     "service-unhealthy": "Urgent",
     "graph-drift": "Urgent",
     "test-seams-enabled": "Urgent",
+    "spend-warning": "Urgent",
+    "spend-unknown": "Urgent",
     "unplanned-requirement": "Routine",
     "needs-changes": "Routine",
     "blocked-unit": "Routine",
@@ -1192,6 +1194,8 @@ SECONDARY_KEYS = {
     "service-unhealthy": ("reason",),
     "test-seams-enabled": ("hint",),
 }
+# kinds with everything the closed row must say, the total included, in the title itself
+TITLE_ONLY = {"spend-warning", "spend-unknown"}
 
 
 @pytest.mark.parametrize("name,unreadable", [("kinds", False), ("kinds_unreadable", True)])
@@ -1260,11 +1264,11 @@ def test_urgent_and_routine_differ_by_text_glyph_and_position_not_colour(rig):
             assert caused != b.js(f"getComputedStyle(document.querySelector('{other}')).color"), (
                 other
             )
-        # the cap applies after sorting: waiting shows all 4 urgent rows before "N more"
+        # the cap applies after sorting: waiting shows all 6 urgent rows before "N more"
         waiting_visible = b.js(
             "[...document.querySelectorAll('section[data-area=waiting] > ul.findings > li')].map(l => l.querySelector('.tier').textContent)"
         )
-        assert len(waiting_visible) == 8 and waiting_visible.count("\u25b2 Urgent") == 4
+        assert len(waiting_visible) == 8 and waiting_visible.count("\u25b2 Urgent") == 6
     finally:
         b.call("Emulation.setEmulatedVisionDeficiency", {"type": "none"}, sess=True)
 
@@ -1281,6 +1285,9 @@ def test_every_row_leads_short_with_the_full_path_or_ref_secondary(rig):
         assert r["kind"] in ("question", "notice") or "/" not in r["lead"], (
             r
         )  # only prose may hold a slash
+        if r["kind"] in TITLE_ONLY:
+            assert (r["lead"], r["secondary"]) == (by_id[r["id"]]["title"], None), r
+            continue
         assert r["secondary"], r
         if r["kind"] == "notice":
             assert r["lead"].startswith("Cannot read ") and ": " not in r["lead"]
@@ -1601,11 +1608,11 @@ def test_the_overflow_label_names_hidden_urgent_rows(rig):
     server, b = _open(rig, "kinds")
     assert (
         b.js("document.querySelector('section[data-area=waiting] .drill > summary').textContent")
-        == "4 more"
+        == "6 more"
     )
     snap = _load("kinds")
     for f in _area(snap, "waiting")["findings"]:
-        f["kind"] = "question"  # twelve urgent rows: four are hidden
+        f["kind"] = "question"  # fourteen urgent rows: six are hidden
     server.mode = snap
     b.goto("/blank")
     assert b.wait("location.pathname === '/blank'")
@@ -1614,7 +1621,7 @@ def test_the_overflow_label_names_hidden_urgent_rows(rig):
     label = b.js(
         "document.querySelector('section[data-area=waiting] .drill > summary').textContent"
     )
-    assert label == "4 more (4 urgent)"
+    assert label == "6 more (6 urgent)"
 
 
 @needs_chrome

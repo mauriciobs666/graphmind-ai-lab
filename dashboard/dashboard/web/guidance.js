@@ -234,6 +234,25 @@ const Guidance = (() => {
       }],
       why: "A question waiting on you, or a blocked item, could be missing from this page.",
     }],
+    ['finding:shop-spend|spend-warning', {
+      means: "The estimated cost of the shop's paid model calls, test runs included, has passed another step (every US$5 unless the shop is set otherwise). The shop keeps running: a warning never stops it.",
+      fix: [w("If this much is expected, run, from the repo root, the whole command shown in the details as \"to dismiss\" (it names the record if this page reads one at its own path). It clears the notice here and on the presenter page, and this row goes within a minute. If it is not expected, stop the shop first.")],
+      why: "Every paid call is real money, and the shop does not stop by itself.",
+    }],
+    ['finding:shop-spend|spend-unknown', {
+      means: "Some of the shop's paid model calls ended without a known cost (for example no answer in time, or a model without a known price), so the real total may be higher than the one shown.",
+      fix: [w("Compare with the provider's own usage page if the amount matters. Then run, from the repo root, the whole command shown in the details as \"to dismiss\" (it names the record if this page reads one at its own path); this row goes within a minute and comes back if another call has an unknown cost.")],
+      why: "Unknown costs are not in the total, so the next spending warning may come late.",
+    }],
+    ['notice:shop-spend|record-unreadable', {
+      means: "The shop's spending record cannot be read: it is busy or damaged, its writer was stopped while saving, it is of another version, or its path (DASHBOARD_SHOP_SPEND_DB, or a link) leads to a file that is not there.",
+      fix: [
+        w("Wait a minute: a running shop repairs an interrupted save by itself. If it stays, run, from the repo root (it shows the total, repairs an interrupted save, or says what is wrong; if DASHBOARD_SHOP_SPEND_DB is set, put FALKORCHAT_SPEND_DB= and that path in front):"),
+        c('falkor-chat/scripts/shop_spend.sh'),
+        w("If that works and this stays, check that the dashboard's DASHBOARD_SHOP_SPEND_DB and the shop's FALKORCHAT_SPEND_DB name the same file (when unset, both use the same default), and that no link on the way to it is broken."),
+      ],
+      why: "A spending warning may be waiting that this page cannot show.",
+    }],
     ['finding:test-seams|test-seams-enabled', {
       means: "The dashboard is running with its test settings on (DASHBOARD_TEST_SEAMS=1), so its environment can steer what it reports.",
       fix: [w("Unset DASHBOARD_TEST_SEAMS and restart the dashboard.")],

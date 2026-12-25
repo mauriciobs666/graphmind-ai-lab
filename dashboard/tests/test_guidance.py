@@ -127,6 +127,7 @@ MODULE_SOURCES = {
     "checks/blocked.py": {"coordination"},
     "checks/drift.py": {"coordination"},
     "checks/initiatives.py": {"initiatives"},
+    "checks/shop_spend.py": {"shop-spend"},
 }
 HEALTH_MODULES = {"checks/probe_resp.py", "checks/probe_http.py", "checks/probe_mcp.py"}
 SCHEDULER_REASONS = {"timeout", "unexpected"}  # scheduler.py stores them for every source
@@ -225,12 +226,22 @@ def test_the_scanner_finds_the_known_producers():
     assert {"command-changed", "docker-unreachable", "image-not-built"} <= reasons["checks/probe_mcp.py"]
     assert "graph-unreadable" in reasons["checks/coordination.py"] | reasons["checks/drift.py"]
     assert "registry-unreadable" in reasons["checks/blocked.py"]
+    assert reasons["checks/shop_spend.py"] == {"record-unreadable"}
 
 
 def test_no_producible_reason_lacks_an_entry():
     keys = set(_keys(JS.read_text()))
     _, everything = _enumeration()
     assert missing_entries(_scan(SRC), keys, set(everything)) == []
+
+
+def test_every_finding_kind_the_real_checks_produce_has_its_own_entry():
+    """From the fixtures the real checks generate; a health row's entry is keyed by its reason."""
+    areas = [a for name in ("kinds", "drift") for a in _load(name)["areas"]]
+    found = {(f["source"], f["kind"]) for a in areas for f in a["findings"]}
+    assert {("shop-spend", "spend-warning"), ("shop-spend", "spend-unknown")} <= found
+    wanted = {f"finding:{s}|{k}" for s, k in found if k != "service-unhealthy"}
+    assert sorted(wanted - set(_keys(JS.read_text()))) == []
 
 
 # Notices page 2 can show: `initiatives` (the check's own failure, whose reasons come from the
@@ -243,6 +254,7 @@ EXCLUDED_CHECKS = {
     "checks/probe_http.py": "health probe (page 1, its own sources)",
     "checks/probe_mcp.py": "health probe (page 1, its own sources)",
     "checks/probe_resp.py": "health probe (page 1, its own sources)",
+    "checks/shop_spend.py": "spending warnings (page 1, its own source)",
 }
 GIT_MODULE = "checks/gitdates.py"  # the `git` notice source: its own module, scanned on its own
 

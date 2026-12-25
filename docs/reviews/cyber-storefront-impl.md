@@ -349,6 +349,66 @@ The limit is 3 of 80 correct sentences (3.75%). My mix is not the note's mix, so
 
 None.
 
+### Pass 2 — 2026-12-25
+
+**Reviewed:** `shop_checks.py` `24274d7d…`, `check_set.py` `bd64f0b7…`, their tests and labelled sets; `catalog.json` is unchanged. **Verdict: needs changes, one small one (C-9), before the commit and the acceptance set.** C-1 to C-8 are otherwise answered. After C-9 only its diff needs a look.
+
+**Tests** (run in a scratch copy): 2,274 passed for the three test files of pass 1; `ruff` clean.
+
+| Finding | Outcome |
+|---|---|
+| C-1 | Mostly fixed: 11 of the 12 threshold phrasings with $150 pass. Three gaps remain, see C-11 |
+| C-2 | Fixed. The 1,198-character sentence is refused at once; the slowest 8,000-character reply I tried took 0.4 s of processor time. The new test does the work below the limits and turns red without the cap of 40 amounts |
+| C-3 | Fixed. Both messages are true and pinned word for word; an edited amount message turns the tests red |
+| C-4 | Fixed. All four bad files now give exit code 2, also a failure of the check itself |
+| C-5 | Fixed, for `prices` and `cart` |
+| C-6 | Fixed. Both shapes are read, an order without lines raises; dropping the lines turns a test red |
+| C-7 | The first three examples are caught. "Your new total would be $74.98" still passes: see the ruling below |
+| C-8 | Fixed: 30% instead of 3% turns a test red |
+
+**New sentences:** 81, that is 27 per language on the C-1 types and wrong totals, written before I read the new code or ran them.
+
+| | en | pt-BR | es |
+|---|---|---|---|
+| correct, rejected | 1 of 12 | 1 of 12 | 1 of 12 |
+| wrong amounts missed | **4 of 15** | **4 of 15** | **3 of 15** |
+| lists of pass 1, correct rejected | 1 of 54 | 0 of 54 | 1 of 55 |
+
+These are the hardest types on purpose, not a sample of ordinary replies. The 11 misses are four sentences repeated across the languages: "Your order comes to $119.98" (the subtotal), "The mouse and the keyboard are $29.99 together", "Two chargers cost $24.99", and "Once the mouse is gone, you pay $89.99 altogether" (en and pt-BR only).
+
+#### Major
+
+- **C-9 — A wrong price for the visitor's own order passes when the sentence does not say "total"** (run, three languages). For a cart of $119.98 plus $15 shipping, "Your order comes to $X" and "The amount due is $X" accept not only the subtotal but also $29.99, $89.99, $15, $150 and $30.02. "Tu pedido queda en…", "Seu pedido fica em…" and "O valor a pagar é…" do the same. "Your total is $X" accepts only $134.98, as it should.
+  - *Cause:* `_unlabelled` offers prices, multiples and shop rules to a sentence whose only label is the cart. The fault is older than the fixes, and pass 1 saw only part of it.
+  - *Fix, tried:* if "order", "pedido", "amount due" or similar is the subject of the verb right before the amount, accept only the total (also after a change that is talked about). Accept the subtotal too if the subject is "cart" or the sentence mentions shipping.
+  - *The same trial closes two more:* a single price does not count as "together", and beside a product name "reaches the $150 minimum" is tested against the cart. That last one is new: since the fixes, "The Gaming Mouse Pad XL reaches the $150 minimum" passes with a cart of $29.99.
+  - *Result:* the 1,991 tests of `test_shop_checks.py` pass, no correct sentence on any of my lists is newly rejected, 19 extra correct order sentences pass, and the misses fall to 2, 2 and 1 of 15. The 52-line diff is `pass2-tried-fix.diff` in the review's scratch folder. Add tests: the present ones do not constrain these rules.
+
+#### Rulings on the author's open points
+
+The line: could a buyer believe a wrong price or total for the real cart?
+
+| Point | Crosses it? | Narrow fix |
+|---|---|---|
+| "your order comes to <subtotal>" | **Yes**, and it is wider than stated | C-9 |
+| one product's price given for two | **Yes**, for a price: "Two Wireless Charging Pad cost $24.99". The live cart shows the right line once they are added | none tried; "two at $24.99" is a correct sentence, so it needs care. Leave it to hand reading |
+| the $150 minimum beside a product name | **Yes**, it promises free shipping that is not due | in the C-9 trial for "reaches"; add "meets" |
+| removed product with no known word | Only for a total after a change not yet made: "Sem o carregador, o total é US$ 39,99" passes, $44.99 is right | none without new words in the catalogue; leave |
+| "your new total would be $X", unclear product | Same, a total that is not yet real | leave |
+| "that leaves you $X", no product | No, it speaks of the visitor's money. Two of my wrong examples were caught | leave |
+| either hub's sum when both were priced | No, both sums are true for one of the hubs | leave |
+| amounts in words | It could, but a model that is shown figures rarely writes them (judgement, not measured) | leave to hand reading |
+| invented names in lower case | No amount is involved; known gap of note §5.2 | leave |
+
+No order can be placed on such a sentence: plan §3.2 needs the summary with the server's own total to be shown first. That limits the harm of what is left.
+
+#### Minor
+
+- **C-10 — "With shipping, the total for the Mechanical Keyboard K200 and the Wireless Mouse Pro is $119.98" passes** (run), although $134.98 is right. With names in the sentence, the plain sum is accepted whatever the label says. Not tried: under "total" with shipping, accept only sums that include it.
+- **C-11 — Correct sentences still rejected** (run): "Without the mouse, you'd pay $104.99" (three languages); "over the free-shipping line of $150" beside a name, which passed before the fixes, and likewise "el mínimo de $150"; "One hub and one stand come to $74.98" (English only). Not needed before the acceptance set.
+
+The rehearsal without misjudgements is reported by the coordinator; I have not seen it.
+
 ## U0b — spending notice
 
 **Date:** 2026-12-25 · **Reviewed:** the uncommitted diff under `salesperson/src` and `salesperson/tests` against `9439d6d5`, with the new `PresenterSpendNotices.tsx` (sha256 `0bac0a1b…`) and its test (`687c5c66…`); plan §3.3, §3.9 and the U0b row; FR-19, AC-20. The server routes were read as the contract, not reviewed again. Photos are not covered.
@@ -448,6 +508,133 @@ Source: N-1. Root `REVIEW.md`, *Always check*, addition:
 
 ## U3 part 1 — prices, catalogue, clicks
 
-*(review in progress, 2026-12-25; verdict and mutant results follow)*
+> 2026-12-25, `analyst`. Reviewed: the frozen copy of part 1 (`pricing.py`, the G1 to G3 code in `repository.py`, `services.py` and `tools.py`, the `test_queries.sh` copies, four new test files), against plan §3.2, §4 (U3) and §5.2, graph note G1 to G3, and AC-4.
 
-So far, run on the frozen copy: 62 own probes pass (random interleavings, threads, money, query texts equal the graph note's).
+**Verdict: approve with suggestions.** No order of clicks, agent changes, resets and retries lost or doubled a change; the only two gaps are in code that part 2 replaces (T-2). Fix T-1 before U4 opens the click route.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and predates this change; `ccg` refuses its login (`store-auth`).
+
+### Major
+
+- **T-1 — One missing normalisation stops the whole database** (run; it happened twice). `services.click_cart` sends the catalogue's own product id, which is safe. `repository.click_cart` accepts any id and writes it to `CartItem.productId`, which is part of a unique constraint. A value there with a space at either end, or over 4,096 bytes, crashes FalkorDB (`claude/graph-dba/falkordb-quirks.md`, which asks for a guard "at the service/repository boundary too"). My planted fault, `product_id=product_id` instead of `product["productId"]`, meets the shipped test that sends `" Pebble-Mouse "`. The private container died with exit 139 at 12:39:09 during that run. The shared `falkordb-dev` went down at 12:14:30, when the same fault was next in my list.
+  - *Not reachable today:* every caller passes a catalogue id, and the visitor's id must already exist as a `User`.
+  - *Fix:* `repository.click_cart` and `add_to_cart` raise `ValueError` for an empty id, one with whitespace at either end, or one over 4,096 bytes. Test it with a graph double that fails if a query is sent, so that the test itself can never reach the engine.
+
+### Minor
+
+- **T-2 — Until part 2, cart and order disagree, and the order side is written down nowhere** (run). Two mice: cart $54.98, order $39.98, because orders pass `shipping=0`. The agent reads both figures. Plan §4 ("Demos during the build") only says that today's *page* does not show shipping. Two more gaps wait for part 2: a click between `place_order`'s read and its write is deleted with the cart although it was answered `applied` (run), and `place_order` still calls `ensure_customer` (read). No route sends clicks yet. *Fix:* do not commit part 1 as finished without part 2, or say it in the ledger; part 2's review checks all three.
+- **T-3 — The test for the total that `place_order` returns cannot see float adding** (run). `test_place_order_totals_its_lines_in_cents` stays green with `sum(l["lineTotal"] …)`, because `13.05 + 0.2` is exactly 13.25 in floats; its comment adds the unrounded line instead. Use prices 0.1 and 0.2: 0.3 against 0.30000000000000004.
+- **T-4 — An `op_id` with a NUL character is not refused as malformed** (run). It ends in a redis `ResponseError`, nothing written; over HTTP the page would retry that for 30 seconds. Half an emoji does raise `ValueError`. U4 should accept only the characters the page generates, such as `[A-Za-z0-9-]{1,64}`, or the service should refuse NUL.
+- **T-5 — A product without a price costs $0.00** (run). The click is applied, the line shows `price: null, lineTotal: 0.0`, and an order gives it away. The seed guards prices, so this needs a damaged graph, and it behaved so before. But plan §3.2 wants an error rather than a silent zero, and the new `ValueError` cannot see this case because the zero is filled in first. Refuse such a line in `_priced_cart_lines`, or record it as accepted.
+
+### Nits
+
+- **T-6 — Edits that only the script's copy of the query notices** (run). These stay green in the behaviour tests: `Cart.updatedAt`, `CartItem.updatedAt` and `Customer.createdAt` of a click; the `quantity` returned by `repository.click_cart` and `remove_cart_line`; `ORDER BY`/`LIMIT 1` in the product details. Nothing reads them today, and product names are unique. One repository test for the two return values would do.
+- **T-7 — Two docstrings are out of date** (read): `get_order` ("`total` is `sum(OrderLine.lineTotal)`") and `get_customer_current_order` (`sum()` returns a float). Part 2 rewrites both.
+
+### Answers to the questions
+
+- **Clicks, agent, resets, retries** (run). 40 random schedules of 25 steps, with other writers placed just before a write up to two levels deep, matched an exact model after every step: quantities, outcomes, totals. Four clients sending the same 60 clicks while two added 30 items as the agent gave exactly 90. The agent's `add_to_cart` with a reset in between can still leave a cart, or fail; that is the known case in the graph note, covered by the reset waiting for the turn.
+- **Query texts** (run). Click, line removal, catalogue and details equal the note character for character; the filter equals it apart from line breaks and spacing.
+- **Callers** (read, and 1,464 tests run). The tools and `/state` pass the cart through, so `subtotal` and `shipping` are only added. `/state` has no response model that would drop them. The SPA reads `items` and `total`. `salesperson/scripts` and `cpg/eval` do not read cart or order totals.
+- **Money** (run). 20,000 random carts, half of them placed at $149.99, $150.00 and $150.01, gave the exact cent and the right shipping. Each line is rounded once; rounding again changes nothing. How halves are rounded is untested, and cannot matter while prices are whole cents.
+- **The mutant called equivalent** (run): true for every order the shop can store, not in general. The engine returns numbers with 15 digits, which hides the float error: 300 random orders, some with line totals up to US$10 billion, showed no difference. It does differ for line totals finer than a cent (1.005 twice: 2.01 against 2.02) and for a missing one (the engine skips it, the new code raises). So `test_order_reads_total_in_cents` was green before the change too; it does catch a float sum in Python. Part 2 removes the engine's sum, which settles it.
+- **Can an unmutated query crash the engine?** Not found (run, private container). A seven-minute burst of 16 clients on three carts: about 73,000 clicks, 24,000 of them applied, 11,000 resets, 5,600 calls to "reset everyone" (three in ten carried out), orders, joins and agent changes, with odd ids and 6,000-character values. No crash, no doubled or orphaned line, no second cart. By reading: a click writes only two kinds of value into unique properties, the visitor's id, which must already be a `User`'s, and the product id (T-1).
+
+### Are the clears trustworthy?
+
+Yes, apart from T-3 and T-6. 33 planted faults were judged by a run: 20 turned a behaviour test red, among them the visit check, the repeat check, the 200 limit, wrong clock values, the line's `customerId`, both `coalesce` on `opIds`, the badge and the $150 edge. Thirteen stayed green: T-3, the seven edits of T-6, the engine's sum, three ways of rounding that cannot differ while prices are whole cents, and answering `repeat` before `other_visit` (a reset deletes the known ids, so the two never meet). Not run to the end, because the container had crashed: `now=0` and an extra cart read in the service, the old cart total, `cart_totals` used for orders, the catalogue's second sort key. By reading, a test covers each.
+
+### Runs
+
+- Part 1's test files and all tests of its callers: 1,464 passed. `test_queries.sh`: 525 of 525. Own probes: 62 passed, on the shared database and again on the private one.
+- Whole suite: stopped part way to free the lock, 1,943 passed and 80 failed. The failures are in three script test files that need `server/.venv` inside the copy. **So there is no complete green run from this review.**
+- The scripts in the frozen copy were empty (disk quota). I used the committed ones plus the patch; the reviewed Python files equal HEAD plus the patch.
+- Nothing from 12:10 to 12:17 is relied on; the runs in that window were repeated or are listed above as not run.
+
+### What is solid
+
+The single-query click, the tests that place a second writer exactly between two calls, tests that compare the whole graph for "changed nothing", and one place for all money.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+Source: T-1. `falkor-chat/REVIEW.md`, *Always check*, addition:
+
+- A planted fault that can send a raw value into a unique property (an id without its normalisation, a removed `strip()` or length check) runs only on a private container, never on `falkordb-dev`: such a value crashes the whole instance.
+
+## U0c — dashboard spending check
+
+**Date:** 2026-12-25 · **Reviewed:** the uncommitted diff in `dashboard/` against `463a09ae`: `checks/shop_spend.py` (sha256 `e92c2227…`), `tests/test_shop_spend.py` (`9e38dc6b…`), `tests/spendrecord.py` (`1d2d123a…`), the changed modules, tests and fixtures; plan §3.9, the U0c row, FR-19 and AC-20. `spend.py` (`9abca4bc…`) and the schema were the contract, not reviewed again.
+
+**Verdict: approve with suggestions.** No blocker: the check cannot change the record, and I found no broken record shown as "nothing to report". Fix D-1 before the commit, because it makes the suite fail at random.
+
+CPG: considered, not relevant — one new module; its callers (`registry.py`, `config.py`) were read.
+
+### Major
+
+- **D-1 — `test_reading_works_while_the_shop_writes` fails at random on a loaded machine** (run). Alone, on unchanged code, it failed once in 11 runs, and twice more in runs where only something unrelated had been edited. The second process pays without any pause, so a read can wait its full 2 s and get "database is locked": 51 of 1,200 reads.
+  - *The product is fine:* with 4 and 8 workers and a write before and after each 0.5 s call, 0 of 893 reads failed, the longest took 0.35 s, and no write failed.
+  - *Fix:* in `spendrecord.py`, `_pay`, sleep 0.05 s after each payment. Tried: 0 of 9,540 reads failed under the same load.
+
+### Minor
+
+- **D-2 — If the dashboard reads a record that is not at the default path, the shown command can clear a different warning** (run). `--dismiss 5` names only the step. Pasted as shown, it cleared the US$5 notice of the *default* record, answered "Dismissed 5." and left the displayed row open. With no default record it stops with an error, which is safe. The guidance does mention `FALKORCHAT_SPEND_DB`, but in its last sentence and without the path, which the check knows. *Fix:* when `DASHBOARD_SHOP_SPEND_DB` is set, begin the command with `FALKORCHAT_SPEND_DB=<path, quoted with shlex.quote>`. Add a test that pastes it without setting the variable. The plan's "built only from the step number" needs that one exception. Not tried.
+- **D-3 — Behaviour that no test pins** (run; these edits left the tests green):
+
+| Edit | What it would cause | Test to add |
+|---|---|---|
+| remove `BEGIN` | the total and the notices come from different moments; a forced case showed "passed US$5, now US$4.00" | a payment between the two reads must not appear |
+| count only undismissed calls in a step's "calls of unknown cost" | the detail says 0 after a dismissal, while the presenter page still counts them | dismiss the unknown calls, then read the step's detail |
+| remove the guidance entry for `spend-unknown` | the row shows only "No specific guidance…" | both new kinds have an entry |
+| `LOCK_WAIT_S` 5 instead of 2 | a longer wait; harmless against the 12 s limit | assert the constant, optional |
+
+### Nits
+
+- **D-4 — A dangling link at the default path shows nothing** (run), because the system reports its target as "not found". That follows the plan's wording. It matters only if the record is moved to another disk and linked. `os.path.islink` could make it unreadable.
+- **D-5 — The import guard has three side doors** (run): `import _sqlite3`, `import dbm.sqlite3`, and `from dashboard.checks.shop_spend import sqlite3` in another module are all accepted. Nobody writes these by accident, and `dbm.sqlite3` and the re-import have the same gap for the other guarded modules. No change needed.
+
+### Answers to the questions
+
+**Can it write, create, lock for long or hang?** No.
+- *Write or create:* the connection is `mode=ro`. The author's mutants with `rw` and `rwc` turn three tests red, one of them the byte comparison on a killed writer's record. A missing file or folder is not created.
+- *Lock:* a reading takes 0.02 s of processor time at 20,000 calls and 0.17 s at 200,000. Four readers in a tight loop did not make any of 40 shop writes fail.
+- *Hang:* one wait of at most about 2 s; pipes and folders are refused before opening; the scheduler's 12 s limit stays behind it.
+
+**Is a broken record ever "nothing to report"?** Not in 1,500 damaged copies (cut short, random bytes, blanked blocks), nor with a missing table or view, an impossible date or a fractional amount. Damage that SQLite itself does not notice can show a wrong total (212 of the 1,500), as it would in every reader of the record.
+
+**The five departures:**
+
+| Departure | Ruling |
+|---|---|
+| a file that is not a regular one is unreadable | **right**: opening a pipe would block for good |
+| `~/…` refused as an explicit path | **right**: systemd does not expand it. The shop accepts `~`, so the same text works there and is refused here, at start and by name; say so in the README's table in U10 |
+| `test_main.py` edited | **right**: otherwise the test server would read the owner's own record |
+| two kinds without a second line | **right**: the title already holds step and total, and the test names the two kinds, so others keep the rule |
+| the command needs the shop's own path setting | **not enough as built**, see D-2 |
+
+**The 43 failures: the claim holds** (run). The two affected groups were run twice each with and without the diff, on disk and with room to spare:
+- `test_text_safety.py`, `test_probe_mcp.py`, `test_deploy_guard.py`, `test_efforts_corpus.py`: 47 and 49 failures with the diff, 42 and 50 without. The same named tests fail in both, apart from the varying speed limits and one of the two `test_probe_mcp.py` tests, which passed once without the diff.
+- One failure is missing from the author's list: `test_contrast_meets_aa_in_every_state`. It passed here. The cause is a race in the browser test helper: it reads the page before it has loaded. The same error struck three other tests with the diff, each of which passed in another run, and one without it.
+- `test_web_page.py`, `test_guidance.py` and `test_main.py` with real Chromium: 305 passed, 2 failed, both by that race. The other five test files of this unit: 376 passed. I did not run the remaining files to the end.
+
+**Do the guards still guard as much?** Yes, more than before. The diff only adds lines to that file. Until now any module could import `sqlite3`; now one can. No static guard sees a writable connection inside the allowed module; the byte comparison and the "refuses a write" test do.
+
+### What is solid
+
+- **AC-20 on the dashboard:** US$4 to 11 across a restart gives one row at 5 and one at 10 with the total; unknown calls have their own row; each shown command makes exactly its own row disappear, using the real script.
+- **The guidance command for an unreadable record** was run for five states (damaged, empty, other version, forbidden, a folder). Each time it names the problem and exits with an error, never "all fine".
+- **Order:** spending rows come after the owner's questions. The author's screenshot reads well.
+- **Tests on real records**, written by the shop's own code and loaded by path; the dashboard itself never imports falkor-chat.
+- **The live spec and the README** do not mention the new source yet, as planned for U10.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+None. D-1 is already covered by the line on running timing-dependent tests under load, and D-2 by the line on recovery commands.

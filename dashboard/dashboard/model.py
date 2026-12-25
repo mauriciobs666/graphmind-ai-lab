@@ -36,6 +36,7 @@ ReasonClass = Literal[
     "invalid-config",
     "registry-unreadable",
     "graph-unreadable",
+    "record-unreadable",
     "parse-error",
     "no-fresh-result",
     "unexpected",
@@ -63,6 +64,8 @@ FindingKind = Literal[
     "service-unhealthy",
     "source-unreadable",
     "test-seams-enabled",
+    "spend-warning",
+    "spend-unknown",
 ]
 FINDING_KINDS: frozenset[str] = frozenset(get_args(FindingKind))
 
@@ -293,7 +296,7 @@ class InitiativesReport:
 
 @dataclass(frozen=True)
 class CheckResult:
-    source: str  # falkordb-dev | ccg-falkordb | falkor-chat | cypher-mcp | coordination
+    source: str  # the check's own: falkordb-dev, coordination, shop-spend, ...
     observed_at: float  # time.monotonic() at completion
     findings: tuple[Finding, ...]
     # None = readable. Else a member of ReasonClass; compose turns it into one notice

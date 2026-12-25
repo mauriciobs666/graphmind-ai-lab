@@ -2,7 +2,7 @@
   "ageS": 3.5,
   "areas": [
     {
-      "count": 12,
+      "count": 14,
       "coverage": [],
       "findings": [
         {
@@ -207,6 +207,32 @@
           ],
           "source": "coordination",
           "title": "Waiting list may be incomplete: the graph is behind 8 files it reads"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "calls of unknown cost": "1",
+            "passed at": "2026-12-24 14:03 UTC",
+            "to dismiss": "falkor-chat/scripts/shop_spend.sh --dismiss 5",
+            "total at that step": "US$5.02"
+          },
+          "id": "bb5ade800e1e",
+          "kind": "spend-warning",
+          "source": "shop-spend",
+          "title": "Shop spending passed US$5, now US$5.02"
+        },
+        {
+          "area": "waiting",
+          "cause": null,
+          "detail": {
+            "latest at": "2026-12-24 14:03 UTC",
+            "to dismiss": "falkor-chat/scripts/shop_spend.sh --dismiss unknown:1798120980000"
+          },
+          "id": "6fe5ce37c151",
+          "kind": "spend-unknown",
+          "source": "shop-spend",
+          "title": "1 shop call of unknown cost, known total US$5.02"
         }
       ],
       "id": "waiting",

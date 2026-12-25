@@ -25,6 +25,7 @@ IMPORT_ALLOWLIST: dict[str, set[str]] = {
     "subprocess": {"checks/probe_mcp.py", "checks/gitdates.py"},
     "falkordb": {"checks/coordination.py", "readonly.py"},
     "wilib": {"identity_ro.py"},
+    "sqlite3": {"checks/shop_spend.py"},
 }
 # coordgraph internals are confined to the checks and the identity read (plan 10)
 COORDGRAPH_HOMES = ("checks/", "identity_ro.py")
@@ -198,6 +199,8 @@ PLANTED_IMPORTS = {
         "checks/waiting.py",
         "import importlib\nimportlib.import_module('wilib.store')\n",
     ),
+    "sqlite3 outside the spending check": ("checks/efforts.py", "import sqlite3\n"),
+    "sqlite3 by from-import": ("config.py", "from sqlite3 import connect\n"),
     "coordgraph outside checks": ("server.py", "from coordgraph import views\n"),
     "coordgraph.store in the efforts check": (
         "checks/efforts.py",
@@ -250,6 +253,7 @@ def test_import_guard_accepts_the_allowed_homes(tmp_path):
             "checks/probe_mcp.py": "import subprocess\n",
             "checks/gitdates.py": "import subprocess\n",
             "checks/coordination.py": "import falkordb\nfrom coordgraph import drift\n",
+            "checks/shop_spend.py": "import sqlite3\n",
             "readonly.py": "from falkordb import FalkorDB\n",
             "identity_ro.py": (
                 "import importlib\nimportlib.import_module('wilib')\nfrom coordgraph import x\n"
