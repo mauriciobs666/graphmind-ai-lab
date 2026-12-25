@@ -31,6 +31,8 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 - **FR-15** — The shop is for invited demo audiences of up to about 50 people at once, with no real customer data. No visitor sees another's cart, conversation or orders.
 - **FR-16** — The agent gives product names exactly as the shop shows them, and does not add again an item already in the cart unless the visitor asks for it.
 - **FR-17** — Once the new shop is finished, `cyber-shop-demo/` is removed.
+- **FR-18** — The shop runs with Claude Haiku, the only chat model available now. Other models, including local ones, can be used later without rebuilding the shop.
+- **FR-19** — The owner is warned each time the estimated cost of the shop's paid model calls, test runs included, passes another US$5 (5, 10, 15 and so on). The warning gives the total so far and appears on the presenter page, in the server's terminal and on the project dashboard, where it is view only. Paid use by the project's other tools joins the same total later, once the spending record of `docs/requirements/simple-hosted-key.md` is finished; the shop does not wait for it. A call whose cost is unknown is reported as unknown, not as zero.
 
 ## Out of scope
 - Adding the demo's invented products to the shop, or changing which products the agent sells.
@@ -58,6 +60,8 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 - **AC-15** (FR-15) — Given about 50 visitors using the shop at once, when they browse, use the cart and chat, then the shop keeps responding and none sees another's cart, conversation or orders.
 - **AC-16** (FR-16) — Given conversations in each of the three languages, when the agent lists products, then their names match the shop's; and when a visitor asks for a different product, then the items already in the cart keep their quantities. The checks that found K-089 and K-085 (`falkor-chat/docs/BACKLOG.md`) are repeated and no longer show either fault.
 - **AC-18** (FR-4, FR-14, FR-16) — Given the agent checks in AC-4, AC-14 and AC-16, repeated in each language as many times as the test plan sets before they are run, when the results are read, then no answer has a wrong product name, cart content or total. The cart and order views are always exact.
+- **AC-19** (FR-18) — Given the finished shop, when the agent checks (AC-4, AC-6, AC-14, AC-16, AC-18) are run, then they pass with Claude Haiku; and given another model, when it is chosen by configuration, then the shop's pages and code are unchanged and the same checks can be run on it before it is used in a demo.
+- **AC-20** (FR-19) — Given simulated paid calls that take the total from US$4 to US$11, when they are recorded, then the owner gets one warning at 5 and one at 10, each with the total, in all three places; and given a restart in between, then no warning is lost or repeated; and given a call that times out or a model without a known price, then it is shown as unknown cost.
 - **AC-17** (FR-17) — Given the finished shop, when the repository is checked, then `cyber-shop-demo/` is gone and nothing in use refers to it.
 
 ## Open questions
@@ -93,3 +97,9 @@ None.
 2026-12-24 — How often must the agent be right? → Product answers: 9 in 10 in each language (AC-6). Names, cart contents and totals: no fault in the repeated tests (AC-18).
 2026-12-24 — Who speaks first after checkout? → The agent (FR-13, AC-13).
 2026-12-24 — Are the requirements confirmed as ready for design? → Yes (no FR/AC change).
+2026-12-24 — Who writes the agent's cart, order and product-list replies? → The shop writes the exact names, amounts and total, and the agent adds its own words; the opening message after checkout is fixed wording (FR-13, FR-16, AC-18; the "no fault" target stands, and is less certain than with shop-only wording).
+2026-12-24 — Is the failure at a visitor's 11th message fixed in today's shop now? → Yes, separately from this feature (no FR/AC).
+2026-12-24 — Which chat model is the shop built and tested for? → "Right now only haiku is available, later others including local" (FR-18, AC-19).
+2026-12-24 — How is paid usage watched? → "Establish thresholds to warn about usage every 5 dollars" (FR-19, AC-20).
+2026-12-24 — What do the US$5 warnings cover? → The shop first; the project's other paid tools join the same total later (FR-19).
+2026-12-24 — Where do they appear? → On the presenter page, in the server's terminal and on the project dashboard (FR-19, AC-20).

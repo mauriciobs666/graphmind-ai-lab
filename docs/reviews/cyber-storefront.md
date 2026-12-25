@@ -1,6 +1,6 @@
 # Review — cyber storefront requirements
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/cyber-storefront.md` · **Item:** `GAL-F0081`
+> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/cyber-storefront.md` (Passes 1, 2 and 5), `docs/plans/cyber-storefront.md` (Passes 3 to 5) · **Item:** `GAL-F0081`
 
 ## Pass 1
 
@@ -164,3 +164,229 @@ CPG: considered, not relevant — a requirements document.
 
 1. For names, quantities and totals given by the agent, is 9 in 10 per language enough, as for product answers, or must the repeated checks show no fault at all?
 2. After "Checkout", does the agent speak first (for example, asking to confirm the address), or does the visitor write first?
+
+## Pass 3 — implementation plan
+
+**Date:** 2026-12-24
+
+### Scope & verdict
+
+Reviewed: `docs/plans/cyber-storefront.md` (untracked, first version), whole, as the gate before building. Checked against the requirements, both `AGENTS.md`, root and `falkor-chat/REVIEW.md` (`salesperson/` has none), the live specs, the working-tree code in `salesperson/` and `falkor-chat/`, and the two cited test reports. No test suite was run, because nothing is built yet. No running shop or model was used or changed.
+
+**Verdict: needs changes** (1 blocker, 4 majors, 7 minors). B-1 affects U5 only. Fix M-1 before U3 and U4 start; M-2 and M-3 are small additions to them.
+
+CPG: considered, not relevant — the callers in question are few and were read in the source; no graph covers `salesperson/`.
+
+**Growth-stops check: pass.** First version; it states changes against the live specs and cites the open fix it builds on.
+
+### Blocker
+
+**B-1 — The reply rules in §3.6 (c) drop text the agent has to say, and do not cover the path that caused K-089.** (FR-6, FR-13, FR-16, AC-6, AC-16)
+The rules choose the reply by which tools ran, not by what was asked. Traced through the v9 prompt, `tools.py` and the test reports; the effects are inferred, not measured.
+- **Ordering from the chat.** The prompt requires the agent to confirm the delivery address. A visitor writes "I want to order"; the agent views the cart, then asks about the address. R2 replaces that question with the cart. The visitor never sees it, so the agent has nothing to be answered. Only the checkout button's opener avoids this. Requests for a missing name or address are lost the same way.
+- **Product answers.** R4 (listed) comes before R5 (looked up). If the agent lists a category and then looks up one product to answer a question, the visitor gets the list, not the answer. This lowers AC-6.
+- **K-089's own path.** All 24 recorded `browse` turns used `query_graph_data`; none used `filter_products` (`salesperson-query-graph-data-report.md`, §8.3). §3.6 does not say whether R4 covers `query_graph_data`. If not, the faulty reply falls to R6, the model's own text. If so, counts ("how many products?") and rows without a price need their own rule.
+
+*Improve:* give a table with one row per tool result: `filter_products` with and without rows, `query_graph_data` rows, counts and no match, `lookup_product_fact` found and not found, `view_cart`, `get_profile`, `save_profile`, holds. State the result for combinations, not only for single tools. Add a server-written next step (address on file, or address missing) wherever an order is under way. Generate the test cases from pairs of tool results, not from a list of examples. Add an order started from the chat to U6.
+
+### Majors
+
+**M-1 — Units U3, U4 and U5 overlap in files, and some queries have no owner.** (§4)
+G1 (catalogue with text), G5 (language lock) and G6 (opener rewrite) are repository and service changes. U3 is limited to §3.2, and U4's file list has neither `repository.py` nor `services.py`. If U4 adds them, it edits the same two files as U3 in parallel. U5 also needs both files, for product details by language and the `badge` filter, but lists neither. U4's `/cart` and `/checkout` call U3's service methods, whose signatures are not among the fixed interfaces, and its catalogue tests need U2's nodes.
+*Improve:* give all of G1 to G6 and the service methods to U3, then run U4 after U3 and U2. Or fix the service signatures in §4 and name one owner for each file.
+
+**M-2 — The cart design does not cover a reset or an unclear network failure.** (§3.2, FR-4, FR-9)
+Clicks during a reply and during an order hold: each change is one query, and `place_order` subtracts only what it priced. Two cases do not:
+- **Reset.** Today only agent turns write to the cart, and both resets wait for those. A click does not book a turn, so it can run during a reset. `add_cart_item` makes three writes (customer, cart, line). If a reset lands between them, `add_to_cart` returns nothing and `result["quantity"]` fails with a 500. After "reset everyone" it can also create a customer and cart with no visitor, which no later reset removes. Resetting also deletes the cart's list of `opId`s, so a retried click is applied to the new, empty cart.
+- **Retry.** Only a `504` is retried with the same `opId`. A dropped connection reaches the page as a plain exception, not an `ApiError` (`client.ts`, `apiFetch`). A lost database connection is a `503`, documented as "nothing changed", although the write may have been saved. If the visitor clicks again with a new `opId`, the change is applied twice.
+
+*Improve:* do the whole click in one query that starts from the visitor's `User` node, so it does nothing if that visitor is gone. Keep the `opId` until a definite answer arrives (`200`, `401`, `404`, `422`). Drop pending clicks when a reset starts. Add tests for a reset between a click's writes and for a failure raised after the write was saved.
+
+**M-3 — F6 is confirmed and affects today's shop; the opener cannot work without its fix.** (F6, §3.5, U4, U5)
+See *F6* below. Without the fix, a chat that starts with the agent's opener fails at the visitor's first message and at every one up to the 19th. U4 delivers the opener and U5 the fix, so U4's result cannot be used on its own.
+*Improve:* move the `_assemble_messages` change and its test ahead of U4, as a separate defect that can also be released to today's shop. Correct F4: a failed turn also ends the run, not "only a reset". The next message starts a new run with the stored language, so FR-8 still holds.
+
+**M-4 — The visitor can confirm one total and be charged another.** (§3.2, §3.5, FR-13)
+The opener states the cart and total and asks "shall I place the order?". On a PC the cart stays usable beside the chat. If the visitor clicks "+" and then answers "yes", `place_order` orders the new cart, which no message showed. The receipt is correct, but only after the order.
+*Improve:* before ordering, compare the live cart with the last server-written summary. If they differ, post the new summary and ask again. The architect should choose where that summary is kept.
+
+### Minors
+
+- **m-1 — The figures in §6 are quoted correctly, but the main one is read too broadly.** The 0 in 225 pools three languages; AC-18 is per language, where 0 in 75 still allows about 4.9%. Those conversations contained one simple add each. They say nothing about removing, changing quantities or ordering: only 4 of 225 visitors placed an order, because the script never gave an address. State both limits, and have U1b weight the scripts towards these actions.
+- **m-2 — The K-085 baseline does not match the check.** §5.2 runs `distinct-immediate` against 8/24. That figure pools two scripts; `distinct-immediate` alone was 8/12. Run both scripts, or compare with 8/12.
+- **m-3 — The amount check in R5 and R6 rejects correct replies.** "Under $50", repeated from the visitor's question, or "two would be $59.98" is not a price, a cart figure or a shop rule. After one retry the visitor gets the cart instead of an answer. Allow amounts from the visitor's message and simple multiples. The check also misses a real price given for the wrong product.
+- **m-4 — The re-add guard in §3.6 (b) has no interface.** The fixed `WorkflowExecutor` parameters cover (a) and (c) only, although §3.6 says all three are switched on by parameters.
+- **m-5 — Language, two small gaps.** `PUT /language` arriving while the first message is written can change the language after the rewrite window has closed, leaving the opener in the old language. If the lock query fails after the message is saved, the message stands without a lock or a reply. State the intended result and test both.
+- **m-6 — AC-17's check cannot pass as written.** The name also appears in `claude/docs/requirements/frontend-engineer-design-quality.md`, which is still `Interviewing`, and in this feature's own documents. List the allowed files by name.
+- **m-7 — U10's document list is incomplete.** Missing: `salesperson/AGENTS.md` (it says the component has no `docs/` tree and describes the four sheets), `salesperson/README.md` (photos, structure), the `salesperson/` entries in root `AGENTS.md`, and `falkor-chat/docs/DESIGN.md` §5.1 (new label and properties).
+
+### F6 — confirmed for the recorded model build
+
+- **Code.** `_read_thread_context` keeps the last 20 messages. At the visitor's 11th message there are 21, so the first one kept is the agent's. `_assemble_messages` puts it directly after the system prompt. Nothing trims it.
+- **Model.** The chat template in the LM Studio build of this model (`lmstudio-community/Ministral-3-3B-Instruct-2512-GGUF`) requires the first message after the system prompt to be the user's. Its error text is identical to the recorded HTTP 400 (`ministral-reprobe-ml.md` §4.2).
+- **Run.** The real `_assemble_messages`, with the v9 settings, was rendered through that template offline. Controls: system then user passes; two user messages in a row fail; system then agent fails. With one agent reply per turn, visitor messages **11, 22, 33 and 44** fail. A failed turn shifts the order, so the next ones work again. The visitor sees the "no reply" notice.
+- **Not checked.** The model file installed on the demo machine. Mistral's own current template no longer has this rule, so another build may accept the conversation.
+- **Live check, when the shop is idle and the model is already loaded.** Send LM Studio two short requests: system, user (expect 200), then system, assistant, user (expect 400 with the text above). Then send 11 messages as one test visitor in a throwaway workspace and look for `lastTurn: "failed"` on the 11th.
+
+### Q1 — for the stakeholder, not decided here
+
+The trade-off is stated too mildly. "Yes" also removes the agent's own questions and advice whenever it looked at the cart or a list (B-1), not only half of a mixed message. The checkout opener is fixed wording under either answer, which Q1 should say. One option is missing: **both**, where the server writes the names, amounts and cart, followed by the agent's own words. Mixed questions then get a full answer, but a wrong product name can still appear in those words, so AC-18 is less certain than with "yes".
+
+### What's solid
+
+- Coverage: every FR and AC has a unit and a check. The order v10 is published in respects the version rules.
+- F1, F2, F3, F5, F7, F8, F9, F11's category counts and F12 match the code or the cited reports.
+- Browsing without a name: the open catalogue read exposes nothing new. Anyone who can reach the shop can already join with any name and read it, and the added text is public shop content. No visitor data is involved.
+- Page addresses: `/shop/products` shares its name with the photo folder, but the server still returns the shop page (run against the real `_SPAStaticFiles`).
+- Language: storing it on the visitor and locking at the first message fits FR-8. The opener does not lock it.
+- §6's calculations (1.7%, 4 in 10, 8 in 10, 3/*n*) and §5.1's "one run in three" were recomputed and are right. The sources give 8/24, 10/12 and 7/12 as quoted.
+
+### Open questions — for the stakeholder
+
+1. Q1, with the third option above.
+2. Should today's shop get the fix for the failing 11th message now, or wait for the new shop?
+
+### Proposed REVIEW.md lines
+
+Source: B-1. Target: `falkor-chat/REVIEW.md`, *Always check*. No prune found.
+
+- A rule that replaces or drops the model's reply based on which tools ran is checked against every pair of tool results, and against each question the system prompt tells the agent to ask. A required question the rule can drop is a finding.
+
+## Pass 4 — implementation plan, version 2
+
+**Date:** 2026-12-24. The revised plan, read whole, against Pass 3, the code and the cited reports. No suite, shop or model was run.
+
+**Verdict: approve with suggestions** (0 blockers, 4 majors, 6 minors). Apply P-4 before U3 starts and P-1 to P-3 before U5 starts. All four are edits to the plan; none changes its approach.
+
+CPG: considered, not relevant — the few callers in question were read in the source.
+
+**Growth-stops check: pass.** The plan grew by about 1,800 words. The growth is new scope: the stakeholder's choice of facts plus the agent's own words (§3.6 c and d, their tests, §6), and new behaviour for resets, retries and order confirmation. Replaced text is gone, and there is no list of findings or old answers.
+
+### Pass 3 findings
+
+- B-1 — fixed: blocks add up and never replace the agent's words; `query_graph_data` has its own rows; ordering from the chat always ends with a question; pairs are tested. New gaps in P-1.
+- M-1 — fixed: one owner per file, U4 after U2 and U3, signatures fixed. One leftover, P-4.
+- M-2 — fixed: one query from the `User` node, `visit`, and the same `opId` until a definite answer. `User.threadId` changes in the same query as the reset, so a late click cannot reach the new cart.
+- M-3 — fixed: separate defect `GAL-I01-D0009`, required before U4. It is still being built.
+- M-4 — fixed by `Cart.shownSummary`; see p-1.
+- m-1 to m-7 — fixed. m-6's list matches a fresh `git grep`.
+
+### Stakeholder answers folded in
+
+- Q1 → the shop writes the facts, then the agent adds its own words; the checkout opener is fixed wording (§3.5, §3.6).
+- 11th message → fixed now in today's shop, separately (§1, §3.5).
+
+### New findings
+
+**Majors**
+
+- **P-1 — Four cases can still leave the visitor without a necessary message.** (§3.6 c and d, `TurnPolicy`) Traced in `executor._run_agent_node`:
+  - *The model call fails after the order is placed or the cart changed.* The error leaves the loop at once, so `finish` never runs: the order exists, but the chat shows no receipt. Extra retries make this more likely.
+  - *A retry is asked for on the last iteration.* The loop ends. `finish` returns only facts, so a reply without facts disappears.
+  - *The agent answers in plain text.* Today that path ends the turn whatever the posting step returns, so a retry never reaches the model.
+  - *The agent posts first and changes the cart afterwards.* It has already "said something", so the new facts have no rule.
+
+  *Improve:* tell `compose` whether another try is possible, and never return `Retry` when it is not. Let a retry continue the loop on the plain-text path. Define `finish` as "post every fact not yet posted", and run it also when the model fails after a change. Test each case, the last one with a model failure right after `place_order`.
+- **P-2 — The name check switches itself off when the visitor writes the product's name.** (§3.6 d) A name part is allowed if it is in the visitor's message or in the turn's product text. After "¿Tienen el Gaming Mouse Pad XL?", "XL" is allowed, so the recorded wrong name "Pantalla para juegos XL" passes. A literal reading of the rule, run on that example, confirms it. *Improve:* remove exact catalogue names from the visitor's message and the product text before allowing their words. Add the example to the check tests.
+- **P-3 — The quantity and action checks reject ordinary correct sentences, and their measurement has no code and no data.** (§3.6 d, §5.1 item 4)
+  - In Spanish and Portuguese, *un*, *una*, *um* and *uma* mean both "a" and "one". "¿Quieres un mouse?" with none in the cart is a fault as written.
+  - "Your order was placed", answered to "what is the status of my order?", is true but no call succeeded in *this* turn. Offers and negations ("I have not ordered it yet") have the same problem.
+  - U1b must run the checks before U5, but U5 writes them. No stored replies are in the repository, and a new sample needs the shop's model, which this machine lacks (R11).
+
+  *Improve:* build only the name and amount checks at first, the two kinds of fault recorded so far. Give `shop_checks.py` its own small unit before U5, with its measurement and what happens if the limit is exceeded. Add quantity and action checks only if the hand reading in U6 finds such faults; the action check should then compare with the order and cart, not only with this turn.
+- **P-4 — U3 changes what `place_order` returns, but not its only caller.** (§4) `PlaceOrderTool` treats `None` as an empty cart; U3 returns `{"outcome": "empty"}` instead. `tools.py` belongs to U5, so U3 cannot keep the suite green, and an empty cart would reach the model as raw data. *Improve:* give U3 that change in `tools.py`, or keep the old return until U5.
+
+**Minors**
+
+- **p-1 — A shown summary never expires.** Ten messages later, with the same cart, one mistaken `place_order` call still orders. This widens R9. Suggest that a summary counts only if it was in the agent's last message; the cost is one more confirmation. Also state that the summary is saved when the agent's own question replaces the server's, and when an opener is rewritten.
+- **p-2 — "Saved from the visitor's message" needs a definition.** The address is saved by the model, which can alter or invent it. Order at once only if the saved address appears in the visitor's message; otherwise show it and ask.
+- **p-3 — Lists nobody asked for.** If the agent calls `filter_products` only to find an item to add, the visitor gets the whole list above the cart. Leave lists out of turns that changed the cart.
+- **p-4 — Order placed and cart changed in one turn.** The receipt replaces the cart, so an item added in the same turn and left in the cart is not mentioned. Add the "what changed" line.
+- **p-5 — §6 judges more than AC-18 asks.** AC-18 covers product names, cart contents and totals. §6 also counts any wrong quantity, such as "4 mice" (K-088, seen in 4 of 12), which the requirements leave out of scope. As written, a known excluded fault can fail the feature. Report such cases separately.
+- **p-6 — Today's shop stops working on `main` between U4 and U7c**, because the catalogue response changes before the pages do. Say so, and name the commit to use for demos meanwhile, or work on a branch.
+
+### Is the extra machinery proportionate?
+
+Mostly. The facts blocks, the shown summary and the single-query click each prevent a fault that was traced or recorded, and they are simple. The sentence checks are not proportionate yet: four checks in three languages, two retries, removal and replacement questions, before any measurement of the agent's own words. P-3 gives the smaller start. It costs little safety, because U6 reads every reply by hand in any case.
+
+### Open question — for the stakeholder
+
+1. **Which model will answer in the new shop?** The definition names the small local model, but every stored agent turn in `ws:demo` on this machine was answered by a hosted one (`anthropic/claude-haiku-5-5`). The accuracy results, speed, cost and privacy all depend on this, and the plan's live tests only count for the model named.
+
+## Pass 5 — implementation plan, version 3
+
+**Date:** 2026-12-24. The plan, read whole, against Pass 4, the code and the requirements, including their new FR-18, FR-19, AC-19 and AC-20. No suite, shop or model was run.
+
+**Verdict: approve with suggestions** (0 blockers, 4 majors, 6 minors). P-1 to P-3 must be in the plan before U0a starts, and P-4 before U5b. All are edits to the plan.
+
+CPG: considered, not relevant — the model selection, transport and retry code was read in the source.
+
+**Growth-stops check: pass.** About 2,150 words were added. Most are new scope (§3.8, §3.9, the cost gate) or new behaviour closing Pass 4's gaps, and there is no list of findings. Some facts are stated twice or are out of date; see p-6. The requirements pass too: two new requirements, two criteria and one log entry per answer.
+
+### Pass 4 findings
+
+- P-1 — fixed: `finish` posts every unposted fact, also before a model error is passed on; `can_retry`; a retry continues after plain text; §5.2 tests all four cases.
+- P-2 — fixed: exact names are removed from the visitor's message and product text too, with a test.
+- P-3 — fixed: two checks only, own unit U5a, hand-written set, and a fallback that only reports.
+- P-4 — fixed: U3 owns `PlaceOrderTool`.
+- p-1 — fixed: a summary counts only while it is the agent's latest message.
+- p-2 — fixed: the saved address must appear in the visitor's message.
+- p-3 — fixed as narrowed: a list is dropped only when it contains the product whose cart line changed. What remains is small: "which speakers do you have? add the mini one" shows no list.
+- p-4 — fixed: receipt, then what changed and the cart, if items are left.
+- p-5 — fixed: other untrue statements are reported separately.
+- p-6 — fixed: demos run from a worktree of the last commit before U4.
+
+### Stakeholder answers folded in
+
+- Which model → Claude Haiku now, others later (FR-18, §3.8).
+- How is paid use watched → a warning at every US$5 (FR-19, §3.9).
+- Where do warnings appear → presenter page, terminal and dashboard. **The dashboard is not in the plan yet**; see P-1.
+- Test budget → up to US$15 for U5b and the first U6, once the warnings work (ledger). The plan still asks for it (§7, question 1).
+
+### New findings
+
+**Majors**
+
+- **P-1 — The dashboard warning has no design and no unit.** FR-19 and AC-20 require all three places; §3.9 has two, and §7 still asks the question. The dashboard is not a free add-on: what it may read is a closed list held by guard tests, its Summary shows only problems, and it is view only (`dashboard/AGENTS.md`, `dashboard/docs/DESIGN.md`). *Improve:*
+  - add a unit in `dashboard/` after U0a and before the cost gate, with a new check that opens the record read-only;
+  - choose an SQLite journal mode that a read-only reader can use, and test it;
+  - say when the warning leaves the dashboard, for example once dismissed on the presenter page. That page exists only if a presenter key is set, and `start_demo.sh` sets none, so `shop_spend.sh` needs a dismiss option too;
+  - show "record unreadable" as such, never as no spending;
+  - add `dashboard/docs/DESIGN.md` to U10's list.
+- **P-2 — Some paid calls would be recorded as free, and an unpriced model would never cause a warning.** (§3.9)
+  - "A call the provider refused with an error counts as refused, without cost" does not say which errors. `transport.py` raises the same exception type for a `5xx`, a connection closed while waiting, an unreadable answer and an error inside a `200`. In all of these the provider may have done the work. An answer without token counts is not covered either.
+  - Calls to a paid model without a price are unknown, so the total never moves. No US$5 step is reached, and the unknown count is shown only inside a warning. This will happen when the next hosted model is chosen (FR-18).
+
+  *Improve:* only a `4xx`, or a connection that was never opened, is without cost; everything else without token counts is unknown. Test one case per error kind. Show the unknown count on its own, without waiting for a warning, and make `start_demo.sh` and the live scripts refuse a paid model without a price.
+- **P-3 — The stop at US$5 can fail silently, and no test covers it.** (§3.9, §5.2) The server writes the record and the script reads it. If writing fails during a run, the shop continues by design, the total stands still and the script never stops. The same happens if the server uses another `FALKORCHAT_SPEND_DB`, or runs without the storefront setting that turns counting on. §3.9 only covers a record that cannot be read at the start. *Improve:* after each conversation the script checks that the record gained rows for it, and stops if not. Add offline tests with a stub model: stop at a step, refuse without `--resume`, stop when rows stop arriving.
+- **P-4 — Without an override, the shop takes whatever model the overlay names, and only prints it.** (§3.8) The stated order is right: workspace override, `config.model`, overlay default (`ModelGateway.resolve`). On this machine both sources give Haiku. But on a machine without its own overlay file, or with a bare `uvicorn`, v10 gets `lmstudio/qwen/qwen3-4b-2507` from `falkor-chat/config/models.json`: neither Haiku nor v9's model, and never checked for the shop. `defaults.step` also serves every other workflow, so a change made for one of them changes the shop. *Improve:* make `start_demo.sh` require an explicit choice, that is, a workspace override set with `set_shop_model.sh`, and stop with that instruction if there is none. Make `--expect-model` mandatory in the live scripts.
+
+**Minors**
+
+- **p-1 — The `price` key would still be sent to the provider.** §3.9 says to add it to `_RESERVED_MODEL_SETTING_KEYS`, but nothing reads that constant. Run with a scratch overlay: `price` stays in the request parameters with and without the constant changed. It must be removed in `ModelGateway._resolve_element`, as `timeout` and `dim` are.
+- **p-2 — The cost table leaves out development runs.** Trying prompt versions in U5b, and U7's checks of the chat by hand and in Playwright, also call Haiku. At the upper estimate the approved US$15 has US$0.12 left. Add a line for prompt trials, and run U7 on the stub model (`salesperson/scripts/stub_llm_server.py`).
+- **p-3 — The comparison with the Console will not match.** Other tools can use the same account, and on this machine falkor-chat's document extraction is also set to Haiku. Compare a period in which only the shop ran, or give the shop its own key.
+- **p-4 — Tests could add to the owner's real total.** AC-20's simulated US$11 must not reach the real file. Point `FALKORCHAT_SPEND_DB` to a temporary file in `tests/conftest.py`, for every test.
+- **p-5 — A stop would spoil the load run.** U8's 50-visitor runs measure waiting time, and their conversations run at the same time, so a pause makes the result useless. Say that a load run starts only if its upper cost fits before the next step, or that the stop applies between runs.
+- **p-6 — Cuts that lose no requirement**, about 400 to 500 words:
+  - §7's two open questions: both are answered;
+  - §8: it repeats §4's order;
+  - §3.9, "Relation to the gateway's record": one sentence and the FR-19 reference are enough;
+  - the notes under the cost table: price, endpoint limits and rate limits also appear in F12, §3.9, R2 and R4. Keep each once;
+  - the reminder that older figures come from small local models: it appears in §3.6, §5.1, §5.2 and §6. Keep §6's.
+
+### Requirements wording
+
+FR-18, FR-19, AC-19 and AC-20 are clear and testable. One gap: no criterion covers FR-19's last sentence, that an unknown cost is reported as unknown. Suggested addition to AC-20: "and given a call of unknown cost, then all three places show it as unknown".
+
+### Checked and right
+
+- **Coverage:** the agent's calls, the query generator, the guard and extraction all reach `_build_llm`, and a wrapper on the transport sees each retry. Embeddings do not pass there; they are local today.
+- **Warnings kept once:** one row per US$5 multiple, in the same transaction, survives a restart and two processes.
+- **Cost table:** every row, running total and US$5 step was recomputed and is right. Price and rate limits match Anthropic's pages today.
+- **Assumed use per turn is plausible, probably on the high side.** The stored turns do not record tokens or calls. Their tools imply at least three calls per turn: tools, the reply, and a closing call. The prompt and tool definitions are about 9,000 characters. Earlier runs had a median of 2,444 input tokens, and Haiku's tokenizer may add about 30%, so 5,000 leaves room for v10's additions. U5b measures it before U6.
+- **Waiting time:** the 1.7 to 3.6 s in R4 is the time until the reply. The turn itself ends after 2.4 to 4.4 s, so the plan's 4 s, and its 50 s for the last of 50 visitors, hold.
+
+### Open questions — for the stakeholder
+
+None.
