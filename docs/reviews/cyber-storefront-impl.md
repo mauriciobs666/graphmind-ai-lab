@@ -409,6 +409,28 @@ No order can be placed on such a sentence: plan §3.2 needs the summary with the
 
 The rehearsal without misjudgements is reported by the coordinator; I have not seen it.
 
+### Pass 3 — 2026-12-25
+
+**Reviewed:** only the difference between `shop_checks.py` `24274d7d…` and `d294ed50…`, with its tests. **Verdict: the fixes for C-9 and C-10 pass conditions (a) to (c) of the coordinator's stopping rule. One older gap, C-12, meets the rule's exception, a wrong total in an ordinary sentence.** It needs either the 25-line fix below or the coordinator's decision to leave it to hand reading. Nothing else goes back.
+
+**Tests** (scratch copy): 2,193 passed for `test_shop_checks.py` and `test_check_set.py`.
+
+- **(a) No wrong amount is newly accepted: met** (run). 63 patterns of my own, 22 amounts, five carts, with and without a budget and an order: 83,160 checks, 6,150 amounts newly rejected, 24 newly accepted. All 24 are the second $150 in "The Gaming Mouse Pad XL costs you $150, which satisfies $150". There it is true of the cart, and the sentence is still rejected for its first $150. The new verbs also accept "With the Gaming Mouse Pad XL your order meets $150", again only when the cart reaches it.
+- **(b) No correct sentence of my earlier lists is newly rejected: met** (run).
+- **(c) Every new rule is tested: met** (run). I removed 19 rules and conditions one at a time; each removal turned a shipped test red.
+- **C-9 — fixed.** The wrong amounts missed on the Pass 2 sentences fall to 2, 2 and 1 of 15, as in my trial.
+- **C-10 — fixed. C-11 — open, as agreed.**
+
+**C-12 — "You'll pay $119.98" passes when the total is $134.98** (run, three languages). The same goes for "You owe…", "Você paga…" and "Vas a pagar…". Pass 2's sweep already showed this for "You'd pay…"; I should have listed it there and did not.
+- *Fix, tried:* directly after "you pay" or "you owe", with no product, label or shipping in the sentence and nothing after the amount, reject the cart's subtotal if it differs from the total and is not a price of this turn. The 2,117 tests of `test_shop_checks.py` stay green, and no result on my lists changes. The diff is `pass3-tried-fix.diff` in the review's scratch folder. It needs its own tests.
+- A single price ("You'll pay $29.99") still passes on purpose: it is right when the talk is about one product.
+
+**For hand reading in U6**
+- "That will be…", "It all comes to…", "Tudo dá…" and "Todo suma…" with the subtotal or one price. The words also fit a price just asked about, so I know no safe narrow rule.
+- "Both together are $29.99", "Los dos juntos cuestan $89.99": the products are not named.
+- One price given for two of a product, and totals after a change not yet made (Pass 2).
+- Newly rejected though correct: "If your order is $150, shipping is free" (three languages). "From $150", "over $150" and "$150 or more" pass.
+
 ## U0b — spending notice
 
 **Date:** 2026-12-25 · **Reviewed:** the uncommitted diff under `salesperson/src` and `salesperson/tests` against `9439d6d5`, with the new `PresenterSpendNotices.tsx` (sha256 `0bac0a1b…`) and its test (`687c5c66…`); plan §3.3, §3.9 and the U0b row; FR-19, AC-20. The server routes were read as the contract, not reviewed again. Photos are not covered.
@@ -532,6 +554,16 @@ CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and p
 - **T-6 — Edits that only the script's copy of the query notices** (run). These stay green in the behaviour tests: `Cart.updatedAt`, `CartItem.updatedAt` and `Customer.createdAt` of a click; the `quantity` returned by `repository.click_cart` and `remove_cart_line`; `ORDER BY`/`LIMIT 1` in the product details. Nothing reads them today, and product names are unique. One repository test for the two return values would do.
 - **T-7 — Two docstrings are out of date** (read): `get_order` ("`total` is `sum(OrderLine.lineTotal)`") and `get_customer_current_order` (`sum()` returns a float). Part 2 rewrites both.
 
+### Outcomes in part 2 (2026-12-25)
+
+- T-1: fixed. `_require_safe` runs before the query in every write of this unit that sets a unique id; tested without a database (run).
+- T-2: fixed. Orders store and return shipping, a late click stays in the cart, `ensure_customer` is gone (run).
+- T-3: fixed. The test uses 0.1 and 0.2 (read).
+- T-4: fixed. Control characters in `op_id` raise `ValueError` (run).
+- T-5: fixed for selling; reading the cart now fails too, see T-8 (run).
+- T-6: fixed for the two return values, as asked (run); the other edits were not tried again.
+- T-7: fixed (read).
+
 ### Answers to the questions
 
 - **Clicks, agent, resets, retries** (run). 40 random schedules of 25 steps, with other writers placed just before a write up to two levels deep, matched an exact model after every step: quantities, outcomes, totals. Four clients sending the same 60 clicks while two added 30 items as the agent gave exactly 90. The agent's `add_to_cart` with a reset in between can still leave a cart, or fail; that is the known case in the graph note, covered by the reset waiting for the turn.
@@ -638,3 +670,70 @@ None.
 ### Proposed REVIEW.md lines
 
 None. D-1 is already covered by the line on running timing-dependent tests under load, and D-2 by the line on recovery commands.
+
+## U3 part 2 — orders, language, summaries, message parts
+
+> 2026-12-25, `analyst`. Reviewed: the frozen copy of parts 1 and 2 (`repository.py`, `services.py`, `pricing.py`, `tools.py`, the `test_queries.sh` copies, the `test_shop_*` files except U5a's), against plan §3.2, §3.4 to §3.6 e, §4 and §5.2, and graph note G4 to G8. The four source files are still the same in the working tree.
+
+**Verdict: approve with suggestions.** I found no way to an order that differs from the summary, to two orders from one confirmation, or to a lost change. Decide T-8 before U4 writes the cart route.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and predates this change; `ccg` refuses its login (`store-auth`).
+
+### Minor
+
+- **T-8 — A product that loses its price blocks its visitor, and a click that was saved is reported as an error** (run). The seed script refuses a catalogue whose prices differ from its own list, so this needs a graph damaged by hand. Then, for every visitor with that product in the cart:
+  - `GET /shop/api/state` answers `500` every time, so cart, order, profile and "agent is replying" all disappear. `view_cart` and ordering from the chat raise too, and the turn ends without a reply. From U5b on every turn reads the cart, so every turn would fail (read).
+  - Clicking "+" on *another* product saves the click, then `click_cart` raises `ValueError` while reading the cart for the answer. Its docstring gives the same error for a malformed click. If U4 answers that with `422`, which plan §3.2 calls definite, the page says "not changed" about a change that was made.
+  - By clicking, the visitor can only get rid of the product by removing the whole line, which the page cannot show, or by a reset.
+
+  *Is raising the right side?* For selling, yes: nothing may go for $0.00, and adding must stay refused. For reading, no. The raise came from my own T-5, which did not look at `/state`. *Fix:* `_priced_cart_lines` leaves such a line out and logs an error, as it already does silently for a product that is gone. It is then neither shown nor ordered, and comes back with its price. In a copy with this fix only the test that expects the raise turned red (`test_a_line_that_lost_its_price_is_not_free_and_can_be_removed`; cart, order and tool tests run). That test then has to assert: line absent, other lines and total right, order without it, `add` still refused, and a click on another product answered `applied`.
+
+### Nits
+
+- **T-9 — Two docstrings are out of date** (read). `tools.py` lines 51 to 55 say that `place_order` owns the `ensure_customer`/`ensure_cart` order and uses `compute_line_total`; `repository.clear_cart` says it is used inside `place_order`.
+- **T-10 — One harmless edit stays green** (run). Treating a summary with no lines like no summary (`if not shown or not shown["lines"]`) turns no test red. The total check still refuses the order, so only the answer changes, from `empty` to `cart_changed`. Running the existing "nothing to order" test with a full cart as well would catch it.
+
+### Answers to the questions
+
+- **Another order, two orders, a lost change?** Not found (run).
+  - *Random schedules:* 100 of them, 2,298 order attempts, 240 placed. Clicks, agent changes, new summaries, price changes and 120 resets ran before and after any database call, up to two deep; 576 writes were saved and their answer then dropped. Each order matched its summary in products, prices, quantities, shipping and total; no summary gave two; every click, addition and order changed the cart by exactly its amount. One schedule stopped early on the known case of an agent's addition that meets a reset.
+  - *Real threads:* 12 rounds with four clickers and two orderers on one cart, 15% of the answers dropped, 180 orders. Cart plus orders always equalled the clicks.
+  - *Really cut connections:* a proxy let the server write and then hung up or stayed silent. One lost answer: `placed`, one order. Two: the error, one order. The query arrives at most twice, so the redis client resends nothing by itself.
+  - *What the visitor is told after two lost answers:* a redis error ends the turn (read: `executor` does not hand it to the model), so the agent cannot claim that nothing was ordered.
+- **A message without the parts?** Identical (run). The same calls on `HEAD` and on the new code (first and later messages of visitor and agent, mentions, quote, citations, a repeated id) gave the same graph and the same answers from `read_thread`, `read_messages`, `get_message`, the citations and the search. By reading, `read_thread` has two callers: the executor, which ignores the new keys, and the developer route, which passes them on for messages that have them, as the graph note says.
+- **Language and opener once the visitor has spoken?** They change nothing (run). In 60 rounds of language change, rewrite and first message at once, text, both parts, summary and language always came from one version. The language change won every round there; the tests that place the message exactly before the write cover the other order. The one other writer of a visitor's language is the repeated join, which needs a repeated server-made id (read).
+- **Values from outside in unique properties?** None from a shop visitor. I sent `/session`, `/messages` and `/reset` marked values with blanks at both ends, a control character and 1,995 characters, and recorded every write (run). They reached only `displayName`, the profile's `name` and the message `text`, none of them unique. Visitor, channel, thread and message ids are made by the server. The id in the `Authorization` header is only looked up; ids with a blank or of 5,000 bytes gave `401`. In the agent's turn, run, step and trace ids are made by the server, and a product id is replaced by the catalogue's (read). The guards cover every unique value that this unit's own writes set; joins, resets, visitor messages, runs and read cursors have none, and need none for the shop.
+- **Interfaces** (read): names, parameters, outcomes and defaults equal plan §4. U4's code did not exist yet, so nothing was called from there.
+
+### For U4 and U5b
+
+- A NUL character in the display name or in a message answers `500` with nothing written (run; as before this unit). U4 can refuse it with `422` in the same place as blanks.
+- `click_cart` accepts an `opId` with blanks or any letters; the page's own form is best checked in the route.
+- Summary lines call the price `unitPrice`, cart lines call it `price`. `save_shown_summary` stores anything, so a wrong key only shows as a `KeyError` when the visitor orders. The producer's test should pass its summary through `place_order`.
+- `get_shown_summary` gives `None` when nothing was shown, and `place_order(shown=None)` then orders without a confirmation. U5b needs a test for exactly this pair.
+- `save_shown_summary` does not check the conversation. It relies on the turn being booked, so that no reset falls between reading the cart and storing.
+
+### Can the tests be trusted?
+
+Yes. 106 planted faults, arguments that would corrupt silently first: swapped or dropped message parts, the wrong total, time, price or shipping, a new order id on resending, every condition of the order and language queries, and each guard. 104 turned a test red. The two that stayed green are T-10 and taking the shipping from the summary instead of computing it, which cannot differ once the totals agree. The guard's tests use no database, so a missing guard cannot crash one.
+
+### Runs
+
+- The unit's own test files and `test_pricing.py`: 637 passed. The rest of the server suite: 3,146 passed, 3 skipped, 2 expected failures. **Not run:** the tests of the start, seed and model scripts, of the spending record, and U5a's.
+- `test_queries.sh`: 562 of 562, from a copy with its own graph names and without its two kinds of graph deletion; its assertion helpers are unchanged.
+- The eight order, summary and language queries equal the graph note, apart from comments and spacing.
+- Everything ran on the private container at port 6398, with connections to 6379 blocked in the Python runs. Neither container restarted.
+
+### What is solid
+
+Every check that protects an order is inside the one query that writes it. The summary has one text form, used everywhere. The tests place another writer or a lost answer at an exact database call and compare the whole graph afterwards.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+Source: T-8, which my T-5 caused. `falkor-chat/REVIEW.md`, *Always check*, addition:
+
+- A new raise in a read that several callers share (`get_cart`, `get_current_order`) is followed to every caller, the polled `/shop/api/state` first, and to every write that reads its answer afterwards: a saved change must not be answered with an error that means "nothing changed".
