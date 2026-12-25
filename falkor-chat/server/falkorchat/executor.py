@@ -66,8 +66,15 @@ DEFAULT_MAX_ITERATIONS = 4
 # Cap a trace payload at the write boundary (rule 6 — RAM). Matches MAX_CONFIG_LEN.
 TRACE_PAYLOAD_MAX = 8000
 # Cap the recent-thread window folded into an agent-node prompt (rule 6 — RAM/latency).
-# A long thread cannot blow the prompt; the last N turns carry the live intake context.
+# A long thread cannot blow the prompt; the last N messages carry the live intake context,
+# or N + 1 when the cut would fall on an agent message (`_read_thread_context`).
 THREAD_CONTEXT_WINDOW = 20
+# The user turn put in front of a conversation that would open on an assistant turn (see
+# `_assemble_messages`). The model reads it, so it holds no words: any phrase would favour one
+# reply language, or state a request, greeting or fact that never happened. It carries no
+# speaker label either, so nothing is attributed to the customer. Not empty, because a chat
+# template or server may reject or drop an empty turn.
+NEUTRAL_USER_TURN = "..."
 # D16 (`m3-executor.md` §2.2) — the *model-correctable* subset of `ServiceError`: failures
 # caused by the arguments the model chose, which it can plausibly fix on a re-prompt. This is
 # an **allowlist on purpose**: every other `ServiceError` — today `UnknownActorError`,
@@ -1361,12 +1368,21 @@ class WorkflowExecutor:
         via `HEAD`/`NEXT*0..` — the workspace-wide channel caveat (K-015) does NOT apply.
         Absent `threadId` (offline unit tests) or no wired services → no read, so the
         network-free stub path is preserved. The window is capped app-side so a long
-        thread cannot blow the prompt (RAM/latency hygiene, rule 6)."""
+        thread cannot blow the prompt (RAM/latency hygiene, rule 6).
+
+        When the cut would fall on an agent message, the window starts one message earlier,
+        so a reply keeps the message it answers and the conversation opens on that user turn.
+        It is therefore at most `THREAD_CONTEXT_WINDOW + 1` messages. If the earlier message
+        is the agent's too, or the thread itself opens on one, the window still opens on an
+        agent message, which `_assemble_messages` covers."""
         thread_id = run_ctx.get("threadId")
         if not thread_id or self._services is None:
             return []
         msgs = self._services.read_thread(ctx, thread_id=thread_id)
-        return msgs[-THREAD_CONTEXT_WINDOW:]
+        start = max(0, len(msgs) - THREAD_CONTEXT_WINDOW)
+        if start and msgs[start].get("role") == "assistant":
+            start -= 1
+        return msgs[start:]
 
     @staticmethod
     def _assemble_messages(
@@ -1388,6 +1404,13 @@ class WorkflowExecutor:
         shape. This makes the function a no-op on an already-alternating thread (e.g. one
         ending in `assistant`) and collapses same-role runs (including the always-`user`
         CONTEXT block landing after a `user`-authored last turn) into one coalesced turn.
+
+        The same template also requires the conversation to open on a `user` turn. When it would
+        open on an `assistant` one (the thread's first message is the agent's, or the window
+        starts inside a run of agent messages), `NEUTRAL_USER_TURN` goes in front, without a
+        speaker label, and the agent's text is kept. A conversation that already opens on a
+        `user` turn gets nothing added. The turn exists only in this list: never in the
+        thread, nor in the window handed to the guards.
 
         K-056 (`docs/reviews/salesperson-tool-reliability-ml.md` §4.1/§4.3) originally folded
         a `[verified via <tool>]` breadcrumb into a replayed `assistant` turn here, sourced
@@ -1411,6 +1434,9 @@ class WorkflowExecutor:
             _append_turn(messages, role, f"{speaker}: {m.get('text', '')}")
         context = json.dumps(run_ctx, separators=(",", ":"), sort_keys=True)
         _append_turn(messages, "user", f"CONTEXT:\n{context}")
+        opening = 1 if system else 0
+        if messages[opening]["role"] == "assistant":
+            messages.insert(opening, {"role": "user", "content": NEUTRAL_USER_TURN})
         return messages
 
     @staticmethod

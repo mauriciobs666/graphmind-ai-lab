@@ -5,6 +5,29 @@
 > [`BACKLOG.md`](./BACKLOG.md) + this file; file paths in old entries have been
 > updated so they still resolve.)
 
+## 2026-12-24 — GAL-I01-D0009 closed: a workflow agent's chat no longer fails when its history opens on an agent message
+
+- **Why.** The chat template of `mistralai/ministral-3-3b` requires the first turn after the system
+  prompt to be the user's (HTTP 400 otherwise). The agent step sent the last 20 messages, so with
+  one reply per visitor message the list opened on an agent message at the visitor's 11th message.
+  A thread opened by the agent would have failed at the visitor's first.
+- **What (`tdd-engineer`, `server/falkorchat/executor.py`), for every workflow.**
+  - When the cut to 20 falls on an agent message, the window starts one message earlier (21).
+  - A conversation that still opens on an agent message gets one user turn, `...`, in front, and the
+    agent's text is kept. It has no words and no speaker label, and never enters the thread or the
+    guards' window. A visitor-opened chat with one reply per message never gets it.
+- **Not affected.** The guard judge, the @mention responder, `query_graph_data` and entity
+  extraction each send one system and one user message.
+- **Verified.** `server/tests/test_executor_agent.py`: 45 visitor messages through the real read,
+  window and assembly path against a client that applies the template's rule, with 0, 1, 3 and 25
+  opening agent messages; before the fix, red at message 11 (visitor opens) or 1 (agent opens).
+  Removing either mechanism turns tests red. Full server suite: 3922 passed, 2 skipped, 2 xfailed.
+- **Not verified.** The real model: LM Studio is not installed on this machine, so the 400 was not
+  reproduced live. The effect of `...` on replies is unmeasured: when a model is available, count
+  invented facts and wrong-language replies in chats where `...` was sent.
+- **Spec.** `docs/DESIGN.md`, the agent step's "Prompt." bullet, checked in the review below.
+- **Gate.** `falkor-chat/docs/reviews/agent-history-window-impl.md`.
+
 ## 2026-12-24 — GAL-I01-D0008 closed: a visitor can continue after resetting their own session
 
 - **Why.** After their own reset, `/shop` asks the visitor for a language. "Continue" sent an empty

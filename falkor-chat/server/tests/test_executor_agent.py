@@ -727,6 +727,214 @@ def test_executor_threads_the_speaker_label_into_the_agent_prompt():
     assert "Alice" not in contents
 
 
+# ── GAL-I01-D0009 — the conversation must never open on an assistant turn ─────
+#
+# The chat template of `mistralai/ministral-3-3b` also requires the first turn after the
+# system prompt to be the user's (HTTP 400 otherwise). With one reply per visitor message
+# the cut to the last 20 messages falls on an agent message from the visitor's 11th message
+# on, and a thread the agent opens starts that way at once. Two mechanisms cover this: such a
+# cut moves one message back, and a conversation that still opens on an agent message gets a
+# neutral user turn in front. These tests drive the real read → window → assemble → `chat`
+# path against a client that applies the template's rule.
+#
+# They set the window size themselves instead of reading the shipped constant: which chats
+# reach the defect depends on whether the size is even or odd, so a changed constant could
+# otherwise leave them green without ever reaching it.
+
+_SHOP_CTX = {"language": "pt", "threadId": "t1"}
+_SHOP_CONTEXT = "CONTEXT:\n" + json.dumps(_SHOP_CTX, separators=(",", ":"), sort_keys=True)
+_VISITOR_MESSAGES = 45
+_NEUTRAL = {"role": "user", "content": "..."}
+
+
+class TemplateRejection(Exception):
+    """The HTTP 400 LM Studio returns when the chat template raises."""
+
+
+def _apply_strict_template(messages):
+    """The template's rule: after an optional system message, user/assistant turns alternate
+    starting with the user's; tool-call turns and tool results are exempt."""
+    turns = messages[1:] if messages and messages[0]["role"] == "system" else messages
+    counted = [m["role"] for m in turns if m["role"] != "tool" and not m.get("tool_calls")]
+    for i, role in enumerate(counted):
+        if role != ("user" if i % 2 == 0 else "assistant"):
+            raise TemplateRejection(
+                "After the optional system message, conversation roles must alternate user "
+                "and assistant roles except for tool calls and results."
+            )
+
+
+class StrictTemplateLLM:
+    """Posts one reply per node execution, after checking each request like the template."""
+
+    def __init__(self):
+        self.calls: list[list[dict]] = []
+
+    def chat(self, messages, tools):
+        _apply_strict_template(messages)
+        self.calls.append([dict(m) for m in messages])
+        if messages[-1]["role"] == "tool":
+            return ChatResult(text="done")
+        n = sum(1 for c in self.calls if c[-1]["role"] != "tool")
+        return ChatResult(text="", tool_calls=[
+            ToolCall(f"c{n}", "post_message", {"text": f"reply {n}."})])
+
+
+class ShopChat:
+    """A thread that accumulates: visitor messages via `say`, replies via `post_message`."""
+
+    def __init__(self, openers=()):
+        self.rows: list[dict] = []
+        self.guard_window: list[dict] = []  # `StepResult.thread` of the last turn
+        self.llm = StrictTemplateLLM()
+        for text in openers:
+            self._post("assistant", text)
+        self._executor = WorkflowExecutor(
+            self, None, llm=self.llm, tool_registry=self, guard_judge=None,
+            human_speaker_label="Customer",
+        )
+
+    def _post(self, role, text):
+        self.rows.append({
+            "role": role, "text": text,
+            "authorId": "assistant" if role == "assistant" else "p-1",
+            "displayName": "Assistant" if role == "assistant" else "Ana",
+        })
+
+    # the service and tool-registry seams the executor calls
+    def read_thread(self, ctx, *, thread_id):
+        return list(self.rows)
+
+    def schema(self, name):
+        return _plain_schema(name, required=("text",))
+
+    def dispatch(self, name, arguments, *, ctx, run):
+        self._post("assistant", arguments["text"])
+        return json.dumps({"posted": f"m{len(self.rows)}"})
+
+    def say(self, text):
+        """One visitor message and the agent's turn; returns the opening request sent."""
+        self._post("user", text)
+        first_call = len(self.llm.calls)
+        result = self._executor._run_agent_node(
+            CTX, RUN, STEP, _config(tools=["post_message"]), dict(_SHOP_CTX))
+        self.guard_window = result.thread
+        return self.llm.calls[first_call]
+
+
+def _set_window(monkeypatch, size):
+    monkeypatch.setattr(executor_mod, "THREAD_CONTEXT_WINDOW", size)
+
+
+@pytest.mark.parametrize("size", [20, 19])
+@pytest.mark.parametrize("opener_count", [0, 1, 3, 25])
+def test_a_chat_of_any_length_is_accepted_and_keeps_its_whole_window(
+    monkeypatch, opener_count, size,
+):
+    _set_window(monkeypatch, size)
+    chat = ShopChat([f"opener {i}." for i in range(opener_count)])
+
+    for n in range(1, _VISITOR_MESSAGES + 1):
+        try:
+            sent = chat.say(f"question {n}.")
+        except TemplateRejection as exc:
+            pytest.fail(f"visitor message {n} rejected: {exc}")
+
+        for role in ("user", "assistant"):
+            contents = "\n\n".join(m["content"] for m in sent if m["role"] == role)
+            lost = [r["text"] for r in chat.rows[:-1][-size:]
+                    if r["role"] == role and r["text"] not in contents]
+            assert not lost, f"visitor message {n}: {role} text not sent: {lost}"
+
+
+@pytest.mark.parametrize("size", [20, 19])
+@pytest.mark.parametrize("opener_count", [0, 1, 3, 25])
+def test_the_guards_window_holds_only_stored_messages_and_at_most_one_extra(
+    monkeypatch, opener_count, size,
+):
+    # The window rides out on `StepResult.thread` as the guard judge's evidence: the neutral
+    # turn must reach neither it nor the stored thread.
+    _set_window(monkeypatch, size)
+    openers = [f"opener {i}." for i in range(opener_count)]
+    chat = ShopChat(openers)
+
+    expected_texts = list(openers)
+    for n in range(1, _VISITOR_MESSAGES + 1):
+        chat.say(f"question {n}.")
+
+        stored = chat.rows[:-1]  # what the node read, before its own reply
+        cut_on_agent = len(stored) > size and stored[-size]["role"] == "assistant"
+        assert chat.guard_window == stored[-(size + 1 if cut_on_agent else size):], n
+        expected_texts += [f"question {n}.", f"reply {n}."]
+
+    assert [r["text"] for r in chat.rows] == expected_texts
+
+
+def test_a_visitor_opened_chat_never_gets_the_neutral_turn(monkeypatch):
+    _set_window(monkeypatch, 20)
+    chat = ShopChat()
+
+    sent = [chat.say(f"question {n}.") for n in range(1, _VISITOR_MESSAGES + 1)]
+
+    assert [n for n, msgs in enumerate(sent, 1) if _NEUTRAL in msgs] == []
+    # the 11th message is the first whose cut falls on a reply: its question comes along
+    assert sent[10][1] == {"role": "user", "content": "Customer: question 1."}
+
+
+def test_an_agent_opened_chat_gets_the_neutral_turn_only_while_its_opener_is_sent(monkeypatch):
+    _set_window(monkeypatch, 20)
+    chat = ShopChat(["opener."])
+
+    sent = [chat.say(f"question {n}.") for n in range(1, _VISITOR_MESSAGES + 1)]
+
+    assert [n for n, msgs in enumerate(sent, 1) if _NEUTRAL in msgs] == list(range(1, 11))
+
+
+def test_a_leading_agent_message_gets_one_neutral_user_turn_in_front():
+    # The neutral turn is text the model reads: no words (so no language, request or greeting)
+    # and no speaker label (so nothing is attributed to the customer).
+    sent = ShopChat(["Seu carrinho: 1 mouse."]).say("Pode confirmar?")
+
+    assert sent == [
+        {"role": "system", "content": "You are the research agent."},
+        {"role": "user", "content": "..."},
+        {"role": "assistant", "content": "Assistant: Seu carrinho: 1 mouse."},
+        {"role": "user", "content": f"Customer: Pode confirmar?\n\n{_SHOP_CONTEXT}"},
+    ]
+
+
+def test_a_leading_agent_message_is_covered_without_a_system_prompt_too():
+    messages = WorkflowExecutor._assemble_messages(
+        {}, {}, [{"role": "assistant", "text": "Oi", "displayName": "Bot"}])
+
+    assert messages == [
+        {"role": "user", "content": "..."},
+        {"role": "assistant", "content": "Bot: Oi"},
+        {"role": "user", "content": "CONTEXT:\n{}"},
+    ]
+
+
+def test_a_visitor_first_conversation_is_sent_unchanged():
+    chat = ShopChat()
+    chat.say("Oi")
+
+    assert chat.say("Tem mouse?") == [
+        {"role": "system", "content": "You are the research agent."},
+        {"role": "user", "content": "Customer: Oi"},
+        {"role": "assistant", "content": "Assistant: reply 1."},
+        {"role": "user", "content": f"Customer: Tem mouse?\n\n{_SHOP_CONTEXT}"},
+    ]
+
+
+def test_an_empty_thread_still_sends_only_system_and_context():
+    messages = WorkflowExecutor._assemble_messages(_LABEL_CONFIG, _LABEL_CTX, [])
+
+    assert messages == [
+        {"role": "system", "content": "You are the salesperson."},
+        {"role": "user", "content": _LABEL_CONTEXT},
+    ]
+
+
 # ── K-056 — tool-use breadcrumb reverted (analyst review, MAJOR 1) ────────────
 #
 # An earlier pass attempted D-1's mitigation (docs/reviews/salesperson-tool-reliability-ml.md
