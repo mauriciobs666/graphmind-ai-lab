@@ -188,3 +188,7 @@
 {"evid":"8e0ce18fe54f457c","ts":1798060923550168817,"ev":"new","id":"GAL-I01-D0006","type":"D","parent":"GAL-I01","home":"falkor-chat","title":"FalkorDB is reachable from the same network through the Docker bridge gateway"}
 {"evid":"a618167651cb4214","ts":1798062595264637968,"ev":"new","id":"GAL-F0079","type":"F","parent":null,"home":"repo","slug":"simple-hosted-key","title":"Simple hosted key for experiments"}
 {"evid":"57c4a387a631445e","ts":1798133942018280113,"ev":"new","id":"GAL-F0080","type":"F","parent":null,"home":"repo","slug":"dev-environment-switch","title":"One command to start and stop the development environment"}
+{"evid":"127f1587d3204aca","ts":1798159760103289753,"ev":"new","id":"GAL-F0081","type":"F","parent":null,"home":"salesperson","slug":"cyber-storefront","title":"Cyber storefront"}
+{"evid":"92773deff6594924","ts":1798160263031968088,"ev":"new","id":"GAL-I02-K0100","type":"K","parent":"GAL-I02","home":"repo","slug":"guard-known-forms","title":"Guard: known forms that pass"}
+{"evid":"04661df7a40c4973","ts":1798162184375652783,"ev":"new","id":"GAL-I01-D0007","type":"D","parent":"GAL-I01","home":"model-bench","slug":"hosted-ctrl-c-at-end","title":"A Ctrl-C at the very end of a hosted run loses the paid result"}
+{"evid":"69ee3b346d58461c","ts":1798162216500960138,"ev":"new","id":"GAL-I01-D0008","type":"D","parent":"GAL-I01","home":"salesperson","slug":"shop-reset-language-step","title":"Shop: after a visitor's own reset, Continue on the language step does nothing and shows no message"}

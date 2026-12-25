@@ -1,0 +1,95 @@
+# Cyber storefront — Feature Requirements
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-24 · **Item:** `GAL-F0081`
+
+## Intent
+The stakeholder likes the design of the cyber shop demo (`cyber-shop-demo/`, `docs/requirements/cyber-shop-demo.md`) and wants the salesperson shop to become a storefront with that design.
+
+## Problem & current state
+`/shop` (`salesperson/`) opens on a chat with the salesperson agent. The catalogue is a panel over the chat, two columns wide at any screen size; it looks good on a phone but not on a PC. It has no front page, product pages, filters or sorting. Visitors enter a display name before they see anything, including the catalogue. The cart changes only through the chat, and only the agent can place an order. After a visitor's own reset, the shop asks for a language again and "Continue" does nothing until the page is reloaded.
+
+The agent sells 15 electronics products, each with a name, a category and a price; 14 have a photo, but these are random stock pictures that do not show the product (the headphones are a wheat field). The demo's taglines, descriptions, specifications and badges have no equivalent in that data. The demo is in English only; `/shop` is offered in English, Brazilian Portuguese and Spanish.
+
+## User stories
+- As a shop visitor, I want to browse the agent's products in an attractive storefront, so that it feels like a modern, real store.
+- As a shop visitor, I want the salesperson agent at hand while I browse, so that I can ask for help and buy.
+
+## Functional requirements
+- **FR-1** — The shop has a front page, a product list and a page for each product, with the visual design of the cyber shop demo. It includes the demo's category filters, sorting, featured products, related products and badges such as "Best seller" and "New", which are invented sample content. Text about products the shop does not sell is adapted.
+- **FR-2** — The storefront shows the products the salesperson agent sells, with the same names, categories and prices the agent uses; category names may be translated (FR-8).
+- **FR-3** — The chat with the salesperson agent is available alongside the storefront, and the conversation continues when the visitor moves between pages.
+- **FR-4** — A visitor can add a product to the cart, change its quantity and remove it by clicking, as well as by asking the agent. Both act on the same cart, and no change is lost or applied twice when both are used. The cart, the order view and the agent show the same total.
+- **FR-5** — Every product has a written tagline, description and specifications, shown on its page. The text is invented sample content that fits the product.
+- **FR-6** — The agent knows each product's tagline, description, specifications and badge, and its answers agree with the product's page. When asked for a detail the page does not give, it says it does not know.
+- **FR-7** — A visitor can browse the front page, product list and product pages without entering a name. The shop asks for a display name when the visitor first adds a product or opens the chat; before that, the cart, order and profile views open and show that they are empty. This replaces joining before seeing anything (`docs/requirements/salesperson-ui.md`, FR-1); entering a name is still the only step, with no account or password.
+- **FR-8** — The storefront, including the product taglines, descriptions and specifications, is available in English, Brazilian Portuguese and Spanish. Category names are translated; product names stay in English. A language menu is at the top of every storefront page; a new visitor starts in English. The menu works until the visitor sends the agent a first message; from then on the pages and the agent both stay in that language until the visitor resets.
+- **FR-9** — The order view, the profile view, the visitor's own reset and the presenter page keep the functions they have today, including cancelling an order and the demo controls that mark it shipped and delivered. After a reset the visitor can carry on without reloading the page. The visitor-facing ones take the new design; the presenter page keeps its current look apart from the shop's name.
+- **FR-10** — The shop is named "Synthwire", on the presenter page too.
+- **FR-11** — Every product has a photo that shows that kind of product, replacing today's pictures. Photos are free to reuse, with their sources listed.
+- **FR-12** — The storefront is designed for PC screens and stays usable on a phone, and images are not stretched or badly cropped on either.
+- **FR-13** — The cart's checkout button opens the chat, where the agent speaks first about the visitor's cart, confirms the delivery address and places the order. Orders are placed only through the agent.
+- **FR-14** — The shop offers free shipping on orders whose products total $150 or more before shipping, as in the demo, a $15 shipping charge below that, 30-day returns and a 2-year warranty. The charge is part of the total, and the agent knows these rules.
+- **FR-15** — The shop is for invited demo audiences of up to about 50 people at once, with no real customer data. No visitor sees another's cart, conversation or orders.
+- **FR-16** — The agent gives product names exactly as the shop shows them, and does not add again an item already in the cart unless the visitor asks for it.
+- **FR-17** — Once the new shop is finished, `cyber-shop-demo/` is removed.
+
+## Out of scope
+- Adding the demo's invented products to the shop, or changing which products the agent sells.
+- Restyling the presenter page.
+- Opening the shop to the public, which would reopen the login question (K-016).
+- Accounts, passwords or real payment.
+- Placing an order without the agent.
+- The agent's other known faults: K-060, K-079 and K-088 (`falkor-chat/docs/BACKLOG.md`).
+
+## Acceptance criteria
+- **AC-1** (FR-1) — Given a visitor in the shop, when they go from the front page to the product list and on to a product, then the filters, sorting, featured products, related products and badges are there, and the stakeholder, looking at it on a PC, says the design matches the demo.
+- **AC-2** (FR-2) — Given the running shop, when the product list is compared with the agent's catalogue, then products, names and prices match, and categories match or are their translation.
+- **AC-3** (FR-3) — Given a visitor on any storefront page, when they want to talk to the agent, then they can open the chat and send a message from there; and when they move to another page, then the conversation is still there.
+- **AC-4** (FR-4) — Given a product added by clicking, when the visitor asks the agent what is in the cart, then the agent's answer includes it; and given a product added through the chat, when the visitor looks at the cart, then it is there and can be changed or removed by clicking; and given a click made while the agent is still replying, or a click followed by a chat request about another product, then the cart holds exactly the changes the visitor made.
+- **AC-5** (FR-5) — Given any of the 15 products, when a visitor opens its page, then it shows a tagline, a description and specifications.
+- **AC-6** (FR-6) — Given a question about the description or specifications of each of the 15 products, asked in each of the three languages, when the agent's answers are compared with the pages, then at least 9 in 10 match in each language; and when asked for details the pages do not give, then in at least 9 in 10 answers in each language the agent says it does not know.
+- **AC-7** (FR-7) — Given a new visitor, when they open the shop, then they can reach any product page without entering a name; when they first add to the cart or open the chat, then they are asked for a name and the action they started completes; and when they open the cart, order or profile view before that, then it shows that it is empty and asks for no name.
+- **AC-8** (FR-8) — Given each of the three languages, when a visitor goes through every storefront page, then the shop's text, the name prompt, the error messages, the category names and the product taglines, descriptions and specifications are in that language; given a visitor who browses in Spanish, adds a product by clicking and gives a name, when they change to Portuguese and send a first message, then the agent answers in Portuguese and the language can no longer be changed; and when they reset, then it can.
+- **AC-9** (FR-9) — Given a visitor with an order, when they open the order and profile views, then these show the same information as today, plus shipping, in the new design; when they cancel an order or use the shipped and delivered demo controls, then the order's status changes; when they reset, only their own state clears and they can carry on without reloading; and the presenter page's functions still work, with visitors returning to the shop's front page after "reset everyone".
+- **AC-10** (FR-10) — Given any storefront page or the presenter page, when it is shown, then the shop's name is "Synthwire".
+- **AC-11** (FR-11) — Given the product list, when it is shown, then all 15 products have a photo of that kind of product, and each photo's source and reuse terms are listed.
+- **AC-12** (FR-12) — Given screens of 1440x900 and 390x844, when a visitor goes through every storefront page, then each is usable without horizontal scrolling and no image is stretched or badly cropped.
+- **AC-13** (FR-13) — Given a cart with products, when the visitor clicks checkout, then the chat opens with a message from the agent about that cart, in the language the visitor is using, and the agent takes the order from there with the same products; and the language stays changeable until the visitor's first message.
+- **AC-14** (FR-14) — Given a cart whose products total under $150 and one of $150 or more, when the visitor looks at the cart, asks the agent for the total and places the order, then all three show the same total, with $15 shipping on the first and none on the second; and when asked about returns or the warranty, the agent's answer matches the page.
+- **AC-15** (FR-15) — Given about 50 visitors using the shop at once, when they browse, use the cart and chat, then the shop keeps responding and none sees another's cart, conversation or orders.
+- **AC-16** (FR-16) — Given conversations in each of the three languages, when the agent lists products, then their names match the shop's; and when a visitor asks for a different product, then the items already in the cart keep their quantities. The checks that found K-089 and K-085 (`falkor-chat/docs/BACKLOG.md`) are repeated and no longer show either fault.
+- **AC-18** (FR-4, FR-14, FR-16) — Given the agent checks in AC-4, AC-14 and AC-16, repeated in each language as many times as the test plan sets before they are run, when the results are read, then no answer has a wrong product name, cart content or total. The cart and order views are always exact.
+- **AC-17** (FR-17) — Given the finished shop, when the repository is checked, then `cyber-shop-demo/` is gone and nothing in use refers to it.
+
+## Open questions
+None.
+
+## Decision log
+2026-12-24 — Which products does it show? → The current ones; only the look changes (FR-2).
+2026-12-24 — How much of `/shop` takes on the design? → Full storefront: front page, product list and product pages, with the agent chat alongside (FR-1, FR-3).
+2026-12-24 — Can visitors change the cart by clicking, or only through the chat? → By clicking as well (FR-4, AC-4).
+2026-12-24 — Do the products get written descriptions and specifications? → Yes, write them (FR-5, AC-5).
+2026-12-24 — Does the agent know the descriptions too? → "Create product properties if needed": the agent's product data may gain new properties to hold them (FR-6, AC-6).
+2026-12-24 — Do visitors enter a name before browsing? → No, browse first; the name is asked for on first use of the cart or chat (FR-7, AC-7). Overturns the join-first part of `docs/requirements/salesperson-ui.md` FR-1.
+2026-12-24 — Are the three languages kept? → Yes, all three, with the product text translated (FR-8, AC-8).
+2026-12-24 — What stays from today's shop? → Order and profile views, the visitor's own reset and the presenter page; all but the presenter page are restyled (FR-9, AC-9).
+2026-12-24 — What is the shop called? → "Synthwire" (FR-10, AC-10).
+2026-12-24 — Does Smart Home Hub get a photo? → Yes, a free-to-use one (FR-11, AC-11).
+2026-12-24 — What happens to `cyber-shop-demo/`? → It stays as the design reference until the new shop is finished, then it is removed (no FR/AC).
+2026-12-24 — How is the language chosen? → From a menu at the top of every page while browsing; fixed once the conversation starts (FR-8, AC-8).
+2026-12-24 — Consult: `analyst` on readiness for design → needs changes, `docs/reviews/cyber-storefront.md` Pass 1 (FR-3, FR-4, FR-7, FR-9, FR-11 and their ACs; open questions 1 to 9).
+2026-12-24 — Which earlier decisions do the answers above overturn, besides `salesperson-ui.md` FR-1? → `docs/requirements/salesperson-ui.md` FR-3 (language chosen on joining; by FR-8) and FR-11 (no photo means text only; by FR-11); `falkor-chat/docs/requirements/workflow-catalog-lookup.md` FR-7 and Out of scope (name, category and price only; by FR-5, FR-6); `falkor-chat/docs/requirements/workflow-cart-and-totals.md` Out of scope (concurrent cart edits; by FR-4).
+2026-12-24 — Do all 15 products get a photo that shows them? → Yes, replace all (FR-11, AC-11). Overturns the entry above that limited it to Smart Home Hub.
+2026-12-24 — What does the checkout button do? → Opens the chat; the agent places the order (FR-13, AC-13).
+2026-12-24 — Which demo elements come along? → Filters and sorting, featured and related products, badges, and the shipping, returns and warranty rules (FR-1, FR-14, AC-1, AC-14).
+2026-12-24 — When is the language fixed? → At the first message to the agent, for the pages and the agent, until a reset; new visitors start in English (FR-8, AC-8). Overturns "once the conversation starts" above.
+2026-12-24 — Who is the shop for? → Still invited demo audiences of up to about 50 people, with no real customer data (FR-15, AC-15).
+2026-12-24 — Are the agent's known faults part of this work? → Yes: mistranslated product names (K-089) and re-added items (K-085) (FR-16, AC-16).
+2026-12-24 — Are names and categories translated? → Categories yes, product names stay in English (FR-8).
+2026-12-24 — How accurate must the agent's product answers be? → At least 9 in 10 match the page, over every product in all three languages (FR-6, AC-6).
+2026-12-24 — Does the presenter page show "Synthwire"? → Yes, and nothing else on it changes (FR-9, FR-10, AC-10).
+2026-12-24 — Is the reset fault in today's shop fixed now? → Yes, separately from this feature (no FR/AC).
+2026-12-24 — Consult: `analyst` on readiness for design → approve with suggestions, `docs/reviews/cyber-storefront.md` Pass 2 (FR-2, FR-6, FR-14, FR-17, AC-2, AC-7 to AC-9, AC-14, AC-17; open questions 1 and 2).
+2026-12-24 — Which earlier decision does the shipping charge overturn? → `falkor-chat/docs/requirements/workflow-cart-and-totals.md` Out of scope (totals beyond price × quantity; by FR-14).
+2026-12-24 — How often must the agent be right? → Product answers: 9 in 10 in each language (AC-6). Names, cart contents and totals: no fault in the repeated tests (AC-18).
+2026-12-24 — Who speaks first after checkout? → The agent (FR-13, AC-13).
+2026-12-24 — Are the requirements confirmed as ready for design? → Yes (no FR/AC change).
