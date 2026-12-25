@@ -18,8 +18,10 @@ This ledger is on the branch, so the coordination graph does not mirror it until
 | U2b Leftover drain is visible | `tdd-engineer` | `a07467002cd845e86` | accepted | warning, log line, refusal text name the file and `dev-env start`; edits approved by the stakeholder after a permission denial (relayed by the coordinator) | `analyst` → Pass 1: approve with suggestions, wording settled | +30k |
 | U3 ccg | `tdd-engineer` | `af6c6458f20ee0dd1` | accepted | plan §3.6, beside U1 and U2 | `analyst` → Pass 2: approve with suggestions, settled | ~240k / 175 |
 | U4a `start` | `tdd-engineer` | `afd66b0c3d4c25839` | gated | `dev-env/`: config, identity, launch, lock, harness | `analyst` `a2e869570b7359644` Pass 1: needs changes (M1, M2); `devops` `a3c28558722b9b81c` and `security-expert` `a7daeb41b8518c6f6`: approve with suggestions; fixes with U4b, plan points with `architect` | 124k / 96 |
-| U4b `status`, notes, rebuild, documents | `tdd-engineer` | `afd66b0c3d4c25839` | in-flight | `dev-env/`, root `AGENTS.md`, registry, golden file, cold start time; after U4a | `analyst` + `devops` + `security-expert` → — | — |
-| U5 `stop` | `tdd-engineer` | — | queued | `dev-env/`, after U4 | `analyst` + `devops` → — | — |
+| U4b `status`, notes, rebuild, documents | `tdd-engineer` | `afd66b0c3d4c25839` | gated | `dev-env/`, root `AGENTS.md`, registry, golden file, cold start time; after U4a | `analyst` + `devops` + `security-expert` → — | 344k / 231 with U4a |
+| U4c Review leftovers | `tdd-engineer` | — | queued | findings of the U4 re-gate; missing image is pulled within the limit; public read-only check in `ccg.store.ready`; after the re-gate | `analyst` → — | — |
+| U5a `stop`: list, question, drain | `tdd-engineer` | — | in-flight | plan §3.5 steps 1 to 5, `cypher-mcp/docker-run.sh` label | `analyst` + `devops` → — | — |
+| U5b `stop`: services, databases, report | `tdd-engineer` | — | queued | plan §3.5 steps 6 to 9, shutdown mark in `start`; same agent after U5a | `analyst` + `devops` → — | — |
 | U6a Agents | `cobb` | — | queued | plan §3.4, §3.7, §4.3, after U0a, U5 | `analyst` + `security-expert` → — | — |
 | U7 Nothing by itself | `devops` | `a6c44d5302e571c13` | accepted | plan §3.9, after U0b, U4 | `analyst` `a89cb4f1a596e4840` → Pass 1: approve with suggestions, settled | 277k / 60 |
 | R Rehearsal of the activation | `devops` | — | queued | plan §4.5, script beside U0b's evidence, after U5 | `analyst` → — | — |

@@ -9,6 +9,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from devenv.folder import private_folder
+
 
 UNNAMED = "another dev-env"
 
@@ -37,8 +39,8 @@ class Lock:
         self._fd = -1
 
     def __enter__(self) -> Lock:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        private_folder(self.path.parent)
+        self._fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
         began = time.monotonic()
         while True:
             try:
@@ -77,7 +79,7 @@ class Lock:
             command = json.loads(os.pread(self._fd, 200, 0))["command"]
         except (ValueError, KeyError, TypeError):
             command = None
-        return command if isinstance(command, str) else UNNAMED
+        return command if command in ("start", "stop") else UNNAMED
 
     def _write(self, text: str) -> None:
         os.ftruncate(self._fd, 0)
@@ -99,3 +101,17 @@ def is_held(path: Path) -> bool:
     device = f"{os.major(found.st_dev):02x}:{os.minor(found.st_dev):02x}:{found.st_ino}"
     return any(row.split()[1] == "FLOCK" and row.split()[5] == device
                for row in rows if "->" not in row)
+
+
+def holder(path: Path) -> dict | None:
+    """Who holds the lock now, without taking it: {"command": "start" | "stop" | None, "pid"}, both
+    None when it has not said so yet. None: nobody."""
+    if not is_held(path):
+        return None
+    try:
+        said = json.loads(path.read_text())
+        command, pid = said["command"], said["pid"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"command": None, "pid": None}
+    return {"command": command if command in ("start", "stop") else None,
+            "pid": pid if isinstance(pid, int) else None}

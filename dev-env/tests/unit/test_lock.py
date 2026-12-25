@@ -11,7 +11,7 @@ from pathlib import Path
 
 from tests.support import until
 
-from devenv.lock import Busy, Lock, is_held
+from devenv.lock import Busy, Lock, holder, is_held
 
 
 def held(path) -> bool:
@@ -107,6 +107,15 @@ class LockTest(unittest.TestCase):
         finally:
             stop.set()
             looking.join()
+
+    def test_who_holds_it(self):
+        self.assertIsNone(holder(self.path))
+        with Lock(self.path, "stop", 1):
+            self.assertEqual(holder(self.path), {"command": "stop", "pid": os.getpid()})
+            for text in ("", "[]", '{"command": "stop"}', '{"command": ["x"], "pid": "1"}'):
+                self.path.write_text(text)
+                self.assertEqual(holder(self.path), {"command": None, "pid": None}, text)
+        self.assertIsNone(holder(self.path))
 
 
 if __name__ == "__main__":

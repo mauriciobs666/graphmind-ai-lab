@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import pwd
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,15 +21,20 @@ CCG = "ccg-database"
 DASHBOARD = "dashboard"
 BROKER = "broker"
 
-# What a launch keeps of the caller's environment: the list of claude/teco/hooks/ensure-environment.sh.
-KEEP_ENV = (
-    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR",
-    "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
-    "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG",
-    "http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-    "SSL_CERT_FILE", "SSL_CERT_DIR",
-)
+# What a launched service gets, beside its own settings (plan 3.2, "Fixed environment"). A proxy, if
+# one is ever needed, is set in `Config.extra_env`.
+KEEP_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "XDG_RUNTIME_DIR")
 DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
+
+
+def fixed_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """What the shipped entry replaces its own environment with, whoever calls it. The command
+    serves every project, so nothing of the caller's project may reach services that outlive it."""
+    me = pwd.getpwuid(os.getuid())
+    fixed = {"HOME": me.pw_dir, "USER": me.pw_name, "LOGNAME": me.pw_name, "PATH": DEFAULT_PATH,
+             "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"}
+    # The session's id is for the command itself; `kept_environment` passes it to nothing.
+    return fixed | {k: environ[k] for k in ("LANG", "CLAUDE_CODE_SESSION_ID") if k in environ}
 
 
 def kept_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -81,15 +87,22 @@ class Config:
 
     ccg_config_dir: str | None = None        # None: the default of ccg's own scripts
     ccg_credentials_dir: str | None = None
+    ccg_work_root: str | None = None         # of ccg's builds; None: ccg's own default
 
     lock_wait_s: float = 600
-    ready_wait_s: float = 120
+    start_wait_s: float = 360                # one `start`, from taking the lock
+    first_wait_s: float = 240                # of it, the main database and the agents' server together
+    ready_wait_s: float = 120                # one service
+    command_limit_s: float = 20              # one question to Docker or systemd
+    created_wait_s: float = 15               # a container that only exists may be about to run
     stop_wait_s: float = 45                  # a unit's time between SIGTERM and SIGKILL
+    status_wait_s: float = 12                # `status`: a server silent for longer is busy or stuck
     poll_s: float = 0.3
 
-    docker: str = "docker"                   # found on the caller's PATH, as the scripts find it
+    docker: str = "docker"                   # found on the PATH, as the scripts find it
     systemctl: str = "/usr/bin/systemctl"
     systemd_run: str = "/usr/bin/systemd-run"
+    meminfo: str = "/proc/meminfo"
 
     # Further environment per service name. Empty in the everyday environment.
     extra_env: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
@@ -131,6 +144,10 @@ class Config:
         """Held by the agents' server for its whole life, also when the older hook started it."""
         return Path(self.state_dir, f"agent-team-{self.agents_port}.lock")
 
+    def fallback_lock_file(self, service: str) -> Path:
+        """Held for its whole life by a server that was launched without a user manager."""
+        return self.agents_lock_file if service == AGENTS else Path(self.state_dir, f"{service}.lock")
+
     def log_file(self, service: str) -> Path:
         return Path(self.state_dir, f"{service}.log")
 
@@ -141,6 +158,10 @@ class Config:
     def unit(self, service: str) -> str:
         return f"{self.unit_prefix}{service}"
 
+    def ccg_lock_file(self, system: str) -> Path:
+        """Held by every refresh of the system, whoever runs it (cpg/ccg/refresh.py)."""
+        return Path(self.ccg_work_root or f"{self.repo}/cpg/.ccg-work", f"refresh-{system}.lock")
+
     # The Python environments that identify this repository's processes.
     @property
     def server_venv(self) -> Path:
@@ -149,6 +170,10 @@ class Config:
     @property
     def dashboard_venv(self) -> Path:
         return Path(self.repo, "dashboard/.venv")
+
+    def port(self, service: str) -> int:
+        return {DATABASE: self.db_port, AGENTS: self.agents_port, MAIN: self.main_port,
+                CCG: self.ccg_port, DASHBOARD: self.dashboard_port}[service]
 
     def address(self, service: str) -> str | None:
         return {

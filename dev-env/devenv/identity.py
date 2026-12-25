@@ -8,6 +8,7 @@ name or a port alone never decides. Callers talk to a service only after `ours`.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -15,7 +16,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from devenv.clock import Clock
 from devenv.config import AGENTS, CCG, DASHBOARD, DATABASE, MAIN, Config
+from devenv.text import shown
 
 DATA_DIR = "/var/lib/falkordb/data"
 COMPOSE_LABEL = "com.docker.compose.project"
@@ -26,11 +29,16 @@ CCG_THROWAWAY_LABEL = "ccg-falkordb.throwaway"
 OURS = "ours"
 ABSENT = "absent"          # nothing holds the name or the port
 UNMANAGED = "unmanaged"    # this repository's, started by hand with other settings: never stopped
+LEFTOVER = "leftover"      # the main database's container, created and never run: a launch cut short
 OTHER = "other"            # something else: named, and nothing is ever sent to it
 UNKNOWN = "unknown"        # Docker did not answer, so nothing can be said
 
 
 class DockerError(RuntimeError):
+    """No answer, or none that can be relied on: never the same as "nothing there"."""
+
+
+class DockerMissing(DockerError):
     pass
 
 
@@ -42,6 +50,7 @@ class Container:
     labels: Mapping[str, str]
     volumes: Mapping[str, str]       # mount point -> volume name
     ports: tuple[tuple[str, str, int], ...]  # (container port, host address, host port)
+    wanted_ports: tuple[tuple[str, str, int], ...] = ()  # those it was created with, running or not
 
     @property
     def running(self) -> bool:
@@ -49,8 +58,11 @@ class Container:
 
     def publishes(self, port: int, inside: str = "6379/tcp") -> bool:
         """On 127.0.0.1, where we look for it: another address does not answer there."""
-        return any(p == port and c == inside and a in ("127.0.0.1", "0.0.0.0")
-                   for c, a, p in self.ports)
+        return _published(self.ports, port, inside)
+
+
+def _published(ports: tuple, port: int, inside: str) -> bool:
+    return any(p == port and c == inside and a in ("127.0.0.1", "0.0.0.0") for c, a, p in ports)
 
 
 @dataclass(frozen=True)
@@ -74,10 +86,11 @@ class Finding:
     notes: tuple[str, ...] = ()
 
 
-def find(cfg: Config, service: str, env: Mapping[str, str]) -> Finding:
+def find(cfg: Config, service: str, env: Mapping[str, str], limit_s: float = math.inf) -> Finding:
+    """`limit_s`: for Docker's answers together, beside the limit of each one in the `Config`."""
     if service in (DATABASE, CCG):
         try:
-            found = containers(cfg, env)
+            found = containers(cfg, env, limit_s)
         except DockerError as exc:
             return Finding(UNKNOWN, f"Docker does not answer: {exc}")
         return (_database if service == DATABASE else _ccg)(cfg, found)
@@ -86,29 +99,58 @@ def find(cfg: Config, service: str, env: Mapping[str, str]) -> Finding:
 
 # Containers
 
-def containers(cfg: Config, env: Mapping[str, str]) -> list[Container]:
-    ids = _docker(cfg, env, "ps", "-a", "-q", "--no-trunc").split()
+def containers(cfg: Config, env: Mapping[str, str], limit_s: float = math.inf) -> list[Container]:
+    """All of them, or DockerError: a list with a gap would be read as "nothing there"."""
+    clock = Clock(limit_s)
+    listing = ("ps", "-a", "-q", "--no-trunc")
+    ids = docker(cfg, env, clock.left(), *listing).stdout.split()
     if not ids:
         return []
-    # One that ends in between makes the call fail and is missing from its answer, which is right.
-    answer = _docker(cfg, env, "inspect", "--type", "container", *ids, may_fail=True)
+    # One that ends in between makes this call fail, and so does a daemon that has gone: then too it
+    # prints a list, an empty one. Only a second listing tells the two apart.
+    done = docker(cfg, env, clock.left(), "inspect", "--type", "container", *ids, may_fail=True)
     try:
-        return [_container(c) for c in json.loads(answer)]
+        found = [_container(c) for c in json.loads(done.stdout)]
     except (ValueError, KeyError, TypeError) as exc:
         raise DockerError(f"unexpected answer to docker inspect ({type(exc).__name__})") from None
+    missing = set(ids) - {c.id for c in found}
+    if missing and missing & set(docker(cfg, env, clock.left(), *listing).stdout.split()):
+        raise DockerError(f"it lists a container and does not describe it: {_last_line(done)}")
+    return found
 
 
-def _docker(cfg: Config, env: Mapping[str, str], *args: str, may_fail: bool = False) -> str:
+def docker(cfg: Config, env: Mapping[str, str], limit_s: float, *args: str,
+           may_fail: bool = False) -> subprocess.CompletedProcess:
+    limit_s = min(limit_s, cfg.command_limit_s)
     try:
         p = subprocess.run([cfg.docker, *args], env=dict(env), stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, timeout=limit_s)
     except FileNotFoundError:
-        raise DockerError("the docker command is not on the PATH") from None
+        raise DockerMissing("the docker command is not on the PATH") from None
     except subprocess.TimeoutExpired:
-        raise DockerError("no answer within 20 s") from None
+        raise DockerError(f"no answer within {limit_s:.0f} s") from None
     if p.returncode and not may_fail:
-        raise DockerError((p.stderr.strip().splitlines() or ["no reason given"])[-1][:200])
-    return p.stdout
+        raise DockerError(_last_line(p))
+    return p
+
+
+def _last_line(done: subprocess.CompletedProcess) -> str:
+    return shown((done.stderr.strip().splitlines() or ["no reason given"])[-1], 200)
+
+
+def docker_refusal(cfg: Config, env: Mapping[str, str]) -> str | None:
+    """Why nothing may be done: Docker's commands would act on another machine, or it cannot be told
+    where. None: on this one, or there is no docker command to act with. No daemon is asked."""
+    try:
+        endpoint = docker(cfg, env, math.inf, "context", "inspect", "--format",
+                          "{{.Endpoints.docker.Host}}").stdout.strip()
+    except DockerMissing:
+        return None
+    except DockerError as exc:
+        return f"it cannot be told which machine Docker's commands go to: {exc}"
+    if endpoint.startswith("unix://"):
+        return None
+    return f"Docker's commands go to {shown(endpoint, 200) or 'an unknown place'}, not to this machine"
 
 
 def _container(c: dict) -> Container:
@@ -116,10 +158,13 @@ def _container(c: dict) -> Container:
         id=c["Id"], name=c["Name"].lstrip("/"), status=c["State"]["Status"],
         labels=c["Config"]["Labels"] or {},
         volumes={m["Destination"]: m["Name"] for m in c["Mounts"] if m["Type"] == "volume"},
-        ports=tuple((inside, b["HostIp"], int(b["HostPort"]))
-                    for inside, bound in (c["NetworkSettings"]["Ports"] or {}).items()
-                    for b in bound or ()),
+        ports=_ports(c["NetworkSettings"]["Ports"]), wanted_ports=_ports(c["HostConfig"]["PortBindings"]),
     )
+
+
+def _ports(bindings: dict | None) -> tuple[tuple[str, str, int], ...]:
+    return tuple((inside, b["HostIp"], int(b["HostPort"] or 0))
+                 for inside, bound in (bindings or {}).items() for b in bound or ())
 
 
 def _called(c: Container) -> str:
@@ -137,13 +182,21 @@ def _database(cfg: Config, found: list[Container]) -> Finding:
             wrong.append("it belongs to the tank agent's stack")
         if named.volumes.get(DATA_DIR) != cfg.db_volume:
             wrong.append(f"it does not keep its data in the volume {cfg.db_volume}")
-        if named.status != "running":
+        if named.status == "created":
+            if not _published(named.wanted_ports, cfg.db_port, "6379/tcp"):
+                wrong.append(f"it was not created for port {cfg.db_port}")
+        elif named.status != "running":
             wrong.append(f"it is {named.status}")
         elif not named.publishes(cfg.db_port):
             wrong.append(f"it does not publish port {cfg.db_port}")
         if wrong:
             return Finding(OTHER, f"{_called(named)} has the name, but {' and '.join(wrong)}",
                            container=named)
+        if sharing and named.status == "created":
+            return _shares(cfg, sharing[0])
+        if named.status == "created":
+            return _held(cfg.db_port, found) or Finding(
+                LEFTOVER, f"{_called(named)} was created and never ran", container=named)
         notes = []
         if any(a == "0.0.0.0" for inside, a, _ in named.ports if inside == "6379/tcp"):
             notes.append("published on all interfaces, so the network can reach it: it was started "
@@ -151,9 +204,12 @@ def _database(cfg: Config, found: list[Container]) -> Finding:
         notes += [f"{_called(c)} uses the same volume, which can damage the data" for c in sharing]
         return Finding(OURS, container=named, notes=tuple(notes))
     if sharing:
-        return Finding(OTHER, f"{_called(sharing[0])} is using the volume {cfg.db_volume}",
-                       container=sharing[0])
+        return _shares(cfg, sharing[0])
     return _held(cfg.db_port, found) or Finding(ABSENT)
+
+
+def _shares(cfg: Config, c: Container) -> Finding:
+    return Finding(OTHER, f"{_called(c)} is using the volume {cfg.db_volume}", container=c)
 
 
 def _ccg(cfg: Config, found: list[Container]) -> Finding:
@@ -277,7 +333,7 @@ def port_holder(port: int, bind: str = "127.0.0.1") -> str | None:
 
 
 def _on_port(cfg: Config, service: str) -> Finding:
-    port = {AGENTS: cfg.agents_port, MAIN: cfg.main_port, DASHBOARD: cfg.dashboard_port}[service]
+    port = cfg.port(service)
     bind = cfg.dashboard_bind if service == DASHBOARD else "127.0.0.1"
     found = listeners(port, bind)
     if not found:
@@ -306,8 +362,7 @@ def classify(cfg: Config, service: str, p: Process) -> tuple[str, str]:
     workspace = p.environ.get("FALKORCHAT_WS_ID")
     if "FALKORCHAT_STOREFRONT_ENABLED" in p.environ:
         return UNMANAGED, f"a storefront demo of this repository, {p},"
-    expected = cfg.agents_workspace if service == AGENTS else cfg.main_workspace
-    if workspace != expected:
+    if workspace != _workspace(cfg, service):
         return UNMANAGED, (f"a falkor-chat server of this repository for the workspace "
                            f"{workspace or 'it chose by default'}, {p},")
     return OURS, ""
@@ -319,3 +374,70 @@ def _runs_from(venv: Path, p: Process) -> bool:
     program = os.path.join(p.cwd, p.argv[0])
     return "/" in p.argv[0] and (
         os.path.realpath(os.path.dirname(program)) == os.path.realpath(venv / "bin"))
+
+
+# Started by hand, and not listening yet
+
+# What each start script chooses by itself: (script, workspace, port).
+SCRIPTS = {
+    MAIN: ("falkor-chat/scripts/start_server.sh", "acme", 8000),
+    AGENTS: ("falkor-chat/scripts/start_agent_team.sh", "agent-team", 8200),
+    DASHBOARD: ("dashboard/run.sh", None, 8300),
+}
+
+
+def coming_up_by_hand(cfg: Config, service: str) -> Process | None:
+    """A process of ours outside our units that is about to become this service: its start script, or
+    its server before it listens. One for another port or workspace is none."""
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != os.getuid():
+                continue
+        except OSError:
+            continue
+        p = process(int(pid))
+        if p and p.argv and (_is_script(cfg, service, p) or _is_server(cfg, service, p)) \
+                and not _in_our_unit(cfg, p.pid):
+            return p
+    return None
+
+
+def _is_script(cfg: Config, service: str, p: Process) -> bool:
+    script, workspace, port = SCRIPTS[service]
+    shell = os.path.basename(p.argv[0]) in ("bash", "sh")
+    words = [a for a in p.argv[1:] if not a.startswith("-")] if shell else list(p.argv)
+    if not words or "-c" in p.argv[1:2]:
+        return False
+    if os.path.realpath(os.path.join(p.cwd, words[0])) != os.path.realpath(f"{cfg.repo}/{script}"):
+        return False
+    env = p.environ
+    if service == DASHBOARD:
+        return env.get("DASHBOARD_PORT", str(port)) == str(cfg.dashboard_port)
+    if service == AGENTS:
+        port = env.get("AGENT_TEAM_PORT", port)
+    return "FALKORCHAT_STOREFRONT_ENABLED" not in env \
+        and env.get("FALKORCHAT_WS_ID", workspace) == _workspace(cfg, service) \
+        and _port_in(env.get("UVICORN_ARGS", ""), port) == str(cfg.port(service))
+
+
+def _is_server(cfg: Config, service: str, p: Process) -> bool:
+    if classify(cfg, service, p)[0] != OURS:
+        return False
+    if service == DASHBOARD:
+        return p.environ.get("DASHBOARD_PORT", "8300") == str(cfg.dashboard_port)
+    return _port_in(" ".join(p.argv), 8000) == str(cfg.port(service))
+
+
+def _port_in(arguments: str, default: object) -> str:
+    return (re.findall(r"--port[ =](\d+)", arguments) or [str(default)])[-1]
+
+
+def _workspace(cfg: Config, service: str) -> str:
+    return cfg.agents_workspace if service == AGENTS else cfg.main_workspace
+
+
+def _in_our_unit(cfg: Config, pid: int) -> bool:
+    try:
+        return f"/{cfg.unit_prefix}" in Path(f"/proc/{pid}/cgroup").read_text()
+    except OSError:
+        return False

@@ -19,7 +19,7 @@ LIVE_PORTS = {3000, 3001, 6379, 6390, 8000, 8001, 8200, 8300}
 LIVE_UNIT_PREFIX = "graphmind-"
 REAL_HOME = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
 LIVE_DIRS = tuple(os.path.join(REAL_HOME, d) for d in (
-    ".local/state/graphmind-ai-lab", ".config/ccg", ".config/graphmind-ai-lab", ".config/opencode"))
+    ".local/state/graphmind-ai-lab", "prg/graphmind-ai-lab/cpg/.ccg-work", ".config/ccg", ".config/graphmind-ai-lab", ".config/opencode"))
 
 DATABASE_VARIABLES = ("FALKORDB_PORT", "FALKORDB_CONTAINER_NAME", "FALKORDB_VOLUME",
                       "FALKORDB_WEB_PORT")
@@ -65,7 +65,7 @@ def check_config(cfg) -> None:
                 "dashboard_port"):
         _port(key, getattr(cfg, key))
     for key in ("state_dir", "lock_file", "drain_file", "agents_lock_file", "ccg_config_dir",
-                "ccg_credentials_dir"):
+                "ccg_credentials_dir", "ccg_work_root"):
         _path(key, getattr(cfg, key))
     if cfg.dashboard_bind != "127.0.0.1":
         raise Refused(f"dashboard_bind {cfg.dashboard_bind} is visible on the network")
@@ -119,7 +119,8 @@ def check_launch(service: str, env: Mapping[str, str]) -> None:
     if service in ("agents-server", "main-server"):
         _path("FALKORCHAT_DRAIN_FILE", env.get("FALKORCHAT_DRAIN_FILE"))
         _only_local_models(env)
-    if service == "ccg-database":
+    if service in ("ccg-database", "ccg-rebuild"):
+        _path("CCG_WORK_ROOT", env.get("CCG_WORK_ROOT"))
         _name("CCG_FALKORDB_NAME", env.get("CCG_FALKORDB_NAME"))
         _port("CCG_FALKORDB_PORT", env.get("CCG_FALKORDB_PORT"))
         _path("CCG_CONFIG_DIR", env.get("CCG_CONFIG_DIR"))
@@ -128,6 +129,13 @@ def check_launch(service: str, env: Mapping[str, str]) -> None:
         if env.get("DASHBOARD_BIND") != "127.0.0.1":
             raise Refused("DASHBOARD_BIND is not 127.0.0.1")
         _port("DASHBOARD_PORT", env.get("DASHBOARD_PORT"))
+
+
+def check_rebuild(argv: Sequence[str]) -> None:
+    """The refresh of a real checkout takes half an hour and gigabytes: only a stand-in is launched."""
+    program = next((a for a in argv if a.endswith("/cpg/.venv/bin/python")), "")
+    if not program or f"/{PREFIX}" not in program:
+        raise Refused(f"the rebuild would run {program or argv[-1]}, which is no stand-in")
 
 
 def _only_local_models(env: Mapping[str, str]) -> None:

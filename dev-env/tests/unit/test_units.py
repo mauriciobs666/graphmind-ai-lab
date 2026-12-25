@@ -1,6 +1,8 @@
 """The record of a unit's ends, and the commands that launch one (plan 3.2)."""
 
 import json
+import os
+import pwd
 import subprocess
 import tempfile
 import time
@@ -10,7 +12,7 @@ from pathlib import Path
 from tests.support import StubTree
 
 from devenv import launch, units
-from devenv.config import AGENTS, CCG, DASHBOARD, DATABASE, MAIN, Config
+from devenv.config import AGENTS, CCG, DASHBOARD, DATABASE, MAIN, Config, fixed_environment
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORD_END = ROOT / "libexec/record-end"
@@ -61,6 +63,21 @@ class Records(unittest.TestCase):
         self.assertEqual([e.at for e in units.read_ends(self.path)], [2])
 
 
+    def test_a_record_with_wrong_types_or_control_characters(self):
+        good = {"at": 1.5, "invocation": "i", "result": "success", "code": "exited", "status": "0"}
+        bad = [{"at": "x"}, {"at": None}, {"at": True}, {"at": float("nan")}, {"at": float("inf")},
+               {"result": 7}, {"code": None}, {"status": ["0"]}, {"invocation": {}}, {"launched": "y"},
+               {"result": "r" * 5000}]
+        self.path.write_text("".join(json.dumps(good | b) + "\n" for b in [*bad, {"status": "\x1b[2J9\n"}]))
+        self.assertEqual([(e.at, e.status) for e in units.read_ends(self.path)], [(1.5, "[2J9")])
+
+    def test_a_launch_time_is_recorded_when_it_is_given(self):
+        subprocess.run([units.RECORD_END, self.path, "1798160000.5"], check=True, env={"PATH": "/usr/bin:/bin"})
+        self.record()
+        first, second = units.read_ends(self.path)
+        self.assertEqual((first.launched, second.launched), (1798160000.5, None))
+
+
 class Commands(unittest.TestCase):
     """Values are written out here, never read from the code that builds the command."""
 
@@ -74,8 +91,11 @@ class Commands(unittest.TestCase):
             "FALKORCHAT_WS_ID": "planted", "FALKORCHAT_ENABLE_AGENT": "0", "FALKORDB_ARGS": "planted",
             "FALKORCHAT_STOREFRONT_ENABLED": "1", "WEB_CONCURRENCY": "2", "UVICORN_ARGS": "--reload",
             "COORDGRAPH_WI_ROOT": "/planted", "DASHBOARD_TEST_SEAMS": "1",
+            "LD_AUDIT": "/planted.so", "LD_LIBRARY_PATH": "/planted", "DOCKER_HOST": "ssh://planted",
+            "DOCKER_CONTEXT": "planted", "DOCKER_CONFIG": "/planted", "HTTPS_PROXY": "http://planted:1",
+            "https_proxy": "http://planted:1", "SSL_CERT_FILE": "/planted", "XDG_CONFIG_HOME": "/planted",
         }
-        self.env = self.box.environ(https_proxy="http://proxy:1/p%40$x", **self.planted)
+        self.env = self.box.environ(LANG="p%40$x", **self.planted)
 
     def built(self, service):
         return launch.server(self.cfg, service, self.env)
@@ -130,13 +150,14 @@ class Commands(unittest.TestCase):
                 argv = self.argv(service)
                 at = argv.index("/usr/bin/env")
                 self.assertEqual(argv[at + 1], "-i")
-                self.assertIn("UnsetEnvironment=LD_PRELOAD BASH_ENV ENV PYTHONPATH",
-                              self.after(argv, "--property="))
+                (unset,) = self.after(argv, "--property=UnsetEnvironment=")
+                self.assertEqual(set(unset.split()), {"LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH", "BASH_ENV",
+                                                      "ENV", "PYTHONPATH"})
                 env = self.built(service).env
                 self.assertEqual({k for k in env if k in self.planted}
                                  - {"UVICORN_ARGS", "FALKORCHAT_WS_ID"}, set())
                 self.assertEqual([a for a in argv if "planted" in a or "--reload" in a], [])
-                self.assertEqual(env["https_proxy"], "http://proxy:1/p%40$x")
+                self.assertEqual(env["LANG"], "p%40$x")
                 self.assertIn(f"HOME={self.box.home}", argv[at:])
         for built in (launch.database(self.cfg, self.env, 1), launch.ccg_up(self.cfg, self.env),
                       launch.ccg_ready(self.cfg, self.env)):
@@ -160,7 +181,60 @@ class Commands(unittest.TestCase):
         self.assertEqual([str(p) for p in (cfg.lock_file, cfg.drain_file, cfg.agents_lock_file)],
                          [f"{state}/dev-env.lock", f"{state}/drain", f"{state}/agent-team-8200.lock"])
         self.assertEqual((cfg.lock_wait_s, cfg.ready_wait_s, cfg.stop_wait_s), (600, 120, 45))
+        self.assertEqual((cfg.start_wait_s, cfg.first_wait_s, cfg.command_limit_s), (360, 240, 20))
         self.assertEqual(dict(cfg.extra_env), {})
+
+    def test_the_everyday_launches_whole(self):
+        """Every test Config names ccg's folders, so only this one sees what the live launch gets."""
+        cfg = Config.live("/repo", {"HOME": "/h"})
+        caller = {"HOME": "/h", "PATH": "/p", "CLAUDE_CODE_SESSION_ID": "s"}
+        falkordb = {"HOME": "/h", "PATH": "/p", "FALKORDB_HOST": "127.0.0.1", "FALKORDB_PORT": "6379",
+                    "FALKORDB_CONTAINER_NAME": "falkordb-dev", "FALKORDB_VOLUME": "falkordb-data"}
+        console = {"FALKORDB_WEB_PORT": "3000"}
+        chat = falkordb | console | {"FALKORCHAT_DRAIN_FILE": "/h/.local/state/graphmind-ai-lab/drain"}
+        ccg = {"HOME": "/h", "PATH": "/p", "CCG_FALKORDB_NAME": "ccg-falkordb", "CCG_FALKORDB_PORT": "6390"}
+        for built, env in (
+                (launch.database(cfg, caller, 3001), falkordb | {"FALKORDB_WEB_PORT": "3001"}),
+                (launch.ccg_up(cfg, caller), ccg), (launch.ccg_ready(cfg, caller), ccg),
+                (launch.ccg_graphs(cfg, caller), ccg),
+                (launch.ccg_rebuild(cfg, caller, "s", "/m", "/r", 1.0), ccg),
+                (launch.server(cfg, AGENTS, caller), chat | {
+                    "FALKORCHAT_WS_ID": "agent-team", "AGENT_TEAM_PORT": "8200",
+                    "UVICORN_ARGS": "--port 8200 --workers 1 --timeout-graceful-shutdown 10"}),
+                (launch.server(cfg, MAIN, caller), chat | {
+                    "FALKORCHAT_WS_ID": "acme",
+                    "UVICORN_ARGS": "--port 8000 --workers 1 --timeout-graceful-shutdown 10"}),
+                (launch.server(cfg, DASHBOARD, caller), {
+                    "HOME": "/h", "PATH": "/p", "DASHBOARD_BIND": "0.0.0.0", "DASHBOARD_PORT": "8300",
+                    "DASHBOARD_FALKORDB_DEV_PORT": "6379", "DASHBOARD_COORD_PORT": "6379",
+                    "DASHBOARD_CCG_PORT": "6390", "DASHBOARD_FALKOR_CHAT_URL": "http://127.0.0.1:8200"})):
+            with self.subTest(built.argv[-1]):
+                self.assertEqual(dict(built.env), env)
+
+    def test_the_fixed_environment(self):
+        """Of the shipped entry (plan 3.2): the account's own, whatever the caller has."""
+        me = pwd.getpwuid(os.getuid())
+        fixed = {"HOME": me.pw_dir, "USER": me.pw_name, "LOGNAME": me.pw_name,
+                 "PATH": "/usr/local/bin:/usr/bin:/bin", "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"}
+        planted = self.planted | {k: "/planted" for k in fixed} | {"TMPDIR": "/planted", "LC_ALL": "C"}
+        self.assertEqual(fixed_environment(planted), fixed)
+        self.assertEqual(fixed_environment(planted | {"LANG": "l", "CLAUDE_CODE_SESSION_ID": "s"}),
+                         fixed | {"LANG": "l", "CLAUDE_CODE_SESSION_ID": "s"})
+
+    def test_without_a_manager_a_second_launch_meets_a_lock(self):
+        for service in (MAIN, DASHBOARD):
+            argv = launch.without_a_unit(self.cfg, self.built(service)).argv
+            self.assertEqual(argv[:6], ("/usr/bin/flock", "--no-fork", "-n", "-E", "75",
+                                        f"{self.box.tmp}/state/{service}.lock"))
+            self.assertEqual(argv[6:], self.built(service).argv)
+        self.assertEqual(launch.without_a_unit(self.cfg, self.built(AGENTS)), self.built(AGENTS))
+
+    def test_the_images_named_by_the_real_scripts(self):
+        """They have one home, the scripts, and are read there."""
+        cfg = Config.live(os.environ.get("DEVENV_TEST_REPO") or str(ROOT.parent), {"HOME": "/h"})
+        for service in (DATABASE, CCG):
+            self.assertRegex(launch.image(cfg, service), r"^falkordb/falkordb:v[\d.]+$")
+        self.assertIsNone(launch.image(self.cfg, DATABASE))  # the stand-in names none
 
     def test_systemd_expands_nothing_in_the_command(self):
         self.assertIn("--expand-environment=no", self.argv(MAIN))
@@ -188,6 +262,7 @@ class Commands(unittest.TestCase):
                 "NoNewPrivileges=yes", "PrivateTmp=yes",
                 "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "LockPersonality=yes",
                 "ProtectKernelTunables=yes", "ProtectControlGroups=yes", "RestrictRealtime=yes",
+                "RestrictSUIDSGID=yes", "MemoryDenyWriteExecute=yes",
                 "RestrictNamespaces=yes", "UMask=0077", "SystemCallFilter=@system-service",
                 "TasksMax=512", "MemoryMax=512M", "KillMode=control-group", "Restart=on-failure",
                 "RestartSec=5", "RestartPreventExitStatus=2", "StartLimitIntervalSec=300",

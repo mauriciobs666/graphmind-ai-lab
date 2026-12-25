@@ -10,6 +10,7 @@ import atexit
 import contextlib
 import json
 import os
+import random
 import shutil
 import signal
 import socket
@@ -34,15 +35,17 @@ SCRATCH = os.environ.get("DEVENV_TEST_TMP") or tempfile.gettempdir()
 
 
 def free_ports(count: int) -> list[int]:
-    held = [socket.socket() for _ in range(count)]
-    try:
-        for s in held:
-            s.bind(("127.0.0.1", 0))
-        ports = [s.getsockname()[1] for s in held]
-    finally:
-        for s in held:
-            s.close()
-    return ports if not guard.LIVE_PORTS & set(ports) else free_ports(count)
+    """Below the range that the kernel gives out by itself (32768 and up), so that a container or
+    a connection of somebody else does not take one before the test uses it."""
+    ports: list[int] = []
+    while len(ports) < count:
+        port = random.randrange(20000, 32000)
+        if port in ports or port in guard.LIVE_PORTS:
+            continue
+        with socket.socket() as s, contextlib.suppress(OSError):
+            s.bind(("0.0.0.0", port))
+            ports.append(port)
+    return ports
 
 
 def until(check, limit: float = 20, every: float = 0.05):
@@ -117,7 +120,8 @@ class Sandbox:
             ccg_container=f"{self.prefix}ccg", ccg_port=ccg,
             dashboard_bind="127.0.0.1", dashboard_port=dash, unit_prefix=self.prefix,
             ccg_config_dir=str(self.tmp / "ccg"), ccg_credentials_dir=str(self.tmp / "ccg/keys"),
-            lock_wait_s=60, ready_wait_s=60, stop_wait_s=5, poll_s=0.1,
+            ccg_work_root=str(self.tmp / "work"),
+            lock_wait_s=60, ready_wait_s=60, stop_wait_s=5, status_wait_s=12, poll_s=0.1,
         )
         self.cfg = Config.from_dict(values | overrides)
 
@@ -149,6 +153,14 @@ class Sandbox:
     def start(self, *args: str, env: dict | None = None) -> tuple[int, dict]:
         """`start --json`: the exit code and the result, its services by name."""
         done = self.dev_env("start", "--json", *args, env=env)
+        try:
+            return done.returncode, by_name(json.loads(done.stdout))
+        except ValueError:
+            raise AssertionError(f"no JSON (exit {done.returncode}): {done.stdout}{done.stderr}") from None
+
+    def status(self, env: dict | None = None) -> tuple[int, dict]:
+        """`status --json`, as `start` above."""
+        done = self.dev_env("status", "--json", env=env)
         try:
             return done.returncode, by_name(json.loads(done.stdout))
         except ValueError:
@@ -222,7 +234,7 @@ class StubTree(Sandbox):
         super().__init__(**overrides)
         tree = self.tree = self.tmp / "tree"
         for d in ("falkor-chat/scripts", "falkor-chat/server/.venv/bin", "cpg/infra",
-                  "cpg/.venv/bin", "dashboard/.venv/bin", "dashboard/dashboard", "bin", "behaviour",
+                  "falkor-chat/config", "cpg/.venv/bin", "dashboard/.venv/bin", "dashboard/dashboard", "bin", "behaviour",
                   "fakes"):
             (tree / d).mkdir(parents=True)
         for venv in ("falkor-chat/server", "dashboard"):
@@ -240,6 +252,8 @@ class StubTree(Sandbox):
         shutil.copy(FIXTURE, tree / "fakes/inspect.json")
         shutil.copy(tree / "falkor-chat/scripts/start_server.sh",
                     tree / "falkor-chat/scripts/start_agent_team.sh")
+        (tree / "falkor-chat/config/models.json").write_text(
+            '{"defaults": {"embedding": "lmstudio/stub-embedding"}}')
         run = tree / "dashboard/run.sh"
         run.write_text('#!/usr/bin/env bash\nset -e\nhere="$(cd "$(dirname "$0")" && pwd)"\n'
                        'echo run.sh >>"$here/../launches.log"\n'
@@ -263,6 +277,14 @@ class StubTree(Sandbox):
         path = self.tree / f"{port}.json"
         assert until(path.exists), f"no stub on {port}"
         return json.loads(path.read_text())
+
+    def docker_says(self, name: str, *lines: str) -> None:
+        """One of the files that change the stand-in for Docker (fakes/docker)."""
+        (self.tree / f"bin/docker.{name}").write_text("\n".join(lines))
+
+    def docker_calls(self) -> list[str]:
+        path = self.tree / "bin/docker.calls"
+        return path.read_text().splitlines() if path.exists() else []
 
     def our_database(self, mode: str = "ok") -> dict:
         """The main database as already running: its container and a stub that answers."""

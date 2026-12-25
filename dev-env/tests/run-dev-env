@@ -35,6 +35,8 @@ def guarded(execute):
             if argv[0].endswith("systemd-run"):
                 env = guard.command_environment(argv)
             guard.check_launch(what.service, env)
+            if what.service == "ccg-rebuild":
+                guard.check_rebuild(argv)
         except guard.Refused as exc:
             refuse(exc)
     def run(what, argv, env, **kw):

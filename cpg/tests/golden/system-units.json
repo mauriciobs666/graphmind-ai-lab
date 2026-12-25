@@ -26,9 +26,27 @@
    "language": "python"
   },
   {
+   "unitId": "c8b7916ff1711107756a470830e2763c",
+   "repoId": "graphmind-ai-lab",
+   "rootPath": "dashboard",
+   "language": "javascript"
+  },
+  {
+   "unitId": "bba5383d86527feb7c9b9ae901dd7576",
+   "repoId": "graphmind-ai-lab",
+   "rootPath": "dashboard",
+   "language": "python"
+  },
+  {
    "unitId": "ea820cc0544a4a41667e670a78a36443",
    "repoId": "graphmind-ai-lab",
    "rootPath": "decision-models",
+   "language": "python"
+  },
+  {
+   "unitId": "5abd2bcfcdeb1831d8df324f2d532aa7",
+   "repoId": "graphmind-ai-lab",
+   "rootPath": "dev-env",
    "language": "python"
   },
   {
@@ -89,6 +107,12 @@
    "unitId": "24c05a9e6db73e31ef98234eeee212b0",
    "repoId": "graphmind-ai-lab",
    "rootPath": "salesperson",
+   "language": "python"
+  },
+  {
+   "unitId": "45eb3c472f01fd16fd74764d99b405a4",
+   "repoId": "graphmind-ai-lab",
+   "rootPath": "scripts",
    "language": "python"
   },
   {

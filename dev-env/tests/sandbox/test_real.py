@@ -117,7 +117,8 @@ class FiveServices(RealCase):
         for name in ("agents-server", "main-server"):
             status, body = self.get(s[name]["address"] + "health")
             self.assertEqual((status, json.loads(body)["draining"]), (200, False))
-        self.assertEqual(self.get(s["dashboard"]["address"] + "healthz")[0], 200)
+        for path in ("healthz", "", "static/app.js", "api/state"):
+            self.assertEqual(self.get(s["dashboard"]["address"] + path)[0], 200, path)
 
         # each server in a control group of its own, its main process the one that listens
         groups = set()
@@ -136,6 +137,15 @@ class FiveServices(RealCase):
             self.assertNotIn("--reload", argv)
             with open(f"/proc/{s[name]['pid']}/environ") as f:
                 self.assertIn(f"FALKORCHAT_DRAIN_FILE={self.box.tmp}/state/drain", f.read().split("\0"))
+
+        # status agrees, and measures the same processes
+        code, now = self.box.status()
+        self.assertEqual(code, 0, json.dumps(now, indent=1))
+        self.assertEqual({n: (now["services"][n]["state"], now["services"][n]["pid"]) for n in FIVE},
+                         {n: ("running", s[n]["pid"]) for n in FIVE})
+        self.assertEqual(now["services"]["ccg-database"]["graphs"], {"graphmind-ai-lab": "empty"})
+        self.assertEqual([(r["system"], r["state"]) for r in now["rebuilds"]], [("graphmind-ai-lab", "never")])
+        self.assertNotIn("no-drain", [n["kind"] for n in now["notes"]])
 
         # a changed source file and two more starts at once: the same processes and containers
         source = os.path.join(REPO, "falkor-chat/server/falkorchat/app.py")
@@ -190,6 +200,41 @@ class OneFails(RealCase):
                    **self.extra("dashboard", DASHBOARD_CYCLE_S="never"))
 
 
+class Ccg(RealCase):
+    def test_status_does_not_make_new_passwords_and_start_does(self):
+        code, result = self.box.start("--only", "ccg-database")
+        self.assertEqual(code, 0, result)
+        (keys,) = [p for p in (self.box.tmp / "ccg/keys").iterdir() if p.suffix == ".acl"]
+        keys.unlink()
+
+        def files():
+            return sorted((str(p), p.stat().st_mtime_ns) for p in (self.box.tmp / "ccg").rglob("*"))
+        before = files()
+        _, now = self.box.status()
+        ccg = now["services"]["ccg-database"]
+        self.assertEqual((ccg["state"], ccg["ready"], ccg["graphs"]),
+                         ("running", False, {"graphmind-ai-lab": "unknown"}))
+        self.assertIn("store-auth", ccg["reason"])
+        self.assertEqual(files(), before)
+        self.assertEqual(self.box.start("--only", "ccg-database")[0], 0)
+        self.assertTrue(keys.exists())
+
+    def test_ccgs_own_parser_takes_the_rebuilds_command(self):
+        """The refresh itself is never run by a test: half an hour and 2 GB."""
+        from devenv import ccg
+        os.mkdir(self.cfg.ccg_work_root, 0o700)  # ccg takes no other kind of folder
+        (system,) = ccg.systems(self.cfg, self.box.environ())
+        what = launch.ccg_rebuild(self.cfg, self.box.environ(), system.name, system.manifest, system.root, 1)
+        self.assertEqual(what.argv[1:4], ("-I", "-m", "clients.cli.main"))
+        out = subprocess.run(
+            [what.argv[0], "-I", "-B", "-c", "import sys; from clients.cli import main as m; "
+             "a = m._parser().parse_args(sys.argv[1:]); print(a.command, a.system, a.trigger, a.scope); "
+             "print(m.Client(a.system, env=m._overrides_env(a)).system)", *what.argv[4:]],
+            env=dict(what.env), cwd=what.cwd, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.split("\n")[:2],
+                         ["refresh graphmind-ai-lab None None", "graphmind-ai-lab"], out.stderr)
+
+
 class LookAlikes(RealCase):
     def monitored(self, cid):
         """MONITOR in the foreign database, running before the start is asked for."""
@@ -222,6 +267,7 @@ class LookAlikes(RealCase):
         self.assertIn(f"{self.box.prefix}foreign", result["services"]["database"]["reason"])
         for name in ("database", "agents-server", "main-server"):
             self.assertEqual(self.box.start("--only", name)[0], 1)
+        self.assertEqual(self.box.status()[1]["services"]["database"]["state"], "something else")
         self.assertEqual(lines(), ["OK"])
         # Control: one PING through the port is seen.
         subprocess.run(["redis-cli", "-p", str(self.cfg.db_port), "ECHO", "control"], capture_output=True)
@@ -249,12 +295,16 @@ class LookAlikes(RealCase):
         code, result = self.box.start("--only", "ccg-database")
         self.assertEqual(code, 1)
         self.assertIn("label", result["services"]["ccg-database"]["reason"])
+        self.assertEqual(self.box.status()[1]["services"]["ccg-database"]["state"], "something else")
         self.assertEqual(lines(), ["OK"])
         self.assertEqual(docker("inspect", "-f", "{{.State.Running}}", cid), "true")
 
     def test_a_dead_database_with_docker_out_of_reach_starts_nothing(self):
-        env = self.box.environ(DOCKER_HOST="unix:///nonexistent/docker.sock")
-        code, result = self.box.start("--only", "main-server", env=env)
+        stub = self.box.tmp / "docker"
+        stub.write_text('#!/bin/sh\nDOCKER_HOST=unix:///nonexistent/docker.sock exec /usr/bin/docker "$@"\n')
+        stub.chmod(0o755)
+        self.box.change(docker=str(stub))
+        code, result = self.box.start("--only", "main-server")
         self.assertEqual(code, 1)
         self.assertIn("main database is not ready", result["services"]["main-server"]["reason"])
         self.assertEqual(self.box.units(), [])
@@ -272,9 +322,10 @@ class DashboardUnit(RealCase):
         self.assertRegex(status, r"NoNewPrivs:\s+1\n")
         self.assertRegex(status, r"Seccomp:\s+2\n")
         shown = self.box.systemctl("show", f"{self.box.prefix}dashboard", "-pMemoryMax", "-pTasksMax", "-pRestart",
-                                   "-pKillMode", "-pStartLimitBurst")
-        self.assertEqual(sorted(shown.split()), ["KillMode=control-group", f"MemoryMax={512 * 1024 ** 2}",
-                                                 "Restart=on-failure", "StartLimitBurst=5", "TasksMax=512"])
+                                   "-pKillMode", "-pStartLimitBurst", "-pRestrictSUIDSGID", "-pMemoryDenyWriteExecute")
+        self.assertEqual(sorted(shown.split()), [
+            "KillMode=control-group", "MemoryDenyWriteExecute=yes", f"MemoryMax={512 * 1024 ** 2}",
+            "Restart=on-failure", "RestrictSUIDSGID=yes", "StartLimitBurst=5", "TasksMax=512"])
         self.box.systemctl("stop", f"{self.box.prefix}dashboard")
 
         env = self.box.environ()

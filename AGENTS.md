@@ -59,6 +59,10 @@ engineering** (Claude Code and OpenCode artifacts).
   `falkordb-dev`, `ccg-falkordb`, the falkor-chat server and the `cypher` MCP; within 60 s of a change. View only (no
   control changes data); run tests with `dashboard/` as cwd.
   AC-7 (reachable from another device) stays an owner check until recorded.
+- `dev-env/` — `dev-env start` brings up this repository's own services (main database, both falkor-chat servers, ccg's
+  database, dashboard) and says per service whether it is ready; `status` only reads. Standard-library Python, one systemd
+  user unit per server, nothing starts by itself. **The shipped entry acts on the live environment; tests go through
+  `dev-env/tests/run-dev-env`.** `stop` and the agents' use of it are not built (`docs/plans/dev-environment-switch.md`).
 - `kiro/` — A checked-in Kiro CLI agent (`falkor-chat-demo`) connecting to `falkor-chat`'s MCP
   server as a client, restricted to `send_message`/`read_messages`, demoing that
   connectivity; plus a broader, still-Draft multi-agent vision in `kiro/DESIGN.md`.
@@ -94,6 +98,7 @@ engineering** (Claude Code and OpenCode artifacts).
 | `claude/` | `claude/README.md` · `claude/AGENTS.md` |
 | `coordination-graph/` | `coordination-graph/README.md` · `coordination-graph/AGENTS.md` · `skills/coordination-graph/SKILL.md` |
 | `dashboard/` | `dashboard/README.md` · `dashboard/AGENTS.md` · live spec: `dashboard/docs/DESIGN.md` · `docs/requirements/dashboard.md` · `docs/plans/dashboard.md` · `docs/requirements/dashboard-initiatives.md` · `docs/plans/dashboard4.md` |
+| `dev-env/` | `dev-env/README.md` · `dev-env/AGENTS.md` · `docs/requirements/dev-environment-switch.md` · `docs/plans/dev-environment-switch.md` |
 | `kiro/` | `kiro/README.md` · `kiro/docs/requirements/kiro-demo-agent.md` · `kiro/DESIGN.md` |
 | `mcp-monitor/` | `mcp-monitor/README.md` · `mcp-monitor/AGENTS.md` |
 | `model-bench/` | `model-bench/README.md` · `model-bench/AGENTS.md` · live spec: `model-bench/docs/DESIGN.md` (design), `model-bench/docs/FORMATS.md` (formats) · `docs/requirements/small-model-benchmarking.md` · `docs/plans/small-model-benchmarking.md` |

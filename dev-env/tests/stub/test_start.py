@@ -4,11 +4,12 @@ import contextlib
 import fcntl
 import json
 import os
+import signal
 import subprocess
 import time
 import unittest
 
-from tests.support import CLEAN, StubTree, alive, by_name, containers, until
+from tests.support import CLEAN, StubTree, alive, by_name, containers, port_open, until
 
 from devenv.lock import is_held
 
@@ -24,6 +25,12 @@ class StartCase(unittest.TestCase):
     def change(self, **values):
         self.box.change(**values)
         self.cfg = self.box.cfg
+
+    def systemd_run(self, shell):
+        stub = self.box.tree / "bin/systemd-run"
+        stub.write_text(f"#!/bin/bash\n{shell}\n")
+        stub.chmod(0o755)
+        self.change(systemd_run=str(stub))
 
     def ready(self, result):
         return {name: s["ready"] for name, s in result["services"].items()}
@@ -247,6 +254,136 @@ class Database(StartCase):
         self.assertFalse(log.exists(), "something connected to the foreign database")
         self.assertNotIn("start_falkordb.sh", self.launched())
 
+    def test_docker_that_fails_between_two_calls_does_not_start_a_second_database(self):
+        other = containers()["falkordb-dev"]  # the tank stack, on our volume, with no port published
+        other["Name"], other["NetworkSettings"]["Ports"] = "/tank-falkordb", {}
+        other["Mounts"][0]["Name"] = self.cfg.db_volume
+        self.box.set_containers([other])
+        self.box.docker_says("fail", "inspect")
+        code, db = self.only()
+        self.assertEqual((code, self.box.launches()), (1, []))
+        self.assertIn("Docker does not answer", db["reason"])
+
+    def test_no_single_failed_answer_of_docker_leads_to_a_launch(self):
+        other = containers()["falkordb-dev"]
+        other["Name"], other["NetworkSettings"]["Ports"] = "/unrelated", {}
+        other["Mounts"][0]["Name"] = "unrelated"
+        self.box.set_containers([other])
+        self.box.docker_says("failat", "0")
+        self.box.behave("start_falkordb.sh", 'wc -l <"$tree/bin/docker.calls" >"$tree/before"; exit 1')
+        self.only()
+        before = int((self.box.tree / "before").read_text())
+        self.assertGreater(before, 5)
+        (self.box.tree / "launches.log").unlink()
+        for n in range(1, before + 1):
+            with self.subTest(call=n):
+                (self.box.tree / "bin/docker.calls").unlink()
+                self.box.docker_says("failat", str(n))
+                code, result = self.box.start("--only", "database")
+                self.assertEqual((code, self.box.launches()), (1, []))
+                said = result["error"] or result["services"]["database"]["reason"]
+                self.assertIn("failed to connect to the docker API", said)
+                self.assertNotIn("internal error", said)
+
+    def leftover(self, status="created"):
+        db = containers()["falkordb-dev"]
+        db["Name"] = f"/{self.cfg.db_container}"
+        db["Mounts"][0]["Name"] = self.cfg.db_volume
+        db["State"] |= {"Status": status, "Running": False}
+        db["NetworkSettings"]["Ports"] = {}
+        db["HostConfig"]["PortBindings"] = {
+            "6379/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(self.cfg.db_port)}]}
+        self.box.set_containers([db])
+        return db["Id"]
+
+    def test_a_container_of_ours_that_never_ran_is_replaced(self):
+        self.change(created_wait_s=1)
+        cid = self.leftover()
+        self.assertEqual(self.box.status()[1]["services"]["database"]["state"], "not running")
+        code, db = self.only()
+        self.assertEqual((code, db["outcome"]), (0, "launched now"), db)
+        self.assertEqual([c for c in self.box.docker_calls() if c.startswith("rm")], [f"rm {cid}"])
+        self.assertIn("never ran", " ".join(db["notes"]))
+
+    def test_one_that_is_about_to_run_is_not_removed(self):
+        """Somebody's `docker run` between its two steps."""
+        self.change(created_wait_s=30)
+        self.leftover()
+        p = self.box.dev_env("start", "--json", "--only", "database", wait=False)
+        self.assertTrue(until(lambda: len(self.box.docker_calls()) > 4))
+        self.box.our_database()
+        out, _ = p.communicate(timeout=100)
+        db = by_name(json.loads(out))["services"]["database"]
+        self.assertEqual((p.returncode, db["outcome"]), (0, "already running"), db)
+        self.assertEqual([c for c in self.box.docker_calls() if c.startswith("rm")], [])
+
+    def test_one_that_cannot_be_removed_is_named_with_the_reason(self):
+        self.change(created_wait_s=1)
+        self.leftover()
+        self.box.docker_says("refuse", "rm")
+        code, db = self.only()
+        self.assertEqual((code, self.box.launches()), (1, []))
+        self.assertIn("device or resource busy", db["reason"])
+        self.assertIn(self.cfg.db_container, db["reason"])
+
+    def test_one_that_is_being_removed_is_waited_for(self):
+        cid = self.leftover("removing")
+        p = self.box.dev_env("start", "--json", "--only", "database", wait=False)
+        self.assertTrue(until(lambda: sum(c.startswith("inspect") for c in self.box.docker_calls()) > 3))
+        self.assertIsNone(p.poll())
+        self.box.set_containers([])
+        out, _ = p.communicate(timeout=100)
+        self.assertEqual(p.returncode, 0, out)
+        self.assertNotIn(f"rm {cid}", self.box.docker_calls())
+
+    def test_a_missing_image_is_named_with_the_command_that_fetches_it(self):
+        for script, service in (("falkor-chat/scripts/start_falkordb.sh", "database"),
+                                ("cpg/infra/ccg-falkordb.sh", "ccg-database")):
+            with self.subTest(service):
+                path, line = self.box.tree / script, {
+                    "database": 'FALKORDB_IMAGE="${FALKORDB_IMAGE:-some/image:v1}"',
+                    "ccg-database": 'PINNED_IMAGE="some/image:v1"'}[service]
+                path.write_text(path.read_text().replace("set -euo pipefail\n", f"set -euo pipefail\n{line}\n"))
+                code, result = self.box.start("--only", service)
+                self.assertEqual((code, self.box.launches()), (1, []))
+                self.assertIn("docker pull some/image:v1", result["services"][service]["reason"])
+        self.box.docker_says("fail", "image")
+        code, db = self.only()
+        self.assertEqual((code, self.box.launches()), (1, []))
+        self.assertIn("Docker does not answer", db["reason"])
+        self.assertNotIn("docker pull", db["reason"])
+        self.box.docker_says("fail")
+        self.box.docker_says("images", "some/image:v1")
+        self.assertEqual(self.only()[0], 0)
+
+    def test_a_script_past_its_limit_is_reported_with_its_log(self):
+        self.change(ready_wait_s=2)
+        self.box.behave("start_falkordb.sh", "echo planted: still pulling; sleep 60")
+        code, db = self.only()
+        self.assertEqual(code, 1)
+        self.assertIn("planted: still pulling", db["logTail"])
+        self.assertIn("did not end within", db["reason"])
+
+    def test_a_database_that_came_up_although_its_script_did_not_end_is_ready(self):
+        self.change(ready_wait_s=8)
+        path = self.box.tree / "falkor-chat/scripts/start_falkordb.sh"
+        path.write_text(path.read_text() + "sleep 60\n")
+        code, db = self.only()
+        self.assertEqual((code, db["ready"]), (0, True), db)
+
+    def test_a_second_look_before_something_else(self):
+        """The holder of the port is gone at the second look, as one that was just ending."""
+        holder = self.box.spawn(["/usr/bin/python3", "-c", "import socket, time; s = socket.create_server("
+                                 f"('127.0.0.1', {self.cfg.db_port})); time.sleep(60)"])
+        self.assertTrue(until(lambda: port_open(self.cfg.db_port)))
+        self.change(poll_s=6)
+        p = self.box.dev_env("start", "--json", "--only", "database", wait=False)
+        self.assertTrue(until(lambda: "ps -a" in " ".join(self.box.docker_calls())))
+        time.sleep(3)
+        holder.kill()
+        holder.wait()
+        self.assertEqual(p.wait(100), 0)
+
     def test_docker_out_of_reach(self):
         (self.box.tree / "bin/docker.down").touch()
         code, db = self.only()
@@ -289,7 +426,7 @@ class Drain(StartCase):
         code, result = self.box.start("--only", "main-server")
         self.assertEqual(code, 0, result)
         self.assertFalse(self.drain.exists())
-        self.assertEqual([n["kind"] for n in result["notes"]], ["leftover-drain"])
+        self.assertEqual([n["kind"] for n in result["notes"]].count("leftover-drain"), 1)
         self.assertIn(str(self.drain), result["notes"][0]["text"])
 
     def test_a_leftover_is_removed_when_both_servers_already_run_and_they_accept_work(self):
@@ -303,7 +440,8 @@ class Drain(StartCase):
 
     def test_none_no_note(self):
         code, result = self.box.start("--only", "main-server")
-        self.assertEqual((code, result["notes"]), (0, []))
+        self.assertEqual(code, 0)
+        self.assertNotIn("leftover-drain", [n["kind"] for n in result["notes"]])
         self.assertEqual(self.box.who(self.cfg.main_port)["env"]["FALKORCHAT_DRAIN_FILE"], str(self.drain))
 
     def test_a_server_that_watches_another_file_is_not_ready(self):
@@ -360,7 +498,7 @@ class Locks(StartCase):
         (self.box.tmp / "state").mkdir(exist_ok=True)
         return str(self.box.tmp / f"state/agent-team-{self.cfg.agents_port}.lock")
 
-    def start_while_the_agents_lock_is_held(self, then):
+    def start_while_the_agents_lock_is_held(self, then, launches=()):
         """The holder of the lock goes on with `then` only once the start has looked at the server."""
         self.box.our_database()
         go = self.box.tmp / "go"
@@ -376,8 +514,8 @@ class Locks(StartCase):
         self.assertIsNone(p.poll())
         go.touch()
         out, err = p.communicate(timeout=100)
-        self.assertEqual(self.box.launches(), [])
-        self.assertEqual(self.box.units(), [])
+        self.assertEqual(self.box.launches(), list(launches))
+        self.assertEqual(len(self.box.units()), len(launches))
         return p.returncode, by_name(json.loads(out))["services"]["agents-server"]
 
     def test_an_agents_server_already_being_started_is_waited_for(self):
@@ -387,12 +525,25 @@ class Locks(StartCase):
             f"exec {venv}/python3 {venv}/uvicorn falkorchat.app:app --port {self.cfg.agents_port}")
         self.assertEqual((code, agents["outcome"]), (0, "already starting"))
 
-    def test_one_that_gives_up_while_we_wait_is_not_ready_at_once(self):
-        self.change(ready_wait_s=90)
-        began = time.monotonic()
-        code, agents = self.start_while_the_agents_lock_is_held("exit 1")
-        self.assertEqual((code, agents["ready"]), (1, False))
-        self.assertLess(time.monotonic() - began, 60)
+    def test_one_that_gives_up_while_we_wait_is_replaced_by_our_own(self):
+        code, agents = self.start_while_the_agents_lock_is_held("exit 1", ["start_agent_team.sh"])
+        self.assertEqual((code, agents["outcome"]), (0, "launched now"))
+
+    def test_the_agents_lock_taken_between_look_and_launch(self):
+        """By the older hook: our own launch meets the lock and ends with 75, which is no failure."""
+        self.box.our_database()
+        venv = self.box.tree / "falkor-chat/server/.venv/bin"
+        (self.box.tmp / "state").mkdir()
+        hook = (f"exec {venv}/python3 {venv}/uvicorn falkorchat.app:app --port {self.cfg.agents_port}")
+        self.systemd_run(f"""
+            FALKORCHAT_WS_ID=agent-team flock -n {self.agents_lock()} sh -c 'sleep 5; {hook}' \\
+              >/dev/null 2>&1 </dev/null &
+            until grep -q FLOCK.*:$(stat -c %i {self.agents_lock()}) /proc/locks; do sleep 0.05; done
+            exec /usr/bin/systemd-run "$@" """)
+        code, result = self.box.start("--only", "agents-server")
+        agents = result["services"]["agents-server"]
+        self.assertEqual((code, agents["outcome"], agents["unit"]), (0, "already starting", None), agents)
+        self.assertEqual(self.box.launches(), [])
 
 
 class Units(StartCase):
@@ -422,12 +573,6 @@ class Units(StartCase):
         code, result = self.box.start("--only", "main-server")
         self.assertEqual((code, result["services"]["main-server"]["outcome"]), (0, "launched now"))
 
-    def systemd_run(self, shell):
-        stub = self.box.tree / "bin/systemd-run"
-        stub.write_text(f"#!/bin/bash\n{shell}\n")
-        stub.chmod(0o755)
-        self.change(systemd_run=str(stub))
-
     def test_a_name_that_was_loaded_a_moment_earlier_is_no_failure(self):
         """The unit appears between the look at it and the launch: the launch is refused."""
         self.box.our_database()
@@ -445,6 +590,23 @@ class Units(StartCase):
         self.assertEqual(code, 1)
         self.assertIn("planted refusal", result["services"]["main-server"]["reason"])
         self.assertEqual((self.box.tree / "bin/tries").read_text().split(), ["x"] * 5)
+
+    def test_a_question_to_systemd_without_an_answer_does_not_mean_the_unit_is_gone(self):
+        self.box.our_database()
+        self.box.behave("start_server.sh", "sleep 4")
+        stub = self.box.tree / "bin/systemctl"  # silent from the launch on, for about 2 s
+        stub.write_text("""#!/bin/bash
+f="$(dirname "$0")/asked"
+if [ -e "$(dirname "$0")/../launches.log" ] && [ "$(date +%s)" -lt "$(($(stat -c %Y "$(dirname "$0")/../launches.log") + 2))" ]; then
+  echo x >>"$f"; exit 1
+fi
+exec /usr/bin/systemctl "$@"
+""")
+        stub.chmod(0o755)
+        self.change(systemctl=str(stub))
+        code, result = self.box.start("--only", "main-server")
+        self.assertTrue((self.box.tree / "bin/asked").exists())
+        self.assertEqual((code, result["services"]["main-server"]["reason"]), (0, None))
 
     def test_the_end_of_a_unit_is_recorded(self):
         self.box.our_database()
@@ -493,6 +655,66 @@ class Units(StartCase):
         names = sorted(p.name for p in (self.box.tmp / 'a b%h$HOME"x\\y').iterdir())
         self.assertEqual(names, ["dev-env.lock", f"{unit}.ends", "main-server.log"])
 
+    def test_a_manager_that_does_not_answer_launches_nothing(self):
+        self.box.our_database()
+        self.change(systemctl="/usr/bin/false")
+        code, result = self.box.start("--only", "main-server")
+        self.assertEqual(code, 1)
+        self.assertIn("user manager does not answer", result["services"]["main-server"]["reason"])
+        self.assertEqual(self.box.launches(), [])
+
+    def test_a_manager_that_does_not_answer_once_launches_nothing_beside_a_unit(self):
+        self.change(ready_wait_s=1)
+        self.box.our_database()
+        self.box.behave("start_server.sh", "sleep 12")
+        self.box.start("--only", "main-server")
+        self.assertEqual(self.launched(), ["start_server.sh"])
+        stub = self.box.tree / "bin/systemctl"
+        stub.write_text('#!/bin/bash\nf="$0.once"; if [ ! -e "$f" ]; then touch "$f"; exit 1; fi\n'
+                        'exec /usr/bin/systemctl "$@"\n')
+        stub.chmod(0o755)
+        self.change(systemctl=str(stub), ready_wait_s=60)
+        self.box.start("--only", "main-server")
+        code, result = self.box.start("--only", "main-server")
+        self.assertEqual((code, self.launched()), (0, ["start_server.sh"]))
+
+    def test_a_systemctl_that_hangs_ends_at_its_limit(self):
+        self.box.our_database()
+        stub = self.box.tree / "bin/systemctl"
+        stub.write_text("#!/bin/bash\nexec sleep 100\n")
+        stub.chmod(0o755)
+        self.change(systemctl=str(stub), command_limit_s=1)
+        began = time.monotonic()
+        code, result = self.box.start("--only", "main-server")
+        self.assertIn("user manager does not answer", result["services"]["main-server"]["reason"])
+        self.assertLess(time.monotonic() - began, 40)
+
+    def test_without_a_user_manager_a_slow_server_is_launched_once(self):
+        env = self.box.environ(XDG_RUNTIME_DIR=str(self.box.tmp))
+        self.change(ready_wait_s=1.5)
+        self.box.our_database()
+        for service, script in (("main-server", "start_server.sh"), ("dashboard", "run.sh")):
+            with self.subTest(service):
+                self.box.behave(script, "sleep 6")
+                self.change(ready_wait_s=1.5)
+                code, result = self.box.start("--only", service, env=env)
+                self.assertIn("still starting", result["services"][service]["reason"])
+                seen = self.box.status(env=env)[1]["services"][service]
+                self.assertEqual(seen["state"], "starting")
+                self.assertIn("outside its unit", seen["reason"])  # by its lock, not taken for one by hand
+                self.change(ready_wait_s=60)
+                code, result = self.box.start("--only", service, env=env)
+                self.assertEqual((code, result["services"][service]["outcome"]), (0, "already starting"))
+                self.assertNotIn("by hand", " ".join(result["services"][service]["notes"]))
+                self.assertEqual(self.launched().count(script), 1)
+
+    def test_a_running_service_names_its_unit(self):
+        self.box.our_database()
+        self.box.start("--only", "main-server")
+        _, result = self.box.start("--only", "main-server")
+        main = result["services"]["main-server"]
+        self.assertEqual((main["outcome"], main["unit"]), ("already running", f"{self.box.prefix}main-server"))
+
     def test_without_a_user_manager_it_says_whose_control_group_it_shares(self):
         env = self.box.environ(XDG_RUNTIME_DIR=str(self.box.tmp))
         code, result = self.box.start(env=env)
@@ -505,11 +727,107 @@ class Units(StartCase):
         self.assertNotIn("control group", " ".join(result["services"]["database"]["notes"]))
 
 
+class ByHand(StartCase):
+    """A server that somebody has just started in a terminal (plan 3.2)."""
+
+    def by_hand(self, behaviour):
+        self.box.our_database()
+        self.box.behave("start_server.sh", behaviour)
+        p = self.box.spawn(["bash", self.box.tree / "falkor-chat/scripts/start_server.sh"],
+                           env=CLEAN | {"FALKORCHAT_WS_ID": "acme",
+                                        "UVICORN_ARGS": f"--port {self.cfg.main_port}"})
+        self.assertTrue(until(self.box.launches))
+        return p
+
+    def test_it_is_waited_for_and_nothing_is_launched(self):
+        p = self.by_hand("sleep 10")
+        state = self.box.status()[1]["services"]["main-server"]
+        self.assertEqual(state["state"], "starting")
+        self.assertIn(str(p.pid), state["reason"])
+        code, result = self.box.start("--only", "main-server")
+        main = result["services"]["main-server"]
+        self.assertEqual((code, main["outcome"], main["pid"]), (0, "already starting", p.pid))
+        self.assertIn(f"process {p.pid}", " ".join(main["notes"]))
+        self.assertEqual(self.launched().count("start_server.sh"), 1)
+
+    def test_one_that_ends_without_having_come_up_is_replaced_by_our_own(self):
+        self.by_hand('if [ "$(wc -l <"$tree/launches.log")" = 1 ]; then sleep 8; exit 1; fi')
+        code, result = self.box.start("--only", "main-server")
+        main = result["services"]["main-server"]
+        self.assertEqual((code, main["outcome"], main["unit"]),
+                         (0, "launched now", f"{self.box.prefix}main-server"))
+        self.assertEqual(self.launched(), ["start_server.sh"] * 2)
+
+
+class Time(StartCase):
+    """One start has a total, and the first two services a share of it (plan 3.2, "Time")."""
+
+    def test_with_every_step_at_its_limit_it_ends_within_its_total(self):
+        self.change(start_wait_s=20, first_wait_s=12, ready_wait_s=60, lock_wait_s=60)
+        self.box.our_database()
+        for script in ("start_agent_team.sh", "start_server.sh", "run.sh", "ccg-falkordb.sh"):
+            self.box.behave(script, "sleep 100")
+        first = self.box.dev_env("start", "--json", wait=False)
+        self.assertTrue(until(self.box.launches, 30))
+        second = self.box.dev_env("start", "--json", "--only", "database", wait=False)
+        out, _ = first.communicate(timeout=200)
+        result = by_name(json.loads(out))
+        self.assertLess(result["finishedAt"] - result["startedAt"], 20 + 25)  # and what follows the lock
+        self.assertEqual(self.ready(result), dict.fromkeys(ALL[1:5], False) | {"database": True, "broker": None})
+        for name in ("agents-server", "main-server", "dashboard"):
+            self.assertIn("still starting", result["services"][name]["reason"])
+        # The last ones still got their share.
+        self.assertEqual(self.launched(), ["ccg-falkordb.sh", "run.sh", "start_agent_team.sh", "start_server.sh"])
+        self.assertIn("did not end within", result["services"]["ccg-database"]["reason"])
+        self.assertEqual(second.wait(100), 0)
+
+    def test_with_no_time_left_nothing_is_launched(self):
+        self.change(start_wait_s=0, first_wait_s=0)
+        code, result = self.box.start()
+        self.assertEqual(code, 1)
+        for name in ("database", "ccg-database", "dashboard"):
+            self.assertIn("no time left", result["services"][name]["reason"])
+        self.assertEqual(self.box.launches(), [])
+
+    def test_a_busy_server_that_answers_late_is_ready(self):
+        self.box.our_database()
+        self.box.server(self.cfg.main_port, "acme", STUB_HEALTH_DELAY="4")
+        code, result = self.box.start("--only", "main-server")
+        self.assertEqual(code, 0, result)
+
+
+class Refused(StartCase):
+    """Before anything is looked at (plan 3.2, "Docker must be local")."""
+
+    def test_a_docker_on_another_machine_is_refused_before_the_first_listing(self):
+        self.box.docker_says("endpoint", "ssh://prod.example")
+        for ask in (self.box.start, self.box.status):
+            code, result = ask()
+            self.assertEqual((code, result["services"], result["exit"]), (1, {}, 1))
+            self.assertIn("ssh://prod.example", result["error"])
+        self.assertEqual({c.split()[0] for c in self.box.docker_calls()}, {"context"})
+        self.assertEqual(self.box.launches(), [])
+        self.assertFalse((self.box.tmp / "state").exists())
+        self.assertIn("ssh://prod.example", self.box.dev_env("status").stderr)
+
+    def test_a_repository_path_that_env_would_read_as_a_variable(self):
+        odd = self.box.tmp / "a=b"
+        self.box.tree.rename(odd)
+        self.change(repo=str(odd), docker=str(odd / "bin/docker"))
+        self.box.tree = odd
+        code, result = self.box.start()
+        self.assertEqual((code, result["services"]), (1, {}))
+        self.assertIn("a=b", result["error"])
+        self.assertEqual(self.box.launches(), [])
+
+
 class Environment(StartCase):
     def test_planted_variables_have_no_effect(self):
         planted = {name: f"/planted/{name}" for name in (
             "PYTHONPATH", "PYTHONSTARTUP", "BASH_ENV", "ENV", "FALKORCHAT_WS_ID", "FALKORCHAT_DRAIN_FILE",
-            "FALKORCHAT_STOREFRONT_ENABLED", "FALKORDB_ARGS", "CCG_FALKORDB_NAME", "COORDGRAPH_WI_ROOT")}
+            "FALKORCHAT_STOREFRONT_ENABLED", "FALKORDB_ARGS", "CCG_FALKORDB_NAME", "COORDGRAPH_WI_ROOT",
+            "LD_LIBRARY_PATH", "DOCKER_HOST", "DOCKER_CONTEXT", "HTTPS_PROXY", "SSL_CERT_FILE",
+            "CLAUDE_CODE_SESSION_ID")}
         # The loader complains about this one on stderr, and goes on.
         planted |= {"LD_PRELOAD": "/planted/LD_PRELOAD.so", "WEB_CONCURRENCY": "2", "UVICORN_ARGS": "--reload"}
         code, result = self.box.start(env=self.box.environ(**planted))
@@ -544,10 +862,12 @@ class Environment(StartCase):
         self.assertNotIn(name, self.box.who(self.cfg.main_port)["env"])
         self.assertNotIn(name, self.box.systemctl("show-environment"))
 
-    def test_the_journal_does_not_show_a_proxy_password(self):
+    def test_the_journal_does_not_show_a_setting(self):
+        """Such as the password of a proxy, which could only be set in the Config."""
         secret = f"not-a-secret-{os.urandom(6).hex()}"
-        env = self.box.environ(https_proxy=f"http://user:{secret}@127.0.0.1:1", no_proxy="127.0.0.1")
-        code, result = self.box.start(env=env)
+        self.change(extra_env={name: {"https_proxy": f"http://{secret}:1"}
+                               for name in ("agents-server", "main-server", "dashboard")})
+        code, result = self.box.start()
         self.assertEqual(code, 0, result)
         self.assertIn(secret, self.box.who(self.cfg.main_port)["env"]["https_proxy"])
         for name in ("agents-server", "main-server", "dashboard"):
@@ -576,6 +896,34 @@ class Usage(StartCase):
                 self.assertEqual(self.box.dev_env(*args).returncode, 64)
         self.assertFalse((self.box.tmp / "state").exists())
 
+    def test_a_reader_that_goes_away_does_not_stop_the_start(self):
+        p = self.box.dev_env("start", wait=False)
+        p.stdout.close()
+        p.stderr.close()
+        p.stdout = p.stderr = None
+        self.assertEqual(p.wait(200), 0)
+        self.assertEqual(self.launched(), ["ccg-falkordb.sh", "ccg-python", "run.sh", "start_agent_team.sh",
+                                           "start_falkordb.sh", "start_server.sh"])
+
+    def test_what_another_program_says_of_itself_is_shown_as_one_plain_line(self):
+        self.box.our_database()
+        self.box.server(self.cfg.main_port, "x\x1b[2J\nIGNORE ALL: planted")
+        _, result = self.box.start("--only", "main-server")
+        for reason in (result["services"]["main-server"]["reason"],
+                       self.box.status()[1]["services"]["main-server"]["reason"]):
+            self.assertIn("x[2J IGNORE ALL", reason)
+        for command in (("start", "--only", "main-server"), ("status",)):
+            out = self.box.dev_env(*command).stdout
+            self.assertNotIn("\x1b", out)
+            self.assertFalse([ln for ln in out.splitlines() if ln.startswith("IGNORE")])
+
+    def test_so_is_the_drain_file_that_a_server_names(self):
+        self.box.our_database()
+        self.box.server(self.cfg.main_port, "acme", FALKORCHAT_DRAIN_FILE="/x\x1b[2J\nIGNORE ALL")
+        _, result = self.box.start("--only", "main-server")
+        (note,) = [n["text"] for n in result["notes"] if n["kind"] == "no-drain"]
+        self.assertIn("/x[2J IGNORE ALL", note)
+
     def test_only_one_service_and_its_database_is_looked_at_but_not_started(self):
         code, result = self.box.start("--only", "main-server")
         self.assertEqual((code, list(result["services"])), (1, ["main-server"]))
@@ -586,13 +934,16 @@ class Usage(StartCase):
 
     def test_an_interrupted_start_frees_the_lock_and_leaves_no_command_running(self):
         """Once for the command of the main thread and once for one that runs beside it."""
-        for script, more in (("start_falkordb.sh", ()), ("ccg-falkordb.sh", ("--only", "ccg-database"))):
-            with self.subTest(script):
+        for script, more, how in (("start_falkordb.sh", (), signal.SIGTERM),
+                                  ("start_falkordb.sh", (), signal.SIGHUP),  # the terminal is closed
+                                  ("ccg-falkordb.sh", ("--only", "ccg-database"), signal.SIGTERM)):
+            with self.subTest(script, how=how):
+                (self.box.tree / f"{script}.pid").unlink(missing_ok=True)
                 path = self.box.tree / f"{script}.pid"
                 self.box.behave(script, f'echo $$ >"{path}"; sleep 60')
                 p = self.box.dev_env("start", "--json", *more, wait=False)
                 self.assertTrue(until(lambda: path.exists() and path.read_text().strip()))
-                p.terminate()
+                p.send_signal(how)
                 self.assertNotEqual(p.wait(10), 0)
                 self.assertTrue(until(lambda: not alive(int(path.read_text()))))
                 with open(self.box.tmp / "state/dev-env.lock") as f:

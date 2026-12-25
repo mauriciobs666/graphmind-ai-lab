@@ -2,6 +2,8 @@
 
 import copy
 import os
+import socket
+import time
 import unittest
 from pathlib import Path
 
@@ -134,6 +136,176 @@ class Containers(unittest.TestCase):
             self.assertIn("Docker", got.what)
 
 
+    def planted(self, name, *lines):
+        (self.box.tree / f"bin/docker.{name}").write_text("\n".join(lines))
+
+    def test_each_docker_call_that_fails_alone_makes_the_answer_unknown(self):
+        """`docker inspect` prints [] and exits 1 without a daemon, which is not "no containers"."""
+        self.db["Name"] = "/someone"  # on our volume: "absent" would start a second database on it
+        for call in ("ps", "inspect"):
+            with self.subTest(call):
+                self.planted("fail", call)
+                for service in (DATABASE, CCG):
+                    got = self.find(service, self.db, self.ccg)
+                    self.assertEqual(got.kind, "unknown", got)
+                    self.assertIn("Docker does not answer", got.what)
+
+    def test_a_container_that_is_listed_and_not_described_makes_the_answer_unknown(self):
+        self.planted("omit", self.db["Id"])
+        got = self.find(DATABASE, self.db, self.ccg)
+        self.assertEqual(got.kind, "unknown", got)
+
+    def test_one_that_ends_between_the_two_calls_is_no_trouble(self):
+        self.planted("ends", self.db["Id"])
+        self.assertEqual(self.find(DATABASE, self.db, self.ccg).kind, "absent")
+        self.assertEqual(self.find(CCG, self.db, self.ccg).kind, "ours")
+
+    def test_a_docker_that_hangs_is_unknown_at_the_limit(self):
+        self.box.change(command_limit_s=0.5)
+        self.cfg = self.box.cfg
+        self.planted("hang")
+        began = time.monotonic()
+        self.assertEqual(self.find(DATABASE).kind, "unknown")
+        self.assertLess(time.monotonic() - began, 20)
+
+    def created(self):
+        self.db["State"] |= {"Status": "created", "Running": False}
+        self.db["NetworkSettings"]["Ports"] = {}  # as Docker shows one that never ran
+        self.db["HostConfig"]["PortBindings"] = {
+            "6379/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(self.cfg.db_port)}]}
+
+    def test_one_of_ours_that_never_ran_is_a_leftover(self):
+        self.created()
+        got = self.find(DATABASE, self.db)
+        self.assertEqual((got.kind, got.container.id), ("leftover", self.db["Id"]))
+
+    def test_one_that_never_ran_and_lacks_a_sign_is_something_else(self):
+        def port():
+            self.db["HostConfig"]["PortBindings"]["6379/tcp"][0]["HostPort"] = "1"
+
+        def volume():
+            self.db["Mounts"][0]["Name"] = "devenv-test-other"
+
+        def place():
+            self.db["Mounts"][0]["Destination"] = "/backup"
+
+        def tank():
+            self.db["Config"]["Labels"]["com.docker.compose.project"] = "falkor-chat"
+
+        def ran():
+            self.db["State"]["Status"] = "exited"
+        whole = copy.deepcopy(self.db)
+        for change in (port, volume, place, tank, ran):
+            with self.subTest(change.__name__):
+                self.db = copy.deepcopy(whole)
+                self.created()
+                change()
+                self.assertEqual(self.find(DATABASE, self.db).kind, "other")
+
+    def test_a_docker_that_is_not_on_this_machine_is_refused_by_name(self):
+        env = self.box.environ()
+        self.assertIsNone(identity.docker_refusal(self.cfg, env))
+        for endpoint in ("ssh://prod.example", "tcp://127.0.0.1:2375", "npipe:////./pipe/docker"):
+            self.planted("endpoint", endpoint)
+            self.assertIn(endpoint, identity.docker_refusal(self.cfg, env))
+
+    def test_a_docker_that_does_not_say_where_it_is_is_refused_and_a_missing_one_is_not(self):
+        env = self.box.environ()
+        self.planted("fail", "context")
+        self.assertIn("planted failure", identity.docker_refusal(self.cfg, env))
+        self.box.change(docker=str(self.box.tmp / "no-docker"))
+        self.assertIsNone(identity.docker_refusal(self.box.cfg, env))  # it can act nowhere
+
+
+class ByHand(unittest.TestCase):
+    """Services that somebody started by hand and that do not listen yet (plan 3.3)."""
+
+    def setUp(self):
+        self.box = StubTree()
+        self.addCleanup(self.box.close)
+        self.cfg = self.box.cfg
+
+    def script(self, name, cwd="/", shell="bash", **env):
+        """The start script by hand, before it executes its server."""
+        path = self.box.tree / name
+        self.box.behave(path.name, "sleep 60")
+        words = [shell] if shell else []
+        p = self.box.spawn([*words, path if cwd == "/" else f"./{path.name}"], cwd=cwd, env=CLEAN | env)
+        self.addCleanup(lambda: None)
+        self.assertTrue(until(lambda: path.name in self.box.launches()))
+        return p
+
+    def pid(self, service):
+        found = identity.coming_up_by_hand(self.cfg, service)
+        return found and found.pid
+
+    def stop(self, p):
+        os.killpg(p.pid, 9)
+        p.wait()
+
+    def test_the_start_scripts(self):
+        scripts = "falkor-chat/scripts"
+        for service, name, env in (
+                (MAIN, f"{scripts}/start_server.sh", {"UVICORN_ARGS": f"--reload --port {self.cfg.main_port}"}),
+                (AGENTS, f"{scripts}/start_agent_team.sh", {"AGENT_TEAM_PORT": str(self.cfg.agents_port)}),
+                (DASHBOARD, "dashboard/run.sh", {"DASHBOARD_PORT": str(self.cfg.dashboard_port)})):
+            with self.subTest(name):
+                self.assertIsNone(self.pid(service))
+                p = self.script(name, **env)
+                self.assertEqual(self.pid(service), p.pid)
+                self.assertEqual([self.pid(s) for s in (MAIN, AGENTS, DASHBOARD) if s != service], [None] * 2)
+                self.stop(p)
+                p = self.script(name, cwd=(self.box.tree / name).parent, **env)  # ./start_server.sh
+                self.assertEqual(self.pid(service), p.pid)
+                self.stop(p)
+
+    def test_a_script_for_another_port_or_workspace_or_a_demo_is_no_reason_to_wait(self):
+        name, port = "falkor-chat/scripts/start_server.sh", {"UVICORN_ARGS": f"--port {self.cfg.main_port}"}
+        for env in ({}, {"UVICORN_ARGS": "--port 1"}, port | {"FALKORCHAT_WS_ID": "other"},
+                    port | {"FALKORCHAT_STOREFRONT_ENABLED": "1"}):
+            with self.subTest(env):
+                p = self.script(name, **env)
+                self.assertIsNone(self.pid(MAIN))
+                self.stop(p)
+
+    def test_the_same_script_of_another_checkout_is_not_ours(self):
+        other = StubTree()
+        self.addCleanup(other.close)
+        other.behave("start_server.sh", "sleep 60")
+        other.spawn(["bash", other.tree / "falkor-chat/scripts/start_server.sh"],
+                    env=CLEAN | {"UVICORN_ARGS": f"--port {self.cfg.main_port}"})
+        self.assertTrue(until(other.launches))
+        self.assertIsNone(self.pid(MAIN))
+
+    def server(self, service, port, **env):
+        """The server's own process, before it listens."""
+        venv = self.box.tree / "falkor-chat/server/.venv/bin"
+        slow = venv / "uvicorn"
+        slow.write_text("import time\ntime.sleep(60)\n")
+        p = self.box.spawn([venv / "python3", slow, "falkorchat.app:app", "--port", port], env=CLEAN | env)
+        time.sleep(0.5)
+        return p
+
+    def test_a_server_process_that_does_not_listen_yet(self):
+        p = self.server(MAIN, self.cfg.main_port, FALKORCHAT_WS_ID="acme")
+        self.assertEqual((self.pid(MAIN), self.pid(AGENTS)), (p.pid, None))
+        self.stop(p)
+        for port, workspace in ((1, "acme"), (self.cfg.main_port, "other")):
+            p = self.server(MAIN, port, FALKORCHAT_WS_ID=workspace)
+            self.assertIsNone(self.pid(MAIN))
+            self.stop(p)
+
+    def test_one_in_a_unit_of_ours_was_not_started_by_hand(self):
+        self.box.behave("start_server.sh", "sleep 60")
+        script = self.box.tree / "falkor-chat/scripts/start_server.sh"
+        self.box.spawn(["/usr/bin/systemd-run", "--user", "--collect", "--quiet",
+                        f"--unit={self.box.prefix}main-server", "/usr/bin/env", "-i", *map("=".join, CLEAN.items()),
+                        f"UVICORN_ARGS=--port {self.cfg.main_port}", script],
+                       env=self.box.environ())
+        self.assertTrue(until(self.box.launches))
+        self.assertIsNone(self.pid(MAIN))
+
+
 class Processes(unittest.TestCase):
     """Real listeners, looked up through the kernel's tables."""
 
@@ -149,6 +321,26 @@ class Processes(unittest.TestCase):
         p = self.box.server(self.cfg.main_port, "acme")
         got = self.find(MAIN)
         self.assertEqual((got.kind, got.process.pid), ("ours", p.pid))
+
+    def test_a_listener_on_all_addresses_and_one_on_a_mapped_address_are_seen(self):
+        for family, address, bind in ((socket.AF_INET, "0.0.0.0", "127.0.0.1"),
+                                      (socket.AF_INET, "127.0.0.1", "0.0.0.0"),
+                                      (socket.AF_INET, "127.0.0.2", "0.0.0.0"),
+                                      (socket.AF_INET6, "::ffff:127.0.0.1", "127.0.0.1")):
+            with self.subTest(address, bind=bind), socket.socket(family) as s:
+                s.bind((address, 0))
+                s.listen()
+                found = identity.listeners(s.getsockname()[1], bind)
+                self.assertEqual([ln.pids for ln in found], [(os.getpid(),)])
+
+    def test_the_dashboards_port_is_looked_at_on_the_address_it_binds(self):
+        self.box.change(dashboard_bind="0.0.0.0")
+        with socket.socket() as s:
+            s.bind(("127.0.0.2", self.cfg.dashboard_port))
+            s.listen()
+            self.assertEqual(self.find(DASHBOARD).kind, "absent")  # its bind is 127.0.0.1
+            self.cfg = self.box.cfg
+            self.assertEqual(self.find(DASHBOARD).kind, "other")
 
     def test_another_workspace_is_ours_not_managed(self):
         self.box.server(self.cfg.main_port, "demo")

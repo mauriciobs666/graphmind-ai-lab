@@ -17,6 +17,7 @@ From this folder. Each script cleans up after itself, also when it fails or gets
 | `shutdown_save_proof.py` | the database cases (`--case`, `--reps1`, `--reps2`, `--reps-crash`) | 7 min |
 | `transient_unit_proof.py` | the units, with `stub_service.py` | 25 s |
 | `dashboard_unit_proof.py` | the settings one by one, then the real dashboard on 127.0.0.1:18399; needs `dashboard/.venv` | 4 min |
+| `cold_start.py` | how long `dev-env start` takes until the agents' server answers, on the sandbox of `dev-env/tests/` (`--runs`) | 6 min for 5 runs |
 
 `--out FILE` appends one JSON line per result. Exit 0: every expectation held; 1: one did not; 64: refused to run.
 
@@ -104,6 +105,19 @@ The only thing planted in the user manager was one variable named `DEVENV_U0B_PR
 - Killed with SIGKILL, it is started again by the unit. A refused configuration (exit 2) is tried once. A taken port is tried 5 times and then left alone.
 - Peak memory 96 MB, against a limit of 512 MB. After the stop the port is free and no `cypher-mcp` container of its own is left.
 - With **all** settings of today's `dashboard/deploy/dashboard.service` it never starts.
+
+## Cold start (U4)
+
+From the call of `dev-env start` to the first 200 on the agents' server's `/health`, beside the 23 s that a session waits (plan §3.4). All 20 starts came up. 4 processors; load is the 1-minute average before and after each start.
+
+| Runs | Load | Empty volume, 5 starts | Same volume again, 5 starts | All services ready | Over 23 s |
+|---|---|---|---|---|---|
+| `runs/cold-start.jsonl` | 11 to 22 | 7.6 to 15.8 s | 7.5 to 14.6 s | 17 to 29 s | 0 of 10 |
+| `runs/cold-start-busy.jsonl` | 20 to 27 | 15.7 to 23.5 s | 14.6 to 24.0 s | 31 to 54 s | 2 of 10 |
+
+- **Lower bounds for a start after a reboot:** the database is nearly empty, the files are in the page cache, the Python packages are installed.
+- Other agents' work made the load, so no run shows an idle machine.
+- The second file was measured a few hours earlier, before the review fixes. These add a few short questions to Docker, so the difference between the two is the load.
 
 ## What the units must do
 

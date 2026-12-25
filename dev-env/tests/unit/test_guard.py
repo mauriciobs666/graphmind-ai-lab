@@ -99,8 +99,16 @@ class Refusals(unittest.TestCase):
 
     def test_the_shipped_entry_has_no_test_switch(self):
         text = (support.HERE.parent / "dev-env").read_text()
-        self.assertNotIn("os.environ", text)
+        # Its environment is only replaced, never asked (test_entry.py: nothing planted gets through).
+        self.assertEqual([ln for ln in text.splitlines() if "os.environ" in ln], [
+            "own = fixed_environment(os.environ)", "os.environ.clear()", "os.environ.update(own)"])
         self.assertIn("Config.live(", text)
+
+    def test_a_real_refresh_is_refused(self):
+        guard.check_rebuild(["/usr/bin/env", "-i", "/x/devenv-test-1/tree/cpg/.venv/bin/python", "-I"])
+        for argv in (["/usr/bin/env", "/home/x/repo/cpg/.venv/bin/python", "refresh"], ["python", "refresh"]):
+            with self.assertRaises(guard.Refused):
+                guard.check_rebuild(argv)
 
 
 if __name__ == "__main__":

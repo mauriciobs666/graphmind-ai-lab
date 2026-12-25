@@ -1,21 +1,66 @@
 #!/usr/bin/python3 -I
-"""A stand-in for the docker CLI: answers from containers.json beside it, logs every call."""
+"""A stand-in for the docker CLI: answers from containers.json beside it, logs every call.
+
+Files beside it change it: docker.down (no daemon), docker.endpoint (what `context inspect` says),
+docker.fail (subcommands that fail, one per line), docker.failat (the number of the one call that
+fails), docker.hang (every call takes 60 s), docker.omit
+(an id left out of `inspect`), docker.ends (an id that is gone from `inspect` on), docker.images."""
 import json
 import os
 import sys
+import time
 
 here = os.path.dirname(os.path.abspath(sys.argv[0]))
 args = sys.argv[1:]
 with open(f"{here}/docker.calls", "a") as f:
     f.write(" ".join(args) + "\n")
-if os.path.exists(f"{here}/docker.down"):
-    sys.exit("Cannot connect to the Docker daemon")
+
+
+def said(name):
+    path = f"{here}/docker.{name}"
+    return open(path).read().split() if os.path.exists(path) else []
+
+
+def store(found):
+    with open(f"{here}/containers.json", "w") as f:
+        json.dump(found, f)
+
+
+if os.path.exists(f"{here}/docker.hang"):
+    time.sleep(60)
+with open(f"{here}/docker.calls") as f:
+    if said("failat") == [str(len(f.readlines()))]:
+        if "inspect" in args:
+            print("[]")
+        sys.exit("failed to connect to the docker API")
+if args[:2] == ["context", "inspect"]:  # reads files only, so it needs no daemon
+    print((said("endpoint") or ["unix:///var/run/docker.sock"])[0])
+    sys.exit("planted failure" if "context" in said("fail") else 0)
+if os.path.exists(f"{here}/docker.down") or args[0] in said("fail"):
+    if args[0] in ("inspect", "image"):
+        print("[]")  # as the real one does
+    sys.exit("failed to connect to the docker API")
 with open(f"{here}/containers.json") as f:
     containers = json.load(f)
 if args[:1] == ["ps"]:
     print("\n".join(c["Id"] for c in containers if "-a" in args or c["State"]["Running"]))
 elif args[:1] == ["inspect"]:
     ids = [a for a in args[1:] if len(a) == 64]
-    print(json.dumps([c for c in containers if c["Id"] in ids]))
+    if said("ends"):
+        containers = [c for c in containers if c["Id"] not in said("ends")]
+        store(containers)
+    found = [c for c in containers if c["Id"] in ids and c["Id"] not in said("omit")]
+    print(json.dumps(found))
+    if len(found) < len(ids):
+        sys.exit("Error: No such container")
+elif args[:1] == ["rm"]:
+    if "rm" in said("refuse"):
+        sys.exit("Error response from daemon: planted: device or resource busy")
+    store([c for c in containers if c["Id"] != args[1]])
+elif args[:2] == ["image", "inspect"]:
+    if args[2] not in said("images"):
+        print("[]")
+        sys.exit(f"Error response from daemon: No such image: {args[2]}")
+    print("[{}]")
 else:
     sys.exit(f"fake docker: unexpected {args}")

@@ -15,11 +15,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from devenv import identity, launch, probe, units
+from devenv import ccg, identity, launch, probe, units
+from devenv.clock import Clock
 from devenv.config import (
     AGENTS, BROKER, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN, SERVICES, Config,
 )
 from devenv.lock import is_held
+from devenv.text import shown
 
 LAUNCHED = "launched now"
 RUNNING = "already running"
@@ -42,6 +44,7 @@ class Result:
     container: str | None = None
     unit: str | None = None
     graphs: dict[str, str] | None = None  # ccg: system -> present | empty | unknown
+    cannot_drain: str | None = None  # not in `to_dict`: it becomes a note of its own
 
     def to_dict(self) -> dict:
         return {
@@ -51,15 +54,26 @@ class Result:
             "container": self.container, "unit": self.unit,
         } | ({"graphs": self.graphs} if self.name == CCG else {})
 
+    def tidy(self) -> None:
+        """Names, settings and messages of other programs are part of these texts."""
+        self.reason = self.reason and shown(self.reason)
+        self.notes = [shown(n) for n in self.notes]
+        self.cannot_drain = self.cannot_drain and shown(self.cannot_drain)
+
 
 class NotReady(Exception):
     """The reason, for the owner."""
 
 
-def start(cfg: Config, environ: Mapping[str, str], only: str | None = None,
+class Ended(NotReady):
+    """What was waited for is gone, and nothing took its place."""
+
+
+def start(cfg: Config, environ: Mapping[str, str], clock: Clock, only: str | None = None,
           done: Callable[[Result], None] = lambda result: None) -> list[Result]:
-    """Brings the services up in order; `done` hears of each one as it is settled."""
-    starter = Starter(cfg, environ)
+    """Brings the services up in order, until `clock` ends; `done` hears of each one as it is
+    settled."""
+    starter = Starter(cfg, environ, clock, Clock(clock.left(cfg.first_wait_s)))
     if only:
         names = [only]
         if BY_NAME[only].needs_database:
@@ -85,15 +99,30 @@ def start(cfg: Config, environ: Mapping[str, str], only: str | None = None,
 
 
 class Starter:
-    def __init__(self, cfg: Config, environ: Mapping[str, str]):
+    """`clock` ends the whole start and `first` the share of its first two services; `status`, which
+    only looks, has neither."""
+
+    def __init__(self, cfg: Config, environ: Mapping[str, str], clock: Clock | None = None,
+                 first: Clock | None = None):
         self.cfg, self.environ = cfg, environ
         self.env = launch.kept_environment(environ)
+        self.clock = clock or Clock(float("inf"))
+        self.first = first or self.clock
         self.database_ready = False
+
+    def _left(self, name: str, limit: float = float("inf")) -> float:
+        return (self.first if name in (DATABASE, AGENTS) else self.clock).left(limit)
+
+    def _need_time(self, name: str) -> None:
+        if self._left(name) < 1:
+            raise NotReady("not launched, no time left")
 
     def settle(self, name: str) -> Result:
         """One service, whatever happens: a failure is its reason, and never another's."""
         result = Result(name, self.cfg.address(name))
         try:
+            if name != BROKER:
+                self._need_time(name)
             if BY_NAME[name].needs_database and not self.database_ready:
                 raise NotReady("skipped: the main database is not ready")
             {DATABASE: self._database, AGENTS: self._server, MAIN: self._server, CCG: self._ccg,
@@ -102,20 +131,26 @@ class Starter:
             result.reason = str(exc)
         except launch.TooSlow as exc:
             result.reason = str(exc)
+        except identity.DockerError as exc:
+            result.reason = f"Docker does not answer: {exc}"
         except OSError as exc:
             result.reason = f"{exc.strerror or type(exc).__name__}: {exc.filename or name}"
         except Exception as exc:  # noqa: BLE001 - one service's trouble must not hide the others
             result.reason = f"internal error ({type(exc).__name__}: {exc})"
         if name == DATABASE:
             self.database_ready = result.ready is True
+        result.tidy()
         return result
+
+    def _find(self, name: str) -> identity.Finding:
+        return identity.find(self.cfg, name, self.env, self._left(name))
 
     def look(self, name: str) -> identity.Finding:
         """Twice before "something else": a process that ends while it is read looks like one."""
-        found = identity.find(self.cfg, name, self.env)
+        found = self._find(name)
         if found.kind in (identity.OTHER, identity.UNMANAGED):
             time.sleep(self.cfg.poll_s)
-            found = identity.find(self.cfg, name, self.env)
+            found = self._find(name)
         return found
 
     def _ours_or_absent(self, name: str) -> identity.Finding:
@@ -129,26 +164,32 @@ class Starter:
     def look_at_database(self) -> None:
         """For `--only`: whether it is up, without starting it."""
         found = self.look(DATABASE)
-        self.database_ready = found.kind == identity.OURS and not self._database_trouble(5)
+        self.database_ready = found.kind == identity.OURS and not self.database_trouble(5)
 
     def _database(self, result: Result) -> None:
         # U5: the shutdown mark of plan 3.5 ("A start while the shutdown may still complete") is
         # looked at here, before one PONG is believed.
-        self._wait_for_removal()
+        self._clear_the_name(result)
         found = self._ours_or_absent(DATABASE)
         result.outcome = RUNNING if found.kind == identity.OURS else None
         result.log = str(self.cfg.log_file(DATABASE))
-        deadline = time.monotonic() + self.cfg.ready_wait_s
+        limit = Clock(self._left(DATABASE, self.cfg.ready_wait_s))
         since = 0
         if found.kind == identity.ABSENT:
+            self._need_image(DATABASE)
             port = self._console_port(result)
+            self._need_time(DATABASE)
             what = launch.database(self.cfg, self.environ, port)
             since = launch.open_log(what.log, f"start launches {result.name}")
             result.outcome = LAUNCHED
-            ended = launch.as_child(what, self.cfg.ready_wait_s)
-            if ended.returncode and self.look(DATABASE).kind != identity.OURS:
+            try:
+                ended = launch.as_child(what, limit.left())
+                failed = ended.returncode and f"its start script failed (exit status {ended.returncode})"
+            except launch.TooSlow as exc:
+                failed = str(exc)
+            if failed and self.look(DATABASE).kind != identity.OURS:
                 result.log_tail = launch.last_lines(what.log, since)
-                raise NotReady(f"its start script failed (exit status {ended.returncode})")
+                raise NotReady(failed)
         while True:
             found = self.look(DATABASE)
             if found.kind != identity.OURS:
@@ -156,29 +197,61 @@ class Starter:
                 raise NotReady(found.what or f"container {self.cfg.db_container} ended while it was starting")
             result.container = found.container.id
             result.notes = [n for n in result.notes if n not in found.notes] + list(found.notes)
-            trouble = self._database_trouble(min(10, max(0.5, deadline - time.monotonic())))
+            trouble = self.database_trouble(max(0.5, limit.left(10)))
             if not trouble:
                 result.ready = True
                 return
-            if time.monotonic() >= deadline:
+            if not limit.left():
                 raise NotReady(f"still starting: {trouble}")
             time.sleep(self.cfg.poll_s)
 
-    def _database_trouble(self, timeout_s: float) -> str | None:
+    def database_trouble(self, timeout_s: float) -> str | None:
         pong = probe.redis(self.cfg.db_port, "PING", timeout_s=timeout_s)
         if pong != "+PONG":
             return f"PING got {pong!r}" if pong else "no answer to PING"
         graphs = probe.redis(self.cfg.db_port, "GRAPH.LIST", timeout_s=timeout_s)
         return None if graphs.startswith("*") else f"GRAPH.LIST got {graphs!r}"
 
-    def _wait_for_removal(self) -> None:
-        """A container that has just stopped keeps its name for a moment."""
-        end = time.monotonic() + 15
-        while time.monotonic() < end:
-            c = identity.find(self.cfg, DATABASE, self.env).container
-            if c is None or c.name != self.cfg.db_container or c.status != "removing":
+    def _clear_the_name(self, result: Result) -> None:
+        """A container that has just stopped keeps its name for a moment. One that was only created is
+        either about to run, or what an interrupted launch left: that never ran and holds nothing."""
+        limit, seen = Clock(0), None
+        while True:
+            found = self._find(DATABASE)
+            c = found.container
+            leftover = found.kind == identity.LEFTOVER
+            if found.kind == identity.UNKNOWN:
+                raise NotReady(found.what)
+            if not leftover and not (c and c.name == self.cfg.db_container and c.status == "removing"):
                 return
+            if (c.id, c.status) != seen:
+                seen = (c.id, c.status)
+                limit = Clock(self._left(DATABASE, self.cfg.created_wait_s if leftover else 15))
+            if not limit.left():
+                break
             time.sleep(self.cfg.poll_s)
+        if not leftover:
+            return
+        self._need_time(DATABASE)
+        try:  # by its id and without --force: one that runs by now is left alone
+            identity.docker(self.cfg, self.env, self._left(DATABASE), "rm", c.id)
+        except identity.DockerError as exc:
+            if self._find(DATABASE).kind == identity.LEFTOVER:
+                raise NotReady(f"{found.what}, and it could not be removed: {exc}") from None
+        else:
+            result.notes.append(f"{found.what}: removed; its data is in the volume and was not touched")
+
+    def _need_image(self, name: str) -> None:
+        """Said before the launch: a download would be cut short by the limit."""
+        image = launch.image(self.cfg, name)
+        if not image:
+            return
+        try:
+            identity.docker(self.cfg, self.env, self._left(name), "image", "inspect", image)
+        except identity.DockerError as exc:
+            if "No such image" not in str(exc):
+                raise
+            raise NotReady(f"its image is not on this machine; fetch it with: docker pull {image}") from None
 
     def _console_port(self, result: Result) -> int:
         """The first console port, else the second, tried once: Docker refuses the whole container
@@ -195,7 +268,7 @@ class Starter:
         return second
 
     def _holder(self, port: int) -> str | None:
-        for c in identity.containers(self.cfg, self.env):
+        for c in identity.containers(self.cfg, self.env, self._left(DATABASE)):
             if c.running and any(p == port for _, _, p in c.ports):
                 return f"container {c.name}"
         return identity.port_holder(port)
@@ -204,13 +277,19 @@ class Starter:
 
     def _ccg(self, result: Result) -> None:
         found = self._ours_or_absent(CCG)
+        if found.kind == identity.ABSENT:
+            self._need_image(CCG)
         before = found.container.id if found.container else None
         result.outcome = RUNNING if before else None
         what = launch.ccg_up(self.cfg, self.environ)
         result.log = str(what.log)
         # Asked also when it runs: this is what gives lost limits back. It leaves a sound one alone.
         since = launch.open_log(what.log, f"start asks {result.name}")
-        ended = launch.as_child(what, self.cfg.ready_wait_s)
+        try:
+            ended = launch.as_child(what, self._left(CCG, self.cfg.ready_wait_s))
+        except launch.TooSlow:
+            result.log_tail = launch.last_lines(what.log, since)
+            raise
         if ended.returncode:
             result.log_tail = launch.last_lines(what.log, since)
             raise NotReady(f"its start script failed (exit status {ended.returncode})")
@@ -220,14 +299,11 @@ class Starter:
         result.container = found.container.id
         if result.container != before:
             result.outcome = LAUNCHED
-        ready = launch.as_child(launch.ccg_ready(self.cfg, self.environ), self.cfg.ready_wait_s, log=False)
-        lines = re.findall(r"^system=(\S+) graph=(\w+)(?: reason=(\S+))?$", ready.stdout, re.MULTILINE)
-        result.graphs = {system: graph for system, graph, _ in lines}
-        if ready.returncode:
-            reasons = [f"{system}: {reason}" for system, _, reason in lines if reason]
-            said = [ln[:300] for ln in ready.stderr.strip().splitlines()[-3:]]
-            raise NotReady("ccg cannot read it: " + "; ".join([*reasons, *said] or
-                                                               [f"exit status {ready.returncode}"]))
+        ready = launch.as_child(launch.ccg_ready(self.cfg, self.environ),
+                                self._left(CCG, self.cfg.ready_wait_s), log=False)
+        result.graphs, trouble = ccg.graphs(ready)
+        if trouble:
+            raise NotReady(trouble)
         result.ready = True
 
     # The servers and the dashboard
@@ -235,12 +311,11 @@ class Starter:
     def _server(self, result: Result) -> None:
         name = result.name
         unit = self.cfg.unit(name)
-        manager = units.manager_answers(self.cfg, self.env)
-        launch_errors = 0
+        refused = 0
         while True:
-            state = units.state(self.cfg, self.env, unit) if manager else units.GONE
+            state = self._state(name)
             if state.ending:
-                self._until_ended(unit)
+                self._until_ended(name)
                 continue
             found = self._ours_or_absent(name)
             if found.kind == identity.OURS:
@@ -248,63 +323,103 @@ class Starter:
                 result.outcome = RUNNING
                 result.unit = unit if state.coming_up else None
                 return self._wait(result, lambda: identity.process(pid) is not None)
+            if state is units.SILENT:
+                raise NotReady("the user manager does not answer, so nothing is launched")
             if state.coming_up:
                 result.outcome, result.unit = STARTING, unit
-                return self._wait(result, self._unit_alive(unit))
-            if name == AGENTS and self._agents_lock_held():
+                return self._wait(result, self._unit_alive(name))
+            if self._lock_held(name):
                 result.outcome = STARTING
-                return self._wait(result, self._agents_lock_held)
+                if self._came_up(result, lambda: self._lock_held(name)):
+                    return
+                continue
+            other = identity.coming_up_by_hand(self.cfg, name)
+            if other:
+                result.outcome = STARTING
+                result.notes = [f"started by hand, {other}: it runs outside a unit"]
+                if self._came_up(result, lambda: identity.coming_up_by_hand(self.cfg, name) is not None):
+                    return
+                continue
 
+            self._need_time(name)
             what = launch.server(self.cfg, name, self.environ)
             result.log = str(what.log)
             since, began = launch.open_log(what.log, f"start launches {name}"), time.time()
-            if not manager:
-                result.outcome = LAUNCHED
-                result.notes.append("no user manager answers, so it shares the control group of the "
-                                    "program that started it, and can end with it")
-                child = launch.detached(what)
-                return self._wait(result, lambda: child.poll() is None, since, began)
-            asked = launch.in_unit(self.cfg, what)
-            if asked.returncode == 0:
-                result.outcome, result.unit = LAUNCHED, unit
-                return self._wait(result, self._unit_alive(unit), since, began)
-            # Refused because the name is still loaded is no failure: the state is read again.
-            launch_errors += 1
-            if launch_errors == 5:
-                said = asked.stderr.strip().splitlines() or [f"exit status {asked.returncode}"]
-                raise NotReady(f"systemd-run refused it: {said[-1][:300]}")
-            time.sleep(self.cfg.poll_s)
+            child = None
+            if not units.has_manager(self.env):
+                result.notes = ["there is no user manager, so it shares the control group of the program "
+                                "that started it, and can end with it"]
+                child = launch.detached(launch.without_a_unit(self.cfg, what))
+            else:
+                asked = launch.in_unit(self.cfg, what, self._left(name, 60))
+                if asked.returncode:
+                    # Refused because the name is still loaded is no failure: look again.
+                    refused += 1
+                    if refused == 5:
+                        said = asked.stderr.strip().splitlines() or [f"exit status {asked.returncode}"]
+                        raise NotReady(f"systemd-run refused it: {said[-1]}")
+                    time.sleep(self.cfg.poll_s)
+                    continue
+                result.unit = unit
+            result.outcome = LAUNCHED
+            alive = (lambda child=child: child.poll() is None) if child else self._unit_alive(name)
+            try:
+                return self._wait(result, alive, since, began)
+            except Ended:
+                statuses = [str(child.returncode)] if child else [e.status for e in self._ends(name, began)]
+                if statuses[-1:] != [str(launch.LOCK_HELD)]:
+                    raise
+                # Somebody took its lock between the look and the launch: that one is waited for.
+                self._forget(result)
 
-    def _unit_alive(self, unit: str) -> Callable[[], bool]:
-        return lambda: units.state(self.cfg, self.env, unit).alive
+    def _came_up(self, result: Result, alive: Callable[[], bool]) -> bool:
+        """Waits for one that somebody else is starting. False: it ended without having come up."""
+        try:
+            self._wait(result, alive)
+        except Ended:
+            self._forget(result)
+            return False
+        return True
 
-    def _until_ended(self, unit: str) -> None:
-        end = time.monotonic() + self.cfg.stop_wait_s + 15
-        while units.state(self.cfg, self.env, unit).ending:
-            if time.monotonic() >= end:
+    def _forget(self, result: Result) -> None:
+        result.unit, result.outcome, result.log_tail, result.notes = None, None, [], []
+
+    def _state(self, name: str) -> units.State:
+        return units.state(self.cfg, self.env, self.cfg.unit(name), self._left(name))
+
+    def _unit_alive(self, name: str) -> Callable[[], bool]:
+        def alive() -> bool:
+            state = self._state(name)
+            return state.alive or state is units.SILENT
+        return alive
+
+    def _until_ended(self, name: str) -> None:
+        limit = Clock(self._left(name, self.cfg.stop_wait_s + 15))
+        while self._state(name).ending:
+            if not limit.left():
                 raise NotReady("its earlier run has not ended yet")
             time.sleep(self.cfg.poll_s)
 
-    def _agents_lock_held(self) -> bool:
-        return is_held(self.cfg.agents_lock_file)
+    def _lock_held(self, name: str) -> bool:
+        return is_held(self.cfg.fallback_lock_file(name))
 
     def _wait(self, result: Result, alive: Callable[[], bool], since: int = 0, began: float = 0) -> None:
         """Until it answers, ends, or its limit has passed. `since` and `began` belong to a launch
         of this call; without them the log is not quoted as if it were about this start."""
         name, log = result.name, self.cfg.log_file(result.name)
-        port = {AGENTS: self.cfg.agents_port, MAIN: self.cfg.main_port,
-                DASHBOARD: self.cfg.dashboard_port}[name]
-        deadline = time.monotonic() + self.cfg.ready_wait_s
+        limit = Clock(self._left(name, self.cfg.ready_wait_s))
         trouble = "no answer yet"
         while True:
             was_alive = alive()  # before the look: one that comes up in between is seen by it
             found = self._ours_or_absent(name)
             if found.kind == identity.OURS:
                 result.pid = found.process.pid
-                left = max(1, deadline - time.monotonic())
-                answer = probe.http_get(port, "/healthz" if name == DASHBOARD else "/health", left)
+                answer = probe.http_get(self.cfg.port(name), "/healthz" if name == DASHBOARD else "/health",
+                                        max(1, limit.left()))
                 if answer and answer[0] == 200:
                     self._accepts_work(answer[1], found.process)
+                    if name != DASHBOARD:
+                        result.cannot_drain = cannot_drain(self.cfg, found.process, answer[1])
                     result.ready = True
                     return
                 trouble = f"it answers HTTP {answer[0]}" if answer else "it does not answer"
@@ -314,34 +429,69 @@ class Starter:
                 how = self._how_it_ended(name, began)
                 if not how and result.unit:  # systemd could not even run the command
                     how = f"; its reason may be in: journalctl --user -u {result.unit}"
-                raise NotReady(f"it ended{how}")
-            if time.monotonic() >= deadline:
+                raise Ended(f"it ended{how}")
+            if not limit.left():
                 result.log_tail = launch.last_lines(log, since) if since else []
                 raise NotReady(f"still starting: {trouble}" if alive() else trouble)
             time.sleep(self.cfg.poll_s)
 
     def _how_it_ended(self, name: str, began: float) -> str:
-        ends = [e for e in units.read_ends(self.cfg.ends_file(self.cfg.unit(name))) if e.at >= began > 0]
+        ends = self._ends(name, began)
         if not ends:
             return ""
-        last = ends[-1]
-        how = {"exited": f" with exit status {last.status}", "killed": f" by signal {last.status}",
-               "dumped": f" by signal {last.status}"}.get(last.code, f" ({last.result})")
-        return how + (f", after {len(ends)} attempts" if len(ends) > 1 else "")
+        return ends[-1].how + (f", after {len(ends)} attempts" if len(ends) > 1 else "")
+
+    def _ends(self, name: str, began: float) -> list[units.End]:
+        """Those of the launch at `began`; none when it was not launched now."""
+        return [e for e in units.read_ends(self.cfg.ends_file(self.cfg.unit(name))) if e.at >= began > 0]
 
     def _accepts_work(self, body: bytes, process: identity.Process) -> None:
-        try:
-            draining = json.loads(body)["draining"]
-        except (ValueError, KeyError, TypeError):
-            return  # the dashboard, or a server without a drain
-        if draining is True:
-            watched = process.environ.get("FALKORCHAT_DRAIN_FILE", "an unknown file")
-            raise NotReady(f"refuses new work: it watches the drain file {watched}")
+        watched = drain_watched(body, process)
+        if watched:
+            raise NotReady(refuses(watched))
 
     # ccg's broker: U8 of the plan
 
     def _broker(self, result: Result) -> None:
         result.ready, result.reason = None, "not available yet"
+
+
+def drain_watched(body: bytes, process: identity.Process) -> str | None:
+    """The drain file because of which a server says that it refuses new work; None: it does not,
+    or it is the dashboard or a server without a drain."""
+    try:
+        draining = json.loads(body)["draining"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return process.environ.get("FALKORCHAT_DRAIN_FILE", "an unknown file") if draining is True else None
+
+
+def cannot_drain(cfg: Config, process: identity.Process, body: bytes | None) -> str | None:
+    """Why `stop` can neither make this server refuse new work nor read what is unfinished, or None.
+    `body` is its reply on /health; None: there was none, which says nothing."""
+    watched = process.environ.get("FALKORCHAT_DRAIN_FILE")
+    if not watched:
+        return "it was started with no drain file"
+    if os.path.realpath(watched) != os.path.realpath(cfg.drain_file):
+        return f"it watches another drain file, {watched}"
+    argv = " ".join(process.argv)
+    given = re.search(r" --workers[ =](\d+)", argv)
+    workers = given[1] if given else process.environ.get("WEB_CONCURRENCY", "1")
+    if workers != "1":
+        return f"it was started with {workers} workers, and each counts only its own work"
+    if body is not None:
+        try:
+            told = json.loads(body)
+            counted = "inFlight" in told and "draining" in told
+        except (ValueError, TypeError):
+            counted = False
+        if not counted:
+            return "it was started before it could count its work"
+    return None
+
+
+def refuses(watched: str) -> str:
+    return f"refuses new work: it watches the drain file {watched}"
 
 
 def remove_leftover_drain(cfg: Config) -> str | None:

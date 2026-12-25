@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
-# Stand-in for cpg/.venv/bin/python -I -m ccg.store.ready.
+# Stand-in for cpg/.venv/bin/python: ccg's lookup, its two graph readers and its refresh.
 tree="$(cd "$(dirname "$0")/../../.." && pwd)"
 echo "ccg-python $*" >>"$tree/launches.log"
-if [ -f "$tree/behaviour/ccg-ready" ]; then . "$tree/behaviour/ccg-ready"; fi
-echo "system=sandbox-system graph=empty"
+behave() { if [ -f "$tree/behaviour/$1" ]; then . "$tree/behaviour/$1"; fi; }
+case " $* " in
+  *" ccg.projects "*)
+    behave ccg-projects
+    printf 'system=sandbox-system\tmanifest=%s/system.yaml\troot=%s\n' "$tree" "$tree" ;;
+  *" clients.cli.main "*)
+    env | sort >"$tree/refresh.env"; cat /proc/self/cgroup >"$tree/refresh.cgroup"; pwd >"$tree/refresh.cwd"
+    behave refresh
+    echo "refreshed" ;;
+  *"/ccg-graphs "*)
+    behave ccg-graphs
+    echo "system=sandbox-system graph=present" ;;
+  *)
+    behave ccg-ready
+    echo "system=sandbox-system graph=empty" ;;
+esac
