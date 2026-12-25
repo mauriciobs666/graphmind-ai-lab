@@ -613,18 +613,18 @@ async function loadReadiness() {
 }
 
 function renderReadinessBadge(report) {
+  const view = readinessView(report);
   const badge = $("readiness-badge");
-  badge.className = "readiness " + (report.ready ? "readiness--ready" : "readiness--not-ready");
-  badge.textContent = report.ready ? "Ready to demo" : "Not ready";
-  renderReadinessPanel(report);
+  badge.className = `readiness readiness--${view.tone}`;
+  badge.textContent = view.label;
+  renderReadinessPanel(view);
 }
 
-function renderReadinessPanel(report) {
-  const { problems, notes } = readinessText(report.defs);
+function renderReadinessPanel({ problems, notes, postSuccess }) {
   const defsHtml = (problems.length
     ? `<ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>` : "")
     + notes.map((n) => `<div class="sub">${escapeHtml(n)}</div>`).join("");
-  $("readiness-content").innerHTML = defsHtml + renderPostSuccess(report.postSuccess);
+  $("readiness-content").innerHTML = defsHtml + renderPostSuccess(postSuccess);
 }
 
 // Recent triage post-success (K-039 item 3) — a lagging, production-data

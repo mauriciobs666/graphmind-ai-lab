@@ -1512,9 +1512,19 @@ def test_search_documents_excludes_a_superseded_documents_chunks(search_client, 
 @pytest.fixture()
 def wf_client(wf_repo):
     """TestClient whose repo has BOTH ws:test and `reference` wiped (plan F8)."""
+    return _wf_client(Services(wf_repo), wf_repo)
+
+
+@pytest.fixture()
+def engine_client(wf_repo):
+    """`wf_client` on a server that has the workflow engine."""
+    return _wf_client(Services(wf_repo, executor=object()), wf_repo)
+
+
+def _wf_client(services, wf_repo):
     wf_repo.ensure_user("test", user_id="u1", display_name="Alice")
     app = create_app(
-        Services(wf_repo),
+        services,
         context_provider=lambda: CallContext(ws="test", actor="u1"),
         mount_mcp=False,
     )
@@ -1993,7 +2003,7 @@ def test_diff_both_absent_is_404(wf_client):
 # exhaustively covers the presence/sync/tripwire logic against a fake repo;
 # this is the contract test that the route is wired and shaped correctly.
 
-_READINESS_KEYS = {"ready", "defs", "postSuccess"}
+_READINESS_KEYS = {"state", "ready", "defs", "postSuccess"}
 _READINESS_ENTRY_KEYS = {
     "key", "version", "optional", "defPresent", "snapshotPresent", "inSync", "problems",
 }
@@ -2002,13 +2012,14 @@ _POST_SUCCESS_KEYS = {
 }
 
 
-def test_readiness_route_not_ready_when_nothing_seeded(wf_client):
-    r = wf_client.get("/workspaces/test/readiness")
+def test_readiness_route_not_ready_when_nothing_seeded(engine_client):
+    r = engine_client.get("/workspaces/test/readiness")
 
     assert r.status_code == 200
     body = r.json()
     assert set(body) == _READINESS_KEYS
     assert body["ready"] is False
+    assert body["state"] == "not-ready"
     assert [(d["key"], d["version"]) for d in body["defs"]] == list(DEMO_EXPECTED_DEFS)
     for entry in body["defs"]:
         assert set(entry) == _READINESS_ENTRY_KEYS
@@ -2033,18 +2044,19 @@ def test_readiness_route_not_ready_when_nothing_seeded(wf_client):
     assert post_success["status"] == "no-data"
 
 
-def test_readiness_route_ready_when_both_demo_defs_published_and_synced(wf_client):
+def test_readiness_route_ready_when_both_demo_defs_published_and_synced(engine_client):
     for key, version in DEMO_EXPECTED_DEFS:
         body = {**DEF_BODY, "key": key, "version": version}
-        assert wf_client.post("/workflow-defs", json=body).status_code == 201
-        r = wf_client.post(f"/workflow-defs/{key}/versions/{version}/materialize")
+        assert engine_client.post("/workflow-defs", json=body).status_code == 201
+        r = engine_client.post(f"/workflow-defs/{key}/versions/{version}/materialize")
         assert r.status_code == 201
 
-    r = wf_client.get("/workspaces/test/readiness")
+    r = engine_client.get("/workspaces/test/readiness")
 
     assert r.status_code == 200
     body = r.json()
     assert body["ready"] is True
+    assert body["state"] == "ready"
     for entry in body["defs"]:
         assert (entry["defPresent"], entry["snapshotPresent"], entry["inSync"]) == (
             True, True, True,
@@ -2053,6 +2065,13 @@ def test_readiness_route_ready_when_both_demo_defs_published_and_synced(wf_clien
     # publishing/materializing the demo defs starts no WorkflowRuns — still "no data"
     assert body["postSuccess"]["status"] == "no-data"
     assert body["postSuccess"]["sampleSize"] == 0
+
+
+def test_readiness_route_says_the_engine_is_off(wf_client):
+    body = wf_client.get("/workspaces/test/readiness").json()
+
+    assert set(body) == _READINESS_KEYS
+    assert (body["state"], body["ready"]) == ("workflow-engine-off", False)
 
 
 # ── U12 run-inspection REST reads (AC-5 observability seam) ─────────────────────

@@ -301,7 +301,7 @@ NOTHING = {"channels": "[]", "threads": "[]", "workflows": "[]"}
 
 def check_ready(w: World, example_here: bool) -> None:
     report = w.http("GET", "/workspaces/any/readiness")
-    check(report["ready"], True, f"ready, with {report['defs']}")
+    check((report["state"], report["ready"]), ("ready", True), f"ready, with {report['defs']}")
     check([(d["key"], d["optional"], d["snapshotPresent"], d["problems"])
            for d in report["defs"]],
           [("triage", False, True, []), ("access-request", True, example_here, [])], "defs")
@@ -366,6 +366,9 @@ def case_other_workspace(w: World) -> None:
 def case_agent_team(w: World) -> None:
     with w.server("start_agent_team.sh", "c", AGENT_TEAM_PORT=str(w.port)):
         check(w.sample_data("c"), NOTHING, "ws:c")
+        report = w.http("GET", "/workspaces/any/readiness")
+        check((report["state"], report["ready"]), ("workflow-engine-off", False),
+              "the readiness of a server without the workflow engine")
 
 
 def case_one_install(w: World) -> None:

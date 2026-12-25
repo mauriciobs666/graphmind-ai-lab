@@ -184,3 +184,89 @@ CPG: considered, not relevant — mostly shell; the one changed method was read 
 - **`server_venv.sh`, real pip:** two starts at once gave one install and one skip; pip outliving a killed start still blocked the next; a failed install left no stamp; the server does not hold the lock. The wait has no limit of its own, so a hung pip holds up later starts, with a message; `dev-env`'s 120 s limit reports it.
 - **Mutants that went red:** `verify_workflows.sh` always printing the short repair; the example optional even as trigger; the stamp written before pip. A demo seed added to `start_agent_team.sh` is caught only by the proof script, not by pytest.
 - **Documents:** no current instruction still says that a start loads the demo thread or both workflows. `SERVER.md` §1.4 lacks `optional` until the close (§4.6).
+
+## U2 — Pass 1 (devops)
+
+**Scope.** Both start scripts, run in transient user units as in plan §3.2, on a snapshot of the server code, a throwaway database and a local stand-in model. The review covers operation, not code. Not run: `start_demo.sh`, the test suite, Claude Code as the client.
+
+**Verdict: approve with suggestions.** The drain and the shutdown do what §3.5 needs.
+
+| Measured | Time |
+|---|---|
+| `/health` while draining, event loop free | under 20 ms |
+| drain with a REST reply and an MCP job open | 11 s, when the model had answered |
+| `systemctl --user stop` after it, MCP streams open | 0.4 to 0.5 s |
+| stop with a REST reply unfinished / an MCP job unfinished | 10.4 s / 0.6 s, both cut off |
+| `/health` behind one `search_documents`, model silent | 30 s |
+| `/health`, database frozen / also behind a tool | 10 s (503) / 20 s |
+| stop behind a blocked search / with an open request too | 29.8 s / killed at 30.3 s |
+
+### Findings
+
+**m1 (minor, verified). A leftover drain file is hard to notice.** `/health` stays 200 `ok`, the start script and the log say nothing, and the refusal says "about to stop", which is then false. The Python MCP client shows only "503 Service Unavailable".
+*Fix:* both start scripts warn when the file exists, naming it and how to remove it. They must not remove it, because a stop may be running. The server logs one warning when it first refuses, and the refusal names the file.
+
+**m2 (minor, verified; plan). `TimeoutStopSec=30` is too short for its own parts.** A blocked search (30 s) plus the 10 s graceful limit ends in SIGKILL. It happens only after a "yes" to unfinished work.
+*Fix:* 45 s.
+
+**m3 (minor, verified). After one refused call a connected Python MCP client is unusable** (`ClosedResourceError`) and must reconnect, also when the stop is then declined. `mcp-monitor` reconnects by itself (read). Claude Code: not tested.
+*Fix:* the report after a declined stop says that a client may need to reconnect.
+
+### Answers
+
+- **Unit's end:** `ExecStopPost` gets `success killed TERM`; a forced end gets `timeout killed KILL`. In both cases `systemctl stop` exits 0 and the unit is gone, so only that record tells them apart.
+- **Path:** a symlinked home works. `XDG_STATE_HOME` is ignored, while today's hook follows it. Without `HOME` there is no drain. With a missing or unreadable directory, or a dangling link, the server reports `draining: false` and keeps working; an unreadable file still drains.
+- **Who removes a leftover:** a server started by hand has only `dev-env start`, or a person. §3.5 does not say that a successful stop removes the file; it must.
+- **Same file, other servers:** a server started by hand on another port drains too, though `dev-env` never stops it.
+- **Servers running today:** without the variable, `/health` is unchanged and an existing file is ignored (run). Without a graceful limit, an open MCP stream does not delay the stop (0.8 s), but an unfinished request holds it until the kill. The installed uvicorn, MCP and stream packages have the same versions in both trees.
+- **`--reload`:** SIGTERM to the parent ends everything; to the child, the parent keeps the port. §3.3 already names the parent.
+- **`start_demo.sh`:** sets no drain; an inherited one is ignored with a warning (read).
+
+## U2 — Pass 1 (analyst)
+
+**Scope.** The uncommitted U2 files against plan §3.5, the drain row of §5 and FR-2. Run on a snapshot copy with a throwaway database: the three U2 test files, 68 passed. Whole default suite: 3957 passed, 65 failed, all in script and storefront tests. The copy had no `.venv` and no `docs/`; five of those six files then passed in the worktree (194). The sixth, `test_sample_data_scripts.py` (8 failures), was not run again, because the other unit is changing it. No start script was run for real.
+
+CPG: considered, not relevant — the producers were listed by grep over the uncommitted code, which no graph holds.
+
+**Verdict: approve with suggestions.** With one server process, as the start scripts run it, I found no work that runs or can start while `/health` says `draining` with zero counts.
+
+### Is anything not counted?
+
+REST background work ends inside its request; retries sleep inside their job; startup work ends before the port answers; the storefront's executor is excluded by design; `McpToolClient` has its own thread, but nothing in the app creates one. All 25 MCP tools are synchronous and run on the event loop. No GET route schedules work.
+
+### Findings
+
+**m1 (minor, verified). An `async` MCP tool would reopen the gap, and no test would notice.** I added one that sleeps 1 s and closed its client: `/health` showed zero counts while it ran. The 10 turns cover only the time until a tool starts, not its life. *Fix:* a test that no registered tool has `is_async` (tried: empty today, names a planted one), and a sentence beside `_SETTLE_TURNS`.
+
+**m2 (minor, read, not run). The counts belong to one process.** With `--workers 2`, or `WEB_CONCURRENCY` in the environment, which uvicorn reads, `/health` answers for one worker while another works. *Fix:* the two everyday units set `--workers 1` (U4), and SERVER.md states the limit.
+
+**Nit (verified).** `/health` reporting `ok` when `ping` returns false without an error breaks no U2 or other health test. Not new.
+
+### Answers
+
+1. **The 10 turns are sound for the pinned `mcp` 1.28.** In 1,800 abandoned calls (10 sessions, 6 noisy readers, uvloop and asyncio), the tool started at most 1 turn after its request ended. Load makes turns longer, not more numerous. Settings 0 and 1 turn the test red. An exact way, needed only if `mcp` is upgraded: for `/mcp`, withhold `http.disconnect`, so the request lasts until the tool's answer. In 600 calls without extra turns, none ran uncounted and none leaked.
+2. **No upward leak found:** errors, cancellation, a failed thread start and lost clients all return to zero. A half-sent request, or a hung job, holds its count as long as it lasts, so the stop asks; it loses nothing silently.
+3. **Unset: unchanged.** Both `/health` replies are byte-identical in the tests, no middleware is added, and no handler rewrote the old 503. Ignoring the variable on a storefront is right: its counts would be false.
+4. **Streaming and errors:** the middleware passes `send` and exceptions through untouched. GET streams are neither counted nor refused.
+5. **The two 503s differ:** `/health` is never refused, and its 503 has `detail: "FalkorDB unreachable"` plus both fields; a refusal has `error: "ServerDraining"`. The Python client raises an error and nothing was posted, so it cannot read success. Claude Code: not tested.
+6. **Mutants:** seven more run. Red: settle 0, settle 1, counting an MCP job after its thread starts, a sweep loop that ends instead of pausing, a storefront that keeps the drain. Survivors: the nit, and `isfile` for `exists`, which is the same for a file.
+7. **The SERVER.md text is true, but incomplete.** Add: a refused request and each paused sweep tick are counted for a moment, so a single non-zero reading proves nothing and the stop must poll; the counts cover one process; a half-sent request counts; a storefront has neither fields nor drain; the refusal's body. "Also when its client has gone" holds for MCP only while tools are synchronous.
+
+## U1b — Pass 1
+
+**Scope.** The uncommitted badge change (readiness reply, `falkor-chat/web/`, `workflows.md`, tests) against the stakeholder's answer to U1's M1. U2's follow-up files ignored. Run on throwaways: the four changed test files (565 passed), the web tests under `node`, real servers in four configurations. Not run: the full suite, a real browser.
+
+CPG: considered, not relevant — one method and a small page script, read in full.
+
+**Verdict: approve with suggestions.** `state` and `ready` are right in every combination.
+
+**m1 (minor, verified). "Nothing is broken" says more than the server knows.** With the agent on and the engine off, `AgentResponder` does answer: my mention got its reply, with no workflow run. With the model down, the same mention got no answer, and the badge still said "Nothing is broken". The panel's first sentence is right in both cases. The manual is worse, because its reader arrives with "nothing happened" and is told to go to another server.
+*Fix:* in both texts "This is a setting, not a fault." instead of "Nothing is broken"; `readiness-page.test.js` pins the old words. In the manual add: "On such a server the assistant may still answer directly. If you expected an answer and none comes, tell whoever runs the server."
+
+### Answers
+
+- **Flags:** both on gives `ready` or `not-ready` by the definitions; any other combination gives `workflow-engine-off`, `ready` false. With only the engine flag on, the start script still prints "Workflow: enabled=1" (not new).
+- **A failed engine shown as off:** not possible today. An engine that raises while being built ends the start (tried). A storefront serves neither this page nor the route (read).
+- **`verify_workflows.sh`** still fails on a missing `triage`, with the engine setting absent, 0 or 1.
+- **Mutants, red:** script tag removed (closes U1's m2a), engine never bound, "Not ready" shown grey, only the last definition counted. Green: an error swallowed around `set_executor`, which cannot raise today.
+- **At close:** `SERVER.md` §1.4 also needs `state`, and that `ready` is false with the engine off.

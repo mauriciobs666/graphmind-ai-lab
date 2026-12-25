@@ -795,7 +795,8 @@ def _check_models_resolvable(
 # `check_demo_readiness` is the HTTP form of `scripts/verify_workflows.sh`: same
 # expected pairs, same `diff_def_snapshot` + structure-read composition, same
 # "cold graph key / absent def" tolerance, same problem-string wording — so the
-# script and the endpoint can never disagree about what "ready" means.
+# script and the endpoint can never disagree about the defs. Only the endpoint knows
+# whether its server runs the workflow engine (`state`).
 
 # The defs both checks cover: the one an `@mention` starts, which `start_server.sh`
 # seeds, and the example `scripts/load_sample_data.sh` adds. `verify_workflows.sh`
@@ -2281,13 +2282,21 @@ class Services:
         Finding-3 multi-`START` tripwire (`"startKeys" in structure` — see
         K-034). Every read is wrapped in `_read_or_absent`, exactly like the
         script's `read()` helper, so a cold graph key reads as "absent", not as
-        a 500. `ready` is `True` only when every def is fully present, in sync,
+        a 500. The defs are in order when every one is fully present, in sync,
         and problem-free, except that a def marked `optional` (`is_sample_def`)
         with no snapshot in this workspace is "sample not loaded": no problem,
         whatever `reference` holds, because `reference` is shared and another
         workspace may have loaded the sample. `problems` reuses the script's
         own wording verbatim — this endpoint and the script must never disagree
-        about what "ready" means.
+        about the defs.
+
+        `state` names the case: `workflow-engine-off` when this server runs no
+        workflow engine (a setting, not a fault), else `ready` or
+        `not-ready` by the defs. `ready` is `state == "ready"`, so it is never
+        `True` with the engine off: no workflow would answer a mention. The
+        engine is this server's setting and says nothing about a def, so it
+        changes neither `defs` nor `is_sample_def`, which the script shares
+        from a shell where the engine setting is off by default.
 
         **`postSuccess` (K-039 item 3)** is a separate, purely informational
         field — a lagging, production-data signal ("of the last N triage runs,
@@ -2299,7 +2308,7 @@ class Services:
         "no data," not "0% healthy".
         """
         results: list[dict[str, Any]] = []
-        ready = True
+        defs_ok = True
         for key, version in DEMO_EXPECTED_DEFS:
             label = f"{key}@{version}"
             diff = _read_or_absent(
@@ -2355,7 +2364,15 @@ class Services:
                         f"({', '.join(starts)}) — see K-034"
                     )
 
-            ready = ready and def_present and snap_present and in_sync and not problems
+            defs_ok = (
+                defs_ok and def_present and snap_present and in_sync and not problems
+            )
+
+        # The wired executor, not `config.WORKFLOW_ENABLED`: that flag alone wires none.
+        if self._executor is None:
+            state = "workflow-engine-off"
+        else:
+            state = "ready" if defs_ok else "not-ready"
 
         post_success = self._repo.read_recent_post_success(
             ctx.ws, def_key=config.TRIGGER_DEF_KEY,
@@ -2364,7 +2381,8 @@ class Services:
         sample_size = post_success["sampleSize"]
         posted_count = post_success["postedCount"]
         return {
-            "ready": ready,
+            "state": state,
+            "ready": state == "ready",
             "defs": results,
             "postSuccess": {
                 "defKey": config.TRIGGER_DEF_KEY,

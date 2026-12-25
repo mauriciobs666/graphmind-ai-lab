@@ -3759,11 +3759,16 @@ def _seed_pair(repo, key, version, *, def_start=("s",), snap_start=("s",)):
     repo.snapshot_structures[(key, version)] = _raw_structure(start_keys=snap_start)
 
 
+def engine_on(repo):
+    """A server that runs workflows: with the engine off nothing is ever ready."""
+    return make_service(repo, executor=StubExecutor())
+
+
 def test_check_demo_readiness_all_present_and_synced_is_ready():
     repo = FakeRepo()
     for key, version in DEMO_EXPECTED_DEFS:
         _seed_pair(repo, key, version)
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -3783,7 +3788,7 @@ def test_check_demo_readiness_missing_def_names_the_offender():
     # only the snapshot side exists for the first pair
     repo.snapshot_structures[(key, version)] = _raw_structure()
     _seed_pair(repo, other_key, other_version)
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -3804,7 +3809,7 @@ def test_check_demo_readiness_missing_snapshot_names_the_offender():
     # only the reference def exists for the first pair
     repo.def_structures[(key, version)] = _raw_structure()
     _seed_pair(repo, other_key, other_version)
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -3827,7 +3832,7 @@ def test_check_demo_readiness_both_absent_is_not_ready_not_an_error():
     other_key, other_version = DEMO_EXPECTED_DEFS[1]
     repo = FakeRepo()
     _seed_pair(repo, other_key, other_version)
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -3849,7 +3854,7 @@ def test_check_demo_readiness_diverging_names_the_offender_with_count():
     repo.def_structures[(key, version)] = _raw_structure(name="A")
     repo.snapshot_structures[(key, version)] = _raw_structure(name="B")
     _seed_pair(repo, other_key, other_version)
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -3873,7 +3878,7 @@ def test_check_demo_readiness_flags_multi_start_tripwire():
     repo = FakeRepo()
     _seed_pair(repo, key, version, def_start=("a", "b"), snap_start=("a", "b"))
     _seed_pair(repo, other_key, other_version)
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -3896,7 +3901,7 @@ ACCESS_REQUEST = ("access-request", "v1")
 
 
 def test_check_demo_readiness_marks_only_the_example_workflow_optional():
-    out = make_service(FakeRepo()).check_demo_readiness(CTX)
+    out = engine_on(FakeRepo()).check_demo_readiness(CTX)
 
     assert [(d["key"], d["version"], d["optional"]) for d in out["defs"]] == [
         ("triage", "v1", False), ("access-request", "v1", True),
@@ -3915,7 +3920,7 @@ def test_check_demo_readiness_ignores_an_example_with_no_copy_here(reference):
     if reference:
         repo.def_structures[ACCESS_REQUEST] = _raw_structure(start_keys=reference)
 
-    out = make_service(repo).check_demo_readiness(CTX)
+    out = engine_on(repo).check_demo_readiness(CTX)
 
     assert out["ready"] is True
     entry = out["defs"][1]
@@ -3930,7 +3935,7 @@ def test_check_demo_readiness_compares_an_example_that_has_a_copy_here():
     repo.def_structures[ACCESS_REQUEST] = _raw_structure(name="A")
     repo.snapshot_structures[ACCESS_REQUEST] = _raw_structure(name="B")
 
-    out = make_service(repo).check_demo_readiness(CTX)
+    out = engine_on(repo).check_demo_readiness(CTX)
 
     assert out["ready"] is False
     assert out["defs"][1]["problems"] == [
@@ -3944,7 +3949,7 @@ def test_check_demo_readiness_reports_an_example_copy_whose_def_is_gone():
     _seed_pair(repo, *TRIAGE)
     repo.snapshot_structures[ACCESS_REQUEST] = _raw_structure()
 
-    out = make_service(repo).check_demo_readiness(CTX)
+    out = engine_on(repo).check_demo_readiness(CTX)
 
     assert out["ready"] is False
     assert out["defs"][1]["problems"] == [
@@ -3959,7 +3964,7 @@ def test_check_demo_readiness_requires_the_example_when_a_mention_starts_it(monk
                         (ACCESS_REQUEST, ACCESS_REQUEST))
     monkeypatch.setattr(config, "TRIGGER_DEF_KEY", "access-request")
 
-    out = make_service(FakeRepo()).check_demo_readiness(CTX)
+    out = engine_on(FakeRepo()).check_demo_readiness(CTX)
 
     assert out["ready"] is False
     assert [d["optional"] for d in out["defs"]] == [False, False]
@@ -3980,7 +3985,7 @@ def test_check_demo_readiness_post_success_ok_when_all_sampled_runs_posted():
     for key, version in DEMO_EXPECTED_DEFS:
         _seed_pair(repo, key, version)
     repo.post_success_result = {"sampleSize": 5, "postedCount": 5}
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -3997,7 +4002,7 @@ def test_check_demo_readiness_post_success_degraded_when_some_unposted():
     for key, version in DEMO_EXPECTED_DEFS:
         _seed_pair(repo, key, version)
     repo.post_success_result = {"sampleSize": 4, "postedCount": 1}
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -4014,7 +4019,7 @@ def test_check_demo_readiness_post_success_no_data_when_sample_empty():
     for key, version in DEMO_EXPECTED_DEFS:
         _seed_pair(repo, key, version)
     repo.post_success_result = {"sampleSize": 0, "postedCount": 0}
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -4026,7 +4031,7 @@ def test_check_demo_readiness_post_success_uses_trigger_def_key_and_version():
     repo = FakeRepo()
     for key, version in DEMO_EXPECTED_DEFS:
         _seed_pair(repo, key, version)
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     svc.check_demo_readiness(CTX)
 
@@ -4043,7 +4048,7 @@ def test_check_demo_readiness_existing_ready_and_defs_assertions_are_regression_
     repo = FakeRepo()
     for key, version in DEMO_EXPECTED_DEFS:
         _seed_pair(repo, key, version)
-    svc = make_service(repo)
+    svc = engine_on(repo)
 
     out = svc.check_demo_readiness(CTX)
 
@@ -4055,6 +4060,60 @@ def test_check_demo_readiness_existing_ready_and_defs_assertions_are_regression_
         assert d["inSync"] is True
         assert d["problems"] == []
     assert "postSuccess" in out  # additive, not a replacement
+
+
+# ── GAL-F0080: a server whose workflow engine is off by configuration ───────────
+#
+# There no workflow answers a mention, whatever the definitions look like. The reply says
+# so in `state`, and never `ready`.
+
+
+def _nothing_seeded(repo):
+    pass
+
+
+def _only_what_a_mention_needs(repo):
+    _seed_pair(repo, *TRIAGE)
+
+
+def _triage_without_its_copy(repo):
+    repo.def_structures[TRIAGE] = _raw_structure()
+
+
+def _all_in_sync(repo):
+    _seed_pair(repo, *TRIAGE)
+    _seed_pair(repo, *ACCESS_REQUEST)
+
+
+@pytest.mark.parametrize("seed, with_engine", [
+    (_nothing_seeded, ("not-ready", False)),
+    (_triage_without_its_copy, ("not-ready", False)),
+    (_only_what_a_mention_needs, ("ready", True)),
+    (_all_in_sync, ("ready", True)),
+])
+def test_check_demo_readiness_says_which_case_it_is(seed, with_engine):
+    repo = FakeRepo()
+    seed(repo)
+
+    on = engine_on(repo).check_demo_readiness(CTX)
+    off = make_service(repo).check_demo_readiness(CTX)
+
+    assert (on["state"], on["ready"]) == with_engine
+    assert (off["state"], off["ready"]) == ("workflow-engine-off", False)
+
+
+def test_check_demo_readiness_reports_the_defs_alike_with_the_engine_off():
+    # `triage` stays a required def: the engine is this server's setting, not the
+    # definition's, and `verify_workflows.sh` shares that judgement.
+    repo = FakeRepo()
+    _triage_without_its_copy(repo)
+
+    off = make_service(repo).check_demo_readiness(CTX)
+
+    assert off["defs"] == engine_on(repo).check_demo_readiness(CTX)["defs"]
+    assert off["defs"][0]["optional"] is False
+    assert off["defs"][0]["problems"] == [
+        f"triage@v1: not materialized into ws:{CTX.ws} at this version"]
 
 
 # ── §12 workflow-run orchestration (U5) ─────────────────────────────────────────

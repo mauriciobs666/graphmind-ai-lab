@@ -282,6 +282,27 @@ def test_workflow_wiring_is_gated_on_workflow_enabled(monkeypatch):
     assert captured.get("sweep_interval_s") == 45.0
 
 
+@pytest.mark.parametrize("enable_agent, workflow_enabled, state", [
+    (False, False, "workflow-engine-off"),
+    (True, False, "workflow-engine-off"),   # the agents' server (start_agent_team.sh)
+    (False, True, "workflow-engine-off"),   # this flag alone wires no engine
+    (True, True, "not-ready"),              # nothing is seeded in ws:test
+])
+def test_the_readiness_report_follows_the_servers_engine_settings(
+        monkeypatch, wf_repo, enable_agent, workflow_enabled, state):
+    from falkorchat import app as app_mod
+
+    built: list = []
+    monkeypatch.setattr(app_mod, "create_app",
+                        lambda services=None, **kwargs: built.append(services))
+    monkeypatch.setattr(app_mod.config, "ENABLE_AGENT", enable_agent)
+    monkeypatch.setattr(app_mod.config, "WORKFLOW_ENABLED", workflow_enabled)
+    app_mod._build_default_app()
+
+    report = built[0].check_demo_readiness(CallContext(ws="test", actor="u1"))
+    assert (report["state"], report["ready"]) == (state, False)
+
+
 def test_storefront_executor_labels_customer_lines(monkeypatch):
     """K-078 id2 §6.1 #40 / D9: only the storefront deployment hands the executor
     the fixed customer speaker label; the dev app keeps display names (`None`).

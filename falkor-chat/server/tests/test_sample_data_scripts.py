@@ -207,6 +207,24 @@ def test_verify_checks_the_example_once_it_is_loaded(store):
     assert "access-request@v1: reference def and ws:test snapshot diverge" in out.stdout
 
 
+@pytest.mark.parametrize("engine", [None, "0", "1"])
+@pytest.mark.parametrize("lost_from", ["reference", "ws"])
+def test_verify_fails_on_a_missing_definition_whatever_the_engine_setting(
+        store, monkeypatch, engine, lost_from):
+    # A shell has no engine setting, which reads as "off". Were a def not required then,
+    # this check could no longer fail.
+    monkeypatch.delenv("FALKORCHAT_WORKFLOW_ENABLED", raising=False)
+    _ok(_run("seed_workflows.sh", "--only", "triage", "test"))
+    getattr(store, lost_from).query("MATCH (n) DETACH DELETE n")
+
+    out = _run("verify_workflows.sh", "test",
+               **({} if engine is None else {"FALKORCHAT_WORKFLOW_ENABLED": engine}))
+    assert out.returncode == 1, out.stdout + out.stderr
+    where = {"reference": "not published in `reference`",
+             "ws": "not materialized into ws:test"}[lost_from]
+    assert f"RESULT: FAIL\n  ✗ triage@v1: {where} at this version\n" in out.stdout
+
+
 def _printed_repair(out: subprocess.CompletedProcess) -> list[str]:
     assert out.returncode == 1, out.stdout + out.stderr
     [line] = [ln for ln in out.stdout.splitlines() if ln.startswith("  ./scripts/seed_")]
