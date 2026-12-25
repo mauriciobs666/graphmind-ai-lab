@@ -1034,3 +1034,141 @@ Now, for the two sums above. m1 to m4 need no new pass if their tests fail witho
 ### Open questions
 
 None.
+
+## Pass 16 — R1c, unusual replies no longer stop the scoring — 2026-12-25
+
+**Verdict: approve with suggestions. Pass 15 M1 is fixed. One small change should go into this commit: M1 below, the catch around the query's execution.** Today no reply can reach its bad side, but it removes the alarm for defects of our own code.
+
+Scope: `git diff a1d33a59 -- model-bench` (`toolcalls.py` 1d16ccd6, `extraction.py` 98412900, `classification.py` 37878466, four test files) against Pass 15 M1 and the coordinator's conditions for `GAL-I01-D0013`. Run on a copy.
+
+CPG: considered, not relevant — no CPG is loaded for `model-bench/`.
+
+### Major
+
+**M1. A defect of our own code or of the pack now counts as a mistake of the model, in silence, and the main figure does not fall (verified).** `extraction.py` takes every `TypeError` from the execution of a query as `schema_violation`. Such an item leaves the denominator. I replayed right answers to all 40 questions:
+
+| Planted defect | `layer1ExactMatchRate` | Reported as schema violations |
+|---|---|---|
+| none | 34 of 34 | 0 |
+| a bug in `exec.py`'s aggregate code | 29 of 29, still 100% | 5 |
+| one missing price (`GAL-F0015`) | 28 of 32 | 2, `nlq-16` and `nlq-17` |
+
+Before this unit, the last two stopped with an error. The backlog item says of the second that it must never be a schema violation. The shipped tables have no missing value, so a reply can cause only one such error today: `avg` of a text property (all 226 in 6,000 random queries). *Improve:* keep the catch and let through what a reply did not cause:
+
+```python
+except (MalformedSpecError, SchemaViolationError, TypeError) as exc:
+    if isinstance(exc, TypeError) and not _averages_text(parsed, schema[dataset]):
+        raise
+```
+
+`_averages_text` is true when a `returns` entry is `avg(…)` of a property of type `str`. I ran this: the three scoring test files and the hosted query test pass, and both planted defects raise again. Do not test for `avg` of text *before* the execution: with no matching row such a query runs today, and stored figures rest on that. Add a test with a missing price that expects the `TypeError`; today `except Exception` passes all tests. The cost is that a defect of ours loses a hosted run again; m2 is the answer to that. The wider catch around `validate_structure` can stay: that function reads only the reply.
+
+### Minor
+
+**m1. No test holds "a repeat of an earlier turn's call is not also a repeat within the turn" (run).** With `if` in place of `elif` in `spurious_and_duplicate`, all tests I ran pass, and `duplicateWithinTurn` would change for a model that repeats an old call twice in one turn. The gap is older, but this unit rewrote the function. *Improve:* one test with `[call, call]` and the same call as a prior one: cross-turn true, within-turn false.
+
+**m2. Whatever still raises in scoring, or stops a run midway, loses all replies that were paid for.** This unit closes the known cases one by one. *Improve, as its own item* (with `GAL-I02-K0104` point 6): write the replies to a file as they arrive, or at least before scoring, and name that file when the run fails.
+
+### The author's claims
+
+1. **Old and new rules agree: confirmed.** 55 × 55 JSON values in every pairing, and 60,000 random sequences of calls (key order, nesting, `NaN`, the same object twice): no difference where the old code gave an answer, and the new one never raised. The one new "equal" is a huge whole number against itself.
+2. **No stored figure changes: confirmed by argument and run.** A stored run is one in which nothing raised, and there both versions agree. For queries: 5,719 of 6,000 random ones were scored before, all the same now; the other 281 raised before. None of the 135 stored records holds replies, so none can be scored again.
+3. **No sixth kind: none found.** Random replies to all seven chat packs, 12 per item for the five packs of single answers, plus 50 random shop runs with lists, objects, huge numbers, `NaN` and lone surrogates through driver, scorer, aggregation, storing and view. The old code failed on each of the first 12 such runs. Nesting is safe: what the parser can read, the rules can compare.
+
+### Answers to the brief
+
+1. **The breadth:** M1.
+2. **`missed.py` agrees with the scorer.** In those 50 runs (576 missed conversations) it marked exactly the 1,300 turns that the scorer had rejected, each with a reason.
+3. **What still stops a hosted shop run.** Run against the stand-in, 21 kinds of reply. The author's list is right; each of its kinds ends the run with exit code 3, nothing stored, and no further call. How likely each is with the real provider is my judgement, from its documentation where that says something:
+
+| Reply | From the real provider |
+|---|---|
+| `input` is not an object | not expected: documented as an object |
+| `NaN` in an argument | not expected: not JSON |
+| null text block, empty tool name | not expected: breaks the documented form |
+| `1e400` | very unlikely: no question calls for it |
+| a number of more than 4,300 digits | practically impossible: a reply has at most 1,024 tokens, and a cut-off one keeps no call |
+| a lone surrogate in an argument, or in a text that is sent back | very unlikely: broken Unicode, which the model does not normally write |
+
+A lone surrogate in a conversation's last reply is harmless. Also harmless: 4,300 digits, 500 levels of nesting, an invented tool name, an empty reply, two calls with one id, `pause_turn`. The stand-in cannot show whether the real provider takes back an invented tool name with odd characters. The likelier way to lose a run is an ordinary one: a call that fails after all its retries.
+
+4. **Mutants:** 12 of my own, 9 caught, each failure read. Not caught: `elif` (m1), and `except Exception` around the execution (M1) and around the structure check (harmless).
+
+**The shop pack can be used after this commit.** M1 does not concern it. What remains is the small risk above, and the price of one run.
+
+### Other checks
+
+- No other scorer rule changed: the diff touches the repeat rule, two comparisons that raised, and three `except` lines. `grounding.py` and `agreement.py` are untouched.
+- **Tests:** 1,523 passed, 1 skipped, 2 expected failures (`GAL-F0015`) in the hosted, view, results, runner, driver, pack-tool and scoring test files; the rest of the suite was not run. `ruff` is clean.
+
+### When this gate is final
+
+When M1 is in, with a test that fails on `except TypeError` alone. m1 and m2 can follow. No new pass is needed for M1 if the change is the one above.
+
+### Open questions
+
+None.
+
+## Pass 17 — U9b, `apply-ccg` and its place in `setup` — 2026-12-25
+
+**Verdict: needs changes.** M1 and M2 before the commit; both are small. What is written is right: both readers accept the pair for both models, an interrupted run is repaired by the same command, and a stopped broker stays stopped.
+
+Scope: `git diff -- llm-gateway` (`simplekey_cli.py` 9c367916, README, test helpers), `test_simplekey_ccg.py`, `cpg/tests/test_simplekey_apply.py`, against plan §3.3, §3.5, §3.6, the U9 row and AC-13. Run on copies with private homes and the stand-in for the broker's script. No broker was started and the real private folder was not opened. The full `llm-gateway` and `cpg` suites were not run. Security is `reviews/simple-hosted-key-security.md`, Pass 12.
+
+CPG: considered, not relevant — no CPG is loaded for `llm-gateway/` or `cpg/`.
+
+### Major
+
+**M1. A fault in ccg's part stops `setup` before it repairs the guard (verified).** `setup` calls `ccg_settings` before anything is written, and that raises when `cpg/ccg/system.yaml` or the template is missing or not in the plain form, or when `~/.config` is open to the group. I ran three cases: no `system.yaml`; an outdated guard and a harmless comment after `repos:`; `~/.config` with mode 0775. Each ends with exit 1 and "Nothing was changed", and the guard stays missing or outdated. Before this change none of them concerned `setup`, and they now also stop someone who does not use ccg. `simple-key guard` still works (run for the third case), but the message does not name it. *Improve:* `setup` does the guard and the test key, leaves ccg out, says so in the summary and again as the last line with the reason, and ends with exit 1. `apply-ccg` keeps refusing. `test_a_manifest_whose_marks_cannot_be_told_changes_nothing[setup]` asserts today's behaviour and has to change: guard installed, no file of ccg written. I did not build this.
+
+**M2. 12 tests fail with umask 002, the default of this machine's shells (verified).** 8 of the 141 in `test_simplekey_ccg.py`, and 4 of `test_simplekey_key.py` that pass at HEAD with the same umask: `test_setup_never_touches_a_real_key[False]`, `test_a_key_saved_while_setup_waits_is_not_overwritten`, `test_setup_leaves_a_key_file_it_cannot_use_and_says_what_to_do`, `test_a_script_of_an_agent_that_calls_the_functions_is_refused_too`. The tests make `.config` with the caller's umask, and the new check refuses a folder that the group may change. All pass with 022. *Improve:* an autouse fixture in `tests/conftest.py` that sets umask 022. I ran that: these 12 and the rest of `test_simplekey_ccg.py` pass with 002, and the tests that set their own mask still do.
+
+### Minor
+
+**m1. Changing only the model restarts the broker for nothing (verified).** The broker reads the manifest and never `gateway.toml`, yet `--model local` on an applied Haiku restarts it and may cut off a paid question. The plan's reason for the restart is the manifest. *Improve:* pass `_renew_broker` whether `ccg-system.yaml` is among the changes, and show the summary's restart line only then. With the first half in place all 141 tests pass, so nothing holds the behaviour either way: add a test that a change of the model alone does not restart.
+
+**m2. `setup` can move the owner from the local model to Haiku when `gateway.toml` is missing or unreadable (verified).** The summary states Haiku and its price, but not that the earlier model could not be told; README says "It keeps your model". *Improve:* when `ccg-system.yaml` is applied and the model cannot be told, add: "Which model you had cannot be told. For the local model answer n and run `llm-gateway/bin/simple-key apply-ccg --model local`."
+
+**m3. The comparison of the socket's age depends on the clock (verified with planted times).**
+- *Clock set back after the files were written:* the manifest is dated in the future, and every `setup` restarts the broker until the clock has caught up. Three runs gave three restarts, each beside "nothing was changed".
+- *Clock set back between the broker's start and the writing:* a failed restart is not healed.
+- *Broker started by hand on the tracked manifest after the settings were applied:* it reports `reason=not-enabled`, and the command does not restart it.
+- *Equal times* cannot occur in practice: a broker needs far longer to start than one clock tick.
+
+*Improve:* also restart on `reason=not-enabled`, which needs no clock, and ignore a manifest dated in the future. Not built.
+
+**m4. The strict reader refuses edits that are likely here (verified against YAML; 27 forms).** Accepted: comments on their own line and after a value, a second repository before or after, `coverage` as a map or a list, `rcaWindow`, `path` before `repoId`. Refused, though ccg reads them: a comment after `repos:`, a quoted `repoId`, `path` or `egress`, an exclusion in single quotes, unquoted with `*`, or with `[`, `@`, `+` or an accent, a list in brackets, `policy` before `repoId`, a list that is not indented, a tab in a comment, CRLF. No form was read wrongly. A test in `cpg/tests` refuses such a manifest, but only if the editor runs it. The message calls the file something "to mend" and names no line. *Improve:* accept a comment after `repos:` and single-quoted exclusions; name the line; say the plain form in the head comment of `system.yaml`.
+
+**m5. Five mutants of 20 survive.** The age compared with `gateway.toml` instead of the manifest; the two files written in the other order; `setup` without `_require_applied`; a time limit of 20 s instead of 90, below the script's own 45; "You need not start it" on every exit 3, also when another program holds the socket. *Improve:* one assertion each. The limit matters most: too short, it kills a restart half-way. Compare it with the sum of the limits in `control.py`, in `cpg/tests`.
+
+**m6. Three sentences mislead the owner (verified).**
+- With `--model local` the first time: "costs nothing and needs no key", then "Codebase graphmind-ai-lab: a hosted model is allowed." Add "if you choose Claude Haiku".
+- After a restart that heals, `setup` still says "Everything is already set up; nothing was changed."
+- `setup` never says that ccg's settings were applied; `apply-ccg` does.
+
+**Nits.** A private folder with the setgid bit (mode 2700) makes every `setup` ask again, for ever: `_is_private` wants exactly 0700, and writing removes only the bits for others. `setup` warns when the command itself has uncommitted changes; `apply-ccg` does not.
+
+### The questions of the brief
+
+1. **The pair and its repair.** Both readers accept it for both models, with umask 022 and 002. A missing, different, readable, writable or linked file is written anew, by `setup` too. I cut the first and the second write, with Ctrl-C and with a full disk, for both commands: no partial or left-over file, and the second run completed the pair. After Ctrl-C during the restart, the next `setup` restarted the broker without a question.
+2. **The owner's run** (guard installed, key saved, ccg never applied): one question. 133 lines, of which about 115 are the two files; the part to read is three sentences before the question and six lines after it. The second run asks nothing and prints 5 lines. Apart from m6 the sentences are right. The line `state=… socket=… hosted=…` is not for a non-developer, but the plan asks for it, and the line below it says what to do.
+3. **Restart.** Stopped stays stopped; running and starting are restarted. A failure or a timeout gives exit 1 and a remedy as the last line; paused hosted use gives exit 0 and the broker's own remedy. I compared the fields with those of the real `control.py status` in a private home (nothing running, one starting, another program on the socket): they match what the command reads. Connecting does not change the socket's time. The rest is m3.
+4. **Local without a key** works, and `setup` keeps it, except for m2.
+5. m4.
+6. **Without ccg.** `guard`, `guard --remove`, `key` and `check` do not reach the new code (read). `setup` does: M1. A missing `cpg/.venv` is no fault: the broker's script reports it as not running (read).
+7. **Tests.** No in-process test reached the real script or home: `conftest.py` points `_CPG` at nothing, the desk and the `cpg` tests at a copy, and the real command runs from a copied checkout. Of 20 mutants, 14 were caught by an assertion about the changed behaviour. One more, three markers accepted, ended in an `IndexError` because a question was asked; I do not count it as caught. Five survive (m5).
+8. `test_simplekey_apply.py` with `test_front_simplekey.py` on the committed front: 130 passed with umask 022 and 130 with 002, with `llm-gateway/src` on `PYTHONPATH`.
+
+### What U10 has to say
+
+- `cpg/README.md`: `.venv/bin/pip install -e ../llm-gateway` first. `cpg/.venv` has no `llmgateway` today, so ccg cannot answer after `setup` alone, and `setup` does not notice. Then `simple-key setup`, and `infra/ccg-broker.sh` in place of the raw `python -m ccg.broker.server` command. The `ccg/gateway/` row must name the simple mode beside the owner's `gateway.toml`. Whoever commits broker code restarts the broker. The plain form of `system.yaml` (m4).
+- `llm-gateway/AGENTS.md`: step 2 is built; `apply-ccg` is the owner's too, so it joins the commands that no agent runs; `setup` needs `cpg/ccg/system.yaml` and the template; tests replace `_CPG`; `simple_key_cases.json` now serves two built implementations.
+- Root `AGENTS.md`, `cpg/` entry: the entry point and the restart after a commit, in one clause.
+
+### When this gate is final
+
+When M1 has a test for each of its three cases that fails on 9c367916 (guard installed, ccg's files untouched, exit 1, reason last), and `test_simplekey_ccg.py` and `test_simplekey_key.py` pass with umask 002 and 022. No new pass is needed then. It reopens if the fix lets `setup` write ccg's files although a mark cannot be told, or end with exit 0 without them. m1 to m6 can follow.
+
+### Open questions
+
+None.

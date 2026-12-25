@@ -251,21 +251,6 @@ From `docs/reviews/compare-winner-impl.md` (repo root) m2, m4 and m5. No shipped
 3. `stats.verdict`'s `lower_is_better` defaults to `False`, so a caller that forgets it brings the old
    defect back without an error. Make it required.
 
-### GAL-I01-D0013 — A list or object as a tool argument loses a paid conversation run
-
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Depends on:** none
-- **Touches:** file:model-bench/modelbench/scoring/toolcalls.py; file:model-bench/tests/test_scoring_toolcalls.py
-
-`_call_signature` puts the argument values of a call into a set, so a model that sends
-`{"category": ["Office"]}` ends the scoring with `TypeError`. Scoring starts after the last conversation,
-so a hosted run of `tool-caller-shop-assistant` is then paid for and nothing is stored. It is unlikely:
-the pack's schemas ask for plain values. Fix it before the first hosted run of that pack: compare calls
-without hashing them. Not with a JSON text as the key: `1`, `1.0` and `true` count as equal today, and
-every stored `tool-caller` figure must stay as it is (`docs/reviews/simple-hosted-key-impl.md`, repo root,
-Pass 15 M1).
-
 ### GAL-I02-K0104 — `side-by-side --missed`: small open points
 
 - **Status:** 🔵 proposed
@@ -284,5 +269,10 @@ From `docs/reviews/simple-hosted-key-impl.md` (repo root) Passes 13 and 15. Stor
    scorer counts as wrong. Changing pack or scorer is a new pack version and the owner's decision.
 5. `hosted.py` takes the key out of stored replies itself; the gateway's `SimpleKeyTransport.exchange`
    already holds the key and is the better place (Pass 13 m1).
-6. A read error on the key file after a call, or a failed write while storing, loses a paid run
-   (Pass 13 m2; see also `GAL-I01-D0007`).
+6. Whatever stops a hosted run midway loses all replies that were paid for: a call that fails after its
+   retries, a defect of ours in the scoring, a read error on the key file, a failed write while storing
+   (Pass 13 m2, Pass 16 m2; see also `GAL-I01-D0007`). In the shop pack also a reply that cannot be sent
+   back: `NaN`, `1e400` or a lone surrogate; all very unlikely (Pass 16, table). Write the replies to a
+   file as they arrive, and name it when the run fails.
+7. In a local run, a number of more than 4300 digits or extreme nesting in a tool argument ends the run:
+   `_parse_tool_arguments` in `convo.py` catches only `JSONDecodeError`.

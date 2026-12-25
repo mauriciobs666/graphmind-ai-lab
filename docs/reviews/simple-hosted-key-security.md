@@ -771,3 +771,80 @@ This pass only adds its own section. The change touches no document. Plan §3.6 
 ### Proposed REVIEW.md lines
 
 None. The line proposed in Pass 10 covers this.
+
+## Pass 12 — U9b, `apply-ccg` and its place in `setup` — 2026-12-25
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 2 majors, 4 minors). M1, M2, m1 and m2 are small and belong in this commit. After that the owner can run `setup` again. The rest is backlog. No guard change is needed.
+
+Lens: code security, against plan §3.2, §3.3, §3.5, §3.6 and §7. Reviewed: `simplekey_cli.py` sha256 `9c367916…`, the README, the two new test files and the template. Run with the shipped command in pseudo-terminals, private homes and repositories, with stand-ins for the broker's script. The real broker, key and settings were not used. Everything below was run unless marked otherwise.
+
+`test_simplekey_ccg.py` was run on a copy with M1, M2, m1 and m3 repaired: 141 passed with umask 022. With umask 0002, the one of my shell, 8 fail, because the tests make folders that the command rightly refuses. `cpg/tests/test_simplekey_apply.py` was read, not run.
+
+CPG: not applicable — no graph covers `llm-gateway/` or `cpg/`.
+
+### New findings
+
+**Major, before the commit** (both in `simplekey_cli.py`)
+
+- **M1. A codebase that must stay local can stop counting without a line in the summary.** `_newly_hosted` looks only at the codebases in the new file. Hosted use is refused for the whole system as long as one listed codebase is local-only, so taking that one out opens it for the others.
+  - *Seen:* `secret` (local-only) applied, then removed from `system.yaml` and committed. The summary said only that the model stays and the broker is restarted. Before, the gateway's own policy refused the hosted model; afterwards it chose it.
+  - *The same with a new name:* `secret` became `Secret`, hosted. The line was "a hosted model is allowed", without "until now it was local-only". ccg takes both names for the same codebase.
+  - *Why it matters:* the README tells the owner to answer `n` when such a line appears, and the screen says that the full text need not be read. What would leave is the typed question and counts, not source code.
+  - *Fix, tried:* one more line for each codebase that was local-only and is not in the new file: "Codebase secret is no longer listed; until now it was local-only."
+- **M2. "The local model … costs nothing" can be untrue.** `_filled` checks the two `chain` entries and the provider's table, but not `[[scope_overrides]]`, which the gateway follows first.
+  - *Seen:* with an override to `anthropic` in the template, committed, `apply-ccg --model local` said that it costs nothing and needs no key. ccg's start-up check accepted the files, and the policy chose the hosted model. `setup` afterwards also says "the local model". I did not go as far as a call.
+  - *Fix, tried:* refuse a template that has `scope_overrides`, or a `local_chain` in a call site.
+
+**Minor**
+
+- **m1 (before the commit). A changed `egress` has no line.** With a new outside address under `outbound` and another hosted address, both committed, the summary did not mention them. The key cannot go there: the broker sends it only to the address fixed in its code (read). But this list is what ccg's broker may reach. *Fix, tried:* a line "The list of addresses that ccg's broker may use changes: see `egress:` above" when that section differs from the applied one, comments left out. A changed exclusion list gives no such line.
+- **m2 (before the commit). `apply-ccg` does not say that the command itself has uncommitted changes.** `setup` does, with the same edit in `simplekey_cli.py`. An unfinished edit could then make the summary wrong without a warning. *Fix (not tried):* use the second half of `_uncommitted` here too, and add `config.py` and `ownercheck.py` to `_OWN_CODE`, since the command now relies on them.
+- **m3 (backlog, but the fix is two lines). The warning about uncommitted files reads the files a second time.** An edit put back between the two reads was applied without the `WARNING`. The text and the codebase's line were still shown. *Fix, tried:* compare the bytes that were read for display.
+- **m4 (backlog). When the applied model cannot be read, `setup` proposes Haiku without saying that this may be a change.** Seen after `--model local` with `gateway.toml` missing, damaged, unreadable or naming an unknown provider. The question does name Haiku and its price, so nothing is silent. *Fix (not tried):* "The model you had cannot be read; for the local one answer n and run `apply-ccg --model local`."
+
+### Answers
+
+1. **What reaches the files.**
+   - *Bytes:* what is written is what was shown. An edit made while the question was open was not applied. Control characters and characters that turn the text direction are shown as escapes. Look-alike letters cannot be in a codebase's name, and the paid address must equal the fixed one. A blank-looking letter in a comment stays invisible, without effect.
+   - *Short lines:* true and complete except for M1, M2 and m1.
+2. **Paths.** Links, open folders and files are refused or replaced, by the author's tests, which I ran. Killed between the two files: the manifest was new, the model still the old one. The next `setup` kept the local model. It did not repeat the codebase's line, which had been answered with `y`.
+3. **The strict reader.** 24,000 random edits (seeds 9001 and 9002) compared with ccg's own strict loader: 1,004 read by both, always with the same marks; 3,753 refused only by ccg; the rest refused here. No case of a wrong mark. M1 is about what is compared, not how it is read.
+4. **Agents.** The guard refused all 14 forms I tried: `apply-ccg` through `env -u`, `script`, `tmux`, `systemd-run`, `bash -c`, `python3 -m`, `nohup` and others, and writing the two files directly. It allowed 5 near misses, among them `ccg-broker.sh restart`. Without a terminal, and with the agent mark in a terminal, the command refuses.
+5. **The restart.** It runs `cpg/infra/ccg-broker.sh` of the working copy by its full path, with the owner's environment, which the script drops. An uncommitted edit of the script or of `control.py` therefore runs once in the owner's terminal without a warning from this command. The broker then pauses hosted use (Pass 10), and its status line says so. A failed restart is said last and gives exit code 1; "settings are applied" is true then, since the files are written.
+6. **`setup` and Haiku.** No state was found in which Haiku is applied without its name and price in the question; see m4.
+
+### Earlier findings
+
+- **Pass 6 I2** (own code without a warning): open again for the new command, m2.
+- **Pass 6 L4** holds: `confirm_and_apply` refuses in an agent's session, for these files too.
+- **Pass 11 N2** (tests need umask 022): applies to `test_simplekey_ccg.py` as well.
+
+### When this gate is final
+
+It is final for `apply-ccg` and ccg's part of `setup` once M1, M2, m1 and m2 are repaired, each with a test that fails on `9c367916…`. That needs no new pass if nothing else changes. It reopens only if a run of the shipped command in a private home shows one of these:
+1. A committed or uncommitted template or manifest is applied that makes a hosted model possible where it was not, or sends to another model than the one named, and no short line says so.
+2. Bytes are written that were not shown.
+3. `_marks` reads a codebase as local-only that ccg's loader reads as hosted.
+4. An agent's session, or a run without a terminal, changes one of the two files through this command.
+5. The key or a part of it is on the screen or in one of the two files.
+
+### Backlog
+
+- m3 and m4, if they are not done now.
+- When the broker's state cannot be told (`reason=no-python` or `other-program`), the command ends with exit code 0, although a broker with the earlier settings may still run. The status line names the cause.
+- `setup` with nothing to change restarts a broker that is older than the settings without asking, which can cut off a question.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass only adds its own section. The README's new part is new scope.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, under "Always check" (sources: M1, M2):
+- A summary that tells the owner what a change does is tested with an entry removed and an entry renamed, not only changed, and with every other key by which the consuming program can reach the same effect (an override, a fallback).

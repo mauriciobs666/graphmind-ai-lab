@@ -97,10 +97,11 @@ def _strip_code_fence(text: str) -> str:
 
 
 def _load_json_object(text: str) -> dict[str, Any] | None:
-    """`json.loads(text)` when it yields a dict, else None (llm.py:595-601)."""
+    """`json.loads(text)` when it yields a dict, else None (llm.py:595-601). Text nested too deep
+    to be read is None too."""
     try:
         parsed = json.loads(text)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     return parsed if isinstance(parsed, dict) else None
 

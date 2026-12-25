@@ -398,6 +398,42 @@ def test_properties_for_tool_unknown_tool_name_returns_empty_mapping() -> None:
     assert toolcalls.properties_for_tool(real_schemas(), "no_such_tool") == {}
 
 
+HUGE = int("9" * 401)  # valid JSON, and beyond the range of a float
+
+
+@pytest.mark.parametrize("sent", [HUGE, -HUGE], ids=["above", "below"])
+def test_an_integer_beyond_a_floats_range_is_a_wrong_value(sent: int) -> None:
+    """`maxPrice` has a `boundaryRule`, so the value is compared with its numbers too."""
+    schema = toolcalls.properties_for_tool(real_schemas(), "filter_products")
+    result = toolcalls.argument_correctness({"maxPrice": 49.99}, {"maxPrice": sent}, schema=schema)
+    assert result.wrongValue == ("maxPrice",)
+    assert result.boundaryUnit == ()
+    assert result.allCorrect is False
+
+
+def test_an_integer_beyond_a_floats_range_equals_only_itself() -> None:
+    assert toolcalls._scalar_equal(HUGE, HUGE) is True
+    assert toolcalls._scalar_equal(HUGE, HUGE - 1) is False
+
+
+def nested(depth: int) -> list[Any]:
+    value: list[Any] = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [["Office"], [], {"a": 1}, [{"a": [None]}], nested(200_000)],
+    ids=["list", "empty list", "object", "nested", "too deep to write as text"],
+)
+def test_a_list_or_an_object_is_a_wrong_value(sent: Any) -> None:
+    result = toolcalls.argument_correctness({"category": "Office"}, {"category": sent})
+    assert result.wrongValue == ("category",)
+    assert result.allCorrect is False
+
+
 # --- (e) spurious_and_duplicate (`-ml` §4.2(e)) ---------------------------------------------------
 
 
@@ -435,6 +471,76 @@ def test_spurious_and_duplicate_flags_a_cross_turn_reissue() -> None:
     )
     assert result.duplicateCrossTurn is True
     assert result.duplicateWithinTurn is False
+
+
+def test_a_repeat_of_an_earlier_turns_call_is_not_also_a_repeat_within_the_turn() -> None:
+    """The old call is sent twice in this turn; each time it counts as the cross-turn kind only."""
+    call = ("add_to_cart", {"productName": "Pad", "quantity": 1})
+    result = toolcalls.spurious_and_duplicate(
+        {"add_to_cart"}, [call, call], prior_completed_calls=[call]
+    )
+    assert result.duplicateCrossTurn is True
+    assert result.duplicateWithinTurn is False
+
+
+def _repeats(first: str, second: str) -> tuple[bool, bool]:
+    """Whether the second call counts as a repeat of the first, in the same turn and in a later
+    one. The arguments are JSON texts, read for each call as `convo.drive` reads them."""
+    calls = [("filter_products", json.loads(text)) for text in (first, second)]
+    same_turn = toolcalls.spurious_and_duplicate({"filter_products"}, calls)
+    later_turn = toolcalls.spurious_and_duplicate(
+        {"filter_products"}, calls[1:], prior_completed_calls=calls[:1]
+    )
+    assert not (same_turn.spurious or later_turn.spurious)
+    assert not (same_turn.duplicateCrossTurn or later_turn.duplicateWithinTurn)
+    return same_turn.duplicateWithinTurn, later_turn.duplicateCrossTurn
+
+
+@pytest.mark.parametrize(
+    "first, second, repeat",
+    [
+        ('{"category": ["Office"]}', '{"category": ["Office"]}', True),
+        ('{"category": {"a": 1, "b": [2]}}', '{"category": {"b": [2], "a": 1}}', True),
+        ('{"category": ["Office"]}', '{"category": ["Kitchen"]}', False),
+        ('{"category": ["Office", "Kitchen"]}', '{"category": ["Kitchen", "Office"]}', False),
+        ('{"category": ["Office"]}', '{"category": "Office"}', False),
+        ('{"category": ["Office"]}', '{"category": "[\'Office\']"}', False),
+        ('{"category": ["Office"]}', '{"minPrice": 1, "category": ["Office"]}', False),
+        ('{"category": []}', '{"category": {}}', False),
+        # A value inside a list or an object compares as it does outside.
+        ('{"minPrice": [1]}', '{"minPrice": [1.0]}', True),
+        ('{"minPrice": [1]}', '{"minPrice": [true]}', True),
+        ('{"minPrice": [1]}', '{"minPrice": ["1"]}', False),
+    ],
+)
+def test_a_call_with_a_list_or_an_object_repeats_only_an_equal_one(
+    first: str, second: str, repeat: bool
+) -> None:
+    assert _repeats(first, second) == (repeat, repeat)
+
+
+@pytest.mark.parametrize(
+    "first, second, repeat",
+    [
+        ('{"minPrice": 1}', '{"minPrice": 1.0}', True),
+        ('{"minPrice": 1}', '{"minPrice": true}', True),
+        ('{"minPrice": 0}', '{"minPrice": false}', True),
+        ('{"minPrice": 0.0}', '{"minPrice": -0.0}', True),
+        ('{"minPrice": NaN}', '{"minPrice": NaN}', True),
+        ('{"minPrice": 1, "maxPrice": 2}', '{"maxPrice": 2, "minPrice": 1}', True),
+        ('{"minPrice": 1}', '{"minPrice": 1.001}', False),
+        ('{"minPrice": 1}', '{"minPrice": "1"}', False),
+        ('{"minPrice": 0}', '{"minPrice": null}', False),
+        ('{"minPrice": 1}', '{"maxPrice": 1}', False),
+        ('{"category": "Office"}', '{"category": "office"}', False),
+        ("{}", '{"category": null}', False),
+    ],
+)
+def test_which_plain_arguments_count_as_the_same_call(
+    first: str, second: str, repeat: bool
+) -> None:
+    """Stored `tool-caller` figures rest on these: `1`, `1.0` and `true` are one value."""
+    assert _repeats(first, second) == (repeat, repeat)
 
 
 # --- (f) stopping_when_done + iteration_summary (`-ml` §4.2(f)) -----------------------------------
