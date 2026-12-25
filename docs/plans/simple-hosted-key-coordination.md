@@ -20,11 +20,12 @@ Plan (units, order, tests, owner steps): `docs/plans/simple-hosted-key.md`. Requ
 | U5 Reports | `coder` | `a8d6df4c4525019c9` | accepted | `report.py`, `side-by-side`, usage fields may hold "unknown" | impl Passes 8 and 9: approve; M3 (GAL-F0023) is a stakeholder question; committed 26356d4a | 316k / 58 |
 | U4b Hosted run revision | `coder` | `a0b6081f56efeece7` | accepted | closes impl Pass 6 M1, m1 to m5; after U5 (same files) | impl Pass 9: approve, gate final; m1 (Ctrl-C while storing) to backlog | 313k / 54 |
 | U6 Step 1 docs | `coder` | `af99ffd6b897350c1`, wording fixes `afc064f267c39dd87` | accepted | READMEs, AGENTS.md, both backlogs (GAL-I02-K0100, GAL-I01-D0007); step order and test time to settle | `analyst` `a74b2f4791f140008` → approve with suggestions (impl Pass 10); all findings closed in the text, teco read them; owner steps reordered: the real key is created after the proof | 289k / 51 |
-| U7 Broker | `tdd-engineer` | — | queued | plan §3.5, §4 U7 | `analyst` + `security-expert` → — | — |
+| U7 Broker | `tdd-engineer` | `a0f6901e2f7e9f1c7` | in-flight | plan §3.5, §4 U7 | `analyst` + `security-expert` → — | — |
 | U8 Entry point | `tdd-engineer` | — | queued | plan §3.6, §4 U8; unblocks `GAL-F0080` | `analyst` + `security-expert` → — | — |
 | U9 Front | `coder` | — | queued | plan §3.5, §4 U9 | `analyst` → — | — |
 | U10 Step 2 docs, first question | `coder` | — | queued | plan §4 U10 | `analyst` → — | — |
 | U11 Dashboard | `frontend-engineer` | — | queued | optional; not started without the stakeholder's word | `analyst` → — | — |
+| F23 Winner sentence of `compare` | `tdd-engineer` | `a03a702e163166bb1` | in-flight | `GAL-F0023`, `model-bench/modelbench/report.py`, tests, README, backlog, history | `analyst` → — | — |
 
 ## Standing limits
 
@@ -36,7 +37,8 @@ From the stakeholder, in every brief: no real key read, asked for, created or us
 
 ## State at the owner stop
 
-- U1 to U6 (its part without an owner step) are accepted and committed (last code commit `f33242f9`), except `llm-gateway/tests/test_simplekey_guard_cli.py`: the secret scan holds it for its made-up `TEST_KEY`, and only a person may allow that (`scripts/githooks/README.md`). `model-bench/.venv` has the gateway (`setup.sh --with-gateway`).
+- U1 to U6 (its part without an owner step) are accepted and committed (last code commit `f33242f9`). `model-bench/.venv` has the gateway (`setup.sh --with-gateway`).
 - Next: the owner's steps in `llm-gateway/README.md`, "Set it up". The proof of plan §5 is a `qa-engineer` unit, started by the owner's request in a new session.
-- Stakeholder questions: `GAL-F0023` (fix the winner sentence of `compare`?); start U7 and U8 before the owner's first run?; build U11?
+- Answered 2026-12-25: the word `fake` goes into the made-up key of `test_simplekey_guard_cli.py`, which the secret scan had held (done, committed); `GAL-F0023` is fixed now (unit F23), the text of local reports may change for it; U7 and U8 are built now, U9 and U10 later. U11 stays not started.
+- The real broker's first start needs the stakeholder's yes.
 - For U7's brief: impl Pass 7 m1 and m2 (gaps of the shared case table; `_quotes`), the table's `settings` is a list of cases, the broker opens the spending record with `journal_mode: delete`. Front and gateway suites need `llm-gateway` installed in `cpg/.venv`.

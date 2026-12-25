@@ -7,7 +7,7 @@
 Add an official *simple key mode* to `llm-gateway/`: the owner saves one Anthropic key in a private file and hosted calls to `claude-haiku-5-5` work, with no administrator password, no extra account and no new service. Requirements: `docs/requirements/simple-hosted-key.md` (FR and AC numbers below are its own).
 
 - **Step 1** (units U1 to U6): the guard, the gateway core, hosted model-bench runs. Deliverable alone.
-- **Step 2** (units U7 to U10): ccg's plain-language questions. Starts when step 1 is delivered.
+- **Step 2** (units U7 to U10): ccg's plain-language questions. U7 and U8 are built before the owner's first hosted run, because `GAL-F0080` waits for U8; U9 and U10 start when step 1 is delivered.
 - **Optional** (unit U11): the dashboard page (FR-16).
 
 Out of scope: any enforced spending limit (FR-13), other hosted models, falkor-chat, moving local model-bench runs onto the gateway (`GAL-F0051`), the environment's start and stop commands (`GAL-F0080`; this plan only gives them the broker's entry point), and any change to the key-holder installation.
