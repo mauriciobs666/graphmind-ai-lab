@@ -180,7 +180,7 @@ Table `simple_key_calls(id, ts, component, run_id, model, settings, input_tokens
 
 **Configuration.** `default_wiring()` keeps today's order (`LLMGATEWAY_CONFIG`, then `/etc/llmgateway/gateway.toml` if it exists), then the private directory's files, trusted for `{0, own uid}` at that fixed path only. In this wiring a hosted chain must have exactly one step and no `local_chain`, else start-up fails, so no other model can answer.
 
-`apply-ccg` (also run by `setup`, with Haiku) fills a new tracked template, `cpg/ccg/gateway/gateway.simple.toml`, and copies `cpg/ccg/system.yaml`. If the broker is running, it restarts it, because the broker reads its manifest once.
+`apply-ccg` (also run by `setup`: with Haiku the first time, afterwards with the model that is already applied, so it never moves the owner from the local model to a paid one) fills a new tracked template, `cpg/ccg/gateway/gateway.simple.toml`, and copies `cpg/ccg/system.yaml`. If the broker is running, it restarts it, because the broker reads its manifest once.
 
 **A tracked manifest that moved on.** The applied copy and the tracked file are compared on `egress` and on each repository's id and policy only; exclusion lists do not count. When they differ, the entry point (§3.6) and any refused hosted question say "ccg settings changed; the owner has not applied them: `llm-gateway/bin/simple-key setup`".
 

@@ -135,6 +135,10 @@ ordinary command (`docs/reviews/simple-hosted-key-security.md` Pass 4 and Pass 7
 4. `Path(a).copy(p)`, new in Python 3.14, is not seen as a write to the settings.
 5. A bulk copy into `~/.claude` can replace the settings: `cp -r dir/. ~/.claude/`, `rsync -a`, and
    `tar -x` or `unzip` into it. Refuse when the target is exactly `~/.claude`.
+6. A command that takes over 2 s to judge is only searched for the key folder (plan §7), and the limit
+   `JUDGE_LIMIT_S` runs by the clock. At a load of 40 to 50 the guard let `simple-key key` through behind a
+   2,000-line here-document (`test_a_long_program_after_long_code_is_still_judged`, 5 of 5 runs). Count
+   processor time, within the hook's own limit of 10 s.
 
 Accepted, no work: a hosted run or key read put into `crontab -`, and `screen -X stuff`. An MCP tool
 that writes `~/.claude/settings.json` is accepted only while none of this repository's MCP servers
