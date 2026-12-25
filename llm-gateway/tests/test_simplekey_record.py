@@ -221,6 +221,72 @@ def test_where_a_record_may_be(tmp_path, case):
     assert state_of(tmp_path) == before
 
 
+def contents(root):
+    """`state_of` without the times of folders: SQLite's journal comes and goes in an empty one."""
+    return {name: s[:2] if stat.S_ISDIR(s[0]) else s for name, s in state_of(root).items()}
+
+
+def change_record(root, changed):
+    """What the table's `completions` describes; the record is `root/a/r`."""
+    path, moved = root / "a" / "r", root / "b"
+    if changed == "moved_and_linked":
+        path.rename(moved)
+        path.symlink_to(moved)
+        return
+    path.unlink()
+    if changed == "folder_removed":
+        path.parent.rmdir()
+    elif changed == "linked_to_nothing":
+        path.symlink_to(moved)
+    elif changed == "empty_file":
+        path.touch(0o600)
+    elif changed == "other_record":
+        begin(SpendLog(path))
+    else:
+        assert changed == "removed"
+
+
+@pytest.mark.parametrize("case", cases("completions"))
+def test_a_record_changed_during_the_call_is_left_as_it_is(tmp_path, case):
+    log = SpendLog(tmp_path / "a" / "r")
+    call_id = begin(log)
+    change_record(tmp_path, case["changed"])
+    before = contents(tmp_path)
+    with pytest.raises(NotRecorded):
+        log.finish(call_id, 200, read_figures(reply()))
+    assert contents(tmp_path) == before
+
+
+class Killed(BaseException):
+    pass
+
+
+@pytest.mark.parametrize("statement", CASES["first_write"]["stopped_before"])
+def test_a_first_write_that_is_killed_leaves_a_usable_record(path, monkeypatch, statement):
+    killed = []
+
+    class Connection(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql.startswith(statement):
+                killed.append(sql)
+                raise Killed
+            return super().execute(sql, *args)
+
+    real = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: real(*a, **kw, factory=Connection))
+    with pytest.raises(Killed):
+        begin(SpendLog(path))
+    monkeypatch.setattr(sqlite3, "connect", real)
+    assert len(killed) == 1
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            CASES["first_write"]["left_version"],
+        )
+        assert db.execute("SELECT name FROM sqlite_master").fetchall() == []
+    begin(SpendLog(path))
+    assert len(rows(path)) == 1
+
+
 def refused(path, match):
     with pytest.raises(NotRecorded, match=match):
         begin(SpendLog(path))

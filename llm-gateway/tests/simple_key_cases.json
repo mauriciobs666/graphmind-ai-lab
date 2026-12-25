@@ -13,6 +13,8 @@
     "settings": "body is the request body, recorded the exact text of the row's settings column; null: the call is refused before it is sent and leaves no row. Nothing else of the body may be recorded. The body also has a model and messages, left out here.",
     "rows": "The row at each stage. asked: the component, run id and request settings. Each case gives what came back: no answer (answer null: the row as written before the connection is opened, and as it stays after a timeout, a broken connection or a crash), or an answer's HTTP status with body (sent as JSON) or text (sent as it is). row: every column but two. id is a new unique text for each attempt, ts the time in seconds since 1970 as a real number, set when the row is written; completing a row changes neither, nor any other row. One row per attempt. When the row cannot be written, nothing is sent. When it cannot be completed, it stays as it was and the reply still counts. A body over the implementation's size limit is treated like one that is not JSON.",
     "record_files": "What to build in an empty folder before a call is recorded at the path record, as in places. existing: what is at that path before: none (default), empty (a file of 0 bytes, mode 0600), text (a file that is not a database), folder, fifo, or a number: a good record whose user_version is then set to it. outcome ok: the row is written; refused: nothing is sent, written or created anywhere.",
+    "completions": "A row is written at the path a/r of an empty folder. Then, before the call is completed, someone else changes that place as changed says: removed (the record is deleted), folder_removed (its folder too), moved_and_linked (the record is moved to b, and a/r is a link to b), linked_to_nothing (deleted, and a/r is a link to b, which does not exist), empty_file (deleted, and a/r is a file of 0 bytes), other_record (deleted, and a/r is a good record that holds one row of another call). Completing the call then leaves every file and link as it is and adds none, and the reply still counts: nothing is sent again.",
+    "first_write": "Creating the table, setting its version and writing the first row are one transaction: a writer that is killed in between leaves a record that the next call can use. stopped_before: the first write to a new record ends just before the first SQL statement that starts with this text. The file then has the user_version left_version and no table, and the next call is recorded.",
     "table": "The record's table. journal_mode must stay as given: readers open the file without a second one beside it. busy_wait_s: how long a lock is waited for before a call counts as not recorded. columns are what PRAGMA table_info gives. file_mode holds from the moment the file exists."
   },
   "paths": {
@@ -42,7 +44,8 @@
     "link-into-git": {"folders": ["tree/.git", "tree/sub"], "links": {"link": "tree/sub"}, "key": "link/k"},
     "link": {"folders": ["tree"], "links": {"link": "tree"}, "key": "link/k"},
     "link-above": {"folders": ["disk/sub"], "links": {"above": "disk"}, "key": "above/sub/k"},
-    "beside-git": {"folders": ["tree", "repo/.git"], "key": "tree/k"}
+    "beside-git": {"folders": ["tree", "repo/.git"], "key": "tree/k"},
+    "home-is-git": {"folders": ["home/.git", "home/.config/llmgateway/simple"], "key": "home/.config/llmgateway/simple/k"}
   },
   "key_files": [
     {"name": "a key", "content": "{key}", "outcome": "ok"},
@@ -84,6 +87,7 @@
     {"name": "a FIFO, without waiting for a writer", "kind": "fifo", "outcome": "unsafe"},
     {"name": "directly in a git tree", "content": "{key}", "place": "git", "outcome": "unsafe"},
     {"name": "deep in a git tree", "content": "{key}", "place": "below-git", "outcome": "unsafe"},
+    {"name": "at its real place in a home folder that is a git tree", "content": "{key}", "place": "home-is-git", "outcome": "unsafe"},
     {"name": "in a linked work tree, whose .git is a file", "content": "{key}", "place": "git-file", "outcome": "unsafe"},
     {"name": "in a folder that is a link to one deep in a git tree", "content": "{key}", "place": "link-into-git", "outcome": "unsafe"},
     {"name": "in a folder that is a link to a plain one", "content": "{key}", "place": "link", "outcome": "ok"},
@@ -272,10 +276,23 @@
     {"name": "a folder further up is a link", "folders": ["disk"], "links": {"a": "disk"}, "record": "a/b/r", "outcome": "ok"},
     {"name": "in a git tree", "folders": ["repo/.git"], "record": "repo/r", "outcome": "refused"},
     {"name": "in a new folder deep in a git tree", "folders": ["repo/.git"], "record": "repo/a/b/r", "outcome": "refused"},
+    {"name": "at its real place in a home folder that is a git tree", "folders": ["home/.git", "home/.local/state/llmgateway"], "record": "home/.local/state/llmgateway/r", "outcome": "refused"},
     {"name": "in a linked work tree, whose .git is a file", "folders": ["repo"], "files": {"repo/.git": "gitdir: /elsewhere\n"}, "record": "repo/a/r", "outcome": "refused"},
     {"name": "in a git tree through a link further up", "folders": ["repo/.git", "repo/sub"], "links": {"a": "repo/sub"}, "record": "a/b/r", "outcome": "refused"},
     {"name": "beside a git tree", "folders": ["repo/.git"], "record": "a/r", "outcome": "ok"}
   ],
+  "completions": [
+    {"name": "the record was removed", "changed": "removed"},
+    {"name": "its folder was removed", "changed": "folder_removed"},
+    {"name": "the record was moved and a link put in its place", "changed": "moved_and_linked"},
+    {"name": "a link to nothing was put in its place", "changed": "linked_to_nothing"},
+    {"name": "an empty file was put in its place", "changed": "empty_file"},
+    {"name": "another record was put in its place", "changed": "other_record"}
+  ],
+  "first_write": {
+    "stopped_before": ["CREATE TABLE", "PRAGMA user_version=", "INSERT", "COMMIT"],
+    "left_version": 0
+  },
   "table": {
     "name": "simple_key_calls",
     "user_version": 1,

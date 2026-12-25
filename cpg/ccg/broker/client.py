@@ -102,6 +102,11 @@ class BrokerClient:
     def close_run(self, token: str) -> None:
         self._call({"op": "close_run", "token": token})
 
+    def status(self) -> dict[str, Any]:
+        """``{"hosted": bool, "reason": str | None, "detail": str | None, "openCalls": int}`` (`Broker.status`)."""
+        reply = self._call({"op": "status"})
+        return {k: reply[k] for k in ("hosted", "reason", "detail", "openCalls")}
+
     def request(self, token: str, request: dict[str, Any], body: Any = None) -> tuple[Decision, Response | None]:
         r = self._call({"op": "request", "token": token, "request": request, "body": body})
         d = r["decision"]
