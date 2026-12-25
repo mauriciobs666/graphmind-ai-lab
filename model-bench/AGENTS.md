@@ -62,8 +62,10 @@ Rules a future change can silently break; each cites the spec section that state
 - **A between-item residency snapshot goes through `runner._between_item_residency`**, never a
   bare `lmstudio.residency()`: a failed probe re-probes, and the snapshot is then `[]`, never the
   previous one (`DESIGN.md` §3.5).
-- **A stored run record never persists a reply text.** Auditing a scorer against a real reply
-  needs a fresh live call with the scorer's own `build_messages` at `temperature: 0.0`.
+- **A local run record never persists a reply text**: auditing a scorer against a local reply needs
+  a fresh live call with the scorer's own `build_messages` at `temperature: 0.0`. A hosted record
+  keeps every reply in its top-level `replies` (`results.ItemReplies`), which local and older hosted
+  records do not have; `side-by-side --missed` shows them (`modelbench/missed.py`).
 - **`sessionId` is top level on a stored `RunResult`**, not in `fingerprint`; read `run.sessionId`.
 - **`test_every_stored_run_record_still_validates_unchanged`** freezes every stored record: a
   change to what a stored record means is a schema decision (`FORMATS.md` §4.1), not an edit.
@@ -78,11 +80,14 @@ Rules a future change can silently break; each cites the spec section that state
 
 - **Hosted runs** (`modelbench/hosted.py`, profile `model:hosted-chat`). It drives the same drivers
   and scorers as a local run, with `HostedChat` in place of `LMStudio`: a driver that uses more of
-  `LMStudio` than `chat()` and `residency()` breaks it. A run reads a private copy of the pack holding
-  only the files its hash covers, so a pack file outside the hash is refused. A cut-off reply is
-  outside every denominator. The usage fields may hold `"unknown"`, never 0 in its place. Timings are
-  `None`. A place that names an arm in a report uses `report._marked`, which adds the hosted label;
-  `scripts/consolidate_sweep_reports.py` has its own copy of that label.
+  `LMStudio` than `chat()` and `residency()` breaks it. A reply belongs to the item the driver last
+  took from `iter_items`/`iter_scripts`/`find_script`, so a driver that gets its items another way
+  misfiles replies. `_KeyFilter` takes the key out before the scorer reads a reply. A run reads a
+  private copy of the pack holding only the files its hash covers, so a pack file outside the hash
+  is refused. A cut-off reply is outside every denominator. The usage fields may hold `"unknown"`,
+  never 0 in its place. Timings are `None`. A place that names an arm in a report uses
+  `report._marked`, which adds the hosted label; `scripts/consolidate_sweep_reports.py` has its own
+  copy of that label.
 
 ## Hard rules
 

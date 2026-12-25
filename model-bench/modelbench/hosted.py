@@ -1,8 +1,8 @@
 """Hosted runs through the gateway's simple key mode (docs/plans/simple-hosted-key.md §3.4).
 
 The one module that imports `llmgateway`, and only `run --hosted-model` and `confirm-content` import
-this one: a local run needs no gateway and stays standalone. The key never passes through
-model-bench: the gateway reads it for every call.
+this one: a local run needs no gateway and stays standalone. The gateway reads the key for every
+call and sends it; model-bench reads it only to take it out of a reply (`_KeyFilter`).
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import os
 import platform
+import re
 import resource
 import secrets
 import sys
@@ -20,23 +21,28 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from llmgateway.keyholder import scrub
 from llmgateway.simplekey import (
     MODEL,
     PRICE_VERSION,
     AgentSessionRefused,
     HostedStopped,
+    KeyMissing,
+    KeyUnsafe,
     SimpleKeyClient,
     confirm_content,
     is_confirmed,
+    read_key,
     refuse_in_agent_session,
     spend_path,
 )
 from llmgateway.spend import SpendUnreadable, run_figures
 
 import modelbench
-from modelbench.convo import PromptConfig
+from modelbench.convo import Conversation, PromptConfig
 from modelbench.fingerprint import HOSTED_UNKNOWN, Fingerprint
 from modelbench.lmstudio import ChatResult, LMStudioCallFailed, ModelInfo, ResidentModel
+from modelbench.missed import printable
 from modelbench.packs import (
     Pack,
     PackConfigError,
@@ -45,7 +51,7 @@ from modelbench.packs import (
     load_pack,
     validate_pack,
 )
-from modelbench.results import BENCH_SCHEMA_VERSION, RunResult
+from modelbench.results import BENCH_SCHEMA_VERSION, ItemReplies, Reply, RunResult
 from modelbench.runner import (
     DispatchFailureDisclosure,
     RunConfig,
@@ -143,6 +149,90 @@ class _Progress:
                 )
 
 
+class _KeyFilter:
+    """Takes the saved key out of a reply before anything reads the reply.
+
+    The gateway removes the key from a reply's bytes. That misses a key spelled with JSON escapes
+    or spread over two text blocks, which becomes readable when the reply is decoded, so the
+    decoded texts are searched here."""
+
+    def __init__(self, *, key_path: Any = None, environ: Mapping[str, str] | None = None) -> None:
+        self._from = {"path": key_path, "environ": environ}
+        self._keys: dict[str, re.Pattern[str]] = {}
+
+    def look(self) -> None:
+        """Before and after each call: the owner may replace the key while one is under way. An
+        unusable key is the gateway's to report."""
+        with contextlib.suppress(KeyMissing, KeyUnsafe, AgentSessionRefused):
+            key = read_key(**self._from)
+            if key not in self._keys:
+                # Each character as it is or escaped, at any depth of JSON inside JSON.
+                spelled = (rf"(?:\\*{re.escape(c)}|\\+u(?i:{ord(c):04x}))" for c in key)
+                self._keys[key] = re.compile("".join(spelled))
+
+    def clean(self, text: str) -> str:
+        for key, spelled in self._keys.items():
+            text = spelled.sub("[redacted]", text)
+            data = scrub(text.encode("utf-8", "surrogatepass"), key)  # other forms, such as base64
+            text = data.decode("utf-8", "surrogatepass")
+        return text
+
+    def clean_call(self, call: Mapping[str, Any]) -> dict[str, Any]:
+        function = {name: self.clean(value) for name, value in call["function"].items()}
+        return {**call, "function": function}
+
+
+class _Replies:
+    """The run's replies, each under the item that the driver took from the pack before it."""
+
+    def __init__(self) -> None:
+        self._entries: list[tuple[str, bool, list[Reply]]] = []
+        self._next: tuple[str, bool] | None = None
+
+    def begin(self, item_id: str, *, repeat: bool = False) -> None:
+        """Counts from the next reply on: a scorer may read the pack's items too."""
+        self._next = (item_id, repeat)
+
+    def add(self, messages: Sequence[Mapping[str, Any]], **reply: Any) -> None:
+        if self._next is not None:
+            self._entries.append((*self._next, []))
+            self._next = None
+        replies = self._entries[-1][2]
+        # A request ends with the customer's message only in a turn's first call.
+        new_turn = messages[-1]["role"] == "user"
+        turn = (replies[-1].turn if replies else 0) + new_turn
+        replies.append(Reply(turn=turn, **reply))
+
+    def kept(self) -> tuple[ItemReplies, ...]:
+        return tuple(ItemReplies(name, repeat, tuple(r)) for name, repeat, r in self._entries)
+
+
+class _FollowedPack:
+    """The pack as the drivers use it. Tells `_Replies` which item or conversation comes next."""
+
+    def __init__(self, pack: Pack, replies: _Replies) -> None:
+        self._pack, self._replies = pack, replies
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._pack, name)
+
+    def iter_items(self) -> Iterator[Mapping[str, Any]]:
+        for item in self._pack.iter_items():
+            self._replies.begin(item["itemId"])
+            yield item
+
+    def iter_scripts(self) -> Iterator[Conversation]:
+        for script in self._pack.iter_scripts():
+            self._replies.begin(script.scriptId)
+            yield script
+
+    def find_script(self, script_id: str) -> Conversation:
+        """The driver's way to a conversation that it runs again."""
+        script = self._pack.find_script(script_id)
+        self._replies.begin(script_id, repeat=True)
+        return script
+
+
 class HostedChat:
     """Stands where the drivers expect `LMStudio`: `chat()` with its signature, and `residency()`.
     Counts what the run's record says about its replies. `HostedStopped` passes through, and the
@@ -152,9 +242,17 @@ class HostedChat:
     for the residency."""
 
     def __init__(
-        self, client: SimpleKeyClient, progress: _Progress, *, conversations: bool
+        self,
+        client: SimpleKeyClient,
+        progress: _Progress,
+        *,
+        conversations: bool,
+        key_filter: _KeyFilter,
+        kept: _Replies,
     ) -> None:
         self._client = client
+        self._key_filter = key_filter
+        self._kept = kept
         self._progress = progress
         self._conversations = conversations
         self.settings: Mapping[str, Any] = {}
@@ -180,22 +278,43 @@ class HostedChat:
         timeout_s: float,
     ) -> ChatResult:
         """`temperature` is not sent: the model accepts none (`_differing` names it). `timeout_s`
-        bounds one attempt; the gateway makes up to four. The result has no timing."""
+        bounds one attempt; the gateway makes up to four. The result has no timing.
+
+        The reply is kept here, as the driver and the scorer get it."""
+        self._key_filter.look()
         reply = self._client.chat(messages, tools=tools, max_tokens=max_tokens, timeout_s=timeout_s)
+        self._key_filter.look()
+        clean = self._key_filter.clean
+        text = clean(reply.message["content"])
+        calls = tuple(self._key_filter.clean_call(call) for call in reply.tool_calls)
+        whole = reply.stop_reason in WHOLE_REPLY
+        refused = reply.stop_reason == "refusal"
+        self._kept.add(
+            messages,
+            ended="refused" if refused else "whole" if whole else "cut-off",
+            stopReason=None if reply.stop_reason is None else clean(str(reply.stop_reason)),
+            text=text,
+            toolCalls=tuple(
+                {name: call["function"][name] for name in ("name", "arguments")} for call in calls
+            ),
+        )
         self.replies += 1
         if not self._conversations:
             self._progress.one_done()
         self.settings = dict(reply.settings)
         self.models.setdefault(reply.model)
         self.joined += _joins_customer_messages(messages)
-        self.refusals += reply.stop_reason == "refusal"
-        if reply.stop_reason not in WHOLE_REPLY:
+        self.refusals += refused
+        if not whole:
             self.cut_off += 1
             raise ReplyCutOff(reply.stop_reason)
+        message = {**reply.message, "content": text}
+        if calls:
+            message["tool_calls"] = list(calls)
         return ChatResult(
-            message=reply.message,
-            tool_calls=reply.tool_calls,
-            toolCallForm="native" if reply.tool_calls else "prose",
+            message=message,
+            tool_calls=calls,
+            toolCallForm="native" if calls else "prose",
             stats=None,
             model_info=None,
             runtime=None,
@@ -394,11 +513,15 @@ def _run_confirmed(
     run_id = f"{pack.packId}-{cfg.armKey}-{stamp}".replace("/", "_")
     record = Path(options.get("record_path") or spend_path())
     conversations = pack.role == "tool-caller"
+    kept = _Replies()
     chat = HostedChat(
         SimpleKeyClient(COMPONENT, run_id=run_id, **options),
         _progress(pack),
         conversations=conversations,
+        key_filter=_KeyFilter(key_path=options.get("key_path"), environ=options.get("environ")),
+        kept=kept,
     )
+    followed: Any = _FollowedPack(pack, kept)
     driver_args: dict[str, Any] = {
         "lmstudio": chat,
         "model_info": _AS_MODEL_INFO,
@@ -408,14 +531,14 @@ def _run_confirmed(
     try:
         if conversations:
             items, disclosures, _, design_effect, aggregates = _drive_conversations(
-                pack, cfg, **driver_args
+                followed, cfg, **driver_args
             )
             # The driver goes by two repeated conversations, which can agree by chance: this model
             # accepts no temperature 0.
             basis: Basis = "assumed"
         else:
             items, design_effect, basis = _drive_single_call_items(
-                pack, cfg, call_surface="chat", **driver_args
+                followed, cfg, call_surface="chat", **driver_args
             )
             aggregates = _load_item_scorer(pack).aggregate(items, pack=pack)
     except HostedStopped as exc:
@@ -470,6 +593,7 @@ def _run_confirmed(
         attestationTripWire="unavailable",
         latency=None,
         requestTimeoutSeconds=cfg.requestTimeoutSeconds,
+        replies=kept.kept(),
     )
     return run, disclosures
 
@@ -477,23 +601,18 @@ def _run_confirmed(
 # --- `confirm-content` (FR-9) ---
 
 
-def _printable(text: object) -> str:
-    """Pack text for the terminal: a control character in it could hide or forge a line."""
-    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in str(text))
-
-
 def _hosted_packs(root: Path) -> list[Pack]:
     """Every pack a hosted run could use. One that `run` would refuse is named and left out."""
     found = []
     for manifest in sorted((root / "packs").glob("*/pack.json")):
-        name = _printable(manifest.parent.name)
+        name = printable(manifest.parent.name)
         try:
             pack = load_pack(manifest.parent)
             problems = validate_pack(pack) or _outside_the_hash(pack)
         except (OSError, PackConfigError) as exc:
             problems = [str(exc)]
         if problems:
-            print(f"left out, not a valid pack: {name}: {_printable(problems[0])}", file=sys.stderr)
+            print(f"left out, not a valid pack: {name}: {printable(problems[0])}", file=sys.stderr)
         elif _is_chat_pack(pack):
             found.append(pack)
     return found
@@ -519,8 +638,8 @@ def confirm_packs(root: Path) -> None:
         return
     print("New or changed packs. A hosted run sends their content to Anthropic.\n")
     for pack in unconfirmed:
-        print(f"{_printable(pack.packId)} {_printable(pack.packVersion)}")
-        print(f"  {_printable(pack.manifest.get('description') or '(no description)')}")
+        print(f"{printable(pack.packId)} {printable(pack.packVersion)}")
+        print(f"  {printable(pack.manifest.get('description') or '(no description)')}")
         print(f"  sha256 {pack.contentHash}\n")
     print(
         f"Do all {len(unconfirmed)} hold only synthetic, demo or benchmark content? [y/N] ",

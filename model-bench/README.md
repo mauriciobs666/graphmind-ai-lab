@@ -57,6 +57,7 @@ Semantics, refusals and exit codes are `docs/DESIGN.md` §2.
 ./run.sh compare --pack <id> [--models a,b] [--session <id>] [--negative-control] [--out <path>]
 ./run.sh rank --pack <id> [--session <id>] [--reference <key>] [--footprints <path.json>]
 ./run.sh side-by-side --pack <id> [--models a,b]  # decision-point packs: hosted and local together
+./run.sh side-by-side --pack <id> --missed [<run id>]  # any chat pack: what one run got wrong
 ./run.sh models --tested [--pack <id>] [--role <role>]
 ./run.sh index rebuild                           # regenerate results/index.csv
 ./run.sh confirm-content                         # the owner: which packs may be sent to Anthropic
@@ -98,6 +99,31 @@ model-bench/run.sh side-by-side --pack <id>
 
 `side-by-side` shows the latest run of each chat model on the pack as it is now, and gives no pass or
 fail.
+
+### Read the missed items
+
+A hosted result keeps every reply of the model. This shows each missed item with its question, the
+expected answer and the reply, so you can tell a real mistake from wording the scorer does not accept:
+
+```bash
+model-bench/run.sh side-by-side --pack chat-responder-grounded-answers --missed | less
+```
+
+It works for every pack in the table above. It costs nothing, needs no key, starts nothing and writes
+no file.
+
+- You see the newest hosted run of the pack. For an earlier one, put its run id after `--missed`. The
+  run id is the file name in `model-bench/results/runs/` without `.json`.
+- Cut-off replies come last. They were not scored, so they are not mistakes.
+- In the shop assistant's pack you see the whole conversation, turn by turn. The score looks at the
+  first four turns only.
+- **"THIS RESULT HAS NO REPLIES"**: the run is from before replies were kept, or it is a local run.
+  You still see the questions and expected answers. To read replies, run the pack again.
+- **"has changed since run ..."**: the pack was edited after the run. The questions come from the pack,
+  so they may no longer fit the replies, and nothing is shown.
+
+The replies are stored in the result file, which is meant to be committed. If a reply contains your
+key, `[redacted]` stands in its place.
 
 ### How to read a hosted result
 

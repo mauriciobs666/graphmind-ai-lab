@@ -140,6 +140,7 @@ def test_a_whole_local_run_never_loads_the_gateway_and_stores_what_it_did(root):
     assert data["fingerprint"]["callSurface"] == "chat"
     assert data["latency"] is not None and all(i["timing"] for i in data["items"])
     assert not [name for name in data["fingerprint"] if name.startswith("hosted")]
+    assert "replies" not in data and "I cannot find that" not in stored.read_text()
 
 
 @pytest.mark.parametrize(

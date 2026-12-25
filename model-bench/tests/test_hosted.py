@@ -9,6 +9,7 @@ then too is in `test_hosted_standalone.py`.
 from __future__ import annotations
 
 import ast
+import importlib
 import importlib.util
 import io
 import json
@@ -80,6 +81,25 @@ def reply(text="ok", **change):
 
 def cut(text='{"decision": fal', stop="max_tokens"):
     return reply(text, stop=stop)
+
+
+ENDED = {"max_tokens": "cut-off", "model_context_window_exceeded": "cut-off", "refusal": "refused"}
+
+
+def kept(turn, wire):
+    """The stored form of a stand-in's reply, written from the bytes that it sent."""
+    body = json.loads(wire[2])
+    calls = [b for b in body["content"] if b["type"] == "tool_use"]
+    return {
+        "turn": turn,
+        "ended": ENDED.get(body["stop_reason"], "whole"),
+        "stopReason": body["stop_reason"],
+        "text": "".join(b["text"] for b in body["content"] if b["type"] == "text"),
+        "toolCalls": [
+            {"name": b["name"], "arguments": json.dumps(b["input"], ensure_ascii=False)}
+            for b in calls
+        ],
+    }
 
 
 def pack_items(pack):
@@ -207,7 +227,8 @@ ITEM_PACKS = {
             "falseSuspendRateByUnderstanding": (16, 17),
             "falseSuspendRateByTurns": (11, 11),
         },
-        {"cut": {"ca-02", "cs-01", "bd-01", "tn-01"}, "refusals": 1, "maxTokens": 256},
+        {"cut": {"ca-02", "cs-01", "bd-01", "tn-01"}, "refusals": 1, "missed": 30,
+         "maxTokens": 256},
     ),
     # eval: 150 yes (76 understanding, 74 turns), 167 no (89, 78); side check: 30 yes, 40 no, 15
     # boundary. gj-0001 (yes) cut; gj-0008 (no) cut; gj-0009 (no) yes; gj-0022 (yes) yes
@@ -229,7 +250,8 @@ ITEM_PACKS = {
             "sideCheckFalseSuspendRate": (29, 29),
             "sideCheckFalseAdvanceRateBoundary": (0, 14),
         },
-        {"cut": {"gj-0001", "gj-0008", "ca-01", "cs-01", "bd-01"}, "maxTokens": 256},
+        {"cut": {"gj-0001", "gj-0008", "ca-01", "cs-01", "bd-01"}, "missed": 178,
+         "maxTokens": 256},
     ),
     # 100 yes, 100 no. ji-0002 (yes) cut; ji-0003 (no) cut; ji-0005 (no) no; the rest yes
     JOIN_IN: (
@@ -237,7 +259,7 @@ ITEM_PACKS = {
             JOIN_IN, reply('{"reply": true}'), {0: cut(), 1: cut(), 2: reply('{"reply": false}')}
         ),
         {"agreeWhenYes": (99, 99), "agreeWhenNo": (1, 99)},
-        {"cut": {"ji-0002", "ji-0003"}, "maxTokens": 256},
+        {"cut": {"ji-0002", "ji-0003"}, "missed": 98, "maxTokens": 256},
     ),
     # 60 order, 60 question, 60 complaint, 56 escalation, 54 other. mt-0001 (other) cut; mt-0002
     # (complaint) cut; mt-0003 (question) right; the rest order
@@ -254,7 +276,7 @@ ITEM_PACKS = {
             "agree[escalation]": (0, 56),
             "agree[other]": (0, 53),
         },
-        {"cut": {"mt-0001", "mt-0002"}, "maxTokens": 256},
+        {"cut": {"mt-0001", "mt-0002"}, "missed": 227, "maxTokens": 256},
     ),
     # 34 answerable (9 single-fact), 6 not. nlq-01 (single-fact) and nlq-34 (unanswerable) cut;
     # nlq-02 asks for the wrong product; every other answerable item gets its reference
@@ -272,7 +294,7 @@ ITEM_PACKS = {
             "exactMatchByConflictingFacts": (0, 2),
             "unanswerableAbstainRate": (5, 5),
         },
-        {"cut": {"nlq-01", "nlq-34"}, "maxTokens": 512},
+        {"cut": {"nlq-01", "nlq-34"}, "missed": 1, "maxTokens": 512},
     ),
     # 30 items, 8 of them to be answered with "not found". cr-01 and cr-03 (not found) cut; cr-02
     # answers with the wrong version
@@ -284,7 +306,7 @@ ITEM_PACKS = {
             "formatSingleParagraph": (28, 28),
             "formatNoForbiddenPatterns": (28, 28),
         },
-        {"cut": {"cr-01", "cr-03"}, "maxTokens": 512},
+        {"cut": {"cr-01", "cr-03"}, "missed": 1, "maxTokens": 512},
     ),
 }
 
@@ -344,11 +366,26 @@ def test_a_pack_runs_and_a_cut_off_item_is_outside_every_metric(
     }
     assert fp["hostedJoinedMessagesCount"] == 0
     assert_no_speed_figures(data)
+    assert data["replies"] == [
+        {"itemId": item["itemId"], "repeat": False, "replies": [kept(1, wire)]}
+        for item, wire in zip(pack_items(pack), replies, strict=True)
+    ]
     assert not (bench.root / "host.json").exists()
     assert only_the_stand_in(connected, env)
 
-
     assert_readers_accept(bench, capsys, data)
+    # the errors counted above, and in `guard-judge-understanding` the declined cs-03
+    assert_missed(bench, capsys, pack, also["missed"], len(also["cut"]))
+
+
+def assert_missed(bench, capsys, pack, missed, not_scored):
+    capsys.readouterr()
+    argv = ["side-by-side", "--pack", pack, "--missed", "--root", str(bench.root)]
+    assert cli.main(argv) == 0
+    out = capsys.readouterr().out
+    assert f"\nMissed: {missed} of " in out
+    assert f" items. Not scored, and listed last: {not_scored}.\n" in out
+    assert out.count("\n" + "=" * 72 + "\n[") == missed + not_scored
 
 
 def assert_readers_accept(bench, capsys, data):
@@ -427,6 +464,22 @@ def tool_replies():
     return [r for name in [*scripts, "A-01", "B-01"] for r in scripts[name]]
 
 
+def tool_replies_as_kept():
+    """Two replies for a turn that needs a call, one for another and for the cut-off one."""
+    wires = iter(tool_replies())
+    path = ROOT / "packs" / TOOLS / "conversations.jsonl"
+    scripts = {s["scriptId"]: s for s in map(json.loads, path.read_text().splitlines())}
+    entries = []
+    for name, repeat in [*((n, False) for n in scripts), ("A-01", True), ("B-01", True)]:
+        replies = []
+        for turn in scripts[name]["turns"]:
+            two = turn["expect"]["toolRequired"] and (name, turn["seq"]) != ("A-02", 2)
+            replies += [kept(turn["seq"], next(wires)) for _ in range(1 + two)]
+        entries.append({"itemId": name, "repeat": repeat, "replies": replies})
+    assert next(wires, None) is None
+    return entries
+
+
 def test_the_tool_caller_pack_runs_with_parallel_calls_and_a_cut_off_turn(
     bench, provider, connected, capsys  # noqa: F811
 ):
@@ -460,6 +513,8 @@ def test_the_tool_caller_pack_runs_with_parallel_calls_and_a_cut_off_turn(
     bodies = [json.loads(sent["body"]) for sent in env.sent]
     assert sum(two_customer_messages(body["messages"]) for body in bodies) == 12
     assert_no_speed_figures(data)
+    assert data["replies"] == tool_replies_as_kept()
+    assert sum(len(entry["replies"]) for entry in data["replies"]) == fp["hostedReplyCount"]
     assert only_the_stand_in(connected, env)
 
     schemas = json.loads((ROOT / "packs" / TOOLS / "tools" / "schemas.json").read_text())
@@ -473,6 +528,7 @@ def test_the_tool_caller_pack_runs_with_parallel_calls_and_a_cut_off_turn(
     assert [b["name"] for b in blocks(parallel[-2])] == ["add_to_cart", "view_cart"]
     assert [b["tool_use_id"] for b in blocks(parallel[-1])] == ["toolu_0", "toolu_1"]
     assert_readers_accept(bench, capsys, data)
+    assert_missed(bench, capsys, TOOLS, 4, 1)
 
 
 def blocks(message):
@@ -510,6 +566,227 @@ CALL = [{"id": "1", "type": "function", "function": {"name": "f", "arguments": "
 )
 def test_requests_with_joined_customer_messages_are_recognised(messages, joined):
     assert hosted._joins_customer_messages(messages) is joined
+
+
+# --- the replies that a stored result keeps (FR-8, AC-7) ---
+
+
+def texts(*parts, stop="end_turn"):
+    return reply(content=[{"type": "text", "text": part} for part in parts], stop=stop)
+
+
+def first_replies(data, n):
+    return [entry["replies"] for entry in data["replies"][:n]]
+
+
+def test_a_cut_off_an_empty_and_a_refused_reply_are_told_apart(bench, provider):  # noqa: F811
+    env = provider(
+        texts("one, ", "two"), cut("The rate is"), cut(""), reply(""), texts(),
+        reply("I can't.", stop="refusal"), texts(stop="refusal"),
+        cut("b", stop="model_context_window_exceeded"), reply("c", stop=None), reply(),
+    )  # fmt: skip
+    bench.confirm(CHAT)
+    assert bench.run(CHAT, env) == 0
+    data = bench.record()
+    got = [
+        (r["ended"], r["stopReason"], r["text"]) for [r] in first_replies(data, 9)
+    ]
+    assert got == [
+        ("whole", "end_turn", "one, two"),
+        ("cut-off", "max_tokens", "The rate is"),
+        ("cut-off", "max_tokens", ""),
+        ("whole", "end_turn", ""),
+        ("whole", "end_turn", ""),
+        ("refused", "refusal", "I can't."),
+        ("refused", "refusal", ""),
+        ("cut-off", "model_context_window_exceeded", "b"),
+        ("cut-off", None, "c"),
+    ]
+
+
+def test_each_item_keeps_its_own_reply_and_the_text_the_scorer_read(
+    bench, provider, monkeypatch  # noqa: F811
+):
+    """Also when the scorer reads the pack's items itself."""
+    env = provider(*(reply(f"  answer {n}\n\u00e9\ud83d\ude00\ud800\n ") for n in range(30)))
+    bench.confirm(CHAT)
+    read = {}
+    real = hosted._drive_single_call_items
+
+    def watching(pack, cfg, **given):
+        scorer = importlib.import_module("modelbench.scoring.grounding")
+        score = scorer.score_item
+
+        def score_item(item, result, timing, *, pack):
+            read[item["itemId"]] = result.message["content"]
+            assert len(list(pack.iter_items())) == 30
+            return score(item, result, timing, pack=pack)
+
+        monkeypatch.setattr(scorer, "score_item", score_item)
+        return real(pack, cfg, **given)
+
+    monkeypatch.setattr(hosted, "_drive_single_call_items", watching)
+    assert bench.run(CHAT, env) == 0
+    stored = {e["itemId"]: [r["text"] for r in e["replies"]] for e in bench.record()["replies"]}
+    ids = [item["itemId"] for item in pack_items(CHAT)]
+    assert stored == {
+        name: [f"  answer {n}\n\u00e9\U0001f600\ud800\n "] for n, name in enumerate(ids)
+    }
+    assert stored == {name: [text] for name, text in read.items()}
+
+
+def break_the_shop(bench, when):
+    """`view_cart` fails when `when` holds in the pack's own code."""
+    bench.own_packs(TOOLS)
+    code = bench.root / "packs" / TOOLS / "tools" / "sim.py"
+    before = "    def dispatch(self, name: str, arguments: Mapping[str, Any]) -> Any:\n"
+    text = code.read_text()
+    assert text.count(before) == 1
+    code.write_text(
+        text.replace(before, f"{before}        if {when}:\n            raise LookupError('no')\n")
+    )
+    bench.confirm(TOOLS)
+
+
+def test_a_conversation_that_a_tool_failure_ends_keeps_its_replies_apart(
+    bench, provider  # noqa: F811
+):
+    """The two repeated conversations fail too, and after such a failure the driver gives no other
+    sign that the next conversation begins."""
+    asks = tool_use(("view_cart", {"n": "x"}))
+    env = provider(asks)
+    break_the_shop(bench, "name == 'view_cart'")
+    assert bench.run(TOOLS, env) == 4
+    replies = bench.record()["replies"]
+    assert [(e["itemId"], e["repeat"]) for e in replies][-3:] == [
+        ("C-04", False), ("A-01", True), ("B-01", True),
+    ]  # fmt: skip
+    assert len(replies) == 14 and all(e["replies"] == [kept(1, asks)] for e in replies)
+
+
+# --- a key in a reply never reaches the stored file (AC-6) ---
+
+
+def escaped(text):
+    return "".join(f"\\u{ord(c):04x}" for c in text)
+
+
+def half_escaped(text):
+    """Every second character, in upper case hexadecimal."""
+    return "".join(f"\\u{ord(c):04X}" if n % 2 else c for n, c in enumerate(text))
+
+
+def twice_escaped(text):
+    """What the model wrote is itself an escape, which the arguments' JSON text escapes again."""
+    return escaped(text).replace("\\", "\\\\")
+
+
+def raw(body, **places):
+    """A stand-in's reply with text put into its bytes as it is."""
+    status, kind, data = body
+    for name, text in places.items():
+        assert data.count(name.encode()) == 1
+        data = data.replace(name.encode(), text.encode())
+    return status, kind, data
+
+
+#: How a reply can hold the key: what goes into its bytes, and the text that is kept.
+KEY_IN_TEXT = {
+    "as it is": lambda key: (raw(reply("a PLACE b"), PLACE=key), "a [redacted] b"),
+    "in JSON escapes": lambda key: (raw(reply("a PLACE b"), PLACE=escaped(key)), "a [redacted] b"),
+    "in some escapes": lambda key: (
+        raw(reply("a PLACE b"), PLACE=half_escaped(key)), "a [redacted] b",
+    ),
+    "in escapes of its own": lambda key: (reply(f"a {half_escaped(key)} b"), "a [redacted] b"),
+    "in two blocks": lambda key: (texts("a " + key[:9], key[9:] + " b"), "a [redacted] b"),
+    "in hexadecimal over two blocks": lambda key: (
+        texts("a " + key.encode().hex()[:9], key.encode().hex()[9:] + " b"), "a [redacted] b",
+    ),
+    "twice": lambda key: (reply(f"{key}{key}"), "[redacted][redacted]"),
+    "not at all": lambda key: (reply(f"a {key[:-1]} b"), f"a {key[:-1]} b"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("form", KEY_IN_TEXT)
+def test_a_key_in_a_reply_is_not_stored(bench, provider, form):  # noqa: F811
+    env = provider(reply())
+    wire, text = KEY_IN_TEXT[form](env.key)
+    env.standin.replies = [wire, reply()]
+    bench.confirm(CHAT)
+    assert bench.run(CHAT, env) == 0
+    data = bench.record()
+    assert data["replies"][0]["replies"][0]["text"] == text
+    assert_no_key(bench, env.key)
+
+
+def assert_no_key(bench, key):
+    """In no spelling that the test's own reader undoes, however deep."""
+    [path] = (bench.root / "results" / "runs").glob("*.json")
+    text = path.read_text()
+    for _ in range(4):
+        assert key not in text
+        text = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), text)
+        text = text.replace("\\\\", "\\")
+
+
+def test_a_cut_off_reply_and_a_stop_reason_hold_no_key_either(bench, provider):  # noqa: F811
+    env = provider(reply())
+    env.standin.replies = [
+        raw(cut("a PLACE"), PLACE=escaped(env.key)),
+        raw(cut("b", stop="PLACE"), PLACE=escaped(env.key)),
+        reply(),
+    ]
+    bench.confirm(CHAT)
+    assert bench.run(CHAT, env) == 0
+    [[one], [two]] = first_replies(bench.record(), 2)
+    assert (one["text"], two["stopReason"]) == ("a [redacted]", "[redacted]")
+    assert_no_key(bench, env.key)
+
+
+@pytest.mark.parametrize("spell", [str, escaped, half_escaped, twice_escaped])
+def test_a_key_in_a_tool_call_is_not_stored(bench, provider, capsys, spell):  # noqa: F811
+    """In an argument's value and name and in the tool's name, which a failure message repeats."""
+    env = provider(reply())
+    calls = tool_use(("view_cart", {"q": "a VALUE", "FIELD": 1}), ("TOOL", {}))
+    spelled = dict.fromkeys(("VALUE", "FIELD", "TOOL"), spell(env.key))
+    env.standin.replies = [raw(calls, **spelled), reply()]
+    break_the_shop(bench, "name != 'view_cart'")
+    assert bench.run(TOOLS, env) == 4
+    [call, other] = bench.record()["replies"][0]["replies"][0]["toolCalls"]
+    assert call["name"] == "view_cart"
+    assert json.loads(call["arguments"]) == {"q": "a [redacted]", "[redacted]": 1}
+    assert other == {"name": "[redacted]", "arguments": "{}"}
+    assert_no_key(bench, env.key)
+    out = capsys.readouterr().out
+    assert "A-01 turn 0: [redacted]" in out and env.key not in out
+
+
+def test_a_key_with_quotes_and_backslashes_is_found_in_arguments(bench, provider):  # noqa: F811
+    key = random_key(12) + '"\\' + random_key(12)
+    env = provider(reply())
+    save_key(env.home, key)
+    env.standin.replies = [tool_use(("view_cart", {"q": f"a {key}"})), reply(f"b {key}"), reply()]
+    bench.confirm(TOOLS)
+    assert bench.run(TOOLS, env) == 0
+    asked, said_ = bench.record()["replies"][0]["replies"][:2]
+    assert json.loads(asked["toolCalls"][0]["arguments"]) == {"q": "a [redacted]"}
+    assert said_["text"] == "b [redacted]"
+
+
+def test_a_key_replaced_during_a_call_is_removed_too(bench, provider):  # noqa: F811
+    """The call was made with the old one. Both are looked for."""
+    env = provider(reply())
+    old, new = env.key, random_key()
+
+    def replace_then_answer(handler):
+        save_key(env.home, new)
+        answer(handler, reply(f"{escaped(old)} {escaped(new)}"))
+
+    env.standin.replies = [replace_then_answer, reply(f"{old} {new}"), reply()]
+    bench.confirm(CHAT)
+    assert bench.run(CHAT, env) == 0
+    [[one], [two]] = first_replies(bench.record(), 2)
+    assert one["text"] == two["text"] == "[redacted] [redacted]"
 
 
 # --- the record's hosted fields ---
@@ -1528,10 +1805,12 @@ def files_with(needle, folders, since, skip):
 def test_the_key_is_in_no_file_and_no_output_of_a_process(
     bench, provider, cert, tmp_path  # noqa: F811
 ):
-    """A run from the owner's confirmation to its record, and a run the provider ends while it
-    repeats the key in its error."""
+    """A run from the owner's confirmation to its record and the view of its missed items, with a
+    reply that repeats the key, and a run the provider ends while it repeats the key in its
+    error."""
     since = time.time() - 1
     env = provider(reply())
+    env.standin.replies = [raw(reply("missed: PLACE"), PLACE=escaped(env.key)), reply()]
     env.cafile = cert[0]
     key = env.key.encode()
     code, confirmed = launch(tmp_path, env, bench, "confirm-content", terminal_answer=b"y\n")
@@ -1539,13 +1818,16 @@ def test_the_key_is_in_no_file_and_no_output_of_a_process(
     argv = ("run", "--pack", CHAT, "--hosted-model", MODEL)
     code, good = launch(tmp_path, env, bench, *argv)
     assert code == 0 and b"stored: " in good, good
+    [stored] = (bench.root / "results" / "runs").glob("*.json")
+    code, seen = launch(tmp_path, env, bench, "side-by-side", "--pack", CHAT, "--missed")
+    assert code == 0 and b"missed: [redacted]" in seen, seen
     assert env.sent and all(env.key in sent["headers"].values() for sent in env.sent)
     env.standin.replies = [anthropic_error(401, "authentication_error", f"bad key {env.key}")]
     code, bad = launch(tmp_path, env, bench, *argv)
     assert code == 3 and b"rejected the saved key" in bad, bad
 
     outputs = tmp_path / "outputs"
-    outputs.write_bytes(confirmed + good + bad)
+    outputs.write_bytes(confirmed + good + seen + bad)
     places = [REPOSITORY, tmp_path]
     assert files_with(key, places, since, skip={env.key_file}) == []
     planted = ROOT / "results" / f"planted-{os.getpid()}.txt"
@@ -1553,7 +1835,9 @@ def test_the_key_is_in_no_file_and_no_output_of_a_process(
     planted.parent.mkdir(exist_ok=True)
     try:
         planted.write_bytes(b"x" * 5000 + key)
-        assert set(files_with(key, places, since, skip=set())) == {planted, env.key_file}
+        stored.write_bytes(stored.read_bytes().replace(b"[redacted]", key))
+        found = set(files_with(key, places, since, skip=set()))
+        assert found == {planted, stored, env.key_file}
     finally:
         planted.unlink(missing_ok=True)
         if made_folder:

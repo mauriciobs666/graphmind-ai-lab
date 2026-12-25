@@ -858,3 +858,53 @@ The process handle is taken before the command line is read, and signals go only
 ### Open questions
 
 None.
+
+## Pass 13 — R1, stored replies — 2026-12-25
+
+**Verdict: approve with suggestions. Nothing has to change before the owner's next run: the stored form is complete.** M1 and M2 are in the view only, which costs nothing to run again, so they can follow the run; M1 should come before the owner reads a missed item of `nlq-structured-query`.
+
+Scope: the uncommitted change in `model-bench/` (`results.py` 2ddd54e7, `hosted.py` 13d2d77f, `cli.py` 800668c3, `missed.py` 5473e8bc, tests, README, AGENTS.md) against FR-4, FR-8, FR-11, AC-6 to AC-8 and plan §3.4. Run on a copy, against the stand-in provider. The full local suite was not run.
+
+CPG: considered, not relevant — no CPG is loaded for `model-bench/`.
+
+### Major
+
+**M1. The view states the wrong expectation for the six questions without an answer (verified).** For `nlq-34` to `nlq-39` (`answerable: false`) the scorer wants a query that finds nothing. The view prints "a query that finds: Brightline Systems", because `_expected` looks only at `expected.type`. The reason then reads "the query finds something else (no reason stored)"; 27 items of the stored local runs show that. The owner would judge these the wrong way round. *Improve* (`missed.py`): test `row["answerable"]` first, expect "a query that finds nothing", and give as the reason "the query finds something, and the data does not hold the answer". Test it with one wrong reply to `nlq-34`.
+
+**M2. A missed conversation does not say which turn was wrong, and can look faultless (verified).** `A-01` with every expected call and text is still missed, because its fourth turn expects the call of the third and the scorer counts a repeated call as an error. The view shows four turns that match their expectations; only the general note at the top hints at the cause. The suite's own comment names `A-01`, `C-01` and `C-03` as such cases; `C-01` and `C-03` never passed in 26 stored local runs. *Improve* (`missed.py`): mark a turn whose expected call equals an earlier turn's: "the scorer counts this call as wrong because turn 3 already made it". Naming the failed turn for every conversation needs the scorer's verdict per turn, which is not stored; it can be recomputed from the stored replies. Whether the pack should expect a call that its scorer punishes is a separate backlog item.
+
+### Minor
+
+**m1. The key filter belongs in the gateway: move it, after the run** (answer 3; `simplekey.py`, `hosted.py`).
+
+**m2. Two rare failures still lose a paid run (verified).** A read error of the key file after a call (I planted `EIO`) ends the run with "a file could not be read"; m1 removes this one. A failed write in `store` ends in a traceback after all 30 calls; that is older than this unit. *Improve* (`cli.py`, `results.py`): write to a temporary file and rename it; on failure, say so and offer another place. Add it to `GAL-I01-D0007`, which covers only Ctrl-C.
+
+**m3. Damaged replies are accepted without a word (verified).** A record loads as valid with an item's entry missing, an item listed twice, an unknown item id, `ended: "done"`, `text: null` or `replies: {}`. With an entry missing the view shows no reply and no note. *Improve:* check on reading (`results.py`: known `ended`, types, one entry per item that is not a repeat), and let the view print "no reply is stored for this item". Do not refuse in `store`: that would lose a paid run.
+
+**m4. A scorer that reads the pack's items while it builds the request misfiles replies in silence (verified with a planted scorer).** All 30 were filed under `cr-30`. No scorer does this today. *Improve* (`hosted.py`): remember the item when the driver's loop takes it and ignore other readers, or name this case in AGENTS.md beside the one about drivers.
+
+**m5. Some words of the view mislead** (`missed.py`):
+- An unreadable reply that the scorer counted as right is in "Missed: N". `cs-01` with "I think no." counts as no error, yet the view says "Missed: 1 of 85". Say so in the reason, and that the count can be higher than the report's.
+- A cut-off reply is called "empty" when the model was writing a tool call (read in the adapter: calls are kept only on stop reason `tool_use`). Say "no text; it may have been writing a call".
+- For a local run with a timeout, the reason is blank for `chat-responder` and "the answer is not the expected one" for the decision packs (read; no stored run has one).
+
+**m6. Four wrong implementations pass (run).** `test_hosted.py`, its 26 tests on keys and kept replies: the driver and scorer get the text with the key still in it, and only the stored copy is cleaned; a scorer's `detail` could then carry the key into the record. `test_missed.py`: without the reason for a forbidden form; with only the first of several expected values; without "the last reply does not contain …".
+
+**m7. The plan does not know this unit.** §3.4 names neither `replies`, the view nor the key filter (`architect`). At the feature's close, `DESIGN.md` (the two sentences that a stored record holds no reply text) and `FORMATS.md` §2 and §4 need the new form.
+
+### Answers to the brief
+
+1. **The form.** I scored the stored replies of a stand-in run of all seven packs again, without a call, through the real drivers and scorers. Items and totals were identical each time, tool calls, cut-off turns and repeats included. Nothing is missing for that. Join by `itemId` where `repeat` is false; repeats go by order. A retry leaves one reply, the one that arrived. An item that stops early keeps its own replies, also after a tool failure. `benchSchemaVersion` 1 is right by `FORMATS.md` §4.1, and a later field can be added in the same way. Not kept: a call inside a cut-off reply, which is never scored.
+2. **Earlier records and local paths: unchanged.** Old and new code write all 135 stored records back identically. I ran 33 commands with both: `rank`, `compare`, `side-by-side` and `models` on all eight packs without further options, and `index rebuild`; 16 of them are refusals. Exit codes, the 8 reports and the index are the same. The one difference in the output is the refusal of `side-by-side`, which now names `--missed`, also for the embedder pack, where it does not work.
+3. **The key: move.** FR-1 gives key handling to the gateway, and `exchange` already holds the one key that was sent, so no second read is needed. ccg's `_clean_body` alone would not do: it misses a key split over two text blocks. I built the move in a copy: `exchange` cleans the decoded reply and joins the text blocks only when the key spans them. With model-bench's filter switched off, 21 of the 22 key tests I ran pass; the gateway's own suite was not run on it. The other one plants a new key that was never sent, which no provider can echo. Until then the filter is safe to keep: Anthropic has no reason to echo a header, and the stored form does not depend on where the cleaning happens.
+4. **The view.** Apart from M1, M2 and m5 the reasons agree with the scorer. No other item scored as right is listed. It worked on 97 stored chat runs and on the first hosted result (10 of 30). Control characters are harmless and long replies wrap. Japanese lines run to double width, and joined emoji show `\u200d`. He will find it: the README section follows "Hosted runs" directly. A line after `stored:` with the command would help more.
+5. **Losing a run:** m2. I found no way to store an incomplete run as complete: a stopped call ends the run before a record is built.
+6. **Mutants:** m6. Caught: repeats shown as the reply, the direction of the metrics, an error of the second key read let through, an entry begun before its reply.
+
+### When this gate is final
+
+For the run and the commit: now, for the four sums above. For M1 and M2: when a wrong reply to `nlq-34` shows "finds nothing" as expected, `A-01` answered exactly as its script expects names the repeated call, and both tests fail on today's `missed.py`. A change to `results.ItemReplies`, `Reply` or `_Replies` reopens it.
+
+### Open questions
+
+None.

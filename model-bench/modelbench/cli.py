@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from collections.abc import Mapping
 from datetime import date
@@ -40,6 +41,7 @@ from typing import Any, Sequence
 
 from modelbench import hostinfo
 from modelbench.lmstudio import LMStudio
+from modelbench.missed import missed_view
 from modelbench.packs import (
     Pack,
     PackConfigError,
@@ -59,6 +61,7 @@ from modelbench.report import (
     side_by_side_report,
 )
 from modelbench.results import (
+    InvalidRecord,
     RunResult,
     load_history,
     models_with_stored_results,
@@ -95,7 +98,8 @@ class DecisionPointUsageError(ValueError):
 
 class SideBySideUsageError(ValueError):
     """`side-by-side` on a pack that is no decision point, or `--models` with a key twice or one
-    with no chat-model run on the pack as it is now (exit 2)."""
+    with no chat-model run on the pack as it is now; `--missed` with `--models`, without such a
+    run, or on a pack that has changed since the run (exit 2)."""
 
 
 class AttestUsageError(ValueError):
@@ -170,12 +174,21 @@ def _build_parser() -> argparse.ArgumentParser:
     side_by_side = with_root(
         sub.add_parser(
             "side-by-side",
-            help="hosted and local chat models beside each other on one decision-point pack",
+            help="hosted and local chat models beside each other on one decision-point pack; "
+            "with --missed, what one run got wrong on any chat pack",
         )
     )
     side_by_side.add_argument("--pack", required=True)
     side_by_side.add_argument(
         "--models", help="comma-separated model keys, in order; omitted, every chat model"
+    )
+    side_by_side.add_argument(
+        "--missed",
+        nargs="?",
+        const="",
+        metavar="RUN_ID",
+        help="instead, on any chat pack: the missed items of one stored run, with question, "
+        "expected answer and reply (the newest hosted run unless RUN_ID names one)",
     )
 
     index = with_root(sub.add_parser("index", help="the derived results/index.csv"))
@@ -548,6 +561,61 @@ def _side_by_side_runs(
     )
 
 
+def _run_with_missed_items(
+    runs: Sequence[RunResult], invalid: Sequence[InvalidRecord], *, run_id: str, pack: Pack
+) -> RunResult:
+    """The chat model's run that `--missed` names, or the newest hosted one. Refused when the pack
+    is not the one that ran: questions and expected answers are read from the pack."""
+    chat = [r for r in runs if r.fingerprint.callSurface in ("chat", "hosted-chat")]
+    chat.sort(key=lambda r: (str(r.fingerprint.get("startedAt")), r.runId))
+    hosted = [r for r in chat if is_hosted(r)]
+    found = [r for r in chat if r.runId == run_id] if run_id else hosted[-1:]
+    if not found:
+        unreadable = len(invalid)
+        raise SideBySideUsageError(
+            (
+                f"no stored run {run_id!r} of a chat model on {pack.packId}"
+                if run_id
+                else f"no stored hosted run on {pack.packId}"
+            )
+            + (f" ({unreadable} stored results cannot be read)" if unreadable else "")
+        )
+    [run] = found
+
+    def content(of: RunResult) -> tuple[Any, Any]:
+        return of.fingerprint.get("packVersion"), of.fingerprint.get("packContentHash")
+
+    now = (pack.packVersion, pack.contentHash)
+    if content(run) != now:
+        version, ran_on = content(run)
+        fitting = [r.runId for r in hosted if content(r) == now]
+        raise SideBySideUsageError(
+            f"{pack.packId} has changed since run {run.runId}: it ran on version {version}, "
+            f"content {str(ran_on)[:8]}, and the pack is now version {now[0]}, content "
+            f"{now[1][:8]}. Its questions and expected answers may differ, so nothing is shown. "
+            + (
+                f"Hosted runs on the pack as it is now: {', '.join(fitting)}"
+                if fitting
+                else "No hosted run on the pack as it is now is stored"
+            )
+        )
+    return run
+
+
+def _print_missed(args: argparse.Namespace, root: Path, pack: Pack) -> int:
+    """`side-by-side --missed`: to the terminal only. Reads stored results and the pack."""
+    if args.models is not None:
+        raise SideBySideUsageError("--missed shows one run; name it with --missed RUN_ID")
+    valid, invalid = load_history(root, packId=pack.packId)
+    run = _run_with_missed_items(valid, invalid, run_id=args.missed, pack=pack)
+    view = missed_view(run, pack=pack)
+    try:
+        print(view, flush=True)
+    except BrokenPipeError:  # the reader closed `less` before the end
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    return EXIT_OK
+
+
 def _load_footprints(path: str | None) -> dict[str, str] | None:
     """`--footprints <path.json>`: a flat `{"<modelKey>": "<display string>"}` map, read from disk
     and passed through to `rank_report`'s `footprints` parameter verbatim — never parsed for a
@@ -710,10 +778,12 @@ def _cmd_side_by_side(args: argparse.Namespace) -> int:
     root = _owner_root(args.root)
     try:
         loaded = load_pack(_pack_root(root, args.pack))
+        if args.missed is not None:
+            return _print_missed(args, root, loaded)
         if not _is_decision_point(loaded.manifest):
             raise SideBySideUsageError(
                 f"side-by-side is for decision-point packs, and {loaded.packId} is not one; use "
-                "compare or rank"
+                "compare or rank, or --missed for what a run got wrong"
             )
         pack = pack_ref_from_manifest(loaded.root / "pack.json")
         decision_point = DecisionPointPack.from_pack(loaded)

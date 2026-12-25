@@ -673,6 +673,58 @@ _AGGREGATE_BY_KIND: dict[str, type] = {
 }
 
 
+# --- the replies of a hosted run (docs/requirements/simple-hosted-key.md FR-8) ---------------
+
+
+@dataclass(frozen=True)
+class Reply:
+    """One reply of the model, as the scorer got it.
+
+    `turn` counts a conversation's customer messages from 1; it is 1 for an item of one call.
+    `ended`: `whole`, `cut-off` (never scored; the call it may have been writing is not known) or
+    `refused` (scored). An empty reply is a `whole` one with no text and no call. Each tool call is
+    its `name` and `arguments`, the latter as the JSON text that the harness read."""
+
+    turn: int
+    ended: Literal["whole", "cut-off", "refused"]
+    stopReason: str | None
+    text: str
+    toolCalls: tuple[Mapping[str, str], ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**vars(self), "toolCalls": [dict(call) for call in self.toolCalls]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Reply":
+        return cls(
+            turn=d["turn"],
+            ended=d["ended"],
+            stopReason=d["stopReason"],
+            text=d["text"],
+            toolCalls=tuple(
+                {"name": c["name"], "arguments": c["arguments"]} for c in d["toolCalls"]
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class ItemReplies:
+    """An item's replies in the order they came. `repeat` marks a conversation that was run again
+    to see whether the answers repeat, which has no item of its own."""
+
+    itemId: str
+    repeat: bool
+    replies: tuple[Reply, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**vars(self), "replies": [r.to_dict() for r in self.replies]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "ItemReplies":
+        replies = tuple(Reply.from_dict(r) for r in d["replies"])
+        return cls(itemId=d["itemId"], repeat=d["repeat"], replies=replies)
+
+
 # --- the run record --------------------------------------------------------------------------
 
 
@@ -718,6 +770,9 @@ class RunResult:
     #: point pack — recorded on every run `run_pack` builds, so a decision-point `compare` can
     #: refuse arms that differ. `None` only on a record written before the field existed.
     requestTimeoutSeconds: float | None = None
+    #: Every reply of a hosted run. `None`, and no key in the file, on a local run, which keeps no
+    #: reply text, and on a hosted one stored before replies were kept.
+    replies: tuple[ItemReplies, ...] | None = None
 
     def __post_init__(self) -> None:
         """`attestationTripWire is None` iff `armKind == "deterministic"` — refused here rather
@@ -730,6 +785,7 @@ class RunResult:
             )
 
     def to_dict(self) -> dict[str, Any]:
+        kept = {} if self.replies is None else {"replies": [r.to_dict() for r in self.replies]}
         return {
             "runId": self.runId,
             "sessionId": self.sessionId,
@@ -743,11 +799,12 @@ class RunResult:
             "attestationTripWire": self.attestationTripWire,
             "latency": self.latency.to_dict() if self.latency is not None else None,
             "requestTimeoutSeconds": self.requestTimeoutSeconds,
+            **kept,
         }
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "RunResult":
-        latency = d.get("latency")
+        latency, replies = d.get("latency"), d.get("replies")
         return cls(
             runId=d["runId"],
             sessionId=d.get("sessionId"),
@@ -769,6 +826,7 @@ class RunResult:
             attestationTripWire=d["attestationTripWire"],
             latency=LatencyBlock.from_dict(latency) if latency is not None else None,
             requestTimeoutSeconds=d.get("requestTimeoutSeconds"),
+            replies=None if replies is None else tuple(ItemReplies.from_dict(r) for r in replies),
         )
 
     @property
