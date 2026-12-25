@@ -13,17 +13,17 @@ Goal: build the storefront unit by unit in the order and with the gates of `docs
 | U0a spending record, after P3 | `tdd-engineer` | `a88cdb64c8410154d` | in-flight | — | `analyst` → — (also judges the points where plan version 5 overruled Pass 6) | — |
 | U0b notice, after U0a | `frontend-engineer` | — | queued | — | `analyst` → — | — |
 | U0c dashboard, after U0a | `coder` | — | queued | — | `analyst` → — | — |
-| U1a graph note | `graph-dba` | `ae59afb8bbe5f7df0` | gated | `docs/plans/cyber-storefront-graph.md` | `analyst` (`af626c06b4521b6db`) → — | 296k / 44 |
+| U1a graph note | `graph-dba` | `ae59afb8bbe5f7df0` | in-flight | `docs/plans/cyber-storefront-graph.md` | `analyst` (`af626c06b4521b6db`) → needs changes (3 majors on ordering); being revised, plan §3.2/§4 aligned in parallel | 296k / 44 |
 | U1b method note | `data-scientist` | `a353568a3ea7a94e2` | accepted | `docs/plans/cyber-storefront-ml.md` | `analyst` (`a44977d1bee39a35e`) → Pass 2 approve with suggestions, applied | 821k / 37 over three runs |
-| U2 content: catalogue file first, DDL and seeds after U1a | `coder` | `a8fbffcf798f5ee19` | gated | part 1: `falkor-chat/scripts/data/catalog.json`, `falkor-chat/server/tests/test_catalog_content.py`; part 2 (DDL, seeds) waits for U1a | part 1: `analyst` (`a674d6cb6a66847f2`) → approve with suggestions, applied; part 2 → — | part 1: 130k / 12 |
+| U2 content: catalogue file first, DDL and seeds after U1a | `coder` | `a8fbffcf798f5ee19` | in-flight | part 1: `falkor-chat/scripts/data/catalog.json`, `falkor-chat/server/tests/test_catalog_content.py`; part 2 (DDL, seeds) waits for U1a | part 1: `analyst` (`a674d6cb6a66847f2`) → approve with suggestions, applied; part 2 → — | part 1: 130k / 12 |
 | U3 graph and service work, after U1a | `tdd-engineer` | — | queued | — | `analyst` → — | — |
 | U4 routes | `tdd-engineer` | — | queued | — | `analyst` → — | — |
-| U5a-set acceptance sentences, kept outside the repository | `qa-engineer` | `a5a990d8535807590` | in-flight | half A, outside the repository | `analyst` labels a second time → — | — |
-| U5a checks | `tdd-engineer` | — | queued | — | `analyst` → — | — |
+| U5a-set acceptance sentences, kept outside the repository | `qa-engineer` | `a5a990d8535807590` | accepted | half A, 384 sentences, kept outside the repository; SHA-256 `5a3c49ebcfd514fb3853826a1736cf937f5e0068a6edfe191ff6ecd7cf3851ce`, not yet run | `analyst` (`a5ab819874899f232`) labelled all without seeing the author’s labels: 382 of 384 the same; 5 replaced and labelled again, all agree | 272k / 14, second labels 115k / 10 |
+| U5a checks | `tdd-engineer` | `aa0d44247b68ce050` | in-flight | — | `analyst` → — | — |
 | U5b agent | `tdd-engineer` | — | queued | — | `analyst` → — | — |
 | U6 early agent reading, paid | `qa-engineer` | — | queued | — | — | — |
 | U7a shell | `frontend-engineer` | — | queued | — | `analyst` → — | — |
-| U7b-photos, first half of U7b, independent of U4 | `frontend-engineer` | `a9bb41ced495acc38` | in-flight | `salesperson/public/products/`, `salesperson/PHOTO_SOURCES.md` | `analyst` → — | — |
+| U7b-photos, first half of U7b, independent of U4 | `frontend-engineer` | `a9bb41ced495acc38` | accepted | `salesperson/public/products/`, `salesperson/PHOTO_SOURCES.md` | `teco` looked at all 15 and re-read the licences at the sources; brand marks readable on several, for the stakeholder at U9; `qa-engineer` looks at each in U8 | 347k / 137 |
 | U7b pages | `frontend-engineer` | — | queued | — | `analyst` → — | — |
 | U7c chat, cart, order, profile | `frontend-engineer` | — | queued | — | `analyst` → — | — |
 | U8 acceptance, needs a new cost approval | `qa-engineer` | — | queued | — | — | — |
