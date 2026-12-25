@@ -275,4 +275,5 @@ export FALKORCHAT_WORKFLOW_SWEEP_INTERVAL_S
 # K-042: the shared, pristine OpenCode file (providers only). FALKORCHAT_MODEL_CONFIG
 # was already exported, or unset, by resolve_model_overlay.
 export FALKORCHAT_OPENCODE_CONFIG
+warn_drain_file
 exec "$VENV_DIR/bin/uvicorn" falkorchat.app:app $UVICORN_ARGS ${LOG_CONFIG_ARGS[@]+"${LOG_CONFIG_ARGS[@]}"}

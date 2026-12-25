@@ -12,6 +12,7 @@ Offline: fake services. The cases that need a real uvicorn or FalkorDB are in
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import subprocess
 import sys
@@ -422,11 +423,23 @@ def test_a_waiting_sweep_loop_does_not_count(client, work):
 
 # ── the drain ───────────────────────────────────────────────────────────────────────
 
-REFUSAL = {
-    "error": "ServerDraining",
-    "detail": "This server is about to stop and accepts no new work. "
-              "Nothing was done for this request.",
-}
+
+def refusal(drain_file) -> dict[str, str]:
+    """True during a stop and with a leftover file. Its reader may be an agent, which must
+    neither remove the file nor undo the owner's stop."""
+    return {
+        "error": "ServerDraining",
+        "detail": f"This server accepts no new work while the file {drain_file} exists. "
+                  "Nothing was done for this request. Either the environment is being "
+                  "stopped, or the file is a leftover, which `dev-env start` clears. Do not "
+                  "run that command unasked: during a stop it waits, and then starts "
+                  "everything again. Tell the person you work for.",
+    }
+
+
+def drain_warnings(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records
+            if (r.name, r.levelno) == ("falkorchat.inflight", logging.WARNING)]
 
 
 def test_while_draining_only_reads_are_served_and_removing_the_file_restores_it(
@@ -437,7 +450,7 @@ def test_while_draining_only_reads_are_served_and_removing_the_file_restores_it(
 
     start_drain(drain_file)
     refused = c.post(POST[0], json=POST[1])
-    assert (refused.status_code, refused.json()) == (503, REFUSAL)
+    assert (refused.status_code, refused.json()) == (503, refusal(drain_file))
     assert refused.headers["content-type"] == "application/json"
     assert c.delete("/documents/d1").status_code == 503
     assert services.posted == 1
@@ -480,6 +493,37 @@ def test_the_sweep_pauses_while_draining_and_resumes_after(client, services, dra
 
     drain_file.unlink()
     wait_until(lambda: len(swept) > before)
+
+
+def test_the_first_refusal_of_each_drain_logs_one_warning(client, drain_file, caplog):
+    c = client()
+    c.post(POST[0], json=POST[1])
+    start_drain(drain_file)
+    c.get("/health")
+    assert drain_warnings(caplog) == []  # nothing refused yet
+
+    for _ in range(3):
+        assert c.post(POST[0], json=POST[1]).status_code == 503
+    assert drain_warnings(caplog) == [
+        f"Refusing new work: the drain file {drain_file} exists. If no `dev-env stop` is "
+        "running, the file is a leftover, which `dev-env start` clears; during a stop it waits, "
+        "and then starts everything again."]
+
+    # Gone and back with no request in between, as on a server that nobody uses.
+    drain_file.unlink()
+    time.sleep(0.02)  # past the resolution of a file's time
+    start_drain(drain_file)
+    for _ in range(3):
+        assert c.post(POST[0], json=POST[1]).status_code == 503
+    assert len(drain_warnings(caplog)) == 2
+
+
+def test_a_file_that_goes_away_during_a_refusal_is_not_reported(
+    client, drain_file, monkeypatch, caplog,
+):
+    monkeypatch.setattr(inflight.Drain, "active", lambda self: True)
+    assert client().post(POST[0], json=POST[1]).status_code == 503
+    assert drain_warnings(caplog) == []
 
 
 def _drain_seen_at(monkeypatch, work, moments):

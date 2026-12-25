@@ -14,11 +14,17 @@ server. A count that stays up makes every later stop ask; one that drops early l
 silently. The order of the steps below matters for the second: work is counted **before** it
 looks for the file, and `/health` looks for the file **before** it reads the counts, so
 `draining` with zero counts means that nothing is running and nothing more will start.
+
+**One process only.** The counts live in this process's memory. With more than one uvicorn
+worker (`--workers`, or `WEB_CONCURRENCY` in the environment, which uvicorn reads) `/health`
+answers for whichever worker took the request, and may say idle while another one works. A
+server that uses the drain runs with one worker.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import threading
 from collections.abc import Iterator
@@ -26,6 +32,8 @@ from contextlib import contextmanager
 from typing import Any
 
 from starlette.responses import JSONResponse
+
+_log = logging.getLogger(__name__)
 
 
 class InFlight:
@@ -67,9 +75,38 @@ class Drain:
 
     def __init__(self, path: str | os.PathLike[str]) -> None:
         self._path = path
+        self._warned_for: tuple[int, int] | None = None
 
     def active(self) -> bool:
         return os.path.exists(self._path)
+
+    def refusal(self) -> dict[str, str]:
+        """The body of a refused request, true during a stop and with a leftover file. An agent
+        reads this: it must neither remove the file, which loses work during a stop, nor undo
+        the owner's stop."""
+        return {
+            "error": "ServerDraining",
+            "detail": f"This server accepts no new work while the file {self._path} exists. "
+                      "Nothing was done for this request. Either the environment is being "
+                      "stopped, or the file is a leftover, which `dev-env start` clears. Do not "
+                      "run that command unasked: during a stop it waits, and then starts "
+                      "everything again. Tell the person you work for.",
+        }
+
+    def warn_once(self) -> None:
+        """Log the first refusal for each file. A file that went and came back is a new one,
+        also when nothing looked in between."""
+        try:
+            stat = os.stat(self._path)
+        except OSError:
+            return  # gone since the refusal was decided
+        this = (stat.st_ino, stat.st_mtime_ns)
+        if this != self._warned_for:
+            self._warned_for = this
+            _log.warning(
+                "Refusing new work: the drain file %s exists. If no `dev-env stop` is running, "
+                "the file is a leftover, which `dev-env start` clears; during a stop it waits, "
+                "and then starts everything again.", self._path)
 
     def health_fields(self) -> dict[str, Any]:
         draining = self.active()  # before the counts: see the module docstring
@@ -79,6 +116,9 @@ class Drain:
 # An MCP call is a POST, whatever its tool does, so a drain refuses them all. The event stream
 # that every connected MCP client keeps open is a GET: counted, no server would ever be idle.
 _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# How long a request stays counted after its response, in turns of the event loop. This covers
+# only the time until an abandoned MCP tool starts. It is enough because every tool is
+# synchronous and blocks the loop until it returns; an `async` tool would run on uncounted.
 _SETTLE_TURNS = 10
 
 
@@ -107,9 +147,5 @@ class InFlightMiddleware:
                 for _ in range(_SETTLE_TURNS):
                     await asyncio.sleep(0)
                 return
-        refusal = JSONResponse(status_code=503, content={
-            "error": "ServerDraining",
-            "detail": "This server is about to stop and accepts no new work. "
-                      "Nothing was done for this request.",
-        })
-        await refusal(scope, receive, send)
+        self._drain.warn_once()
+        await JSONResponse(self._drain.refusal(), status_code=503)(scope, receive, send)

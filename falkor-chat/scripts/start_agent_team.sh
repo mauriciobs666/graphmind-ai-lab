@@ -263,4 +263,5 @@ export FALKORCHAT_OPENCODE_CONFIG
 # FALKORCHAT_WORKFLOW_ENABLED / FALKORCHAT_STOREFRONT_ENABLED intentionally NOT
 # exported — config.py's own defaults (both off) are exactly right here.
 # FALKORCHAT_MODEL_CONFIG was already exported, or unset, by resolve_model_overlay.
+warn_drain_file
 exec "$VENV_DIR/bin/uvicorn" falkorchat.app:app $UVICORN_ARGS ${LOG_CONFIG_ARGS[@]+"${LOG_CONFIG_ARGS[@]}"}

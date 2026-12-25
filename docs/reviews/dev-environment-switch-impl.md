@@ -270,3 +270,32 @@ CPG: considered, not relevant — one method and a small page script, read in fu
 - **`verify_workflows.sh`** still fails on a missing `triage`, with the engine setting absent, 0 or 1.
 - **Mutants, red:** script tag removed (closes U1's m2a), engine never bound, "Not ready" shown grey, only the last definition counted. Green: an error swallowed around `set_executor`, which cannot raise today.
 - **At close:** `SERVER.md` §1.4 also needs `state`, and that `ready` is false with the engine off.
+
+## U2b — Pass 1
+
+**Scope.** `git diff 51ad2db4 -- falkor-chat` against plan §3.2 and §3.5 and the stakeholder's constraint. Run on a snapshot copy with a throwaway database: the three U2 test files, 82 passed, and seven mutants. Not run: the rest of the suite, the start scripts with a real server, an agent reading the refusal.
+
+CPG: considered, not relevant — two small functions and three texts, read in full.
+
+**Verdict: approve with suggestions.** The code is right and the constraint is met. The refusal's wording (M1) should change before the live gate.
+
+### Earlier findings
+
+- **m1 (analyst): fixed.** A test names any `async` tool, and the comment says why.
+- **m2 (analyst): fixed here** as a docstring; the one-worker setting is U4's.
+- **m1 (devops): fixed.** Both scripts warn, the server logs once, and the refusal names the file.
+
+### Findings
+
+**M1 (major under `falkor-chat/REVIEW.md`, text the model reads; from the plan, not tried with a model). An agent that follows the refusal can undo the owner's stop.** No work is lost: `dev-env start` waits for the stop's lock. But then it starts everything the owner has just stopped (§3.2). The condition "if no `dev-env stop` is running" is not enough, because the text names no way to check it, and §3.1 does not give `status` a line for a running stop. An agent whose call was just refused sees only a file and a command that clears it.
+*Fix:* in the refusal, replace the last sentence with: "Either the environment is being stopped, or the file is a leftover, which `dev-env start` clears. Tell the person you work for and do not run it unasked: during a stop it waits, and then starts everything again." The log line and script warning need only the last clause. For `architect` (U5): `status` says whether a stop is running. The new wording is untried too.
+
+**Nit (read). Two set-ups make a text false.** With another path in `FALKORCHAT_DRAIN_FILE`, `dev-env start` does not clear that file; §3.2 already reports such a server as "not ready". And `start_server.sh` with an inherited `FALKORCHAT_STOREFRONT_ENABLED` warns, although that server ignores the file. Neither occurs in the units `dev-env` builds.
+
+### Answers
+
+- **Constraint: met.** All three texts name the file and say that `dev-env start` clears it. None prints `rm`, and no server code or start script removes the file. A planted removal turns the test red.
+- **Truth:** apart from the nit, all three hold during a stop and with a leftover, because the leftover is stated as a condition. The present tense is right in both.
+- **The warning cannot raise, block or flood.** A file that has gone is ignored (tested; without the guard the test is red). It adds one `stat`, the same kind of call the drain check already makes. It logs again only for a new or touched file, and `stop` creates it once.
+- **The start scripts still start** under `set -euo pipefail`: with a file whose name has a space and `%`, a dangling link, an unreadable directory, and no path. With the two real scripts and a stub server, the tests show the same with and without the file.
+- **Test value: good.** Red: warning every time, no guard, a script that removes the file, a warning function that fails without a file, a script that does not call it. Surviving: comparing only the inode or only the time; either alone still tells the tested files apart.

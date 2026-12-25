@@ -21,10 +21,10 @@ from test_inflight import (
     CTX,
     IDLE,
     POST,
-    REFUSAL,
     Held,
     HeldTrigger,
     counts,
+    refusal,
     start_drain,
     wait_until,
 )
@@ -162,7 +162,7 @@ def test_an_mcp_client_that_only_listens_is_not_unfinished_work(serve, drain_fil
         for answer in (caller.call_tool("send_message", body="hi", re="t1"),
                        caller.call_tool("list_channels"),  # a read, but a POST
                        caller.send("DELETE", "/mcp", headers=caller.session)):
-            assert (answer[0], json.loads(answer[1])) == (503, REFUSAL)
+            assert (answer[0], json.loads(answer[1])) == (503, refusal(drain_file))
         assert caller.health() == {"status": "ok", "inFlight": IDLE, "draining": True}
         drain_file.unlink()
         assert caller.call_tool("send_message", body="hi", re="t1")[0] == 200
