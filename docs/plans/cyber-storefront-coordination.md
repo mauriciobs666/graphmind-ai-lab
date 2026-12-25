@@ -12,9 +12,9 @@ Goal: build the storefront unit by unit in the order and with the gates of `docs
 | U0a spending record, after P3 | `tdd-engineer` | `a88cdb64c8410154d` | in-flight | — | `analyst` → — (also judges the points where plan version 5 overruled Pass 6) | — |
 | U0b notice, after U0a | `frontend-engineer` | — | queued | — | `analyst` → — | — |
 | U0c dashboard, after U0a | `coder` | — | queued | — | `analyst` → — | — |
-| U1a graph note | `graph-dba` | `ae59afb8bbe5f7df0` | in-flight | `docs/plans/cyber-storefront-graph.md` | `analyst` → — | — |
-| U1b method note | `data-scientist` | `a353568a3ea7a94e2` | gated | `docs/plans/cyber-storefront-ml.md` | `analyst` (`a44977d1bee39a35e`) → — | 232k / 26 |
-| U2 content: catalogue file first, DDL and seeds after U1a | `coder` | `a8fbffcf798f5ee19` | gated | part 1: `falkor-chat/scripts/data/catalog.json`, `falkor-chat/server/tests/test_catalog_content.py`; part 2 (DDL, seeds) waits for U1a | `analyst` (`a674d6cb6a66847f2`) → — | part 1: 130k / 12 |
+| U1a graph note | `graph-dba` | `ae59afb8bbe5f7df0` | gated | `docs/plans/cyber-storefront-graph.md` | `analyst` (`af626c06b4521b6db`) → — | 296k / 44 |
+| U1b method note | `data-scientist` | `a353568a3ea7a94e2` | gated | `docs/plans/cyber-storefront-ml.md` | `analyst` (`a44977d1bee39a35e`) → approve with suggestions; revised; re-check together with plan version 6 | 232k / 26 |
+| U2 content: catalogue file first, DDL and seeds after U1a | `coder` | `a8fbffcf798f5ee19` | gated | part 1: `falkor-chat/scripts/data/catalog.json`, `falkor-chat/server/tests/test_catalog_content.py`; part 2 (DDL, seeds) waits for U1a | part 1: `analyst` (`a674d6cb6a66847f2`) → approve with suggestions, applied; part 2 → — | part 1: 130k / 12 |
 | U3 graph and service work, after U1a | `tdd-engineer` | — | queued | — | `analyst` → — | — |
 | U4 routes | `tdd-engineer` | — | queued | — | `analyst` → — | — |
 | U5a checks | `tdd-engineer` | — | queued | — | `analyst` → — | — |

@@ -1,0 +1,1596 @@
+{
+  "locales": [
+    "en",
+    "pt-BR",
+    "es"
+  ],
+  "productWords": {
+    "en": [
+      "mouse",
+      "mice",
+      "keyboard",
+      "keyboards",
+      "mousepad",
+      "mousepads",
+      "pad",
+      "pads",
+      "webcam",
+      "webcams",
+      "camera",
+      "monitor",
+      "monitors",
+      "hub",
+      "hubs",
+      "stand",
+      "stands",
+      "charger",
+      "chargers",
+      "headphone",
+      "headphones",
+      "headset",
+      "headsets",
+      "speaker",
+      "speakers",
+      "ssd",
+      "ssds",
+      "smartwatch",
+      "smartwatches",
+      "tracker",
+      "trackers",
+      "band",
+      "bands"
+    ],
+    "pt-BR": [
+      "mouse",
+      "mouses",
+      "teclado",
+      "teclados",
+      "mousepad",
+      "mousepads",
+      "webcam",
+      "webcams",
+      "câmera",
+      "monitor",
+      "tela",
+      "telas",
+      "hub",
+      "hubs",
+      "central",
+      "suporte",
+      "suportes",
+      "carregador",
+      "carregadores",
+      "fone",
+      "fones",
+      "headphone",
+      "headphones",
+      "headset",
+      "headsets",
+      "caixa",
+      "caixas",
+      "ssd",
+      "ssds",
+      "smartwatch",
+      "smartwatches",
+      "relógio",
+      "pulseira",
+      "rastreador",
+      "rastreadores",
+      "alto-falante",
+      "alto-falantes"
+    ],
+    "es": [
+      "mouse",
+      "ratón",
+      "ratones",
+      "teclado",
+      "teclados",
+      "mousepad",
+      "mousepads",
+      "alfombrilla",
+      "alfombrillas",
+      "almohadilla",
+      "almohadillas",
+      "webcam",
+      "webcams",
+      "cámara",
+      "monitor",
+      "pantalla",
+      "pantallas",
+      "hub",
+      "hubs",
+      "central",
+      "concentrador",
+      "concentradores",
+      "soporte",
+      "soportes",
+      "cargador",
+      "cargadores",
+      "auricular",
+      "auriculares",
+      "audífono",
+      "audífonos",
+      "altavoz",
+      "altavoces",
+      "parlante",
+      "parlantes",
+      "bocina",
+      "bocinas",
+      "ssd",
+      "ssds",
+      "smartwatch",
+      "smartwatches",
+      "reloj",
+      "pulsera",
+      "rastreador",
+      "rastreadores",
+      "banda",
+      "bandas"
+    ]
+  },
+  "products": [
+    {
+      "productId": "wireless-mouse-pro",
+      "name": "Wireless Mouse Pro",
+      "category": "Peripherals",
+      "price": 29.99,
+      "relatedIds": [
+        "mechanical-keyboard-k200",
+        "gaming-mouse-pad-xl",
+        "usb-c-hub-7-in-1"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Peripherals",
+          "tagline": "Quiet clicks, no cable, up to 70 days on a charge.",
+          "description": "A full-size wireless mouse shaped for long days at the computer. One button switches between 2 paired computers, the main buttons click softly, and the battery recharges over USB-C.",
+          "specs": [
+            {
+              "label": "Sensor",
+              "value": "Optical, 4000 DPI"
+            },
+            {
+              "label": "Connection",
+              "value": "2.4 GHz receiver or Bluetooth"
+            },
+            {
+              "label": "Battery",
+              "value": "Up to 70 days per charge"
+            },
+            {
+              "label": "Buttons",
+              "value": "6, programmable"
+            },
+            {
+              "label": "Weight",
+              "value": "92 g"
+            }
+          ],
+          "imageAlt": "A wireless computer mouse"
+        },
+        "pt-BR": {
+          "categoryLabel": "Periféricos",
+          "tagline": "Cliques silenciosos, sem fio e até 70 dias por carga.",
+          "description": "Um mouse sem fio de tamanho padrão, com formato pensado para longos dias no computador. Um botão alterna entre 2 computadores pareados, os botões principais têm clique suave e a bateria recarrega por USB-C.",
+          "specs": [
+            {
+              "label": "Sensor",
+              "value": "Óptico, 4000 DPI"
+            },
+            {
+              "label": "Conexão",
+              "value": "Receptor de 2,4 GHz ou Bluetooth"
+            },
+            {
+              "label": "Bateria",
+              "value": "Até 70 dias por carga"
+            },
+            {
+              "label": "Botões",
+              "value": "6, programáveis"
+            },
+            {
+              "label": "Peso",
+              "value": "92 g"
+            }
+          ],
+          "imageAlt": "Um mouse de computador sem fio"
+        },
+        "es": {
+          "categoryLabel": "Periféricos",
+          "tagline": "Clics silenciosos, sin cable y hasta 70 días por carga.",
+          "description": "Un mouse inalámbrico de tamaño estándar, con una forma pensada para largas jornadas frente a la computadora. Un botón alterna entre 2 computadoras vinculadas, los botones principales tienen un clic suave y la batería se recarga por USB-C.",
+          "specs": [
+            {
+              "label": "Sensor",
+              "value": "Óptico, 4000 DPI"
+            },
+            {
+              "label": "Conexión",
+              "value": "Receptor de 2.4 GHz o Bluetooth"
+            },
+            {
+              "label": "Batería",
+              "value": "Hasta 70 días por carga"
+            },
+            {
+              "label": "Botones",
+              "value": "6, programables"
+            },
+            {
+              "label": "Peso",
+              "value": "92 g"
+            }
+          ],
+          "imageAlt": "Un mouse de computadora inalámbrico"
+        }
+      }
+    },
+    {
+      "productId": "mechanical-keyboard-k200",
+      "name": "Mechanical Keyboard K200",
+      "category": "Peripherals",
+      "price": 89.99,
+      "badge": "new",
+      "featuredRank": 2,
+      "relatedIds": [
+        "wireless-mouse-pro",
+        "gaming-mouse-pad-xl",
+        "27-inch-4k-monitor"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Peripherals",
+          "tagline": "Tactile keys and RGB light for the late shift.",
+          "description": "A compact wired keyboard with no number pad, which leaves more room for the mouse. The switches can be swapped without soldering, each key has its own RGB light, and the aluminum plate keeps the keyboard steady while you type.",
+          "specs": [
+            {
+              "label": "Layout",
+              "value": "Tenkeyless, 87 keys"
+            },
+            {
+              "label": "Switches",
+              "value": "Tactile, hot-swappable"
+            },
+            {
+              "label": "Connection",
+              "value": "Wired, detachable USB-C cable"
+            },
+            {
+              "label": "Lighting",
+              "value": "RGB, adjustable key by key"
+            },
+            {
+              "label": "Keycaps",
+              "value": "Double-shot PBT"
+            }
+          ],
+          "imageAlt": "A mechanical computer keyboard"
+        },
+        "pt-BR": {
+          "categoryLabel": "Periféricos",
+          "tagline": "Teclas com resposta tátil e luz RGB para virar a noite.",
+          "description": "Um teclado com fio compacto, sem o bloco numérico, que deixa mais espaço para o mouse. Os switches podem ser trocados sem solda, cada tecla tem sua própria luz RGB e a placa de alumínio mantém o teclado firme enquanto você digita.",
+          "specs": [
+            {
+              "label": "Formato",
+              "value": "TKL, 87 teclas"
+            },
+            {
+              "label": "Switches",
+              "value": "Táteis, trocáveis sem solda"
+            },
+            {
+              "label": "Conexão",
+              "value": "Com fio, cabo USB-C removível"
+            },
+            {
+              "label": "Iluminação",
+              "value": "RGB, ajustável tecla por tecla"
+            },
+            {
+              "label": "Teclas",
+              "value": "PBT com dupla injeção"
+            }
+          ],
+          "imageAlt": "Um teclado mecânico de computador"
+        },
+        "es": {
+          "categoryLabel": "Periféricos",
+          "tagline": "Teclas con respuesta táctil y luz RGB para trasnochar.",
+          "description": "Un teclado compacto con cable y sin bloque numérico, que deja más espacio para el mouse. Los switches se cambian sin soldar, cada tecla tiene su propia luz RGB y la placa de aluminio mantiene el teclado firme mientras escribes.",
+          "specs": [
+            {
+              "label": "Formato",
+              "value": "TKL, 87 teclas"
+            },
+            {
+              "label": "Switches",
+              "value": "Táctiles, se cambian sin soldar"
+            },
+            {
+              "label": "Conexión",
+              "value": "Con cable USB-C desmontable"
+            },
+            {
+              "label": "Iluminación",
+              "value": "RGB, ajustable tecla por tecla"
+            },
+            {
+              "label": "Teclas",
+              "value": "PBT de doble inyección"
+            }
+          ],
+          "imageAlt": "Un teclado mecánico de computadora"
+        }
+      }
+    },
+    {
+      "productId": "gaming-mouse-pad-xl",
+      "name": "Gaming Mouse Pad XL",
+      "category": "Peripherals",
+      "price": 19.99,
+      "relatedIds": [
+        "wireless-mouse-pro",
+        "mechanical-keyboard-k200",
+        "noise-cancelling-headphones-x3"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Peripherals",
+          "tagline": "Room for the keyboard, the mouse and wide sweeps.",
+          "description": "A large cloth mat that covers much of the desk, with room for the keyboard and plenty of space to move the mouse. The smooth weave keeps movements even, the rubber base stays in place, and the stitched edges do not fray easily.",
+          "specs": [
+            {
+              "label": "Size",
+              "value": "900 × 400 mm"
+            },
+            {
+              "label": "Thickness",
+              "value": "4 mm"
+            },
+            {
+              "label": "Surface",
+              "value": "Smooth woven cloth"
+            },
+            {
+              "label": "Base",
+              "value": "Non-slip rubber"
+            },
+            {
+              "label": "Edges",
+              "value": "Stitched"
+            }
+          ],
+          "imageAlt": "A large mouse pad on a desk"
+        },
+        "pt-BR": {
+          "categoryLabel": "Periféricos",
+          "tagline": "Espaço para o teclado, o mouse e movimentos amplos.",
+          "description": "Um mousepad grande de tecido que cobre boa parte da mesa, com lugar para o teclado e espaço de sobra para mover o mouse. A trama lisa deixa os movimentos uniformes, a base de borracha não sai do lugar e as bordas costuradas não desfiam com facilidade.",
+          "specs": [
+            {
+              "label": "Tamanho",
+              "value": "900 × 400 mm"
+            },
+            {
+              "label": "Espessura",
+              "value": "4 mm"
+            },
+            {
+              "label": "Superfície",
+              "value": "Tecido de trama lisa"
+            },
+            {
+              "label": "Base",
+              "value": "Borracha antiderrapante"
+            },
+            {
+              "label": "Bordas",
+              "value": "Costuradas"
+            }
+          ],
+          "imageAlt": "Um mousepad grande sobre uma mesa"
+        },
+        "es": {
+          "categoryLabel": "Periféricos",
+          "tagline": "Espacio para el teclado, el mouse y movimientos amplios.",
+          "description": "Una alfombrilla grande de tela que cubre buena parte del escritorio, con lugar para el teclado y espacio de sobra para mover el mouse. El tejido liso da movimientos uniformes, la base de goma no se desplaza y los bordes cosidos no se deshilachan con facilidad.",
+          "specs": [
+            {
+              "label": "Tamaño",
+              "value": "900 × 400 mm"
+            },
+            {
+              "label": "Grosor",
+              "value": "4 mm"
+            },
+            {
+              "label": "Superficie",
+              "value": "Tela de tejido liso"
+            },
+            {
+              "label": "Base",
+              "value": "Goma antideslizante"
+            },
+            {
+              "label": "Bordes",
+              "value": "Cosidos"
+            }
+          ],
+          "imageAlt": "Una alfombrilla de mouse grande sobre un escritorio"
+        }
+      }
+    },
+    {
+      "productId": "webcam-hd-1080p",
+      "name": "Webcam HD 1080p",
+      "category": "Peripherals",
+      "price": 59.99,
+      "relatedIds": [
+        "27-inch-4k-monitor",
+        "noise-cancelling-headphones-x3",
+        "laptop-stand-aluminum"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Peripherals",
+          "tagline": "Clear video on calls, even in a dim room.",
+          "description": "A plug-and-play webcam for calls, classes and live streams. Autofocus keeps your face sharp, 2 microphones reduce background noise, and a sliding cover closes the lens when you are done. It clips to the screen or mounts on a tripod.",
+          "specs": [
+            {
+              "label": "Video",
+              "value": "1080p at 30 fps"
+            },
+            {
+              "label": "Field of view",
+              "value": "78°"
+            },
+            {
+              "label": "Focus",
+              "value": "Automatic"
+            },
+            {
+              "label": "Microphones",
+              "value": "2, with noise reduction"
+            },
+            {
+              "label": "Connection",
+              "value": "USB-A, 1.5 m cable"
+            }
+          ],
+          "imageAlt": "A webcam for video calls"
+        },
+        "pt-BR": {
+          "categoryLabel": "Periféricos",
+          "tagline": "Boa imagem nas chamadas, mesmo com pouca luz.",
+          "description": "Uma webcam de conectar e usar para chamadas, aulas e transmissões ao vivo. O foco automático mantém seu rosto nítido, 2 microfones reduzem o ruído de fundo e uma tampa deslizante fecha a lente quando você termina. Pode ser presa à tela ou a um tripé.",
+          "specs": [
+            {
+              "label": "Vídeo",
+              "value": "1080p a 30 fps"
+            },
+            {
+              "label": "Campo de visão",
+              "value": "78°"
+            },
+            {
+              "label": "Foco",
+              "value": "Automático"
+            },
+            {
+              "label": "Microfones",
+              "value": "2, com redução de ruído"
+            },
+            {
+              "label": "Conexão",
+              "value": "USB-A, cabo de 1,5 m"
+            }
+          ],
+          "imageAlt": "Uma webcam para videochamadas"
+        },
+        "es": {
+          "categoryLabel": "Periféricos",
+          "tagline": "Buena imagen en tus llamadas, incluso con poca luz.",
+          "description": "Una webcam de conectar y usar para llamadas, clases y transmisiones en vivo. El enfoque automático mantiene tu rostro nítido, 2 micrófonos reducen el ruido de fondo y una tapa deslizante cierra la lente cuando terminas. Se sujeta a la pantalla o a un trípode.",
+          "specs": [
+            {
+              "label": "Video",
+              "value": "1080p a 30 fps"
+            },
+            {
+              "label": "Campo de visión",
+              "value": "78°"
+            },
+            {
+              "label": "Enfoque",
+              "value": "Automático"
+            },
+            {
+              "label": "Micrófonos",
+              "value": "2, con reducción de ruido"
+            },
+            {
+              "label": "Conexión",
+              "value": "USB-A, cable de 1.5 m"
+            }
+          ],
+          "imageAlt": "Una webcam para videollamadas"
+        }
+      }
+    },
+    {
+      "productId": "27-inch-4k-monitor",
+      "name": "27-inch 4K Monitor",
+      "category": "Displays",
+      "price": 349.99,
+      "relatedIds": [
+        "usb-c-hub-7-in-1",
+        "mechanical-keyboard-k200",
+        "laptop-stand-aluminum"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Displays",
+          "tagline": "Sharp text, true color and one cable to the laptop.",
+          "description": "An IPS monitor with detail to spare for small text, photos and side-by-side windows. One USB-C cable carries the picture and charges the laptop at up to 65 W. The stand adjusts in height and tilt, and the thin bezels make it easy to add a second screen.",
+          "specs": [
+            {
+              "label": "Panel",
+              "value": "27-inch IPS"
+            },
+            {
+              "label": "Resolution",
+              "value": "3840 × 2160 (4K)"
+            },
+            {
+              "label": "Refresh rate",
+              "value": "60 Hz"
+            },
+            {
+              "label": "Ports",
+              "value": "2 HDMI, DisplayPort, USB-C (65 W)"
+            },
+            {
+              "label": "Stand",
+              "value": "Adjustable height and tilt"
+            }
+          ],
+          "imageAlt": "A widescreen computer monitor"
+        },
+        "pt-BR": {
+          "categoryLabel": "Monitores",
+          "tagline": "Texto nítido, cores fiéis e um só cabo até o notebook.",
+          "description": "Um monitor IPS com definição de sobra para textos pequenos, fotos e janelas lado a lado. Um único cabo USB-C leva a imagem e carrega o notebook com até 65 W. A base tem ajuste de altura e inclinação, e as bordas finas facilitam o uso de uma segunda tela.",
+          "specs": [
+            {
+              "label": "Painel",
+              "value": "IPS de 27 polegadas"
+            },
+            {
+              "label": "Resolução",
+              "value": "3840 × 2160 (4K)"
+            },
+            {
+              "label": "Taxa de atualização",
+              "value": "60 Hz"
+            },
+            {
+              "label": "Portas",
+              "value": "2 HDMI, DisplayPort, USB-C (65 W)"
+            },
+            {
+              "label": "Base",
+              "value": "Ajuste de altura e inclinação"
+            }
+          ],
+          "imageAlt": "Um monitor de computador widescreen"
+        },
+        "es": {
+          "categoryLabel": "Monitores",
+          "tagline": "Texto nítido, colores fieles y un solo cable a la laptop.",
+          "description": "Un monitor IPS con definición de sobra para textos pequeños, fotos y ventanas lado a lado. Un solo cable USB-C lleva la imagen y carga la laptop con hasta 65 W. La base se ajusta en altura e inclinación, y los marcos finos facilitan sumar una segunda pantalla.",
+          "specs": [
+            {
+              "label": "Panel",
+              "value": "IPS de 27 pulgadas"
+            },
+            {
+              "label": "Resolución",
+              "value": "3840 × 2160 (4K)"
+            },
+            {
+              "label": "Tasa de refresco",
+              "value": "60 Hz"
+            },
+            {
+              "label": "Puertos",
+              "value": "2 HDMI, DisplayPort, USB-C (65 W)"
+            },
+            {
+              "label": "Base",
+              "value": "Altura e inclinación ajustables"
+            }
+          ],
+          "imageAlt": "Un monitor de computadora panorámico"
+        }
+      }
+    },
+    {
+      "productId": "usb-c-hub-7-in-1",
+      "name": "USB-C Hub 7-in-1",
+      "category": "Accessories",
+      "price": 39.99,
+      "relatedIds": [
+        "laptop-stand-aluminum",
+        "portable-ssd-1tb",
+        "27-inch-4k-monitor"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Accessories",
+          "tagline": "Turns one USB-C port into 7.",
+          "description": "A slim aluminum hub for laptops short on ports. It adds HDMI, 2 USB-A ports, 1 USB-C data port and slots for SD and microSD cards, plus a USB-C input that charges the laptop while you work. There are no drivers to install.",
+          "specs": [
+            {
+              "label": "Video",
+              "value": "HDMI, 4K at 30 Hz"
+            },
+            {
+              "label": "Data",
+              "value": "2 USB-A, 1 USB-C"
+            },
+            {
+              "label": "Cards",
+              "value": "SD and microSD"
+            },
+            {
+              "label": "Charging",
+              "value": "USB-C, up to 100 W"
+            },
+            {
+              "label": "Cable",
+              "value": "Built in, 15 cm"
+            }
+          ],
+          "imageAlt": "A USB-C hub with several ports"
+        },
+        "pt-BR": {
+          "categoryLabel": "Acessórios",
+          "tagline": "Transforma uma porta USB-C em 7.",
+          "description": "Um hub fino de alumínio para notebooks com poucas portas. Acrescenta HDMI, 2 portas USB-A, 1 porta USB-C para dados e entradas para cartões SD e microSD, além de uma entrada USB-C que carrega o notebook enquanto você trabalha. Não é preciso instalar drivers.",
+          "specs": [
+            {
+              "label": "Vídeo",
+              "value": "HDMI, 4K a 30 Hz"
+            },
+            {
+              "label": "Dados",
+              "value": "2 USB-A, 1 USB-C"
+            },
+            {
+              "label": "Cartões",
+              "value": "SD e microSD"
+            },
+            {
+              "label": "Carregamento",
+              "value": "USB-C, até 100 W"
+            },
+            {
+              "label": "Cabo",
+              "value": "Embutido, 15 cm"
+            }
+          ],
+          "imageAlt": "Um hub USB-C com várias portas"
+        },
+        "es": {
+          "categoryLabel": "Accesorios",
+          "tagline": "Convierte un puerto USB-C en 7.",
+          "description": "Un hub delgado de aluminio para laptops con pocos puertos. Agrega HDMI, 2 puertos USB-A, 1 puerto USB-C para datos y ranuras para tarjetas SD y microSD, además de una entrada USB-C que carga la laptop mientras trabajas. No hay que instalar controladores.",
+          "specs": [
+            {
+              "label": "Video",
+              "value": "HDMI, 4K a 30 Hz"
+            },
+            {
+              "label": "Datos",
+              "value": "2 USB-A, 1 USB-C"
+            },
+            {
+              "label": "Tarjetas",
+              "value": "SD y microSD"
+            },
+            {
+              "label": "Carga",
+              "value": "USB-C, hasta 100 W"
+            },
+            {
+              "label": "Cable",
+              "value": "Integrado, 15 cm"
+            }
+          ],
+          "imageAlt": "Un hub USB-C con varios puertos"
+        }
+      }
+    },
+    {
+      "productId": "laptop-stand-aluminum",
+      "name": "Laptop Stand Aluminum",
+      "category": "Accessories",
+      "price": 34.99,
+      "relatedIds": [
+        "usb-c-hub-7-in-1",
+        "wireless-mouse-pro",
+        "mechanical-keyboard-k200"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Accessories",
+          "tagline": "Screen at eye level, and it folds flat.",
+          "description": "A folding stand that lifts a laptop to a comfortable height and lets air flow underneath. Silicone pads hold the laptop and protect its finish. It locks at 6 heights and, once folded, fits in a backpack.",
+          "specs": [
+            {
+              "label": "Material",
+              "value": "Anodized aluminum"
+            },
+            {
+              "label": "Laptop size",
+              "value": "11 to 16 inches"
+            },
+            {
+              "label": "Heights",
+              "value": "6 positions"
+            },
+            {
+              "label": "Maximum load",
+              "value": "8 kg"
+            },
+            {
+              "label": "Weight",
+              "value": "780 g"
+            }
+          ],
+          "imageAlt": "A metal laptop stand"
+        },
+        "pt-BR": {
+          "categoryLabel": "Acessórios",
+          "tagline": "Tela na altura dos olhos; dobrado, o suporte fica plano.",
+          "description": "Um suporte dobrável que eleva o notebook a uma altura confortável e deixa o ar circular por baixo. Apoios de silicone seguram o notebook e protegem o acabamento. Trava em 6 alturas e, dobrado, cabe na mochila.",
+          "specs": [
+            {
+              "label": "Material",
+              "value": "Alumínio anodizado"
+            },
+            {
+              "label": "Tamanho do notebook",
+              "value": "De 11 a 16 polegadas"
+            },
+            {
+              "label": "Alturas",
+              "value": "6 posições"
+            },
+            {
+              "label": "Carga máxima",
+              "value": "8 kg"
+            },
+            {
+              "label": "Peso",
+              "value": "780 g"
+            }
+          ],
+          "imageAlt": "Um suporte de metal para notebook"
+        },
+        "es": {
+          "categoryLabel": "Accesorios",
+          "tagline": "Pantalla a la altura de los ojos; plegado, queda plano.",
+          "description": "Un soporte plegable que eleva la laptop a una altura cómoda y deja circular el aire por debajo. Unos apoyos de silicona sujetan la laptop y protegen su acabado. Se fija en 6 alturas y, plegado, cabe en la mochila.",
+          "specs": [
+            {
+              "label": "Material",
+              "value": "Aluminio anodizado"
+            },
+            {
+              "label": "Tamaño de la laptop",
+              "value": "De 11 a 16 pulgadas"
+            },
+            {
+              "label": "Alturas",
+              "value": "6 posiciones"
+            },
+            {
+              "label": "Carga máxima",
+              "value": "8 kg"
+            },
+            {
+              "label": "Peso",
+              "value": "780 g"
+            }
+          ],
+          "imageAlt": "Un soporte de metal para laptop"
+        }
+      }
+    },
+    {
+      "productId": "wireless-charging-pad",
+      "name": "Wireless Charging Pad",
+      "category": "Accessories",
+      "price": 24.99,
+      "relatedIds": [
+        "bluetooth-speaker-mini",
+        "noise-cancelling-headphones-x3",
+        "smart-home-hub"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Accessories",
+          "tagline": "Set the phone down and it charges.",
+          "description": "A slim Qi charging pad for phones and earbud cases that support wireless charging. The soft surface keeps the phone from sliding, and a small light shows that charging has started. The USB-C cable is included; the wall adapter is not.",
+          "specs": [
+            {
+              "label": "Standard",
+              "value": "Qi"
+            },
+            {
+              "label": "Power",
+              "value": "Up to 15 W"
+            },
+            {
+              "label": "Phone case",
+              "value": "Up to 3 mm thick"
+            },
+            {
+              "label": "Pad thickness",
+              "value": "8 mm"
+            },
+            {
+              "label": "Cable",
+              "value": "USB-C, 1.2 m"
+            }
+          ],
+          "imageAlt": "A wireless charging pad for phones"
+        },
+        "pt-BR": {
+          "categoryLabel": "Acessórios",
+          "tagline": "Apoie o celular e ele já começa a carregar.",
+          "description": "Uma base de carregamento Qi fina, para celulares e estojos de fones compatíveis com carga sem fio. A superfície macia evita que o celular deslize, e uma luz discreta mostra que a carga começou. O cabo USB-C está incluído; o adaptador de tomada, não.",
+          "specs": [
+            {
+              "label": "Padrão",
+              "value": "Qi"
+            },
+            {
+              "label": "Potência",
+              "value": "Até 15 W"
+            },
+            {
+              "label": "Capa do celular",
+              "value": "Até 3 mm de espessura"
+            },
+            {
+              "label": "Espessura da base",
+              "value": "8 mm"
+            },
+            {
+              "label": "Cabo",
+              "value": "USB-C, 1,2 m"
+            }
+          ],
+          "imageAlt": "Uma base de carregamento sem fio para celular"
+        },
+        "es": {
+          "categoryLabel": "Accesorios",
+          "tagline": "Apoya el celular y empieza a cargarse.",
+          "description": "Una base de carga Qi delgada, para celulares y estuches de auriculares compatibles con carga inalámbrica. La superficie suave evita que el celular resbale y una luz discreta indica que la carga empezó. Incluye el cable USB-C, pero no el adaptador de corriente.",
+          "specs": [
+            {
+              "label": "Estándar",
+              "value": "Qi"
+            },
+            {
+              "label": "Potencia",
+              "value": "Hasta 15 W"
+            },
+            {
+              "label": "Funda del celular",
+              "value": "Hasta 3 mm de grosor"
+            },
+            {
+              "label": "Grosor de la base",
+              "value": "8 mm"
+            },
+            {
+              "label": "Cable",
+              "value": "USB-C, 1.2 m"
+            }
+          ],
+          "imageAlt": "Una base de carga inalámbrica para celular"
+        }
+      }
+    },
+    {
+      "productId": "noise-cancelling-headphones-x3",
+      "name": "Noise Cancelling Headphones X3",
+      "category": "Audio",
+      "price": 199.99,
+      "badge": "bestseller",
+      "featuredRank": 1,
+      "relatedIds": [
+        "bluetooth-speaker-mini",
+        "webcam-hd-1080p",
+        "wireless-charging-pad"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Audio",
+          "tagline": "Hush the room for up to 35 hours.",
+          "description": "Over-ear headphones with noise cancelling that adapts to the place you are in. The memory-foam cushions stay comfortable for hours, and a transparency mode lets voices through. With the cable, they also work without Bluetooth.",
+          "specs": [
+            {
+              "label": "Drivers",
+              "value": "40 mm"
+            },
+            {
+              "label": "Battery",
+              "value": "Up to 35 h, noise cancelling on"
+            },
+            {
+              "label": "Quick charge",
+              "value": "10 min for 4 h of use"
+            },
+            {
+              "label": "Connection",
+              "value": "Bluetooth 5.3 or 3.5 mm cable"
+            },
+            {
+              "label": "Weight",
+              "value": "255 g"
+            }
+          ],
+          "imageAlt": "Over-ear headphones"
+        },
+        "pt-BR": {
+          "categoryLabel": "Áudio",
+          "tagline": "Silêncio ao seu redor por até 35 horas.",
+          "description": "Fones que cobrem toda a orelha, com cancelamento de ruído que se adapta ao ambiente. As almofadas de espuma com memória são confortáveis por horas, e o modo transparência deixa passar as vozes. Com o cabo, também funcionam sem Bluetooth.",
+          "specs": [
+            {
+              "label": "Drivers",
+              "value": "40 mm"
+            },
+            {
+              "label": "Bateria",
+              "value": "Até 35 h com cancelamento ativo"
+            },
+            {
+              "label": "Carga rápida",
+              "value": "10 min para 4 h de uso"
+            },
+            {
+              "label": "Conexão",
+              "value": "Bluetooth 5.3 ou cabo de 3,5 mm"
+            },
+            {
+              "label": "Peso",
+              "value": "255 g"
+            }
+          ],
+          "imageAlt": "Fones de ouvido que cobrem toda a orelha"
+        },
+        "es": {
+          "categoryLabel": "Audio",
+          "tagline": "Silencio a tu alrededor durante hasta 35 horas.",
+          "description": "Auriculares que cubren toda la oreja, con cancelación de ruido que se adapta al entorno. Las almohadillas de espuma viscoelástica son cómodas durante horas y el modo transparencia deja pasar las voces. Con el cable, también funcionan sin Bluetooth.",
+          "specs": [
+            {
+              "label": "Transductores",
+              "value": "40 mm"
+            },
+            {
+              "label": "Batería",
+              "value": "Hasta 35 h con cancelación activa"
+            },
+            {
+              "label": "Carga rápida",
+              "value": "10 min para 4 h de uso"
+            },
+            {
+              "label": "Conexión",
+              "value": "Bluetooth 5.3 o cable de 3.5 mm"
+            },
+            {
+              "label": "Peso",
+              "value": "255 g"
+            }
+          ],
+          "imageAlt": "Auriculares que cubren toda la oreja"
+        }
+      }
+    },
+    {
+      "productId": "bluetooth-speaker-mini",
+      "name": "Bluetooth Speaker Mini",
+      "category": "Audio",
+      "price": 49.99,
+      "relatedIds": [
+        "noise-cancelling-headphones-x3",
+        "wireless-charging-pad",
+        "action-camera-4k"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Audio",
+          "tagline": "Small enough to carry, loud enough for a picnic.",
+          "description": "A palm-sized speaker with clear sound and more bass than its size suggests. It resists dust and water, has a loop to hang it by, and plays in stereo with a second unit. The built-in microphone also handles calls.",
+          "specs": [
+            {
+              "label": "Power",
+              "value": "10 W"
+            },
+            {
+              "label": "Battery",
+              "value": "Up to 12 h"
+            },
+            {
+              "label": "Resistance",
+              "value": "IP67, dust and water"
+            },
+            {
+              "label": "Connection",
+              "value": "Bluetooth 5.3"
+            },
+            {
+              "label": "Weight",
+              "value": "290 g"
+            }
+          ],
+          "imageAlt": "A small portable speaker"
+        },
+        "pt-BR": {
+          "categoryLabel": "Áudio",
+          "tagline": "Fácil de levar, potente o bastante para um piquenique.",
+          "description": "Uma caixa de som que cabe na palma da mão, com som limpo e mais graves do que o tamanho sugere. Resiste a poeira e água, tem alça para pendurar e toca em estéreo com uma segunda unidade. O microfone embutido também serve para chamadas.",
+          "specs": [
+            {
+              "label": "Potência",
+              "value": "10 W"
+            },
+            {
+              "label": "Bateria",
+              "value": "Até 12 h"
+            },
+            {
+              "label": "Resistência",
+              "value": "IP67, poeira e água"
+            },
+            {
+              "label": "Conexão",
+              "value": "Bluetooth 5.3"
+            },
+            {
+              "label": "Peso",
+              "value": "290 g"
+            }
+          ],
+          "imageAlt": "Uma caixa de som portátil pequena"
+        },
+        "es": {
+          "categoryLabel": "Audio",
+          "tagline": "Fácil de llevar, con potencia suficiente para un picnic.",
+          "description": "Un altavoz que cabe en la palma de la mano, con sonido limpio y más graves de lo que sugiere su tamaño. Resiste el polvo y el agua, tiene un lazo para colgarlo y suena en estéreo con una segunda unidad. El micrófono integrado también sirve para llamadas.",
+          "specs": [
+            {
+              "label": "Potencia",
+              "value": "10 W"
+            },
+            {
+              "label": "Batería",
+              "value": "Hasta 12 h"
+            },
+            {
+              "label": "Resistencia",
+              "value": "IP67, polvo y agua"
+            },
+            {
+              "label": "Conexión",
+              "value": "Bluetooth 5.3"
+            },
+            {
+              "label": "Peso",
+              "value": "290 g"
+            }
+          ],
+          "imageAlt": "Un altavoz portátil pequeño"
+        }
+      }
+    },
+    {
+      "productId": "portable-ssd-1tb",
+      "name": "Portable SSD 1TB",
+      "category": "Storage",
+      "price": 109.99,
+      "relatedIds": [
+        "usb-c-hub-7-in-1",
+        "action-camera-4k",
+        "laptop-stand-aluminum"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Storage",
+          "tagline": "1 TB in your pocket, with reads of up to 1050 MB/s.",
+          "description": "An external SSD barely larger than a bank card, for backups, photos and games. The case with rubber edges takes knocks, and the drive works with computers, consoles and most newer phones. USB-C and USB-A cables are included.",
+          "specs": [
+            {
+              "label": "Capacity",
+              "value": "1 TB"
+            },
+            {
+              "label": "Read speed",
+              "value": "Up to 1050 MB/s"
+            },
+            {
+              "label": "Connection",
+              "value": "USB-C, USB 3.2 Gen 2"
+            },
+            {
+              "label": "Drop resistance",
+              "value": "Up to 2 m"
+            },
+            {
+              "label": "Weight",
+              "value": "58 g"
+            }
+          ],
+          "imageAlt": "A portable external SSD"
+        },
+        "pt-BR": {
+          "categoryLabel": "Armazenamento",
+          "tagline": "1 TB no bolso, com leitura de até 1050 MB/s.",
+          "description": "Um SSD externo pouco maior que um cartão de banco, para backups, fotos e jogos. A carcaça com bordas de borracha aguenta impactos, e o SSD funciona com computadores, consoles e a maioria dos celulares recentes. Acompanha cabos USB-C e USB-A.",
+          "specs": [
+            {
+              "label": "Capacidade",
+              "value": "1 TB"
+            },
+            {
+              "label": "Velocidade de leitura",
+              "value": "Até 1050 MB/s"
+            },
+            {
+              "label": "Conexão",
+              "value": "USB-C, USB 3.2 Gen 2"
+            },
+            {
+              "label": "Resistência a quedas",
+              "value": "Até 2 m"
+            },
+            {
+              "label": "Peso",
+              "value": "58 g"
+            }
+          ],
+          "imageAlt": "Um SSD externo portátil"
+        },
+        "es": {
+          "categoryLabel": "Almacenamiento",
+          "tagline": "1 TB en el bolsillo, con lectura de hasta 1050 MB/s.",
+          "description": "Un SSD externo apenas más grande que una tarjeta de banco, para copias de seguridad, fotos y juegos. La carcasa con bordes de goma aguanta golpes y el SSD funciona con computadoras, consolas y la mayoría de los celulares recientes. Incluye cables USB-C y USB-A.",
+          "specs": [
+            {
+              "label": "Capacidad",
+              "value": "1 TB"
+            },
+            {
+              "label": "Velocidad de lectura",
+              "value": "Hasta 1050 MB/s"
+            },
+            {
+              "label": "Conexión",
+              "value": "USB-C, USB 3.2 Gen 2"
+            },
+            {
+              "label": "Resistencia a caídas",
+              "value": "Hasta 2 m"
+            },
+            {
+              "label": "Peso",
+              "value": "58 g"
+            }
+          ],
+          "imageAlt": "Un SSD externo portátil"
+        }
+      }
+    },
+    {
+      "productId": "smartwatch-series-5",
+      "name": "Smartwatch Series 5",
+      "category": "Wearables",
+      "price": 249.99,
+      "badge": "bestseller",
+      "featuredRank": 3,
+      "relatedIds": [
+        "fitness-tracker-band",
+        "noise-cancelling-headphones-x3",
+        "action-camera-4k"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Wearables",
+          "tagline": "Always-on display and up to 6 days of battery.",
+          "description": "A slim smartwatch that shows the time, your messages and your next appointment without a tap. It tracks your heart rate and sleep, records runs with its own GPS, and can go in the pool. The strap changes without tools.",
+          "specs": [
+            {
+              "label": "Display",
+              "value": "1.4-inch AMOLED"
+            },
+            {
+              "label": "Battery",
+              "value": "Up to 6 days"
+            },
+            {
+              "label": "Water resistance",
+              "value": "5 ATM"
+            },
+            {
+              "label": "Sensors",
+              "value": "Heart rate, blood oxygen, GPS"
+            },
+            {
+              "label": "Works with",
+              "value": "Android and iPhone"
+            }
+          ],
+          "imageAlt": "A smartwatch"
+        },
+        "pt-BR": {
+          "categoryLabel": "Relógios e pulseiras",
+          "tagline": "Tela sempre ativa e até 6 dias de bateria.",
+          "description": "Um smartwatch fino que mostra a hora, as mensagens e o próximo compromisso sem precisar tocar na tela. Acompanha seus batimentos e seu sono, registra corridas com GPS próprio e pode ir à piscina. A pulseira pode ser trocada sem ferramentas.",
+          "specs": [
+            {
+              "label": "Tela",
+              "value": "AMOLED de 1,4 polegada"
+            },
+            {
+              "label": "Bateria",
+              "value": "Até 6 dias"
+            },
+            {
+              "label": "Resistência à água",
+              "value": "5 ATM"
+            },
+            {
+              "label": "Sensores",
+              "value": "Batimentos, oxigênio no sangue, GPS"
+            },
+            {
+              "label": "Compatível com",
+              "value": "Android e iPhone"
+            }
+          ],
+          "imageAlt": "Um smartwatch"
+        },
+        "es": {
+          "categoryLabel": "Relojes y pulseras",
+          "tagline": "Pantalla siempre activa y hasta 6 días de batería.",
+          "description": "Un smartwatch delgado que muestra la hora, los mensajes y tu próxima cita sin tocar la pantalla. Registra tu ritmo cardíaco y tu sueño, guarda tus carreras con GPS propio y puede ir a la piscina. La correa se cambia sin herramientas.",
+          "specs": [
+            {
+              "label": "Pantalla",
+              "value": "AMOLED de 1.4 pulgadas"
+            },
+            {
+              "label": "Batería",
+              "value": "Hasta 6 días"
+            },
+            {
+              "label": "Resistencia al agua",
+              "value": "5 ATM"
+            },
+            {
+              "label": "Sensores",
+              "value": "Pulso, oxígeno en sangre, GPS"
+            },
+            {
+              "label": "Compatible con",
+              "value": "Android y iPhone"
+            }
+          ],
+          "imageAlt": "Un smartwatch"
+        }
+      }
+    },
+    {
+      "productId": "fitness-tracker-band",
+      "name": "Fitness Tracker Band",
+      "category": "Wearables",
+      "price": 79.99,
+      "relatedIds": [
+        "smartwatch-series-5",
+        "bluetooth-speaker-mini",
+        "action-camera-4k"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Wearables",
+          "tagline": "Steps, sleep and workouts in one light band.",
+          "description": "A light band that counts steps, tracks sleep and records 30 types of exercise. It vibrates for calls and messages and reminds you to move. It has no GPS of its own: to record your route, take your phone with you.",
+          "specs": [
+            {
+              "label": "Display",
+              "value": "1.1-inch AMOLED"
+            },
+            {
+              "label": "Battery",
+              "value": "Up to 10 days"
+            },
+            {
+              "label": "Water resistance",
+              "value": "5 ATM"
+            },
+            {
+              "label": "Sensors",
+              "value": "Heart rate and motion"
+            },
+            {
+              "label": "Weight",
+              "value": "24 g with strap"
+            }
+          ],
+          "imageAlt": "A fitness tracker band"
+        },
+        "pt-BR": {
+          "categoryLabel": "Relógios e pulseiras",
+          "tagline": "Passos, sono e treinos em uma pulseira leve.",
+          "description": "Uma pulseira leve que conta passos, acompanha o sono e registra 30 tipos de exercício. Vibra com chamadas e mensagens e lembra você de se mexer. Não tem GPS próprio: para registrar o trajeto, leve o celular com você.",
+          "specs": [
+            {
+              "label": "Tela",
+              "value": "AMOLED de 1,1 polegada"
+            },
+            {
+              "label": "Bateria",
+              "value": "Até 10 dias"
+            },
+            {
+              "label": "Resistência à água",
+              "value": "5 ATM"
+            },
+            {
+              "label": "Sensores",
+              "value": "Batimentos e movimento"
+            },
+            {
+              "label": "Peso",
+              "value": "24 g com a correia"
+            }
+          ],
+          "imageAlt": "Uma pulseira fitness"
+        },
+        "es": {
+          "categoryLabel": "Relojes y pulseras",
+          "tagline": "Pasos, sueño y ejercicio en una pulsera ligera.",
+          "description": "Una pulsera ligera que cuenta pasos, mide tu sueño y registra 30 tipos de ejercicio. Vibra con llamadas y mensajes y te recuerda que te muevas. No tiene GPS propio: para registrar el recorrido, lleva el celular contigo.",
+          "specs": [
+            {
+              "label": "Pantalla",
+              "value": "AMOLED de 1.1 pulgadas"
+            },
+            {
+              "label": "Batería",
+              "value": "Hasta 10 días"
+            },
+            {
+              "label": "Resistencia al agua",
+              "value": "5 ATM"
+            },
+            {
+              "label": "Sensores",
+              "value": "Pulso y movimiento"
+            },
+            {
+              "label": "Peso",
+              "value": "24 g con la correa"
+            }
+          ],
+          "imageAlt": "Una pulsera de actividad física"
+        }
+      }
+    },
+    {
+      "productId": "action-camera-4k",
+      "name": "Action Camera 4K",
+      "category": "Cameras",
+      "price": 179.99,
+      "badge": "new",
+      "featuredRank": 4,
+      "relatedIds": [
+        "portable-ssd-1tb",
+        "bluetooth-speaker-mini",
+        "smartwatch-series-5"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Cameras",
+          "tagline": "Steady 4K, in and out of the water.",
+          "description": "A small camera for bike rides, dives and trails. Electronic stabilization smooths out the bumps, the body goes down to 10 m without a housing, and the wide-angle lens takes in the whole scene. The rear touchscreen helps you frame the shot.",
+          "specs": [
+            {
+              "label": "Video",
+              "value": "4K at 60 fps"
+            },
+            {
+              "label": "Water resistance",
+              "value": "Up to 10 m, no housing"
+            },
+            {
+              "label": "Battery",
+              "value": "Up to 90 min, removable"
+            },
+            {
+              "label": "Storage",
+              "value": "microSD up to 512 GB"
+            },
+            {
+              "label": "Weight",
+              "value": "130 g"
+            }
+          ],
+          "imageAlt": "A compact action camera"
+        },
+        "pt-BR": {
+          "categoryLabel": "Câmeras",
+          "tagline": "4K estável, dentro e fora da água.",
+          "description": "Uma câmera pequena para pedaladas, mergulhos e trilhas. A estabilização eletrônica suaviza os trancos, a câmera resiste a até 10 m de profundidade sem caixa estanque e a lente grande-angular capta a cena inteira. A tela sensível ao toque na traseira ajuda a enquadrar.",
+          "specs": [
+            {
+              "label": "Vídeo",
+              "value": "4K a 60 fps"
+            },
+            {
+              "label": "Resistência à água",
+              "value": "10 m, sem caixa estanque"
+            },
+            {
+              "label": "Bateria",
+              "value": "Até 90 min, removível"
+            },
+            {
+              "label": "Armazenamento",
+              "value": "microSD de até 512 GB"
+            },
+            {
+              "label": "Peso",
+              "value": "130 g"
+            }
+          ],
+          "imageAlt": "Uma câmera de ação compacta"
+        },
+        "es": {
+          "categoryLabel": "Cámaras",
+          "tagline": "4K estable, dentro y fuera del agua.",
+          "description": "Una cámara pequeña para paseos en bici, buceo y senderismo. La estabilización electrónica suaviza las sacudidas, la cámara resiste hasta 10 m de profundidad sin carcasa y la lente gran angular capta toda la escena. La pantalla táctil trasera ayuda a encuadrar.",
+          "specs": [
+            {
+              "label": "Video",
+              "value": "4K a 60 fps"
+            },
+            {
+              "label": "Resistencia al agua",
+              "value": "Hasta 10 m, sin carcasa"
+            },
+            {
+              "label": "Batería",
+              "value": "Hasta 90 min, extraíble"
+            },
+            {
+              "label": "Almacenamiento",
+              "value": "microSD de hasta 512 GB"
+            },
+            {
+              "label": "Peso",
+              "value": "130 g"
+            }
+          ],
+          "imageAlt": "Una cámara de acción compacta"
+        }
+      }
+    },
+    {
+      "productId": "smart-home-hub",
+      "name": "Smart Home Hub",
+      "category": "Smart Home",
+      "price": 89.99,
+      "relatedIds": [
+        "wireless-charging-pad",
+        "bluetooth-speaker-mini",
+        "smartwatch-series-5"
+      ],
+      "text": {
+        "en": {
+          "categoryLabel": "Smart Home",
+          "tagline": "Lights, plugs and sensors in one app.",
+          "description": "A small hub that brings together devices from different brands. Create routines, such as turning on the lights at sunset, and check on the house from your phone. Routines are stored in the hub and keep running without internet.",
+          "specs": [
+            {
+              "label": "Wireless",
+              "value": "Wi-Fi, Zigbee, Bluetooth"
+            },
+            {
+              "label": "Standard",
+              "value": "Matter"
+            },
+            {
+              "label": "Devices",
+              "value": "Up to 100"
+            },
+            {
+              "label": "App",
+              "value": "Android and iPhone"
+            },
+            {
+              "label": "Power",
+              "value": "USB-C, adapter included"
+            }
+          ],
+          "imageAlt": "A smart home hub"
+        },
+        "pt-BR": {
+          "categoryLabel": "Casa inteligente",
+          "tagline": "Luzes, tomadas e sensores em um só app.",
+          "description": "Uma pequena central que reúne aparelhos de marcas diferentes. Crie rotinas, como acender as luzes ao pôr do sol, e veja como está a casa pelo celular. As rotinas ficam salvas na central e continuam funcionando sem internet.",
+          "specs": [
+            {
+              "label": "Sem fio",
+              "value": "Wi-Fi, Zigbee, Bluetooth"
+            },
+            {
+              "label": "Padrão",
+              "value": "Matter"
+            },
+            {
+              "label": "Dispositivos",
+              "value": "Até 100"
+            },
+            {
+              "label": "App",
+              "value": "Android e iPhone"
+            },
+            {
+              "label": "Alimentação",
+              "value": "USB-C, adaptador incluído"
+            }
+          ],
+          "imageAlt": "Uma central de casa inteligente"
+        },
+        "es": {
+          "categoryLabel": "Hogar inteligente",
+          "tagline": "Luces, enchufes y sensores en una sola app.",
+          "description": "Una pequeña central que reúne dispositivos de distintas marcas. Crea rutinas, como encender las luces al atardecer, y revisa la casa desde el celular. Las rutinas se guardan en la central y siguen funcionando sin internet.",
+          "specs": [
+            {
+              "label": "Inalámbrico",
+              "value": "Wi-Fi, Zigbee, Bluetooth"
+            },
+            {
+              "label": "Estándar",
+              "value": "Matter"
+            },
+            {
+              "label": "Dispositivos",
+              "value": "Hasta 100"
+            },
+            {
+              "label": "App",
+              "value": "Android y iPhone"
+            },
+            {
+              "label": "Alimentación",
+              "value": "USB-C, adaptador incluido"
+            }
+          ],
+          "imageAlt": "Una central de hogar inteligente"
+        }
+      }
+    }
+  ]
+}
