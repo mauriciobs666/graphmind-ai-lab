@@ -437,3 +437,254 @@ CPG: considered, not relevant — no program code of `falkor-chat/` changed, and
 ### What is solid
 
 The settings test has its own written-out list and lets systemd itself check every name and value, with two misspelt controls. The README's section on protection says plainly which settings do nothing here.
+
+## U4 — Pass 2 (devops)
+
+**Scope.** Commit `b22772ba` from an archive copy: plan §3.1 to §3.3, §3.6 and §5, from the operations side. Run: `tests.stub.test_rebuild` (15 passed) and four single tests of `test_start` (passed); the unit suite on a scratch clone of the commit (115 passed); own probes on throwaway units, one stub sandbox and one real container. Not run: the shipped entry, the whole stub and real-container suites, a real refresh, a real download.
+
+**Verdict: approve with suggestions.** Nothing here can harm a running service. m4 and m5 should be fixed before the first real rebuild of U9, because `status` then says something untrue.
+
+### Earlier findings (U4a, devops)
+
+- **m1 fixed** (verified on real Docker): a `created` container of ours was removed by its id, the volume stayed, and `start` ended ready with a new one.
+- **m2 fixed** (its test run): one silent `systemctl show` no longer counts as an end (`units.SILENT`).
+- **m3 fixed** (its test run; Docker 29.9.2 really says "No such image"): the missing image is named with its `docker pull`. See "Missing image".
+- **Nit, `PATH` with the `rm` wrapper: fixed**, `fixed_environment` drops it.
+- **Nit, log name: open.** `falkor-chat/docs/SERVER.md` line 979 still names `agent-team-8200.log`; it belongs to §4.6.
+- **Nit, growing logs: backlog item, no bound now.** The agents' server's log is 280 KB after weeks, and a unit adds one line of about 150 bytes for each end. Cutting a log that a unit holds open is more risk than it saves. If wanted later: at launch, when the unit is down, rename a log above 10 MB to `.1`.
+
+### New findings
+
+**m4 (minor, verified with a stub). A rebuild that built little or nothing is "finished".** ccg's `refresh` exits 0 also when units failed: they are `stale-kept` or `not-mapped` in its report (`cpg/clients/cli/main.py`, `cpg/ccg/refresh.py`, read). With a report of "0 fresh, 9 not-mapped" and exit 0, `status` said "finished … after 0 minutes" and nothing else, and that time becomes the next estimate. Likely causes here: the sandbox hits its 4 GB limit, or the image `ccg-toolchain` is missing.
+*Fix:* take the three counts from the report in the log; with any unit not fresh say "finished, N of M parts not rebuilt" and name the log. Use only a full rebuild for the estimate.
+
+**m5 (minor, verified). A rebuild cut off by a reboot or a power loss is not told.** Only `ExecStopPost` writes a record, and it does not run then. `status` showed the older "finished at …"; for a first rebuild it showed nothing. After a reboot the graph is empty, so the owner sees "finished" beside "empty".
+*Fix:* write the launch time into the state directory before `systemd-run`. A launch newer than the last end, with no unit and a free lock, is "interrupted, no record of its end".
+
+**m6 (minor, verified). Out of memory is not named.** Main process killed for memory: "it ended by signal KILL". A child killed: "by signal TERM", which reads like a normal stop. systemd's result `oom-kill` is in the record, but `End.how` ignores it. It also concerns the dashboard, which has a limit of 512 MB.
+*Fix:* for `oom-kill` say "it ran out of memory", before looking at `code`.
+
+**m7 (minor, read). At the limit the owner is not told what to do.** The line says "still starting: no answer yet", exit 1. When the database is the late one, the servers are "skipped", and nothing starts them later. For up to 2 minutes per service nothing is printed at all.
+*Fix:* a first line "this can take up to 6 minutes"; after the limit one note: "`dev-env status` shows when it is up", or, with skipped services, "run `dev-env start` again".
+
+### Answers
+
+- **Fixed environment: nothing missing for a start.** `docker`, `redis-cli`, `git`, `flock`, `ip`, `curl` and `python3` are in `/usr/bin`; the three venvs use `/usr/bin/python3.14`. The one reference in the opencode file is a `{file:}` whose file exists; there is no `{env:}`, and the overlay has none. Docker has no `config.json` here, so no credential helper is lost. With exactly this environment ccg's command line, its extractors and the toolchain image tag load; the sandbox runner sets its own `PATH`, `HOME` and `DOCKER_HOST`. The dashboard needs `docker`, `git` and `bash`, all there. `CCG_FALKORDB_HOST` is not set, and its default is right.
+- **Rebuild unit.** Own control group, `TimeoutStopSec=45`, no restart: right. SIGTERM reaches the sandbox runner, which removes its container (read).
+  - **This machine does have swap:** 8 GB, 2.8 GB in use. ccg's database and the sandboxes may not use it, the rebuild's own process may. So a rebuild beside everything else gets slow rather than failing at once. 3.7 to 4.3 GB were available with the test services up, little above the 3.5 GB of the warning; warn and go on is right.
+  - **Who is killed first.** `systemd-oomd` watches the user session (50 % pressure for 20 s) and ends a whole group; units and terminals are equal to it. For the kernel's own killer, `OOMScoreAdjust=600` on the rebuild's unit makes it the first choice instead of a server; the user manager accepts it (tried). *Suggested, one line.*
+  - **After a hard kill** the running sandbox container goes on to its end, with up to 4 GB, and the lock is free, so a second rebuild can run beside it (read, `cpg/extractors/joern/run.py`). *Suggested:* before a launch, name a running `ccg-sbx-*` container in a note.
+  - Failed, stopped, exit 75 and "started by somebody else" are told correctly.
+- **6 minutes.** Enough here: Docker itself was up 3 s after its start at the last boot, the slowest measured start took 54 s. The total holds with every step stuck (test run). One weak place: a Docker silent for 20 s is "not ready" at once, although minutes remain. On a slow, cold machine ask again until the share is used up; not urgent here.
+- **Cold start figures: supported.** Recomputed from the file: 7.6 to 15.8 s and 7.5 to 14.6 s, whole start 17.4 to 28.6 s, load 10.6 to 22.4, none over 23 s; the busy file 14.6 to 24.0 s, 2 of 10 over. The script's checksum matches. The method is sound for a lower bound, and says so. Two limits to keep in mind: the times are from the call of `dev-env`, so the hook's own time comes on top; and 0 of 10 excludes only a rate above about 26 %. **Quote both files together, "7.5 to 24 s":** after a login the machine is busy too, so the 23 s are not a safe bound.
+
+### Missing image (follow-up)
+
+**Do the download in a unit of its own, and let `start` only wait for it.** A `docker pull` that is a child of `start` ends with the limit, and with Ctrl-C.
+1. `graphmind-image-pull`, a unit like the rebuild's, runs `docker pull <image>` with the fixed environment, a log and an end record. Both databases use the same image: one unit, and a second launch under its name is refused, which gives a single download.
+2. `start` waits within the database's share. Up in time: it goes on as usual. Otherwise: "downloading its image, goes on in the background; run `dev-env start` again", exit 1. The next start, also that of an agent session, finds the image or waits for the same unit. `status` shows the unit.
+3. The image is 157 MB compressed, so 4 minutes are enough from about 6 Mbit/s.
+4. A failed download is told with its last log line (no network, disk full), and is tried again by the next start, not in a loop.
+5. Always look for the image before `start_falkordb.sh`: its `docker run` would pull by itself, as a child again.
+6. `stop` names a running download and leaves it.
+
+*Not covered by this:* `ccg-toolchain` (7.9 GB) is built, not pulled; a rebuild without it should be refused with `cpg/infra/toolchain/build.sh` as the way out.
+
+## U4 — Pass 2 (analyst)
+
+**Scope.** `git diff 7412e95f b22772ba` for `dev-env/`, the documents and plan version 7, from an archive copy, under a load of 20 to 45. Run: the unit suite (115 tests: 111 passed, 4 errors because my partial copy lacked other folders or Git; with the folders added, those three files passed, and the Git one was not run), the stub suite (102 tests: 100 passed, two failed from load, m3), 28 mutants, six probes. Not run: `tests/sandbox`, the shipped entry with `start` or `status`, ccg's golden-file test.
+
+CPG: considered, not relevant — none covers `dev-env/`, and the package was read in full.
+
+**Verdict: approve with suggestions.** Both majors are closed. m1 and m2 should be settled before U5 is reviewed, because `stop` builds on them.
+
+### Earlier findings (U4a, analyst)
+
+- **M1 fixed.** A container that is listed and not described is "unknown". The mutant without the second listing is red.
+- **M2 fixed.** No launch when the manager is silent, one launch without a manager. Both have tests.
+- **m1 fixed** in plan and code: `coming_up_by_hand`.
+- **m2 fixed.** Exit 75 means look again; the mutant is red.
+- **m3 fixed.** SIGHUP is handled like SIGTERM; the mutant is red.
+- **m4 fixed**, with a test.
+- **m5 fixed.** A script past its limit gives its log lines, and the container is looked at again.
+- **m6 fixed.** 6 minutes in all, and each probe's limit covers the whole reply.
+- **m7 fixed.** Eleven of the twelve corruptions were planted again and are red; dropping `DOCKER_*` is now the design.
+
+### New findings
+
+**m1 (minor, verified). `start` and `status` can name a unit that does not hold the process.** Both report the unit whenever it is alive, without comparing it with the process on the port. Planted: the dashboard's unit waiting for its restart, and a dashboard started by hand on the port. `status` gave the hand-started `pid` together with the unit's name.
+*Fix:* give the unit only if its `MainPID` is that process, or the process's cgroup is that unit. It is the proof §3.5 already asks of `stop`; one function for all three.
+
+**m2 (minor, plan, for `architect`; U5 is being written). A server started by hand that does not listen yet has no rule in `stop`.** §3.3 counts it as "coming up by hand", like its start script, and step 2 lists it. Step 6 spares only "a start script run by hand", and step 8 looks again only for such scripts. Read literally, the database is stopped under a server that is just coming up.
+*Fix:* in steps 6 and 8 say "a service coming up by hand (§3.3)": left alone and named, database saved and not stopped.
+
+**m3 (minor, verified). Two stub tests fail on a busy machine although the code is right.**
+- `test_without_a_user_manager_a_slow_server_is_launched_once` gives the server 6 s. The second `start` came later and said "already running" (seen twice). There was still one launch.
+- `test_a_systemctl_that_hangs_ends_at_its_limit` also gives the stub `docker` 1 s, so the database was "not ready" (once; passed alone).
+
+*Fix:* let the server wait for a file that the test creates, and shorten only the limit for `systemctl`.
+
+**m4 (minor, verified). Without ccg's Python environment, `status` calls a running ccg database "unknown, internal error (FileNotFoundError …)".** Its container was recognised as ours. A fresh checkout is in this state.
+*Fix:* catch `OSError` as `Starter.settle` does; the state stays "running", not ready, with the missing path.
+
+**m5 (minor, read). Plan §3.1 lags behind the code.** Exit 1 of `start` also means "rebuild asked for and not launched" and "refused: Docker is not local, or a `=` in the path". The README has it, the plan's table does not.
+
+**Nits.**
+- When the share of the first two services runs out during a Docker call, the reason is "Docker does not answer: no answer within 0 s" instead of "still starting" (verified with short limits; with the real ones it needs a very slow Docker).
+- Two mutants survive: no check of the time left right before a server's launch, and a rebuild that goes on when systemd is silent.
+- §5 of the plan still speaks of "a planted proxy password"; the entry now drops the proxy, and the test plants a setting.
+
+### Answers
+
+- **The fixes against each other: sound.** No deadlock found. The order is unit state, port, lock, by hand, launch; each wait looks again when what it waited for has ended, and all of them end with the clock. Processes of our units are not taken for started by hand (mutant red), and a held lock is asked first. A hand-started script that hangs costs `start` its 2 minutes at each call, but it is named.
+- **The 6 minutes: right.** Outside them are only the question about Docker's endpoint (20 s), the lookup for a rebuild (60 s) and the model server (3 s), so two starts in a row still stay below 14 minutes.
+- **The fixed environment: right.** It is replaced before the `Config` is made, and nothing else of the caller reaches a launch.
+- **`status` writes and launches nothing** of ours: no lock, no log, no service. It runs short helpers (`docker`, `systemctl`, two ccg readers), and uses the reader that makes no passwords (mutant red). It talks to a service only after `ours`. One exception by design: a GET without credentials to the model server, on this machine or a private network address.
+- **"Down" or "up" without knowing:** no for the services; silence of Docker or systemd is "unknown" (mutant red). For rebuilds see m4 and m5 of `devops`.
+- **Rebuild:** never without the option, never two in this checkout (unit name, ccg's lock, exit 75), never when ccg's database is not ours and readable. The mutants for the lock and for "ready" are red.
+- **Exit 1 when an asked rebuild was not launched: right.** The caller asked for it, the reason is in `rebuild`, "already running" stays 0, and the session hooks never ask for one, so no false alarm.
+- **U4c.** *Image:* I agree with `devops`, a unit of its own. Pulled as a child within the limit, a slow line would fail in the same way at each start and use up the agents' server's share. *`ccg-graphs`:* nothing more. If a private name disappears, `status` says "ccg cannot read it", which is wrong but loud and changes nothing, and the real-container suite runs the real file.
+- **Documents:** correct against the code, but for m4 (README: "unknown" means Docker or systemd did not answer). In root `AGENTS.md` no line is over 700 characters.
+
+## U6a — Pass 1
+
+**Scope & verdict:** the uncommitted agents' side (`claude/`, `skills/`, `falkor-chat/`) against plan version 7 §3.4 to §3.7, §4.3, §5, the requirements and the U0a/U0c results. `dev-env/` was read only for its contract. **Approve with suggestions:** no blocker, one major, five minors.
+
+CPG: considered, not relevant — no loaded graph covers `claude/`; ccg unavailable: store-auth.
+
+**Run here:** `test-start-dev-env.py --mutants` 19 passed, 0 survivors; `test-wait-for-mcp-server.py` 8 passed; `check-dev-env-agents.py --mutants` all killed; `test-ensure-environment.sh --mutants` green, all red; `check-mapping.py` and `check-coverage.py` green; `test_machine_model_overlay.sh` PASS, nothing left behind. `audit-team.sh` on the worktree: FAIL, though check 20 passes. The FAIL lines seen: home paths (none in U6a's files), no coordgraph venv in this worktree, and two time limits in check 17 under a load of about 33. Repeat it before the merge on a quiet machine.
+
+### Findings
+
+**M1 (major, verified by reading both versions and running the new one). Case 1 of `test_machine_model_overlay.sh` no longer guards what it did.** Before, the real `start_agent_team.sh` met a dead database and had to reach the stubbed `start_falkordb.sh`: evidence that the bring-up began and that the stub stood between it and the live container. Now `dev-env` skips the server first, and the case requires that the stub was *not* called. No case enters `start_agent_team.sh:197-216` any more, although a run by hand, or a database that dies after `dev-env`'s look, still does. `falkor-chat/REVIEW.md` and plan §5 still name case 1 as the model for exactly this. Cases 2 to 5 keep their meaning; the new case 1 is a useful addition.
+*Fix:* keep it, and add the old one beside it: `start_agent_team.sh` run directly under `env -i` with the scratch settings and the dead port, waiting for `start_falkordb.calls`. Then point the `REVIEW.md` line at that case.
+
+**m1 (minor, verified by running the success report). A success is told in the present tense, whenever the owner next types.** "Every service is ready. Tell the owner so" can arrive hours later, after a stop from a terminal, and carries a time but no date.
+*Fix:* "was ready at <date, time>; if that is more than a few minutes ago, run `dev-env status` before you say so".
+
+**m2 (minor, verified on a stub: limit 5 s, failure at 15 s). A failure that arrives just after "not finished" is known and not told.** The success hook sees it, finds the mark that `run` left for "not finished", and ends. A success in the same seconds is told. The limits make this possible: 10 minutes of waiting plus 6 of starting is 16, the hooks stop at 14. It needs a long wait, so it is rare, and the first report does name `dev-env status`.
+*Fix:* after "late", ignore the mark for any new result, and let the success hook, which has no limit of its own, wait until 17 minutes.
+
+**m3 (minor, traced). The moved rules reach only an opening that fails.** "Retry a failed query once", "still loading clears by itself" and "`docker start` is no recovery path" stand in `WHAT_TO_DO`, printed only for a failure. The old script also printed them when teco ran it by hand and on every cold start. Now teco's step 1 runs `dev-env start`, which says none of it, and that is the only path of a delegated teco; a cold start that ends well does not say it either. The resident text still covers hand-made launches, restarts and `devops`; retry and loading are lost there. `mapping.tsv` K028 to K031 and K038 are green because the check only looks for the sentence in the file.
+*Fix:* one clause in teco's step 1: "a database still loading clears by itself; once it answers, retry a failed query once, and report it if that fails". Point those rows there.
+
+**m4 (minor, traced). The rebuild is offered again while one runs.** The graph stays `empty` until the refresh swaps it in, and `start --json` does not say that a rebuild is running. Opening `tico` during the 36 minutes after `teco` launched one repeats the offer. Harmless (`already running`), but not true.
+*Fix:* add to the offer "unless `dev-env status` shows one running", or let `start` report the running rebuild.
+
+**m5 (minor, read). teco's step 1 can undo a stop that is under way.** It runs `dev-env start` for every goal without looking. During the owner's stop in a terminal that start waits, then brings everything back: the case the `dev-env` rule and falkor-chat's refusal both warn of. The rule only helps an agent that has already seen the stop. An opening may do this by decision; a new goal in an open session need not.
+*Fix:* in step 1, "`dev-env status` first; if a stop is running, tell the user and do not start".
+
+### Answers
+
+- **Who speaks.** All ready: success hook only. A failure, or a start without a result: run hook only. Run hook killed: success hook. No ticket: success hook, which asks for a start. Closed and resumed, and two sessions at once: each its own result. Past the limit: run hook, then possibly the success hook (m2). Behind a stop: as usual, with the wait named. Outside m2 nothing stays unsaid.
+- **Decisions.** Nothing starts a rebuild unasked, or a stop unasked. An opening starts everything after a deliberate stop too. teco's "after a stop the user asked for, only when the new goal needs a service" fits FR-6. The texts agree except for m5.
+- **Delegates.** `SessionStart` does not fire for them (U0a), so they start nothing; their MCP definitions do load, the waiting script included, which U9 measures. The hooks always go through `~/.claude/agents`, so a worktree's session uses the main checkout. ccg's lookup answers "none" for a worktree, so no offer there: right, its graph is not built from that code.
+- **`mcpServers`:** same three servers, commands and settings as `.mcp.json`, apart from the planned differences; the paths do not depend on the project. ccg's lookup was run for real with `-I`: found for the repository, `none` with exit 3 for `/tmp`.
+- **Waiting script:** its last request starts by 8 s and takes at most 1 s, inside Claude Code's 10.
+- **Prompts:** clear. The shared rule is long, but each sentence decides something.
+
+### Proposed REVIEW.md lines
+
+`falkor-chat/REVIEW.md`, *Always check* (source: M1). If M1 is fixed, replace "`scripts/test_machine_model_overlay.sh`, case 1, is the model" with the name of the restored case; otherwise remove that clause.
+
+## U6a — Pass 2
+
+**Scope & verdict:** the settled findings of Pass 1 and the changes made with them for S16 to S23, read against each other; whether S16 to S23 are closed is for `security-expert` to say. **Approve with suggestions:** all six earlier findings are fixed; three new minors, no blocker or major.
+
+CPG: considered, not relevant — no loaded graph covers `claude/`.
+
+**Run here** (load about 37): `test-start-dev-env.py` 27 passed (its mutants not run again); `test-wait-for-mcp-server.py --mutants` 9 passed, 0 survivors; `check-dev-env-agents.py --mutants` all killed; `check-mapping.py`, `check-coverage.py` and `test-ensure-environment.sh` green; `test_machine_model_overlay.sh --controls` PASS, no container left. `audit-team.sh` was not repeated.
+
+### Earlier findings
+
+- **M1 fixed.** Case 6 runs the script by hand on the dead port and reaches the stub; its control goes red with exactly that message. The clause in `falkor-chat/REVIEW.md` still names case 1: apply the line proposed in Pass 1 with "case 6" at the close.
+- **m1 fixed.** Past tense, full date, and `status` first when it arrives late.
+- **m2 fixed.** `run` leaves the outcome it told, and the success hook tells any other one, until 17 minutes. Both late cases are tested.
+- **m3 fixed.** The clause is in teco's step 1, and the rows K028 to K031 and K038 name it.
+- **m4 fixed.** The offer holds only if `status` shows no rebuild running.
+- **m5 fixed.** Step 1 looks first and does not start during a stop; m7 is what follows from it.
+
+### The fixes against each other
+
+- **One speaker** in every case that ends within 14 minutes: the mark equals the outcome, so the success hook is silent after a failure that was told. With `run` dead there is no mark and it speaks after 30 s. A start that never ends is told once.
+- **Two speak, on purpose,** only when a result follows "not finished". The second replaces the first and both are dated. If the result comes in the seconds in which "not finished" is being written, the two can arrive in the wrong order; the first one's `dev-env status` settles that.
+- 17 minutes is enough: 10 of waiting and 6 of starting, with one minute for what `dev-env` does around them.
+- `python -I -m clients.mcp.server` finds the server in both checkouts (import run).
+
+### New findings
+
+**m6 (minor; the text is read, the effect is from Claude Code's documentation). `${!LLMGATEWAY_@}` in the ccg command looks like a Claude Code variable.** Claude Code expands `${…}` in a server's `args`. An unset name is left as it stands, so `bash` still gets the right text, but the documentation says that `/mcp` then warns of a missing variable. Whether this also holds for an agent's frontmatter is not documented and was not measured. If it does, both agents show a permanent warning, and the command rests on how an unset name is treated.
+*Fix, run in `bash` with and without such variables:* `unset $(compgen -v -X 'CCG_FALKORDB_*' CCG_; compgen -v LLMGATEWAY_) && exec …`, in both agents, `CCG_CLEAN` and the two mutants. Let `check-dev-env-agents.py` refuse any `${` in `mcpServers`.
+
+**m7 (minor, read). An opening during a stop gets two answers.** The notice says that the environment is being brought up; its start is waiting behind the stop. teco's step 1 then sees the stop in `status`, tells the owner so and does not start. The owner can take that as "it stays down", and minutes later everything is up. The decision itself is kept; only the words disagree.
+*Fix:* in step 1, "not while a stop is running (tell the user; if this session has just opened, its own start follows that stop)".
+
+**m8 (minor, read). The plan describes the old limits.** §3.4 still gives hook 3 the 14 minutes of hook 2 and says that only a success can follow "not finished"; §3.7 allows only `CCG_SYSTEM` and `headersHelper` to differ from `.mcp.json`, while the ccg command now differs too.
+*Fix:* `architect` replaces those sentences in place before the activation, since U9 tests against them.
+
+## U5a — Pass 1
+
+**Scope.** `git diff b22772ba 21e8243e` against plan version 7 §3.5 steps 1 to 5, §5 and FR-9, from an archive copy. Run: the stub suite (165 tests under a load of 25 to 50: 163 passed, two timing failures in `test_start`, both green on a quiet machine), the unit suite (149: 145 passed, four errors because my copy was partial; three of them passed with the missing files, the one that needs Git was not run), nine probes of my own, 34 mutants (16 on U4, 18 on U5a), and trial fixes. Not run: `tests/sandbox`, the shipped entry, the real `claude`. Steps 6 to 9 are out of scope.
+
+CPG: considered, not relevant — none covers `dev-env/`, and the package was read in full.
+
+**Verdict: needs changes** (M1 to M3). In each of them `stop` goes on without the question that the stakeholder's decision asks for.
+
+### Findings
+
+**M1 (major, verified). A server that is just ending is not listed, and its work is called dead.** `_not_up` has no case for a unit that is `deactivating`: it no longer listens, but may still be finishing a request or an MCP thread for up to 45 s. Planted: the agents' server's unit ending, connected to the database, one document at `processing`. `stop` asked nothing, named neither the server nor its connection (`_managed` hides every process of our units), and said "left from an earlier cut, and nothing works on it now". That sentence is printed whenever the server gives no reason to ask, also when nobody was asked: with the same workspace served from another port it was printed too, and the server was named nowhere, as it held no connection at that moment.
+*Fix (tried: it is then listed and asks):* `elif state.ending: "it is ending, and may still be finishing its work"`; say "left from an earlier cut" only when that server itself answered with zero counts, otherwise "the database holds these as unfinished, and no server could be asked". Such a server is also one that step 6 must wait for.
+
+**M2 (major, verified). What begins after the list is never told.** The list is made once. Then come up to 120 s of question and 90 s of drain, and 120 s more for the second question. Planted while the first question was open: a ccg rebuild, a program connecting to the database, and the main server coming up with 3 requests in work. After "yes", none was mentioned, and `shut_down` was reached with the services "as they were found before the question". The drain file does not hold these back: a rebuild does not ask our servers, and a server that was down at the list is not read.
+*Fix (tried: all three are told and asked about):* look again after the drain and add to the second question what is new and a reason to ask. Compare by session, process, container, system and service, not by text, since a session goes from busy to idle. Leave out the health read of servers that were already drained or cannot drain (my trial read them again, and `test_a_server_that_cannot_drain` went red for it). Give `shut_down` the second look. A few seconds remain, which is acceptable; minutes are not.
+
+**M3 (major, verified with a stand-in for `claude`; whether the real one ever does this is not known). A session list that lacks the caller's own session is believed.** With `CLAUDE_CODE_SESSION_ID` set and the list `[]`, `stop` printed "none" and went on without a question. The list is then proved incomplete, so other sessions may be missing too.
+*Fix (tried):* when the variable is set and no entry is `own`, one line that asks: "the session that runs this command is not in the list, so others may be missing".
+
+**m1 (minor, verified). Two ways to leave the drain file behind while everything runs.**
+- `Ctrl-\` (SIGQUIT) ends the command with no cleanup.
+- With `stty tostop`, `stop --yes &` is suspended at its first line of output after the drain began ("Stopped (tty output)"), with the lock and the file. The next `start` waits 10 minutes and gives up.
+
+*Fix (tried, both gone):* add SIGQUIT to `SIGNALS`; ignore SIGTTOU and SIGTTIN beside SIGTSTP.
+
+**m2 (minor, verified). One odd reply counts as "cannot drain", and its work is then not waited for.** A server that answered HTTP 500 once at the look was "started before it could count its work". It was asked about, but with `--yes` the drain did not read it, and a job that would have ended within seconds is cut.
+*Fix:* conclude "cannot drain" from the reply only when it is HTTP 200 or 503 and a JSON object without the two fields; otherwise read it in the drain like a silent one.
+
+**m3 (minor, verified). Four mutants survive the related unit modules, `test_stop` and `test_drain`.**
+- `now.cut |= unsure` removed, and `_cannot_say` returning nothing: `Stopping.cut` is what U5b reports as cut off, and nothing pins it.
+- A rebuild whose state is "unknown" is no reason to ask. Only this line covers a silent systemd when the databases alone run.
+- The first look gives a server 1 s instead of `status_wait_s`: a busy one is then called stuck.
+
+A fifth, without the check of the user in `_cypher`, survives too and changes nothing: the environment of another user's process cannot be read, so `identity.process` already gives nothing.
+
+*Fix:* one assertion each. For the first two, call `run` with a `shut_down` that keeps what it gets; U5b needs that test anyway.
+
+**m4 (minor, read). A rebuild started from another checkout is not seen.** The lock is looked for in this checkout's `cpg/.ccg-work`; a worktree has its own and can write to the same ccg database.
+*Fix:* also look for the user's processes that run `clients.cli.main … refresh`, or name the limit in the README.
+
+**m5 (minor, read). An agent's `stop --yes` can take longer than its tool call.** Ten minutes for the lock, 90 s of drain, then the stop itself. A caller that ends it with SIGTERM is cleaned up after; SIGKILL leaves the file, and from U5b on a half-finished stop.
+*Fix:* the message with exit 3 and the agents' rule say how to run it (in the background, or with the longest limit), and to read `dev-env status` if it was cut off.
+
+### U4, not in its Pass 2
+
+- Two more tests that fail only under load: `test_it_is_waited_for_and_nothing_is_launched` (`sleep 10`) and `test_two_at_once_…`. The second shows a small real flaw: a holder that has emptied the file and not yet released the lock is added to `waited.for` as "another dev-env".
+- `status` says "gave up at …" for an old failure even if the service ran later outside a unit, or until a power loss (read). It is `devops` m5, for services.
+
+### Answers
+
+- **Missing, late or odd answers.** Apart from M1, M3 and m2, all become a line that asks: Docker, systemd, `ss`, `CLIENT LIST`, ccg's lookup, a silent server, an unreadable count. An `ss` that prints nothing and exits 0 is caught by the comparison with `CLIENT LIST`. In the drain nothing but one reply with `draining: true` and zero counts is accepted (four mutants red).
+- **Drain file.** Removed on "no", no answer, no terminal, Ctrl-C once or twice, SIGTERM, SIGHUP and a closed terminal, and not before `shut_down` returns. Ctrl-Z is ignored. Only m1 and SIGKILL leave it; `status` shows it and `start` removes it.
+- **Could exit 3 be read as a yes?** No. Input that is not a terminal is never read, what was typed before is discarded, only `y` or `yes` counts. The text says nothing was stopped and that `--yes` needs the owner's agreement; whether an agent obeys is a rule, as FR-10 accepts.
+- **`--yes`** skips both questions, as FR-2 says, and prints both lists.
+- **Two stops, a start during a drain:** in order, by the lock; the waiting one does not touch the file.
+- **`docker-run.sh`: breaks nothing here.** The image tag is the same before and after (computed: `6664a3966a68`), so no session rebuilds the image. With the root `.mcp.json`, `$$` is the `docker run` process, a child of the session. `unset` with no `DOCKER_*` set is fine under `set -u`. The new check of the endpoint costs up to 0.3 s and reads no input. Running sessions keep their containers; those have no label and cause the question until the session is reopened, as planned.
+
+### What is solid
+
+Attribution of programs and containers, the comparison of two sources, the reading of the drain with one open question per server, and the signal handling.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, *Always check* (source: M1 to M3):
+
+- A command that lists what is in use before a destructive step is tested with something that begins after the list and before the step, with a service that is ending (neither up nor down), and with a list that lacks an entry known to exist (the caller itself). Each must be told before the step.

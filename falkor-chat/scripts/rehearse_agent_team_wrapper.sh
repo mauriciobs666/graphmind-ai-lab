@@ -4,6 +4,12 @@
 # stand-ins. Exercises scripts/migrate_agent_team_wrapper.sh (the real one) and a COPY
 # of claude/teco/hooks/ensure-environment.sh placed in a stub tree.
 #
+# SHELVED with its migration, and not usable as it is: it relies on the launch that
+# claude/teco/hooks/ensure-environment.sh had until `dev-env` took it over
+# (docs/plans/dev-environment-switch.md §4.3). If the migration is revived, adapt this script to
+# `dev-env` first: the agents' server is a user unit now, launched by `dev-env start`, and
+# `dev-env stop` ends it.
+#
 # NEVER touches :8200/:8210, FalkorDB, any ws:* graph or the real start lock. Everything
 # runs under --root: lock <root>/tree/state/graphmind-ai-lab/agent-team-8299.lock, server
 # port 8299, a closed FalkorDB port 8298, HOME=<root>/tree/home. The harness refuses to

@@ -146,7 +146,7 @@ defaults/timeouts, per-model settings). The start scripts and `ensure_demo_model
 `uvicorn`, the tests and the one-off scripts skip the per-machine file. **Chat models may differ per
 machine; the embedding model and its settings may not** — bring-up stops on a per-machine file that
 breaks this or cannot be used, so a shipped embedding, `dim` or kind change must be copied into it
-(`scripts/check_model_overlay.py`; proof: `scripts/test_machine_model_overlay.sh`, needs Docker). The four
+(`scripts/check_model_overlay.py`; proof: `scripts/test_machine_model_overlay.sh`, needs Docker and a user manager). The four
 legacy per-provider/per-model env vars are gone — `config.assert_no_legacy_model_env()` (see
 `config.LEGACY_MODEL_ENV_VARS`) refuses to start if any is still set. Also: a ref with no `/`
 resolves as a **role** to an ordered fallback chain; a per-workspace override is a **hard cap**

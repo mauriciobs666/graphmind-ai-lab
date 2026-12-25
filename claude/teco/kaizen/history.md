@@ -2,6 +2,14 @@
 
 > Dated log of actual changes to the `teco` agent. Most recent first.
 
+## 2026-12-25 — GAL-F0080 U6a: the environment comes from `dev-env`, in every project
+
+- **What:** three `SessionStart` hooks (`claude/scripts/start-dev-env.sh`, matcher `startup|resume`) run `dev-env start` and report it; `mcpServers` repeats `.mcp.json`, with `wait-for-mcp-server.sh` as `headersHelper`; `mcp__ccg__ask`/`mcp__ccg__resolve` in `tools:`; one guardrail on `dev-env` (stop only when the user asks). Step 1 is `dev-env status`, `dev-env start` if something is down, then `ensure-environment.sh` through `~/.claude/agents`, which lost its two launches and keeps the CPG freshness report. The rules its launch messages carried moved into the failure text of `start-dev-env.sh`; the rows of `checks/mapping.tsv` point there.
+- **Why:** `docs/plans/dev-environment-switch.md` §3.4, §3.7, §4.3. The old hook worked in this repository only and lost the race with the MCP connect window.
+- **Tests:** `test-ensure-environment.sh` gives the CPG cell its own time budget: with the shipped 6 s it was red on a loaded machine (five graphs "not mentioned") before this change.
+- **After the reviews (m3, m5, S16, S17, S19, S22):** only the user's own message asks for a stop; a `claude/…` path of another project is never teco's own; the MCP servers take no variable of the project; a scoped ccg `refresh` only on a graph that is present.
+- **Plan items:** none; K-055 of `cobb` is settled at the feature's close.
+
 ## 2026-12-19 — ccg P3 D4: the review / test-map seam for an unmerged change
 
 - **What:** `teco.md` gains two sub-bulleted entries after "Impact answer": the preview recipe (`clients/ccg-patch.sh` -> `ccg preview create` -> `ccg ask --overlay` -> `ccg preview drop`, gate flags, exit codes, cap 2 / 24 h TTL, own-work-only, the no-review-available line on refusal) and how to read a review answer (`existing`, `stillWired`, head test map "not measured", `securityNotAnalysed`, input to the gate not a replacement). `skills/cpg-analysis/SKILL.md` section 5 gets the same recipe for a delegate without `teco.md`. The playbook is unchanged: a first draft put a section there, but the playbook is delivered only to implementer dispatches and the pair with `mutation-testing` then broke the hook's 9,000-character limit (audit FAIL), so the recipe lives in `teco.md` and SKILL.md only.

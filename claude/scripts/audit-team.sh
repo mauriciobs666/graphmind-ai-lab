@@ -104,7 +104,7 @@
 #      row, a missing or unregistered file or an over-budget body is otherwise
 #      silent.
 #  17-18. guard test scripts, run for real (skip both with AUDIT_SKIP_GUARD_TESTS=1):
-#      17: scripts/test-guard-path-writes.sh (145 cases, ~15 s) — guard-doc-writes.sh
+#      17: scripts/test-guard-path-writes.sh (145 cases, 142 where jq is installed, ~15 s) — guard-doc-writes.sh
 #      and guard-broad-write.sh; 18: security-expert/hooks/test-guard-exploitation-
 #      approval.sh (323 cases, ~55 s) — guard-exploitation-approval.sh. FAIL on a
 #      non-zero exit, a `failed=` count above 0, or a pass count other than the
@@ -116,6 +116,10 @@
 #      devops/scripts/sync-persona.sh refuses on). Read-only: it compares, never
 #      runs the sync script. AUDIT_PERSONA_TARGET / AUDIT_PERSONA_SOURCE override
 #      the two files (test seam).
+#  20. teco, tico and devops on the shared development environment
+#      (scripts/check-dev-env-agents.py, whose docstring is the contract): one rule
+#      on `dev-env stop` in all three; teco's and tico's start hooks; their
+#      mcpServers against .mcp.json. It cannot see a wrong server in a session.
 #
 # Exit 0 = all PASS; exit 1 = at least one FAIL.
 # Origin: 2026-07-09 teco interface review — teco's roster had silently missed
@@ -165,16 +169,18 @@ for a in "${agents[@]}"; do
   # 3. frontmatter hook commands exist + are executable
   while IFS= read -r hook; do
     [ -n "$hook" ] || continue
-    # frontmatter hooks run shell-form (sh -c), so mirror its $HOME/~ expansion
+    # frontmatter hooks run shell-form (sh -c), so mirror its $HOME/~
+    # expansion; the deployed agents are the ones under AGENTS_HOME
+    hook="${hook/#\$HOME\/.claude\/agents\//$AGENTS_HOME/}"
     hook="${hook//\$HOME/$HOME}"
     hook="${hook/#\~/$HOME}"
-    if [ -x "$hook" ]; then
+    if [ -x "${hook%% *}" ]; then   # a word after the path is the script's argument
       pass "$a: hook exists + executable ($hook)"
     else
       failmsg "$a: hook missing or not executable ($hook)"
     fi
   # a trailing `|| true` (fail-open against a parse error in the wrapper) is not part of the path
-  done < <(awk '/^---$/{f++} f==1 && /command:/{sub(/.*command:[ \t]*/,""); sub(/[ \t]*\|\|[ \t]*true[ \t]*$/,""); print}' "$src")
+  done < <(awk '/^---$/{f++} /^[a-zA-Z]/{h=/^hooks:/} f==1 && h && /command:/{sub(/.*command:[ \t]*/,""); sub(/[ \t]*\|\|[ \t]*true[ \t]*$/,""); print}' "$src")
 
   # 4. orchestrator roster completeness
   if [ "$a" != "$ORCHESTRATOR" ]; then
@@ -529,7 +535,8 @@ echo
 if [ "${AUDIT_SKIP_GUARD_TESTS:-}" = "1" ]; then
   note "guard test scripts (checks 17-18) skipped: AUDIT_SKIP_GUARD_TESTS=1"
 else
-  run_guard_test "check 17 doc/broad write guards (test-guard-path-writes.sh)" 145 "$CL/scripts/test-guard-path-writes.sh"
+  guard_cases=145; command -v jq >/dev/null 2>&1 && guard_cases=142   # its stand-in for jq is then not needed
+  run_guard_test "check 17 doc/broad write guards (test-guard-path-writes.sh)" "$guard_cases" "$CL/scripts/test-guard-path-writes.sh"
   run_guard_test "check 18 exploitation-approval guard (test-guard-exploitation-approval.sh)" 323 "$CL/security-expert/hooks/test-guard-exploitation-approval.sh"
 fi
 
@@ -555,6 +562,14 @@ if pc_out="$(persona_check "${AUDIT_PERSONA_TARGET:-$CL/devops/devops.md}" "${AU
   pass "check 19 devops persona: $pc_out"
 else
   failmsg "check 19 devops persona: $pc_out"
+fi
+
+# 20. teco, tico and devops on the shared development environment.
+echo
+if de_out="$(python3 "$CL/scripts/check-dev-env-agents.py" 2>&1)"; then
+  pass "check 20 dev-env agents: $(printf '%s' "$de_out" | sed 's/^PASS  //' | tr '\n' ';')"
+else
+  while IFS= read -r line; do failmsg "check 20 dev-env agents: ${line#FAIL  }"; done < <(printf '%s\n' "$de_out" | grep -v '^PASS')
 fi
 
 echo

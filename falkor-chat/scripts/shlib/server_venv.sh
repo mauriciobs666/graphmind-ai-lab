@@ -12,7 +12,7 @@
 # stale, or when AGENT_TEAM_FORCE_INSTALL=1. Deleting the stamp forces an install too.
 #
 # WHY the stamp: `pip install -e` costs ~2s even as a no-op and ~16s on a cold venv, and the
-# MCP client only retries a refused connect for ~7s (claude/teco/hooks/ensure-environment.sh).
+# MCP client only retries a refused connect for ~7s (skills/agent-standards/claude-code.md).
 #
 # WHY the lock: two starts at once must not install into one venv together. It is a flock on
 # the server directory itself, so it leaves no file and the kernel drops it if the holder is

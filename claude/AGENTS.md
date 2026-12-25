@@ -105,7 +105,13 @@ core → agents:
   exploitation-shaped agent appears (`security-expert/kaizen/plan.md` K-003).
 - **`inject-playbook.sh`** (not a guard; §6) ← `teco/hooks/inject-playbook.sh`; triggers in
   `teco/playbooks/selectors.tsv`. `teco` also carries the `SessionStart` hook `ensure-environment.sh`
-  (§7).
+  (§7; CPG freshness only).
+- **`scripts/start-dev-env.sh`** (not a guard) ← three `SessionStart` hooks of `teco` and `tico`, matcher
+  `startup|resume`: `notice`, `run` (the only one that launches `dev-env start`; wakes the agent on a
+  failure) and `success`. `scripts/wait-for-mcp-server.sh` is the `headersHelper` of their
+  `falkor-chat-agent-team` server. **Both agents' `mcpServers` repeat the root `.mcp.json`: change the two
+  together**, and the `dev-env` rule (stop only when the user asks) in `teco`, `tico` and `devops` alike;
+  `scripts/audit-team.sh` check 20 compares them.
 - **Project-settings hook** `coordination-graph/hooks/post-tool-sync.sh` (§10): registered by the
   stakeholder in `.claude/settings.json` (never a frontmatter hook, never agent-edited;
   `coordination-graph/docs/hook-settings.md`) on `PostToolUse` and `PostToolUseFailure` (matcher `Write|Edit|Bash`); exits 2 when the
@@ -113,7 +119,7 @@ core → agents:
   runs `coordgraph sync <file>` itself (`skills/coordination-graph/SKILL.md`). `scripts/audit-team.sh`
   check 15 judges the registration.
 
-Tests and drift checks for all of the above: SPEC §12 (`scripts/audit-team.sh` checks 15 to 19).
+Tests and drift checks for all of the above: SPEC §12 (`scripts/audit-team.sh` checks 15 to 20).
 
 **Git-commit authority is prompt-level, not hook-enforced — except the no-footer rule below, which is a
 native settings.json deny rule, not a hook.** No `PreToolUse` hook checks a `git commit`, so the
