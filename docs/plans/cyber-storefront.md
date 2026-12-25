@@ -79,9 +79,9 @@ One source file, `falkor-chat/scripts/data/catalog.json`, holds the 15 products.
 
 The order query itself requires every shown line to still be in the cart, then subtracts exactly those quantities. A removal at that moment stops the order and shows the new cart. An addition at that moment stays in the cart. Removing a whole line becomes one query.
 
-**A summary authorises one order.** The policy passes the stored summary to `services.place_order`. The service returns `cart_changed` if a product is gone or its price is no longer the one shown. The order query itself requires that the cart still holds exactly this summary, and clears it with the order, so a repeated call cannot order again. After a placed order, the policy also holds any further `place_order` in the same turn.
+**A summary authorises one order.** The policy passes the stored summary to `services.place_order`. It never calls it without a stored summary: `shown=None` orders the live cart without any confirmation. The service returns `cart_changed` if a product is gone, or if a price or the total is no longer the one shown (a new release can change the shipping rule). The order query itself requires that the cart still holds exactly this summary, and clears it with the order, so a repeated call cannot order again. After a placed order, the policy also holds any further `place_order` in the same turn.
 
-**An order whose answer is lost** (redis `TimeoutError` or `ConnectionError`) is sent once more with the same `orderId` and parameters. If the first attempt was saved, the query says so and writes nothing; both answers mean "placed". The order returned is read back by its id (details: graph note, G4 step 5). If the second attempt fails too, the error is raised and the turn fails. The shop then does not say that nothing was ordered; the order page shows what is true.
+**An order whose answer is lost** (redis `TimeoutError` or `ConnectionError`) is sent once more with the same `orderId` and parameters. If the first attempt was saved, the query says so and writes nothing; both answers mean "placed". The order returned is read back by its id (details: graph note, G4 step 5). If the second attempt fails too, the error is raised and the turn fails. The shop then does not say that nothing was ordered; the order page shows what is true. A reset keeps waiting for the turn to end, as today, so it never falls between the two attempts.
 
 `services.place_order` no longer calls `ensure_customer`, which would write a customer for a visitor who has just been reset. An order's total is the sum of its lines plus its **stored** shipping, never `cart_totals`, so a later change of the shipping rule leaves old orders as they were.
 
@@ -268,7 +268,7 @@ Haiku's price is a dated constant in the new `spend.py`; the overlay's `models.<
 
 Dismissing in one place clears the notice in all of them. **Without a presenter key** there is no presenter page. The other three work the same, and `start_demo.sh` says so and names the dismiss command.
 
-A warning never stops the shop. **If the record cannot be written**, the shop also continues, and the presenter page and the terminal say that calls are not being counted. The server keeps each unwritten entry in memory under its call's id and writes it as soon as it can: a call whose outcome is known by then gets that outcome (cost, free or unknown), and one still running gets an open row. An entry whose row already exists completes that row, so no call counts twice. Only when nothing is waiting does the message go away. A server that ends before that loses these entries; the terminal has then already said how many calls were not counted.
+A warning never stops the shop. **If the record cannot be written**, the shop also continues, and the presenter page and the terminal say that calls are not being counted. The server keeps each unwritten entry in memory under its call's id and writes it at the next minute check, or at shutdown, so a visitor's call never waits for the backlog; a step passed by such calls is announced then: a call whose outcome is known by then gets that outcome (cost, free or unknown), and one still running gets an open row. An entry whose row already exists completes that row, so no call counts twice. Only when nothing is waiting does the message go away. A server that ends before that loses these entries; the terminal has then already said how many calls were not counted.
 
 **Dashboard part.** A new check, `dashboard/dashboard/checks/shop_spend.py`, source `shop-spend`, area "Waiting on you". FR-19 is the authority for adding this source to the dashboard's closed list.
 - *Place in the list:* registered after `coordination`, so that spending rows never push the owner's questions out of the visible rows.
@@ -282,6 +282,7 @@ A warning never stops the shop. **If the record cannot be written**, the shop al
 
 **Paid test runs.** The live scripts read the same record:
 - They do not start if the record is unreadable or the model has no price.
+- Before each new conversation they require `counting: true` from `GET /presenter/spend`; otherwise calls that still wait to be written could take the run past a step or the budget.
 - After each conversation they check that the record gained rows for it, and stop if not. This catches a failing record, another `FALKORCHAT_SPEND_DB`, or counting switched off.
 - After each US$5 step they finish the conversation, report total, turns done and faults so far, and exit. They continue only with `--resume`, after the coordinator has seen the report.
 - They exit for good when the next conversation could pass `--budget` (§4). Unknown calls count at the highest cost seen for one call.

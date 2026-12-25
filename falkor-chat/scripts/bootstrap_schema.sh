@@ -90,6 +90,11 @@ bootstrap_reference() {
   echo "[index] Product.price"
   gquery "$g" "CREATE INDEX FOR (n:Product) ON (n.price)"
 
+  # One ProductText per product and language ("{productId}:{locale}"), reached only
+  # through (:Product)-[:HAS_TEXT]->, so its other properties carry no index.
+  echo "[index] ProductText.productTextId"
+  gquery "$g" "CREATE INDEX FOR (n:ProductText) ON (n.productTextId)"
+
   echo "[constraint] WorkflowDef unique {key, version}"
   gconstraint "$g" UNIQUE NODE WorkflowDef PROPERTIES 2 key version
 
@@ -101,6 +106,10 @@ bootstrap_reference() {
 
   echo "[constraint] Product unique {productId}"
   gconstraint "$g" UNIQUE NODE Product PROPERTIES 1 productId
+
+  # Answers PENDING and finishes in the background; seed_catalog.sh waits for it.
+  echo "[constraint] ProductText unique {productTextId}"
+  gconstraint "$g" UNIQUE NODE ProductText PROPERTIES 1 productTextId
 }
 
 # ─────────────────────────────────────────────────────────────
