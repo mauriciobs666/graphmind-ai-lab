@@ -205,9 +205,11 @@ class Containers(unittest.TestCase):
     def test_a_docker_that_is_not_on_this_machine_is_refused_by_name(self):
         env = self.box.environ()
         self.assertIsNone(identity.docker_refusal(self.cfg, env))
+        self.assertEqual(env["DEVENV_DOCKER_HOST"], "unix:///var/run/docker.sock")
         for endpoint in ("ssh://prod.example", "tcp://127.0.0.1:2375", "npipe:////./pipe/docker"):
             self.planted("endpoint", endpoint)
             self.assertIn(endpoint, identity.docker_refusal(self.cfg, env))
+            self.assertNotIn("DEVENV_DOCKER_HOST", env)
 
     def test_a_docker_that_does_not_say_where_it_is_is_refused_and_a_missing_one_is_not(self):
         env = self.box.environ()

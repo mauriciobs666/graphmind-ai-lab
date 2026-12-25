@@ -119,6 +119,33 @@ class Refusals(unittest.TestCase):
             with self.subTest(live), self.assertRaises(guard.Refused):
                 guard.check_database(live)
 
+    def test_the_shutdown_reaches_only_containers_of_a_test(self):
+        """By the name that Docker gives for the id: a stand-in answers here, so nothing live is asked."""
+        docker, id_ = str(self.box.tree / "bin/docker"), "a" * 64
+        ours = self.box.our_database()
+        guard.check_docker([docker, "exec", ours["Id"], "redis-cli", "SAVE"])
+        guard.check_docker([docker, "wait", id_])  # it has gone
+        self.box.set_containers([ours | {"Id": id_, "Name": "/falkordb-dev"}])
+        for argv in ([docker, "exec", id_, "redis-cli", "SHUTDOWN", "SAVE"], [docker, "wait", id_],
+                     [docker, "wait", "falkordb-dev"], [docker, "stop", id_], [docker, "kill", id_],
+                     [docker, "wait", id_[:12]]):
+            with self.subTest(argv), self.assertRaises(guard.Refused):
+                guard.check_docker(argv)
+
+    def test_a_signal_reaches_only_processes_of_a_test(self):
+        for argv, mark, refused in ((["sleep", "60"], {}, True), (["sleep", "60"], {"X": guard.PREFIX}, False),
+                                    (["/bin/bash", "-c", "read", guard.PREFIX], {}, False)):
+            p = subprocess.Popen(argv, env={"PATH": "/usr/bin"} | mark, stdin=subprocess.PIPE)
+            self.addCleanup(p.stdin.close)
+            self.addCleanup(p.wait)
+            self.addCleanup(p.kill)
+            with self.subTest(argv, mark=mark):
+                if refused:
+                    with self.assertRaises(guard.Refused):
+                        guard.check_signal(p.pid)
+                else:
+                    guard.check_signal(p.pid)
+
     def test_the_runner_asks_the_guard(self):
         """A live value that gets past the Config is refused at the moment of the question."""
         text = f'''
@@ -135,7 +162,9 @@ with m.patch.object(cli, "main", planted):
         self.box.write_config()  # what is planted touches nothing live, should the guard fail
         for what, why in (('tools.run(["/usr/bin/ss", "-V", "( sport = :6379 )"], {}, 5)', "live port"),
                           ('tools.run(["/usr/bin/true"], {}, 5)', "no stand-in"),
-                          ('connections.Database(6379, 1)', "live port")):
+                          ('connections.Database(6379, 1)', "live port"),
+                          ('tools.docker(["/usr/bin/true", "stop", "falkordb-dev"], {})', "full id"),
+                          ('tools.Handle(__import__("os").getppid())', "was not started")):
             with self.subTest(what):
                 done = subprocess.run(["/usr/bin/python3", "-I", "-B", "-c", text.replace("WHAT", what),
                                        self.box.tmp / "config.json"], env=self.box.environ(),
@@ -155,6 +184,16 @@ with m.patch.object(cli, "main", planted):
         for argv in (["/usr/bin/env", "/home/x/repo/cpg/.venv/bin/python", "refresh"], ["python", "refresh"]):
             with self.assertRaises(guard.Refused):
                 guard.check_rebuild(argv)
+
+    def test_a_real_download_is_refused(self):
+        self.box.docker_says("images")
+        guard.check_pull(["/usr/bin/env", "-i", "PATH=/x", self.box.cfg.docker, "pull", "x:1"])
+        path = self.box.tree / "falkor-chat/scripts/start_falkordb.sh"
+        path.write_text('FALKORDB_IMAGE="${FALKORDB_IMAGE:-devenv-test-no-such-image:0}"\n')
+        real = self.box.tree / "real-docker"  # refused at the launch: only its question about the image is real
+        real.symlink_to("/usr/bin/docker")
+        self.refused("no stand-in", docker=str(real))
+        self.assertEqual(self.box.units(), [])
 
 
 if __name__ == "__main__":

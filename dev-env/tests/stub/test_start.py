@@ -339,26 +339,6 @@ class Database(StartCase):
         self.assertEqual(p.returncode, 0, out)
         self.assertNotIn(f"rm {cid}", self.box.docker_calls())
 
-    def test_a_missing_image_is_named_with_the_command_that_fetches_it(self):
-        for script, service in (("falkor-chat/scripts/start_falkordb.sh", "database"),
-                                ("cpg/infra/ccg-falkordb.sh", "ccg-database")):
-            with self.subTest(service):
-                path, line = self.box.tree / script, {
-                    "database": 'FALKORDB_IMAGE="${FALKORDB_IMAGE:-some/image:v1}"',
-                    "ccg-database": 'PINNED_IMAGE="some/image:v1"'}[service]
-                path.write_text(path.read_text().replace("set -euo pipefail\n", f"set -euo pipefail\n{line}\n"))
-                code, result = self.box.start("--only", service)
-                self.assertEqual((code, self.box.launches()), (1, []))
-                self.assertIn("docker pull some/image:v1", result["services"][service]["reason"])
-        self.box.docker_says("fail", "image")
-        code, db = self.only()
-        self.assertEqual((code, self.box.launches()), (1, []))
-        self.assertIn("Docker does not answer", db["reason"])
-        self.assertNotIn("docker pull", db["reason"])
-        self.box.docker_says("fail")
-        self.box.docker_says("images", "some/image:v1")
-        self.assertEqual(self.only()[0], 0)
-
     def test_a_script_past_its_limit_is_reported_with_its_log(self):
         self.change(ready_wait_s=2)
         self.box.behave("start_falkordb.sh", "echo planted: still pulling; sleep 60")
@@ -393,6 +373,124 @@ class Database(StartCase):
         self.assertEqual(code, 1)
         self.assertIn("Docker does not answer", db["reason"])
         self.assertEqual(self.box.launches(), [])
+
+
+class Image(StartCase):
+    """A database's image that is not on this machine yet. Docker is a stand-in: nothing is downloaded."""
+
+    NAMED = {"database": ("falkor-chat/scripts/start_falkordb.sh", 'FALKORDB_IMAGE="${FALKORDB_IMAGE:-some/image:v1}"'),
+             "ccg-database": ("cpg/infra/ccg-falkordb.sh", 'PINNED_IMAGE="some/image:v1"')}
+
+    def setUp(self):
+        super().setUp()
+        for script, line in self.NAMED.values():
+            path = self.box.tree / script
+            path.write_text(path.read_text().replace("set -euo pipefail\n", f"set -euo pipefail\n{line}\n"))
+
+    def pulls(self):
+        return self.box.docker_calls().count("pull some/image:v1")
+
+    def test_it_is_downloaded_once_for_both_databases(self):
+        self.box.docker_says("pull", "2")
+        code, result = self.box.start()
+        self.assertEqual(code, 0, result)
+        self.assertEqual(self.pulls(), 1)
+        self.assertNotIn("image-pull", [n["kind"] for n in result["notes"]])
+        self.assertEqual(self.box.units(), [f"{self.box.prefix}{n}.service" for n in (
+            "agents-server", "dashboard", "main-server")])
+
+    def test_for_ccgs_database_alone(self):
+        code, result = self.box.start("--only", "ccg-database")
+        self.assertEqual((code, self.pulls()), (0, 1), result)
+
+    def test_at_the_limit_it_goes_on_and_the_next_start_picks_it_up(self):
+        self.change(start_wait_s=22, first_wait_s=12)
+        self.box.docker_says("pull", "50")
+        code, result = self.box.start()
+        self.assertEqual(code, 1)
+        database = result["services"]["database"]
+        self.assertIn("still being downloaded", database["reason"])
+        self.assertIn("goes on", database["reason"])
+        self.assertIn("still being downloaded", result["services"]["ccg-database"]["reason"])
+        self.assertTrue(result["services"]["dashboard"]["ready"])
+        (note,) = [n for n in result["notes"] if n["kind"] == "start-again"]
+        self.assertEqual(note["services"], ["database", "agents-server", "main-server", "ccg-database"])
+        unit = f"{self.box.prefix}image-pull"
+        self.assertIn(f"{unit}.service", self.box.units())
+        self.assertNotIn("start_falkordb.sh", self.launched())
+        _, seen = self.box.status()
+        (note,) = [n for n in seen["notes"] if n["kind"] == "image-pull"]
+        self.assertEqual((note["state"], note["unit"]), ("running", unit))
+        self.change(start_wait_s=200, first_wait_s=150)
+        code, result = self.box.start("--only", "database")
+        self.assertEqual((code, result["services"]["database"]["outcome"], self.pulls()), (0, "launched now", 1), result)
+
+    def test_one_that_fails_is_told_with_dockers_words_and_tried_again_by_the_next_start(self):
+        self.box.docker_says("pullfail", "planted: no such host")
+        code, result = self.box.start("--only", "database")
+        failed = result["services"]["database"]
+        self.assertEqual((code, self.pulls(), self.box.launches()), (1, 1, []))
+        self.assertIn("could not be downloaded", failed["reason"])
+        self.assertIn("planted: no such host", failed["reason"])
+        self.assertEqual((failed["log"], failed["logTail"][-1]), (
+            f"{self.box.tmp}/state/image-pull.log", "Error response from daemon: planted: no such host"))
+        (note,) = [n for n in self.box.status()[1]["notes"] if n["kind"] == "image-pull"]
+        self.assertEqual(note["state"], "failed")
+        self.assertIn("planted: no such host", note["text"])
+        self.assertEqual([n["kind"] for n in result["notes"] if n["kind"] == "start-again"], [])
+        code, result = self.box.start()  # not once for each of the two databases
+        self.assertEqual((code, self.pulls()), (1, 2))
+        for name in ("database", "ccg-database"):
+            self.assertIn("planted: no such host", result["services"][name]["reason"])
+        (self.box.tree / "bin/docker.pullfail").unlink()
+        self.assertEqual((self.box.start()[0], self.pulls()), (0, 3))
+        ends = self.box.tmp / f"state/{self.box.prefix}image-pull.ends"
+        ends.write_text("".join(ends.read_text().splitlines(True)[:-1]))  # the last known one failed, and both run
+        self.assertNotIn("image-pull", [n["kind"] for n in self.box.status()[1]["notes"]])
+
+    def test_one_too_slow_for_the_main_database_can_still_be_in_time_for_ccgs(self):
+        self.change(start_wait_s=200, first_wait_s=12)
+        self.box.docker_says("pull", "45")
+        _, result = self.box.start()
+        self.assertIn("still being downloaded", result["services"]["database"]["reason"])
+        self.assertTrue(result["services"]["ccg-database"]["ready"], result["services"]["ccg-database"])
+        self.assertEqual(self.pulls(), 1)
+
+    def test_one_that_has_ended_before_anybody_looks_is_not_tried_again(self):
+        self.systemd_run('/usr/bin/systemd-run "$@"; said=$?; sleep 6; exit $said')
+        self.box.docker_says("pullfail", "planted: no such host")
+        _, result = self.box.start("--only", "database")
+        self.assertIn("planted: no such host", result["services"]["database"]["reason"])
+        self.assertEqual(self.pulls(), 1)
+
+    def test_without_an_answer_about_the_image_nothing_is_downloaded(self):
+        self.box.docker_says("fail", "image")
+        code, result = self.box.start("--only", "database")
+        self.assertEqual((code, self.box.launches(), self.pulls()), (1, [], 0))
+        self.assertIn("Docker does not answer", result["services"]["database"]["reason"])
+
+    def test_nor_without_an_answer_of_systemd(self):
+        self.change(systemctl="/usr/bin/false")
+        code, result = self.box.start("--only", "database")
+        self.assertEqual((code, self.pulls()), (1, 0))
+        self.assertIn("user manager does not answer", result["services"]["database"]["reason"])
+
+    def test_a_launch_that_systemd_refuses(self):
+        self.systemd_run('echo x >>"$(dirname "$0")/tries"; echo "planted refusal" >&2; exit 1')
+        code, result = self.box.start("--only", "database")
+        self.assertEqual((code, self.pulls()), (1, 0))
+        self.assertIn("planted refusal", result["services"]["database"]["reason"])
+        self.assertEqual((self.box.tree / "bin/tries").read_text().split(), ["x"] * 5)
+
+    def test_without_a_user_manager(self):
+        env = self.box.environ(XDG_RUNTIME_DIR=str(self.box.tmp))
+        self.box.docker_says("pull", "25")
+        self.change(start_wait_s=8, first_wait_s=8)
+        code, result = self.box.start("--only", "database", env=env)
+        self.assertIn("still being downloaded", result["services"]["database"]["reason"])
+        self.change(start_wait_s=200, first_wait_s=150)
+        code, result = self.box.start("--only", "database", env=env)
+        self.assertEqual((code, self.pulls()), (0, 1), result)
 
 
 class SomethingElse(StartCase):
@@ -686,7 +784,7 @@ exec /usr/bin/systemctl "$@"
         stub = self.box.tree / "bin/systemctl"
         stub.write_text("#!/bin/bash\nexec sleep 100\n")
         stub.chmod(0o755)
-        self.change(systemctl=str(stub), command_limit_s=1)
+        self.change(systemctl=str(stub), systemctl_limit_s=1)
         began = time.monotonic()
         code, result = self.box.start("--only", "main-server")
         self.assertIn("user manager does not answer", result["services"]["main-server"]["reason"])
@@ -698,7 +796,8 @@ exec /usr/bin/systemctl "$@"
         self.box.our_database()
         for service, script in (("main-server", "start_server.sh"), ("dashboard", "run.sh")):
             with self.subTest(service):
-                self.box.behave(script, "sleep 20")  # three commands fit in, on a busy machine too
+                go = self.box.tmp / f"go-{service}"
+                self.box.behave(script, f"until [ -e {go} ]; do sleep 0.1; done")
                 self.change(ready_wait_s=1.5)
                 code, result = self.box.start("--only", service, env=env)
                 self.assertIn("still starting", result["services"][service]["reason"])
@@ -706,8 +805,14 @@ exec /usr/bin/systemctl "$@"
                 self.assertEqual(seen["state"], "starting")
                 self.assertIn("outside its unit", seen["reason"])  # by its lock, not taken for one by hand
                 self.change(ready_wait_s=60)
-                code, result = self.box.start("--only", service, env=env)
-                self.assertEqual((code, result["services"][service]["outcome"]), (0, "already starting"))
+                again = self.box.dev_env("start", "--json", "--only", service, wait=False, env=env)
+                self.assertTrue(until(lambda: self.cfg.lock_file.exists()
+                                      and f'"pid": {again.pid}' in self.cfg.lock_file.read_text(), 60))
+                time.sleep(3)
+                go.touch()
+                out, err = again.communicate(timeout=150)
+                result = by_name(json.loads(out))
+                self.assertEqual((again.returncode, result["services"][service]["outcome"]), (0, "already starting"), err)
                 self.assertNotIn("by hand", " ".join(result["services"][service]["notes"]))
                 self.assertEqual(self.launched().count(script), 1)
 
@@ -743,7 +848,7 @@ class ByHand(StartCase):
         return p
 
     def test_it_is_waited_for_and_nothing_is_launched(self):
-        p = self.by_hand("sleep 10")
+        p = self.by_hand("sleep 60")
         state = self.box.status()[1]["services"]["main-server"]
         self.assertEqual(state["state"], "starting")
         self.assertIn(str(p.pid), state["reason"])
@@ -752,6 +857,24 @@ class ByHand(StartCase):
         self.assertEqual((code, main["outcome"], main["pid"]), (0, "already starting", p.pid))
         self.assertIn(f"process {p.pid}", " ".join(main["notes"]))
         self.assertEqual(self.launched().count("start_server.sh"), 1)
+
+    def test_the_settings_it_took_from_its_shell_are_named_without_their_values(self):
+        self.box.our_database()
+        planted = {"HTTPS_PROXY": "http://planted:1", "LD_LIBRARY_PATH": "/planted", "WEB_CONCURRENCY": "1",
+                   "FALKORCHAT_OPENCODE_CONFIG": "/planted.json", "PLANTED_COLOUR": "planted",
+                   "FALKORCHAT_DRAIN_FILE": str(self.cfg.drain_file), "FALKORCHAT_ENABLE_AGENT": "planted"}
+        self.box.server(self.cfg.main_port, "acme", **planted)
+        named = ("started outside dev-env, with settings of its own: FALKORCHAT_OPENCODE_CONFIG, HTTPS_PROXY, "
+                 "LD_LIBRARY_PATH, WEB_CONCURRENCY")
+        for _, result in (self.box.start("--only", "main-server"), self.box.status()):
+            self.assertEqual(result["services"]["main-server"]["notes"], [named])
+            self.assertNotIn("planted", json.dumps(result["services"]["main-server"]))
+
+    def test_one_of_ours_has_none(self):
+        self.box.start()
+        for result in (self.box.start()[1], self.box.status()[1]):
+            for name in ("agents-server", "main-server", "dashboard"):
+                self.assertEqual(result["services"][name]["notes"], [])
 
     def test_one_that_ends_without_having_come_up_is_replaced_by_our_own(self):
         self.by_hand('if [ "$(wc -l <"$tree/launches.log")" = 1 ]; then sleep 8; exit 1; fi')
@@ -782,7 +905,63 @@ class Time(StartCase):
         # The last ones still got their share.
         self.assertEqual(self.launched(), ["ccg-falkordb.sh", "run.sh", "start_agent_team.sh", "start_server.sh"])
         self.assertIn("did not end within", result["services"]["ccg-database"]["reason"])
+        self.assertEqual(self.note(result, "start-again")["services"], ["ccg-database"])
         self.assertEqual(second.wait(100), 0)
+
+    def note(self, result, kind):
+        return next((n for n in result["notes"] if n["kind"] == kind), None)
+
+    def test_what_to_do_after_the_limit(self):
+        """The database came late: nothing starts the two servers later, and the owner has to know."""
+        self.change(ready_wait_s=3)
+        self.box.our_database("loading")
+        self.box.behave("run.sh", "sleep 30")
+        _, result = self.box.start()
+        later, again = self.note(result, "still-starting"), self.note(result, "start-again")
+        self.assertEqual(later["services"], ["database", "dashboard"])
+        self.assertIn("Main database and Dashboard", later["text"])
+        self.assertIn("dev-env status", later["text"])
+        self.assertEqual((again["services"], again["command"]), (["agents-server", "main-server"], "dev-env start"))
+        self.assertIn("Agents' server and Main server", again["text"])
+        self.assertIn("dev-env start", again["text"])
+
+    def test_the_last_look_at_the_limit_of_the_start_still_gets_an_answer(self):
+        self.box.our_database("loading")
+        self.change(start_wait_s=9, first_wait_s=9)
+        _, result = self.box.start("--only", "database")
+        self.assertIn("still starting", result["services"]["database"]["reason"])
+        self.assertEqual(self.note(result, "still-starting")["services"], ["database"])
+
+    def test_nor_when_the_script_of_the_database_was_too_slow(self):
+        self.change(ready_wait_s=3)
+        self.box.behave("start_falkordb.sh", "sleep 60")
+        _, result = self.box.start()
+        self.assertEqual(self.note(result, "start-again")["services"], ["database", "agents-server", "main-server"])
+
+    def test_nor_when_an_earlier_run_is_still_ending(self):
+        self.box.our_database()
+        self.box.behave("start_server.sh", "trap 'sleep 50; exit 0' TERM; while :; do sleep 0.1; done")
+        self.change(ready_wait_s=1, stop_wait_s=90)
+        self.box.start("--only", "main-server")
+        self.box.systemctl("stop", "--no-block", f"{self.box.prefix}main-server")
+        self.change(start_wait_s=8, first_wait_s=8)
+        _, result = self.box.start("--only", "main-server")
+        self.assertIn("not ended yet", result["services"]["main-server"]["reason"])
+        self.assertEqual(self.note(result, "start-again")["services"], ["main-server"])
+
+    def test_nothing_of_it_when_waiting_does_not_help(self):
+        self.box.behave("start_falkordb.sh", "exit 1")
+        self.box.behave("run.sh", "exit 2")
+        _, result = self.box.start()
+        self.assertIn("skipped", result["services"]["main-server"]["reason"])
+        self.assertIsNone(self.note(result, "still-starting"))
+        self.assertIsNone(self.note(result, "start-again"))
+
+    def test_the_first_line_says_how_long_it_can_take(self):
+        self.change(start_wait_s=360)
+        done = self.box.dev_env("start", "--only", "dashboard")
+        self.assertEqual(done.stderr.splitlines(), ["dev-env: this can take up to 6 minutes"])
+        self.assertEqual(self.box.dev_env("start", "--only", "dashboard", "--json").stderr, "")
 
     def test_with_no_time_left_nothing_is_launched(self):
         self.change(start_wait_s=0, first_wait_s=0)
@@ -790,6 +969,7 @@ class Time(StartCase):
         self.assertEqual(code, 1)
         for name in ("database", "ccg-database", "dashboard"):
             self.assertIn("no time left", result["services"][name]["reason"])
+        self.assertEqual(self.note(result, "start-again")["services"], ALL[:5])
         self.assertEqual(self.box.launches(), [])
 
     def test_a_busy_server_that_answers_late_is_ready(self):
@@ -812,6 +992,16 @@ class Refused(StartCase):
         self.assertEqual(self.box.launches(), [])
         self.assertFalse((self.box.tmp / "state").exists())
         self.assertIn("ssh://prod.example", self.box.dev_env("status").stderr)
+
+    def test_every_later_question_goes_to_the_endpoint_that_was_accepted(self):
+        """Also when somebody chooses another one with `docker context use` meanwhile."""
+        self.box.docker_says("endpoint", "unix:///planted/docker.sock")
+        self.box.behave("start_falkordb.sh", 'echo ssh://prod.example >"$tree/bin/docker.endpoint"')
+        self.assertEqual(self.box.start(env=self.box.environ(DOCKER_HOST="ssh://caller.example"))[0], 0)
+        first, *later = (self.box.tree / "bin/docker.hosts").read_text().splitlines()
+        self.assertEqual((first, {ln.split()[1] for ln in later}), ("context None", {"unix:///planted/docker.sock"}))
+        for name in ("start_falkordb.env", "ccg.env"):
+            self.assertIn("DOCKER_HOST=unix:///planted/docker.sock\n", (self.box.tree / name).read_text())
 
     def test_a_repository_path_that_env_would_read_as_a_variable(self):
         odd = self.box.tmp / "a=b"

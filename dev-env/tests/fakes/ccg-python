@@ -10,7 +10,7 @@ case " $* " in
   *" clients.cli.main "*)
     env | sort >"$tree/refresh.env"; cat /proc/self/cgroup >"$tree/refresh.cgroup"; pwd >"$tree/refresh.cwd"
     behave refresh
-    echo "refreshed" ;;
+    cat "$tree/fakes/refreshed.json" ;;
   *"/ccg-graphs "*)
     behave ccg-graphs
     echo "system=sandbox-system graph=present" ;;

@@ -1,7 +1,5 @@
-"""`dev-env stop` (plan 3.5): what is open and unfinished, the question, and the drain.
-
-`run` is called under the lock. It stops nothing yet: `shut_down` is where the next unit begins.
-"""
+"""`dev-env stop` (plan 3.5): what is open and unfinished, the question, and the drain. What follows a
+yes is in `shutdown.py`. `run` is called under the lock."""
 
 from __future__ import annotations
 
@@ -15,12 +13,14 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from devenv import ccg, connections, drain, identity, launch, lock, probe, services, sessions, status, tools, units
+from devenv import (
+    ccg, connections, drain, identity, launch, lock, probe, services, sessions, shutdown, status, tools, units,
+)
 from devenv.config import AGENTS, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN, Config
 from devenv.notes import RECONNECT
 from devenv.text import shown
 
-EXIT_STOPPED, EXIT_FAILED, EXIT_NOT_CONFIRMED = 0, 1, 3
+EXIT_FAILED, EXIT_NOT_CONFIRMED = shutdown.EXIT_FAILED, 3
 STOPPED_HERE = (DASHBOARD, MAIN, AGENTS, CCG, DATABASE)  # the broker: U8 of the plan
 DATABASE_LIMIT_S = 15
 NAMED = 5                    # documents and runs of one server that are named
@@ -42,6 +42,7 @@ class Seen:
     cannot_drain: str | None = None
     reply: drain.Reply | None = None
     silent: bool = False                         # up, and no answer in time
+    told: bool = False                           # up at the first list too, which says the rest
 
     @property
     def title(self) -> str:
@@ -51,11 +52,41 @@ class Seen:
     def ours(self) -> bool:
         return self.finding.kind == identity.OURS
 
+    @property
+    def up(self) -> tuple:
+        """This run of it, for `Line.who`."""
+        return "up", self.name, _of_finding(self.name, self.finding)[0]
+
 
 @dataclass(frozen=True)
 class Line:
     text: str
     asks: bool = True    # whether it is a reason to ask
+    # What it is about, whatever its text says by now: the first one is itself, the others are what it comes
+    # from. Two lists are compared by these.
+    who: tuple = ()
+    each: tuple = ()     # or several things, each by itself
+
+
+def _of_process(pid: int) -> tuple:
+    """It and those it descends from: a start script begins others, or becomes its server."""
+    return tuple(("process", *sessions.birth(p)) for p in (pid, *sessions.ancestors(pid)))
+
+
+def _of_finding(name: str, finding: identity.Finding) -> tuple:
+    if finding.process:
+        return _of_process(finding.process.pid)
+    return (("container", finding.container.id),) if finding.container else (("service", name),)
+
+
+@dataclass(frozen=True)
+class Client:
+    """Somebody outside `dev-env` who is connected to the main database."""
+
+    text: str
+    who: tuple
+    pid: int | None = None
+    container: str | None = None    # its id
 
 
 @dataclass
@@ -63,10 +94,25 @@ class Found:
     services: dict[str, Seen] = field(default_factory=dict)
     sessions: list[sessions.Session] = field(default_factory=list)
     parts: dict[str, list[Line]] = field(default_factory=dict)  # heading -> lines, in order
+    systems: list[str] | None = None    # that ccg serves; None: it could not say
+    clients: list[Client] = field(default_factory=list)
+    known: set = field(default_factory=set)     # all that this list and those before it are about
 
     @property
     def asks(self) -> bool:
         return any(ln.asks for lines in self.parts.values() for ln in lines)
+
+    def settle(self) -> None:
+        for ln in (ln for lines in self.parts.values() for ln in lines):
+            self.known |= {*ln.who[:1], *ln.each}
+
+    def knows(self, who: tuple) -> bool:
+        """Whether it, or what it comes from, was in a list."""
+        return not self.known.isdisjoint(who)
+
+    def since(self, first: Found) -> list[Line]:
+        """The reasons to ask that the first list did not have."""
+        return [ln for lines in self.parts.values() for ln in lines if ln.asks and not first.knows(ln.who)]
 
     def text(self) -> str:
         shows = []
@@ -80,16 +126,18 @@ SESSIONS = "Agent sessions open on this machine (sessions in other tools may not
 WORK = "Work in progress"
 CONNECTED = "Connected to the main database"
 SERVICES = "Services"
+LOSES = ", and loses the main database"
 
 
-def look(cfg: Config, environ: Mapping[str, str]) -> Found:
-    """Everything that a stop would cut off. What cannot be read is a line too, and a reason to ask."""
-    return _Look(cfg, environ).all()
+def look(cfg: Config, environ: Mapping[str, str], first: Found | None = None) -> Found:
+    """Everything that a stop would cut off. What cannot be read is a line too, and a reason to ask.
+    `first`: the list before the drain. Its servers are not read again."""
+    return _Look(cfg, environ, first).all()
 
 
 class _Look:
-    def __init__(self, cfg: Config, environ: Mapping[str, str]):
-        self.cfg, self.environ = cfg, environ
+    def __init__(self, cfg: Config, environ: Mapping[str, str], first: Found | None = None):
+        self.cfg, self.environ, self.first = cfg, environ, first
         self.env = launch.kept_environment(environ)
         self.starter = services.Starter(cfg, environ)
         self.found = Found(parts={SESSIONS: [], WORK: [], CONNECTED: [], SERVICES: []})
@@ -100,6 +148,8 @@ class _Look:
         self.docker_trouble = ""
 
     def all(self) -> Found:
+        others = identity.chat_servers(self.cfg)  # first: one that comes later is not in the list
+        self.found.known = {("process", *sessions.birth(p.pid)) for p in others}
         parts: dict[str, Callable[[], None]] = {
             name: (lambda name=name: self._service(name)) for name in STOPPED_HERE}
         parts |= {"the agent sessions": self._sessions, "ccg's rebuilds": self._rebuilds,
@@ -108,15 +158,17 @@ class _Look:
             if name in BY_NAME:
                 self.found.services[name] = Seen(name, identity.Finding(identity.UNKNOWN, error))
             else:
-                self._say(SERVICES, f"{name} cannot be read: {error}")
+                self._say(SERVICES, f"{name} cannot be read: {error}", who=(("unread", name),))
         self.found.services = {n: self.found.services[n] for n in STOPPED_HERE}
         for step in (self._show_sessions, self._show_services, self._show_work, self._show_rebuilds,
                      self._show_connected):
             step()
+        self._show_chat_servers(others)
+        self.found.settle()
         return self.found
 
-    def _say(self, part: str, text: str, asks: bool = True) -> None:
-        self.found.parts[part].append(Line(text, asks))
+    def _say(self, part: str, text: str, asks: bool = True, who: tuple = (), each: tuple = ()) -> None:
+        self.found.parts[part].append(Line(text, asks, who, each))
 
     # Reading, each in a thread of its own
 
@@ -124,11 +176,17 @@ class _Look:
         try:
             self.found.sessions = sessions.open_sessions(self.cfg, self.environ, self.cfg.command_limit_s)
         except tools.NoAnswer as exc:
-            self.sessions_line = [Line(f"they cannot be listed: {exc}")]
+            self.sessions_line = [Line(f"they cannot be listed: {exc}", who=(("unread", "sessions"),))]
+        else:
+            if self.environ.get("CLAUDE_CODE_SESSION_ID") and not any(s.own for s in self.found.sessions):
+                self.sessions_line = [Line("the session that runs this command is not in the list, so others may be "
+                                           "missing too", who=(("unread", "own session"),))]
 
     def _rebuilds(self) -> None:
         try:
-            for system in ccg.systems(self.cfg, self.environ):
+            known = ccg.systems(self.cfg, self.environ)
+            self.found.systems = [s.name for s in known]
+            for system in known:
                 state = ccg.rebuild_state(self.cfg, self.environ, system.name)["state"]
                 self.rebuilds.append((system.name, state, lock.holders(self.cfg.ccg_lock_file(system.name))))
         except ccg.LookupFailed as exc:
@@ -149,11 +207,13 @@ class _Look:
         seen = Seen(name, self.starter.look(name), state)
         if not seen.ours:
             self._not_up(seen)
+        elif self.first and _same(seen.finding, self.first.services[name].finding):
+            seen.told = True
         elif name != DASHBOARD:
             answer = probe.http_get(cfg.port(name), "/health", cfg.status_wait_s)
-            body = answer[1] if answer else None
+            body = answer[1] if answer and answer[0] in (200, 503) else None
             seen.silent = answer is None
-            seen.reply = drain.read(body) if answer else None
+            seen.reply = drain.read(body) if body is not None else None
             seen.cannot_drain = services.cannot_drain(cfg, seen.finding.process, body)
         self.found.services[name] = seen
 
@@ -166,8 +226,11 @@ class _Look:
             seen.starting = "it failed and waits for its automatic restart"
         elif state.coming_up:
             seen.starting = "it is still starting"
+        elif state.ending:
+            seen.starting = "it is ending, and has not finished"
         elif seen.by_hand:
-            seen.starting = f"it is being started by hand, {seen.by_hand}, which is left alone"
+            seen.starting = (f"it is being started by hand, {seen.by_hand}, which is left alone; it keeps the main "
+                             "database running")
         elif lock.is_held(self.cfg.fallback_lock_file(seen.name)):
             seen.starting = "it is still starting, outside a unit"
 
@@ -178,44 +241,70 @@ class _Look:
         for s in self.found.sessions:
             since = f", open since {status.moment(s.since)}" if s.since else ""
             lines.append(Line(f"{s.project}: {s.state}{since}{f', process {s.pid}' if s.pid else ''}"
-                              f"{' (the one that runs this command)' if s.own else ''}", not s.own))
+                              f"{' (the one that runs this command)' if s.own else ''}", not s.own,
+                              (("session", s.project, s.since or s.pid),)))
         lines += self.sessions_line
 
     def _show_services(self) -> None:
-        up = [s.title for s in self.found.services.values() if s.ours]
-        self._say(SERVICES, f"running, and would be stopped: {', '.join(up) or 'none'}", False)
+        up = [s for s in self.found.services.values() if s.ours]
+        self._say(SERVICES, f"running, and would be stopped: {', '.join(s.title for s in up) or 'none'}", False,
+                  each=tuple(w for s in up for w in (("service", s.name), s.up)))
         for s in self.found.services.values():
+            who = _of_finding(s.name, s.finding)
+            if s.ours and self.first and not self.first.knows((s.up,)):  # also one that was on its way then
+                self._say(SERVICES, f"{s.title}: it has come up since the list, and would be stopped", who=(s.up,))
             if s.finding.kind == identity.UNKNOWN:
-                self._say(SERVICES, f"{s.title}: {s.finding.what}")
+                self._say(SERVICES, f"{s.title}: {s.finding.what}", who=(("unread", s.name),))
             elif not s.ours and s.finding.what:
-                self._say(SERVICES, f"{s.title}: {s.finding.what}: left alone", False)
+                chat = s.name in (AGENTS, MAIN) and s.finding.kind == identity.UNMANAGED
+                self._say(SERVICES, f"{s.title}: {s.finding.what}: left alone{LOSES if chat else ''}", chat, who)
             if s.starting:
-                self._say(SERVICES, f"{s.title}: {s.starting}")
+                self._say(SERVICES, f"{s.title}: {s.starting}",
+                          who=_of_process(s.by_hand.pid) if s.by_hand else (("service", s.name),))
+
+    def _show_chat_servers(self, others: Sequence[identity.Process]) -> None:
+        """Those that no other line names: a demo, or its start script, connected at this moment or not."""
+        named = {c.pid for c in self.found.clients}
+        for s in self.found.services.values():
+            named |= {p.pid for p in (s.finding.process, s.by_hand) if p}
+        for p in others:
+            if not named & {p.pid, *sessions.ancestors(p.pid)}:
+                self._say(SERVICES, f"{identity.chat_server(p)}: left alone{LOSES}", who=_of_process(p.pid))
 
     def _show_work(self) -> None:
         for name, workspace in ((AGENTS, self.cfg.agents_workspace), (MAIN, self.cfg.main_workspace)):
             s = self.found.services[name]
+            if s.told:
+                continue
             named = self.named(workspace)
-            unfinished = _unfinished(s)
+            unfinished = unfinished_on(s)
             if unfinished:
-                self._say(WORK, f"{s.title}: {unfinished}{f'; {named}' if named else ''}")
-            elif named:
+                self._say(WORK, f"{s.title}: {unfinished}{f'; {named}' if named else ''}",
+                          who=(("work", *_of_finding(name, s.finding)[0]),))
+            elif named and s.ours:  # it said itself that it works on nothing
                 self._say(WORK, f"{s.title}: left from an earlier cut, and nothing works on it now: {named}", False)
+            elif named:
+                self._say(WORK, f"{s.title}: the database holds as unfinished, and no server could be asked: {named}",
+                          False)
 
     def named(self, workspace: str) -> str:
         return names(self.cfg, workspace) if self.found.services[DATABASE].ours else ""
 
     def _show_rebuilds(self) -> None:
         if self.rebuilds_unknown:
-            self._say(WORK, f"it cannot be told whether a ccg rebuild runs: {self.rebuilds_unknown}")
+            self._say(WORK, f"it cannot be told whether a ccg rebuild runs: {self.rebuilds_unknown}",
+                      who=(("unread", "rebuilds"),))
         for system, state, holders in self.rebuilds:
             if state == "unknown":
-                self._say(WORK, f"it cannot be told whether a rebuild of ccg's graph of {system} runs")
+                self._say(WORK, f"it cannot be told whether a rebuild of ccg's graph of {system} runs",
+                          who=(("unread", "rebuild", system),))
             elif state == "running":
                 by = next((s for s in (sessions.owner(p, self.found.sessions) for p in holders) if s), None)
                 self._say(WORK, f"a rebuild of ccg's graph of {system}"
                                 + (f", in the agent session of {by.project} (process {by.pid})" if by else "")
-                                + ": it is not waited for, and is lost with the graph")
+                                + ": it is not waited for, and is lost with the graph",
+                          who=tuple(("rebuild", system, *sessions.birth(p)) for p in holders)
+                          or (("rebuild", system),))
 
     def _show_connected(self) -> None:
         database = self.found.services[DATABASE]
@@ -223,25 +312,42 @@ class _Look:
         for c in cypher:
             self._cypher(c)
         if self.containers is None:
-            self._say(CONNECTED, f"the containers cannot be listed, Docker does not answer: {self.docker_trouble}")
+            self._say(CONNECTED, f"the containers cannot be listed, Docker does not answer: {self.docker_trouble}",
+                      who=(("unread", "containers"),))
         if not database.ours or self.containers is None:
             return
         try:
-            seen = connections.look(self.cfg, self.env, database.finding.container, self.containers, DATABASE_LIMIT_S)
+            self.found.clients = self._clients()
         except tools.NoAnswer as exc:
-            self._say(CONNECTED, f"it cannot be told which programs use it: {exc}")
-            return
+            self._say(CONNECTED, f"it cannot be told which programs use it: {exc}", who=(("unread", "programs"),))
+        for client in self.found.clients:
+            self._say(CONNECTED, client.text, who=client.who)
+
+    def clients_now(self, listed: Found) -> list[Client]:
+        """Only this part looked at again, for the report; or NoAnswer."""
+        self.found = listed
+        self._containers()
+        if self.containers is None:
+            raise tools.NoAnswer(f"Docker does not answer: {self.docker_trouble}")
+        return self._clients()
+
+    def _clients(self) -> list[Client]:
+        """Who is connected at this moment, but for what `dev-env` manages and the cypher MCP servers."""
+        clients = []
+        seen = connections.look(self.cfg, self.env, self.found.services[DATABASE].finding.container, self.containers,
+                                DATABASE_LIMIT_S)
         for pid, name in sorted(seen.pids.items()):
             if not self._managed(pid):
                 by = sessions.owner(pid, self.found.sessions)
-                self._say(CONNECTED, described(self.cfg, pid, name)
-                          + (f", started by the agent session of {by.project}" if by else ""))
+                text = described(self.cfg, pid, name)
+                clients.append(Client(text + (f", started by the agent session of {by.project}" if by else ""),
+                                      _of_process(pid), pid=pid))
         for c in seen.containers:
-            if c not in cypher:
+            if c.labels.get(CYPHER_LABEL) != "1":
                 project = c.labels.get(identity.COMPOSE_LABEL)
-                self._say(CONNECTED, f"container {c.name}" + (f" of the Compose project {project}" if project else ""))
-        for text in seen.others:
-            self._say(CONNECTED, text)
+                clients.append(Client(f"container {c.name}" + (f" of the Compose project {project}" if project else ""),
+                                      (("container", c.id),), container=c.id))
+        return clients + [Client(text, (("client", text),)) for text in seen.others]
 
     def _managed(self, pid: int) -> bool:
         """This command itself, or part of a service that `dev-env` manages."""
@@ -252,22 +358,24 @@ class _Look:
     def _cypher(self, c: identity.Container) -> None:
         """A container of the `cypher` MCP server. One of a listed session, or of the dashboard, is no
         reason to ask by itself."""
-        who = f"container {c.name} (cypher MCP server)"
+        name, who = f"container {c.name} (cypher MCP server)", (("container", c.id),)
         said = c.labels.get(CLIENT_LABEL, "")
         if not said:
-            return self._say(CONNECTED, f"{who}: whose it is cannot be told, it was started before it carried that")
+            return self._say(CONNECTED, f"{name}: whose it is cannot be told, it was started before it carried that",
+                             who=who)
         pid = int(said) if said.isascii() and said.isdigit() else 0
         client = identity.process(pid) if pid else None
         # The number alone could belong to another program by now.
         if not client or client.uid != os.getuid() or f"{CLIENT_LABEL}={said}" not in client.argv:
-            return self._say(CONNECTED, f"{who}: the program that started it has ended")
+            return self._say(CONNECTED, f"{name}: the program that started it has ended", who=who)
         by = sessions.owner(pid, self.found.sessions)
         if by:
-            return self._say(CONNECTED, f"{who} of the agent session of {by.project} (process {by.pid})", False)
+            return self._say(CONNECTED, f"{name} of the agent session of {by.project} (process {by.pid})", False, who)
         dashboard = self.found.services[DASHBOARD]
         if dashboard.ours and dashboard.finding.process.pid in sessions.ancestors(pid):
-            return self._say(CONNECTED, f"{who} of the dashboard", False)
-        self._say(CONNECTED, f"{who} of no listed agent session, started by {described(self.cfg, pid, 'docker')}")
+            return self._say(CONNECTED, f"{name} of the dashboard", False, who)
+        self._say(CONNECTED, f"{name} of no listed agent session, started by {described(self.cfg, pid, 'docker')}",
+                  who=who)
 
 
 def _at_once(parts: Mapping[str, Callable[[], None]]) -> dict[str, str]:
@@ -287,7 +395,11 @@ def _at_once(parts: Mapping[str, Callable[[], None]]) -> dict[str, str]:
     return failed
 
 
-def _unfinished(s: Seen) -> str:
+def _same(now: identity.Finding, before: identity.Finding) -> bool:
+    return bool(now.process and before.process and now.process == before.process)
+
+
+def unfinished_on(s: Seen) -> str:
     """Why a stop may cut something off on this server, or ""."""
     if not s.ours or s.name not in (AGENTS, MAIN):
         return ""
@@ -366,7 +478,7 @@ def ask(question: str, limit_s: float) -> str | None:
     return None if answer.strip().lower() in (b"y", b"yes") else "declined"
 
 
-SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
 
 def hold_signals() -> None:
@@ -381,28 +493,29 @@ def hold_signals() -> None:
     for number in SIGNALS:
         if signal.getsignal(number) != signal.SIG_IGN:  # as under nohup
             signal.signal(number, first)
-    signal.signal(signal.SIGTSTP, signal.SIG_IGN)
+    for number in (signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU):  # the last two: in the background
+        signal.signal(number, signal.SIG_IGN)
 
 
 # The stop
 
 @dataclass
 class Stopping:
-    """What `shut_down` gets. The drain file exists, and `run` removes it afterwards."""
+    """What `shutdown.shut_down` gets. The drain file exists, and `run` removes it afterwards."""
 
     cfg: Config
     environ: Mapping[str, str]
-    found: Found                 # the services to stop, as they were found before the question
+    found: Found                 # the list: the first one for the drain, then the second one
+    first: Found
     cut: dict[str, str]          # server -> what is unfinished or was not confirmed: cut off by a stop
     put: Callable[[str], None]   # a line of the report
     say: Callable[[str], None]   # a line about the command itself
-    kept: bool = True            # whether the servers go on; decides what is reported at the end
+    clients_now: Callable[[], list[Client]]     # who is connected to the main database, or tools.NoAnswer
+    kept: bool = True            # whether everything goes on; `shut_down` ends that
 
-
-def shut_down(now: Stopping) -> int:
-    """Steps 6 to 9 of the plan: the services, the two databases and the report. Not built yet."""
-    now.say("the question and the wait are over, but stopping itself is not built yet: nothing was stopped")
-    return EXIT_FAILED
+    def listed(self, pid: int) -> bool:
+        """Whether the owner was told of the process, or of one that it comes from."""
+        return self.found.knows(_of_process(pid))
 
 
 def run(cfg: Config, environ: Mapping[str, str], yes: bool, put: Callable[[str], None],
@@ -416,15 +529,24 @@ def run(cfg: Config, environ: Mapping[str, str], yes: bool, put: Callable[[str],
             if found.asks and not _agreed(cfg, yes, "Stop all the same? What is marked with ! is cut off or "
                                           "loses the environment.", say):
                 return EXIT_NOT_CONFIRMED
-            now = Stopping(cfg, environ, found, _cannot_say(found), put, say)
+            now = Stopping(cfg, environ, found, found, _cannot_say(found), put, say,
+                           lambda: _Look(cfg, environ).clients_now(now.found))
             refused_since = time.monotonic()
             file.create()
             unsure = _drain(now)
-            if unsure:
-                put("\n".join(["Not finished, or not confirmed to be:", *(f"  ! {shown(ln, 1500)}" for ln in unsure)]))
+            now.found = look(cfg, environ, found)
+            new = [ln.text for ln in now.found.since(found)]
+            now.found.known |= found.known  # in the list: in either
+            now.found.systems = now.found.systems or found.systems   # where the second look could not read
+            now.found.clients = now.found.clients or found.clients
+            now.cut |= {s.name: said for s in now.found.services.values() if not s.told and (said := unfinished_on(s))}
+            for heading, lines in (("Not finished, or not confirmed to be:", unsure), ("Since the list:", new)):
+                if lines:
+                    put("\n".join([heading, *(f"  ! {shown(ln, 1500)}" for ln in lines)]))
+            if unsure or new:
                 if not _agreed(cfg, yes, "Stop now and cut that off?", say):
                     return EXIT_NOT_CONFIRMED
-            return shut_down(now)
+            return shutdown.shut_down(now)
         finally:
             trouble = file.remove()
     finally:  # once more: a signal could end the lines above before the first of them

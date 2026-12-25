@@ -5,7 +5,7 @@ import re
 import time
 import unittest
 
-from tests.support import until
+from tests.support import CLEAN, until
 from tests.stub.test_start import ALL, StartCase
 
 FIVE = ALL[:5]
@@ -141,6 +141,16 @@ class Ends(StatusCase):
         dash = self.one("main-server")
         self.assertEqual((dash["state"], dash["reason"]), ("ended by force", "ended by force at 2026-12-24 22:10:07"))
 
+    def test_out_of_memory(self):
+        """Its unit has a limit of its own."""
+        at = time.mktime((2026, 12, 24, 22, 10, 7, 0, 0, -1))
+        self.ends("dashboard", (at, "oom-kill", "killed", "TERM"))
+        dash = self.one()
+        self.assertEqual((dash["state"], dash["reason"], dash["lastEnd"]["result"]),
+                         ("gave up", "gave up at 2026-12-24 22:10:07: out of memory", "oom-kill"))
+        self.assertRegex(self.box.dev_env("status").stdout,
+                         r"(?m)^Dashboard +not running, gave up at 2026-12-24 22:10:07: out of memory$")
+
     def test_after_its_last_attempt(self):
         """A real unit that fails five times."""
         self.box.behave("run.sh", "echo planted trouble; exit 1")
@@ -180,6 +190,29 @@ class Ends(StatusCase):
         self.box.systemctl("stop", "--no-block", unit)
         self.assertTrue(until(lambda: "deactivating" in self.box.systemctl("show", unit, "-pActiveState")))
         self.assertEqual(self.one("main-server")["state"], "stopping")
+
+    def test_a_unit_is_named_only_for_its_own_process(self):
+        """The dashboard's unit waits for its restart, or is ending, and one started by hand is on the port."""
+        p = self.box.spawn([self.box.tree / "dashboard/run.sh"], env=CLEAN | {
+            "DASHBOARD_PORT": str(self.cfg.dashboard_port), "DASHBOARD_BIND": "127.0.0.1", "HOME": str(self.box.home)})
+        self.box.who(self.cfg.dashboard_port)
+        stub = self.box.tree / "bin/systemctl"
+        for state in ("activating SubState=auto-restart", "deactivating SubState=stop-post"):
+            with self.subTest(state):
+                stub.write_text(f"""#!/bin/bash
+case " $* " in
+*" show {self.cfg.unit('dashboard')}.service "*) printf '%s\\n' LoadState=loaded ActiveState={state} \\
+    MainPID=0 InvocationID=x ActiveEnterTimestamp= ;;
+*) exec /usr/bin/systemctl "$@" ;;
+esac
+""")
+                stub.chmod(0o755)
+                self.change(systemctl=str(stub))
+                dash = self.one()
+                self.assertEqual((dash["state"], dash["pid"], dash["unit"]), ("running", p.pid, None))
+                if "auto" in state:  # `start` waits for a unit that is ending
+                    dash = self.box.start("--only", "dashboard")[1]["services"]["dashboard"]
+                    self.assertEqual((dash["outcome"], dash["pid"], dash["unit"]), ("already running", p.pid, None))
 
     def test_the_agents_server_started_by_hand_and_still_silent(self):
         lock = self.cfg.agents_lock_file

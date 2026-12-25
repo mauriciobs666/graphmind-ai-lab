@@ -60,9 +60,10 @@ engineering** (Claude Code and OpenCode artifacts).
   control changes data); run tests with `dashboard/` as cwd.
   AC-7 (reachable from another device) stays an owner check until recorded.
 - `dev-env/` — `dev-env start` brings up this repository's own services (main database, both falkor-chat servers, ccg's
-  database, dashboard) and says per service whether it is ready; `status` only reads. Standard-library Python, one systemd
+  database, dashboard) and says per service whether it is ready; `status` only reads; `stop` lists what is open, asks,
+  and stops everything (it costs ccg's graph). Standard-library Python, one systemd
   user unit per server, nothing starts by itself. **The shipped entry acts on the live environment; tests go through
-  `dev-env/tests/run-dev-env`.** `stop` and the agents' use of it are not built (`docs/plans/dev-environment-switch.md`).
+  `dev-env/tests/run-dev-env`.** Not yet in everyday use (`docs/plans/dev-environment-switch.md`).
 - `kiro/` — A checked-in Kiro CLI agent (`falkor-chat-demo`) connecting to `falkor-chat`'s MCP
   server as a client, restricted to `send_message`/`read_messages`, demoing that
   connectivity; plus a broader, still-Draft multi-agent vision in `kiro/DESIGN.md`.

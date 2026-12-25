@@ -4,9 +4,18 @@
 Files beside it change it: docker.down (no daemon), docker.endpoint (what `context inspect` says),
 docker.fail (subcommands that fail, one per line), docker.failat (the number of the one call that
 fails), docker.hang (every call takes 60 s), docker.omit
-(an id left out of `inspect`), docker.ends (an id that is gone from `inspect` on), docker.images."""
+(an id left out of `inspect`), docker.ends (an id that is gone from `inspect` on), docker.images.
+
+`pull` takes the seconds in docker.pull, then adds the image, or fails with the text in docker.pullfail.
+docker.hosts gets a line for each call, with the endpoint it was given.
+
+`exec <id> redis-cli ...` answers from docker.redis.json, {"SAVE": [replies], "CONFIG": [...], "SHUTDOWN": [how]}:
+each list is used up from the front and its last entry stays; {"sleep": s} waits instead, and {"crash": text}
+prints the text and the container is gone. A shutdown is "0", or the
+number that `wait` prints, "gone" (it prints none), "stays" (nothing happens), or else a refusal, printed."""
 import json
 import os
+import socket
 import sys
 import time
 
@@ -14,6 +23,8 @@ here = os.path.dirname(os.path.abspath(sys.argv[0]))
 args = sys.argv[1:]
 with open(f"{here}/docker.calls", "a") as f:
     f.write(" ".join(args) + "\n")
+with open(f"{here}/docker.hosts", "a") as f:
+    f.write(f"{args[0]} {os.environ.get('DOCKER_HOST')}\n")
 
 
 def said(name):
@@ -57,10 +68,59 @@ elif args[:1] == ["rm"]:
     if "rm" in said("refuse"):
         sys.exit("Error response from daemon: planted: device or resource busy")
     store([c for c in containers if c["Id"] != args[1]])
+elif args[:1] == ["pull"]:
+    print("v1: Pulling from some/image", flush=True)
+    time.sleep(float((said("pull") or ["0"])[0]))
+    if said("pullfail"):
+        sys.exit("Error response from daemon: " + " ".join(said("pullfail")))
+    with open(f"{here}/docker.images", "a") as f:
+        f.write(f"\n{args[1]}")
 elif args[:2] == ["image", "inspect"]:
     if args[2] not in said("images"):
         print("[]")
         sys.exit(f"Error response from daemon: No such image: {args[2]}")
     print("[{}]")
+elif args[:1] == ["wait"]:
+    if os.path.exists(f"{here}/docker.code"):  # of an earlier shutdown
+        os.unlink(f"{here}/docker.code")
+    if not any(c["Id"] == args[1] for c in containers):
+        sys.exit(f"Error response from daemon: No such container: {args[1]}")
+    while not os.path.exists(f"{here}/docker.code"):
+        time.sleep(0.02)
+    said = open(f"{here}/docker.code").read()
+    if said == "gone":
+        sys.exit("Error: the wait was cut off")
+    print(said)
+elif args[:1] == ["exec"]:
+    if not any(c["Id"] == args[1] for c in containers):
+        sys.exit(f"Error response from daemon: No such container: {args[1]}")
+    word = args[3]
+    path = f"{here}/docker.redis.json"
+    plan = json.load(open(path)) if os.path.exists(path) else {}
+    replies = plan.get(word) or [{"SAVE": "OK", "CONFIG": "dir\n/var/lib/falkordb/data", "SHUTDOWN": "0"}[word]]
+    with open(f"{here}/docker.calls") as f:
+        nth = sum(ln.startswith("exec ") and ln.split()[3] == word for ln in f)
+    reply = replies[min(nth, len(replies)) - 1]
+    if isinstance(reply, dict) and "crash" in reply:
+        store([c for c in containers if c["Id"] != args[1]])
+        print(reply["crash"])
+        sys.exit(1)
+    if isinstance(reply, dict):
+        time.sleep(reply["sleep"])
+    elif word != "SHUTDOWN" or not (reply.isdigit() or reply in ("gone", "stays")):
+        print(reply)
+    elif reply != "stays":
+        port = [c for c in containers if c["Id"] == args[1]][0]["NetworkSettings"]["Ports"]["6379/tcp"][0]["HostPort"]
+        try:
+            with socket.create_connection(("127.0.0.1", int(port))) as s:
+                s.sendall(b"SHUTDOWN")
+                s.recv(1)
+        except OSError:
+            pass
+        store([c for c in containers if c["Id"] != args[1]])
+        with open(f"{here}/docker.code.new", "w") as f:
+            f.write(reply)
+        os.replace(f"{here}/docker.code.new", f"{here}/docker.code")
+        sys.exit(137)
 else:
     sys.exit(f"fake docker: unexpected {args}")

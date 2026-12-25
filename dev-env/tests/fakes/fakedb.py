@@ -61,6 +61,8 @@ class Handler(socketserver.BaseRequestHandler):
                 f.write(data or b"<connection>\n")
             if not data:
                 return
+            if data == b"SHUTDOWN":  # from the stand-in for Docker
+                os._exit(0)
             if MODE == "silent" or any(w in data.decode(errors="replace") for w in beside("mute").split()):
                 continue
             if MODE == "loading":

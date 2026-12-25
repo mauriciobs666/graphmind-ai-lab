@@ -9,12 +9,11 @@ dev-env/dev-env start                    # starts what is down, leaves the rest 
 dev-env/dev-env status                   # what runs, what does not and how it ended; changes nothing
 dev-env/dev-env start --rebuild-ccg      # also rebuilds ccg's graph, in the background
 dev-env/dev-env start --only dashboard   # one service
-dev-env/dev-env stop                     # lists what is open, asks, waits for unfinished work
+dev-env/dev-env stop                     # lists what is open, asks, waits for unfinished work, stops it all
 ```
 
-**`stop` stops nothing yet:** it goes as far as described below, says so and ends with exit 1. Until the
-environment has been moved over to this command (`docs/plans/dev-environment-switch.md` §4.5), the agents' hook
-still starts the agents' server.
+Until the environment has been moved over to this command (`docs/plans/dev-environment-switch.md` §4.5),
+the agents' hook still starts the agents' server.
 
 ## Services
 
@@ -38,20 +37,26 @@ starts.
 - **It restarts nothing.** A second `start` finds everything running. Two at once are put in order:
   the later one says that it waits, for at most 10 minutes. A server that somebody has just started by
   hand is waited for as well.
-- **It takes at most 6 minutes.** What is not up by then is "still starting", and goes on.
+- **It takes at most 6 minutes.** What is not up by then is "still starting", and goes on; `status` shows
+  when it is up. If the main database came late, the two servers were skipped and nothing starts them
+  later: a note names them, and another `start` launches them.
+- **It downloads the databases' image** when this machine does not have it, and waits for it within its
+  limit. A download that takes longer goes on in the background, and the next `start` picks it up. One
+  that fails is told with Docker's reason and tried again by the next `start`.
 - **Nothing of the calling project gets in.** The command sets its own `HOME`, `PATH` and so on, and
   drops the rest, proxy and `DOCKER_*` variables included. A Docker that is not on this machine is
   refused before anything is looked at.
 - Nothing starts by itself after a reboot, and no server restarts because a file changed. The
   dashboard alone is started again after a crash, up to 5 times in 5 minutes.
+- A server that was started by hand is used as it is. If it brought settings from its shell, such as a proxy,
+  its line names them, without their values.
 - Afterwards it notes: whether ccg's graph is there, a server that a stop could not drain, free
   memory, whether the local model server answers (knowledge-base search needs it), and how an open
   agent session reconnects.
 
 ## When something is not ready
 
-The line of the service gives the reason and the end of its log; for an image that is missing, the
-`docker pull` that fetches it. `dev-env status` also shows what
+The line of the service gives the reason and the end of its log. `dev-env status` also shows what
 happened since:
 
 | `status` says | Meaning |
@@ -76,15 +81,38 @@ against accidents and not as a guarantee.
 1. **It lists** the agent sessions open on this machine, the work in progress, every program connected
    to the main database, and the services. A line marked `!` is a reason to ask: another session,
    unfinished work, a running ccg rebuild, a program or container of another project, a service that is
-   still starting, a server that cannot refuse new work, and anything that could not be read. The
-   session that runs the command is none, nor are the `cypher` containers that listed sessions and the
-   dashboard started for themselves.
+   still starting or ending, a storefront demo or another falkor-chat server that is not one of the
+   services, a server that cannot refuse new work, and anything that could not be read. The session that
+   runs the command is none, nor are the `cypher` containers that listed sessions and the dashboard
+   started for themselves.
 2. **It asks,** if there is a reason. Only `y` or `yes` goes on; 2 minutes without an answer mean no.
    `--yes` answers this question and the next one.
 3. **It lets the servers finish.** Both falkor-chat servers refuse new work with an error, for at most 90 s,
-   until each has said itself that nothing is unfinished. What is not confirmed by then is listed, and
-   it asks again. After a "no", or Ctrl-C, both accept work again. A program that called one meanwhile
+   until each has said itself that nothing is unfinished. Then it looks at everything once more. What is
+   not confirmed by then, and every reason to ask that has begun since the list, is shown, and it asks
+   again. After a "no", or Ctrl-C, both accept work again. A program that called one meanwhile
    may have to connect again; in an agent session, `/mcp reconnect falkor-chat-agent-team`.
+4. **It stops** the dashboard and both servers, a running ccg rebuild, ccg's database and at last the main
+   database, which saves its data first: every write that it had confirmed is saved. Each gets a line that
+   says what became of it; a server that was ended by force and work that was cut off are named.
+5. **It reports** which ports are free and what still runs and was not touched: other projects' programs, a
+   storefront demo, `cypher` containers, the local model server, a download of the databases' image.
+
+**What a stop costs:** ccg's graph is gone (see below for the time a rebuild takes), and open agent sessions
+lose their connections; after the next start, `/mcp reconnect falkor-chat-agent-team` in each.
+
+**The main database is left running,** with exit 1, when its save fails or a server still needs it: one that did
+not end, one that somebody is starting by hand, or any falkor-chat server of this repository, a storefront demo
+included, that was started after the list. "Its last save is not confirmed" means that it has ended and
+nothing proves the very last save, as after a crash; if `stop` had saved it before, that time is given. "It may
+still stop by itself" means that it was busy for longer than a minute; `start` waits for that end before it
+relies on the database.
+In each of these cases `dev-env start` brings everything back. Never use `docker stop` or `docker kill` on it: they
+end it also when its save has failed.
+
+**Time:** an idle environment is down in under a minute. At the limit of every step `stop --yes` takes about 12
+minutes, and up to 10 more if another `dev-env` is still running. An agent runs it in the background, or with
+the longest limit its tool has, and reads `dev-env status` if it was cut off.
 
 **With no terminal** it lists, stops nothing and ends with exit 3. An agent shows the owner that list, and
 runs `stop --yes` only after the owner has agreed.
@@ -93,20 +121,35 @@ runs `stop --yes` only after the owner has agreed.
 
 ccg's database keeps nothing over a restart, so its graph is empty after one. `start` says so and
 never rebuilds it unasked. `--rebuild-ccg [<system>]` does, in the background: about 36 minutes when
-last measured, and up to 3.5 GB of memory. `status` shows it running, finished or failed.
+last measured, and up to 3.5 GB of memory. If memory runs out, it is ended before a server is. It needs the
+image `ccg-toolchain`, which is built here and not downloaded: without it the rebuild is refused, with the
+command that builds it. `status` shows what became of it:
+
+| `status` says | Meaning |
+|---|---|
+| `finished` | every part of the graph was rebuilt; the time is the next estimate |
+| `incomplete` | it ran to its end, but some parts, or all, could not be rebuilt; the first ones are named |
+| `failed`, `stopped` | it ended early, with the reason |
+| `launched at …, and cut off` | nobody recorded its end, as after a restart of the machine: ask for it again |
+
+A note names a sandbox container of ccg that runs although no rebuild does, for example after one that was
+ended by force.
 
 ## Exit codes
 
-0 all ready · 1 at least one is not, the rebuild could not be launched, or nothing was done for the
-reason given · 2 another `dev-env` was
+0 all ready, or for `stop` everything stopped and the data saved · 1 at least one is not, the rebuild could not
+be launched, or nothing was done for the reason given · 2 another `dev-env` was
 still running after 10 minutes, nothing done · 3 `stop` stopped nothing: it needs a yes and got none, or
-there is no terminal to ask in · 64 wrong use · 129, 130, 143 ended by a signal; `stop` had stopped nothing.
+there is no terminal to ask in · 64 wrong use · 129, 130, 131, 143 ended by a signal;
+if `stop` had begun to stop things, it says so.
 
 ## Known limits
 
 - `stop` sees only who is connected to the main database at that moment, not a program that connects now
   and then. Agent sessions are those that Claude Code lists; other tools' are not seen. A container on
   another Docker network is noticed, but which one cannot always be told: the candidates are named.
+- A rebuild of ccg's graph that was started from another checkout of this repository is not seen, and is lost
+  without a word: each checkout has its own lock.
 - The dashboard's own health checks ask whatever holds the main database's port, also another
   project's database. `dev-env` itself sends that nothing.
 - Without a user manager the servers share the control group of the program that ran `start`, and

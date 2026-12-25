@@ -71,6 +71,14 @@ def _own(entries: Sequence[dict], environ: Mapping[str, str]) -> dict | None:
     return None
 
 
+def birth(pid: int) -> tuple[int, str]:
+    """The process beyond its number, which another one can get later: with the time of its start."""
+    try:
+        return pid, Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except OSError:
+        return pid, ""
+
+
 def ancestors(pid: int) -> list[int]:
     """The nearest first."""
     found = []

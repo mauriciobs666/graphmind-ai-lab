@@ -15,8 +15,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from devenv import ccg, identity, launch, probe, units
-from devenv.clock import Clock
+from devenv import ccg, identity, image, launch, mark, outside, probe, units
+from devenv.clock import LOOK_S, Clock
 from devenv.config import (
     AGENTS, BROKER, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN, SERVICES, Config,
 )
@@ -44,7 +44,9 @@ class Result:
     container: str | None = None
     unit: str | None = None
     graphs: dict[str, str] | None = None  # ccg: system -> present | empty | unknown
-    cannot_drain: str | None = None  # not in `to_dict`: it becomes a note of its own
+    # Not in `to_dict`: they become notes of their own.
+    cannot_drain: str | None = None
+    next: str | None = None          # LATER | AGAIN; None: waiting does not make it ready
 
     def to_dict(self) -> dict:
         return {
@@ -61,8 +63,16 @@ class Result:
         self.cannot_drain = self.cannot_drain and shown(self.cannot_drain)
 
 
+LATER = "later"      # it is on its way, and comes up without anybody doing more
+AGAIN = "again"      # the next `start` launches it
+
+
 class NotReady(Exception):
-    """The reason, for the owner."""
+    """The reason, for the owner. `next`: LATER or AGAIN when it only took too long."""
+
+    def __init__(self, reason: str, next: str | None = None):
+        super().__init__(reason)
+        self.next = next
 
 
 class Ended(NotReady):
@@ -108,14 +118,15 @@ class Starter:
         self.env = launch.kept_environment(environ)
         self.clock = clock or Clock(float("inf"))
         self.first = first or self.clock
-        self.database_ready = False
+        self.database_ready = self.database_late = False
+        self.no_image: dict[str, image.Missing] = {}  # so that one failed download is not tried for each database
 
     def _left(self, name: str, limit: float = float("inf")) -> float:
         return (self.first if name in (DATABASE, AGENTS) else self.clock).left(limit)
 
     def _need_time(self, name: str) -> None:
         if self._left(name) < 1:
-            raise NotReady("not launched, no time left")
+            raise NotReady("not launched, no time left", AGAIN)
 
     def settle(self, name: str) -> Result:
         """One service, whatever happens: a failure is its reason, and never another's."""
@@ -124,13 +135,13 @@ class Starter:
             if name != BROKER:
                 self._need_time(name)
             if BY_NAME[name].needs_database and not self.database_ready:
-                raise NotReady("skipped: the main database is not ready")
+                raise NotReady("skipped: the main database is not ready", AGAIN if self.database_late else None)
             {DATABASE: self._database, AGENTS: self._server, MAIN: self._server, CCG: self._ccg,
              DASHBOARD: self._server, BROKER: self._broker}[name](result)
         except NotReady as exc:
-            result.reason = str(exc)
+            result.reason, result.next = str(exc), exc.next
         except launch.TooSlow as exc:
-            result.reason = str(exc)
+            result.reason, result.next = str(exc), AGAIN
         except identity.DockerError as exc:
             result.reason = f"Docker does not answer: {exc}"
         except OSError as exc:
@@ -138,12 +149,12 @@ class Starter:
         except Exception as exc:  # noqa: BLE001 - one service's trouble must not hide the others
             result.reason = f"internal error ({type(exc).__name__}: {exc})"
         if name == DATABASE:
-            self.database_ready = result.ready is True
+            self.database_ready, self.database_late = result.ready is True, result.next is not None
         result.tidy()
         return result
 
     def _find(self, name: str) -> identity.Finding:
-        return identity.find(self.cfg, name, self.env, self._left(name))
+        return identity.find(self.cfg, name, self.env, max(LOOK_S, self._left(name)))
 
     def look(self, name: str) -> identity.Finding:
         """Twice before "something else": a process that ends while it is read looks like one."""
@@ -163,12 +174,16 @@ class Starter:
 
     def look_at_database(self) -> None:
         """For `--only`: whether it is up, without starting it."""
+        try:
+            self._settle_the_mark()
+        except NotReady as exc:
+            self.database_late = exc.next is not None
+            return
         found = self.look(DATABASE)
         self.database_ready = found.kind == identity.OURS and not self.database_trouble(5)
 
     def _database(self, result: Result) -> None:
-        # U5: the shutdown mark of plan 3.5 ("A start while the shutdown may still complete") is
-        # looked at here, before one PONG is believed.
+        self._settle_the_mark()
         self._clear_the_name(result)
         found = self._ours_or_absent(DATABASE)
         result.outcome = RUNNING if found.kind == identity.OURS else None
@@ -176,20 +191,21 @@ class Starter:
         limit = Clock(self._left(DATABASE, self.cfg.ready_wait_s))
         since = 0
         if found.kind == identity.ABSENT:
-            self._need_image(DATABASE)
+            self._need_image(result)
             port = self._console_port(result)
             self._need_time(DATABASE)
             what = launch.database(self.cfg, self.environ, port)
             since = launch.open_log(what.log, f"start launches {result.name}")
             result.outcome = LAUNCHED
+            late = None
             try:
                 ended = launch.as_child(what, limit.left())
                 failed = ended.returncode and f"its start script failed (exit status {ended.returncode})"
             except launch.TooSlow as exc:
-                failed = str(exc)
+                failed, late = str(exc), AGAIN
             if failed and self.look(DATABASE).kind != identity.OURS:
                 result.log_tail = launch.last_lines(what.log, since)
-                raise NotReady(failed)
+                raise NotReady(failed, late)
         while True:
             found = self.look(DATABASE)
             if found.kind != identity.OURS:
@@ -202,8 +218,14 @@ class Starter:
                 result.ready = True
                 return
             if not limit.left():
-                raise NotReady(f"still starting: {trouble}")
+                raise NotReady(f"still starting: {trouble}", LATER)
             time.sleep(self.cfg.poll_s)
+
+    def _settle_the_mark(self) -> None:
+        """A database that an earlier stop told to shut down could answer once more and then go."""
+        trouble = mark.settle(self.cfg, self._find, self._left(DATABASE, self.cfg.ready_wait_s))
+        if trouble:
+            raise NotReady(trouble, AGAIN if trouble == mark.MAY_STILL else None)
 
     def database_trouble(self, timeout_s: float) -> str | None:
         pong = probe.redis(self.cfg.db_port, "PING", timeout_s=timeout_s)
@@ -241,17 +263,21 @@ class Starter:
         else:
             result.notes.append(f"{found.what}: removed; its data is in the volume and was not touched")
 
-    def _need_image(self, name: str) -> None:
-        """Said before the launch: a download would be cut short by the limit."""
-        image = launch.image(self.cfg, name)
-        if not image:
+    def _need_image(self, result: Result) -> None:
+        """Before the start script, whose own download would end with this command."""
+        needed = launch.image(self.cfg, result.name)
+        if not needed:
             return
         try:
-            identity.docker(self.cfg, self.env, self._left(name), "image", "inspect", image)
-        except identity.DockerError as exc:
-            if "No such image" not in str(exc):
-                raise
-            raise NotReady(f"its image is not on this machine; fetch it with: docker pull {image}") from None
+            if needed in self.no_image:
+                raise self.no_image[needed]
+            image.fetch(self.cfg, self.environ, needed, lambda: self._left(result.name))
+        except image.Missing as exc:
+            if not exc.later:
+                self.no_image[needed] = exc
+            result.log = str(self.cfg.log_file(launch.IMAGE_PULL))
+            result.log_tail = launch.last_lines(Path(result.log))
+            raise NotReady(str(exc), AGAIN if exc.later else None) from None
 
     def _console_port(self, result: Result) -> int:
         """The first console port, else the second, tried once: Docker refuses the whole container
@@ -278,7 +304,7 @@ class Starter:
     def _ccg(self, result: Result) -> None:
         found = self._ours_or_absent(CCG)
         if found.kind == identity.ABSENT:
-            self._need_image(CCG)
+            self._need_image(result)
         before = found.container.id if found.container else None
         result.outcome = RUNNING if before else None
         what = launch.ccg_up(self.cfg, self.environ)
@@ -321,7 +347,7 @@ class Starter:
             if found.kind == identity.OURS:
                 pid = found.process.pid
                 result.outcome = RUNNING
-                result.unit = unit if state.coming_up else None
+                result.unit = unit if units.holds(state, unit, pid) else None
                 return self._wait(result, lambda: identity.process(pid) is not None)
             if state is units.SILENT:
                 raise NotReady("the user manager does not answer, so nothing is launched")
@@ -385,7 +411,7 @@ class Starter:
         result.unit, result.outcome, result.log_tail, result.notes = None, None, [], []
 
     def _state(self, name: str) -> units.State:
-        return units.state(self.cfg, self.env, self.cfg.unit(name), self._left(name))
+        return units.state(self.cfg, self.env, self.cfg.unit(name), max(LOOK_S, self._left(name)))
 
     def _unit_alive(self, name: str) -> Callable[[], bool]:
         def alive() -> bool:
@@ -397,7 +423,7 @@ class Starter:
         limit = Clock(self._left(name, self.cfg.stop_wait_s + 15))
         while self._state(name).ending:
             if not limit.left():
-                raise NotReady("its earlier run has not ended yet")
+                raise NotReady("its earlier run has not ended yet", AGAIN)
             time.sleep(self.cfg.poll_s)
 
     def _lock_held(self, name: str) -> bool:
@@ -414,12 +440,16 @@ class Starter:
             found = self._ours_or_absent(name)
             if found.kind == identity.OURS:
                 result.pid = found.process.pid
+                if result.unit and not units.holds(self._state(name), result.unit, result.pid):
+                    result.unit = None  # somebody else's has taken the port meanwhile
                 answer = probe.http_get(self.cfg.port(name), "/healthz" if name == DASHBOARD else "/health",
                                         max(1, limit.left()))
                 if answer and answer[0] == 200:
                     self._accepts_work(answer[1], found.process)
                     if name != DASHBOARD:
                         result.cannot_drain = cannot_drain(self.cfg, found.process, answer[1])
+                    if not result.unit:
+                        result.notes = [*result.notes, *outside.note(self.cfg, name, self.environ, found.process)]
                     result.ready = True
                     return
                 trouble = f"it answers HTTP {answer[0]}" if answer else "it does not answer"
@@ -432,7 +462,7 @@ class Starter:
                 raise Ended(f"it ended{how}")
             if not limit.left():
                 result.log_tail = launch.last_lines(log, since) if since else []
-                raise NotReady(f"still starting: {trouble}" if alive() else trouble)
+                raise NotReady(f"still starting: {trouble}", LATER) if alive() else NotReady(trouble)
             time.sleep(self.cfg.poll_s)
 
     def _how_it_ended(self, name: str, began: float) -> str:
@@ -468,7 +498,7 @@ def drain_watched(body: bytes, process: identity.Process) -> str | None:
 
 def cannot_drain(cfg: Config, process: identity.Process, body: bytes | None) -> str | None:
     """Why `stop` can neither make this server refuse new work nor read what is unfinished, or None.
-    `body` is its reply on /health; None: there was none, which says nothing."""
+    `body` is its reply on /health; None: none that tells its state. An odd one says nothing either."""
     watched = process.environ.get("FALKORCHAT_DRAIN_FILE")
     if not watched:
         return "it was started with no drain file"
@@ -482,10 +512,9 @@ def cannot_drain(cfg: Config, process: identity.Process, body: bytes | None) -> 
     if body is not None:
         try:
             told = json.loads(body)
-            counted = "inFlight" in told and "draining" in told
-        except (ValueError, TypeError):
-            counted = False
-        if not counted:
+        except ValueError:
+            told = None
+        if isinstance(told, dict) and not {"inFlight", "draining"} <= told.keys():
             return "it was started before it could count its work"
     return None
 

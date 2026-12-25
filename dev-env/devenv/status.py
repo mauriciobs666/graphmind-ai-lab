@@ -12,7 +12,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from devenv import ccg, identity, launch, lock, probe, services, units
+from devenv import ccg, identity, launch, lock, outside, probe, services, units
 from devenv.config import AGENTS, BROKER, CCG, DASHBOARD, DATABASE, MAIN, SERVICES, Config
 
 RUNNING = "running"
@@ -162,7 +162,10 @@ class Looker:
         found = self._find(seen)
         if found:
             seen.pid = found.process.pid
-            if state.ending:
+            held = units.holds(state, unit, seen.pid)
+            seen.unit = unit if held else None
+            seen.notes = [] if held else outside.note(self.cfg, name, self.environ, found.process)
+            if state.ending and held:
                 seen.state = STOPPING
             else:
                 self._answers(seen, found.process)

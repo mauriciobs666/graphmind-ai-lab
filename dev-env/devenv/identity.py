@@ -12,12 +12,15 @@ import math
 import os
 import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from devenv import units
 from devenv.clock import Clock
-from devenv.config import AGENTS, CCG, DASHBOARD, DATABASE, MAIN, Config
+from devenv.config import (
+    ACCEPTED_DOCKER, AGENTS, CCG, DASHBOARD, DATABASE, MAIN, Config, kept_environment,
+)
 from devenv.text import shown
 
 DATA_DIR = "/var/lib/falkordb/data"
@@ -135,21 +138,35 @@ def docker(cfg: Config, env: Mapping[str, str], limit_s: float, *args: str,
     return p
 
 
+def has_image(cfg: Config, env: Mapping[str, str], limit_s: float, image: str) -> bool:
+    """DockerError when it cannot be told."""
+    try:
+        docker(cfg, env, limit_s, "image", "inspect", image)
+    except DockerError as exc:
+        if "No such image" in str(exc):
+            return False
+        raise
+    return True
+
+
 def _last_line(done: subprocess.CompletedProcess) -> str:
     return shown((done.stderr.strip().splitlines() or ["no reason given"])[-1], 200)
 
 
-def docker_refusal(cfg: Config, env: Mapping[str, str]) -> str | None:
+def docker_refusal(cfg: Config, environ: MutableMapping[str, str]) -> str | None:
     """Why nothing may be done: Docker's commands would act on another machine, or it cannot be told
-    where. None: on this one, or there is no docker command to act with. No daemon is asked."""
+    where. None: on this one, which is then written into `environ` for all that follows, or there is no
+    docker command to act with. No daemon is asked."""
+    environ.pop(ACCEPTED_DOCKER, None)
     try:
-        endpoint = docker(cfg, env, math.inf, "context", "inspect", "--format",
+        endpoint = docker(cfg, kept_environment(environ), math.inf, "context", "inspect", "--format",
                           "{{.Endpoints.docker.Host}}").stdout.strip()
     except DockerMissing:
         return None
     except DockerError as exc:
         return f"it cannot be told which machine Docker's commands go to: {exc}"
     if endpoint.startswith("unix://"):
+        environ[ACCEPTED_DOCKER] = endpoint
         return None
     return f"Docker's commands go to {shown(endpoint, 200) or 'an unknown place'}, not to this machine"
 
@@ -386,11 +403,36 @@ SCRIPTS = {
     AGENTS: ("falkor-chat/scripts/start_agent_team.sh", "agent-team", 8200),
     DASHBOARD: ("dashboard/run.sh", None, 8300),
 }
+CHAT_SCRIPTS = ("start_server.sh", "start_agent_team.sh", "start_demo.sh")
 
 
 def coming_up_by_hand(cfg: Config, service: str) -> Process | None:
     """A process of ours outside our units that is about to become this service: its start script, or
     its server before it listens. One for another port or workspace is none."""
+    return next((p for p in _processes() if (_is_script(cfg, service, p) or _is_server(cfg, service, p))
+                 and not _in_our_unit(cfg, p.pid)), None)
+
+
+def chat_servers(cfg: Config) -> list[Process]:
+    """Every falkor-chat server of this repository outside our units, whatever its port and workspace, a
+    storefront demo included, and every start script of one."""
+    return [p for p in _processes() if not _in_our_unit(cfg, p.pid) and (
+        any(_runs_script(cfg, f"falkor-chat/scripts/{s}", p) for s in CHAT_SCRIPTS)
+        or _runs_from(cfg.server_venv, p) and "falkorchat.app:app" in p.argv[1:])]
+
+
+def chat_server(p: Process) -> str:
+    """For the owner."""
+    what = "a falkor-chat server"
+    if "falkorchat.app:app" not in p.argv:
+        what = "a start script of a falkor-chat server"
+    elif "FALKORCHAT_STOREFRONT_ENABLED" in p.environ:
+        what = "a storefront demo"
+    return f"{what} of this repository, {p}"
+
+
+def _processes() -> Iterator[Process]:
+    """This user's, but for those that have ended."""
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
             if os.stat(f"/proc/{pid}").st_uid != os.getuid():
@@ -398,19 +440,20 @@ def coming_up_by_hand(cfg: Config, service: str) -> Process | None:
         except OSError:
             continue
         p = process(int(pid))
-        if p and p.argv and (_is_script(cfg, service, p) or _is_server(cfg, service, p)) \
-                and not _in_our_unit(cfg, p.pid):
-            return p
-    return None
+        if p and p.argv:
+            yield p
+
+
+def _runs_script(cfg: Config, script: str, p: Process) -> bool:
+    shell = os.path.basename(p.argv[0]) in ("bash", "sh")
+    words = [a for a in p.argv[1:] if not a.startswith("-")] if shell else list(p.argv)
+    return bool(words) and "-c" not in p.argv[1:2] \
+        and os.path.realpath(os.path.join(p.cwd, words[0])) == os.path.realpath(f"{cfg.repo}/{script}")
 
 
 def _is_script(cfg: Config, service: str, p: Process) -> bool:
     script, workspace, port = SCRIPTS[service]
-    shell = os.path.basename(p.argv[0]) in ("bash", "sh")
-    words = [a for a in p.argv[1:] if not a.startswith("-")] if shell else list(p.argv)
-    if not words or "-c" in p.argv[1:2]:
-        return False
-    if os.path.realpath(os.path.join(p.cwd, words[0])) != os.path.realpath(f"{cfg.repo}/{script}"):
+    if not _runs_script(cfg, script, p):
         return False
     env = p.environ
     if service == DASHBOARD:
@@ -439,7 +482,4 @@ def _workspace(cfg: Config, service: str) -> str:
 
 
 def _in_our_unit(cfg: Config, pid: int) -> bool:
-    try:
-        return f"/{cfg.unit_prefix}" in Path(f"/proc/{pid}/cgroup").read_text()
-    except OSError:
-        return False
+    return units.unit_of(pid).startswith(cfg.unit_prefix)

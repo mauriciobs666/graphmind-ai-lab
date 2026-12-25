@@ -2,6 +2,22 @@
 
 > Dated log of actual changes to the `dev-env` component. Most recent first.
 
+## 2026-12-25 — `stop` built, not yet in use (GAL-F0080, U5)
+
+**What:** one command takes the environment down. It lists the open agent sessions, the unfinished work and
+every program connected to the main database, asks when something would be cut off, makes both servers
+refuse new work until they have finished (at most 90 s) and looks once more for what has begun since. Then
+it stops the servers, ccg's database and the main database, and reports what became of each. The main
+database is left running when its save is not proven or a server still uses it; one that ended by itself is
+told as "last save not confirmed". A `start` right after waits for a shutdown that may still complete.
+`cypher-mcp/docker-run.sh` labels its container with the process that started it and uses this machine's
+Docker only. Plan `docs/plans/dev-environment-switch.md` §3.5; reviews as below.
+
+**`start` and `status` since:** a missing image of the databases is downloaded in a unit of its own
+(`image-pull`). A rebuild that built only parts is `incomplete`, one that was cut off `interrupted`. New
+notes: `ccg-sandbox`, `still-starting`, `start-again`, `image-pull`. Docker's accepted endpoint is passed on
+as `DOCKER_HOST`, and ccg's credentials are only checked (`ready.py --check`), never made anew, by `status`.
+
 ## 2026-12-25 — `start` and `status` built, not yet in use (GAL-F0080, U4)
 
 **What:** one command starts the main database, both falkor-chat servers, ccg's database and the
@@ -13,4 +29,4 @@ and a Docker that is not on this machine is refused. Plan `docs/plans/dev-enviro
 `docs/reviews/dev-environment-switch-security.md`; cold start times
 `docs/reviews/dev-environment-switch-evidence/README.md`.
 
-**Open:** `stop`, the broker, the agents' hooks, and the activation on the live environment.
+**Open:** the broker, the agents' hooks, and the activation on the live environment.

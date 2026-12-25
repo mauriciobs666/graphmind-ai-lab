@@ -11,6 +11,7 @@ import json
 import os
 import pwd
 import re
+import subprocess
 from collections.abc import Mapping, Sequence
 
 PREFIX = "devenv-test-"  # of every container, volume and unit a test makes
@@ -141,6 +142,12 @@ def check_rebuild(argv: Sequence[str]) -> None:
         raise Refused(f"the rebuild would run {program or argv[-1]}, which is no stand-in")
 
 
+def check_pull(argv: Sequence[str]) -> None:
+    """No test downloads anything: only a stand-in for docker is asked to."""
+    argv = list(argv)
+    _stand_in("docker", argv[argv.index("pull") - 1])
+
+
 def _stand_in(what: str, program: str) -> None:
     if f"/{PREFIX}" not in os.path.realpath(program):
         raise Refused(f"{what} {program} is no stand-in of a test")
@@ -164,6 +171,26 @@ def check_question(argv: Sequence[str]) -> None:
 
 def check_database(port) -> None:
     _port("the database's port", port)
+
+
+def check_docker(argv: Sequence[str]) -> None:
+    """`docker exec` and `docker wait` of the shutdown: only on a container of a test, by its name."""
+    if argv[1] not in ("exec", "wait") or not re.fullmatch("[0-9a-f]{64}", argv[2]):
+        raise Refused(f"docker {argv[1:3]} does not name a container by its full id")
+    said = subprocess.run([argv[0], "inspect", "--type", "container", argv[2]], capture_output=True, text=True).stdout
+    for found in json.loads(said or "[]"):  # one that has gone cannot be reached any more
+        _name("the container", found["Name"].lstrip("/"))
+
+
+def check_signal(pid: int) -> None:
+    """Every process that a test starts has the prefix in its command line or its environment."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as c, open(f"/proc/{pid}/environ", "rb") as e:
+            text = c.read() + e.read()
+    except OSError:
+        return  # it has ended
+    if text and PREFIX.encode() not in text:
+        raise Refused(f"process {pid} was not started by a test")
 
 
 def _only_local_models(env: Mapping[str, str]) -> None:

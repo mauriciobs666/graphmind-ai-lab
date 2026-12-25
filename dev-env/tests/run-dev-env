@@ -37,6 +37,8 @@ def guarded(execute):
             guard.check_launch(what.service, env)
             if what.service == "ccg-rebuild":
                 guard.check_rebuild(argv)
+            if what.service == "image-pull":
+                guard.check_pull(argv)
         except guard.Refused as exc:
             refuse(exc)
     def run(what, argv, env, **kw):
@@ -65,6 +67,8 @@ def main():
         refuse(exc)
     launch.execute = guarded(launch.execute)
     tools.run = asked(guard.check_question, tools.run)
+    tools.docker = asked(guard.check_docker, tools.docker)
+    tools.Handle = asked(guard.check_signal, tools.Handle)
     connections.Database = asked(guard.check_database, connections.Database)
     return cli.main(sys.argv[2:], cfg)
 

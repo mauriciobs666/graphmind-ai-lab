@@ -1,0 +1,848 @@
+"""What `stop` does after a yes: the servers, ccg, the main database and the report, and a `start` while
+the shutdown may still complete. Stub services in real units; Docker is a stand-in, so only
+tests/sandbox/test_shutdown.py shows what a real database does."""
+
+import json
+import os
+import re
+import signal
+import subprocess
+import time
+import unittest
+from pathlib import Path
+
+from tests.stub.test_stop import STOP, StopCase
+from tests.support import CLEAN, containers, until
+
+from devenv import launch, units
+
+IGNORES_TERM = "exec /usr/bin/python3 -I -c 'import signal, os, sys; signal.signal(signal.SIGTERM, signal.SIG_IGN); " \
+               "os.execv(sys.argv[1], sys.argv[1:])' "
+
+
+class ShutdownCase(StopCase):
+    def setUp(self):
+        super().setUp()
+        self.change(drain_wait_s=6, shutdown_wait_s=10, save_wait_s=10, unit_stop_wait_s=20)
+        self.own_only()
+
+    def redis(self, **replies):
+        (self.box.tree / "bin/docker.redis.json").write_text(json.dumps(replies))
+
+    def execs(self):
+        return [c.split(" ", 2)[2] for c in self.box.docker_calls() if c.startswith("exec ")]
+
+    def names(self):
+        return [c["Name"].lstrip("/") for c in json.loads((self.box.tree / "bin/containers.json").read_text())]
+
+    def line(self, text, title):
+        """The one line of the report about a service."""
+        report = text[text.index("Stopping the dashboard"):]
+        (line,) = [ln.strip() for ln in report.splitlines() if ln.startswith(f"  {title}: ")]
+        return line
+
+    def database_stays(self, text):
+        self.assertIn(self.cfg.db_container, self.names())
+        self.assertIn("`dev-env start` brings everything back", text)
+        self.assertNotIn("redis-cli SHUTDOWN SAVE", self.execs())
+        self.assertFalse(self.cfg.shutdown_mark_file.exists())
+        self.assertFalse(self.drain.exists())
+
+
+class Servers(ShutdownCase):
+    def test_everything_in_its_units(self):
+        code, result = self.box.start()
+        self.assertEqual(code, 0, result)
+        self.assertEqual(len(self.box.units()), 3)
+        code, text = self.stop()
+        self.assertEqual(code, 0, text)
+        for title in ("Dashboard", "Main server", "Agents' server", "ccg's database"):
+            self.assertTrue(self.line(text, title).endswith(": stopped"), text)
+        self.assertEqual(self.line(text, "Main database"), "Main database: stopped; every write that it had confirmed is saved")
+        self.assertEqual((self.box.units(), self.names()), ([], []))
+        self.assertIn("ccg's graph of sandbox-system is gone; a rebuild takes about 36 minutes: "
+                      "dev-env start --rebuild-ccg sandbox-system", text)
+        for port in (self.cfg.db_port, self.cfg.main_port, self.cfg.agents_port):
+            self.assertIn(f"  {port}: free\n", text)
+        self.assertIn("type /mcp reconnect falkor-chat-agent-team", text)
+        self.assertNotIn("brings everything back", text)
+        self.assertEqual(self.execs(), ["redis-cli CONFIG GET dir", "redis-cli SAVE", "redis-cli SHUTDOWN SAVE"])
+        for name in ("dashboard", "main-server", "agents-server"):
+            (end,) = units.read_ends(self.cfg.ends_file(self.cfg.unit(name)))
+            self.assertEqual(end.result, "success")
+        self.assertIn("ccg-falkordb.sh down --force", self.box.launches())
+        env = (self.box.tree / "ccg.env").read_text()
+        self.assertIn(f"CCG_FALKORDB_NAME={self.cfg.ccg_container}\n", env)
+        code, result = self.box.start()  # and back
+        self.assertEqual(code, 0, result)
+
+    def test_the_drain_file_is_there_until_the_database_has_ended(self):
+        self.up()
+        self.redis(SAVE=[{"sleep": 3}])
+        self.change(save_wait_s=2)
+        t = self.box.terminal(STOP, env=self.env())
+        t.until("ccg's database: was not running")
+        self.assertTrue(self.drain.exists())
+        code, text = t.ended()
+        self.assertEqual(code, 1, text)
+        self.database_stays(text)
+
+    def test_ended_by_force_in_a_unit_and_outside_one(self):
+        self.change(stop_wait_s=2)
+        self.box.our_database()
+        for script in ("start_server.sh", "run.sh"):
+            self.box.behave(script, IGNORES_TERM + ('"$here/server/.venv/bin/python3" "$here/server/.venv/bin/uvicorn" '
+                                                    "falkorchat.app:app $UVICORN_ARGS" if script == "start_server.sh"
+                                                    else 'x; exit 1'))
+        self.box.start("--only", "main-server")
+        venv = self.box.tree / "falkor-chat/server/.venv/bin"
+        p = self.box.spawn(["/usr/bin/python3", "-I", "-c", "import signal, os, sys; "
+                            "signal.signal(signal.SIGTERM, signal.SIG_IGN); os.execv(sys.argv[1], sys.argv[1:])",
+                            venv / "python3", venv / "uvicorn", "falkorchat.app:app", "--port", self.cfg.agents_port],
+                           env=CLEAN | {"FALKORCHAT_WS_ID": "agent-team", "FALKORCHAT_DRAIN_FILE": str(self.drain)})
+        self.box.who(self.cfg.agents_port)
+        code, text = self.stop()
+        self.assertEqual(code, 0, text)
+        self.assertIn("stopped; ended by force", self.line(text, "Main server"))
+        self.assertIn("stopped; ended by force", self.line(text, "Agents' server"))
+        self.assertEqual(p.wait(1), -signal.SIGKILL)
+
+    def test_a_slow_end_is_waited_for(self):
+        self.up()
+        slow = self.box.tree / "falkor-chat/server/.venv/bin/uvicorn"
+        text = slow.read_text()
+        slow.write_text(text.replace("server.serve_forever()", """import signal
+signal.signal(signal.SIGTERM, lambda *_: (time.sleep(3), os._exit(0)))
+server.serve_forever()"""))
+        for p in self.servers:
+            p.kill()
+            p.wait()
+        self.up(database=False)
+        code, text = self.stop()
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("by force", text)
+        self.assertEqual([p.wait(1) for p in self.servers], [0, 0])
+
+    def test_only_a_record_of_this_stop_counts(self):
+        """`systemctl stop` says 0 in each of these cases."""
+        self.box.our_database()
+        ends = self.cfg.ends_file(self.cfg.unit("main-server"))
+        for change, words in (
+                (lambda at: {"at": at, "result": "success", "code": "killed", "status": "TERM"}, None),
+                (lambda at: {"at": at, "result": "oom-kill", "code": "killed", "status": "TERM"},
+                 "it did not end cleanly: oom-kill (killed TERM)"),
+                (lambda at: {"at": at, "result": "timeout", "code": "killed", "status": "KILL"},
+                 "ended by force: it had not ended in time"),
+                (lambda at: {"at": at - 3600, "result": "success", "code": "killed", "status": "TERM"},
+                 "it ended, not known how"),
+                (None, "it ended, not known how")):
+            with self.subTest(words):
+                if not self.names():
+                    self.box.our_database()
+                self.assertEqual(self.box.start("--only", "main-server")[0], 0)
+                self.assertTrue(self.box.units())
+                ends.unlink(missing_ok=True)
+                # A wrapper that stops the real unit and then writes the record in place of its own.
+                stub = self.box.tree / "bin/systemctl"
+                record = "" if change is None else json.dumps({"invocation": "i"} | change(0)).replace(
+                    '"at": 0', '"at": \'$(date +%s.%N)\'').replace('"at": -3600', '"at": \'$(($(date +%s) - 3600))\'')
+                stub.write_text("#!/bin/bash\n/usr/bin/systemctl \"$@\"; code=$?\n"
+                                f"case \" $* \" in *' stop '*) rm -f '{ends}'; echo '{record}' >'{ends}' ;; esac\n"
+                                "exit $code\n")
+                stub.chmod(0o755)
+                self.change(systemctl=str(stub))
+                code, text = self.stop()
+                self.change(systemctl="/usr/bin/systemctl")
+                self.assertEqual(code, 0, text)
+                said = self.line(text, "Main server")
+                self.assertEqual(said, "Main server: stopped" + (f"; {words}" if words else ""))
+
+    def test_a_unit_that_does_not_end(self):
+        self.box.our_database()
+        self.box.start("--only", "main-server")
+        stub = self.box.tree / "bin/systemctl"
+        stub.write_text('#!/bin/bash\ncase " $* " in *" stop "*) exec sleep 60 ;; esac\nexec /usr/bin/systemctl "$@"\n')
+        stub.chmod(0o755)
+        self.change(systemctl=str(stub), unit_stop_wait_s=2)
+        code, text = self.stop()
+        self.assertEqual(code, 1, text)
+        self.assertIn("not stopped: it has not ended", self.line(text, "Main server"))
+        self.assertRegex(self.line(text, "Main database"),
+                         "saved at .* and left running, because Main server was not stopped")
+        self.assertIn("redis-cli SAVE", self.execs())
+        self.database_stays(text)
+
+    def test_one_that_is_still_starting_or_restarting_ends_with_its_unit(self):
+        self.box.our_database()
+        self.change(ready_wait_s=2)
+        for shell in ("sleep 60", "exit 3"):
+            with self.subTest(shell):
+                self.box.behave("run.sh", shell)
+                self.box.start("--only", "dashboard")
+                self.assertEqual(self.box.units(), [f"{self.box.prefix}dashboard.service"])
+                code, text = self.stop("--yes")
+                self.assertEqual(code, 0, text)
+                self.assertTrue(self.line(text, "Dashboard").startswith("Dashboard: stopped"), text)
+                self.assertEqual(self.box.units(), [])
+                self.box.our_database()
+
+    def test_a_start_script_by_hand_is_left(self):
+        """There at the list, or from just before the shutdown on."""
+        self.box.behave("start_server.sh", "sleep 60")
+        script = self.box.tree / "falkor-chat/scripts/start_server.sh"
+        env = CLEAN | {"UVICORN_ARGS": f"--port {self.cfg.main_port}", "FALKORCHAT_WS_ID": "acme",
+                       "HOME": str(self.box.home)}
+        for late in (False, True):
+            with self.subTest(late=late):
+                self.box.our_database()
+                (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
+                if late:
+                    self.redis(SAVE=["ERR Background save already in progress"] * 8 + ["OK"])
+                    self.change(save_wait_s=120)
+                    t = self.box.terminal(STOP, env=self.env())
+                    t.until("ccg's database: was not running")
+                    p = self.box.spawn([script], env=env)
+                    code, text = t.ended()
+                else:
+                    p = self.box.spawn([script], env=env)
+                    until(lambda: "start_server.sh" in self.box.launches())
+                    code, text = self.stop("--yes")
+                self.assertEqual(code, 1, text)
+                self.assertIn(f"process {p.pid} (bash) is starting it by hand, and was left alone", text)
+                self.assertRegex(text, r"Main database: saved at .* left running, because Main server")
+                self.database_stays(text)
+                self.assertIsNone(p.poll())
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+
+    def test_a_server_by_hand_that_does_not_listen_yet_is_left(self):
+        """Not its start script but the server itself: there at the list, or from just before step 8 on."""
+        venv = self.box.tree / "falkor-chat/server/.venv/bin"
+        (venv / "uvicorn").write_text("import time\ntime.sleep(300)\n")
+
+        def by_hand():
+            return self.box.spawn([venv / "python3", venv / "uvicorn", "falkorchat.app:app", "--port",
+                                   self.cfg.main_port], env=CLEAN | {"FALKORCHAT_WS_ID": "acme"})
+        for late in (False, True):
+            with self.subTest(late=late):
+                self.box.our_database()
+                (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
+                if late:
+                    self.redis(SAVE=["ERR Background save already in progress"] * 8 + ["OK"])
+                    self.change(save_wait_s=120)
+                    t = self.box.terminal(STOP, env=self.env())
+                    t.until("ccg's database: was not running")
+                    p = by_hand()
+                    code, text = t.ended()
+                    self.assertIn("  Main server: was not running\n", text)  # so it was not there yet
+                else:
+                    p = by_hand()
+                    self.assertTrue(until(lambda: b"uvicorn" in Path(f"/proc/{p.pid}/cmdline").read_bytes()))
+                    code, text = self.stop("--yes")
+                self.assertEqual(code, 1, text)
+                self.assertIn(f"process {p.pid} (python3) is starting it by hand, and was left alone", text)
+                self.assertRegex(text, r"Main database: saved at .* left running, because Main server")
+                self.database_stays(text)
+                self.assertIsNone(p.poll())
+                p.kill()
+                p.wait()
+
+    def other_server(self, kind):
+        """A falkor-chat server that is no service of ours: its start script, or itself."""
+        venv = self.box.tree / "falkor-chat/server/.venv/bin"
+        script = self.box.tree / "falkor-chat/scripts/start_demo.sh"
+        script.write_text("#!/bin/bash\nread -t 300 <> <(:)\n")
+        script.chmod(0o755)
+        env = CLEAN | {"HOME": str(self.box.home), "FALKORCHAT_WS_ID": "another"}
+        server = [venv / "python3", venv / "uvicorn", "falkorchat.app:app", "--port", self.box.dead_port]
+        p = self.box.spawn([script] if kind == "script" else server,
+                           env=env | ({"FALKORCHAT_STOREFRONT_ENABLED": "1"} if kind == "demo" else {}))
+        words = b"start_demo.sh" if kind == "script" else b"falkorchat.app:app"
+        self.assertTrue(until(lambda: words in Path(f"/proc/{p.pid}/cmdline").read_bytes()))
+        return p
+
+    def test_another_server_that_was_started_after_the_list(self):
+        """Whatever its port and workspace: a demo replies in a thread and would lose that without a word."""
+        for kind in ("script", "demo", "server"):
+            with self.subTest(kind):
+                self.box.our_database()
+                (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
+                self.redis(SAVE=["ERR Background save already in progress"] * 8 + ["OK"])
+                self.change(save_wait_s=120)
+                t = self.box.terminal(STOP, env=self.env())
+                t.until("ccg's database: was not running")
+                p = self.other_server(kind)
+                code, text = t.ended()
+                self.assertEqual(code, 1, text)
+                self.assertRegex(self.line(text, "Main database"),
+                                 rf"saved at .* and left running, because .*process {p.pid} \(.*started after the list")
+                self.database_stays(text)
+                self.assertIsNone(p.poll())
+                p.kill()
+                p.wait()
+
+    def test_another_server_of_the_list_does_not_hold_it_back(self):
+        """A reason to ask, connected or not; a yes agrees to what it loses."""
+        for kind in ("script", "demo", "server"):
+            with self.subTest(kind):
+                self.box.our_database()
+                p = self.other_server(kind)
+                self.assertIn("left alone, and loses the main database", self.asks_for(f"process {p.pid} ("))
+                code, text = self.stop("--yes")
+                self.assertEqual(code, 0, text)
+                self.assertIsNone(p.poll())
+                p.kill()
+                p.wait()
+
+    def test_a_server_whose_start_script_was_in_the_list(self):
+        self.box.our_database()
+        script = self.box.tree / "falkor-chat/scripts/start_demo.sh"
+        venv, go = self.box.tree / "falkor-chat/server/.venv/bin", self.box.tmp / "go"
+        for run in ("", "exec "):  # a child of the script, and the script itself
+            with self.subTest(run):
+                go.unlink(missing_ok=True)
+                script.write_text(f"#!/bin/bash\nuntil [ -e {go} ]; do sleep 0.1; done\n{run}{venv}/python3 "
+                                  f"{venv}/uvicorn falkorchat.app:app --port {self.box.dead_port}\nexit\n")
+                script.chmod(0o755)
+                (self.box.tree / f"{self.box.dead_port}.json").unlink(missing_ok=True)
+                if not self.names():
+                    self.box.our_database()
+                p = self.box.spawn([script], env=CLEAN | {"FALKORCHAT_STOREFRONT_ENABLED": "1",
+                                                          "HOME": str(self.box.home)})
+                t = self.box.terminal(STOP, env=self.env())
+                t.until("[y/N]")
+                go.touch()
+                self.box.who(self.box.dead_port)
+                t.type("y\n")
+                code, text = t.ended()
+                self.assertEqual(code, 0, text)
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+
+    def test_who_lost_the_database_is_looked_at_again(self):
+        """For naming only: one that has connected since the list is no question and no reason to stay."""
+        self.box.our_database()
+        self.redis(SAVE=["ERR Background save already in progress"] * 8 + ["OK"])
+        self.change(save_wait_s=120)
+        t = self.box.terminal(STOP, env=self.env())
+        t.until("ccg's database: was not running")
+        p = self.client()
+        code, text = t.ended()
+        self.assertEqual(code, 0, text)
+        before, after = text.split("Stopping the dashboard")
+        self.assertNotIn(f"process {p.pid}", before)
+        self.assertRegex(after, rf"python3 \(process {p.pid}, in .*\): it has lost the main database")
+
+    def test_who_lost_it_cannot_be_read_again(self):
+        """It holds nothing back, and the list stands in."""
+        self.box.our_database()
+        p = self.client()
+        self.redis(SAVE=["ERR Background save already in progress"] * 8 + ["OK"])
+        self.change(save_wait_s=120)
+        t = self.box.terminal(STOP, env=self.env())
+        t.until("[y/N]")
+        t.type("y\n")
+        t.until("ccg's database: was not running")
+        (self.box.tree / "bin/ss").write_text("#!/bin/bash\necho broken >&2; exit 1\n")
+        code, text = t.ended()
+        self.assertEqual(code, 0, text)
+        self.assertRegex(text, r"could not be read again \(.*broken\); from the list:")
+        self.assertRegex(text, rf"python3 \(process {p.pid}, in .*\): it has lost the main database")
+
+    def test_a_unit_in_trouble_and_one_by_hand_on_its_port(self):
+        """Both are ended, the one by hand not through the unit, which does not hold it."""
+        self.box.our_database()
+        self.change(ready_wait_s=1)
+        self.box.behave("run.sh", 'if [ "$DASHBOARD_BY_HAND" ]; then exec "$here/.venv/bin/python" -m dashboard; fi\n'
+                                  "sleep 300")
+        self.box.start("--only", "dashboard")
+        self.assertEqual(len(self.box.units()), 1)
+        p = self.box.spawn([self.box.tree / "dashboard/run.sh"], cwd=self.box.tree / "dashboard", env=CLEAN | {
+            "DASHBOARD_PORT": str(self.cfg.dashboard_port), "DASHBOARD_BIND": "127.0.0.1",
+            "HOME": str(self.box.home), "DASHBOARD_BY_HAND": "1"})
+        self.box.who(self.cfg.dashboard_port)
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertEqual((p.wait(5), self.box.units()), (-signal.SIGTERM, []))
+
+    def test_a_server_that_is_up_by_step_6_and_in_no_list_is_left(self):
+        """It takes the port while its unit, which was still starting, takes its time to end."""
+        self.box.our_database()
+        self.box.behave("start_server.sh", "trap '' TERM; while :; do sleep 1; done")
+        self.change(ready_wait_s=1, stop_wait_s=10)
+        self.box.start("--only", "main-server")
+        t = self.box.terminal(STOP, "--yes", env=self.env())
+        t.until("Stopping the dashboard")
+        p = self.box.server(self.cfg.main_port, "acme")
+        code, text = t.ended()
+        self.assertEqual(code, 1, text)
+        self.assertIn(f"process {p.pid} came up by hand after the list was made, and was left alone",
+                      self.line(text, "Main server"))
+        self.assertIsNone(p.poll())
+        self.database_stays(text)
+
+    def test_a_process_in_another_unit_of_ours_is_not_signalled(self):
+        """Its command line says main server; the kernel says another unit."""
+        self.box.our_database()
+        venv = self.box.tree / "falkor-chat/server/.venv/bin"
+        unit = f"{self.box.prefix}side"
+        subprocess.run(["/usr/bin/systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}",
+                        "/usr/bin/env", "-i", "FALKORCHAT_WS_ID=acme", f"FALKORCHAT_DRAIN_FILE={self.drain}",
+                        venv / "python3", venv / "uvicorn", "falkorchat.app:app", "--port", str(self.cfg.main_port)],
+                       check=True, timeout=30)
+        who = self.box.who(self.cfg.main_port)
+        code, text = self.stop()
+        self.assertEqual(code, 1, text)
+        self.assertIn(f"process {who['pid']} runs in the unit {unit}, which is not its own",
+                      self.line(text, "Main server"))
+        self.assertTrue(os.path.exists(f"/proc/{who['pid']}"))
+        self.database_stays(text)
+
+    def test_a_child_that_outlives_the_reload_parent(self):
+        self.box.our_database()
+        venv = self.box.tree / "falkor-chat/server/.venv/bin"
+        # The parent opens the port and starts a child that listens on it too, with a command line of its own.
+        program = venv / "uvicorn"
+        text = program.read_text()
+        program.write_text(text.replace("print(\"stub server up\", flush=True)", """
+import signal, subprocess
+os.set_inheritable(server.fileno(), True)
+stays = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)"
+child = subprocess.Popen([sys.executable, "-c", stays], close_fds=False)
+open(f"{tree}/child", "w").write(str(child.pid))"""))
+        self.change(stop_wait_s=2)
+        self.box.server(self.cfg.main_port, "acme", FALKORCHAT_DRAIN_FILE=str(self.drain))
+        child = int((self.box.tree / "child").read_text())
+        time.sleep(1)
+        code, text = self.stop()
+        self.assertEqual(code, 0, text)
+        self.assertIn("stopped; ended by force", self.line(text, "Main server"))
+        self.assertTrue(until(lambda: not os.path.exists(f"/proc/{child}") or
+                              Path(f"/proc/{child}/stat").read_text().split()[2] == "Z", 5))
+        self.assertIn(f"  {self.cfg.main_port}: free\n", text)
+
+    def test_look_alikes_survive_and_are_named(self):
+        db = self.box.our_database()
+        demo = self.box.server(self.cfg.main_port, "acme", FALKORCHAT_STOREFRONT_ENABLED="1")
+        tank = self.container("falkor-chat-falkordb-1", {"com.docker.compose.project": "falkor-chat"})
+        cypher = self.container("cy", {"cypher-mcp": "1"})
+        wrong = containers()["falkordb-dev"]
+        wrong["Name"], wrong["Id"] = f"/{self.cfg.db_container}-2", os.urandom(32).hex()
+        wrong["Mounts"][0]["Name"], wrong["NetworkSettings"]["Ports"] = "another", {}
+        ccg = self.container(self.cfg.ccg_container, {})  # our name without ccg's label
+        self.box.set_containers([db, tank, cypher, wrong, ccg])
+        client = self.client()
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(sorted(self.names()), sorted(["falkor-chat-falkordb-1", "cy", f"{self.cfg.db_container}-2",
+                                                       self.cfg.ccg_container]))
+        self.assertIsNone(demo.poll())
+        still = text[text.index("Still running"):]
+        self.assertIn(f"a storefront demo of this repository, process {demo.pid}", still)
+        self.assertIn("the tank agent's stack: falkor-chat-falkordb-1", still)
+        self.assertIn("cypher MCP servers of agent sessions: cy", still)
+        self.assertRegex(still, rf"python3 \(process {client.pid}, in .*\): it has lost the main database")
+        self.assertIn("not ccg's label: left alone", self.line(text, "ccg's database"))
+        self.assertIn(f"  {self.cfg.main_port}: taken by process {demo.pid}", text)
+        self.assertNotIn("graph of sandbox-system is gone", text)
+
+    def test_databases_of_other_builds_are_not_touched(self):
+        """Neither beside ours nor in its place: only the whole name with its volume and port is ours."""
+        others = []
+        for name in ("cyber-dev-falkordb", "cyber-rev-falkordb", "u3b-falkordb", f"cyber-{self.cfg.db_container}",
+                     f"cyber-{self.cfg.ccg_container}"):
+            c = containers()["ccg-falkordb" if "ccg" in name else "falkordb-dev"]
+            c["Name"], c["Id"] = f"/{name}", os.urandom(32).hex()
+            for mount in c["Mounts"]:
+                mount["Name"] = f"{name}-data"
+            c["NetworkSettings"]["Ports"] = {"6379/tcp": [{"HostIp": "127.0.0.1", "HostPort": "1"}]}
+            others.append(c)
+        for ours in (True, False):
+            with self.subTest(ours=ours):
+                db = [self.box.our_database()] if ours else []
+                self.box.set_containers(others + db)
+                (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
+                code, text = self.stop("--yes")
+                self.assertEqual(code, 0, text)
+                self.assertIn("stopped; every" if ours else "was not running", self.line(text, "Main database"))
+                self.assertEqual(self.line(text, "ccg's database"), "ccg's database: was not running")
+                self.assertEqual(self.names(), [c["Name"].lstrip("/") for c in others])
+                acted = [c for c in self.box.docker_calls() if c.split()[0] not in ("ps", "inspect", "context")]
+                self.assertEqual({c.split()[1] for c in acted}, {c["Id"] for c in db})
+                self.assertNotIn("ccg-falkordb.sh down", " ".join(self.box.launches()))
+
+    def test_a_program_that_only_looks_like_a_server(self):
+        self.box.our_database()
+        venv = self.box.tmp / "copy/falkor-chat/server/.venv/bin"
+        venv.mkdir(parents=True)
+        (venv / "python3").symlink_to("/usr/bin/python3")
+        (venv / "uvicorn").write_text((self.box.tree / "falkor-chat/server/.venv/bin/uvicorn").read_text())
+        p = self.box.server(self.cfg.main_port, "acme", venv=venv.parent)
+        code, text = self.stop()
+        self.assertEqual(code, 0, text)
+        self.assertIsNone(p.poll())
+        self.assertIn("was not running; process", self.line(text, "Main server"))
+
+    def test_what_was_cut_off_is_named(self):
+        self.up(acme={"FALKORCHAT_DRAIN_FILE": None})
+        self.box.health(self.cfg.agents_port, drained=[{"counts": {"mcpJobs": 2}}])
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertIn("  Agents' server: what it had not finished was cut off "
+                      "(still unfinished: 2 background jobs)\n", text)
+        self.assertIn("  Main server: what it had not finished was cut off (it was started with no drain file)\n", text)
+
+
+class Ccg(ShutdownCase):
+    def holder(self, *words):
+        """A process of ccg's own Python that holds the lock of a refresh."""
+        venv = self.box.tree / "cpg/.venv/bin"
+        (venv / "python3").symlink_to("/usr/bin/python3")
+        path = self.cfg.ccg_lock_file("sandbox-system")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        p = self.box.spawn([venv / "python3", "-I", "-c", "import fcntl, sys, time; f = open(sys.argv[1], 'w'); "
+                            "fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(300)", path, *words],
+                           stdout=subprocess.PIPE)
+        p.stdout.readline()
+        return p
+
+    def test_a_refresh_is_ended_and_a_sessions_server_is_left(self):
+        for words, ends in ((("-m", "clients.cli.main", "refresh"), True), (("-m", "clients.mcp.server"), False),
+                            (("-m", "clients.cli.main", "ask"), False)):
+            with self.subTest(words):
+                (self.box.tree / "cpg/.venv/bin/python3").unlink(missing_ok=True)
+                self.box.our_database()
+                p = self.holder(*words)
+                self.list_sessions({"sessionId": "x", "cwd": "/p/rebuilder", "pid": p.pid})
+                code, text = self.stop("--yes")
+                self.assertEqual(code, 0, text)
+                said = self.line(text, "Rebuild of ccg's graph of sandbox-system")
+                if ends:
+                    self.assertEqual(p.wait(1), -signal.SIGTERM)
+                    self.assertIn("stopped; ended before it had finished", said)
+                else:
+                    self.assertIsNone(p.poll())
+                    self.assertIn(f"in the agent session of /p/rebuilder (process {p.pid}) and was left alone. "
+                                  "It is lost with the graph; closing that session frees its memory", said)
+                    p.kill()
+                    p.wait()
+
+
+
+    def test_a_rebuild_in_its_unit(self):
+        self.box.our_database()
+        self.box.behave("refresh", "sleep 100")
+        self.box.start("--rebuild-ccg")
+        unit = f"{self.box.prefix}ccg-rebuild-sandbox-system.service"
+        self.assertIn(unit, self.box.units())
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertIn("stopped", self.line(text, "Rebuild of ccg's graph of sandbox-system"))
+        self.assertEqual(self.box.units(), [])
+
+    def test_a_down_that_fails_does_not_hold_back_the_database(self):
+        self.box.start()
+        self.box.behave("ccg-falkordb.sh", "exit 4")
+        code, text = self.stop()
+        self.assertEqual(code, 1, text)
+        self.assertIn("not stopped: its script failed (exit status 4)", self.line(text, "ccg's database"))
+        self.assertEqual(self.line(text, "Main database"), "Main database: stopped; every write that it had confirmed is saved")
+        self.assertNotIn("is gone", text)
+
+
+class Database(ShutdownCase):
+    def setUp(self):
+        super().setUp()
+        self.box.our_database()
+
+    def no_docker_process(self):
+        """Neither the waiter nor the sender is left."""
+        docker = str(self.box.tree / "bin/docker")
+        found = subprocess.run(["pgrep", "-f", docker], capture_output=True, text=True).stdout.split()
+        self.assertEqual(found, [])
+
+    def test_a_save_that_does_not_prove_itself(self):
+        for replies, why, saves in (
+                ({"SAVE": ["ERR"]}, "its save failed: ERR", 1),
+                ({"SAVE": ["(error) OK"]}, "its save failed", 1),
+                ({"SAVE": [""]}, "its save failed: no reply", 1),
+                ({"SAVE": [{"sleep": 30}]}, "no reply within 2 s", 1),
+                ({"SAVE": ["ERR Background save already in progress"]}, "its save failed: ERR Background", None),
+                ({"CONFIG": ["dir\n/tmp"]}, "it does not say that it saves to its volume: dir /tmp", 0)):
+            with self.subTest(why):
+                (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
+                self.change(save_wait_s=20 if saves is None else 2)
+                self.redis(**replies)
+                code, text = self.stop()
+                self.assertEqual(code, 1, text)
+                self.assertRegex(re.sub(r"\s+", " ", text), re.escape("Main database: left running, because ") + ".*"
+                                 + re.escape(why))
+                if saves is not None:
+                    self.assertEqual(self.execs().count("redis-cli SAVE"), saves)
+                else:
+                    self.assertGreater(self.execs().count("redis-cli SAVE"), 1)
+                self.database_stays(text)
+                self.no_docker_process()
+
+    def test_a_background_save_is_waited_for(self):
+        self.redis(SAVE=["ERR Background save already in progress"] * 2 + ["OK"])
+        code, text = self.stop()
+        self.assertEqual((code, self.execs().count("redis-cli SAVE")), (0, 3), text)
+
+    def test_refused(self):
+        self.redis(SHUTDOWN=["ERR Errors trying to SHUTDOWN. Check logs."])
+        began = time.monotonic()
+        self.change(shutdown_wait_s=60)
+        code, text = self.stop()
+        self.assertLess(time.monotonic() - began, 55)  # not at the limit
+        self.assertEqual(code, 1, text)
+        self.assertIn("left running, because it refused to shut down: ERR Errors trying",
+                      self.line(text, "Main database"))
+        self.assertIn("brings everything back", text)
+        self.assertIn(self.cfg.db_container, self.names())
+        self.assertFalse(self.cfg.shutdown_mark_file.exists())
+        self.no_docker_process()
+
+    def test_an_end_whose_save_is_not_confirmed(self):
+        for how, words in (("137", r"stopped \(exit code 137\), but its last save is not confirmed"),
+                           ("gone", "stopped, but its last save is not confirmed")):
+            with self.subTest(how):
+                if not self.names():
+                    self.box.our_database()
+                self.redis(SHUTDOWN=[how])
+                code, text = self.stop()
+                self.assertEqual(code, 1, text)
+                self.assertRegex(self.line(text, "Main database"), rf"{words}\. It was last saved at 20\d\d-")
+                self.assertFalse(self.cfg.shutdown_mark_file.exists())
+                self.assertNotIn("left running", text)
+
+    def test_no_answer_at_the_limit(self):
+        for how in ("stays", {"sleep": 300}):  # the limit covers `docker exec` too
+            with self.subTest(how):
+                self.redis(SHUTDOWN=[how])
+                self.change(shutdown_wait_s=3)
+                began = time.monotonic()
+                code, text = self.stop()
+                self.assertLess(time.monotonic() - began, 200)
+                self.assertEqual(code, 1, text)
+                said = self.line(text, "Main database")
+                self.assertIn("it had not stopped after 3 s; the shutdown was sent and cannot be withdrawn, so it may "
+                              "still stop by itself, saving first. It was last saved at", said)
+                self.assertNotIn("left running", text)
+                self.assertIn("`dev-env start` brings everything back", text)
+                (c,) = json.loads((self.box.tree / "bin/containers.json").read_text())
+                self.assertEqual(self.cfg.shutdown_mark_file.read_text(), c["Id"])
+                self.assertFalse(self.drain.exists())
+                self.no_docker_process()
+
+    def test_a_signal_after_the_shutdown_was_sent(self):
+        self.redis(SHUTDOWN=["stays"])
+        self.change(shutdown_wait_s=60)
+        t = self.box.terminal(STOP, env=self.env())
+        self.assertTrue(until(lambda: "redis-cli SHUTDOWN SAVE" in self.execs(), 60))
+        t.type("\x03")
+        code, text = t.ended()
+        self.assertEqual(code, 130, text)
+        self.assertIn("it may still stop by itself, saving first", text)
+        self.assertIn("ended before everything was stopped", text)
+        self.assertTrue(self.cfg.shutdown_mark_file.exists())
+        self.assertFalse(self.drain.exists())
+        self.no_docker_process()
+
+    def test_another_container_at_the_second_list(self):
+        """It is told, and after a yes it is the one that is ended, by its own id."""
+        self.list_sessions({})
+        t = self.box.terminal(STOP, env=self.env())
+        t.until("[y/N]")
+        (c,) = json.loads((self.box.tree / "bin/containers.json").read_text())
+        self.box.set_containers([c | {"Id": "f" * 64}])
+        t.type("y\n")
+        t.until("Stop now and cut that off?")
+        t.type("y\n")
+        code, text = t.ended()
+        self.assertEqual(code, 1, text)
+        self.assertIn("  ! Main database: it has come up since the list", text)
+        self.assertIn("stopped; every write that it had confirmed is saved", self.line(text, "Main database"))
+        self.assertIn("  The main database of the first list ended before it was told to, so its last save is not "
+                      "confirmed; another one had taken its place\n", text)
+        self.assertEqual({c.split()[1] for c in self.box.docker_calls() if c.startswith("exec ")}, {"f" * 64})
+
+    def test_it_has_ended_by_itself(self):
+        self.list_sessions({})
+        t = self.box.terminal(STOP, env=self.env())
+        t.until("[y/N]")
+        self.box.set_containers([])
+        self.box.processes[0].kill()
+        t.type("y\n")
+        code, text = t.ended()
+        self.assertEqual(code, 1, text)
+        self.assertIn("it ended before it was told to, so its last save is not confirmed", text)
+
+    def test_a_crash_during_the_drain(self):
+        self.up(database=False)
+        self.box.health(self.cfg.main_port, drained=[{"counts": {"requests": 1}}] * 8 + [{}])
+        self.change(drain_wait_s=20)
+        t = self.box.terminal(STOP, "--yes", env=self.env())
+        t.until("Waiting until nothing is unfinished")
+        self.box.set_containers([])
+        self.box.processes[0].kill()
+        code, text = t.ended()
+        self.assertEqual(code, 1, text)
+        self.assertIn("it ended before it was told to, so its last save is not confirmed",
+                      self.line(text, "Main database"))
+        self.assertNotIn("is saved", text)
+
+    def test_a_crash_during_and_after_the_save(self):
+        ended = "it ended by itself, so its last save is not confirmed"
+        for replies, words in (
+                ({"CONFIG": [{"crash": "Error: Server closed the connection"}]}, ended),
+                ({"SAVE": [{"crash": "Error: Server closed the connection"}]}, ended),
+                ({"SAVE": [{"crash": "OK"}]}, r"stopped, but its last save is not confirmed\. It was last saved at 20"),
+                ({"SHUTDOWN": [{"crash": "Error: Server closed the connection"}]},
+                 r"stopped, but its last save is not confirmed\. It was last saved at 20")):
+            with self.subTest(replies):
+                if not self.names():
+                    self.box.our_database()
+                (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
+                self.redis(**replies)
+                code, text = self.stop()
+                self.assertEqual(code, 1, text)
+                self.assertRegex(self.line(text, "Main database"), words)
+                self.assertNotIn("left running", text)
+                self.assertNotIn("is saved", text)
+                self.assertFalse(self.cfg.shutdown_mark_file.exists())
+                self.no_docker_process()
+
+    def test_docker_goes_silent_after_a_bad_save(self):
+        """No answer is no proof that the database has ended."""
+        self.redis(SAVE=["ERR"])
+        fake = self.box.tree / "bin/docker"
+        text = fake.read_text()
+        fake.write_text(text.replace("        print(reply)\n", "        print(reply)\n        if reply == 'ERR':\n"
+                                     "            open(f'{here}/docker.down', 'w').close()\n"))
+        code, text = self.stop()
+        self.assertEqual(code, 1, text)
+        self.assertIn("left running, because its save failed: ERR", self.line(text, "Main database"))
+
+    def test_a_crash_while_a_server_keeps_it(self):
+        """The save is good and the shutdown is not sent, but it is not "left running" either."""
+        self.box.start("--only", "main-server")
+        stub = self.box.tree / "bin/systemctl"
+        stub.write_text('#!/bin/bash\ncase " $* " in *" stop "*) exec sleep 60 ;; esac\nexec /usr/bin/systemctl "$@"\n')
+        stub.chmod(0o755)
+        self.change(systemctl=str(stub), unit_stop_wait_s=2)
+        self.redis(SAVE=[{"crash": "OK"}])
+        code, text = self.stop()
+        self.assertEqual(code, 1, text)
+        self.assertRegex(self.line(text, "Main database"),
+                         r"it ended by itself, so its last save is not confirmed\. It was last saved at 20")
+
+    def test_a_download_of_the_image_goes_on_and_is_named(self):
+        self.box.docker_says("pull", "100")
+        what = launch.image_pull(self.cfg, self.box.environ(), "some/image:v1")
+        os.makedirs(self.cfg.state_dir, mode=0o700, exist_ok=True)
+        launch.open_log(what.log, "a test downloads")
+        self.assertEqual(launch.in_unit(self.cfg, what).returncode, 0)
+        code, text = self.stop()
+        self.assertEqual(code, 0, text)
+        still = text[text.index("Still running, and not touched:"):]
+        self.assertIn(f"  the download of the databases' image, in {what.unit}\n", still)
+        self.assertEqual(self.box.units(), [f"{what.unit}.service"])
+        before = text[:text.index("Still running")]
+        self.assertNotIn(what.unit, before)
+
+    def test_docker_stop_and_kill_are_never_used(self):
+        self.assertEqual(self.stop()[0], 0)
+        self.assertEqual({c.split()[0] for c in self.box.docker_calls()} & {"stop", "kill", "rm"}, set())
+
+
+class StartAfter(ShutdownCase):
+    def setUp(self):
+        super().setUp()
+        self.db = self.box.our_database()
+        self.log = self.box.tree / f"db-{self.cfg.db_port}.bytes"
+        os.makedirs(self.cfg.state_dir, mode=0o700, exist_ok=True)
+
+    def mark(self, id_):
+        self.cfg.shutdown_mark_file.write_text(id_)
+
+    def pings(self):
+        return self.log.read_text().count("PING") if self.log.exists() else 0
+
+    def test_three_answers_of_the_same_container(self):
+        self.mark(self.db["Id"])
+        began = time.monotonic()
+        code, result = self.box.start("--only", "database")
+        self.assertEqual(code, 0, result)
+        self.assertEqual((result["services"]["database"]["outcome"], result["services"]["database"]["container"]),
+                         ("already running", self.db["Id"]))
+        self.assertGreater(time.monotonic() - began, 2)
+        self.assertEqual(self.pings(), 4)  # three for the mark, and the usual one
+        self.assertFalse(self.cfg.shutdown_mark_file.exists())
+
+    def test_a_mark_for_another_container(self):
+        self.mark("a" * 64)
+        self.assertEqual(self.box.start("--only", "database")[0], 0)
+        self.assertEqual(self.pings(), 1)
+        self.assertFalse(self.cfg.shutdown_mark_file.exists())
+
+    def test_it_answers_once_and_then_goes(self):
+        """The first PONG is not believed: the database is started as new, and then the server."""
+        self.mark(self.db["Id"])
+        start = self.box.dev_env("start", "--json", wait=False)
+        self.assertTrue(until(lambda: self.pings() == 1, 60))
+        self.box.processes[0].kill()
+        self.box.processes[0].wait()
+        self.box.docker_says("ends", self.db["Id"])
+        out, err = start.communicate(timeout=200)
+        self.assertEqual(start.returncode, 0, out + err)
+        found = {s["name"]: s for s in json.loads(out)["services"]}
+        self.assertEqual(found["database"]["outcome"], "launched now")
+        self.assertNotEqual(found["database"]["container"], self.db["Id"])
+        self.assertEqual(self.box.launches()[0].split()[0], "start_falkordb.sh")
+        self.assertFalse(self.cfg.shutdown_mark_file.exists())
+
+    def test_neither_in_time(self):
+        (self.log.parent / f"{self.log.name}.mute").write_text("PING")
+        self.mark(self.db["Id"])
+        self.change(ready_wait_s=4)
+        for only in ((), ("--only", "main-server")):
+            with self.subTest(only):
+                code, result = self.box.start(*only)
+                self.assertEqual(code, 1, result)
+                if not only:
+                    self.assertIn("an earlier stop may still complete", result["services"]["database"]["reason"])
+                self.assertIn("the main database is not ready", result["services"]["main-server"]["reason"])
+                (note,) = [n for n in result["notes"] if n["kind"] == "start-again"]
+                self.assertEqual(sorted(note["services"]),
+                                 ["main-server"] if only else ["agents-server", "database", "main-server"])
+                self.assertEqual(self.cfg.shutdown_mark_file.read_text(), self.db["Id"])
+                self.assertNotIn("start_server.sh", self.box.launches())
+                self.assertNotIn("start_agent_team.sh", self.box.launches())
+
+    def test_a_stop_that_was_killed_halfway(self):
+        """SIGKILL leaves the drain file and the mark; `start` clears both, once the database is sound."""
+        self.redis(SHUTDOWN=["stays"])
+        self.change(shutdown_wait_s=60)
+        stop = self.box.dev_env(STOP, env=self.env(), wait=False)
+        self.assertTrue(until(lambda: "redis-cli SHUTDOWN SAVE" in self.execs(), 60))
+        self.assertEqual(self.cfg.shutdown_mark_file.read_text(), self.db["Id"])
+        stop.kill()
+        stop.communicate()
+        self.assertTrue(self.drain.exists())
+        code, result = self.box.start("--only", "database")
+        self.assertEqual((code, result["services"]["database"]["container"]), (0, self.db["Id"]), result)
+        self.assertFalse(self.cfg.shutdown_mark_file.exists())
+        self.assertFalse(self.drain.exists())
+
+    def test_docker_does_not_answer(self):
+        self.mark(self.db["Id"])
+        self.box.docker_says("down", "")
+        code, result = self.box.start("--only", "database")
+        self.assertEqual(code, 1, result)
+        self.assertNotIn("start-again", [n["kind"] for n in result["notes"]])  # that would not help
+        self.assertTrue(self.cfg.shutdown_mark_file.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

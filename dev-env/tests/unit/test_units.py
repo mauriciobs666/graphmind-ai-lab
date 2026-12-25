@@ -56,6 +56,16 @@ class Records(unittest.TestCase):
         (end,) = units.read_ends(self.path)
         self.assertEqual((end.invocation, end.result, end.code, end.status), ("", "", "", ""))
 
+    def test_how_it_ended(self):
+        def how(result, code="", status=""):
+            return "it ended" + units.End(1, "i", result, code, status).how
+        self.assertEqual(how("exit-code", "exited", "7"), "it ended with exit status 7")
+        self.assertEqual(how("signal", "killed", "KILL"), "it ended by signal KILL")
+        self.assertEqual(how("resources"), "it ended (resources)")
+        # systemd's result when the main process or a child of it was killed for memory
+        for status in ("KILL", "TERM"):
+            self.assertEqual(how("oom-kill", "killed", status), "it ended: out of memory")
+
     def test_no_file_and_broken_lines(self):
         self.assertEqual(units.read_ends(self.path), [])
         self.path.write_text('{"at":1}\nnot json\n[]\n{"at":2,"invocation":"i","result":"success",'
@@ -220,6 +230,16 @@ class Commands(unittest.TestCase):
         self.assertEqual(fixed_environment(planted), fixed)
         self.assertEqual(fixed_environment(planted | {"LANG": "l", "CLAUDE_CODE_SESSION_ID": "s"}),
                          fixed | {"LANG": "l", "CLAUDE_CODE_SESSION_ID": "s"})
+
+    def test_only_the_endpoint_that_was_accepted_is_kept(self):
+        """`cli.refusal` writes it down; a DOCKER_HOST of the caller is nothing."""
+        self.assertNotIn("DOCKER_HOST", self.built(MAIN).env)
+        self.env["DEVENV_DOCKER_HOST"] = "unix:///accepted.sock"
+        for what in (self.built(MAIN), launch.database(self.cfg, self.env, 1), launch.ccg_up(self.cfg, self.env),
+                     launch.image_pull(self.cfg, self.env, "i:1")):
+            self.assertEqual(what.env["DOCKER_HOST"], "unix:///accepted.sock")
+            self.assertNotIn("DEVENV_DOCKER_HOST", what.env)
+        self.assertNotIn("DEVENV_DOCKER_HOST", fixed_environment(self.env))
 
     def test_without_a_manager_a_second_launch_meets_a_lock(self):
         for service in (MAIN, DASHBOARD):

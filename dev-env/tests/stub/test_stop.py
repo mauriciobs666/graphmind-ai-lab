@@ -1,7 +1,6 @@
-"""`stop` up to the point where it would stop something: the list, the question, the drain.
+"""`stop` up to its first act: the list, the question, the drain. What it then does: test_shutdown.py.
 
-Real processes against a stand-in repository; the questions are answered through a pseudo-terminal.
-Nothing is stopped by any of them yet."""
+Real processes against a stand-in repository; the questions are answered through a pseudo-terminal."""
 
 import fcntl
 import json
@@ -15,7 +14,7 @@ from pathlib import Path
 from tests.support import CLEAN, RUNNER, StubTree, Terminal, containers, until
 
 STOP, FIRST, SECOND = "stop", "Stop all the same?", "Stop now and cut that off?"
-SEAM = "stopping itself is not built yet"
+GOES_ON = "Stopping the dashboard and the two servers."
 OWN = "own-session"
 
 
@@ -82,6 +81,14 @@ class StopCase(unittest.TestCase):
         for p in self.servers:
             self.assertIsNone(p.poll())
 
+    def have_ended(self):
+        """Without the help of the test: this command's own end of them."""
+        self.assertFalse(os.path.lexists(self.drain))
+        for p in self.servers:
+            self.assertIsNotNone(p.poll())
+        found = json.loads((self.box.tree / "bin/containers.json").read_text())
+        self.assertNotIn(f"/{self.cfg.db_container}", [c["Name"] for c in found])
+
     def lines(self, text, words):
         return [ln for ln in text.splitlines() if words in ln]
 
@@ -95,20 +102,26 @@ class StopCase(unittest.TestCase):
 
 
 class Question(StopCase):
+    def test_a_list_without_the_callers_own_session(self):
+        """It is proved to be incomplete."""
+        self.up()
+        self.list_sessions()
+        self.assertIn("others may be missing", self.asks_for("the session that runs this command is not in the list"))
+
     def test_only_the_own_session_no_question(self):
         self.up()
         self.own_only()
         t = self.box.terminal(STOP, env=self.env())
         code, text = t.ended()
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 0, text)
         self.assertNotIn("[y/N]", text)
         self.assertIn("/p/own: busy, open since 2026-", text)
         self.assertIn("(the one that runs this command)", text)
         self.assertIn("other tools may not be seen", text)
         self.assertIn("would be stopped: Main server, Agents' server, Main database", text)
         self.assertNotIn("  ! ", text)
-        self.assertIn(SEAM, text)
-        self.keeps_running()
+        self.assertIn(GOES_ON, text)
+        self.have_ended()
 
     def test_another_session_is_asked_about_and_no_keeps_everything(self):
         self.up()
@@ -128,15 +141,15 @@ class Question(StopCase):
                           for w, _ in self.box.health_log(p)].count("asked"), 8)  # one look each, no drain
 
     def test_yes_goes_on(self):
-        self.up()
         self.list_sessions({})
         for answer in ("y\n", "YES\n"):
+            self.up()
             t = self.box.terminal(STOP, env=self.env())
             t.until("[y/N]")
             t.type(answer)
             code, text = t.ended()
-            self.assertEqual((code, SEAM in text), (1, True), text)
-            self.keeps_running()
+            self.assertEqual((code, GOES_ON in text), (0, True), text)
+            self.have_ended()
 
     def test_the_option_skips_both_questions(self):
         self.up()
@@ -144,11 +157,11 @@ class Question(StopCase):
         self.change(drain_wait_s=5)
         self.box.health(self.cfg.agents_port, now=[{"counts": {"requests": 1}}], drained=[{"counts": {"requests": 1}}])
         code, text = self.stop("--yes")
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 0, text)
         self.assertNotIn("[y/N]", text)
-        self.assertIn(SEAM, text)
+        self.assertIn(GOES_ON, text)
         self.assertIn("did not confirm that nothing is unfinished: still unfinished: 1 request", text)
-        self.keeps_running()
+        self.have_ended()
 
     def test_no_terminal(self):
         """What an agent sees. With the answer waiting on standard input it is still no terminal."""
@@ -158,7 +171,7 @@ class Question(StopCase):
         self.assertEqual(code, 3, text)
         self.assertIn("  ! /p/other: busy", text)
         self.assertIn(f"only after the owner agrees, runs: {self.cfg.repo}/dev-env/dev-env stop --yes", text)
-        self.assertNotIn(SEAM, text)
+        self.assertNotIn(GOES_ON, text)
         self.keeps_running()
         t = self.box.terminal(STOP, env=self.env(), output_elsewhere=True)  # nobody would see the list
         code, text = t.ended()
@@ -251,7 +264,7 @@ class Work(StopCase):
         (self.log.parent / f"{self.log.name}.rows").write_text(json.dumps({
             "ws:agent-team": {"Document": [[None, "doc-1"]]}}))
         code, text = self.stop()
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 0, text)
         self.assertIn("documents being processed: untitled (doc-1)", text)
 
     def test_a_server_that_does_not_answer(self):
@@ -260,6 +273,39 @@ class Work(StopCase):
         self.change(status_wait_s=1)
         self.box.health(self.cfg.main_port, now=[{"delay": 20}])
         self.assertIn("Main server", self.asks_for("busy or stuck"))
+
+    def test_the_work_of_a_server_that_nobody_could_ask_is_not_called_dead(self):
+        self.db = self.box.our_database()
+        self.log = self.box.tree / f"db-{self.cfg.db_port}.bytes"
+        self.own_only()
+        (self.log.parent / f"{self.log.name}.rows").write_text(json.dumps({
+            "ws:agent-team": {"Document": [["One", "doc-1"]]}}))
+        code, text = self.stop()
+        self.assertEqual(code, 0, text)  # it causes no question by itself
+        (line,) = self.lines(text, "doc-1")
+        self.assertIn("no server could be asked", line)
+        self.assertNotIn("nothing works on it", line)
+
+    def test_one_odd_reply_at_the_list(self):
+        """That proves nothing: it is asked about, and drained all the same."""
+        self.up()
+        self.own_only()
+        for odd in ({"status": 500, "raw": '{"detail": "x"}'}, {"raw": "<html>"}):
+            with self.subTest(odd):
+                self.box.health(self.cfg.main_port, now=[odd], drained=[{"counts": {"requests": 1}}, {}])
+                self.assertIn("does not say what is unfinished", self.asks_for("Main server: "))
+        before = len(self.box.health_log(self.cfg.main_port))
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("was cut off", text)
+        self.assertGreater(len(self.box.health_log(self.cfg.main_port)) - before, 5)  # one look, two in the drain
+
+    def test_the_first_look_waits_for_a_slow_server(self):
+        self.up()
+        self.own_only()
+        self.box.health(self.cfg.main_port, now=[{"delay": 3}])
+        code, text = self.stop()
+        self.assertEqual(code, 0, text)
 
     def test_a_server_that_cannot_drain(self):
         """Asked about once, never read in the drain, and no reason for a second question."""
@@ -280,7 +326,7 @@ class Work(StopCase):
                 t.until("[y/N]")
                 t.type("y\n")
                 code, text = t.ended()
-                self.assertEqual((code, SECOND in text), (1, False), text)
+                self.assertEqual((code, SECOND in text), (0, False), text)
                 self.assertEqual(len(self.box.health_log(self.cfg.main_port)) - before, 2)
                 for p in self.servers:
                     p.kill()
@@ -333,6 +379,22 @@ class Services(StopCase):
         code, text = self.stop()
         self.assertRegex(self.asks_for("Dashboard: ", text), "automatic restart|still starting")
 
+    def test_one_that_is_ending(self):
+        """Its last command has not finished: neither starting nor gone, and it may have work left."""
+        self.up()
+        self.own_only()
+        stub = self.box.tree / "bin/systemctl"
+        stub.write_text(f"""#!/bin/bash
+case " $* " in
+*" show {self.cfg.unit('dashboard')}.service "*) printf '%s\\n' LoadState=loaded ActiveState=deactivating \\
+    SubState=stop-post MainPID=0 InvocationID=x ActiveEnterTimestamp= ;;
+*) exec /usr/bin/systemctl "$@" ;;
+esac
+""")
+        stub.chmod(0o755)
+        self.change(systemctl=str(stub))
+        self.assertIn("it is ending", self.asks_for("Dashboard: "))
+
     def test_one_that_is_started_by_hand(self):
         self.up(database=False)
         self.own_only()
@@ -340,7 +402,16 @@ class Services(StopCase):
         self.box.spawn([self.box.tree / "dashboard/run.sh"], env=CLEAN | {
             "DASHBOARD_PORT": str(self.cfg.dashboard_port), "DASHBOARD_BIND": "127.0.0.1", "HOME": str(self.box.home)})
         self.assertTrue(until(lambda: "run.sh" in self.box.launches()))
-        self.assertIn("left alone", self.asks_for("started by hand"))
+        self.assertIn("left alone; it keeps the main database running", self.asks_for("started by hand"))
+
+    def test_a_rebuild_that_nobody_can_tell_of(self):
+        self.db = self.box.our_database()
+        self.own_only()
+        stub = self.box.tree / "bin/systemctl"
+        stub.write_text('#!/bin/bash\ncase "$*" in *rebuild*) exit 1 ;; esac\nexec /usr/bin/systemctl "$@"\n')
+        stub.chmod(0o755)
+        self.change(systemctl=str(stub))
+        self.asks_for("it cannot be told whether a rebuild of ccg's graph of sandbox-system runs")
 
     def test_systemd_does_not_answer(self):
         self.up()
@@ -357,16 +428,17 @@ class Services(StopCase):
         self.asks_for("Main database: Docker does not answer", text)
         self.asks_for("the containers cannot be listed", text)
 
-    def test_look_alikes_are_named_and_are_no_question(self):
+    def test_look_alikes_are_named(self):
         """Another program on a server's port, and the storefront demo: left alone."""
         self.db = self.box.our_database()
         self.servers = [self.box.server(self.cfg.main_port, "acme", FALKORCHAT_STOREFRONT_ENABLED="1")]
         self.box.fake_database(self.cfg.agents_port)
         self.own_only()
         code, text = self.stop()
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 3, text)  # because of the demo, and only of that
         (demo,) = self.lines(text, "storefront demo")
-        self.assertRegex(demo, r"^    Main server: .*: left alone$")
+        self.assertRegex(demo, r"^  ! Main server: .*: left alone, and loses the main database$")
+        self.assertEqual(len(self.lines(text, "  ! ")), 1, text)
         self.assertRegex(self.lines(text, "Agents' server:")[0], "python3.*left alone")
         self.assertIn("would be stopped: Main database\n", text)
         self.assertEqual((self.box.tree / f"db-{self.cfg.agents_port}.bytes").exists(), False)
@@ -375,9 +447,114 @@ class Services(StopCase):
         self.servers = []
         self.own_only()
         code, text = self.stop()
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 0, text)
         self.assertIn("would be stopped: none", text)
         self.assertIn("Work in progress: none", text)
+
+
+class Since(StopCase):
+    """What begins after the first list, during the question and the drain."""
+
+    def second(self, begin, *words, answer="y"):
+        """`begin` runs at the first question; each of `words` is in one line of the second one."""
+        self.list_sessions({"sessionId": OWN}, {"cwd": "/p/other", "startedAt": 1798131127000})
+        t = self.box.terminal(STOP, env=self.env())
+        t.until("[y/N]")
+        begin()
+        t.type("y\n")
+        t.until(SECOND)
+        part = t.text[t.text.index("Since the list:"):]
+        for w in words:
+            self.assertRegex(part, rf"(?m)^  ! .*{w}")
+        self.assertEqual(len([ln for ln in part.splitlines() if ln.startswith("  ! ")]), len(words), part)
+        t.type(f"{answer}\n")
+        return t.ended()
+
+    def test_a_session_a_program_a_container_and_a_rebuild(self):
+        self.up()
+        path = self.cfg.ccg_lock_file("sandbox-system")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        address = "172.17.0.77"
+
+        def begin():
+            self.list_sessions({"sessionId": OWN}, {"cwd": "/p/other", "status": "idle", "startedAt": 1798131127000},
+                               {"cwd": "/p/new", "startedAt": 1798131999000})
+            self.client()
+            self.box.spawn(["/usr/bin/flock", path, "sleep", "300"])
+            self.assertTrue(until(lambda: subprocess.run(["flock", "-n", path, "true"]).returncode))
+            self.ps(self.container("newcomer", address=address))
+            (self.log.parent / f"{self.log.name}.clients").write_text(f"id=901 addr={address}:4 flags=N\n")
+        code, text = self.second(begin, "/p/new: busy", "python3 .process", "container newcomer",
+                                 "a rebuild of ccg's graph")
+        self.assertEqual(code, 0, text)
+        self.assertRegex(text[text.rindex("Still running"):], "container newcomer: it has lost the main database")
+
+    def test_a_server_that_came_up(self):
+        """Idle or not: it was not listening at the first list, and is stopped like the others after a yes."""
+        for counts, words in (({}, ()), ({"requests": 3}, ("Main server: 3 requests",))):
+            with self.subTest(counts):
+                self.up(database=not counts)
+                main = self.servers.pop()
+                main.kill()
+                main.wait()
+                self.box.health(self.cfg.main_port, now=[{"counts": counts}], drained=[{"counts": counts}])
+
+                def begin():
+                    self.servers.append(self.box.server(self.cfg.main_port, "acme",
+                                                        FALKORCHAT_DRAIN_FILE=str(self.drain)))
+                code, text = self.second(begin, "Main server: it has come up since the list", *words,
+                                         answer="y" if counts else "n")
+                self.assertEqual(code, 0 if counts else 3, text)
+                self.assertFalse(os.path.lexists(self.drain))
+                if counts:
+                    self.have_ended()
+                    self.assertIn("Main server: what it had not finished was cut off (3 requests)", text)
+                else:
+                    for p in self.servers:
+                        p.kill()
+                        p.wait()
+
+    def test_nothing_new_is_no_second_question(self):
+        """A session that went from busy to idle is the same one; a drained server is not read again."""
+        self.up()
+        self.list_sessions({"sessionId": OWN}, {"cwd": "/p/other", "startedAt": 1798131127000})
+        self.client()
+        t = self.box.terminal(STOP, env=self.env())
+        t.until("[y/N]")
+        self.list_sessions({"sessionId": OWN}, {"cwd": "/p/other", "status": "idle", "startedAt": 1798131127000})
+        t.type("y\n")
+        code, text = t.ended()
+        self.assertEqual((code, "Since the list" in text), (0, False), text)
+        for port in (self.cfg.agents_port, self.cfg.main_port):
+            self.assertEqual(len([w for w, _ in self.box.health_log(port) if w == "asked"]), 2)
+
+    def test_after_a_list_with_no_reason_to_ask(self):
+        """With no terminal it ends there, and with the option it goes on and has shown it."""
+        for option, expected in (((), 3), (("--yes",), 0)):
+            with self.subTest(option):
+                if not option:
+                    self.up()
+                self.own_only()
+                self.box.health(self.cfg.agents_port, drained=[{"counts": {"requests": 1}}] * 20 + [{}])
+                stop = self.box.dev_env(STOP, *option, env=self.env(), wait=False)
+                self.assertTrue(until(self.drain.exists, 60))
+                p = self.client()
+                out, err = stop.communicate(timeout=150)
+                self.assertEqual(stop.returncode, expected, out + err)
+                self.assertRegex(out, r"Since the list:\n  ! python3 \(process")
+                if not option:
+                    self.keeps_running()
+                p.kill()
+                p.wait()
+
+    def test_what_the_drain_saw_is_still_reported(self):
+        self.up()
+        self.own_only()
+        self.change(drain_wait_s=3)
+        self.box.health(self.cfg.agents_port, drained=[{"counts": {"mcpJobs": 2}}])
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertIn("Agents' server: what it had not finished was cut off (still unfinished: 2 background jobs)", text)
 
 
 class Connected(StopCase):
@@ -398,7 +575,7 @@ class Connected(StopCase):
         code, _ = self.box.start("--only", "dashboard")
         self.assertEqual(code, 0)
         code, text = self.stop()
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 0, text)
         self.assertIn("would be stopped: Dashboard", text)
         self.assertIn("Connected to the main database: none", text)
 
@@ -407,7 +584,7 @@ class Connected(StopCase):
         self.up()
         self.own_only()
         connect = f"exec 3<>/dev/tcp/127.0.0.1/{self.cfg.db_port}; exec sleep 200"
-        for unit, code in ((f"{self.box.prefix}side", 1), (f"devenv-test-other-{self.box.token}", 3)):
+        for unit, code in ((f"devenv-test-other-{self.box.token}", 3), (f"{self.box.prefix}side", 0)):
             subprocess.run(["/usr/bin/systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}",
                             "/usr/bin/env", "-i", "/bin/bash", "-c", connect], check=True, timeout=30)
             self.addCleanup(self.box.systemctl, "stop", unit)
@@ -479,12 +656,14 @@ class Connected(StopCase):
         self.list_sessions({"sessionId": OWN, "pid": mine.pid})  # the look walks up from the process itself
         self.ps(self.cypher("mine", mine.pid))
         code, text = self.stop()
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 0, text)
         (line,) = self.lines(text, "container mine (cypher MCP server)")
         self.assertEqual(line, f"    container mine (cypher MCP server) of the agent session of /p/own (process {mine.pid})")
         # connected or not makes no difference
         (self.log.parent / f"{self.log.name}.clients").write_text(f"id=901 addr=172.17.0.{len('mine') + 40}:4 flags=N\n")
-        self.assertEqual(self.stop()[0], 1)
+        self.up()
+        self.ps(self.cypher("mine", mine.pid))
+        self.assertEqual(self.stop()[0], 0)
 
     def test_two_of_the_callers_session(self):
         self.up()
@@ -499,7 +678,7 @@ class Connected(StopCase):
         self.ps(*(self.cypher(f"mine-{'x' * n}", pid) for n, pid in enumerate(clients.read_text().split())))
         t = self.box.terminal(STOP, env=self.env())
         code, text = t.ended()
-        self.assertEqual((code, "[y/N]" in text), (1, False), text)
+        self.assertEqual((code, "[y/N]" in text), (0, False), text)
         self.assertEqual(len(self.lines(text, "of the agent session of /p/own")), 2, text)
 
     def test_other_cypher_containers_are(self):
@@ -530,7 +709,7 @@ class Connected(StopCase):
         self.assertEqual(self.box.start("--only", "dashboard")[0], 0)
         self.ps(self.cypher("probe", (self.box.tree / "bin/client").read_text().strip()))
         code, text = self.stop()
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 0, text)
         self.assertRegex(text, r"\n    container probe \(cypher MCP server\) of the dashboard\n")
 
 
@@ -577,8 +756,8 @@ class Drain(StopCase):
         t = self.second_question()
         t.type("yes\n")
         code, text = t.ended()
-        self.assertEqual((code, SEAM in text), (1, True), text)
-        self.keeps_running()
+        self.assertEqual((code, GOES_ON in text), (0, True), text)
+        self.have_ended()
 
     def test_no_terminal_for_the_second_question(self):
         self.up()
@@ -604,6 +783,7 @@ class Drain(StopCase):
                 ("Ctrl-C twice", "The servers refuse new work now", "\x03\x03", 130),
                 ("SIGTERM", "The servers refuse new work now", signal.SIGTERM, 143),
                 ("SIGHUP", "The servers refuse new work now", signal.SIGHUP, 129),
+                ("SIGQUIT", "The servers refuse new work now", signal.SIGQUIT, 131),
                 ("Ctrl-C at the question", SECOND, "\x03", 130)):
             with self.subTest(name):
                 if words == SECOND:
@@ -623,7 +803,8 @@ class Drain(StopCase):
     def test_it_cannot_be_suspended(self):
         t = self.second_question()
         ignored = re.search(r"SigIgn:\s*(\w+)", Path(f"/proc/{t.process.pid}/status").read_text())[1]
-        self.assertTrue(int(ignored, 16) >> (signal.SIGTSTP - 1) & 1)  # no shell here, so it would not stop anyway
+        for number in (signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU):  # no shell here: it would not stop anyway
+            self.assertTrue(int(ignored, 16) >> (number - 1) & 1, number)
         t.process.send_signal(signal.SIGTSTP)
         t.type("n\n")
         self.assertEqual(t.ended(20)[0], 3)

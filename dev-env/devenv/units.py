@@ -63,7 +63,8 @@ def _systemctl(cfg: Config, env: Mapping[str, str], limit_s: float, *args: str) 
     """Its output, or None when the user manager does not answer."""
     try:
         p = subprocess.run([cfg.systemctl, "--user", *args], env=manager_environment(env),
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=min(limit_s, cfg.command_limit_s))
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=min(limit_s, cfg.systemctl_limit_s))
     except (OSError, subprocess.TimeoutExpired):
         return None
     return p.stdout if p.returncode == 0 else None
@@ -82,6 +83,21 @@ def state(cfg: Config, env: Mapping[str, str], unit: str, limit_s: float = math.
                  float(got.get("ActiveEnterTimestamp", "").lstrip("@") or 0))
 
 
+def unit_of(pid: int) -> str:
+    """The service unit whose control group the process is in, by the kernel; "" for none."""
+    try:
+        group = Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit("/", 1)[-1]
+    except OSError:
+        return ""
+    return group.removesuffix(".service") if group.endswith(".service") else ""
+
+
+def holds(seen: State, unit: str, pid: int) -> bool:
+    """Whether the process belongs to the unit (plan 3.3). That the unit is alive proves nothing: it can
+    wait for its restart while a server started by hand has the port."""
+    return seen.alive and pid > 0 and (seen.main_pid == pid or unit_of(pid) == unit)
+
+
 @dataclass(frozen=True)
 class End:
     """One line of `Config.ends_file(unit)`, written by libexec/record-end."""
@@ -96,6 +112,8 @@ class End:
     @property
     def how(self) -> str:
         """To follow "it ended"."""
+        if self.result == "oom-kill":  # also when it was a child, and `code` reads like a normal stop
+            return ": out of memory"
         return {"exited": f" with exit status {self.status}", "killed": f" by signal {self.status}",
                 "dumped": f" by signal {self.status}"}.get(self.code, f" ({self.result})")
 

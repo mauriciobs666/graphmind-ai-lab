@@ -1,26 +1,30 @@
-"""`stop` against real servers, containers and networks, up to the point where it would stop something.
+"""`stop` against real servers, containers and networks.
 
-Containers of open agent sessions run on this machine and are listed too, so whether it asks at all is
-not decided here; the lines about this test's own programs are."""
+Containers of open agent sessions run on this machine and are listed too; what is checked are the lines
+about this test's own programs."""
 
+import contextlib
 import json
+import re
 import socket
 import threading
 import unittest
 import urllib.request
 
 from tests.sandbox.test_real import IMAGE, RealCase, docker
-from tests.support import until
+from tests.support import sandbox_processes, until
 
 import guard
 
+ELSEWHERE = "/p/another-session"  # listed, so that every `stop` without --yes asks, and stops nothing
 LOOK_ALIKES = "(cypher MCP server)"
 
 
 class Stop(RealCase):
     def setUp(self):
         super().setUp()
-        self.box.claude("echo '[]'")
+        self.box.claude(f"""echo '[{{"cwd": "{ELSEWHERE}", "kind": "interactive", "startedAt": 1,
+                                     "status": "idle"}}]'""")
         self.addCleanup(self.remove_networks)
 
     def remove_networks(self):
@@ -42,13 +46,19 @@ class Stop(RealCase):
         return full
 
     def reasons(self, text):
-        """What it asks about, without the sessions' own containers."""
-        return [ln for ln in text.splitlines() if ln.startswith("  ! ") and LOOK_ALIKES not in ln]
+        """What else it asks about, without the sessions' own containers, and without the servers that
+        another test run has started from this same checkout at this moment."""
+        ours = sandbox_processes(self.box.tmp)
 
-    def test_who_is_connected_and_a_drain_of_real_servers(self):
+        def foreign(ln):
+            server = re.search(r"of this repository, process (\d+)", ln)
+            return server and int(server[1]) not in ours
+        return [ln for ln in text.splitlines()
+                if ln.startswith("  ! ") and LOOK_ALIKES not in ln and ELSEWHERE not in ln and not foreign(ln)]
+
+    def test_who_is_connected_and_a_stop_of_all_real_services(self):
         code, result = self.box.start()
         self.assertEqual(code, 0, json.dumps(result, indent=1))
-        services = result["services"]
         dashboards = f"http://127.0.0.1:{self.cfg.dashboard_port}/api/state"
         self.assertEqual(self.get(dashboards)[0], 200)
 
@@ -56,7 +66,7 @@ class Stop(RealCase):
         # dashboard's checks and the servers' sweeps connect and go.
         for _ in range(3):
             code, text = self.stop()
-            self.assertIn(code, (1, 3), text)
+            self.assertEqual(code, 3, text)
             self.assertEqual(self.reasons(text), [], text)
 
         info = json.loads(docker("inspect", self.cfg.db_container))[0]["NetworkSettings"]["Networks"]["bridge"]
@@ -81,24 +91,15 @@ class Stop(RealCase):
             self.assertIn(f"redis-cli (process {p.pid}, in ", reasons)
         self.assertEqual(len(reasons.splitlines()), 7, reasons)
 
-        # The drain: real servers confirm it, the file goes, and nothing has been stopped.
-        code, text = self.stop("--yes")
-        self.assertEqual(code, 1, text)
-        self.assertIn("The servers refuse new work now", text)
-        self.assertNotIn("did not confirm", text)
-        self.assertIn("not built yet", text)
-        self.assertIn("everything keeps running", text)
-        self.assertFalse(self.cfg.drain_file.exists())
-        code, now = self.box.status()
-        self.assertEqual(code, 0, json.dumps(now, indent=1))
-        for name in ("agents-server", "main-server", "dashboard", "database", "ccg-database"):
-            self.assertEqual((now["services"][name]["pid"], now["services"][name]["container"]),
-                             (services[name]["pid"], services[name]["container"]))
-
+        for name in ("published", "direct", "host", "away"):
+            docker("rm", "-f", f"{self.box.prefix}{name}")
+        for p in programs:
+            p.kill()
         self.held_document()
 
     def held_document(self):
-        """AC-2: a document still being processed when the wait ends."""
+        """AC-2: a document still being processed when the wait ends. Then a yes: what was cut off is named,
+        and what had been written is there after the next start."""
         model = socket.create_server(("127.0.0.1", self.box.dead_port))  # connects, never answers
         self.addCleanup(model.close)
         base = f"http://127.0.0.1:{self.cfg.agents_port}"
@@ -106,24 +107,35 @@ class Stop(RealCase):
         def post():
             request = urllib.request.Request(f"{base}/documents", json.dumps(
                 {"text": "held by a silent model", "title": "Held one"}).encode(), {"Content-Type": "application/json"})
-            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=120).read()
+            with contextlib.suppress(OSError):  # the stop ends it
+                urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=120).read()
         threading.Thread(target=post, daemon=True).start()
 
-        def counted():
-            return json.loads(self.get(f"{base}/health")[1])["inFlight"]["requests"]
-        self.assertTrue(until(lambda: counted() == 1, 30))
+        def health():
+            return json.loads(self.get(f"{base}/health")[1])
+        self.assertTrue(until(lambda: health()["inFlight"]["requests"] == 1, 30))
         self.box.change(drain_wait_s=4)
         code, text = self.stop()
         self.assertEqual(code, 3, text)
         (line,) = [ln for ln in text.splitlines() if "Held one" in ln]
         self.assertRegex(line, r"^  ! Agents' server: 1 request; documents being processed: Held one \(")
-        if counted() == 1:  # its model may have been given up on by now
-            code, text = self.stop("--yes")
-            self.assertRegex(text, r"  ! Agents' server: it did not confirm .*still unfinished: 1 request; .*Held one")
-        else:
-            self.fail("the work was not held long enough to be seen in the drain")
         self.assertFalse(self.cfg.drain_file.exists())
-        self.assertEqual(json.loads(self.get(f"{base}/health")[1])["draining"], False)
+        self.assertEqual((health()["draining"], health()["inFlight"]["requests"]), (False, 1))
+
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertIn("The servers refuse new work now", text)
+        self.assertRegex(text, r"  ! Agents' server: it did not confirm .*still unfinished: 1 request; .*Held one")
+        self.assertIn("\n  Agents' server: what it had not finished was cut off (still unfinished: 1 request", text)
+        self.assertIn("\n  Main database: stopped; every write that it had confirmed is saved\n", text)
+        self.assertEqual(self.box.units(), [])
+        self.assertFalse(self.cfg.drain_file.exists())
+        left = docker("ps", "-a", "--filter", f"name={self.box.prefix}", "--format", "{{.Names}}")
+        self.assertEqual(left, "")
+        model.close()
+        code, result = self.box.start()
+        self.assertEqual(code, 0, json.dumps(result, indent=1))
+        self.assertIn("Held one", self.get(f"{base}/documents")[1].decode())
 
 
 if __name__ == "__main__":

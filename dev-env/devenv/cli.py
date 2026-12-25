@@ -10,9 +10,9 @@ import sys
 import time
 from collections.abc import Sequence
 
-from devenv import ccg, identity, launch, notes as notes_, services, sessions, status as status_, stop as stop_
+from devenv import ccg, identity, image, launch, notes as notes_, services, sessions, status as status_, stop as stop_
 from devenv.clock import Clock
-from devenv.config import BY_NAME, CCG, Config
+from devenv.config import BY_NAME, CCG, DATABASE, Config
 from devenv.lock import Busy, Lock
 from devenv.text import shown
 
@@ -65,7 +65,7 @@ def refusal(cfg: Config) -> str | None:
     """Why this command does nothing at all, or None. Asked before anything is looked at."""
     if "=" in cfg.repo:
         return f"this repository's path {cfg.repo} has a '=' in it, which `env` takes for a variable"
-    return identity.docker_refusal(cfg, launch.kept_environment(os.environ))
+    return identity.docker_refusal(cfg, os.environ)
 
 
 def start(args: argparse.Namespace, cfg: Config) -> int:
@@ -91,6 +91,8 @@ def start(args: argparse.Namespace, cfg: Config) -> int:
         with Lock(cfg.lock_file, "start", cfg.lock_wait_s, say) as lock:
             clock = Clock(cfg.start_wait_s)
             waited = lock.waited
+            if not args.json:
+                say(f"this can take up to {cfg.start_wait_s / 60:.0f} minutes")
             drained = services.remove_leftover_drain(cfg)
             if drained:
                 notes.append({"kind": "leftover-drain", "text": drained})
@@ -98,12 +100,15 @@ def start(args: argparse.Namespace, cfg: Config) -> int:
             if system:
                 little = notes_.little_memory(cfg)
                 if any(r.name == CCG and r.ready for r in results):
+                    left = notes_.sandboxes(cfg, os.environ, clock.left())
                     rebuild = ccg.rebuild(cfg, os.environ, system, clock)
                     notes += [little] if little else []
+                    notes += left if rebuild["outcome"] != ccg.ALREADY else []
                 else:
                     rebuild = not_rebuilt(system.name, "ccg's database is not ready")
         failed = any(r.ready is False for r in results) or (rebuild and not rebuild["outcome"])
         code = EXIT_NOT_READY if failed else EXIT_READY
+        notes += notes_.not_yet(results)
         notes += common_notes(cfg, results) + sessions.with_sessions(notes_.reconnect(results), cfg, os.environ)
     except Refused as exc:
         code, error = EXIT_NOT_READY, f"{exc}; nothing was done"
@@ -160,7 +165,11 @@ def status(args: argparse.Namespace, cfg: Config) -> int:
     if found.lookup_error:
         notes.append({"kind": "ccg-systems", "text": f"no rebuild can be shown: {found.lookup_error}"})
     if not error:
+        down = any(s.name in (DATABASE, CCG) and s.state == status_.NOT_RUNNING for s in found.services)
+        notes += image.note(cfg, launch.kept_environment(os.environ), down)
         notes += common_notes(cfg, found.services)
+        if not any(r["state"] == "running" for r in found.rebuilds):
+            notes += notes_.sandboxes(cfg, os.environ, cfg.command_limit_s)
     if args.json:
         put(json.dumps({
             "schema": SCHEMA, "command": "status", "exit": code, "startedAt": round(began, 3),
@@ -246,6 +255,7 @@ def show_rebuild(r: dict) -> None:
     text = {
         "running": f"running since {when}" if when else f"running, {r['reason']}",
         "finished": f"finished at {when} after {(r['seconds'] or 0) / 60:.0f} minutes",
+        "interrupted": f"launched at {when}, and cut off: {r['reason']}",
         "failed": f"failed at {when}{(r['reason'] or '').removeprefix('it ended')}",
     }.get(r["state"], f"{r['state']}{' at ' if when else ''}{when}, {r['reason']}")
     lines = [f"{'ccg rebuild':<15}  {r['system']}: {text}", *(f"    | {ln}" for ln in r["logTail"])]

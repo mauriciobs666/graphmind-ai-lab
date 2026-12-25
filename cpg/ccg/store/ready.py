@@ -1,6 +1,6 @@
 """Whether ccg's store is ready: ccg's engine user can read it, for every system ccg serves (GAL-F0080, ``docs/plans/dev-environment-switch.md`` §3.6).
 
-    <repo>/cpg/.venv/bin/python -I -m ccg.store.ready
+    <repo>/cpg/.venv/bin/python -I -m ccg.store.ready [--check]
 
 It checks each system of ``ccg.projects`` on ``CCG_FALKORDB_HOST``/``CCG_FALKORDB_PORT`` (default ``127.0.0.1:6390``). Run it only after ``infra/ccg-falkordb.sh up`` succeeded:
 that script is what establishes that the store on the port is ours, and this command sends it passwords.
@@ -18,6 +18,9 @@ file, and the second reads again before it would create. No password is ever pri
 **One store, one credentials directory.** A credentials file does not say which store it is for, so users are not created (``credentials-of-another-store``, nothing written) on
 another endpoint than the everyday store while the directory is the default ``~/.config/ccg/keys``, nor on the everyday store when the directory is another one and the default one
 holds this system's credentials. Either would cut off the everyday store's clients. A test store gets both ``CCG_FALKORDB_PORT`` and its own ``CCG_CREDENTIALS_DIR``.
+
+**``--check`` only reads.** Same lines and exit codes, but where users would be made it answers ``store-auth``: no password is renewed, nothing is sent to the store as its
+administrator, and no file, lock or folder is made (``python -B`` keeps the interpreter from writing its own).
 """
 from __future__ import annotations
 
@@ -201,8 +204,18 @@ def state(system: str, host: str, port: int) -> str:
         raise NotReady("credentials-unusable", f"the credentials directory is not usable ({type(exc).__name__})") from None
 
 
+def check(system: str, host: str, port: int) -> str:
+    """As :func:`state`, and it changes nothing: where that would make new users, this is :class:`NotReady` (``store-auth``)."""
+    try:
+        return _read(system, host, port)
+    except _NeedsUsers:
+        raise NotReady("store-auth", "the store refuses the engine user's password, or there is no credentials file; a run without --check creates the users") from None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    argparse.ArgumentParser(prog="python -m ccg.store.ready", description="Whether ccg can read its store, one line per known system.", allow_abbrev=False).parse_args(argv)
+    parser = argparse.ArgumentParser(prog="python -m ccg.store.ready", description="Whether ccg can read its store, one line per known system.", allow_abbrev=False)
+    parser.add_argument("--check", action="store_true", help="only read: never make users, and so never renew a password")
+    look = check if parser.parse_args(argv).check else state
     try:
         host, port = endpoint()
         known = projects.known()
@@ -212,7 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     code = EXIT_READY
     for project in known:
         try:
-            line = f"graph={state(project.system, host, port)}"
+            line = f"graph={look(project.system, host, port)}"
         except Exception as exc:  # noqa: BLE001 - the backstop: one system's failure never hides another, and no driver text is printed
             failure = exc if isinstance(exc, NotReady) else NotReady("internal-error", f"unexpected failure ({type(exc).__name__})")
             line, code = f"graph=unknown reason={failure.reason}", EXIT_NOT_READY

@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import time
 
+# The least for one question to Docker or systemd. With what is left in the last moment instead, a
+# passed limit would read as "does not answer".
+LOOK_S = 5
+
 
 class Clock:
     """`left(x)`: at most x seconds, and never past the end."""

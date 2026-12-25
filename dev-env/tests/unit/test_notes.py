@@ -152,7 +152,8 @@ class CannotDrain(unittest.TestCase):
         self.assertIsNone(self.why())
         self.assertIsNone(self.why("--workers", "1", WEB_CONCURRENCY="4"))
         self.assertIsNone(self.why("--workers=1"))
-        self.assertIsNone(self.why(body=None))  # it did not answer: nothing is known against it
+        for body in (None, b"not json", b"[]"):  # no answer, or an odd one: nothing is known against it
+            self.assertIsNone(self.why(body=body))
 
     def test_the_same_file_through_a_link(self):
         Path(self.box.cfg.state_dir).mkdir()
@@ -167,8 +168,7 @@ class CannotDrain(unittest.TestCase):
                 ("2 workers", self.why("--workers", "2")), ("3 workers", self.why("--workers=3")),
                 ("2 workers", self.why(WEB_CONCURRENCY="2")),
                 ("before", self.why(body=b'{"status": "ok"}')),
-                ("before", self.why(body=b'{"draining": false}')),
-                ("before", self.why(body=b"not json"))):
+                ("before", self.why(body=b'{"draining": false}'))):
             with self.subTest(text):
                 self.assertIn(text, why or "None")
 

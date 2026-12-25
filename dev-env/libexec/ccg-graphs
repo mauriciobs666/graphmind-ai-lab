@@ -2,33 +2,12 @@
 
     <repo>/cpg/.venv/bin/python -I -B ccg-graphs
 
-`ccg.store.ready` is for `start`: when the store refuses the password it makes new ones, which cuts
-off a running ccg. `status` only reads, so this takes the reading half of it.
+`ccg.store.ready` alone is for `start`: when the store refuses the password it makes new ones, which
+cuts off a running ccg. `status` only reads.
 """
 
 import sys
 
-from ccg import projects
 from ccg.store import ready
 
-
-def main() -> int:
-    try:
-        host, port = ready.endpoint()
-        known = projects.known()
-    except (ready.ConfigError, projects.ProjectsError) as exc:
-        print(f"ccg-graphs: {exc}", file=sys.stderr)
-        return 2
-    code = 0
-    for project in known:
-        try:
-            line = f"graph={ready._read(project.system, host, port)}"
-        except ready._NeedsUsers:
-            code, line = 1, "graph=unknown reason=store-auth"
-        except ready.NotReady as exc:
-            code, line = 1, f"graph=unknown reason={exc.reason}"
-        print(f"system={project.system} {line}", flush=True)
-    return code
-
-
-sys.exit(main())
+sys.exit(ready.main(["--check"]))

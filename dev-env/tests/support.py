@@ -111,6 +111,7 @@ class Terminal:
 
         def own_terminal():
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+            signal.signal(signal.SIGQUIT, signal.SIG_DFL)  # ignored when the tests run in the background
         self.process = subprocess.Popen(argv, env=env, stdin=theirs, start_new_session=True,
                                         stdout=subprocess.DEVNULL if output_elsewhere else theirs,
                                         stderr=theirs, preexec_fn=own_terminal)
@@ -305,7 +306,7 @@ class StubTree(Sandbox):
     def __init__(self, **overrides):
         super().__init__(**overrides)
         tree = self.tree = self.tmp / "tree"
-        for d in ("falkor-chat/scripts", "falkor-chat/server/.venv/bin", "cpg/infra",
+        for d in ("falkor-chat/scripts", "falkor-chat/server/.venv/bin", "cpg/infra/toolchain",
                   "falkor-chat/config", "cpg/.venv/bin", "dashboard/.venv/bin", "dashboard/dashboard", "bin", "behaviour",
                   "fakes"):
             (tree / d).mkdir(parents=True)
@@ -317,6 +318,7 @@ class StubTree(Sandbox):
             "start_server.sh": "falkor-chat/scripts/start_server.sh",
             "start_falkordb.sh": "falkor-chat/scripts/start_falkordb.sh",
             "ccg-falkordb.sh": "cpg/infra/ccg-falkordb.sh", "ccg-python": "cpg/.venv/bin/python",
+            "toolchain-build.sh": "cpg/infra/toolchain/build.sh", "refreshed.json": "fakes/refreshed.json",
             "dashboard_main.py": "dashboard/dashboard/__main__.py", "docker": "bin/docker", "ss": "bin/ss",
             "fakedb.py": "fakes/fakedb.py", "add_container.py": "fakes/add_container.py",
         }.items():
@@ -333,6 +335,7 @@ class StubTree(Sandbox):
                        'cd "$here"; exec "$here/.venv/bin/python" -m dashboard\n')
         run.chmod(0o755)
         self.set_containers([])
+        self.docker_says("images", "devenv-test-toolchain:1")
         (tree / "bin/ss").chmod(0o755)
         self.change(docker=str(tree / "bin/docker"), ss=str(tree / "bin/ss"))
         self.claude("echo '[]'")

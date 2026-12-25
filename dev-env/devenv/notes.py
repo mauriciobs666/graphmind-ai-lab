@@ -10,8 +10,9 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from devenv import ccg, launch, probe
+from devenv import ccg, identity, launch, probe
 from devenv.config import AGENTS, BY_NAME, Config
+from devenv.text import shown
 
 REBUILD_NEEDS_MB = 3584  # 3.5 GB: the rebuild 2.2, its store 0.4, its sandboxes 0.8
 RECONNECT = "/mcp reconnect falkor-chat-agent-team"
@@ -39,6 +40,26 @@ def no_drain(results: Iterable) -> list[dict]:
              f"because {r.cannot_drain}"} for r in results if r.cannot_drain]
 
 
+def not_yet(results: Iterable) -> list[dict]:
+    """After a `start` that ran out of time: what comes up by itself, and what nothing starts later."""
+    results = list(results)
+    later, again = ([r.name for r in results if r.next == what] for what in ("later", "again"))
+    notes = []
+    if later:
+        notes.append({"kind": "still-starting", "services": later, "text":
+                      f"{_titles(later)}: still on the way; `dev-env status` shows when that is done"})
+    if again:
+        notes.append({"kind": "start-again", "services": again, "command": "dev-env start", "text":
+                      f"{_titles(again)}: nothing starts what is missing by itself; run `dev-env start` again, which "
+                      "waits for what is still on the way"})
+    return notes
+
+
+def _titles(names: list[str]) -> str:
+    *most, last = (BY_NAME[n].title for n in names)
+    return f"{', '.join(most)} and {last}" if most else last
+
+
 def reconnect(results: Iterable) -> list[dict]:
     """Whoever launched the server: an open session can have given up on it before."""
     if not any(r.name == AGENTS and r.ready for r in results):
@@ -64,6 +85,20 @@ def little_memory(cfg: Config) -> dict | None:
     return {"kind": "rebuild-memory", "availableMb": found["availableMb"], "text":
             f"only {found['text']}, and a ccg rebuild can need {REBUILD_NEEDS_MB / 1024:.1f} GB: close what you "
             "do not need"}
+
+
+def sandboxes(cfg: Config, environ: Mapping[str, str], limit_s: float) -> list[dict]:
+    """Asked when no rebuild runs. Docker goes on with a container whose `docker run` was ended by force."""
+    try:
+        found = identity.containers(cfg, launch.kept_environment(environ), limit_s)
+    except identity.DockerError:
+        return []  # the databases say so
+    names = [shown(c.name, 100) for c in found if c.running and "ccg.sandbox" in c.labels]  # cpg/sandbox/offline-run.sh
+    if not names:
+        return []
+    return [{"kind": "ccg-sandbox", "containers": names, "text":
+             f"ccg's sandbox {', '.join(names)} runs, and no rebuild of dev-env does: it was left by one that was "
+             "ended by force, or belongs to another build. It ends by itself and can use up to 4 GB until then"}]
 
 
 # The local model server. Of the configuration files only the address is ever shown: they hold keys.

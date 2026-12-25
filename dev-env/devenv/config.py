@@ -24,6 +24,9 @@ BROKER = "broker"
 # What a launched service gets, beside its own settings (plan 3.2, "Fixed environment"). A proxy, if
 # one is ever needed, is set in `Config.extra_env`.
 KEEP_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "XDG_RUNTIME_DIR")
+# The endpoint that was found to be on this machine (`identity.docker_refusal`). Every later question to
+# Docker, and every launch, gets it as DOCKER_HOST, so nobody can send them elsewhere meanwhile.
+ACCEPTED_DOCKER = "DEVENV_DOCKER_HOST"
 DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 
 
@@ -40,6 +43,8 @@ def fixed_environment(environ: Mapping[str, str]) -> dict[str, str]:
 def kept_environment(environ: Mapping[str, str]) -> dict[str, str]:
     kept = {name: environ[name] for name in KEEP_ENV if name in environ}
     kept.setdefault("PATH", DEFAULT_PATH)
+    if ACCEPTED_DOCKER in environ:
+        kept["DOCKER_HOST"] = environ[ACCEPTED_DOCKER]
     return kept
 
 
@@ -93,7 +98,8 @@ class Config:
     start_wait_s: float = 360                # one `start`, from taking the lock
     first_wait_s: float = 240                # of it, the main database and the agents' server together
     ready_wait_s: float = 120                # one service
-    command_limit_s: float = 20              # one question to Docker or systemd
+    command_limit_s: float = 20              # one question to Docker or another program
+    systemctl_limit_s: float = 20            # one question to systemd
     created_wait_s: float = 15               # a container that only exists may be about to run
     stop_wait_s: float = 45                  # a unit's time between SIGTERM and SIGKILL
     status_wait_s: float = 12                # `status`: a server silent for longer is busy or stuck
@@ -102,6 +108,9 @@ class Config:
     answer_wait_s: float = 120               # `stop`: no answer to its question is a "no"
     drain_wait_s: float = 90                 # `stop`: both servers together, until nothing is unfinished
     drain_pause_s: float = 1                 # between a server's reply and the next question to it
+    unit_stop_wait_s: float = 60             # `stop`: one `systemctl stop`, more than `stop_wait_s`
+    save_wait_s: float = 120                 # `stop`: the main database's first save, repeats included
+    shutdown_wait_s: float = 60              # `stop`: from telling it to shut down to its end
 
     docker: str = "docker"                   # found on the PATH, as the scripts find it
     systemctl: str = "/usr/bin/systemctl"
@@ -146,6 +155,11 @@ class Config:
         return Path(self.state_dir, "drain")
 
     @property
+    def shutdown_mark_file(self) -> Path:
+        """While it exists the main database may still shut down (`mark.py`)."""
+        return Path(self.state_dir, "db-shutdown-sent")
+
+    @property
     def agents_lock_file(self) -> Path:
         """Held by the agents' server for its whole life, also when the older hook started it."""
         return Path(self.state_dir, f"agent-team-{self.agents_port}.lock")
@@ -160,6 +174,10 @@ class Config:
     def ends_file(self, unit: str) -> Path:
         """One line for each end of the unit (`units.py`, `read_ends`)."""
         return Path(self.state_dir, f"{unit}.ends")
+
+    def launched_file(self, unit: str) -> Path:
+        """When the last launch of the unit was, for one whose end can go unrecorded (`ccg.py`)."""
+        return Path(self.state_dir, f"{unit}.launched")
 
     def unit(self, service: str) -> str:
         return f"{self.unit_prefix}{service}"

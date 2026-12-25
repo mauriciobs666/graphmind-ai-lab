@@ -19,11 +19,12 @@ from pathlib import Path
 from devenv import units
 from devenv.config import AGENTS, CCG, DASHBOARD, DATABASE, MAIN, Config, kept_environment
 from devenv.folder import private_folder
-from devenv.text import masked
+from devenv.text import masked, plain
 
 CCG_GRAPHS = Path(__file__).resolve().parents[1] / "libexec/ccg-graphs"
 
 CCG_REBUILD = "ccg-rebuild"
+IMAGE_PULL = "image-pull"
 
 LOCK_HELD = 75  # flock's exit status when the agents' server's lock is taken
 
@@ -82,6 +83,13 @@ def image(cfg: Config, service: str) -> str | None:
     return named[1] if named else None
 
 
+def image_pull(cfg: Config, environ: Mapping[str, str], image: str) -> Launch:
+    """The download of an image, in a unit of its own: one at a time, whoever asked for it."""
+    unit = cfg.unit(IMAGE_PULL)
+    return Launch(IMAGE_PULL, (cfg.docker, "pull", image), _environment(cfg, IMAGE_PULL, environ, {}), "/",
+                  cfg.log_file(IMAGE_PULL), unit, cfg.ends_file(unit))
+
+
 def _ccg(cfg: Config, environ: Mapping[str, str], *argv: str) -> Launch:
     own = {"CCG_FALKORDB_NAME": cfg.ccg_container, "CCG_FALKORDB_PORT": cfg.ccg_port}
     if cfg.ccg_config_dir:
@@ -97,6 +105,10 @@ def ccg_up(cfg: Config, environ: Mapping[str, str]) -> Launch:
     return _ccg(cfg, environ, f"{cfg.repo}/cpg/infra/ccg-falkordb.sh", "up")
 
 
+def ccg_down(cfg: Config, environ: Mapping[str, str]) -> Launch:
+    return _ccg(cfg, environ, f"{cfg.repo}/cpg/infra/ccg-falkordb.sh", "down", "--force")
+
+
 def ccg_ready(cfg: Config, environ: Mapping[str, str]) -> Launch:
     return _ccg(cfg, environ, f"{cfg.repo}/cpg/.venv/bin/python", "-I", "-m", "ccg.store.ready")
 
@@ -110,6 +122,11 @@ def ccg_systems(cfg: Config, environ: Mapping[str, str]) -> Launch:
     return _ccg(cfg, environ, f"{cfg.repo}/cpg/.venv/bin/python", "-I", "-B", "-m", "ccg.projects", "--all")
 
 
+def ccg_toolchain(cfg: Config, environ: Mapping[str, str]) -> Launch:
+    """It prints the tag of the image that ccg's sandboxes run in, and builds nothing."""
+    return _ccg(cfg, environ, f"{cfg.repo}/cpg/infra/toolchain/build.sh", "--print-tag")
+
+
 def ccg_rebuild(cfg: Config, environ: Mapping[str, str], system: str, manifest: str, root: str,
                 now: float) -> Launch:
     """ccg's own refresh of one system, in a unit of its own; it takes about half an hour."""
@@ -118,7 +135,7 @@ def ccg_rebuild(cfg: Config, environ: Mapping[str, str], system: str, manifest: 
     name = f"ccg-rebuild-{system}"
     unit = cfg.unit(name)
     return replace(base, service=CCG_REBUILD, log=cfg.log_file(name), unit=unit, ends=cfg.ends_file(unit),
-                   launched=now)
+                   launched=now, properties=("OOMScoreAdjust=600",))  # ended before a server when memory runs out
 
 
 def server(cfg: Config, service: str, environ: Mapping[str, str]) -> Launch:
@@ -205,13 +222,18 @@ def last_lines(path: Path, since: int = 0, count: int = 5) -> list[str]:
     `open_log` marked, fit for a terminal."""
     try:
         with open(path, "rb") as f:
-            f.seek(max(since, f.seek(0, os.SEEK_END) - 8192))
-            text = f.read().decode(errors="replace")
+            begins = f.seek(0, os.SEEK_END) - 8192
+            f.seek(max(since, begins - 1, 0))
+            data = f.read()
     except OSError:
         return []
-    text = re.split(r"(?m)^=== \S+ dev-env: .*\n", text)[-1]
-    clean = ("".join(c for c in line if c.isprintable()).rstrip()[:300] for line in masked(text).splitlines())
-    return [line for line in clean if line][-count:]
+    if begins > since:  # it begins inside a line, and of a part nobody can say whether it is a secret
+        _, _, data = data.partition(b"\n")
+        if not data.strip():
+            return ["(a line too long to be shown)"]
+    text = re.split(r"(?m)^=== \S+ dev-env: .*\n", data.decode(errors="replace"))[-1]
+    lines = masked("\n".join(map(plain, text.splitlines()))).splitlines()
+    return [line for line in (ln.rstrip()[:300] for ln in lines) if line][-count:]
 
 
 class TooSlow(RuntimeError):

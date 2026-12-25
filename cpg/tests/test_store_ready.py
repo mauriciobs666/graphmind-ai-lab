@@ -138,6 +138,48 @@ def test_it_reads_as_the_engine_user_and_as_nobody_else_when_that_works(server, 
     assert server.log == [("connect", f"ccg_engine_{ALPHA}")]
 
 
+# ------------------------------------------------------------------------------------------------ --check: reading only
+
+def everything_below(folder):
+    return {str(p): (p.stat().st_mode, p.stat().st_mtime_ns, p.is_file() and p.read_bytes()) for p in sorted(Path(folder).rglob("*"))}
+
+
+def test_check_says_the_same_of_a_store_that_can_be_read(server, world, capsys):
+    give_users(server, ALPHA, BETA)
+    server.graphs[sysname.live_key(BETA)] = SNAPSHOT
+    assert run(capsys, "--check") == (0, f"system={ALPHA} graph=empty\nsystem={BETA} graph=present\n", "")
+
+
+@pytest.mark.parametrize("lost", ["users", "file", "directory"])
+def test_check_makes_no_users_where_a_run_without_it_would(server, one, capsys, lost):
+    """Nothing is sent to the store as its administrator, and no file, lock or folder appears."""
+    if lost != "directory":
+        give_users(server, ALPHA)
+    server.users.clear()
+    if lost == "file":
+        atrest.remove_acl(ALPHA)
+    keys = Path(os.environ["CCG_CREDENTIALS_DIR"])
+    assert keys.exists() is (lost != "directory")
+    before = everything_below(keys.parent)
+    code, out, err = run(capsys, "--check")
+    assert (code, out) == (1, f"system={ALPHA} graph=unknown reason=store-auth\n") and ALPHA in err and "ccg.store.ready" in err
+    assert server.log == ([("connect", f"ccg_engine_{ALPHA}")] if lost == "users" else [])
+    assert everything_below(keys.parent) == before and keys.exists() is (lost != "directory")
+    assert run(capsys)[0] == 0 and len(server.rotations()) == 4      # control: this is a case where users are made
+
+
+def test_check_reports_every_other_failure_by_its_own_reason_and_goes_on(server, world, capsys):
+    give_users(server, ALPHA, BETA)
+    atrest.acl_path(ALPHA).chmod(0o644)
+    code, out, err = run(capsys, "--check")
+    assert (code, out) == (1, f"system={ALPHA} graph=unknown reason=credentials-unusable\nsystem={BETA} graph=empty\n") and ALPHA in err
+
+
+def test_check_with_a_bad_endpoint_checks_nothing(server, one, capsys, monkeypatch):
+    monkeypatch.setenv("CCG_FALKORDB_PORT", "6379")
+    assert run(capsys, "--check")[:2] == (2, "") and server.log == []
+
+
 # ------------------------------------------------------------------------------------------------ when users are made
 
 def test_passwords_are_not_renewed_when_the_first_read_succeeds(server, one, capsys):

@@ -1,10 +1,11 @@
 """`--rebuild-ccg` and the notes after `start`, as a process. The refresh is a stub."""
 
+import fcntl
 import json
 import time
 import unittest
 
-from tests.support import until
+from tests.support import FAKES, containers, until
 from tests.stub.test_start import StartCase
 
 
@@ -89,12 +90,8 @@ class Asked(RebuildCase):
         self.assertEqual((shown["state"], shown["unit"], shown["reason"]), ("finished", None, None))
         self.assertGreaterEqual(shown["seconds"], 2)
         self.assertLess(shown["seconds"], 60)
-        # as if it had taken 50 minutes
-        path = self.box.tmp / f"state/{self.unit}.ends"
-        end = json.loads(path.read_text())
-        path.write_text(json.dumps(end | {"launched": end["at"] - 3000}) + "\n")
-        _, result = self.box.start("--only", "ccg-database")
-        self.assertEqual(self.note(result, "ccg-graph")["minutes"], 50)
+        self.took(50)
+        self.assertEqual(self.expected(), 50)
 
     def test_failed(self):
         self.box.behave("refresh", "echo planted trouble; exit 2")
@@ -106,6 +103,133 @@ class Asked(RebuildCase):
         self.assertRegex(text, rf"(?m)^ccg rebuild +{self.system}: failed at .* with exit status 2$")
         self.assertIn("    | planted trouble\n", text)
         self.assertEqual(self.rebuild()[2]["outcome"], "launched now")  # it may be tried again
+
+    def report(self, *statuses, after=""):
+        """What ccg prints, with these parts; it exits 0 whatever became of them."""
+        doc = json.loads((FAKES / "refreshed.json").read_text())
+        doc["units"] = [{"failReason": s != "fresh" and "extract:failed" or None, "language": "python",
+                         "repoId": "r", "status": s, "unitId": f"u{n}"} for n, s in enumerate(statuses)]
+        doc["report"] += [f"{s} u{n} python dir{n} extract:failed" for n, s in enumerate(statuses) if s != "fresh"]
+        (self.box.tree / "report.json").write_text(json.dumps(doc) + "\n")
+        self.box.behave("refresh", f'cat "$tree/report.json"; {after}\nexit 0')
+
+    def took(self, minutes, line=-1):
+        """As if the rebuild with this record had taken so long: the same launch in the log and in it."""
+        ends = self.box.tmp / f"state/{self.unit}.ends"
+        lines = ends.read_text().splitlines()
+        end = json.loads(lines[line])
+        lines[line] = json.dumps(end | {"at": end["launched"] + 60 * minutes})
+        ends.write_text("\n".join(lines) + "\n")
+
+    def expected(self):
+        return self.note(self.box.start("--only", "ccg-database")[1], "ccg-graph")["minutes"]
+
+    def test_one_that_built_nothing_or_not_everything_is_not_finished(self):
+        """ccg exits 0 then too. Its time says nothing about a whole one."""
+        self.rebuild()
+        self.assertEqual(self.ended()["parts"], {"rebuilt": 2, "all": 2})
+        self.took(50)
+        for statuses, reason in ((["not-mapped"] * 9, "none of its 9 parts was rebuilt"),
+                                 (["fresh", "stale-kept", "not-mapped", "fresh"], "2 of its 4 parts were not rebuilt"),
+                                 ([], "there was nothing to rebuild")):
+            with self.subTest(reason):
+                self.report(*statuses)
+                self.rebuild()
+                shown = self.ended()
+                self.assertEqual((shown["state"], shown["reason"]), ("incomplete", reason))
+                self.assertEqual(shown["parts"], {"rebuilt": statuses.count("fresh"), "all": len(statuses)})
+                self.took(1)
+                self.assertEqual(self.expected(), 50)
+        self.report("fresh", "not-mapped", "stale-kept")
+        self.rebuild()
+        self.assertEqual(self.ended()["logTail"], ["not-mapped u1 python dir1 extract:failed",
+                                                   "stale-kept u2 python dir2 extract:failed"])
+        text = self.box.dev_env("status").stdout
+        self.assertRegex(text, rf"(?m)^ccg rebuild +{self.system}: incomplete at .*, 2 of its 3 parts were not rebuilt$")
+        self.assertIn(f"    log: {self.box.tmp}/state/ccg-rebuild-{self.system}.log\n", text)
+
+    def test_one_whose_report_is_not_there_is_not_finished(self):
+        self.report("fresh")
+        self.rebuild()
+        self.ended()
+        self.box.behave("refresh", "echo planted; echo '{\"units\": 7}'; echo '{broken'; exit 0")
+        self.rebuild()  # the report of the one before is still in the log
+        shown = self.ended()
+        self.assertEqual((shown["state"], shown["parts"]), ("incomplete", None))
+        self.assertIn("no report", shown["reason"])
+
+    def test_a_report_of_a_thousand_parts_and_what_follows_it(self):
+        self.report(*["fresh"] * 1500, after='echo "warning: planted"')
+        self.rebuild()
+        self.assertEqual((self.ended()["state"], self.shown()["parts"]["all"]), ("finished", 1500))
+
+    def test_one_cut_off_by_a_restart_of_the_machine_is_told(self):
+        """No record is written then. Played by a record that is taken away."""
+        def last_end_lost():
+            path = self.box.tmp / f"state/{self.unit}.ends"
+            path.write_text("".join(path.read_text().splitlines(True)[:-1]))
+        self.rebuild()
+        self.assertEqual(self.ended()["state"], "finished")
+        last_end_lost()
+        before = time.time()
+        shown = self.shown()  # the first one ever
+        self.assertEqual((shown["state"], shown["seconds"]), ("interrupted", None))
+        self.assertAlmostEqual(shown["at"], before, delta=100)
+        self.rebuild()
+        self.assertEqual(self.ended()["state"], "finished")
+        self.rebuild()
+        self.ended()
+        last_end_lost()  # an earlier end is still there
+        shown = self.shown()
+        self.assertEqual(shown["state"], "interrupted")
+        self.assertIn("restart of the machine", shown["reason"])
+        text = self.box.dev_env("status").stdout
+        self.assertRegex(text, rf"(?m)^ccg rebuild +{self.system}: launched at \d.*, and cut off: .*restart of the machine")
+
+    def test_one_that_is_just_being_launched_is_not_told_as_cut_off(self):
+        self.systemd_run('sleep 12; exec /usr/bin/systemd-run "$@"')
+        p = self.box.dev_env("start", "--json", "--only", "ccg-database", "--rebuild-ccg", wait=False)
+        mark = self.box.tmp / f"state/{self.unit}.launched"
+        self.assertTrue(until(mark.exists, 60))
+        self.assertEqual(self.shown()["state"], "running")
+        self.assertEqual(p.wait(100), 0)
+
+    def test_one_cut_off_long_ago_is_no_launch_of_the_start_that_runs_now(self):
+        """After a restart of the machine the owner runs `start` first; and a `stop` launches nothing."""
+        self.rebuild()
+        self.ended()
+        mark = self.box.tmp / f"state/{self.unit}.launched"
+        with open(self.box.tmp / "state/dev-env.lock", "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            for command, ago in (("start", 200), ("stop", 0)):
+                with self.subTest(command):
+                    mark.write_text(f"{time.time() - ago:.3f}")
+                    f.seek(0)
+                    f.write(json.dumps({"command": command, "pid": 1}) + "    ")
+                    f.flush()
+                    self.assertEqual(self.shown()["state"], "interrupted")
+
+    def test_a_launch_that_systemd_refuses_is_not_told_as_cut_off(self):
+        self.rebuild()
+        self.assertEqual(self.ended()["state"], "finished")
+        self.systemd_run("echo planted refusal >&2; exit 1")
+        code, _, rebuild = self.rebuild()
+        self.assertEqual((code, rebuild["outcome"]), (1, None))
+        self.assertIn("planted refusal", rebuild["reason"])
+        self.assertEqual(self.shown()["state"], "finished")
+
+    def test_out_of_memory_and_first_in_line(self):
+        self.box.behave("refresh", "sleep 60")
+        self.rebuild()
+        self.assertTrue(until((self.box.tree / "refresh.cwd").exists))
+        pid = self.box.systemctl("show", self.unit, "-pMainPID", "--value").strip()
+        with open(f"/proc/{pid}/oom_score_adj") as f:
+            self.assertEqual(f.read().strip(), "600")
+        path = self.box.tmp / f"state/{self.unit}.ends"
+        self.box.systemctl("kill", "--signal=KILL", self.unit)
+        self.assertTrue(until(lambda: path.exists() and path.read_text().strip()))
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"result": "oom-kill"}) + "\n")
+        self.assertEqual((self.shown()["state"], self.shown()["reason"]), ("failed", "it ended: out of memory"))
 
     def test_stopped(self):
         self.box.behave("refresh", "sleep 60")
@@ -172,6 +296,60 @@ class Which(RebuildCase):
         _, result = self.box.status()
         self.assertEqual(result["rebuilds"], [])
         self.assertIn("planted lookup trouble", self.note(result, "ccg-systems")["text"])
+
+
+class Toolchain(RebuildCase):
+    def test_without_its_image_it_is_refused_with_the_command_that_builds_it(self):
+        self.box.docker_says("images")
+        code, result, rebuild = self.rebuild()
+        self.assertEqual((code, rebuild["outcome"], self.refreshes()), (1, None, []))
+        self.assertIn("devenv-test-toolchain:1", rebuild["reason"])
+        self.assertIn(f"{self.box.tree}/cpg/infra/toolchain/build.sh", rebuild["reason"])
+        self.assertTrue(result["services"]["ccg-database"]["ready"])
+        self.assertEqual(self.shown()["state"], "never")
+
+    def test_nor_is_it_launched_when_nobody_can_say_whether_it_is_there(self):
+        self.box.behave("build.sh", "echo planted trouble >&2; exit 1")
+        reason = self.rebuild()[2]["reason"]
+        self.assertIn("planted trouble", reason)
+        self.box.behave("build.sh", "echo planted-half; exit 3")
+        self.assertIn("which image it needs: exit status 3", self.rebuild()[2]["reason"])
+        self.box.behave("build.sh", "exit 0")
+        self.assertIn("which image it needs", self.rebuild()[2]["reason"])
+        self.box.behave("build.sh", "")
+        self.box.docker_says("fail", "image")
+        reason = self.rebuild()[2]["reason"]
+        self.assertIn("failed to connect to the docker API", reason)
+        self.assertNotIn("build.sh", reason)
+        self.assertEqual(self.refreshes(), [])
+
+
+class Sandboxes(RebuildCase):
+    def running(self, status="running"):
+        box = containers()["ccg-falkordb"]
+        box |= {"Id": "e" * 64, "Name": "/ccg-sbx-planted"}
+        box["Config"]["Labels"] = {"ccg.sandbox": "s08", "ccg.sandbox.auditId": "planted"}
+        box["NetworkSettings"]["Ports"], box["State"]["Status"] = {}, status
+        self.box.set_containers([box])
+
+    def test_one_left_by_a_rebuild_that_was_ended_by_force_is_named(self):
+        self.running()
+        self.box.behave("refresh", "sleep 40")
+        code, result, _ = self.rebuild()
+        self.assertEqual(code, 0)
+        note = self.note(result, "ccg-sandbox")
+        self.assertEqual(note["containers"], ["ccg-sbx-planted"])
+        self.assertIn("ccg-sbx-planted", note["text"])
+        # while a rebuild runs it can be that one's
+        self.assertNotIn("ccg-sandbox", [n["kind"] for n in self.box.status()[1]["notes"]])
+        self.assertNotIn("ccg-sandbox", [n["kind"] for n in self.rebuild()[1]["notes"]])
+        self.box.systemctl("stop", self.unit)
+        self.assertEqual(self.note(self.box.status()[1], "ccg-sandbox")["containers"], ["ccg-sbx-planted"])
+
+    def test_none_no_note(self):
+        self.running("exited")
+        for result in (self.box.start("--only", "ccg-database")[1], self.rebuild()[1]):
+            self.assertNotIn("ccg-sandbox", [n["kind"] for n in result["notes"]])
 
 
 class Notes(RebuildCase):
