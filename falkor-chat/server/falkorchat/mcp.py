@@ -29,7 +29,7 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from . import config
+from . import config, inflight
 from .background import (
     _safe_embed,
     _safe_respond,
@@ -148,19 +148,29 @@ def _default_schedule(fn: Callable[..., None], *args: Any) -> None:
     committed by the time this runs, so no data is lost either way — only the
     one scheduled background job is skipped).
 
-    **No shutdown/drain awareness.** Unlike REST, where Starlette awaits
+    **Counted, not joined.** Unlike REST, where Starlette awaits
     `BackgroundTasks` as part of the same ASGI request coroutine (so the
     request isn't "done" until the background task completes), a thread
-    spawned here is untracked by `app.py`'s `_lifespan` and is `daemon=True`
-    — killed outright, silently, with no log line, if the process exits
-    before it finishes. A chosen trade-off for M1's scale, not an oversight
-    (`docs/reviews/mcp-background-scheduling-impl.md` Minor 2); closing it
-    would mean tracking spawned threads in a small registry and joining them
-    with a timeout in `_lifespan`'s shutdown branch.
+    spawned here is not waited for by `app.py`'s `_lifespan` and is
+    `daemon=True` — killed outright, silently, with no log line, if the
+    process exits before it finishes. It counts in `inflight.work` as
+    `mcpJobs` for its whole life, so `dev-env stop`, which drains the server
+    first, waits for it; a plain Ctrl-C or SIGTERM does not.
     """
+    work = inflight.work
+    # Counted here, not in the thread: the tool call may end before the thread first runs.
+    work.enter("mcpJobs")
+
+    def run(*args: Any) -> None:
+        try:
+            fn(*args)
+        finally:
+            work.leave("mcpJobs")
+
     try:
-        threading.Thread(target=fn, args=args, daemon=True).start()
+        threading.Thread(target=run, args=args, daemon=True).start()
     except Exception:  # noqa: BLE001 — see docstring: log, never propagate
+        work.leave("mcpJobs")
         _log.exception(
             "mcp background schedule failed to start a thread (fn=%s)",
             getattr(fn, "__name__", fn),

@@ -67,6 +67,10 @@ set -euo pipefail
 #   FALKORCHAT_MODEL_CONFIG(default: $HOME/.config/graphmind-ai-lab/models.json if
 #                          present, checked; else falkor-chat/config/models.json).
 #                          A value set here is used unchecked, with a warning.
+#   FALKORCHAT_DRAIN_FILE  (default: $HOME/.local/state/graphmind-ai-lab/drain) — while
+#                          this file exists the server refuses every request that is not
+#                          a read, MCP calls included; `dev-env stop` creates it and
+#                          removes it again (scripts/shlib/drain_file.sh).
 #   UVICORN_ARGS           (default: --port ${AGENT_TEAM_PORT}) — deliberately
 #                          NOT `--reload` (§ lifecycle note below: this is an
 #                          always-on process many independent agent sessions
@@ -148,6 +152,9 @@ resolve_opencode_config
 # shellcheck source=shlib/model_overlay.sh
 . "$(dirname "$0")/shlib/model_overlay.sh"
 resolve_model_overlay
+# shellcheck source=shlib/drain_file.sh
+. "$(dirname "$0")/shlib/drain_file.sh"
+resolve_drain_file
 if [ "$MODEL_OVERLAY_SOURCE" = env ]; then
   echo "WARNING: FALKORCHAT_MODEL_CONFIG is set, so its overlay is not checked. An" >&2
   echo "         embedding model or settings other than the shipped ones would break" >&2

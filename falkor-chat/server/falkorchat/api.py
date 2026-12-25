@@ -11,6 +11,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query
+from fastapi.responses import JSONResponse
 
 from .background import (
     _safe_embed,
@@ -21,6 +22,7 @@ from .background import (
 )
 from .config import CallContext
 from .config import get_context as _resolve_context
+from .inflight import Drain
 from .schemas import (
     MAX_ID_LEN,
     MAX_KEY_LEN,
@@ -48,23 +50,35 @@ def get_context() -> CallContext:
     return _resolve_context()
 
 
+def health_reply(
+    services: Services, ctx: CallContext, drain: Drain | None = None
+) -> JSONResponse:
+    """Liveness for probes/CI: proves the process is up AND FalkorDB answers (else 503).
+
+    With a drain, both replies also carry what is unfinished: a server without its
+    database still has work that a stop would lose.
+    """
+    try:
+        ok = services.ping(ctx)
+    except Exception:  # noqa: BLE001 — any failure to reach FalkorDB is 503
+        ok = False
+    body = {"status": "ok"} if ok else {"detail": "FalkorDB unreachable"}
+    if drain is not None:
+        body |= drain.health_fields()
+    return JSONResponse(body, status_code=200 if ok else 503)
+
+
 def build_router(
     services: Services, *, responder: Any | None = None,
     embed_worker: Any | None = None, trigger: Any | None = None,
     ingestion_pipeline: Any | None = None, repo: Any | None = None,
+    drain: Drain | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
     @router.get("/health")
     def health(ctx: CallContext = Depends(get_context)):
-        # Liveness for probes/CI: proves the process is up AND FalkorDB answers.
-        try:
-            ok = services.ping(ctx)
-        except Exception:
-            ok = False
-        if not ok:
-            raise HTTPException(status_code=503, detail="FalkorDB unreachable")
-        return {"status": "ok"}
+        return health_reply(services, ctx, drain)
 
     @router.post("/channels", status_code=201)
     def create_channel(body: CreateChannelIn, ctx: CallContext = Depends(get_context)):

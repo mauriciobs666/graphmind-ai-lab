@@ -25,13 +25,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from anyio import to_thread
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import api, config, db, storefront_api
+from . import api, config, db, inflight, storefront_api
 from . import mcp as mcp_mod
 from .config import CallContext
 from .guards import WorkflowConfigError
@@ -209,7 +209,7 @@ def _register_error_handlers(app: FastAPI) -> None:
 
 async def _sweep_loop(
     services: Services, context_provider: Callable[[], CallContext], *,
-    interval_s: float, limit: int,
+    interval_s: float, limit: int, drain: inflight.Drain | None = None,
 ) -> None:
     """K-028 §3.6 — tick `Services.sweep_due_workflow_runs` on a fixed interval.
 
@@ -221,12 +221,20 @@ async def _sweep_loop(
     loop. A tick fault is logged and swallowed so one bad sweep never kills the
     loop — the next interval simply tries again; a def-author/config problem
     surfaces per-run in the sweep's own `faulted` bucket instead.
+
+    While `drain` is active a tick does nothing. Each tick is counted before it
+    looks (`inflight.py`).
     """
     while True:
         await asyncio.sleep(interval_s)
         try:
-            ctx = context_provider()
-            await run_in_threadpool(services.sweep_due_workflow_runs, ctx, limit=limit)
+            with inflight.work.track("sweep"):
+                if drain is not None and drain.active():
+                    continue
+                ctx = context_provider()
+                await run_in_threadpool(
+                    services.sweep_due_workflow_runs, ctx, limit=limit
+                )
         except Exception:  # noqa: BLE001 — one bad tick must not kill the loop
             _log.exception("workflow sweep tick failed")
 
@@ -246,6 +254,7 @@ def create_app(
     ingestion_pipeline: object | None = None,
     sweep_interval_s: float | None = None,
     sweep_limit: int = DEFAULT_SWEEP_LIMIT,
+    drain_file: str | None = None,
 ) -> FastAPI:
     """Build the FastAPI app.
 
@@ -326,6 +335,13 @@ def create_app(
     one, and AC-11's negative branch masks both. `None` falls back to
     `config.STOREFRONT_DIR`, **here**, so the fallback is also one value rather
     than two independent reads.
+
+    `drain_file` (`config.DRAIN_FILE`) turns on the drain: the outermost
+    middleware that counts and refuses requests, the pause of the sweep, and
+    `inFlight`/`draining` on `/health` (`inflight.py`). `None` leaves all three
+    out. A storefront ignores it, with a warning: its turns run on its own
+    executor, which nothing here counts, so the fields would report a server in
+    the middle of a reply as idle.
     """
     if storefront and dev_surface:
         # §4.9's route-table assertion, as a startup failure rather than a
@@ -348,6 +364,14 @@ def create_app(
         services = Services(Repository(db.LazyFalkorDB()))
 
     provider = context_provider or config.get_context
+
+    if storefront and drain_file is not None:
+        _log.warning(
+            "FALKORCHAT_DRAIN_FILE is ignored: a storefront's turns are not counted, so it "
+            "cannot say what is unfinished"
+        )
+        drain_file = None
+    drain = None if drain_file is None else inflight.Drain(drain_file)
 
     # `dev_surface` is dominant over `mount_mcp`: §4.9 requires that `/mcp` — the
     # same unauthenticated seam as the REST router — is absent from the storefront
@@ -455,7 +479,7 @@ def create_app(
             sweep_task = asyncio.create_task(
                 _sweep_loop(
                     services, provider, interval_s=sweep_interval_s,
-                    limit=sweep_limit,
+                    limit=sweep_limit, drain=drain,
                 )
             )
             app_.state.sweep_task = sweep_task
@@ -486,30 +510,22 @@ def create_app(
             api.build_router(
                 services, responder=responder, embed_worker=embed_worker,
                 trigger=trigger, ingestion_pipeline=ingestion_pipeline,
-                repo=repo_for_detection,
+                repo=repo_for_detection, drain=drain,
             )
         )
     else:
         # §4.9: the legacy router is not mounted, and `GET /health` lives inside
         # it (`api.build_router`) — so re-register the liveness probe bare here,
-        # with the router's own contract: `services.ping` only (no participant
-        # data), 503 when FalkorDB does not answer.
+        # with the router's own reply (`api.health_reply`).
         @app.get("/health")
         def health():
-            # `provider()` is resolved OUTSIDE the try, matching `api.py`, whose
-            # route takes `ctx` through `Depends(get_context)` — i.e. outside any
+            # `provider()` is resolved OUTSIDE `health_reply`'s try, matching `api.py`,
+            # whose route takes `ctx` through `Depends(get_context)` — i.e. outside any
             # handler of its own. Unreachable while `config.get_context` returns a
             # constant, but the moment real auth lands in that seam (§14.3) a
             # failure to resolve the caller must surface as a 500, not be reported
             # as "FalkorDB unreachable".
-            ctx = provider()
-            try:
-                ok = services.ping(ctx)
-            except Exception:  # noqa: BLE001 - any failure to reach FalkorDB is 503
-                ok = False
-            if not ok:
-                raise HTTPException(status_code=503, detail="FalkorDB unreachable")
-            return {"status": "ok"}
+            return api.health_reply(services, provider(), drain)
 
     _register_error_handlers(app)
 
@@ -543,6 +559,9 @@ def create_app(
         app.mount("/mcp", mcp_app)
         # Serve the documented slash-less spelling too (QA DEF-1).
         app.add_middleware(_McpPathAlias)
+    if drain is not None:
+        # Added last, so outermost: nothing runs for a request that it refuses.
+        app.add_middleware(inflight.InFlightMiddleware, drain=drain)
 
     # Static UI mounts LAST: "/" is a catch-all, so it must sit behind the REST
     # routes and the /mcp mount (Starlette matches routes in registration order).
@@ -581,14 +600,15 @@ def _build_default_app() -> FastAPI:
     # §4.9 move 1: one flag, two switches — and the storefront's own directory
     # is read **once**, here, then forwarded as a single value (`create_app`
     # hands it to both the `Storefront` and the `/shop` mount).
-    storefront_kwargs = {
+    deployment_kwargs = {
         "storefront": config.STOREFRONT_ENABLED,
         "storefront_dir": config.STOREFRONT_DIR,
+        "drain_file": config.DRAIN_FILE,
     }
     if not config.ENABLE_AGENT:
         return create_app(
             services, mount_mcp=dev_surface, dev_surface=dev_surface,
-            **storefront_kwargs,
+            **deployment_kwargs,
         )
 
     # Imported lazily so the disabled path carries no import-time weight and the
@@ -664,14 +684,14 @@ def _build_default_app() -> FastAPI:
             ingestion_pipeline=ingestion_pipeline,
             sweep_interval_s=config.WORKFLOW_SWEEP_INTERVAL_S,
             mount_mcp=dev_surface, dev_surface=dev_surface,
-            **storefront_kwargs,
+            **deployment_kwargs,
         )
 
     return create_app(
         services, responder=responder, embed_worker=worker,
         ingestion_pipeline=ingestion_pipeline,
         mount_mcp=dev_surface, dev_surface=dev_surface,
-        **storefront_kwargs,
+        **deployment_kwargs,
     )
 
 

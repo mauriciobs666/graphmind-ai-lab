@@ -56,6 +56,11 @@ set -euo pipefail
 #                          WORKFLOW_SWEEP_INTERVAL_S). Only ticks when WORKFLOW_ENABLED is
 #                          also on (the sweep needs the same executor the trigger does);
 #                          `POST /workflow-runs/due` is the manual/cron entry point either way.
+#   FALKORCHAT_DRAIN_FILE  (default: $HOME/.local/state/graphmind-ai-lab/drain) — while
+#                          this file exists the server refuses every request that is not
+#                          a read, MCP calls included, and pauses the sweep;
+#                          `dev-env stop` creates it and removes it again
+#                          (scripts/shlib/drain_file.sh).
 #   AGENT_TEAM_FORCE_INSTALL (default: unset) — 1 runs pip even when the install stamp is
 #                          current (scripts/shlib/server_venv.sh, shared with
 #                          start_agent_team.sh).
@@ -108,7 +113,8 @@ Env overrides: FALKORCHAT_WS_ID, FALKORCHAT_USER_ID, FALKORDB_HOST,
                ~/.config/opencode/opencode.local.json if present, else
                opencode.json), FALKORCHAT_MODEL_CONFIG (unset:
                ~/.config/graphmind-ai-lab/models.json if present, else
-               falkor-chat/config/models.json)
+               falkor-chat/config/models.json), FALKORCHAT_DRAIN_FILE (default
+               ~/.local/state/graphmind-ai-lab/drain)
 EOF
 }
 
@@ -155,6 +161,9 @@ resolve_opencode_config
 # shellcheck source=shlib/model_overlay.sh
 . "$(dirname "$0")/shlib/model_overlay.sh"
 resolve_model_overlay
+# shellcheck source=shlib/drain_file.sh
+. "$(dirname "$0")/shlib/drain_file.sh"
+resolve_drain_file
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SERVER_DIR="$REPO_DIR/server"
