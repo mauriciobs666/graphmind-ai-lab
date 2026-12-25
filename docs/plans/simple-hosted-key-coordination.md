@@ -36,7 +36,7 @@ From the stakeholder, in every brief: no real key read, asked for, created or us
 
 ## State at the owner stop
 
-- U1 to U6 (its part without an owner step) are accepted and committed. `model-bench/.venv` has the gateway (`setup.sh --with-gateway`).
+- U1 to U6 (its part without an owner step) are accepted and committed (last code commit `f33242f9`), except `llm-gateway/tests/test_simplekey_guard_cli.py`: the secret scan holds it for its made-up `TEST_KEY`, and only a person may allow that (`scripts/githooks/README.md`). `model-bench/.venv` has the gateway (`setup.sh --with-gateway`).
 - Next: the owner's steps in `llm-gateway/README.md`, "Set it up". The proof of plan §5 is a `qa-engineer` unit, started by the owner's request in a new session.
 - Stakeholder questions: `GAL-F0023` (fix the winner sentence of `compare`?); start U7 and U8 before the owner's first run?; build U11?
 - For U7's brief: impl Pass 7 m1 and m2 (gaps of the shared case table; `_quotes`), the table's `settings` is a list of cases, the broker opens the spending record with `journal_mode: delete`. Front and gateway suites need `llm-gateway` installed in `cpg/.venv`.
