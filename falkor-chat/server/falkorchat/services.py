@@ -16,11 +16,15 @@ import json
 import logging
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
-from redis.exceptions import ResponseError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError, ResponseError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from . import chunking, config, extraction, pricing, proof_defs, update_detection
 from .config import CallContext
@@ -431,6 +435,16 @@ def _serialize_opaque(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
+def _summary_text(summary: dict[str, Any] | None) -> str | None:
+    """What was shown to the visitor, as the text stored on the cart (`None`: nothing).
+
+    **The only place that writes a summary as text.** `repository.place_order` compares
+    texts, so a second way of writing it would refuse every order. The default escaping
+    stays: an address holding half an emoji cannot be sent to the graph raw.
+    """
+    return None if summary is None else json.dumps(summary, sort_keys=True)
+
+
 def _load_json_dict(raw: Any) -> dict[str, Any]:
     """Deserialize an opaque stored `ctx` into a dict; `{}` for anything unusable.
 
@@ -829,6 +843,26 @@ def _read_or_absent(fn: Callable[[], Any], absent: Any = None) -> Any:
         raise
 
 
+@dataclass(frozen=True)
+class Opener:
+    """The message with which the shop opens a conversation, in one language. Its parts are
+    always written together (`docs/plans/cyber-storefront.md` §3.5, §3.6 e): the visible
+    `text`, its two parts, and what it asks to confirm, whose `messageId` must be the
+    opener's own (`language_state` gives it). `summary` is `None` when there is nothing to
+    order; an older summary is then cleared.
+    """
+
+    text: str
+    shop_facts: str
+    agent_text: str
+    summary: dict[str, Any] | None
+
+    def __post_init__(self) -> None:
+        for part in ("text", "shop_facts", "agent_text"):
+            if not isinstance(getattr(self, part), str):
+                raise ValueError(f"an opener needs its {part} (a string, may be empty)")
+
+
 class Services:
     def __init__(
         self,
@@ -1096,6 +1130,7 @@ class Services:
         self, ctx: CallContext, *, thread_id: str, text: str,
         mentions: list[str] | None = None,
         seeds: list[tuple[str, float]] | None = None,
+        shop_facts: str | None = None, agent_text: str | None = None,
     ) -> dict[str, Any]:
         """Post an agent-authored answer with §10 `EMITTED` provenance (K-013).
 
@@ -1106,7 +1141,14 @@ class Services:
         rank order — `seedId` is a `Message.msgId` or a `Chunk.chunkId`, K-050 M5
         Stage 5) ride inside the single GRAPH.QUERY (atomicity). `seeds=[]` is a
         verified no-op — the message still commits.
+
+        `shop_facts` and `agent_text` are the two parts in which the storefront's reply goes
+        back to the model later (`docs/plans/cyber-storefront.md` §3.6 e); `text` stays the
+        whole visible reply. Both or neither, else `ValueError`: facts without own words
+        have `agent_text=""`. They are stored, and returned by `read_thread` alone.
         """
+        if (shop_facts is None) != (agent_text is None):
+            raise ValueError("shop_facts and agent_text belong together: give both or neither")
         wanted, role = self._validate_and_derive_role(
             ctx, thread_id=thread_id, mentions=mentions
         )
@@ -1119,6 +1161,7 @@ class Services:
             write_kwargs={
                 "author_id": ctx.actor, "text": text, "role": role,
                 "created_at": now, "mentions": wanted, "seeds": ordered_seeds,
+                "shop_facts": shop_facts, "agent_text": agent_text,
             },
         )
         return {
@@ -3065,18 +3108,46 @@ class Services:
             name_normalized=extraction.normalize_name(name)
         )
 
+    def catalog(self, ctx: CallContext, *, language: str) -> list[dict[str, Any]]:
+        """The shop's catalogue in one language, cheapest first: every product with its
+        text, `specs` as a list of `{label, value}` (`docs/plans/cyber-storefront.md` §3.1).
+
+        The caller checks `language`; one the catalogue has no texts for gives rows with
+        `None` texts, as does a graph seeded before the texts existed.
+        """
+        rows = self._repo.read_catalog(language=language)
+        return [
+            {
+                **row, "relatedIds": row["relatedIds"] or [],
+                "specs": json.loads(row["specs"] or "[]"),
+            }
+            for row in rows
+        ]
+
+    def product_details(
+        self, ctx: CallContext, *, name: str, language: str
+    ) -> dict[str, Any] | None:
+        """Everything the shop knows about one product, in one language, or `None` when no
+        product has that name (matched like `lookup_product`).
+        """
+        row = self._repo.read_product_details(
+            name_normalized=extraction.normalize_name(name), language=language,
+        )
+        return row and {**row, "specs": json.loads(row["specs"] or "[]")}
+
     def filter_products(
         self, ctx: CallContext, *, category: str | None, min_price: float | None,
-        max_price: float | None, limit: int = 20,
+        max_price: float | None, badge: str | None = None, limit: int = 20,
     ) -> list[dict[str, Any]]:
-        """Category/price-range catalog filter (FR-2/FR-3). QUERIES.md §15.2.
+        """Category/price-range/badge catalog filter (FR-2/FR-3). QUERIES.md §15.2.
 
-        Each filter is optional; an all-omitted call lists the whole catalog,
-        bounded by `limit`. Empty list means nothing matched (AC-3 abstention).
+        Each filter is optional, and a blank `category` or `badge` counts as omitted; an
+        all-omitted call lists the whole catalog, bounded by `limit`. Empty list means
+        nothing matched (AC-3 abstention).
         """
         return self._repo.filter_products(
             category=category, min_price=min_price, max_price=max_price,
-            limit=limit,
+            badge=badge, limit=limit,
         )
 
     def has_category(self, ctx: CallContext, *, category: str) -> bool:
@@ -3156,11 +3227,11 @@ class Services:
     #
     # `docs/plans/workflow-cart-and-totals.md` §3.3, with the explicit
     # `ensure_customer`/`ensure_cart` ownership that closes `analyst`'s MAJOR
-    # finding (`docs/reviews/workflow-cart-and-totals.md`): `add_cart_item` and
-    # `place_order` each call `ensure_customer` (and, for `add_cart_item`,
-    # `ensure_cart` too) before the write that would otherwise silently no-op
-    # against a brand-new customer's first cart action. `get_cart`,
-    # `remove_cart_item`, and `clear_cart` deliberately do **not** — a read or
+    # finding (`docs/reviews/workflow-cart-and-totals.md`): `add_cart_item`
+    # calls `ensure_customer` and `ensure_cart` before the write that would
+    # otherwise silently no-op against a brand-new customer's first cart
+    # action. `get_cart`, `remove_cart_item`, `clear_cart` and `place_order`
+    # deliberately do **not** — a read or
     # removal against a `Customer`/`Cart` that doesn't exist yet is
     # graph-dba's own documented, legitimate "empty cart" case (graph note
     # §2.4); calling `ensure_*` there would create nodes for a customer who
@@ -3180,10 +3251,12 @@ class Services:
         the catalog (a cart referencing a since-deleted product — graph note
         §8, not addressed by any AC, so silently excluded here rather than
         raised on) and adds `name`/`price`/`lineTotal` per line. `lineTotal`
-        is computed via `pricing.compute_line_total` on a single-item list —
-        reusing the one pure arithmetic function (FR-8) rather than
-        multiplying inline, so every price computation in this module goes
-        through the same audited path.
+        is computed by `pricing` (FR-8), never inline.
+
+        A line whose product has lost its price (a damaged catalogue) is left out too, with
+        an error in the log: it must not sell for $0.00, and raising would fail
+        `/shop/api/state` and the answer to a click that is already saved. The line stays
+        in the graph and comes back with its price.
         """
         cart_lines = self._repo.read_cart(ws, customer_id=customer_id)
         if not cart_lines:
@@ -3198,9 +3271,11 @@ class Services:
             if product is None:
                 continue
             quantity = line["quantity"]
-            line_total = pricing.compute_line_total(
-                [{"price": product["price"], "quantity": quantity}]
-            )
+            try:
+                line_total = pricing.priced_line_total(product["price"], quantity)
+            except ValueError as exc:
+                _log.error("cart line %r left out: %s", line["productId"], exc)
+                continue
             priced.append({
                 "productId": line["productId"], "name": product["name"],
                 "price": product["price"], "quantity": quantity,
@@ -3226,6 +3301,7 @@ class Services:
         product = self.lookup_product_by_id(ctx, product_id=product_id)
         if product is None:
             return None
+        pricing.priced_line_total(product["price"], 1)  # raises if it cannot be sold
         customer_id = ctx.actor
         now = self._clock()
         self._repo.ensure_customer(ctx.ws, customer_id=customer_id, now=now)
@@ -3240,16 +3316,67 @@ class Services:
         }
 
     def get_cart(self, ctx: CallContext) -> dict[str, Any]:
-        """Current cart lines with live-computed prices/total (FR-1/FR-3).
+        """Current cart lines with live-computed prices, and `subtotal`, `shipping` and
+        `total` (FR-1/FR-3; `docs/plans/cyber-storefront.md` §3.2).
 
         No `ensure_customer`/`ensure_cart` call (§3.3's explicit exception) —
         an empty result for a never-touched customer is indistinguishable
         from, and exactly as correct as, one for an emptied cart (graph note
-        §2.4). `total` is `sum` of each line's `lineTotal`.
+        §2.4). The amounts come from `pricing.cart_totals`, by today's shop rules.
         """
         _cart_lines, priced = self._priced_cart_lines(ctx.ws, customer_id=ctx.actor)
-        total = sum(line["lineTotal"] for line in priced)
-        return {"items": priced, "total": total}
+        return {"items": priced, **pricing.cart_totals(priced)}
+
+    # `repository.click_cart`'s answer -> what the page is told.
+    _CLICK_OUTCOMES: dict[str, str] = {
+        "applied": "applied", "repeat": "repeat", "other_visit": "visit_reset",
+    }
+
+    def click_cart(
+        self, ctx: CallContext, *, op_id: str, thread_id: str, product_id: str,
+        op: str, quantity: int | None,
+    ) -> dict[str, Any]:
+        """One click of the visitor `ctx.actor` on their cart
+        (`docs/plans/cyber-storefront.md` §3.2, graph note G2).
+
+        A click is a change, `op` `"add"` or `"remove"` with a `quantity` from 1 to 20
+        (`None` only with `"remove"`: the whole line), never a new quantity, so a change
+        the agent makes meanwhile is not lost. `op_id` names it: the same one sent again
+        changes nothing. `thread_id` is the conversation the click came from.
+
+        Returns `{"outcome", "cart"}`: `"applied"` or `"repeat"` with the cart as it is
+        now, or, with nothing changed and `None` for the cart, `"visit_reset"`,
+        `"no_visitor"` or `"unknown_product"`. The product is looked up first because the
+        catalogue is in another graph, where the query cannot check it.
+
+        Raises `ValueError` for a malformed click, and when a product to add has lost its
+        price: nothing is saved then. After a redis error the click may have
+        been saved: send it again with the same `op_id`.
+        """
+        if not (isinstance(op_id, str) and 1 <= len(op_id) <= 64):
+            raise ValueError(f"op_id must be a string of 1 to 64 characters: {op_id!r}")
+        if any(unicodedata.category(char) == "Cc" for char in op_id):
+            raise ValueError(f"op_id has a control character: {op_id!r}")
+        if op not in ("add", "remove"):
+            raise ValueError(f"op must be 'add' or 'remove': {op!r}")
+        whole_line = quantity is None and op == "remove"
+        if not whole_line and not (type(quantity) is int and 1 <= quantity <= 20):
+            raise ValueError(f"quantity must be a whole number from 1 to 20: {quantity!r}")
+
+        product = self.lookup_product_by_id(ctx, product_id=product_id)
+        if product is None:
+            return {"outcome": "unknown_product", "cart": None}
+        if op == "add":
+            pricing.priced_line_total(product["price"], 1)  # raises if it cannot be sold
+        clicked = self._repo.click_cart(
+            ctx.ws, participant_id=ctx.actor, thread_id=thread_id, op_id=op_id,
+            product_id=product["productId"], op=op, quantity=quantity, now=self._clock(),
+        )
+        if clicked is None:
+            return {"outcome": "no_visitor", "cart": None}
+        outcome = self._CLICK_OUTCOMES[clicked["outcome"]]
+        cart = self.get_cart(ctx) if outcome != "visit_reset" else None
+        return {"outcome": outcome, "cart": cart}
 
     def remove_cart_item(
         self, ctx: CallContext, *, product_id: str, quantity: int | None = None,
@@ -3261,11 +3388,9 @@ class Services:
 
         No `ensure_customer`/`ensure_cart` call (§3.3's explicit exception) —
         removing from a cart that doesn't exist is a no-op, not an error.
-        A full-line removal (`quantity=None`) reads the line's current
-        quantity first (`repository.adjust_cart_item` only decrements-or-
-        removes, it has no "delete this line outright" primitive) and
-        decrements by exactly that amount so the guarded single-query
-        decrement-to-zero (graph note §2.2) deletes it. A product with no
+        A full-line removal (`quantity=None`) is one query,
+        `repository.remove_cart_line`, so it takes whatever the line holds at
+        that moment, a click made meanwhile included. A product with no
         matching cart line (never added, or already removed) is a no-op the
         caller reports as such (`"removed": False`), not an error.
         """
@@ -3275,21 +3400,15 @@ class Services:
         customer_id = ctx.actor
         product_id = product["productId"]
         if quantity is None:
-            cart_lines = self._repo.read_cart(ctx.ws, customer_id=customer_id)
-            current = next(
-                (line for line in cart_lines if line["productId"] == product_id), None
+            taken = self._repo.remove_cart_line(
+                ctx.ws, customer_id=customer_id, product_id=product_id, now=self._clock(),
             )
-            if current is None:
-                return {
-                    "removed": False, "productId": product_id, "name": product["name"],
-                }
-            qty_to_remove = current["quantity"]
+            result = None if taken is None else {"removed": True, "quantity": 0}
         else:
-            qty_to_remove = quantity
-        result = self._repo.adjust_cart_item(
-            ctx.ws, customer_id=customer_id, product_id=product_id,
-            qty=qty_to_remove, now=self._clock(),
-        )
+            result = self._repo.adjust_cart_item(
+                ctx.ws, customer_id=customer_id, product_id=product_id,
+                qty=quantity, now=self._clock(),
+            )
         if result is None:
             return {"removed": False, "productId": product_id, "name": product["name"]}
         return {
@@ -3304,52 +3423,152 @@ class Services:
         """
         self._repo.clear_cart(ctx.ws, customer_id=ctx.actor)
 
-    def place_order(self, ctx: CallContext) -> dict[str, Any] | None:
-        """Snapshot the cart into an `Order`, freeze each line's current price,
-        and clear the cart (FR-4/FR-5/AC-5/AC-6). `None` on an empty cart (or
-        one whose every line's product has since vanished from the catalog,
-        graph note §8) — the tool layer turns this into an explanatory
-        string rather than creating a zero-line order.
+    def place_order(
+        self, ctx: CallContext, *, shown: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Order what the visitor was shown and agreed to
+        (`docs/plans/cyber-storefront.md` §3.2, graph note G4).
 
-        `ensure_customer` first, defensively (§3.3) — not because any real
-        path reaches this without a prior `add_cart_item` having already
-        ensured the `Customer`, but because `repository.place_order`'s own
-        Cypher unconditionally `MATCH`es `(cust:Customer …)` and would
-        otherwise depend on an implicit call-ordering assumption (analyst's
-        MINOR-adjacent note, closed here). No `ensure_cart` call — nothing
-        below needs a `Cart` node to exist, only `CartItem`s under it, which
-        an empty/absent cart has none of either way.
+        `shown` is the summary from `get_shown_summary`, passed on unchanged. Its lines are
+        ordered at its prices; anything put in the cart since stays there. One summary
+        allows one order: placing it clears the summary.
 
-        Prices are resolved fresh via `lookup_products_by_id` (the two-graph
-        read, graph note §6) — never `lookup_product` in a per-line loop,
-        which is exactly the batch method's reason for existing. `orderId` is
-        minted here (`self._id()`) — the idempotency key `repository.
-        place_order`'s guarded `CREATE` keys on.
+        **`shown=None` orders the live cart at today's prices without any confirmation.**
+        That is for today's `place_order` tool only. A caller that asks the visitor to
+        confirm (the turn policy, U5b) must never pass `None` because no summary is stored:
+        then nothing was agreed to, and it has to show the cart and ask.
+
+        Returns `{"outcome", "order"}`: `"placed"` with the order as `get_current_order`
+        gives it, or, with nothing written and `None` for the order, `"cart_changed"` (a
+        product gone, a price or the total no longer the one shown, a line no longer in the
+        cart, another or no summary stored) or `"empty"`.
+
+        A write whose answer is lost is sent once more with the same `orderId`, which cannot
+        order twice. If that fails too, the redis error is raised, and the order **may
+        exist**: do not tell the visitor that nothing was ordered.
         """
-        customer_id = ctx.actor
-        now = self._clock()
-        self._repo.ensure_customer(ctx.ws, customer_id=customer_id, now=now)
-        _cart_lines, priced = self._priced_cart_lines(ctx.ws, customer_id=customer_id)
-        if not priced:
-            return None
-        order_lines = [
-            {
-                "productId": line["productId"], "name": line["name"],
-                "unitPrice": line["price"], "quantity": line["quantity"],
-                "lineTotal": line["lineTotal"],
-            }
-            for line in priced
+        if shown is None:
+            _cart_lines, priced = self._priced_cart_lines(ctx.ws, customer_id=ctx.actor)
+            lines = [{**line, "unitPrice": line["price"]} for line in priced]
+        else:
+            lines = shown["lines"]
+        if not lines:
+            return {"outcome": "empty", "order": None}
+        lines = [
+            {key: line[key]
+             for key in ("productId", "name", "unitPrice", "quantity", "lineTotal")}
+            for line in lines
         ]
-        order_id = self._id()
-        receipt = self._repo.place_order(
-            ctx.ws, customer_id=customer_id, order_id=order_id, now=now,
-            lines=order_lines,
-        )
-        total = sum(line["lineTotal"] for line in order_lines)
-        return {
-            "orderId": order_id, "created": receipt["created"],
-            "lineCount": receipt["lineCount"], "lines": order_lines, "total": total,
+        totals = pricing.cart_totals(lines)
+        if shown is not None:
+            products = self._repo.lookup_products_by_id(
+                product_ids=[line["productId"] for line in lines]
+            )
+            prices = {product["productId"]: product["price"] for product in products}
+            # the total differs when a release changed the shipping rule since
+            if totals["total"] != shown["total"] or any(
+                prices.get(line["productId"]) != line["unitPrice"] for line in lines
+            ):
+                return {"outcome": "cart_changed", "order": None}
+
+        sent = {
+            "customer_id": ctx.actor, "order_id": self._id(), "now": self._clock(),
+            "lines": lines, "shipping": totals["shipping"], "shown": _summary_text(shown),
         }
+        try:
+            outcome = self._repo.place_order(ctx.ws, **sent)
+        except (RedisTimeoutError, RedisConnectionError):
+            outcome = self._repo.place_order(ctx.ws, **sent)
+        if outcome == "cart_changed":
+            return {"outcome": "cart_changed", "order": None}
+
+        # The order exists now, so a read that fails must not look like a failed order.
+        try:
+            order = self._repo.get_order(ctx.ws, order_id=sent["order_id"])
+        except RedisError:
+            order = None
+        return {"outcome": "placed", "order": order or {
+            "orderId": sent["order_id"], "status": "placed",
+            "placedAt": sent["now"], "updatedAt": sent["now"], "lines": lines, **totals,
+        }}
+
+    def save_shown_summary(
+        self, ctx: CallContext, *, summary: dict[str, Any] | None
+    ) -> bool:
+        """Store what the visitor was just shown and asked to confirm, replacing any older
+        summary; `None` clears it (graph note G7; fields: `docs/plans/cyber-storefront.md`
+        §4). `False` when there is no cart: nothing is stored, and no cart is made.
+        """
+        return self._repo.save_shown_summary(
+            ctx.ws, customer_id=ctx.actor, summary=_summary_text(summary),
+        )
+
+    def get_shown_summary(self, ctx: CallContext) -> dict[str, Any] | None:
+        """The stored summary, or `None` when nothing was shown. Pass a summary to
+        `place_order` as it is: rewriting a value (15 for 15.0) makes it another one. Do
+        not pass `None` on: there it means "order without asking".
+        """
+        text = self._repo.read_shown_summary(ctx.ws, customer_id=ctx.actor)
+        return None if text is None else json.loads(text)
+
+    def language_state(
+        self, ctx: CallContext, *, thread_id: str
+    ) -> dict[str, Any] | None:
+        """`{"language", "locked", "openerMsgId", "sameVisit"}` of the visitor `ctx.actor`, or
+        `None` when there is no such visitor (`docs/plans/cyber-storefront.md` §3.4, graph
+        note G5).
+
+        `locked`: the visitor has written in this conversation. `openerMsgId` is set while
+        it holds only the shop's opener: `set_language` then needs an `Opener` in the new
+        language. When `sameVisit` is false, `thread_id` is an old conversation: read the
+        visitor again.
+        """
+        return self._repo.read_language_state(
+            ctx.ws, participant_id=ctx.actor, thread_id=thread_id,
+        )
+
+    def set_language(
+        self, ctx: CallContext, *, thread_id: str, language: str, opener: Opener | None,
+    ) -> dict[str, Any]:
+        """Change the visitor's language while they have not written yet, and replace the
+        opener with `opener` in the same write (graph note G5). The caller checks that the
+        shop has `language`; a missing or blank one raises `ValueError`.
+
+        Returns `{"outcome", "language", "openerMsgId"}`, the language being the one that
+        holds now: `"changed"` (`openerMsgId` names the rewritten opener, if there is one),
+        or, with nothing written and `None` for the id, `"locked"`, `"other_visit"`,
+        `"opener_text_missing"` (there is an opener, but `opener` is `None`) and
+        `"no_visitor"` (no language either).
+        """
+        if not isinstance(language, str) or not language.strip():
+            raise ValueError(f"language is missing: {language!r}")
+        row = self._repo.set_language(
+            ctx.ws, participant_id=ctx.actor, thread_id=thread_id, language=language,
+            opener_text=opener and opener.text, shop_facts=opener and opener.shop_facts,
+            agent_text=opener and opener.agent_text,
+            summary=_summary_text(opener and opener.summary), now=self._clock(),
+        )
+        if row is None:
+            return {"outcome": "no_visitor", "language": None, "openerMsgId": None}
+        # the query names the thread's first message, which is an opener only when changed
+        return row if row["outcome"] == "changed" else {**row, "openerMsgId": None}
+
+    def rewrite_opener(
+        self, ctx: CallContext, *, thread_id: str, opener: Opener,
+    ) -> dict[str, Any]:
+        """Replace the shop's opener, for a second checkout before the visitor has written
+        (graph note G6). Returns `{"outcome", "openerMsgId"}`: `"rewritten"`, or, with
+        nothing written and `None` for the id, `"no_opener"` (the conversation is empty),
+        `"locked"`, `"other_visit"` and `"no_visitor"`.
+        """
+        row = self._repo.rewrite_opener(
+            ctx.ws, participant_id=ctx.actor, thread_id=thread_id, text=opener.text,
+            shop_facts=opener.shop_facts, agent_text=opener.agent_text,
+            summary=_summary_text(opener.summary), now=self._clock(),
+        )
+        if row is None:
+            return {"outcome": "no_visitor", "openerMsgId": None}
+        return row if row["outcome"] == "rewritten" else {**row, "openerMsgId": None}
 
     def get_order_status(self, ctx: CallContext, *, order_id: str) -> str | None:
         """The `Order.status` for an already-placed order, or `None` (no such
@@ -3392,9 +3611,9 @@ class Services:
     # `docs/plans/workflow-durable-profile.md` §3.2. `ctx.actor` is
     # `customerId` throughout — the same workspace-local `Customer` anchor §16
     # already resolves `ctx.actor` to (`workflow-durable-profile-graph.md` §1).
-    # No `ensure_customer` call needed here (unlike `add_cart_item`/
-    # `place_order` above): `repository.upsert_profile`'s own `MERGE` creates
-    # the `Customer` anchor itself when missing.
+    # No `ensure_customer` call needed here (unlike `add_cart_item` above):
+    # `repository.upsert_profile`'s own `MERGE` creates the `Customer` anchor
+    # itself when missing.
 
     def get_profile(self, ctx: CallContext) -> dict[str, Any]:
         """Always returns a shape with both fields, defaulting absent fields to

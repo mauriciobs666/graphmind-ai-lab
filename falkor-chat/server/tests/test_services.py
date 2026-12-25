@@ -59,6 +59,9 @@ from falkorchat.services import (
 
 CTX = CallContext(ws="test", actor="u1")
 
+#: `get_cart` of a visitor with nothing in the cart: no shipping either.
+EMPTY_CART = {"items": [], "subtotal": 0.0, "shipping": 0.0, "total": 0.0}
+
 OK = MessageWriteStatus(written=True, had_head=False, dup_msg=False, author_found=True)
 DUP = MessageWriteStatus(written=False, had_head=False, dup_msg=True, author_found=True)
 HAD_HEAD = MessageWriteStatus(written=False, had_head=True, dup_msg=False, author_found=True)
@@ -628,11 +631,12 @@ class FakeRepo:
         self.calls.append(("lookup_product", name_normalized))
         return self.products_by_name.get(name_normalized)
 
-    def filter_products(self, *, category, min_price, max_price, limit=20):
+    def filter_products(self, *, category, min_price, max_price, badge=None, limit=20):
         self.calls.append(("filter_products", category, min_price, max_price, limit))
         rows = [
             p for p in self.products
             if (category is None or p["category"] == category)
+            and (badge is None or p.get("badge") == badge)
             and (min_price is None or p["price"] >= min_price)
             and (max_price is None or p["price"] <= max_price)
         ]
@@ -643,8 +647,8 @@ class FakeRepo:
     # Simplified but semantically faithful to `repository.py` §16 (mirrors the
     # graph note's `[verified]` Cypher shapes): `ensure_cart`/`add_to_cart`
     # return `None` with no `Customer`/`Cart` respectively; `place_order`
-    # raises with no `Customer` (never a silent no-op); a guarded lifecycle
-    # CAS returns `None` on a status mismatch.
+    # refuses lines the cart does not hold; a guarded lifecycle CAS returns
+    # `None` on a status mismatch.
 
     def ensure_customer(self, ws, *, customer_id, now):
         self.calls.append(("ensure_customer", customer_id, now))
@@ -690,6 +694,11 @@ class FakeRepo:
         del items[product_id]
         return {"quantity": new_qty, "removed": True}
 
+    def remove_cart_line(self, ws, *, customer_id, product_id, now):
+        self.calls.append(("remove_cart_line", customer_id, product_id, now))
+        line = self.cart_items.get(customer_id, {}).pop(product_id, None)
+        return None if line is None else line["quantity"]
+
     def read_cart(self, ws, *, customer_id):
         self.calls.append(("read_cart", customer_id))
         items = self.cart_items.get(customer_id, {})
@@ -710,50 +719,46 @@ class FakeRepo:
             for pid in product_ids if pid in self.products_by_id
         ]
 
-    def place_order(self, ws, *, customer_id, order_id, now, lines):
+    def place_order(self, ws, *, customer_id, order_id, now, lines, shipping, shown):
         self.calls.append(("place_order", customer_id, order_id, now, lines))
-        if customer_id not in self.customers:
-            raise RuntimeError(
-                f"place_order was a no-op — customer not found ({customer_id!r})"
-            )
+        assert shown is None  # with a summary: test_shop_orders.py, on the real query
         if order_id in self.orders:
-            return {"created": False, "lineCount": len(self.orders[order_id]["lines"])}
+            return "replayed"
+        items = self.cart_items.get(customer_id, {})
+        held = {pid: line["quantity"] for pid, line in items.items()}
+        if any(held.get(line["productId"], 0) < line["quantity"] for line in lines):
+            return "cart_changed"
         self.orders[order_id] = {
-            "customerId": customer_id, "status": "placed",
+            "customerId": customer_id, "status": "placed", "shipping": shipping,
             "placedAt": now, "updatedAt": now, "lines": list(lines),
         }
-        items = self.cart_items.get(customer_id)
-        if items is not None:
-            items.clear()
-        return {"created": True, "lineCount": len(lines)}
+        for line in lines:
+            self.adjust_cart_item(ws, customer_id=customer_id, product_id=line["productId"],
+                                  qty=line["quantity"], now=now)
+        return "placed"
+
+    def _order_view(self, order_id):
+        order = self.orders[order_id]
+        subtotal = round(sum(line["lineTotal"] for line in order["lines"]), 2)
+        return {
+            "orderId": order_id, "status": order["status"], "placedAt": order["placedAt"],
+            "updatedAt": order["updatedAt"], "lines": list(order["lines"]),
+            "subtotal": subtotal, "shipping": order["shipping"],
+            "total": round(subtotal + order["shipping"], 2),
+        }
 
     def get_order(self, ws, *, order_id):
         self.calls.append(("get_order", order_id))
-        order = self.orders.get(order_id)
-        if order is None:
-            return None
-        total = sum(line["lineTotal"] for line in order["lines"])
-        return {
-            "orderId": order_id, "status": order["status"], "placedAt": order["placedAt"],
-            "updatedAt": order["updatedAt"], "lines": list(order["lines"]), "total": total,
-        }
+        return self._order_view(order_id) if order_id in self.orders else None
 
     def get_customer_current_order(self, ws, *, customer_id):
         self.calls.append(("get_customer_current_order", customer_id))
         mine = [
-            (order_id, order) for order_id, order in self.orders.items()
+            (order["placedAt"], order_id) for order_id, order in self.orders.items()
             if order["customerId"] == customer_id
         ]
-        if not mine:
-            return None
         # "current" = most recently placed, ties broken by orderId DESC
-        order_id, order = max(mine, key=lambda pair: (pair[1]["placedAt"], pair[0]))
-        return {
-            "orderId": order_id, "status": order["status"],
-            "placedAt": order["placedAt"], "updatedAt": order["updatedAt"],
-            "lines": list(order["lines"]),
-            "total": sum(line["lineTotal"] for line in order["lines"]),
-        }
+        return self._order_view(max(mine)[1]) if mine else None
 
     def order_belongs_to_customer(self, ws, *, customer_id, order_id):
         self.calls.append(("order_belongs_to_customer", customer_id, order_id))
@@ -4717,7 +4722,7 @@ def test_get_cart_empty_for_never_touched_customer_no_ensure_calls():
     repo = FakeRepo()
     svc = make_service(repo)
 
-    assert svc.get_cart(CTX) == {"items": [], "total": 0.0}
+    assert svc.get_cart(CTX) == EMPTY_CART
     assert repo.customers == set()  # no ensure_customer/ensure_cart side effect
     assert repo.carts == set()
 
@@ -4738,7 +4743,8 @@ def test_get_cart_reflects_added_items_with_live_price_and_total():
         {"productId": "prod1", "name": "Wireless Mouse", "price": 25.0,
          "quantity": 1, "lineTotal": 25.0},
     ]
-    assert cart["total"] == pytest.approx(204.98)
+    # over $150: free shipping
+    assert (cart["subtotal"], cart["shipping"], cart["total"]) == (204.98, 0.0, 204.98)
 
 
 def test_get_cart_uses_current_catalog_price_not_a_stale_one():
@@ -4753,7 +4759,7 @@ def test_get_cart_uses_current_catalog_price_not_a_stale_one():
 
     cart = svc.get_cart(CTX)
     assert cart["items"][0]["price"] == 79.99
-    assert cart["total"] == 79.99
+    assert (cart["subtotal"], cart["shipping"], cart["total"]) == (79.99, 15.0, 94.99)
 
 
 def test_get_cart_drops_a_line_whose_product_vanished_from_the_catalog():
@@ -4770,7 +4776,7 @@ def test_get_cart_drops_a_line_whose_product_vanished_from_the_catalog():
 
     cart = svc.get_cart(CTX)
     assert [item["productId"] for item in cart["items"]] == ["prod2"]
-    assert cart["total"] == 89.99
+    assert (cart["subtotal"], cart["shipping"], cart["total"]) == (89.99, 15.0, 104.99)
 
 
 # ── remove_cart_item ─────────────────────────────────────────────────────────────
@@ -4798,7 +4804,9 @@ def test_remove_cart_item_omitted_quantity_removes_the_whole_line():
 
     row = svc.remove_cart_item(CTX, product_id="prod2")
 
-    assert row["removed"] is True
+    assert row == {
+        "removed": True, "productId": "prod2", "name": "Bluetooth Speaker", "quantity": 0,
+    }
     assert "prod2" not in repo.cart_items.get("u1", {})
 
 
@@ -4824,6 +4832,7 @@ def test_remove_cart_item_unresolvable_id_abstains_before_any_cart_read(product_
     kinds = [c[0] for c in repo.calls]
     assert "read_cart" not in kinds
     assert "adjust_cart_item" not in kinds
+    assert "remove_cart_line" not in kinds
 
 
 def test_remove_cart_item_tolerates_id_case_and_whitespace():
@@ -4860,7 +4869,7 @@ def test_clear_cart_removes_every_item_no_ensure_calls():
 
     svc.clear_cart(CTX)
 
-    assert svc.get_cart(CTX) == {"items": [], "total": 0.0}
+    assert svc.get_cart(CTX) == EMPTY_CART
 
 
 def test_clear_cart_on_never_touched_customer_is_a_plain_noop():
@@ -4884,11 +4893,11 @@ def test_place_order_snapshots_current_prices_and_clears_the_cart():
     svc.add_cart_item(CTX, product_id="prod1", quantity=1)
 
     calls_before = len(repo.calls)
-    result = svc.place_order(CTX)
+    answer = svc.place_order(CTX)
 
-    assert result["created"] is True
-    assert result["lineCount"] == 2
-    assert result["total"] == pytest.approx(204.98)
+    assert answer["outcome"] == "placed"
+    result = answer["order"]
+    assert (result["subtotal"], result["shipping"], result["total"]) == (204.98, 0.0, 204.98)
     assert result["lines"] == [
         {"productId": "prod2", "name": "Bluetooth Speaker", "unitPrice": 89.99,
          "quantity": 2, "lineTotal": 179.98},
@@ -4896,9 +4905,42 @@ def test_place_order_snapshots_current_prices_and_clears_the_cart():
          "quantity": 1, "lineTotal": 25.0},
     ]
     # cart is cleared as part of the same operation (AC-5)
-    assert svc.get_cart(CTX) == {"items": [], "total": 0.0}
-    # ensure_customer called defensively, before the read/write (§3.3)
-    assert repo.calls[calls_before][0] == "ensure_customer"
+    assert svc.get_cart(CTX) == EMPTY_CART
+    # a visitor who was just reset must not get a customer back
+    assert not any(call[0].startswith("ensure_") for call in repo.calls[calls_before:])
+
+
+def test_no_shown_summary_is_none_and_none_orders_without_a_confirmation():
+    """`None` from `get_shown_summary` means that nothing was shown; `place_order` takes the
+    same `None` as "do not ask". So whoever asks the visitor to confirm must stop at the
+    `None` and not pass it on (the turn policy, U5b)."""
+    repo = FakeRepo()
+    repo.read_shown_summary = lambda ws, *, customer_id: None
+    _seed_speaker(repo)
+    svc = make_service(repo)
+    svc.add_cart_item(CTX, product_id="prod2", quantity=1)
+
+    shown = svc.get_shown_summary(CTX)
+
+    assert shown is None
+    assert svc.place_order(CTX, shown=shown)["outcome"] == "placed"
+
+
+def test_place_order_totals_its_lines_in_cents():
+    """0.1 and 0.2 are 0.3; in floats, 0.30000000000000004. Without a read-back, so these
+    are the service's own figures and not the fake's."""
+    repo = FakeRepo()
+    repo.get_order = lambda ws, *, order_id: None
+    repo.products_by_id["a"] = {"name": "A", "price": 0.1}
+    repo.products_by_id["b"] = {"name": "B", "price": 0.2}
+    svc = make_service(repo)
+    svc.add_cart_item(CTX, product_id="a", quantity=1)
+    svc.add_cart_item(CTX, product_id="b", quantity=1)
+
+    result = svc.place_order(CTX)["order"]
+
+    assert [line["lineTotal"] for line in result["lines"]] == [0.1, 0.2]
+    assert (result["subtotal"], result["total"]) == (0.3, 15.3)
 
 
 def test_place_order_snapshot_survives_a_later_catalog_price_change_ac6():
@@ -4907,21 +4949,20 @@ def test_place_order_snapshot_survives_a_later_catalog_price_change_ac6():
     svc = make_service(repo, now=1000)
     svc.add_cart_item(CTX, product_id="prod2", quantity=1)
 
-    result = svc.place_order(CTX)
-    order_id = result["orderId"]
+    order_id = svc.place_order(CTX)["order"]["orderId"]
 
     repo.products_by_id["prod2"]["price"] = 999.0  # catalog price change, after placement
 
     order = repo.get_order(ws="test", order_id=order_id)
     assert order["lines"][0]["unitPrice"] == 89.99  # unchanged
-    assert order["total"] == 89.99
+    assert order["total"] == 104.99
 
 
 def test_place_order_empty_cart_abstains():
     repo = FakeRepo()
     svc = make_service(repo)
 
-    assert svc.place_order(CTX) is None
+    assert svc.place_order(CTX) == {"outcome": "empty", "order": None}
 
 
 def test_place_order_every_line_products_vanished_is_treated_as_empty():
@@ -4932,7 +4973,7 @@ def test_place_order_every_line_products_vanished_is_treated_as_empty():
 
     del repo.products_by_id["prod2"]
 
-    assert svc.place_order(CTX) is None
+    assert svc.place_order(CTX) == {"outcome": "empty", "order": None}
 
 
 def test_place_order_mints_a_fresh_order_id_each_call():
@@ -4945,7 +4986,7 @@ def test_place_order_mints_a_fresh_order_id_each_call():
     svc.add_cart_item(CTX, product_id="prod2", quantity=1)
     second = svc.place_order(CTX)
 
-    assert first["orderId"] != second["orderId"]
+    assert first["order"]["orderId"] != second["order"]["orderId"]
 
 
 def test_place_order_twice_in_direct_succession_creates_only_one_order():
@@ -4953,15 +4994,10 @@ def test_place_order_twice_in_direct_succession_creates_only_one_order():
     a same-loop repeat of `place_order` immediately after a successful one — same
     customer, no cart repopulation in between — must not create a second `Order`.
 
-    `services.place_order` mints a fresh `order_id` per call, so the idempotency
-    guard `repository.place_order` keys on (`repository.py:2938-2939`'s `OPTIONAL
-    MATCH (dup:Order {orderId: $orderId})`) never engages across two service-level
-    calls — it's not what protects this case. What actually protects it:
-    `repository.place_order` clears the cart's `CartItem`s only on the call that
-    creates the `Order` (`repository.py:2956-2957`), so the very next call finds an
-    already-empty cart, `_priced_cart_lines` returns `[]`, and `services.place_order`
-    (`services.py:2774-2775`) returns `None` *before* ever calling
-    `repository.place_order` again — a no-op, not a duplicate write.
+    `services.place_order` mints a fresh `order_id` per call, so the check for an order
+    that exists already never engages across two service-level calls. What protects this
+    case is that placing the order takes its lines out of the cart: the next call finds an
+    empty cart and answers `"empty"` before `repository.place_order` is called again.
     """
     repo = FakeRepo()
     _seed_speaker(repo)
@@ -4972,9 +5008,8 @@ def test_place_order_twice_in_direct_succession_creates_only_one_order():
     calls_after_first = len(repo.calls)
     second = svc.place_order(CTX)  # same customer, immediately, no repopulation
 
-    assert first is not None
-    assert first["created"] is True
-    assert second is None  # empty-cart no-op (AC-3-shaped abstention), not a 2nd Order
+    assert first["outcome"] == "placed"
+    assert second == {"outcome": "empty", "order": None}
     # the no-op is resolved before the repo layer is ever asked to write again
     assert not any(c[0] == "place_order" for c in repo.calls[calls_after_first:])
     assert len(repo.orders) == 1
@@ -4987,9 +5022,9 @@ def test_get_order_status_returns_current_status():
     _seed_speaker(repo)
     svc = make_service(repo)
     svc.add_cart_item(CTX, product_id="prod2", quantity=1)
-    result = svc.place_order(CTX)
+    order_id = svc.place_order(CTX)["order"]["orderId"]
 
-    assert svc.get_order_status(CTX, order_id=result["orderId"]) == "placed"
+    assert svc.get_order_status(CTX, order_id=order_id) == "placed"
 
 
 def test_get_order_status_none_for_unknown_order():
@@ -5004,7 +5039,7 @@ def test_advance_order_fulfill_then_deliver_lifecycle():
     _seed_speaker(repo)
     svc = make_service(repo)
     svc.add_cart_item(CTX, product_id="prod2", quantity=1)
-    order_id = svc.place_order(CTX)["orderId"]
+    order_id = svc.place_order(CTX)["order"]["orderId"]
 
     fulfilled = svc.advance_order(CTX, order_id=order_id, transition="fulfill")
     assert fulfilled == {"orderId": order_id, "status": "fulfilled"}
@@ -5020,7 +5055,7 @@ def test_advance_order_cancel_before_fulfillment_succeeds():
     _seed_speaker(repo)
     svc = make_service(repo)
     svc.add_cart_item(CTX, product_id="prod2", quantity=1)
-    order_id = svc.place_order(CTX)["orderId"]
+    order_id = svc.place_order(CTX)["order"]["orderId"]
 
     cancelled = svc.advance_order(CTX, order_id=order_id, transition="cancel")
     assert cancelled == {"orderId": order_id, "status": "cancelled"}
@@ -5031,7 +5066,7 @@ def test_advance_order_cancel_after_fulfilled_is_blocked_ac8():
     _seed_speaker(repo)
     svc = make_service(repo)
     svc.add_cart_item(CTX, product_id="prod2", quantity=1)
-    order_id = svc.place_order(CTX)["orderId"]
+    order_id = svc.place_order(CTX)["order"]["orderId"]
     svc.advance_order(CTX, order_id=order_id, transition="fulfill")
 
     assert svc.advance_order(CTX, order_id=order_id, transition="cancel") is None
@@ -5043,7 +5078,7 @@ def test_advance_order_stale_transition_is_a_noop_returning_none():
     _seed_speaker(repo)
     svc = make_service(repo)
     svc.add_cart_item(CTX, product_id="prod2", quantity=1)
-    order_id = svc.place_order(CTX)["orderId"]
+    order_id = svc.place_order(CTX)["order"]["orderId"]
 
     # deliver before fulfill — the guard requires 'fulfilled', order is 'placed'
     assert svc.advance_order(CTX, order_id=order_id, transition="deliver") is None
@@ -5185,6 +5220,15 @@ def test_run_structured_query_explicit_timeout_is_forwarded():
 # ── §18 Storefront order reads (salesperson-ui S4) ────────────────────────────
 
 
+def _seed_order(repo, customer_id, order_id, *, now):
+    repo.orders[order_id] = {
+        "customerId": customer_id, "status": "placed", "shipping": 15.0,
+        "placedAt": now, "updatedAt": now,
+        "lines": [{"productId": "prod1", "name": "Widget", "unitPrice": 5.0,
+                   "quantity": 1, "lineTotal": 5.0}],
+    }
+
+
 def test_get_current_order_scopes_to_the_calling_actor():
     """`ctx.actor` is `customerId` — the storefront never accepts a
     client-supplied customer id, so this is the whole isolation seam for the
@@ -5192,16 +5236,14 @@ def test_get_current_order_scopes_to_the_calling_actor():
     repo = FakeRepo()
     svc = make_service(repo, now=1000)
     repo.customers.update({"u1", "u2"})
-    line = {"productId": "prod1", "name": "Widget", "unitPrice": 5.0,
-            "quantity": 1, "lineTotal": 5.0}
-    repo.place_order("test", customer_id="u1", order_id="o-mine", now=100, lines=[line])
-    repo.place_order("test", customer_id="u2", order_id="o-theirs", now=200, lines=[line])
+    _seed_order(repo, "u1", "o-mine", now=100)
+    _seed_order(repo, "u2", "o-theirs", now=200)
 
     current = svc.get_current_order(CTX)
 
     assert current["orderId"] == "o-mine"
     assert current["status"] == "placed"
-    assert current["total"] == 5.0
+    assert current["total"] == 20.0
     assert ("get_customer_current_order", "u1") in repo.calls
 
 
@@ -5218,10 +5260,8 @@ def test_get_current_order_follows_the_latest_placed_order():
     repo = FakeRepo()
     svc = make_service(repo)
     repo.customers.add("u1")
-    line = {"productId": "prod1", "name": "Widget", "unitPrice": 5.0,
-            "quantity": 1, "lineTotal": 5.0}
-    repo.place_order("test", customer_id="u1", order_id="o1", now=100, lines=[line])
-    repo.place_order("test", customer_id="u1", order_id="o2", now=200, lines=[line])
+    _seed_order(repo, "u1", "o1", now=100)
+    _seed_order(repo, "u1", "o2", now=200)
     repo.orders["o2"]["status"] = "delivered"
 
     assert svc.get_current_order(CTX)["orderId"] == "o2"
@@ -5235,10 +5275,8 @@ def test_order_belongs_to_customer_refuses_another_actors_order():
     repo = FakeRepo()
     svc = make_service(repo)
     repo.customers.update({"u1", "u2"})
-    line = {"productId": "prod1", "name": "Widget", "unitPrice": 5.0,
-            "quantity": 1, "lineTotal": 5.0}
-    repo.place_order("test", customer_id="u1", order_id="o-mine", now=100, lines=[line])
-    repo.place_order("test", customer_id="u2", order_id="o-theirs", now=100, lines=[line])
+    _seed_order(repo, "u1", "o-mine", now=100)
+    _seed_order(repo, "u2", "o-theirs", now=100)
 
     assert svc.order_belongs_to_customer(CTX, order_id="o-mine") == {
         "owned": True, "status": "placed",

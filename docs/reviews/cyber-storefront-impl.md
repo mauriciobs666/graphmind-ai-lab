@@ -737,3 +737,95 @@ None.
 Source: T-8, which my T-5 caused. `falkor-chat/REVIEW.md`, *Always check*, addition:
 
 - A new raise in a read that several callers share (`get_cart`, `get_current_order`) is followed to every caller, the polled `/shop/api/state` first, and to every write that reads its answer afterwards: a saved change must not be answered with an error that means "nothing changed".
+
+## U7a part 1 — look and shell
+
+**Date:** 2026-12-25 · **Reviewed:** the frozen copy of the uncommitted change in `salesperson/` (`u7a.patch` applied to `HEAD` plus the new files gives exactly that copy), against the plan (§3.3, §3.4, §3.7, U7a to U7c, §5.2), FR-1, FR-3, FR-9, FR-10 and FR-12, and the design in `cyber-shop-demo/`. Not reviewed: page content (placeholders on purpose), language menu, name dialog, session and API client (part 2).
+
+**Verdict: approve with suggestions.** No blocker. L-1 to L-3 are faults of the phone menu that visitors will meet. They need three small edits, tried below, and are best made before U7b's pages go in on top.
+
+CPG: considered, not relevant — no graph covers `salesperson/`.
+
+### Major
+
+- **L-1 — On a phone, "Back" opens the menu again** (run). `StoreHeader` remembers the location where the menu was opened and never forgets it. Open the menu on the order page, choose "Profile", press Back: the order page returns with the menu open over it. No test goes back.
+- **L-2 — On a low screen the last menu entries cannot be reached** (run). The menu hangs from the sticky header and does not scroll. It ends at 471 px, so on a phone held sideways (667x375) "Order" and "Profile" stay below the edge however far the visitor scrolls. These are the only links to those two pages on a phone. The same happens on a PC at 400% zoom.
+- **L-3 — Choosing another category in the phone menu loses the keyboard position** (run). On `/products`, a category link changes only `?cat=`. The heading then takes no focus and the menu closes around the focused link, so the focus falls to the document body. Choosing the page one is already on does the same.
+
+*Fix for all three, tried in a copy:*
+
+| Where | Edit |
+|---|---|
+| `StoreHeader`, before `isMenuOpen` | `if (menuOpenAt !== null && menuOpenAt !== locationKey) setMenuOpenAt(null);` |
+| `StoreHeader`, `<nav>` | `onClick={() => isMenuOpen && menuButtonRef.current?.focus()}`; a move to another page still ends on its heading |
+| `synthwire.css`, phone `.nav` | `max-height: calc(100svh - var(--header-h)); overflow-y: auto; overscroll-behavior: contain` |
+
+With them the menu stays closed after Back, "Profile" ends at 358 of 375 px after scrolling, and the focus is on the menu button. Add one test for each. The height needs Playwright; the other two work in `StoreLayout.test.tsx`.
+
+### Minor
+
+- **L-4 — With the browser's font size set to "Large" (20 px), the header is wider than the screen** (run): by 109 px at 1440 in Portuguese and by 6 px at 721. At 24 px it is 395 px. The header grows with the font, but its breakpoints are in px. Ordinary zoom is fine. *Fix:* let the wrapping follow the content (`flex-wrap: wrap` at every width above the phone), or write the breakpoints in `em`, in the CSS and in `PHONE_QUERY` together. Not tried; the header test at a 20 px root size would show it.
+- **L-5 — Faults no test sees:** see the table under "Planted faults".
+
+### Nits
+
+- **L-6 — The open phone menu stays open when Tab leaves it** (run), so the focus moves on to the page underneath. Harmless while the pages have no links near the top.
+- **L-7 — `salesperson/AGENTS.md` and `README.md` still name `mobile-shell.spec.ts`** (read), and so does a comment in `layout/Shell.tsx`. The plan leaves both documents to U10; until then the always-loaded file names a deleted one. A one-word change now is cheap.
+
+### Planted faults
+
+Still running; this part is filled in when they end.
+
+### Answers to the questions
+
+**Is the shell right?** Yes, apart from L-1 to L-4. I looked at 39 screenshots: 1440, 1321, 1320, 1000, 721 and 360 px, in three languages, with the chat closed and open, and the phone menu.
+- *1440x900:* header, colours, type, grid and glow match the demo's own screenshot. The links are slightly smaller and closer, which the four extra buttons and the longer Portuguese names need.
+- *721 to 1320:* two rows, 113 px high, nothing cut. With the chat open the page keeps 900 px at 1320 but only 301 px at 721. Text wraps cleanly there; U7b's cards should be looked at in that state.
+- *360:* one row, chat button in the corner, full-screen chat. No sideways scrolling in any language.
+- *If the catalogue does not load,* the menu shows only "All gear" and the page still works.
+
+**Keyboard and screen reader** (run, in Chromium; no screen reader was used):
+
+| Part | Result |
+|---|---|
+| Skip link | first stop, visible, goes past the header |
+| Moving to another page | focus on its heading, except while in the chat |
+| Chat | takes the focus on opening, gives it back to the button on Escape and Close; also when the window is narrowed while it is open |
+| Phone chat | header, page, footer, skip link and button are inert, and nothing behind it takes Tab |
+| Menu | Escape and Tab work; L-1 to L-3 and L-6 |
+| Page language | `<html lang>` follows the shop's language |
+
+**The presenter page is as before** (run). I built `HEAD` and the new code and compared 20 computed styles of every element, light and dark, at 1440 and 360 px, before and after the key, opened directly and coming from a shop page. The differences are the name and an inherited text alignment on the four icons, which are now links and hold no text. The spending notice, roster and "Reset everyone" look the same, and their files are unchanged. Its five Playwright tests pass in all three sizes.
+
+**What was lost with `mobile-shell.spec.ts`?** Nothing a visitor can still reach. It tested the four sheets and the old join screen, which no route shows. Opening and closing, the panels and the prompt before joining are in `Shell.test.tsx` and `ResetControl.test.tsx`; the reset with its language step is in `ResetControl.test.tsx` and `JoinScreen.test.tsx`. Only the sideways-scroll check of those old views is gone. `JoinScreen` and its ten tests moved without a change except imports and the test's own router.
+
+**Licences:** covered. All five files name their copyright holder and the Open Font License in their own data, and it matches the three shipped texts, which are complete. The demo had no text for Inter and JetBrains Mono, so this closes a gap. All accented Portuguese and Spanish letters are present.
+
+**Imports of what U7c deletes:** only `JoinScreen.tsx` and its test, which go in the same step. No shop file touches the old tree.
+
+### For U7a part 2 and U7c
+
+- **Language menu (part 2):** at 1321 px in Portuguese about 100 px are free in the header row, estimated from the screenshot. A menu wider than that moves the 1320 px breakpoint. The header test will show it.
+- **Deletions (U7c):** the plan's list leaves out `layout/Shell.tsx`, `layout/Header.tsx` and their tests, which import files it deletes, and the text `layout.header.brand` ("Storefront"). The presenter page still needs `layout.header.nav` and `layout.header.icon.*`.
+- **Reset failures (U7c):** `ResetControl.test.tsx` lies in the folder to be deleted. Its cases for `401`, `504`, `409` and a failed call are the only component tests of what the visitor is told, so they must move to the new profile page.
+- **Phone chat (U7c):** Back changes the page behind the open chat, which stays open. Many visitors press Back to close a full-screen view. Decide whether it should.
+
+### Runs
+
+- Type check and build: clean. `oxlint`: warnings only, none of them a fault.
+- Vitest: 346 passed in 31 files. Playwright: 50 passed, 1 skipped by design, in three sizes with one worker, on the built bundle.
+- Not run: a real server (part 2's done-condition), Firefox, Safari, a real phone, a screen reader.
+
+### What is solid
+
+One layout holds the header, the chat and the footer, so the chat really is the same element on every page. All shop styles sit under one class. Page content follows the width left beside the chat, not the screen. The contrast test reads generated content too, and the demo's one failing colour pair was corrected.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+For `salesperson/REVIEW.md` (new file), *Always check*:
+
+- An overlay or menu whose open state is tied to the location is tested with Back after a choice, and with a link that changes only the query. A menu fixed to a sticky header is opened at 667x375 and its last entry must be reachable.

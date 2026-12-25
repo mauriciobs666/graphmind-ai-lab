@@ -1448,17 +1448,17 @@ assert_index_scan "§15.1 lookup_product anchors on Product.nameNormalized index
 # rather than the raw, differently-cased Product.category (K-052 M6 live-discovered fix,
 # 2026-08-28: an LLM call passed a lowercased "audio" against seeded Title-Case "Audio"
 # and the old exact p.category = $category comparison silently returned zero rows).
-FILTER='MATCH (p:Product) WHERE p.categoryNormalized = coalesce($categoryNormalized, p.categoryNormalized) AND p.price >= coalesce($minPrice, -1.0) AND p.price <= coalesce($maxPrice, 1000000000.0) RETURN p.productId AS productId, p.name AS name, p.category AS category, p.price AS price ORDER BY p.price ASC LIMIT $limit'
+FILTER='MATCH (p:Product) WHERE p.categoryNormalized = coalesce($categoryNormalized, p.categoryNormalized) AND p.price >= coalesce($minPrice, -1.0) AND p.price <= coalesce($maxPrice, 1000000000.0) AND coalesce(p.badge, "") = coalesce($badge, p.badge, "") RETURN p.productId AS productId, p.name AS name, p.category AS category, p.price AS price ORDER BY p.price ASC LIMIT $limit'
 
 # §15.2 filter_products — unfiltered lists the whole catalog, price ascending
-out=$(rq "$REF" "CYPHER categoryNormalized=null minPrice=null maxPrice=null limit=20 $FILTER")
+out=$(rq "$REF" "CYPHER categoryNormalized=null minPrice=null maxPrice=null badge=null limit=20 $FILTER")
 assert_contains "§15.2 filter_products unfiltered includes all 5 products" "Wireless Mouse"     "$out"
 assert_contains "§15.2 filter_products unfiltered includes 4K Monitor"     "4K Monitor"          "$out"
 
 # §15.2 filter_products — category filter only (fixture stores category:'Accessories',
 # categoryNormalized:'accessories' — the mismatched casing proves the match runs
 # against categoryNormalized, not a case-sensitive compare on the raw category)
-out=$(rq "$REF" "CYPHER categoryNormalized=\"accessories\" minPrice=null maxPrice=null limit=20 $FILTER")
+out=$(rq "$REF" "CYPHER categoryNormalized=\"accessories\" minPrice=null maxPrice=null badge=null limit=20 $FILTER")
 assert_contains     "§15.2 filter_products category=accessories includes Wireless Mouse" "Wireless Mouse" "$out"
 assert_contains     "§15.2 filter_products category=accessories includes USB-C Hub"      "USB-C Hub"      "$out"
 assert_not_contains "§15.2 filter_products category=accessories excludes 4K Monitor"     "4K Monitor"     "$out"
@@ -1467,25 +1467,25 @@ assert_not_contains "§15.2 filter_products category=accessories excludes 4K Mon
 # stored category is Title-Case "Audio", but the (already-normalized) argument is
 # lowercase "audio" — proving a differently-cased category argument now matches instead
 # of silently returning zero rows.
-out=$(rq "$REF" "CYPHER categoryNormalized=\"audio\" minPrice=null maxPrice=null limit=20 $FILTER")
+out=$(rq "$REF" "CYPHER categoryNormalized=\"audio\" minPrice=null maxPrice=null badge=null limit=20 $FILTER")
 assert_contains "§15.2 filter_products lowercase 'audio' argument matches Title-Case 'Audio' rows (Bluetooth Speaker)" "Bluetooth Speaker" "$out"
 assert_contains "§15.2 filter_products lowercase 'audio' argument matches Title-Case 'Audio' rows (Noise Cancelling Headphones)" "Noise Cancelling Headphones" "$out"
 assert_not_contains "§15.2 filter_products lowercase 'audio' argument excludes non-audio rows" "4K Monitor" "$out"
 
 # §15.2 filter_products — price-range filter only (50.0..250.0 excludes prod1/prod3/prod4)
-out=$(rq "$REF" "CYPHER categoryNormalized=null minPrice=50.0 maxPrice=250.0 limit=20 $FILTER")
+out=$(rq "$REF" "CYPHER categoryNormalized=null minPrice=50.0 maxPrice=250.0 badge=null limit=20 $FILTER")
 assert_contains     "§15.2 filter_products price 50-250 includes Bluetooth Speaker"        "Bluetooth Speaker"           "$out"
 assert_contains     "§15.2 filter_products price 50-250 includes Noise Cancelling Headphones" "Noise Cancelling Headphones" "$out"
 assert_not_contains "§15.2 filter_products price 50-250 excludes 4K Monitor (too expensive)"  "4K Monitor"                  "$out"
 assert_not_contains "§15.2 filter_products price 50-250 excludes Wireless Mouse (too cheap)"   "Wireless Mouse"              "$out"
 
 # §15.2 filter_products — category + price combined
-out=$(rq "$REF" "CYPHER categoryNormalized=\"audio\" minPrice=100.0 maxPrice=null limit=20 $FILTER")
+out=$(rq "$REF" "CYPHER categoryNormalized=\"audio\" minPrice=100.0 maxPrice=null badge=null limit=20 $FILTER")
 assert_contains     "§15.2 filter_products audio+minPrice=100 includes Noise Cancelling Headphones" "Noise Cancelling Headphones" "$out"
 assert_not_contains "§15.2 filter_products audio+minPrice=100 excludes Bluetooth Speaker (below min)" "Bluetooth Speaker"          "$out"
 
 # §15.2 filter_products — abstention (AC-3): nonexistent category returns no row
-out=$(rq "$REF" "CYPHER categoryNormalized=\"nonexistent\" minPrice=null maxPrice=null limit=20 $FILTER")
+out=$(rq "$REF" "CYPHER categoryNormalized=\"nonexistent\" minPrice=null maxPrice=null badge=null limit=20 $FILTER")
 assert_no_data_row "§15.2 filter_products nonexistent category returns no row (abstention)" "$(printf 'productId\nname\ncategory\nprice')" "$out"
 
 # §15.2 PROFILE: every combination anchors on Product.price, no label scan — see
@@ -1494,13 +1494,50 @@ assert_no_data_row "§15.2 filter_products nonexistent category returns no row (
 # live-verified quirk already documented for list_matches) — and its "case/whitespace-
 # insensitive category" note for why categoryNormalized (swapped in for the K-052 M6
 # fix) doesn't reintroduce that regression: it was never this query's scan anchor.
-prof=$(gp "$REF" "CYPHER categoryNormalized=null minPrice=null maxPrice=null limit=20 $FILTER")
+prof=$(gp "$REF" "CYPHER categoryNormalized=null minPrice=null maxPrice=null badge=null limit=20 $FILTER")
 assert_index_scan "§15.2 filter_products unfiltered still anchors on Product.price index" "$prof"
-prof=$(gp "$REF" "CYPHER categoryNormalized=\"audio\" minPrice=100.0 maxPrice=null limit=20 $FILTER")
+prof=$(gp "$REF" "CYPHER categoryNormalized=\"audio\" minPrice=100.0 maxPrice=null badge=null limit=20 $FILTER")
 assert_index_scan "§15.2 filter_products category+price anchors on Product.price index" "$prof"
+
+# §15.2 filter_products — badge (cyber-storefront G1): prod2 is "new", prod5 a "bestseller",
+# the other three have none and must stay in the list when no badge is asked for (above)
+gq "$REF" "MATCH (p:Product) WHERE p.productId IN ['prod2', 'prod5'] SET p.badge = CASE p.productId WHEN 'prod2' THEN 'new' ELSE 'bestseller' END" > /dev/null
+out=$(rq "$REF" "CYPHER categoryNormalized=null minPrice=null maxPrice=null badge=\"new\" limit=20 $FILTER")
+assert_contains     "§15.2 filter_products badge=new includes Bluetooth Speaker"             "Bluetooth Speaker"           "$out"
+assert_not_contains "§15.2 filter_products badge=new excludes a bestseller"                  "Noise Cancelling Headphones" "$out"
+assert_not_contains "§15.2 filter_products badge=new excludes products without a badge"      "Wireless Mouse"              "$out"
+out=$(rq "$REF" "CYPHER categoryNormalized=null minPrice=null maxPrice=null badge=null limit=20 $FILTER")
+assert_contains     "§15.2 filter_products no badge asked: products without one stay listed" "Wireless Mouse"              "$out"
+assert_contains     "§15.2 filter_products no badge asked: products with one stay listed"    "Bluetooth Speaker"           "$out"
+prof=$(gp "$REF" "CYPHER categoryNormalized=null minPrice=null maxPrice=null badge=\"new\" limit=20 $FILTER")
+assert_index_scan "§15.2 filter_products badge anchors on Product.price index" "$prof"
+
+# Product texts (cyber-storefront G1, docs/plans/cyber-storefront-graph.md): the catalogue
+# and one product in one language. prod2 has two languages, the others none.
+CATALOG='MATCH (p:Product) WHERE p.price >= -1.0 OPTIONAL MATCH (p)-[:HAS_TEXT]->(t:ProductText) WHERE t.locale = $language RETURN p.productId AS productId, p.name AS name, p.category AS category, p.price AS price, p.badge AS badge, p.featuredRank AS featuredRank, p.relatedIds AS relatedIds, t.categoryLabel AS categoryLabel, t.tagline AS tagline, t.description AS description, t.specs AS specs, t.imageAlt AS imageAlt ORDER BY p.price ASC, p.productId ASC'
+PRODUCT_DETAILS='MATCH (p:Product {nameNormalized: $nameNormalized}) WITH p ORDER BY p.productId LIMIT 1 OPTIONAL MATCH (p)-[:HAS_TEXT]->(t:ProductText) WHERE t.locale = $language RETURN p.productId AS productId, p.name AS name, p.category AS category, p.price AS price, p.badge AS badge, t.categoryLabel AS categoryLabel, t.tagline AS tagline, t.description AS description, t.specs AS specs'
+gq "$REF" "MATCH (p:Product {productId:'prod2'}) UNWIND ['en', 'es'] AS loc CREATE (p)-[:HAS_TEXT]->(:ProductText {productTextId: 'prod2:' + loc, productId:'prod2', locale: loc, categoryLabel: 'label-' + loc, tagline: 'tagline-' + loc, description: 'description-' + loc, specs: '[]', imageAlt: 'alt-' + loc})" > /dev/null
+
+out=$(rq "$REF" "CYPHER language=\"es\" $CATALOG")
+assert_contains     "G1 catalogue in es has the es text"                   "description-es" "$out"
+assert_not_contains "G1 catalogue in es has no en text"                    "description-en" "$out"
+assert_contains     "G1 catalogue lists a product without a text (first)"  "Wireless Mouse" "$out"
+assert_contains     "G1 catalogue lists a product without a text (last)"   "4K Monitor"     "$out"
+prof=$(gp "$REF" "CYPHER language=\"es\" $CATALOG")
+assert_index_scan "G1 catalogue anchors on a Product index" "$prof"
+
+out=$(rq "$REF" "CYPHER nameNormalized=\"bluetooth speaker\" language=\"en\" $PRODUCT_DETAILS")
+assert_contains     "G1 one product in en has the en text" "tagline-en" "$out"
+assert_not_contains "G1 one product in en has no es text"  "tagline-es" "$out"
+assert_contains     "G1 one product has its badge"         "new"        "$out"
+out=$(rq "$REF" "CYPHER nameNormalized=\"nonexistent gadget\" language=\"en\" $PRODUCT_DETAILS")
+assert_no_data_row "G1 one product, unknown name returns no row" "$(printf 'productId\nname\ncategory\nprice\nbadge\ncategoryLabel\ntagline\ndescription\nspecs')" "$out"
+prof=$(gp "$REF" "CYPHER nameNormalized=\"bluetooth speaker\" language=\"en\" $PRODUCT_DETAILS")
+assert_index_scan "G1 one product anchors on Product.nameNormalized index" "$prof"
 
 # cleanup this section's fixture
 gq "$REF" 'MATCH (p:Product) DETACH DELETE p' > /dev/null
+gq "$REF" 'MATCH (t:ProductText) DETACH DELETE t' > /dev/null
 
 # ── §16: cart / order (K-053 M6) ─────────────────────────────────────────────
 #
@@ -1518,8 +1555,8 @@ ADD_TO_CART='MATCH (cart:Cart {customerId: $customerId}) MERGE (cart)-[:HAS_ITEM
 ADJUST_CART_ITEM='MATCH (cart:Cart {customerId: $customerId})-[:HAS_ITEM]->(item:CartItem {customerId: $customerId, productId: $productId}) WITH cart, item, (item.quantity - $qty) AS newQty FOREACH (_ IN CASE WHEN newQty > 0 THEN [1] ELSE [] END | SET item.quantity = newQty, item.updatedAt = $now) FOREACH (_ IN CASE WHEN newQty <= 0 THEN [1] ELSE [] END | DETACH DELETE item) SET cart.updatedAt = $now RETURN newQty AS quantity, (newQty <= 0) AS removed'
 READ_CART='MATCH (cart:Cart {customerId: $customerId})-[:HAS_ITEM]->(item:CartItem) RETURN item.productId AS productId, item.quantity AS quantity, item.addedAt AS addedAt ORDER BY item.addedAt'
 CLEAR_CART='MATCH (cart:Cart {customerId: $customerId})-[:HAS_ITEM]->(item:CartItem) DETACH DELETE item'
-PLACE_ORDER='MATCH (cust:Customer {customerId: $customerId}) OPTIONAL MATCH (dup:Order {orderId: $orderId}) WITH cust, (dup IS NULL) AS created FOREACH (_ IN CASE WHEN created THEN [1] ELSE [] END | CREATE (cust)-[:PLACED]->(:Order {orderId: $orderId, status: "placed", placedAt: $now, updatedAt: $now})) WITH cust, created UNWIND (CASE WHEN $lines = [] THEN [null] ELSE $lines END) AS line OPTIONAL MATCH (o:Order {orderId: $orderId}) FOREACH (_ IN CASE WHEN created AND line IS NOT NULL THEN [1] ELSE [] END | CREATE (o)-[:HAS_LINE]->(:OrderLine {productId: line.productId, name: line.name, unitPrice: line.unitPrice, quantity: line.quantity, lineTotal: line.lineTotal})) WITH cust, created, count(CASE WHEN line IS NOT NULL THEN 1 END) AS lineCount OPTIONAL MATCH (cart:Cart {customerId: cust.customerId})-[:HAS_ITEM]->(item:CartItem) FOREACH (_ IN CASE WHEN created THEN [1] ELSE [] END | DETACH DELETE item) RETURN created, lineCount'
-GET_ORDER='MATCH (o:Order {orderId: $orderId}) OPTIONAL MATCH (o)-[:HAS_LINE]->(l:OrderLine) RETURN o.orderId AS orderId, o.status AS status, o.placedAt AS placedAt, o.updatedAt AS updatedAt, collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice, quantity: l.quantity, lineTotal: l.lineTotal}) AS lines, sum(l.lineTotal) AS total'
+PLACE_ORDER='OPTIONAL MATCH (cust:Customer {customerId: $customerId}) OPTIONAL MATCH (cust)-[:HAS_CART]->(cart:Cart) OPTIONAL MATCH (dup:Order {orderId: $orderId}) WITH cust, cart, (dup IS NOT NULL) AS replayed UNWIND (CASE WHEN $lines = [] THEN [null] ELSE $lines END) AS line OPTIONAL MATCH (cart)-[:HAS_ITEM]->(held:CartItem) WHERE held.productId = line.productId AND held.quantity >= line.quantity AND line.quantity > 0 WITH cust, cart, replayed, count(DISTINCT held) AS heldCount WITH cust, cart, replayed, (NOT replayed AND size($lines) > 0 AND heldCount = size($lines) AND ($shown IS NULL OR coalesce(cart.shownSummary = $shown, false))) AS ok FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END | CREATE (cust)-[:PLACED]->(o:Order {orderId: $orderId, status: "placed", shipping: $shipping, placedAt: $now, updatedAt: $now}) FOREACH (l IN $lines | CREATE (o)-[:HAS_LINE]->(:OrderLine {productId: l.productId, name: l.name, unitPrice: l.unitPrice, quantity: l.quantity, lineTotal: l.lineTotal})) SET cart.updatedAt = $now, cart.shownSummary = null ) WITH cart, replayed, ok UNWIND (CASE WHEN ok THEN $lines ELSE [null] END) AS line OPTIONAL MATCH (cart)-[:HAS_ITEM]->(item:CartItem) WHERE item.productId = line.productId WITH replayed, ok, item, (item.quantity - line.quantity) AS remaining FOREACH (i IN CASE WHEN ok AND remaining > 0 THEN [item] ELSE [] END | SET i.quantity = remaining, i.updatedAt = $now) FOREACH (i IN CASE WHEN ok AND remaining = 0 THEN [item] ELSE [] END | DETACH DELETE i) RETURN DISTINCT CASE WHEN replayed THEN "replayed" WHEN ok THEN "placed" ELSE "cart_changed" END AS outcome'
+GET_ORDER='MATCH (o:Order {orderId: $orderId}) OPTIONAL MATCH (o)-[:HAS_LINE]->(l:OrderLine) RETURN o.orderId AS orderId, o.status AS status, o.placedAt AS placedAt, o.updatedAt AS updatedAt, collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice, quantity: l.quantity, lineTotal: l.lineTotal}) AS lines, coalesce(o.shipping, 0) AS shipping'
 FULFILL='MATCH (o:Order {orderId: $orderId}) WHERE o.status = "placed" SET o.status = "fulfilled", o.updatedAt = $now RETURN o.orderId AS orderId, o.status AS status'
 DELIVER='MATCH (o:Order {orderId: $orderId}) WHERE o.status = "fulfilled" SET o.status = "delivered", o.updatedAt = $now RETURN o.orderId AS orderId, o.status AS status'
 CANCEL='MATCH (o:Order {orderId: $orderId}) WHERE o.status = "placed" SET o.status = "cancelled", o.updatedAt = $now RETURN o.orderId AS orderId, o.status AS status'
@@ -1585,27 +1622,40 @@ assert_contains "§16.6 clear_cart empties the cart (count=0)" "0" "$out"
 gq "$WS" "CYPHER customerId=\"cust1\" productId=\"p1\" qty=2 now=1700 $ADD_TO_CART" > /dev/null
 gq "$WS" "CYPHER customerId=\"cust1\" productId=\"p3\" qty=1 now=1710 $ADD_TO_CART" > /dev/null
 
-# §16.7 place_order — snapshot + clear cart, one atomic query, idempotent replay
-out=$(gq "$WS" "CYPHER customerId=\"cust1\" orderId=\"ord1\" now=1800 lines=[{productId:\"p1\",name:\"Widget A\",unitPrice:9.99,quantity:2,lineTotal:19.98},{productId:\"p3\",name:\"Widget C\",unitPrice:5.0,quantity:1,lineTotal:5.0}] $PLACE_ORDER")
-assert_contains "§16.7 place_order first call: created=true" "true" "$out"
-assert_contains "§16.7 place_order first call: lineCount=2" "2" "$out"
+# A write's reply is header, row, statistics, one item a line; on one line, header and row
+# can be asserted together.
+one_line() { tr '\n' ' ' <<<"$1"; }
+
+# §16.7 place_order — lines snapshotted and taken out of the cart, one atomic query,
+# idempotent replay (cyber-storefront G4, docs/plans/cyber-storefront-graph.md; here without
+# a summary, with one further below)
+out=$(gq "$WS" "CYPHER customerId=\"cust1\" orderId=\"ord1\" now=1800 shipping=15.0 shown=null lines=[{productId:\"p1\",name:\"Widget A\",unitPrice:9.99,quantity:2,lineTotal:19.98},{productId:\"p3\",name:\"Widget C\",unitPrice:5.0,quantity:1,lineTotal:5.0}] $PLACE_ORDER")
+assert_contains "§16.7 place_order first call: placed" "outcome placed " "$(one_line "$out")"
 out=$(gq "$WS" "MATCH (o:Order {orderId:'ord1'}) RETURN o.status AS status")
 assert_contains "§16.7 Order created with status=placed" "placed" "$out"
-out=$(gq "$WS" "MATCH (o:Order {orderId:'ord1'})-[:HAS_LINE]->(l:OrderLine) RETURN count(l) AS n")
-assert_contains "§16.7 exactly 2 OrderLines snapshotted" "2" "$out"
-out=$(gq "$WS" "MATCH (cart:Cart {customerId:'cust1'})-[:HAS_ITEM]->(i:CartItem) RETURN count(i) AS n")
-assert_contains "§16.7 cart emptied after place_order (count=0)" "0" "$out"
+out=$(gq "$WS" "MATCH (o:Order {orderId:'ord1'})-[:HAS_LINE]->(l:OrderLine) RETURN 'lines='+toString(count(l)) AS n")
+assert_contains "§16.7 exactly 2 OrderLines snapshotted" "lines=2" "$out"
+out=$(gq "$WS" "MATCH (cart:Cart {customerId:'cust1'})-[:HAS_ITEM]->(i:CartItem) RETURN 'items='+toString(count(i)) AS n")
+assert_contains "§16.7 cart emptied after place_order" "items=0" "$out"
 
 # idempotent replay: same orderId, second call is a true no-op (no duplicate order)
-out=$(gq "$WS" "CYPHER customerId=\"cust1\" orderId=\"ord1\" now=1900 lines=[] $PLACE_ORDER")
-assert_contains "§16.7 place_order retry with same orderId: created=false (idempotent no-op)" "false" "$out"
-out=$(gq "$WS" "MATCH (o:Order {orderId:'ord1'})-[:HAS_LINE]->(l:OrderLine) RETURN count(l) AS n")
-assert_contains "§16.7 still exactly 2 OrderLines after idempotent retry (no duplicates)" "2" "$out"
+out=$(gq "$WS" "CYPHER customerId=\"cust1\" orderId=\"ord1\" now=1900 shipping=15.0 shown=null lines=[{productId:\"p1\",name:\"Widget A\",unitPrice:9.99,quantity:2,lineTotal:19.98},{productId:\"p3\",name:\"Widget C\",unitPrice:5.0,quantity:1,lineTotal:5.0}] $PLACE_ORDER")
+assert_contains "§16.7 place_order again with the same orderId: replayed" "outcome replayed " "$(one_line "$out")"
+out=$(gq "$WS" "MATCH (o:Order {orderId:'ord1'})-[:HAS_LINE]->(l:OrderLine) RETURN 'lines='+toString(count(l)) AS n")
+assert_contains "§16.7 still exactly 2 OrderLines after the replay (no duplicates)" "lines=2" "$out"
+out=$(gq "$WS" "CYPHER customerId=\"cust1\" orderId=\"ord2\" now=1950 shipping=15.0 shown=null lines=[{productId:\"p1\",name:\"Widget A\",unitPrice:9.99,quantity:2,lineTotal:19.98},{productId:\"p3\",name:\"Widget C\",unitPrice:5.0,quantity:1,lineTotal:5.0}] $PLACE_ORDER")
+assert_contains "§16.7 another order for the emptied cart: cart_changed" "outcome cart_changed " "$(one_line "$out")"
+out=$(gq "$WS" "OPTIONAL MATCH (o:Order {orderId:'ord2'}) RETURN 'exists='+toString(o IS NOT NULL) AS s")
+assert_contains "§16.7 the refused order was not written" "exists=false" "$out"
 
-# §16.8 get_order — status + snapshot + computed total (9.99*2 + 5.00*1 = 24.98)
+# §16.8 get_order — status + snapshot + stored shipping; the service adds up the total
 out=$(rq "$WS" "CYPHER orderId=\"ord1\" $GET_ORDER")
 assert_contains "§16.8 get_order returns status=placed" "placed" "$out"
-assert_contains "§16.8 get_order returns computed total=24.98" "24.98" "$out"
+assert_contains "§16.8 get_order returns a line total" "19.98" "$out"
+assert_contains "§16.8 get_order returns the stored shipping, last column" "}] 15 " "$(one_line "$out")"
+gq "$WS" "MATCH (o:Order {orderId:'ord1'}) SET o.shipping = null" > /dev/null
+out=$(rq "$WS" "CYPHER orderId=\"ord1\" $GET_ORDER")
+assert_contains "§16.8 an order without shipping reads as 0" "}] 0 " "$(one_line "$out")"
 
 # §16.10 order lifecycle — guarded CAS, one transition per call (AC-7/AC-8)
 out=$(gq "$WS" "CYPHER orderId=\"ord1\" now=2000 $FULFILL")
@@ -1633,7 +1683,124 @@ assert_contains "§16 Order.orderId constraint blocks duplicate" "unique constra
 out=$(gq "$WS" "CREATE (:Cart {customerId:'cust1'})" 2>&1)
 assert_contains "§16 Cart.customerId constraint blocks duplicate" "unique constraint violation" "$out"
 
+# One click on the cart, and removing a whole line (cyber-storefront G2 and G3,
+# docs/plans/cyber-storefront-graph.md). The visitor is a User with a token and a thread.
+CLICK_CART='MATCH (u:User {userId: $participantId}) WHERE u.tokenHash IS NOT NULL OPTIONAL MATCH (k0:Cart {customerId: $participantId}) OPTIONAL MATCH (k0)-[:HAS_ITEM]->(i0:CartItem) WHERE i0.productId = $productId WITH i0, coalesce(i0.quantity, 0) AS before, coalesce(u.threadId = $threadId, false) AS sameVisit, $opId IN coalesce(k0.opIds, []) AS seen WITH i0, before, sameVisit, seen, (sameVisit AND NOT seen) AS go, CASE WHEN $op = "add" THEN before + $quantity WHEN $quantity IS NULL OR $quantity >= before THEN 0 ELSE before - $quantity END AS after FOREACH (_ IN CASE WHEN go THEN [1] ELSE [] END | MERGE (c:Customer {customerId: $participantId}) ON CREATE SET c.createdAt = $now MERGE (c)-[:HAS_CART]->(k:Cart {customerId: $participantId}) ON CREATE SET k.createdAt = $now SET k.updatedAt = $now, k.opIds = (coalesce(k.opIds, []) + [$opId])[-200..] FOREACH (__ IN CASE WHEN i0 IS NULL AND after > 0 THEN [1] ELSE [] END | CREATE (k)-[:HAS_ITEM]->(:CartItem {customerId: $participantId, productId: $productId, quantity: after, addedAt: $now, updatedAt: $now}))) FOREACH (i IN CASE WHEN go AND i0 IS NOT NULL AND after > 0 THEN [i0] ELSE [] END | SET i.quantity = after, i.updatedAt = $now) FOREACH (i IN CASE WHEN go AND i0 IS NOT NULL AND after = 0 THEN [i0] ELSE [] END | DETACH DELETE i) RETURN CASE WHEN NOT sameVisit THEN "other_visit" WHEN seen THEN "repeat" WHEN go THEN "applied" ELSE "invalid" END AS outcome, CASE WHEN go THEN after ELSE before END AS quantity'
+REMOVE_CART_LINE='MATCH (cart:Cart {customerId: $customerId})-[:HAS_ITEM]->(item:CartItem) WHERE item.productId = $productId WITH cart, item, item.quantity AS removedQuantity SET cart.updatedAt = $now DETACH DELETE item RETURN removedQuantity'
+gq "$WS" "CREATE (:User {userId:'vis1', tokenHash:'h', threadId:'vt1'}), (:User {userId:'staff1', threadId:'vt1'})" > /dev/null
+out=$(gq "$WS" "CYPHER participantId=\"vis1\" threadId=\"vt1\" opId=\"o1\" productId=\"p1\" op=\"add\" quantity=3 now=3000 $CLICK_CART")
+assert_contains "G2 first click: applied, line holds 3" "outcome quantity applied 3 " "$(one_line "$out")"
+out=$(gq "$WS" "MATCH (:Customer {customerId:'vis1'})-[:HAS_CART]->(:Cart {customerId:'vis1'})-[:HAS_ITEM]->(i:CartItem) RETURN 'lines='+toString(count(i)) AS n")
+assert_contains "G2 first click made customer, cart and line" "lines=1" "$out"
+out=$(gq "$WS" "CYPHER participantId=\"vis1\" threadId=\"vt1\" opId=\"o1\" productId=\"p1\" op=\"add\" quantity=3 now=3010 $CLICK_CART")
+assert_contains "G2 same opId again: repeat, still 3" "outcome quantity repeat 3 " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER participantId=\"vis1\" threadId=\"vt0\" opId=\"o2\" productId=\"p1\" op=\"add\" quantity=1 now=3020 $CLICK_CART")
+assert_contains "G2 another conversation: other_visit, still 3" "outcome quantity other_visit 3 " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER participantId=\"staff1\" threadId=\"vt1\" opId=\"o2\" productId=\"p1\" op=\"add\" quantity=1 now=3030 $CLICK_CART")
+assert_no_data_row "G2 a user without a token: no row" "$(printf 'outcome\nquantity')" "$out"
+out=$(gq "$WS" "CYPHER participantId=\"vis1\" threadId=\"vt1\" opId=\"o2\" productId=\"p1\" op=\"remove\" quantity=1 now=3040 $CLICK_CART")
+assert_contains "G2 remove 1 of 3: applied, 2 left" "outcome quantity applied 2 " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER participantId=\"vis1\" threadId=\"vt1\" opId=\"o3\" productId=\"p1\" op=\"remove\" quantity=null now=3050 $CLICK_CART")
+assert_contains "G2 remove the whole line: applied, 0 left" "outcome quantity applied 0 " "$(one_line "$out")"
+prof=$(gp "$WS" "CYPHER participantId=\"vis1\" threadId=\"vt1\" opId=\"o4\" productId=\"p1\" op=\"add\" quantity=4 now=3060 $CLICK_CART")
+assert_index_scan "G2 click anchors on User, Cart and Customer indexes" "$prof"
+
+out=$(gq "$WS" "CYPHER customerId=\"vis1\" productId=\"p1\" now=3070 $REMOVE_CART_LINE")
+assert_contains "G3 whole line removed: it held 4" "removedQuantity 4 " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER customerId=\"vis1\" productId=\"p1\" now=3080 $REMOVE_CART_LINE")
+assert_no_data_row "G3 no such line: no row" "removedQuantity" "$out"
+prof=$(gp "$WS" "CYPHER customerId=\"vis1\" productId=\"p1\" now=3090 $REMOVE_CART_LINE")
+assert_index_scan "G3 anchors on Cart.customerId index" "$prof"
+
+# Orders with the summary the visitor agreed to, language and opener (cyber-storefront G4 to
+# G7). vis1 has an empty cart and an empty thread vt1.
+CURRENT_ORDER='MATCH (cust:Customer {customerId: $customerId})-[:PLACED]->(o:Order) WITH o ORDER BY o.placedAt DESC, o.orderId DESC LIMIT 1 OPTIONAL MATCH (o)-[:HAS_LINE]->(l:OrderLine) RETURN o.orderId AS orderId, o.status AS status, o.placedAt AS placedAt, o.updatedAt AS updatedAt, collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice, quantity: l.quantity, lineTotal: l.lineTotal}) AS lines, coalesce(o.shipping, 0) AS shipping'
+SAVE_SHOWN='MATCH (cart:Cart {customerId: $customerId}) SET cart.shownSummary = $summary RETURN cart.customerId AS customerId'
+READ_SHOWN='MATCH (cart:Cart {customerId: $customerId}) RETURN cart.shownSummary AS summary'
+LANGUAGE_STATE='MATCH (u:User {userId: $participantId}) WHERE u.tokenHash IS NOT NULL OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message) OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent) OPTIONAL MATCH (h)-[:NEXT]->(n:Message) RETURN u.language AS language, (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked, CASE WHEN a IS NOT NULL AND n IS NULL THEN h.msgId END AS openerMsgId, coalesce(u.threadId = $threadId, false) AS sameVisit'
+SET_LANGUAGE='MATCH (u:User {userId: $participantId}) WHERE u.tokenHash IS NOT NULL OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message) OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent) OPTIONAL MATCH (h)-[:NEXT]->(n:Message) OPTIONAL MATCH (cart:Cart {customerId: $participantId}) WITH u, t, h, cart, coalesce(u.threadId = $threadId, false) AS sameVisit, (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked WITH u, t, h, cart, sameVisit, locked, (h IS NOT NULL AND $openerText IS NULL) AS textMissing WITH u, t, h, cart, sameVisit, locked, textMissing, (sameVisit AND NOT locked AND NOT textMissing) AS go FOREACH (_ IN CASE WHEN go THEN [1] ELSE [] END | SET u.language = $language) FOREACH (m IN CASE WHEN go AND h IS NOT NULL THEN [h] ELSE [] END | SET m.text = $openerText, m.shopFacts = $shopFacts, m.agentText = $agentText, t.updatedAt = $now) FOREACH (k IN CASE WHEN go AND h IS NOT NULL AND cart IS NOT NULL THEN [cart] ELSE [] END | SET k.shownSummary = $summary) RETURN CASE WHEN NOT sameVisit THEN "other_visit" WHEN locked THEN "locked" WHEN textMissing THEN "opener_text_missing" ELSE "changed" END AS outcome, u.language AS language, h.msgId AS openerMsgId'
+REWRITE_OPENER='MATCH (u:User {userId: $participantId}) WHERE u.tokenHash IS NOT NULL OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message) OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent) OPTIONAL MATCH (h)-[:NEXT]->(n:Message) OPTIONAL MATCH (cart:Cart {customerId: $participantId}) WITH t, h, cart, coalesce(u.threadId = $threadId, false) AS sameVisit, (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked WITH t, h, cart, sameVisit, locked, (sameVisit AND h IS NOT NULL AND NOT locked) AS go FOREACH (m IN CASE WHEN go THEN [h] ELSE [] END | SET m.text = $text, m.shopFacts = $shopFacts, m.agentText = $agentText, t.updatedAt = $now) FOREACH (k IN CASE WHEN go AND cart IS NOT NULL THEN [cart] ELSE [] END | SET k.shownSummary = $summary) RETURN CASE WHEN NOT sameVisit THEN "other_visit" WHEN locked THEN "locked" WHEN h IS NULL THEN "no_opener" ELSE "rewritten" END AS outcome, h.msgId AS openerMsgId'
+VIS='participantId="vis1" threadId="vt1"'
+gq "$WS" "CREATE (:Thread {threadId:'vt1', title:'Shop', updatedAt:1}), (:Agent {agentId:'shopbot'})" > /dev/null
+
+out=$(gq "$WS" "CYPHER customerId=\"nobody\" summary=\"s1\" $SAVE_SHOWN")
+assert_no_data_row "G7 a summary without a cart is not stored" "customerId" "$out"
+out=$(gq "$WS" "CYPHER customerId=\"vis1\" summary=\"s1\" $SAVE_SHOWN")
+assert_contains "G7 the summary is stored" "customerId vis1 " "$(one_line "$out")"
+out=$(rq "$WS" "CYPHER customerId=\"vis1\" $READ_SHOWN")
+assert_contains "G7 the summary is read back" "summary s1 " "$(one_line "$out")"
+
+gq "$WS" "CYPHER $VIS opId=\"o5\" productId=\"p1\" op=\"add\" quantity=3 now=3100 $CLICK_CART" > /dev/null
+out=$(gq "$WS" "CYPHER customerId=\"vis1\" orderId=\"so1\" now=3110 shipping=15.0 shown=\"s0\" lines=[{productId:\"p1\",name:\"Widget A\",unitPrice:9.99,quantity:2,lineTotal:19.98}] $PLACE_ORDER")
+assert_contains "G4 another summary than the stored one: cart_changed" "outcome cart_changed " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER customerId=\"vis1\" orderId=\"so1\" now=3120 shipping=15.0 shown=\"s1\" lines=[{productId:\"p1\",name:\"Widget A\",unitPrice:9.99,quantity:2,lineTotal:19.98}] $PLACE_ORDER")
+assert_contains "G4 the stored summary: placed" "outcome placed " "$(one_line "$out")"
+out=$(gq "$WS" "MATCH (k:Cart {customerId:'vis1'})-[:HAS_ITEM]->(i:CartItem) RETURN 'left='+toString(i.quantity)+' cleared='+toString(k.shownSummary IS NULL) AS s")
+assert_contains "G4 2 of 3 ordered: 1 stays, the summary is cleared" "left=1 cleared=true" "$out"
+gq "$WS" "CYPHER $VIS opId=\"o6\" productId=\"p1\" op=\"add\" quantity=1 now=3130 $CLICK_CART" > /dev/null
+out=$(gq "$WS" "CYPHER customerId=\"vis1\" orderId=\"so2\" now=3140 shipping=15.0 shown=\"s1\" lines=[{productId:\"p1\",name:\"Widget A\",unitPrice:9.99,quantity:2,lineTotal:19.98}] $PLACE_ORDER")
+assert_contains "G4 the same summary again, cart refilled: cart_changed" "outcome cart_changed " "$(one_line "$out")"
+out=$(rq "$WS" "CYPHER customerId=\"vis1\" $CURRENT_ORDER")
+assert_contains "G4 the current order is so1" "so1" "$out"
+assert_contains "G4 the current order returns its shipping" "}] 15 " "$(one_line "$out")"
+prof=$(gp "$WS" "CYPHER customerId=\"vis1\" orderId=\"so1\" now=3150 shipping=15.0 shown=\"s1\" lines=[{productId:\"p1\",name:\"Widget A\",unitPrice:9.99,quantity:2,lineTotal:19.98}] $PLACE_ORDER")
+assert_index_scan "G4 place_order anchors on Customer and Order indexes" "$prof"
+prof=$(gp "$WS" "CYPHER customerId=\"vis1\" $CURRENT_ORDER")
+assert_index_scan "G4 the current order anchors on Customer.customerId index" "$prof"
+
+OPENER='openerText="hola" shopFacts="hechos" agentText="" summary="s3"'
+NO_OPENER='openerText=null shopFacts=null agentText=null summary=null'
+out=$(gq "$WS" "CYPHER $VIS language=\"pt-BR\" $NO_OPENER now=3200 $SET_LANGUAGE")
+assert_contains "G5 empty conversation: language changed" "outcome language openerMsgId changed pt-BR " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER $VIS text=\"t\" shopFacts=\"f\" agentText=\"w\" summary=null now=3210 $REWRITE_OPENER")
+assert_contains "G6 empty conversation: no_opener" "outcome openerMsgId no_opener " "$(one_line "$out")"
+gq "$WS" "MATCH (t:Thread {threadId:'vt1'}), (a:Agent {agentId:'shopbot'}) CREATE (m:Message {msgId:'vm1', text:'hi', role:'assistant', createdAt:3300, threadId:'vt1'}) CREATE (t)-[:HEAD]->(m) CREATE (t)-[:TAIL]->(m) CREATE (m)-[:POSTED_BY]->(a)" > /dev/null
+out=$(rq "$WS" "CYPHER $VIS $LANGUAGE_STATE")
+assert_contains "G5 an opener alone does not lock" "language locked openerMsgId sameVisit pt-BR false vm1 true " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER $VIS language=\"es\" $NO_OPENER now=3310 $SET_LANGUAGE")
+assert_contains "G5 an opener without a new text: opener_text_missing" "openerMsgId opener_text_missing pt-BR " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER $VIS language=\"es\" $OPENER now=3320 $SET_LANGUAGE")
+assert_contains "G5 language and opener changed" "outcome language openerMsgId changed es vm1 " "$(one_line "$out")"
+out=$(rq "$WS" "MATCH (m:Message {msgId:'vm1'}), (k:Cart {customerId:'vis1'}) RETURN m.text+'|'+m.shopFacts+'|'+m.agentText+'|'+k.shownSummary AS s")
+assert_contains "G5 text, both parts and summary replaced together" "hola|hechos||s3" "$out"
+out=$(gq "$WS" "CYPHER $VIS text=\"t\" shopFacts=\"f\" agentText=\"w\" summary=null now=3330 $REWRITE_OPENER")
+assert_contains "G6 opener rewritten" "outcome openerMsgId rewritten vm1 " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER participantId=\"vis1\" threadId=\"vt0\" language=\"en\" $OPENER now=3340 $SET_LANGUAGE")
+assert_contains "G5 another conversation: other_visit" "openerMsgId other_visit es " "$(one_line "$out")"
+gq "$WS" "MATCH (t:Thread {threadId:'vt1'})-[r:TAIL]->(m:Message), (u:User {userId:'vis1'}) DELETE r CREATE (n:Message {msgId:'vm2', text:'yes', role:'user', createdAt:3400, threadId:'vt1'}) CREATE (m)-[:NEXT]->(n) CREATE (t)-[:TAIL]->(n) CREATE (n)-[:POSTED_BY]->(u)" > /dev/null
+out=$(rq "$WS" "CYPHER $VIS $LANGUAGE_STATE")
+assert_contains "G5 the visitor's answer locks" "language locked openerMsgId sameVisit es true " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER $VIS language=\"en\" $OPENER now=3410 $SET_LANGUAGE")
+assert_contains "G5 locked: nothing changed" "openerMsgId locked es " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER $VIS text=\"late\" shopFacts=\"f\" agentText=\"w\" summary=null now=3420 $REWRITE_OPENER")
+assert_contains "G6 locked: nothing rewritten" "outcome openerMsgId locked " "$(one_line "$out")"
+prof=$(gp "$WS" "CYPHER $VIS language=\"en\" $OPENER now=3430 $SET_LANGUAGE")
+assert_index_scan "G5 anchors on User, Thread and Cart indexes" "$prof"
+prof=$(gp "$WS" "CYPHER $VIS text=\"t\" shopFacts=\"f\" agentText=\"w\" summary=null now=3440 $REWRITE_OPENER")
+assert_index_scan "G6 anchors on User, Thread and Cart indexes" "$prof"
+prof=$(gp "$WS" "CYPHER $VIS $LANGUAGE_STATE")
+assert_index_scan "G5 the language read anchors on User and Thread indexes" "$prof"
+
+# The two parts of an agent message (G8), first and later message of a thread, and read_thread
+AGENT_ANSWER='MATCH (t:Thread {threadId: $threadId})-[tailRel:TAIL]->(prev:Message) OPTIONAL MATCH (dup:Message {msgId: $msgId}) OPTIONAL MATCH (ua:User {userId: $authorId}) OPTIONAL MATCH (aa:Agent {agentId: $authorId}) WITH t, tailRel, prev, dup, coalesce(ua, aa) AS author UNWIND (CASE WHEN $mentions = [] THEN [null] ELSE $mentions END) AS mid OPTIONAL MATCH (mu:User {userId: mid}) OPTIONAL MATCH (ma:Agent {agentId: mid}) WITH t, tailRel, prev, dup, author, collect(DISTINCT coalesce(mu, ma)) AS mems UNWIND (CASE WHEN $seedIds = [] THEN [null] ELSE $seedIds END) AS sid OPTIONAL MATCH (sm:Message {msgId: sid}) OPTIONAL MATCH (sc:Chunk {chunkId: sid}) WITH t, tailRel, prev, dup, author, mems, collect(DISTINCT coalesce(sm, sc)) AS seeds WITH t, tailRel, prev, dup, author, mems, seeds, (dup IS NULL AND author IS NOT NULL) AS ok FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END | CREATE (m:Message {msgId: $msgId, text: $text, role: $role, createdAt: $createdAt, threadId: $threadId, shopFacts: $shopFacts, agentText: $agentText}) CREATE (prev)-[:NEXT]->(m) DELETE tailRel CREATE (t)-[:TAIL]->(m) CREATE (m)-[:POSTED_BY]->(author) SET t.updatedAt = $createdAt FOREACH (mem IN mems | CREATE (m)-[:MENTIONS_MEMBER]->(mem)) FOREACH (seed IN seeds | CREATE (m)-[:EMITTED {score: $scoreBy[coalesce(seed.msgId, seed.chunkId)], rank: $rankBy[coalesce(seed.msgId, seed.chunkId)]}]->(seed)) ) RETURN ok AS written, false AS hadHead, dup IS NOT NULL AS dupMsg, author IS NOT NULL AS authorFound'
+AGENT_ANSWER_FIRST='MATCH (t:Thread {threadId: $threadId}) OPTIONAL MATCH (t)-[:HEAD]->(h) OPTIONAL MATCH (dup:Message {msgId: $msgId}) OPTIONAL MATCH (ua:User {userId: $authorId}) OPTIONAL MATCH (aa:Agent {agentId: $authorId}) WITH t, h, dup, coalesce(ua, aa) AS author UNWIND (CASE WHEN $mentions = [] THEN [null] ELSE $mentions END) AS mid OPTIONAL MATCH (mu:User {userId: mid}) OPTIONAL MATCH (ma:Agent {agentId: mid}) WITH t, h, dup, author, collect(DISTINCT coalesce(mu, ma)) AS mems UNWIND (CASE WHEN $seedIds = [] THEN [null] ELSE $seedIds END) AS sid OPTIONAL MATCH (sm:Message {msgId: sid}) OPTIONAL MATCH (sc:Chunk {chunkId: sid}) WITH t, h, dup, author, mems, collect(DISTINCT coalesce(sm, sc)) AS seeds WITH t, h, dup, author, mems, seeds, (h IS NULL AND dup IS NULL AND author IS NOT NULL) AS ok FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END | CREATE (m:Message {msgId: $msgId, text: $text, role: $role, createdAt: $createdAt, threadId: $threadId, shopFacts: $shopFacts, agentText: $agentText}) CREATE (t)-[:HEAD]->(m) CREATE (t)-[:TAIL]->(m) CREATE (m)-[:POSTED_BY]->(author) SET t.updatedAt = $createdAt FOREACH (mem IN mems | CREATE (m)-[:MENTIONS_MEMBER]->(mem)) FOREACH (seed IN seeds | CREATE (m)-[:EMITTED {score: $scoreBy[coalesce(seed.msgId, seed.chunkId)], rank: $rankBy[coalesce(seed.msgId, seed.chunkId)]}]->(seed)) ) RETURN ok AS written, h IS NOT NULL AS hadHead, dup IS NOT NULL AS dupMsg, author IS NOT NULL AS authorFound'
+READ_THREAD='MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(first:Message) MATCH (first)-[:NEXT*0..]->(m:Message) MATCH (m)-[:POSTED_BY]->(author) RETURN m.msgId AS msgId, m.text AS text, m.role AS role, m.createdAt AS createdAt, coalesce(author.userId, author.agentId) AS authorId, author.displayName AS displayName, labels(author) AS authorType, coalesce(m.toolsUsed, []) AS toolsUsed, m.shopFacts AS shopFacts, m.agentText AS agentText ORDER BY m.createdAt'
+SAYS='authorId="shopbot" role="assistant" mentions=[] seedIds=[] scoreBy={} rankBy={} threadId="vt2"'
+gq "$WS" "CREATE (:Thread {threadId:'vt2', title:'Shop', updatedAt:1})" > /dev/null
+out=$(gq "$WS" "CYPHER $SAYS msgId=\"vm3\" text=\"plain\" createdAt=3500 shopFacts=null agentText=null $AGENT_ANSWER_FIRST")
+assert_contains "G8 first message without the parts is written" "authorFound true false false true " "$(one_line "$out")"
+out=$(rq "$WS" "MATCH (m:Message {msgId:'vm3'}) RETURN 'keys='+toString(size(keys(m))) AS s")
+assert_contains "G8 without the parts a message has only today's five properties" "keys=5" "$out"
+out=$(gq "$WS" "CYPHER $SAYS msgId=\"vm4\" text=\"both\" createdAt=3510 shopFacts=\"facts4\" agentText=\"words4\" $AGENT_ANSWER")
+assert_contains "G8 later message with the parts is written" "authorFound true false false true " "$(one_line "$out")"
+out=$(rq "$WS" "CYPHER threadId=\"vt2\" $READ_THREAD")
+assert_contains "G8 read_thread returns the parts, last columns" "facts4 words4 " "$(one_line "$out")"
+
 # cleanup this section's fixture
+gq "$WS" "MATCH (n:User) WHERE n.userId IN ['vis1', 'staff1'] DETACH DELETE n" > /dev/null
+gq "$WS" "MATCH (n:Message) WHERE n.threadId IN ['vt1', 'vt2'] DETACH DELETE n" > /dev/null
+gq "$WS" "MATCH (n:Thread) WHERE n.threadId IN ['vt1', 'vt2'] DETACH DELETE n" > /dev/null
+gq "$WS" "MATCH (n:Agent {agentId:'shopbot'}) DETACH DELETE n" > /dev/null
 gq "$WS" "MATCH (n:CartItem) DETACH DELETE n" > /dev/null
 gq "$WS" "MATCH (n:OrderLine) DETACH DELETE n" > /dev/null
 gq "$WS" "MATCH (n:Order) DETACH DELETE n" > /dev/null

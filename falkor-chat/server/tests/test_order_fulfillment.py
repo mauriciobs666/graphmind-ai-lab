@@ -74,13 +74,16 @@ def _seed_order(repo, *, order_id=ORDER_ID, customer_id=CUSTOMER_ID, now=500):
     the fulfillment def manages an order's *lifecycle*, not its placement, so
     this seeds the precondition directly rather than through the cart tools."""
     repo.ensure_customer("test", customer_id=customer_id, now=now)
-    repo.place_order(
+    repo.ensure_cart("test", customer_id=customer_id, now=now)
+    repo.add_to_cart("test", customer_id=customer_id, product_id="p1", qty=2, now=now)
+    assert repo.place_order(
         "test", customer_id=customer_id, order_id=order_id, now=now,
         lines=[{
             "productId": "p1", "name": "Widget", "unitPrice": 9.99,
             "quantity": 2, "lineTotal": 19.98,
         }],
-    )
+        shipping=15.0, shown=None,
+    ) == "placed"
 
 
 def _start(svc, **kw):
