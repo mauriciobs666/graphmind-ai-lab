@@ -688,3 +688,99 @@ Attribution of programs and containers, the comparison of two sources, the readi
 Root `REVIEW.md`, *Always check* (source: M1 to M3):
 
 - A command that lists what is in use before a destructive step is tested with something that begins after the list and before the step, with a service that is ending (neither up nor down), and with a list that lacks an entry known to exist (the caller itself). Each must be told before the step.
+
+## U5b and U4c, Pass 1
+
+**Scope.** Commit `9cc59bcd` against `cc5e4abe`, plan version 8 §3.2, §3.3, §3.5, §5, FR-1 to FR-3 and FR-9, from archive copies, under a load of 25 to 40. Hidden crashes of the main database are left out: plan version 9 answers them. Run:
+- *Unit suite* (177): 175 passed; one needs Git, which my copy lacks; one in `test_guard` failed under load and was repeated alone.
+- *Stub:* `test_shutdown` and `test_stop` (101): 100 passed, one is a flaw of the test (nits). Seven tests of `test_start` and `test_status` for U4's findings: passed.
+- *Real containers:* five of the seven tests in `tests/sandbox/test_shutdown.py`: passed, two of them at the second try, because `/tmp` was full at the first.
+- 26 mutants, 12 probes of my own, two trial fixes.
+
+Not run: the rest of `test_start`, `test_status`, `test_rebuild` and `tests/sandbox`, ccg's own suite, the shipped entry.
+
+CPG: considered, not relevant — none covers `dev-env/`, and the package was read in full.
+
+**Verdict: needs changes** (M1, M2). In both, `stop` ends or leaves something and says the opposite. No path was found that loses confirmed data of a healthy main database without saying so.
+
+### Earlier findings
+
+U5a, Pass 1:
+
+- **M1 fixed** for the list and the question (mutant red). What a forced end then cuts off is not named: m1 below.
+- **M2 fixed.** A second list, compared by identity; the later steps work from it (mutant red). It brought m2.
+- **M3 fixed** (mutant red).
+- **m1 fixed.** SIGQUIT is cleaned up after, SIGTTOU and SIGTTIN are ignored (both mutants red).
+- **m2 fixed** (mutant red).
+- **m3 fixed.** The four mutants were planted again and are red.
+- **m4 fixed** by naming the limit in the README.
+- **m5 fixed** by the README ("Time") and the agents' rule; the message with exit 3 does not say it, which is enough.
+
+U4, Pass 2 (analyst):
+
+- **m1 fixed:** `units.holds`, used by `start` and `status`. `stop` does not use it: M2.
+- **m2 fixed** in plan and code.
+- **m3 fixed.** Both tests passed under load, and so did the two named in U5a.
+- **m4 not fixed.** Without `cpg/.venv/bin/python`, `status` still says "unknown, internal error (FileNotFoundError …)" of a running ccg database (run again). Its reader is outside the `OSError` handling that `start` has.
+- **m5 fixed** in the plan's table.
+
+### New findings
+
+**M1 (major, verified). A ccg rebuild goes on, and `stop` says "nothing that dev-env knows of" with exit 0.** `_ShutDown._ccg` walks `found.systems or ()`, so a lookup that failed counts as "no systems". Planted: a rebuild in its unit, and `ccg.projects --all` failing. The list said "it cannot be told whether a ccg rebuild runs"; after `--yes` the report did not mention it, the exit code was 0, and the unit was still running, with up to 3.5 GB on a machine that was to be freed. The lookup has a limit of 60 s, so a loaded machine is enough.
+*Fix (tried: the rebuild is ended, `Ccg` and three server tests stay green):* when ccg cannot say, take the names from its lock files (`refresh-*.lock`) and from `<unit>.launched`. If a name is still missing, say in the report that a rebuild may run, and end with exit 1.
+
+**M2 (major, verified). `stop` from another checkout ends servers that its own list calls "left alone", and their work is neither read nor named.** `Server.end` stops the unit whenever it is alive. Plan §3.5 step 6 asks first that the unit is shown to hold the service's process. Planted: all services started from one tree, `stop --yes` from a second one with the same state directory, two background jobs open. The list said "holds port …: left alone", beside "it is still starting", and "Work in progress: none". There was no drain, all three were stopped, and nothing was named as cut off. This repository has worktrees, and they share the unit names, the state directory and the main database.
+*Fix (tried: all three stay, the database is saved and kept, exit 1):* before `end_unit`, if the unit holds the process on the port and that process is not `OURS`, leave it and name it. Say in the list that it runs from another checkout, not "still starting". The alternative, to accept such a server as ours and drain it, changes §3.3 and is for `architect`.
+
+**m1 (minor, verified). Work that was cut off is not named in two cases,** although step 6 of the plan and the README promise it.
+- A server that was already ending at the list and was then ended by force: "stopped; ended by force", exit 0, and no word of its document at `processing`. `now.cut` takes only servers that are up.
+- A server that was stopped with two jobs open, and that somebody then started by hand: the line is left out, because `result.left` is set by then.
+
+*Fix:* put an ending server into `cut`, and let the report ask whether *that run* has ended instead of `not left`. A mutant without the condition stays green, so a server that was not stopped and has unfinished work needs a test too.
+
+**m2 (minor, verified; the fixes against each other). A short silence of Docker at the second list keeps both databases running, for a reason that is false.** The first list had both. In the second, Docker did not answer; this was shown, and `--yes` went on. By then Docker answered again, and both lines said "another container has taken its place since the list". It was the same container. The main database is not even saved. Safe, exit 1.
+*Fix:* where the second look is "unknown", compare with the first list's id, as `systems` and `clients` already fall back.
+
+**m3 (minor, verified). A paused main database: no question, "was not running", exit 0.** The container has our name, volume and port, and data that may not be saved. The list says "left alone", which does not count as a reason to ask.
+*Fix:* a container with our name and volume that has not ended is a reason to ask, "left as it is, not saved", exit 1.
+
+**m4 (minor, verified). A ccg sandbox that is left behind is not named.** A rebuild that was started by hand is ended by a signal to its main process only. With a child process and a container labelled `ccg.sandbox` planted, both lived on, and the report said "nothing that dev-env knows of". `start` and `status` have a note for it (`notes.sandboxes`, "up to 4 GB").
+*Fix:* add that note to "Still running".
+
+**m5 (minor, verified). A file that cannot be written ends the command without its report.** With ccg's log not writable, `launch.open_log`, which stands outside the `try` in `end_ccg`, ended the stop after the servers: the main database was neither saved nor mentioned, and the cut work was not named. The same happens at `mark.write`. Exit 1, nothing is lost.
+*Fix:* move `open_log` into the `try`; treat a failed mark as "saved and left running, because …".
+
+**m6 (minor, verified). Eight of my 26 mutants survive the tests of their code,** also all eight together.
+- *The fallbacks of the second look:* `systems`, `clients` and `known` of the first list dropped. The first one is M1 again.
+- *A silent systemd after the yes:* both checks in `ending.py` (before the unit is stopped, and after). They are what keeps the main database for a server of which nothing is known.
+- *The rest:* a rebuild that did not end no longer counts for the exit code; `_is_refresh` without the check of the unit; the condition on `cut` (m1).
+
+*Fix:* one assertion each; for the first, a lookup that works once and then fails, with a rebuild running.
+
+**Nits.**
+- Ctrl-C a second after the shutdown was sent says "it had not stopped after 60 s".
+- `test_a_child_that_outlives_the_reload_parent` reads the file `child` as soon as the port listens, before the stub has written it: failed in the suite and in one of three runs alone. Wait for the file.
+- `dev-env/AGENTS.md` says that the agents' hooks (U6a) are not built; the parent commit built them.
+
+### Answers
+
+- **Other programs.** Apart from M2, no path was found that signals or stops something not ours: handles are taken before the last look, a listed process is compared again, databases go by id. The planted look-alikes and databases of other builds survive.
+- **"Saved" without proof:** none found for a database that `stop` ends itself. Only a printed `0` counts, and every other outcome is exit 1.
+- **Order:** servers, rebuild, ccg's database, main database, each waited for. A server that is left keeps the main database.
+- **Signals.** Ctrl-C, SIGTERM, SIGHUP and SIGQUIT remove the drain file, and a shutdown under way is told and marked. After SIGKILL the next `start` clears both files. Two `dev-env` at once are put in order by the lock.
+- **A listed database that was replaced before the second list: right.** The new one is shown as new and asked about, so ending it is agreed to (FR-9), and it is saved properly (FR-2). Exit 1 is right as well: nothing proves the last save of the one the owner first saw, and exit 0 means "the data saved". The last line of the report says so.
+- **The 83 mutants: the missing repeat matters.** The rework moved the code that the first 45 were planted in, and eight of my 26 survive. That is no reason to repeat all 45. Repeat those in `stop.py` (second look, `cut`), `shutdown.py` and `ending.py` after the fixes.
+- **`waited.for`: cosmetic.** It can add "and another dev-env" to one sentence of the session report. No decision reads it. Fix it when the file is open.
+- **"gave up at" in `status`: minor, and more visible since U5b.** Planted: a failed launch, then the server by hand, then a clean `stop`. `status` says "gave up at …" with the old time, so a clean stop reads like a failure. The time is right and nothing acts on it. Say "its last run in its unit ended …", or let `stop` write a record for a process outside a unit. Before everyday use, not before the merge.
+- **Growth-stops: pass.** Plan 12,335 → 13,667 words, README 1,210 → 1,831, `AGENTS.md` 733 → 1,135: new scope, present tense, no list of findings. No line is over 700 characters.
+- **Documents against the code:** right but for the nit above, the promise in m1, and "0 … everything stopped and the data saved" (M1, m3).
+
+### What is solid
+
+The save and shutdown of the main database, the second list by identity, the record of how a unit ended, and the tests of the shutdown, which plant each reply instead of assuming it.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, *Always check* (source: M1, m2):
+
+- Where a command falls back or loops over the result of a lookup (`found or ()`), plant the lookup's failure together with the thing it would have found, and read the final report and the exit code, not only the warning before the question.

@@ -434,3 +434,111 @@ Both live `docker run` processes are direct children of listed sessions. A reuse
 This revision holds back only U6a (M19, M20, m34's wording first; then after U5). In plan order: U2 after U1; U4 after U0b's re-check and U1 to U3; U5 after U4; U7 after U0b and U4.
 
 **Optional question for the owner:** two more short Haiku sessions to measure `headersHelper`?
+
+## Pass 6 — 2026-12-25: plan version 9, an end of the main database that no stop made
+
+**Verdict: approve with suggestions** (0 blockers, 5 majors, 4 minors). The core is right: id, `StartedAt` and boot id, kept between calls, close the three cases in which `stop` exited 0 after a loss. M21 to M25 must be in the text before the code is written.
+
+Scope: the uncommitted diff from `9cc59bcd`, the committed `dev-env/devenv/`, `claude/scripts/start-dev-env.sh`, falkor-chat's `/health`, and the crash study's script and results. Own experiments: throwaway containers with no published port, removed afterwards; `mark.settle` with a stub look; Docker's journal, read only. No service of the environment was touched, and no `dev-env` was run. The rehearsal of §4.5 does not exist yet and was not judged.
+
+CPG: considered, not relevant — process control and shell outside the loaded graph.
+
+**Growth-stops check: pass.** 13,667 to 14,281 words; the growth is new scope. The cuts in §4.1 and §4.2 lose nothing still needed: the results are in the ledger and in the evidence `README.md`, and the two things §5 cites (`temp-1.rdb`, the harmless variable) are still there.
+
+### Majors
+
+**M21 (verified by reading). The record does not hold the notice (§3.3, §3.5).** `db-run` holds "the last run, the boot id and its end". `start` writes the new run "as soon as it sees it". If that `start` is then killed, or its output is lost, the old run is gone from the file and nobody is ever told. "A notice that `start` has already given" cannot be decided either, and that decides between exit 0 and 1. *Fix:* "The file also holds the notice of an unproven end, written in the same atomic replacement as the new run, and whether a `start` has given it. That is set only after `start` has written its result." Test: `start` killed between the record and its output; the next call gives the notice, and a `stop` exits 1.
+
+**M22 (partly verified). The notice would come after every ordinary shutdown (§3.3).** All of the last 8 boots ended with Docker stopped in order, and six boots fall on 22 to 24 December. Each would give "may be missing" with nothing lost, and it stays until the next proven stop, so every session opened that day repeats it. It would soon mean nothing. There is a cheap way to tell:
+- Docker's journal, readable by this user, names the container's end (`task-delete`, full id) and Docker's own stop (`Processing signal 'terminated'`), with times.
+- The new container logs `RDB age`. Measured: after `docker stop` the loaded file's time was the second of the stop. Control with a refused save: the file kept its old time, and the late write was missing.
+
+*Fix:* "After a reboot, `start` reads Docker's journal of the recorded boot. If the recorded container has exactly one end there, after Docker's own stop began, and the loaded file was saved no earlier than that, the run counts as ended: 'saved when the machine was shut down, at <time>'. In any other case, an unreadable journal included, the notice is given." And: "`start` gives a notice once; `status` and `stop` show it until the next proven end." *Not verified:* a real shutdown, where Docker's daemon sends the signal; the owner's reboot check (§6) can confirm it.
+
+**M23 (verified, except where marked). The relaunch has the wrong trigger and is more than the finding needs (§3.2).**
+- `/health` answers 503 on **any** failure of one `RETURN 1` (`falkor-chat/server/falkorchat/api.py:61-68`), so also on a database with a full queue (*inferred*). The server and its unfinished work are then ended with no question, against FR-1 ("left as it is").
+- It misses the case it is for. One write creates the workspace graph, and `/health` is 200 again while the user and the workflow are still missing. The study's own run shows that write (channel 201, then `UnknownActorError`); a throwaway showed the reply change.
+- The case needs a database whose last save has no setup data: a new volume before its first save, at most about an hour. The live volume has held that data for months (*inferred*).
+
+*Fix:* cut the relaunch and its test. "A server older than the database's run whose workspace graph is not in `GRAPH.LIST` is 'not ready, its setup data is gone', with the way out: `dev-env stop`, then `start`." If zero touch must cover this too, relaunch on that sign only, never on 503, and only with all counts at zero.
+
+**M24 (verified by reading). After a crash, §4.5 cannot reach its own condition.** Crash after the first list of step 5, which has recorded the run. The plan then says `start_falkordb.sh -d` and "again from step 1". That script writes no record, so the next `stop` finds the recorded run gone, with a notice that no `start` has given, and exits 1. Step 5 demands exit 0. Also, no list prints the run, so "the same in both lists" cannot be checked from them. *Fix:* "Before the merge `start_falkordb.sh -d`, after it `dev-env start --only database`, which gives the notice." And: "`devops` reads the run with `docker inspect` (id, `State.StartedAt`) in step 1, after steps 2, 3 and 4, and right after each list." In step 7, add "tell the owner" before "repeat", and stop after a second crash. The rehearsal then covers this path.
+
+**M25 (verified by reading). At an opening the notice can be dropped (§3.4).** The report passes on only three kinds of general notes (`leftover-drain`, `no-drain`, `model-server`), but every note of a service. An opening is the owner's usual way to start. *Fix*, in "What a report says": "and the notice of §3.3, which `start` gives as a note of the main database". Test: that note, with exit 0, is in the success report.
+
+### Minors
+
+- **m36 (verified by running). A leftover mark and an exited container block every `start`.** §3.5 waits until "the container is gone". One without `--rm` stays, exited, and `mark.settle` then waits to its limit and keeps the mark, each time. *Fix:* "gone or exited", with a test. It needs a stop that did not see the end and a container made by hand.
+- **m37.** An exited container that is not the recorded run is itself a run with no proven end; §3.3 speaks only of the recorded one. *Fix:* "An exited container of ours that is not the recorded run is treated the same way." And a record that exists but cannot be read is said also when a database runs.
+- **m38.** No row of §4 builds this version. Add one (files, done-condition: the "Runs" row of §5, `dev-env/README.md` and `AGENTS.md`), or name the ledger's unit. §6 should state the limit that a run begun and ended between two calls is not seen: `start_server.sh` and `start_agent_team.sh` can begin one.
+- **m39. What else could be cut:** the comparison of `FALKORDB_ARGS` (§3.2). It has nothing to do with a crash or a loss. It is useful after a container made by hand, so keep it only as a wish of the owner.
+
+### The sequences
+
+| Sequence | Result |
+|---|---|
+| No record, database running (activation) | sound: `status` writes nothing, the first `stop` records before its question; what came before is covered by hand in §4.5, with M24 |
+| Made again by hand, as on 2026-12-25 | seen: another id; "may be missing" is right |
+| Same container started again | seen: another `StartedAt` |
+| Plain `docker stop` | notice, no loss claimed; acceptable, because it is rare |
+| Reboot | seen; M22 |
+| Two `dev-env` at once | sound: both writers hold the lock, `status` only reads |
+| `start` killed before the record | the running database is adopted by the next call |
+| `start` killed after the record | M21 |
+| `stop` killed after the shutdown, before the record | false notice, the safe side |
+| Run begun and ended between two calls | not seen; the text says so and claims nothing (m38) |
+
+No text claims a loss as a fact. "Every write … is saved" is said only of the run that was stopped, after `docker wait` printed `0`.
+
+### The other removals
+
+- **Exited container:** safe. By id, without `--force` or `-v`, only with all signs; Docker refuses if it runs by then. Its log is lost, which is already with the owner.
+- **Restart policy:** within FR-4 and FR-3. `docker update --restart=no` on a `--rm` container succeeds and changes nothing (run).
+- **Exit codes:** "database down, end not proven" is exit 0 in the committed `shutdown.py` and 1 in the plan; that is the change to build, not a contradiction.
+
+## Pass 7 — 2026-12-25: plan version 9, reworked
+
+**Verdict: approve with suggestions** (0 blockers, 1 new major, 3 new minors). M26 is one clause and must be in the text before U5c; the minors can go into U5c's brief.
+
+Evidence: diff from `9cc59bcd`; Docker's journal of the last 14 boots, read only; throwaway containers, removed afterwards; the seed and start scripts. No service of the environment was touched, its data was not read, and no `dev-env` was run.
+
+CPG: considered, not relevant — process control and shell outside the loaded graph.
+
+**Growth-stops check: pass.** 14,281 to 14,675 words; the growth is new scope (image digest, `stop` from inside a unit, files that cannot be written, the shutdown check). The rework replaced its text in place.
+
+### Earlier findings
+
+- **M21:** fixed. Notice and "given" are in the record, in one replacement, with the test; one gap left, m40.
+- **M22:** fixed, and the architect's upper limit is **confirmed**. On a throwaway, a second run saved and was killed after the first one's end: the next start loaded a file 7 s newer than that end. My "no earlier than" would have called it saved at the shutdown. Seven real shutdowns with this database running (boots -1 to -5, -8, -10) fit the rule: one end each, 0.46 to 1.52 s after Docker's stop began. Their files' times can no longer be read. M26 is about the comparison.
+- **M23:** fixed, and the architect's sign is **confirmed**. See below.
+- **M24, M25:** fixed.
+- **m36, m37, m38:** fixed. **m39:** fixed, the comparison is gone.
+
+**The `Agent` sign.** No healthy server lacks the node, by reading: both start scripts seed it before they start uvicorn, whatever `FALKORCHAT_ENABLE_AGENT` says, and nothing in the server creates or deletes an `Agent`. On a new database: before seeding the graph is missing, afterwards `acme` has 1 and `agent-team` 14 (seed scripts only; the schema step did not run in my test). A second workspace is not judged wrongly: a server with another workspace is "not managed" (§3.3), and each of ours is asked about its own graph. A server started by hand without its script can lack the node; then the message and its way out are right.
+
+### New major
+
+**M26 (verified by running). The two times cannot be compared as they stand (§3.3).** `RDB age` gives whole seconds, rounded down; the journal gives fractions. On the throwaway the stop was asked at …028.39 and the file's time was …028, so "saved between those two times" is false after a good save. A save follows the signal within a fraction of a second, so most ordinary shutdowns would still give the notice, which is M22 again. *Fix:* "compared in whole seconds, both limits included". Test: a planted signal at .39 and a file of the same second is "saved"; one second earlier gives the notice. It must fail when fractions are compared.
+
+### New minors
+
+- **m40 (by reading).** `start` removes an exited container that is not the recorded run, and writes the record only when the database is ready. Killed in between, that notice is lost with the container. *Fix:* "its notice is written to `db-run` before it is removed".
+- **m41 (by reading).** After a reboot the database can be started by hand and then stopped with `dev-env stop`, with no `start` between. §3.3 names only `start` for the shutdown check. *Fix:* "`stop` makes the same check before it replaces the record"; otherwise it exits 1 for a run that was saved.
+- **m42 (by reading).** "Missing" must mean the answer `Invalid graph operation on empty key`. Any other failed answer (loading, full queue, time limit) is "still starting", not "setup data is gone".
+
+### The fixes together
+
+| Case | `stop` |
+|---|---|
+| Reboot, save proven, `start`, `stop` | exit 0, no notice |
+| Reboot, then `stop` with the database down | exit 1, "ended with the machine"; the record stays, and the next `start` still checks it |
+| Reboot, database started by hand, `stop` | m41 |
+| Crash, `start` gave the notice, `stop` | exit 0, notice repeated |
+| Crash, `start` killed before its output, `stop` | exit 1 |
+| Crash, `start`, crash again, `stop` | exit 1: the second notice is new and not given |
+
+No other conflict found.
+
+### When no further pass is needed
+
+With M26 in the text, the plan needs no Pass 8. What is left is shown by code: U5c's gate, with the "Runs" row green, M26's test included, and each rule turned red by its own mutant (the "given" flag, both time limits, the exit code). The plan comes back only if U5c has to change the fields of `db-run`, the rule for exit 0 or the order of §4.5, or if the owner's first reboot gives a notice after an ordinary shutdown.
