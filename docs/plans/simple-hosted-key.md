@@ -200,7 +200,7 @@ Table `simple_key_calls(id, ts, component, run_id, model, settings, input_tokens
 - completes the spending row itself, whether or not the asker is still connected;
 - refuses in the key holder's existing form (status 499, `holderRefusal` `key_missing` or `body_invalid`, which the gateway already treats as final), plus a `simpleKeyReason`: `no-key`, `test-key`, `unsafe-key`, `code-changed`, `not-recorded` or `not-a-ccg-request`.
 
-No key is needed to start: it is read only when a hosted call is made, so the same broker serves local models.
+No key is needed to start: it is read only when a hosted call is made or the status is asked (§3.6), so the same broker serves local models.
 
 **Interpreter.** `HOSTED_SAMPLING` stays for the Haiku 4.5 key-holder path. `samplingHash` for Haiku 5.5 covers `temperature` 1, `max_tokens` 384 and thinking off.
 
@@ -218,7 +218,7 @@ No key is needed to start: it is read only when a hosted call is made, so the sa
 - **Hosted use pauses while the broker's code has uncommitted changes.** What counts: every `.py` file in `cpg/ccg/broker/`, new and deleted ones included; the other `ccg` modules that the broker and `control.py` load; `cpg/infra/ccg-broker.sh`; and the schemas `egress-v1` and `system-manifest-v1`, which limit what a manifest may say. A test fails when a loaded `ccg` module is missing from the list. Everything else, ccg's front, engine, tests and documents included, does not count.
   - The broker makes the check itself, after loading all its modules and before enabling hosted use, and loads nothing from `ccg` afterwards, so an edit in between cannot slip in and a direct start cannot skip it. It compares the files' own bytes with `git ls-tree HEAD` through `ccg/gitsafe.py`, which runs no repository-configured program. If git cannot answer, hosted use is paused and the message names that cause instead. Local models still work.
   - The refusal, `start` and `status` give the cause and the remedy: "hosted use is paused: the broker's code has uncommitted changes. Commit them, then run `cpg/infra/ccg-broker.sh restart`; an agent may do this." When the code is clean again but the broker still paused, they name only the `restart`. Whoever commits the change restarts the broker; it is never an owner step.
-- **Detached and clean:** `cpg/.venv/bin/python -I` by absolute path, a new session (`setsid`), environment built from scratch (`CCG_AUDIT_DIR` and everything else dropped), input from `/dev/null`, output to `~/.local/state/ccg/broker/broker.log` (0600, no symlink followed), other descriptors closed, umask, signals and limits set. The broker outlives the agent's session and inherits nothing from it.
+- **Detached and clean:** `cpg/.venv/bin/python -I` by absolute path, a new session (`setsid`), environment built from scratch (`CCG_AUDIT_DIR` and everything else dropped), input from `/dev/null`, output to `~/.local/state/ccg/broker/broker.log` (0600, no symlink followed), other descriptors closed, except one lock file that marks a start in progress, umask, signals and limits set. The broker outlives the agent's session and inherits nothing from it.
 
 **status** asks the broker through one new read-only operation on its socket, which returns hosted on or off with the reason, and the number of open calls.
 

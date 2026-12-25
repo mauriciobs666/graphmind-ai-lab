@@ -685,3 +685,176 @@ None.
 
 Root `REVIEW.md`, under "Always check" (source: M1, M2):
 - A text that says what happens when a guard breaks is checked against each way it can break: missing, crashing, empty, and switched off or dropped by its host's settings. It names the silent ones, and its repair command is tried on each.
+
+## Pass 11 — U7, the broker's side — 2026-12-25
+
+### Scope and verdict
+
+**Verdict: approve with suggestions.** No blocker, no major, 7 minors. The broker sends exactly ccg's two requests, records each one, and applies the gateway's rules. U8 can build on it.
+
+**This gate is final** for `cpg/ccg/broker/`: `simplekey.py` `af1bb43fc956`, `structured.py` `f29cc41497a3` and U7's part of `server.py` `86d6cf7bdef0` (sha256). A fix of m1 to m4 needs only its own test, no new pass. It reopens only if a run on these files shows one of these. Anything else goes to the backlog.
+1. A body other than ccg's two requests is sent, or one that the front builds is refused.
+2. A request is sent without its row; a refusal leads to a connection; or a whole, readable reply is asked for again.
+3. The broker and the gateway differ on a key file, a price, a reply's figures or a row.
+4. A call to a local model or through the key holder behaves differently from `463a09ae`, other than the shutdown time.
+
+Reviewed: a frozen copy of the files of row U7, against plan §3.3, §3.5, §3.6, §4, §6 and Pass 7 m1. Root `REVIEW.md` applied; `cpg/` has none. The key's safety is the security review's.
+
+CPG: considered, not relevant — no graph covers `cpg/` or `llm-gateway/`.
+
+Run by me, with umask 022:
+- U7's five test files: 437 passed, 1 failed, because it searches a git repository and my copy is none.
+- The other broker, front and gateway tests of `cpg/`: 1989 passed, 6 failed. A copy without U7 fails the same six: the five known ones, and one that needs the file outside `/tmp`.
+- 30 mutants, and probes that drive broker and gateway side by side, or the real front through the broker to a stand-in. No hosted call, no real broker.
+
+### Minors, for the U7 author
+
+**m1. A reply that arrived whole but compressed is asked, and paid, for again (verified).** The broker reports `upstream-error`, which the gateway counts as a lost connection: 2 sends, 2 rows without a status. The gateway's own transport stops after 1 send, with status 200 in the row. The same happens after a `103` line before the reply (broker 2 sends, gateway 1). Unlikely, because the broker asks for an uncompressed reply, and it costs a fraction of a cent.
+*Improve* (`cpg/ccg/broker/structured.py`, `simplekey.py`): let `exchange` tell "arrived, cannot be read" apart from "cut off", and treat the first like the too-large reply: final, status in the row. Do not make every `upstream-error` with a status final: a cut reply is retried on purpose, as in the gateway, and `test_a_reply_that_breaks_off_leaves_the_row_unknown` holds that. Add the compressed case to `test_a_reply_that_arrived_is_never_asked_for_again`. I did not build this fix.
+
+**m2. Status says "hosted on" when the spending record cannot be used (verified).** With a folder in the record's place, `state()` gives `(None, None)` while a call is refused as `not-recorded`. Its text promises "why a hosted call would be refused now".
+*Improve* (`simplekey.py`): check the record's place in `state()` without creating anything, or say in the text that record and address are not checked. The second is enough.
+
+**m3. Wrong implementations that every U7 test accepts (verified, one mutant each).**
+
+| Mutant | Effect | Test file |
+|---|---|---|
+| figures are read from the reply before the key is removed | a key quoted as the reply's `model` enters the spending record | `test_broker_simplekey.py` |
+| `main` gives the exchanger no local entries | the check that Anthropic's name does not lead to a local model is off in production | `test_broker_simplekey_server.py` |
+| `main` gives it no log, or refusals are not logged | `broker.log` does not say why a call was refused | the same |
+| all hosted calls wait for each other | one slow call blocks every other for up to 300 s | `test_broker_simplekey.py` |
+| the shared limit is 1.4 times the constant | a stop takes 11 s and the entry point, which waits 10 s, reports "still stopping" | `test_broker_simplekey_server.py`: its bound is 12 s |
+
+The code is right in all five. *Improve:* one test each; for the last, a bound of 10 s.
+
+**m4. An address refused for good is asked twice (verified).** When the name leads to a private address, the exchanger answers `upstream-error`. The gateway tries again, and the person reads "the model endpoint did not answer". Nothing is sent. The key holder's form has a final code for this, `address_forbidden`. *Improve* (`simplekey.py`): use it for `forbidden-address`; a failed name lookup may stay as it is. This adds a reason to plan §3.5's list.
+
+### Minors in `server.py`, for the U8 builder
+
+- **s1. The cause of a pause is fixed at the start (read).** `SimpleKeyExchanger(paused=...)` takes a text. Plan §3.6 wants the refusal itself to name only the `restart` once the code is clean again. Either the exchanger takes a function for the text (`simplekey.py`), or the plan limits this to `start` and `status`. A pause must never end without a restart.
+- **s2. While the broker stops, status is not answered (verified).** The asker waits until the socket closes, 7 s in my run, then gets `BrokerUnavailable`. `BrokerClient`'s own limit is 360 s, so `control.py` must give a short one, and must not read this silence as "not running".
+- **s3. A connection that sends nothing holds a stop for the full 8 s (verified; before, 5 s).** `openCalls` is 0 and the log says nothing. It fits into the entry point's 10 s, but the message should not promise that `open=0` stops at once.
+
+### For U9 (`cpg/ccg/front/interpret.py` and its template)
+
+- **Another model's answer is accepted (verified).** A reply naming `claude-opus-5-6` was used, and its provenance says `claude-haiku-5-5`. The gateway's own client refuses this. Plan §3.5 says that no other model can answer.
+- `forbidden`, 408 and 3xx replies give texts that speak of the key holder's log or of an endpoint that did not answer.
+- The template needs three settings in the provider's table, not two: `model`, `pinned_models` and `wire_profile`. Without `pinned_models` the call is refused.
+
+### Answers to the brief
+
+1. **Equal rules.** Yes. Broker and gateway side by side: 2,500 random key files, 60,000 replies, 8,000 raw reply bodies, 5,000 spellings of a key and 400 records in 12 starting states, compared row by row: no difference. Pass 7 m1 is closed: the three cases are in the table and both sides run them.
+2. **The two requests.** The parsed bodies are equal for 55 questions (1 and 1,000 characters, control characters, emoji, quotes, bidirectional marks) and for every summary status, direction and size. With the three settings above both requests go through, retries included; ccg does not stream. For the requests U9 needs nothing else. Its other work in plan §3.5 stays.
+3. **What the gateway does with each outcome:**
+
+   | Outcome | Sent | |
+   |---|---|---|
+   | each of the refusals with status 499 | 0 | final |
+   | 401, 402, 408, 429 (with `retry-after` or spend cap), low-credit 400, 3xx, 204 | 1 | final; `retry-after` is not used |
+   | 500, 504, 524, 529 | 2 | one retry, by the call site's `outage` and `timeout`; 504 and 524 may be billed twice, as plan §3.3 accepts |
+   | unreadable or too large 200 | 1 | final |
+   | cut off, broken chunks | 2 | as the gateway does |
+   | compressed, 103 first | 2 | m1 |
+4. **Other paths.** Unchanged: the older tests give the same result with and without U7, and a request without extra headers is byte for byte the old one. Nothing in the repository depended on the 5 s; two test helpers wait 10 s for a stop and still fit. With several open calls a stop is now shorter than before, with one it is 3 s longer.
+5. **Tests.** 30 mutants, m3 has the survivors that matter. The others change nothing that can be seen, or only the order of two checks. No test depends on machine speed in practice: 14 full runs passed, several with a load of 55 on 4 processors.
+6. **Status.** Complete for §3.6 with s1 and s2: hosted on or off, reason, detail and open calls come from the broker; the rest is `control.py`'s own to find. The key holder's `hosted: true` means only that it is configured. Reading the key file for `no-key` is right: §3.6 asks for the reason. The sentence in plan §3.5, "it is read only when a hosted call is made", should add "or its status is asked" (`architect`).
+
+### What is solid
+
+The row is the last step before the connection, in the code and in the tests. The two requests are compared with a hand-written copy, not with the broker's own constants. The status operation leaves no trace.
+
+### An older fault: holder processes left behind (verified)
+
+`cpg/tests/test_broker_startup_process.py`, class `Stack`: it starts the key holder, then the broker. If the broker does not start, the constructor raises, the fixture never learns of the object, and the holder runs on. This happens with umask 002: the manifest is then writable by the group, and the broker refuses it (exit 69). One such test left one process; with umask 022 it passed and left none. That fits the seven left by each suite run. U7 did not cause it. *Improve:* stop the holder when the constructor fails, as `Procs._abort` in `test_gateway_suite_fr8.py` does, and give the manifest a fixed mode.
+
+### Open questions
+
+None.
+
+## Pass 12 — U8, the broker's entry point — 2026-12-25
+
+### Scope and verdict
+
+**Verdict: needs changes.** No blocker, 1 major, 6 minors. Fix **M1** and **m1** with their tests before the commit; both are small and in `control.py`. Everything else can go to the backlog. The start/stop build can already be written against the output format, which stays as it is.
+
+**When the gate is final.** After M1 and m1 no new pass is needed if these runs, on the committed files, show:
+1. `start` is killed right after it launched the broker, and separately gives up at its limit before the broker holds `broker.lock`. In both cases `status` gives `reason=starting`, and `stop` never gives `not-running` with exit 0 while a launched broker lives.
+2. No verb prints `hosted=off` or a number in `open=` for a broker that it did not hear from.
+
+It reopens only if a run shows two brokers, a signal to a process that is not this account's broker, a wrong exit code of §3.6, a changed listed file without a pause, or a changed start with the key holder or with no option.
+
+Reviewed: `control.py` `e54cce8b`, `codecheck.py` `85e466e5`, `server.py` `d89ae04d`, `simplekey.py` `c2eee5ab`, `ccg-broker.sh` `174051c6` and their tests, against plan §3.5, §3.6, §4 row U8, §6, and the consumer's plan. Root `REVIEW.md` applied; `cpg/` has none.
+
+CPG: considered, not relevant — no graph covers `cpg/`.
+
+Run by me, umask 022, load about 40 on 4 processors, private trees only:
+- U8's four test files and the two of the simple key: 371 passed. Shell test: 33 of 33.
+- The other broker tests and gitsafe's: 1640 passed, 6 failed, none from this change: the three known import cases; one caused by my folder's mode; one that passed when repeated; and `test_gitsafe.py` `[args13]`, whose files are unchanged since HEAD (this is not in the list of known failures).
+- 17 mutants, 14 rounds of random starts, stops and restarts with killed callers and killed brokers, 12 timed cycles with the real limits, and one start through `systemd-run --user --scope`.
+- Not run: a full disk under the state folder (this system allows no private mount).
+
+### Major
+
+**M1. `stop` says "not running", exit 0, while a launched broker is still coming up (verified, 4 of 4 with the shipped code and limits).** I killed `start` just after it launched the broker and ran `stop`: `state=not-running`, exit 0. Seconds later the broker was listening. `status` in that window says "not running: run start", also after a `start` that ended with `still-starting`.
+- *Cause:* `control.py` recognises a starting broker by `broker.lock`, but `server.py:main` takes that lock almost at the end of its start. Measured from launch to lock: 0.9, 5.4, 7.4 and 8.3 s, of 2.1 to 9.3 s in all. The test for a slow broker uses a stand-in that takes the lock first, so it cannot show this.
+- *Effect:* the environment's stop command reports the broker as stopped, and it then runs on.
+- *Improve* (`cpg/ccg/broker/control.py`): mark the launch itself. My prototype takes a lock on a second file in the state folder before `Popen` and passes that descriptor to the broker, which so holds it from launch to end; "starting" is then either lock. With it the same 5 cases, one with a 5 s slower broker, all ended `stopped` with nothing left. It gives the broker one descriptor of the entry point, so the descriptor list in `test_signals_mask_limits_descriptors…` must name it (both its cases fail otherwise), and plan §3.6 "other descriptors closed" needs the exception. Taking `broker.lock` earlier in `server.py` is not enough: loading the modules comes before it.
+
+### Minors
+
+**m1. A verb that fails says `hosted=off open=0` about a broker it did not ask (verified). Fix before the commit.** Seen with a running broker and hosted use on: `restart` with unsafe settings ("Nothing was stopped"), `start` and `stop` with `reason=busy`, and `start`, `stop`, `restart` with `reason=no-answer`. The module's own description promises `unknown` here. `run()` builds the outcome from the defaults of `Outcome`. A consumer reads "no open calls" and may cut them off. *Improve* (`control.py`): `unknown` for both fields on every `Failed`, except where it is known that no broker runs. Assert both fields in the existing tests for `busy`, `no-answer` and the unsafe restart.
+
+**m2. Eleven wrong implementations pass every test (verified: all eleven at once, 85 passed in the two entry point files).** The first two belong to M1's fix, the rest to the backlog.
+
+| Mutant in `control.py` | Effect |
+|---|---|
+| `stop` ignores `broker.lock` | "not running" for a starting broker |
+| `start` whose broker ended does not look whether another holds the lock | exit 4 although a broker is coming up |
+| a listener that takes no connection counts as none | "not running" for a stuck broker |
+| a failed `restart` drops `cut` and its text | cut-off calls are not told |
+| `cut` is always 0 without a log line | the same, for a broker started in another way |
+| the hard limits of file size and open files are not checked (two mutants) | a broker that later stops recording |
+| `started` whenever this caller launched one | wrong word when another won |
+| `ANSWER_LIMIT_S` 50; `GIT_LIMIT_S` 30 in `control.py`, 40 in `codecheck.py` (three mutants) | `status` outlasts the consumer's 12 s |
+
+**m3. `restart` that meets a silent starting or stopping broker gives exit 4 and "run `stop` again" (verified).** §3.6 gives 5 for "still stopping, no new one started", and the caller wanted a restart. *Improve* (`control.py`): name `restart`, and 5 when the old broker is what is in the way.
+
+**m4. The remedy for `audit-unwritable` does not solve a full disk (read).** After a restart the first call fails in the same way. *Improve* (`control.py`): point to the log, which holds the cause, then `restart`.
+
+**m5. Tests.**
+- Each broker that `Tree.close` kills leaves an empty `/tmp/gitsafe-home-*`; over 150 are there now, not all from these tests. A normal stop leaves none. *Improve* (`broker_tree.py`): SIGTERM first, SIGKILL for what remains.
+- With umask 002, which this machine has, a private tree is writable by the group and the cases with settings cannot start. *Improve:* give the tree's home a fixed mode.
+- `test_two_starts_at_once…` gives the second caller 3 s to reach the lock. It failed once in 8 runs, in the one with my M1 prototype, which does not touch that wait. *Improve:* let the stand-in wait for a file, as the slow-broker test does.
+- They write to `~/.cache/ccg-broker-tests` in the real home, because the broker refuses `/tmp`, and remove their own folders. The shipped home, socket and key folder are blocked.
+
+**m6. Small things.** A broker that is stuck and has been asked about 17 times takes no more connections; `stop` then cannot find its process and repeats "run `stop` again" (verified with a halted process). `_flock_held` compares the inode without the device, so a lock on another file system could match (inferred). With a running broker whose settings were removed, the second line names the key before the setup.
+
+### The points of Pass 11
+
+- **s1 fixed:** the refusal asks for its text each time; the pause itself ends only with a restart.
+- **s2 fixed:** `status` waits 5 s and says `running`, `hosted=unknown`, `reason=no-answer`.
+- **s3 fixed:** silent connections are closed at once; the mutant without it fails its test.
+- **m2 fixed:** by the text of `state()`, as suggested.
+- **m3 fixed:** all five mutants now fail their tests.
+
+### Answers to the brief
+
+1. **§3.6 is built,** with M1, m1 and m3 as the gaps. §3.5's comparison covers `egress`, ids and policies only, as written. AC-6, AC-13 and AC-15 have their U8 cases. The additions are harmless and useful: `cut=` keeps `open=` unambiguous, `guard=changed` and `settings=unsafe|invalid` each have a remedy that works, the checkout check stops a borrowed `.venv`, and joined remedies are each complete.
+2. **The consumer** can parse every line. For its own U8:
+   - `open=unknown` is not zero: it is a reason to ask, also when `status` exits 0 with `hosted=unknown reason=no-answer`.
+   - Read `open=` from `status` only.
+   - Give `start` about 40 s: up to 25 s of waiting for the lock, then 10 s, then its own work. `status` took at most 5.4 s here.
+   - Exit 4 with `still-starting` is not a failure for good; `start` again finds the same broker. At load 40, 12 of 12 starts succeeded in 5.0 to 9.7 s, so on a busier machine it will happen.
+   - `systemd-run --user --scope` works: exit code and output pass through, and the broker lives in its own scope.
+3. **Races.** After each of the 14 rounds one `start` gave exactly one answering broker, whatever was killed. Reused process ids are covered by the process handle and its order test, leftover socket and foreign files by tests that I read. The gap is M1.
+4. **The list of files is right:** what the plan names and nothing else. A loaded `ccg` module that is not listed pauses too, and the test sees what broker and entry point load, a hosted call included.
+5. **Tests:** m2 and m5.
+6. **Other paths:** unchanged. The code check and the hardening run only with `--simple-key`; the older tests agree.
+
+### What is solid
+
+The process handle is taken before the command line is read, and signals go only through it. Nothing of a hostile caller arrives, shown with plants that work elsewhere. The comparison uses file bytes, so neither index nor git settings can hide a change.
+
+### Open questions
+
+None.

@@ -569,3 +569,144 @@ None.
 ### Growth-stops check
 
 This pass only adds its own section.
+
+## Pass 9 — U7, ccg's broker — 2026-12-25
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, no major, 2 minors). The unit may be committed. Neither minor stands against saving a real key; m1 is best fixed in U8, which sends this output to a file.
+
+Lens: code security, against plan §3.3, §3.5, §3.6, §7. Reviewed on a frozen copy: `simplekey.py` `af1bb43f…`, `server.py` `86d6cf7b…`, `structured.py` `f29cc414…`, `client.py` `a5663d79…` (sha256), with their tests and the case table. Fake keys, private homes, stand-ins on 127.0.0.1; no hosted call, and the real broker was never started. Everything below was run unless marked inferred.
+
+CPG: not applicable — no graph covers `cpg/` or `llm-gateway/`, and ccg's own store is empty.
+
+The unit's own tests on the copy: 437 passed, 1 failed. The failure comes from the copy: that test's control uses `git grep`, and the copy is not a git repository. The part that looks for the key passed.
+
+### New findings
+
+**In `cpg/ccg/broker/server.py` (U8's builder)**
+
+- **m1 (minor). When the broker cannot write its own messages, answers are lost and a paid call has no closing audit record.** `_default_log` lets the error of `print` out, also from inside the handlers that report a failure. I closed the reading end of a stand-in broker's error output, as a closed terminal or pipe does:
+
+  | Request | Control | Error output gone |
+  |---|---|---|
+  | a refused request | 499 with its reason | connection closed, no reason |
+  | a paid reply whose row cannot be completed | the reply | connection closed, reply lost |
+  | closing audit records for 3 decisions | 3 | 1 |
+
+  The gateway treats this as final, so nothing is paid twice and the spending row stays. A full disk under U8's `broker.log` should do the same (inferred). *Fix:* `with contextlib.suppress(OSError, ValueError):` around the `print` in `_default_log`. With it both columns are equal.
+
+**In `cpg/ccg/broker/simplekey.py` (U7's author)**
+
+- **m2 (minor). A call can be sent without its row when the record itself drops the write.** `SpendLog.begin` does not check that the insert wrote a row. With a trigger in the database that ignores inserts, a second call was sent and the record still held one row. Someone must prepare the file, and an agent that can do so can also delete rows, which the plan accepts. But "no row, no call" is this function's one promise. *Fix:* raise `NotRecorded` when the insert's `rowcount` is not 1; the call is then refused and not sent. `llmgateway/simplekey.py` has the same insert (read, not run); change both together when that file is next opened.
+
+With both fixes and the first backlog item on the copy, the unit's tests and `test_broker_server.py` gave 526 passed and the same one failure.
+
+### Answers
+
+1. **Ways out for the key: none found** in the audit file, spending record, log, status reply, command line or any file but its own.
+   - *Process:* memory, environment and open files are closed to other programs of the account, and attaching a debugger is refused; the same broker without the option allows all of it. A crash (SIGSEGV) during a call left no core file and one unknown row.
+   - *Connection:* proxy variables have no effect, a redirect is not followed, a false address fails the certificate check before the key is sent. A planted `SSLKEYLOGFILE` is dropped by the re-exec.
+   - *Reply:* the key is removed when it arrives byte by byte or split over chunks. Unusual spellings remain, see the backlog.
+2. **Only ccg's two requests.** 40,000 changed bodies: 3,140 accepted, each one of the two shapes by an independent comparison. Duplicate keys are refused at the socket, escaped ones too. Line breaks and header text inside a question stay inside the JSON. What is left is what §3.5 allows: 1,000 characters of question, or five counts up to a billion that need not add up.
+3. **One row per call.** 96 calls from 8 callers, with random failures, the key replaced 281 times and the record locked again and again: 96 sent, 96 rows, and rows, answers and causes agree. None of the 282 keys appears in audit, log or record. A reader that keeps the record open makes the call wait 5 s and then be refused, unsent. "Nothing sent" was never reported for a call that was sent. A reply that breaks off or times out is asked for again, by the plan's retry rule, with a row each time.
+4. **Start-up.** Every short form from `--si` on is refused in an agent's session, before the re-exec and again in `main`; `--s` is ambiguous and ends in a usage error. The re-exec is skipped only for exactly the closed environment with `-I`. A manifest that others may write, in a folder others may write, behind a link, in `/tmp`, by a relative path or as a pipe is refused; the control starts. Hosted use cannot be reached in a default start, because `uncommitted_code` always pauses.
+5. **`status` may read the key file: acceptable.** §3.6 asks for hosted on or off with its reason, which needs the read. The reply holds only a fixed reason and a text with the path; the key is in memory no differently than for a call. A paused broker does not open the file. An agent learns whether a real key is saved, which is harmless. *One line for `docs/plans/simple-hosted-key.md` §3.5:* the key is read when a hosted call is made or `status` is asked.
+6. **A compressed reply nobody asked for: of little weight, leave it.** With ccg's sample rule of one retry it was sent twice, both rows "unknown". One more attempt costs less than a tenth of a cent, and Anthropic would have to ignore `Accept-Encoding: identity`. A reply that is cut off is treated the same way and is likelier.
+
+### Earlier findings, on the broker's side
+
+- **M3, M5, N3, N4:** M3 and N3 hold. The code check of M5 and N4 is U8's; until then hosted use is paused.
+- **m1, m2, N5, K1, K2, K3, K5, K6, K9** hold. K2 cannot occur, since the request is written by hand. K4, K7 and K8 are about code the broker does not have. **m3** is U8's.
+- **`docs/reviews/simple-hosted-key-impl.md` Pass 7 m1:** the three mistakes are in the case table now, and the broker passes it.
+
+### When this gate is final
+
+It is final for `simplekey.py`, `structured.py` and `client.py` at these sha256 values, also with m2's fix and the first backlog item if nothing else changes. `server.py` is judged again with U8. It reopens only if a run on these files, in the simple key mode and with nobody altering code or record, shows one of these:
+1. 16 characters in a row of the saved key anywhere but in its file, the TLS connection to Anthropic's address, or the broker's own memory. A reply in which Anthropic itself spells the key unusually does not count.
+2. A request sent through the socket that is not one of §3.5's two.
+3. A request sent without its row, or a whole, readable reply that is reported as a failure the gateway retries.
+
+### Backlog
+
+- `simplekey.py`: send `structured.serialize_body(asked)` instead of the bytes received. Called directly, the exchanger accepts a body with a duplicate key and sends both; the socket already refuses such a body.
+- `simplekey.py`: a key that Anthropic returns in JSON escapes inside broken JSON, in upper-case hexadecimal, as HTML entities, or cut short is not removed. Anthropic would have to repeat the key first.
+- `simplekey.py`: `status` says hosted is on although the record cannot be written; every call is then refused with the right reason.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass only adds its own section. The plan was not revised for this unit.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, under "Always check" (source: m1):
+- A long-running service is run once with its error output closed (the reader of the pipe gone): each request must get the same answer and leave the same records as in a control run.
+
+## Pass 10 — U8, the broker's entry point, and the U7 fixes — 2026-12-25
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, no major, 2 minors). U7 and U8 may be committed, and the start and stop commands can be built on this entry point. Neither minor stands against saving a real key.
+
+Lens: code security, against plan §3.5, §3.6 and M5, m2, m3, m8, N4, N5 above. Reviewed (sha256): `codecheck.py` `85e466e5…`, `control.py` `e54cce8b…`, `server.py` `d89ae04d…`, `simplekey.py` `c2eee5ab…`, `infra/ccg-broker.sh` `174051c6…`. Run with the shipped script in private repositories and homes with stand-ins; the real broker and home were not touched. Everything below was run unless marked otherwise.
+
+The broker tests (`tests/test_broker_*.py`) on the copy: I stopped them for time after 893 passed and none failed, during the entry-point tests; `test-ccg-broker.sh` passed 33 of 33.
+
+CPG: not applicable — no graph covers `cpg/`, and ccg's own store is empty.
+
+### New findings
+
+Both are in `cpg/ccg/broker/codecheck.py`. In both, changed code runs with hosted use on, while the check finds the files equal to the last commit.
+
+- **m1 (minor). A stale compiled file.** Python takes a compiled file as current when the size and the *whole second* of the last write match.
+  - *How it could happen:* a line is replaced by one of the same length, the module is imported once, and the line is put back within the same second. A script that tries small changes could do it. In 12 honest tries on this busy machine it did not happen, because the import took longer than a second; I forced the time to show it.
+  - *Effect:* `git status` is clean, hosted use is on, and the changed line runs after every restart until the file is written again. It leaks the key only if the changed line did.
+- **m2 (minor). An edit taken back while the broker starts.** The check runs after the modules are loaded. With `policy.py` changed, `start` running, and the file put back as soon as the changed line had run, hosted use was on in 3 of 3 tries. *How it could happen:* `start` in the background, then an immediate undo. When `start` is waited for, the check has already been made. A restart ends it.
+
+*Fix for both, tried in a private repository:* for each loaded `ccg` file, count it as changed when its `st_ctime_ns` is later than a time taken as `codecheck.py` loads, or when its compiled file holds something else than `compile()` of its text gives. Both cases then pause, a clean start stays on, and a restart after a new write of the file is on again. Do not switch the cache off with `-X pycache_prefix`: it also works, but raised the import from about 3 s to 10 s here, against a start limit of 10 s.
+
+### Answers
+
+1. **Uncommitted code.** Hosted use was paused for: an edited file; a package folder in place of a module, in and outside the broker's folder; a compiled file without its source; a file replaced by a link; `assume-unchanged`, `skip-worktree` and a git filter that hides the edit. A commit after the start resumes nothing. A `.venv` that belongs to another checkout is refused. Not covered, besides m1 and m2: code in `cpg/.venv`, `.pth` files included, which the plan does not list, and the case in the backlog.
+   - The check takes 0.1 to 0.2 s on the real repository with this load, far from its limit of 3 s.
+2. **What a caller can change: nothing found.** The author's test with a hostile environment is thorough (read). Signals go through a handle on the process that listens on the socket, after its command line was checked. 35 calls of all verbs, seven at a time, with random edits: never more than one broker, never hosted use with a changed file, and an unrelated process stayed alive. A log or lock that is a link, a pipe or has a second name is refused before it is written (author's tests, read).
+3. **Output.** No key, manifest text or Claude setting in the output. `broker.log` holds no key, but it does quote lines of a broken `ccg-system.yaml`. That file is a copy of a tracked one, and the log is private, so I accept it.
+4. **s1 holds.** While paused, with 6 rounds of undoing, committing and hiding `.git` under constant `status` calls: never on, 18 questions refused, none sent. After `restart` it is on. An unpaused broker stays on and goes on answering when a file changes later.
+5. **The guard allows the entry point:** 21 forms with each of the four verbs, and two more from inside `cpg/`, among them relative, absolute, `cd cpg &&`, background, `nohup`, `timeout`, a pipe, `$(…)` and `systemd-run --user --scope`. A direct start with `--simple-key` or `--si` is refused.
+6. **U7 fixes.** Pass 9 m1: with the error output closed, answers and audit records equal the control. Pass 9 m2: with the trigger, the call is refused and not sent. A body with a duplicate key is sent as it was checked. The 40,000 changed bodies and the 96 calls at once give the same good result as before.
+
+### Earlier findings
+
+- **M5, N4** fixed, up to m1 and m2 above. **m2** (memory) fixed. **m3** fixed: fixed interpreter, empty environment, limits, signals, umask, log without links. **m8** fixed: `status` names a missing or changed guard. **N5** holds: the tests' private home reaches every child process.
+
+### When this gate is final
+
+It is final for the five files at these values, also after the fix for m1 and m2 and the first backlog item, if their tests show both cases paused and a clean start on. It reopens only if a run of the shipped script in a private repository, with no forged times and nobody attacking, shows one of these:
+1. The broker answers a hosted question while a file of the list, at the moment it was loaded, differed from the last commit, other than by m1 or m2.
+2. Hosted use comes on in a broker that was paused at its start.
+3. A verb signals, deletes or overwrites something that is not the broker's, or two brokers run at once.
+4. 16 characters in a row of the key in the output, the log or an audit record.
+5. The guard refuses one of the four verbs written as a plain command.
+
+### Backlog
+
+- `codecheck.py`: an uncommitted file directly in `cpg/` with the name of an optional library (I used `rfc3339_validator.py`) is loaded by the broker and not noticed, because `cpg/` is on the import path. Let `loaded_files` include every module that comes from the repository outside `cpg/.venv`.
+- `control.py`: nothing limits the size of `broker.log`.
+- A start took 4 to 20 s here at a load of 36. Above 10 s the caller gets `still-starting` and exit code 4 while the broker goes on; the environment's start command should treat that as "ask again", not as a failure.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass only adds its own section. The plan was not revised beyond one line.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, under "Always check" (sources: m1, m2):
+- A check that a running program equals its committed source is tested with a compiled file that is out of date (same size, same second) and with an edit undone between loading and checking.
