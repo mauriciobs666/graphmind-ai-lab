@@ -11,24 +11,24 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from conftest import hosted_fields, model_fields, run
 from test_hosted_standalone import in_a_child
 
 from modelbench import cli
-from modelbench.lmstudio import ChatResult
+from modelbench.lmstudio import ChatResult, LMStudioCallFailed
 from modelbench.packs import load_pack
 from modelbench.results import (
     ItemReplies,
-    ItemResult,
     ItemTiming,
     Reply,
     RunResult,
     load_history,
     store,
 )
-from modelbench.runner import _load_item_scorer
+from modelbench.runner import _drive_conversations, _load_item_scorer
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = "chat-responder-grounded-answers"
@@ -40,17 +40,14 @@ JOIN_IN = "join-in-judge-synthetic"
 MESSAGE_TYPE = "message-type-classifier-synthetic"
 FIRST_HOSTED = f"{CHAT}-claude-haiku-5-5-2026-12-25T15:28:15Z-6a5d49"
 
+REFERENCE = json.loads((ROOT / "packs" / NLQ / "reference_specs.json").read_text())
 RIGHT = {
     CHAT: lambda row: "I cannot find that." if row["mustAbstain"] else " ".join(row["mustContain"]),
     GUARD: lambda row: json.dumps({"decision": row["expected"]}),
     UNDERSTANDING: lambda row: json.dumps({"decision": row["expected"]}),
     JOIN_IN: lambda row: json.dumps({"reply": row["expected"]}),
     MESSAGE_TYPE: lambda row: json.dumps({"type": row["expected"]}),
-    NLQ: lambda row: json.dumps(
-        json.loads((ROOT / "packs" / NLQ / "reference_specs.json").read_text())[
-            row["itemId"] if row["answerable"] else "nlq-28"
-        ]
-    ),
+    NLQ: lambda row: json.dumps(REFERENCE[row["itemId"] if row["answerable"] else "nlq-28"]),
 }
 
 
@@ -80,13 +77,20 @@ def record(root, pack_id, items, replies, *, run_id, surface, when):
     store(replace(made, replies=replies), root)
 
 
+TIMEOUT = object()
+
+
 def a_run(root, pack_id, special, *, run_id="r1", surface="hosted-chat", when=None, keep=True):
-    """Every item answered rightly but those in `special`, by item id."""
+    """Every item answered rightly but those in `special`, by item id; `TIMEOUT` is no reply."""
     pack = load_pack(root / "packs" / pack_id)
     scorer = _load_item_scorer(pack)
     items, kept = [], []
     for row in pack.iter_items():
         reply = special.get(row["itemId"]) or whole(RIGHT[pack_id](row))
+        if reply is TIMEOUT:
+            timing = ItemTiming(None, (), "timeout")
+            items.append(scorer.score_item(row, None, timing, pack=pack))
+            continue
         result = ChatResult(
             message={"content": reply.text}, tool_calls=(), toolCallForm="prose", stats=None,
             model_info=None, runtime=None, usage=None, wallClockMs=None,
@@ -196,10 +200,10 @@ def test_cut_off_empty_and_refused_replies_read_differently(root, missed):
     assert "Missed: 3 of 30 items. Not scored, and listed last: 2.\n" in text
     ends = {name: part.rstrip().split("Expected:")[1] for name, part in shown.items()}
     assert ends["cr-02"].endswith("Reply (cut off before its end):\n    They went")
-    assert ends["cr-04"].endswith("Reply (cut off before its end, empty)")
+    assert ends["cr-04"].endswith("Reply (cut off before its end, no text)")
     assert ends["cr-05"].endswith("Reply (empty)")
     assert ends["cr-07"].endswith("Reply (the model refused):\n    I can't.")
-    assert ends["cr-08"].endswith("Reply (the model refused, empty)")
+    assert ends["cr-08"].endswith("Reply (the model refused, no text)")
     assert "not scored, and not counted as wrong" in shown["cr-02"]
     assert "not scored" not in shown["cr-05"]
 
@@ -241,42 +245,321 @@ def test_an_answer_that_cannot_be_read_is_listed_even_where_it_does_no_harm(root
     """The guard takes it as "no", which is right here, but the owner should see it."""
     a_run(root, UNDERSTANDING, {"cs-01": whole("Let me think.")})
     [part] = entries(missed(UNDERSTANDING)).values()
-    assert "the scorer found no answer in the reply that it can read" in part
+    assert (
+        "    the scorer found no answer in the reply that it can read; it takes that as "
+        '"no", which is right\n'
+        "    here, so the report does not count it as wrong\n"
+    ) in part
+    assert (
+        "Missed: 1 of 85 items.\n"
+        "Of these, not counted as wrong in any rate of the report: 1. The reason says so.\n"
+    ) in missed.out
 
 
-def a_tool_run(root, replies, outcomes):
-    """Only the named conversations; `cleanThroughTurnH` decides."""
-    items = [
-        ItemResult(
-            itemId=name, pairingKey=(name, "1", "3"), outcome=outcome,
-            scoreable={"cleanThroughTurnH": outcome != "unrunnable"},
-            counts={} if outcome == "unrunnable" else {"cleanThroughTurnH": int(outcome == "pass")},
-            timing=None,
-        )
-        for name, outcome in outcomes.items()
-    ]  # fmt: skip
-    record(root, TOOLS, items, replies, run_id="t1", surface="hosted-chat",
-           when="2026-12-25T10:00:00Z")  # fmt: skip
+def test_a_question_without_an_answer_wants_a_query_that_finds_nothing(root, missed):
+    """`nlq-34` to `nlq-39`: the data holds the answer, but no query of this form can reach it."""
+    finds = whole(json.dumps(REFERENCE["nlq-26"]))
+    lucky = json.loads(json.dumps(REFERENCE["nlq-28"]).replace("Solstice Robotics", "Elena Ferro"))
+    lucky["returns"] = ["e.name"]
+    a_run(root, NLQ, {"nlq-34": finds, "nlq-35": whole(json.dumps(lucky)), "nlq-38": finds})
+    shown = entries(missed(NLQ))
+    assert list(shown) == ["nlq-34", "nlq-35", "nlq-38"]
+    for part in shown.values():
+        assert (
+            "Expected:\n    a query that finds nothing: no query of this form can answer the "
+            "question\nReply:"
+        ) in part
+        why = "Why it is listed:\n    the query finds something, and it should find nothing"
+        assert why in part
+    assert "Brightline" not in shown["nlq-34"] and "find nothing\n" in shown["nlq-34"]
+    true = "; what it finds is the true answer, but the scorer asks for nothing Question:"
+    assert true in " ".join(shown["nlq-35"].split())
+
+
+def test_the_other_expectations_of_a_query(root, missed):
+    wrong = whole(json.dumps(REFERENCE["nlq-02"]))
+    a_run(root, NLQ, {"nlq-07": wrong, "nlq-13": wrong, "nlq-01": wrong})
+    shown = entries(missed(NLQ))
+    assert "a query that finds: Fitness Tracker Band, Smartwatch Series 5\n" in shown["nlq-07"]
+    assert "a query that finds nothing: the data does not hold the answer\n" in shown["nlq-13"]
+    assert "the query finds something else ('Storage' does not match" in shown["nlq-01"]
+
+
+def test_a_reply_in_no_rate_says_so(root, missed):
+    unreadable, no_query = whole("I do not know."), whole('{"matches": []}')
+    a_run(root, NLQ, {"nlq-02": unreadable, "nlq-03": no_query, "nlq-34": no_query})
+    shown = entries(missed(NLQ))
+    assert "not counted as wrong in any rate of the report: 3." in missed.out
+    apart = "; the report counts it apart, in no rate"
+    assert f"that it can read{apart}" in " ".join(shown["nlq-02"].split())
+    for name in ("nlq-03", "nlq-34"):
+        assert f"can run (malformed_spec){apart}" in " ".join(shown[name].split())
+
+
+def test_an_unreadable_answer_that_counts_as_wrong_says_so(root, missed):
+    a_run(root, UNDERSTANDING, {"ca-01": whole("Hm.")})
+    assert 'it takes that as "no", which is wrong here' in " ".join(missed(UNDERSTANDING).split())
+    assert "in any rate" not in missed.out
+    a_run(root, MESSAGE_TYPE, {"mt-0001": whole("Hm.")})
+    assert "that it can read, and counts it as wrong" in " ".join(missed(MESSAGE_TYPE).split())
+
+
+@pytest.mark.parametrize("pack, item", [(CHAT, "cr-02"), (GUARD, "gj-0001"), (NLQ, "nlq-02")])
+def test_a_local_reply_that_came_too_late_says_so(root, missed, pack, item):
+    a_run(root, pack, {item: TIMEOUT}, run_id="late", surface="chat", keep=False)
+    [part] = entries(missed(pack, "--missed", "late")).values()
+    said = "    no reply came before the time limit; the report counts it in no rate\nQuestion:"
+    assert said in part and "not counted as wrong in any rate of the report: 1." in missed.out
+
+
+def test_a_form_that_the_pack_forbids_is_named(root, missed):
+    a_run(root, CHAT, {"cr-02": whole("- It was v3.8")})
+    assert "    it has a list or another form that the pack forbids\n" in missed(CHAT)
+
+
+def reasons_by_the_scorer(item):
+    """What the reason must say, from the scorer's own record of the item."""
+    counts, detail = item.counts, item.detail
+    if item.outcome == "unrunnable":
+        return ["not scored, and not counted as wrong"]
+    if item.outcome == "parse_failure":
+        return ["the scorer found no answer in the reply that it can read"]
+    if "failureClass" in detail:
+        return [f"is not a query that can run ({detail['failureClass']})"]
+    says = []
+    if counts.get("unanswerableAbstainRate") == 0:
+        says += ["it should find nothing"] + ["the true answer"] * ("luckyPass" in detail)
+    if counts.get("layer1ExactMatchRate") == 0:
+        says.append(f"the query finds something else ({detail['reason']})")
+    if counts.get("cleanThroughTurnH") == 0:
+        says.append("the scorer counts turn")
+    if counts.get("groundingRate") == 0:
+        says.append("it")
+    says += [
+        text
+        for name, text in {
+            "formatMaxWords": "too many words",
+            "formatSingleParagraph": "more than one paragraph",
+            "formatNoForbiddenPatterns": "that the pack forbids",
+        }.items()
+        if counts.get(name) == 0
+    ]
+    errors = [n for n, count in counts.items() if "false" in n.lower() and count]
+    if errors or any(n.startswith("agree") and not count for n, count in counts.items()):
+        says.append("the answer is not the expected one")
+    return says
+
+
+def assert_reasons_fit(text, items):
+    """Exactly the items that the scorer did not take as right are listed, each with its reason."""
+    shown = entries(text)
+    says = {item.itemId: reasons_by_the_scorer(item) for item in items}
+    assert set(shown) == {name for name, wanted in says.items() if wanted}
+    for name, part in shown.items():
+        reason = " ".join(part.split("Why it is listed:\n")[1].split())
+        for wanted in says[name]:
+            assert " ".join(wanted.split()) in reason, (name, wanted)
+
+
+ODD = {
+    CHAT: ["I cannot find that.", "- v3.8", "It is 3%.\n\n" + "word " * 160, ""],
+    NLQ: [json.dumps(REFERENCE["nlq-02"]), json.dumps(REFERENCE["nlq-26"]), '{"matches": []}',
+          json.dumps(REFERENCE["nlq-02"]).replace("category", "colour"), "It is Storage."],
+    **dict.fromkeys((GUARD, UNDERSTANDING), ['{"decision": true}', '{"decision": false}', "Hm."]),
+    JOIN_IN: ['{"reply": true}', '{"reply": false}', "Hm."],
+    MESSAGE_TYPE: ['{"type": "order"}', '{"type": "other"}', '{"type": "none"}', "Hm."],
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("pack", ODD)
+def test_the_reason_fits_what_the_scorer_recorded(root, missed, pack):
+    replies = [*map(whole, ODD[pack]), cut("Hm")]
+    rows = list(load_pack(root / "packs" / pack).iter_items())
+    for shift in range(len(replies)):
+        a_run(root, pack, {
+            row["itemId"]: replies[(n + shift) % len(replies)] for n, row in enumerate(rows)
+        })  # fmt: skip
+        [stored] = load_history(root, packId=pack)[0]
+        assert_reasons_fit(missed(pack), stored.items)
+
+
+# --- conversations ---
+
+
+def script_perfect():
+    """The scripts' own calls and texts: the replies of each turn, by script and turn."""
+    path = ROOT / "packs" / TOOLS / "conversations.jsonl"
+    scripts = {}
+    for script in map(json.loads, path.read_text().splitlines()):
+        turns = scripts[script["scriptId"]] = {}
+        for turn in script["turns"]:
+            expect, number = turn["expect"], turn["seq"]
+            text = " ".join(["Sure:", *expect.get("finalReplyMustContain", [])])
+            turns[number] = [whole(text, number)]
+            if expect["toolRequired"]:
+                call = (expect["tool"], json.dumps(expect["args"]))
+                turns[number].insert(0, whole("", number, [call]))
+    return scripts
+
+
+def a_tool_run(root, special, *, change=lambda replies: replies, only=None, **how):
+    """`special` replaces replies by (script, turn). Driven and scored as a hosted run is; `change`
+    then alters what is stored of the replies."""
+    scripts = script_perfect()
+    for (name, turn), replies in special.items():
+        scripts[name][turn] = replies
+    kept = [
+        ItemReplies(name, repeat, tuple(r for turn in scripts[name].values() for r in turn))
+        for name, repeat in [*((n, False) for n in scripts), ("A-01", True), ("B-01", True)]
+    ]
+    left = iter([reply for entry in kept for reply in entry.replies])
+
+    def chat(messages, **_):
+        reply = next(left)
+        if reply.ended == "cut-off":
+            raise LMStudioCallFailed("cut off", status=None, body=None)
+        calls = tuple({"id": "c", "type": "function", "function": c} for c in reply.toolCalls)
+        return ChatResult(
+            message={"content": reply.text}, tool_calls=calls, toolCallForm="native", stats=None,
+            model_info=None, runtime=None, usage=None, wallClockMs=None,
+        )  # fmt: skip
+
+    items, *_ = _drive_conversations(
+        load_pack(root / "packs" / TOOLS), SimpleNamespace(requestTimeoutSeconds=1.0),
+        lmstudio=SimpleNamespace(chat=chat, residency=lambda: []),
+        model_info=SimpleNamespace(id="m"), baseline_residency=[],
+    )  # fmt: skip
+    assert next(left, None) is None
+    record(
+        root, TOOLS, items, change(tuple(kept)), run_id=how.get("run_id", "t1"),
+        surface=how.get("surface", "hosted-chat"), when="2026-12-25T10:00:00Z",
+    )  # fmt: skip
+
+
+def marked(part):
+    """The reason given at each turn that is marked, by turn, on one line."""
+    turns = part.split("--- Turn ")[1:]
+    split = {int(t.split(" ")[0]): t.partition("Counted as wrong:\n")[2] for t in turns}
+    return {number: " ".join(why.split()) for number, why in split.items() if why}
+
+
+REPEATED = {
+    "A-01": {4: 'turn 3 already made this call: filter_products with {"maxPrice": 49.99}'},
+    "C-01": {4: "turn 1 already made this call: lookup_product_fact with "
+                '{"name": "Wireless Charging Pad"}'},
+    "C-03": {4: "turn 3 already made this call: lookup_product_fact with "
+                '{"name": "Bluetooth Speaker"}'},
+}  # fmt: skip
+
+
+def test_a_conversation_as_its_script_expects_names_the_repeated_call(root, missed):
+    """Turn 4 of these three expects a call that an earlier turn made, and the scorer counts every
+    repeated call as wrong. `A-01` repeats one in turns 7 to 9 too, which the score leaves out."""
+    a_tool_run(root, {})
+    shown = entries(missed(TOOLS))
+    assert list(shown) == ["A-01", "C-01", "C-03"]
+    for name, part in shown.items():
+        assert "Why it is listed:\n    the scorer counts turn 4 as wrong\n--- Turn 1 ---" in part
+        [(turn, why)] = marked(part).items()
+        assert {turn: why} == {
+            4: f"the scorer counts every repeated call as wrong, also this one, which the script "
+            f"expects: {REPEATED[name][4]}"
+        }
+
+
+CALL = ("filter_products", '{"category": "Office"}')
+MAT = ("lookup_product_fact", '{"name": "Standing Desk Mat"}')
+A4 = ("A-04", 1)  # expects CALL; turn 2 expects MAT
+
+
+@pytest.mark.parametrize(
+    "where, replies, why",
+    [
+        (A4, [whole("Here.")], "it made no call"),
+        (A4, [whole("", 1, [("filter_products", "[")]), whole("Here.")],
+         "its call could not be read"),
+        (A4, [whole("", 1, [("view_cart", "{}")]), whole("Here.")],
+         "it did not call filter_products; it called view_cart, which this turn does not need"),
+        (A4, [whole("", 1, [CALL, ("view_cart", "{}")]), whole("Here.")],
+         "it called view_cart, which this turn does not need"),
+        (A4, [whole("", 1, [("filter_products", '{"category": "Toys"}')]), whole("Here.")],
+         'in filter_products, category is "Toys" and should be "Office"'),
+        (A4, [whole("", 1, [("filter_products", "{}")]), whole("Here.")],
+         "in filter_products, category is missing"),
+        (A4, [whole("", 1, [CALL, CALL]), whole("Here.")],
+         "the scorer counts every repeated call as wrong: this turn made this call twice: "
+         'filter_products with {"category": "Office"}'),
+        (A4, [whole("", 1, [("filter_products", json.dumps({"category": "Office", "n": n}))])
+              for n in range(8)],
+         "it called tools 8 times, the limit for a turn, and gave no last reply"),
+        (("A-04", 3), [whole("", 3, [("view_cart", "{}")]), whole("Bye.", 3)],
+         "it called view_cart, which this turn does not need"),
+        (("A-04", 2), [whole("", 2, [MAT, CALL]), whole("34.99", 2)],
+         "it called filter_products, which this turn does not need; the scorer counts every "
+         "repeated call as wrong: turn 1 already made this call: "
+         'filter_products with {"category": "Office"}'),
+        (("A-04", 2), [whole("", 2, [MAT]), whole("No idea.", 2)],
+         'the last reply lacks "34.99"'),
+    ],
+)  # fmt: skip
+def test_the_turn_that_the_scorer_counts_as_wrong_says_why(root, missed, where, replies, why):
+    a_tool_run(root, {where: replies})
+    shown = entries(missed(TOOLS))
+    assert list(shown) == ["A-01", "A-04", "C-01", "C-03"]
+    assert marked(shown["A-04"]) == {where[1]: why}
+
+
+def test_a_wrong_turn_that_the_score_leaves_out_is_not_marked(root, missed):
+    """The scorer reads turn 5, but not for the miss."""
+    a_tool_run(root, {("A-04", 1): [whole("Here.")], ("A-04", 5): [whole("Here.", 5)]})
+    assert marked(entries(missed(TOOLS))["A-04"]) == {1: "it made no call"}
+    a_tool_run(root, {("A-04", 5): [whole("Here.", 5)]})
+    assert "A-04" not in entries(missed(TOOLS))
+
+
+def test_every_wrong_turn_is_marked_and_no_other(root, missed):
+    """One turn without its call, in every conversation at every turn that counts."""
+    seen = 0
+    for number in range(1, 5):
+        special = {
+            (name, number): [whole("Here.", number)]
+            for name, turns in script_perfect().items()
+            if len(turns[number]) == 2
+        }
+        a_tool_run(root, special)
+        shown = entries(missed(TOOLS))
+        assert {name for name, _ in special} <= set(shown)
+        for name, part in shown.items():
+            expected = {number} if (name, number) in special else set()
+            # without the earlier call, the later one is no repeat
+            earlier = {"A-01": 3, "C-01": 1, "C-03": 3}.get(name)
+            if earlier and number not in (earlier, 4):
+                expected |= {4}
+            elif earlier and number == 4:
+                expected = {4}
+            assert set(marked(part)) == expected, (name, number)
+            seen += len(expected)
+    assert seen > 45
 
 
 def test_a_conversation_reads_turn_by_turn(root, missed):
-    asks = ("lookup_product_fact", '{"name": "Wireless Earbuds"}')
-    replies = (
-        ItemReplies("A-01", False, (
-            whole("Let me look.", 1, [asks, ("view_cart", "{}")]), whole("They are $49.99.", 1),
-            whole("", 2), cut("We ha", 3),
-        )),
-        ItemReplies("A-02", False, (cut("x", 1),)),
-        ItemReplies("B-01", False, (whole("right"),)),
-        ItemReplies("A-01", True, (whole("SAID IN THE REPEAT"),)),
-    )  # fmt: skip
-    a_tool_run(root, replies, {"A-02": "unrunnable", "B-01": "pass", "A-01": "fail"})
+    call = ("lookup_product_fact", '{"name": "Wireless Earbuds"}')
+    replies = {
+        ("A-01", 1): [whole("Let me look.", 1, [call, ("view_cart", "{}")]),
+                      whole("They are $49.99.", 1)],
+        ("A-01", 2): [whole("", 2)],
+        ("A-01", 5): [cut("We ha", 5)],
+        ("A-02", 1): [cut("", 1)],
+        ("A-02", 2): [refused("", 2)],
+    }  # fmt: skip
+    a_tool_run(root, replies)
     text = missed(TOOLS)
     shown = entries(text)
-    assert list(shown) == ["A-01", "A-02"]
+    assert list(shown) == ["A-01", "C-01", "C-03", "A-02"]
     assert "The score looks at turns 1 to 4 of each conversation." in text
-    assert "SAID IN THE REPEAT" not in text
     assert (
+        "Why it is listed:\n"
+        "    the scorer counts turns 1, 2 and 4 as wrong\n"
         "--- Turn 1 ---\n"
         "Customer:\n"
         "    How much are the Wireless Earbuds?\n"
@@ -289,16 +572,198 @@ def test_a_conversation_reads_turn_by_turn(root, missed):
         "    calls view_cart with {}\n"
         "Reply 2 of 2:\n"
         "    They are $49.99.\n"
+        "Counted as wrong:\n"
+        "    it called view_cart, which this turn does not need\n"
         "--- Turn 2 ---\n"
     ) in shown["A-01"]
-    assert "Reply 1 of 1 (empty)\n--- Turn 3 ---\n" in shown["A-01"]
-    assert "Reply 1 of 1 (cut off before its end):\n    We ha\n--- Turn 4 ---" in shown["A-01"]
-    assert "Reply: none, the conversation ended before this turn" in shown["A-01"]
+    assert "Reply 1 of 1 (empty)\nCounted as wrong:\n    it made no call\n" in shown["A-01"]
+    writing = "cut off before its end; it may have been writing a call"
+    assert f"Reply 1 of 1 ({writing}):\n    We ha\n--- Turn 6 ---" in shown["A-01"]
     assert "not scored, and not counted as wrong" in shown["A-02"]
-    # a turn that needs no call
+    assert f"Reply 1 of 1 ({writing}, no text)\n--- Turn 2 ---" in shown["A-02"]
+    assert "Reply 1 of 1 (the model refused, no text)\n--- Turn 3 ---" in shown["A-02"]
+    assert marked(shown["A-02"]) == {}
+    # a turn that needs no call, and a text that must not be there
     assert "    That's exactly what I needed, thanks!\nExpected:\n    no tool call\n" in (
         shown["A-02"]
     )
+
+
+def test_the_text_that_a_turn_must_not_have_is_shown(root, missed):
+    a_tool_run(root, {("A-03", 1): [whole("Here.")]})
+    assert '    the last reply does not contain "199.99"\n' in entries(missed(TOOLS))["A-03"]
+
+
+def test_a_repeat_is_not_shown(root, missed):
+    def said(replies):
+        repeat = replace(replies[-1], replies=(whole("SAID IN THE REPEAT"),))
+        return (*replies[:-1], repeat)
+
+    a_tool_run(root, {("B-01", 1): [whole("Here.")]}, change=said)
+    text = missed(TOOLS)
+    assert "SAID IN THE REPEAT" not in text and "DAMAGED" not in text
+
+
+def test_a_conversation_that_a_tool_failure_ended_is_still_explained(root, missed):
+    """After turn 4 the miss stands; the turns that never came say so."""
+    (root / "packs").unlink()
+    shutil.copytree(ROOT / "packs" / TOOLS, root / "packs" / TOOLS)
+    code = root / "packs" / TOOLS / "tools" / "sim.py"
+    old = "        args = dict(arguments)"
+    text = code.read_text()
+    assert text.count(old) == 1
+    code.write_text(text.replace(old, f"        if name == 'break':\n            1 / 0\n{old}"))
+
+    never = {("A-04", n): [] for n in range(6, 10)}
+    broken = whole("", 5, [("break", "{}")])
+    a_tool_run(root, {("A-04", 1): [whole("Here.")], ("A-04", 5): [broken], **never})
+    part = entries(missed(TOOLS))["A-04"]
+    assert marked(part) == {1: "it made no call"}
+    assert part.count("Reply: none, the conversation ended before this turn") == 4
+
+
+def test_a_conversation_without_replies_points_at_the_repeated_call(root, missed):
+    a_tool_run(root, {}, change=lambda _: None, run_id="local", surface="chat")
+    shown = entries(missed(TOOLS, "--missed", "local"))
+    unknown = "the scorer counts one or more of turns 1 to 4 as wrong; the replies would show which"
+    assert unknown in " ".join(shown["A-01"].split()) and marked(shown["A-01"]) == {}
+    note = (
+        "    note: turn 3 expects the same call, and the scorer counts every repeated call as "
+        "wrong\n"
+    )
+    assert shown["A-01"].count("expects the same call") == 1  # turns 7 to 9 repeat one too
+    assert note in shown["A-01"].split("--- Turn 4 ---")[1].split("--- Turn 5 ---")[0]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda r: r[:3],
+        lambda r: (*r, whole("One more.", 9)),
+        lambda r: (*r[:7], replace(r[7], turn=5), *r[8:]),
+    ],
+)
+def test_replies_that_do_not_fit_the_conversation_mark_no_turn(root, missed, change):
+    a_tool_run(root, {}, change=lambda e: (replace(e[0], replies=change(e[0].replies)), *e[1:]))
+    part = entries(missed(TOOLS))["A-01"]
+    assert marked(part) == {}
+    assert "as wrong; the stored replies do not show which" in " ".join(part.split())
+
+
+def test_replies_that_do_not_lead_to_the_stored_score_mark_no_turn(root, missed):
+    def righted(replies):
+        good = script_perfect()["A-04"]
+        kept = tuple(r for turn in good.values() for r in turn)
+        return tuple(replace(e, replies=kept) if e.itemId == "A-04" else e for e in replies)
+
+    a_tool_run(root, {("A-04", 1): [whole("Here.")]}, change=righted)
+    part = entries(missed(TOOLS))["A-04"]
+    assert "the stored replies do not show which" in " ".join(part.split())
+
+    def cut_later(replies):
+        a4 = replies[3]
+        assert a4.itemId == "A-04" and a4.replies[1].turn == 2
+        return (*replies[:3], replace(a4, replies=(a4.replies[0], cut("", 2), *a4.replies[3:])),
+                *replies[4:])  # fmt: skip
+
+    a_tool_run(root, {("A-04", 1): [whole("Here.")]}, change=cut_later)
+    part = entries(missed(TOOLS))["A-04"]
+    assert "the stored replies do not show which" in " ".join(part.split())
+
+
+# --- damaged replies ---
+
+
+def stored_file(root):
+    [path] = (root / "results" / "runs").glob("*.json")
+    return path
+
+
+def damage(root, change):
+    data = json.loads(stored_file(root).read_text())
+    data["replies"] = change(data["replies"]) or data["replies"]
+    stored_file(root).write_text(json.dumps(data))
+
+
+def set_in(entries_, n, **fields):
+    entries_[n]["replies"][0].update(fields)
+
+
+SECOND = {"itemId": "cr-02", "repeat": False, "replies": [whole("no").to_dict()]}
+DAMAGED = "what is stored is damaged, so it is not shown"
+
+
+@pytest.mark.parametrize(
+    "change, overall, at_item",
+    [
+        (lambda e: e.pop(1) and None, "no reply is stored: cr-02", "none is stored for this item"),
+        (lambda e: [*e, SECOND], "stored more than once: cr-02",
+         "stored more than once, so none is shown"),
+        (lambda e: [*e, {**SECOND, "itemId": "cr-99"}], "of no item of this run: cr-99", None),
+        (lambda e: set_in(e, 1, ended="done"), "damaged: cr-02", DAMAGED),
+        (lambda e: set_in(e, 1, text=None), "damaged: cr-02", DAMAGED),
+        (lambda e: set_in(e, 1, turn="1"), "damaged: cr-02", DAMAGED),
+        (lambda e: set_in(e, 1, stopReason=3), "damaged: cr-02", DAMAGED),
+        (lambda e: set_in(e, 1, toolCalls={}), "damaged: cr-02", DAMAGED),
+        (lambda e: set_in(e, 1, toolCalls=[{"name": "f"}]), "damaged: cr-02", DAMAGED),
+        (lambda e: set_in(e, 1, toolCalls=[{"name": "f", "arguments": {}}]), "damaged: cr-02",
+         DAMAGED),
+        (lambda e: e[1]["replies"][0].pop("text") and None, "damaged: cr-02", DAMAGED),
+        (lambda e: e[1].update(replies=[]), "damaged: cr-02", DAMAGED),
+        (lambda e: e[1].update(replies={"0": 1}), "damaged: cr-02", DAMAGED),
+        (lambda e: e[1].update(replies=e[1]["replies"] * 2), "damaged: cr-02", DAMAGED),
+        (lambda e: e[1].pop("repeat"), "damaged: cr-02", DAMAGED),
+        (lambda e: [*e, "x"], "damaged: an entry without an item id", None),
+        (lambda e: {"a": 1}, "no reply is stored: every item", "none is stored for this item"),
+    ],
+)  # fmt: skip
+def test_damaged_replies_are_named_and_cost_no_result(root, missed, change, overall, at_item):
+    a_run(root, CHAT, {"cr-02": whole("v2.6"), "cr-03": whole("a lot")})
+    damage(root, change)
+    text = missed(CHAT)
+    assert "Missed: 2 of 30 items.\n" in text
+    assert (
+        "\nTHE STORED REPLIES ARE DAMAGED. The scores do not depend on them.\n"
+        f"    {overall}\n\n"
+    ) in text
+    part = entries(text)["cr-02"]
+    if at_item:
+        assert part.rstrip().endswith(f"\nReply: {at_item}")
+    else:
+        assert part.rstrip().endswith("Reply:\n    v2.6")
+    # the result still ranks
+    valid, invalid = load_history(root, packId=CHAT)
+    assert (len(valid), invalid) == (1, [])
+
+
+def test_a_damaged_conversation_says_so_once(root, missed):
+    a_tool_run(root, {})
+    damage(root, lambda e: set_in(e, 0, text=None))
+    part = entries(missed(TOOLS))["A-01"]
+    assert f"\nReplies: {DAMAGED}\n--- Turn 1 ---" in part and part.count(DAMAGED) == 1
+    assert "Reply" not in part.split("--- Turn 1 ---")[1]
+
+
+def test_a_damaged_repeat_is_named_and_hides_nothing(root, missed):
+    a_tool_run(root, {})
+    damage(root, lambda e: set_in(e, -2, text=None))
+    part = entries(missed(TOOLS))["A-01"]
+    assert "\n    damaged: A-01 (the repeat)\n" in missed.out
+    assert marked(part).keys() == {4} and DAMAGED not in part
+
+
+def test_whole_replies_are_not_called_damaged(root, missed):
+    a_run(root, CHAT, {"cr-02": whole(""), "cr-03": cut(""), "cr-05": refused("no")})
+    assert "DAMAGED" not in missed(CHAT)
+    a_tool_run(root, {("A-02", 1): [cut("", 1)]})
+    assert "DAMAGED" not in missed(TOOLS)
+
+
+def test_a_paid_result_is_stored_whatever_its_replies_are(root):
+    odd = (ItemReplies("cr-99", False, (Reply(0, "done", None, None),)),) * 2
+    a_run(root, CHAT, {})
+    [run_] = load_history(root, packId=CHAT)[0]
+    assert store(replace(run_, runId="paid", replies=odd), root).exists()
 
 
 # --- which run ---
@@ -408,7 +873,7 @@ def test_nothing_in_a_reply_can_control_the_terminal_or_pass_for_the_view(root, 
 
 def test_nor_can_a_tool_call(root, missed):
     call = ("view\x1b[2J", '{"a": "\x1b]0;x\x07\n--- Turn 99 ---"}')
-    a_tool_run(root, (ItemReplies("A-01", False, (whole("", 1, [call]),)),), {"A-01": "fail"})
+    a_tool_run(root, {("A-01", 1): [whole("", 1, [call]), whole("no", 1)]})
     text = missed(TOOLS)
     assert all(c.isprintable() or c == "\n" for c in text)
     assert "\n--- Turn 99 ---" not in text and "    --- Turn 99 ---" in text

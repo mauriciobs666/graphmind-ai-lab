@@ -41,6 +41,7 @@ from gwstandin import anthropic, anthropic_error
 from llmgateway.simplekey import TEST_KEY_PREFIX, SpendLog, confirm_content, is_confirmed
 from simple_key_env import home, random_key, save_key  # noqa: F401
 from simple_key_wire import cert, network, provider  # noqa: F401
+from test_missed import assert_reasons_fit
 
 import modelbench
 from modelbench import cli, hosted
@@ -375,17 +376,20 @@ def test_a_pack_runs_and_a_cut_off_item_is_outside_every_metric(
 
     assert_readers_accept(bench, capsys, data)
     # the errors counted above, and in `guard-judge-understanding` the declined cs-03
-    assert_missed(bench, capsys, pack, also["missed"], len(also["cut"]))
+    assert_missed(bench, capsys, data, also["missed"], len(also["cut"]))
 
 
-def assert_missed(bench, capsys, pack, missed, not_scored):
+def assert_missed(bench, capsys, data, missed, not_scored):
     capsys.readouterr()
+    pack = data["fingerprint"]["packId"]
     argv = ["side-by-side", "--pack", pack, "--missed", "--root", str(bench.root)]
     assert cli.main(argv) == 0
     out = capsys.readouterr().out
     assert f"\nMissed: {missed} of " in out
     assert f" items. Not scored, and listed last: {not_scored}.\n" in out
     assert out.count("\n" + "=" * 72 + "\n[") == missed + not_scored
+    assert "DAMAGED" not in out
+    assert_reasons_fit(out, RunResult.from_dict(data).items)
 
 
 def assert_readers_accept(bench, capsys, data):
@@ -528,7 +532,7 @@ def test_the_tool_caller_pack_runs_with_parallel_calls_and_a_cut_off_turn(
     assert [b["name"] for b in blocks(parallel[-2])] == ["add_to_cart", "view_cart"]
     assert [b["tool_use_id"] for b in blocks(parallel[-1])] == ["toolu_0", "toolu_1"]
     assert_readers_accept(bench, capsys, data)
-    assert_missed(bench, capsys, TOOLS, 4, 1)
+    assert_missed(bench, capsys, data, 4, 1)
 
 
 def blocks(message):
@@ -604,12 +608,9 @@ def test_a_cut_off_an_empty_and_a_refused_reply_are_told_apart(bench, provider):
     ]
 
 
-def test_each_item_keeps_its_own_reply_and_the_text_the_scorer_read(
-    bench, provider, monkeypatch  # noqa: F811
-):
-    """Also when the scorer reads the pack's items itself."""
-    env = provider(*(reply(f"  answer {n}\n\u00e9\ud83d\ude00\ud800\n ") for n in range(30)))
-    bench.confirm(CHAT)
+def what_the_scorer_reads(monkeypatch):
+    """The text that the grounding scorer gets for each item. It reads the pack's items itself too.
+    The run loads the module, so it is watched from there."""
     read = {}
     real = hosted._drive_single_call_items
 
@@ -626,6 +627,16 @@ def test_each_item_keeps_its_own_reply_and_the_text_the_scorer_read(
         return real(pack, cfg, **given)
 
     monkeypatch.setattr(hosted, "_drive_single_call_items", watching)
+    return read
+
+
+def test_each_item_keeps_its_own_reply_and_the_text_the_scorer_read(
+    bench, provider, monkeypatch  # noqa: F811
+):
+    """Also when the scorer reads the pack's items itself."""
+    read = what_the_scorer_reads(monkeypatch)
+    env = provider(*(reply(f"  answer {n}\n\u00e9\ud83d\ude00\ud800\n ") for n in range(30)))
+    bench.confirm(CHAT)
     assert bench.run(CHAT, env) == 0
     stored = {e["itemId"]: [r["text"] for r in e["replies"]] for e in bench.record()["replies"]}
     ids = [item["itemId"] for item in pack_items(CHAT)]
@@ -708,14 +719,15 @@ KEY_IN_TEXT = {
 
 
 @pytest.mark.parametrize("form", KEY_IN_TEXT)
-def test_a_key_in_a_reply_is_not_stored(bench, provider, form):  # noqa: F811
-    env = provider(reply())
+def test_a_key_in_a_reply_is_not_stored(bench, provider, monkeypatch, form):  # noqa: F811
+    """Nor does the scorer get it, which could store it in an item's `detail`."""
+    env, read = provider(reply()), what_the_scorer_reads(monkeypatch)
     wire, text = KEY_IN_TEXT[form](env.key)
     env.standin.replies = [wire, reply()]
     bench.confirm(CHAT)
     assert bench.run(CHAT, env) == 0
     data = bench.record()
-    assert data["replies"][0]["replies"][0]["text"] == text
+    assert data["replies"][0]["replies"][0]["text"] == read["cr-01"] == text
     assert_no_key(bench, env.key)
 
 

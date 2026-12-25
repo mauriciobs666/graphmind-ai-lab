@@ -725,6 +725,40 @@ class ItemReplies:
         return cls(itemId=d["itemId"], repeat=d["repeat"], replies=replies)
 
 
+def _is_reply(d: Any) -> bool:
+    return (
+        type(d["turn"]) is int
+        and d["ended"] in ("whole", "cut-off", "refused")
+        and isinstance(d["stopReason"], str | None)
+        and isinstance(d["text"], str)
+        and isinstance(d["toolCalls"], list)
+        and all(isinstance(c[k], str) for c in d["toolCalls"] for k in ("name", "arguments"))
+    )
+
+
+def _read_item_replies(d: Any) -> ItemReplies:
+    """Damage must not cost a paid run its scores, so it is no reason to refuse the record. Damaged
+    replies are read as an entry with none, which no run stores, and `--missed` names them."""
+    try:
+        if type(d["repeat"]) is bool and all(_is_reply(r) for r in d["replies"]):
+            return ItemReplies.from_dict(d)
+    except (KeyError, TypeError, IndexError):
+        pass
+    found = d if isinstance(d, Mapping) else {}
+    name = found.get("itemId")
+    return ItemReplies(
+        itemId=name if isinstance(name, str) else "",
+        repeat=found.get("repeat") is True,
+        replies=(),
+    )
+
+
+def _read_replies(stored: Any) -> tuple[ItemReplies, ...] | None:
+    if stored is None:
+        return None
+    return tuple(map(_read_item_replies, stored if isinstance(stored, list) else ()))
+
+
 # --- the run record --------------------------------------------------------------------------
 
 
@@ -804,7 +838,7 @@ class RunResult:
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "RunResult":
-        latency, replies = d.get("latency"), d.get("replies")
+        latency = d.get("latency")
         return cls(
             runId=d["runId"],
             sessionId=d.get("sessionId"),
@@ -826,7 +860,7 @@ class RunResult:
             attestationTripWire=d["attestationTripWire"],
             latency=LatencyBlock.from_dict(latency) if latency is not None else None,
             requestTimeoutSeconds=d.get("requestTimeoutSeconds"),
-            replies=None if replies is None else tuple(ItemReplies.from_dict(r) for r in replies),
+            replies=_read_replies(d.get("replies")),
         )
 
     @property

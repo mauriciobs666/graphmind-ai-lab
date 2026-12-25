@@ -115,10 +115,17 @@ no file.
 - You see the newest hosted run of the pack. For an earlier one, put its run id after `--missed`. The
   run id is the file name in `model-bench/results/runs/` without `.json`.
 - Cut-off replies come last. They were not scored, so they are not mistakes.
+- The list can hold more items than the report counts as wrong: a reply that the scorer could not read
+  is always shown. Its reason says how the report counts it.
 - In the shop assistant's pack you see the whole conversation, turn by turn. The score looks at the
-  first four turns only.
+  first four turns only. **"Counted as wrong"** stands below each of them that the scorer rejected, and
+  says why.
+- The scorer counts every repeated tool call as wrong. In three conversations (`A-01`, `C-01`, `C-03`)
+  the script itself asks for the same call twice, so a model that follows it is still counted as wrong.
 - **"THIS RESULT HAS NO REPLIES"**: the run is from before replies were kept, or it is a local run.
   You still see the questions and expected answers. To read replies, run the pack again.
+- **"THE STORED REPLIES ARE DAMAGED"**: the result file was changed or broken after the run. The line
+  below names the items. The scores do not depend on them.
 - **"has changed since run ..."**: the pack was edited after the run. The questions come from the pack,
   so they may no longer fit the replies, and nothing is shown.
 

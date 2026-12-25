@@ -250,3 +250,39 @@ From `docs/reviews/compare-winner-impl.md` (repo root) m2, m4 and m5. No shipped
 2. Add a test with hand-written lower and higher sets that together equal all shipped `verdictMetrics`.
 3. `stats.verdict`'s `lower_is_better` defaults to `False`, so a caller that forgets it brings the old
    defect back without an error. Make it required.
+
+### GAL-I01-D0013 — A list or object as a tool argument loses a paid conversation run
+
+- **Status:** 🔵 proposed
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/scoring/toolcalls.py; file:model-bench/tests/test_scoring_toolcalls.py
+
+`_call_signature` puts the argument values of a call into a set, so a model that sends
+`{"category": ["Office"]}` ends the scoring with `TypeError`. Scoring starts after the last conversation,
+so a hosted run of `tool-caller-shop-assistant` is then paid for and nothing is stored. It is unlikely:
+the pack's schemas ask for plain values. Fix it before the first hosted run of that pack: compare calls
+without hashing them. Not with a JSON text as the key: `1`, `1.0` and `true` count as equal today, and
+every stored `tool-caller` figure must stay as it is (`docs/reviews/simple-hosted-key-impl.md`, repo root,
+Pass 15 M1).
+
+### GAL-I02-K0104 — `side-by-side --missed`: small open points
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/missed.py; file:model-bench/modelbench/results.py; file:model-bench/modelbench/hosted.py; file:model-bench/tests/test_missed.py; file:model-bench/README.md
+
+From `docs/reviews/simple-hosted-key-impl.md` (repo root) Passes 13 and 15. Stored results are not affected.
+
+1. A stored item id of a wrong type ends the view in a traceback (Pass 15 m1 has the tested fix).
+2. The view does not say that it marks turns with the scorer as it is now, not as it was at the run
+   (Pass 15 m2); four wrong implementations pass its tests (m3); the README does not say that other tables
+   of `compare` also count later turns (m4).
+3. If the newest hosted result cannot be read, the view shows an older one without saying so.
+4. The script of `A-01`, `C-01` and `C-03` in `tool-caller-shop-assistant` expects a repeated call that the
+   scorer counts as wrong. Changing pack or scorer is a new pack version and the owner's decision.
+5. `hosted.py` takes the key out of stored replies itself; the gateway's `SimpleKeyTransport.exchange`
+   already holds the key and is the better place (Pass 13 m1).
+6. A read error on the key file after a call, or a failed write while storing, loses a paid run
+   (Pass 13 m2; see also `GAL-I01-D0007`).
