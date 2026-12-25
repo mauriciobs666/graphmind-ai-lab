@@ -274,7 +274,7 @@ In the owner's own terminal, from the repository root, not through Claude Code, 
 
 | | Step | Why only the owner |
 |---|---|---|
-| 1 | At Anthropic: a dedicated key, little credit, automatic top-up off | the owner's account and money |
+| 1 | At Anthropic: a dedicated key, little credit, automatic top-up off; best done after step 3, so that the key need not be kept anywhere | the owner's account and money |
 | 2 | `llm-gateway/bin/simple-key setup` | agents may not change the guard's settings |
 | 3 | Open a new Claude Code session and ask for the proof below; go on only if it passes | the owner's go-ahead for the real key |
 | 4 | `llm-gateway/bin/simple-key key`: replaces the test key with the real one | agents may not see it |

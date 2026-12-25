@@ -8,23 +8,36 @@ Design: `docs/plans/llm-gateway.md`; requirements: `docs/requirements/llm-gatewa
 `GAL-F0047` (`docs/requirements/llm-gateway-usage-stats.md`, parked), not listed here.
 Priority: P1 next, P2 when touched, P3 opportunistic.
 
-**Only the simple key mode is active** (`GAL-F0079`, with the parts of `GAL-F0048` and `GAL-F0051` it
-needs). The stakeholder parked the rest: no other item below is started until they reopen it, nor are
-the root-owned install and its tier-2 run (ledger D14), that install's live proof and the feature close.
+**Only the simple key mode is active** (`GAL-F0079`). The stakeholder parked the rest: no other item
+below is started until they reopen it, nor are the root-owned install and its tier-2 run (ledger D14),
+that install's live proof and the feature close.
 
 ## Features
 
-### GAL-F0079 Simple key mode
-Depends on: requirements ready for design · Priority: P1 · Touches: `llm-gateway/`, `model-bench/`, `cpg/`, `.claude/`, `dashboard/`
-Hosted calls with only a saved key and no root-owned install: model-bench first, then ccg.
-Plan: `docs/plans/simple-hosted-key.md`. Remains: build (`docs/plans/simple-hosted-key-coordination.md`).
+### GAL-F0079 — Simple key mode
 
-### GAL-F0048 Anthropic tool-call translation
-Depends on: — · Priority: P1 · Touches: `llm-gateway/src/llmgateway/providers/anthropic.py`
-The Anthropic adapter refuses a call carrying `tools`, naming them (`ctx.tools is not None` fails
-the call); OpenAI-style tool-call messages are not converted to content blocks. ccg sends no
-tools. model-bench's shop-assistant pack needs it first (`GAL-F0079`), falkor-chat later.
-Remains: tool and tool-result message conversion both ways, and tests against the stand-in.
+- **Status:** 🟡 in-progress
+- **Priority:** high
+- **Depends on:** none
+- **Touches:** file:llm-gateway/**; file:model-bench/**; file:cpg/**; file:dashboard/**
+
+Hosted calls with only a saved key and no root-owned install. Step 1, hosted model-bench runs, is
+built and waits for the owner's steps (`llm-gateway/README.md`, "Simple key mode"), the first real
+run included. Remains: step 2, ccg's plain-language questions (units U7 to U10 of
+`docs/plans/simple-hosted-key.md`), and the optional dashboard page (U11). Unit status:
+`docs/plans/simple-hosted-key-coordination.md`.
+
+### GAL-F0048 — Anthropic tool-call translation
+
+- **Status:** ⚪ deferred
+- **Priority:** low
+- **Depends on:** GAL-F0050
+- **Touches:** file:llm-gateway/src/llmgateway/providers/anthropic.py; file:falkor-chat/**
+
+Tool calls work both ways on an Anthropic provider with `wire_profile = "haiku-5-5"`, which the simple
+key mode sets; model-bench's shop-assistant pack uses it. Without the profile a call with `tools` is
+refused, naming them. The key holder refuses such a body unless its `extra_body_keys` lists `thinking`
+and `tools`. Remains: falkor-chat's use of it, when falkor-chat adopts the gateway.
 
 ### GAL-F0049 Embeddings
 Depends on: GAL-F0050 · Priority: P2 · Touches: `llm-gateway/src/llmgateway/{client,service}.py`, providers
@@ -32,8 +45,13 @@ Embeddings are refused at first delivery (`EmbeddingsNotAvailable`; the service 
 refusal). FR-14 commits them as a follow-on, driven by falkor-chat's embedder. Remains: an embed
 path through providers, records and the holder for hosted ones.
 
-### GAL-F0050 falkor-chat adopts the gateway
-Depends on: the stakeholder reopens this item · Priority: P2 · Touches: `falkor-chat/`
+### GAL-F0050 — falkor-chat adopts the gateway
+
+- **Status:** ⚪ deferred — until the stakeholder reopens this item
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** file:falkor-chat/**
+
 FR-14 follow-on. Must keep per-workspace resolution and fallback. Unblocks
 GAL-F0049. Not started; needs its own requirements and plan.
 
@@ -98,9 +116,68 @@ while it stays. Tools run as that account need docker (`cypher-mcp/docker-run.sh
 `cpg/infra/ccg-falkordb.sh`). Remains: remove the account from the group and run those tools
 another way, or accept AC-5 open; do so before a key is given to the key holder. Tier 2 has not run.
 
+### GAL-I02-K0100 — Guard: known forms that pass
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:llm-gateway/guard/hosted_guard.py; file:llm-gateway/src/llmgateway/simplekey.py
+
+Shell forms that reach the key, the settings or a hosted run and that the guard allows. None is an
+ordinary command (`docs/reviews/simple-hosted-key-security.md` Pass 4 and Pass 7). In this order:
+
+1. **First:** `ROOT=$(cd "$(dirname model-bench/run.sh)" && pwd); systemd-run --user "$ROOT/run.sh" run
+   --hosted-model x`. The guard does not follow the text of `$(… && pwd)`, and the check in the code
+   does not hold behind `systemd-run`.
+2. After `[ … ] && shift`, the arguments count as known although they may have moved.
+3. `[ … ] && D=/tmp; cat ${D:-~/.config}/llmgateway/…`: a variable first set behind a test counts as
+   always set.
+4. `Path(a).copy(p)`, new in Python 3.14, is not seen as a write to the settings.
+5. A bulk copy into `~/.claude` can replace the settings: `cp -r dir/. ~/.claude/`, `rsync -a`, and
+   `tar -x` or `unzip` into it. Refuse when the target is exactly `~/.claude`.
+
+Accepted, no work: a hosted run or key read put into `crontab -`, and `screen -X stuff`. An MCP tool
+that writes `~/.claude/settings.json` is accepted only while none of this repository's MCP servers
+writes files; look again when one does.
+
+Also open, in `simplekey.py`: `_quotes` searches for each short text of the request with its own regular
+expression, so 20,000 words take 5 s. `docs/reviews/simple-hosted-key-impl.md` Pass 7 m2 has the
+replacement.
+
+### GAL-I02-K0101 — Owner commands: small open points
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:llm-gateway/src/llmgateway/simplekey_cli.py
+
+From `docs/reviews/simple-hosted-key-security.md` Pass 8 and the documentation review
+(`docs/reviews/simple-hosted-key-impl.md` Pass 10 M2). None blocks a real key.
+
+1. A key pasted while `simple-key key` is still starting (about 0.3 s), or in one paste with the
+   command, is shown on the screen.
+2. A second paste just after the key was accepted can reach the shell and its history. Keep input
+   hidden about half a second longer.
+3. The settings backups keep the `env` values of the settings. Say once that they can be deleted.
+4. The setup text says that agents stop working "until you run this command again", and `check` says to
+   run `guard` when a test call fails. When the files already match, `guard` changes nothing; name the
+   removal as the way out.
+
 ## Defects
 
 ### GAL-I01-D0004 Unexplained ~15-minute hang in a combined cpg test run
 Depends on: — · Priority: P3 · Touches: `cpg/ccg/gateway/` tests, `cpg/tests/`
 One combined run during D10 hung about 15 minutes; it was not reproduced. Remains: watch at D13;
 if it recurs, capture the stuck test before killing the run.
+
+### GAL-I01-D0010 — Service test fails now and then with a connection reset
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:llm-gateway/tests/test_service_ops.py
+
+`test_connections_release_their_slot_so_the_service_keeps_answering` failed 2 of 25 runs on a busy
+machine. Likely cause: the read time of 0.3 s ends before the four bytes are read, so the socket is closed
+with unread data and the client gets a reset instead of an end of stream. Remains: confirm that, then
+accept both ends in the test.

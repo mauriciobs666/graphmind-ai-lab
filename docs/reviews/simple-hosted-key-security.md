@@ -517,3 +517,55 @@ CPG: considered, not relevant — no graph covers `llm-gateway/`.
 - After `[ … ] && shift`, the arguments count as known although they may have moved: `merge_place` drops "unknown" when the other side is known.
 - `[ … ] && D=/tmp; cat ${D:-~/.config}/llmgateway/…`: a variable first set behind a test counts as always set.
 - `Path(a).copy(p)`, new in Python 3.14, is not seen as a write to the settings.
+
+## Pass 8 — 2026-12-24 (U2b revision; also re-gates `docs/reviews/simple-hosted-key-impl.md` Pass 5)
+
+### Scope and verdict
+
+**Verdict: approve.** No blocker, major or minor; three backlog lines. L1 is closed, so this unit no longer stands in the way of a real key; the plan's proof (§5, step 3) still comes first.
+
+Reviewed on a frozen copy: `simplekey_cli.py` sha256 `8280a7b7…` and its three test files, with `simplekey.py` `4fc72c3a…` and the guard `3f5a1007…`. Fake keys, private homes, real shells in pseudo-terminals. The three test files on the copy: 400 passed.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+### Earlier findings
+
+- **L1** fixed. Pasted during the check, after an empty line, after Ctrl-Z and `fg` (at the question, during the check, three times, by way of `bg`): never shown, not in the history, the right key saved.
+- **L2** fixed for SIGTERM, SIGHUP and SIGQUIT, during the check and at the question. SIGKILL still hands waiting text to the shell; nothing can be done.
+- **L3** fixed: refused while a leftover exists, and `key --remove` takes the leftover away.
+- **L4** fixed: `remove_key`, `_save_key` and `confirm_and_apply` refuse in an agent's session.
+- **L5** fixed: 0777 on the home or `~/.claude` and 0666 on the settings are faults; 0775 and 0664 with the owner's own group pass.
+- **L6** fixed: no `env` value on the screen in three layouts, nor in a repeated `doctor` message.
+- **Analyst's M1** fixed: lose a rule, `check`, `guard`, `guard --remove` ends without an error. **m1** fixed: a reworded answer of `doctor` is understood, a real mistake in it is still a fault, a silent one is a fault with the new message. **m2** fixed: "there is no record". **m3** fixed: `key` and `setup` name the next step. **m4:** `ECHONL` is gone and tests were added; I did not repeat the mutants.
+
+### The owner's sequence
+
+Run twice in one interactive bash with the real `claude`, a private home and a throwaway clone: `setup`, `setup`, `check`, `key` pasted too early, `key` after an empty line, `key` with Ctrl-Z and `fg`, `key` with a second line pasted, `setup`, `guard --remove` (refused), `key --remove`, `setup`, a lost rule repaired, `guard --remove`. Every step ended as it should. No key was on the screen, in the history or in a file afterwards; the token planted in the settings was never shown; the terminal worked. An indented settings file came back byte for byte. One written on a single line comes back with the same values, one entry on a line; the command says so, and the backup has the original.
+
+### The fixes together
+
+- 24 forms, each in bash, dash and zsh: only SIGKILL shows the key; after every other one the terminal shows and edits text as before.
+- Random sequences in bash of pasting whole or part of a key, empty lines, Ctrl-Z, `fg`, `bg`, SIGCONT and an end signal. On the final rule below: seeds 42, 43, 61, 62 and 63, 260 sequences, no failure; 88 of them saved the key. Earlier seeds, with looser rules, found the limits named there.
+
+### When this gate is final
+
+It is final for this sha. It reopens only if, in bash, dash or zsh, **after the line "The guard is checked first" and before the command's answer** ("The key is saved …" or a line starting with `simple-key:`), some keyboard input, or SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGTSTP or SIGCONT in any order, leads to one of these:
+- 16 characters in a row of the key on the screen, in the history, or in any file but the key file;
+- a shell afterwards that does not show or edit what is typed;
+- another saved key than the line entered.
+
+Outside it, and accepted: SIGKILL, or SIGSTOP sent by another program, while text waits; text typed before that first line or after the answer. A changed file needs only the matrix, two new seeds of 40 sequences and its test files. The drivers are `t.py`, `t2.py` and `seq.py` in the session scratchpad (`shk/sec-p8/`), which does not last.
+
+### Backlog
+
+- A key pasted in the moment before the command starts (about 0.3 s of start-up, longer on a busy machine), or in one paste together with the command, is shown. The new line tells the owner to wait.
+- A second paste sent just after the first one was accepted can reach the shell, and with Enter its history: the answer is on the screen by then, but nothing hides any more. Hiding for about half a second longer would catch a blind double paste.
+- The backups of the settings, one for each change, keep `env` values with the original's mode. Say once that they can be deleted.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass only adds its own section.

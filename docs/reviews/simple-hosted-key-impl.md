@@ -503,7 +503,7 @@ None.
 
 ### Scope and verdict
 
-**Verdict: approve with suggestions.** No blocker, 2 majors, 4 minors. Close M1 and M2 before the owner's first real hosted run (U6): both can make a reader conclude something false.
+**Verdict: approve with suggestions.** No blocker, 3 majors, 4 minors. Close M1 and M2, and decide M3, before the owner's first real hosted run (U6): each can make a reader conclude something false.
 
 Reviewed: a frozen copy of `model-bench/modelbench/{report,cli,hosted,fingerprint}.py` and the tests, against `aaa1ce83`. Baseline: plan §3.4 "Reports", §4 U5, §6 (AC-4, AC-7, AC-8); FR-8, FR-11; both `REVIEW.md` files; `model-bench/AGENTS.md`. The working tree has moved since: it already holds a change aimed at M2, which I read but did not test.
 
@@ -519,6 +519,8 @@ Test both, in the table and in the block.
 
 **M2. `rank` and `compare` hide earlier hosted runs of the same model (verified).** The block advises a second run, and that second run then replaces the first without a word. I stored three hosted runs of `guard-judge-understanding` in one session, with 20, 18 and 2 wrong of 40, and a local run with 12. Both reports used only the newest, mentioned no other run, and called the difference "distinguishable" (25 points, p=0.002). With either of the other two runs the hosted model has more errors than the local one, not fewer. Local arms have the same newest-wins rule, but they run at temperature 0; `model-bench/REVIEW.md` asks that every selection among runs is disclosed. *Improve:* say in the "Hosted arms" block how many other runs of this model on the same pack version and content exist, in any session, and name their ids as `side-by-side` does. Reports without a hosted arm stay identical.
 
+**M3. On the guard pack `compare` names the wrong winner (verified; older than this feature, open as `GAL-F0023`).** `falseAdvanceRate` counts wrong answers. With 2 wrong of 40 for the hosted model and 12 for the local one, `compare` on `guard-judge-understanding` prints "qwen/qwen3-4b-2507 is better than claude-haiku-5-5 … +25.0 pp", while `rank` on the same records puts the hosted model first. Two local arms on `aaa1ce83` give the same wrong sentence, so U5 did not cause it. It has already happened: `model-bench/reports/guard-judge-understanding-20260913-01.md` line 42 calls the model with 28 of 30 false suspends better than the one with 4 of 30, while the backlog item says no stored report has this. A hosted model beside a small local one makes a clear difference, and so this sentence, more likely. The decision packs are not touched: `side-by-side` names no winner. *Improve:* correct the direction in the sentence for the metrics in `_LOWER_IS_BETTER`, as `rank` already does. This changes the text of local reports on this pack, against "unchanged" in FR-11, so the coordinator decides whether it goes in now. Until then, use `rank` for this pack.
+
 ### Minors
 
 **m1. Three outputs name the hosted model without the label (verified).** `models --tested` prints only `claude-haiku-5-5`. `results/index.csv` has no column that tells hosted from local. The marker line of `rank` carries the bare name, and `scripts/consolidate_sweep_reports.py` copies it into its "Top model" table, a document for people. *Improve:* label the first; add `hosted=yes` to the marker only for a hosted top model and let the script print the label. A new index column changes the file for local runs too, so decide that separately.
@@ -533,7 +535,7 @@ Test both, in the table and in the block.
 
 ### Answers to the brief
 
-- **The numbers.** I counted every row of the three decision packs again from the items and the packs' label files, with my own interval formula: 15 model rows, 74 metric rows, none different. The local runs are the real stored ones. The hosted records are built from them, with 3% of the replies marked cut off.
+- **The numbers.** I counted every row of the three decision packs again from the items and the packs' label files, with my own interval formula: 17 model rows, 74 metric rows, none different. The local runs are the real stored ones. The hosted records are built from them, with 3% of the replies marked cut off.
 - **Labels.** In `side-by-side`, `compare` and `rank`, on all 7 chat packs, every place that names the arm has the label, except the marker of m1.
 - **"Not measured" and "unknown".** Local cut-off replies read "not measured". An unreadable spending record reads "unknown" in both places. The one gap is M1.
 - **Older runs and other versions.** `side-by-side` names the older runs, counts those on another version or content by model, and never mixes them in.
@@ -562,3 +564,124 @@ None.
 Target: `model-bench/REVIEW.md`, "Always check". Source: M1.
 
 - A sum over calls or items of which some are unknown is printed as "at least" with the number missing, in every place that shows it, and as "unknown" when all are; probe with all, some and none unknown.
+
+## Pass 9 — U4b, the fixes for hosted runs and their reports — 2026-12-24
+
+### Scope and verdict
+
+**Verdict: approve.** Every finding of Pass 6 and Pass 8 is closed, except Pass 8 M3 (`GAL-F0023`), which waits for the stakeholder. One new minor, not needed before the first real run.
+
+**This gate is final** for these files (sha256): `hosted.py` `e8328fa6e557`, `cli.py` `429b6c6c901d`, `report.py` `240889dc1f13`, `results.py` `e0f85d7b66ed`, `consolidate_sweep_reports.py` `b23e86d84c59`. It reopens only if a run on them shows one of the following. Anything else goes to the backlog.
+1. After the pack's hash is looked up, a request carries text from a pack file that the confirmed hash does not cover. A pack's own code that opens a file by its full path is the accepted exception.
+2. A run says "nothing was sent" although a request went out, or a run whose replies all arrived is lost without a Ctrl-C.
+3. A stored hosted result has a wrong number, a cut-off reply counted as wrong, or a cost shown lower than the spending record without "at least" or "unknown".
+4. A report names a hosted model without the label, or leaves out another hosted run of it without saying so. The two known exceptions are `results/index.csv` and the marker line of `rank`, which scripts read.
+5. A local run or a report without a hosted arm differs from `aaa1ce83`.
+
+Reviewed: the five files, their tests, both `REVIEW.md` files. CPG: considered, not relevant — no graph covers `model-bench/`.
+
+### Earlier findings
+
+- **P6 M1** (hash does not cover what is sent) — fixed. My four hidden files are refused with nothing sent; my edit during the run reaches 0 of 30 requests.
+- **P6 m1** (hosted tool-caller marked repeatable) — fixed: `assumed`.
+- **P6 m2** ("nothing was sent" after a 529) — fixed: exit 3, one request, and no such claim.
+- **P6 m3** (two runs in one second) — fixed: two records, each with its own 3,000 tokens.
+- **P6 m4** (silence, Ctrl-C) — fixed: at most 20 progress lines, and one sentence on Ctrl-C.
+- **P6 m5** (untested behaviour) — closed by new tests, which I read; I did not repeat those three mutants.
+- **P8 M1** (unknown cost shown as zero) — fixed in the table and the block: `unknown` when nothing is known, `at least US$ X (n calls of unknown usage)` when part is.
+- **P8 M2** (earlier hosted runs hidden) — fixed: `rank` and `compare` give the number and the ids, from every session.
+- **P8 M3** (`compare` names the wrong winner on the guard pack) — not fixed, by decision. The sentence still appears; use `rank` for this pack.
+- **P8 m1** (missing label) — fixed in `models --tested` and in the consolidated document. `index.csv` stays as it was, as suggested.
+- **P8 m2, m3** (unreadable replies, explanations) — fixed; the texts match the scorers and the pack data.
+- **P8 m4** (untested behaviour) — fixed; both mutants are caught now.
+
+### Unconfirmed content
+
+I recorded every file opened during a run of each of the 7 packs. After the hash is looked up, no file of the original pack is opened, only the copy. The hash looked up is the copy's own. I found no remaining way apart from the accepted one.
+
+### The fixes against each other
+
+- **Copy, identity and reports.** Records from the copy carry the real pack's id, version and hash. `side-by-side` finds them as runs on the pack as it is now.
+- **Ctrl-C.** I interrupted a one-item run once at each of 508 lines of `hosted.py`, `cli.py`, `results.py` and Python's folder clean-up. From the start of the copy to its removal, all 295 gave exit 3 and the sentence, and stored nothing. See m1 for the rest.
+- **Exit 4 against 3.** No key on a first run, with no spending record yet: exit 4. An unreadable record: exit 3, saying that it is not known whether anything was sent. That is the careful side.
+- **"At least" and unknown.** A real run with one 504 before a good reply gives `at least US$ 0.003000 (1 call of unknown usage)` in both places.
+- **New run ids.** The cost is found by the full id. Sorting still goes by time; two runs of the same second are in no fixed order, and the one not shown is named.
+
+### Local runs and reports
+
+- 150 sampled `compare` and `rank` commands over the real records: same text and exit code as `aaa1ce83`.
+- One whole run of each of the 7 packs against a stand-in for LM Studio: same output and records, times aside. All 134 stored records are valid.
+- The 74 rows of `side-by-side` match my own count again.
+- Suite: 3944 passed, 3 skipped, 2 expected failures. Six tests failed only because I had left `results/` out of my copy; with it, their files pass (283 passed).
+- 16 one-place mutants of the fixes: all caught.
+
+### New minor
+
+**m1. A Ctrl-C at the very end loses a finished, paid result (verified).** After the last reply there are two short moments. While the copy is being removed, the run answers "no result was stored" and leaves the copy in the temporary folder. While the record is being written, the user sees a Python traceback and there may be no usable record. Each takes milliseconds, the cost stays in the spending record, and the pack is synthetic. *Improve, when the file is next touched:* store the result before the copy is removed, and catch the interruption around the storing too.
+
+### Open questions
+
+None.
+
+## Pass 10 — U6, the step 1 documentation — 2026-12-24
+
+### Scope and verdict
+
+**Verdict: approve with suggestions.** No blocker, 2 majors, 6 minors, all wording. Close M1, M2 and m1 before the owner starts step 1. AC-12 is met: the text states the risk, the dedicated low-credit key without top-up, and all four reasons of FR-10 to move. M1 and m1 make the statement of the risk complete.
+
+**This gate is final** once M1, M2 and m1 are in the text; the coordinator can check that by reading, without a new pass. It reopens only if:
+1. a quoted message or command no longer exists in the code. `simplekey_cli.py` (`8280a7b7e5e5`) still has a review open (U2d), and I read the texts of this version;
+2. the proof or the first real run shows a step missing or behaving differently from the text;
+3. a new sentence says more about the guard's reach than Pass 7 of `docs/reviews/simple-hosted-key-security.md`.
+
+Reviewed (sha256): `llm-gateway/` `README.md` `a8afd10b09f5` (after the reordering), `AGENTS.md` `92741c86c514`, `docs/BACKLOG.md` `248202541258`; `model-bench/` `README.md` `b210a5b64087`, `AGENTS.md` `121fa545f328`, `docs/BACKLOG.md` `0c5a3c3df1eb`. Baseline: FR-3, FR-10, FR-11, FR-14, the Risk paragraph and AC-12; plan §3.4, §4 U6, §5; the code on disk.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/` or `model-bench/`.
+
+### Majors
+
+**M1. The text describes only the loud way the guard breaks (verified, except as marked).** `llm-gateway/README.md`, "When agents stop working": "If the guard breaks, agents in all your projects lose their file and command tools". The owner concludes that working agents mean a working guard. In other cases agents work on, unguarded and without a message:
+- an empty guard file ends with exit 0, which Claude Code takes as "allowed" (run; see also G5 of the security review);
+- one wrong value in `~/.claude/settings.json`: Claude Code then drops the whole file, hooks included (from its documentation, Pass 3 M1). `check` reported it in my scratch home;
+- the guard's entries gone, or `disableAllHooks` set (read in `check`'s code; the first also run).
+
+*Improve:* add "It can also stop working without a sign: when its file is empty, when Claude Code's settings contain a mistake or switch hooks off. Agents then work on without the guard. So run `check` after you change those settings and after an update of Claude Code."
+
+**M2. "Run `guard` … Then agents work again" is not always true (run on a scratch home; the broken commit is read in the code).** `guard` puts back a missing or changed program and its entries. If these are in place and the guard still fails, `guard` has nothing to change: `check` says to run `guard`, and `guard` changes nothing. A wrong settings value is not repaired either (0 changes). If the guard of the last commit is itself broken, `guard` refuses and says to have an agent mend it, while no agent can work. The way out exists, "Take everything out", since removal does not need a working guard, but nothing points there.
+*Improve:* "Run `check` and do what each `FAULT` line says; for most that is `guard`. If agents still cannot work, take everything out as described below: they then work again, without the guard and without hosted runs."
+
+### Minors
+
+- **m1. "The risk" leaves out two parts of the Risk paragraph (read).** The owner is told to read it before starting, but that a broken guard stops agents in all projects stands only in a later section. It also does not say that the key holder is the answer when the guard is not enough. *Improve:* one bullet for the first; add to the first bullet "If that is not enough for you, use the key holder."
+- **m2. `llm-gateway/AGENTS.md` is wrong about an uncommitted guard (verified).** It says that from the change until the owner's `setup`, `check` reports a fault and no new key can be saved. While the change is uncommitted, `check` gives only a `WARNING`, and `key` stops only on faults. The fault starts with the commit. *Improve:* "once it is committed, and until the owner has run `simple-key setup`, `check` reports a fault and no new key can be saved; before the commit it only warns."
+- **m3. `GAL-F0023` contradicts Pass 8 M3 (verified).** `model-bench/docs/BACKLOG.md` says "never observed live: no shipped `reports/guard-judge-*.md` has a distinguishable verdict". `model-bench/reports/guard-judge-understanding-20260913-01.md` line 42 has one: "is better than … on falseSuspendRate: +80.0 pp", for the model with more errors. The new README sends readers to this item. *Improve:* replace that sentence with the example.
+- **m4. Two commands in one block need different folders (read).** `model-bench/README.md`, "Hosted runs": after `cd model-bench && ./run.sh rank …`, the next line, `model-bench/run.sh side-by-side …`, is not found. *Improve:* `(cd model-bench && ./run.sh rank --pack <id>)`.
+- **m5. Step 1 explains two of the four kinds of message (read).** Not covered: a `WARNING` that the guard's proof last passed on another version of Claude Code, which any update causes, and an error that starts with `simple-key:`. *Improve:* "A line that starts with `simple-key:` also says what to do. If a `WARNING` names another version of Claude Code, go on: step 2 must then include the broken-guard proof again."
+- **m6. "Take everything out" leaves some things (verified in the code).** The spending record, the list of confirmed packs and the copies of the settings file (`settings.json.bak-simple-key-…`) stay. *Improve:* say so, and that they hold no key; a settings copy holds whatever the settings held.
+
+**Nits.** "A guard … keeps agents away from the key" reads as a promise before the risk is read; "refuses agents' ordinary attempts to reach the key" is exact. `refused` leaves out the errors 408, 504 and 524, which count as `unknown`. A run that stops half-way has cost money: `model-bench/README.md` says so only for Ctrl-C. `llm-gateway/AGENTS.md` says that the case table "binds two implementations"; the broker's does not exist before U7.
+
+### Before the owner starts (for the coordinator)
+
+- `bin/simple-key` and `simplekey_cli.py` are not committed, so step 1 would show the `WARNING`. Plan §4 commits U1 to U5 first.
+- `llmgateway` is not installed in `model-bench/.venv`, so step 5 would stop. The text covers it, but plan §5 gives the installs to agents: run `model-bench/setup.sh --with-gateway` first. The guard allows that command.
+
+### Answers to the brief
+
+- **Steps and quotes.** With the two points above done, no step is missing and the order agrees with plan §5 and with what `setup` prints. All 18 quoted messages are in the code. The commands and options exist, by `--help`; the pack in step 6 has 30 items, and progress comes every 2.
+- **No claim too much, apart from M1 and M2.** "No result is stored" agrees with Pass 9; its one exception, Ctrl-C while storing, is `GAL-I01-D0007`. The spending text calls the figure an estimate, says that unknown calls may add to it, and that Anthropic's bill counts. Nothing says or implies a real hosted run; `spend` shows no call.
+- **`AGENTS.md`.** Current state only, no history, except m2 and the last nit. Nine commands is right. That the whole suite can take over half an hour I did not check.
+- **Backlog.** `GAL-I02-K0100` has all four forms of security Pass 7 and the accepted ones of Pass 4. I gave the guard, as a process, one example of each of the five numbered forms, and of `crontab -` and `screen`: all are allowed, as the item says. The slow quote search (Pass 7 m2) and the Ctrl-C (Pass 9 m1) are there and correct. Pass 7 m1 belongs to U7 and stands in the coordination file.
+
+### What is solid
+
+Each step says what the owner sees when it went well. The real key is created only after the proof, so it is never kept anywhere in between. Replacing and removing both say that the old key still works at Anthropic.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, under "Always check" (source: M1, M2):
+- A text that says what happens when a guard breaks is checked against each way it can break: missing, crashing, empty, and switched off or dropped by its host's settings. It names the silent ones, and its repair command is tried on each.

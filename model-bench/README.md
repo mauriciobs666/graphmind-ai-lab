@@ -3,7 +3,8 @@
 A standalone, human-started harness that measures **one local model at a time** against **one named
 task pack**, stores the result with a full environment fingerprint, and compares it against
 previously stored results **for the same role** — with confidence intervals and a visible flag
-whenever a comparison is not apples-to-apples.
+whenever a comparison is not apples-to-apples. A pack can also be run on one hosted model, Claude
+Haiku, to set beside the local ones ([Hosted runs](#hosted-runs)).
 
 The point is not a score. The point is that a result taken today still lines up against a model
 tested months ago, on this hardware and this data, instead of against a published leaderboard number
@@ -27,7 +28,8 @@ End-user walkthroughs are in `docs/manuals/small-model-benchmarking.md`; what sh
 
 It is also **standalone**: no runtime code path reads anything outside `model-bench/`. Golden data
 that originates elsewhere is copied in, versioned here, and carries its provenance
-(`docs/DESIGN.md` §1.3).
+(`docs/DESIGN.md` §1.3). The one exception: a hosted run and `confirm-content` use the gateway in
+`../llm-gateway/`. Everything else works without it.
 
 ## Quick start
 
@@ -37,6 +39,7 @@ other components' suites.
 
 ```bash
 ./setup.sh                        # create .venv, install the package + dev extra
+./setup.sh --with-gateway         # the same, plus ../llm-gateway for hosted runs
 .venv/bin/python -m pytest -q     # the suite (network-free); `-m live` opts into real LM Studio
 .venv/bin/ruff check .            # lint
 ./run.sh --help                   # the CLI
@@ -53,13 +56,68 @@ Semantics, refusals and exit codes are `docs/DESIGN.md` §2.
     [--warmup <n>] [--first-call-timeout <s>] [--request-timeout <s>]
 ./run.sh compare --pack <id> [--models a,b] [--session <id>] [--negative-control] [--out <path>]
 ./run.sh rank --pack <id> [--session <id>] [--reference <key>] [--footprints <path.json>]
+./run.sh side-by-side --pack <id> [--models a,b]  # decision-point packs: hosted and local together
 ./run.sh models --tested [--pack <id>] [--role <role>]
 ./run.sh index rebuild                           # regenerate results/index.csv
+./run.sh confirm-content                         # the owner: which packs may be sent to Anthropic
+./run.sh run --pack <id> --hosted-model claude-haiku-5-5 [--session <id>] [--request-timeout <s>]
 ```
 
 A decision-point pack (`packs/*-synthetic/`) is run with `--candidate` and compared with
 `--session` and `--models`; see `docs/DESIGN.md` §7 and §9.4. `run-sweep.sh` and `scripts/` are
 operator tooling (`docs/DESIGN.md` §2.10).
+
+## Hosted runs
+
+A hosted run sends a pack to Anthropic and costs money, so only the owner starts one, from their own
+terminal. It needs a saved key: do the steps in `llm-gateway/README.md`, "Simple key mode", first.
+LM Studio and `host.json` are not needed.
+
+```bash
+model-bench/run.sh run --pack <id> --hosted-model claude-haiku-5-5     # from the repository root
+```
+
+No other hosted model is accepted, and a name after `--model` always means LM Studio. If the key is
+missing or rejected, the credit is used up or Anthropic stays unreachable, the run stops with a
+message, stores no result and uses no other model. Ctrl-C also ends it. Either way, calls already made
+may have cost money; `python3 llm-gateway/bin/spend` shows the cost.
+
+| Pack | What it tests | See the result with |
+|---|---|---|
+| `chat-responder-grounded-answers` | answers from given text | `rank`, `compare` |
+| `nlq-structured-query` | turning a question into a query | `rank`, `compare` |
+| `tool-caller-shop-assistant` | the shop assistant's tool calls | `rank`, `compare` |
+| `guard-judge-understanding` | whether a workflow may go on | `rank` |
+| `guard-judge-synthetic`, `join-in-judge-synthetic`, `message-type-classifier-synthetic` | the three decision points | `side-by-side` |
+
+On `guard-judge-understanding`, do not go by `compare`: it can name the wrong model as better, because
+that pack counts wrong answers (`GAL-F0023`, `docs/BACKLOG.md`).
+
+```bash
+# both from the repository root
+(cd model-bench && ./run.sh rank --pack <id>)
+model-bench/run.sh side-by-side --pack <id>
+```
+
+`side-by-side` shows the latest run of each chat model on the pack as it is now, and gives no pass or
+fail.
+
+### How to read a hosted result
+
+A hosted model is marked `[hosted, not locally reproducible]`, and the part "Hosted arms" of a report
+gives the details.
+
+- **One run is one draw.** The model's temperature cannot be set to 0, so another run can give other
+  results. Run the pack twice before you conclude anything. `rank` and `compare` use the newest run
+  and name the others.
+- **No speed figures.** Network time says nothing about the model, so reports show none.
+- **Cut-off replies** reached the length limit. They are counted apart, not as wrong answers. A local
+  model's cut-off replies are not measured and are scored as they stand, so the two rates compare
+  well only when few replies are cut off. Above 2% the report says that the limit affected the result.
+- **`unknown`, or `at least US$ …`:** the cost of some calls, or of all, is not known, for example
+  after a timeout. The real cost may be higher.
+- **Claude models generated and labelled the data of the three decision points.** `side-by-side` says
+  so at the top: a Claude model may agree with those labels more often for that reason alone.
 
 ## Adding a pack
 
@@ -74,7 +132,8 @@ A pack is a directory under `packs/<pack-id>/` declared by `pack.json`; its form
 4. Run `./run.sh validate --pack packs/<new-id>`, then drive it live with `./run.sh run`.
 
 Any change to a pack's bytes — a golden item, a prompt, a tool schema — is a new content hash, so
-old and new results are distinguishable and never silently paired.
+old and new results are distinguishable and never silently paired. The owner must also confirm the
+pack again before its next hosted run (`confirm-content`).
 
 ## Stored results
 
