@@ -15,8 +15,9 @@ This ledger is on the branch, so the coordination graph does not mirror it until
 | U1 No sample data | `tdd-engineer` | `aac03046d00d2e05b` | accepted | plan §3.8, `server_venv.sh` | `analyst` → Pass 1: approve with suggestions, settled; M1 answered, built as U1b | 204k / 108 |
 | U1b Badge: "workflow engine off" | `tdd-engineer` | `a236466368e43699d` | accepted | readiness reply, `falkor-chat/web/`, tests; after U2 (same files) | `analyst` → Pass 1: approve with suggestions, settled | 197k / 40 |
 | U2 Drain and count | `tdd-engineer` | `a5e5c6a89dc25d03a` | accepted | plan §3.5, after U1 | `analyst` + `devops` → both approve with suggestions, settled, except devops m1 and two comments: the edits were denied by the permission check, question with the stakeholder | 314k / 78 + 151k / 42 |
+| U2b Leftover drain is visible | `tdd-engineer` | `a07467002cd845e86` | accepted | warning, log line, refusal text name the file and `dev-env start`; edits approved by the stakeholder after a permission denial (relayed by the coordinator) | `analyst` → Pass 1: approve with suggestions, wording settled | +30k |
 | U3 ccg | `tdd-engineer` | `af6c6458f20ee0dd1` | accepted | plan §3.6, beside U1 and U2 | `analyst` → Pass 2: approve with suggestions, settled | ~240k / 175 |
-| U4a `start` | `tdd-engineer` | `afd66b0c3d4c25839` | in-flight | `dev-env/`: config, identity, launch, lock, harness | `analyst` + `devops` + `security-expert` with U4b → — | — |
+| U4a `start` | `tdd-engineer` | `afd66b0c3d4c25839` | gated | `dev-env/`: config, identity, launch, lock, harness | `analyst` + `devops` + `security-expert` → — | 124k / 96 |
 | U4b `status`, notes, rebuild, documents | `tdd-engineer` | — | queued | `dev-env/`, root `AGENTS.md`, registry, golden file, cold start time; after U4a | `analyst` + `devops` + `security-expert` → — | — |
 | U5 `stop` | `tdd-engineer` | — | queued | `dev-env/`, after U4 | `analyst` + `devops` → — | — |
 | U6a Agents | `cobb` | — | queued | plan §3.4, §3.7, §4.3, after U0a, U5 | `analyst` + `security-expert` → — | — |

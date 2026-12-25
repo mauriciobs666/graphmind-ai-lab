@@ -1,0 +1,14 @@
+#!/usr/bin/python3 -I
+"""dev-env start [--only SERVICE] [--json]: this repository's development environment."""
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.dont_write_bytecode = True  # nothing is written into the repository
+sys.path.insert(0, HERE)
+
+from devenv import cli  # noqa: E402
+from devenv.config import Config  # noqa: E402
+
+sys.exit(cli.main(sys.argv[1:], Config.live(os.path.dirname(HERE))))

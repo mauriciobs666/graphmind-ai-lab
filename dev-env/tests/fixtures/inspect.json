@@ -1,0 +1,138 @@
+[
+ {
+  "Id": "a613d0f0c44baf848463783d2fdd308dac2a6851c5ec0d257d62178ccb863a5d",
+  "Name": "/falkordb-dev",
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "Paused": false,
+   "Restarting": false,
+   "OOMKilled": false,
+   "Dead": false,
+   "Pid": 8914,
+   "ExitCode": 0,
+   "Error": "",
+   "StartedAt": "2026-12-24T17:04:37.065390296Z",
+   "FinishedAt": "0001-01-01T00:00:00Z"
+  },
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Name": "falkordb-data",
+    "Source": "/var/lib/docker/volumes/falkordb-data/_data",
+    "Destination": "/var/lib/falkordb/data",
+    "Driver": "local",
+    "Mode": "z",
+    "RW": true,
+    "Propagation": ""
+   }
+  ],
+  "Config": {
+   "Image": "falkordb/falkordb:v4.18.11",
+   "Labels": {}
+  },
+  "HostConfig": {
+   "PortBindings": {
+    "3000/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "3000"
+     }
+    ],
+    "6379/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "6379"
+     },
+     {
+      "HostIp": "172.17.0.1",
+      "HostPort": "6379"
+     }
+    ]
+   },
+   "RestartPolicy": {
+    "Name": "no",
+    "MaximumRetryCount": 0
+   },
+   "AutoRemove": true
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "3000/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "3000"
+     }
+    ],
+    "6379/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "6379"
+     },
+     {
+      "HostIp": "172.17.0.1",
+      "HostPort": "6379"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "8b6e5f8a227911c347a1bfcec615443cb69d33307cd241a267b81d7cc9e2267f",
+  "Name": "/ccg-falkordb",
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "Paused": false,
+   "Restarting": false,
+   "OOMKilled": false,
+   "Dead": false,
+   "Pid": 9289,
+   "ExitCode": 0,
+   "Error": "",
+   "StartedAt": "2026-12-24T17:05:10.532037044Z",
+   "FinishedAt": "2026-12-24T03:53:36.12146031Z"
+  },
+  "Mounts": [
+   {
+    "Type": "bind",
+    "Source": "/home/owner/.config/ccg/ccg-falkordb.redis.conf",
+    "Destination": "/etc/ccg/redis.conf",
+    "Mode": "ro",
+    "RW": false,
+    "Propagation": "rprivate"
+   }
+  ],
+  "Config": {
+   "Image": "falkordb/falkordb:v4.18.11",
+   "Labels": {
+    "ccg-falkordb": "1"
+   }
+  },
+  "HostConfig": {
+   "PortBindings": {
+    "6379/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "6390"
+     }
+    ]
+   },
+   "RestartPolicy": {
+    "Name": "no",
+    "MaximumRetryCount": 0
+   },
+   "AutoRemove": false
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "6379/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "6390"
+     }
+    ]
+   }
+  }
+ }
+]

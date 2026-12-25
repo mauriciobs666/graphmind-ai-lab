@@ -1,0 +1,12 @@
+#!/bin/sh
+# record-end <file> - the ExecStopPost= of every unit: adds one line for this end of the unit.
+#
+#   {"at":<epoch seconds>,"invocation":"<systemd's id of this run>","result":"<SERVICE_RESULT>",
+#    "code":"<EXIT_CODE>","status":"<EXIT_STATUS>"}
+#
+# The values are systemd's own (systemd.exec(5), "SERVICE_RESULT"). A unit that restarts by itself
+# adds a line for each attempt. Read by devenv/units.py, read_ends.
+umask 077
+printf '{"at":%s,"invocation":"%s","result":"%s","code":"%s","status":"%s"}\n' \
+  "$(date +%s.%N)" "${INVOCATION_ID:-}" "${SERVICE_RESULT:-}" "${EXIT_CODE:-}" "${EXIT_STATUS:-}" \
+  >>"$1"

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stand-in for cpg/.venv/bin/python -I -m ccg.store.ready.
+tree="$(cd "$(dirname "$0")/../../.." && pwd)"
+echo "ccg-python $*" >>"$tree/launches.log"
+if [ -f "$tree/behaviour/ccg-ready" ]; then . "$tree/behaviour/ccg-ready"; fi
+echo "system=sandbox-system graph=empty"

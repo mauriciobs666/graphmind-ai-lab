@@ -1,0 +1,21 @@
+#!/usr/bin/python3 -I
+"""A stand-in for the docker CLI: answers from containers.json beside it, logs every call."""
+import json
+import os
+import sys
+
+here = os.path.dirname(os.path.abspath(sys.argv[0]))
+args = sys.argv[1:]
+with open(f"{here}/docker.calls", "a") as f:
+    f.write(" ".join(args) + "\n")
+if os.path.exists(f"{here}/docker.down"):
+    sys.exit("Cannot connect to the Docker daemon")
+with open(f"{here}/containers.json") as f:
+    containers = json.load(f)
+if args[:1] == ["ps"]:
+    print("\n".join(c["Id"] for c in containers if "-a" in args or c["State"]["Running"]))
+elif args[:1] == ["inspect"]:
+    ids = [a for a in args[1:] if len(a) == 64]
+    print(json.dumps([c for c in containers if c["Id"] in ids]))
+else:
+    sys.exit(f"fake docker: unexpected {args}")

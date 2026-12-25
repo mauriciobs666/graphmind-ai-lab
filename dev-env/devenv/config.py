@@ -1,0 +1,160 @@
+"""Every name, port, path and limit of the environment, as one `Config`.
+
+`Config.live()` is the everyday environment and the only one the shipped entry uses. Tests build
+another one and pass it through `dev-env/tests/run-dev-env`; nothing else in this package names a
+container, a port or a path of its own.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DATABASE = "database"
+AGENTS = "agents-server"
+MAIN = "main-server"
+CCG = "ccg-database"
+DASHBOARD = "dashboard"
+BROKER = "broker"
+
+# What a launch keeps of the caller's environment: the list of claude/teco/hooks/ensure-environment.sh.
+KEEP_ENV = (
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR",
+    "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+    "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG",
+    "http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+    "SSL_CERT_FILE", "SSL_CERT_DIR",
+)
+DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
+
+
+def kept_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    kept = {name: environ[name] for name in KEEP_ENV if name in environ}
+    kept.setdefault("PATH", DEFAULT_PATH)
+    return kept
+
+
+@dataclass(frozen=True)
+class Service:
+    name: str
+    title: str
+    needs_database: bool = False
+
+
+SERVICES = (
+    Service(DATABASE, "Main database"),
+    Service(AGENTS, "Agents' server", needs_database=True),
+    Service(MAIN, "Main server", needs_database=True),
+    Service(CCG, "ccg's database"),
+    Service(DASHBOARD, "Dashboard"),
+    Service(BROKER, "ccg's broker"),
+)
+BY_NAME = {s.name: s for s in SERVICES}
+
+
+@dataclass(frozen=True)
+class Config:
+    repo: str            # this repository's real path
+    state_dir: str       # logs, locks, the drain file and the records of how each unit ended
+
+    db_container: str
+    db_volume: str
+    db_port: int
+    db_web_port: int
+    db_web_port_2: int   # tried once when the first is taken
+
+    agents_workspace: str
+    agents_port: int
+    main_workspace: str
+    main_port: int
+
+    ccg_container: str
+    ccg_port: int
+
+    dashboard_bind: str
+    dashboard_port: int
+
+    unit_prefix: str     # a unit is <prefix><service>
+
+    ccg_config_dir: str | None = None        # None: the default of ccg's own scripts
+    ccg_credentials_dir: str | None = None
+
+    lock_wait_s: float = 600
+    ready_wait_s: float = 120
+    stop_wait_s: float = 45                  # a unit's time between SIGTERM and SIGKILL
+    poll_s: float = 0.3
+
+    docker: str = "docker"                   # found on the caller's PATH, as the scripts find it
+    systemctl: str = "/usr/bin/systemctl"
+    systemd_run: str = "/usr/bin/systemd-run"
+
+    # Further environment per service name. Empty in the everyday environment.
+    extra_env: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+
+    @classmethod
+    def live(cls, repo: str, environ: Mapping[str, str] = os.environ) -> Config:
+        home = environ.get("HOME") or os.path.expanduser("~")
+        return cls(
+            repo=repo,
+            # Not XDG_STATE_HOME: the start scripts' default drain path ignores it too.
+            state_dir=f"{home}/.local/state/graphmind-ai-lab",
+            db_container="falkordb-dev", db_volume="falkordb-data",
+            db_port=6379, db_web_port=3000, db_web_port_2=3001,
+            agents_workspace="agent-team", agents_port=8200,
+            main_workspace="acme", main_port=8000,
+            ccg_container="ccg-falkordb", ccg_port=6390,
+            dashboard_bind="0.0.0.0", dashboard_port=8300,
+            unit_prefix="graphmind-",
+        )
+
+    @classmethod
+    def from_dict(cls, values: Mapping) -> Config:
+        return cls(**values)
+
+    def to_dict(self) -> dict:
+        return dataclasses.asdict(self)
+
+    # Paths in the state directory. `status` and `stop` use the same ones.
+    @property
+    def lock_file(self) -> Path:
+        return Path(self.state_dir, "dev-env.lock")
+
+    @property
+    def drain_file(self) -> Path:
+        return Path(self.state_dir, "drain")
+
+    @property
+    def agents_lock_file(self) -> Path:
+        """Held by the agents' server for its whole life, also when the older hook started it."""
+        return Path(self.state_dir, f"agent-team-{self.agents_port}.lock")
+
+    def log_file(self, service: str) -> Path:
+        return Path(self.state_dir, f"{service}.log")
+
+    def ends_file(self, unit: str) -> Path:
+        """One line for each end of the unit (`units.py`, `read_ends`)."""
+        return Path(self.state_dir, f"{unit}.ends")
+
+    def unit(self, service: str) -> str:
+        return f"{self.unit_prefix}{service}"
+
+    # The Python environments that identify this repository's processes.
+    @property
+    def server_venv(self) -> Path:
+        return Path(self.repo, "falkor-chat/server/.venv")
+
+    @property
+    def dashboard_venv(self) -> Path:
+        return Path(self.repo, "dashboard/.venv")
+
+    def address(self, service: str) -> str | None:
+        return {
+            DATABASE: f"127.0.0.1:{self.db_port}",
+            AGENTS: f"http://127.0.0.1:{self.agents_port}/",
+            MAIN: f"http://127.0.0.1:{self.main_port}/",
+            CCG: f"127.0.0.1:{self.ccg_port}",
+            DASHBOARD: f"http://127.0.0.1:{self.dashboard_port}/",
+        }.get(service)

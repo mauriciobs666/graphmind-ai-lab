@@ -1,0 +1,43 @@
+"""A stand-in for `uvicorn falkorchat.app:app --port N ...`, run by the fake venv's python.
+
+Answers /health like falkor-chat (inFlight and draining, when FALKORCHAT_DRAIN_FILE is set) and
+writes who it is to <name of its port>.json beside the fake tree.
+"""
+import http.server
+import json
+import os
+import sys
+import time
+
+tree = os.path.abspath(__file__).split("/falkor-chat/")[0]
+port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 0
+status = int(os.environ.get("STUB_STATUS", "200"))
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        with open(f"{tree}/requests.log", "a") as f:
+            f.write(f"{port} {self.path}\n")
+        time.sleep(float(os.environ.get("STUB_HEALTH_DELAY", "0")))
+        body = {"status": "ok"}
+        drain = os.environ.get("FALKORCHAT_DRAIN_FILE")
+        if drain:
+            body |= {"inFlight": {"requests": 0, "mcpJobs": 0, "sweep": 0},
+                     "draining": os.path.exists(drain)}
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+with open(f"{tree}/{port}.json.new", "w") as f:
+    json.dump({"pid": os.getpid(), "argv": sys.argv, "env": dict(os.environ), "cwd": os.getcwd(),
+               "cgroup": open("/proc/self/cgroup").read().strip()}, f)
+os.replace(f"{tree}/{port}.json.new", f"{tree}/{port}.json")
+print("stub server up", flush=True)
+server.serve_forever()
