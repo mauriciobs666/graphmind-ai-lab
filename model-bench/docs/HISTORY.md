@@ -2,6 +2,35 @@
 
 > Dated log of actual changes to the `model-bench` component. Most recent first.
 
+## 2026-12-25 — `compare` names the model with fewer errors as better (GAL-F0023 delivered)
+
+**What:** on a metric that counts errors (`falseAdvanceRate`, `falseSuspendRate` and the guard's four
+per-kind rates) `compare` named the arm with more errors as better, as in
+`reports/guard-judge-understanding-20260913-01.md` line 42: `stats.verdict` took the higher raw rate
+for the winner. It now takes `lower_is_better`, and `compare_report` passes the metric's membership of
+`_LOWER_IS_BETTER`, the set `rank` already uses. Only the two names swap: the figure and the interval
+stay the winner's margin, and a sentence that names no winner is unchanged, as are
+`Verdict.diff`/`.ci`, which `rank --reference` reads raw. Stored reports are not rewritten.
+`README.md` no longer warns against `compare` on `guard-judge-understanding`.
+
+**Tests:** `tests/test_stats.py` and `tests/test_report.py`: both directions for each of the six error
+rates, `advanceRecall` as the higher-is-better near miss, the headline copy, agreement with `rank`'s
+first place, and the not-distinguishable sentence. Four existing tests had pinned the wrong winner:
+three assertions swapped, one fixture's scores turned into error counts (`tests/test_cli.py`).
+
+**Checked:** before and after over all 134 stored records, `compare` on every pair of arms in both
+orders and `rank` with and without `--reference`: 364 `compare` reports changed (182
+ordered pairs, each with and without `--session`), all on `guard-judge-understanding`, and every changed line is the sentence with its two names swapped, 127
+corrected (metric, winner, loser) triples in all. For each the stored rates confirm the new winner. The
+decision-point packs, whose reports hold no such sentence, are unchanged on `compare` and
+`side-by-side` (`message-type-classifier-synthetic`: part of its arm sets). Suite: 3973 passed,
+5 deselected, 2 xfailed. `analyst`: `docs/reviews/compare-winner-impl.md` (repo root; approve with
+suggestions, spec check included). `docs/DESIGN.md` §6.1 and §8.2 updated.
+
+**Not changed, found on the way:** `stats.continuous_verdict` prints the winner's margin with the wrong
+sign when the second arm wins (`mrr`: "-0.058 (95% CI [+0.004, +0.115])"); the winner it names is right
+(`GAL-I01-D0012`).
+
 ## 2026-11-20 — five recorded defects fixed (GAL-F0028)
 
 **What:** `run --reference` removed (usage error, exit 2; `rank --reference` stays); the exit-5

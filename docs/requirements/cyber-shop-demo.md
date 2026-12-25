@@ -1,5 +1,5 @@
 # Cyber shop demo — Feature Requirements
-> **Status:** Interviewing · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-17 · **Item:** `GAL-F0055`
+> **Status:** archived · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-24 · **Item:** `GAL-F0055`
 
 ## Intent
 A trial of what `frontend-engineer` can design today, before its instructions are changed (`claude/docs/requirements/frontend-engineer-design-quality.md`). Design is what matters most.
@@ -41,3 +41,5 @@ None beyond the assumptions above.
 2026-12-17 — Backend? → None is possible now (FR-5).
 2026-12-17 — What matters most? → The design (AC-3).
 2026-12-17 — Images and style? → Images from the web are allowed; it is a cyber shop, in a style compatible with its products (FR-3, FR-6).
+2026-12-24 — Is the design good enough? → Yes, "looks good" (AC-3 met); the salesperson catalogue is to be replaced with it, as separate new work.
+2026-12-24 — Is the trial closed? → Yes: the demo is delivered and approved; the new shop is `docs/requirements/cyber-storefront.md` (no FR/AC change).

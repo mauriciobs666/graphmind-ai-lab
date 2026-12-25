@@ -1,32 +1,33 @@
-"""The registry builds the five checks from config and refuses an invalid set (plan 4.1, D7)."""
+"""The registry builds the seven checks from config and refuses an invalid set (plan 4.1, D7)."""
 
 from __future__ import annotations
 
 import pytest
-from fakes import FakeCheck
+from fakes import FakeCheck, finding, result
 
 from dashboard.compose import compose
 from dashboard.config import load
 from dashboard.registry import SEAMS_SOURCE, RegistryError, build_checks, validate
 
 FIVE = ["falkordb-dev", "ccg-falkordb", "falkor-chat", "cypher-mcp", "coordination"]
-SIX = [*FIVE, "initiatives"]
+SEVEN = [*FIVE, "shop-spend", "initiatives"]
 
 
 def by_source(checks):
     return {c.source: c for c in checks}
 
 
-def test_the_six_checks_are_built_with_the_documented_attributes():
+def test_the_seven_checks_are_built_with_the_documented_attributes():
     cfg = load({})
     checks = by_source(build_checks(cfg))
-    assert sorted(checks) == sorted(SIX)
+    assert sorted(checks) == sorted(SEVEN)
     assert {s: c.areas for s, c in checks.items()} == {
         "falkordb-dev": ("health",),
         "ccg-falkordb": ("health",),
         "falkor-chat": ("health",),
         "cypher-mcp": ("health",),
         "coordination": ("waiting", "execution"),
+        "shop-spend": ("waiting",),
         "initiatives": (),
     }
     assert {s: c.depends_on for s, c in checks.items()} == {
@@ -35,9 +36,28 @@ def test_the_six_checks_are_built_with_the_documented_attributes():
         "falkor-chat": ("falkordb-dev",),
         "cypher-mcp": ("falkordb-dev",),
         "coordination": (),
+        "shop-spend": (),
         "initiatives": (),
     }
     assert {c.timeout_s for c in checks.values()} == {cfg.check_timeout_s}
+
+
+def test_spending_rows_come_after_the_owners_questions():
+    """Even eight open steps leave a question among the visible rows (the page shows eight)."""
+    checks = by_source(build_checks(load({})))
+    assert list(checks) == SEVEN
+    results = {
+        "coordination": result(
+            "coordination", 1.0, finding("coordination", "waiting", "question", title="which?")
+        ),
+        "shop-spend": result(
+            "shop-spend",
+            1.0,
+            *(finding("shop-spend", "waiting", "spend-warning", key=str(n)) for n in range(8)),
+        ),
+    }
+    waiting = compose(results, {s: checks[s] for s in checks if s in results}, 1.0)["areas"][0]
+    assert [f["kind"] for f in waiting["findings"]] == ["question"] + ["spend-warning"] * 8
 
 
 def test_configured_endpoints_reach_the_checks():
@@ -48,6 +68,7 @@ def test_configured_endpoints_reach_the_checks():
             "DASHBOARD_FALKOR_CHAT_URL": "http://127.0.0.1:18200",
             "DASHBOARD_COORD_PORT": "16380",
             "DASHBOARD_COORD_KEY": "scratch",
+            "DASHBOARD_SHOP_SPEND_DB": "/x/spend.sqlite3",
             "DASHBOARD_CHECK_TIMEOUT_S": "9",
         }
     )
@@ -57,6 +78,8 @@ def test_configured_endpoints_reach_the_checks():
     assert checks["falkor-chat"].url == "http://127.0.0.1:18200"
     assert (checks["coordination"].port, checks["coordination"].key) == (16380, "scratch")
     assert checks["cypher-mcp"].path == cfg.path
+    spend = checks["shop-spend"]
+    assert (str(spend.path), spend.path_is_set) == ("/x/spend.sqlite3", True)
     assert {c.timeout_s for c in checks.values()} == {9.0}
 
 
@@ -67,7 +90,7 @@ def test_no_seams_check_unless_the_seams_are_on():
 def test_seams_on_adds_a_permanent_health_finding():
     cfg = load({"DASHBOARD_TEST_SEAMS": "1"})
     checks = by_source(build_checks(cfg))
-    assert sorted(checks) == sorted([*SIX, SEAMS_SOURCE])
+    assert sorted(checks) == sorted([*SEVEN, SEAMS_SOURCE])
     seams = checks[SEAMS_SOURCE]
     assert seams.areas == ("health",)
     for _ in range(2):  # every cycle, not once

@@ -11,6 +11,7 @@ import json
 import re
 import socket
 from collections.abc import Iterable
+from typing import Any
 
 from llmgateway.types import FailureClass as F
 
@@ -104,12 +105,13 @@ def _classify_refusal(status: int, body: bytes) -> F:
     return HOLDER_REFUSALS.get(code, F.CONFIG) if isinstance(code, str) else F.CONFIG
 
 
-def _error_type(body: bytes) -> str | None:
+def error_object(body: bytes) -> dict[str, Any]:
+    """The `error` object of a provider's JSON error body; empty when there is none."""
     try:
         err = json.loads(body).get("error")
     except (ValueError, AttributeError):
-        return None
-    return err.get("type") if isinstance(err, dict) and isinstance(err.get("type"), str) else None
+        return {}
+    return err if isinstance(err, dict) else {}
 
 
 def classify_response(
@@ -131,7 +133,7 @@ def classify_response(
     text = body.decode("utf-8", errors="replace").lower()
     if _NO_MODEL_LOADED.search(text):
         return F.MODEL_NOT_LOADED
-    if status == 402 or _error_type(body) == "billing_error":
+    if status == 402 or error_object(body).get("type") == "billing_error":
         return F.OUT_OF_CREDIT
     if status == 400 and any(p.lower() in text for p in out_of_credit_patterns if p):
         return F.OUT_OF_CREDIT

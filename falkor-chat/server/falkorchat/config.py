@@ -12,6 +12,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import spend
+
 # ── M1 single hardcoded tenant (DESIGN §14.1) ──────────────────────────────────
 WS_ID: str = os.environ.get("FALKORCHAT_WS_ID", "acme")
 USER_ID: str = os.environ.get("FALKORCHAT_USER_ID", "u1")
@@ -253,6 +255,14 @@ STOREFRONT_PRESENTER_LOGIN_DELAY_S: float = float(
 STOREFRONT_LOCALES: tuple[str, ...] = _env_csv(
     "FALKORCHAT_STOREFRONT_LOCALES", ("en", "pt-BR", "es")
 )
+
+# The spending record (cyber-storefront §3.9, FR-19): with the storefront enabled, every model
+# call to an address outside this machine and its private networks is counted in this SQLite
+# file, and each further FALKORCHAT_SPEND_WARN_USD dollars (default 5; kept here in billionths
+# of a dollar) raises a warning. The dashboard and `scripts/shop_spend.sh` read the same file,
+# so the path must be absolute.
+SPEND_DB: str = spend.db_path_from_env()
+SPEND_WARN_STEP: int = spend.warn_step_from_env()
 
 # §4.4 measure 2 — **delivered.** `create_app`'s `_lifespan` assigns this to
 # `anyio.to_thread.current_default_thread_limiter().total_tokens` **before

@@ -57,6 +57,7 @@ from .services import (
     WorkflowRunNotFoundError,
     WorkflowRunNotWaitingError,
 )
+from .spend import SpendCounter, SpendRecord
 from .storefront import CUSTOMER_SPEAKER_LABEL, Storefront
 
 _log = logging.getLogger(__name__)
@@ -239,6 +240,26 @@ async def _sweep_loop(
             _log.exception("workflow sweep tick failed")
 
 
+# How often the storefront's server looks at the spending record (cyber-storefront §3.9).
+SPEND_CHECK_INTERVAL_S = 60.0
+
+
+async def _spend_loop(spend: SpendCounter, *, interval_s: float) -> None:
+    """Write what is waiting and say what is new, every `interval_s`. Same shape as
+    `_sweep_loop`, and for the same reasons."""
+    while True:
+        await asyncio.sleep(interval_s)
+        await _spend_check(spend)
+
+
+async def _spend_check(spend: SpendCounter, **when: bool) -> None:
+    """One `SpendCounter.check` off the event loop. Nothing it does stops the shop."""
+    try:
+        await run_in_threadpool(spend.check, **when)
+    except Exception:  # noqa: BLE001 — see the docstring
+        _log.exception("spending record check failed")
+
+
 def create_app(
     services: Services | None = None,
     *,
@@ -255,6 +276,8 @@ def create_app(
     sweep_interval_s: float | None = None,
     sweep_limit: int = DEFAULT_SWEEP_LIMIT,
     drain_file: str | None = None,
+    spend: SpendCounter | None = None,
+    spend_check_interval_s: float = SPEND_CHECK_INTERVAL_S,
 ) -> FastAPI:
     """Build the FastAPI app.
 
@@ -342,6 +365,12 @@ def create_app(
     out. A storefront ignores it, with a warning: its turns run on its own
     executor, which nothing here counts, so the fields would report a server in
     the middle of a reply as idle.
+
+    `spend` is the storefront's spending record (cyber-storefront §3.9): the counter the
+    model gateway writes through, so that the presenter's page sees calls that could not be
+    written. `None` builds one from `config`; without the storefront it is not used. The
+    lifespan checks it at start, every `spend_check_interval_s`, and once more after the last
+    turns have ended.
     """
     if storefront and dev_surface:
         # §4.9's route-table assertion, as a startup failure rather than a
@@ -354,6 +383,11 @@ def create_app(
             "storefront deployment must not mount the unauthenticated legacy "
             "surface (salesperson-ui §4.9 move 1)"
         )
+
+    if not storefront:
+        spend = None
+    elif spend is None:
+        spend = _build_spend_counter()
 
     if services is None:
         # DEF-2: a deferred connection handle — building the app must never
@@ -483,6 +517,13 @@ def create_app(
                 )
             )
             app_.state.sweep_task = sweep_task
+        spend_task: asyncio.Task[None] | None = None
+        if spend is not None:
+            await _spend_check(spend, start=True)
+            spend_task = asyncio.create_task(
+                _spend_loop(spend, interval_s=spend_check_interval_s)
+            )
+            app_.state.spend_task = spend_task  # referenced, as `sweep_task` above
         if mcp_lifespan is not None:
             async with mcp_lifespan(app_):
                 yield
@@ -499,6 +540,11 @@ def create_app(
             # `shutdown(wait=True)` is a blocking join of up to the agent
             # timeout, and blocking the loop here stalls uvicorn's own shutdown.
             await run_in_threadpool(shop.shutdown_turns)
+        if spend is not None and spend_task is not None:
+            spend_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await spend_task
+            await _spend_check(spend, final=True)
 
     app = FastAPI(lifespan=_lifespan)
 
@@ -535,7 +581,7 @@ def create_app(
         # added after this function returns would be unreachable.
         storefront_api.register_storefront_error_handlers(app)
         app.include_router(
-            storefront_api.build_storefront_router(shop),
+            storefront_api.build_storefront_router(shop, spend),
             prefix=storefront_api.API_PREFIX,
         )
         if served_dir is not None and Path(served_dir).is_dir():
@@ -572,6 +618,10 @@ def create_app(
     return app
 
 
+def _build_spend_counter() -> SpendCounter:
+    return SpendCounter(SpendRecord(config.SPEND_DB, warn_step=config.SPEND_WARN_STEP))
+
+
 def _build_default_app() -> FastAPI:
     """Construct the module-level ASGI app for `uvicorn falkorchat.app:app`.
 
@@ -605,6 +655,10 @@ def _build_default_app() -> FastAPI:
         "storefront_dir": config.STOREFRONT_DIR,
         "drain_file": config.DRAIN_FILE,
     }
+    # One counter for the gateway, which records the calls, and the app, which reports them.
+    spend = _build_spend_counter() if config.STOREFRONT_ENABLED else None
+    if spend is not None:
+        deployment_kwargs["spend"] = spend
     if not config.ENABLE_AGENT:
         return create_app(
             services, mount_mcp=dev_surface, dev_surface=dev_surface,
@@ -625,7 +679,7 @@ def _build_default_app() -> FastAPI:
     # below); the executor/guard path instead reads once per drive in `_drive` and
     # never touches this port (§2.6).
     models = ModelGateway.from_env(
-        workspace_overrides=GraphWorkspaceOverrides(repo)
+        workspace_overrides=GraphWorkspaceOverrides(repo), spend=spend
     )
     # K-042 L2-4 (FR-9): `services` was already constructed above (line 262) — this
     # gateway is only built when `config.ENABLE_AGENT` is on, so it cannot be passed

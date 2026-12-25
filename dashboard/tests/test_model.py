@@ -16,7 +16,7 @@ GOLDEN = Path(__file__).parent / "fixtures" / "state_golden.json"
 EXPECTED_REASONS = {
     "timeout", "refused", "bad-reply", "loading", "http-5xx", "image-not-built",
     "docker-unreachable", "command-changed", "invalid-config", "registry-unreadable",
-    "graph-unreadable", "parse-error", "no-fresh-result", "unexpected",
+    "graph-unreadable", "record-unreadable", "parse-error", "no-fresh-result", "unexpected",
 }  # fmt: skip
 
 

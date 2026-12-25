@@ -5,6 +5,49 @@
 > [`BACKLOG.md`](./BACKLOG.md) + this file; file paths in old entries have been
 > updated so they still resolve.)
 
+## 2026-12-24 — GAL-I01-D0009 closed: a workflow agent's chat no longer fails when its history opens on an agent message
+
+- **Why.** The chat template of `mistralai/ministral-3-3b` requires the first turn after the system
+  prompt to be the user's (HTTP 400 otherwise). The agent step sent the last 20 messages, so with
+  one reply per visitor message the list opened on an agent message at the visitor's 11th message.
+  A thread opened by the agent would have failed at the visitor's first.
+- **What (`tdd-engineer`, `server/falkorchat/executor.py`), for every workflow.**
+  - When the cut to 20 falls on an agent message, the window starts one message earlier (21).
+  - A conversation that still opens on an agent message gets one user turn, `...`, in front, and the
+    agent's text is kept. It has no words and no speaker label, and never enters the thread or the
+    guards' window. A visitor-opened chat with one reply per message never gets it.
+- **Not affected.** The guard judge, the @mention responder, `query_graph_data` and entity
+  extraction each send one system and one user message.
+- **Verified.** `server/tests/test_executor_agent.py`: 45 visitor messages through the real read,
+  window and assembly path against a client that applies the template's rule, with 0, 1, 3 and 25
+  opening agent messages; before the fix, red at message 11 (visitor opens) or 1 (agent opens).
+  Removing either mechanism turns tests red. Full server suite: 3922 passed, 2 skipped, 2 xfailed.
+- **Not verified.** The real model: LM Studio is not installed on this machine, so the 400 was not
+  reproduced live. The effect of `...` on replies is unmeasured: when a model is available, count
+  invented facts and wrong-language replies in chats where `...` was sent.
+- **Spec.** `docs/DESIGN.md`, the agent step's "Prompt." bullet, checked in the review below.
+- **Gate.** `falkor-chat/docs/reviews/agent-history-window-impl.md`.
+
+## 2026-12-24 — GAL-I01-D0008 closed: a visitor can continue after resetting their own session
+
+- **Why.** After their own reset, `/shop` asks the visitor for a language. "Continue" sent an empty
+  name, the server refused it with a `422`, and the message belonged to a name field that this step
+  hides. The visitor saw nothing happen.
+- **What (`tdd-engineer`, `salesperson/src/routes.tsx`).**
+  - "Continue" joins with the stored name and the chosen language, through the existing join call.
+  - A join that fails on this step shows one message, and "Continue" can be pressed again.
+  - If the session ends while the step is showing (an open sheet's `/state` poll gets a `401` after
+    "Reset everyone"), the visitor gets the ordinary join form with its name field.
+- **Accepted cost.** Continuing creates a new participant, which departs from
+  `docs/plans/salesperson-ui.md` §4.8 (i) and §5.3 C7 (keep the credential). The old record stays in
+  the presenter's list until "Reset everyone". No server change.
+- **Verified.** New `salesperson/src/routes.test.tsx` (10 tests, real routes, stubbed `fetch`), red
+  before the fix; breaking each part of the fix turns a test red. Full suite: 253 passed with a 60 s
+  test limit. At the default 5 s, one `ChatView.test.tsx` test timed out, the same one as before.
+- **Not verified.** A real browser or a running server; `salesperson/dist` was not rebuilt.
+- **Still open.** Other silent join failures, older than this fix: GAL-I01-D0011 (`docs/BACKLOG.md`).
+- **Gate.** `falkor-chat/docs/reviews/shop-reset-language-step-impl.md`.
+
 ## 2026-12-23 — FalkorDB and the compose stack no longer publish on all interfaces
 
 - **Why.** `start_falkordb.sh` and `compose.yaml` published `6379`, `3000` and `8000` on every

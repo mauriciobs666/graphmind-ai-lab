@@ -3,8 +3,8 @@
 ## Project in one sentence
 
 A standalone, human-started harness that measures one local model (or one decision-model
-candidate) against one versioned task pack, stores the result with a full environment fingerprint,
-and compares runs within a role. `README.md` is the human-facing quickstart.
+candidate, or the hosted `claude-haiku-5-5`) against one versioned task pack, stores the result with
+a full environment fingerprint, and compares runs within a role. `README.md` is the human-facing quickstart.
 
 ## Live spec
 
@@ -15,11 +15,12 @@ index of every shipped file), and `docs/FORMATS.md`, read by lookup (pack, store
 fingerprint, candidate, `host.json`, vectors). They state current behavior only; cite them as
 `DESIGN.md §n` / `FORMATS.md §n`, and never renumber. A contract change updates them at the
 feature's close, and a new shipped file gets a `DESIGN.md` §11 row. History is `docs/HISTORY.md`,
-open work `docs/BACKLOG.md`.
+open work `docs/BACKLOG.md`. **The spec does not cover hosted runs yet:** until that feature
+(`GAL-F0079`) closes, `docs/plans/simple-hosted-key.md` §3.4 (repo root) describes them.
 
 ## Current state
 
-Seven CLI commands; eight shipped packs covering seven roles (the five roles FR-21 of `docs/requirements/small-model-benchmarking.md` names, plus
+Nine CLI commands; eight shipped packs covering seven roles (the five roles FR-21 of `docs/requirements/small-model-benchmarking.md` names, plus
 `join-in-judge` and `message-type-classifier`); three decision-point packs
 (`packs/*-synthetic/`) and the candidates in `candidates/`, run on the `decisions`/`handoff`
 surfaces; `benchSchemaVersion` is `1`. Stored `model:decisions`/`model:handoff` records are
@@ -61,8 +62,10 @@ Rules a future change can silently break; each cites the spec section that state
 - **A between-item residency snapshot goes through `runner._between_item_residency`**, never a
   bare `lmstudio.residency()`: a failed probe re-probes, and the snapshot is then `[]`, never the
   previous one (`DESIGN.md` §3.5).
-- **A stored run record never persists a reply text.** Auditing a scorer against a real reply
-  needs a fresh live call with the scorer's own `build_messages` at `temperature: 0.0`.
+- **A local run record never persists a reply text**: auditing a scorer against a local reply needs
+  a fresh live call with the scorer's own `build_messages` at `temperature: 0.0`. A hosted record
+  keeps every reply in its top-level `replies` (`results.ItemReplies`), which local and older hosted
+  records do not have; `side-by-side --missed` shows them (`modelbench/missed.py`).
 - **`sessionId` is top level on a stored `RunResult`**, not in `fingerprint`; read `run.sessionId`.
 - **`test_every_stored_run_record_still_validates_unchanged`** freezes every stored record: a
   change to what a stored record means is a schema decision (`FORMATS.md` §4.1), not an edit.
@@ -75,12 +78,28 @@ Rules a future change can silently break; each cites the spec section that state
 - **`compare --negative-control` duplicates one stored record** as both arms (a wiring check,
   refused on a decision-point pack); `--models` keeps each key's newest run.
 
+- **Hosted runs** (`modelbench/hosted.py`, profile `model:hosted-chat`). It drives the same drivers
+  and scorers as a local run, with `HostedChat` in place of `LMStudio`: a driver that uses more of
+  `LMStudio` than `chat()` and `residency()` breaks it. A reply belongs to the item the driver last
+  took from `iter_items`/`iter_scripts`/`find_script`, so a driver that gets its items another way
+  misfiles replies. `_KeyFilter` takes the key out before the scorer reads a reply. A run reads a
+  private copy of the pack holding only the files its hash covers, so a pack file outside the hash
+  is refused. A cut-off reply is outside every denominator. The usage fields may hold `"unknown"`,
+  never 0 in its place. Timings are `None`. A place that names an arm in a report uses
+  `report._marked`, which adds the hosted label; `scripts/consolidate_sweep_reports.py` has its own
+  copy of that label.
+
 ## Hard rules
 
+- **An agent never starts a hosted run or `confirm-content`**, a test against the stand-in excepted:
+  they are the owner's alone and cost money. The Claude Code guard and the code both refuse.
 - **Zero runtime dependencies.** Standard library only; dev extras are `pytest` and `ruff`. The one
   reversal trigger: add `numpy` if a pack's corpus exceeds about 1,000 documents or scoring
   exceeds about 5 s.
-- **Standalone.** No runtime path reads outside `model-bench/`. Outside data is copied in by the
+- **Standalone, with one exception.** No runtime path reads outside `model-bench/`, except that
+  `modelbench/hosted.py`, and nothing else, imports `llmgateway` from the sibling checkout
+  (`setup.sh --with-gateway`); `cli.py` loads that module only for `run --hosted-model`
+  and `confirm-content` (`tests/test_hosted_standalone.py`). Outside data is copied in by the
   one-way, human-invoked `scripts/refresh_golden.py` and `scripts/import_decision_pack.py`. The
   default suite holds to the same rule: tests that live-verify a copied-in asset against its
   `falkor-chat/` source carry `tests/conftest.py`'s `requires_falkor_chat` skip guard. The reverse
@@ -92,6 +111,10 @@ Rules a future change can silently break; each cites the spec section that state
 
 - **`live` pytest marker** (`addopts = '-ra -m "not live"'`): real-LM-Studio tests are deselected
   by default; opt in with `pytest -m live`.
+- **`tests/test_hosted.py`** uses a stand-in provider and the gateway's test helpers from
+  `../llm-gateway/tests`; without that checkout it is skipped. A test that opens the real `~/.config/llmgateway` fails.
+- **Give each pytest run its own `--basetemp`** when other sessions run tests too: they delete each
+  other's folders.
 - **Host venv, no Docker**: `setup.sh`/`run.sh` mirror `mcp-monitor/`.
 - **Four fingerprint fields are operator-attested** (`lmStudioAppVersion`, `kvCacheSetting`,
   `hostRamGb`, `otherResidentWorkloads`): no programmatic source exists on this LM Studio build.
@@ -110,7 +133,7 @@ Rules a future change can silently break; each cites the spec section that state
 All need `model-bench/` as the working directory: the repo has no root pytest config.
 
 ```bash
-./setup.sh                                       # create/refresh .venv (idempotent; --recreate)
+./setup.sh                                       # create/refresh .venv (idempotent; --recreate, --with-gateway)
 ./run.sh <command>                               # the CLI (DESIGN.md §2)
 .venv/bin/python -m pytest -q                    # default suite, network-free
 .venv/bin/python -m pytest -m live               # real LM Studio, opt-in

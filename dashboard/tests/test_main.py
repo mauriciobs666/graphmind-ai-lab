@@ -340,6 +340,7 @@ def closed_port_env(port: int, **extra: str) -> dict[str, str]:
         "DASHBOARD_COORD_PORT": str(dead),
         "DASHBOARD_FALKOR_CHAT_URL": f"http://127.0.0.1:{dead}",
         "DASHBOARD_CYCLE_S": "2",
+        "DASHBOARD_SHOP_SPEND_DB": "/nonexistent/spend.sqlite3",  # never the owner's own
         **extra,
     }
 

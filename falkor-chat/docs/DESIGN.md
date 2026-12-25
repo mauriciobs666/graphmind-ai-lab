@@ -439,16 +439,21 @@ that parks awaiting a human reply.
   dispatched by the node receive the node's own `config.model` as `run.stepModel`, so a tool that
   makes its own `step`-kind call (`query_graph_data`) resolves exactly as the node did.
 - **Prompt.** `systemPrompt`, then the last `THREAD_CONTEXT_WINDOW` (20) messages of the run's
-  thread as `"{speaker}: {text}"` turns (role from `Message.role`; speaker = display name, else
-  author id, else `member` — or, when the executor is built with `human_speaker_label`, that fixed
-  label for every non-assistant turn while assistant turns keep their own name; the storefront
-  passes `"Customer"`, so a customer never appears under their display name), then a `CONTEXT:`
-  turn carrying the run `ctx` as JSON. Consecutive same-role turns are merged, so the list always
-  alternates. The list is assembled once per node execution and resent whole on every tool-loop
-  `chat` call: the `system` message (present when `systemPrompt` is non-empty) leads every call, while the `CONTEXT` block (merged
+  thread, or 21 when the cut would fall on an agent message, as `"{speaker}: {text}"` turns (role
+  from `Message.role`; speaker = display name, else author id, else `member` — or, when the executor
+  is built with `human_speaker_label`, that fixed label for every non-assistant message while
+  assistant messages keep their own name; the storefront passes `"Customer"`, so a customer never
+  appears under their display name), then a `CONTEXT:` turn carrying the run `ctx` as JSON.
+  Consecutive same-role turns are merged. When the conversation would still open on an assistant
+  turn (the thread's first message is the agent's, or the window starts inside a run of agent
+  messages), an unlabelled neutral user turn, `...`, goes in front; it exists only in this list,
+  never in the thread or in the window handed to the guards. After the `system` message the
+  assembled list therefore always starts with a user turn and alternates. The list is assembled
+  once per node execution and resent whole on every tool-loop `chat` call: the `system` message
+  (present when `systemPrompt` is non-empty) leads every call, while the `CONTEXT` block (merged
   into the last user turn when the thread ends on one) is never re-appended, so each iteration's
-  tool-call and tool-result turns land after it. A constraint that must hold on every reply
-  belongs in `systemPrompt`, not only in run `ctx`.
+  tool-call and tool-result turns land after it. A constraint that must hold on every reply belongs
+  in `systemPrompt`, not only in run `ctx`.
 - **Tool fence.** Only `config.tools` is offered. A call naming an ungranted tool, or missing a
   required argument, is refused back to the model, never dispatched. A dispatched tool failing with
   a model-correctable `ServiceError` (`UnknownMemberError`, `InvalidSearchQueryError`) is also handed

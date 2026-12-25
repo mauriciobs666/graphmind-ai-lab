@@ -407,3 +407,32 @@ def test_unprotected_config_drops_a_key_ref_provider_even_on_loopback(root):
     write(root, HOSTED_KINDS)
     cfg = source(root, frozenset({ME + 4242})).get()
     assert not cfg.protected and set(cfg.providers) == {"plain_local"}
+
+
+# --- `wire_profile` (docs/plans/simple-hosted-key.md §3.3) --------------------------------------
+
+
+def profiled(line, kind="anthropic"):
+    return f'[providers.p]\nkind = "{kind}"\nbase_url = "https://api.example.com"\n{line}\n'
+
+
+@pytest.mark.parametrize("line", ['wire_profile = "haiku-5-5"', ""])
+def test_the_known_wire_profile_or_none_is_accepted(root, line):
+    write(root, profiled(line))
+    want = "haiku-5-5" if line else None
+    assert source(root).get().providers["p"].get("wire_profile") == want
+
+
+@pytest.mark.parametrize(
+    "value", ['"haiku-5-6"', '"Haiku-5-5"', '"haiku-5-5 "', '""', "true", '["haiku-5-5"]', "{}"]
+)
+def test_an_unknown_wire_profile_is_refused_naming_provider_and_accepted_values(root, value):
+    write(root, profiled(f"wire_profile = {value}"))
+    with pytest.raises(ConfigError, match=r"provider 'p': wire_profile .*'haiku-5-5'"):
+        source(root).get()
+
+
+def test_a_wire_profile_on_another_kind_is_refused_instead_of_ignored(root):
+    write(root, profiled('wire_profile = "haiku-5-5"', kind="lmstudio"))
+    with pytest.raises(ConfigError, match=r"provider 'p': wire_profile .*'anthropic'"):
+        source(root).get()

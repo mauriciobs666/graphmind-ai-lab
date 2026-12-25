@@ -11,10 +11,16 @@ reachable LM Studio" (`addopts = '-ra -m "not live"'`, `pyproject.toml`) — a d
 precondition, and conflating the two would make a future `pytest -m live` run also require a
 `falkor-chat/` checkout for no reason. This one is a plain `skipif`, not a registered custom mark,
 so it needs no `pyproject.toml` `markers` entry.
+
+**The account's real `~/.config/llmgateway` is out of reach of every test**
+(`docs/plans/simple-hosted-key.md` §4): the block is `llm-gateway/tests/private_dir_block.py`, used
+by path. Without that checkout there is no gateway either, and nothing here knows the folder. A
+child process needs the block installed by its launcher (`hosted_launcher.py`).
 """
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +35,35 @@ from modelbench.results import (
     RunResult,
     ToolCallAggregates,
 )
+
+#: The sibling checkout that hosted runs need. Its source is put on the path for the tests, so the
+#: hosted ones run whether or not `setup.sh --with-gateway` was run; appended, so this suite's own
+#: modules come first.
+GATEWAY_ROOT = Path(__file__).resolve().parents[2] / "llm-gateway"
+GATEWAY_PRESENT = (GATEWAY_ROOT / "src" / "llmgateway" / "simplekey.py").is_file()
+
+if GATEWAY_PRESENT:
+    sys.path += [str(GATEWAY_ROOT / "src"), str(GATEWAY_ROOT / "tests")]
+    import private_dir_block
+
+    private_dir_block.install_in_tests()
+
+    def _private_folder_opened() -> list[str]:
+        found = list(private_dir_block.violations)
+        private_dir_block.violations.clear()
+        return found
+
+    @pytest.fixture(autouse=True)
+    def _real_private_folder_untouched():
+        yield
+        found = _private_folder_opened()
+        assert not found, found
+
+    def pytest_sessionfinish(session):
+        if found := _private_folder_opened():
+            print(f"\nopened outside a test: {found}")
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
 
 # A complete, valid `model:chat` fingerprint field set at benchSchemaVersion 1 (plan §3.4.2). Tests
 # blank/remove one key at a time from a copy of this, so the baseline must itself be valid.
@@ -192,6 +227,40 @@ def handoff_fields(**overrides: Any) -> dict[str, Any]:
     return _with_overrides({**decisions_fields(), **HANDOFF_EXTRA_FIELDS}, overrides)
 
 
+#: A complete, valid `model:hosted-chat` record (docs/plans/simple-hosted-key.md §3.4).
+HOSTED_FIELDS: dict[str, Any] = {
+    "modelKey": "claude-haiku-5-5",
+    "maxTokens": 256,
+    "packId": "guard-judge-understanding",
+    "packVersion": "1.0.0",
+    "packContentHash": "a" * 64,
+    "benchVersion": "0.1.0",
+    "benchSchemaVersion": 1,
+    "pythonVersion": "3.12.3",
+    "hostOs": "Linux",
+    "startedAt": "2026-12-24T10:00:00Z",
+    "endedAt": "2026-12-24T10:12:00Z",
+    "hostedProvider": "anthropic",
+    "hostedModelReported": "claude-haiku-5-5-20261007",
+    "hostedSettingsSent": {"max_tokens": 256, "thinking": {"type": "disabled"}},
+    "hostedSettingsDiffering": [{"name": "temperature", "packValue": 0.0, "sentValue": None}],
+    "hostedInputTokens": 8500,
+    "hostedOutputTokens": 850,
+    "hostedCostNanoUsd": 1275000,
+    "hostedUnknownUsageCalls": 0,
+    "hostedPriceVersion": "2026-12-24",
+    "hostedReplyCount": 85,
+    "hostedCutOffCount": 0,
+    "hostedRefusalCount": 0,
+    "hostedJoinedMessagesCount": 0,
+    "hostedReproducible": False,
+}
+
+
+def hosted_fields(**overrides: Any) -> dict[str, Any]:
+    return _with_overrides(HOSTED_FIELDS, overrides)
+
+
 def deterministic_fields(**overrides: Any) -> dict[str, Any]:
     fields = dict(DETERMINISTIC_FIELDS)
     for key, value in overrides.items():
@@ -280,6 +349,7 @@ def run(
             "model:embeddings": embeddings_fields,
             "model:decisions": decisions_fields,
             "model:handoff": handoff_fields,
+            "model:hosted-chat": hosted_fields,
             "deterministic": deterministic_fields,
         }[profile]()
     items = items if items is not None else []
@@ -351,6 +421,7 @@ __all__ = [
     "falkor_chat_present",
     "guard_pack",
     "handoff_fields",
+    "hosted_fields",
     "item",
     "model_fields",
     "pack_fixture",

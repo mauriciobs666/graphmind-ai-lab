@@ -59,6 +59,23 @@ Each was filed out of a closed milestone's gates or a later investigation; none 
   `cypher` MCP, the `:8200` server and host clients still work on the laptop and on the WSL2 box.
 - **Owner:** `devops`.
 
+### GAL-I01-D0011 — The shop's join screen can fail without a message, or send a language it does not show
+
+- **Status:** 🔵 proposed — `docs/reviews/shop-reset-language-step-impl.md` m-1 and m-4, 2026-12-24
+
+> Three faults in `JoinScreen` and `useJoin`, all older than the GAL-I01-D0008 fix. (a) The ordinary
+> join form shows nothing when joining fails with a 500, a rejected fetch or a 422 on `language`.
+> (b) When the health call failed, the language menu after a reset shows English while "Continue"
+> sends the previous language. (c) When the browser reports it is offline, the button waits on
+> "Joining…" with no message. Failing at once instead (`networkMode: 'always'`) would make the
+> ordinary form hit (a), so (c) must land together with (a). The storefront redesign (GAL-F0081,
+> `docs/requirements/cyber-storefront.md`) may replace this screen; check it first.
+- **Done when:** every failed or offline join shows one message and can be retried on both forms, and
+  the language shown is the one sent.
+- **Depends on:** nothing
+- **Priority:** low
+- **Touches:** `salesperson/src/routes.tsx`, `salesperson/src/api/hooks.ts`
+
 ### GAL-I02-K0002 — Live-verify the K-102 embed-timeout retry on the MCP ingest path
 
 - **Status:** 🔵 proposed — `docs/test-reports/embed-order-swaps-report.md`, 2026-11-20

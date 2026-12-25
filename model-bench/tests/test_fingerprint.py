@@ -16,6 +16,7 @@ from conftest import (
     deterministic_fields,
     embeddings_fields,
     handoff_fields,
+    hosted_fields,
     model_fields,
 )
 
@@ -28,7 +29,7 @@ from modelbench.fingerprint import (
     Fingerprint,
 )
 
-#: The five schema-1 profiles, paired with the fixture that builds a *valid* record for each.
+#: The six schema-1 profiles, paired with the fixture that builds a *valid* record for each.
 #: Written here rather than derived from `REQUIRED_BY_SCHEMA` so that a profile appearing or
 #: disappearing fails a test rather than silently changing how many run (review M-4).
 PROFILE_FIXTURES = {
@@ -36,12 +37,19 @@ PROFILE_FIXTURES = {
     "model:embeddings": embeddings_fields,
     "model:decisions": decisions_fields,
     "model:handoff": handoff_fields,
+    "model:hosted-chat": hosted_fields,
     "deterministic": deterministic_fields,
 }
 
-MODEL_PROFILES = ("model:chat", "model:embeddings", "model:decisions", "model:handoff")
+MODEL_PROFILES = (
+    "model:chat",
+    "model:embeddings",
+    "model:decisions",
+    "model:handoff",
+    "model:hosted-chat",
+)
 
-#: `(profile, field)` for every required field of the four model profiles — 30 + 26 + 36 + 48.
+#: `(profile, field)` for every required field of the five model profiles — 30 + 26 + 36 + 48 + 25.
 MODEL_PROFILE_FIELDS = [
     (profile, field)
     for profile in MODEL_PROFILES
@@ -750,6 +758,36 @@ EXPECTED_HANDOFF_SCHEMA_1 = {
     "handoffMaxTokens": "nonempty",
 }
 
+#: docs/plans/simple-hosted-key.md §3.4, and two additions to its list: `hostedReplyCount` and
+#: `hostedJoinedMessagesCount`.
+EXPECTED_HOSTED_SCHEMA_1 = {
+    "modelKey": "nonempty",
+    "maxTokens": "nonempty",
+    "packId": "nonempty",
+    "packVersion": "nonempty",
+    "packContentHash": "nonempty",
+    "benchVersion": "nonempty",
+    "benchSchemaVersion": "nonempty",
+    "pythonVersion": "nonempty",
+    "hostOs": "nonempty",
+    "startedAt": "nonempty",
+    "endedAt": "nonempty",
+    "hostedProvider": "nonempty",
+    "hostedModelReported": "nonempty",
+    "hostedSettingsSent": "nonempty",
+    "hostedSettingsDiffering": "present",
+    "hostedInputTokens": "present",
+    "hostedOutputTokens": "present",
+    "hostedCostNanoUsd": "present",
+    "hostedUnknownUsageCalls": "present",
+    "hostedPriceVersion": "nonempty",
+    "hostedReplyCount": "nonempty",
+    "hostedCutOffCount": "present",
+    "hostedRefusalCount": "present",
+    "hostedJoinedMessagesCount": "present",
+    "hostedReproducible": "present",
+}
+
 
 #: The names only the two decision profiles carry, transcribed from plan §3.3 and plan2 §3.2 for
 #: the forbidden pins.
@@ -783,6 +821,7 @@ HANDOFF_ONLY = frozenset(
         "handoffMaxTokens",
     }
 )
+HOSTED_ONLY = frozenset(name for name in EXPECTED_HOSTED_SCHEMA_1 if name.startswith("hosted"))
 
 
 @pytest.mark.parametrize(
@@ -792,6 +831,7 @@ HANDOFF_ONLY = frozenset(
         ("model:embeddings", EXPECTED_EMBEDDINGS_SCHEMA_1),
         ("model:decisions", EXPECTED_DECISIONS_SCHEMA_1),
         ("model:handoff", EXPECTED_HANDOFF_SCHEMA_1),
+        ("model:hosted-chat", EXPECTED_HOSTED_SCHEMA_1),
         ("deterministic", EXPECTED_DETERMINISTIC_SCHEMA_1),
     ],
 )
@@ -802,8 +842,9 @@ def test_the_required_field_contract_is_pinned_by_name_and_by_tier(profile, expe
     assert actual == expected
 
 
-def test_the_schema_map_declares_exactly_the_five_arm_profiles() -> None:
-    """typed-decision-models §3.3 adds two profiles **to schema 1** (purely additive), not a
+def test_the_schema_map_declares_exactly_the_six_arm_profiles() -> None:
+    """typed-decision-models §3.3 adds two profiles, and simple-hosted-key §3.4 one, **to
+    schema 1** (purely additive), not a
     schema 2: a bump would make the forbidden mapping, `ARM_KINDS` and `CALL_SURFACES` per-schema.
     """
     assert set(REQUIRED_BY_SCHEMA) == {1}
@@ -812,6 +853,7 @@ def test_the_schema_map_declares_exactly_the_five_arm_profiles() -> None:
         "model:embeddings",
         "model:decisions",
         "model:handoff",
+        "model:hosted-chat",
         "deterministic",
     }
 
@@ -841,11 +883,14 @@ def test_arm_kind_stays_two_valued_after_the_decision_profiles() -> None:
         assert fp.validate() == [FieldProblem(field="armKind", reason="unknown")]
 
 
-def test_the_call_surfaces_are_exactly_the_four_profile_suffixes() -> None:
-    """typed-decision-models §3.3 — `decisions` and `handoff` join `chat` and `embeddings`. Pinned
+def test_the_call_surfaces_are_exactly_the_five_profile_suffixes() -> None:
+    """typed-decision-models §3.3 — `decisions` and `handoff` join `chat` and `embeddings`; and
+    simple-hosted-key §3.4 — `hosted-chat`. Pinned
     by value and per member by consequence: each surface's own valid record validates, so a
     surface dropped from the set refuses its whole profile as `unknown`."""
-    assert CALL_SURFACES == frozenset({"chat", "embeddings", "decisions", "handoff"})
+    assert CALL_SURFACES == frozenset(
+        {"chat", "embeddings", "decisions", "handoff", "hosted-chat"}
+    )
     for profile in MODEL_PROFILES:
         assert _profile_problems(profile) == [], profile
 
@@ -862,28 +907,40 @@ def test_the_forbidden_sets_are_pinned_against_literals() -> None:
     following the plan's literal enumeration would have reverted it silently.
     """
     assert FORBIDDEN_BY_ARM_PROFILE["deterministic"] == frozenset(
-        set(EXPECTED_HANDOFF_SCHEMA_1) | set(EXPECTED_MODEL_SCHEMA_1)
+        set(EXPECTED_HANDOFF_SCHEMA_1) | set(EXPECTED_MODEL_SCHEMA_1) | HOSTED_ONLY
     ) - set(EXPECTED_DETERMINISTIC_SCHEMA_1)
     assert {"modelType", "modelCapabilities", "modelCapabilitiesPresent"} <= (
         FORBIDDEN_BY_ARM_PROFILE["deterministic"]
     )
     assert FORBIDDEN_BY_ARM_PROFILE["model:chat"] == frozenset(
-        {"armId", "armParametersHash"} | DECISION_ONLY | HANDOFF_ONLY
+        {"armId", "armParametersHash"} | DECISION_ONLY | HANDOFF_ONLY | HOSTED_ONLY
     )
     # The row the derivation earns its keep on (§3.4.1): nobody wrote these four names down.
     assert FORBIDDEN_BY_ARM_PROFILE["model:embeddings"] == frozenset(
         {"armId", "armParametersHash", "runtimeName", "runtimeVersion", "temperature", "maxTokens"}
         | DECISION_ONLY
         | HANDOFF_ONLY
+        | HOSTED_ONLY
     )
     # typed-decision-models §3.3: neither decision profile may carry the chat runtime/sampling
     # four, and a plain decisions record may not name a hand-off model.
     assert FORBIDDEN_BY_ARM_PROFILE["model:decisions"] == frozenset(
         {"armId", "armParametersHash", "runtimeName", "runtimeVersion", "temperature", "maxTokens"}
         | HANDOFF_ONLY
+        | HOSTED_ONLY
     )
     assert FORBIDDEN_BY_ARM_PROFILE["model:handoff"] == frozenset(
         {"armId", "armParametersHash", "runtimeName", "runtimeVersion", "temperature", "maxTokens"}
+        | HOSTED_ONLY
+    )
+    # simple-hosted-key §3.4: nothing local answered, and no temperature was sent.
+    assert FORBIDDEN_BY_ARM_PROFILE["model:hosted-chat"] == frozenset(
+        {"armId", "armParametersHash"}
+        | (set(EXPECTED_HANDOFF_SCHEMA_1) | set(EXPECTED_MODEL_SCHEMA_1))
+        - set(EXPECTED_HOSTED_SCHEMA_1)
+    )
+    assert {"temperature", "residentModelsAtStart", "lmStudioAppVersion"} <= (
+        FORBIDDEN_BY_ARM_PROFILE["model:hosted-chat"]
     )
     assert FORBIDDEN_BY_ARM_PROFILE["deterministic"] >= DECISION_ONLY | HANDOFF_ONLY
     assert set(FORBIDDEN_BY_ARM_PROFILE) == {
@@ -891,6 +948,7 @@ def test_the_forbidden_sets_are_pinned_against_literals() -> None:
         "model:embeddings",
         "model:decisions",
         "model:handoff",
+        "model:hosted-chat",
         "deterministic",
     }
 
@@ -997,7 +1055,7 @@ def test_the_arm_kind_discriminator_keeps_absent_distinct_from_null() -> None:
 #: and the two call surfaces whose product (minus the deterministic arm's absent surface) is the
 #: three `armProfile` keys of schema 1.
 _ARM_KINDS_PER_PLAN = {"model", "deterministic"}
-_CALL_SURFACES_PER_PLAN = {"chat", "embeddings", "decisions", "handoff"}
+_CALL_SURFACES_PER_PLAN = {"chat", "embeddings", "decisions", "handoff", "hosted-chat"}
 
 #: typed-decision-models §3.3: `handoff` is a composite arm, not an LM Studio route, so the adapter
 #: never calls it. The adapter's vocabulary is the record's minus that one, transcribed separately
@@ -1031,9 +1089,12 @@ def test_the_adapters_call_surface_literal_is_the_same_vocabulary_as_the_records
 
     assert set(get_args(AdapterCallSurface)) == _ADAPTER_CALL_SURFACES_PER_PLAN
     # Every adapter surface is a surface a record can name; the converse fails exactly for the
-    # composite.
+    # composite and for a hosted provider's.
     assert _ADAPTER_CALL_SURFACES_PER_PLAN <= _CALL_SURFACES_PER_PLAN
-    assert _CALL_SURFACES_PER_PLAN - _ADAPTER_CALL_SURFACES_PER_PLAN == {"handoff"}
+    assert _CALL_SURFACES_PER_PLAN - _ADAPTER_CALL_SURFACES_PER_PLAN == {
+        "handoff",
+        "hosted-chat",
+    }
 
 
 # --------------------------------------------------------------------------------------------

@@ -8,14 +8,16 @@
 // is no activity data this component could render even by mistake, short of
 // reaching past its own typed row shape. Mounted into S12b's layout shell
 // via `routes.tsx`'s one narrow swap (§5.0).
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePresenterParticipants } from '../api/hooks';
 import { PresenterResetAllControl } from './PresenterResetAllControl';
+import { PresenterSpendNotices } from './PresenterSpendNotices';
 
 export function PresenterRoster() {
   const { t } = useTranslation();
   const roster = usePresenterParticipants();
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // C2 — a 401/403 here already clears the presenter credential and
   // navigates back to key entry (`useErrorEffects`, run inside
@@ -93,7 +95,12 @@ export function PresenterRoster() {
 
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-6">
-      <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-50">
+      <PresenterSpendNotices fallbackFocusRef={headingRef} />
+      <h1
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-xl font-semibold text-slate-900 dark:text-slate-50"
+      >
         {t('presenter.roster.heading')}
       </h1>
       {body}

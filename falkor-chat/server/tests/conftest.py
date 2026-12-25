@@ -13,8 +13,12 @@ rather than reporting misleading failures.
 
 from __future__ import annotations
 
+import atexit
+import itertools
 import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -26,8 +30,17 @@ from redis.exceptions import ResponseError
 if os.environ.get("FALKORCHAT_REFERENCE_GRAPH", "reference") == "reference":
     os.environ["FALKORCHAT_REFERENCE_GRAPH"] = "reference-test"
 
-from falkorchat import config, db
-from falkorchat.repository import Repository
+# The spending record (cyber-storefront §3.9) is the owner's money control, so every test and
+# every process a test starts writes to a temporary file, also when the caller's shell names
+# one. Set before the import for the same reason.
+_SPEND_DIR = tempfile.mkdtemp(prefix="falkorchat-test-spend-")
+atexit.register(shutil.rmtree, _SPEND_DIR, ignore_errors=True)
+_spend_names = itertools.count()
+os.environ["FALKORCHAT_SPEND_DB"] = os.path.join(_SPEND_DIR, "import.sqlite3")
+os.environ.pop("FALKORCHAT_SPEND_WARN_USD", None)
+
+from falkorchat import config, db  # noqa: E402 - after the variables
+from falkorchat.repository import Repository  # noqa: E402 - after the variables
 
 TEST_WS = "test"
 # The `ws:test` vector indexes are bootstrapped at this dimension — matching
@@ -155,6 +168,15 @@ def wf_repo(conn) -> Repository:
     assert graph.name != "reference", "refusing to wipe the live `reference` graph (GAL-I01-D0001)"
     graph.query("MATCH (n) DETACH DELETE n")
     return Repository(conn)
+
+
+@pytest.fixture(autouse=True)
+def _spend_env(monkeypatch):
+    """A spending record of its own for each test, in the variable (for a subprocess) and in
+    `config` (read once, at import)."""
+    path = os.path.join(_SPEND_DIR, f"{next(_spend_names)}.sqlite3")
+    monkeypatch.setenv("FALKORCHAT_SPEND_DB", path)
+    monkeypatch.setattr(config, "SPEND_DB", path)
 
 
 _TESTS_DATA = Path(__file__).resolve().parent / "data"

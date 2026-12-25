@@ -6,7 +6,7 @@ output joins them in U4's parity test), `tests/fixtures/state_kinds.json`, `stat
 The page leads each row with a short label and puts the path or ref on a secondary line, so it
 depends on the title shape and the `detail` keys of every finding kind. A hand-written fixture
 would hide a producer rewording; this one runs the real collectors (waiting, blocked, drift,
-probe, seams, notices) over the test doubles and through the real `compose`.
+probe, seams, spending, notices) over the test doubles and through the real `compose`.
 
     python tests/gen_fixtures.py          # rewrite the file
     pytest tests/test_web_page.py         # fails if a file differs from a fresh run
@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -30,11 +31,13 @@ from coordgraph import drift as cg_drift  # noqa: E402
 from coordgraph.identity import Identity  # noqa: E402
 from fakes import FakeCheck  # noqa: E402
 from graphfakes import FakeGraph, build, doc, paused_row, req_row, review_row  # noqa: E402
+from spendrecord import Shop  # noqa: E402
 
 from dashboard.checks import drift as dash_drift  # noqa: E402
 from dashboard.checks.blocked import collect_blocked  # noqa: E402
 from dashboard.checks.drift import collect_drift  # noqa: E402
 from dashboard.checks.probe_resp import unhealthy_result  # noqa: E402
+from dashboard.checks.shop_spend import ShopSpendCheck  # noqa: E402
 from dashboard.checks.waiting import collect_waiting  # noqa: E402
 from dashboard.compose import compose  # noqa: E402
 from dashboard.model import (  # noqa: E402
@@ -151,13 +154,24 @@ def drift_result(root: Path) -> CheckResult:
     return CheckResult("coordination", NOW - AGE, tuple(findings), None)
 
 
+def shop_spend_result(root: Path, unreadable: bool) -> CheckResult:
+    """The real check on a record written by the shop's real code, or on a path without one."""
+    path = root / "spend.sqlite3"
+    if not unreadable:
+        shop = Shop(path)
+        shop.paid(5_020_000_000)
+        shop.timed_out()
+    return replace(ShopSpendCheck(path, path_is_set=unreadable).run(), observed_at=NOW - AGE)
+
+
 def build_snapshot(coordination_unreadable: bool = False, drift_only: bool = False) -> dict:
-    """Compose the whole snapshot; with the flag the coordination source cannot read its graph."""
+    """Compose the whole snapshot; with the flag neither coordination nor spending is readable."""
     with tempfile.TemporaryDirectory() as tmp:
         if drift_only:
             coordination = drift_result(Path(tmp))
         else:
             coordination = coordination_result(Path(tmp))
+            spending = shop_spend_result(Path(tmp), coordination_unreadable)
     if coordination_unreadable:
         coordination = CheckResult("coordination", NOW - AGE, (), "graph-unreadable")
     seams = SeamsEnabledCheck().run()
@@ -175,6 +189,9 @@ def build_snapshot(coordination_unreadable: bool = False, drift_only: bool = Fal
         "cypher-mcp": CheckResult("cypher-mcp", NOW - AGE, (), "timeout"),
         "test-seams": CheckResult("test-seams", NOW - AGE, seams.findings, None),
     }
+    if not drift_only:
+        checks["shop-spend"] = FakeCheck("shop-spend", areas=("waiting",))
+        results["shop-spend"] = spending
     return compose(results, checks, NOW)  # type: ignore[arg-type]
 
 

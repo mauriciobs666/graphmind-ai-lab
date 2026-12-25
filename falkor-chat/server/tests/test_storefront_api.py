@@ -57,6 +57,7 @@ import inspect
 import sys
 import threading
 import time
+from decimal import Decimal
 from pathlib import Path
 from typing import get_args
 
@@ -78,6 +79,7 @@ from falkorchat.services import (
     Services,
     ThreadNotFoundError,
 )
+from falkorchat.spend import Outcome, SpendCounter, SpendRecord
 from falkorchat.storefront_api import (
     API_PREFIX,
     CROSS_CUTTING_HANDLERS,
@@ -232,6 +234,20 @@ TABLE: dict[tuple[str, str], set[tuple[int, str]]] = {
         (504, "reset_state_unknown"),
         (500, "unhandled"),
         (503, "graph_unavailable"),          # [X]
+    },
+    # The spending record (`docs/plans/cyber-storefront.md` §3.3/§3.9), a file: class
+    # `no graph access`. A record that cannot be read is a `200` with null amounts.
+    ("GET", f"{API_PREFIX}/presenter/spend"): {
+        (200, "ok"),
+        (401, "presenter_session_gone"),
+        (403, "wrong_credential_type"),
+    },
+    ("POST", f"{API_PREFIX}/presenter/spend/ack"): {
+        (200, "ok"),
+        (401, "presenter_session_gone"),
+        (403, "wrong_credential_type"),
+        (422, "validation_failed"),
+        (503, "spend_record_unavailable"),
     },
 }
 
@@ -459,7 +475,7 @@ def service_error_pairs(app) -> set[tuple[str, str, int, str]]:
 
     `SERVICE_ERROR_ROUTES` is a measurement, not a reading — see
     `test_only_post_messages_can_raise_a_service_error`, which arms each fault
-    in turn and drives all eleven routes.
+    in turn and drives every route.
     """
     registered = set(storefront_routes(app))
     unregistered = SERVICE_ERROR_ROUTES - registered
@@ -726,7 +742,7 @@ def _pin_thinking(client, participant_id: str):
 
 # Every route, with a request that is valid apart from its credential — so an
 # auth assertion is never confounded by a 422 from a missing body. Asserted
-# against `ROUTE_CLASSES` below, so a twelfth route cannot be added without one.
+# against `ROUTE_CLASSES` below, so a further route cannot be added without one.
 CALLS: dict[tuple[str, str], dict] = {
     ("GET", f"{API_PREFIX}/health"): {},
     ("POST", f"{API_PREFIX}/session"): {
@@ -741,6 +757,9 @@ CALLS: dict[tuple[str, str], dict] = {
     ("POST", f"{API_PREFIX}/presenter/session"): {"json": {"key": PRESENTER_KEY}},
     ("GET", f"{API_PREFIX}/presenter/participants"): {},
     ("POST", f"{API_PREFIX}/presenter/reset-all"): {},
+    ("GET", f"{API_PREFIX}/presenter/spend"): {},
+    # Well formed; a fresh record holds no such notice, so past the credential it is a `422`.
+    ("POST", f"{API_PREFIX}/presenter/spend/ack"): {"json": {"id": "5"}},
 }
 
 # The routes that carry a participant credential, and the ones that carry the
@@ -756,6 +775,8 @@ PARTICIPANT_ROUTES = frozenset({
 PRESENTER_ROUTES = frozenset({
     ("GET", f"{API_PREFIX}/presenter/participants"),
     ("POST", f"{API_PREFIX}/presenter/reset-all"),
+    ("GET", f"{API_PREFIX}/presenter/spend"),
+    ("POST", f"{API_PREFIX}/presenter/spend/ack"),
 })
 OPEN_ROUTES = frozenset({
     ("GET", f"{API_PREFIX}/health"),
@@ -814,18 +835,19 @@ def _route_object(app, method, path):
     return matches[0]
 
 
-def test_the_storefront_registers_exactly_the_eleven_classified_routes():
+def test_the_storefront_registers_exactly_the_thirteen_classified_routes():
     """The control for everything below: the route table this gate is evaluated
     over is the one §5.3 classifies, at the paths §5.2 names — not a subset the
     walk happened to find, and not at some other prefix.
     """
     assert set(storefront_routes(_gate_app())) == set(ROUTE_CLASSES)
-    assert len(ROUTE_CLASSES) == 11
-    # §5.3's own counts: five `writes`, four `reads-only`, two `no graph access`
+    assert len(ROUTE_CLASSES) == 13
+    # §5.3's own counts: five `writes`, four `reads-only`, two `no graph access`, and the
+    # two spending routes, also `no graph access` (cyber-storefront §3.3)
     classes = [klass for klass, _ in ROUTE_CLASSES.values()]
     assert classes.count(storefront_api.WRITES) == 5
     assert classes.count(storefront_api.READS_ONLY) == 4
-    assert classes.count(storefront_api.NO_GRAPH) == 2
+    assert classes.count(storefront_api.NO_GRAPH) == 4
     # and the request table this file drives them with covers all of them
     assert set(CALLS) == set(ROUTE_CLASSES)
     assert (
@@ -838,12 +860,12 @@ def test_the_gate_passes_on_the_delivered_app():
     evaluate_gate(_gate_app())
 
 
-def test_the_two_no_graph_routes_take_none_of_the_three_cross_cutting_rows():
+def test_the_no_graph_routes_take_none_of_the_three_cross_cutting_rows():
     """§5.3's classification, read off the seam the live handler uses.
 
     Asserted here as well as by execution below because this is the input the
     whole gate is computed from: without it the cross product is nonsense on
-    these two routes and the symmetric side falsely fails on them.
+    these routes and the symmetric side falsely fails on them.
     """
     for method, path in ROUTE_CLASSES:
         klass, _ = ROUTE_CLASSES[(method, path)]
@@ -1162,7 +1184,7 @@ def test_the_gate_fails_when_a_route_declares_a_422_it_cannot_produce():
         evaluate_gate(app)
 
 
-def test_the_derived_422_routes_are_the_five_that_declare_one():
+def test_the_derived_422_routes_are_the_six_that_declare_one():
     """The derivation's own control: it reproduces the declared set exactly, in
     both directions, on the delivered app — so the test above is measuring the
     mutation and not a pre-existing disagreement."""
@@ -1173,6 +1195,7 @@ def test_the_derived_422_routes_are_the_five_that_declare_one():
         ("POST", f"{API_PREFIX}/messages"),
         ("POST", f"{API_PREFIX}/order/advance"),
         ("POST", f"{API_PREFIX}/presenter/session"),
+        ("POST", f"{API_PREFIX}/presenter/spend/ack"),
     }
 
 
@@ -2132,6 +2155,8 @@ def _broken_client(exc: BaseException, storefront_config):
 _UNAVAILABLE = {route: (503, "graph_unavailable") for route in ROUTE_CLASSES}
 _UNAVAILABLE[("GET", f"{API_PREFIX}/health")] = (200, None)
 _UNAVAILABLE[("POST", f"{API_PREFIX}/presenter/session")] = (200, None)
+_UNAVAILABLE[("GET", f"{API_PREFIX}/presenter/spend")] = (200, None)
+_UNAVAILABLE[("POST", f"{API_PREFIX}/presenter/spend/ack")] = (422, "validation_failed")
 
 _TIMEOUT = {
     ("GET", f"{API_PREFIX}/health"): (200, None),
@@ -2145,6 +2170,8 @@ _TIMEOUT = {
     ("POST", f"{API_PREFIX}/reset"): (504, "reset_state_unknown"),
     ("GET", f"{API_PREFIX}/presenter/participants"): (503, "graph_read_timeout"),
     ("POST", f"{API_PREFIX}/presenter/reset-all"): (504, "reset_state_unknown"),
+    ("GET", f"{API_PREFIX}/presenter/spend"): (200, None),
+    ("POST", f"{API_PREFIX}/presenter/spend/ack"): (422, "validation_failed"),
 }
 
 
@@ -2166,7 +2193,7 @@ def test_every_route_answers_its_own_cross_cutting_response_and_never_a_bare_500
     only, and `FalkorDBUnreachableError` has no handler at all — so before S8 a
     query-time `redis.TimeoutError` escaped as a bare `500` on `/state` and
     `/messages`, for every polling participant at once, in exactly the scenario
-    §4.8's F8 exists for. This sweeps all eleven routes rather than the three
+    §4.8's F8 exists for. This sweeps every route rather than the three
     the plan names, because a map that is total *by type* should have nothing
     to hide on the other eight.
     """
@@ -2308,9 +2335,9 @@ def test_presenter_token_verification_compares_every_candidate_in_constant_time(
     assert {presented for _, presented in seen} == {near_miss}
 
 
-def test_the_two_no_graph_routes_issue_no_query_at_all(storefront_config):
+def test_the_no_graph_routes_issue_no_query_at_all(storefront_config):
     """§5.3's classification asserted **negatively**, which is the only way it
-    can be asserted at all: with the repository raising on *any* call, both
+    can be asserted at all: with the repository raising on *any* call, the
     routes still answer their normal `200`/`403`/`422` — and the call log is
     empty, so this is "no query was issued", not "the query happened to work"."""
     repo, client = _broken_client(redis_exceptions.TimeoutError("nope"), storefront_config)
@@ -2322,6 +2349,10 @@ def test_the_two_no_graph_routes_issue_no_query_at_all(storefront_config):
                        json={"key": "wrong"}).status_code == 403
     assert client.post(f"{API_PREFIX}/presenter/session",
                        json={"key": " "}).status_code == 422
+    presenter = _presenter(client)
+    assert client.get(f"{API_PREFIX}/presenter/spend", headers=presenter).status_code == 200
+    assert client.post(f"{API_PREFIX}/presenter/spend/ack", headers=presenter,
+                       json={"id": "5"}).status_code == 422
 
     assert repo.calls == []
 
@@ -2329,6 +2360,129 @@ def test_the_two_no_graph_routes_issue_no_query_at_all(storefront_config):
     # reach the graph — without it an always-empty call log would pass.
     client.get(f"{API_PREFIX}/state", headers={"Authorization": "Bearer p-x.y"})
     assert repo.calls == ["get_participant_record"]
+
+
+# ── the spending record's two routes (cyber-storefront §3.3, §3.9; FR-19) ─────
+
+
+@pytest.fixture()
+def spend_client(storefront_config, tmp_path):
+    """`(client, counter)` over a repository that fails on any call: neither route may need
+    the graph."""
+    counter = SpendCounter(SpendRecord(tmp_path / "spend" / "record.sqlite3"))
+    app = create_app(
+        Services(_RaisingRepo(redis_exceptions.ConnectionError("no graph"))),
+        context_provider=CTX, mount_mcp=False, dev_surface=False, storefront=True,
+        spend=counter,
+    )
+    return TestClient(app, raise_server_exceptions=False), counter
+
+
+def _spent(counter, dollars: str | None) -> None:
+    """One finished call: of known cost, or of unknown cost for None."""
+    outcome = (Outcome("unknown") if dollars is None
+               else Outcome("known", int(Decimal(dollars) * 10**9), 10, 10))
+    counter.finish(counter.start("m"), outcome)
+
+
+def _ack(client, headers, notice_id):
+    return client.post(
+        f"{API_PREFIX}/presenter/spend/ack", headers=headers, json={"id": notice_id}
+    )
+
+
+def test_presenter_spend_answers_the_total_and_the_open_notices(spend_client):
+    client, counter = spend_client
+    presenter = _presenter(client)
+    _spent(counter, "4")
+    body = client.get(f"{API_PREFIX}/presenter/spend", headers=presenter).json()
+    assert body == {"counting": True, "total": 4.0, "unknownCalls": 0, "notices": []}
+
+    before = int(time.time() * 1000)
+    _spent(counter, "7.25")
+    _spent(counter, None)
+    after = int(time.time() * 1000)
+
+    body = client.get(f"{API_PREFIX}/presenter/spend", headers=presenter).json()
+    moments = [notice.pop("at") for notice in body["notices"]]
+    assert all(before <= at <= after for at in moments)
+    assert body == {
+        "counting": True, "total": 11.25, "unknownCalls": 1,
+        "notices": [
+            {"id": "5", "total": 11.25, "calls": None},
+            {"id": "10", "total": 11.25, "calls": None},
+            {"id": f"unknown:{moments[2]}", "total": 11.25, "calls": 1},
+        ],
+    }
+
+
+def test_presenter_spend_ack_clears_one_notice_and_answers_what_is_left(spend_client):
+    client, counter = spend_client
+    presenter = _presenter(client)
+    _spent(counter, "11")
+    _spent(counter, None)
+    shown = client.get(f"{API_PREFIX}/presenter/spend", headers=presenter).json()
+    ids = [notice["id"] for notice in shown["notices"]]
+
+    first = _ack(client, presenter, "10")
+    assert first.status_code == 200
+    assert first.json() == {**shown, "notices": [shown["notices"][0], shown["notices"][2]]}
+    # Cleared on another surface a moment ago: not an error
+    assert _ack(client, presenter, "10").json() == first.json()
+    last = _ack(client, presenter, ids[2]).json()
+    assert [notice["id"] for notice in last["notices"]] == ["5"]
+    assert last["unknownCalls"] == 1                      # cleared, still unknown
+
+
+@pytest.mark.parametrize("notice_id", ["15", "unknown:1", "nonsense", "", "9" * 500])
+def test_presenter_spend_ack_refuses_what_was_never_a_notice(spend_client, notice_id):
+    client, counter = spend_client
+    _spent(counter, "11")
+    response = _ack(client, _presenter(client), notice_id)
+    assert response.status_code == 422
+    assert (response.json()["error"], response.json()["field"]) == ("validation_failed", "id")
+    assert len(counter.record.read().notices) == 2
+
+
+def test_presenter_spend_ack_needs_an_id(spend_client):
+    client, _counter = spend_client
+    response = client.post(
+        f"{API_PREFIX}/presenter/spend/ack", headers=_presenter(client), json={}
+    )
+    assert (response.status_code, response.json()["field"]) == (422, "id")
+
+
+def test_presenter_spend_on_a_record_that_cannot_be_used(spend_client):
+    client, counter = spend_client
+    path = Path(counter.record.path)
+    path.parent.mkdir()
+    path.write_bytes(b"this is not a database" * 100)
+    presenter = _presenter(client)
+    _spent(counter, "6")                                  # waits in memory
+
+    response = client.get(f"{API_PREFIX}/presenter/spend", headers=presenter)
+    assert response.status_code == 200
+    assert response.json() == {
+        "counting": False, "total": None, "unknownCalls": None, "notices": []
+    }
+    refused = _ack(client, presenter, "5")
+    assert (refused.status_code, refused.json()["error"]) == (503, "spend_record_unavailable")
+    assert str(path) not in refused.text
+
+
+@pytest.mark.parametrize("route", [("GET", f"{API_PREFIX}/presenter/spend"),
+                                   ("POST", f"{API_PREFIX}/presenter/spend/ack")])
+def test_presenter_spend_needs_the_presenter_credential(spend_client, route):
+    client, counter = spend_client
+    _spent(counter, "6")
+    for headers, status, token in (
+        ({}, 401, "presenter_session_gone"),
+        ({"Authorization": "Bearer presenter.forged"}, 401, "presenter_session_gone"),
+        ({"Authorization": "Bearer p-ada.token"}, 403, "wrong_credential_type"),
+    ):
+        response = _call(client, *route, headers=headers)
+        assert (response.status_code, response.json()["error"]) == (status, token)
+    assert [n.id for n in counter.record.read().notices] == ["5"]
 
 
 def test_a_reset_that_times_out_is_504_unknown_and_is_never_retried(seeded, conn):
@@ -2803,6 +2957,7 @@ _SERVICE_HEALTHY: dict[tuple[str, str], tuple[int, str]] = {
     route: (200, "ok") for route in ROUTE_CLASSES
 }
 _SERVICE_HEALTHY[("POST", f"{API_PREFIX}/order/advance")] = (404, "no_current_order")
+_SERVICE_HEALTHY[("POST", f"{API_PREFIX}/presenter/spend/ack")] = (422, "validation_failed")
 
 _SERVICE_REFUSED = {
     "thread": {**_SERVICE_HEALTHY,
@@ -2819,7 +2974,7 @@ def test_only_post_messages_can_raise_a_service_error(seeded, mode):
     """**`SERVICE_ERROR_ROUTES` is this measurement, not a hand-list.**
 
     Each of the three faults the storefront's service calls can hit is armed in
-    turn and all eleven routes are driven. Exactly one route's answer moves —
+    turn and every route is driven. Exactly one route's answer moves —
     `POST /shop/api/messages`, the only route whose call reaches
     `services._validate_and_derive_role`; every other route's service calls are
     thin reads and writes over the repository, which raises no `ServiceError`.

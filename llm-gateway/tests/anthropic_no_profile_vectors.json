@@ -1,0 +1,727 @@
+{
+ "commit": "aa323525",
+ "build": [
+  {
+   "name": "minimal",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}"
+  },
+  {
+   "name": "samplers",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "temperature": 0.0,
+     "top_p": 0.955,
+     "top_k": 0,
+     "max_tokens": 384
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":384,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"temperature\":0.0,\"top_p\":0.955,\"top_k\":0}"
+  },
+  {
+   "name": "stop_string",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 5,
+     "stop": "x"
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":5,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"stop_sequences\":[\"x\"]}"
+  },
+  {
+   "name": "stop_list",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "stop": [
+      "a",
+      "b"
+     ],
+     "max_tokens": 5
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":5,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"stop_sequences\":[\"a\",\"b\"]}"
+  },
+  {
+   "name": "schema_and_sampler",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 200,
+     "temperature": 0
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ],
+    "response_format": {
+     "type": "json_schema",
+     "json_schema": {
+      "name": "n",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "n": {
+         "type": "integer"
+        }
+       }
+      }
+     }
+    }
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":200,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"temperature\":0,\"output_config\":{\"format\":{\"type\":\"json_schema\",\"schema\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"}}}}}}"
+  },
+  {
+   "name": "one_system",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "system",
+      "content": "be terse"
+     },
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":64,\"system\":\"be terse\",\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}"
+  },
+  {
+   "name": "two_systems",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "system",
+      "content": "a"
+     },
+     {
+      "role": "user",
+      "content": "hello"
+     },
+     {
+      "role": "system",
+      "content": "b"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":64,\"system\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"text\",\"text\":\"b\"}],\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}"
+  },
+  {
+   "name": "system_blocks",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "a",
+        "x": 1
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":64,\"system\":[{\"type\":\"text\",\"text\":\"a\",\"x\":1}],\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}"
+  },
+  {
+   "name": "unicode_and_float",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "temperature": 1e-07,
+     "max_tokens": 1
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "Ol\u00e1 \u2028 \ud83d\ude00 \"q\" \\ \n"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"Ol\u00e1 \u2028 \ud83d\ude00 \\\"q\\\" \\\\ \\n\"}],\"temperature\":1e-07}"
+  },
+  {
+   "name": "empty_assistant",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     },
+     {
+      "role": "assistant",
+      "content": ""
+     },
+     {
+      "role": "user",
+      "content": "again"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"},{\"role\":\"assistant\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"again\"}]}"
+  },
+  {
+   "name": "null_assistant",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     },
+     {
+      "role": "assistant",
+      "content": null
+     },
+     {
+      "role": "user",
+      "content": "again"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"},{\"role\":\"assistant\",\"content\":null},{\"role\":\"user\",\"content\":\"again\"}]}"
+  },
+  {
+   "name": "tool_messages_untranslated",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "toolu_1",
+        "type": "function",
+        "function": {
+         "name": "f",
+         "arguments": "{\"a\": 1}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "toolu_1",
+      "name": "f",
+      "content": "1"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "toolu_2",
+      "name": "f",
+      "content": "2"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"},{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"toolu_1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\": 1}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"toolu_1\",\"name\":\"f\",\"content\":\"1\"},{\"role\":\"tool\",\"tool_call_id\":\"toolu_2\",\"name\":\"f\",\"content\":\"2\"}]}"
+  },
+  {
+   "name": "empty_tool_calls",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     },
+     {
+      "role": "assistant",
+      "content": "x",
+      "tool_calls": []
+     },
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"},{\"role\":\"assistant\",\"content\":\"x\",\"tool_calls\":[]},{\"role\":\"user\",\"content\":\"hello\"}]}"
+  },
+  {
+   "name": "optional_seed_skipped",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 9,
+     "seed": 5
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ],
+    "optional": [
+     "seed"
+    ]
+   },
+   "path": "/v1/messages",
+   "headers": {},
+   "body": "{\"model\":\"claude-pinned-1\",\"max_tokens\":9,\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}"
+  },
+  {
+   "name": "tools_refused",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "f"
+      }
+     }
+    ]
+   },
+   "refused": [
+    "config",
+    "provider 'p': tools are not supported by this adapter"
+   ]
+  },
+  {
+   "name": "empty_tools_refused",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ],
+    "tools": []
+   },
+   "refused": [
+    "config",
+    "provider 'p': tools are not supported by this adapter"
+   ]
+  },
+  {
+   "name": "no_max_tokens_refused",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "temperature": 0
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "refused": [
+    "config",
+    "provider 'p' requires setting 'max_tokens'"
+   ]
+  },
+  {
+   "name": "seed_refused",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 9,
+     "seed": 5
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "refused": [
+    "config",
+    "provider 'p' cannot honour required setting 'seed'"
+   ]
+  },
+  {
+   "name": "json_object_refused",
+   "request": {
+    "model": "claude-pinned-1",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ],
+    "response_format": {
+     "type": "json_object"
+    }
+   },
+   "refused": [
+    "rejected",
+    "provider 'p': response_format type 'json_object' has no Anthropic equivalent"
+   ]
+  },
+  {
+   "name": "unpinned_refused",
+   "request": {
+    "model": "claude-other",
+    "settings": {
+     "max_tokens": 64
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hello"
+     }
+    ]
+   },
+   "refused": [
+    "rejected",
+    "provider 'p': model 'claude-other' is not an exact pinned model"
+   ]
+  }
+ ],
+ "parse": [
+  {
+   "name": "text",
+   "reply": {
+    "id": "msg_1",
+    "model": "claude-pinned-1",
+    "content": [
+     {
+      "type": "text",
+      "text": "hi"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 5
+    }
+   },
+   "message": {
+    "role": "assistant",
+    "content": "hihi"
+   },
+   "usage": [
+    3,
+    5
+   ],
+   "detail": {
+    "stop_reason": "end_turn"
+   }
+  },
+  {
+   "name": "text_and_tool_use",
+   "reply": {
+    "id": "msg_1",
+    "model": "claude-pinned-1",
+    "content": [
+     {
+      "type": "text",
+      "text": "hi"
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_1",
+      "name": "f",
+      "input": {
+       "a": 1
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 5,
+     "cache_read_input_tokens": 7
+    }
+   },
+   "message": {
+    "role": "assistant",
+    "content": "hi"
+   },
+   "usage": [
+    10,
+    5
+   ],
+   "detail": {
+    "stop_reason": "tool_use"
+   }
+  },
+  {
+   "name": "tool_use_only",
+   "reply": {
+    "id": "msg_1",
+    "model": "claude-pinned-1",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_1",
+      "name": "f",
+      "input": {
+       "a": 1
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 5
+    }
+   },
+   "message": {
+    "role": "assistant",
+    "content": ""
+   },
+   "usage": [
+    3,
+    5
+   ],
+   "detail": {
+    "stop_reason": "tool_use"
+   }
+  },
+  {
+   "name": "malformed_tool_use_ignored",
+   "reply": {
+    "id": "msg_1",
+    "model": "claude-pinned-1",
+    "content": [
+     {
+      "type": "text",
+      "text": "hi"
+     },
+     {
+      "type": "tool_use"
+     }
+    ],
+    "stop_reason": "tool_use",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 5
+    }
+   },
+   "message": {
+    "role": "assistant",
+    "content": "hi"
+   },
+   "usage": [
+    3,
+    5
+   ],
+   "detail": {
+    "stop_reason": "tool_use"
+   }
+  },
+  {
+   "name": "thinking_only",
+   "reply": {
+    "id": "msg_1",
+    "model": "claude-pinned-1",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "s"
+     }
+    ],
+    "stop_reason": "max_tokens",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 5
+    }
+   },
+   "message": {
+    "role": "assistant",
+    "content": ""
+   },
+   "usage": [
+    3,
+    5
+   ],
+   "detail": {
+    "stop_reason": "max_tokens"
+   }
+  },
+  {
+   "name": "refusal",
+   "reply": {
+    "id": "msg_1",
+    "model": "claude-pinned-1",
+    "content": [],
+    "stop_reason": "refusal",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 5
+    }
+   },
+   "message": {
+    "role": "assistant",
+    "content": ""
+   },
+   "usage": [
+    3,
+    5
+   ],
+   "detail": {
+    "stop_reason": "refusal"
+   }
+  }
+ ],
+ "classify": [
+  {
+   "name": "low_credit_400",
+   "status": 400,
+   "body": "{\"type\": \"error\", \"error\": {\"type\": \"invalid_request_error\", \"message\": \"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.\"}}",
+   "class": "rejected"
+  },
+  {
+   "name": "spend_limit_400",
+   "status": 400,
+   "body": "{\"type\": \"error\", \"error\": {\"type\": \"invalid_request_error\", \"message\": \"You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.\"}}",
+   "class": "rejected"
+  },
+  {
+   "name": "ordinary_400",
+   "status": 400,
+   "body": "{\"type\": \"error\", \"error\": {\"type\": \"invalid_request_error\", \"message\": \"messages.0: bad\"}}",
+   "class": "rejected"
+  },
+  {
+   "name": "billing_402",
+   "status": 402,
+   "body": "{\"type\": \"error\", \"error\": {\"type\": \"billing_error\", \"message\": \"x\"}}",
+   "class": "out_of_credit"
+  },
+  {
+   "name": "spend_cap_429",
+   "status": 429,
+   "body": "{\"type\": \"error\", \"error\": {\"type\": \"rate_limit_error\", \"message\": \"You have reached your API usage limits: x\", \"details\": {\"error_code\": \"enforced_spend_limit_reached\"}}}",
+   "class": "rate_limit"
+  },
+  {
+   "name": "ordinary_429",
+   "status": 429,
+   "body": "{\"type\": \"error\", \"error\": {\"type\": \"rate_limit_error\", \"message\": \"slow down\"}}",
+   "class": "rate_limit"
+  },
+  {
+   "name": "overloaded_529",
+   "status": 529,
+   "body": "{\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"Overloaded\"}}",
+   "class": "outage"
+  },
+  {
+   "name": "auth_401",
+   "status": 401,
+   "body": "{\"type\": \"error\", \"error\": {\"type\": \"authentication_error\", \"message\": \"x\"}}",
+   "class": "auth"
+  }
+ ]
+}

@@ -662,7 +662,7 @@ def test_the_storefront_does_not_drain_and_says_so(monkeypatch, caplog, drain_fi
     server idle that is in the middle of a reply."""
     monkeypatch.setattr(app_mod, "Storefront", lambda *a, **kw: object())
     monkeypatch.setattr(app_mod.storefront_api, "build_storefront_router",
-                        lambda shop: APIRouter())
+                        lambda shop, spend: APIRouter())
     app = create_app(Services(), context_provider=CTX, dev_surface=False, storefront=True,
                      drain_file=str(drain_file))
     assert app.user_middleware == []

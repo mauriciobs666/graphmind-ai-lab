@@ -577,7 +577,9 @@ declares and reports; the record shapes are in `FORMATS.md` §2.
 - **Verdict versus exploratory.** The pack's `verdictMetrics` are the pre-registered family;
   every other metric a scorer reports is exploratory and printed without a significance claim.
 - **Polarity.** `falseAdvanceRate`, `falseSuspendRate` and the four per-kind guard rates are
-  undesired-event rates: lower is better in `rank` ordering and reference-anchored verdicts.
+  undesired-event rates: lower is better in `rank` ordering, in reference-anchored verdicts and in
+  the winner `compare` names (§8.2). Every other metric is read as higher is better, so another
+  undesired-event rate must join this list before it becomes a verdict metric.
 - **Stored aggregates must agree with stored items.** A scorer derives its aggregates from the same
   items in one pass; a run whose verdict-family denominators disagree with its items is excluded
   from a comparison and named (§9.2).
@@ -980,6 +982,11 @@ necessary condition, so the substitute only ever removes rejections), and the `-
 names which arm bound each bound. A
 comparison's design effect is the larger of its two arms' and its basis the weaker (`assumed` <
 `measured` < `by-construction`).
+
+A `distinguishable` verdict's sentence names the better arm first, by the metric's polarity (§6.1).
+The figure and the interval beside it are the winner's margin, so the figure is positive for either
+polarity; `b` and `c` stay in arm order. A sentence that names no winner does not depend on polarity:
+a signed difference or an interval in it is first arm minus second.
 
 **Rule 7 is enforced inside `verdict()`**: no path returns `distinguishable` for a difference
 below the observable floor. On the McNemar path that is a theorem and a violation raises; on the

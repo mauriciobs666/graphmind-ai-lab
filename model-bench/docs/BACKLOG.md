@@ -135,22 +135,6 @@ string, pinned in `tests/test_packs.py`); the fix is the same shape plus its mir
 only a pack mid-authoring hits it.
 
 
-### GAL-F0023 — `stats.verdict()`'s "is better than" wording is wrong for `falseAdvanceRate`/`falseSuspendRate`
-
-- **Status:** 🔵 proposed — defaulted; owner confirms status
-
-It assumes a higher raw rate is the better outcome, which is untrue for these metrics. `classification.score_item` stores the error
-itself as the metric's success (`counts["falseAdvanceRate"] = int(advanced)` on a `clear_suspend`
-item; `counts["falseSuspendRate"] = int(not advanced)` on a `clear_advance` one, documented at
-`classification.py:509-512`), so lower is better, while `stats.verdict`'s winner selection
-(`stats.py:1400-1405`, `diff >= 0`) is polarity-blind and `compare_report` prints its text
-unmodified (`report.py:3134`). A distinguishable guard-judge verdict on either metric would print
-"X is better than Y" when X has the higher error rate. `rank_report` already corrects for it
-(`_LOWER_IS_BETTER`, `_polarity_corrected`). Read-verified, never observed live: no shipped
-`reports/guard-judge-*.md` has a distinguishable verdict on either metric. Mechanism and a scoped
-fix: `docs/plans/small-model-catalog-sweep.md` §2.4 and §6.
-
-
 ### GAL-F0024 — `report.rank_report()`'s reference-not-found `ValueError` appends `" and session"` whenever any other run is stored
 
 - **Status:** 🔵 proposed — defaulted; owner confirms status
@@ -225,3 +209,44 @@ on a malformed 200 body too, though re-probing that case is harmless. **Unruled,
 - `RunConfig.referenceKey` is dead data: `run` has no `--reference`, `cli` always passes `None`,
   and about eight test sites still construct it (analyst F6); removing it touches those tests.
 - `compare --negative-control` over more than two arms takes the first record without a refusal.
+
+### GAL-I01-D0007 — A Ctrl-C at the very end of a hosted run loses the paid result
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/hosted.py; file:model-bench/modelbench/cli.py
+
+After the last reply there are two moments of milliseconds. While the pack's temporary copy is being
+removed, Ctrl-C ends the run with "no result was stored" and leaves the copy in the temporary folder.
+While the record is being written, it ends in a Python traceback and there may be no usable record.
+The cost stays in the spending record (`docs/reviews/simple-hosted-key-impl.md` Pass 9 m1). Remains,
+when the files are next touched: store the result before the copy is removed, and catch the
+interruption around the storing too.
+
+### GAL-I01-D0012 — `compare` prints the wrong sign when the second arm wins on `mrr`
+
+- **Status:** 🔵 proposed
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/stats.py; file:model-bench/tests/test_stats.py
+
+`stats.continuous_verdict` prints the winner's margin as a negative figure beside a positive interval:
+"… is better than bm25 on mrr: -0.058 (95% CI [+0.004, +0.115])". The winner is right, and no file in
+`reports/` shows it. Remains: the owner's word, because the text of local reports changes; then
+`+{abs(diff):.3f}` in that sentence and a test where the second arm wins (none exists).
+
+### GAL-I02-K0102 — Keep new error-rate metrics from naming the wrong winner
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/modelbench/stats.py; file:model-bench/tests/test_report.py
+
+From `docs/reviews/compare-winner-impl.md` (repo root) m2, m4 and m5. No shipped pack is affected.
+
+1. `validate_pack` accepts `falseAdvanceRateBoundary` as a verdict metric, and `compare` would then name
+   the arm with more errors. Add it to `_LOWER_IS_BETTER`, the tests' `_ERROR_RATES` and DESIGN.md §6.1.
+2. Add a test with hand-written lower and higher sets that together equal all shipped `verdictMetrics`.
+3. `stats.verdict`'s `lower_is_better` defaults to `False`, so a caller that forgets it brings the old
+   defect back without an error. Make it required.

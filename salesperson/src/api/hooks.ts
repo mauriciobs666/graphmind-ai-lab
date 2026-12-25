@@ -29,6 +29,7 @@ import {
   type PresenterParticipantRow,
   type PresenterResetAllResponse,
   type PresenterSessionResponse,
+  type PresenterSpendResponse,
   type ResetMineResponse,
   type StateResponse,
   advanceOrder,
@@ -41,6 +42,8 @@ import {
   presenterParticipants as fetchPresenterParticipants,
   presenterResetAll as fetchPresenterResetAll,
   presenterSession as fetchPresenterSession,
+  presenterSpend as fetchPresenterSpend,
+  presenterSpendAck as fetchPresenterSpendAck,
   resetMine as fetchResetMine,
 } from './endpoints';
 import { POLL_INTERVAL_MS } from './polling';
@@ -51,6 +54,7 @@ export const queryKeys = {
   catalog: (participantId?: string | null) => ['catalog', participantId] as const,
   presenterParticipants: (presenterToken?: string | null) =>
     ['presenterParticipants', presenterToken] as const,
+  presenterSpend: (presenterToken?: string | null) => ['presenterSpend', presenterToken] as const,
 };
 
 /** The one place C1–C3's side effects happen: which credential a failed
@@ -470,4 +474,69 @@ export function usePresenterResetAll(): UsePresenterResetAllResult {
   });
 
   return { ...mutation, action };
+}
+
+// ── presenter: spending notices (poll, C8) ───────────────────────────────
+
+export type UsePresenterSpendResult = UseQueryResult<PresenterSpendResponse, ApiError> & {
+  action: ErrorAction | null;
+  /** The last read failed. Unlike `isError` it does not flip back while the
+   * next poll is running, so a message bound to it does not flicker. */
+  unavailable: boolean;
+};
+
+export function usePresenterSpend(): UsePresenterSpendResult {
+  const { presenter } = useSession();
+  const dispatch = useErrorEffects();
+  const authHeader = presenter ? presenterAuthHeader(presenter) : null;
+  const [action, setAction] = useState<ErrorAction | null>(null);
+
+  const query = useQuery<PresenterSpendResponse, ApiError>({
+    queryKey: queryKeys.presenterSpend(presenter?.token),
+    queryFn: ({ signal }) => fetchPresenterSpend(authHeader as string, signal),
+    enabled: Boolean(authHeader),
+    refetchInterval: POLL_INTERVAL_MS,
+    retry: 0,
+  });
+
+  useEffect(() => {
+    setAction(query.error ? dispatch('presenterSpend', query.error, 'poll') : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query.error]);
+
+  return { ...query, action, unavailable: query.errorUpdatedAt > query.dataUpdatedAt };
+}
+
+/** Dismisses one notice, named by its `id`. Used once per notice shown, so
+ * each has its own pending and error state. */
+export function useDismissSpendNotice(): UseMutationResult<
+  PresenterSpendResponse,
+  ApiError,
+  string
+> {
+  const { presenter } = useSession();
+  const dispatch = useErrorEffects();
+  const queryClient = useQueryClient();
+  const authHeader = presenter ? presenterAuthHeader(presenter) : null;
+  const queryKey = queryKeys.presenterSpend(presenter?.token);
+
+  return useMutation<PresenterSpendResponse, ApiError, string>({
+    mutationFn: (id) => fetchPresenterSpendAck(authHeader as string, id),
+    // One at a time: each answer lists what is left, so an answer overtaken by
+    // a later one would bring the later one's notice back.
+    scope: { id: 'presenterSpendAck' },
+    retry: 0,
+    networkMode: 'always', // C12 — fail fast rather than queue while offline
+    onSuccess: async (left) => {
+      // A poll sent before the dismissal may still answer with the notice in it.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, left);
+    },
+    onError: (error) => {
+      const resolved = dispatch('presenterSpendAck', error, 'user');
+      // Whatever went wrong, the record says whether the notice is still open
+      // (C4: after a 504 it may have been dismissed).
+      if (resolved.kind !== 'clearPresenter') void queryClient.invalidateQueries({ queryKey });
+    },
+  });
 }

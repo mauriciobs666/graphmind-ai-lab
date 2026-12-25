@@ -2,7 +2,7 @@
   "ageS": 3.5,
   "areas": [
     {
-      "count": 1,
+      "count": 2,
       "coverage": [],
       "findings": [],
       "id": "waiting",
@@ -10,6 +10,10 @@
         {
           "source": "coordination",
           "text": "coordination graph unreadable: graph-unreadable"
+        },
+        {
+          "source": "shop-spend",
+          "text": "shop-spend unreadable: record-unreadable"
         }
       ],
       "state": "unreadable",

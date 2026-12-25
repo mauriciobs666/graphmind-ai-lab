@@ -4,11 +4,13 @@ AC-11, AC-12, AC-22, AC-23, AC-24)."""
 
 import json
 import sqlite3
+import time
 
 import pytest
 from gwstandin import OK_BODY as GOOD_BODY
 from gwstandin import FakeProvider, StandIn, error, refusal, write_config
 
+from llmgateway.config import GatewayConfig
 from llmgateway.engine import AttemptsFailed, Gateway, PreparedStep
 from llmgateway.failures import Condition
 from llmgateway.policy import PolicyRefused
@@ -717,3 +719,82 @@ def test_missing_model_is_a_config_failure(make):
     with pytest.raises(AttemptsFailed, match="no model"):
         env.gateway(residency=Hook(model=None)).call(req())
     assert env.a.received == []
+
+
+# --- waits between retries (docs/plans/simple-hosted-key.md §3.3) ---
+
+
+class Scripted:
+    """Answers one status per exchange and keeps the order of sends and sleeps."""
+
+    reaches_hosted = False
+
+    def __init__(self, *statuses):
+        self.statuses, self.log = list(statuses), []
+
+    def exchange(self, request):
+        self.log.append(request.provider_id)
+        status = self.statuses.pop(0)
+        return WireResponse(status, GOOD_BODY if status == 200 else b"{}", "application/json")
+
+
+def waiting(tmp_path, *statuses, retry, chain=("p",)):
+    table = {"kind": "openai_compat", "base_url": "http://127.0.0.1:1", "model": "m"}
+    config = GatewayConfig(
+        protected=False,
+        providers={name: table for name in chain},
+        call_sites={"c": {"chain": list(chain), "retry": retry}},
+    )
+    wire = Scripted(*statuses)
+    gateway = Gateway(config, wire, RecordStore(tmp_path / "state"), sleep=wire.log.append)
+    return gateway, wire.log
+
+
+ON_OUTAGE = {"max": 2, "on": ["outage"]}
+
+
+def test_each_retry_waits_its_own_time_first(tmp_path):
+    gateway, log = waiting(tmp_path, 503, 503, 200, retry={**ON_OUTAGE, "wait_s": [2, 8.5]})
+    gateway.call(Request("c", MSGS))
+    assert log == ["p", 2, "p", 8.5, "p"]
+
+
+def test_no_wait_after_the_last_failure_nor_before_a_fallback_which_starts_over(tmp_path):
+    retry = {**ON_OUTAGE, "wait_s": [2, 8]}
+    gateway, log = waiting(tmp_path, *[503] * 6, retry=retry, chain=("p", "q"))
+    with pytest.raises(AttemptsFailed):
+        gateway.call(Request("c", MSGS))
+    assert log == ["p", 2, "p", 8, "p", "q", 2, "q", 8, "q"]
+
+
+def test_a_failure_that_is_not_retried_does_not_wait(tmp_path):
+    gateway, log = waiting(tmp_path, 503, 429, retry={**ON_OUTAGE, "wait_s": [2, 8]})
+    with pytest.raises(AttemptsFailed) as e:
+        gateway.call(Request("c", MSGS))
+    assert log == ["p", 2, "p"] and e.value.failure_class is F.RATE_LIMIT
+
+
+def test_without_waits_a_retry_follows_at_once(tmp_path):
+    gateway, log = waiting(tmp_path, 503, 503, 200, retry=ON_OUTAGE)
+    gateway.call(Request("c", MSGS))
+    assert log == ["p", "p", "p"]
+
+
+@pytest.mark.parametrize(
+    "waits",
+    [[2], [2, 8, 30], [], 2, "28", [2, -1], [2, True], [2, "8"], [2, float("nan")],
+     [2, float("inf")], None],
+)  # fmt: skip
+def test_waits_that_do_not_fit_the_retries_are_a_config_failure_before_sending(tmp_path, waits):
+    gateway, log = waiting(tmp_path, 200, retry={**ON_OUTAGE, "wait_s": waits})
+    with pytest.raises(CallFailed, match="retry is invalid") as e:
+        gateway.call(Request("c", MSGS))
+    assert e.value.failure_class is F.CONFIG and log == []
+
+
+def test_waiting_really_takes_the_time(tmp_path):
+    gateway, _ = waiting(tmp_path, 503, 200, retry={"max": 1, "on": ["outage"], "wait_s": [0.2]})
+    gateway = Gateway(gateway._get_config(), gateway._transport, gateway._records)
+    started = time.monotonic()
+    gateway.call(Request("c", MSGS))
+    assert time.monotonic() - started >= 0.2

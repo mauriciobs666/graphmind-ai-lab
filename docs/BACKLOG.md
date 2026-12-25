@@ -291,6 +291,28 @@ only, or trim. Only prose and comments, no behavior. Owner: unassigned (skills a
 and `cobb`'s to judge).
 
 
+### GAL-I02-K0103 — ccg broker entry point: small open points
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:cpg/ccg/broker/**; file:cpg/infra/ccg-broker.sh; file:cpg/tests/test_broker_*.py
+
+`cpg/infra/ccg-broker.sh` and the simple key in the broker. None blocks their use. Details:
+`docs/reviews/simple-hosted-key-impl.md` Passes 11 and 12, `docs/reviews/simple-hosted-key-security.md`
+Passes 9 and 10.
+
+1. Nothing limits the size of `broker.log`.
+2. `control.py`: the remedy for `audit-unwritable` does not solve a full disk; a halted broker that was
+   asked about 17 times can no longer be found by `stop`; `_flock_held` ignores the device of the file.
+3. Nine wrong implementations of `control.py` pass its tests (Pass 12, table of m2, the last nine rows' effects).
+4. `simplekey.py`: a whole but compressed reply is asked and paid for twice; a provider name that leads
+   to a forbidden address is asked twice, with a misleading message; unusual spellings of the key in a
+   reply (broken JSON, upper-case hexadecimal) are not removed.
+5. `cpg/tests/test_broker_startup_process.py` leaves key-holder processes running when its broker refuses
+   to start, as it does under umask 002. Stop the holder when the set-up fails; give the manifest a fixed mode.
+6. `ccg.gitsafe` leaves an empty `/tmp/gitsafe-home-*` folder when its process is killed.
+
 ### Deferred ⚪
 
 ### C-323 — Bulk repath of the remaining module-anchored references to full root-anchoring (S5)

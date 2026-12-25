@@ -2,12 +2,13 @@
 section 2.0-2.6, 3, 5.
 
     python -m ccg.broker.server --system <manifest.yaml> [--system ...] [--socket <path>]
-        [--require-owner-protected] [--key-holder-socket <path> --holder-uid <uid> [--holder-cred <file>]]
+        [--require-owner-protected] [--key-holder-socket <path> --holder-uid <uid> [--holder-cred <file>] | --simple-key]
 
 Environment: ``CCG_AUDIT_DIR`` only. Exit codes: 0 clean stop, 64 usage or configuration error (incl. a malformed
 credential), 69 precondition failure (lock held, live socket, directory, audit-file, owner-protection or credential-file
-check). `Broker` is the socket-free core (``handle`` maps one request message to one reply); `BrokerServer` is the
-Unix-socket listener; `main` is the process. The hosted forward's start-up is ``docs/plans/connected-code-graph-egress-spec5.md`` s1.
+check, or ``--simple-key`` in an agent's session). `Broker` is the socket-free core (``handle`` maps one request message to one reply); `BrokerServer` is the
+Unix-socket listener; `main` is the process. The hosted forward's start-up is ``docs/plans/connected-code-graph-egress-spec5.md`` s1;
+``--simple-key`` (the owner's saved key, `ccg.broker.simplekey`) is ``docs/plans/simple-hosted-key.md`` s3.5.
 """
 # The closed-environment re-exec must run before anything else is imported, so a planted module in the working
 # directory or on PYTHONPATH can never be imported by the broker (section 2.0). Hence the early block, and E402 below.
@@ -44,12 +45,26 @@ def reexec_if_needed(argv, environ=None, *, execve=os.execve, executable=None, i
     return True
 
 
+AGENT_START = ("--simple-key is not started directly from an agent's session; the fixed way to run the broker is "
+               "`cpg/infra/ccg-broker.sh start`")
+
+
+def refused_in_agent_session(argv, environ) -> bool:
+    """A direct ``--simple-key`` start (argparse also takes it cut to ``--si``) from a command that an agent runs. Checked
+    before the re-exec, which drops the variable. The entry point passes: it starts the broker with a closed environment."""
+    return "CLAUDE_CODE_CHILD_SESSION" in environ and any(a.startswith("--si") for a in argv)
+
+
+if __name__ == "__main__" and refused_in_agent_session(sys.argv[1:], os.environ):
+    print(f"ccg-broker: precondition failed: {AGENT_START}", file=sys.stderr)
+    sys.exit(69)
 if __name__ == "__main__":
     reexec_if_needed(sys.argv[1:])
 
 # ruff: noqa: E402
 import argparse
 import base64
+import contextlib
 import fcntl
 import hashlib
 import re
@@ -60,23 +75,27 @@ import struct
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 from urllib.parse import urlsplit
 
 from ccg import manifest as manifest_mod
 from ccg.broker import addr as addr_mod
 from ccg.broker import audit as audit_mod
-from ccg.broker import framing, ownerprot, policy, structured
+from ccg.broker import codecheck, framing, ownerprot, policy, simplekey, structured
 from ccg.broker.audit import AuditUnwritable, AuditWriter, PreconditionError
 from ccg.broker.holderclient import HolderClient
 from ccg.broker.runs import RunTable
 
 EXIT_OK, EXIT_USAGE, EXIT_PRECONDITION = 0, 64, 69
 READ_TIMEOUT_S = 30
+SHUTDOWN_LIMIT_S = 8  # for all open calls together; `stop` waits 10 s for the process
 
 
 def _default_log(msg: str) -> None:
-    print(f"ccg-broker: {msg}", file=sys.stderr, flush=True)
+    """A message that cannot be written (a full disk under the log, a closed terminal) is dropped: it must not cost a reply
+    or an audit record."""
+    with contextlib.suppress(OSError, ValueError):
+        print(f"ccg-broker: {msg}", file=sys.stderr, flush=True)
 
 
 # ------------------------------------------------------------------ the core
@@ -86,7 +105,8 @@ class Broker:
     """Run table, rule evaluation, the upstream exchange and the audit trail. No sockets: ``handle`` maps one
     decoded message to one reply, so tests drive it with injected resolver, interface reader, TLS factory and clock.
     An R7 allow never connects from here: ``hosted_exchanger`` (`ccg.broker.holderclient.HolderClient`) forwards it to the
-    key holder, and with none configured it closes ``upstream-error`` (``docs/plans/connected-code-graph-egress-spec5.md`` s3)."""
+    key holder, or (`ccg.broker.simplekey.SimpleKeyExchanger`) sends it with the owner's saved key; with none configured it
+    closes ``upstream-error`` (``docs/plans/connected-code-graph-egress-spec5.md`` s3)."""
 
     def __init__(self, systems: dict[str, policy.LoadedSystem], audit: AuditWriter, *,
                  resolver: Callable[[str], list[str]] = addr_mod.default_resolver,
@@ -99,8 +119,9 @@ class Broker:
         self.systems, self.audit = systems, audit
         self.resolver, self.iface, self.tls_factory = resolver, iface, tls_factory
         self.clock, self.exchanger, self.log = clock, exchanger, log
-        self.hosted_exchanger = hosted_exchanger  # R7 only: the key-holder client, or None (egress-spec5 section 3)
+        self.hosted_exchanger = hosted_exchanger  # R7 only: the key-holder client, the simple key's exchanger, or None
         self.runs = RunTable(clock)
+        self._open_calls, self._open_lock = 0, threading.Lock()
 
     # -- dispatch
 
@@ -112,11 +133,42 @@ class Broker:
         if op == "open_run":
             return self.open_run(msg)
         if op == "request":
-            return self.request(msg)
+            with self._open_call():
+                return self.request(msg)
         if op == "close_run":
             self.runs.close(msg.get("token"))
             return {"ok": True}
+        if op == "status":
+            return self.status()
         raise framing.FrameError(f"unknown op {framing.clip(op)}")
+
+    @contextlib.contextmanager
+    def _open_call(self):
+        with self._open_lock:
+            self._open_calls += 1
+        try:
+            yield
+        finally:
+            with self._open_lock:
+                self._open_calls -= 1
+
+    @property
+    def open_calls(self) -> int:
+        """The requests being handled now, to a local or a hosted endpoint: what a stop would cut off."""
+        return self._open_calls
+
+    def status(self) -> dict:
+        """Whether hosted use is on, else why not, and the open calls (simple-hosted-key.md s3.6). On is no promise that a call
+        goes through: the spending record and the provider's address are checked by the call alone. It changes nothing and
+        leaves no audit record. ``reason`` is ``not-enabled``, ``audit-unwritable`` or a `simplekey.REASONS` name."""
+        reason = detail = None
+        if self.audit.latched:
+            reason, detail = "audit-unwritable", "the broker's audit writer is latched; restart it"
+        elif self.hosted_exchanger is None:
+            reason, detail = "not-enabled", "the broker was started without hosted use"
+        elif isinstance(self.hosted_exchanger, simplekey.SimpleKeyExchanger):
+            reason, detail = self.hosted_exchanger.state()
+        return {"ok": True, "hosted": reason is None, "reason": reason, "detail": detail, "openCalls": self.open_calls}
 
     @staticmethod
     def _err(code: str, message: str = "") -> dict:
@@ -216,7 +268,7 @@ class Broker:
         path = next(p for p in verdict.entry["paths"] if p == clean["path"])  # the entry's string, never the caller's
         t0 = self.clock()
         try:  # an allow is durable: whatever fails from here on still ends in a `close` record (section 5.2)
-            if verdict.rule == "R7-HOSTED-SERVICE":  # forwarded to the key holder, never sent from here (spec5 s3)
+            if verdict.rule == "R7-HOSTED-SERVICE":  # the hosted exchanger's: it resolves the address itself (spec5 s3)
                 if self.hosted_exchanger is None:
                     ex = structured.Exchange("upstream-error", None, None, None, 0, 0)
                 else:
@@ -252,6 +304,9 @@ def so_peercred_uid(conn: socket.socket) -> int:
     return uid
 
 
+_NONE = object()  # not None, which a message may be
+
+
 class BrokerServer:
     """One Unix-domain stream socket and nothing else; one request and one reply per connection."""
 
@@ -260,6 +315,7 @@ class BrokerServer:
         self.broker, self.sock_path, self.peer_uid, self.log = broker, Path(sock_path), peer_uid, log
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
+        self._unasked: set[socket.socket] = set()  # the connections whose question is not here yet
         self.sock = self._bind()
 
     def _bind(self) -> socket.socket:
@@ -294,6 +350,7 @@ class BrokerServer:
                 continue
             except OSError:
                 break
+            self._unasked.add(conn)
             t = threading.Thread(target=self._serve_one, args=(conn,), daemon=True)
             t.start()
             self._threads = [x for x in self._threads if x.is_alive()] + [t]
@@ -301,16 +358,11 @@ class BrokerServer:
     def _serve_one(self, conn: socket.socket) -> None:
         with conn:
             try:
-                if self.peer_uid(conn) != os.getuid():
-                    self.log("closed a connection from another uid")  # no reply, no record
-                    return
-                conn.settimeout(READ_TIMEOUT_S)
                 try:
-                    msg = framing.read_frame(conn.recv, framing.max_request_frame())
-                except EOFError:
-                    return
-                except (framing.FrameError, OSError) as exc:
-                    self.log(f"malformed frame: {str(exc)[:160]}")
+                    msg = self._question(conn)
+                finally:
+                    self._unasked.discard(conn)
+                if msg is _NONE:
                     return
                 try:
                     reply = self.broker.handle(msg)
@@ -328,10 +380,33 @@ class BrokerServer:
             except Exception as exc:  # never let a connection thread die silently
                 self.log(f"connection error: {type(exc).__name__}")
 
+    def _question(self, conn: socket.socket) -> Any:
+        """The message, or `_NONE` when there is none to answer."""
+        if self.peer_uid(conn) != os.getuid():
+            self.log("closed a connection from another uid")  # no reply, no record
+            return _NONE
+        conn.settimeout(READ_TIMEOUT_S)
+        try:
+            return framing.read_frame(conn.recv, framing.max_request_frame())
+        except EOFError:
+            return _NONE
+        except (framing.FrameError, OSError) as exc:
+            self.log(f"malformed frame: {str(exc)[:160]}")
+            return _NONE
+
     def shutdown(self) -> None:
+        """Stop, after at most `SHUTDOWN_LIMIT_S` for all open calls together. A call that is still open is cut off when the
+        process ends; a hosted one stays unknown in the spending record. A connection that has asked nothing is not waited for:
+        its input ends now, and a question that is already here as a whole is still answered."""
         self._stop.set()
+        for conn in list(self._unasked):
+            with contextlib.suppress(OSError):  # it ended meanwhile
+                conn.shutdown(socket.SHUT_RD)
+        deadline = time.monotonic() + SHUTDOWN_LIMIT_S
         for t in self._threads:
-            t.join(timeout=5)
+            t.join(timeout=max(0.0, deadline - time.monotonic()))
+        if cut := self.broker.open_calls:
+            self.log(f"stopping with {cut} open call(s) cut off")
         try:
             self.sock.close()
         finally:
@@ -456,8 +531,11 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--key-holder-socket", metavar="PATH")
     ap.add_argument("--holder-uid", type=int, metavar="UID")
     ap.add_argument("--holder-cred", metavar="FILE")
+    ap.add_argument("--simple-key", action="store_true")
     ap.add_argument("--require-owner-protected", action="store_true")
     args = ap.parse_args(argv)
+    if args.simple_key and args.key_holder_socket is not None:
+        ap.error("--simple-key and --key-holder-socket exclude each other")
     if args.key_holder_socket is None:
         for given, name in ((args.holder_uid is not None, "--holder-uid"), (args.holder_cred is not None, "--holder-cred")):
             if given:
@@ -472,23 +550,48 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     return args
 
 
+def uncommitted_code() -> "str | None":
+    """Why hosted use is paused because of the state of the broker's own code, or None (simple-hosted-key.md s3.6). It runs
+    after every module of the broker is loaded, and nothing of ``ccg`` is loaded later, so what was compared is what runs."""
+    return codecheck.pause_cause(loaded=codecheck.loaded_files(), log=_default_log)
+
+
+def _simple_key_exchanger(systems: dict[str, policy.LoadedSystem], options: "Mapping[str, Any] | None",
+                          code_check: "Callable[[], str | None]") -> simplekey.SimpleKeyExchanger:
+    """Paused or not is decided here, once: with a cause now, only a new start ends the pause. The check that is asked again
+    then gives the text that is right at that moment."""
+    local = [e for s in systems.values() for e in s.egress["local"]]
+    paused = None if code_check() is None else (lambda: code_check() or codecheck.CLEAN_AGAIN)
+    return simplekey.SimpleKeyExchanger(local, paused=paused, log=_default_log, **(options or {}))
+
+
 def main(argv: list[str] | None = None, *, trusted_uids: "frozenset[int]" = frozenset({0}),
-         check_hosted_entries: bool = True) -> int:
-    """``trusted_uids`` and ``check_hosted_entries`` are Python keyword seams for tests: no option or environment
-    variable reaches either, and the process entry point always runs with ``{0}`` and the check on."""
+         check_hosted_entries: bool = True, simple_key: "Mapping[str, Any] | None" = None,
+         code_check: "Callable[[], str | None]" = uncommitted_code) -> int:
+    """``trusted_uids``, ``check_hosted_entries``, ``simple_key`` (`simplekey.SimpleKeyExchanger`'s arguments for tests) and
+    ``code_check`` are Python keyword seams for tests: no option or environment variable reaches any of them, and the process
+    entry point always runs with the defaults. With ``--simple-key`` the manifests must be owner-protected, and the
+    account's own files count as such."""
     argv = sys.argv[1:] if argv is None else argv
     try:
         args = _parse(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else EXIT_USAGE
-    hosted = None
+    hosted, owner_protected = None, args.require_owner_protected
     try:
+        if args.simple_key:
+            if simplekey.AGENT_SESSION in os.environ:
+                raise PreconditionError(AGENT_START)
+            simplekey.harden()
+            owner_protected, trusted_uids = True, trusted_uids | {os.getuid()}
         if args.key_holder_socket is not None:  # once, here: `reexec_if_needed` ran in the `__main__` guard before `main`
             secret = read_credential(args.holder_cred or default_holder_cred())
             hosted = HolderClient(args.key_holder_socket, args.holder_uid, secret)
             del secret
-        systems = load_systems(args.system, addr_mod.read_interfaces, require_owner_protected=args.require_owner_protected,
+        systems = load_systems(args.system, addr_mod.read_interfaces, require_owner_protected=owner_protected,
                                trusted_uids=trusted_uids, check_hosted_entries=check_hosted_entries)
+        if args.simple_key:
+            hosted = _simple_key_exchanger(systems, simple_key, code_check)
     except UsageError as exc:
         print(f"ccg-broker: usage error: {exc}", file=sys.stderr)
         return EXIT_USAGE
@@ -511,14 +614,14 @@ def main(argv: list[str] | None = None, *, trusted_uids: "frozenset[int]" = froz
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise PreconditionError(f"another broker holds {bdir / 'broker.lock'}") from None
-        audit = AuditWriter(os.environ.get("CCG_AUDIT_DIR") or audit_mod.DEFAULT_AUDIT_DIR)
+        audit = AuditWriter(os.environ.get("CCG_AUDIT_DIR") or audit_mod.DEFAULT_AUDIT_DIR, log=_default_log)
         server = BrokerServer(Broker(systems, audit, hosted_exchanger=hosted), sock_path)
     except PreconditionError as exc:
         print(f"ccg-broker: precondition failed: {exc}", file=sys.stderr)
         return EXIT_PRECONDITION
     signal.signal(signal.SIGTERM, lambda *_: server._stop.set())
     signal.signal(signal.SIGINT, lambda *_: server._stop.set())
-    print(f"ccg-broker: listening on {sock_path}; audit {audit.audit_dir}", file=sys.stderr, flush=True)
+    _default_log(f"listening on {sock_path}; audit {audit.audit_dir}")
     try:
         server.serve_forever()
     finally:

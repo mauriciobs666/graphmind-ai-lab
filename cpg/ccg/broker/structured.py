@@ -14,7 +14,7 @@ import re
 import socket
 import ssl
 import time
-from typing import Any, Callable, NamedTuple
+from typing import Any, Callable, Mapping, NamedTuple
 
 from ccg.broker import framing
 
@@ -74,6 +74,18 @@ class Exchange(NamedTuple):
     body: bytes | None
     bytes_out: int
     bytes_in: int
+    head_status: int | None = None  # the status the reply began with, also when its body was not taken in full
+
+
+class HiddenBytes(bytes):
+    """Bytes that a tool which prints local variables does not show, nor a part of them, as some first cut a long value."""
+
+    def __repr__(self) -> str:
+        return "<hidden>"
+
+    def __getitem__(self, index):
+        got = super().__getitem__(index)
+        return HiddenBytes(got) if isinstance(got, bytes) else got
 
 
 class _TooLarge(Exception):
@@ -89,21 +101,28 @@ def _host_header(host: str, port: int, scheme: str) -> str:
     return h if port == {"http": 80, "https": 443}[scheme] else f"{h}:{port}"
 
 
-def build_request(method: str, path: str, host_header: str, body: bytes | None) -> bytes:
-    """Section 2.3's request line and headers, and no others."""
+def build_request(method: str, path: str, host_header: str, body: bytes | None,
+                  extra_headers: Mapping[str, str] | None = None) -> bytes:
+    """Section 2.3's request line and headers, then ``extra_headers`` (the simple key mode's), and no others. With extra
+    headers the result is `HiddenBytes`: one of them is a key. The caller vouches that they hold no line break."""
     lines = [f"{method} {path} HTTP/1.1", f"Host: {host_header}"]
     if body is not None:
         lines += ["Content-Type: application/json", f"Content-Length: {len(body)}"]
     lines += ["Accept: application/json", "Accept-Encoding: identity", f"User-Agent: {USER_AGENT}"]
-    return ("\r\n".join(lines) + "\r\n\r\n").encode("ascii") + (body or b"")
+    head = ("\r\n".join(lines) + "\r\n").encode("ascii")
+    if not extra_headers:
+        return head + b"\r\n" + (body or b"")
+    extra = HiddenBytes(b"".join(f"{name}: {value!s}\r\n".encode("ascii") for name, value in extra_headers.items()))
+    return HiddenBytes(head + extra + b"\r\n" + (body or b""))
 
 
 def exchange(scheme: str, host: str, port: int, addr: str, method: str, path: str, body: bytes | None, *,
-             tls_context: ssl.SSLContext | None = None, monotonic: Callable[[], float] = time.monotonic,
+             tls_context: ssl.SSLContext | None = None, extra_headers: Mapping[str, str] | None = None, monotonic: Callable[[], float] = time.monotonic,
              connect: Callable[..., socket.socket] = socket.create_connection) -> Exchange:
     """One request to ``addr:port`` (already validated), wall-clock bounded by ``framing.UPSTREAM_TIMEOUT_S``."""
     deadline = monotonic() + framing.UPSTREAM_TIMEOUT_S
     counts = {"out": 0, "in": 0}
+    head: list[int] = []  # the status, once the reply's head is read
     sock = None
 
     def remaining() -> float:
@@ -126,18 +145,18 @@ def exchange(scheme: str, host: str, port: int, addr: str, method: str, path: st
         if scheme == "https":
             sock.settimeout(remaining())
             sock = (tls_context or make_tls_context()).wrap_socket(sock, server_hostname=host)
-        data = build_request(method, path, _host_header(host, port, scheme), body)
+        data = build_request(method, path, _host_header(host, port, scheme), body, extra_headers)
         sock.settimeout(remaining())
         sock.sendall(data)
         counts["out"] = len(data)
-        status, ctype, payload = _read_response(recv_more)
-        return Exchange("completed", status, ctype, payload, counts["out"], counts["in"])
+        status, ctype, payload = _read_response(recv_more, head.append)
+        return Exchange("completed", status, ctype, payload, counts["out"], counts["in"], status)
     except _TooLarge:
-        return Exchange("response-too-large", None, None, None, counts["out"], counts["in"])
+        return Exchange("response-too-large", None, None, None, counts["out"], counts["in"], *head)
     except (TimeoutError, socket.timeout):
-        return Exchange("timeout", None, None, None, counts["out"], counts["in"])
+        return Exchange("timeout", None, None, None, counts["out"], counts["in"], *head)
     except (OSError, ssl.SSLError, _Bad, ValueError):
-        return Exchange("upstream-error", None, None, None, counts["out"], counts["in"])
+        return Exchange("upstream-error", None, None, None, counts["out"], counts["in"], *head)
     finally:
         if sock is not None:
             try:
@@ -146,7 +165,7 @@ def exchange(scheme: str, host: str, port: int, addr: str, method: str, path: st
                 pass
 
 
-def _read_response(recv_more: Callable[..., bytes]) -> tuple[int, str | None, bytes]:
+def _read_response(recv_more: Callable[..., bytes], on_status: Callable[[int], None]) -> tuple[int, str | None, bytes]:
     buf = b""
     while b"\r\n\r\n" not in buf:
         if len(buf) > MAX_HEADER_BYTES:
@@ -169,6 +188,7 @@ def _read_response(recv_more: Callable[..., bytes]) -> tuple[int, str | None, by
         headers[k.strip().lower()] = v.strip()
     if status < 200:
         raise _Bad("informational response")
+    on_status(status)
     if headers.get("content-encoding", "identity").lower() not in ("", "identity"):
         raise _Bad("response has a content encoding")
     ctype = headers.get("content-type")

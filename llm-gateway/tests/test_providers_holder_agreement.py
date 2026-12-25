@@ -2,6 +2,7 @@
 builds for a hosted step passes `keyholder.validate_body`, and the usage an adapter reports
 equals what the holder settles (`keyholder.parse_usage`). Read-only use of D7's module."""
 
+import dataclasses
 import json
 
 import pytest
@@ -109,3 +110,19 @@ def test_reported_usage_equals_what_the_holder_settles(kind):
         == parsed.usage.input_tokens + parsed.usage.output_tokens
         == 3 + 5 + (18 if kind == "anthropic" else 0)
     )
+
+
+def test_a_profiled_body_needs_the_owners_extra_body_keys_at_the_holder():
+    """`wire_profile = "haiku-5-5"` belongs to the simple key mode. The holder's closed table lists
+    neither `thinking` nor `tools`, so it refuses the body unless the owner allows both."""
+    cfg = {"key_ref": "k", "pinned_models": [MODEL], "wire_profile": "haiku-5-5"}
+    tools = ({"type": "function", "function": {"name": "f"}},)
+    c = BuildContext("p", cfg, MODEL, MSGS, {"max_tokens": 384}, tools=tools)
+    body = REGISTRY.get("anthropic").build(c).body
+    plain = holder_provider("anthropic")
+    for extra in (set(), {"thinking"}, {"tools"}):
+        with pytest.raises(keyholder.BodyRefused) as exc:
+            keyholder.validate_body(dataclasses.replace(plain, extra_body_keys=extra), body)
+        assert exc.value.code == "body_invalid"
+    allowed = dataclasses.replace(plain, extra_body_keys={"thinking", "tools"})
+    assert keyholder.validate_body(allowed, body) == (384, MODEL)

@@ -164,6 +164,22 @@
         "nothingChanged": "Algo deu errado e nada foi redefinido. Tente novamente.",
         "unhandled": "Resposta inesperada do servidor (status {{status}}). Tente novamente."
       }
+    },
+    "spend": {
+      "label": "Gastos da loja",
+      "step": "As chamadas pagas da loja passaram de {{step}}. Total até agora: {{total}}.",
+      "stepWithUnknown_one": "As chamadas pagas da loja passaram de {{step}}. Total até agora: {{total}}, mais {{count}} chamada de custo desconhecido.",
+      "stepWithUnknown_other": "As chamadas pagas da loja passaram de {{step}}. Total até agora: {{total}}, mais {{count}} chamadas de custo desconhecido.",
+      "unknown_one": "{{count}} chamada paga da loja tem custo desconhecido. Total conhecido até agora: {{total}}.",
+      "unknown_other": "{{count}} chamadas pagas da loja têm custo desconhecido. Total conhecido até agora: {{total}}.",
+      "lessThan": "menos de {{amount}}",
+      "notCounting": "As chamadas pagas da loja não estão sendo contabilizadas no momento. O total e os avisos podem estar incompletos.",
+      "unreadable": "Não é possível ler o registro de gastos da loja no momento; pode haver avisos que não aparecem aqui.",
+      "unavailable": "Não foi possível carregar os avisos de gastos da loja. Tentando novamente automaticamente…",
+      "dismiss": "Dispensar",
+      "dismissing": "Dispensando…",
+      "closed": "Aviso fechado.",
+      "dismissError": "Não foi possível dispensar este aviso, então ele continua aqui. Tente novamente."
     }
   }
 }

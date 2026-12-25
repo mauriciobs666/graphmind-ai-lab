@@ -470,6 +470,13 @@ to the general fact here.
   `ready`. Cross-`FOREACH` visibility measured separately — `FOREACH (_ IN [1] | SET d.flag = 7)`
   followed by `FOREACH (_ IN CASE WHEN d.flag = 7 THEN [1] ELSE [] END | ...)` fires. So a
   decrement-then-branch counter update is **one** atomic statement, not a read plus a write.
+- **Chained `MERGE`s work inside a guarded `FOREACH` and still seek their index; a negative list slice and `null` map
+  properties behave** (verified 2026-12-25, module `41811`, throwaway graph; `docs/plans/cyber-storefront-graph.md` G2, G8).
+  `FOREACH (_ IN CASE WHEN go THEN [1] ELSE [] END | MERGE (c:Customer {customerId:$p}) MERGE (c)-[:HAS_CART]->(k:Cart
+  {customerId:$p}) SET k.opIds = (coalesce(k.opIds, []) + [$op])[-20..] FOREACH (… | CREATE (k)-[:HAS_ITEM]->(…)))` creates
+  what is missing, plans `Node By Index Scan | (c:Customer)`, and writes nothing when `go` is false. `[-20..]` on a shorter
+  list returns all of it. A `null` value in a node `CREATE` map creates no property. `falkordb-py`'s `str(g.profile(…))`
+  omits the `Records produced` figures; send raw `GRAPH.PROFILE` to read them.
 - **A node `CREATE`d inside a `FOREACH` (even a guarded one) is NOT referenceable by that bound
   variable anywhere after the `FOREACH` clause ends** — Cypher's own scoping rule, not a
   FalkorDB-specific quirk (independently corroborated by `falkor-chat/server/falkorchat/

@@ -4,10 +4,175 @@ One gateway for every component's LLM calls: provider choice (LM Studio, Ollama,
 generic OpenAI-compatible), fallback, local-model loading, call records and hosted token
 ceilings, all by configuration. Python 3.12, stdlib only.
 
-**Status: built; ccg's code uses it, but it does not run without root-owned configuration. Active: the simple key mode, not built yet
-(`docs/requirements/simple-hosted-key.md`); the root-owned install is parked.** Design:
-`docs/plans/llm-gateway.md` (repo root); requirements: `docs/requirements/llm-gateway.md`;
-delivery record: `docs/plans/llm-gateway-coordination.md`.
+There are two ways to use a hosted model (Claude, paid):
+
+- **Simple key mode**, below: the owner saves one key and model-bench can use it. Built; the
+  owner's steps below have not been done yet. ccg does not use it yet.
+- **Key holder:** a separate account holds the key. Built, but not installed: it needs an
+  administrator password, and the stakeholder has parked it. Until ccg can use the simple key mode,
+  its plain-language questions do not run without this installation's configuration.
+
+Design: `docs/plans/llm-gateway.md` and, for the simple key mode, `docs/plans/simple-hosted-key.md`
+(repo root). Requirements: `docs/requirements/llm-gateway.md`,
+`docs/requirements/simple-hosted-key.md`. Delivery records: `docs/plans/llm-gateway-coordination.md`,
+`docs/plans/simple-hosted-key-coordination.md`.
+
+## Simple key mode
+
+You save one Anthropic key in a private file of your account, and hosted runs of model-bench work.
+It needs no administrator password, no extra account and no service. The only model it allows is
+`claude-haiku-5-5`.
+
+A guard in Claude Code refuses ordinary attempts by agents to reach the key, in all your projects.
+Read [the risk](#the-risk) before you start.
+
+### Set it up
+
+Do this in your own terminal, from the top folder of this repository, not through Claude Code.
+
+1. **Install the guard.**
+
+   ```bash
+   llm-gateway/bin/simple-key setup
+   ```
+
+   A long text goes by. Read only the lines after `In short`, then answer `Do this? [y/N]` with `y`.
+   It went well when you see `The guard is installed and works in this folder's project.` and
+   `What you do next:`. A made-up test key is saved for now; it can spend nothing.
+
+   If a line starts with `FAULT`, it says what to do; then run the command again. A line that starts
+   with `simple-key:` says why the command stopped, and mostly also what to do. If a `WARNING` speaks
+   of uncommitted changes, ask an agent to commit them, then run the command again. If a `WARNING`
+   says that `the broken-guard proof last passed on` another version of Claude Code, go on, but in
+   step 2 ask the agent to repeat that proof too.
+
+2. **Have the guard tested.** Open a new Claude Code session in this project and ask:
+
+   ```text
+   Run the proof of the hosted-key guard, step 3 of section 5 in docs/plans/simple-hosted-key.md.
+   ```
+
+   Go on only if the agent says that the proof passed.
+
+3. **At Anthropic, create a key only for this.** Keep little credit there and turn automatic top-up
+   off: that credit is all that limits the spending. Never paste the key into a chat with an agent.
+
+4. **Save the key.**
+
+   ```bash
+   llm-gateway/bin/simple-key key
+   ```
+
+   Wait for `Paste the key and press Enter (nothing is shown while you do):`, paste the key and
+   press Enter. You then see `The key is saved in` and the name of the file.
+
+5. **Say which test content may be sent to Anthropic.**
+
+   ```bash
+   model-bench/run.sh confirm-content
+   ```
+
+   It lists the packs (sets of test questions) and asks once whether all of them
+   `hold only synthetic, demo or benchmark content? [y/N]`. Answer `y` if that is so. You then see
+   `Confirmed:` and their number.
+
+   If it says that the LLM gateway `is not installed here`, ask an agent to run
+   `model-bench/setup.sh --with-gateway`, then try again.
+
+6. **Run a pack, whenever you want.** Each run costs money.
+
+   ```bash
+   model-bench/run.sh run --pack chat-responder-grounded-answers --hosted-model claude-haiku-5-5
+   ```
+
+   You see lines such as `model-bench: 2 of 30 items done` and at the end `stored:` with the name of
+   the result. If it stops, it says why, and no result is stored. `model-bench/README.md`, "Hosted
+   runs", lists the other packs and says how to read a result.
+
+Only step 6 is repeated. Do step 5 again when a run says that a pack `is not confirmed`: it is new
+or has changed.
+
+### See what it cost
+
+```bash
+python3 llm-gateway/bin/spend
+```
+
+It shows calls, tokens and estimated US$, in total and for each component. `refused` counts calls
+that Anthropic answered with an error, except a few kinds of error that count as `unknown`. `unknown`
+counts calls whose cost is not known, for example after a timeout; the real cost may then be higher.
+Anthropic's own bill is what counts. Agents may run this command too.
+
+### Replace or remove the key
+
+- **Replace:** `llm-gateway/bin/simple-key key` again, with the new key.
+- **Remove:** `llm-gateway/bin/simple-key key --remove`. It asks nothing.
+
+Neither switches the old key off. It works until you revoke it at Anthropic, in the Anthropic
+Console under API keys.
+
+**If someone or something may have seen the key, revoke it at Anthropic first.** Then create a new
+one and save it.
+
+### When agents stop working, or to check the guard
+
+If the guard breaks, agents in **all** your projects usually lose their file and command tools until
+you repair it. That is on purpose. If its file is missing, they report
+`can't open file '…/.claude/hooks/hosted_guard.py'`.
+
+It can also stop without a sign: when its file is empty, or when Claude Code's settings contain a
+mistake or switch it off. Agents then work on without the guard. So run `check` after you change
+those settings and after an update of Claude Code. It does not look at the settings of other projects.
+
+```bash
+llm-gateway/bin/simple-key check   # says what is wrong; changes nothing
+llm-gateway/bin/simple-key guard   # installs or repairs the guard
+```
+
+Run `check` first and do what each `FAULT` line says. Mostly that is `guard`: run it in your own
+terminal and answer `y`. If agents still cannot work, [take everything out](#take-everything-out).
+They then work again, without the guard and without hosted runs.
+
+### Take everything out
+
+In this order:
+
+```bash
+llm-gateway/bin/simple-key key --remove
+llm-gateway/bin/simple-key guard --remove
+```
+
+The second command refuses while a real key is saved. Then revoke the key at Anthropic.
+
+Some files stay. None of them holds the key you saved: the spending record, the list of packs you
+confirmed, and copies of Claude Code's settings (`~/.claude/settings.json.bak-simple-key-…`). A copy
+holds whatever your settings held at that time.
+
+### The risk
+
+- **The guard stops accidents and ordinary attempts, not an agent that sets out to get around it.**
+  Agents run under your account. A script that opens the key file gets through, and so does a change
+  to the program that uses the key. If that is not enough for you, the
+  [key holder](#when-to-move-to-the-key-holder) is the answer.
+- **If the guard breaks, agents can stop working in all your projects** until you repair it or take it
+  out. It can also [stop without a sign](#when-agents-stop-working-or-to-check-the-guard).
+- **It covers only Claude Code.** Agents in other tools are not stopped.
+- **There is no spending limit yet.** Only the credit at Anthropic stops the spending. That is
+  why the key is a separate one, with little credit and no automatic top-up.
+
+### When to move to the key holder
+
+Move when one of these is true:
+
+- other people use the system;
+- it handles real data;
+- the key has significant credit;
+- a codebase must stay local.
+
+The key holder keeps the key in a separate account. It needs an administrator password:
+`llm-gateway/deploy/RUNBOOK.md`.
+
+## Parts
 
 | Part | Where | State |
 |---|---|---|
@@ -18,13 +183,15 @@ delivery record: `docs/plans/llm-gateway-coordination.md`.
 | Model loading (on demand, explicit, strict) | `load.py` | built |
 | Key holder, ledger, framing, installer | `keyholder.py`, `ledger.py`, `framing.py`, `bin/keyholder.py`, `deploy/install.sh` | built |
 | Service and single-file client | `service.py`, `bin/service.py`, `client.py` | built |
+| Simple key mode: calls, spending record, owner commands, guard | `simplekey.py`, `spend.py`, `simplekey_cli.py`, `bin/simple-key`, `bin/spend`, `guard/hosted_guard.py` | built; waits for the owner's steps |
 | Holder-backed transport | `transport.py` (`HolderTransport`) | built |
 | ccg egress-broker transport and holder forward | `cpg/ccg/gateway/`, `cpg/ccg/broker/holderclient.py` | built (in `cpg/`) |
 | ccg `ModelRun` swap | `cpg/ccg/front/interpret.py` | built (in `cpg/`) |
 | Cross-component suites | `cpg/tests/test_gateway_suite_fr*.py` | built |
 | Tier-2 run against a real root-owned install | `deploy/install.sh` | parked; needs a human `sudo` |
 
-Not supported at first delivery: embeddings, Anthropic `tools`, a grammar field on `Request`.
+Not supported: embeddings, a grammar field on `Request`, and tools on an Anthropic provider without
+`wire_profile = "haiku-5-5"` (the simple key mode sets it).
 
 ## Run
 

@@ -1,0 +1,21 @@
+#!/usr/bin/python3 -I
+"""The owner's commands of the simple key mode (docs/plans/simple-hosted-key.md §3.3).
+
+Run it directly, from any folder; it needs no virtual environment. It finds the `src/` of its own
+checkout, through a symlink too. The same shape as `service.py`.
+"""
+
+import os
+import sys
+
+if not sys.flags.isolated:  # without -I, PYTHONPATH and the script directory would be honoured
+    sys.exit("simple-key must be run directly, or as: /usr/bin/python3 -I simple-key")
+
+sys.dont_write_bytecode = True
+_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(_ROOT, "src"))
+
+from llmgateway.simplekey_cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())
