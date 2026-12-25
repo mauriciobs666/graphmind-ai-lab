@@ -19,24 +19,32 @@ import { APP_PATHS } from './routePaths';
 import { useSession } from './session/SessionContext';
 
 function JoinScreen() {
-  const { pendingLanguageStep } = useSession();
+  const { participant, pendingLanguageStep } = useSession();
   const health = useHealth();
   const join = useJoin();
   const locales = health.data?.locales ?? ['en'];
-  const isLanguageStep = pendingLanguageStep !== null;
+  // The step has no name field, so it needs the stored name. A 401 can clear
+  // the participant while the step is showing (an open sheet polls `/state`);
+  // the visitor then gets the ordinary join form.
+  const rejoining = pendingLanguageStep !== null ? participant : null;
+  const isLanguageStep = rejoining !== null;
 
   const [displayName, setDisplayName] = useState('');
   const [language, setLanguage] = useState(pendingLanguageStep ?? locales[0] ?? 'en');
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    join.mutate({ displayName: displayName.trim(), language });
+    join.mutate({ displayName: rejoining?.displayName ?? displayName.trim(), language });
   }
 
   const fieldError =
     join.action?.kind === 'fieldError' && join.action.audience === 'user' ? join.action : null;
   const transientFailure = join.action?.kind === 'nothingChangedRetry' ? join.action : null;
   const lostJoin = join.action?.kind === 'reread' && join.action.via.endpoint === 'none';
+  // Every other failure, a 422 included: the language step has no field to
+  // show it in.
+  const otherLanguageStepFailure =
+    isLanguageStep && join.action !== null && !transientFailure && !lostJoin;
 
   return (
     <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 px-6 py-10">
@@ -59,6 +67,11 @@ function JoinScreen() {
       {transientFailure && (
         <p role="alert" className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
           Something went wrong and nothing was saved. Please try again.
+        </p>
+      )}
+      {otherLanguageStepFailure && (
+        <p role="alert" className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
+          Something went wrong and we could not continue. Please try again.
         </p>
       )}
 

@@ -5,6 +5,26 @@
 > [`BACKLOG.md`](./BACKLOG.md) + this file; file paths in old entries have been
 > updated so they still resolve.)
 
+## 2026-12-24 — GAL-I01-D0008 closed: a visitor can continue after resetting their own session
+
+- **Why.** After their own reset, `/shop` asks the visitor for a language. "Continue" sent an empty
+  name, the server refused it with a `422`, and the message belonged to a name field that this step
+  hides. The visitor saw nothing happen.
+- **What (`tdd-engineer`, `salesperson/src/routes.tsx`).**
+  - "Continue" joins with the stored name and the chosen language, through the existing join call.
+  - A join that fails on this step shows one message, and "Continue" can be pressed again.
+  - If the session ends while the step is showing (an open sheet's `/state` poll gets a `401` after
+    "Reset everyone"), the visitor gets the ordinary join form with its name field.
+- **Accepted cost.** Continuing creates a new participant, which departs from
+  `docs/plans/salesperson-ui.md` §4.8 (i) and §5.3 C7 (keep the credential). The old record stays in
+  the presenter's list until "Reset everyone". No server change.
+- **Verified.** New `salesperson/src/routes.test.tsx` (10 tests, real routes, stubbed `fetch`), red
+  before the fix; breaking each part of the fix turns a test red. Full suite: 253 passed with a 60 s
+  test limit. At the default 5 s, one `ChatView.test.tsx` test timed out, the same one as before.
+- **Not verified.** A real browser or a running server; `salesperson/dist` was not rebuilt.
+- **Still open.** Other silent join failures, older than this fix: GAL-I01-D0011 (`docs/BACKLOG.md`).
+- **Gate.** `falkor-chat/docs/reviews/shop-reset-language-step-impl.md`.
+
 ## 2026-12-23 — FalkorDB and the compose stack no longer publish on all interfaces
 
 - **Why.** `start_falkordb.sh` and `compose.yaml` published `6379`, `3000` and `8000` on every
