@@ -1,6 +1,6 @@
 """The storefront's HTTP door — the `/shop/api` router and its error map (S8).
 
-`docs/plans/salesperson-ui.md` §5.2 (the eleven-route surface), §5.3 (the
+`docs/plans/salesperson-ui.md` §5.2 (the route surface), §5.3 (the
 route-class table and the `(route, response)` completeness table it feeds),
 §4.7 (the product-image manifest), §4.9 (the deployment with no unauthenticated
 read path). The storefront's *core* — the participant registry, join, token
@@ -60,7 +60,7 @@ Steps that extend this module
   (delivered). This module's three presenter routes are thin again — each
   calls one `Storefront` method and maps its raises — which is why S8 could
   build them against the delivered core in the first place: S8's gate is
-  evaluated over **all eleven** routes and cannot be run on a partial surface,
+  evaluated over **all** the routes and cannot be run on a partial surface,
   so the routes existed here first and the core caught up at S10.
 """
 
@@ -109,6 +109,13 @@ from .services import (
     WorkflowInputRejectedError,
     WorkflowRunNotFoundError,
     WorkflowRunNotWaitingError,
+)
+from .spend import (
+    NANOS_PER_USD,
+    NoSuchNoticeError,
+    SpendCounter,
+    SpendRecordError,
+    SpendRecordMissingError,
 )
 from .storefront import (
     BadPresenterKeyError,
@@ -169,6 +176,9 @@ ROUTE_CLASSES: dict[tuple[str, str], tuple[str, str | None]] = {
     ("POST", f"{API_PREFIX}/presenter/session"): (NO_GRAPH, None),
     ("GET", f"{API_PREFIX}/presenter/participants"): (READS_ONLY, None),
     ("POST", f"{API_PREFIX}/presenter/reset-all"): (WRITES, "reset"),
+    # The spending record is a file (cyber-storefront §3.9), so these work without the graph.
+    ("GET", f"{API_PREFIX}/presenter/spend"): (NO_GRAPH, None),
+    ("POST", f"{API_PREFIX}/presenter/spend/ack"): (NO_GRAPH, None),
 }
 
 # The two handler tokens `cross_cutting_response` dispatches on. Not the
@@ -304,6 +314,12 @@ class PresenterSessionIn(BaseModel):
     key: str = Field(min_length=1, max_length=MAX_PRESENTER_KEY_LEN)
 
     _check_key = field_validator("key")(_nonblank)
+
+
+class SpendAckIn(BaseModel):
+    """`POST /shop/api/presenter/spend/ack` — the notice `id` as it was shown."""
+
+    id: str = Field(min_length=1, max_length=64)
 
 
 class StorefrontHTTPError(HTTPException):
@@ -753,7 +769,7 @@ SERVICE_ERRORS_UNREACHABLE: dict[type[ServiceError], str] = {
 # The routes a `ServiceError` can actually be raised on, and therefore the
 # cross-product input for the handler above. **Derived by execution, not by
 # reading**: `test_only_post_messages_can_raise_a_service_error` arms each of
-# the three faults in turn and drives all eleven routes, so this set is a
+# the three faults in turn and drives every route, so this set is a
 # measurement rather than a hand-list (`docs/reviews/salesperson-ui-impl.md`
 # `## Pass 10`, P10-11's objection to hand-maintained route sets). It is one
 # route because `POST /shop/api/messages` is the only route whose call reaches
@@ -878,8 +894,8 @@ def register_storefront_error_handlers(app: FastAPI) -> None:
 # ── the router ───────────────────────────────────────────────────────────────
 
 
-def build_storefront_router(shop: Storefront) -> APIRouter:
-    """The eleven `/shop/api` routes (§5.2), to be included at `API_PREFIX`.
+def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
+    """The `/shop/api` routes (§5.2), to be included at `API_PREFIX`.
 
     Every route carries a `responses={…}` declaration naming **its own**
     returns — its status codes and their error tokens, and *not* the three
@@ -1517,6 +1533,94 @@ def build_storefront_router(shop: Storefront) -> APIRouter:
                 504, ResetAllStateUnknownError.code, str(exc),
                 participants=exc.participants,
             ) from exc
+
+    # ── the spending record (cyber-storefront §3.3, §3.9; FR-19) ─────────────
+
+    @router.get(
+        "/presenter/spend",
+        responses={
+            200: {
+                "description": "`{counting, total, unknownCalls, notices}`; the amounts "
+                               "are null when the record cannot be read",
+                "x-storefront-tokens": ["ok"],
+            },
+            401: {
+                "description": "presenter session gone (C2)",
+                "x-storefront-tokens": ["presenter_session_gone"],
+            },
+            403: {
+                "description": "wrong credential type (C2)",
+                "x-storefront-tokens": ["wrong_credential_type"],
+            },
+        },
+        dependencies=[Depends(get_presenter)],
+    )
+    def presenter_spend() -> dict[str, Any]:
+        """What the paid model calls cost so far and the open notices.
+
+        `total` is in US dollars, `at` in milliseconds. `counting` is false from the first
+        call that could not be written until all are. A record that cannot be read is an
+        answer here, not an error: the page has to say so."""
+        try:
+            summary = spend.record.read()
+        except SpendRecordError:
+            return {
+                "counting": spend.counting, "total": None, "unknownCalls": None, "notices": [],
+            }
+        return {
+            "counting": spend.counting,
+            "total": summary.total / NANOS_PER_USD,
+            "unknownCalls": summary.unknown_calls,
+            "notices": [
+                {"id": n.id, "total": n.total / NANOS_PER_USD, "at": n.at, "calls": n.calls}
+                for n in summary.notices
+            ],
+        }
+
+    @router.post(
+        "/presenter/spend/ack",
+        responses={
+            200: {
+                "description": "the notice is cleared, here or before; the refreshed "
+                               "`GET` body",
+                "x-storefront-tokens": ["ok"],
+            },
+            401: {
+                "description": "presenter session gone (C2)",
+                "x-storefront-tokens": ["presenter_session_gone"],
+            },
+            403: {
+                "description": "wrong credential type (C2)",
+                "x-storefront-tokens": ["wrong_credential_type"],
+            },
+            422: {
+                "description": "`id` was never a notice",
+                "x-storefront-tokens": ["validation_failed"],
+            },
+            503: {
+                "description": "the record cannot be written — nothing changed",
+                "x-storefront-tokens": ["spend_record_unavailable"],
+            },
+        },
+        dependencies=[Depends(get_presenter)],
+    )
+    def presenter_spend_ack(body: SpendAckIn) -> dict[str, Any]:
+        """Clear one notice on every surface. The id names what was shown, so a notice that
+        has changed since (another call of unknown cost) stays open."""
+        try:
+            spend.record.dismiss(body.id)
+        except (NoSuchNoticeError, SpendRecordMissingError) as exc:
+            # As `join` does for a language: one response shape for every `422`.
+            raise RequestValidationError([{
+                "type": "value_error", "loc": ("body", "id"),
+                "msg": "there is no such notice", "input": body.id,
+            }]) from exc
+        except SpendRecordError as exc:
+            _log.warning("a spending notice could not be cleared: %s", exc)
+            raise StorefrontHTTPError(
+                503, "spend_record_unavailable", "the spending record cannot be written"
+            ) from exc
+        return presenter_spend()
 
     return router
 

@@ -65,6 +65,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
+from .spend import SpendCounter, TokenPrice, counting_transport, price_for
+
 _log = logging.getLogger(__name__)
 
 # The only protocol Landing 1 implements (§4.7) — a resolution naming any other
@@ -112,7 +114,7 @@ _CAMEL_RE = re.compile(r"(?<!^)(?=[A-Z])")
 
 # Per-model settings keys with a defined meaning to the gateway itself — reserved so
 # they never leak into the request-payload passthrough (L1-2 passthrough rule, m-3).
-_RESERVED_MODEL_SETTING_KEYS = frozenset({"timeout", "dim", "protocol"})
+_RESERVED_MODEL_SETTING_KEYS = frozenset({"timeout", "dim", "protocol", "price"})
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]  # .../falkor-chat
 DEFAULT_MODEL_CONFIG_PATH = _REPO_ROOT / "config" / "models.json"
@@ -190,6 +192,7 @@ class ResolvedModel:
     timeout: float
     params: dict[str, Any]
     dim: int | None = None
+    price: TokenPrice | None = None  # None: not known, so what a call costs is unknown
 
     def __repr__(self) -> str:
         return (
@@ -570,30 +573,37 @@ def _auth_headers(resolved: ResolvedModel) -> dict[str, str]:
     return headers
 
 
-def _build_llm(resolved: ResolvedModel) -> Any:
-    from .llm import OpenAICompatibleLLM
+def _build_transport(resolved: ResolvedModel, spend: SpendCounter | None) -> Any:
+    """The one place a provider transport is built, so no model call can be left out of the
+    spending record (cyber-storefront §3.9). `spend` is None outside the storefront."""
     from .transport import make_http_transport
 
     transport = make_http_transport(
         timeout=resolved.timeout, headers=_auth_headers(resolved),
         provider=resolved.provider, model=resolved.model,
     )
+    if spend is None:
+        return transport
+    return counting_transport(
+        transport, counter=spend, model=resolved.ref, price=resolved.price
+    )
+
+
+def _build_llm(resolved: ResolvedModel, spend: SpendCounter | None = None) -> Any:
+    from .llm import OpenAICompatibleLLM
+
     return OpenAICompatibleLLM(
-        resolved.base_url, resolved.model, transport=transport,
+        resolved.base_url, resolved.model, transport=_build_transport(resolved, spend),
         params=resolved.params or None, ref=resolved.ref,
     )
 
 
-def _build_embedder(resolved: ResolvedModel) -> Any:
+def _build_embedder(resolved: ResolvedModel, spend: SpendCounter | None = None) -> Any:
     from .embedding import OpenAICompatibleEmbedder
-    from .transport import make_http_transport
 
-    transport = make_http_transport(
-        timeout=resolved.timeout, headers=_auth_headers(resolved),
-        provider=resolved.provider, model=resolved.model,
-    )
     return OpenAICompatibleEmbedder(
-        resolved.base_url, resolved.model, transport=transport, params=resolved.params or None,
+        resolved.base_url, resolved.model, transport=_build_transport(resolved, spend),
+        params=resolved.params or None,
     )
 
 
@@ -612,8 +622,10 @@ class ModelGateway:
         overlay: Overlay,
         *,
         workspace_overrides: WorkspaceOverrides | None = None,
+        spend: SpendCounter | None = None,
     ) -> None:
         self._catalog = catalog
+        self._spend = spend
         self._overlay = overlay
         self._providers = _build_providers(catalog, overlay)
         self._ws_overrides = workspace_overrides or NullWorkspaceOverrides()
@@ -623,14 +635,16 @@ class ModelGateway:
 
     @classmethod
     def from_env(
-        cls, *, workspace_overrides: WorkspaceOverrides | None = None
+        cls, *, workspace_overrides: WorkspaceOverrides | None = None,
+        spend: SpendCounter | None = None,
     ) -> "ModelGateway":
         """Parse both config files (FR-15, no reload path). `workspace_overrides`
         (L2-3) is the production seam for FR-16/FR-17: the caller (`app.py`) builds a
         `GraphWorkspaceOverrides(repo)` bound to the same `Repository`/connection the
         rest of the app shares and passes it here; omitted, every workspace resolves
         as override-free (`NullWorkspaceOverrides`, Landing 1's behavior, still the
-        default for offline construction and every existing caller)."""
+        default for offline construction and every existing caller). `spend` records what
+        each call to a hosted model costs; `app.py` passes it for the storefront."""
         from . import config as _config
 
         _config.assert_no_legacy_model_env()
@@ -644,7 +658,9 @@ class ModelGateway:
         overlay_path = _config.MODEL_CONFIG_PATH
         catalog = ProviderCatalog.load(opencode_path)
         overlay = Overlay.load(overlay_path)
-        return cls(catalog, overlay, workspace_overrides=workspace_overrides)
+        return cls(
+            catalog, overlay, workspace_overrides=workspace_overrides, spend=spend
+        )
 
     def has_chat(self) -> bool:
         return True
@@ -676,6 +692,8 @@ class ModelGateway:
             )
         dim = settings.pop("dim", None)
         settings.pop("protocol", None)  # reserved; provider-level protocol governs L1
+        price = price_for(ref, settings)
+        settings.pop("price", None)  # ours; what stays in `settings` is sent to the provider
         params = {_camel_to_snake(k): v for k, v in settings.items()}
 
         return ResolvedModel(
@@ -683,6 +701,7 @@ class ModelGateway:
             api_key=spec.api_key, headers=spec.headers, protocol=spec.protocol,
             timeout=float(timeout), params=params,
             dim=dim if isinstance(dim, int) else None,
+            price=price,
         )
 
     def _resolve_ref(self, ref: str, *, kind: str) -> tuple[ResolvedModel, ...]:
@@ -756,10 +775,10 @@ class ModelGateway:
 
     def _client_for_chain(self, resolution: Resolution) -> Any:
         if len(resolution.chain) == 1:
-            return _build_llm(resolution.primary)
+            return _build_llm(resolution.primary, self._spend)
         from .llm import FallbackClient
 
-        clients = tuple(_build_llm(r) for r in resolution.chain)
+        clients = tuple(_build_llm(r, self._spend) for r in resolution.chain)
         refs = tuple(r.ref for r in resolution.chain)
         return FallbackClient(clients, refs)
 
@@ -790,7 +809,7 @@ class ModelGateway:
         resolution = self.resolve(kind, requested=requested, ws=ws, overrides=overrides)
         if len(resolution.chain) > 1:
             self._warn_embedder_fallback_ignored(kind, resolution)
-        return _build_embedder(resolution.primary)
+        return _build_embedder(resolution.primary, self._spend)
 
     def _warn_embedder_fallback_ignored(self, kind: str, resolution: Resolution) -> None:
         """Minor 3 (U8 gate): `embedder()` only ever builds `resolution.primary` — a
