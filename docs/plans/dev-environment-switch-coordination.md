@@ -13,8 +13,8 @@ This ledger is on the branch, so the coordination graph does not mirror it until
 | U0b Database and unit proofs | `devops` | `a94439fe268f73670` | accepted | `docs/reviews/dev-environment-switch-evidence/`, plan §4.2 | `analyst` → Pass 2: approve with suggestions, all settled | 303k / 82 |
 | P Plan revision after the probes | `architect` | `a8e99c2584249d32e` | accepted | `docs/plans/dev-environment-switch.md` §3.2, §3.4, §3.5, §3.9, §5 | `analyst` → Pass 5: approve with suggestions, folded in; re-read at U6a | 171k / 25 |
 | U1 No sample data | `tdd-engineer` | `aac03046d00d2e05b` | accepted | plan §3.8, `server_venv.sh` | `analyst` → Pass 1: approve with suggestions, settled; M1 answered, built as U1b | 204k / 108 |
-| U1b Badge: "workflow engine off" | `tdd-engineer` | `a236466368e43699d` | in-flight | readiness reply, `falkor-chat/web/`, tests; after U2 (same files) | `analyst` → — | — |
-| U2 Drain and count | `tdd-engineer` | `a5e5c6a89dc25d03a` | delivered | plan §3.5, after U1 | `analyst` + `devops` → — | 314k / 78 |
+| U1b Badge: "workflow engine off" | `tdd-engineer` | `a236466368e43699d` | delivered | readiness reply, `falkor-chat/web/`, tests; after U2 (same files) | `analyst` → — | — |
+| U2 Drain and count | `tdd-engineer` | `a5e5c6a89dc25d03a` | gated | plan §3.5, after U1 | `analyst` + `devops` → both approve with suggestions; follow-up by a fresh `tdd-engineer`, plan points with `architect` | 314k / 78 |
 | U3 ccg | `tdd-engineer` | `af6c6458f20ee0dd1` | accepted | plan §3.6, beside U1 and U2 | `analyst` → Pass 2: approve with suggestions, settled | ~240k / 175 |
 | U4 `start` and `status` | `tdd-engineer` | — | queued | `dev-env/`, after U0b, U1, U2, U3 | `analyst` + `devops` + `security-expert` → — | — |
 | U5 `stop` | `tdd-engineer` | — | queued | `dev-env/`, after U4 | `analyst` + `devops` → — | — |
