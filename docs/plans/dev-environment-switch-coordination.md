@@ -9,10 +9,12 @@ This ledger is on the branch, so the coordination graph does not mirror it until
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
 | U0a Claude Code probes | `cobb` | `a8dca391c8cb4ed08` | accepted | results below, plan §4.1 | `analyst` → Pass 5: approve | 202k / 53 |
+| U0c `headersHelper` measurement | `cobb` | `a8dca391c8cb4ed08` | delivered | result below; into plan §3.4 and U6a only if it clearly works | `analyst` with U6a → — | — |
 | U0b Database and unit proofs | `devops` | `a94439fe268f73670` | accepted | `docs/reviews/dev-environment-switch-evidence/`, plan §4.2 | `analyst` → Pass 2: approve with suggestions, all settled | 303k / 82 |
 | P Plan revision after the probes | `architect` | `a8e99c2584249d32e` | accepted | `docs/plans/dev-environment-switch.md` §3.2, §3.4, §3.5, §3.9, §5 | `analyst` → Pass 5: approve with suggestions, folded in; re-read at U6a | 171k / 25 |
-| U1 No sample data | `tdd-engineer` | `aac03046d00d2e05b` | accepted | plan §3.8, `server_venv.sh` | `analyst` → Pass 1: approve with suggestions, m1, m2, m4 settled; M1 open for the stakeholder | 204k / 108 |
-| U2 Drain and count | `tdd-engineer` | `a5e5c6a89dc25d03a` | in-flight | plan §3.5, after U1 | `analyst` + `devops` → — | — |
+| U1 No sample data | `tdd-engineer` | `aac03046d00d2e05b` | accepted | plan §3.8, `server_venv.sh` | `analyst` → Pass 1: approve with suggestions, settled; M1 answered, built as U1b | 204k / 108 |
+| U1b Badge: "workflow engine off" | `tdd-engineer` | `a236466368e43699d` | in-flight | readiness reply, `falkor-chat/web/`, tests; after U2 (same files) | `analyst` → — | — |
+| U2 Drain and count | `tdd-engineer` | `a5e5c6a89dc25d03a` | delivered | plan §3.5, after U1 | `analyst` + `devops` → — | 314k / 78 |
 | U3 ccg | `tdd-engineer` | `af6c6458f20ee0dd1` | accepted | plan §3.6, beside U1 and U2 | `analyst` → Pass 2: approve with suggestions, settled | ~240k / 175 |
 | U4 `start` and `status` | `tdd-engineer` | — | queued | `dev-env/`, after U0b, U1, U2, U3 | `analyst` + `devops` + `security-expert` → — | — |
 | U5 `stop` | `tdd-engineer` | — | queued | `dev-env/`, after U4 | `analyst` + `devops` → — | — |
@@ -27,7 +29,7 @@ This ledger is on the branch, so the coordination graph does not mirror it until
 ## Standing limits, in every brief
 
 - No running service is stopped, started, restarted, reset or written to: ports 6379, 8200, 6390, 8000, 8300, 3000. Tests use throwaways only; `ws:test` of the live database is not a test target.
-- No code-loading variable is planted in the user manager. No real Anthropic key, no hosted or paid call, except U0a's few short Claude Code sessions, on Haiku.
+- No code-loading variable is planted in the user manager. No real Anthropic key, no hosted or paid call, except U0a's few short Claude Code sessions, on Haiku, and U0c's two.
 - No `ingest_document`: it makes paid calls here. Learnings come back in the reports and are listed below.
 - `~/.claude/settings.json` and the owner's other real settings stay unchanged.
 - The main tree's `llm-gateway/` and `docs/plans/simple-hosted-key-coordination.md` belong to another `teco`.
@@ -46,10 +48,12 @@ Measured on 2026-12-24 with Claude Code 2.1.358, interactive sessions, mode `aut
 | no permission prompt in another project | pass, 121 of 121 calls, no refusal; repeated on Opus. The classifier is not deterministic | none |
 | a failed HTTP server reconnects when its tool is called | **fail**: the tool is not offered or answers "no such tool". `/mcp reconnect <name>` works | the report names `/mcp` only |
 
-## Open for the stakeholder
+**U0c, `headersHelper`** (two sessions on Haiku, 7 model responses): clearly works. With the helper, a server up 15 s and 20 s after the opening was connected without `/mcp`; the last attempt comes at about 23 to 24 s, so one up at 25 s still needs the reconnect. The control without the helper gave up at about 9 s. The session answered a typed message at 7 to 8 s while the server was down, and a server already up costs about 0.3 s more on that connection only. No owner step. Goes into plan §3.4 and U6a. Left behind: two more transcripts.
 
-- **Badge on the agents' server (8200), from U1's gate, M1.** It says "Not ready" today and still will: that workspace has no `triage` and its workflow engine is off on purpose, so nobody there answers a mention. AC-4 speaks of falkor-chat started "by this command", which includes that server. Recommended: a neutral state "workflow engine off", and a sentence in AC-4 that mentions concern the main server. Alternatives: leave it, or treat `triage` as not required there, which would wrongly say "ready".
-- **`headersHelper` (plan §3.4, option not built).** Would make the `/mcp reconnect` step rarer after a cold start. Needs two short paid Claude Code sessions on Haiku to measure.
+## Answered by the stakeholder
+
+- 2026-12-24 — badge on the agents' server (U1's gate, M1)? → A neutral "workflow engine off" instead of "Not ready". Recorded in AC-4 on `main` by the coordinator, picked up with the merge; built as U1b.
+- 2026-12-24 — measure `headersHelper` (plan §3.4)? → Yes, two short Claude Code sessions on Haiku and no more. If it does not clearly work, it is left out and the `/mcp reconnect` message stays.
 
 ## Learnings collected
 
