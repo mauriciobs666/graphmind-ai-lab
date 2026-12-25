@@ -353,3 +353,212 @@ Run by me: the four `simplekey` command test files, 322 passed in 616 s on a mac
 ### Open questions
 
 None.
+
+## Pass 6 — U4, hosted runs in model-bench — 2026-12-24
+
+### Scope and verdict
+
+**Verdict: approve with suggestions.** No blocker, 2 majors, 5 minors. M1 must be closed before the owner's first real hosted run (U6). M2 belongs to U5.
+
+Reviewed: a frozen copy of `model-bench/modelbench/{hosted,cli,fingerprint}.py`, `setup.sh` and the tests, against `aaa1ce83`, with `simplekey.py` as copied at the start of this pass. Baseline: plan §3.4 without "Reports", §4 U4, §6; FR-1, 2, 5 to 9, 11; both `REVIEW.md` files; `model-bench/AGENTS.md`. Not reviewed: secrecy, `_spending`'s own SQL (being replaced), the reports.
+
+CPG: considered, not relevant — no graph covers `model-bench/`.
+
+### Majors
+
+**M1. The confirmed hash does not cover everything a hosted run sends (verified).** Two gaps, one remedy each.
+
+*Files outside the hash.* I pointed a pack's `systemPrompt` at a file, confirmed the pack, then changed only that file. `validate_pack` accepted the pack in all four forms, and all 30 requests carried the new text, with exit 0:
+- a path with `..`;
+- `PROVENANCE.md`, which the hash leaves out;
+- a file under `__pycache__`;
+- a file behind a linked folder.
+
+So a confirmed pack can send content the owner never confirmed (FR-9, AC-11). No shipped pack does this today.
+
+*An edit during the run.* The known limit is wider than "between load and read". `build_messages` reads the prompt again for every item. I changed `prompts/system.md` during the second call: 28 of 30 requests carried the new prompt, and the result was stored under the old hash. The score then belongs to no version of the pack.
+
+*Improve:*
+- Refuse, in the run and in `confirm-content`, a pack that names a file (`data.*`, `prompt.systemPrompt`, `prompt.toolSchemas`, `tools.module`, `tools.schemas`) which is not in the list the hash is made of.
+- Copy the pack to a temporary folder, check that the copy has the confirmed hash, and run from the copy.
+
+I ran both in a copy, except the check in `confirm-content` and the hash comparison: the four forms are refused with nothing sent, the edit reaches 0 of 30 requests, and `test_hosted.py` stays green (78 passed). A pack's tool code can still open any file; validation does not stop that either.
+
+**M2. A cut-off reply counts for a local model and not for a hosted one (verified; for U5).** The hosted side does what the plan and FR-8 ask. But `LMStudio.chat` never looks at `finish_reason`, so a local reply cut off by the same cap is scored. With every reply cut off:
+
+| Pack, metric | Local | Hosted |
+|---|---|---|
+| join-in, `agreeWhenYes` | 0/100 | 0/0 |
+| join-in, `agreeWhenNo` | 100/100 | 0/0 |
+| guard, `falseSuspendRate` | 150/150 | 0/0 |
+
+The two rates mean the same only when neither side hits the cap. *Improve, in U5:* print the local cut-off count as "not measured", never 0, and say beside the table that a local cut-off reply is scored as it stands. Storing `finish_reason` for local runs would change local records, so it is a separate decision.
+
+### Minors
+
+**m1. A hosted tool-caller record can claim to be repeatable (verified).** `basis` comes from the determinism probe. If the two probe conversations happen to repeat, the record says `basis: by-construction` beside `hostedReproducible: false`, and `compare` may then let the exact test decide. The model runs at its default temperature, and `docs/plans/anthropic-api-adoption-ml.md` §3.2 keeps hosted runs out of determinism claims. *Improve:* store `"assumed"` for a hosted tool-caller run. The other packs are right as they are: there `basis` says that items are independent. No test pins `basis`: a mutant with "assumed" everywhere survived.
+
+**m2. "Nothing was sent" can be false (verified).** If the first attempt gets a 529 and the key is removed before the retry, the message says "nothing was sent" and the exit code is 4, though one request went out. A record locked before a retry takes the same path (read). *Improve:* decide by whether the run has a row in the spending record, not by the number of replies.
+
+**m3. Two runs of one pack in the same second (verified).** They share the id: the second record overwrites the first, and its tokens were 6000 instead of 3000. It takes two terminals or a script, so it is unlikely, but the result is lost and the cost wrong. *Improve:* add six random characters after the time stamp, for hosted runs only. Order by time stays, since readers sort by the stamp. Two tests that expect the exact id change with it.
+
+**m4. The run is silent, and an interruption ends in a traceback (verified).** The guard pack makes 402 calls, and one call can wait up to about 12 minutes 40 seconds through its retries. Nothing is printed until the end. Ctrl-C gives a Python traceback. *Improve:* a progress line on stderr, one line when a retry waits, and for Ctrl-C "stopped by you after n replies; no result was stored; `python3 llm-gateway/bin/spend` shows the cost".
+
+**m5. Behaviour no test pins (18 one-place mutants, 8 survived; these three matter).**
+- A tool failure inside a pack: the hosted path can drop the "PACK DISPATCH FAILURES" list and exit 0.
+- The sentence "A hosted run sends their content to Anthropic" in the question.
+- The reason a broken pack was left out of the question.
+
+### Answers to the brief
+
+- **Same inputs as a local run: yes.** I sent the same scripted replies through the real LM Studio client and through the hosted path, for all 7 packs with 3 random mixes each: valid, wrong, empty and fenced replies, wrong and parallel tool calls, unknown tools, and turns that reach the call limit. In all 21 cases the system text, messages, tools and `max_tokens`, every item, every aggregate and `basis` were equal. The only difference in the messages is that an empty assistant message is left out.
+- **Joined customer messages.** After an empty or cut-off turn the model reads two questions as one and may answer both, which can cost the next turn. This is a harness effect, but the record counts it (`hostedJoinedMessagesCount`). U5 should print it for the tool-caller.
+- **Expected numbers, computed by me from the pack files.**
+  - Tool-caller: 81 turns, 74 native, 6 restraint, 1 spurious, clean 7/11 (failed A-01, B-01, C-01, C-03), 155 + 32 calls, 12 joined. All as in the test.
+  - Message type (60/60/60/56/54) and join-in (100/100), with the three special items of each: as in the test.
+- **Refusals** are scored as the model's reply, as the plan says. On join-in, a refusal of a "no" item counts as right, as any unreadable local reply does.
+- **Local runs: unchanged.** Whole runs of all 7 packs with old and new code gave the same bytes, times aside. All 134 stored records are valid. `models`, `rank` and `compare` over them, 38 commands, print the same.
+- **Starting without the owner.** No route skips the confirmation. `run`, `--model` with the hosted name and an agent's session behave as planned, `--hosted-model` abbreviations included. An agent that removes `CLAUDE_CODE_CHILD_SESSION` and calls `cli.main` through `python -c` passes the guard and the variable check; I ran the guard on that text only. This is the deliberate evasion that plan §7 accepts.
+- **Exit codes and messages.** Right and readable for a non-programmer, apart from m2 and m4.
+- **The confirmation question.** Good: one question, only new or changed packs, and it stores the hash it showed.
+- **`cli.main(..., hosted_options=None)`.** Acceptable. No option, variable or file reaches it, and two tests hold that.
+- **For the shared spending function.** A completed, paid run is thrown away when the cost cannot be read. Prefer storing it with the cost marked unknown.
+
+Run by me: the full suite of the frozen copy, 3827 passed, 3 skipped (no `falkor-chat/` beside the copy), 2 expected failures. No local model was used.
+
+### What is solid
+
+The drivers and scorers are reused unchanged, which is why the scores agree. Unknown stop reasons count as cut off, not as wrong. Test expectations are counted by hand from the packs.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+Target: `model-bench/REVIEW.md`, "Always check". Source: M1 and the comparison under "Same inputs".
+
+- A new way to run a pack is compared with the local one by sending the same scripted replies (empty, wrong, parallel and unknown tool calls included) through both and requiring equal requests, items and aggregates.
+- A claim that a pack's hash covers what is sent is checked with a planted file for each way a manifest can name one (`..`, an absolute path, a linked folder, each name the hash leaves out), and with an edit during the run.
+
+## Pass 7 — U2c, the core revision — 2026-12-24
+
+### Scope and verdict
+
+**Verdict: approve with suggestions.** Every finding of Pass 4 is closed. K1 to K8 of `docs/reviews/simple-hosted-key-security.md` Pass 5 are closed too, so nothing in this unit stands against saving a real key. Two new minors: m1 before U7, m2 whenever convenient.
+
+**This gate is final** for `simplekey.py` `4fc72c3a7b6e`, `spend.py` `be0bd5cbe893` and `simple_key_cases.json` `fffb0b979241` (sha256). It reopens only if a run on these files shows one of the following. Anything else goes to the backlog.
+1. The saved key reaches an address other than Anthropic's without `key_path` being given, or appears in printed output, an error, the record, or a local variable while the call is on its way or being answered.
+2. A request is sent without its row, or a reply that arrived whole is asked for again.
+3. A failure reaches the caller as a reply, or `spend` or `run_figures` gives a figure that differs from the rows without an error.
+4. The gateway fails a case of the table, or contradicts its text.
+
+Reviewed: the three files above, their tests, and the new adapter test. Root `REVIEW.md` applied.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+Run by me: the unit's seven test files, 818 passed. 30 mutants of the fixes: 27 caught, among them every survivor I named in Pass 4; one (no cut of the error text) makes the tests hang, which also shows; two change nothing that can be seen. My earlier probes again, and new ones for the fixes together.
+
+### Earlier findings
+
+- **M1** (case table) — closed. My wrong implementation now fails 24 checks, the gateway none. See the new m1.
+- **m1 / K8** (`spend` after a kill) — fixed with `mode=rw`; a planted unfinished write is taken back.
+- **m2 / K4** (long error text) — fixed: 1,000,000 against 1,200,000 characters takes 0.4 s. See the new m2.
+- **m3, m4** (untested behaviour) — fixed; each mutant is now caught.
+- **m5, m6** (inexact statements) — fixed.
+- **K1** (key to any address) — fixed: `endpoint`, `tls` or `environ` without `key_path` is refused when the client is made.
+- **K2** (debug switch) — fixed; nothing is printed.
+- **K3** (paid four times on Python 3.12) — fixed by reading and by the test that raises 3.12's error; not run on 3.12 by me.
+- **K5** (key in local variables) — fixed for the call itself, see below.
+- **K6** (408, 504, 524) — fixed; they count as unknown, in `spend` and in `run_figures`.
+- **K7** (withheld error text) — fixed: tool definitions and arguments are covered, single words count only in quotation marks.
+- **K9** (core file) — not part of this unit; still owed by the processes that make the calls (broker, hosted run).
+
+### The fixes together
+
+- **Cut, quote search and key removal.** 13,200 made-up errors: the prompt text at every offset from 0 to 329, five lengths around the 16-character limit, with the key or its base64 form before or after it, with and without an error type. No part of a prompt or key was visible. The 16 extra characters are needed; without them a test fails.
+- **Place check inside the `try`.** Still before anything is created. If it raises before sending, the call stops as `not-recorded`; after the reply, the reply is returned and nothing is sent again.
+- **`mode=rw` in a reading command.** It creates nothing, changes no byte of a sound record, works on a read-only file or folder, and neither waits for nor sees an open write. The one change it can make is to take back a killed write.
+- **Hidden key.** I interrupted one call at each of 947 lines of the gateway's and `http.client`'s code. The headers never showed the key, as text or as bytes. It is visible only while the file is being read, and after the reply while `keyholder.scrub` removes it, which includes a reply that itself quotes the key. I accept that: it needs a Ctrl-C in that moment and a tool that prints local variables, and the fix would change the key holder's code.
+
+### New minors
+
+**m1. Three mistakes the broker could still make unnoticed (verified; the gateway does all three right).** The first passes every case. The other two are in the author's own "right" second implementation, which passes with 0 failures.
+
+| Mistake | Effect |
+|---|---|
+| `.git` is looked for in only three folders, starting at the file's own | the key is accepted when the home folder itself is a git tree, as with tracked settings; the table's deepest key case is two folders deep |
+| completing a row opens whatever is at the path | a removed record is created again, empty and readable by others (0644); a link put there is followed |
+| the table is created and its version set in two steps | after a kill in between, every later call is refused, by the broker for good |
+
+*Improve:* add a key case with `.git` four folders up; cases for a record that is removed, or replaced by a link, between begin and completion; and one sentence saying that creating the table, setting its version and writing the first row are one transaction. The first also needs a gateway test, which the shared case gives.
+
+**m2. Many short texts in a request still make the error check slow (verified).** Each word is searched with its own regular expression: 1,000 words take 0.4 s, 20,000 take 5 s. The packs have far fewer. *Improve:* `any(a + text + b in said for a in marks for b in marks)` instead. Same result on 20,000 random pairs, and 100,000 words take 1.4 s.
+
+### Open questions
+
+None.
+
+## Pass 8 — U5, how hosted results are shown — 2026-12-24
+
+### Scope and verdict
+
+**Verdict: approve with suggestions.** No blocker, 2 majors, 4 minors. Close M1 and M2 before the owner's first real hosted run (U6): both can make a reader conclude something false.
+
+Reviewed: a frozen copy of `model-bench/modelbench/{report,cli,hosted,fingerprint}.py` and the tests, against `aaa1ce83`. Baseline: plan §3.4 "Reports", §4 U5, §6 (AC-4, AC-7, AC-8); FR-8, FR-11; both `REVIEW.md` files; `model-bench/AGENTS.md`. The working tree has moved since: it already holds a change aimed at M2, which I read but did not test.
+
+CPG: considered, not relevant — no graph covers `model-bench/`.
+
+### Majors
+
+**M1. A cost that is not known can be shown as zero (verified).** I stored a hosted run in which all 10 calls have unknown usage. The Runs table of `side-by-side` shows `US$ 0.000000`, and so does the cost line of the block. Only the next line of the block says that 10 calls are missing. With some calls unknown, the table shows the partial sum as if it were the cost. This is the case the plan wants visible: money that may have been spent. *Improve,* in `_dollars`, so that both places follow:
+- all calls unknown: `unknown`;
+- some unknown: `at least US$ X (n calls of unknown usage)`.
+
+Test both, in the table and in the block.
+
+**M2. `rank` and `compare` hide earlier hosted runs of the same model (verified).** The block advises a second run, and that second run then replaces the first without a word. I stored three hosted runs of `guard-judge-understanding` in one session, with 20, 18 and 2 wrong of 40, and a local run with 12. Both reports used only the newest, mentioned no other run, and called the difference "distinguishable" (25 points, p=0.002). With either of the other two runs the hosted model has more errors than the local one, not fewer. Local arms have the same newest-wins rule, but they run at temperature 0; `model-bench/REVIEW.md` asks that every selection among runs is disclosed. *Improve:* say in the "Hosted arms" block how many other runs of this model on the same pack version and content exist, in any session, and name their ids as `side-by-side` does. Reports without a hosted arm stay identical.
+
+### Minors
+
+**m1. Three outputs name the hosted model without the label (verified).** `models --tested` prints only `claude-haiku-5-5`. `results/index.csv` has no column that tells hosted from local. The marker line of `rank` carries the bare name, and `scripts/consolidate_sweep_reports.py` copies it into its "Top model" table, a document for people. *Improve:* label the first; add `hosted=yes` to the marker only for a hosted top model and let the script print the label. A new index column changes the file for local runs too, so decide that separately.
+
+**m2. An unreadable reply can count as right, and the note does not say so (verified).** On join-in, `nvidia/nemotron-3-nano-4b` shows `agreeWhenNo` 100/100. Ten of those 100 replies could not be read; they count as `no`, which is the right answer there. A refusal by the hosted model gains in the same way. *Improve:* add to the note "so on an item whose right answer is `no`, an unreadable reply counts as correct".
+
+**m3. The view assumes statistics and code names.** `k/n`, `95% Wilson` and names such as `falseAdvanceRateByUnderstanding` are explained nowhere on the page. *Improve:* one sentence for the columns ("k of n items; the interval is the range the true rate plausibly lies in") and one line per main metric of the pack.
+
+**m4. Two things no test pins** (14 one-place mutants, 11 caught; the third survivor, which looks for a hosted run in all sessions, matters only if a local run had the hosted name).
+- The price version: a fixed date in its place survives.
+- "Items not scored": counting only `unrunnable` items survives, so the column's meaning is open.
+
+### Answers to the brief
+
+- **The numbers.** I counted every row of the three decision packs again from the items and the packs' label files, with my own interval formula: 15 model rows, 74 metric rows, none different. The local runs are the real stored ones. The hosted records are built from them, with 3% of the replies marked cut off.
+- **Labels.** In `side-by-side`, `compare` and `rank`, on all 7 chat packs, every place that names the arm has the label, except the marker of m1.
+- **"Not measured" and "unknown".** Local cut-off replies read "not measured". An unreadable spending record reads "unknown" in both places. The one gap is M1.
+- **Older runs and other versions.** `side-by-side` names the older runs, counts those on another version or content by model, and never mixes them in.
+- **2% boundary.** Right on both sides and at exactly 2%; `>=` in place of `>` is caught.
+- **No pass or fail, no bar.** None in the output; `decision_stats` and `_render_decision_bar` are not reached.
+- **`compare` on the decision packs.** Refused with exit 2 on all three, alone and beside a local arm, and the message points to `side-by-side`.
+- **Local reports unchanged.** I sampled 150 commands over the real stored records, 139 `compare` and 11 `rank`, 33 of them on decision packs, 20 of them refusals. Old and new code gave the same text and exit code in all 150.
+- **Suite.** 3887 passed, 3 skipped, 2 expected failures. Two more tests failed only because the frozen copy has no `setup.sh`; with the current one, their file passes (12 passed).
+
+### Earlier findings that belonged to U5
+
+- **Pass 6 M2** (a cut-off reply counts for a local model only) — closed: "not measured", and the sentence stands beside the table.
+- **Pass 6, joined customer messages** — closed: the count is printed.
+- **Pass 6, a paid run lost when its cost cannot be read** — closed: it is stored with the cost unknown.
+
+### What is solid
+
+The data notice comes first and says why a Claude model may agree more often. Each table states what it leaves out. The hosted block comes from the stored record, not from constants.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+Target: `model-bench/REVIEW.md`, "Always check". Source: M1.
+
+- A sum over calls or items of which some are unknown is printed as "at least" with the number missing, in every place that shows it, and as "unknown" when all are; probe with all, some and none unknown.

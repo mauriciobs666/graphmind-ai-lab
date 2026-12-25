@@ -501,3 +501,19 @@ This pass only adds its own section.
 
 Root `REVIEW.md`, under "Always check" (source: L1):
 - A prompt that hides a secret is run in a real shell in a pseudo-terminal: typed before the prompt appears, stopped with Ctrl-Z and resumed, killed with text waiting, and after an empty line; screen and history are searched for the secret.
+
+## Pass 7 — 2026-12-24 (last guard revision, change only)
+
+**Verdict: approve. The gate on the guard stays closed.** Reviewed: `hosted_guard.py` sha256 `3f5a1007…` against the committed `b45a2adc…` (`aaa1ce83`). No change is wrong in a way that opens an ordinary command, and no ordinary command is newly refused. The author's suite was not run again here.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+- **H1 to H4** fixed. The forms of `systemd-run`, `tmux -c`, two-folder `git diff`, `claude --settings` and the safe write (`t.replace(p)`) are refused; a plain backup of the settings is allowed. After a wrapper with its own folder, the next command is still judged from the caller's folder.
+- **Real commands:** 3,886 (the earlier 2,012 and 1,874 newer ones), old against new: the same verdict on every one, no crash, 0.26 s at most.
+- **Comparison with bash:** seed 70707, about 10,000 scripts: 23 of 1,725 leaks allowed, all in the accepted classes. Seed 818181, about 4,600 scripts, old and new side by side: no leak that the old one refused is now allowed.
+
+**Backlog** (all were allowed before this change too; none appears among the real commands):
+- `ROOT=$(cd "$(dirname model-bench/run.sh)" && pwd); systemd-run --user "$ROOT/run.sh" run --hosted-model x` passes both layers, because the text of a `$(… && pwd)` is not followed. The first half is a common idiom (8 different real commands, my own probes left out); `systemd-run` occurs in none of them, so I do not count it as an ordinary command. Of these lines it is the one worth doing first.
+- After `[ … ] && shift`, the arguments count as known although they may have moved: `merge_place` drops "unknown" when the other side is known.
+- `[ … ] && D=/tmp; cat ${D:-~/.config}/llmgateway/…`: a variable first set behind a test counts as always set.
+- `Path(a).copy(p)`, new in Python 3.14, is not seen as a write to the settings.

@@ -103,6 +103,8 @@ def make_home(root: pathlib.Path) -> pathlib.Path:
     (home / "prg/lab/hooks-on.json").write_text('{"permissions": {}}')
     (home / "prg/lab/hooks-off.json").write_text('{"disableAllHooks": true}')
     (home / "prg/lab/hooks-false.json").write_text('{"disableAllHooks": false}')
+    (home / "prg/lab/settings-simple.json").write_text('{"env": {"CLAUDE_CODE_SIMPLE": "1"}}')
+    (home / "prg/lab/list.json").write_text("[]")
     (home / "prg/lab/broken.json").write_text("{")
     os.mkfifo(home / "prg/lab/fifo.json")
     return home

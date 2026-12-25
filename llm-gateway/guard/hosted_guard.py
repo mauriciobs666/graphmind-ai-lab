@@ -952,6 +952,9 @@ def plain_name(path: str) -> str:
 
 _GAP = r"""[\s/+,"'()}]{0,20}"""
 _AFTER = r"""["')\s]{0,8}(?:\.(?:expanduser|resolve)\(\)[)\s]{0,8}){0,4}"""
+# After the target of a copy: the path does not go on, as in `p + ".bak"`, `f"{p}.bak"` or
+# `p.with_suffix(".bak")`.
+_WHOLE = r"""(?![\w-]|\.(?!expanduser|resolve)|["')\s]*(?:[+/]|\}[^"']|\.\s*with_))"""
 _MODE = r"""(?:mode\s*=\s*)?(["'])(?=[rbt]{0,2}[wax+])[rwaxbt+]{1,4}\1"""
 _PROJECT_SETTINGS = rf"\.claude{_GAP}settings[\w.]{{0,40}}\.json"
 
@@ -978,8 +981,10 @@ def code_writes(text: str, path: str) -> bool:
         for pattern in (
             rf"(?:{target}){_AFTER},\s*{_MODE}",
             rf"(?:{target}){_AFTER}\.\s*(?:write|unlink|rename|replace|touch|chmod|open\([^()\n]{{0,60}}?{_MODE})",
-            rf"(?:\b(?:os|shutil|fs)\.(?:remove|unlink|re|trunc|chmod|sym|move|copy|rm|write|append)"
+            rf"(?:\b(?:os|shutil|fs)\.(?:remove|unlink|re|trunc|chmod|sym|move|rm|write|append)"
             rf"|\bunlink)\w*\s*\(?[^\n;]{{0,120}}?(?:{target})",
+            rf"\b(?:os|shutil|fs)\.copy\w*\s*\([^\n;]{{0,120}}?,[^\n;]{{0,120}}?(?:{target}){_WHOLE}",
+            rf"\.\s*(?:replace|rename)\([^\n;,]{{0,60}}?(?:{target}){_AFTER}(?<=\))",
             rf">\s*(?:{target})",
         )
     )
@@ -1132,6 +1137,12 @@ WRAPPERS = {
     ),
     "parallel": ("jInSaNdL", ("jobs", "colsep", "joblog", "delay", "timeout", "retries"), 0),
 }  # fmt: skip
+# Their options that name the folder to start the program in (`own_folder` for the property form).
+FOLDER_OPTIONS = {
+    "env": ("-C", "--chdir"),
+    "systemd-run": ("--working-directory",),
+    "unshare": ("-w", "--wd"),
+}
 # Programs that run shell text given to them in an argument or on the input.
 TEXT_PROGRAMS = {"watch", "flock", "script", "su", "tmux", "at", "batch", "crontab"}
 SHELLS = frozenset(("bash", "sh", "dash", "zsh", "ksh", "rbash"))
@@ -1179,6 +1190,7 @@ READERS = frozenset(
 )  # fmt: skip
 GIT_CHANGES = {"rm", "mv", "checkout", "restore", "clean", "apply", "stash"}
 FIND_ACTIONS = ("-exec", "-execdir", "-ok", "-okdir")
+NO_HOOKS_VARIABLES = ("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_RESTRICTED")
 DECLARES = {"export", "declare", "local", "readonly", "typeset"}
 
 
@@ -1202,9 +1214,11 @@ class State:
         self.arrays = {}
         self.functions = {}
         self.locals = {}  # in a function: its `local` names, with their value outside it
-        self.arguments = None  # of the function or `bash -c` being run; None when unknown
+        # Of the function or `bash -c` being run: every list they may be; None when unknown.
+        self.arguments = None
         self.cwds = [cwd]
         self.previous = [UNK]
+        self.pushed = []  # every folder that a `pushd` left and a `popd` may return to
 
     def copy(self):
         new = object.__new__(State)
@@ -1219,8 +1233,15 @@ class State:
                     mine[name] = list(dict.fromkeys(mine.get(name, []) + values))
         self.functions.update(other.functions)
         self.locals = {**other.locals, **self.locals}
+        self.merge_place(other)
+
+    def merge_place(self, other):
+        """The folders and the arguments only."""
+        mine, theirs = self.arguments or [], other.arguments or []
+        self.arguments = mine + [a for a in theirs if a not in mine] or None
         self.cwds = list(dict.fromkeys(self.cwds + other.cwds))
         self.previous = list(dict.fromkeys(self.previous + other.previous))
+        self.pushed = list(dict.fromkeys(self.pushed + other.pushed))
         if len(self.cwds) > 100:
             raise Unclear("too many folders")
 
@@ -1237,36 +1258,45 @@ class Walker:
         self.paths, self.code = paths, code
         self.hooks_off = bool(_GUARD_OFF.search(whole_text))
 
-    # structure
+    # structure. What a part prints is a list, every text it may be, or None when not known.
 
     def script(self, script, st, ctx):
         output = None
         for chain in script:
+            # `skipped`: the state before each command that the one to its left may prevent.
+            skipped, after_cd = [], False
             for op, commands in chain:
                 if op == "||":
                     other = st.copy()
                     output = self.pipeline(commands, other, ctx)
                     st.merge(other)
                 else:
-                    before = st.vars.copy() if op else None
+                    before = st.copy() if op else None
                     output = self.pipeline(commands, st, ctx)
                     if op:  # `test && D=x`: the value from before stays possible
-                        for name, values in before.items():
+                        for name, values in before.vars.items():
                             if st.vars.get(name) is not values:
                                 st.vars[name] = list(dict.fromkeys(values + st.vars.get(name, [])))
+                        if not after_cd:
+                            skipped.append(before)
+                # A `cd` is taken to find its folder: what follows it with `&&` runs.
+                after_cd = len(commands) == 1 and (commands[0].words or [])[:1] == [["cd"]]
+            for before in skipped:
+                st.merge_place(before)
         return output if len(script) == 1 and len(script[0]) == 1 else None
 
     def pipeline(self, commands, st, ctx):
         if len(commands) == 1:
             return self.command(commands[0], st, ctx)
-        text = ctx.stdin
+        text, printed = ctx.stdin, None
         piped = [ctx.piped]  # for each command, last first: its output reaches a program, row 3
         for command in reversed(commands[1:]):
             piped.append(piped[-1] or not self.text_only(command, st))
         for i, command in enumerate(commands):
             inner = Context(piped[-1 - i], text, i > 0 or ctx.after_pipe)
-            text = self.command(command, st.copy(), inner)
-        return text
+            printed = self.command(command, st.copy(), inner)
+            text = None if printed is None else "\n".join(printed)
+        return printed
 
     def text_only(self, command, st):
         """A plain command that only works on the text it reads (`TEXT_ONLY`)."""
@@ -1347,7 +1377,7 @@ class Walker:
     @staticmethod
     def with_arguments(st, arguments):
         inner = st.copy()
-        inner.arguments = arguments
+        inner.arguments = None if arguments is None else [arguments]
         return inner
 
     def redirects(self, command, st, ctx):
@@ -1389,11 +1419,11 @@ class Walker:
         return found
 
     def output(self, sub, st):
-        text = self.script(sub.script, st.copy(), Context(piped=True))
-        if sub.process or text is None or len(text) > 100_000:
+        texts = self.script(sub.script, st.copy(), Context(piped=True))
+        if sub.process or texts is None or max(map(len, texts)) > 100_000:
             return [UNK]
-        text = text.rstrip("\n")
-        return [text if sub.quoted else self.split(text)]
+        texts = [text.rstrip("\n") for text in texts]
+        return texts if sub.quoted else [self.split(text) for text in texts]
 
     @staticmethod
     def split(text):
@@ -1408,7 +1438,8 @@ class Walker:
         argument = self.values(var.arg, st) if var.arg else [""]
         if op in ("-", ":-", "=", ":="):
             argument = [self.tilde(a, st).translate(_BRACES) for a in argument]
-            found = argument if known is None else known + argument * (UNK in known)
+            used = known is None or UNK in known or op[0] == ":" and "" in known
+            found = (known or []) + argument * used
         elif op in ("+", ":+"):
             found = ["", *argument]
         elif known is None:
@@ -1434,8 +1465,8 @@ class Walker:
                 return None
             if name.isdigit():
                 at = int(name) - 1
-                return [st.arguments[at]] if 0 <= at < len(st.arguments) else [""]
-            return [SEP.join(st.arguments)]
+                return [a[at] if 0 <= at < len(a) else "" for a in st.arguments]
+            return [SEP.join(a) for a in st.arguments]
         if name in st.arrays:
             items = st.arrays[name]
             return [SEP.join(items)] if var.index in ("@", "*") else items or [""]
@@ -1522,11 +1553,17 @@ class Walker:
         lines = [[]]
         for choice in choices:
             lines = [line + fields for line in lines for fields in choice]
-        output = None
-        for argv in lines:
-            if argv:
-                output = self.run(argv, st, ctx, assigned)
-        return output if len(lines) == 1 else None
+        if len(lines) == 1:
+            return self.run(lines[0], st, ctx, assigned) if lines[0] else None
+        ends = [st.copy() for _ in lines]  # one of the lines runs, not one after the other
+        printed = [
+            self.run(argv, end, ctx, assigned) if argv else None
+            for argv, end in zip(lines, ends, strict=True)
+        ]
+        for end in ends[1:]:
+            ends[0].merge(end)
+        st.__dict__ = ends[0].__dict__
+        return None if None in printed else [text for texts in printed for text in texts]
 
     @staticmethod
     def make_local(names, st):
@@ -1566,13 +1603,15 @@ class Walker:
                 self.check_key(arg, st)
             inner = self.with_arguments(st, args)
             inner.locals = {}
-            output = self.command(st.functions[name], inner, ctx)
+            body = inner.functions.pop(name)  # a call of itself is not followed again
+            output = self.command(body, inner, ctx)
+            inner.functions.setdefault(name, body)
             for variable, values in inner.locals.items():
                 for known, value in zip((inner.vars, inner.arrays), values, strict=True):
                     known.pop(variable, None)
                     if value is not None:
                         known[variable] = value
-            for kept in ("vars", "arrays", "functions", "cwds", "previous"):
+            for kept in ("vars", "arrays", "functions", "cwds", "previous", "pushed"):
                 setattr(outer, kept, getattr(inner, kept))
             return output
         if builtin := getattr(self, f"_builtin_{name}", None):
@@ -1623,12 +1662,18 @@ class Walker:
             if name == "command" and args[:1] in (["-v"], ["-V"]):
                 return None
             found, rest = self.leading_options(rest, shorts, longs)
+            caller = st.cwds
             for option, value in found:
                 self.check_key(value, st)
-                if name == "env" and option in ("-C", "--chdir"):
-                    st.cwds = [self.join(value, cwd) for cwd in st.cwds]
+                if folder := self.own_folder(name, option, value):
+                    st.cwds = [self.join(folder, cwd) for cwd in caller]
                 if name == "env" and option in ("-S", "--split-string"):
                     self.text(plain(value), st, ctx)
+            if name == "systemd-run":
+                same = {"-d", "--same-dir", "--scope"} & {option for option, _ in found}
+                own = [self.paths.home] if st.cwds is caller and not same else st.cwds
+                # The program itself is found from the caller's folder, wherever it then starts.
+                st.cwds = list(dict.fromkeys([*caller, *own]))
             rest = rest[before:]
             while name in ("env", "sudo", "doas") and rest and _ASSIGN.match(rest[0]):
                 variable, _, value = rest[0].partition("=")
@@ -1639,6 +1684,14 @@ class Walker:
             if not rest:
                 return None
             argv = rest
+
+    def own_folder(self, name, option, value):
+        """The folder that a wrapper's option makes the program start in; None for others."""
+        if name == "systemd-run" and option in ("-p", "--property"):
+            key, _, folder = value.partition("=")
+            if key == "WorkingDirectory":
+                return self.paths.home if folder == "~" else folder.removeprefix("-")
+        return value if option in FOLDER_OPTIONS.get(name, ()) else None
 
     @staticmethod
     def leading_options(args, short, long):
@@ -1692,7 +1745,11 @@ class Walker:
             end = rest.index(";") if ";" in rest else len(rest)
             (name, *given), rest = rest[: end or 1], rest[end + 1 :]
             if name in ("new-session", "new", "new-window", "neww", "split-window", "splitw"):
-                argv = self.leading_options(given, "cefFlnpstxy", ())[1]
+                found, argv = self.leading_options(given, "cefFlnpstxy", ())
+                for folder in (value for option, value in found if option == "-c"):
+                    self.check_key(folder, st)
+                    if "#{" not in folder:  # `#{pane_current_path}` is most often this folder
+                        st.cwds = [self.join(folder, cwd) for cwd in st.cwds]
                 if len(argv) == 1:
                     self.text(plain(argv[0]), st, Context())
                 elif argv:
@@ -1746,10 +1803,12 @@ class Walker:
             new = st.vars.get("HOME", [UNK])
         outer.cwds, outer.previous = list(dict.fromkeys(new)), st.cwds
 
-    _builtin_pushd = _builtin_cd
+    def _builtin_pushd(self, args, st, outer, ctx):
+        self._builtin_cd(args, st, outer, ctx)
+        outer.pushed = list(dict.fromkeys([*st.pushed, *st.cwds]))
 
     def _builtin_popd(self, args, st, outer, ctx):
-        outer.cwds, outer.previous = st.previous, st.cwds
+        outer.cwds, outer.previous = st.pushed or st.cwds, st.cwds
 
     @staticmethod
     def join(path, cwd):
@@ -1774,7 +1833,7 @@ class Walker:
         for arg in args:
             self.check_key(arg, st)
         if "--" in args:
-            outer.arguments = args[args.index("--") + 1 :]
+            outer.arguments = [args[args.index("--") + 1 :]]
 
     def _builtin_shift(self, args, st, outer, ctx):
         outer.arguments = None
@@ -1864,7 +1923,9 @@ class Walker:
             return checked
         if sub in ("log", "diff", "show", "blame", "rev-list", "shortlog"):
             found, operands = options(args, "SGnL", ("grep", "author", "since", "until", "format"))
-            if ("--no-index", "") in found:  # compares two folders with all below them
+            # Two folders are compared with all below them, outside a repository also without
+            # `--no-index`; two revisions are not above the private folder.
+            if sub == "diff" and len(operands) > 1:
                 self.check_roots(operands, st)
             return [v for o, v in found if o not in ("-S", "-G", "--grep")] + operands
         found, operands = options(args, "mFCct", ("message", "file", "author", "date", "trailer"))
@@ -2134,7 +2195,7 @@ class Walker:
         """Row 10."""
         if "CLAUDE_CONFIG_DIR" in st.vars or st.vars.get("HOME") != [self.paths.home]:
             raise Refused(CLAUDE)
-        for name in ("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_RESTRICTED"):
+        for name in NO_HOOKS_VARIABLES:
             if not {"", "0"}.issuperset(st.vars.get(name, ())):  # --bare and the like
                 raise Refused(CLAUDE)
         for i, arg in enumerate(args):
@@ -2159,18 +2220,23 @@ class Walker:
             settings = json.loads(text or "")
         except (ValueError, RecursionError):
             return False
-        return isinstance(settings, dict) and settings.get("disableAllHooks", False) is False
+        if not isinstance(settings, dict) or settings.get("disableAllHooks", False) is not False:
+            return False
+        env = settings.get("env", {})
+        if not isinstance(env, dict):
+            return False
+        return all(env.get(name, "") in ("", "0") for name in NO_HOOKS_VARIABLES)
 
     def printed(self, name, args, st, ctx):
         """What a few programs print; None when it is not known."""
         if name in ("echo", "printf"):
-            return " ".join(plain(a) for a in args if not re.fullmatch(r"-[neE]+", a))
+            return [" ".join(plain(a) for a in args if not re.fullmatch(r"-[neE]+", a))]
         if name == "cat" and all(a == "-" for a in args):
-            return ctx.stdin
-        if name == "pwd" and len(st.cwds) == 1:
-            return st.cwds[0]
+            return None if ctx.stdin is None else [ctx.stdin]
+        if name == "pwd":
+            return st.cwds
         if name == "mktemp":
-            return "/tmp/mktemp"
+            return ["/tmp/mktemp"]
         return None
 
 
