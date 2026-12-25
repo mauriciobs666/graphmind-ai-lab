@@ -1,6 +1,6 @@
 # Review — cyber storefront requirements
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/cyber-storefront.md` (Passes 1, 2 and 5), `docs/plans/cyber-storefront.md` (Passes 3 to 5) · **Item:** `GAL-F0081`
+> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/cyber-storefront.md` (Passes 1, 2 and 5), `docs/plans/cyber-storefront.md` (Passes 3 to 6) · **Item:** `GAL-F0081`
 
 ## Pass 1
 
@@ -390,3 +390,78 @@ FR-18, FR-19, AC-19 and AC-20 are clear and testable. One gap: no criterion cove
 ### Open questions — for the stakeholder
 
 None.
+
+## Pass 6 — dashboard part of the spending warnings
+
+**Date:** 2026-12-25. Plan version 4: §3.9 (above all its "Dashboard part"), rows U0a, U0b, U0c and U10 of §4, and the AC-20 row of §5.2; judged against FR-19 and AC-20, the dashboard's code, tests and live spec, and falkor-chat's model calls. The rest of the plan was not re-opened.
+
+**Verdict: approve with suggestions** (0 blockers, 4 majors, 6 minors). The dashboard design works. What is missing is mostly the record's contract, which U0a would otherwise invent alone. **D-1, D-2, D-3, d-1 and d-2 must be in the plan before U0a starts**; D-4 and the rest before U0c. All are edits to the plan.
+
+CPG: considered, not relevant — the modules are few and were read in the source; the questions were about SQLite behaviour and test guards, which were run.
+
+**How it was checked.** Scratch SQLite files with real second processes, some killed in mid-write; and a scratch copy of `dashboard/` with a prototype of the check, on which the guard, registry, config, model, compose and static guidance tests were run (379 passed, 7 failed as expected, see d-5; 282 deselected, most browser tests among them). The full dashboard suite was not completed. No shop and no paid call.
+
+**Growth-stops check: pass.** The dashboard part (about 250 words) is new scope that Pass 5's P-1 asked for; there is no finding list or history in it.
+
+### Pass 5 findings on this part
+
+- P-1 — fixed: design, unit, journal mode, clearing, unreadable state and U10 entries are there. Details below.
+- P-2 — fixed: outcome table and separate unknown notice. Checked against the real transport: a refused connection and an unknown address both arrive as `kind="connection"` with the cause in `__cause__.reason`; a lost connection, `408`, `429` and `500` can be told apart as the table needs.
+- P-3 — fixed: scripts check for new rows, with offline tests. p-1, p-4 — fixed.
+
+### Majors
+
+- **D-1 — The record has no stated contract, and two components read it.** *(verified)* §3.9 lists columns in prose only. It names no table, unit of money, version field or rule for changing the version, and the dashboard cannot import falkor-chat's code. So U0c would copy U0a's tables and its definition of "unknown", including the 10-minute rule, and nothing would notice when the two differ. Two choices left open also have wrong answers:
+  - Completing a row inside a plain `BEGIN` that reads the total first failed in 59 of 300 completions with two processes ("database is locked", without waiting). With `BEGIN IMMEDIATE`: 0 of 300.
+  - Costs added up one by one as fractions can miss a step: fifty times US$0.10 gives 4.999999999999998.
+
+  *Change, §3.9, after the outcome table:* "**The record's contract**, owned by U0a, is one file, `falkor-chat/server/falkorchat/spend_schema.sql`: tables `calls` and `warnings`; money in whole billionths of a dollar; times in whole UTC seconds; `PRAGMA user_version` = 1, raised only when an existing reader would break. Its views `spend` (total, unknown calls) and `unknown_calls` hold the only definition of a total and of an unknown call; the presenter route, `shop_spend.sh`, the live scripts and the dashboard all read them. Every write uses `BEGIN IMMEDIATE`." *U0c, done when:* "the check is tested on a record written by U0a's real `spend.py`, not on a hand-made one". A prototype of these views worked through the read-only connection.
+
+- **D-2 — Dismissing unknown calls by count can hide a later one.** *(verified)* The count can fall: a row counted as unknown after 10 minutes may still be completed. The 180 seconds are not a limit on the whole call, only on each wait for data (an answer sent byte by byte took 6 s with a 1 s timeout), and the computer can sleep during a call. Run: one unknown call dismissed at count 1; it completes; a new unknown call brings the count back to 1; no notice. A call that becomes unknown between reading the page and clicking is also lost. *Change, §3.9:* replace "Dismissing it stores the count, and it returns when the count grows" by "Dismissing it marks the unknown calls that were shown (those up to the notice's `at`), so any other unknown call brings it back". *§3.3, ack:* "takes `{id}`, and for `"unknown"` also the `at` that was shown". The same sequence then shows the notice both times.
+
+- **D-3 — Nobody announces a call that becomes unknown by the clock.** *(inferred from the plan)* The presenter page, the script and the dashboard compute it when they read. The terminal prints on a write or at start. If the server dies during a call and restarts within 10 minutes, which is the normal restart, the call is not yet unknown at start and nothing is written later, so the terminal stays silent. AC-20 asks for all three places. A row stamped in the future, after a clock change, would not become unknown until much later. *Change, §3.9:* "The server also checks for newly unknown calls 10 minutes after it starts and after each recorded call. A row whose age is negative counts as unknown." *U0a, done when:* add "a call left open by a killed server is announced in the terminal after a restart, with a test clock". This start-up work is in `app.py`, which U0a's row does not list; add it.
+
+- **D-4 — The page cannot show the dismiss command as described.** *(verified in the code)* The commands under "How to fix it" are fixed text; only file paths of `graph-drift` findings may enter one (`dashboard/dashboard/web/guidance.js`, `fixNodes`), and a test requires every displayed command to be in the fixed list. `--dismiss 10` depends on the step. *Change, "Clearing":* "The check puts the whole command, from the repo root, into the finding's details as `to dismiss` (`falkor-chat/scripts/shop_spend.sh --dismiss 10`); it is built only from the step number. The guidance entry says in words to run it." The prototype produced this without changing `guidance.js`'s rules or its safety tests.
+
+### Minors
+
+- **d-1 — "Until the shop or `shop_spend.sh` next opens the file" is not enough.** *(verified)* Opening alone repairs nothing; the first *read* through a writable connection does. If `shop_spend.sh` opened the record read-only to show the total, the advice would never work. *Change:* "until the shop or `shop_spend.sh` next reads it through a writable connection". *U0a, done when:* "after a writer is killed in mid-write, `shop_spend.sh` without options makes the record readable again; a `--dismiss` that matches nothing exits with an error". Before U0a.
+- **d-2 — "Calls are not being counted" has no end and no trace.** *(inferred)* It is not said when that state clears, or what happens to the calls missed meanwhile. FR-19 wants unknown, not zero. *Change, §3.9:* "Calls missed while the record could not be written are added as unknown calls as soon as it can be, and only then does the message go away". Before U0a.
+- **d-3 — A missing record is taken as "no paid call", but it can also mean a wrong path.** *(verified)* A missing folder and a forbidden one give the same SQLite error, and Python's `exists()` answers "no" for both. *Change, "Failure":* "Missing means that the file system reports 'not found'; any other error is unreadable. If `DASHBOARD_SHOP_SPEND_DB` is set explicitly and the file is missing, that is unreadable too. The path must be absolute." The path must also be escaped in the SQLite address: a folder name with `#` or `?` fails otherwise.
+- **d-4 — The byte comparison cannot fail as described.** *(verified)* On a healthy record, a check that opens it writable also leaves it unchanged. On a record with a killed writer it does not: it repairs the file. *Change, "Guards":* "compares the folder's files and bytes before and after a check, on a healthy record, on one left by a killed writer, and with no record".
+- **d-5 — U0c's file list is short.** *(verified)* The prototype also turned red: `tests/test_registry.py` (2), `test_config.py`, `test_model.py`, `test_guidance.py` (2: the module table and the list of modules outside page 2) and `test_web_page.py` (every kind must be in the fixture and its tier table). These are meant to be edited, and none is weakened. Add them to the row. Also: register the check **after** `coordination`, or eight open spending steps push the owner's questions into "more"; and put the current total in the row's title ("Shop spending passed US$10, now US$10.03"), because a new kind shows only its title until it is opened and FR-19 wants the total in the warning.
+- **d-6 — Two texts have no unit.** The `start_demo.sh` message for a shop without a presenter key: give it to **U5b**, which already edits that file. In U10: `dashboard/docs/DESIGN.md` **§2.1** (it lists the order of the sources), and the `dashboard/` entry in root `AGENTS.md` (it lists what the dashboard reads); U10 names only the `salesperson/` entries there.
+
+### Answers to the questions asked
+
+| Record's state | Result with `mode=ro`, `query_only`, 2 s wait |
+|---|---|
+| writer active, not yet saving | read at once, old values |
+| writer saving for 1 s / 5 s | read after 0.8 s / "database is locked" after 2.2 s |
+| writer killed before its data reached the file | read normally |
+| writer killed while changing the file | unreadable (`SQLITE_READONLY_ROLLBACK`), files unchanged |
+| folder or file missing; forbidden | the same error, see d-3 |
+| not a database, or empty | unreadable |
+| later version | unreadable only if the version is checked first |
+| WAL instead of rollback journal | the reader creates two side files, as the plan says |
+
+- **Reading design:** true, with d-1 and d-3. `mode=ro` is what protects the file; `query_only` alone can be switched off.
+- **Fit with the dashboard:** yes, with D-4 and d-5. Urgent by default, stable row identity, notice wording and the "unreadable" state all work as they are. A check took under 0.2 s with 20,000 rows; the longest wait is about 2 s of the 12 s allowed, and the oldest data shown is 38 s old.
+- **Guards:** today no guard mentions `sqlite3`, so any file may import it. The new row is stricter for every file, and the existing rows still catch their cases. It needs a planted `import sqlite3` in another file. It does not see a writable connection inside the allowed file; the test in d-4 does.
+- **Can U0a's record serve all readers?** Yes, once D-1 to D-3, d-1 and d-2 are in the plan.
+- **Gaps between the units:** U0a owns the contract, `app.py` and the terminal; U0c the round trip; U5b the `start_demo.sh` text; U0b has none.
+
+### What's solid
+
+The notice for unknown calls that does not wait for a US$5 step, one warning row per step with the step as key (also right with two processes, given `BEGIN IMMEDIATE`), the rollback journal, "unreadable" never shown as "nothing spent", and no button on the dashboard.
+
+### Open questions — for the stakeholder
+
+None.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, *Always check*, two additions (sources: D-2 and D-3; d-4):
+
+- A notice that arises from elapsed time instead of a write names, for each place it appears, the process and moment that emits it. A dismissal stored as a count is tested with a count that falls and rises again.
+- A "the reader changes nothing" test on an SQLite file also runs on a record left by a writer killed in mid-write and on a missing path; on a healthy file a writable connection passes it too.
