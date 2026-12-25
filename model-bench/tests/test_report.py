@@ -452,13 +452,15 @@ def test_no_caller_can_choose_the_analysis_unit() -> None:
     `negative_control` joined it in review P3-4 — it selects a banner, and reads nothing about the
     data. `decision_point` and `replicates` joined it in typed-decision-models U3c.2 (plan2 §3.6
     names `replicates`): the first is pack data (labels, strata), the second the candidate runs;
-    the bar pairs by `itemId`, which the pack fixes, so neither chooses a unit.
+    the bar pairs by `itemId`, which the pack fixes, so neither chooses a unit. `hosted_not_shown`
+    joined it in docs/plans/simple-hosted-key.md §3.4: run ids that one line of text names.
     """
     import inspect
 
     params = inspect.signature(compare_report).parameters
     assert set(params) == {
         "runs", "pack", "invalid", "negative_control", "decision_point", "replicates",
+        "hosted_not_shown",
     }
 
 

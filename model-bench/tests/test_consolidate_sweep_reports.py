@@ -15,6 +15,7 @@ Real end-to-end verification against actual `rank` output is a follow-up once Un
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -215,6 +216,37 @@ def test_build_consolidated_document_index_values_are_copied_verbatim(
     assert "0.812" in document
     assert "[0.701, 0.905]" in document
     assert "1.0" in document  # chat-responder's own value/high-CI, unrounded
+
+
+def test_a_hosted_top_model_is_labelled_in_the_index(tmp_path: Path) -> None:
+    """From a real `rank` report, whose marker line has the bare key. The label is the report's."""
+    from conftest import guard_pack, hosted_fields, item, model_fields, run
+
+    from modelbench.report import HOSTED_LABEL, rank_report
+
+    def report_of(hosted_wrong: int) -> str:
+        """`falseAdvanceRate` counts wrong answers; the local model has 5 of 10."""
+        hosted = run(
+            "h", call_surface="hosted-chat", fingerprint_fields=hosted_fields(),
+            items=[item(f"i{n}", correct=n < hosted_wrong) for n in range(10)],
+        )  # fmt: skip
+        local = run(
+            "l", fingerprint_fields=model_fields(modelKey="local-model"),
+            items=[item(f"i{n}", correct=n < 5) for n in range(10)],
+        )  # fmt: skip
+        return rank_report([hosted, local], pack=guard_pack())
+
+    def index_of(name: str, text: str) -> str:
+        # the fixture pack's id is not one of the sweep's
+        body = re.sub(r"rank-report: pack=\S+", "rank-report: pack=guard-judge-understanding", text)
+        markers = csr.load_markers([_write(tmp_path, name, body)])
+        return csr.build_consolidated_document(markers, out_path=tmp_path / "out.md")
+
+    assert csr._HOSTED_LABEL == HOSTED_LABEL
+    hosted_first = index_of("a.md", report_of(hosted_wrong=1))
+    assert f"| `claude-haiku-5-5` {HOSTED_LABEL} | " in hosted_first
+    local_first = index_of("b.md", report_of(hosted_wrong=9))
+    assert "| `local-model` | " in local_first and HOSTED_LABEL not in local_first
 
 
 def test_build_consolidated_document_links_are_relative_to_the_output_directory(

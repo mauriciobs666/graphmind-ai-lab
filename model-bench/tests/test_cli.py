@@ -381,7 +381,7 @@ def test_validate_and_run_are_now_recognized_commands(capsys) -> None:
     still meaning "unrecognized")."""
     main(["--help"])
     out = capsys.readouterr().out
-    assert "{compare,rank,index,models,attest,validate,run}" in out
+    assert "{compare,rank,side-by-side,index,models,attest,validate,run,confirm-content}" in out
     assert main(["validate"]) == 2  # recognized, but --pack is required — still exit 2, usage
     assert main(["run"]) == 2  # recognized, but --pack/--model are required — still exit 2
 

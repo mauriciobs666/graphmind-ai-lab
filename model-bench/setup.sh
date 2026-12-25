@@ -14,6 +14,7 @@ set -euo pipefail
 # Usage:
 #   model-bench/setup.sh              # create/update model-bench/.venv, install `.[dev]`
 #   model-bench/setup.sh --recreate   # delete and rebuild .venv from scratch
+#   model-bench/setup.sh --with-gateway  # also install the sibling llm-gateway, for hosted runs
 #   model-bench/setup.sh --help
 #
 # The venv lives at model-bench/.venv, dedicated to this component (not shared with
@@ -24,12 +25,14 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: setup.sh [--recreate] [-h|--help]
+Usage: setup.sh [--recreate] [--with-gateway] [-h|--help]
 
   (no args)     create model-bench/.venv if missing, install the package with
                 its `dev` extra, verify the package imports
   --recreate    remove an existing .venv first (use after a Python upgrade or a
                 half-installed venv)
+  --with-gateway  also install ../llm-gateway, which only hosted runs
+                (`run --hosted-model`) and `confirm-content` need
   -h, --help    show this help
 
 Env overrides: PYTHON (default: python3)
@@ -37,9 +40,11 @@ EOF
 }
 
 RECREATE=0
+WITH_GATEWAY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --recreate) RECREATE=1 ;;
+    --with-gateway) WITH_GATEWAY=1 ;;
     -h|--help)  usage; exit 0 ;;
     *)          echo "setup.sh: unknown option '$1'" >&2; usage >&2; exit 2 ;;
   esac
@@ -51,6 +56,12 @@ done
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$HERE/.venv"
 PYTHON="${PYTHON:-python3}"
+GATEWAY="$HERE/../llm-gateway"
+
+if [ "$WITH_GATEWAY" -eq 1 ] && [ ! -f "$GATEWAY/pyproject.toml" ]; then
+  echo "setup.sh: --with-gateway needs the llm-gateway checkout beside this folder ($GATEWAY)." >&2
+  exit 1
+fi
 
 if ! command -v "$PYTHON" >/dev/null 2>&1; then
   echo "setup.sh: '$PYTHON' not found on PATH. Install Python >= 3.12 or set PYTHON=." >&2
@@ -79,6 +90,12 @@ fi
 
 echo "── installing model-bench[dev] ──────────────────────────"
 "$VENV/bin/python" -m pip install --disable-pip-version-check -e "$HERE[dev]"
+
+if [ "$WITH_GATEWAY" -eq 1 ]; then
+  echo "── installing llm-gateway, for hosted runs ──────────────"
+  "$VENV/bin/python" -m pip install --disable-pip-version-check -e "$GATEWAY"
+  "$VENV/bin/python" -c 'import modelbench.hosted'
+fi
 
 echo "── smoke: importing the package ─────────────────────────"
 "$VENV/bin/python" - <<'PY'

@@ -8,10 +8,12 @@ whole module:
   The `deterministic` kind *forbids* every model field: `{"modelKey": "bm25", "quantization":
   "n/a"}` is the shortcut a time-pressed implementer reaches for, and it must fail loudly on write
   rather than quietly become a sixth model in the history. `armKind` keeps its two values; a second
-  discriminator `callSurface` (`"chat"` / `"embeddings"` / `"decisions"` / `"handoff"`, `None` iff
-  deterministic) joins it, and the mapping key is the **derived** `armProfile` — `model:chat`,
-  `model:embeddings`, `model:decisions`, `model:handoff` or `deterministic` (the two decision
-  profiles: `docs/plans/typed-decision-models.md` §3.3). An embeddings call has no `runtime`
+  discriminator `callSurface` (`"chat"` / `"embeddings"` / `"decisions"` / `"handoff"` /
+  `"hosted-chat"`, `None` iff deterministic) joins it, and the mapping key is the **derived**
+  `armProfile` — `model:chat`, `model:embeddings`, `model:decisions`, `model:handoff`,
+  `model:hosted-chat` or `deterministic` (the two decision profiles:
+  `docs/plans/typed-decision-models.md` §3.3; the hosted one: `docs/plans/simple-hosted-key.md`
+  §3.4). An embeddings call has no `runtime`
   object to observe and no sampling parameters to obey, so that profile is *forbidden*
   `runtimeName`, `runtimeVersion`, `temperature` and `maxTokens` rather than merely excused from
   them. Both discriminators are members of no required
@@ -40,7 +42,7 @@ from types import MappingProxyType
 from typing import Any, Literal, NamedTuple
 
 ArmKind = Literal["model", "deterministic"]
-CallSurface = Literal["chat", "embeddings", "decisions", "handoff"]
+CallSurface = Literal["chat", "embeddings", "decisions", "handoff", "hosted-chat"]
 Tier = Literal["nonempty", "present"]
 
 #: Why a field failed. `unknown` covers a **value** this build cannot interpret, in three
@@ -180,6 +182,59 @@ _HANDOFF_ADD: dict[str, FieldSpec] = {
 
 _MODEL_HANDOFF_SCHEMA_1: dict[str, FieldSpec] = {**_MODEL_DECISIONS_SCHEMA_1, **_HANDOFF_ADD}
 
+# --- simple hosted key (docs/plans/simple-hosted-key.md §3.4) ---------------------------------
+#: What a hosted run shares with a local chat run. No LM Studio, runtime, residency or attested
+#: field: nothing local answered. `temperature` is not here because the model accepts none; the
+#: pack's value is in `hostedSettingsDiffering`. `modelKey` is the model asked for, and the arm's
+#: identity; `hostedModelReported` is the exact version that answered.
+_HOSTED_SHARES: tuple[str, ...] = (
+    "modelKey",
+    "maxTokens",
+    "packId",
+    "packVersion",
+    "packContentHash",
+    "benchVersion",
+    "benchSchemaVersion",
+    "pythonVersion",
+    "hostOs",
+    "startedAt",
+    "endedAt",
+)
+
+#: The value of the four usage fields of a run whose rows in the spending record could not be read:
+#: a run that was paid for is stored all the same, and never with a cost of 0.
+HOSTED_UNKNOWN = "unknown"
+
+#: Counts cover the whole run, a `tool-caller`'s determinism probe included. Zero is an answer for
+#: each of them, and `hostedReproducible` is always `False`, so those are `present`.
+_HOSTED_ADD: dict[str, FieldSpec] = {
+    "hostedProvider": _NONEMPTY,
+    "hostedModelReported": _NONEMPTY,
+    # as sent, by the provider's names
+    "hostedSettingsSent": _NONEMPTY,
+    # [{name, packValue, sentValue}], by the pack's names; `sentValue` null: left out
+    "hostedSettingsDiffering": _PRESENT,
+    # the sums of the run's rows in the gateway's spending record, and how many of its calls are
+    # not in them because their usage is unknown; numbers, or all four `HOSTED_UNKNOWN`
+    "hostedInputTokens": _PRESENT,
+    "hostedOutputTokens": _PRESENT,
+    "hostedCostNanoUsd": _PRESENT,
+    "hostedUnknownUsageCalls": _PRESENT,
+    "hostedPriceVersion": _NONEMPTY,
+    # replies received, and how many of them were cut off, a refusal, or an answer to customer
+    # messages that the provider joined into one
+    "hostedReplyCount": _NONEMPTY,
+    "hostedCutOffCount": _PRESENT,
+    "hostedRefusalCount": _PRESENT,
+    "hostedJoinedMessagesCount": _PRESENT,
+    "hostedReproducible": _PRESENT,
+}
+
+_MODEL_HOSTED_CHAT_SCHEMA_1: dict[str, FieldSpec] = {
+    **{name: _MODEL_CHAT_SCHEMA_1[name] for name in _HOSTED_SHARES},
+    **_HOSTED_ADD,
+}
+
 # A deterministic arm is reproducible from (packContentHash, armParametersHash, benchVersion)
 # alone, which is why host state is not merely optional for it but forbidden: recording a KV-cache
 # setting beside a BM25 score would imply the score depends on it (§3.4.1).
@@ -199,8 +254,9 @@ _DETERMINISTIC_SCHEMA_1: dict[str, FieldSpec] = {
 
 #: `{schemaVersion: {armProfile: {field: FieldSpec}}}` — plan §3.4.3. A record is validated against
 #: its own entry here, so an added field at a later version never invalidates an older record.
-#: The inner key is the *profile* (§3.4.1), not the arm kind: schema 1 has exactly five — the
-#: original three plus typed-decision-models' `model:decisions` and `model:handoff`.
+#: The inner key is the *profile* (§3.4.1), not the arm kind: schema 1 has exactly six — the
+#: original three, typed-decision-models' `model:decisions` and `model:handoff`, and
+#: `model:hosted-chat`.
 #: Mutable by design: `model-bench migrate` and the schema-2 regression test both key off it.
 REQUIRED_BY_SCHEMA: dict[int, dict[str, dict[str, FieldSpec]]] = {
     1: {
@@ -208,6 +264,7 @@ REQUIRED_BY_SCHEMA: dict[int, dict[str, dict[str, FieldSpec]]] = {
         "model:embeddings": _MODEL_EMBEDDINGS_SCHEMA_1,
         "model:decisions": _MODEL_DECISIONS_SCHEMA_1,
         "model:handoff": _MODEL_HANDOFF_SCHEMA_1,
+        "model:hosted-chat": _MODEL_HOSTED_CHAT_SCHEMA_1,
         "deterministic": _DETERMINISTIC_SCHEMA_1,
     },
 }
@@ -245,8 +302,8 @@ FORBIDDEN_BY_ARM_PROFILE: Mapping[str, frozenset[str]] = MappingProxyType(_forbi
 ARM_KINDS: frozenset[str] = frozenset(p.split(":", 1)[0] for p in REQUIRED_BY_SCHEMA[1])
 
 #: The `callSurface` values, from the same split — the profile suffix: `chat`, `embeddings`,
-#: `decisions` or `handoff`. (`handoff` is a composite arm the runner drives, not an LM Studio
-#: route, so `lmstudio.CallSurface` never carries it.)
+#: `decisions`, `handoff` or `hosted-chat`. (`handoff` is a composite arm the runner drives and
+#: `hosted-chat` a call to a hosted provider, so `lmstudio.CallSurface` carries neither.)
 CALL_SURFACES: frozenset[str] = frozenset(
     p.split(":", 1)[1] for p in REQUIRED_BY_SCHEMA[1] if ":" in p
 )

@@ -9,8 +9,10 @@ reimplement no check of their own. This closes S2.
 **Exit codes are a closed set** (§3.6a, amended by the dispatch-failure note's §4(d)): `0`
 whenever the tool ran and reported, *whatever the scores* — the requirements rule out pass/fail
 gating, so a comparison that finds every stored record invalid still exits `0` and prints the
-exclusion block. Non-zero is operational only: `2` bad arguments · `3` LM Studio unreachable ·
-`4` invalid pack (`validate` failure, pack load error, the `callSurface`-versus-catalog-`type`
+exclusion block. Non-zero is operational only: `2` bad arguments · `3` LM Studio unreachable, or a
+hosted run that failed on the way (`docs/plans/simple-hosted-key.md` §3.4) · `4` a hosted run or
+`confirm-content` refused before anything was sent, or an invalid pack (`validate` failure, pack
+load error, the `callSurface`-versus-catalog-`type`
 contradiction, the tool-calling eligibility gate — or, **after `run`'s artifacts are already
 written**, a `tool-caller` conversation censored by a dispatch raise: `results/runs/<runId>.json`
 and the `PACK DISPATCH FAILURES` disclosure land on disk *before* the process reports `4`, never
@@ -28,21 +30,33 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Sequence
 
 from modelbench import hostinfo
 from modelbench.lmstudio import LMStudio
-from modelbench.packs import PackConfigError, load_pack, pack_ref_from_manifest, validate_pack
+from modelbench.packs import (
+    Pack,
+    PackConfigError,
+    load_pack,
+    pack_ref_from_manifest,
+    validate_pack,
+)
 from modelbench.report import (
+    HOSTED_LABEL,
     DecisionPointPack,
     ReplicateGroup,
     ReplicateKind,
+    SideBySideRuns,
     compare_report,
+    is_hosted,
     rank_report,
+    side_by_side_report,
 )
 from modelbench.results import (
     RunResult,
@@ -51,7 +65,13 @@ from modelbench.results import (
     rebuild_index,
     store,
 )
-from modelbench.runner import RunConfig, RunRefused, _load_item_scorer, run_pack
+from modelbench.runner import (
+    DispatchFailureDisclosure,
+    RunConfig,
+    RunRefused,
+    _load_item_scorer,
+    run_pack,
+)
 
 
 class UnknownModelKey(ValueError):
@@ -69,7 +89,13 @@ class DecisionPointUsageError(ValueError):
     """`compare`/`rank` used on a decision-point pack in a way typed-decision-models plan2 §3.6
     refuses (§3.6a's exit 2, as `UnknownModelKey`): no `--session` or `--models`, more than one
     chat arm or one that is not the incumbent, not exactly one chat-arm run, two content hashes in
-    one replicate group, chat timeouts that differ between arms, `--negative-control`, `rank`."""
+    one replicate group, chat timeouts that differ between arms, `--negative-control`, `rank`; a
+    hosted arm, which has `side-by-side` (docs/plans/simple-hosted-key.md §3.4)."""
+
+
+class SideBySideUsageError(ValueError):
+    """`side-by-side` on a pack that is no decision point, or `--models` with a key twice or one
+    with no chat-model run on the pack as it is now (exit 2)."""
 
 
 class AttestUsageError(ValueError):
@@ -141,6 +167,17 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     rank.add_argument("--out")
 
+    side_by_side = with_root(
+        sub.add_parser(
+            "side-by-side",
+            help="hosted and local chat models beside each other on one decision-point pack",
+        )
+    )
+    side_by_side.add_argument("--pack", required=True)
+    side_by_side.add_argument(
+        "--models", help="comma-separated model keys, in order; omitted, every chat model"
+    )
+
     index = with_root(sub.add_parser("index", help="the derived results/index.csv"))
     index.add_argument("action", choices=["rebuild"])
 
@@ -185,16 +222,28 @@ def _build_parser() -> argparse.ArgumentParser:
         "surface, or its handoff surface when the candidate has a handoffModel "
         "(typed-decision-models plan v1.3 §3.3)",
     )
+    arm.add_argument(
+        "--hosted-model",
+        help="a hosted model, through the LLM gateway's simple key mode: only claude-haiku-5-5; "
+        "sends the pack to Anthropic and costs money",
+    )
     run.add_argument("--session")
     run.add_argument("--warmup", type=int, help="extra untimed warm-up calls, additive")
     run.add_argument("--first-call-timeout", type=float)
     run.add_argument("--request-timeout", type=float)
 
+    with_root(
+        sub.add_parser(
+            "confirm-content",
+            help="the owner confirms which packs a hosted run may send",
+        )
+    )
+
     return parser
 
 
-def _report_path(root: Path, pack_id: str) -> Path:
-    """`reports/<pack-id>-<date>-<n>.md`, `<n>` a two-digit same-day sequence (plan §3.5).
+def _report_path(root: Path, pack_id: str, infix: str = "") -> Path:
+    """`reports/<pack-id><infix>-<date>-<n>.md`, `<n>` a two-digit same-day sequence (plan §3.5).
 
     A same-day re-run is the normal case while a pack is being developed, and silently overwriting
     the earlier comparison is the one behaviour a tool built around durable history must not have.
@@ -203,7 +252,7 @@ def _report_path(root: Path, pack_id: str) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     stamp = date.today().strftime("%Y%m%d")
     for n in range(1, 100):
-        candidate = directory / f"{pack_id}-{stamp}-{n:02d}.md"
+        candidate = directory / f"{pack_id}{infix}-{stamp}-{n:02d}.md"
         if not candidate.exists():
             return candidate
     raise RuntimeError(f"more than 99 comparisons for {pack_id} on {stamp}")
@@ -378,6 +427,12 @@ def _decision_point_arms(
             f"no stored run for {', '.join(repr(m) for m in missing)} in this pack and session "
             f"{session!r}; `model-bench models --tested --pack <id>` lists what is stored"
         )
+    hosted = [m for m in wanted if any(r.armKey == m and is_hosted(r) for r in in_session)]
+    if hosted:
+        raise DecisionPointUsageError(
+            f"{', '.join(hosted)} is a hosted arm, which no requirement bar takes; `side-by-side "
+            "--pack <id>` shows hosted and local results together (simple-hosted-key §3.4)"
+        )
     chat_keys = [
         m for m in wanted
         if not any(r.armKey == m and r.fingerprint.get("candidateId") for r in in_session)
@@ -436,6 +491,61 @@ def _select_rank_arms(runs: Sequence[RunResult], *, session: str | None) -> list
         candidates = [r for r in candidates if r.sessionId == session]
     by_key = {r.armKey: r for r in candidates}
     return list(by_key.values())
+
+
+def _hosted_not_shown(
+    runs: Sequence[RunResult], arms: Sequence[RunResult]
+) -> dict[str, list[str]]:
+    """For each hosted arm, by run id, the ids of the other stored runs of its model on the same
+    pack version and content that the arms leave out, from any session. One hosted run is one draw,
+    so a report says that it shows one of several."""
+
+    def subject(run: RunResult) -> tuple[Any, ...]:
+        get = run.fingerprint.get
+        return run.armKey, get("packVersion"), get("packContentHash")
+
+    shown = {arm.runId for arm in arms}
+    left_out = [r for r in runs if is_hosted(r) and r.runId not in shown]
+    return {
+        arm.runId: [r.runId for r in left_out if subject(r) == subject(arm)]
+        for arm in arms
+        if is_hosted(arm)
+    }
+
+
+def _side_by_side_runs(
+    runs: Sequence[RunResult], *, version: str, content_hash: str, models: str | None
+) -> SideBySideRuns:
+    """The latest run per chat model, hosted or local, on this version and content of the pack.
+    Candidates are not chat models. What that selection leaves out is returned with it."""
+    chat = [r for r in runs if r.fingerprint.callSurface in ("chat", "hosted-chat")]
+    on_pack: dict[str, list[RunResult]] = {}
+    other_content: dict[str, int] = {}
+    for run in sorted(chat, key=lambda r: (str(r.fingerprint.get("startedAt")), r.runId)):
+        content = (run.fingerprint.get("packVersion"), run.fingerprint.get("packContentHash"))
+        if content == (version, content_hash):
+            on_pack.setdefault(run.armKey, []).append(run)
+        else:
+            other_content[run.armKey] = other_content.get(run.armKey, 0) + 1
+    wanted = sorted(on_pack)
+    if models is not None:
+        wanted = [m.strip() for m in models.split(",") if m.strip()]
+        if not wanted or len(set(wanted)) != len(wanted):
+            raise SideBySideUsageError(f"--models needs one or more different keys, got {models!r}")
+        if missing := [m for m in wanted if m not in on_pack]:
+            detail = ", ".join(
+                f"{m!r} ({other_content.get(m, 0)} on another version or content)" for m in missing
+            )
+            raise SideBySideUsageError(
+                f"no stored chat-model run on the pack as it is now for {detail}; `model-bench "
+                "models --tested --pack <id>` lists what is stored"
+            )
+        other_content = {m: n for m, n in other_content.items() if m in wanted}
+    return SideBySideRuns(
+        shown=tuple(on_pack[m][-1] for m in wanted),
+        older={m: tuple(r.runId for r in on_pack[m][:-1]) for m in wanted if on_pack[m][:-1]},
+        other_content=dict(sorted(other_content.items())),
+    )
 
 
 def _load_footprints(path: str | None) -> dict[str, str] | None:
@@ -516,6 +626,7 @@ def _cmd_compare(args: argparse.Namespace) -> int:
             negative_control=args.negative_control,
             decision_point=decision_point,
             replicates=replicates,
+            hosted_not_shown=_hosted_not_shown(valid, arms),
         )
     except PackConfigError as exc:
         print(f"model-bench: invalid pack {args.pack}: {exc}", file=sys.stderr)
@@ -567,7 +678,12 @@ def _cmd_rank(args: argparse.Namespace) -> int:
     arms = _select_rank_arms(valid, session=args.session)
     try:
         markdown = rank_report(
-            arms, pack=pack, invalid=invalid, reference=args.reference, footprints=footprints
+            arms,
+            pack=pack,
+            invalid=invalid,
+            reference=args.reference,
+            footprints=footprints,
+            hosted_not_shown=_hosted_not_shown(valid, arms),
         )
     except PackConfigError as exc:
         print(f"model-bench: invalid pack {args.pack}: {exc}", file=sys.stderr)
@@ -588,14 +704,50 @@ def _cmd_rank(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_side_by_side(args: argparse.Namespace) -> int:
+    """`side-by-side` (docs/plans/simple-hosted-key.md §3.4). Its documented form is run from the
+    repository root, so `--root` is resolved as for the other hosted commands."""
+    root = _owner_root(args.root)
+    try:
+        loaded = load_pack(_pack_root(root, args.pack))
+        if not _is_decision_point(loaded.manifest):
+            raise SideBySideUsageError(
+                f"side-by-side is for decision-point packs, and {loaded.packId} is not one; use "
+                "compare or rank"
+            )
+        pack = pack_ref_from_manifest(loaded.root / "pack.json")
+        decision_point = DecisionPointPack.from_pack(loaded)
+        valid, invalid = load_history(root, packId=pack.packId)
+        runs = _side_by_side_runs(
+            valid,
+            version=pack.packVersion,
+            content_hash=decision_point.contentHash,
+            models=args.models,
+        )
+    except SideBySideUsageError as exc:
+        print(f"model-bench: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    except (OSError, PackConfigError, KeyError) as exc:
+        print(f"model-bench: invalid pack {args.pack}: {exc}", file=sys.stderr)
+        return EXIT_BAD_PACK
+    markdown = side_by_side_report(runs, pack=pack, decision_point=decision_point, invalid=invalid)
+    target = _report_path(root, pack.packId, "-side-by-side")
+    target.write_text(markdown, encoding="utf-8")
+    print(markdown)
+    print(f"wrote {target}")
+    return EXIT_OK
+
+
 def _cmd_index(args: argparse.Namespace) -> int:
     print(rebuild_index(Path(args.root)))
     return EXIT_OK
 
 
 def _cmd_models(args: argparse.Namespace) -> int:
-    for key in models_with_stored_results(Path(args.root), packId=args.pack, role=args.role):
-        print(key)
+    given = {"packId": args.pack, "role": args.role}
+    hosted = models_with_stored_results(Path(args.root), callSurface="hosted-chat", **given)
+    for key in models_with_stored_results(Path(args.root), **given):
+        print(f"{key} {HOSTED_LABEL}" if key in hosted else key)
     return EXIT_OK
 
 
@@ -722,7 +874,81 @@ def _pack_root(root: Path, pack_id: str) -> Path:
     return root / "packs" / pack_id
 
 
-def _cmd_run(args: argparse.Namespace) -> int:
+def _owner_root(given: str) -> Path:
+    """`--root` for the hosted commands and `side-by-side`, which are run from the repository root
+    (`docs/plans/simple-hosted-key.md` §3.4, §5): with no `packs/` in the working directory the
+    default is this component's own folder."""
+    if given == "." and not Path("packs").is_dir():
+        return Path(__file__).resolve().parents[1]
+    return Path(given)
+
+
+def _load_hosted() -> ModuleType:
+    """`modelbench.hosted`, which needs the gateway. Imported here only, so nothing else does."""
+    try:
+        from modelbench import hosted
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").split(".")[0] != "llmgateway":
+            raise
+        raise RunRefused(
+            "hosted use needs the LLM gateway, which is not installed here. Run "
+            "`model-bench/setup.sh --with-gateway` once.",
+            exitCode=EXIT_BAD_PACK,
+        ) from None
+    return hosted
+
+
+def _cmd_run_hosted(
+    args: argparse.Namespace, pack: Pack, root: Path, options: Mapping[str, Any] | None
+) -> int:
+    """`run --hosted-model` (`docs/plans/simple-hosted-key.md` §3.4), after the pack is validated.
+    `--model` always means LM Studio, and nothing here contacts it."""
+    if args.warmup is not None or args.first_call_timeout is not None:
+        print(
+            "model-bench: --warmup and --first-call-timeout are for a local model, which is "
+            "loaded first",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    timeout = args.request_timeout
+    if timeout is not None and not 0 < timeout < math.inf:
+        print("model-bench: --request-timeout must be a positive number", file=sys.stderr)
+        return EXIT_USAGE
+    cfg = RunConfig(
+        modelKey=args.hosted_model,
+        sessionId=args.session,
+        referenceKey=None,
+        requestTimeoutSeconds=timeout,
+    )
+    try:
+        run, disclosures = _load_hosted().run_hosted_pack(pack, cfg, client_options=options)
+    except RunRefused as exc:
+        print(f"model-bench: {exc}", file=sys.stderr)
+        return exc.exitCode
+    print(f"stored: {store(run, root)}")
+    return _report_dispatch_failures(disclosures)
+
+
+def _report_dispatch_failures(disclosures: Sequence[DispatchFailureDisclosure]) -> int:
+    """The dispatch-failure note §4(d)'s funnel-head block, after the record was written."""
+    if not disclosures:
+        return EXIT_OK
+    print("PACK DISPATCH FAILURES")
+    for d in disclosures:
+        print(f"  {d.scriptId} turn {d.turn}: {d.tool} — {d.reason}")
+    return EXIT_BAD_PACK
+
+
+def _cmd_confirm_content(args: argparse.Namespace) -> int:
+    try:
+        _load_hosted().confirm_packs(_owner_root(args.root))
+    except RunRefused as exc:
+        print(f"model-bench: {exc}", file=sys.stderr)
+        return exc.exitCode
+    return EXIT_OK
+
+
+def _cmd_run(args: argparse.Namespace, hosted_options: Mapping[str, Any] | None = None) -> int:
     """plan §3.6a's `run` row (`:1918`): "calls validate first and fails closed" (spec §6.2).
 
     Every deeper refusal — LM Studio unreachable, the `callSurface`/catalog-`type` cross-check, the
@@ -732,7 +958,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     `--api-base-url` of its own — §3.6a's flag list has none), and map `RunRefused` plus the
     dispatch-failure funnel onto §3.6a's exit codes.
     """
-    root = Path(args.root)
+    hosted_run = args.hosted_model is not None
+    root = _owner_root(args.root) if hosted_run else Path(args.root)
     try:
         pack = load_pack(_pack_root(root, args.pack))
     except (OSError, PackConfigError) as exc:
@@ -744,6 +971,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         for p in problems:
             print(p, file=sys.stderr)
         return EXIT_BAD_PACK
+
+    if hosted_run:
+        return _cmd_run_hosted(args, pack, root, hosted_options)
 
     try:
         host = hostinfo.read_host_info(root)
@@ -793,15 +1023,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
             arm_path = store(arm_run, root)
             print(f"stored (deterministic arm): {arm_path}")
 
-    if disclosures:
-        print("PACK DISPATCH FAILURES")  # dispatch-failure note §4(d)'s funnel-head block
-        for d in disclosures:
-            print(f"  {d.scriptId} turn {d.turn}: {d.tool} — {d.reason}")
-        return EXIT_BAD_PACK  # exit 4, AFTER store() has already written the record
-    return EXIT_OK
+    return _report_dispatch_failures(disclosures)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None, *, hosted_options: Mapping[str, Any] | None = None
+) -> int:
+    """`hosted_options` go to the gateway's client, for tests and a test launcher only: no option
+    or environment variable reaches them (`docs/plans/simple-hosted-key.md` §6)."""
     parser = _build_parser()
     try:
         args = parser.parse_args(list(argv) if argv is not None else None)
@@ -812,6 +1041,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_compare(args)
     if args.command == "rank":
         return _cmd_rank(args)
+    if args.command == "side-by-side":
+        return _cmd_side_by_side(args)
     if args.command == "index":
         return _cmd_index(args)
     if args.command == "models":
@@ -821,5 +1052,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "validate":
         return _cmd_validate(args)
     if args.command == "run":
-        return _cmd_run(args)
+        return _cmd_run(args, hosted_options)
+    if args.command == "confirm-content":
+        return _cmd_confirm_content(args)
     return EXIT_USAGE  # pragma: no cover - argparse rejects unknown commands first

@@ -76,6 +76,11 @@ _MARKER_RE = re.compile(
 )
 
 
+#: How a `rank` report marks a hosted model in its table (`modelbench.report.HOSTED_LABEL`; not
+#: imported, see above). The marker line has the bare key, and this document is for people.
+_HOSTED_LABEL = "[hosted, not locally reproducible]"
+
+
 class ConsolidateSweepReportsError(RuntimeError):
     """A script-level failure: no marker found anywhere in the given `--reports` files, or a
     marker names a `pack` this script has no role mapping for. Raised, never silently worked
@@ -94,6 +99,7 @@ class RankMarker:
     ci_low: str
     ci_high: str
     source: Path
+    top_label: str = ""  # `_HOSTED_LABEL` when the report's own table has it on `top`
 
 
 def parse_markers(text: str, *, source: Path) -> list[RankMarker]:
@@ -109,6 +115,7 @@ def parse_markers(text: str, *, source: Path) -> list[RankMarker]:
             ci_low=match["ci_low"],
             ci_high=match["ci_high"],
             source=source,
+            top_label=_HOSTED_LABEL if f"| {match['top']} {_HOSTED_LABEL} |" in text else "",
         )
         for match in _MARKER_RE.finditer(text)
     ]
@@ -159,7 +166,8 @@ def _index_table(markers: Sequence[RankMarker], *, out_dir: Path) -> str:
     for marker in markers:
         relative_report = os.path.relpath(marker.source.resolve(), start=out_dir.resolve())
         lines.append(
-            f"| `{marker.pack}` | `{marker.metric}` | `{marker.top}` | {marker.value} | "
+            f"| `{marker.pack}` | `{marker.metric}` | `{marker.top}`"
+            f"{marker.top_label and f' {marker.top_label}'} | {marker.value} | "
             f"[{marker.ci_low}, {marker.ci_high}] | [{marker.source.name}]({relative_report}) |"
         )
     return "\n".join(lines)

@@ -23,10 +23,12 @@ parameter reaches it.
 from __future__ import annotations
 
 import functools
+import json
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping, NamedTuple, Sequence
 
 from modelbench import decision_stats, decisions, stats
+from modelbench.fingerprint import HOSTED_UNKNOWN
 from modelbench.packs import (
     Pack,
     PackConfigError,
@@ -257,7 +259,7 @@ def _rank_zero_n_lines(runs: Sequence[RunResult], metric: str) -> list[str]:
     ]
     for r in zero_n:
         attempted = _attempted_for_metric(r, metric)
-        lines.append(f"> - `{r.modelKey}` — {attempted} item(s) attempted, n=0 scored")
+        lines.append(f"> - `{_marked(r)}` — {attempted} item(s) attempted, n=0 scored")
     lines.append("")
     return lines
 
@@ -591,6 +593,48 @@ def _aggregate_item_mismatches(run: RunResult, pack: PackRef) -> list[AggregateM
     return found
 
 
+def _schema_lines(runs: Sequence[RunResult]) -> list[str]:
+    """The banner of a report whose records were written under different schema versions."""
+    schemas = sorted({r.fingerprint.benchSchemaVersion for r in runs})
+    if len(schemas) < 2:
+        return []
+    return [
+        "> **SCHEMA VERSIONS IN THIS COMPARISON** — "
+        + ", ".join(str(s) for s in schemas)
+        + ". Each record was validated against the contract it was written under; a schema "
+        "difference is visible, never silent, and never a reason to drop a record (§3.4.3).",
+        "",
+    ]
+
+
+def _excluded_lines(
+    invalid: Sequence[InvalidRecord],
+    excluded: Sequence[tuple[RunResult, Sequence[AggregateMismatch]]],
+) -> list[str]:
+    """AC-2's exclude-and-name block: the records that did not enter the report, and why."""
+    if not (invalid or excluded):
+        return []
+    lines = ["> **INVALID RESULTS EXCLUDED** (AC-2)", ">"]
+    for record in invalid:
+        # An `unparseable` record carries no problems at all — nothing about the file was
+        # legible, so there are no fields to name (`results.load_history`). The detail used
+        # to fall back to `record.reason`, which is already the first half of this line, so
+        # every such record printed as "unparseable: unparseable". The colon introduces the
+        # fields that failed; with none to introduce, the reason stands on its own.
+        detail = ", ".join(f"`{p.field}` ({p.reason})" for p in record.problems)
+        suffix = f": {detail}" if detail else ""
+        lines.append(f"> - `{record.runId or record.path.name}` — {record.reason}{suffix}")
+    for run, mismatches in excluded:
+        # The same block, deliberately: exclude-and-name is AC-2's own mechanism, already built
+        # and already read as "this record did not enter the comparison, and here is why". Both
+        # counts are printed because the *direction* of the disagreement is the diagnosis a
+        # scorer author needs, and neither number alone carries it.
+        detail = ", ".join(f"`{m.metric}` ({m.detail})" for m in mismatches)
+        lines.append(f"> - `{run.runId}` — aggregates disagree with items: {detail}")
+    lines.append("")
+    return lines
+
+
 def _pairing_tally(
     rows: PairedRows | PairedDiffs, unit_plural: str, a_label: str, b_label: str
 ) -> str:
@@ -736,6 +780,20 @@ def _comparison_kind(a: RunResult, b: RunResult) -> str:
     return "paired, cross-session"
 
 
+#: What marks a hosted arm wherever a report names it (docs/plans/simple-hosted-key.md §3.4).
+HOSTED_LABEL = "[hosted, not locally reproducible]"
+
+
+def is_hosted(run: RunResult) -> bool:
+    return run.fingerprint.callSurface == "hosted-chat"
+
+
+def _marked(run: RunResult, name: str | None = None) -> str:
+    """`name`, or the run's model key, with the label when the arm is hosted."""
+    name = run.modelKey if name is None else name
+    return f"{name} {HOSTED_LABEL}" if is_hosted(run) else name
+
+
 def _arm_names(runs: Sequence[RunResult]) -> dict[str, str]:
     """A short, **distinguishing** name per arm, keyed by `runId` (review P4-10).
 
@@ -751,6 +809,8 @@ def _arm_names(runs: Sequence[RunResult]) -> dict[str, str]:
     model inside one session share it, and printing it twice would leave the arms exactly as
     identical as the bare key did — so that case falls back to `runId`, which is unique by
     construction (it is the record's own filename, `results.store`).
+
+    A hosted arm's name carries `HOSTED_LABEL`, so that a verdict quoted alone does too.
     """
     names: dict[str, str] = {}
     for run in runs:
@@ -760,12 +820,12 @@ def _arm_names(runs: Sequence[RunResult]) -> dict[str, str]:
         # above already says there is one.
         group = [r for r in runs if r.modelKey == run.modelKey]
         if len({r.runId for r in group}) == 1:
-            names[run.runId] = run.modelKey
+            names[run.runId] = _marked(run)
             continue
         sessions = [r.sessionId for r in group]
         by_session = run.sessionId is not None and sessions.count(run.sessionId) == 1
         marker = f"session {run.sessionId}" if by_session else f"run {run.runId}"
-        names[run.runId] = f"{run.modelKey} ({marker})"
+        names[run.runId] = _marked(run, f"{run.modelKey} ({marker})")
     return names
 
 
@@ -969,7 +1029,7 @@ def _render_reference_family_refused(
     (report.py above, its mixed-kind branch). The disagreement case passes none: no resolvable
     kind exists to build a tally by."""
     lines = [
-        f"#### Reference-anchored family — {metric} vs `{reference_run.modelKey}`", "",
+        f"#### Reference-anchored family — {metric} vs `{_marked(reference_run)}`", "",
         text, "",
     ]
     if tallies:
@@ -1001,7 +1061,7 @@ def _render_reference_family_continuous(
     """
     used_alpha = stats.alpha_used(pack.metrics.alpha_family, correction_k)
     lines = [
-        f"#### Reference-anchored family — {metric} vs `{reference_run.modelKey}`", "",
+        f"#### Reference-anchored family — {metric} vs `{_marked(reference_run)}`", "",
         "_exploratory — no significance claim outside this family_", "",
         f"_`alpha_family={pack.metrics.alpha_family:g}, k={correction_k}, "
         f"alpha_used={used_alpha:g} ({100 * (1 - used_alpha):g}% CI)`_", "",
@@ -1011,10 +1071,10 @@ def _render_reference_family_continuous(
     for candidate in candidates:
         diffs_row = _paired_diffs(reference_run, candidate, metric, pack)
         if not diffs_row.diffs:
-            lines.append(f"| {candidate.modelKey} | — | — | no verdict — no paired data |")
+            lines.append(f"| {_marked(candidate)} | — | — | no verdict — no paired data |")
             continue
         if len(diffs_row.diffs) == 1:
-            lines.append(f"| {candidate.modelKey} | — | — | no verdict — one paired unit |")
+            lines.append(f"| {_marked(candidate)} | — | — | no verdict — one paired unit |")
             continue
         support_metric = (
             _metric_aggregate(reference_run, metric) or _metric_aggregate(candidate, metric)
@@ -1033,7 +1093,7 @@ def _render_reference_family_continuous(
         diff, ci = _polarity_corrected(metric, cv.diff, cv.ci)
         decision = "distinguishable" if cv.distinguishable else "not distinguishable"
         lines.append(
-            f"| {candidate.modelKey} | {diff:+.3f} | [{ci[0]:+.3f}, {ci[1]:+.3f}] | {decision} |"
+            f"| {_marked(candidate)} | {diff:+.3f} | [{ci[0]:+.3f}, {ci[1]:+.3f}] | {decision} |"
         )
     lines.append("")
     return lines
@@ -1424,6 +1484,115 @@ def _render_scorer_counts(labelled: Sequence[tuple[str, RunResult]]) -> list[str
     return lines
 
 
+#: Above this share of cut-off replies the block says that the reply cap limits the result.
+_CUT_OFF_LIMIT_PERCENT = 2
+
+#: The two kinds of arm differ here, so their rates mean the same only when neither meets the cap.
+_CUT_OFF_DIFFERENCE = (
+    "_A reply cut off by the length cap is in no rate of a hosted model, but it is scored as it "
+    "stands for a local one, whose cut-off replies are not measured._"
+)
+
+
+def _dollars(run: RunResult) -> str:
+    """The run's estimated cost. Calls of unknown usage are not in the stored sum, so with some it
+    is a lower bound, and with nothing else in it no figure at all."""
+    cost = run.fingerprint.get("hostedCostNanoUsd")
+    unknown = run.fingerprint.get("hostedUnknownUsageCalls")
+    if cost == HOSTED_UNKNOWN or (unknown and not cost):
+        return "unknown"
+    dollars = f"US$ {cost / 1e9:,.6f}"
+    if unknown:
+        calls = "1 call" if unknown == 1 else f"{unknown:,} calls"
+        return f"at least {dollars} ({calls} of unknown usage)"
+    return dollars
+
+
+def _usage_lines(run: RunResult) -> list[str]:
+    get = run.fingerprint.get
+    unknown = get("hostedUnknownUsageCalls")
+    if unknown == HOSTED_UNKNOWN:
+        return [
+            "  - tokens, estimated cost and calls of unknown usage: unknown (the spending record "
+            "could not be read for this run)"
+        ]
+    tokens = f"{get('hostedInputTokens'):,} in, {get('hostedOutputTokens'):,} out"
+    if unknown:
+        some = get("hostedInputTokens") or get("hostedOutputTokens")
+        tokens = f"at least {tokens}" if some else "unknown"
+    return [
+        f"  - tokens: {tokens}",
+        f"  - estimated cost: {_dollars(run)}, at the prices of {get('hostedPriceVersion')}",
+        f"  - calls of unknown usage: {unknown:,}"
+        + (" (not in the tokens and the cost, which may be higher)" if unknown else ""),
+    ]
+
+
+def _setting(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _render_hosted_arms(
+    labelled: Sequence[tuple[str, RunResult]],
+    *,
+    say_difference: bool = True,
+    not_shown: Mapping[str, Sequence[str]] | None = None,
+) -> list[str]:
+    """What a hosted run's record says that no local one does (docs/plans/simple-hosted-key.md
+    §3.4, FR-8). `[]` without a hosted arm. One entry per record: `--negative-control` has one
+    record in both arms. `not_shown`: by run id, the ids of the other runs of the same model on
+    the same pack version and content that the caller found and left out of the report."""
+    hosted = {r.runId: (label, r) for label, r in labelled if is_hosted(r)}
+    if not hosted:
+        return []
+    lines = ["## Hosted arms", ""]
+    for label, run in hosted.values():
+        get = run.fingerprint.get
+        sent = ", ".join(f"`{k}` {_setting(v)}" for k, v in get("hostedSettingsSent").items())
+        differing = "; ".join(
+            f"`{d['name']}`: pack {_setting(d['packValue'])}, "
+            + ("not sent" if d["sentValue"] is None else f"sent {_setting(d['sentValue'])}")
+            for d in get("hostedSettingsDiffering")
+        )
+        replies, cut_off = get("hostedReplyCount"), get("hostedCutOffCount")
+        joined = get("hostedJoinedMessagesCount")
+        lines += [
+            f"- **{label}** — run `{run.runId}`",
+            f"  - provider: {get('hostedProvider')}; exact model version reported: "
+            f"{get('hostedModelReported')}",
+            f"  - settings sent: {sent}",
+            f"  - settings that differ from the pack's: {differing or 'none'}",
+            *_usage_lines(run),
+            f"  - refusals: {get('hostedRefusalCount'):,} (scored as the model's reply)",
+            f"  - cut-off replies: {cut_off:,} of {replies:,} replies received (counted apart, "
+            "not as wrong answers)",
+        ]
+        if cut_off * 100 > replies * _CUT_OFF_LIMIT_PERCENT:
+            lines.append(
+                f"  - **more than {_CUT_OFF_LIMIT_PERCENT}% of the replies were cut off: this "
+                f"result is limited by the reply cap of {get('maxTokens'):,} tokens**"
+            )
+        if joined:
+            lines.append(
+                f"  - requests in which Anthropic read two customer messages as one: {joined:,} "
+                "(no reply text stood between them; a local model does not do this)"
+            )
+        if others := (not_shown or {}).get(run.runId):
+            lines.append(
+                f"  - **other stored runs of this model on the same pack version and content, not "
+                f"in this report: {len(others):,}** ({', '.join(f'`{i}`' for i in others)})"
+            )
+    lines += [
+        "",
+        "_One hosted run is one draw: the model accepts no temperature 0, so another run can give "
+        "other results. A second run is advised before drawing conclusions._",
+        "",
+    ]
+    if say_difference:
+        lines += [_CUT_OFF_DIFFERENCE, ""]
+    return lines
+
+
 def _render_speed(runs: Sequence[RunResult], arm_names: Mapping[str, str]) -> list[str]:
     """FR-11's headline block, printed once this component-wide: `RunResult.latency` has
     existed since S2 and this is its first renderer (S7 spec §2.5). `[]` when every run's
@@ -1592,14 +1761,14 @@ def _render_one_rank_table(
         else:
             lo, hi = stats.wilson_interval(agg.successes, agg.n)
             lucky = _lucky_mark(r, metric)
-            lucky_cells.append((r.modelKey, r, lucky))
+            lucky_cells.append((_marked(r), r, lucky))
             count_cell = f"{agg.successes}/{agg.n}{lucky}"
             value_cell, ci_cell = f"{agg.rate:.3f}", f"[{lo:.3f}, {hi:.3f}]"
         latency_cell = _rank_latency_cell(r)
         footprint_cell = (footprints or {}).get(r.modelKey, "—")
         rendered.append((r, value, lo, hi))
         lines.append(
-            f"| {len(rendered)} | {r.modelKey} | {count_cell} | {value_cell} | {ci_cell} | "
+            f"| {len(rendered)} | {_marked(r)} | {count_cell} | {value_cell} | {ci_cell} | "
             f"{latency_cell} | {footprint_cell} |"
         )
 
@@ -1652,7 +1821,7 @@ def _render_reference_family(
     rows from the one combined (candidate x metric) Holm ladder `rank_report` already ran over the
     whole family — never a second, per-metric ladder."""
     lines = [
-        f"#### Reference-anchored family — {metric} vs `{reference_run.modelKey}`", "",
+        f"#### Reference-anchored family — {metric} vs `{_marked(reference_run)}`", "",
         "_exploratory — no significance claim outside this family_", "",
         "| candidate | diff | 95% CI | Holm-adjusted threshold | decision |",
         "|---|---|---|---|---|",
@@ -1664,7 +1833,7 @@ def _render_reference_family(
         outcome = outcomes[(candidate.modelKey, metric)]
         if outcome.n_units == 0:
             lines.append(
-                f"| {candidate.modelKey} | — | — | {step.threshold:.4f} | "
+                f"| {_marked(candidate)} | — | — | {step.threshold:.4f} | "
                 f"{_decision(None, step)} |"
             )
             continue
@@ -1681,7 +1850,7 @@ def _render_reference_family(
         )
         diff, ci = _polarity_corrected(metric, v.diff, v.ci)
         lines.append(
-            f"| {candidate.modelKey} | {'+' if diff >= 0 else ''}{_pp(diff)} pp | "
+            f"| {_marked(candidate)} | {'+' if diff >= 0 else ''}{_pp(diff)} pp | "
             f"[{_pp(ci[0])}, {_pp(ci[1])}] pp | {step.threshold:.4f} | {_decision(v, step)} |"
         )
     lines.append("")
@@ -1762,6 +1931,7 @@ def rank_report(
     invalid: Sequence[InvalidRecord] = (),
     reference: str | None = None,
     footprints: Mapping[str, str] | None = None,
+    hosted_not_shown: Mapping[str, Sequence[str]] | None = None,
 ) -> str:
     """FR-6/FR-7/FR-11/FR-12: one ranked table per pack (two, for a pack with no headline metric —
     one per `verdictMetrics` member), covering every in-scope model with a stored, consistent
@@ -1812,25 +1982,8 @@ def rank_report(
             + ". A declared version can be forgotten; a hash cannot (§3.3).",
             "",
         ]
-    schemas = sorted({r.fingerprint.benchSchemaVersion for r in runs})
-    if len(schemas) > 1:
-        lines += [
-            "> **SCHEMA VERSIONS IN THIS COMPARISON** — "
-            + ", ".join(str(s) for s in schemas)
-            + ". Each record was validated against the contract it was written under; a schema "
-            "difference is visible, never silent, and never a reason to drop a record (§3.4.3).",
-            "",
-        ]
-    if invalid or excluded:
-        lines += ["> **INVALID RESULTS EXCLUDED** (AC-2)", ">"]
-        for record in invalid:
-            detail = ", ".join(f"`{p.field}` ({p.reason})" for p in record.problems)
-            suffix = f": {detail}" if detail else ""
-            lines.append(f"> - `{record.runId or record.path.name}` — {record.reason}{suffix}")
-        for run_, mismatches in excluded:
-            detail = ", ".join(f"`{m.metric}` ({m.detail})" for m in mismatches)
-            lines.append(f"> - `{run_.runId}` — aggregates disagree with items: {detail}")
-        lines.append("")
+    lines += _schema_lines(runs)
+    lines += _excluded_lines(invalid, excluded)
 
     family = list(pack.metrics.verdictMetrics)
     unit_kind = unit_kind_for_role(pack.role)
@@ -1917,7 +2070,7 @@ def rank_report(
             if reference_family_refused:
                 if metric in reference_kind_disagreements:
                     text = _REFERENCE_KIND_DISAGREEMENT_MEMBER.format(
-                        metric=metric, reference=reference_run.modelKey
+                        metric=metric, reference=_marked(reference_run)
                     )
                     tallies: tuple[str, ...] = ()
                 elif reference_kind_disagreements:
@@ -1926,7 +2079,7 @@ def rank_report(
                     # "mixes binary and continuous members" wording would misstate the reason for
                     # THIS metric's own refusal.
                     text = _REFERENCE_FAMILY_SIBLING_DISAGREEMENT_MEMBER.format(
-                        metric=metric, reference=reference_run.modelKey
+                        metric=metric, reference=_marked(reference_run)
                     )
                     tallies = ()
                 else:
@@ -1937,7 +2090,7 @@ def rank_report(
                     # mirroring `compare_report`'s existing mixed-kind precedent.
                     text = _MIXED_REFERENCE_FAMILY_MEMBER.format(
                         kind=reference_kinds[metric], metric=metric,
-                        reference=reference_run.modelKey,
+                        reference=_marked(reference_run),
                     )
                     paired_or_diffs = (
                         _paired_rows if reference_kinds[metric] == "binary" else _paired_diffs
@@ -1945,7 +2098,7 @@ def rank_report(
                     tallies = tuple(
                         _pairing_tally(
                             paired_or_diffs(reference_run, cand, metric, pack),
-                            f"{unit_kind}s", reference_run.modelKey, cand.modelKey,
+                            f"{unit_kind}s", _marked(reference_run), _marked(cand),
                         )
                         for cand in candidates
                     )
@@ -1966,7 +2119,9 @@ def rank_report(
 
     # Once, after every ranked table: these are per-model, not per-metric. In-scope models only —
     # an excluded one is named in the banner above and is not in the report.
-    lines += _render_scorer_counts([(r.modelKey, r) for r in runs])
+    labelled = [(_marked(r), r) for r in runs]
+    lines += _render_scorer_counts(labelled)
+    lines += _render_hosted_arms(labelled, not_shown=hosted_not_shown)
     return "\n".join(lines) + "\n"
 
 
@@ -2785,6 +2940,7 @@ def compare_report(
     negative_control: bool = False,
     decision_point: DecisionPointPack | None = None,
     replicates: Mapping[str, ReplicateGroup] | None = None,
+    hosted_not_shown: Mapping[str, Sequence[str]] | None = None,
 ) -> str:
     """Render the markdown comparison for one pack. Never ranks across roles or packs.
 
@@ -2852,36 +3008,8 @@ def compare_report(
             + ". A declared version can be forgotten; a hash cannot (§3.3).",
             "",
         ]
-    schemas = sorted({r.fingerprint.benchSchemaVersion for r in runs})
-    if len(schemas) > 1:
-        lines += [
-            "> **SCHEMA VERSIONS IN THIS COMPARISON** — "
-            + ", ".join(str(s) for s in schemas)
-            + ". Each record was validated against the contract it was written under; a schema "
-            "difference is visible, never silent, and never a reason to drop a record (§3.4.3).",
-            "",
-        ]
-    if invalid or excluded:
-        lines += ["> **INVALID RESULTS EXCLUDED** (AC-2)", ">"]
-        for record in invalid:
-            # An `unparseable` record carries no problems at all — nothing about the file was
-            # legible, so there are no fields to name (`results.load_history`). The detail used
-            # to fall back to `record.reason`, which is already the first half of this line, so
-            # every such record printed as "unparseable: unparseable". The colon introduces the
-            # fields that failed; with none to introduce, the reason stands on its own.
-            detail = ", ".join(f"`{p.field}` ({p.reason})" for p in record.problems)
-            suffix = f": {detail}" if detail else ""
-            lines.append(f"> - `{record.runId or record.path.name}` — {record.reason}{suffix}")
-        for run, mismatches in excluded:
-            # The same block, deliberately: exclude-and-name is AC-2's own mechanism, already built
-            # and already read as "this record did not enter the comparison, and here is why". Both
-            # counts are printed because the *direction* of the disagreement is the diagnosis a
-            # scorer author needs, and neither number alone carries it.
-            detail = ", ".join(f"`{m.metric}` ({m.detail})" for m in mismatches)
-            lines.append(
-                f"> - `{run.runId}` — aggregates disagree with items: {detail}"
-            )
-        lines.append("")
+    lines += _schema_lines(runs)
+    lines += _excluded_lines(invalid, excluded)
 
     # --- the funnel table (`-ml` §4.3 rule 3): opens the report, before any metric table --------
     for r in runs:
@@ -2938,9 +3066,9 @@ def compare_report(
     if pooled_seen:
         lines += [_POOLED_FOOTNOTE, ""]
     lines += _lucky_footnotes(lucky_cells)
-    lines += _render_scorer_counts(
-        [(_arm_label(r, arm_names[r.runId]), r) for r in runs]
-    )
+    labelled = [(_arm_label(r, arm_names[r.runId]), r) for r in runs]
+    lines += _render_scorer_counts(labelled)
+    lines += _render_hosted_arms(labelled, not_shown=hosted_not_shown)
 
     # --- speed (S7 spec §2.5/§3.5): FR-11's headline latency block, one more descriptive block
     # before the verdict machinery, after the Arms table and its footnotes -----------------------
@@ -3246,4 +3374,181 @@ def compare_report(
         lines.append("")
 
     lines += [_OVERLAP_FOOTNOTE, ""]
+    return "\n".join(lines) + "\n"
+
+
+# --- side by side (docs/plans/simple-hosted-key.md §3.4) ------------------------------------------
+
+
+@dataclass(frozen=True)
+class SideBySideRuns:
+    """The runs of a side-by-side view and what it leaves out, chosen by
+    `cli._side_by_side_runs`. `older` and `other_content` are keyed by model."""
+
+    shown: tuple[RunResult, ...]
+    #: run ids of each shown model's older runs on the same pack content
+    older: Mapping[str, tuple[str, ...]]
+    #: how many runs are on another version or content of the pack
+    other_content: Mapping[str, int]
+
+
+def _data_notice(dp: DecisionPointPack) -> str:
+    """Printed whatever arms are shown: a local result is measured against the same labels."""
+    return (
+        "> **Claude models generated and labelled this pack's data**: inputs generated by "
+        f"{dp.generator}, labels by {dp.labeler}, unreviewed. The rates measure agreement with "
+        "this labeler on synthetic inputs, not verified correctness, and a Claude model may agree "
+        "with it more often for that reason alone."
+    )
+
+
+#: What an unreadable reply is scored as, and the metrics in words, for each decision point's role.
+_UNREADABLE_IS_NO = (
+    "_A reply that could not be parsed stays in the rates, as the answer `no`. So on an item whose "
+    "right answer is `no`, an unreadable reply counts as correct._"
+)
+_UNREADABLE_IS_NO_LABEL = (
+    "_A reply that could not be parsed stays in the rates, as an answer with no label, which is "
+    "never correct._"
+)
+_SIDE_BY_SIDE_WORDS: Mapping[str, tuple[str, tuple[str, ...]]] = {
+    "guard-judge": (
+        _UNREADABLE_IS_NO,
+        (
+            "`falseAdvanceRate`: of the items labelled `no` (the workflow should wait), those the "
+            "model answered `yes`. Wrong answers, so a lower rate is better.",
+            "`falseSuspendRate`: of the items labelled `yes` (the workflow may go on), those the "
+            "model answered `no`. Wrong answers, so a lower rate is better.",
+            "`advanceRecall`: of the items labelled `yes`, those the model answered `yes`.",
+            "`…ByUnderstanding` and `…ByTurns`: the same, over the items that give the model a "
+            "summary of the request, and over those that give it the last messages.",
+            "`sideCheck…`: the same, over a second, smaller set of items; `…Boundary`: over its "
+            "borderline items, all labelled `no`.",
+        ),
+    ),
+    "join-in-judge": (
+        _UNREADABLE_IS_NO,
+        (
+            "`agreeWhenYes`: of the messages labelled `yes` (the agent should reply), those the "
+            "model answered `yes`.",
+            "`agreeWhenNo`: of the messages labelled `no` (the agent should stay silent), those "
+            "the model answered `no`.",
+        ),
+    ),
+    "message-type-classifier": (
+        _UNREADABLE_IS_NO_LABEL,
+        (
+            "`agree[order]` and the others: of the messages labelled with that type, those the "
+            "model gave the same type.",
+        ),
+    ),
+}
+
+
+def _side_by_side_rate_cells(metric: BinaryMetric, unit: str) -> str:
+    if not metric.n:
+        return "0/0 | — | — (no observations)"
+    interval = f"— (n is {metric.unit}s; not the analysis unit)"
+    if metric.unit == unit:
+        lo, hi = stats.wilson_interval(metric.successes, metric.n)
+        interval = f"[{lo:.3f}, {hi:.3f}]"
+    return f"{metric.successes}/{metric.n} | {metric.rate:.3f} | {interval}"
+
+
+def side_by_side_report(
+    runs: SideBySideRuns,
+    *,
+    pack: PackRef,
+    decision_point: DecisionPointPack,
+    invalid: Sequence[InvalidRecord] = (),
+) -> str:
+    """Hosted and local chat models on one decision-point pack, described and not judged: no bar,
+    no test between models, nothing from `decision_stats`."""
+    lines = [
+        f"# Side by side — {pack.label} ({pack.role})",
+        "",
+        _data_notice(decision_point),
+        "",
+        "_This view describes stored results and states no pass or fail._",
+        "",
+    ]
+    checked = [(r, _aggregate_item_mismatches(r, pack)) for r in runs.shown]
+    shown = [r for r, mismatches in checked if not mismatches]
+    lines += _schema_lines(shown)
+    lines += _excluded_lines(invalid, [(r, m) for r, m in checked if m])
+
+    lines += [
+        "## Runs",
+        "",
+        "The latest run of each chat model on the pack as it is now: version "
+        f"{pack.packVersion}, content {decision_point.contentHash[:8]}.",
+        "",
+    ]
+    if shown:
+        lines += [
+            "| model | run | items | replies not parsed | replies cut off | items not scored "
+            "| estimated cost |",
+            "|---|---|---|---|---|---|---|",
+        ]
+    for run in shown:
+        get = run.fingerprint.get
+        hosted = is_hosted(run)
+        cut_off = (
+            f"{get('hostedCutOffCount')} of {get('hostedReplyCount')}" if hosted else "not measured"
+        )
+        unscored = sum(1 for it in run.items if not any(it.scoreable.values()))
+        lines.append(
+            f"| {_marked(run)} | {run.runId} | {len(run.items)} | {run.aggregates.parseFailures} "
+            f"| {cut_off} | {unscored} | {_dollars(run) if hosted else 'none (local)'} |"
+        )
+    unreadable, meanings = _SIDE_BY_SIDE_WORDS[pack.role]
+    if shown:
+        lines += [
+            "",
+            unreadable,
+            "",
+            _CUT_OFF_DIFFERENCE,
+        ]
+    else:
+        lines.append("No chat model has a usable run on it.")
+    lines.append("")
+    for model, run_ids in runs.older.items():
+        lines.append(
+            f"- `{model}` has {len(run_ids)} older run(s) on the same content, not shown: "
+            + ", ".join(f"`{i}`" for i in run_ids)
+        )
+    if shown and not runs.older:
+        lines.append("- No model shown has an older run on the same content.")
+    detail = ", ".join(f"`{model}` {count}" for model, count in runs.other_content.items())
+    lines += [
+        f"- Runs on another version or content of this pack, left out: "
+        f"{sum(runs.other_content.values())}" + (f" ({detail})" if detail else ""),
+        "",
+    ]
+
+    if shown:
+        lines += [
+            "## Results",
+            "",
+            "| metric | model | k/n | rate | 95% Wilson |",
+            "|---|---|---|---|---|",
+        ]
+        unit = unit_kind_for_role(pack.role)
+        by_metric: dict[str, list[str]] = {}
+        for run in shown:
+            for metric in run.aggregates.named_metrics():
+                by_metric.setdefault(metric.name, []).append(
+                    f"| {metric.name} | {_marked(run)} | {_side_by_side_rate_cells(metric, unit)} |"
+                )
+        for rows in by_metric.values():
+            lines += rows
+        lines += [
+            "",
+            "- `k/n`: the metric covers n items, and counts k of them. The rate is k divided by n.",
+            "- `95% Wilson`: the range in which the model's true rate plausibly lies. Fewer items "
+            "make it wider. It describes one model's own rate and is no test between two models.",
+            *(f"- {meaning}" for meaning in meanings),
+            "",
+        ]
+    lines += _render_hosted_arms([(_marked(r), r) for r in shown], say_difference=False)
     return "\n".join(lines) + "\n"

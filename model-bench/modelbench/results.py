@@ -1221,7 +1221,11 @@ def rebuild_index(root: Path) -> Path:
 
 
 def models_with_stored_results(
-    root: Path, *, packId: str | None = None, role: str | None = None
+    root: Path,
+    *,
+    packId: str | None = None,
+    role: str | None = None,
+    callSurface: str | None = None,
 ) -> list[str]:
     """FR-17a — models with stored results, one entry per `armKey` (a candidate id, else the
     model key; typed-decision-models plan v1.3 §3.3). Filters to `armKind == "model"` (§3.4.1),
@@ -1237,6 +1241,8 @@ def models_with_stored_results(
         if packId is not None and run.fingerprint.get("packId") != packId:
             continue
         if role is not None and run.role != role:
+            continue
+        if callSurface is not None and run.fingerprint.callSurface != callSurface:
             continue
         seen.setdefault(run.armKey, None)
     return list(seen)
