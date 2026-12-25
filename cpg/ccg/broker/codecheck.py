@@ -4,16 +4,23 @@ hosted use is paused: a line added for a test could otherwise write the owner's 
 What counts: every ``.py`` file in this folder and the files of `OTHERS`. Their bytes are compared with ``git ls-tree HEAD``, so
 neither the index nor a setting that converts or hides a change matters. The broker asks this about itself once, after it
 loaded all its modules. Found changed, it stays paused until it is started again; what it asks later only words the remedy.
+
+The files alone do not say what runs: Python may have taken a compiled file that is not of the text, and an edit may have been
+undone after it was loaded. So the broker records the code of each module as it loads it (`server.record_code`), and that is
+compared with what the text gives. Times play no part: a clock or a checkout cannot cause a pause.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import importlib.util
+import marshal
 import os
 import stat
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Mapping
 
 from ccg import gitsafe
 
@@ -67,14 +74,44 @@ def changed_files(root: "str | os.PathLike[str]" = ROOT, timeout: float = GIT_LI
 
 
 def loaded_files() -> list[str]:
-    """Where this process's ``ccg`` modules come from."""
-    return [module.__file__ for name, module in list(sys.modules.items())
-            if name.split(".")[0] == "ccg" and getattr(module, "__file__", None)]
+    """Where this process's ``ccg`` modules come from, and every other one from the repository outside ``cpg/.venv``."""
+    root, environment = os.path.join(ROOT, ""), os.path.join(ROOT, "cpg", ".venv", "")
+
+    def counts(name: str, file: str) -> bool:
+        paths = (file, os.path.realpath(file))
+        return name.split(".")[0] == "ccg" or (any(p.startswith(root) for p in paths) and not any(p.startswith(environment) for p in paths))
+
+    files = [(name, getattr(module, "__file__", None)) for name, module in list(sys.modules.items())]
+    return [file for name, file in files if file and counts(name, file)]
+
+
+def _name(root: Path, file: str) -> str:
+    return os.path.relpath(os.path.realpath(file), os.path.realpath(root))
+
+
+def _other_code(root: Path, loaded: Iterable[str], ran: Mapping[str, bytes], log: Callable[[str], None]) -> list[str]:
+    """The modules whose code is not what their text gives. Their compiled files go away, or the next start could use them
+    again."""
+    found = set()
+    for file in loaded:
+        try:
+            with open(file, "rb") as text:
+                if marshal.loads(ran[file]) == compile(text.read(), file, "exec", dont_inherit=True):
+                    continue
+        except (KeyError, OSError, SyntaxError, ValueError):
+            pass
+        found.add(_name(root, file))
+        try:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(importlib.util.cache_from_source(file))
+        except OSError as exc:
+            log(f"remove {exc.filename} by hand ({exc.strerror}): it may be used again")
+    return sorted(found)
 
 
 def _not_listed(root: Path, loaded: Iterable[str]) -> "str | None":
     for file in loaded:
-        name = os.path.relpath(os.path.realpath(file), os.path.realpath(root))
+        name = _name(root, file)
         if name not in OTHERS and not (name.startswith(FOLDER + "/") and name.endswith(".py")):
             return file if name.startswith("..") else name
     return None
@@ -92,12 +129,14 @@ def clean(text: str, limit: int) -> str:
 
 
 def pause_cause(root: "str | os.PathLike[str]" = ROOT, *, loaded: Iterable[str] = (), timeout: float = GIT_LIMIT_S,
-                log: Callable[[str], None] = lambda _message: None) -> "str | None":
+                ran: "Mapping[str, bytes] | None" = None, log: Callable[[str], None] = lambda _message: None) -> "str | None":
     """Why hosted use is paused, with the remedy, in at most 300 characters; None when the code is that of the last commit.
-    ``loaded`` are the files of the asking process's ``ccg`` modules: one that the check does not cover is a cause as well."""
+    ``loaded`` are the files of the asking process's modules (`loaded_files`): one that the check does not cover is a cause as
+    well. ``ran`` is the marshalled code that each of them ran, when that is to be compared too."""
+    loaded = list(loaded)
     if other := _not_listed(Path(root), loaded):
         return (f"hosted use is paused: the broker loaded {clean(other, 100)}, which is not among the files that "
-                "`cpg/ccg/broker/codecheck.py` compares with the last commit.")
+                f"`cpg/ccg/broker/codecheck.py` compares. Remove it or list it there, then {_THEN}")
     try:
         changed = changed_files(root, timeout)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -106,4 +145,7 @@ def pause_cause(root: "str | os.PathLike[str]" = ROOT, *, loaded: Iterable[str] 
     if changed:
         log(f"changed since the last commit: {clean(', '.join(changed), 1000)}")
         return CHANGED
+    if ran is not None and (other_code := _other_code(Path(root), loaded, ran, log)):
+        log(f"the code that was loaded is not that of the last commit: {clean(', '.join(other_code), 1000)}")
+        return CLEAN_AGAIN
     return None

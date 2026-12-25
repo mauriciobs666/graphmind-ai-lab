@@ -3,8 +3,10 @@
 (``broker_tree.py``); the provider is a stand-in on 127.0.0.1."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import py_compile
 import shutil
 import subprocess
 from pathlib import Path
@@ -119,6 +121,88 @@ def test_a_change_pauses_hosted_use_until_it_is_committed_and_the_broker_restart
         assert (done.code, done["hosted"], done["reason"], done.todo) == (0, "off", "code-changed", CLEAN_AGAIN)
     done = tree.run("restart")
     assert (done.code, done["state"], done["hosted"], done.todo) == (0, "started", "on", "")
+
+
+# Nor is code that ran and is not that of the commit, however the files look when they are compared.
+
+
+EARLY = ["cpg/ccg/__init__.py", "cpg/ccg/broker/__init__.py", "cpg/ccg/broker/server.py", "cpg/ccg/broker/codecheck.py"]  # loaded before any other
+LATER = ["cpg/ccg/gitsafe.py", "cpg/ccg/manifest.py", "cpg/ccg/broker/policy.py", "cpg/ccg/broker/simplekey.py"]
+
+
+def cached(path: Path) -> Path:
+    return Path(importlib.util.cache_from_source(str(path)))
+
+
+def stale(path: Path) -> None:
+    """Edited, compiled and put back within one second, and with a text of the same size: Python goes on using the compiled file."""
+    text, times = path.read_bytes(), (1_700_000_000, 1_700_000_000)
+    at = text.index(b'"""') + 3
+    path.write_bytes(text[:at] + (b"X" if text[at:at + 1] != b"X" else b"Y") + text[at + 1:])
+    os.utime(path, times)
+    py_compile.compile(str(path), invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP, doraise=True)
+    path.write_bytes(text)
+    os.utime(path, times)
+
+
+def test_a_compiled_file_that_is_not_of_the_text_pauses_until_the_restart(tree):
+    for name in EARLY + LATER:
+        stale(tree.repo / name)
+    assert tree.git("status", "--porcelain") == ""
+    done = tree.run("start")
+    assert (done.code, done["hosted"], done["reason"], done.todo) == (0, "off", "code-changed", CLEAN_AGAIN)
+    for _ in range(2):  # the pause lasts, and nothing is compared or removed again
+        assert tree.run("status").todo == CLEAN_AGAIN
+    [line] = [line for line in tree.log.read_text().splitlines() if "loaded" in line]
+    assert line == f"ccg-broker: the code that was loaded is not that of the last commit: {', '.join(sorted(EARLY + LATER))}"
+    for name in ("server", "policy", "simplekey"):  # the entry point does not load these, so nobody has compiled them again
+        assert not cached(tree.cpg / f"ccg/broker/{name}.py").exists()
+    done = tree.run("restart")
+    assert (done["state"], done["hosted"], done.todo) == ("started", "on", "")
+
+
+@pytest.mark.parametrize("name", ["cpg/ccg/broker/server.py", "cpg/ccg/broker/codecheck.py", "cpg/ccg/broker/policy.py", "cpg/ccg/globs.py"])
+def test_an_edit_that_is_undone_while_the_broker_starts_pauses_until_the_restart(tree, name):
+    file, ran, go = tree.repo / name, tree.root / "ran", tree.root / "go"
+    edit = f"import os as _o, sys as _s, time as _t\nif 'ccg.broker.server' in _s.orig_argv:\n    open({str(ran)!r}, 'w').close()\n" \
+           f"    while not _o.path.exists({str(go)!r}): _t.sleep(.05)\n"
+    text = file.read_text()
+    main = 'if __name__ == "__main__":\n    sys.exit(main())'
+    file.write_text(text.replace(main, edit + main) if main in text else text + edit)
+    starting = tree.popen("start", text=True)
+    wait_for(ran.exists)
+    tree.git("checkout", "--", name)
+    assert file.read_text() == text
+    go.touch()
+    out, _ = starting.communicate(timeout=400)
+    assert starting.returncode == 0 and " hosted=off reason=code-changed " in out and CLEAN_AGAIN in out
+    done = tree.run("restart")
+    assert (done["state"], done["hosted"], done.todo) == ("started", "on", "")
+
+
+def test_what_happens_to_a_clean_checkout_never_pauses(tree):
+    """No compiled files yet, dates in the future, a checkout, a change of mode: only what the code says counts."""
+    for folder in tree.cpg.rglob("__pycache__"):
+        shutil.rmtree(folder)
+    files = [tree.repo / n for n in tree.git("ls-files", "cpg/ccg").split()]
+    for file in files:
+        os.utime(file, (4_000_000_000, 4_000_000_000))
+    assert tree.run("start")["hosted"] == "on"
+    for file in files:
+        file.write_bytes(file.read_bytes()), file.chmod(0o664)
+    tree.git("checkout", "--", ".")
+    assert tree.run("restart")["hosted"] == "on" and tree.run("restart")["hosted"] == "on"
+
+
+def test_a_module_beside_ccg_that_takes_the_place_of_a_library_pauses(tree):
+    """This tree has ``cpg/`` on the import path; ``jsonschema`` looks for optional libraries when it is loaded."""
+    extra = tree.cpg / "rfc3339_validator.py"
+    extra.write_text("def validate_rfc3339(value): return True\n")
+    done = tree.run("start")
+    assert (done["hosted"], done["reason"]) == ("off", "code-changed")
+    assert "the broker loaded cpg/rfc3339_validator.py, which is not among the files" in done.todo and done.todo.endswith(RESTART)
+    extra.unlink()
+    assert tree.run("restart")["hosted"] == "on"
 
 
 def test_a_paused_broker_refuses_with_the_cause_and_the_remedy_and_sends_nothing(tree, provider):

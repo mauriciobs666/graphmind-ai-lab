@@ -61,6 +61,28 @@ if __name__ == "__main__" and refused_in_agent_session(sys.argv[1:], os.environ)
 if __name__ == "__main__":
     reexec_if_needed(sys.argv[1:])
 
+
+def record_code(running) -> "dict[str, bytes]":
+    """``{file: marshalled code}`` of this program, whose module code is ``running``, and of each ``ccg`` module, filled as they
+    are loaded: what `codecheck` compares. The two packages above this file are loaded before it, so theirs is read again."""
+    import marshal
+    from importlib.machinery import SourceFileLoader
+    load, ran = SourceFileLoader.get_code, {__file__: marshal.dumps(running)}
+
+    def recording(self, name):
+        code = load(self, name)
+        if name.split(".")[0] == "ccg":
+            ran[self.path] = marshal.dumps(code)
+        return code
+
+    SourceFileLoader.get_code = recording
+    for name in ("ccg", "ccg.broker"):
+        sys.modules[name].__spec__.loader.get_code(name)
+    return ran
+
+
+_ran = record_code(sys._getframe().f_code) if __name__ == "__main__" else None
+
 # ruff: noqa: E402
 import argparse
 import base64
@@ -552,8 +574,11 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 
 def uncommitted_code() -> "str | None":
     """Why hosted use is paused because of the state of the broker's own code, or None (simple-hosted-key.md s3.6). It runs
-    after every module of the broker is loaded, and nothing of ``ccg`` is loaded later, so what was compared is what runs."""
-    return codecheck.pause_cause(loaded=codecheck.loaded_files(), log=_default_log)
+    after every module of the broker is loaded, and nothing of ``ccg`` is loaded later, so what was compared is what runs.
+    That stays the same, so it is compared once; asked again, only the files are looked at."""
+    global _ran
+    ran, _ran = _ran, None
+    return codecheck.pause_cause(loaded=codecheck.loaded_files(), ran=ran, log=_default_log)
 
 
 def _simple_key_exchanger(systems: dict[str, policy.LoadedSystem], options: "Mapping[str, Any] | None",

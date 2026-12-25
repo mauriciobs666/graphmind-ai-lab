@@ -710,3 +710,64 @@ This pass only adds its own section. The plan was not revised beyond one line.
 
 Root `REVIEW.md`, under "Always check" (sources: m1, m2):
 - A check that a running program equals its committed source is tested with a compiled file that is out of date (same size, same second) and with an edit undone between loading and checking.
+
+## Pass 11 — U8b, the fixes for m1 and m2 — 2026-12-25
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, no major, no minor that stands against the commit or the first real start; 1 minor and 2 nits for the backlog). U8b may be committed.
+
+Lens: code security, against plan §3.6 and Pass 10's m1, m2, first backlog line and final condition. Reviewed (sha256): `codecheck.py` `6fee5cb8…`, `server.py` `b56ac78c…`, compared with `17465775`. Everything was run with the shipped script in private repositories with fake keys, unless marked otherwise. The real broker, home and key were not touched.
+
+With umask 022, 312 tests passed and none failed: `test_broker_entry_code`, `_entry_point`, `_startup`, `_startup_process`, `_simplekey_server` and `_server`. The 61 of `test_broker_codecheck` passed too. The other broker tests were not run.
+
+CPG: not applicable — no graph covers `cpg/`, and ccg's own store is empty.
+
+### Earlier findings
+
+- **Pass 10 m1** (stale compiled file): **fixed.** All 17 `ccg` files that the broker loads were given a wrong compiled file while `git status` was clean. All 17 were named in the log, hosted use was off, and one `restart` brought it back. Also caught with a compiled file that Python never checks against its source.
+- **Pass 10 m2** (edit undone during the start): **fixed for every file but two.** My Pass 10 run on `policy.py`, no forced times: off in 3 of 3 (it was on in 3 of 3). Also off for `simplekey.py` and `sysname.py`; the author's test covers four more. The two exceptions are the package files, see "Left over".
+- **Pass 10, first backlog line** (a file in `cpg/` that takes the place of an optional library): **fixed**; the author's test passes now and fails on the committed version. Imported with the real `cpg/.venv` (import only, no broker), the broker's modules contain nothing outside the list, so this does not cause a false pause there.
+- **Pass 10, the other two backlog lines:** unchanged, see "Left over" for the log.
+
+### New findings (all backlog)
+
+- **m1 (minor). A module that is recorded but no longer in `sys.modules` is not compared** (`codecheck.py`, `_other_code`). It walks the loaded files, not the recorded ones. An edit of `addr.py`, undone during the start, that replaced its own entry in `sys.modules` or deleted its `__file__` left hosted use on, although the changed code had been recorded.
+  - *Why only backlog:* the edit must do that itself, which no ordinary debugging line does, and it must also be undone within the start.
+  - *Fix, tried in a private repository:* `for file in {*loaded, *ran}:`. Both cases then pause, a clean start stays on, and a restart clears the pause.
+- **N1 (nit). When a wrong compiled file cannot be removed, the advice is wrong.** With a write-protected `__pycache__`, every `restart` stays paused while the message goes on saying `restart`. Only `broker.log` names the file to remove. It fails on the safe side. *Fix:* in that case let the message say that `broker.log` names a file to remove first.
+- **N2 (nit, tests only). Some broker tests fail with umask 0002**, the one of my shell, and pass with 022: all three cases of `test_answers_and_records_do_not_depend_on_the_messages`, and four tests of `test_broker_startup.py`, which this change does not touch. For the first I saw the cause: it creates `.local/state` open to the group, which the broker rightly refuses (exit 69). *Fix there:* `tree._own(tree.state)`, as this change does elsewhere. Otherwise the suites need umask 022.
+
+### Answers
+
+1. **Pass 10's condition is met, and dropping the time rule is justified.** Comparing the code itself covers what the time rule was for, and it does not depend on a clock or a checkout. Of 457 small same-length changes in the 19 listed Python files, the comparison missed 3, all type notes on local variables, which produce no code.
+2. **Can the recording be avoided?** Only as in m1 above and for the two package files. The program's own code is taken from what is running, not read again. A module without its source, or one that was not recorded, pauses. An unexpected error ends the start, so hosted use does not come on (read).
+3. **Deleting: nothing found.** It removes only the compiled file of a listed module that did not match. If that is a link, the link goes and its target stays. If `__pycache__` is a link, only that one file goes there, the one Python would have used. A folder in its place is not removed. Another process loses at most a cache that Python writes again.
+4. **False pauses: none that `restart` does not clear, except N1.** On in all of: no compiled files; a cache that cannot be written; dates in the future; six restarts, each during eight rounds of commits, new file dates and checkouts; switching to a branch with other broker code and back. The comparison costs about 0.12 s of processor time, 0.8 to 1 s at this load.
+5. **Clears of Pass 10 that this touches hold.** A paused broker stayed off through 15 undos, commits and new edits, and came on only with `restart`. Four restarts at once with a wrong compiled file all ended normally. The import method of the real `cpg/.venv` was tried as well.
+6. **The tests can fail:** of 11 selected tests, 10 fail on the committed version. Four further changes each fail at least one: trusting an unrecorded module (4), not deleting (5), not reading the two packages (7), reading `server.py` again instead of taking the running code (1).
+
+### Left over, as the author reports it
+
+All four are acceptable, given that the plan guards against accidents of the owner's own agents:
+
+- **The two package `__init__.py` files:** real, not only theoretical. Undone as soon as the changed line had run, hosted use was on in 3 of 3 tries for `ccg/__init__.py` and 1 of 3 for `ccg/broker/__init__.py`. Acceptable because both hold only a docstring, so nobody tests a change there; a restart ends it, and a wrong compiled file is caught. It stops being acceptable once either holds code. A one-line test that both contain only a docstring would keep that true.
+- **The two schemas:** they are data that check the owner's applied settings; they run nothing and cannot write the key anywhere (read).
+- **Code in `cpg/.venv`:** not in the plan's list. It changes by an install, not by an edit during a test.
+- **`broker.log` without a size limit:** no key in it; a disk question only. Stays in the backlog.
+
+### When this gate is final
+
+It is final for the two files at these values, also after the fixes for m1, N1 and N2 if their tests pass. Pass 10's five reopening conditions stay, with one change to the first: the exceptions are now m1 above and the two package files, no longer Pass 10's m1 and m2.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass only adds its own section. The change touches no document. Plan §3.6 says that the broker compares the files' bytes; at the feature's close it needs one clause more: it also compares the code it loaded, and removes a compiled file that does not match.
+
+### Proposed REVIEW.md lines
+
+None. The line proposed in Pass 10 covers this.

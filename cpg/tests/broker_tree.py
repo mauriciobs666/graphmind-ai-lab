@@ -6,6 +6,7 @@ The private home and every block are put in place by the ``.pth`` file of that `
 tree without them finds no broker to run. A process in which that fails ends at once, so none can reach the account's real home, socket, key folder or a network address."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -164,6 +165,7 @@ class Tree:
 
     def _copy(self):
         self.home.mkdir(parents=True)
+        self.root.chmod(0o700), self.home.chmod(0o755)  # whatever the umask: nothing above the settings may be writable by others
         for name in FILES:
             (self.cpg / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(CPG / name, self.cpg / name)
@@ -216,13 +218,20 @@ class Tree:
 
     # ---- the owner's files
 
+    def _own(self, folder):
+        """Whatever the umask: the broker reads nothing that lies in a folder which others may write to."""
+        folder.mkdir(parents=True, exist_ok=True)
+        while folder != self.home:
+            folder.chmod(0o700)
+            folder = folder.parent
+
     def set_up(self, text: "str | None" = None, mode=0o600):
-        self.applied.parent.mkdir(parents=True, exist_ok=True)
+        self._own(self.applied.parent)
         self.applied.write_text((self.cpg / "ccg/system.yaml").read_text() if text is None else text)
         self.applied.chmod(mode)
 
     def save_key(self, key: str, mode=0o600):
-        self.key.parent.mkdir(parents=True, exist_ok=True)
+        self._own(self.key.parent)
         self.key.write_text(key + "\n")
         self.key.chmod(mode)
 
@@ -279,15 +288,14 @@ class Tree:
         return [value for who, what, value in events if what == kind and pid in (None, who)]
 
     def close(self):
-        for _ in range(100):
-            if not (left := self.processes()):
-                break
-            for pid in left:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            time.sleep(0.1)
+        """Asked first, because a broker that ends by itself also removes git's empty home in ``/tmp``."""
+        for number, seconds in ((signal.SIGTERM, 10), (signal.SIGKILL, 60)):
+            deadline = time.monotonic() + seconds
+            for pid in self.processes():
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, number)
+            while self.processes() and time.monotonic() < deadline:
+                time.sleep(0.1)
         assert not self.processes()
         shutil.rmtree(self.root, ignore_errors=True)
 
