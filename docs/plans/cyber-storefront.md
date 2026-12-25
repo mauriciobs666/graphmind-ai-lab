@@ -1,6 +1,6 @@
 # Cyber storefront: implementation plan
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081` · **Version:** 5 (2026-12-25: spending record and dashboard part revised after review Pass 6) · **Reviews:** `docs/reviews/cyber-storefront.md`
+> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081` · **Version:** 6 (2026-12-25: history split, recording of measured runs, acceptance set, and interfaces and amounts aligned with the graph and method notes) · **Reviews:** `docs/reviews/cyber-storefront.md`
 
 ## 1. Goal and scope
 
@@ -8,10 +8,12 @@ Turn `/shop` into the "Synthwire" storefront: front page, product list and produ
 
 Out of scope: that document's list, plus accepting the shop on any model other than `anthropic/claude-haiku-5-5` (choosing one later is configuration, §3.8) and changing the order lifecycle.
 
-Builds on two fixes to today's shop, both made separately. No unit edits their files before they are committed:
+Two notes belong to this plan: `docs/plans/cyber-storefront-graph.md` ("graph note": the queries G1 to G8) and `docs/plans/cyber-storefront-ml.md` ("method note": how the agent is measured, and all numbers and limits for that).
 
-- **`GAL-I01-D0008`**, the language step after a reset (`salesperson/src/routes.tsx`, `routes.test.tsx`). This feature later removes that step (§3.4); its test for "carry on after a reset with the same name" is kept, adapted.
-- **`GAL-I01-D0009`**, the failing 11th message (F6), in `executor.py`. §3.5 states what this feature needs from it.
+Builds on two committed fixes to today's shop:
+
+- **`GAL-I01-D0008`** (`5ceb07a9`), the language step after a reset (`salesperson/src/routes.tsx`, `routes.test.tsx`). This feature removes that step (§3.4); its test for "carry on after a reset with the same name" is kept, adapted.
+- **`GAL-I01-D0009`** (`f7e39ae1`), the failing 11th message (F6), in `executor.py`. §3.5 says how the opener relies on it.
 
 ## 2. Findings
 
@@ -26,7 +28,7 @@ All paths are under `falkor-chat/server/falkorchat/` or `salesperson/src/` unles
 - **F3. `Product` nodes are create-only** (`scripts/seed_catalog.sh`, `ON CREATE SET`): new properties never reach the live `reference` graph by re-seeding. `query_graph_data` exposes an allowlist (`querygen.CATALOG_SCHEMA`), so new properties stay hidden from it.
 - **F4. The agent's language is copied into the run when the run starts** (`Storefront._run_turn`, `run_ctx`), that is, at the visitor's first message. A reset ends the run, and so does a failed turn; the next message then starts a new run with the stored language. This already matches FR-8, provided the language stored at that moment is the latest.
 - **F5. The whole last-20-message thread, plus the run context, is sent on each model call** (`executor._read_thread_context`, `_assemble_messages`). Nothing tells the agent what the cart holds, so it rebuilds it from the conversation (K-085).
-- **F6. The small local model rejects a conversation that starts with an agent message** (HTTP 400; confirmed offline for the published build, `docs/reviews/cyber-storefront.md` Pass 3). A 20-message window reaches that state at the visitor's 11th message, and a thread opened by the agent (FR-13) at once. Whether Haiku rejects it too is not known.
+- **F6. The small local model rejects a conversation that starts with an agent message** (HTTP 400; confirmed offline for the published build, `docs/reviews/cyber-storefront.md` Pass 3). A 20-message window reaches that state at the visitor's 11th message, and a thread opened by the agent (FR-13) at once. `f7e39ae1` prevents it: a window that would open on an agent message starts one message earlier, and if it still opens on one, a neutral turn `...` goes in front. Whether Haiku rejects such a conversation is not known.
 - **F7. How the model is chosen.** `modelconfig.resolve` takes the first of: the workspace override (`WorkspaceConfig.agentModelOverride` for agent steps), the step's `config.model`, the overlay's `defaults.step`. On this machine:
   - `ws:demo` has the override `anthropic/claude-haiku-5-5`, and `~/.config/graphmind-ai-lab/models.json` names the same model as `defaults.step`.
   - `salesperson@v9` names `lmstudio/mistralai/ministral-3-3b`, so v9 in a workspace *without* the override would call a model that is not here.
@@ -68,14 +70,16 @@ One source file, `falkor-chat/scripts/data/catalog.json`, holds the 15 products.
 
 **One click is one query**, starting from the visitor's `User` node. It creates the customer and cart if missing, changes the line and records the click's `opId` (the cart keeps the last 20; a repeat changes nothing). It does nothing unless the visitor still exists *and* still has the conversation the click came from. So a click that meets a reset leaves no half-made cart, no cart without a visitor, and nothing in the new, empty cart. To recognise the conversation, `/state` and `/session` return an opaque `visit` value, a hash of the current thread id, and each click sends it back.
 
-**A click stays pending until its result is known.** Definite answers are `200`, `401`, `404`, `409` and `422`. Anything else, including a dropped connection, a `503` or a `504`, is retried with the same `opId`, with growing pauses for up to 30 seconds. Then the page says the change is not confirmed and offers "Try again", still with the same `opId`; that product's buttons stay disabled meanwhile. Starting a reset drops pending clicks.
+**A click stays pending until its result is known.** Definite answers are `200`, `401`, `404`, `409` and `422`. Anything else, including a dropped connection, a `503` or a `504`, is retried with the same `opId`, with growing pauses for up to 30 seconds. Then the page says the change is not confirmed and offers "Try again", still with the same `opId`; that product's buttons stay disabled meanwhile. **"Try again" is withdrawn as soon as a later click is answered with `200`.** That answer shows the real cart, so the product's buttons work again and the notice becomes "Please check the quantity of …". A retry therefore never comes after a newer applied click of that page, far inside the 20 `opId`s the cart remembers. Starting a reset drops pending clicks.
 
-**An order is only placed for a cart the visitor has just been shown.** Each time the shop or the agent asks for confirmation, the shop stores what was shown (lines, total, address, message id) in `Cart.shownSummary`. This includes a rewritten opener and a turn where the agent's own question replaces the server's. The summary counts only while that message is the agent's latest one. When `place_order` is called:
+**An order is only placed for a cart the visitor has just been shown.** Each time the shop or the agent asks for confirmation, the shop stores what was shown (lines, total, address, message id) in `Cart.shownSummary`. This includes a rewritten opener and a turn where the agent's own question replaces the server's. The summary counts only while that message is the agent's latest one. A **new** message and its summary are two writes; if the second fails, the message stands and any older summary names an older message, so a "yes" shows the cart and asks again. When `place_order` is called:
 - The live cart equals the summary stored before this turn, and the address is the one shown: the order is placed, and the summary is cleared.
 - The same, but the address was missing and was saved in this turn: the order is placed only if the saved address appears in the visitor's message (ignoring case, spacing and punctuation). Otherwise the shop shows the saved address and asks.
 - Anything else: nothing is ordered. The shop shows the current cart and asks again, or asks for the missing address.
 
 The order query itself requires every shown line to still be in the cart, then subtracts exactly those quantities. A removal at that moment stops the order and shows the new cart. An addition at that moment stays in the cart. Removing a whole line becomes one query.
+
+`services.place_order` no longer calls `ensure_customer`, which would write a customer for a visitor who has just been reset. An order's total is the sum of its lines plus its **stored** shipping, never `cart_totals`, so a later change of the shipping rule leaves old orders as they were.
 
 ### 3.3 HTTP contract (`/shop/api`, live spec `falkor-chat/docs/SERVER.md` §1.4)
 
@@ -96,7 +100,7 @@ The cross-cutting `503`/`504 <op>_state_unknown` answers follow from the class; 
 - **Before a name** there is no participant and nothing is polled. The language is in `localStorage` (default `en`, never guessed from the browser). Cart, order and profile show their empty state.
 - **First "Add to cart" or first opening of the chat** shows a name dialog in the current language. After joining, the pending action runs with the *new* credential. Closing the dialog cancels the action.
 - **Language after joining** lives on the participant. It is locked exactly when the conversation contains a message from the visitor; no separate mark is stored, so the two cannot disagree, and a reset unlocks it by starting a new conversation.
-- **`PUT /language`** changes the language only while it is unlocked, and rewrites a checkout opener in the same query. It books the visitor's turn while it runs, so it cannot overlap a checkout or a first message.
+- **`PUT /language`** changes the language only while it is unlocked, and rewrites a checkout opener (text, the two parts of §3.6 e, and summary) in the same query. If the cart has been emptied since, the opener says so and the summary is cleared. If the query answers that the conversation or opener is no longer the one read, the route reads the visitor again and tries once more. It books the visitor's turn while it runs, so it cannot overlap a checkout or a first message.
 - **`POST /messages`** writes the message, then reads the language again and passes that to the agent's turn. If that read fails, the message stands, the language is locked and no reply comes. The page shows today's "no reply" notice, and the visitor's next message works normally.
 - **Agent openers do not lock**, because they are not the visitor's.
 - **Reset:** the visitor stays on the page with the same name and language, an empty cart and chat, and a working language menu. The "choose your language" step is deleted.
@@ -106,21 +110,18 @@ The cross-cutting `503`/`504 <op>_state_unknown` answers follow from the class; 
 
 `POST /checkout` posts a message as the agent, in **fixed wording written by the server** from the live cart: lines, subtotal, shipping and total. With an address on file it shows it and asks whether to place the order. Without one it asks for the address and says the order will be placed once it has it. No model is involved.
 
-- It books the visitor's turn while it posts, then stores `shownSummary`. If the agent is still replying, the SPA opens the chat and retries when the turn ends.
-- Before the visitor's first message, a second checkout rewrites the opener. Later, checkout posts a new message, or none if the last message is already identical.
+- It books the visitor's turn while it runs. If the agent is still replying, the SPA opens the chat and retries when the turn ends.
+- Before the visitor's first message, a second checkout rewrites the opener and its summary in one query. The route reads `language_state` first, because the summary carries the opener's message id.
+- Otherwise checkout posts a new message, or none if the last message is already identical, and then stores the summary in both cases. If storing fails, the route answers `503`. The message stands and nothing can be ordered on it (§3.2); the next checkout finds it identical and stores the summary.
 - The visitor's answer starts the normal turn.
 
-**What the opener needs from the F6 fix.** These conditions hold for any window size:
-1. No request starts with an agent message, also when the *first message of the thread* is the agent's.
-2. No visitor message is dropped to achieve that.
-
-The fix may drop the opener from what the model sees, because this feature repeats its content in the CONTEXT block (§3.6 a). U4 starts after the fix is committed, and first adds a test with the opener followed by "yes". `GAL-I01-D0009` aims to cover both cases but is not finished, so this is checked, not assumed; if the opener case is missing, U4's first step adds it.
+**A conversation the agent opened** reaches the model starting on the visitor's side, for any window size and without dropping a visitor's message: the opener begins with a `Shop` line (§3.6 e), and `f7e39ae1` covers an agent message without one. U4 tests the opener followed by "yes" with today's assembly, U5b with the split.
 
 ### 3.6 Exact names, carts and totals (FR-6, FR-16, AC-18)
 
 The server writes the facts, then the agent's own words follow. The storefront passes one object, `ShopTurnPolicy` (new `shop_turn.py`), to `WorkflowExecutor`; without it, workflows behave as today.
 
-**(a) The agent sees the cart.** Each turn's CONTEXT block gains the current cart (name, quantity, total; no ids, so it cannot authorise a write) and, when an order awaits confirmation, what was asked. It is not stored in the run. The thread window becomes a setting, `FALKORCHAT_STOREFRONT_THREAD_WINDOW`, default 12 messages (U1b settles it): cheaper on Haiku, and short enough for a small local model.
+**(a) The agent sees the cart.** Each turn's CONTEXT block gains the current cart (name, quantity, total; no ids, so it cannot authorise a write) and, when an order awaits confirmation, what was asked. It is not stored in the run. The thread window becomes a setting, `FALKORCHAT_STOREFRONT_THREAD_WINDOW`, default 12 messages (method note §7.1): cheaper on Haiku, and short enough for a small local model. When the window cuts the thread, CONTEXT also has `"earlierMessagesNotShown": true`; otherwise the key is absent.
 
 **(b) An item already in the cart is not added again by guesswork.** `add_to_cart` for a product that was in the cart when the turn started is held unless:
 - the visitor's message names it: after removing the full names of other products, a word of three or more letters of its name remains; or
@@ -154,17 +155,17 @@ A held call tells the model not to add it. If the turn changed nothing else in t
 
 | Check | Fault |
 |---|---|
-| Name | after removing exact catalogue names, a distinctive part of a product name remains ("XL", "Pro", "K200", "Wireless"), unless the visitor's message or this turn's product text also contains it *after exact catalogue names are removed there too*; or a capitalised, bold or listed phrase containing a product word (a per-language list in `catalog.json`: mouse, *ratón*, *teclado*, *fones*…) |
+| Name | Names spelled exactly as in the catalogue are removed first. Then a fault is: (1) a whole name in any other case, dashes or spacing, except the names that method note §3.1 allows in lower case in running text, because they are also the ordinary words for the thing; (2) a remaining model mark ("XL", "K200", "X3", "Series 5", "7-in-1") in any case or dashes, "Pro" only with a capital (Portuguese "pro" means "para o"), or another distinctive word of a name ("Wireless", but not "4K", which is also an ordinary description) written with a capital inside a sentence; (3) a capitalised, bold or listed phrase with a product word (a per-language list in `catalog.json`: mouse, *ratón*, *teclado*, *fones*…). (2) and (3) do not apply to a phrase that the visitor's message or this turn's product text also contains, *after exact names are removed there too*. So a specification line such as "Stand: Adjustable height" passes |
 | Amount | with one exact product name in the sentence: not that product's price or a multiple of it, up to its cart quantity or 20. Otherwise: not a price in this turn's results or a multiple, a cart figure, a shop rule, the amount missing for free shipping, or an amount the visitor wrote |
 
-These are the two kinds of fault recorded so far. The first catches every wrong name in `falkor-chat/docs/test-reports/salesperson-query-graph-data-report.md` (DEF-1), such as "Pantalla para juegos **XL**", also when the visitor wrote the product's exact name.
+These are the two kinds of fault recorded so far. The name check catches every wrong name in `falkor-chat/docs/test-reports/salesperson-query-graph-data-report.md` (DEF-1), such as "Pantalla para juegos **XL**", also when the visitor wrote the product's exact name.
 
 On a fault:
 1. The agent is told which sentence is wrong and why, and writes it again: once per turn, and only if the loop has an iteration left. This also continues the loop when the agent answered in plain text instead of calling `post_message`.
 2. If a fault remains, the faulty sentences are removed. A faulty *question* is replaced by the server's question for the state of the turn: the address, placing the order, the re-add, or else "Do you mean …?" with this turn's products.
 3. If nothing is left to post, the visitor gets a fixed "I could not answer that. Could you ask it another way?".
 
-A line that merely repeats a facts line is dropped without a retry. The original text, the faults and the final text go to the trace.
+A line that merely repeats a facts line is dropped without a retry. Copied `Shop (` labels are handled before the checks, by method note §7.2. In a measured run all of this is recorded (§3.10).
 
 Quantities and claimed actions ("I added it") are *not* checked: ordinary correct sentences look the same (*un* means "a" and "one"; "your order was placed" can be about yesterday). U6 reads every reply by hand; if it finds such faults, a check that compares with the live cart and order is added then.
 
@@ -172,8 +173,30 @@ Quantities and claimed actions ("I added it") are *not* checked: ordinary correc
 
 *Rejected:* prompt instructions alone (no guarantee), and dropping the agent's words on factual turns (loses its answers and questions).
 
+**(e) Earlier replies are sent back in two parts.** A model continues what its own earlier turns look like, so facts blocks in them would invite it to write such lines itself. Past facts therefore reach it as one `Shop` line on the visitor's side, before the agent's turn with its own words. The line's format and the special cases are method note §7.2; the queries are G8.
+
+*Stored* on the agent's `Message`, in the same query as `text`, which stays the full visible reply:
+
+| Property | Content |
+|---|---|
+| `shopFacts` | the short form of the message's facts blocks, without the label |
+| `agentText` | the agent's own words as posted, then the server's question; `""` if there are neither |
+
+Both are set, or neither. A reply without facts gets neither, because its text already is the agent's part. A message without them is sent whole, as today. They never reach the visitor's page, which reads other queries.
+
+| Written by | Content | Unit |
+|---|---|---|
+| opener: posted, rewritten, or translated by a language change | the cart's short form and its question | U4 |
+| every reply with facts | from `compose` | U5b |
+| `finish` | facts, and the question if there is one | U5b |
+
+U3 builds the storage and the reading (§4). U5b builds the split in `executor._assemble_messages`; it acts only on messages that have the fields, so other workflows are unchanged.
+
+*Rejected:* parsing the parts out of the stored text (breaks when wording changes, in three languages); a marker in the agent's own turn (the form a small model imitated before).
+
 **Prompt and tools, `salesperson@v10`** (`proof_defs.SALESPERSON_DEF`; same topology; no `config.model`, §3.8; wording not tuned to one model):
 - product details come from `lookup_product_fact`; if they do not contain the answer, say so. This replaces v9's "never claim not to know";
+- if CONTEXT says earlier messages are not shown, a question about them gets the answer that the agent cannot see them any more;
 - names stay exactly as in the catalogue; shipping, returns and warranty from the constants;
 - call `place_order` when the customer wants to order or agrees to the order shown; save an address first if they give one;
 - `lookup_product_fact` returns `categoryLabel`, `badge`, tagline, description, specifications and "this is everything the shop knows about this product"; `filter_products` gains an optional `badge` argument.
@@ -260,56 +283,93 @@ A warning never stops the shop. **If the record cannot be written**, the shop al
 - They exit for good when the next conversation could pass `--budget` (§4). Unknown calls count at the highest cost seen for one call.
 - A load run is not interrupted, which would spoil its waiting times. It starts only if its upper cost fits before the next step.
 
+### 3.10 Recording a measured run
+
+No setting records complete turns today: `app.py` builds the trigger without `trace`, and traces cut texts to 200 characters and are written only after a step has succeeded. U5b adds a separate recorder, `turn_record.py`.
+
+- **Setting:** `FALKORCHAT_TURN_RECORD`, an absolute path to a JSON Lines file outside the repository. Unset, the default, nothing is recorded. It is on in every paid run of U5b, U6, U7c and U8.
+- **Content:** one line per event, written at once and uncut, so a turn that fails halfway leaves what happened before. Each line carries a turn id, the thread and the id of the visitor's message. Together the lines hold every value of method note §7.3:
+
+| Line | Written by | Values |
+|---|---|---|
+| `server` | `app.py` at start | process id, time, commit, spending record in use and whether it is a test record |
+| `turn_start`, `turn_end` | executor; cart, orders and address from the policy | time, visitor's message; cart, orders and address at that moment; failure, if any |
+| `request` | executor, before each model call | number of thread messages, id of the first, window cut or not, role of the first turn, stand-in added or not |
+| `answer` | a wrapper around the transport in `modelconfig._build_llm`, for any address | model that answered, tokens, cost, status; also for the query generator's calls and for each retry |
+| `tool` | executor | name, arguments, full result; held or refused, with the reason |
+| `check`, `reply` | policy | original text, faults with their sentences, rewrite asked for and its text, removed sentences and labels, replaced question; then message id, facts blocks, own words and question separately |
+
+- **Shared turn:** the current turn is kept in a `ContextVar`, set at the start of a turn and reset in a `finally`, because turns run on reused threads. So the wrapper needs no new parameter. The wrapper records neither headers nor addresses, because headers carry the key.
+- **Cost** uses the price function of `spend.py`. For each conversation the runner compares the sum with the growth of the spending record (§3.9), whose contract does not change.
+- **If a line cannot be written**, the server logs an error and the shop continues. The runner notices the missing line.
+- **Privacy:** the file holds chat texts. It is created readable by its owner only, holds invented visitors, and is deleted by the coordinator after the feature's close.
+
+**The runner**, `salesperson/scripts/agent_run.py`, plays the method note's scripts, compares cart and orders with the graph, and contains the loader that reads the file. It refuses a paid run unless the file's latest `server` line belongs to a running process, and stops after the first conversation if the loader misses a value.
+
+**Test spending record.** The stub model runs on this machine, and calls to this machine are not counted (§3.9), so the money rules would first run with real money. A spending record whose file name ends in `.test.sqlite3` is therefore a test record, and the name is the only switch:
+
+| `FALKORCHAT_SPEND_DB` | Calls to local addresses | Calls to all other addresses |
+|---|---|---|
+| any other name, or not set | not counted, as in §3.9 | counted, as in §3.9 |
+| `….test.sqlite3` | counted by the same rules | **refused before anything is sent**, without a row |
+
+Test calls cannot enter the real total, because they are only ever counted in a file of another name. Paid calls cannot hide in a test record, because the shop makes none while one is in use. Left on by accident, it stops the agent visibly: every reply fails, and the server says at start "Test spending record: paid models are blocked". U5b builds it in `spend.py` and `modelconfig._build_transport`, embedders included; the schema and the views do not change. The runner refuses a paid run on a test record, and a dry run on any other. *Rejected:* a separate on/off variable, which could stay set beside the real record.
+
+**Dry run before any paid call:** S12 on the stub model with a test spending record, with a price for the stub in the overlay. The loader reads back every value of method note §7.3 and compares it with what the stub sent. The stub's script includes a fault, a rewrite, a held call, a copied label and a tool result of more than 8,000 characters.
+
+*Rejected:* switching on today's trace. Its limits would have to change for all workflows, it loses failed steps, and a reset deletes it.
+
 ## 4. Build units
 
-Order: U0a, U1a, U1b → U0b, U0c, U2, U3 → U4, U5a → U5b offline → **cost gate** → U5b paid → U6 → U8 → U9 → U10. U7a and U7b start once U4 and the `GAL-I01-D0008` commit are in, U7c once U5b's offline part is in. Each file below has one owner at a time. Each unit leaves its component's suite green and is reviewed by `analyst`. A unit starts only on files with no uncommitted work of another session.
+Order: U0a, U1a, U1b → U0b, U0c, U2, U3 → U4, U5a → U5b offline → **cost gate** → U5b paid → U6 → U8 → U9 → U10. The acceptance set is written beside U5a. U7a and U7b start once U4 is in, U7c once U5b's offline part is in. Each file below has one owner at a time. Each unit leaves its component's suite green and is reviewed by `analyst`. A unit starts only on files with no uncommitted work of another session.
 
 | Unit | Owner | Work | Done when |
 |---|---|---|---|
 | **U0a** spending record | `tdd-engineer` | §3.9 without the page: `spend_schema.sql`, `spend.py`, the minute check in `app.py`, wrapper and `price` key in `modelconfig.py`, `config.py`, the two presenter routes in `storefront_api.py`, `scripts/shop_spend.sh`; `tests/conftest.py` points `FALKORCHAT_SPEND_DB` at a temporary file for every test | AC-20 passes with simulated calls (4 to 11, restart, two processes, one call that passes two steps); one test per outcome in §3.9's table; `price` never reaches the request; a call left open by a killed server is announced in the terminal after a restart (rows written with an older clock, since the views use SQLite's); dismiss, late answer, new unknown call: the notice returns; a writer killed while saving: `shop_spend.sh` without options makes the record readable again; a write failure before and after the call: each call counted once, then the message clears |
 | **U0b** notice | `frontend-engineer` | needs U0a. The notice on today's presenter page | component tests: shown, dismissed, still dismissed after reload, unknown calls alone, "not counted" |
 | **U0c** dashboard | `coder` | needs U0a. §3.9's dashboard part: the check, `registry.py`, `config.py`, `model.py` (two kinds, one reason), `web/guidance.js`, regenerated fixtures; deliberate edits in `tests/`: `test_guards_readonly.py`, `test_registry.py`, `test_config.py`, `test_model.py`, `test_guidance.py`, `test_web_page.py` | dashboard suite green; the check is tested on a record written by U0a's real `spend.py`, not a hand-made one; AC-20's sequence shows and clears; tests for missing, unreadable, locked and unknown-version records; reading works while the shop writes |
-| **U1a** graph note | `graph-dba` | `docs/plans/cyber-storefront-graph.md`: live-verified queries for G1–G7 below | each query runs on a throwaway `ws:` graph, with plan output for the index scans |
-| **U1b** method note | `data-scientist` | `docs/plans/cyber-storefront-ml.md`: the questions in §5.1 | numbers fixed before any measured run |
+| **U1a** graph note | `graph-dba` | `docs/plans/cyber-storefront-graph.md`: live-verified queries for G1–G8 below | each query runs on a throwaway `ws:` graph, with plan output for the index scans |
+| **U1b** method note | `data-scientist` | `docs/plans/cyber-storefront-ml.md` (§5.1) | numbers fixed before any measured run |
 | **U2** content | `coder` | `scripts/data/catalog.json` (15 products, three languages); DDL in `bootstrap_schema.sh`; `seed_catalog.sh`, `verify_catalog.sh`; length limits in a test | seeding twice into `reference-test` gives 15 + 45 nodes; a text edit is picked up; `analyst` has read all three languages |
-| **U3** all graph and service work | `tdd-engineer` | every change to `repository.py`, `services.py` and `pricing.py` for G1–G7, including those U4 and U5b use; `PlaceOrderTool` in `tools.py`, adapted to the new return value with the same replies as today; `test_queries.sh` copies; own fixtures for product texts | service methods below exist and the interleaving tests of §5.2 pass |
-| **U4** routes | `tdd-engineer` | needs U2, U3 and `GAL-I01-D0009`. §3.3 to §3.5 in `storefront.py`, `storefront_api.py`; `shop_replies.py` with the opener, cart block and money format; gate tables; `salesperson/scripts/load_demo.py` follows the new catalogue | contract tests cover all 16 routes; opener then "yes" gives a valid request |
-| **U5a** checks | `tdd-engineer` | needs U2 and U1b. `shop_checks.py` alone (§3.6 d), with a labelled set of correct and faulty sentences in three languages, written by hand | within U1b's limits for missed faults and wrong rejections. If not: shorten the word lists; if still not, the failing check only reports and never changes a reply |
-| **U5b** agent | `tdd-engineer` | needs U0a, U4 and U5a. §3.6 and §3.8 in `shop_turn.py`, `shop_replies.py`, `executor.py`, `tools.py`, `proof_defs.py`, `config.py`, `app.py`, `ensure_demo_models.*`, `set_shop_model.sh`; v9 → v10 in `seed_salesperson.sh`, `verify_salesperson.sh`, `start_demo.sh` (also its message for a shop without a presenter key, §3.9); in `salesperson/scripts/`: the run rules of §3.9 in the live scripts, and scripted tool calls in `stub_llm_server.py` | §5.2 tests pass offline; then, after the cost gate, prompt trials and the measurements of §5.3 |
-| **U6** early agent reading | `qa-engineer` | test plan `docs/test-plans/cyber-storefront.md`; the AC-6, AC-16 and AC-18 checks over the API, no UI needed, including orders started in the chat, removals and quantity changes; after the cost gate | report with counts per language; **decision point, §6** |
+| **U3** all graph and service work | `tdd-engineer` | every change to `repository.py`, `services.py` and `pricing.py` for G1–G8, including those U4 and U5b use; `PlaceOrderTool` in `tools.py`, adapted to the new return value with the same replies as today, plus one for `cart_changed`: "The cart changed while the order was being placed. Nothing was ordered. Look at the cart again and ask the customer."; `test_queries.sh` copies; own fixtures for product texts | service methods below exist and the interleaving tests of §5.2 pass; a message written without the two parts is identical to today's, and `read_thread` rows of such messages too |
+| **U4** routes | `tdd-engineer` | needs U2 and U3. §3.3 to §3.5 in `storefront.py`, `storefront_api.py`; `shop_replies.py` with the opener and its two parts, cart block and money format; gate tables; `salesperson/scripts/load_demo.py` follows the new catalogue | contract tests cover all 16 routes; opener then "yes" gives a valid request |
+| **U5a** checks | `tdd-engineer` | needs U2 and U1b. First the development set (method note §5.1, §5.2), then `shop_checks.py` alone (§3.6 d) and the word lists in `catalog.json`; `falkor-chat/scripts/check_set.py`, which validates and scores a set file and prints only counts per language and class | the command accepts the development set and refuses the three broken copies of method note §5.2; the developer commits the check as ready; then the coordinator runs the acceptance set, and the check meets the limits of method note §5.3. What follows from a miss is stated there |
+| **U5a-set** acceptance set | author `qa-engineer`; second labels `analyst`; kept and run by the coordinator | needs U2's reviewed texts, beside U5a. Written, separated from U5a's developer and labelled by method note §5.1 and §5.2, **outside the repository** | half A labelled, validated and hashed as method note §5.1 asks, before it is run |
+| **U5b** agent | `tdd-engineer` | needs U0a, U4 and U5a. §3.6, §3.8 and §3.10 in `shop_turn.py`, `turn_record.py`, `shop_replies.py`, `executor.py`, `tools.py`, `proof_defs.py`, `config.py`, `modelconfig.py`, `spend.py` (test record only), `app.py`, `ensure_demo_models.*`, `set_shop_model.sh`; v9 → v10 in `seed_salesperson.sh`, `verify_salesperson.sh`, `start_demo.sh` (also its message for a shop without a presenter key, §3.9); in `salesperson/scripts/`: the run rules of §3.9 in the live scripts, `agent_run.py` with script S12, and scripted tool calls in `stub_llm_server.py` | §5.2 tests pass offline, **including the dry run of §3.10**; then, after the cost gate, prompt trials and the measurements of §5.3 |
+| **U6** early agent reading | `qa-engineer` | test plan `docs/test-plans/cyber-storefront.md`; the remaining scripts and questions as a data file, the reading sheets, planted replies and comparison in `salesperson/scripts/` (method note §2, §4, §10), reviewed by `analyst` before the first paid call; then, after the cost gate, **up to six batches, their number set by method note §8**, over the API, no UI needed | report with counts per language; **decision point, §6** |
 | **U7a** shell | `frontend-engineer` | `StoreLayout`, `PresenterLayout`, styles, fonts with licences, routes, session and language, name dialog, API client (`endpoints.ts`, `hooks.ts`, `dispatch.ts`) | AC-7 flow works against a real server |
 | **U7b** pages and photos | `frontend-engineer` | front page, list, product page; 15 CC0 photos, 3:2, at least 1200x800, in `public/products/`; `salesperson/PHOTO_SOURCES.md` with source and terms of each | AC-1, AC-2, AC-5, AC-11 checks pass |
 | **U7c** chat, cart, order, profile | `frontend-engineer` | `ChatDock`, cart page, order and profile pages, reset; delete `layout/SheetContext.tsx`, `components/sheets/`, `CatalogPanel`, `LanguageChooser` and `JoinScreen` | AC-3, AC-4, AC-9, AC-13 pass in Playwright on the stub model; then one check by hand on Haiku, within the budget |
 | **U8** acceptance | `qa-engineer` | every AC in §5.2, load test, final agent checks on the finished shop; after the second cost approval | `docs/test-reports/cyber-storefront-report.md` |
 | **U9** design approval | stakeholder | AC-1 on a PC, beside the demo | recorded in the report |
-| **U10** close | `coder`, then `teco` | delete `cyber-shop-demo/`; regenerate `system-units.json` (`python -m ccg.units --golden`, from `cpg/`); whole-component live spec `salesperson/docs/DESIGN.md`; `salesperson/AGENTS.md` and `README.md` (docs tree, structure, photos); root `AGENTS.md` (`salesperson/` entries, and what `dashboard/` reads); `falkor-chat/AGENTS.md` and `README.md` (v10, seed scripts, spending record); `dashboard/docs/DESIGN.md` §1, §2.1, §2.2, §4, §5, §6.3, §8, §9 and §12, `dashboard/AGENTS.md` and `README.md` (new source); in `falkor-chat/docs/`: `DESIGN.md` §5.1, §6.1 and §7.2, `SERVER.md` §1.3, §1.4 and §1.11, `QUERIES.md` §15, §16 and §18; replace K-085 and K-089 in the backlog by one item: both are closed on Haiku, and the §6 checks are due before a local model is used; `HISTORY.md` | AC-17 passes; `analyst` confirms the specs match the code |
+| **U10** close | `coder`, then `teco` | delete `cyber-shop-demo/`; regenerate `system-units.json` (`python -m ccg.units --golden`, from `cpg/`); whole-component live spec `salesperson/docs/DESIGN.md`; `salesperson/AGENTS.md` and `README.md` (docs tree, structure, photos); root `AGENTS.md` (`salesperson/` entries, and what `dashboard/` reads); `falkor-chat/AGENTS.md` and `README.md` (v10, seed scripts, spending record); `dashboard/docs/DESIGN.md` §1, §2.1, §2.2, §4, §5, §6.3, §8, §9 and §12, `dashboard/AGENTS.md` and `README.md` (new source); in `falkor-chat/docs/`: `DESIGN.md` §5.1, §6.1 and §7.2, `SERVER.md` §1.3, §1.4, §1.7 (tool arguments of a triggered run can now be seen), §1.8 (transport wrappers), §1.9 (CONTEXT, history split) and §1.11, `QUERIES.md` §4 (`read_thread`), §10.1 (`post_agent_answer`, both forms), §15, §16 and §18; replace K-085 and K-089 in the backlog by one item: both are closed on Haiku, and the §6 checks are due before a local model is used; `HISTORY.md` | AC-17 passes; `analyst` confirms the specs match the code |
 
 U10 runs only after U9, because the demo is the reference until then.
 
-**Demos during the build.** From U4 until U7c, the shop on `main` does not work: the server's catalogue response changes before the pages do. `teco` records the last commit before U4 in the ledger. A demo in that time runs from a separate `git worktree` of that commit, with its own build. The new product data does not disturb it, and v9 stays published.
+**Demos during the build.** From U3 until U7c, the shop on `main` is not fit for a demo: from U3 on, totals include shipping that today's page does not show; from U4 on, the catalogue response no longer fits the page. `teco` records the last commit before U3 in the ledger. A demo in that time runs from a separate `git worktree` of that commit, with its own build. The new product data does not disturb it, and v9 stays published.
 
 **Cost gate.** No paid call is made before U0a, U0b and U0c are merged. The stakeholder has approved **up to US$15 in total** for the first four rows below, started by agents. A repeat of U6, and U8, need a new approval with the measured costs.
 
-| Run | Turns | Calls | Expected: cost, total so far, US$5 steps | Upper: cost, total so far, US$5 steps |
-|---|---|---|---|---|
-| 1. U5b prompt trials | 100 | 400 | $0.28, $0.28, none | $0.93, $0.93, none |
-| 2. U5b measurements | 110 | 440 | $0.31, $0.59, none | $1.02, $1.95, none |
-| 3. U6: AC-18 (180 conversations, 900 turns), AC-6 (135), AC-16 (180), AC-4 and AC-14 (about 85) | 1,300 | 5,200 | $3.64, $4.23, none | $12.09, $14.04, 5 and 10 |
-| 4. U7c check by hand | 50 | 200 | $0.14, **$4.37**, none | $0.47, **$14.51**, none |
-| *Approved up to here* | | | | |
-| U6 again, only if the checks are changed | 1,300 | 5,200 | $3.64, $8.01, 5 | $12.09, $26.60, 15 to 25 |
-| U8: agent checks again (1,300), two 50-visitor load runs (500) | 1,800 | 7,200 | $5.04, **$13.05**, 10 | $16.74, **$43.34**, 30 to 40 |
+| Run | Size | Expected: cost, total so far, US$5 steps | Upper: cost, total so far, US$5 steps |
+|---|---|---|---|
+| 1. U5b prompt trials | method note §6 | $0.28, $0.28, none | $0.93, $0.93, none |
+| 2. U5b measurements | method note §6 | $0.30, $0.58, none | $1.00, $1.93, none |
+| 3. U6, reserve included | method note §2, §4, §8 | $3.64, $4.22, none | $12.09, $14.02, 5 and 10 |
+| 4. U7c check by hand | method note §8 | $0.14, **$4.36**, none | $0.47, **$14.49**, none |
+| *Approved up to here* | | | |
+| U6 again, only if the checks are changed | as 3 | $3.64, $8.00, 5 | $12.09, $26.58, 15 to 25 |
+| U8: agent checks again (as 3), two 50-visitor load runs (500 turns) | 1,800 turns | $5.04, **$13.04**, 10 | $16.74, **$43.32**, 30 to 40 |
 
-Without a second U6, the expected total is $9.41, and the US$5 step falls early in U8.
+Without a second U6, the expected total is $9.40, and the US$5 step falls early in U8.
 
 **Staying inside US$15.** The upper estimate leaves about US$0.50, so the runs are ordered by the value of their evidence:
-- *Trials* are capped at 100 turns. Prompt work starts on the stub model.
-- *After the measurements*, U6's cost is computed again from real figures. If it does not fit, the number of AC-18 conversations is reduced before the run, and the report states what the smaller number can still show.
-- *U6 runs in six equal batches.* Each covers all three languages, starting with orders, removals, quantity changes, repeated adds and lists, then product questions. If the money ends early, what is done is balanced across languages and fault kinds.
-- *At US$15 everything stops*, whatever is left. The remaining checks are reported as not done and need a new approval. The scripts use `--budget 15` on the record's whole total, so any other paid use of the shop in this period counts too.
+- *Prompt work starts on the stub model*; the trials on Haiku are capped.
+- *After the measurements*, the real cost per turn decides how many batches U6 runs, before it starts (method note §8). Each batch covers all three languages. The same section settles the re-run after a program defect, and below which number U6 does not start.
+- *Budgets:* the scripts of U5b and U6 use `--budget 14.50`, on the record's whole total, so any other paid use of the shop in this period counts too. The last US$0.50 are for U7c's hand check, which ends at US$15; whoever does it reads `shop_spend.sh` after each conversation.
+- *At US$15 everything stops*, whatever is left. The remaining checks are reported as not done and need a new approval.
 
 *Basis of the estimates:*
-- *Price:* US$0.10 per million input tokens and US$0.50 per million output tokens (`https://platform.claude.com/docs/en/about-claude/pricing`, read 2026-12-24).
+- *Price:* method note §8.
 - *Expected (assumed, not measured):* 4 calls per turn, 5,000 input and 400 output tokens per call; about 93 million input and 7.5 million output tokens in all. *Upper:* 6 calls, 8,000 and 1,500.
 - *Limits:* no spending limit in this repository covers these calls. The owner is advised to set one in the Claude Console.
 
@@ -321,6 +381,7 @@ Without a second U6, the expected total is $9.41, and the US$5 step falls early 
 - **G5** change the language and rewrite an opener with its summary, only while unlocked: the thread is empty, or holds exactly one message and an agent wrote it. Also the read of language and lock state for `/state`.
 - **G6** rewrite the opener and its summary under the same condition.
 - **G7** write and read `Cart.shownSummary` (JSON string); a reset deletes it with the cart.
+- **G8** `shopFacts` and `agentText` (§3.6 e): written with a new agent message, replaced by G5 and G6, returned by `read_thread`.
 
 **Interfaces fixed before U2 and U3 start:** the §3.3 table, and
 
@@ -331,38 +392,42 @@ product_details(ctx, *, name, language) -> dict | None
 filter_products(ctx, *, category, min_price, max_price, badge=None, limit=20) -> list[dict]
 get_cart(ctx) -> {"items", "subtotal", "shipping", "total"}
 click_cart(ctx, *, op_id, thread_id, product_id, op, quantity) -> {"outcome", "cart"}
+    # "applied" | "repeat" | "visit_reset" | "no_visitor" | "unknown_product"
 place_order(ctx, *, lines=None) -> {"outcome": "placed" | "cart_changed" | "empty", "order"}   # lines=None: the live cart
-save_shown_summary(ctx, *, summary) / get_shown_summary(ctx) -> dict | None
-set_language(ctx, *, thread_id, language, opener_text) -> {"changed", "language"}
-rewrite_opener(ctx, *, thread_id, text) -> bool
-language_state(ctx, *, thread_id) -> {"language", "locked"}
+save_shown_summary(ctx, *, summary) -> bool             # False: no cart, nothing stored
+get_shown_summary(ctx) -> dict | None
+language_state(ctx, *, thread_id) -> {"language", "locked", "openerMsgId", "sameVisit"} | None   # None: no such visitor
+set_language(ctx, *, thread_id, language, opener: Opener | None) -> {"outcome", "language", "openerMsgId"}
+    # "changed" | "locked" | "other_visit" | "opener_text_missing" | "no_visitor"
+rewrite_opener(ctx, *, thread_id, opener: Opener) -> {"outcome", "openerMsgId"}
+    # "rewritten" | "no_opener" | "locked" | "other_visit" | "no_visitor"
+@dataclass(frozen=True)
+class Opener: text: str; shop_facts: str; agent_text: str; summary: dict | None   # always replaced together
+post_agent_answer(..., shop_facts: str | None = None, agent_text: str | None = None)   # both or neither, else ValueError
+read_thread(...)   # a row has "shopFacts" and "agentText" only if the message has them
 
-# executor.py (U5b): WorkflowExecutor(..., turn_policy=None, thread_window=20)
+# executor.py (U5b): WorkflowExecutor(..., turn_policy=None, thread_window=20, turn_record=None)
+@dataclass(frozen=True)
+class Post: text: str; shop_facts: str | None; agent_text: str | None
 class TurnPolicy(Protocol):
-    def start(self, ctx, run_ctx, thread_msgs) -> TurnState: ...      # cart and summary at turn start
+    def start(self, ctx, run_ctx, thread_msgs, *, window_cut) -> TurnState: ...   # cart and summary at turn start
     def context(self, state) -> dict: ...                             # added to CONTEXT
     def before_call(self, state, call) -> Hold | dict | None: ...     # hold with reason, or server-side arguments (the shown lines)
     def after_call(self, state, call, result) -> None: ...            # collects facts
     def compose(self, state, text, *, can_retry) -> Post | Retry: ... # (c) and (d); never Retry when can_retry is False
-    def posted(self, state, msg_id) -> None: ...                      # marks facts as posted, stores shownSummary
-    def finish(self, state) -> str | None: ...                        # facts not yet posted; also called before a model error is re-raised
+    def posted(self, state, post, msg_id) -> None: ...                # first marks the facts as posted, then stores shownSummary; a failure there is logged, not raised
+    def finish(self, state) -> Post | None: ...                       # facts not yet posted; also called before a model error is re-raised
 ```
 
-`compose` runs for every `post_message`, including the implicit one, where a `Retry` continues the loop. The policy keeps nothing between turns.
+`compose` runs for every `post_message`, including the implicit one, where a `Retry` continues the loop. The policy keeps nothing between turns. The executor hands the two parts of a `Post` to `PostMessageTool` through the tool's `run` argument, never through the arguments the model writes.
 
 **Publishing v10.** `config` is create-only, so v10 may be published to `reference` or `ws:demo` only once its prompt is final. Until U5b's review passes, use a throwaway workspace and `FALKORCHAT_REFERENCE_GRAPH`. A prompt change after that is v11.
 
 ## 5. Tests
 
-### 5.1 For the `data-scientist` (U1b)
+### 5.1 Method (U1b)
 
-1. **AC-18, amount:** how many conversations per language and which scripts, weighted towards removing, changing quantities and ordering, which earlier runs hardly covered. A clean run of *n* only shows that the fault rate is probably below 3/*n*.
-2. **AC-18, facts and actions:** the exact definition of a fault, including an action error truthfully reported (the visitor asked for two, the cart says one).
-3. **AC-18, the agent's own words** (§6): the definition of a wrong name against an acceptable description ("the mouse"), and how the hand reading is done and double-checked.
-4. **The two checks in §3.6 (d):** the hand-written set for U5a (size, mix, languages) and the limits for missed faults and wrong rejections. U5b then reports both rates on real Haiku replies.
-5. **AC-6:** questions per product and language, how a match is judged, and the out-of-page questions. With 30 answers, an agent that is right exactly 90% of the time fails about one run in three.
-6. **Repeats:** Haiku's replies vary, so one run is one sample; say what a repeated run may and may not show.
-7. **History:** whether the model should see past facts blocks in full. Copying has been seen before (`falkor-chat/docs/reviews/salesperson-tool-reliability-impl.md`, MAJOR 1). Also whether a 12-message window hurts answers.
+The method note owns the numbers, scripts, fault definitions, limits and decision rules of every measured run: AC-18 (§2, §3), AC-6 (§4), the labelled sets for the checks (§5), U5b's measurements (§6), the history the model sees and what a run records (§7), money (§8), repeats (§9) and hand reading (§10). It is fixed before the first paid call. AC-4, AC-14 and AC-16 are checked inside the AC-18 conversations.
 
 ### 5.2 Tests per criterion
 
@@ -371,19 +436,19 @@ class TurnPolicy(Protocol):
 | AC-1 | Playwright: elements present, filter and sort work; stakeholder's judgement on a PC | U7b, U9 |
 | AC-2 | catalogue response equals `catalog.json` and the agent's `filter_products` rows | U4, U8 |
 | AC-3 | Playwright: send, change page, conversation still there, on all six pages | U7c |
-| AC-4 | pytest: a click injected between the agent's cart read and write, before and after `place_order`, during a running turn; same `opId` twice; a failure raised *after* the write was saved, then the retry; a click overlapping each reset, and one retried after it (cart empty, no customer without a visitor); component test: dropped connection, `503`, `504`; live: click then ask, chat then click, click then ask for another product | U3, U5b, U6, U8 |
+| AC-4 | pytest: a click injected between the agent's cart read and write, before and after `place_order`, during a running turn; same `opId` twice; a failure raised *after* the write was saved, then the retry; a click overlapping each reset, and one retried after it (cart empty, no customer without a visitor); component test: dropped connection, `503`, `504`, and "Try again" withdrawn after a later click; live: click then ask, chat then click, click then ask for another product | U3, U5b, U6, U8 |
 | AC-5 | test over all 15 products and three languages: no empty field | U2, U7b |
-| AC-6 | live run per §5.1, in each language | U6, U8 |
+| AC-6 | live run per method note §4, in each language | U6, U8 |
 | AC-7 | component tests: every page without a session makes no participant call; pending add and pending chat complete after the name | U7a |
 | AC-8 | locale files have the same keys; no English left in pt-BR and es pages, dialog and errors; the Spanish → Portuguese sequence, live; pytest: `PUT /language` just before, during and after the first message, with an opener present; the language read failing after the message is saved | U4, U7a, U8 |
 | AC-9 | Playwright: cancel, shipped, delivered, own reset without reload, reset everyone, presenter functions | U7c, U8 |
 | AC-10 | text check on every route; `index.html` title | U7a |
 | AC-11 | 15 files, 3:2, each with a row in `PHOTO_SOURCES.md`; `qa-engineer` looks at each | U7b, U8 |
 | AC-12 | Playwright at 1440x900 and 390x844: no horizontal scroll, image ratio kept; screenshots in three languages | U7b, U7c |
-| AC-13 | opener content in three languages; language still changeable after it; click "+" after the summary, then "yes": nothing is ordered and the new total is shown; a question in between, then "yes": asked again; an address the model altered: shown and asked; full orders from the button *and* from the chat, with and without an address, live | U4, U8 |
+| AC-13 | opener content in three languages; language still changeable after it; click "+" after the summary, then "yes": nothing is ordered and the new total is shown; a question in between, then "yes": asked again; an address the model altered: shown and asked; the summary failing to store after the message is posted: "yes" orders nothing, and the next checkout repairs it; a language change with an opener and an emptied cart; full orders from the button *and* from the chat, with and without an address, live | U4, U8 |
 | AC-14 | `cart_totals` at 149.99, 150.00 and 150.01; the same figure on page, in chat and in the order; returns and warranty questions, live | U3, U8 |
 | AC-15 | `load_demo.py` with 50 visitors, clicks and catalogue reads added: response times, no crossed data | U8 |
-| AC-16 | `refire_probe.py` schedules `distinct-immediate` and `browse`, all languages: no doubling, no wrong name. | U6, U8 |
+| AC-16 | the `refire_probe.py` cases `distinct-immediate` and `browse`, as scripts S6 and S7 of the method note, all languages: no doubling, no wrong name | U6, U8 |
 | AC-17 | folder gone; `cpg` tests green; `git grep -l cyber-shop-demo` lists only `.work-items/registry.jsonl`, `docs/requirements/cyber-shop-demo.md`, this feature's own `docs/**/cyber-storefront*` files, `docs/reviews/connected-code-graph-p3-tests-recall.md`, `claude/docs/requirements/frontend-engineer-design-quality.md` and `HISTORY.md` files | U10 |
 | AC-18 | §6; separately, exact cart and order views against the graph on every turn | U6, U8 |
 | AC-19 | every live run rejects turns not answered by the expected model; pytest: two stub models chosen by override, overlay and `set_shop_model.sh`, with no code or page change | U5b, U8 |
@@ -393,12 +458,15 @@ Also:
 - **Reply rules, generated, not listed:** every ordered pair of the result kinds in §3.6 (c), in each language. For each pair: all facts present and exact, the agent's own words present, at most one server question, and an order asked for in this turn always ends with a receipt or a question. The same pairs run with own words that contain each kind of fault.
 - **Failure paths (§3.6 c, d):** the model fails right after `place_order` and right after a cart change; a fault on the last iteration; a fault in a plain-text answer; the agent posts, then changes the cart; a `429` twice, then success.
 - **Checks:** table tests with the recorded wrong names, with and without the exact name in the visitor's message, "under $50", two of a product, a real price beside the wrong product, and an address with numbers.
-- **Run rules (§3.9), offline on the stub model:** stop at a US$5 step; refuse to go on without `--resume`; stop when rows stop arriving; stop at the budget; refuse a model without a price or an unexpected model.
-- **Long chat:** 12 visitor messages work end to end, starting with an opener.
+- **Run rules (§3.9), offline on the stub model and a test spending record (§3.10):** stop at a US$5 step; refuse to go on without `--resume`; stop when rows stop arriving; stop at the budget; refuse a model without a price or an unexpected model.
+- **Long chat:** script S12 works end to end on the stub model, starting with an opener.
+- **History split (§3.6 e):** every special case of method note §7.2; the window cut on a second opener, after a reply with and without facts; `earlierMessagesNotShown` present only after a cut; both fields replaced when an opener is rewritten or translated; the page's responses never contain them; a workflow without the policy sends exactly what it sends today.
+- **Test spending record (§3.10):** a local call is counted; a call to a hosted address, chat or embedding, leaves nothing on the wire and no row; with an ordinary record both behave as in §3.9; the runner refuses each kind of run on the wrong kind of record.
+- **Recording (§3.10):** the dry run; a call outside a turn is recorded without a turn id, also on a thread that has just run a turn; off by default, nothing written; no header value in the file; a failed turn keeps its earlier lines; the runner refuses to start without a current recording and stops on a missing value.
 
 ### 5.3 Measurements in U5b, on Haiku
 
-Over 12-message conversations with product details, a five-item cart, a checkout and a retry: calls per turn, input and output tokens per call, turn time, cost per turn, and the two rates of §5.1 item 4: three conversations per language. They replace the assumptions in §4 before U6 starts. An input above 4,000 tokens is reported, because it would not fit the small local model with two turns in parallel (K-082); it does not block acceptance.
+Runs, sizes, what is reported and what follows from it: method note §5.4 and §6. The measured cost replaces the assumptions in §4 before U6 starts. An input above 4,000 tokens is reported, because it would not fit the small local model with two turns in parallel (K-082); it does not block acceptance.
 
 ## 6. AC-18: can it be met?
 
@@ -412,12 +480,12 @@ Over 12-message conversations with product details, a five-item cart, a checkout
 
 **Earlier figures are not evidence about Haiku.** Every recorded fault and success rate, such as the doubled items (K-085), the translated names (K-089) and the 75 correct additions per language, comes from small local models. They show which faults to look for, not how often Haiku makes them. The design does not depend on Haiku being better: the shop writes the facts for any model.
 
-**How AC-18 is judged.** On Haiku, the whole visible reply counts, with the same "no fault" rule for all parts, for what AC-18 names: product names, cart contents and totals.
+**How AC-18 is judged.** On Haiku, the whole visible reply counts, with the same "no fault" rule for all parts. What is a fault, and what is only counted, is defined in method note §3.
 - Facts and cart: compared automatically with the graph after every turn, and with what the visitor asked for.
-- The agent's own words: **every one is read by hand** against that turn's facts, because the checks cannot reveal what they miss. A correct description ("the mouse") is not a fault. A wrong product name, a wrong amount, or a false statement about what is in the cart is one.
-- Reported separately, not as AC-18 faults: other untrue statements, such as "we have 4 mice" (K-088, out of scope), and, per language, the fault rate before the checks, retries, removed sentences and replaced questions. Many removals mean poor answers even when AC-18 passes.
+- The agent's own words: **every one is read by hand** against that turn's facts, because the checks cannot reveal what they miss (method note §10).
+- Reported separately, per language: the fault rate before the checks, retries, removed sentences and replaced questions. Many removals mean poor answers even when AC-18 passes.
 
-**Chance of passing.** With 180 conversations, a true fault rate of 1 in 200 passes about 4 times in 10, and 1 in 1,000 about 8 times in 10. Which is closer to Haiku is not known. A pass on Haiku says nothing about another model; that needs its own run (§3.8).
+**Chance of passing:** method note §1, for several true fault rates. Which of them is closest to Haiku is not known. A pass on Haiku says nothing about another model; that needs its own run (§3.8).
 
 U6 measures this before the pages are finished. If faults remain:
 
@@ -434,7 +502,7 @@ Recommended: A once. If faults remain after that, take the measured rate to the 
 
 | # | Risk | Handling |
 |---|---|---|
-| R1 | The checks reject correct sentences, so answers get slower (one extra model call) or shorter | limits set in U1b and met in U5a; rates on Haiku in U5b and U6 |
+| R1 | The checks reject correct sentences, so answers get slower (one extra model call) or shorter | limits of method note §5.3, met in U5a; rates on Haiku in U5b and U6 |
 | R2 | Paid runs cost more than estimated, or a script loops | cost gate and run rules (§3.9, §4) |
 | R3 | A wrong prompt is published under v10 | publishing rule, §4 |
 | R4 | 50 visitors chatting at once. *Waiting:* the five Haiku turns took 1.7 to 3.6 s; at about 4 s and 4 turns in parallel, the last of 50 waits about 50 s (2 in parallel: 100 s). *Rate limits:* 4 turns in parallel use about 1.2 million input tokens per minute. The published limit of the lowest standard tier is 2 million (`https://platform.claude.com/docs/en/api/rate-limits`), so 8 in parallel would exceed it. New accounts can have less, and a sudden rise is limited separately | 4 workers for Haiku; retries (§3.8); queue position stays visible; the owner checks the account's limits in the Console before U8; AC-15 reports waiting time and every `429` |
@@ -443,7 +511,7 @@ Recommended: A once. If faults remain after that, take the measured rate to the 
 | R7 | Machine translation of 15 × 3 texts reads badly | `analyst` reading in U2; stakeholder sees Portuguese in U9 |
 | R8 | Ordering from the chat takes one more message than today, because the first request only shows the cart and asks | intended: nobody is charged a total they have not seen |
 | R9 | The agent calls `place_order` after a summary although the visitor did not agree (asked something else in the very next message). The shop checks *what* is ordered, not whether "yes" was said; today's shop has a wider gap | U6 includes a question about returns right after the summary; an order there is an AC-18 fault |
-| R10 | The agent copies the shop's facts layout into its own words | repeated lines are removed; U1b tests shorter history |
+| R10 | The agent copies the shop's facts layout into its own words | past facts are sent as the shop's lines (§3.6 e); a copied label and repeated facts lines are removed; other copies are counted in U5b and U6 |
 | R11 | The shop depends on the internet, the provider and the account's credit; without them there is no agent | browsing, cart and order pages keep working; the chat shows its failure notice. A fallback model is configuration once one is available |
 | R12 | The open catalogue read is a new public route | static data only, no parameter but language; the rest keeps its credential check |
 | R13 | What visitors write in the chat, including names and addresses, goes to Anthropic, as it does today | FR-15 rules out real customer data; the demo audience is told to use invented addresses |

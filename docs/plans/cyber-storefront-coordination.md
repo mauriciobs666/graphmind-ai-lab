@@ -9,14 +9,16 @@ Goal: build the storefront unit by unit in the order and with the gates of `docs
 | P1 Requirements | `tico` | — | accepted | `docs/requirements/cyber-storefront.md` (`60c63acb`) | `analyst` → approve with suggestions, applied | — |
 | P2 Build plan | `architect` | `a246635c84e291831` | accepted | `docs/plans/cyber-storefront.md` | `analyst` (`a662bcd9ebb46381d`) → Pass 4 approve with suggestions, applied; Pass 5 approve with suggestions, applied in version 4 | — |
 | P3 Review of the dashboard part (§3.9, U0c) | `analyst` | `a147041b6a8142800` | accepted | `docs/reviews/cyber-storefront.md` Pass 6 | approve with suggestions; D-1 to D-4, d-1 to d-6 go into plan version 5 before U0a | 230k / 36 |
+| P4 Plan version 6: history split, run recording, interfaces | `architect` | `a246635c84e291831` | accepted | `docs/plans/cyber-storefront.md` | `analyst` (`a44977d1bee39a35e`) → Pass 7 approve with suggestions, applied; one design differs and is new: the test spending record (§3.10), to be judged at the U5b gate | — |
 | U0a spending record, after P3 | `tdd-engineer` | `a88cdb64c8410154d` | in-flight | — | `analyst` → — (also judges the points where plan version 5 overruled Pass 6) | — |
 | U0b notice, after U0a | `frontend-engineer` | — | queued | — | `analyst` → — | — |
 | U0c dashboard, after U0a | `coder` | — | queued | — | `analyst` → — | — |
 | U1a graph note | `graph-dba` | `ae59afb8bbe5f7df0` | gated | `docs/plans/cyber-storefront-graph.md` | `analyst` (`af626c06b4521b6db`) → — | 296k / 44 |
-| U1b method note | `data-scientist` | `a353568a3ea7a94e2` | gated | `docs/plans/cyber-storefront-ml.md` | `analyst` (`a44977d1bee39a35e`) → approve with suggestions; revised; re-check together with plan version 6 | 232k / 26 |
+| U1b method note | `data-scientist` | `a353568a3ea7a94e2` | accepted | `docs/plans/cyber-storefront-ml.md` | `analyst` (`a44977d1bee39a35e`) → Pass 2 approve with suggestions, applied | 821k / 37 over three runs |
 | U2 content: catalogue file first, DDL and seeds after U1a | `coder` | `a8fbffcf798f5ee19` | gated | part 1: `falkor-chat/scripts/data/catalog.json`, `falkor-chat/server/tests/test_catalog_content.py`; part 2 (DDL, seeds) waits for U1a | part 1: `analyst` (`a674d6cb6a66847f2`) → approve with suggestions, applied; part 2 → — | part 1: 130k / 12 |
 | U3 graph and service work, after U1a | `tdd-engineer` | — | queued | — | `analyst` → — | — |
 | U4 routes | `tdd-engineer` | — | queued | — | `analyst` → — | — |
+| U5a-set acceptance sentences, kept outside the repository | `qa-engineer` | `a5a990d8535807590` | in-flight | half A, outside the repository | `analyst` labels a second time → — | — |
 | U5a checks | `tdd-engineer` | — | queued | — | `analyst` → — | — |
 | U5b agent | `tdd-engineer` | — | queued | — | `analyst` → — | — |
 | U6 early agent reading, paid | `qa-engineer` | — | queued | — | — | — |
@@ -41,7 +43,7 @@ Goal: build the storefront unit by unit in the order and with the gates of `docs
 
 ## Build state
 
-- Baseline sha of the build: `9439d6d5`. Last commit before U4 (for demos meanwhile): to be recorded.
+- Baseline sha of the build: `9439d6d5`. Last commit before U3 (for demos until U7c, plan §4): to be recorded.
 - Money spent on paid runs: US$0 of US$15.
 - `ccg` refuses its store login (`store-auth`, 2026-12-25): briefs carry the CPG line instead. `cpg_falkorchat` has no freshness marker, so it counts as stale.
 - Not ours, never staged: `llm-gateway/tests/test_simplekey_guard_cli.py`.

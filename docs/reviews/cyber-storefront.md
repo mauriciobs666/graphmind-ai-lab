@@ -1,6 +1,6 @@
 # Review — cyber storefront requirements
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/cyber-storefront.md` (Passes 1, 2 and 5), `docs/plans/cyber-storefront.md` (Passes 3 to 6) · **Item:** `GAL-F0081`
+> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/cyber-storefront.md` (Passes 1, 2 and 5), `docs/plans/cyber-storefront.md` (Passes 3 to 7) · **Item:** `GAL-F0081`
 
 ## Pass 1
 
@@ -465,3 +465,71 @@ Root `REVIEW.md`, *Always check*, two additions (sources: D-2 and D-3; d-4):
 
 - A notice that arises from elapsed time instead of a write names, for each place it appears, the process and moment that emits it. A dismissal stored as a count is tested with a count that falls and rises again.
 - A "the reader changes nothing" test on an SQLite file also runs on a record left by a writer killed in mid-write and on a missing path; on a healthy file a writable connection passes it too.
+
+## Pass 7 — implementation plan, version 6
+
+**Date:** 2026-12-25. The changes from version 5 (`f799d87b`) to the uncommitted version 6: §3.2, §3.4, §3.5, §3.6 (d) and (e), §3.10, §4, §5, §6; judged against the code, FR-4, FR-8, FR-13, FR-16 with their criteria, the graph note and the method note (re-checked in `docs/reviews/cyber-storefront-ml.md` Pass 2). The spending design of version 5 was not re-opened. No model, shop or suite was run.
+
+**Verdict: approve with suggestions** (0 blockers, 3 majors, 5 minors). The new design is sound. **Two one-line edits, H-3 and h-1, belong in the plan before U3 starts.** H-2 is due before U5a, H-1 before U5b.
+
+CPG: considered, not relevant — `cpg_falkorchat` is stale; callers were searched in the source.
+
+**Growth-stops check: pass, with one minor (h-5).** About 1,450 words net. §3.10, §3.6 (e), U5a-set and the interface block are new scope; §5.1, §5.3 and §6 shrank by citing the method note. No finding list.
+
+### Majors
+
+**H-1. The dry run cannot test the money rules, although the paid run depends on them.** (§3.10, §3.9) *Verified in the code being written.* `spend.counting_transport` passes every call to a local address through without a row, and the stub model is local. So in the dry run the spending record never grows. The runner's two rules, "stop if no rows arrive" and "compare the sum with the growth of the record", would either stop the dry run or have to be switched off in it. They would first work, or fail, with real money. The offline tests of the run rules (§5.2) have the same problem. *Add to §3.10, "Dry run":*
+> A setting for tests, `FALKORCHAT_SPEND_COUNT_LOCAL=1`, makes the spending record count local addresses too. The server refuses to start with it unless `FALKORCHAT_SPEND_DB` is set explicitly, so test calls never reach the real total. The dry run and the run-rule tests use it. U0a builds it if still open, otherwise U5b.
+
+**H-2. The name check, as worded, rejects correct sentences.** (§3.6 (d)) *Verified by running the rules.*
+- *"Pro" in any case:* in Brazilian Portuguese "pro" is everyday for "para o". "Ela é ótima pro seu notebook" would be a fault, a rewrite, then a removed sentence.
+- *Rule (1) on names made of ordinary words:* "your smart home hub", "the wireless charging pad" (method note review, M-8).
+
+*Replace (1) and the start of (2) by:*
+> (1) a whole name in any other case, dashes or spacing, except "smart home hub", "wireless charging pad" and "fitness tracker band" in lower case in running text; (2) a remaining model mark ("XL", "K200", "X3", "Series 5", "7-in-1") in any case or dashes, "Pro" only with a capital, or another distinctive word …
+
+**H-3. The shop on `main` stops being fit for a demo at U3, not at U4.** (§4, "Demos during the build") *Verified in the source.* U3 changes `get_cart`, whose `total` then includes $15 shipping. Today's page and today's agent both show that `total` (`CartPanel.tsx`, `ViewCartTool`) and know nothing of shipping: a cart with one $29.99 mouse would show $44.99 without explanation. The ledger records the wrong commit for demos. *Replace "From U4 until U7c" by "From U3 until U7c", "the last commit before U4" by "the last commit before U3", and the reason by:*
+> from U3 on, totals include shipping that today's page does not show; from U4 on, the catalogue response no longer fits the page.
+
+The ledger's "Last commit before U4" follows.
+
+### Minors
+
+- **h-1. `PlaceOrderTool` in U3 has an outcome without a reply.** U3 keeps "the same replies as today", but `cart_changed` does not exist today. It occurs when a line disappears between reading and ordering. *Add to U3's row:* "`cart_changed` returns: 'The cart changed while the order was being placed. Nothing was ordered. Look at the cart again and ask the customer.'"
+- **h-2. A failing summary after an agent's reply is only half described.** §3.2 says the message stands. But `posted` runs inside the turn; if it raises, the visitor sees a complete reply *and* "no reply came". *Add to the interface comment:* "`posted` first marks the facts, then stores the summary; a failure there is logged and not raised."
+- **h-3. The recorder's current turn must be cleared.** Turns run on reused worker threads (`storefront.py`, `ThreadPoolExecutor`), so a `ContextVar` that is only set keeps the last turn's id for whatever runs there next. *Write* "set at the start of a turn and reset in a `finally`", *and add a test:* a call outside a turn is recorded without a turn id.
+- **h-4. U10's list misses what the new design changes.** `falkor-chat/docs/QUERIES.md` §4 (`read_thread`) and §10.1 (`post_agent_answer`, both forms), and `SERVER.md` §1.7 (says there is no way to see tool arguments of a triggered run), §1.8 (the transport wrappers) and §1.9 (CONTEXT, history split). *Add them.*
+- **h-5. A few rules are stated twice.** The `Shop (` label rules are in §3.6 (d), (e) and method note §7.2; U5a-set's row repeats method note §5.1. They agree now. At the next revision keep them in the method note and cite.
+
+### The reviewed designs
+
+- **"Try again" (§3.2): right, and better than the graph note's rule.** Clicks run one after another, so when a later click is answered `200`, its cart already contains or lacks the uncertain one. A withdrawn change may be lost, but the visitor is told and sees the true cart, which is what FR-4 and AC-4 can ask for after 30 seconds without an answer. Only a second tab with 20 newer clicks could still outrun the stored `opId`s; negligible.
+- **Failing summary (§3.2, §3.5): safe.** Text and summary of a *rewritten* opener change in one query (G5, G6). For a new message, an old summary names an older message and so never authorises an order. The next checkout repairs it.
+- **`PUT /language` (§3.4): right.** It satisfies FR-8 and AC-8. An emptied cart gives an opener that says so and a cleared summary, so "yes" orders nothing. The turn booking excludes a checkout or first message in between.
+- **History split (§3.6 e): right.** Verified: the visitor's page reads through `read_messages`, not `read_thread`, so it never sees the fields. Passing the parts through the tool's `run` argument keeps them out of the model's reach. Both parts and `text` go in one query (G8).
+- **Recording (§3.10): right choice over today's trace,** and complete: every value the sheets (method note §10), the split rates (§5.4) and the batch rule (§8) need has a line that writes it. Exceptions: H-1, h-3.
+- **U5a and U5a-set: roles are separate enough.** The developer writes the scorer but never sees the sentences; the coordinator gets only counts.
+- **Interfaces against the graph note:** outcomes, parameters and "no row" cases of G2, G4 to G8 agree with the plan. The graph note's own interface section and its 20-click rule are older; the plan is right in both.
+
+### Note against plan
+
+Every shared figure was compared: runs, turns, $0.28 / $0.30 / $3.64 / $0.14, totals $4.36 and $14.49, budgets $14.50 and $15, window 12, limits, file format, owners, recorded values. **No contradiction.** The only gaps are H-2 with M-8, and the first reader (method note review, M-9).
+
+### When to stop reviewing on paper
+
+**Another static pass is not needed for a unit once its line below is true.** Each can be checked by reading a diff or running a command.
+
+| Unit | May start when | Reopen the plan only if |
+|---|---|---|
+| **U3** | H-3 and h-1 are in the plan; the graph note's review verdict is not "needs changes" and its interface section shows the same signatures and outcomes as plan §4; no other session has uncommitted work in `repository.py`, `services.py`, `pricing.py`, `tools.py`, `test_queries.sh` or `conftest.py` (U0a has `conftest.py` open now) | a query of G1 to G8 does not give the outcome in its table when sent by the repository method, or a §5.2 interleaving test cannot pass with the fixed signatures |
+| **U5a-set** | M-8 is in the method note; U2's texts are accepted | author and `analyst` disagree on more than 1 in 10 labels: then §3.1 is unclear, not the sentences |
+| **U5a** | M-8, m-11 and H-2 are in both documents | half B fails |
+| **U5b** | H-1, h-2, h-3 and m-12 are in the documents; U0a, U4 and U5a are accepted | the dry run cannot read back a value of method note §7.3, or a special case of §7.2 has no single right result |
+
+If these edits are made as worded, or with a stated reason for other wording, the coordinator can compare them with the diff. A new pass is due only when an edit changes an interface, a limit or an owner beyond them.
+
+**Blocks U3:** H-3, h-1, and the alignment of the graph note. **Can wait:** everything else; M-9 until U6, h-4 and h-5 until the close.
+
+### Open questions — for the stakeholder
+
+None.
