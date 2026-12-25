@@ -1,6 +1,6 @@
 # Cyber storefront: implementation plan
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081` · **Version:** 6 (2026-12-25: history split, recording of measured runs, acceptance set, and interfaces and amounts aligned with the graph and method notes) · **Reviews:** `docs/reviews/cyber-storefront.md`
+> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081` · **Version:** 6 (2026-12-25: one order per confirmation, history split, recording of measured runs, acceptance set, and interfaces and amounts aligned with the graph and method notes) · **Reviews:** `docs/reviews/cyber-storefront.md`
 
 ## 1. Goal and scope
 
@@ -60,7 +60,7 @@ One source file, `falkor-chat/scripts/data/catalog.json`, holds the 15 products.
 
 ### 3.2 Cart, shipping and orders (FR-4, FR-14)
 
-**Shop rules** are constants in `pricing.py`: free shipping from $150, $15 otherwise, 30-day returns, 2-year warranty. One function computes money, in cents: `cart_totals(lines) -> {subtotal, shipping, total}`; shipping is 0 for an empty cart. Everything that shows a total uses it: the cart, the order, the agent's tools and its messages. The prompt text and the catalogue response read the same constants.
+**Shop rules** are constants in `pricing.py`: free shipping from $150, $15 otherwise, 30-day returns, 2-year warranty. One function computes money, in cents: `cart_totals(lines) -> {subtotal, shipping, total}`; it sums `lineTotal`, which cart, summary and order lines all have, and raises if one is missing; shipping is 0 for an empty cart. Everything that shows a total uses it: the cart, the order, the agent's tools and its messages. The prompt text and the catalogue response read the same constants.
 
 - `services.get_cart` returns `{items, subtotal, shipping, total}`.
 - `Order` gains `shipping`, stored when placed. Both order reads return `{…, subtotal, shipping, total}`; an order without `shipping` reads as 0.
@@ -68,16 +68,20 @@ One source file, `falkor-chat/scripts/data/catalog.json`, holds the 15 products.
 
 **Clicks send changes, never a new quantity.** If a visitor sees 1 and presses "+" while the agent adds 1, "set to 2" loses a change and "add 1" does not.
 
-**One click is one query**, starting from the visitor's `User` node. It creates the customer and cart if missing, changes the line and records the click's `opId` (the cart keeps the last 20; a repeat changes nothing). It does nothing unless the visitor still exists *and* still has the conversation the click came from. So a click that meets a reset leaves no half-made cart, no cart without a visitor, and nothing in the new, empty cart. To recognise the conversation, `/state` and `/session` return an opaque `visit` value, a hash of the current thread id, and each click sends it back.
+**One click is one query**, starting from the visitor's `User` node. It creates the customer and cart if missing, changes the line and records the click's `opId` (the cart keeps the last 200; a repeat changes nothing). It does nothing unless the visitor still exists *and* still has the conversation the click came from. So a click that meets a reset leaves no half-made cart, no cart without a visitor, and nothing in the new, empty cart. To recognise the conversation, `/state` and `/session` return an opaque `visit` value, a hash of the current thread id, and each click sends it back.
 
-**A click stays pending until its result is known.** Definite answers are `200`, `401`, `404`, `409` and `422`. Anything else, including a dropped connection, a `503` or a `504`, is retried with the same `opId`, with growing pauses for up to 30 seconds. Then the page says the change is not confirmed and offers "Try again", still with the same `opId`; that product's buttons stay disabled meanwhile. **"Try again" is withdrawn as soon as a later click is answered with `200`.** That answer shows the real cart, so the product's buttons work again and the notice becomes "Please check the quantity of …". A retry therefore never comes after a newer applied click of that page, far inside the 20 `opId`s the cart remembers. Starting a reset drops pending clicks.
+**A click stays pending until its result is known.** Definite answers are `200`, `401`, `404`, `409` and `422`. Anything else, including a dropped connection, a `503` or a `504`, is retried with the same `opId`, with growing pauses for up to 30 seconds. Then the page says the change is not confirmed and offers "Try again", still with the same `opId`; that product's buttons stay disabled meanwhile. **"Try again" is withdrawn as soon as a later click is answered with `200`.** That answer shows the real cart, so the product's buttons work again and the notice becomes "Please check the quantity of …". A retry therefore never comes after a newer applied click of that page. The 200 remembered `opId`s leave room for clicks in another tab, which this page does not see. Starting a reset drops pending clicks.
 
-**An order is only placed for a cart the visitor has just been shown.** Each time the shop or the agent asks for confirmation, the shop stores what was shown (lines, total, address, message id) in `Cart.shownSummary`. This includes a rewritten opener and a turn where the agent's own question replaces the server's. The summary counts only while that message is the agent's latest one. A **new** message and its summary are two writes; if the second fails, the message stands and any older summary names an older message, so a "yes" shows the cart and asks again. When `place_order` is called:
-- The live cart equals the summary stored before this turn, and the address is the one shown: the order is placed, and the summary is cleared.
+**An order is only placed for a cart the visitor has just been shown.** Each time the shop or the agent asks for confirmation, the shop stores what was shown (lines with unit prices, totals, address, message id; fields in §4) in `Cart.shownSummary`. This includes a rewritten opener and a turn where the agent's own question replaces the server's. The summary counts only while that message is the agent's latest one. A **new** message and its summary are two writes; if the second fails, the message stands and any older summary names an older message, so a "yes" shows the cart and asks again. When `place_order` is called:
+- The live cart, with today's prices, equals the summary stored before this turn, and the address is the one shown: the order is placed, and the summary is cleared.
 - The same, but the address was missing and was saved in this turn: the order is placed only if the saved address appears in the visitor's message (ignoring case, spacing and punctuation). Otherwise the shop shows the saved address and asks.
-- Anything else: nothing is ordered. The shop shows the current cart and asks again, or asks for the missing address.
+- Anything else, a changed price included: nothing is ordered. The shop shows the current cart and asks again, or asks for the missing address.
 
 The order query itself requires every shown line to still be in the cart, then subtracts exactly those quantities. A removal at that moment stops the order and shows the new cart. An addition at that moment stays in the cart. Removing a whole line becomes one query.
+
+**A summary authorises one order.** The policy passes the stored summary to `services.place_order`. The service returns `cart_changed` if a product is gone or its price is no longer the one shown. The order query itself requires that the cart still holds exactly this summary, and clears it with the order, so a repeated call cannot order again. After a placed order, the policy also holds any further `place_order` in the same turn.
+
+**An order whose answer is lost** (redis `TimeoutError` or `ConnectionError`) is sent once more with the same `orderId` and parameters. If the first attempt was saved, the query says so and writes nothing; both answers mean "placed". The order returned is read back by its id (details: graph note, G4 step 5). If the second attempt fails too, the error is raised and the turn fails. The shop then does not say that nothing was ordered; the order page shows what is true.
 
 `services.place_order` no longer calls `ensure_customer`, which would write a customer for a visitor who has just been reset. An order's total is the sum of its lines plus its **stored** shipping, never `cart_totals`, so a later change of the shipping rule leaves old orders as they were.
 
@@ -331,7 +335,7 @@ Order: U0a, U1a, U1b → U0b, U0c, U2, U3 → U4, U5a → U5b offline → **cost
 | **U1a** graph note | `graph-dba` | `docs/plans/cyber-storefront-graph.md`: live-verified queries for G1–G8 below | each query runs on a throwaway `ws:` graph, with plan output for the index scans |
 | **U1b** method note | `data-scientist` | `docs/plans/cyber-storefront-ml.md` (§5.1) | numbers fixed before any measured run |
 | **U2** content | `coder` | `scripts/data/catalog.json` (15 products, three languages); DDL in `bootstrap_schema.sh`; `seed_catalog.sh`, `verify_catalog.sh`; length limits in a test | seeding twice into `reference-test` gives 15 + 45 nodes; a text edit is picked up; `analyst` has read all three languages |
-| **U3** all graph and service work | `tdd-engineer` | every change to `repository.py`, `services.py` and `pricing.py` for G1–G8, including those U4 and U5b use; `PlaceOrderTool` in `tools.py`, adapted to the new return value with the same replies as today, plus one for `cart_changed`: "The cart changed while the order was being placed. Nothing was ordered. Look at the cart again and ask the customer."; `test_queries.sh` copies; own fixtures for product texts | service methods below exist and the interleaving tests of §5.2 pass; a message written without the two parts is identical to today's, and `read_thread` rows of such messages too |
+| **U3** all graph and service work | `tdd-engineer` | every change to `repository.py`, `services.py` and `pricing.py` for G1–G8, including those U4 and U5b use; `PlaceOrderTool` in `tools.py`, adapted to the new return value: `placed` returns `order` as JSON, `empty` today's sentence, and `cart_changed`: "This call placed no order, because the cart or a price changed. Look at the cart again and ask the customer."; until U5b it calls `place_order` without a summary; `test_queries.sh` copies; own fixtures for product texts | service methods below exist and the interleaving tests of §5.2 pass; a message written without the two parts is identical to today's, and `read_thread` rows of such messages too |
 | **U4** routes | `tdd-engineer` | needs U2 and U3. §3.3 to §3.5 in `storefront.py`, `storefront_api.py`; `shop_replies.py` with the opener and its two parts, cart block and money format; gate tables; `salesperson/scripts/load_demo.py` follows the new catalogue | contract tests cover all 16 routes; opener then "yes" gives a valid request |
 | **U5a** checks | `tdd-engineer` | needs U2 and U1b. First the development set (method note §5.1, §5.2), then `shop_checks.py` alone (§3.6 d) and the word lists in `catalog.json`; `falkor-chat/scripts/check_set.py`, which validates and scores a set file and prints only counts per language and class | the command accepts the development set and refuses the three broken copies of method note §5.2; the developer commits the check as ready; then the coordinator runs the acceptance set, and the check meets the limits of method note §5.3. What follows from a miss is stated there |
 | **U5a-set** acceptance set | author `qa-engineer`; second labels `analyst`; kept and run by the coordinator | needs U2's reviewed texts, beside U5a. Written, separated from U5a's developer and labelled by method note §5.1 and §5.2, **outside the repository** | half A labelled, validated and hashed as method note §5.1 asks, before it is run |
@@ -377,7 +381,7 @@ Without a second U6, the expected total is $9.40, and the US$5 step falls early 
 - **G1** `ProductText` index then unique constraint in `reference`; catalogue read for one language; one product with its text.
 - **G2** one click as in §3.2: from `User` with the expected thread; must tell "applied", "repeat", "other conversation" and "no such visitor" apart.
 - **G3** remove a whole line in one query.
-- **G4** `place_order` for given lines, with a "cart changed" answer that writes nothing, clearing `Cart.shownSummary` when it succeeds, and `Order.shipping`; both order reads.
+- **G4** `place_order` for given lines, only while `Cart.shownSummary` is still the one passed (if one is), with a "cart changed" answer that writes nothing, a repeat with the same `orderId` that writes nothing, clearing `Cart.shownSummary` when it succeeds, and `Order.shipping`; both order reads.
 - **G5** change the language and rewrite an opener with its summary, only while unlocked: the thread is empty, or holds exactly one message and an agent wrote it. Also the read of language and lock state for `/state`.
 - **G6** rewrite the opener and its summary under the same condition.
 - **G7** write and read `Cart.shownSummary` (JSON string); a reset deletes it with the cart.
@@ -393,7 +397,11 @@ filter_products(ctx, *, category, min_price, max_price, badge=None, limit=20) ->
 get_cart(ctx) -> {"items", "subtotal", "shipping", "total"}
 click_cart(ctx, *, op_id, thread_id, product_id, op, quantity) -> {"outcome", "cart"}
     # "applied" | "repeat" | "visit_reset" | "no_visitor" | "unknown_product"
-place_order(ctx, *, lines=None) -> {"outcome": "placed" | "cart_changed" | "empty", "order"}   # lines=None: the live cart
+place_order(ctx, *, shown: dict | None = None) -> {"outcome": "placed" | "cart_changed" | "empty", "order"}
+    # shown: the stored summary, unchanged. None: the live cart, no summary checked (today's tool, until U5b)
+    # summary = {"messageId", "lines": [{"productId", "name", "quantity", "unitPrice", "lineTotal"}],
+    #            "subtotal", "shipping", "total", "address": str | None}   # None: no address was on file
+    # one helper turns it into text for every write and for the comparison in G4
 save_shown_summary(ctx, *, summary) -> bool             # False: no cart, nothing stored
 get_shown_summary(ctx) -> dict | None
 language_state(ctx, *, thread_id) -> {"language", "locked", "openerMsgId", "sameVisit"} | None   # None: no such visitor
@@ -412,7 +420,7 @@ class Post: text: str; shop_facts: str | None; agent_text: str | None
 class TurnPolicy(Protocol):
     def start(self, ctx, run_ctx, thread_msgs, *, window_cut) -> TurnState: ...   # cart and summary at turn start
     def context(self, state) -> dict: ...                             # added to CONTEXT
-    def before_call(self, state, call) -> Hold | dict | None: ...     # hold with reason, or server-side arguments (the shown lines)
+    def before_call(self, state, call) -> Hold | dict | None: ...     # hold with reason, or server-side arguments (place_order: `shown`)
     def after_call(self, state, call, result) -> None: ...            # collects facts
     def compose(self, state, text, *, can_retry) -> Post | Retry: ... # (c) and (d); never Retry when can_retry is False
     def posted(self, state, post, msg_id) -> None: ...                # first marks the facts as posted, then stores shownSummary; a failure there is logged, not raised
@@ -445,7 +453,7 @@ The method note owns the numbers, scripts, fault definitions, limits and decisio
 | AC-10 | text check on every route; `index.html` title | U7a |
 | AC-11 | 15 files, 3:2, each with a row in `PHOTO_SOURCES.md`; `qa-engineer` looks at each | U7b, U8 |
 | AC-12 | Playwright at 1440x900 and 390x844: no horizontal scroll, image ratio kept; screenshots in three languages | U7b, U7c |
-| AC-13 | opener content in three languages; language still changeable after it; click "+" after the summary, then "yes": nothing is ordered and the new total is shown; a question in between, then "yes": asked again; an address the model altered: shown and asked; the summary failing to store after the message is posted: "yes" orders nothing, and the next checkout repairs it; a language change with an opener and an emptied cart; full orders from the button *and* from the chat, with and without an address, live | U4, U8 |
+| AC-13 | opener content in three languages; language still changeable after it; click "+" after the summary, then "yes": nothing is ordered and the new total is shown; a question in between, then "yes": asked again; an address the model altered: shown and asked; **one confirmation, one order:** order, click the same quantity in again, order with the same summary: refused, one order (fails without the check in the query); a second `place_order` in the turn is held; **changed price:** the price changes after the summary: nothing is ordered, the new price is shown and asked, both when the policy sees it and when only the service does; **lost answer:** a graph double that saves and then raises: `placed`, one order, with the saved lines and prices; one that raises twice: the error is raised and no reply says that nothing was ordered; the summary failing to store after the message is posted: "yes" orders nothing, and the next checkout repairs it; a language change with an opener and an emptied cart; full orders from the button *and* from the chat, with and without an address, live | U3, U4, U5b, U8 |
 | AC-14 | `cart_totals` at 149.99, 150.00 and 150.01; the same figure on page, in chat and in the order; returns and warranty questions, live | U3, U8 |
 | AC-15 | `load_demo.py` with 50 visitors, clicks and catalogue reads added: response times, no crossed data | U8 |
 | AC-16 | the `refire_probe.py` cases `distinct-immediate` and `browse`, as scripts S6 and S7 of the method note, all languages: no doubling, no wrong name | U6, U8 |
