@@ -87,11 +87,8 @@ may have cost money; `python3 llm-gateway/bin/spend` shows the cost.
 | `chat-responder-grounded-answers` | answers from given text | `rank`, `compare` |
 | `nlq-structured-query` | turning a question into a query | `rank`, `compare` |
 | `tool-caller-shop-assistant` | the shop assistant's tool calls | `rank`, `compare` |
-| `guard-judge-understanding` | whether a workflow may go on | `rank` |
+| `guard-judge-understanding` | whether a workflow may go on | `rank`, `compare` |
 | `guard-judge-synthetic`, `join-in-judge-synthetic`, `message-type-classifier-synthetic` | the three decision points | `side-by-side` |
-
-On `guard-judge-understanding`, do not go by `compare`: it can name the wrong model as better, because
-that pack counts wrong answers (`GAL-F0023`, `docs/BACKLOG.md`).
 
 ```bash
 # both from the repository root

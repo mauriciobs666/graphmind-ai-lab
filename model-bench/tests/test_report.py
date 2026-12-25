@@ -247,6 +247,71 @@ def test_a_single_schema_version_prints_no_such_line() -> None:
 # --- AC-4: the decision wording -------------------------------------------------------------------
 
 
+def _polar_arms(metric: str, a_hits: int, b_hits: int, total: int):
+    """Two arms whose nested items hold `metric` on their first `a_hits` / `b_hits` items."""
+    return [
+        run(
+            key,
+            items=[item(f"g{i:02d}", correct=i < hits, metric=metric) for i in range(total)],
+            aggregates=classification_aggregates(hits, total, metric=metric),
+            fingerprint_fields=model_fields(modelKey=key, packId=PACK_ID),
+        )
+        for key, hits in (("arm-a", a_hits), ("arm-b", b_hits))
+    ]
+
+
+#: Written out, not read from `report._LOWER_IS_BETTER`: each member's own reach into `compare`.
+_ERROR_RATES = (
+    "falseAdvanceRate",
+    "falseSuspendRate",
+    "falseAdvanceRateByUnderstanding",
+    "falseAdvanceRateByTurns",
+    "falseSuspendRateByUnderstanding",
+    "falseSuspendRateByTurns",
+)
+
+
+@pytest.mark.parametrize(
+    ("metric", "a_hits", "b_hits", "winner", "loser"),
+    [(m, 28, 4, "arm-b", "arm-a") for m in _ERROR_RATES]
+    + [(m, 4, 28, "arm-a", "arm-b") for m in _ERROR_RATES]
+    + [("advanceRecall", 28, 4, "arm-a", "arm-b"), ("advanceRecall", 4, 28, "arm-b", "arm-a")],
+)
+def test_compare_names_the_better_arm_of_an_error_rate(
+    metric, a_hits, b_hits, winner, loser
+) -> None:
+    """GAL-F0023 — the table of `reports/guard-judge-understanding-20260913-01.md` line 42, where
+    the arm with 28 errors of 30 was named better than the one with 4. `advanceRecall` (a rate of
+    right answers) is the near miss: there the higher rate still wins. The headline repeats the
+    sentence, so it is asserted too, and `rank` must put the same arm first."""
+    arms = _polar_arms(metric, a_hits, b_hits, 30)
+    pack = guard_pack(headline=metric, verdicts=(metric,))
+    md = compare_report(arms, pack=pack)
+    b, c = (24, 0) if a_hits > b_hits else (0, 24)
+    sentence = (
+        f"{winner} is better than {loser} on {metric}: +80.0 pp (95% CI [59.2, 88.9] pp), n=30 "
+        f"paired items (unit: item, design effect 1.00), McNemar exact p=0.000 (b={b}, c={c})."
+    )
+    assert f"\n{sentence}\n" in md
+    assert f"\n**Headline ({metric}):** {sentence}\n" in md
+    assert md.count("is better than") == 2
+    assert f"top={winner} " in rank_report(arms, pack=pack)
+
+
+@pytest.mark.parametrize("metric", ["falseAdvanceRate", "falseSuspendRate", "advanceRecall"])
+def test_an_indistinguishable_difference_stays_first_arm_minus_second(metric) -> None:
+    """No winner is named, so nothing is oriented: the raw difference sits in its raw interval,
+    whatever the metric's polarity (GAL-F0023)."""
+    md = compare_report(
+        _polar_arms(metric, 2, 4, 40), pack=guard_pack(headline=metric, verdicts=(metric,))
+    )
+    assert "is better than" not in md
+    assert (
+        "Observed difference -5.0 pp, 95% CI [-15.9, 3.6] pp covers zero (b=0, c=2, McNemar exact "
+        "p=0.500)."
+    ) in md
+
+
 def test_the_forty_of_forty_case_is_distinguishable() -> None:
     """S1 done-condition 3 / §5 test 6 — the case the *old* marginal-overlap rule got backwards.
 
@@ -2195,8 +2260,8 @@ def test_two_arms_of_the_same_model_are_told_apart_everywhere_they_are_named() -
     # the verdict sentence must not read "X is better than X"
     assert "qwen/qwen3-4b-2507 is better than qwen/qwen3-4b-2507" not in md
     assert (
-        "qwen/qwen3-4b-2507 (session s-morning) is better than "
-        "qwen/qwen3-4b-2507 (session s-evening)"
+        "qwen/qwen3-4b-2507 (session s-evening) is better than "
+        "qwen/qwen3-4b-2507 (session s-morning)"
     ) in md
     # ...and the tally's two halves name different arms
     assert "0 scoreable for qwen/qwen3-4b-2507 (session s-morning) only" in md
@@ -2224,7 +2289,7 @@ def test_an_unambiguous_comparison_carries_no_disambiguating_suffix() -> None:
     md = compare_report(_nested_arms(), pack=guard_pack(headline=METRIC, verdicts=(METRIC,)))
     assert "| cand | falseAdvanceRate |" in md
     assert "(session " not in md and "(run " not in md
-    assert "cand is better than incumbent" in md
+    assert "incumbent is better than cand" in md
 
 
 # --- M-ML-3: a Wilson interval is printed only over the analysis unit ---------------------------
@@ -2437,7 +2502,7 @@ def test_the_decided_by_bullet_names_a_support_bound_with_its_boundary_value_and
     ) in md
     # The false sentence is not confined to the not-distinguishable path (`-ml` §3.4 Rule 4a) —
     # this is a *published, positive* verdict, which is the fact that makes the defect urgent.
-    assert "incumbent is better than cand" in md
+    assert "cand is better than incumbent" in md
 
 
 def test_a_manifest_that_declares_no_resample_seed_is_refused(tmp_path) -> None:

@@ -250,15 +250,15 @@ def test_plain_compare_collapses_each_key_to_its_newest_run_and_pairs_distinct_a
     newest, asserted here by giving the *newer* run the better score and the *older* the worse):
     one arms-table row per key, and a verdict between aaa and bbb."""
     _store_timed(workspace, "aaa", "2026-09-03T10:00:00Z", 20)
-    _store_timed(workspace, "aaa", "2026-09-03T11:00:00Z", 40)
-    _store_timed(workspace, "bbb", "2026-09-03T10:30:00Z", 34)
+    _store_timed(workspace, "aaa", "2026-09-03T11:00:00Z", 0)
+    _store_timed(workspace, "bbb", "2026-09-03T10:30:00Z", 6)
     code = main(["compare", "--pack", PACK, "--root", str(workspace)])
     out = capsys.readouterr().out
     assert code == 0
     assert "aaa is better than bbb" in out
     assert "better than aaa" not in out and "aaa (run" not in out
     assert out.count("| aaa |") == 1 and out.count("| bbb |") == 1
-    assert "40/40" in out and "20/40" not in out  # the older aaa run is not an arm
+    assert "| 0/40 |" in out and "20/40" not in out  # the older aaa run is not an arm
 
 
 def test_plain_compare_counts_distinct_arms_not_runs_so_its_advice_is_actionable(

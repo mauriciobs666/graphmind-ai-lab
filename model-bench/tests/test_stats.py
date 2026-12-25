@@ -677,6 +677,41 @@ def test_the_better_arm_is_named_when_b_wins() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("b", "c", "winner", "loser"), [(6, 0, "incumbent", "cand"), (0, 6, "cand", "incumbent")]
+)
+def test_the_arm_with_fewer_errors_is_named_when_lower_is_better(b, c, winner, loser) -> None:
+    """GAL-F0023 — on an error rate `b` counts items only A got wrong, so the arm with the higher
+    rate loses. The figure and interval are the winner's margin, positive, as for any metric."""
+    v = verdict(_outcomes(34, b, c, 0), resolving=_rp(40), metric_name="m", family=["m"],
+                a_label="cand", b_label="incumbent", lower_is_better=True)
+    assert v.text == (
+        f"{winner} is better than {loser} on m: +15.0 pp (95% CI [3.2, 29.1] pp), "
+        f"n=40 paired items (unit: item, design effect 1.00), McNemar exact p=0.031 (b={b}, c={c})."
+    )
+
+
+def test_lower_is_better_moves_only_the_named_winner() -> None:
+    """`diff`/`ci` stay A-minus-B on the raw rate (`report._polarity_corrected` reads them so), and
+    a sentence that names no winner does not change."""
+    def both(table):
+        return [
+            verdict(_outcomes(*table), resolving=_rp(40), metric_name="m", family=["m"],
+                    lower_is_better=polarity)
+            for polarity in (False, True)
+        ]
+
+    raw, lower = both((34, 6, 0, 0))
+    assert lower.diff == raw.diff == pytest.approx(0.15)
+    assert lower.ci == raw.ci and lower.ci[0] > 0
+    assert lower.distinguishable and raw.distinguishable
+    # covers zero; excludes zero without significance — neither sentence names a winner
+    for table in ((33, 6, 1, 0), (33, 1, 6, 0), (20, 8, 2, 10)):
+        raw, lower = both(table)
+        assert not raw.distinguishable
+        assert lower == raw
+
+
 def test_a_negative_observed_difference_keeps_its_sign_when_not_distinguishable() -> None:
     """The non-significant strings stay in A-minus-B orientation, sign included, so the printed
     difference always sits inside the printed interval."""

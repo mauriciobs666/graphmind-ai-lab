@@ -153,10 +153,11 @@ class DuplicateModelInReport(ValueError):
 
 
 #: Verdict metrics whose raw rate is a rate of an UNDESIRED event (plan §2.4) — declared explicitly
-#: because no manifest field carries polarity. Scoped to `rank_report`'s ranking/family code only;
-#: it does not change `stats.verdict()`'s own text, which stays polarity-blind (plan §2.4's
-#: flagged, unfixed defect in already-shipped, heavily-tested machinery). Confirmed complete
-#: against every pack.json shipped today (`data-scientist`'s review §4). **If
+#: because no manifest field carries polarity. Read by `rank_report`'s ordering and family tables,
+#: and by `compare_report`, which passes it to `stats.verdict` so its sentence names the arm with
+#: fewer errors. Confirmed complete against every pack.json shipped today (`data-scientist`'s
+#: review §4). `stats.continuous_verdict` takes no polarity: **a continuous metric that joins this
+#: set needs one first**, or `compare` names the wrong arm. **If
 #: `falseAdvanceRateBoundary` (currently exploratory-only, `classification.py::_METRIC_BY_TIER`) is
 #: ever promoted into a pack's `verdictMetrics`, this set must gain it in the same change** — same
 #: undesired-event polarity, confirmed by the same review.
@@ -1790,8 +1791,8 @@ def _polarity_corrected(
 ) -> tuple[float, tuple[float, float]]:
     """Flips `diff`/`ci` — both oriented reference-minus-candidate on the raw "ok" rate, exactly
     as `stats.verdict` computes them — so a positive number always reads "candidate is better"
-    (plan §3.2.2), honoring `_LOWER_IS_BETTER`'s polarity rather than `stats.verdict`'s own
-    polarity-blind `diff >= 0` (plan §2.4). Deliberately does not touch `Verdict.text`.
+    (plan §3.2.2), honoring `_LOWER_IS_BETTER`'s polarity: `Verdict.diff`/`.ci` stay raw whatever
+    the metric's polarity. Deliberately does not touch `Verdict.text`, which no table prints.
 
     For an ordinary higher-is-better metric, `scored_outcome`'s `True` means success, so a `b`-unit
     (reference ok, candidate not) is a reference win: `diff >= 0` means the *reference* is ahead,
@@ -3268,6 +3269,7 @@ def compare_report(
                 b_label=arm_names[b.runId],
                 alpha_step=step.threshold,
                 holm_tested=step.tested,
+                lower_is_better=metric in _LOWER_IS_BETTER,
             )
             computed.append((metric, v, step))
             lines += [

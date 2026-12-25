@@ -1224,6 +1224,7 @@ def verdict(
     b_label: str = "B",
     alpha_step: float | None = None,
     holm_tested: bool = True,
+    lower_is_better: bool = False,
 ) -> Verdict:
     """Decide one pre-registered metric, or refuse (`-ml` §3.4 Rule 4).
 
@@ -1249,6 +1250,12 @@ def verdict(
     Holm stops and this member is **not tested at all**, whatever its own p-value. The
     `resolving.alpha_mdd == resolving.alpha_family / len(family)` precondition is unaffected
     either way.
+
+    **`lower_is_better`** states that the metric is the rate of an undesired event, so the arm with
+    the *lower* rate is the one the sentence names as better. It reaches that name and nothing else:
+    the decision, `diff` and `ci` (A-minus-B on the raw rate) and every sentence that names no
+    winner are the same either way. The printed figure and interval are the winner's margin
+    whichever arm wins and whichever way the metric counts, so the figure is positive.
 
     **Rule 7 is enforced here, on every path**, not left to a test the implementer may or may not
     write: no verdict returns `distinguishable` when `|diff|` is below `resolving.observable_floor`.
@@ -1398,8 +1405,10 @@ def verdict(
         # The interval is oriented A-minus-B. When B is the winner the sentence is written
         # winner-first, so the interval must be flipped with it: a positive effect printed beside a
         # wholly negative interval is an internally contradictory line, and this is a measuring
-        # instrument.
-        winner, loser = (a_label, b_label) if diff >= 0 else (b_label, a_label)
+        # instrument. The margin is oriented by the higher rate; which end of it wins is the
+        # metric's polarity.
+        higher, lower = (a_label, b_label) if diff >= 0 else (b_label, a_label)
+        winner, loser = (lower, higher) if lower_is_better else (higher, lower)
         shown_ci = ci if diff >= 0 else (-ci[1], -ci[0])
         text = (
             f"{winner} is better than {loser} on {metric_name}: +{_pp(abs(diff))} pp "

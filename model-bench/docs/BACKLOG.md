@@ -135,23 +135,6 @@ string, pinned in `tests/test_packs.py`); the fix is the same shape plus its mir
 only a pack mid-authoring hits it.
 
 
-### GAL-F0023 — `stats.verdict()`'s "is better than" wording is wrong for `falseAdvanceRate`/`falseSuspendRate`
-
-- **Status:** 🔵 proposed — defaulted; owner confirms status
-
-It assumes a higher raw rate is the better outcome, which is untrue for these metrics.
-`classification.score_item` counts the error itself as the metric's success
-(`counts["falseAdvanceRate"] = int(advanced)` on a `clear_suspend` item, `counts["falseSuspendRate"] =
-int(not advanced)` on a `clear_advance` one), so lower is better, while `stats.verdict` picks the
-winner by `diff >= 0` and `compare_report` prints its text unmodified. So a distinguishable verdict
-names the model with more errors as better. Seen in
-`model-bench/reports/guard-judge-understanding-20260913-01.md`, line 42: "qwen2.5-3b-instruct is better
-than qwen/qwen3-4b-2507 on falseSuspendRate: +80.0 pp", for the model with more false suspends.
-`rank_report` already corrects for it (`_LOWER_IS_BETTER`, `_polarity_corrected`). Remains: the same
-correction in the sentence, which changes the text of local reports too. Mechanism:
-`model-bench/docs/plans/small-model-catalog-sweep.md` §2.4.
-
-
 ### GAL-F0024 — `report.rank_report()`'s reference-not-found `ValueError` appends `" and session"` whenever any other run is stored
 
 - **Status:** 🔵 proposed — defaulted; owner confirms status
@@ -240,3 +223,30 @@ While the record is being written, it ends in a Python traceback and there may b
 The cost stays in the spending record (`docs/reviews/simple-hosted-key-impl.md` Pass 9 m1). Remains,
 when the files are next touched: store the result before the copy is removed, and catch the
 interruption around the storing too.
+
+### GAL-I01-D0012 — `compare` prints the wrong sign when the second arm wins on `mrr`
+
+- **Status:** 🔵 proposed
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/stats.py; file:model-bench/tests/test_stats.py
+
+`stats.continuous_verdict` prints the winner's margin as a negative figure beside a positive interval:
+"… is better than bm25 on mrr: -0.058 (95% CI [+0.004, +0.115])". The winner is right, and no file in
+`reports/` shows it. Remains: the owner's word, because the text of local reports changes; then
+`+{abs(diff):.3f}` in that sentence and a test where the second arm wins (none exists).
+
+### GAL-I02-K0102 — Keep new error-rate metrics from naming the wrong winner
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/modelbench/stats.py; file:model-bench/tests/test_report.py
+
+From `docs/reviews/compare-winner-impl.md` (repo root) m2, m4 and m5. No shipped pack is affected.
+
+1. `validate_pack` accepts `falseAdvanceRateBoundary` as a verdict metric, and `compare` would then name
+   the arm with more errors. Add it to `_LOWER_IS_BETTER`, the tests' `_ERROR_RATES` and DESIGN.md §6.1.
+2. Add a test with hand-written lower and higher sets that together equal all shipped `verdictMetrics`.
+3. `stats.verdict`'s `lower_is_better` defaults to `False`, so a caller that forgets it brings the old
+   defect back without an error. Make it required.
