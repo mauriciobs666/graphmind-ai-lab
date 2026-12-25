@@ -115,3 +115,14 @@ def holder(path: Path) -> dict | None:
         return {"command": None, "pid": None}
     return {"command": command if command in ("start", "stop") else None,
             "pid": pid if isinstance(pid, int) else None}
+
+
+def holders(path: Path) -> list[int]:
+    """The processes that took a lock on the file and hold it now, from the kernel's list."""
+    try:
+        found = os.stat(path)
+        rows = [r.split() for r in Path("/proc/locks").read_text().splitlines() if "->" not in r]
+    except OSError:
+        return []
+    device = f"{os.major(found.st_dev):02x}:{os.minor(found.st_dev):02x}:{found.st_ino}"
+    return [int(r[4]) for r in rows if r[1] == "FLOCK" and r[5] == device]

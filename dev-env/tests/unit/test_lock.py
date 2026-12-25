@@ -11,7 +11,7 @@ from pathlib import Path
 
 from tests.support import until
 
-from devenv.lock import Busy, Lock, holder, is_held
+from devenv.lock import Busy, Lock, holder, is_held, holders
 
 
 def held(path) -> bool:
@@ -107,6 +107,12 @@ class LockTest(unittest.TestCase):
         finally:
             stop.set()
             looking.join()
+
+    def test_the_processes_that_hold_a_lock(self):
+        self.assertEqual(holders(self.path), [])
+        with Lock(self.path, "start", 1):
+            self.assertEqual(holders(self.path), [os.getpid()])
+        self.assertEqual(holders(self.path), [])
 
     def test_who_holds_it(self):
         self.assertIsNone(holder(self.path))

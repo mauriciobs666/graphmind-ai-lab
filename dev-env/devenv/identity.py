@@ -13,7 +13,7 @@ import os
 import re
 import subprocess
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from devenv.clock import Clock
@@ -51,6 +51,7 @@ class Container:
     volumes: Mapping[str, str]       # mount point -> volume name
     ports: tuple[tuple[str, str, int], ...]  # (container port, host address, host port)
     wanted_ports: tuple[tuple[str, str, int], ...] = ()  # those it was created with, running or not
+    networks: Mapping[str, str] = field(default_factory=dict)  # Docker network -> its address there, or ""
 
     @property
     def running(self) -> bool:
@@ -159,6 +160,7 @@ def _container(c: dict) -> Container:
         labels=c["Config"]["Labels"] or {},
         volumes={m["Destination"]: m["Name"] for m in c["Mounts"] if m["Type"] == "volume"},
         ports=_ports(c["NetworkSettings"]["Ports"]), wanted_ports=_ports(c["HostConfig"]["PortBindings"]),
+        networks={name: n["IPAddress"] or "" for name, n in (c["NetworkSettings"].get("Networks") or {}).items()},
     )
 
 

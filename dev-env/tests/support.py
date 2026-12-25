@@ -8,15 +8,19 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import fcntl
 import json
 import os
+import pty
 import random
+import select
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 from pathlib import Path
 
@@ -98,6 +102,53 @@ for _sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
     signal.signal(_sig, _interrupt)
 
 
+class Terminal:
+    """A program whose controlling terminal is a pseudo-terminal that the test types into."""
+
+    def __init__(self, argv: list[str], env: dict, output_elsewhere: bool = False):
+        self.fd, theirs = pty.openpty()
+        self.text = ""
+
+        def own_terminal():
+            fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        self.process = subprocess.Popen(argv, env=env, stdin=theirs, start_new_session=True,
+                                        stdout=subprocess.DEVNULL if output_elsewhere else theirs,
+                                        stderr=theirs, preexec_fn=own_terminal)
+        os.close(theirs)
+
+    def _read(self, limit: float) -> bool:
+        if not select.select([self.fd], [], [], limit)[0]:
+            return False
+        try:
+            got = os.read(self.fd, 65536)
+        except OSError:  # the other end is closed
+            got = b""
+        self.text += got.decode(errors="replace").replace("\r\n", "\n")
+        return bool(got)
+
+    def until(self, words: str, limit: float = 150) -> str:
+        """All that was shown up to these words."""
+        end = time.monotonic() + limit
+        while words not in self.text:
+            if not self._read(max(0, end - time.monotonic())):
+                raise AssertionError(f"{words!r} was not shown (exit {self.process.poll()}): {self.text}")
+        return self.text
+
+    def type(self, text: str) -> None:
+        os.write(self.fd, text.encode())
+
+    def ended(self, limit: float = 150) -> tuple[int, str]:
+        end = time.monotonic() + limit
+        while self._read(max(0, end - time.monotonic())):
+            pass
+        return self.process.wait(max(1, end - time.monotonic())), self.text
+
+    def close(self) -> None:
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+
+
 class Sandbox:
     """Unique names, spare ports and a temporary home; removes what it made, also after a failure."""
 
@@ -106,6 +157,7 @@ class Sandbox:
         self.prefix = f"{guard.PREFIX}{self.token}-"
         _open.append(self)
         self.processes: list[subprocess.Popen] = []
+        self.terminals: list[Terminal] = []
         self.tmp = Path(tempfile.mkdtemp(prefix=self.prefix, dir=SCRATCH))
         self.home = self.tmp / "home"
         (self.home / ".config/opencode").mkdir(parents=True)
@@ -134,13 +186,24 @@ class Sandbox:
     def change(self, **values) -> None:
         self.cfg = Config.from_dict(self.cfg.to_dict() | values)
 
+    def claude(self, shell: str) -> None:
+        """The stand-in for Claude Code; `$here` is its folder."""
+        path = (self.tmp / "tree/bin" if (self.tmp / "tree/bin").is_dir() else self.tmp) / "claude"
+        path.write_text(f'#!/bin/bash\nhere="$(dirname "$0")"\n{shell}\n')
+        path.chmod(0o755)
+        self.change(claude=str(path))
+
     def environ(self, **more) -> dict[str, str]:
         return CLEAN | {"HOME": str(self.home), "USER": os.environ.get("USER", "nobody"),
                         "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"} | more
 
-    def dev_env(self, *args: str, wait: bool = True, env: dict | None = None):
+    def write_config(self) -> Path:
         path = self.tmp / "config.json"
         path.write_text(json.dumps(self.cfg.to_dict()))
+        return path
+
+    def dev_env(self, *args: str, wait: bool = True, env: dict | None = None):
+        path = self.write_config()
         p = subprocess.Popen([str(RUNNER), str(path), *args], env=env or self.environ(),
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              start_new_session=True)
@@ -166,6 +229,13 @@ class Sandbox:
         except ValueError:
             raise AssertionError(f"no JSON (exit {done.returncode}): {done.stdout}{done.stderr}") from None
 
+    def terminal(self, *args: str, env: dict | None = None, **kw) -> Terminal:
+        """The command in a terminal of its own, for its questions."""
+        t = Terminal([str(RUNNER), str(self.write_config()), *args], env or self.environ(), **kw)
+        self.processes.append(t.process)
+        self.terminals.append(t)
+        return t
+
     def spawn(self, argv, **kw) -> subprocess.Popen:
         kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "env": CLEAN} | kw
         p = subprocess.Popen([str(a) for a in argv], start_new_session=True, **kw)
@@ -189,6 +259,8 @@ class Sandbox:
             for stream in (p.stdout, p.stderr):
                 if stream:
                     stream.close()
+        for t in self.terminals:
+            t.close()
         for unit in self.units():
             self.systemctl("kill", "--signal=SIGKILL", unit)
             self.systemctl("stop", unit)
@@ -245,7 +317,7 @@ class StubTree(Sandbox):
             "start_server.sh": "falkor-chat/scripts/start_server.sh",
             "start_falkordb.sh": "falkor-chat/scripts/start_falkordb.sh",
             "ccg-falkordb.sh": "cpg/infra/ccg-falkordb.sh", "ccg-python": "cpg/.venv/bin/python",
-            "dashboard_main.py": "dashboard/dashboard/__main__.py", "docker": "bin/docker",
+            "dashboard_main.py": "dashboard/dashboard/__main__.py", "docker": "bin/docker", "ss": "bin/ss",
             "fakedb.py": "fakes/fakedb.py", "add_container.py": "fakes/add_container.py",
         }.items():
             shutil.copy(FAKES / src, tree / dst)
@@ -261,7 +333,9 @@ class StubTree(Sandbox):
                        'cd "$here"; exec "$here/.venv/bin/python" -m dashboard\n')
         run.chmod(0o755)
         self.set_containers([])
-        self.change(docker=str(tree / "bin/docker"))
+        (tree / "bin/ss").chmod(0o755)
+        self.change(docker=str(tree / "bin/docker"), ss=str(tree / "bin/ss"))
+        self.claude("echo '[]'")
 
     def set_containers(self, found: list[dict]) -> None:
         (self.tree / "bin/containers.json").write_text(json.dumps(found))
@@ -292,6 +366,7 @@ class StubTree(Sandbox):
         db["Name"] = f"/{self.cfg.db_container}"
         db["Mounts"][0]["Name"] = self.cfg.db_volume
         db["NetworkSettings"]["Ports"]["6379/tcp"][0]["HostPort"] = str(self.cfg.db_port)
+        db["NetworkSettings"]["Networks"] = {"bridge": {"IPAddress": "172.17.0.30"}}
         self.fake_database(self.cfg.db_port, mode)
         self.set_containers([db])
         return db
@@ -301,6 +376,17 @@ class StubTree(Sandbox):
         self.spawn(["/usr/bin/python3", "-I", FAKES / "fakedb.py", port, log, mode])
         assert until(lambda: listening(port)), "the fake database did not start"
         return log
+
+    def health(self, port: int, now=(), drained=()) -> None:
+        """What the stub server on the port answers from now on (fakes/uvicorn)."""
+        path = self.tree / f"health.{port}"
+        path.with_suffix(".new").write_text(json.dumps({"now": list(now), "drained": list(drained)}))
+        path.with_suffix(".new").replace(path)
+
+    def health_log(self, port: int) -> list[tuple[str, float]]:
+        path = self.tree / "health.log"
+        rows = [ln.split() for ln in path.read_text().splitlines()] if path.exists() else []
+        return [(what, float(at)) for p, what, at in rows if p == str(port)]
 
     def server(self, port: int, workspace: str = "acme", venv: Path | None = None, **env):
         """A stub falkor-chat server started by hand."""

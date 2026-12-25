@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import pwd
+import re
 from collections.abc import Mapping, Sequence
 
 PREFIX = "devenv-test-"  # of every container, volume and unit a test makes
@@ -67,6 +68,8 @@ def check_config(cfg) -> None:
     for key in ("state_dir", "lock_file", "drain_file", "agents_lock_file", "ccg_config_dir",
                 "ccg_credentials_dir", "ccg_work_root"):
         _path(key, getattr(cfg, key))
+    if cfg.claude:
+        _stand_in("claude", cfg.claude)
     if cfg.dashboard_bind != "127.0.0.1":
         raise Refused(f"dashboard_bind {cfg.dashboard_bind} is visible on the network")
 
@@ -136,6 +139,31 @@ def check_rebuild(argv: Sequence[str]) -> None:
     program = next((a for a in argv if a.endswith("/cpg/.venv/bin/python")), "")
     if not program or f"/{PREFIX}" not in program:
         raise Refused(f"the rebuild would run {program or argv[-1]}, which is no stand-in")
+
+
+def _stand_in(what: str, program: str) -> None:
+    if f"/{PREFIX}" not in os.path.realpath(program):
+        raise Refused(f"{what} {program} is no stand-in of a test")
+
+
+def check_question(argv: Sequence[str]) -> None:
+    """What `stop` asks through `tools.run`: `ss`, about ports of a test only, or a stand-in."""
+    if not argv:
+        raise Refused("no command")
+    if argv[0] != "/usr/bin/ss":
+        _stand_in("the program", argv[0])
+    if os.path.basename(argv[0]) != "ss":
+        return
+    asked = " ".join(argv[1:])
+    ports = re.findall(r"\b(?:sport|dport) = :(\d+)", asked)
+    if not ports:
+        raise Refused("ss is asked about every port")
+    for port in ports:
+        _port("ss: port", port)
+
+
+def check_database(port) -> None:
+    _port("the database's port", port)
 
 
 def _only_local_models(env: Mapping[str, str]) -> None:

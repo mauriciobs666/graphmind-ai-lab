@@ -10,7 +10,7 @@ import sys
 import time
 from collections.abc import Sequence
 
-from devenv import ccg, identity, launch, notes as notes_, services, status as status_
+from devenv import ccg, identity, launch, notes as notes_, services, sessions, status as status_, stop as stop_
 from devenv.clock import Clock
 from devenv.config import BY_NAME, CCG, Config
 from devenv.lock import Busy, Lock
@@ -27,7 +27,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def parser() -> Parser:
-    p = Parser(prog="dev-env", description="Starts and shows this repository's development environment.",
+    p = Parser(prog="dev-env", description="Starts, shows and stops this repository's development environment.",
                allow_abbrev=False)
     commands = p.add_subparsers(dest="command", required=True)
     start = commands.add_parser("start", help="start what is down", allow_abbrev=False)
@@ -39,6 +39,8 @@ def parser() -> Parser:
     status = commands.add_parser("status", help="what runs and what does not; changes nothing",
                                  allow_abbrev=False)
     status.add_argument("--json", action="store_true", help="the result as one JSON object")
+    stop = commands.add_parser("stop", help="list what is open, ask, and stop everything", allow_abbrev=False)
+    stop.add_argument("--yes", action="store_true", help="do not ask: only after the owner has agreed")
     return p
 
 
@@ -48,7 +50,7 @@ def main(argv: Sequence[str], cfg: Config) -> int:
         if signal.getsignal(number) != signal.SIG_IGN:  # as under nohup
             signal.signal(number, lambda number, _: sys.exit(128 + number))
     try:
-        return {"start": start, "status": status}[args.command](args, cfg)
+        return {"start": start, "status": status, "stop": stop}[args.command](args, cfg)
     except KeyboardInterrupt:
         return 128 + signal.SIGINT
     finally:
@@ -102,7 +104,7 @@ def start(args: argparse.Namespace, cfg: Config) -> int:
                     rebuild = not_rebuilt(system.name, "ccg's database is not ready")
         failed = any(r.ready is False for r in results) or (rebuild and not rebuild["outcome"])
         code = EXIT_NOT_READY if failed else EXIT_READY
-        notes += common_notes(cfg, results) + notes_.reconnect(results)
+        notes += common_notes(cfg, results) + sessions.with_sessions(notes_.reconnect(results), cfg, os.environ)
     except Refused as exc:
         code, error = EXIT_NOT_READY, f"{exc}; nothing was done"
     except Busy as exc:
@@ -175,6 +177,21 @@ def status(args: argparse.Namespace, cfg: Config) -> int:
     if error:
         say(error)
     return code
+
+
+def stop(args: argparse.Namespace, cfg: Config) -> int:
+    stop_.hold_signals()
+    try:
+        if why_not := refusal(cfg):
+            raise Refused(why_not)
+        with Lock(cfg.lock_file, "stop", cfg.lock_wait_s, say):
+            return stop_.run(cfg, os.environ, args.yes, put, say)
+    except (Refused, Busy) as exc:
+        say(f"{exc}; nothing was done")
+        return EXIT_BUSY if isinstance(exc, Busy) else stop_.EXIT_FAILED
+    except OSError as exc:
+        say(f"cannot use {exc.filename}: {exc.strerror}")
+        return stop_.EXIT_FAILED
 
 
 def put(text: str, stream=None) -> None:

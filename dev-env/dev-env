@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""dev-env start|status: this repository's development environment (README.md)."""
+"""dev-env start|status|stop: this repository's development environment (README.md)."""
 
 import os
 import sys

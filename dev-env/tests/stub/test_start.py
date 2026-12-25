@@ -44,9 +44,12 @@ class StartCase(unittest.TestCase):
 
 class Everything(StartCase):
     def test_all_five_come_up_and_a_second_start_changes_nothing(self):
+        self.box.claude("""echo '[{"cwd": "/p/one", "kind": "interactive", "startedAt": 1, "status": "idle"}]'""")
         code, result = self.box.start()
         self.assertEqual(code, 0, result)
         self.assertEqual(result["exit"], 0)
+        (note,) = [n for n in result["notes"] if n["kind"] == "reconnect"]
+        self.assertEqual(note["sessions"], [{"project": "/p/one", "state": "idle", "own": False}])
         self.assertEqual(list(result["services"]), ALL)
         self.assertEqual(self.ready(result), dict.fromkeys(ALL[:5], True) | {"broker": None})
         self.assertEqual(self.outcome(result), dict.fromkeys(ALL[:5], "launched now") | {"broker": None})
@@ -695,7 +698,7 @@ exec /usr/bin/systemctl "$@"
         self.box.our_database()
         for service, script in (("main-server", "start_server.sh"), ("dashboard", "run.sh")):
             with self.subTest(service):
-                self.box.behave(script, "sleep 6")
+                self.box.behave(script, "sleep 20")  # three commands fit in, on a busy machine too
                 self.change(ready_wait_s=1.5)
                 code, result = self.box.start("--only", service, env=env)
                 self.assertIn("still starting", result["services"][service]["reason"])

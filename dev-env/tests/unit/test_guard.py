@@ -1,6 +1,8 @@
 """The harness refuses live values: in the Config, and in what a launch would really get."""
 
+import dataclasses
 import os
+import subprocess
 import unittest
 
 import tests.support as support
@@ -38,6 +40,8 @@ class Refusals(unittest.TestCase):
             with self.subTest(key):
                 self.box.cfg = good
                 self.refused(key, **{key: live})
+        with self.assertRaisesRegex(guard.Refused, "claude"):  # not through the runner: it would run
+            guard.check_config(dataclasses.replace(good, claude=f"{home}/.local/bin/claude"))
         self.assertFalse((self.box.tmp / "state").exists())
         self.assertEqual(self.box.launches(), [])
 
@@ -96,6 +100,48 @@ class Refusals(unittest.TestCase):
         self.assertEqual(done.returncode, 70)
         self.assertIn("127.0.0.1", done.stderr)
         self.assertEqual(self.box.launches(), [])
+
+    def test_the_questions_of_stop(self):
+        """Each refused by itself, whatever the Config says: `claude` only as a stand-in, `ss` and the
+        database only on a port of a test."""
+        port = self.box.cfg.db_port
+        guard.check_question([self.box.cfg.claude, "agents", "--json"])
+        guard.check_question(["/usr/bin/ss", "-Htnpe", f"( sport = :{port} or dst 172.17.0.9:6379 )"])
+        for argv in (["claude", "agents"], [os.path.expanduser("~/.local/bin/claude"), "agents"],
+                     ["/usr/bin/ss", "-Htnpe"], ["/usr/bin/ss", "( sport = :6379 )"],
+                     ["/usr/bin/ss", f"( sport = :{port} or dport = :6379 )"],
+                     ["/usr/bin/ss", f"( sport = :{port} or sport = :8200 )"], ["/usr/bin/nc", "x"], [],
+                     [self.box.cfg.ss, "( sport = :6379 )"]):
+            with self.subTest(argv), self.assertRaises(guard.Refused):
+                guard.check_question(argv)
+        guard.check_database(port)
+        for live in (6379, 6390, None):
+            with self.subTest(live), self.assertRaises(guard.Refused):
+                guard.check_database(live)
+
+    def test_the_runner_asks_the_guard(self):
+        """A live value that gets past the Config is refused at the moment of the question."""
+        text = f'''
+import runpy, sys, unittest.mock as m
+sys.path[:0] = [{str(support.HERE.parent)!r}, {str(support.HERE)!r}]
+import guard
+from devenv import cli, connections, tools
+def planted(argv, cfg):
+    WHAT
+with m.patch.object(cli, "main", planted):
+    sys.argv = ["run-dev-env", sys.argv[1], "status"]
+    runpy.run_path({str(support.RUNNER)!r}, run_name="__main__")
+'''
+        self.box.write_config()  # what is planted touches nothing live, should the guard fail
+        for what, why in (('tools.run(["/usr/bin/ss", "-V", "( sport = :6379 )"], {}, 5)', "live port"),
+                          ('tools.run(["/usr/bin/true"], {}, 5)', "no stand-in"),
+                          ('connections.Database(6379, 1)', "live port")):
+            with self.subTest(what):
+                done = subprocess.run(["/usr/bin/python3", "-I", "-B", "-c", text.replace("WHAT", what),
+                                       self.box.tmp / "config.json"], env=self.box.environ(),
+                                      capture_output=True, text=True)
+                self.assertEqual(done.returncode, 70, done.stderr)
+                self.assertIn(why, done.stderr)
 
     def test_the_shipped_entry_has_no_test_switch(self):
         text = (support.HERE.parent / "dev-env").read_text()

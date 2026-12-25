@@ -1,18 +1,20 @@
 # dev-env
 
 One command brings this repository's development environment up and says, per service, whether it
-is ready and where to reach it. It needs no installation: Python's standard library, Docker and
-systemd's user manager.
+is ready and where to reach it; `stop` lists what is still in use before it takes it down. It needs no
+installation: Python's standard library, Docker and systemd's user manager.
 
 ```bash
 dev-env/dev-env start                    # starts what is down, leaves the rest as it is
 dev-env/dev-env status                   # what runs, what does not and how it ended; changes nothing
 dev-env/dev-env start --rebuild-ccg      # also rebuilds ccg's graph, in the background
 dev-env/dev-env start --only dashboard   # one service
+dev-env/dev-env stop                     # lists what is open, asks, waits for unfinished work
 ```
 
-`stop` is not built yet. Until the environment has been moved over to this command
-(`docs/plans/dev-environment-switch.md` §4.5), the agents' hook still starts the agents' server.
+**`stop` stops nothing yet:** it goes as far as described below, says so and ends with exit 1. Until the
+environment has been moved over to this command (`docs/plans/dev-environment-switch.md` §4.5), the agents' hook
+still starts the agents' server.
 
 ## Services
 
@@ -69,6 +71,24 @@ Logs are in `~/.local/state/graphmind-ai-lab/`, one per service, readable only b
 from them are other programs' output: what looks like a password or a key is masked there, as a help
 against accidents and not as a guarantee.
 
+## What `stop` does
+
+1. **It lists** the agent sessions open on this machine, the work in progress, every program connected
+   to the main database, and the services. A line marked `!` is a reason to ask: another session,
+   unfinished work, a running ccg rebuild, a program or container of another project, a service that is
+   still starting, a server that cannot refuse new work, and anything that could not be read. The
+   session that runs the command is none, nor are the `cypher` containers that listed sessions and the
+   dashboard started for themselves.
+2. **It asks,** if there is a reason. Only `y` or `yes` goes on; 2 minutes without an answer mean no.
+   `--yes` answers this question and the next one.
+3. **It lets the servers finish.** Both falkor-chat servers refuse new work with an error, for at most 90 s,
+   until each has said itself that nothing is unfinished. What is not confirmed by then is listed, and
+   it asks again. After a "no", or Ctrl-C, both accept work again. A program that called one meanwhile
+   may have to connect again; in an agent session, `/mcp reconnect falkor-chat-agent-team`.
+
+**With no terminal** it lists, stops nothing and ends with exit 3. An agent shows the owner that list, and
+runs `stop --yes` only after the owner has agreed.
+
 ## Rebuilding ccg's graph
 
 ccg's database keeps nothing over a restart, so its graph is empty after one. `start` says so and
@@ -79,10 +99,14 @@ last measured, and up to 3.5 GB of memory. `status` shows it running, finished o
 
 0 all ready · 1 at least one is not, the rebuild could not be launched, or nothing was done for the
 reason given · 2 another `dev-env` was
-still running after 10 minutes, nothing done · 64 wrong use.
+still running after 10 minutes, nothing done · 3 `stop` stopped nothing: it needs a yes and got none, or
+there is no terminal to ask in · 64 wrong use · 129, 130, 143 ended by a signal; `stop` had stopped nothing.
 
 ## Known limits
 
+- `stop` sees only who is connected to the main database at that moment, not a program that connects now
+  and then. Agent sessions are those that Claude Code lists; other tools' are not seen. A container on
+  another Docker network is noticed, but which one cannot always be told: the candidates are named.
 - The dashboard's own health checks ask whatever holds the main database's port, also another
   project's database. `dev-env` itself sends that nothing.
 - Without a user manager the servers share the control group of the program that ran `start`, and

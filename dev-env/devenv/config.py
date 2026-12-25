@@ -99,10 +99,16 @@ class Config:
     status_wait_s: float = 12                # `status`: a server silent for longer is busy or stuck
     poll_s: float = 0.3
 
+    answer_wait_s: float = 120               # `stop`: no answer to its question is a "no"
+    drain_wait_s: float = 90                 # `stop`: both servers together, until nothing is unfinished
+    drain_pause_s: float = 1                 # between a server's reply and the next question to it
+
     docker: str = "docker"                   # found on the PATH, as the scripts find it
     systemctl: str = "/usr/bin/systemctl"
     systemd_run: str = "/usr/bin/systemd-run"
     meminfo: str = "/proc/meminfo"
+    ss: str = "/usr/bin/ss"
+    claude: str = ""                         # Claude Code, by its full path; "": not known, never guessed
 
     # Further environment per service name. Empty in the everyday environment.
     extra_env: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
@@ -120,7 +126,7 @@ class Config:
             main_workspace="acme", main_port=8000,
             ccg_container="ccg-falkordb", ccg_port=6390,
             dashboard_bind="0.0.0.0", dashboard_port=8300,
-            unit_prefix="graphmind-",
+            unit_prefix="graphmind-", claude=f"{home}/.local/bin/claude",
         )
 
     @classmethod

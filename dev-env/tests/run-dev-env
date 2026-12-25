@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
 
 import guard  # noqa: E402
-from devenv import cli, launch  # noqa: E402
+from devenv import cli, connections, launch, tools  # noqa: E402
 from devenv.config import Config  # noqa: E402
 
 EXIT_REFUSED = 70
@@ -45,6 +45,16 @@ def guarded(execute):
     return run
 
 
+def asked(check, ask):
+    def run(first, *args, **kw):
+        try:
+            check(first)
+        except guard.Refused as exc:
+            refuse(exc)
+        return ask(first, *args, **kw)
+    return run
+
+
 def main():
     with open(sys.argv[1]) as f:
         cfg = Config.from_dict(json.load(f))
@@ -54,6 +64,8 @@ def main():
     except guard.Refused as exc:
         refuse(exc)
     launch.execute = guarded(launch.execute)
+    tools.run = asked(guard.check_question, tools.run)
+    connections.Database = asked(guard.check_database, connections.Database)
     return cli.main(sys.argv[2:], cfg)
 
 

@@ -1,9 +1,10 @@
 # dev-env
 
-`dev-env start` and `status` for this repository's own services; use: `README.md`. Design:
+`dev-env start`, `status` and `stop` for this repository's own services; use: `README.md`. Design:
 `docs/plans/dev-environment-switch.md` §3 (repo root); requirements:
 `docs/requirements/dev-environment-switch.md`; record: `docs/HISTORY.md`. No live spec yet (it lands
-at the feature's close). `stop` (U5), the broker (U8) and the agents' hooks (U6a) are not built.
+at the feature's close). `stop` ends at `stop.shut_down`, before it stops anything (U5b); the broker (U8)
+and the agents' hooks (U6a) are not built.
 
 - **The shipped entry `dev-env` acts on the live environment and has no test switch.** Try things
   through `tests/run-dev-env <config.json> …`, which refuses (exit 70) any live name, port, path or
@@ -29,6 +30,12 @@ at the feature's close). `stop` (U5), the broker (U8) and the agents' hooks (U6a
   because `ccg.store.ready` makes new passwords when it is refused.
 - "No answer" from Docker or systemd is never "not there" (`identity.UNKNOWN`, `units.SILENT`), and
   nothing is launched on it.
+- **`stop`** (`stop.py`; `sessions.py`, `connections.py`, `drain.py`): what cannot be read is a line of its own
+  and a reason to ask, never an empty list. `claude` and `ss` run only through `tools.run`, and the database
+  is asked only through `connections.Database`: the test runner checks both. The drain file is touched
+  only under the lock, and `run` removes it on every way out.
+- `ss` and `CLIENT LIST` are compared, because each misses some clients: a container on another Docker network
+  comes from the bridge gateway's address like every program on this machine, but has no socket here.
 - Look whether a lock is held with `lock.is_held` or `lock.holder`. Trying it takes it for a moment,
   and a `flock -n` launch in that moment gives up.
 - Files in the state directory: `dev-env.lock` (who holds it), `drain`, `<service>.log`,
@@ -40,8 +47,8 @@ at the feature's close). `stop` (U5), the broker (U8) and the agents' hooks (U6a
 
 ## JSON
 
-Both commands print one object: `schema` (1), `command`, `exit`, `startedAt`, `finishedAt`, `error`
-(with it and no `services`, nothing was looked at or done), `services`, `notes`. A service: `name`, `title`, `ready` (true, false, or null for "not available
+`start` and `status` (`stop` has none) print one object: `schema` (1), `command`, `exit`, `startedAt`,
+`finishedAt`, `error` (with it and no `services`, nothing was looked at or done), `services`, `notes`. A service: `name`, `title`, `ready` (true, false, or null for "not available
 yet"), `address`, `reason`, `log`, `logTail`, `notes`, `pid`, `container`, `unit`, and for
 `ccg-database` `graphs` (system → `present`, `empty`, `unknown`).
 
@@ -54,4 +61,5 @@ yet"), `address`, `reason`, `log`, `logTail`, `notes`, `pid`, `container`, `unit
   values of `state` are the constants of `devenv/status.py`; of a rebuild, `ccg.rebuild_state`.
 - A note has `kind` and `text`: `leftover-drain`, `running`, `ccg-graph` (`system`, `graph`,
   `minutes`), `ccg-systems`, `no-drain` (`service`), `memory` and `rebuild-memory` (`availableMb`),
-  `model-server` (`address`, `answers`), `reconnect` (`command`).
+  `model-server` (`address`, `answers`), `reconnect` (`command`; `sessions`, a list of `project`, `state` and
+  `own`, or null when Claude Code did not say).

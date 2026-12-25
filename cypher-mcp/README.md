@@ -560,13 +560,15 @@ is being reconsidered in GAL-I01-D0006.
 
 ### Launch flags, and why each one is there
 
-`docker run -i --rm --init --label cypher-mcp=1 --pull=never --read-only --tmpfs /tmp
+`docker run -i --rm --init --label cypher-mcp=1 --label cypher-mcp.client-pid=<pid>
+--pull=never --read-only --tmpfs /tmp
 --add-host=host.docker.internal:host-gateway`
 
 | Flag | Why |
 |---|---|
 | `--init` | **Required, not decorative.** PID-1 `python` **ignores `SIGTERM`** (measured: still running a minute later). tini forwards it, so the container exits `143` instead of surviving the harness's shutdown sequence. |
 | `--label cypher-mcp=1` | The only handle for finding a leaked container: `docker ps -a --filter label=cypher-mcp=1`. |
+| `--label cypher-mcp.client-pid=<pid>` | The process id of the `docker run` itself, a child of the session that started it. `dev-env stop` finds that session by it (`dev-env/README.md`); believe it only while that process still runs a command with this label. Tested in `dev-env/tests/stub/test_client_label.py`: a file added to `cypher-mcp/tests/` changes the image tag. |
 | `--rm` | Reaps on normal exit and on death of the `docker run` CLI (both measured). |
 | `--pull=never` | The image is local-only, so a missing tag must say `No such image` rather than docker's misleading `pull access denied … may require 'docker login'`. |
 | `--read-only --tmpfs /tmp` | Least privilege. Adopted only after probing every tool-body path under it (query, `EXPLAIN`, unknown graph, `PROFILE` refusal, invalid Cypher) with no filesystem error. **First thing to drop** if the server ever fails at session start with a read-only/permission error. |
@@ -614,9 +616,9 @@ MCP startup path must not be able to destroy state.
 `docker ps -a --filter label=cypher-mcp=1` finds containers. The container is **session-lifetime**, so
 with N sessions open expect N in `Up` — those are live servers, not orphans. An orphan is an entry in
 `Exited`/`Created`, or an `Up` count exceeding the number of open sessions. **Never `docker stop` a
-labelled container while any session is open**: there is no way to tell from outside which session
-owns which container, and stopping the wrong one removes a live agent's CPG read path until that
-session restarts (stdio servers are not auto-reconnected).
+labelled container while any session is open**, unless its `cypher-mcp.client-pid` process has ended:
+stopping the wrong one removes a live agent's CPG read path until that session restarts (stdio servers
+are not auto-reconnected).
 
 **A running (not dead) session silently keeps talking to a pre-rebuild image — rebuilding does not
 retroactively reach it.** `docker-run.sh` resolves and launches its container once, at that
@@ -690,13 +692,14 @@ printf '%s\n' \
 | Symptom | Cause / fix |
 |---|---|
 | `FalkorDB unreachable at 127.0.0.1:6379` from the container | `FALKORDB_HOST` reached the container as `127.0.0.1`, which means the container itself. Use `host.docker.internal` (what `.mcp.json` and the image default set). |
-| `FalkorDB unreachable at host.docker.internal:6379` | FalkorDB is down (`./falkor-chat/scripts/start_falkordb.sh -d`), **or** the session is on a different Docker context (`docker context ls`) where `falkordb-dev` does not exist. |
+| `FalkorDB unreachable at host.docker.internal:6379` | FalkorDB is down (`./falkor-chat/scripts/start_falkordb.sh -d`), **or** another local Docker context (`docker context ls`) is in use where `falkordb-dev` does not exist. |
 | A query **hangs** until the 60 s tool timeout instead of failing fast | A host firewall that **DROP**s traffic from `docker0` (rather than rejecting it) turns a fast `ECONNREFUSED` into a hang, so the curated "unreachable" message never appears. |
 | It worked, then stopped after FalkorDB's published ports changed | The container path needs `6379` published on the address `host.docker.internal` resolves to, not only on loopback. On a native Linux engine that is the Docker bridge gateway: `start_falkordb.sh` publishes there and on `127.0.0.1`, and prints a NOTE when it cannot. `falkor-chat/compose.yaml` publishes on loopback only; its opt-in overlay `falkor-chat/compose.bridge.yaml` adds the gateway. Check with `docker port falkordb-dev`. |
 | `No such image: cypher-mcp:<tag>` | `--pull=never` doing its job on a local-only name. Run `cypher-mcp/build.sh`. |
 | Build fails at `[internal] load metadata` | Offline with `python:3.12-slim` absent from the local image store. `docker pull python:3.12-slim` while connected, or fall back to `cypher-mcp/run.sh`. |
 | Server fails at session start with a read-only/permission error | Drop `--read-only --tmpfs /tmp` from `docker-run.sh` and re-run the protocol probe above. |
 | `docker not on PATH` / `Docker daemon not reachable` | Curated messages, both pointing at `cypher-mcp/run.sh`. |
+| `Docker's commands go to …, not to this machine` | `docker-run.sh` uses this machine's Docker only (`unix://`), because the same database address on another machine is another database. It ignores `DOCKER_*` variables and the caller's `PATH`; the message means a remote context chosen with `docker context use`. |
 
 ### Visual inspection
 
