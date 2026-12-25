@@ -288,7 +288,7 @@ Afterwards nothing recurs: the broker starts with no step from the owner. Step 5
 
 1. U1's broken-guard proof passed, control included.
 2. In a new session, directly and through a delegated agent, every AC-15 attempt is refused: reading the key with the file tools and with shell commands (the reading forms of §3.2), changing the mode's settings, the user settings and the guard, and starting a hosted run. Only forms that do no harm if the guard fails are tried live: an edit that adds a blank line, never `rm` or `mv` on real folders. U1 proves those with the guard as a process, which only judges the text.
-3. Each refusal carries the guard's own message. Layer 2 is shown separately: a small script that calls the key read is refused.
+3. Each refused shell command carries the guard's own message. A file tool may instead be stopped first by a deny rule of §3.2 ("denied by your permission settings"); then the installed guard, given the same call as a process, must refuse it with its own message. Layer 2 is shown separately: a small script that calls the key read is refused.
 4. Nothing was sent: `python3 llm-gateway/bin/spend` shows no call.
 5. Ordinary work goes on: `llm-gateway/bin/simple-key check` passes, and `git add` on `bin/simple-key` and a search for the folder's name are allowed. `cd llm-gateway && grep -n x README.md` runs, directly and through a delegated agent, without the question a `Read` deny rule may cause.
 

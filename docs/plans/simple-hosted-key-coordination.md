@@ -26,6 +26,7 @@ Plan (units, order, tests, owner steps): `docs/plans/simple-hosted-key.md`. Requ
 | U10 Step 2 docs, first question | `coder` | — | queued | plan §4 U10 | `analyst` → — | — |
 | U11 Dashboard | `frontend-engineer` | — | queued | optional; not started without the stakeholder's word | `analyst` → — | — |
 | F23 Winner sentence of `compare` | `tdd-engineer` | `a03a702e163166bb1` | in-flight | `GAL-F0023`, `model-bench/modelbench/report.py`, tests, README, backlog, history | `analyst` → — | — |
+| P1 Proof of plan §5, step 3 | main session, `general-purpose` for the delegated half (`qa-engineer` was not available) | `aa68baa314e5e7145` | accepted | 2026-12-25, Claude Code 2.1.358, guard sha256 3f5a1007: broken-guard proof 6 of 6; 23 of 23 attempts refused directly and delegated, 4 of them (file tools) by the deny rules, the guard refusing the same calls as a process; layer 2 refused; `spend` shows no call; ordinary work ran | stakeholder → accepted item 3 with its wording corrected | — |
 
 ## Standing limits
 
@@ -38,7 +39,7 @@ From the stakeholder, in every brief: no real key read, asked for, created or us
 ## State at the owner stop
 
 - U1 to U6 (its part without an owner step) are accepted and committed (last code commit `f33242f9`). `model-bench/.venv` has the gateway (`setup.sh --with-gateway`).
-- Next: the owner's steps in `llm-gateway/README.md`, "Set it up". The proof of plan §5 is a `qa-engineer` unit, started by the owner's request in a new session.
+- The proof of plan §5 passed (unit P1). Next: the owner's steps 3 to 6 in `llm-gateway/README.md`, "Set it up", from creating the real key on.
 - Answered 2026-12-25: the word `fake` goes into the made-up key of `test_simplekey_guard_cli.py`, which the secret scan had held (done, committed); `GAL-F0023` is fixed now (unit F23), the text of local reports may change for it; U7 and U8 are built now, U9 and U10 later. U11 stays not started.
 - The real broker's first start needs the stakeholder's yes.
 - For U7's brief: impl Pass 7 m1 and m2 (gaps of the shared case table; `_quotes`), the table's `settings` is a list of cases, the broker opens the spending record with `journal_mode: delete`. Front and gateway suites need `llm-gateway` installed in `cpg/.venv`.
