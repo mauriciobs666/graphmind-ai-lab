@@ -6,11 +6,9 @@ ceilings, all by configuration. Python 3.12, stdlib only.
 
 There are two ways to use a hosted model (Claude, paid):
 
-- **Simple key mode**, below: the owner saves one key and model-bench can use it. Built; the
-  owner's steps below have not been done yet. ccg does not use it yet.
+- **Simple key mode**, below: the owner saves one key, and model-bench and ccg can use it.
 - **Key holder:** a separate account holds the key. Built, but not installed: it needs an
-  administrator password, and the stakeholder has parked it. Until ccg can use the simple key mode,
-  its plain-language questions do not run without this installation's configuration.
+  administrator password, and the stakeholder has parked it.
 
 Design: `docs/plans/llm-gateway.md` and, for the simple key mode, `docs/plans/simple-hosted-key.md`
 (repo root). Requirements: `docs/requirements/llm-gateway.md`,
@@ -19,9 +17,9 @@ Design: `docs/plans/llm-gateway.md` and, for the simple key mode, `docs/plans/si
 
 ## Simple key mode
 
-You save one Anthropic key in a private file of your account, and hosted runs of model-bench work.
-It needs no administrator password, no extra account and no service. The only model it allows is
-`claude-haiku-5-5`.
+You save one Anthropic key in a private file of your account, and hosted runs of model-bench and
+ccg's plain-language questions work. It needs no administrator password, no extra account and no new
+service. The only hosted model it allows is `claude-haiku-5-5`.
 
 A guard in Claude Code refuses ordinary attempts by agents to reach the key, in all your projects.
 Read [the risk](#the-risk) before you start.
@@ -30,7 +28,7 @@ Read [the risk](#the-risk) before you start.
 
 Do this in your own terminal, from the top folder of this repository, not through Claude Code.
 
-1. **Install the guard.**
+1. **Install the guard and ccg's settings.**
 
    ```bash
    llm-gateway/bin/simple-key setup
@@ -38,7 +36,8 @@ Do this in your own terminal, from the top folder of this repository, not throug
 
    A long text goes by. Read only the lines after `In short`, then answer `Do this? [y/N]` with `y`.
    It went well when you see `The guard is installed and works in this folder's project.` and
-   `What you do next:`. A made-up test key is saved for now; it can spend nothing.
+   `What you do next:`. A made-up test key is saved for now; it can spend nothing. This also chooses
+   Claude Haiku for [ccg's questions](#choose-the-model-for-ccgs-questions).
 
    If a line starts with `FAULT`, it says what to do; then run the command again. A line that starts
    with `simple-key:` says why the command stopped, and mostly also what to do. If a `WARNING` speaks
@@ -91,6 +90,33 @@ Do this in your own terminal, from the top folder of this repository, not throug
 
 Only step 6 is repeated. Do step 5 again when a run says that a pack `is not confirmed`: it is new
 or has changed.
+
+### Choose the model for ccg's questions
+
+`setup` applies ccg's settings: Claude Haiku the first time, afterwards the model you have. To change
+the model, in your own terminal:
+
+```bash
+llm-gateway/bin/simple-key apply-ccg --model local   # LM Studio: costs nothing, needs no key
+llm-gateway/bin/simple-key apply-ccg --model haiku   # Claude Haiku: each question costs money
+```
+
+It shows what changes and asks `Use these settings for ccg? [y/N]`. With Haiku, a question that an
+agent asks costs money too, and goes to Anthropic as it is typed, without source code. Answer `n` if
+you do not expect a line that says one of these:
+
+- a codebase was local-only until now: it was kept from Anthropic before;
+- the list of addresses that ccg's broker may use changes.
+
+If ccg's broker (the program that sends its questions) is running, a change of these permissions
+restarts it; a change of the model alone does not. You need not start it: an agent may. The line
+`ccg's broker:` shows its state, and a line under it says what is to be done, if anything. If it says
+that hosted use is paused, an agent can end that; the local model still works.
+
+Run `llm-gateway/bin/simple-key setup` again when ccg says that its settings are not set up, cannot be
+used, or changed and are not applied. It does only what is missing and keeps your model; when it
+cannot tell which one you had, it says so and proposes Claude Haiku. If something is wrong with ccg's
+settings, `setup` still installs the guard, leaves ccg as it is, and says at the end what to do.
 
 ### See what it cost
 
@@ -145,8 +171,8 @@ llm-gateway/bin/simple-key guard --remove
 The second command refuses while a real key is saved. Then revoke the key at Anthropic.
 
 Some files stay. None of them holds the key you saved: the spending record, the list of packs you
-confirmed, and copies of Claude Code's settings (`~/.claude/settings.json.bak-simple-key-…`). A copy
-holds whatever your settings held at that time.
+confirmed, ccg's settings, and copies of Claude Code's settings
+(`~/.claude/settings.json.bak-simple-key-…`). A copy holds whatever your settings held at that time.
 
 ### The risk
 
@@ -183,7 +209,7 @@ The key holder keeps the key in a separate account. It needs an administrator pa
 | Model loading (on demand, explicit, strict) | `load.py` | built |
 | Key holder, ledger, framing, installer | `keyholder.py`, `ledger.py`, `framing.py`, `bin/keyholder.py`, `deploy/install.sh` | built |
 | Service and single-file client | `service.py`, `bin/service.py`, `client.py` | built |
-| Simple key mode: calls, spending record, owner commands, guard | `simplekey.py`, `spend.py`, `simplekey_cli.py`, `bin/simple-key`, `bin/spend`, `guard/hosted_guard.py` | built; waits for the owner's steps |
+| Simple key mode: calls, spending record, owner commands, guard | `simplekey.py`, `spend.py`, `simplekey_cli.py`, `bin/simple-key`, `bin/spend`, `guard/hosted_guard.py` | built |
 | Holder-backed transport | `transport.py` (`HolderTransport`) | built |
 | ccg egress-broker transport and holder forward | `cpg/ccg/gateway/`, `cpg/ccg/broker/holderclient.py` | built (in `cpg/`) |
 | ccg `ModelRun` swap | `cpg/ccg/front/interpret.py` | built (in `cpg/`) |

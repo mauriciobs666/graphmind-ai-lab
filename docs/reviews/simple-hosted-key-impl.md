@@ -1172,3 +1172,68 @@ When M1 has a test for each of its three cases that fails on 9c367916 (guard ins
 ### Open questions
 
 None.
+
+## Pass 18 — U9b, the fixes after Pass 17 and security Pass 12 — 2026-12-26
+
+**Verdict: approve with suggestions. Nothing has to change before the commit.** The fixes hold together, and no reopening condition of either pass is met. Two minors and two nits are backlog.
+
+Scope: what changed since `simplekey_cli.py` 9c367916 (now b1f1bfeb), its tests, README, `cpg/tests/test_simplekey_apply.py`, and the plan's restart clause in §3.5. Run on copies with private homes, fake keys and the stand-in for the broker's script. The full `llm-gateway` and `cpg` suites were not run.
+
+CPG: considered, not relevant — no CPG is loaded for `llm-gateway/` or `cpg/`.
+
+### Earlier findings
+
+Pass 17:
+- **M1: fixed.** 432 combinations, below.
+- **M2: fixed.** With umask 002 the 12 tests pass.
+- **m1: fixed.** A change of the model alone restarts nothing and shows no restart line.
+- **m2: fixed.** "Which model you had cannot be told" appears in every such case.
+- **m3: fixed**, for all three cases; one narrow case is left (m1 below).
+- **m4: fixed.** The likely edits are read, and a refusal names the line. The plain form is not yet described in `system.yaml`; that is U10's.
+- **m5: fixed.** Read: each of the five has an assertion now. I reran only a variant of the time limit's: the test compares it with the limits in `control.py` and passes.
+- **m6 and both nits: fixed.**
+
+Security Pass 12:
+- **M1, m1: fixed.** 1,344 combinations, below.
+- **M2: fixed.** `scope_overrides` and `local_chain` are refused in the template, and an applied file with an override is not called local.
+- **m2, m3: fixed.** `apply-ccg` warns about its own uncommitted code, now with `config.py` and `ownercheck.py`; the warning about `cpg` files judges the bytes that were read.
+- **m4: fixed** (m2 above).
+- *Backlog, broker state unknown: fixed.* After a change it gives exit 1. *Backlog, restart without a question: fixed*; it waits while a call is open.
+
+### The questions
+
+1. **A fault in ccg's part.** Six faults × guard missing, outdated or present × key missing, test, real-looking or unsafe × broker running, stopped or unknown × ccg applied before or not: 432 runs. In every one the guard is the committed one afterwards, ccg's files are unchanged, a saved key is unchanged, the broker is not called and the exit code is 1. I read the text of the 12 guard and key pairs for one fault: true and complete. The reason is the last line, except with an unsafe key: then the key's own error follows it, which is right.
+2. **The restart.**
+   - *No loop:* after a restart that works, the next run restarts nothing, with a socket or a manifest from the past or the future.
+   - *Healing:* after a failed restart every run tries again and ends with exit 1, until one works; then it stops.
+   - *Open calls:* without a change, a broker with `open` other than 0 is not restarted. With a changed manifest it is, and the question says that an answer may be cut off.
+   - *`not-enabled`* cannot loop: a broker started on the applied manifest never reports it (read).
+   - *The file's new date* disturbs no reader. The gateway uses it only as a cache key, so the file is read once more (read).
+3. **The lines.** Every combination of two codebases (absent, local-only, hosted) before and after, addresses changed or not, earlier marks unreadable or none, earlier model known or not, and the model asked for: 1,344, compared with expectations written apart from the code. None missing, none extra, and the restart line is there exactly when the manifest is written. I also tried a template without the scope source, with another prefix and with other scopes: the gateway refuses the hosted model then, so the "local-only" line stays true.
+4. **The strict reader.** 6,000 random edits of the shipped manifest's form (seeds 1801 and 1802), compared with ccg's own loader: 197 read by both, always with the same marks. In 23 of them `egress` differed, and each would have had its line.
+5. **Reopening conditions.** None is met: security's 1 and 3 by the runs of 3 and 4; 2, 4 and 5 by the author's tests, whose code is unchanged there (read); mine by the runs of 1.
+6. **Mutants.** 15 on the new code: 14 caught, each by an assertion about the changed behaviour; one survives (m2).
+
+### Minor, backlog
+
+**m1. One failed restart is not healed (verified with the stand-in).** A broker is just starting and has already read the old manifest; the new one is applied; the restart fails with exit 1; then that broker makes its socket. The socket is younger than the manifest, so the next `setup` says that all is well. The window is one start of the broker and needs a failed restart as well, which was reported with its remedy. The gateway reads the new manifest on every question, so a codebase that became local-only is still refused there (read). *Improve*, when the broker is next changed: it reports the hash of the manifest it runs on, and this command compares that instead of dates.
+
+**m2. No test holds the refusal of a double-quoted item with a `\` before its closing quote.** With `"[^"]*"` in `_ITEM` all tests pass, and `- "x\"` is read here although YAML goes on to the next quote. In the text I tried ccg's loader refuses the file, so nothing opens. *Improve:* add `        - "a\"` to `PIECES`, and to the refused forms in `BAD`.
+
+**Nits.** The plan's clause names only the restart after a changed manifest; the code also restarts, without a question, a broker that may be older than the settings. One half-sentence in §3.5 would say so. When the earlier model is unknown, the line tells the owner to run `apply-ccg --model local` *afterwards*; until then a question costs money. The question names Haiku and its price, so this misleads nobody.
+
+### What was run
+
+- `test_simplekey_ccg.py`, umask 002: 208 passed on the copy. The other 2 need the repository's git history, which the copy lacks; they pass in the repository.
+- `test_simplekey_key.py`, umask 002: all 92 passed. The run went on into `test_simplekey_check.py` and hit my time limit of 800 s after 12 of its tests, none failed; the rest of that file is unchecked.
+- `cpg/tests/test_simplekey_apply.py`: 14 passed with umask 022 and 14 with 002.
+
+### When this gate is final
+
+Now, for `simplekey_cli.py` b1f1bfeb: this is the last pass on U9b. Corrections of m1, m2 and the nits need none. It reopens only if a run of the shipped command shows one of these: `setup` leaves the guard unrepaired because of ccg; a hosted model becomes possible, or another one than named is used, without a line in the summary; or a restart without a question cuts off an open call that the status had shown.
+
+### Open questions
+
+None.
+
+*Correction to m5 of Pass 17 above: I did not rerun those five mutants. I read the assertion for each, and the tests that hold them pass.*

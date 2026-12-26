@@ -21,10 +21,10 @@ that install's live proof and the feature close.
 - **Depends on:** none
 - **Touches:** file:llm-gateway/**; file:model-bench/**; file:cpg/**; file:dashboard/**
 
-Hosted calls with only a saved key and no root-owned install. Step 1, hosted model-bench runs, is
-built and waits for the owner's steps (`llm-gateway/README.md`, "Simple key mode"), the first real
-run included. Remains: step 2, ccg's plain-language questions (units U7 to U10 of
-`docs/plans/simple-hosted-key.md`), and the optional dashboard page (U11). Unit status:
+Hosted calls with only a saved key and no root-owned install. Hosted model-bench runs work. ccg's
+plain-language questions are built; remains, each with the owner's yes: `simple-key setup` again, the
+broker's first real start, the first real question (`docs/plans/simple-hosted-key.md` §5). Then the
+feature close, and the optional dashboard page (U11). Unit status:
 `docs/plans/simple-hosted-key-coordination.md`.
 
 ### GAL-F0048 — Anthropic tool-call translation
@@ -166,13 +166,22 @@ From `docs/reviews/simple-hosted-key-security.md` Pass 8 and the documentation r
 4. The setup text says that agents stop working "until you run this command again", and `check` says to
    run `guard` when a test call fails. When the files already match, `guard` changes nothing; name the
    removal as the way out.
+5. A broker that was still starting when its restart failed can run on the earlier `ccg-system.yaml`, and
+   the next `setup` does not notice. The gateway still reads the new file on every question. Let the
+   broker report the hash of the manifest it read (`docs/reviews/simple-hosted-key-impl.md` Pass 18 m1).
+6. No test holds the refusal of a double-quoted item with a `\` before its closing quote (Pass 18 m2).
+7. When the earlier model cannot be told, `setup` names Haiku and its price and says how to switch to the
+   local model afterwards; asking first would be better (Pass 18, nits).
 
 ## Defects
 
 ### GAL-I01-D0004 Unexplained ~15-minute hang in a combined cpg test run
-Depends on: — · Priority: P3 · Touches: `cpg/ccg/gateway/` tests, `cpg/tests/`
-One combined run during D10 hung about 15 minutes; it was not reproduced. Remains: watch at D13;
-if it recurs, capture the stuck test before killing the run.
+Depends on: — · Priority: P3 · Touches: `cpg/tests/test_ac8_detector.py`, `cpg/sandbox/ac8/`
+A combined run of the `cpg` suite can hang without end. Captured on 2026-12-25 after 97 minutes without
+progress: a `nonce_routing_tokenless` case of `cpg/tests/test_ac8_detector.py`, pytest blocked in a pipe
+read from its `cpg/sandbox/ac8/detector.pl`, about 100 open `egress.jsonl` files left by earlier cases.
+Whether an earlier hang of about 15 minutes was the same is not known. Remains: give the test's read a
+time limit and find why the helper does not end. Until then, run the suite file by file with `timeout`.
 
 ### GAL-I01-D0010 — Service test fails now and then with a connection reset
 

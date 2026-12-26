@@ -2,7 +2,8 @@
 
 `setup` does everything the owner needs before a real key; `key` saves that key, `key --remove`
 deletes it. `guard` installs the guard of the last commit and its settings entries, `guard --remove`
-takes them out, `check` only reads and says what is wrong. These work from whatever
+takes them out, `check` only reads and says what is wrong. `apply-ccg` writes ccg's settings, which
+`setup` does too. The guard's commands work from whatever
 `guard_settings_entries` returns, and the broken-guard proof (`tests/proof/broken_guard_proof.py`)
 runs sessions on the same entries with another script path, so what is proven is what is installed.
 """
@@ -28,13 +29,18 @@ import sys
 import tempfile
 import termios
 import time
+import tomllib
+import urllib.parse
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NoReturn
 
+from .config import GatewayConfig
+from .ownercheck import read_owner_file
 from .simplekey import (
     _KEY,
+    ENDPOINT,
     MODEL,
     TEST_KEY_PREFIX,
     AgentSessionRefused,
@@ -100,7 +106,9 @@ _GUARD_SOURCE = "guard/hosted_guard.py"
 _GUARD_PLACE = ".claude/hooks/hosted_guard.py"
 # In the key's folder, which the guard keeps agents out of: it decides what a removal deletes.
 _NOTE_PLACE = ".config/llmgateway/simple/guard-note.json"
-_OWN_CODE = ("bin/simple-key", "src/llmgateway/simplekey.py", "src/llmgateway/simplekey_cli.py")
+_OWN_CODE = ("bin/simple-key", *(f"src/llmgateway/{name}.py" for name in (
+    "simplekey", "simplekey_cli", "config", "ownercheck",
+)))  # fmt: skip
 _PROOF = "llm-gateway/tests/proof/broken_guard_proof.py"
 _SETTINGS_PLACE = ".claude/settings.json"
 _OWN = "in the owner's own terminal"
@@ -110,6 +118,15 @@ _REFUSAL = b"Refused by the hosted-key guard: "
 
 class SimpleKeyError(Exception):
     """A command stops; the message says why and what to do."""
+
+
+class CcgFault(SimpleKeyError):
+    """ccg's settings cannot be made, and nothing of them was written. `setup` goes on without
+    them; the message is that of `apply-ccg`, which stops."""
+
+    def __init__(self, what: str, remedy: str):
+        super().__init__(f"{what}. Nothing was changed. {remedy}, then run the same command again.")
+        self.what, self.remedy = what, remedy
 
 
 class _Changed(Exception):
@@ -333,6 +350,13 @@ def _confirmed(question: str) -> bool:
 def confirm_and_apply(changes: list[Change], summary: Sequence[str], question: str) -> bool:
     """Shows every change, says in short what they do, asks once, then writes them in the given
     order. Stopping at any point is safe. False: declined."""
+    if not _confirm(changes, summary, question):
+        return False
+    _apply(changes)
+    return True
+
+
+def _confirm(changes: list[Change], summary: Sequence[str], question: str) -> bool:
     refuse_in_agent_session(os.environ)
     for change in changes:
         _show(change)
@@ -351,6 +375,11 @@ def confirm_and_apply(changes: list[Change], summary: Sequence[str], question: s
                 f"{change.path} changed while the question was open. Nothing was written; "
                 "run the same command again."
             )
+    return True
+
+
+def _apply(changes: list[Change]) -> None:
+    refuse_in_agent_session(os.environ)
     for change in changes:
         try:
             if change.backup is not None and change.before is not None:
@@ -369,7 +398,6 @@ def confirm_and_apply(changes: list[Change], summary: Sequence[str], question: s
                 f"could not change {change.path}: {exc.strerror}. The changes shown before it "
                 "are done, the rest is not. Remove the cause and run the same command again."
             ) from exc
-    return True
 
 
 # --- the settings file ------------------------------------------------------------------------
@@ -650,6 +678,10 @@ def _uncommitted(committed: bytes) -> list[str]:
             f"llm-gateway/{_GUARD_SOURCE} has uncommitted changes. They do not count: what is "
             "installed is the guard of the last commit."
         )
+    return warnings + _own_uncommitted()
+
+
+def _own_uncommitted() -> list[str]:
     changed = []
     for name in _OWN_CODE:
         try:
@@ -658,12 +690,12 @@ def _uncommitted(committed: bytes) -> list[str]:
             same = False
         if not same:
             changed.append(f"llm-gateway/{name}")
-    if changed:
-        warnings.append(
-            f"this command itself has uncommitted changes ({', '.join(changed)}), so what it says "
-            "may be wrong. Commit them or have an agent do it, then run it again."
-        )
-    return warnings
+    if not changed:
+        return []
+    return [
+        f"this command itself has uncommitted changes ({', '.join(changed)}), so what it says "
+        "may be wrong. Commit them or have an agent do it, then run it again."
+    ]
 
 
 def _settings_change(path: Path, before: bytes | None, new: dict) -> Change:
@@ -988,6 +1020,452 @@ def remove_key() -> int:
     return 0
 
 
+# --- ccg's settings ---------------------------------------------------------------------------
+
+_CPG = _COMPONENT.parent / "cpg"
+_TEMPLATE, _MANIFEST = "ccg/gateway/gateway.simple.toml", "ccg/system.yaml"
+_BROKER = "infra/ccg-broker.sh"
+_BROKER_LIMIT = 90.0  # over the script's own: 25 s for its lock, 10 to stop, 10 to start
+_APPLIED = ("ccg-system.yaml", "gateway.toml")  # in the order in which they are written
+_MARKER = b"@PROVIDER@"
+_PROVIDERS = {"haiku": "anthropic", "local": "lmstudio"}
+_CALLED = {"haiku": f"Claude Haiku ({MODEL})", "local": "the local model"}
+
+
+@dataclass
+class CcgSettings:
+    model: str
+    changes: list[Change]
+    summary: list[str]
+    manifest_changes: bool = False
+    earlier: bool = False  # something was applied before
+
+
+def _chains(config: bytes) -> list:
+    """What each call site asks, in order. The gateway's policy (`policy.py`) knows two more
+    places that name who is asked, and neither may be there."""
+    found = tomllib.loads(config.decode("utf-8"))
+    sites = found["call_sites"].values()
+    if "scope_overrides" in found or any("local_chain" in site for site in sites):
+        raise ValueError("it has `scope_overrides` or a `local_chain`, which name other models")
+    return [site["chain"] for site in sites]
+
+
+def _applied_model(config: bytes | None) -> str | None:
+    """The model an applied configuration names; None when that cannot be told."""
+    try:
+        chains = _chains(config or b"")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+    return next(
+        (m for m, p in _PROVIDERS.items() if chains and all(c == [p] for c in chains)), None
+    )
+
+
+def _filled(template: bytes, model: str) -> bytes:
+    """The configuration for `model`. What the owner is told about the model, paid or not, has to
+    be true of it, so the provider's table is looked at too."""
+    provider = _PROVIDERS[model]
+    filled = template.replace(_MARKER, provider.encode())
+    try:
+        if template.count(_MARKER) != 2 or b"@" in filled:
+            raise ValueError("it does not hold exactly two places for the model")
+        if _chains(filled) != [[provider], [provider]]:
+            raise ValueError("its two calls would not go to that model alone")
+        table = tomllib.loads(filled.decode("utf-8"))["providers"][provider]
+        if model == "local":
+            free = GatewayConfig(protected=False).is_local(table["base_url"])
+            right = table["kind"] == "lmstudio" and free and "key_ref" not in table
+        else:
+            found = (table["kind"], table["model"], table["base_url"])
+            right = found == ("anthropic", MODEL, ENDPOINT)
+        if not right:
+            raise ValueError(f"its provider {provider} is not {_CALLED[model]}")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
+        reason = f"it lacks {exc}" if isinstance(exc, KeyError) else str(exc)
+        raise CcgFault(
+            f"ccg's settings cannot be made from cpg/{_TEMPLATE}: {reason}",
+            "Tell an agent to mend that file",
+        ) from None
+    return filled
+
+
+_PLAIN = r"[A-Za-z0-9./][A-Za-z0-9._/-]*"
+_REST = r" *(?: #.*)?"
+_ENTRY = re.compile(rf"( *)(- )?([A-Za-z]+):(?: +({_PLAIN}))?{_REST}")
+# What is quoted without `\` means itself, in YAML too.
+_ITEM = re.compile(rf""" *- (?:{_PLAIN}|"[^"\\]*"|'[^']*'){_REST}""")
+
+
+def _sections(manifest: bytes) -> list[tuple[str, list[tuple[int, str]]]]:
+    """The top-level sections of a manifest: the name, and the lines with their numbers, without
+    comment lines and empty ones. There is no YAML reader here, so only the plain form is read;
+    whatever another reader could take in another way is a ValueError."""
+    try:
+        text = manifest.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("it is not text in UTF-8") from None
+    # Some of these end a line, for some readers.
+    if found := re.search("[\t\r\x85\u2028\u2029\ufeff]", text):
+        number = text.count("\n", 0, found.start()) + 1
+        raise ValueError(f"line {number} holds a tab or another unusual blank")
+    sections = []
+    for number, line in enumerate(text.split("\n"), 1):
+        if not line.strip(" ") or line.lstrip(" ").startswith("#"):
+            continue
+        if not line.startswith(" "):
+            if not (name := re.match(r"([A-Za-z]+):(?: |$)", line)):
+                raise ValueError(f"line {number} is not in the plain form")
+            sections.append((name[1], []))
+        if sections:
+            sections[-1][1].append((number, line))
+    return sections
+
+
+def _marks(manifest: bytes) -> dict[str, str]:
+    """Each codebase of a manifest and its mark, `local-only` or `hosted`: one `repos:` list, one
+    entry on a line. Anything else is a ValueError, as in `_sections`."""
+    lists = [lines for name, lines in _sections(manifest) if name == "repos"]
+    if len(lists) != 1:
+        raise ValueError("it does not hold exactly one list `repos`")
+    (number, first), *lines = lists[0]
+    if not re.fullmatch(f"repos:{_REST}", first):
+        raise ValueError(f"line {number} does not begin a plain list")
+    marks: dict[str, str] = {}
+    named = {}  # the line of each codebase
+    step, value, seen, path = None, None, set(), []
+    for number, line in lines:
+        if not (entry := _ENTRY.fullmatch(line)):
+            if _ITEM.fullmatch(line) and value is None:  # else it goes on with the value
+                continue
+            raise ValueError(f"line {number} is not in the plain form")
+        indent, dash, name, value = len(entry[1]), entry[2], entry[3], entry[4]
+        step = indent if step is None else step
+        if indent < step or indent == step and not dash:
+            raise ValueError(f"line {number} is not in the plain form")
+        if indent == step:  # the next codebase
+            seen, path = set(), []
+        indent += 2 if dash else 0
+        path = [(i, n) for i, n in path if i < indent] + [(indent, name)]
+        names_here = tuple(n for _, n in path)
+        if names_here in {("repoId",), ("policy",), ("policy", "egress")}:
+            if names_here in seen or dash and indent != step + 2:
+                raise ValueError(f"line {number} says `{name}` twice for one codebase")
+            seen.add(names_here)
+        if names_here == ("repoId",):
+            codebase = value
+            if codebase is None or codebase in marks:
+                raise ValueError(f"line {number} does not name a codebase of its own")
+            marks[codebase], named[codebase] = "", number
+        elif names_here == ("policy", "egress"):
+            if value not in ("local-only", "hosted") or ("repoId",) not in seen:
+                raise ValueError(f"line {number} holds no plain mark of a codebase")
+            marks[codebase] = value
+    for codebase, mark in marks.items():
+        if not mark:
+            raise ValueError(f"line {named[codebase]} names a codebase without a mark")
+    if not marks:
+        raise ValueError("it names no codebase")
+    return marks
+
+
+def _addresses(manifest: bytes) -> list[str]:
+    """The section that says what ccg's broker may reach; everything when a `*` in it may stand
+    for another part of the file."""
+    sections = _sections(manifest)
+    found = [line for name, lines in sections if name == "egress" for _, line in lines]
+    if any("*" in line for line in found):
+        return [line for _, lines in sections for _, line in lines]
+    return found
+
+
+def _manifest_lines(tracked: bytes, applied: bytes | None, earlier: bool, model: str) -> list[str]:
+    """What the owner has to know about the new manifest: each codebase that a hosted model may be
+    used with from now on, each local-only one that no longer counts, and other addresses."""
+    try:
+        now = _marks(tracked)
+    except ValueError as exc:
+        raise CcgFault(
+            f"it cannot be told from cpg/{_MANIFEST} which codebases must stay local: {exc}",
+            "Tell an agent to write that file in its plain form",
+        ) from None
+    lines = []
+    try:
+        before = _marks(applied or b"")
+        other_addresses = _addresses(applied) != _addresses(tracked)
+    except ValueError:
+        before, other_addresses = {}, False
+        if earlier:
+            lines.append(
+                "- Which codebases were local-only until now, and which addresses ccg's broker "
+                "could use, cannot be told."
+            )
+    choice = " if you choose Claude Haiku" if model == "local" else ""
+    for name, mark in now.items():
+        if mark == "hosted" and before.get(name) != "hosted":
+            lines.append(
+                f"- Codebase {name}: a hosted model is allowed"
+                + (f" from now on{choice}; until now it was local-only." if name in before
+                   else f"{choice}.")
+            )  # fmt: skip
+        elif mark == "local-only" and model == "haiku":
+            lines.append(
+                f"- Codebase {name} is local-only, so ccg answers no question with Claude Haiku."
+            )
+    lines += [
+        f"- Codebase {name} is no longer listed; until now it was local-only."
+        for name, mark in before.items()
+        if mark == "local-only" and name not in now
+    ]
+    if other_addresses:
+        lines.append(
+            f"- The list of addresses that ccg's broker may use changes (`egress:` in "
+            f"cpg/{_MANIFEST})."
+        )
+    return lines
+
+
+def _require_place_for_ccg(home: Path) -> None:
+    """ccg and its broker refuse settings below a link or a folder that others may change. The last
+    folder is not looked at for that: writing closes it."""
+    places = [home, *(simple_dir().parents[n] for n in (1, 0)), simple_dir()]
+    for place in places:
+        try:
+            found = place.lstat()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            raise CcgFault(f"{place} cannot be read: {exc.strerror}", "Remove the cause") from None
+        fault = "ccg would not accept its settings: "
+        if not stat.S_ISDIR(found.st_mode) or found.st_uid not in (0, os.getuid()):
+            fault += f"{place} is a link, or not a folder of your own"
+            raise CcgFault(fault, "Put a folder there instead")
+        if found.st_mode & 0o022 and place != places[-1]:
+            fault += f"other accounts may change {place}"
+            raise CcgFault(fault, f"Run `chmod go-w {shlex.quote(str(place))}`")
+    for name in _APPLIED:
+        path = places[-1] / name
+        if os.path.isdir(path) and not path.is_symlink():
+            raise CcgFault(f"{path} is a folder", "Move it elsewhere")
+
+
+def _is_private(path: Path) -> bool:
+    """A regular file of the owner's with mode 0600, in a folder of theirs that is closed to
+    others."""
+    try:
+        file, folder = path.lstat(), path.parent.lstat()
+    except OSError:
+        return False
+    return (
+        stat.S_ISREG(file.st_mode)
+        and file.st_uid == folder.st_uid == os.getuid()
+        and stat.S_IMODE(file.st_mode) == 0o600
+        and not folder.st_mode & 0o077
+    )
+
+
+def _ccg_uncommitted(read: Mapping[str, bytes]) -> list[str]:
+    """Which files of `cpg/` differ from the last commit in what was read from them."""
+    changed = []
+    for name, content in read.items():
+        try:
+            same = content == _git("cat-file", "blob", f"HEAD:../cpg/{name}")
+        except SimpleKeyError:
+            same = False
+        if not same:
+            changed.append(f"cpg/{name}")
+    return changed
+
+
+def _model_line(model: str, before: str | None) -> str:
+    if model == before:
+        return f"- ccg's plain-language questions stay on {_CALLED[model]}."
+    changed = f" instead of {_CALLED[before]}" if before else ""
+    if model == "local":
+        return (
+            f"- ccg's plain-language questions use {_CALLED[model]}{changed}, in LM Studio. That "
+            "costs nothing and needs no key."
+        )
+    return (
+        f"- ccg's plain-language questions use {_CALLED[model]}{changed}. Each one costs a little "
+        "money, also when an agent asks. The question goes to Anthropic as it is typed, without "
+        "source code."
+    )
+
+
+def ccg_settings(home: Path, model: str | None) -> CcgSettings:
+    """What applying ccg's settings would change. With no `model`, the one that is applied stays;
+    Haiku is for a first time. The files are those of the working copy, as they are shown: ccg and
+    its broker compare what is applied with the working copy as well."""
+    _require_place_for_ccg(home)
+    paths = [simple_dir() / name for name in _APPLIED]
+    earlier = any(os.path.lexists(path) for path in paths)
+    applied = [_content(path) for path in paths]
+    before = _applied_model(applied[1])
+    summary = []
+    if earlier and not before and not model:
+        summary.append(
+            "- Which model you had cannot be told. For the local model, run "
+            "`llm-gateway/bin/simple-key apply-ccg --model local` afterwards."
+        )
+    model = model or before or "haiku"
+    read = {}
+    for name in (_MANIFEST, _TEMPLATE):
+        if (content := _content(_CPG / name)) is None:
+            raise CcgFault(
+                f"cpg/{name} is missing or cannot be read", "Tell an agent to put it back"
+            )
+        read[name] = content
+    wanted = [read[_MANIFEST], _filled(read[_TEMPLATE], model)]
+    about_the_manifest = _manifest_lines(read[_MANIFEST], applied[0], earlier, model)
+    changes = [
+        Change(path, old, new, close=0o077)
+        for path, old, new in zip(paths, applied, wanted, strict=True)
+        if old != new or not _is_private(path)
+    ]
+    if not changes:
+        return CcgSettings(model, [], [])
+    summary = [_model_line(model, before), *summary, *about_the_manifest]
+    if manifest_changes := changes[0].path == paths[0]:
+        summary.append(
+            "- If ccg's broker is running, it is restarted. A question it is answering at that "
+            "moment may be cut off."
+        )
+    if changed := _ccg_uncommitted(read):
+        summary.append(
+            f"WARNING {' and '.join(changed)}: changed since the last commit. What is applied is "
+            "what is shown above. If you do not expect a change there, answer n and ask an agent."
+        )
+    return CcgSettings(model, changes, summary, manifest_changes, earlier)
+
+
+def _require_applied() -> None:
+    """As ccg and its broker read the files."""
+    for name in _APPLIED:
+        found = read_owner_file(simple_dir() / name, {0, os.getuid()})
+        if not found.ok:
+            raise SimpleKeyError(
+                f"ccg's settings are written, but ccg does not accept {simple_dir() / name}: "
+                f"{found.reason}. Ask an agent what is wrong with that place."
+            )
+
+
+def _broker(verb: str) -> tuple[int | None, str, str]:
+    """The exit code of the broker's entry point, its line of fields and what it says is to be
+    done. The code is None when it did not run to its end."""
+    try:
+        status, out, _ = _run([str(_CPG / _BROKER), verb], _BROKER_LIMIT)
+    except OSError as exc:
+        return None, "", f"cpg/{_BROKER} cannot be started: {exc.strerror}."
+    except subprocess.TimeoutExpired:
+        return None, "", f"`cpg/{_BROKER} {verb}` did not end within {_BROKER_LIMIT:.0f} s."
+    line, _, rest = out.decode(errors="replace").strip().partition("\n")
+    return status, line, rest.replace("\n", " ")
+
+
+def _fields(line: str) -> dict[str, str]:
+    return dict(part.split("=", 1) for part in line.split() if "=" in part)
+
+
+def _may_be_older(socket: str) -> bool:
+    """Whether a broker may run on earlier settings: it makes its socket when it starts, and reads
+    the manifest only then. A socket from the future means that the clock was set back since."""
+    try:
+        started = os.lstat(urllib.parse.unquote(socket)).st_mtime_ns
+        written = (simple_dir() / _APPLIED[0]).stat().st_mtime_ns
+    except OSError:
+        return False
+    return started < written or started > time.time_ns()
+
+
+def _renew_broker(ccg: CcgSettings) -> tuple[bool, str]:
+    """Restarts a broker that runs on earlier settings; one that does not run is left alone. Also
+    without a change now, for the last restart may have failed, but then without a question, so
+    only while no call is open. The broker never reads the model. Returns whether it was restarted,
+    and what went wrong."""
+    status, line, todo = _broker("status")
+    fields = _fields(line)
+    reason = fields.get("reason")
+    if status is None or reason is None:
+        todo = todo or f"`cpg/{_BROKER} status` gives no answer."
+        return False, f"It cannot be told whether ccg's broker uses the applied settings: {todo}"
+    if status != 0 and reason != "starting":
+        if ccg.manifest_changes and ccg.earlier and reason != "-":
+            return False, (
+                "ccg's settings are applied, but the broker's state cannot be told, so it may "
+                f"still use the earlier ones: {todo}"
+            )
+        return False, ""
+    if not ccg.manifest_changes:
+        if reason == "starting":
+            return False, ""
+        if reason != "not-enabled" and not _may_be_older(fields.get("socket", "")):
+            return False, ""
+        if fields.get("open") != "0":
+            return False, (
+                "ccg's broker may still use earlier settings. It was not restarted now, because "
+                f"it may be answering a question. Run `cpg/{_BROKER} restart` later; an agent may "
+                "do this."
+            )
+    print("ccg's broker is restarted, which can take some seconds.", flush=True)
+    with contextlib.suppress(OSError):  # dated now, so the new broker's socket is the younger one
+        os.utime(simple_dir() / _APPLIED[0])
+    status, line, todo = _broker("restart")
+    if status == 0:
+        cut = _fields(line).get("cut", "0")
+        print("ccg's broker now uses the applied settings.")
+        if cut != "0":
+            print(f"Questions cut off by the restart: {_escaped(cut)}.")
+        return True, ""
+    if _BROKER not in todo:
+        todo = f"{todo or 'it gives no reason.'} Then run `cpg/{_BROKER} restart`."
+    return False, (
+        "ccg's settings are applied, but its broker did not restart, so it may not run or still "
+        f"use the earlier ones: {todo} An agent may do this."
+    )
+
+
+def _show_ccg(model: str) -> None:
+    """Which model is applied, and the broker's own status line."""
+    other = "local" if model == "haiku" else "haiku"
+    print(
+        f"ccg's plain-language questions use {_CALLED[model]}. For {_CALLED[other]}: "
+        f"`llm-gateway/bin/simple-key apply-ccg --model {other}`."
+    )
+    status, line, todo = _broker("status")
+    if line:
+        print(f"ccg's broker: {_escaped(line)}")
+    if todo:
+        print(_escaped(todo))
+    if status == 3 and _fields(line).get("reason") == "-":
+        print("You need not start it: an agent may.")
+    if model == "local" and status == 0 and _fields(line).get("hosted") == "off":
+        print("Hosted use is off, which does not matter for the local model.")
+
+
+def apply_ccg(model: str) -> int:
+    ccg = ccg_settings(_home(), model)
+    warnings = [f"WARNING {warning}" for warning in _own_uncommitted()]
+    if ccg.changes:
+        summary = [*ccg.summary, *warnings]
+        if not confirm_and_apply(ccg.changes, summary, "Use these settings for ccg?"):
+            return 1
+        _require_applied()
+        print("ccg's settings are applied.")
+    else:
+        print("\n".join([*warnings, "ccg's settings are already applied and stay as they are."]))
+    _, problem = _renew_broker(ccg)
+    _show_ccg(model)
+    if model == "haiku" and not _holds_real_key():
+        print(
+            "No real key is saved, so ccg cannot answer yet. Save one with "
+            "`llm-gateway/bin/simple-key key`."
+        )
+    if problem:
+        print(_escaped(problem))
+    return 1 if problem else 0
+
+
 # --- everything before the real key -----------------------------------------------------------
 
 _NEXT = """
@@ -1014,15 +1492,57 @@ def setup(environ: Mapping[str, str], interpreter: Sequence[str]) -> int:
     present = _content(_key_path())
     makes_test_key = not saved and unusable is None
 
-    # ccg's settings (plan §4, U9) go here: their changes and their lines of the summary.
-    changes = guard_changes(home, committed)
-    summary = _install_summary(home, changes, origin, makes_test_key)
+    for_guard, ccg, problem = guard_changes(home, committed), None, ""
+    try:
+        ccg = ccg_settings(home, None)
+        for_ccg, about_ccg = ccg.changes, ccg.summary
+    except CcgFault as exc:  # the guard and the key do not wait for ccg
+        for_ccg, about_ccg = [], [f"- ccg's settings are left as they are: {exc.what}."]
+        problem = (
+            f"ccg's settings were left as they are: {exc.what}. {exc.remedy}, then run "
+            "`llm-gateway/bin/simple-key setup` again."
+        )
+    summary = _install_summary(home, for_guard, origin, makes_test_key) + about_ccg
     summary += [f"WARNING {warning}" for warning in _uncommitted(committed)]
-    if changes:
+    if for_guard:
         require_working_guard(home, committed, origin, interpreter)
-    if changes or makes_test_key:
-        if not confirm_and_apply(changes, summary, "Do this?"):
+    if for_guard or for_ccg or makes_test_key:
+        if not _confirm([*for_guard, *for_ccg], summary, "Do this?"):
             return 1
+        _apply(for_guard)
+    renewed, model = False, None  # the model is shown when it is known to be in place
+    if ccg:
+        try:
+            _apply(for_ccg)
+            _require_applied()
+        except SimpleKeyError as exc:
+            problem = str(exc)
+        else:
+            if for_ccg:
+                print("ccg's settings are applied.")
+            renewed, problem = _renew_broker(ccg)
+            model = ccg.model
+    unchanged = ""
+    if not (for_guard or for_ccg):
+        unchanged = "Everything is already set up; nothing was changed."
+        if problem or renewed:
+            unchanged = "The guard and the key were already in place."
+    try:
+        status = _finish_setup(
+            home, environ, interpreter, saved, unusable, present, unchanged, model
+        )
+    finally:
+        if problem:
+            print(_escaped(problem))
+    return 1 if problem else status
+
+
+def _finish_setup(
+    home: Path, environ: Mapping[str, str], interpreter: Sequence[str],
+    saved: bytes, unusable: str | None, present: bytes | None, unchanged: str, model: str | None,
+) -> int:  # fmt: skip
+    """What comes after the changes: the check, the test key, what is in place and the next step.
+    `unchanged` is said when there was nothing to do here."""
     if check_guard(home, environ, interpreter).show():
         print("Repair what is named above, then run `llm-gateway/bin/simple-key setup` again.")
         return 1
@@ -1031,11 +1551,12 @@ def setup(environ: Mapping[str, str], interpreter: Sequence[str]) -> int:
             f"the saved key cannot be used: {unusable}. It was left as it is. Correct that, or "
             "save the key again with `llm-gateway/bin/simple-key key`."
         )
-    if makes_test_key:
+    if not saved:
         _save_key(f"{TEST_KEY_PREFIX}{secrets.token_hex(16)}".encode(), present)
-    elif not changes:
-        print("Everything is already set up; nothing was changed.")
-    # The state of ccg's broker (plan §4, U9) is shown here.
+    elif unchanged:
+        print(unchanged)
+    if model:
+        _show_ccg(model)
     if saved and not saved.startswith(TEST_KEY_PREFIX.encode()):
         print(f"A key is saved. {_after_the_key()}")
     else:
@@ -1380,6 +1901,13 @@ def main(
         "guard", allow_abbrev=False, help="install or repair the guard that keeps agents off"
     )
     guard.add_argument("--remove", action="store_true", help="take the guard out again")
+    ccg = commands.add_parser(
+        "apply-ccg", allow_abbrev=False, help="choose the model for ccg's plain-language questions"
+    )
+    ccg.add_argument(
+        "--model", required=True, choices=list(_PROVIDERS),
+        help="haiku: Claude Haiku, which costs money; local: LM Studio, with no key",
+    )  # fmt: skip
     commands.add_parser("check", allow_abbrev=False, help="say whether the guard is in order")
     args = parser.parse_args(argv)
     environ = os.environ if environ is None else environ
@@ -1400,6 +1928,8 @@ def main(
             return setup(environ, interpreter)
         if args.command == "key":
             return remove_key() if args.remove else save_key(environ, interpreter)
+        if args.command == "apply-ccg":
+            return apply_ccg(args.model)
         return remove_guard() if args.remove else install_guard(environ, interpreter)
     except (SimpleKeyError, AgentSessionRefused) as exc:
         print(f"simple-key: {_escaped(str(exc))}", file=sys.stderr)
