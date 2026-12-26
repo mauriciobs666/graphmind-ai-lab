@@ -2,6 +2,16 @@
 # the egress section: ccg/schemas/egress-v1.schema.json (docs/plans/connected-code-graph-egress-spec3.md section 4).
 # `path` is resolved against the repo_root the caller gives `discover_units`. The exclusions are the census scope the
 # held-out keys were written under (cpg/eval/eval-manifest.yaml, `exclusions`); a test asserts the two are equal.
+#
+# Keep the plain form: `llm-gateway/bin/simple-key` reads this file without a YAML parser and refuses what it cannot
+# read safely; then `setup` leaves ccg's settings as they are.
+# - Each top-level name starts its line. No tabs, no CRLF line ends.
+# - In the one list `repos:`, one entry on a line, indented. Each repository has `repoId`, then `policy:` and below it
+#   `egress: hosted` or `egress: local-only`. Names, ids and values without quotes; no `[...]`, `{...}`, `&`, `|`, `>`.
+# - Items of the lists below it: each on its own line, quoted when they hold `*` or another special character.
+# - Comments: on their own line, or after a space at the end of a line.
+# A change of `egress` or of a policy counts for ccg's model calls only once the owner runs
+# `llm-gateway/bin/simple-key setup`.
 schemaVersion: 1
 system: graphmind-ai-lab
 egress:
@@ -18,7 +28,7 @@ egress:
       kind: model
       endpoint: https://api.anthropic.com:443
       paths: [/v1/messages]
-      note: Anthropic Messages API, only through the key holder (llm-gateway); used when the gateway configuration names it
+      note: Anthropic Messages API, through the egress broker; used when the gateway configuration names it
 # The prompt-bearing Markdown globs: a copy of cpg/eval/eval-manifest.yaml's `promptBearingMarkdown` (census scope =
 # built scope); a test asserts the two are equal.
 promptBearingMarkdown:

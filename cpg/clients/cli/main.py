@@ -103,7 +103,7 @@ def _parser() -> argparse.ArgumentParser:
     ask = sub.add_parser("ask", help="answer a structured request or a plain-language question")
     src = ask.add_mutually_exclusive_group(required=True)
     src.add_argument("--request", help="structured request as JSON ('-': stdin)")
-    src.add_argument("--question", help="plain-language question; until the interpreter is built, name the anchor (path:line, path::symbol, 'VERB /route', A.b), "
+    src.add_argument("--question", help="plain-language question; free prose is read by a model, which can cost money; none is needed when it names the anchor (path:line, path::symbol, 'VERB /route', A.b), "
                                         "optionally with 'impact', 'depends-on', 'tests-for-change' or 'test-map'")
     ask.add_argument("--cache-bypass", action="store_true", help="plain-language ask: neither read nor write the interpretation cache (no effect on a structured request; the cache is in memory, so a one-process CLI ask never hits it, only the MCP server's long-lived process does)")
     ask.add_argument("--overlay", help="ask a preview (its id from 'preview create'), not the live graph; structured request only (a review of a change anchor needs it)")

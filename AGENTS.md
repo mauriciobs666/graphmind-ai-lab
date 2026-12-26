@@ -26,7 +26,7 @@ engineering** (Claude Code and OpenCode artifacts).
   (`.cpg-artifacts/`, gitignored) for the Joern-built `cpg_<component>` graphs, and the **connected code graph**
   (`ccg`, C-1001), **P0, P1 and P3 delivered** (P2 generality is last): the `ccg` package (extractors, packs, linker, assembler, store loader,
   refresh, answer engine), four clients in `cpg/clients/` (MCP `ccg` tools `ask`/`resolve`/`refresh`/`raw_query`/`preview`, CLI,
-  plain-language front, raw read-only query), the egress broker and offline sandbox, and the dedicated
+  plain-language front, raw read-only query), the egress broker (run with `cpg/infra/ccg-broker.sh`, by agents too; **restart it after a commit to its code**) and offline sandbox, and the dedicated
   `ccg-falkordb` store (`127.0.0.1:6390`, no persistence: a restart means a rebuild, `cpg/infra/`), plus fixtures and eval
   data (`cpg/README.md`). What bites: `ask` answers impact, depends-on, test map, tests-for-change and review (also over a change preview); python flow is unavailable, so data-flow items
   are `possible`; tests the coverage run cannot measure are named by the `test-evidence-not-measured` notice, not hidden; **`raw_query` has no memory cap** (documented limit); `cpg/spikes/vertical-slice/` is frozen, do not edit;
@@ -73,7 +73,7 @@ engineering** (Claude Code and OpenCode artifacts).
   and versioned here). **Delivered and closed (S0–S8)**, plus the three typed-decision-point packs
   (guard, join-in, message type). Live spec: `model-bench/docs/DESIGN.md`, `FORMATS.md`. Requirements/plan live at the **repo root**; working
   state: `model-bench/AGENTS.md`, record: `model-bench/docs/HISTORY.md`.
-- `llm-gateway/` — Common LLM gateway (stdlib Python): provider choice, fallback, loading, call records and hosted token ceilings by configuration; ccg is the first adopter (`docs/plans/llm-gateway.md`). Built through ccg. Active: the simple key mode, no full install (`docs/requirements/simple-hosted-key.md`), for model-bench, then ccg; everything else is parked.
+- `llm-gateway/` — Common LLM gateway (stdlib Python): provider choice, fallback, loading, call records and hosted token ceilings by configuration; ccg is the first adopter (`docs/plans/llm-gateway.md`). Active: the simple key mode (`docs/requirements/simple-hosted-key.md`), hosted calls for model-bench and ccg without the full install; everything else is parked.
 - `decision-models/` — Synthetic, labelled datasets and fitted candidates for `model-bench/` (`docs/requirements/typed-decision-models.md`).
 - `skills/` — **Agent Skills home** (`SKILL.md` packages, the open `agentskills.io` standard) for
   cross-tool / Claude-Code-oriented capabilities: `agent-maintenance` + `agent-standards` (cobb's

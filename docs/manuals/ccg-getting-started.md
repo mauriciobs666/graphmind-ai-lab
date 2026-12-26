@@ -1,6 +1,6 @@
 # Asking the connected code graph (ccg)
 
-> **Status:** active · **Owner:** `tico` · **Tracks:** C-1001 (M10) · **Last updated:** 2026-12-20
+> **Status:** active · **Owner:** `tico` · **Tracks:** C-1001 (M10) · **Last updated:** 2026-12-26
 
 ## Who this is for
 
@@ -91,10 +91,10 @@ A bare anchor with no use-case word (`'falkorchat/app.py:240'`) runs no walk. It
 |---|---|---|
 | A function | `path::symbol` or a dotted name `A.b` | `{"kind":"symbol","repo","qname"}` |
 | A line in a file | `path:line` | `{"kind":"location","repo","path","line"}` |
-| An HTTP route | `GET /route` (verb in upper case: `get /route` is read by the model) | `{"kind":"contract","key","contractKind":"http"}` |
+| An HTTP route | `GET /route` (verb in upper case: `get /route` counts as free-form, walkthrough 7) | `{"kind":"contract","key","contractKind":"http"}` |
 | A data point | `label X`, `relationship X`, `table x`, `env X` (name an existing one: an unknown name comes back `ambiguous`) | `{"kind":"contract",…}` |
 | A config key | — | `{"kind":"config","repo","path","keyPath"}` |
-| Just a name (e.g. `create_app`) | **Not in plain words**: a bare name is read by the model, and fails with `model-unavailable` when the broker is down. Use `resolve` or a structured request | `{"kind":"name","name"}` |
+| Just a name (e.g. `create_app`) | A bare name counts as **free-form**: a model reads it, which costs money with Claude Haiku (walkthrough 7). Free of charge: `impact create_app()` with the parentheses, `resolve`, or a structured request | `{"kind":"name","name"}` |
 | A whole change | — (review only, walkthrough 4) | `{"kind":"change","repo","base","head"}` or `{"kind":"change","repo","patch"}` |
 
 Not sure what a name points to? `resolve` lists the candidates with their ids without asking a question:
@@ -199,6 +199,28 @@ The MCP `refresh` tool takes only `scope`; `--if-stale` and `--trigger` are term
 
 `raw_query` (CLI: `raw --cypher '...'`) runs read-only Cypher as `ccg_raw_<system>`. The database refuses writes. It is the power-user door; use it to re-run an answer's own queries. Use `--overlay ID` to read a preview instead of the live graph. **Be careful:** the time limit (10 s) bounds wall time, not memory, and an unlucky query shape such as a cross product feeding an aggregate **can kill the store**. A kill empties it, and you then rebuild. Prefer `ask` unless you must see the raw graph.
 
+### 7. Asking in your own words (free-form questions)
+
+`ccg` reads the exact forms in the anchor table (walkthrough 1) by itself, alone or with one use-case word such as `impact`. That costs nothing. Any other wording is a **free-form question**, and one AI model reads it to find out what you mean:
+
+```bash
+ccg ask --question 'what breaks if I change create_app?'
+```
+
+**The owner chooses the model**, in their own terminal. Run the commands below from the top folder of the repository:
+
+| Model | Command | Cost | Where your question goes |
+|---|---|---|---|
+| Claude Haiku (the first choice of `setup`) | `llm-gateway/bin/simple-key setup` once; later `llm-gateway/bin/simple-key apply-ccg --model haiku` | A little money per question, also when an agent asks. Needs the owner's saved Anthropic key | To Anthropic, exactly as typed, at most 1,000 characters |
+| A local model in LM Studio | `llm-gateway/bin/simple-key apply-ccg --model local` | Nothing, no key | It stays on this computer |
+
+- **Do not paste code or secrets into a question.** `ccg` adds no source code of its own, but with Haiku everything you type is sent.
+- **The broker must be running.** It is the small program that passes your question to the model. You or an agent can start it with `cpg/infra/ccg-broker.sh start`; `cpg/infra/ccg-broker.sh status` tells its state.
+- **No other model steps in.** If the chosen one cannot answer, you get `model-unavailable` with the reason (see the FAQ).
+- **To see the cost so far:** `python3 llm-gateway/bin/spend`.
+
+First-time setup, step by step: `cpg/README.md`, "Plain-language questions".
+
 ## Limits you should know
 
 - **Python data flow is not followed.** Effects that travel through data (return values, arguments) in Python code can be missing, and the answer says so in its flow notice. Items found through such paths are *possible*.
@@ -206,7 +228,7 @@ The MCP `refresh` tool takes only `scope`; `--if-stale` and `--trigger` are term
 - **Code-to-data links** (database tables, graph labels, env keys) exist, but their accuracy check did not pass its gate. Treat data links as helpful leads, and confirm them.
 - **Test map recall** was checked on samples, not exhaustively. In the closing check, on a 20-function and a 30-function sample, no test relation went unreported once the notice above is counted. The samples are small, and a class of tests that coverage cannot see at all was not sampled, so a function shown as untested, or a test missing from a list, can still be wrong when the notice is present. A test map classifies at most 200 functions; the rest are only counted. On a preview built from a patch, head-side run data is "not measured". Stores built before the last P3 change classify test callbacks differently: rebuild (`refresh`) after updating.
 - **Review** covers broken HTTP endpoints, MCP tools, data labels/tables and env keys. It does not yet cover messaging topics or library signatures, it lists test impact for existing untested code only as a count unless asked, and it reports no security findings.
-- **Free-form questions** go to a local model (LM Studio). The model is reached through a local egress broker. If the broker is not reachable (or LM Studio is not running) you get `model-unavailable`, and starting LM Studio alone may not fix it. Only the exact forms in the anchor table are read without the model; a bare name or a lower-case route is not. Free prose was **not validated to the required accuracy** with the current local model, so read the interpretation lines at the top of the answer to see what was understood.
+- **Free-form questions can be misread.** They were **not validated to the required accuracy** with the local model, and the accuracy with Claude Haiku has not been measured. Read the interpretation lines at the top of the answer to see what was understood, or use an exact form. How they work and what they cost: walkthrough 7.
 - **Cross-language links are incomplete for some scripts.** A missing link between a script and the code it launches does not mean there is none.
 - **One system per call.** The `system` argument overrides `CCG_SYSTEM` for one call.
 
@@ -223,6 +245,6 @@ The MCP `refresh` tool takes only `scope`; `--if-stale` and `--trigger` are term
 | `preview-expired` | That preview was dropped, retired or is over 24 hours old | Create a new one |
 | `base-not-built` | The live graph is not at your change's base commit, or the preview is of another change | `refresh`, or pass the preview built from this same change |
 | `not-built` | Root-cause analysis, security, a plain-language review, a pasted diff or stack trace, a scope, or two anchors in one question | Ask impact, depends-on or tests with one anchor; ask a review as a structured request (walkthrough 4) |
-| `model-unavailable` | The question was read by the local model, and the egress broker (or LM Studio) is not reachable. A bare name or a lower-case route counts as free prose | Use an exact form from the anchor table, or ask whoever runs the broker |
+| `model-unavailable` | A model had to read your question and could not. The message says why: for example the broker is not reachable, ccg's settings are not set up or not applied, the key is missing or rejected, no credit is left, or the question is longer than 1,000 characters (Haiku). With the local model, LM Studio may not be running, or has no chat model loaded | If the message names a step, do that. If the broker is not reachable: `cpg/infra/ccg-broker.sh start`. Settings, key and credit are for the owner. Or use an exact form from the anchor table, which needs no model |
 | Answer is short but your anchor is Python | The flow notice applies | Check the callers by hand |
 | `--fail-on` refused | It is only defined for impact and depends-on | Read the `tests-for-change`, `test-map` or `review` answer yourself |

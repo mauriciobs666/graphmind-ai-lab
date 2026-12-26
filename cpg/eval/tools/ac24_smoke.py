@@ -45,7 +45,10 @@ Parser-resolved items (no ``provenance``, no model call) are tallied apart: not 
 so the report shows the pooled composition (parser-resolved count and the interpreter-only rate). The harness reports Wilson intervals and **never claims the
 run certifies 0.92**.
 
-**Needs the installed gateway.** The interpreter's calls go through ``llm-gateway/`` (call sites ``ccg_interpret``/``ccg_summarize`` of the owner's ``/etc/llmgateway/gateway.toml``); until that is installed (D14) a live run fails with ``model-unavailable``. The model measured is the configured one; ``modelFingerprint`` (in ``INTERPRETER_KEYS``, compared to the preregistered one) is its record.
+**Needs a local model.** The interpreter's calls go through ``llm-gateway/`` and the egress broker, with the gateway configuration ccg itself uses (``ccg.front.interpret.default_wiring``,
+call sites ``ccg_interpret``/``ccg_summarize``), so the model measured is the configured one; ``modelFingerprint`` (in ``INTERPRETER_KEYS``, compared to the preregistered one) is its
+record. Without a usable configuration, broker or loaded model a run ends as a harness error. **A hosted model is refused (exit 4) before a question is sent** (the first step of the call site's chain
+counts; the simple key mode allows no second one), and there is no option for it: each question would cost money, and the harness counts and digests only the local model's ``/v1/chat/completions``, so there would be no result either.
 
 Exit: 0 pass, 1 the gate or the dev entry check failed (or the run stopped, C5), 2 usage, 4 a refusal (guard, missing or invalid input), 5 a harness error (an
 assertion about the run itself failed; no score is produced).
@@ -133,6 +136,10 @@ class HarnessError(RuntimeError):
 
 class Refusal(RuntimeError):
     """A guard refused the run before it started (exit 4)."""
+
+
+HOSTED_REFUSED = ("ccg's questions use a hosted model, which costs money and which this harness cannot measure; no question was sent. For the local model the owner runs "
+                  "`llm-gateway/bin/simple-key apply-ccg --model local`")
 
 
 # --------------------------------------------------------------------------------------------------------------- statistics
@@ -351,11 +358,13 @@ def draft_record(draft: Any) -> dict[str, Any] | None:
 
 def recording_interpreter(log: RequestLog, cache: Any = None):
     """An ``Interpreter`` that records, per ``interpret`` call, whether the reply was unusable (``draft is None``), the draft itself (:func:`draft_record`) and the
-    call's provenance, into ``log.events``."""
+    call's provenance, into ``log.events``. Before each call it raises :class:`Refusal` when the model bound for the run is hosted; to bind one sends it nothing."""
     from ccg.front import interpret
 
     class Recording(interpret.Interpreter):
         def interpret(self, question, snapshot_id, run, *, bypass=False):
+            if run.bound_model().get("hosted"):
+                raise Refusal(HOSTED_REFUSED)
             result = super().interpret(question, snapshot_id, run, bypass=bypass)
             log.events.append({"draftNone": result.draft is None, "draft": draft_record(result.draft), "provenance": dict(result.provenance)})
             return result

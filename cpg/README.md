@@ -24,6 +24,7 @@ python3.12 -m venv .venv
 .venv/bin/pip install -e '.[dev,spike]'    # + py-tree-sitter and ten grammars, frontend-fitness spike
 .venv/bin/pip install -e '.[dev,live,spike,extract,engine]'   # + P1 extractors and engine
 .venv/bin/pip install -e '.[dev,broker]'        # the egress broker needs only the `dev` pins
+.venv/bin/pip install -e ../llm-gateway         # plain-language questions (section below); not in the extras, repeat it for a new venv
 ```
 
 Every dependency is declared once in `pyproject.toml`'s extras, at exact pins, by each phase's one
@@ -75,12 +76,12 @@ The live tier stands up its own throwaway stores (`infra/ccg-falkordb.sh --throw
 | `ccg/valuehash.py` | `entry_hmac(key, domain, value)`: the keyed, domain-separated hash of `-bundle-spec5.md` §2 (conformance: §9.1); computes only, never reads a key; the `bindParts` tags, `host_kind`, `bind_parts`, `bind_parts_usable`, `mount_prefix_hmac` |
 | `extractors/common/writer_rules.py` | the writer done-condition (P1-07, F-10), the only place an extractor decides W2, W3, W4, the `launchFact` argv through `gate_argv` (SA-1; the one allow-listed exception is `mcp_exec_launch_path`, P1-11b) and `valueHash`/`defaultHash` (an AST tripwire plus the `audit_records` backstop); and `bindParts` (only `bind_parts_fields`, gated by `bind_parts_allowed`; W6/W7 in `bind_value`); tests `tests/test_writer_rules.py`, `tests/test_valuehash.py`, `tests/test_bindparts.py` (spec5 §9 conformance + in-suite mutation pass) |
 | `ccg/schemas/bundle-v1.schema.json` | per-record shapes (JSON Schema 2020-12), one `$defs` entry per record type: necessary, not sufficient |
-| `ccg/broker/` | the egress broker (P1-29, `docs/plans/connected-code-graph-egress-spec3.md` §2–§5): `policy.py` rule table and mode resolution, `runs.py` tokens, `audit.py` the single writer of `egress.jsonl`, `addr.py` address validation and S6, `structured.py` the upstream exchange, `framing.py`, `server.py` the process, `client.py` `BrokerClient` (the only module another component imports) |
+| `ccg/broker/` | the egress broker (P1-29, `docs/plans/connected-code-graph-egress-spec3.md` §2–§5): `policy.py` rule table and mode resolution, `runs.py` tokens, `audit.py` the single writer of `egress.jsonl`, `addr.py` address validation and S6, `structured.py` the upstream exchange, `framing.py`, `server.py` the process, `control.py` behind `infra/ccg-broker.sh`, `codecheck.py` the pause on uncommitted broker code, `simplekey.py` hosted calls with the saved key, `client.py` `BrokerClient` (the only module another component imports) |
 | `sandbox/ac8/` — harness | the AC-8 part 1 harness (`docs/plans/connected-code-graph-egress-spec3.md` §8, `-egress-spec4.md`; real-run record `docs/test-reports/connected-code-graph-p1-ac8-real-report.md`): `run.sh` (`detector-control`, `pre-e`, `run`, `verify`) builds a scenario network with **no route out**, a logging detector, the broker under `strace`, the components and the §7.3 escape probes; `window.py` is the zero-`conn` verdict, `assertions.py` rows 8.1-8.16 and P-a..P-i (exit 0/1/3: `pass`/`fail`, `vacuous`, `unrun`), `controls.py` the in-run controls. |
-| `sandbox/ac8/` — real run | **`run.sh run --real`** (exit 0 is the acceptance) uses a real store and component image. **Its free-prose steps (`cli-ask-prose`, `cli-ask-prose-test-map`, `mcp-session`) are recorded blocked and not run: they go through the model gateway, which the offline component image does not carry, so the run ends `incomplete` (exit 3), never `pass`, until the gateway is installed and the image carries it (open item, `docs/BACKLOG.md` C-1001)**; `build_witness.py --preview` adds the P3 preview witness (P-i). It does not show the host-side refresh load/swap. Everything it creates is `ccg-ac8-<id>-*`, removed by exact name. Tests: `tests/test_ac8_*.py`, `sandbox/tests/test_ac8.sh` (live), mutants `sandbox/tests/mutants_ac8.{py,sh}` |
+| `sandbox/ac8/` — real run | **`run.sh run --real`** (exit 0 is the acceptance) uses a real store and component image. **Its free-prose steps (`cli-ask-prose`, `cli-ask-prose-test-map`, `mcp-session`) are recorded blocked and not run: they go through the model gateway, which the offline component image does not carry, so the run ends `incomplete` (exit 3), never `pass`, until that image carries the gateway and a configuration (open item, `docs/BACKLOG.md` C-1001)**; `build_witness.py --preview` adds the P3 preview witness (P-i). It does not show the host-side refresh load/swap. Everything it creates is `ccg-ac8-<id>-*`, removed by exact name. Tests: `tests/test_ac8_*.py`, `sandbox/tests/test_ac8.sh` (live), mutants `sandbox/tests/mutants_ac8.{py,sh}` |
 | `ccg/schemas/egress-audit-v1.schema.json` | the broker's `policy`, `decision` and `close` records, closed enums, P1 values only |
 | `tests/` | durable-code tests |
-| `infra/` | `ccg-falkordb.sh`, the dedicated FalkorDB instance (`infra/README.md`), and `toolchain/` |
+| `infra/` | `ccg-falkordb.sh`, the dedicated FalkorDB instance (`infra/README.md`), `ccg-broker.sh` ("Egress broker" below), and `toolchain/` |
 | `.ccg-work/` | scratch for corpora, bundles and exports (gitignored) |
 | `ccg/atrest.py` | bundle-at-rest and key custody: `infra/README.md` § "Bundle-at-rest", which replaces `docs/plans/connected-code-graph-bundle-spec3.md` §13 F-1's default; `sweep_stale_tmp(system, older_than_s=3600)` removes only `.<unit>.<build>.bundle.jsonl.<8 or 16 hex>.tmp` regular files older than the threshold from that system's bundle directory (descriptor-relative, no link followed; `write_private` draws 8 hex digits, `bundle.write_bundle` 16); the same sweep and `prune_orphans` cover the per-unit state record `<unit>.state.json` (`write_unit_state`/`read_unit_state`/`clear_unit_state`: four closed value-free fields, 0600, atomic) |
 | `ccg/sysname.py` | the one module that forms system names, store keys and per-system ACL users (`docs/plans/connected-code-graph-p1-graph.md` §7); `tests/test_sysname.py` |
@@ -198,7 +199,7 @@ The live tier stands up its own throwaway stores (`infra/ccg-falkordb.sh --throw
 | `.cpg-artifacts/` | CPG reload artifacts (gitignored) |
 | `ccg/answer.py`, `ccg/keynorm.py`, `ccg/rulepack.py`, `ccg/globs.py` | the canonical answer document, validator and `facts_bytes` projection (`-answer-spec.md`, `-answer-spec2.md`); step 8a of the `http` `keyNorm` (`mask_http_segments`, the one implementation); the rule-pack validator (`-rule-pack-spec.md`); the prompt-bearing Markdown glob grammar |
 | `ccg/registry/` | data, not code: `flow-availability.yaml` (`Unit.flowAvailable` per language, written by the assembler; a row flips only by an accepted re-measurement record, index D2; python is `false`, `FALSE:measured` at P1) and `reasons.yaml` (the reason-code registry the rule-pack validator reads) |
-| `ccg/gateway/` | the gateway transport for the interpreter (`BrokerTransport`, `llm-gateway/`); `ModelRun` calls through it, so a question's model calls need the owner's `gateway.toml` (start from `ccg/gateway/gateway.sample.toml`: call sites `ccg_interpret` and `ccg_summarize`, local LM Studio by default; the Anthropic provider is defined but a hosted chain is allowed for the tracked system, whose only repository is `egress: hosted`, and refused if any repository of the system is local-only; owner steps: `llm-gateway/deploy/RUNBOOK.md` 13d). `startup.py` fails the run naming any call-site endpoint the installed manifest's egress allow-list does not list; `endpoint` in the answer's provenance is `hosted` or `local` as the gateway's call was (a hosted interpretation has no `quantization`, and is not comparable with a local run); `CCG_GATEWAY_RUN_ID` is the run id every call carries (a hosted call no owner run bound matches is refused by the key holder; a bound also stops a local run carrying a matching id; an id outside `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}` is refused before any send). A hosted step sends a keyword-stripped copy of `interpret.json` (`minLength`, `maxLength`, `maxItems`, `minimum`, `maximum`, `multipleOf`, `$schema` removed; replies are still validated against the full file) and only `temperature` and `max_tokens`, and refuses a question over 1,000 characters (or one not encodable as UTF-8) before any send; a 1,000-character question of control characters can still end `run_bound_reached` at the key holder |
+| `ccg/gateway/` | the gateway transport for the interpreter (`BrokerTransport`, `llm-gateway/`); `ModelRun` calls through it, with an owner's `gateway.toml` (call sites `ccg_interpret` and `ccg_summarize`) and manifest from one of two places. **Key holder:** `LLMGATEWAY_CONFIG` or `/etc/llmgateway/gateway.toml`, root-owned, first when there (sample `ccg/gateway/gateway.sample.toml`, `llm-gateway/deploy/RUNBOOK.md` 13d). **Simple key mode**, else: the private folder that `llm-gateway/bin/simple-key` fills from the template `ccg/gateway/gateway.simple.toml` and from `ccg/system.yaml` (`simplesettings.py`; "Plain-language questions" below); a hosted chain there has exactly one step. A hosted chain is refused if any repository of the system is local-only. `startup.py` fails the run naming any call-site endpoint the installed manifest's egress allow-list does not list; `endpoint` in the answer's provenance is `hosted` or `local` as the gateway's call was (a hosted interpretation has no `quantization`, and is not comparable with a local run); `CCG_GATEWAY_RUN_ID` is the run id every call carries (with the key holder, a hosted call no owner run bound matches is refused; a bound also stops a local run carrying a matching id; an id outside `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}` is refused before any send). A hosted step sends a keyword-stripped copy of `interpret.json` (`minLength`, `maxLength`, `maxItems`, `minimum`, `maximum`, `multipleOf`, `$schema` removed; replies are still validated against the full file) and only `temperature` and `max_tokens` (simple key mode: `max_tokens` and thinking switched off), and refuses a question over 1,000 characters (or one not encodable as UTF-8) before any send; a 1,000-character question of control characters can still end `run_bound_reached` at the key holder |
 | `ccg/front/prompts/`, `ccg/front/grammar/` | the interpreter prompts (`*.txt`) and grammars (`*.json`): never `.md`, so `coreTreeHash` covers them (index D5, asserted by a test) |
 | `packs/` | declarative rule packs (`pack.yaml`, `negatives.yaml`, tests), one directory per framework or client (rows above for the P1 shell, `requests`/`httpx` and TypeScript MCP-client packs) |
 | `fixtures/` | the fixture system (`system1/`: `fx-svc`, `fx-web`, `fx-job`, `fx-lib`, `system.yaml`, `expected/`) that the offline and live fixture gates build; `materialize.py` |
@@ -225,7 +226,8 @@ CCG_SYSTEM=graphmind-ai-lab .venv/bin/python -m clients.cli.main refresh        
 #    when a repository is N+ commits past the live graph's build (or the graph is unreadable or holds none), else prints "refreshed": false, exit 0 (the graph is only read)
 CCG_SYSTEM=graphmind-ai-lab .venv/bin/python -m clients.cli.main refresh --trigger schedule --if-stale 10     # a cron line
 
-# 4. Ask. Structured, or a plain-language question (an anchor named as path:line, path::symbol, 'GET /route')
+# 4. Ask. Structured, or a plain-language question (an anchor named as path:line, path::symbol, 'GET /route'; free prose needs a model, see
+#    "Plain-language questions")
 .venv/bin/python -m clients.cli.main ask --request '{"useCase":"impact","anchor":{"kind":"contract","key":"GET /health","contractKind":"http"}}'
 .venv/bin/python -m clients.cli.main ask --question 'impact GET /health' --format markdown
 .venv/bin/python -m clients.cli.main resolve --anchor '{"kind":"symbol","repo":"r","qname":"m.py::A"}'
@@ -332,22 +334,62 @@ reason registry and §8.3 order from the spec, the replaced tables (`import` §1
 §1.6.3's probe runs verbatim: the 17,280-cell grid and the 6,480-cell separator axis (0 values in
 clear) and the 675-cell BS-M1 transplant (only BV-11's bare positional in clear).
 
+## Plain-language questions
+
+ccg reads a question such as `impact GET /health` or `impact m.py:5` by itself. Free prose goes to one model, through the egress
+broker: Claude Haiku, or a chat model loaded in LM Studio. No other model answers in its place. The store must be up and the graph
+built first ("Running a build and an answer", steps 1 to 3); step 4 there shows how to ask.
+
+1. **An agent, once per venv:** `cd cpg && .venv/bin/pip install -e ../llm-gateway`. Without it every such question fails with
+   `unexpected failure (ModuleNotFoundError)`, and `simple-key setup` does not notice. A `ccg` MCP server that is running sees it after a reconnect.
+2. **The owner, once,** in a terminal of their own: `llm-gateway/bin/simple-key setup` (`llm-gateway/README.md`, "Simple key mode").
+   It chooses Haiku, which also needs the owner's saved key; `simple-key apply-ccg --model local` changes to the local model, which
+   needs none. Later the owner does only what a message of ccg or the broker names.
+3. **Anyone, agents included:** `cpg/infra/ccg-broker.sh start` (next section).
+
+**With Haiku each such question costs a little money, also when an agent asks.** It goes to Anthropic as it is typed, at most 1,000
+characters; ccg adds no source code, so put none into it. `python3 llm-gateway/bin/spend` shows the cost.
+
+ccg and the broker use the owner's applied copy of `ccg/system.yaml`. A change of its `egress` or of a repository's policy counts only
+after the owner's next `setup`; until then refusals and the broker's `status` say that the settings are not applied. `simple-key`
+reads only a plain form of that file, which its head comment describes: keep to it, or `setup` leaves ccg's settings as they are.
+
 ## Egress broker
 
 One host process per user; a component reaches it only through `ccg.broker.client.BrokerClient`, and a missing or
 latched broker fails the call (there is no direct-connection fallback).
 
 ```bash
+cpg/infra/ccg-broker.sh start      # or restart, stop, status; from any folder, no other argument
+```
+
+An agent may use all four. The broker outlives the session that started it and takes nothing from its environment. Each verb prints one
+line, and a second one with the exact command when something is to be done:
+
+```text
+state=running socket=/home/you/.local/state/ccg/broker/broker.sock hosted=on reason=- open=0 cut=0 settings=applied guard=ok
+```
+
+`hosted=off` comes with a `reason`; local models may still work. `open` counts the calls being answered: a restart can cut them off.
+`settings=not-set-up` means that `setup` was never run; the broker runs, but no question that needs a model is answered, a local one
+included. Exit codes: 0 done or running, 3 not running (`status`), 4 not ready, 5 still stopping, 64 wrong use. All fields and values:
+the head of `ccg/broker/control.py`. Messages: `~/.local/state/ccg/broker/broker.log`.
+
+**Whoever commits a change to the broker's code runs `cpg/infra/ccg-broker.sh restart`.** A running broker goes on with the code it
+started with and does not say so. One that is started while that code has uncommitted changes refuses hosted use until the commit and a
+restart. The code is every `.py` file in `ccg/broker/` and the files in `OTHERS` of `ccg/broker/codecheck.py`.
+
+A private instance, for an experiment on your own manifest and socket:
+
+```bash
 cd cpg
-.venv/bin/python -m ccg.broker.server --system ccg/system.yaml      # socket ~/.local/state/ccg/broker/broker.sock
 CCG_AUDIT_DIR=/path .venv/bin/python -m ccg.broker.server --system m.yaml --socket /path/b/broker.sock
 ```
 
-It re-executes itself isolated (`-I`) under a closed environment, so run it as above rather than through a wrapper
-that depends on `PYTHONPATH`. Exit 64: usage or configuration (manifest, S1–S6); exit 69: a start precondition (lock
-held, live socket, directory or audit-file check). Records go to `cpg/.audit/egress.jsonl` (gitignored) unless
-`CCG_AUDIT_DIR` is set. The broker's tests start private instances under a temporary directory and never touch the
-real socket directory.
+It re-executes itself isolated (`-I`) under a closed environment, so no wrapper may depend on `PYTHONPATH`. Exit 64: usage or
+configuration (manifest, S1–S6); exit 69: a start precondition (lock held, live socket, directory or audit-file check). Records go to
+`cpg/.audit/egress.jsonl` (gitignored) unless `CCG_AUDIT_DIR` is set; the entry point ignores that variable. The broker's tests start
+private instances under a temporary directory and never touch the real socket directory.
 
 ## Indexer dependencies (operator-provisioned)
 

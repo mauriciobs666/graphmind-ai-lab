@@ -216,6 +216,7 @@ def default_wiring() -> GatewayWiring:
 MESSAGE_LIMIT = 300
 _SAVE_KEY = "The owner saves one with `llm-gateway/bin/simple-key key`."
 _NO_OTHER = "No other model was used."
+_NO_BROKER = "the egress broker is not reachable, so no model call is made. Start it with `cpg/infra/ccg-broker.sh start`; an agent may do this."
 #: per ``simpleKeyReason`` of the broker (``ccg.broker.simplekey.REASONS``): what comes before its own ``simpleKeyDetail``, and the remedy where that has none
 _REFUSED = {"no-key": ("no usable key (key_missing): ", ""), "test-key": ("no usable key (key_missing): ", ""), "unsafe-key": ("no usable key (key_missing): ", _SAVE_KEY),
             "code-changed": ("", ""), "not-recorded": ("", "Ask again; if it stays, the owner checks that file."),
@@ -315,7 +316,7 @@ class ModelRun:
             try:
                 self._grant = self._broker.open_run("answer", self._system, "*")
             except BrokerUnavailable as exc:
-                raise ModelError("the egress broker is not reachable, so no model call is made", detail={"cause": type(exc).__name__}) from None
+                raise ModelError(_NO_BROKER, detail={"cause": type(exc).__name__}) from None
             except BrokerError as exc:
                 raise self._noted(ModelError(f"the egress broker refused the run ({exc.code})", detail={"cause": exc.code})) from None
             self.opened += 1
@@ -406,7 +407,7 @@ class ModelRun:
         """The :class:`ModelError` for a gateway failure, worded as the broker-direct call worded it."""
         tap = self._tap
         if isinstance(tap.error, BrokerUnavailable):
-            return ModelError("the egress broker is not reachable, so no model call is made", detail={"cause": type(tap.error).__name__})
+            return ModelError(_NO_BROKER, detail={"cause": type(tap.error).__name__})
         if isinstance(tap.error, BrokerError):
             return ModelError(f"the egress broker refused the call ({tap.error.code})", detail={"cause": tap.error.code})
         if tap.denial is not None:

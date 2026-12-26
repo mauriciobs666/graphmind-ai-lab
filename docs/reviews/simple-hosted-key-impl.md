@@ -1237,3 +1237,57 @@ Now, for `simplekey_cli.py` b1f1bfeb: this is the last pass on U9b. Corrections 
 None.
 
 *Correction to m5 of Pass 17 above: I did not rerun those five mutants. I read the assertion for each, and the tests that hold them pass.*
+
+## Pass 19 — U10, the step 2 documentation — 2026-12-26
+
+**Verdict: approve with suggestions.** No blocker. M1 and M2 are two sentences in `cpg/README.md`; correct them before the commit, because the agent that asks the first real question follows that section. The rest can wait; m1 has to be done before step 2 is called delivered.
+
+Scope: the uncommitted change in `AGENTS.md`, `cpg/README.md` (63197fec), `cpg/ccg/system.yaml` (c28dce79), `cpg/eval/tools/ac24_smoke.py` (faf5e3fa), `cpg/tests/test_ac24_smoke.py`, `docs/BACKLOG.md` and `llm-gateway/AGENTS.md`, against the code at `bffe2dd6`, plan §3.3, §3.5, §3.6, §5 and the U10 and AC-15 rows. Not covered: the U10 done-condition itself (real broker, real question) and an install in a fresh venv; I installed nothing.
+
+CPG: considered, not relevant — no CPG is loaded for `cpg/` or `llm-gateway/`.
+
+### Majors
+
+**M1. The README names an error message that nobody sees (verified).** It says that without the install every such question fails with `No module named 'llmgateway'`. Both clients hide that text. I asked one with the real `cpg/.venv`, which lacks the package, and a stand-in graph: MCP and CLI both answer `{"error":{"code":"internal-error","message":"unexpected failure (ModuleNotFoundError)"}}`. Nothing else reports this fault, so whoever searches for the message finds nothing. *Improve:* quote `unexpected failure (ModuleNotFoundError)`.
+
+**M2. The three steps do not lead to an answer, because the graph is missing from them (read).** `Client._ask_front` opens the store before the model is asked. With no store users or no graph the question fails there, and costs nothing. The standing brief says that the store is empty now, so an agent that does steps 1 to 3 gets a store error. *Improve:* say before step 1 that the store must be up and the graph built ("Running a build and an answer", steps 1 to 3), and point to step 4 there for how to ask. *For the coordinator:* step 2 of that older section (`create_users`) gives no command and needs the store's admin credential. Plan it before the first real question.
+
+### Minors
+
+**m1. The user manual still says that free questions go to a local model (read). Before step 2 is delivered.** `docs/manuals/ccg-getting-started.md`, "Free-form questions" and the `model-unavailable` row, know only LM Studio. After the owner's `setup` the same question goes to Anthropic and costs money, and a bare name such as `create_app` counts as one. Two more places say nothing of it: the description of the MCP tool `ask`, which is all an agent sees without opening the README, and the CLI help, which still says "until the interpreter is built". *Improve:* the manual through `tico`; one clause each in `clients/mcp/server.py` and `clients/cli/main.py`.
+
+**m2. "Nothing else is the owner's, except to run `setup` again" is too narrow (read).** The broker and ccg also send the owner to `simple-key guard` (`control.py`, `GUARD_BAD`), to `simple-key key` (no, unsafe or rejected key) and to Anthropic for credit. Nor does the section say that `setup` chooses Haiku the first time and that the local model needs `apply-ccg --model local`. *Improve:* "Afterwards only what ccg or the broker names", and one clause for the local model.
+
+**m3. `ac24_smoke.py` can still send a paid request, though not in the simple mode (verified).** Only the first step of the chain is looked at. With a key-holder configuration `chain = ["lmstudio", "claude"]` and a failing local model, `canary` sent one hosted request to the stand-in and ended with exit 5. In the simple mode `check_one_model` refuses such a chain, and the key holder is parked. *Improve:* refuse when any step of the call site is hosted, with this case as the test, or limit the docstring's sentence to the first step.
+
+**m4. Two rows of the README's table are behind (read).** `ccg/broker/` does not name `simplekey.py`, `codecheck.py` or `control.py`; `infra/` does not name `ccg-broker.sh`.
+
+**m5. One sentence of C-1001 holds only for the key holder (read).** "A hosted step sends … a `temperature`/`max_tokens` sampler": the simple mode, now the named route, sends no temperature and switches thinking off. The local-first chain listed as open is refused there too. *Improve:* "with the key holder" in both places. The corrected part is true.
+
+**Nits.**
+- The head comment of `system.yaml` does not say that a value with a space, or a quoted item with `\` or a doubled quote, is refused. The refusal names the line, so nobody is stuck.
+- `cpg/README.md` makes the venv with `python3.12`, which is not on this machine's path; `cpg/.venv` runs 3.14. Older than this change.
+- `sandbox/ac8/run.sh:426` still names only the D14 installation as what unblocks free prose.
+
+### The questions
+
+1. **`cpg/README.md`.** Apart from M1, M2, m2 and m4 the claims are right. Read against the code: the output line and its fields, the exit codes, the pause and restart rules, `OTHERS`, the log, both places of the configuration and their order, one step for a hosted chain, the 1,000 characters. Run: `impact GET /health` and `impact m.py:5` need no model.
+2. **The owner's part.** Both READMEs and both `AGENTS.md` files agree: `simple-key setup`, and the key saved before. No document gives him the install or the broker. m2 is the only gap.
+3. **`system.yaml`.** The parsed files differ in the one `note` only. Both readers accept the file and read the same mark. I tried 18 forms: every form the comment clearly allows is read, every one it forbids is refused. No test or stored value depends on the note's text. `coreTreeHash` covers the file, as it does every file of `ccg/`, and no AC-24 record exists yet. **The note is part of `egress`:** settings applied before this commit would count as "not applied" and `setup` would announce changed addresses. So commit first, then the owner runs `setup`.
+4. **`ac24_smoke.py`.** `canary`, `dev` and `heldout` refuse before anything is sent, and `heldout` before its marker, since its canary runs first. `tree-hashes` and `prereg-record` ask nothing. If the settings change to a hosted model during a held-out run, the marker is spent, but the next question is refused (read). Other path: m3.
+5. **Context files.** Present tense, no history, no line over 700 characters. Root `AGENTS.md` grew by 14 words, `llm-gateway/AGENTS.md` by 100, all of it new scope; the outdated text was replaced. Nothing has to move.
+6. **`docs/BACKLOG.md`.** True, except m5.
+
+### What was run
+
+- `test_ac24_smoke.py`, `test_manifest.py`, `test_simplekey_apply.py` with `llm-gateway/src` on the path: 364 passed, 1 failed. The failure, an IPv6 address in `test_manifest.py`, lies in code and a test that this change does not touch; probably Python 3.14 (inferred).
+- Four mutants of the new refusal (removed; after the call; only for the simple mode's profile; as a harness error): each caught by an assertion about the exit code or the refusal.
+- 4 process tests of the broker and its entry point, on stand-ins: passed. The full suites were not run.
+
+### When this gate is final
+
+When M1 and M2 are corrected as described; no new pass is needed. It reopens if the first real question, asked by an agent that follows only `cpg/README.md`, needs a step that is not written there.
+
+### Open questions
+
+None.
