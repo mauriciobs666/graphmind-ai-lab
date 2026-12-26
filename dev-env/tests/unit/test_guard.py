@@ -40,6 +40,9 @@ class Refusals(unittest.TestCase):
             with self.subTest(key):
                 self.box.cfg = good
                 self.refused(key, **{key: live})
+        for live in ("", f"{home}/.local/state/ccg/broker/broker.sock"):
+            self.box.cfg = good
+            self.refused("broker_socket", broker_socket=live)
         with self.assertRaisesRegex(guard.Refused, "claude"):  # not through the runner: it would run
             guard.check_config(dataclasses.replace(good, claude=f"{home}/.local/bin/claude"))
         self.assertFalse((self.box.tmp / "state").exists())
@@ -184,6 +187,32 @@ with m.patch.object(cli, "main", planted):
         for argv in (["/usr/bin/env", "/home/x/repo/cpg/.venv/bin/python", "refresh"], ["python", "refresh"]):
             with self.assertRaises(guard.Refused):
                 guard.check_rebuild(argv)
+
+    def test_the_real_broker_is_refused(self):
+        guard.check_program([str(self.box.tree / "cpg/infra/ccg-broker.sh"), "status"])
+        real = str(support.HERE.parents[1] / "cpg/infra/ccg-broker.sh")
+        for argv in ([real, "status"], ["/usr/bin/systemd-run", "--scope", "/usr/bin/env", "-i", "A=b", real, "start"],
+                     [f"{support.HERE.parents[1]}/llm-gateway/bin/simple-key", "check"], ["ccg-broker.sh", "status"],
+                     ["/x/python", "-m", "ccg.broker.server"], ["/x/python", "-m", "llmgateway.simplekey_cli"]):
+            with self.subTest(argv), self.assertRaises(guard.Refused):
+                guard.check_program(argv)
+        # And by the runner, for each of the three calls. A link of a test to the real place is no stand-in; its
+        # target is missing here, so that nothing runs should the guard fail.
+        entry = self.box.tree / "cpg/infra/ccg-broker.sh"
+        entry.unlink()
+        entry.write_text("#!/bin/bash\necho ran >>\"$0.ran\"\n")
+        entry.chmod(0o755)
+        elsewhere = support.Path(support.SCRATCH) / f"no-test-{self.box.token}"
+        self.addCleanup(support.shutil.rmtree, elsewhere)
+        elsewhere.mkdir()
+        entry.rename(elsewhere / "ccg-broker.sh")
+        entry.symlink_to(elsewhere / "ccg-broker.sh")
+        for call in (["start", "--only", "broker"], ["status"], ["stop", "--yes"]):
+            with self.subTest(call):
+                done = self.box.dev_env(*call)
+                self.assertEqual(done.returncode, 70, done.stdout + done.stderr)
+                self.assertIn("the broker's entry point", done.stderr)
+        self.assertEqual([p.name for p in elsewhere.iterdir()], ["ccg-broker.sh"])
 
     def test_a_real_download_is_refused(self):
         self.box.docker_says("images")

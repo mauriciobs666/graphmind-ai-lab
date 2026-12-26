@@ -93,6 +93,8 @@ class Config:
     ccg_config_dir: str | None = None        # None: the default of ccg's own scripts
     ccg_credentials_dir: str | None = None
     ccg_work_root: str | None = None         # of ccg's builds; None: ccg's own default
+    broker_script: str = ""                  # the broker's entry point; "": this repository's
+    broker_socket: str = ""                  # where it listens; "": at its own default
 
     lock_wait_s: float = 600
     start_wait_s: float = 360                # one `start`, from taking the lock
@@ -103,6 +105,8 @@ class Config:
     created_wait_s: float = 15               # a container that only exists may be about to run
     stop_wait_s: float = 45                  # a unit's time between SIGTERM and SIGKILL
     status_wait_s: float = 12                # `status`: a server silent for longer is busy or stuck
+    broker_start_wait_s: float = 40          # `start`: until the broker answers, over several calls
+    broker_call_wait_s: float = 45           # one start or stop of it: it waits 25 s for another caller, then 10
     poll_s: float = 0.3
 
     answer_wait_s: float = 120               # `stop`: no answer to its question is a "no"
@@ -187,6 +191,10 @@ class Config:
     def ccg_lock_file(self, system: str) -> Path:
         """Held by every refresh of the system, whoever runs it (cpg/ccg/refresh.py)."""
         return Path(self.ccg_work_root or f"{self.repo}/cpg/.ccg-work", f"refresh-{system}.lock")
+
+    @property
+    def broker_entry(self) -> Path:
+        return Path(self.broker_script or f"{self.repo}/cpg/infra/ccg-broker.sh")
 
     # The Python environments that identify this repository's processes.
     @property

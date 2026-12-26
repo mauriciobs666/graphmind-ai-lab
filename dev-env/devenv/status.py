@@ -12,7 +12,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from devenv import ccg, identity, launch, lock, outside, probe, services, units
+from devenv import broker, ccg, identity, launch, lock, outside, probe, services, units
 from devenv.config import AGENTS, BROKER, CCG, DASHBOARD, DATABASE, MAIN, SERVICES, Config
 
 RUNNING = "running"
@@ -25,7 +25,7 @@ BY_FORCE = "ended by force"
 ELSE = "something else"          # holds its name or its port; nothing was sent to it
 UNMANAGED = "not managed"        # this repository's, started by hand with other settings
 UNKNOWN = "unknown"              # Docker or systemd does not answer
-NOT_YET = "not available yet"
+NOT_YET = services.NOT_YET
 
 CCG_LIMIT_S = 30
 
@@ -152,8 +152,16 @@ class Looker:
             seen.graphs, seen.reason = ccg.graphs(done)
             seen.ready = seen.reason is None
 
-    def _broker(self, seen: Seen) -> None:  # U8 of the plan
-        seen.state, seen.ready = NOT_YET, None
+    def _broker(self, seen: Seen) -> None:
+        found = broker.look(self.cfg, self.environ, self.cfg.command_limit_s)
+        seen.state = {broker.RUNNING: RUNNING, broker.DOWN: NOT_RUNNING, broker.COMING: STARTING,
+                      broker.ELSEWHERE: ELSE, broker.NOT_YET: NOT_YET, broker.UNKNOWN: UNKNOWN}[found.kind]
+        seen.ready = None if found.kind == broker.NOT_YET else \
+            found.kind == broker.RUNNING and found.reply.answers
+        seen.reason = f"{found.what}is left alone" if found.kind == broker.ELSEWHERE else found.what or None
+        seen.pid = found.process and found.process.pid
+        if found.reply:
+            seen.address, seen.notes = found.reply.address, broker.notes(found.reply)
 
     def _server(self, seen: Seen) -> None:
         name = seen.name

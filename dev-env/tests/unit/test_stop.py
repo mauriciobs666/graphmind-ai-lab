@@ -11,7 +11,7 @@ from unittest import mock
 
 from tests.support import CLEAN, HERE, SCRATCH, StubTree, until
 
-from devenv import database_end, ending, identity, mark, sessions, stop, text, units
+from devenv import database_end, ending, identity, mark, sessions, shutdown, stop, text, units
 from devenv.clock import Clock
 from devenv.config import Config
 
@@ -155,6 +155,9 @@ class Elsewhere(unittest.TestCase):
         for folder, found, said in (
                 ("/repo/falkor-chat", ours, ""), ("", ours, ""),
                 ("/repo-2/falkor-chat", ours, "it runs from another checkout of this repository, ‹/repo-2/falkor-chat›, and "),
+                ("/repo/.claude/worktrees/x/falkor-chat", ours, "it runs from another checkout of this repository, "
+                 "‹/repo/.claude/worktrees/x/falkor-chat›, and "),  # one that lies inside this one
+                ("/repo/dashboard", ours, ""), ("/repo/cpg", ours, ""),
                 ("/repo/falkor-chat", other, "process 5 holds port 1 in its unit, and ")):
             with self.subTest(folder=folder, found=found.kind):
                 state = units.State("loaded", "active", "running", 5, "", folder=folder)
@@ -168,6 +171,86 @@ class Elsewhere(unittest.TestCase):
         words = "the list could not tell which container it was"
         self.assertIn(words, database_end.look(unread, lambda name: there)[1])
         self.assertIn(words, ending.end_ccg(LIVE, {}, lambda name: there, unread, "x").left)
+
+
+    def test_a_rebuild_is_judged_by_the_state_it_is_ended_with(self):
+        """The first of the two answers can be missing, or from before the other checkout launched its own."""
+        def unit(folder, active="active"):
+            return units.State("loaded", active, "running", 5, "", folder=folder)
+        ours, other, gone = unit("/repo/cpg"), unit("/repo-2/cpg"), units.GONE
+        for first, second, ended, left in ((units.SILENT, other, False, "another checkout"),
+                                           (gone, other, False, "another checkout"),
+                                           (other, other, False, "another checkout"),
+                                           (units.SILENT, ours, True, ""), (ours, ours, True, "")):
+            with self.subTest(first=first, second=second), \
+                    mock.patch.object(units, "state", side_effect=[first, second]), \
+                    mock.patch.object(ending, "end_unit") as end:
+                result = ending.end_rebuild(LIVE, {}, "s", lambda pid: "")
+                self.assertEqual((end.called, result.failed), (ended, True))
+                self.assertIn(left, result.left)
+                self.assertEqual(bool(result.left), bool(left))
+
+    def test_docker_silent_after_ccgs_database_was_told_to_end(self):
+        there = identity.Finding(identity.OURS, container=SimpleNamespace(id="a"))
+        for after, left in ((identity.UNKNOWN, "it still runs"), (identity.OURS, "it still runs"), (identity.ABSENT, "")):
+            with self.subTest(after), mock.patch.object(ending, "launch") as launch:
+                launch.TooSlow = TimeoutError
+                launch.as_child.return_value = SimpleNamespace(returncode=0)
+                found = iter((there, identity.Finding(after)))
+                self.assertEqual(ending.end_ccg(LIVE, {}, lambda name: next(found), there, "x").left, left)
+
+
+class ShutDown(unittest.TestCase):
+    """Single steps of it, with the answers planted."""
+
+    def one(self, first=identity.ABSENT, listed=None):
+        lists = [stop.Found({name: stop.Seen(name, identity.Finding(kind)) for name in stop.STOPPED_HERE})
+                 for kind in (first, listed or first)]
+        self.said = []
+        return shutdown._ShutDown(stop.Stopping(LIVE, {}, lists[1], lists[0], {}, self.said.append, print, list))
+
+    def test_a_database_that_is_gone_and_may_have_run(self):
+        """A silent Docker is no "was not running": it can have crashed since, with writes that nobody saved."""
+        absent, unknown, ours = identity.ABSENT, identity.UNKNOWN, identity.OURS
+        for first, listed, words in ((absent, absent, None), (unknown, absent, "could not be told whether it did"),
+                                     (absent, unknown, "could not be told whether it did"),
+                                     (unknown, unknown, "could not be told whether it did"),
+                                     (ours, absent, "it ended before it was told to"),
+                                     (unknown, ours, "it ended before it was told to")):
+            with self.subTest(first=first, listed=listed), \
+                    mock.patch.object(shutdown.database_end, "look", lambda *_: (identity.Finding(absent), "")):
+                s = self.one(first, listed)
+                s._database()
+                self.assertEqual(s.database and s.database.kind, words and database_end.UNCONFIRMED)
+                self.assertIn(words or "was not running", self.said[-1])
+
+    def test_an_error_while_a_server_is_ended(self):
+        """It is not proven to have ended: the database stays, and there is no exit 0."""
+        s = self.one()
+        with mock.patch.object(ending, "Server", side_effect=ValueError("planted")), \
+                mock.patch.object(ending, "end_broker", lambda *_: ending.Ended("x")):
+            s._servers()
+        self.assertIn("  Main server: not stopped: internal error (ValueError: planted)", self.said)
+        with mock.patch.object(s.now, "clients_now", list):
+            self.assertEqual(s._in_use(), "Dashboard was not stopped")
+        with mock.patch.multiple(s, _servers=mock.DEFAULT, _ccg=mock.DEFAULT, _database=mock.DEFAULT,
+                                 _report=mock.DEFAULT):
+            self.assertEqual(s.run(), shutdown.EXIT_FAILED)
+
+    def test_the_sandboxes_of_a_rebuild(self):
+        def container(name, labels=None, unreadable=False):
+            return identity.Container("i", name, "unknown" if unreadable else "running", labels or {}, {}, (),
+                                      unreadable=unreadable)
+        for found, words in (([], ""), ([container("a")], ""), (None, "Docker does not answer"),
+                             ([container("a", {"ccg.sandbox": "1"})], "not proven to be gone: ‹a›"),
+                             ([container("b", unreadable=True)], "not proven to be gone: ‹b›")):
+            with self.subTest(found=found), mock.patch.object(shutdown, "Clock") as clock:
+                clock.return_value.left.return_value = 0
+                s = self.one()
+                s._containers = lambda found=found: found
+                s._sandboxes()
+                self.assertEqual(bool(s.sandboxes), bool(words))
+                self.assertIn(words, s.sandboxes)
 
 
 class TwoLists(unittest.TestCase):
@@ -187,6 +270,8 @@ class TwoLists(unittest.TestCase):
                          (["s"], [client], {("process", 1, "2")}, ours))
         gone = identity.Finding(identity.ABSENT)  # an answer
         self.assertEqual(self.both("database", (ours,), (gone,)).found.services["database"].finding, gone)
+        # It was not there, and whether it has come up since is not known.
+        self.assertEqual(self.both("database", (gone,), (unknown,)).found.services["database"].finding, unknown)
 
     def test_whose_work_was_cut_off(self):
         def seen(kind, active="active"):
@@ -198,6 +283,11 @@ class TwoLists(unittest.TestCase):
                                    ((ours, "deactivating"), (ours, "deactivating"), False)):  # it answers for itself
             with self.subTest(first=first, second=second):
                 self.assertEqual("main-server" in self.both("main-server", seen(*first), seen(*second)).cut, cut)
+        ending_, theirs = seen(absent, "deactivating"), {"elsewhere": "it runs from another checkout, and "}
+        lists = [stop.Found({"main-server": stop.Seen("main-server", *ending_, **theirs)}) for _ in range(2)]
+        now = stop.Stopping(LIVE, {}, lists[1], lists[0], {}, print, print, list)
+        now.also(lists[0])
+        self.assertEqual(now.cut, {})  # another checkout's work is not cut off
         now = self.both("main-server", seen(ours), seen(ours))
         me = sessions.birth(os.getpid())
         now.runs = {"main-server": {me}}
@@ -221,7 +311,6 @@ class Refresh(unittest.TestCase):
         box = StubTree()
         self.addCleanup(box.close)
         python = box.tree / "cpg/.venv/bin/python3"
-        python.symlink_to("/usr/bin/python3")
         rest = ["-I", "-c", "import time; print(flush=True); time.sleep(60)"]
         for argv, prefix, expected in (
                 ([python, *rest, "-m", "clients.cli.main", "refresh"], None, True),

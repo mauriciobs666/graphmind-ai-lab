@@ -69,6 +69,9 @@ def check_config(cfg) -> None:
     for key in ("state_dir", "lock_file", "drain_file", "agents_lock_file", "ccg_config_dir",
                 "ccg_credentials_dir", "ccg_work_root"):
         _path(key, getattr(cfg, key))
+    if not cfg.broker_socket:
+        raise Refused("broker_socket is the live broker's")
+    _stand_in("broker_socket", cfg.broker_socket)
     if cfg.claude:
         _stand_in("claude", cfg.claude)
     if cfg.dashboard_bind != "127.0.0.1":
@@ -146,6 +149,16 @@ def check_pull(argv: Sequence[str]) -> None:
     """No test downloads anything: only a stand-in for docker is asked to."""
     argv = list(argv)
     _stand_in("docker", argv[argv.index("pull") - 1])
+
+
+def check_program(argv: Sequence[str]) -> None:
+    """The real broker finds the owner's key folder without looking at HOME, so no test runs its entry point,
+    not even to ask, nor its module, nor what sets the key up."""
+    for word in argv:
+        if os.path.basename(word) in ("ccg-broker.sh", "control.py", "simple-key"):
+            _stand_in("the broker's entry point", word)
+        if word.startswith(("ccg.broker", "llmgateway")):
+            raise Refused(f"{word} is the broker itself, or what holds its key")
 
 
 def _stand_in(what: str, program: str) -> None:

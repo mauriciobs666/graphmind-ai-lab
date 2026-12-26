@@ -8,7 +8,6 @@ import unittest
 from tests.support import CLEAN, until
 from tests.stub.test_start import ALL, StartCase
 
-FIVE = ALL[:5]
 
 
 class StatusCase(StartCase):
@@ -37,9 +36,8 @@ class Everything(StatusCase):
         code, result = self.box.status()
         self.assertEqual((code, result["exit"], result["command"], result["schema"]), (1, 1, "status", 1))
         self.assertEqual(list(result["services"]), ALL)
-        self.assertEqual(self.states(result), dict.fromkeys(FIVE, "not running")
-                         | {"broker": "not available yet"})
-        self.assertEqual(self.ready(result), dict.fromkeys(FIVE, False) | {"broker": None})
+        self.assertEqual(self.states(result), dict.fromkeys(ALL, "not running"))
+        self.assertEqual(self.ready(result), dict.fromkeys(ALL, False))
         self.assertEqual((result["running"], result["drain"], result["error"]), (None, None, None))
         self.assertFalse((self.box.tmp / "state").exists())  # it made nothing
 
@@ -57,9 +55,9 @@ class Everything(StatusCase):
         code, result = self.box.status()
 
         self.assertEqual(code, 0, result)
-        self.assertEqual(self.states(result), dict.fromkeys(FIVE, "running") | {"broker": "not available yet"})
-        self.assertEqual(self.ready(result), dict.fromkeys(FIVE, True) | {"broker": None})
-        for name in FIVE:
+        self.assertEqual(self.states(result), dict.fromkeys(ALL, "running"))
+        self.assertEqual(self.ready(result), dict.fromkeys(ALL, True))
+        for name in ALL:
             for key in ("title", "address", "pid", "container", "reason"):
                 self.assertEqual(result["services"][name][key], started["services"][name][key], (name, key))
             self.assertNotIn("outcome", result["services"][name])
@@ -119,7 +117,7 @@ time.sleep(60)
         self.assertRegex(text, r"(?m)^Main server +not running$")
         self.assertRegex(text, r"(?m)^Dashboard +not running, its last run in its unit failed at 2026-12-24 22:10:00 with exit status 3$")
         self.assertIn(f"    | planted trouble\n    log: {log}\n", text)
-        self.assertRegex(text, r"(?m)^ccg's broker +not available yet$")
+        self.assertRegex(text, r"(?m)^ccg's broker +not running$")
 
 
 class Ends(StatusCase):

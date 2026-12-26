@@ -14,7 +14,7 @@ from pathlib import Path
 from tests.support import CLEAN, RUNNER, StubTree, Terminal, containers, until
 
 STOP, FIRST, SECOND = "stop", "Stop all the same?", "Stop now and cut that off?"
-GOES_ON = "Stopping the dashboard and the two servers."
+GOES_ON = "Stopping the dashboard, the two servers and ccg's broker."
 OWN = "own-session"
 
 

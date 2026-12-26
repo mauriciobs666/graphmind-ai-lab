@@ -85,9 +85,10 @@ def state(cfg: Config, env: Mapping[str, str], unit: str, limit_s: float = math.
 
 
 def elsewhere(cfg: Config, seen: State) -> str:
-    """Why a unit with one of our names is not this checkout's, or "". Every launch from here has its
-    working directory in it; worktrees share the names of the units."""
-    if not seen.alive or not seen.folder or os.path.realpath(seen.folder).startswith(f"{os.path.realpath(cfg.repo)}/"):
+    """Why a unit with one of our names is not this checkout's, or "". Worktrees share the names of the
+    units, and one can lie inside this checkout, so the folder has to be one that a launch from here uses."""
+    folders = [os.path.realpath(os.path.join(cfg.repo, name)) for name in ("falkor-chat", "dashboard", "cpg")]
+    if not seen.alive or not seen.folder or os.path.realpath(seen.folder) in folders:
         return ""
     return f"it runs from another checkout of this repository, {quoted(seen.folder, 300)}, and "
 

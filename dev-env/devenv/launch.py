@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from devenv import units
-from devenv.config import AGENTS, CCG, DASHBOARD, DATABASE, MAIN, Config, kept_environment
+from devenv.config import AGENTS, BROKER, CCG, DASHBOARD, DATABASE, MAIN, Config, kept_environment
 from devenv.folder import private_folder
 from devenv.text import masked, plain
 
@@ -138,6 +138,13 @@ def ccg_rebuild(cfg: Config, environ: Mapping[str, str], system: str, manifest: 
                    launched=now, properties=("OOMScoreAdjust=600",))  # ended before a server when memory runs out
 
 
+def broker(cfg: Config, environ: Mapping[str, str], verb: str) -> Launch:
+    """The broker's own entry point, which takes the verb and nothing else. It has no log here: the broker
+    keeps its own."""
+    return Launch(BROKER, (str(cfg.broker_entry), verb), _environment(cfg, BROKER, environ, {}), "/",
+                  cfg.log_file(BROKER))
+
+
 def server(cfg: Config, service: str, environ: Mapping[str, str]) -> Launch:
     """A service that keeps running: one of the two falkor-chat servers, or the dashboard."""
     unit = cfg.unit(service)
@@ -199,6 +206,13 @@ def unit_command(cfg: Config, what: Launch) -> list[str]:
             "/usr/bin/env", "-i", *[f"{k}={v}" for k, v in what.env.items()], *what.argv]
 
 
+def scope_command(cfg: Config, what: Launch) -> list[str]:
+    """For a program that puts itself in the background: only a control group of its own, without a fixed name."""
+    return [cfg.systemd_run, "--user", "--scope", "--collect", "--quiet", "--expand-environment=no",
+            f"--description={what.service}", "/usr/bin/env", "-i", *[f"{k}={v}" for k, v in what.env.items()],
+            *what.argv]
+
+
 def _quoted(word: object) -> str:
     """One word of a systemd command line (systemd.service(5), "Command lines")."""
     text = str(word).replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$")
@@ -254,7 +268,7 @@ def execute(what: Launch, argv: list[str], env: Mapping[str, str], *, limit_s: f
     sink = os.open(what.log, os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC | os.O_NOFOLLOW) if log else subprocess.PIPE
     try:
         p = subprocess.Popen(argv, env=dict(env), cwd=what.cwd, stdin=subprocess.DEVNULL, stdout=sink,
-                             stderr=sink, text=True, start_new_session=True)
+                             stderr=sink, text=True, errors="replace", start_new_session=True)
     finally:
         if log:
             os.close(sink)
@@ -294,6 +308,10 @@ def _end(p: subprocess.Popen) -> None:
 
 def in_unit(cfg: Config, what: Launch, limit_s: float = 60) -> subprocess.CompletedProcess:
     return execute(what, unit_command(cfg, what), units.manager_environment(what.env), limit_s=limit_s)
+
+
+def in_scope(cfg: Config, what: Launch, limit_s: float) -> subprocess.CompletedProcess:
+    return execute(what, scope_command(cfg, what), units.manager_environment(what.env), limit_s=limit_s)
 
 
 def detached(what: Launch) -> subprocess.Popen:

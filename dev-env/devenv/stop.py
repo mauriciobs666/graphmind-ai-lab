@@ -14,14 +14,15 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from devenv import (
-    ccg, connections, drain, ending, identity, launch, lock, probe, services, sessions, shutdown, status, tools, units,
+    broker, ccg, connections, drain, ending, identity, launch, lock, probe, services, sessions, shutdown, status, tools,
+    units,
 )
-from devenv.config import AGENTS, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN, Config
+from devenv.config import AGENTS, BROKER, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN, Config
 from devenv.notes import RECONNECT
 from devenv.text import quoted, shown
 
 EXIT_FAILED, EXIT_NOT_CONFIRMED = shutdown.EXIT_FAILED, 3
-STOPPED_HERE = (DASHBOARD, MAIN, AGENTS, CCG, DATABASE)  # the broker: U8 of the plan
+STOPPED_HERE = (DASHBOARD, MAIN, AGENTS, BROKER, CCG, DATABASE)
 DATABASE_LIMIT_S = 15
 NAMED = 5                    # documents and runs of one server that are named
 
@@ -44,6 +45,7 @@ class Seen:
     silent: bool = False                         # up, and no answer in time
     told: bool = False                           # up at the first list too, which says the rest
     elsewhere: str = ""                          # its unit is another checkout's: which
+    broker: broker.Look | None = None            # of the broker only, which has no unit
     run: tuple | None = None                     # the process that did its work, by its birth
 
     @property
@@ -58,6 +60,11 @@ class Seen:
     def up(self) -> tuple:
         """This run of it, for `Line.who`."""
         return "up", self.name, _of_finding(self.name, self.finding)[0]
+
+    @property
+    def work(self) -> tuple:
+        """What it works on, likewise."""
+        return "work", *_of_finding(self.name, self.finding)[0]
 
     @property
     def pid(self) -> int:
@@ -213,6 +220,9 @@ class _Look:
         if name in (DATABASE, CCG):
             self.found.services[name] = Seen(name, self.starter.look(name))
             return
+        if name == BROKER:
+            self.found.services[name] = self._broker()
+            return
         state = units.state(cfg, self.env, cfg.unit(name))
         seen = Seen(name, self.starter.look(name), state)
         seen.elsewhere = ending.not_this_checkouts(cfg, cfg.unit(name), state, seen.finding)
@@ -228,6 +238,20 @@ class _Look:
             seen.reply = drain.read(body) if body is not None else None
             seen.cannot_drain = services.cannot_drain(cfg, seen.finding.process, body)
         self.found.services[name] = seen
+
+    def _broker(self) -> Seen:
+        """Asked at both looks: unlike the servers it goes on taking calls."""
+        now = broker.look(self.cfg, self.environ, self.cfg.command_limit_s)
+        kind = {broker.RUNNING: identity.OURS, broker.UNKNOWN: identity.UNKNOWN,
+                broker.ELSEWHERE: identity.OTHER}.get(now.kind, identity.ABSENT)
+        what = "; ".join([now.what, *broker.advice(now.reply)]) if now.what else ""
+        seen = Seen(BROKER, identity.Finding(kind, what if kind == identity.UNKNOWN else "", process=now.process),
+                    broker=now)
+        if now.kind == broker.ELSEWHERE:
+            seen.elsewhere, seen.starting = now.what, f"{now.what}is left alone"
+        elif now.kind == broker.COMING:
+            seen.starting = what
+        return seen
 
     def _not_up(self, seen: Seen) -> None:
         state = seen.state
@@ -293,15 +317,15 @@ class _Look:
                 self._say(SERVICES, f"{identity.chat_server(p)}: left alone{LOSES}", who=_of_process(p.pid))
 
     def _show_work(self) -> None:
-        for name, workspace in ((AGENTS, self.cfg.agents_workspace), (MAIN, self.cfg.main_workspace)):
+        for name, workspace in ((AGENTS, self.cfg.agents_workspace), (MAIN, self.cfg.main_workspace), (BROKER, "")):
             s = self.found.services[name]
             if s.told:
                 continue
-            named = self.named(workspace)
+            named = self.named(workspace) if workspace else ""
             unfinished = unfinished_on(s)
             if unfinished:
                 self._say(WORK, f"{s.title}: {unfinished}{f'; {named}' if named else ''}",
-                          who=(("work", *_of_finding(name, s.finding)[0]),))
+                          who=(s.work,))
             elif named and s.ours:  # it said itself that it works on nothing
                 self._say(WORK, f"{s.title}: left from an earlier cut, and nothing works on it now: {named}", False)
             elif named:
@@ -426,6 +450,10 @@ def _same(now: identity.Finding, before: identity.Finding) -> bool:
 
 def unfinished_on(s: Seen) -> str:
     """Why a stop may cut something off on this server, or ""."""
+    if s.ours and s.broker:
+        if s.broker.reply.answers:
+            return drain.calls(s.broker.reply.calls) if s.broker.reply.calls else ""
+        return "; ".join([drain.CANNOT_SAY, *broker.advice(s.broker.reply)])
     if not s.ours or s.name not in (AGENTS, MAIN):
         return ""
     if s.cannot_drain:
@@ -556,7 +584,7 @@ class Stopping:
                     self.cut.setdefault(name, "it was already ending, and could not be asked")
                 if seen.run:
                     self.runs.setdefault(name, set()).add(seen.run)
-            if found.services[name].finding.kind == identity.UNKNOWN:
+            if found.services[name].finding.kind == identity.UNKNOWN and before.finding.kind != identity.ABSENT:
                 found.services[name].finding = before.finding
         found.known |= first.known  # in the list: in either
         found.systems = found.systems or first.systems
@@ -637,16 +665,20 @@ def _drain(now: Stopping) -> Sequence[str]:
     cfg, found = now.cfg, now.found
     servers = {name: s.finding.process for name in (AGENTS, MAIN)
                if (s := found.services[name]).ours and not s.cannot_drain}
+    refuse = "The servers refuse new work now. " if servers else ""
+    if (seen := found.services[BROKER]).ours:
+        servers[BROKER] = seen.finding.process
     if servers:
-        now.put("The servers refuse new work now. Waiting until nothing is unfinished, "
-                f"at most {cfg.drain_wait_s:.0f} s.")
-    unsure = {name: r.seen for name, r in drain.wait(cfg, launch.kept_environment(now.environ), servers).items()
-              if not r.confirmed}
+        now.put(f"{refuse}Waiting until nothing is unfinished, at most {cfg.drain_wait_s:.0f} s.")
+    drained = drain.wait(cfg, launch.kept_environment(now.environ), servers)
+    unsure = {name: r.seen for name, r in drained.items() if not r.confirmed}
+    if BROKER in drained and BROKER not in unsure:
+        found.known.discard(seen.work)  # its calls have ended, so any that the next look finds are new
     now.cut |= unsure
     lines = []
     for name, seen in unsure.items():
         workspace = cfg.agents_workspace if name == AGENTS else cfg.main_workspace
-        named = names(cfg, workspace) if found.services[DATABASE].ours else ""
+        named = names(cfg, workspace) if found.services[DATABASE].ours and name != BROKER else ""
         lines.append(f"{BY_NAME[name].title}: it did not confirm that nothing is unfinished: {seen}"
                      + (f"; {named}" if named else ""))
     return lines

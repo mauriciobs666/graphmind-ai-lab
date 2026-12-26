@@ -37,6 +37,8 @@ class RealSandbox(Sandbox):
         mcp = self.tmp / "mcp.json"  # the dashboard's cypher check reads our own database
         text = Path(REPO, ".mcp.json").read_text()
         mcp.write_text(text.replace('"6379"', f'"{self.cfg.db_port}"'))
+        self.change(broker_script=str(self.tmp / "none/cpg/infra/ccg-broker.sh"),  # never the real one
+                    broker_socket=str(self.tmp / "none/sock"))
         self.settings = {"dashboard": {"DASHBOARD_MCP_CONFIG": str(mcp)}}
         self.change(extra_env=self.settings)
 

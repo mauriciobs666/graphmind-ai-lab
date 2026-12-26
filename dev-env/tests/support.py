@@ -318,12 +318,14 @@ class StubTree(Sandbox):
             "start_server.sh": "falkor-chat/scripts/start_server.sh",
             "start_falkordb.sh": "falkor-chat/scripts/start_falkordb.sh",
             "ccg-falkordb.sh": "cpg/infra/ccg-falkordb.sh", "ccg-python": "cpg/.venv/bin/python",
+            "ccg-broker.sh": "cpg/infra/ccg-broker.sh",
             "toolchain-build.sh": "cpg/infra/toolchain/build.sh", "refreshed.json": "fakes/refreshed.json",
             "dashboard_main.py": "dashboard/dashboard/__main__.py", "docker": "bin/docker", "ss": "bin/ss",
             "fakedb.py": "fakes/fakedb.py", "add_container.py": "fakes/add_container.py",
         }.items():
             shutil.copy(FAKES / src, tree / dst)
         shutil.copy(FIXTURE, tree / "fakes/inspect.json")
+        self.broker_venv(tree)
         shutil.copy(tree / "falkor-chat/scripts/start_server.sh",
                     tree / "falkor-chat/scripts/start_agent_team.sh")
         (tree / "falkor-chat/config/models.json").write_text(
@@ -337,8 +339,52 @@ class StubTree(Sandbox):
         self.set_containers([])
         self.docker_says("images", "devenv-test-toolchain:1")
         (tree / "bin/ss").chmod(0o755)
-        self.change(docker=str(tree / "bin/docker"), ss=str(tree / "bin/ss"))
+        # Of its own, so that neither this machine's broker nor another test's is taken for one of this sandbox.
+        self.broker_socket = str(tree / "broker/broker sock")
+        self.change(docker=str(tree / "bin/docker"), ss=str(tree / "bin/ss"), broker_socket=self.broker_socket)
         self.claude("echo '[]'")
+
+    @staticmethod
+    def broker_venv(repo: Path) -> Path:
+        """The Python that runs the stub broker of a checkout, which its command line names."""
+        venv = repo / "cpg/.venv"
+        package = venv / f"lib/python{sys.version_info[0]}.{sys.version_info[1]}/site-packages/ccg/broker"
+        package.mkdir(parents=True)
+        (venv / "bin").mkdir(exist_ok=True)
+        (venv / "bin/python3").symlink_to("/usr/bin/python3")
+        (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+        shutil.copy(FAKES / "broker_server.py", package / "server.py")
+        return venv / "bin/python3"
+
+    def broker_by_hand(self, repo: Path | None = None, *more: str) -> subprocess.Popen:
+        """One that somebody started, of this or another checkout; the entry point finds it at the socket."""
+        python = (repo or self.tree) / "cpg/.venv/bin/python3"
+        p = self.spawn([python if python.exists() else self.broker_venv(repo), "-I", "-m", "ccg.broker.server",
+                        "--system", "x.yaml", *(more or ("--socket", self.broker_socket))])
+        (self.tree / "broker").mkdir(exist_ok=True)
+        if not more:
+            (self.tree / "broker/pid").write_text(str(p.pid))
+        assert until(lambda: b"ccg.broker.server" in Path(f"/proc/{p.pid}/cmdline").read_bytes())
+        return p
+
+    def broker_pid(self) -> int:
+        """The stub broker that the entry point knows of, if it runs."""
+        path = self.tree / "broker/pid"
+        pid = int(path.read_text()) if path.exists() else 0
+        return pid if pid and alive(pid) else 0
+
+    def broker_says(self, **replies) -> None:
+        """What the stand-in for its entry point answers, by verb (fakes/ccg-broker.sh)."""
+        (self.tree / "behaviour/broker.json").write_text(json.dumps(replies))
+        (self.tree / "broker/calls").unlink(missing_ok=True)  # its count begins anew
+
+    def broker_open(self, calls: object) -> None:
+        (self.tree / "broker").mkdir(exist_ok=True)
+        (self.tree / "broker/open").write_text(str(calls))
+
+    def broker_calls(self) -> list[str]:
+        path = self.tree / "broker/calls"
+        return path.read_text().split() if path.exists() else []
 
     def set_containers(self, found: list[dict]) -> None:
         (self.tree / "bin/containers.json").write_text(json.dumps(found))

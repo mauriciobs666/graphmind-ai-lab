@@ -51,10 +51,9 @@ class Everything(StartCase):
         (note,) = [n for n in result["notes"] if n["kind"] == "reconnect"]
         self.assertEqual(note["sessions"], [{"project": "/p/one", "state": "idle", "own": False}])
         self.assertEqual(list(result["services"]), ALL)
-        self.assertEqual(self.ready(result), dict.fromkeys(ALL[:5], True) | {"broker": None})
-        self.assertEqual(self.outcome(result), dict.fromkeys(ALL[:5], "launched now") | {"broker": None})
+        self.assertEqual(self.ready(result), dict.fromkeys(ALL, True))
+        self.assertEqual(self.outcome(result), dict.fromkeys(ALL, "launched now"))
         self.assertIsNone(result["waited"])
-        self.assertIn("not available yet", result["services"]["broker"]["reason"])
         self.assertEqual(result["services"]["ccg-database"]["graphs"], {"sandbox-system": "empty"})
         self.assertEqual(result["services"]["dashboard"]["address"],
                          f"http://127.0.0.1:{self.cfg.dashboard_port}/")
@@ -84,8 +83,8 @@ class Everything(StartCase):
         os.utime(server_file)
         code, again = self.box.start()
         self.assertEqual(code, 0, again)
-        self.assertEqual(self.outcome(again), dict.fromkeys(ALL[:5], "already running") | {"broker": None})
-        for name in ALL[:5]:
+        self.assertEqual(self.outcome(again), dict.fromkeys(ALL, "already running"))
+        for name in ALL:
             for key in ("pid", "container"):
                 self.assertEqual(again["services"][name].get(key), result["services"][name].get(key))
         # ccg's script is asked each time: it is what gives lost limits back
@@ -104,7 +103,7 @@ class Everything(StartCase):
         (later,) = [r for r in results if r["waited"]]
         self.assertEqual(later["waited"]["for"], ["start"])
         self.assertGreater(later["waited"]["seconds"], 0)
-        self.assertEqual(set(self.outcome(later).values()), {"already running", None})
+        self.assertEqual(set(self.outcome(later).values()), {"already running"})
         self.assertEqual(self.launched().count("start_falkordb.sh"), 1)
         self.assertEqual(self.launched().count("start_agent_team.sh"), 1)
         for name in ("agents-server", "main-server", "dashboard"):
@@ -119,7 +118,7 @@ class Everything(StartCase):
         (dash,) = [ln for ln in lines if ln.startswith("Dashboard")]
         self.assertRegex(dash, r"not ready .*exit status 2")
         self.assertTrue([ln for ln in lines if "planted trouble" in ln])
-        self.assertRegex(done.stdout, r"ccg's broker +not available yet")
+        self.assertRegex(done.stdout, r"ccg's broker +ready +/")
         again = self.box.dev_env("start")
         self.assertRegex(again.stdout, r"Main server +already running +http://127")
 
@@ -131,7 +130,7 @@ class OneFails(StartCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.ready(result), {
             "database": False, "agents-server": False, "main-server": False,
-            "ccg-database": True, "dashboard": True, "broker": None})
+            "ccg-database": True, "dashboard": True, "broker": True})
         self.assertIn("planted: no space left", " ".join(result["services"]["database"]["logTail"]))
         for name in ("agents-server", "main-server"):
             self.assertIn("main database is not ready", result["services"][name]["reason"])
@@ -922,7 +921,7 @@ class Time(StartCase):
         out, _ = first.communicate(timeout=200)
         result = by_name(json.loads(out))
         self.assertLess(result["finishedAt"] - result["startedAt"], 20 + 25)  # and what follows the lock
-        self.assertEqual(self.ready(result), dict.fromkeys(ALL[1:5], False) | {"database": True, "broker": None})
+        self.assertEqual(self.ready(result), dict.fromkeys(ALL[1:5], False) | {"database": True, "broker": True})
         for name in ("agents-server", "main-server", "dashboard"):
             self.assertIn("still starting", result["services"][name]["reason"])
         # The last ones still got their share.
@@ -990,9 +989,9 @@ class Time(StartCase):
         self.change(start_wait_s=0, first_wait_s=0)
         code, result = self.box.start()
         self.assertEqual(code, 1)
-        for name in ("database", "ccg-database", "dashboard"):
+        for name in ("database", "ccg-database", "dashboard", "broker"):
             self.assertIn("no time left", result["services"][name]["reason"])
-        self.assertEqual(self.note(result, "start-again")["services"], ALL[:5])
+        self.assertEqual(self.note(result, "start-again")["services"], ALL)
         self.assertEqual(self.box.launches(), [])
 
     def test_a_busy_server_that_answers_late_is_ready(self):

@@ -3,7 +3,7 @@
 `dev-env start`, `status` and `stop` for this repository's own services; use: `README.md`. Design:
 `docs/plans/dev-environment-switch.md` §3 (repo root); requirements:
 `docs/requirements/dev-environment-switch.md`; record: `docs/HISTORY.md`. No live spec yet (it lands
-at the feature's close). The broker (U8) is not built. The agents'
+at the feature's close). The agents'
 hooks are in `claude/scripts/`.
 
 - **The shipped entry `dev-env` acts on the live environment and has no test switch.** Try things
@@ -35,6 +35,13 @@ hooks are in `claude/scripts/`.
 - **A rebuild that exits 0 may have built nothing.** Only the report in its log says so (`ccg._Reports`); without a
   whole one it is neither "finished" nor an estimate.
 - `outside.SET_BY_SCRIPTS` lists what the falkor-chat start scripts export by themselves; a test compares the two.
+- **The broker** (`broker.py`) is reached only through `cpg/infra/ccg-broker.sh`, whose contract is
+  `cpg/ccg/broker/control.py`; `tests/unit/test_broker.py` compares the fields, states and codes by reading it.
+  Unknown fields and its error output are dropped unseen. `open=unknown` is never zero, and `not-running` is
+  believed only with `reason=-` and `open=0`. Its command stops any broker of this user, so
+  `ending.end_broker` asks whose it is again just before that, and leaves one that it cannot place. **No test runs the real one, not even `status`:** it finds the owner's key folder without `HOME`
+  (`guard.check_program`; the stand-in is `tests/fakes/ccg-broker.sh`). Its second line can name a command that
+  only the owner runs, so it is shown only through `broker.advice`.
 - `identity.py`: ours only when all signs match. Talk to a service only after `ours`.
 - **`status` only reads:** no lock, no file, no launch. It asks ccg through `libexec/ccg-graphs`
   (`ccg.store.ready --check`), because without `--check` that makes new passwords when it is refused.
@@ -84,7 +91,8 @@ the report of `stop`; none of them is the owner's agreement to `stop --yes`.
 `start` and `status` (`stop` has none) print one object: `schema` (1), `command`, `exit`, `startedAt`,
 `finishedAt`, `error` (with it and no `services`, nothing was looked at or done), `services`, `notes`. A
 service: `name`, `title`, `ready` (true, false, or null for "not available yet"), `address`, `reason`, `log`,
-`logTail`, `notes`, `pid`, `container`, `unit`, and for `ccg-database` `graphs` (system → `present`, `empty`,
+`logTail`, `notes`, `pid`, `container`, `unit` (the broker's `address` is the path of its socket, percent-encoded, or
+null when it did not say), and for `ccg-database` `graphs` (system → `present`, `empty`,
 `unknown`).
 
 - `start` adds `waited` (null, or `for` and `seconds`), `rebuild` (null unless asked: `system`,

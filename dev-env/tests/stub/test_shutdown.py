@@ -33,6 +33,23 @@ class ShutdownCase(StopCase):
     def execs(self):
         return [c.split(" ", 2)[2] for c in self.box.docker_calls() if c.startswith("exec ")]
 
+    def stub(self, name, when, real, answer="exit 1", first=""):
+        path = self.box.tree / f"bin/failing-{name}"
+        path.write_text(f'#!/bin/bash\n{first}\nif {when}; then {answer}; fi\nexec {real} "$@"\n')
+        path.chmod(0o755)
+        self.change(**{name: str(path)})
+
+    def one_call_fails(self, tool, real, kth, pattern="*", answer="exit 1"):
+        """Exactly the k-th call of the tool that fits has no answer. Returns how many there were."""
+        path, log = self.box.tree / f"bin/once-{tool}", self.box.tmp / f"calls-{tool}"
+        log.write_text("")
+        path.write_text(f'#!/bin/bash\ncase " $* " in {pattern})\n  exec 9>>"{log}"; /usr/bin/flock 9\n'
+                        f'  echo "$*" >&9; n=$(/usr/bin/wc -l <"{log}"); exec 9>&-\n'
+                        f'  if [ "$n" = {kth} ]; then {answer}; fi ;;\nesac\nexec "{real}" "$@"\n')
+        path.chmod(0o755)
+        self.change(**{tool: str(path)})
+        return lambda: len(log.read_text().splitlines())
+
     def names(self):
         return [c["Name"].lstrip("/") for c in json.loads((self.box.tree / "bin/containers.json").read_text())]
 
@@ -79,12 +96,6 @@ class OneQuestionFails(ShutdownCase):
                 for path in ("bin/docker.down-when", "behaviour/ccg-projects"):
                     (self.box.tree / path).unlink(missing_ok=True)
 
-    def stub(self, name, when, real, answer="exit 1"):
-        path = self.box.tree / f"bin/failing-{name}"
-        path.write_text(f'#!/bin/bash\nif {when}; then {answer}; fi\nexec {real} "$@"\n')
-        path.chmod(0o755)
-        self.change(**{name: str(path)})
-
     def test_docker(self):
         def question(when):
             (self.box.tree / "bin/docker.down-when").write_text(str(self.drain) if "-e" in when else "/")
@@ -109,6 +120,28 @@ class OneQuestionFails(ShutdownCase):
             for port in (self.cfg.main_port, self.cfg.agents_port):
                 self.box.health(port, now=[{} if "-e" in when else {"raw": "?"}], drained=[{"raw": "?"}])
         self.with_failing(question, (0, 0))
+
+    def test_the_broker(self):
+        """Its state is only for the list; its own stop is the proof."""
+        for verb, codes in (("status", (0, 0)), ("stop", (1, 1))):
+            with self.subTest(verb):
+                self.with_failing(lambda when: self.box.broker_says(**{verb: [
+                    {"when": str(self.drain) if "-e" in when else "/", "raw": "", "code": 1}]}), codes)
+                self.box.broker_says()
+
+
+class DockerSilentAtFirst(ShutdownCase):
+    def test_the_database_crashes_meanwhile(self):
+        """Docker could not say at the first list that it ran, and at the second one it is gone."""
+        self.up()
+        fake = next(p for p in self.box.processes if any("fakedb.py" in str(a) for a in p.args))
+        there = self.box.tree / "bin/containers.json"
+        self.stub("docker", f'[ "$1" != context ] && [ ! -e "{self.drain}" ]', self.cfg.docker, "exit 1", f"""
+if [ -e "{self.drain}" ]; then kill -9 {fake.pid} 2>/dev/null; echo '[]' >"{there}"; fi""")
+        code, text = self.stop("--yes")
+        self.assertIn("could not be told whether it did, so its last save is not confirmed",
+                      self.line(text, "Main database"))
+        self.assertEqual(code, 1, text)
 
 
 class Servers(ShutdownCase):
@@ -498,6 +531,24 @@ open(f"{tree}/child", "w").write(str(child.pid))"""))
                               Path(f"/proc/{child}/stat").read_text().split()[2] == "Z", 5))
         self.assertIn(f"  {self.cfg.main_port}: free\n", text)
 
+    def test_a_child_whose_reload_parent_was_killed(self):
+        """It goes on answering on the port, and its command line has no sign of ours but the program."""
+        self.box.our_database()
+        program = self.box.tree / "falkor-chat/server/.venv/bin/uvicorn"
+        text = program.read_text()
+        program.write_text(text.replace("print(\"stub server up\", flush=True)", """
+import subprocess
+os.set_inheritable(server.fileno(), True)
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], close_fds=False)"""))
+        parent = self.box.server(self.cfg.main_port, "acme", FALKORCHAT_DRAIN_FILE=str(self.drain))
+        self.box.health(self.cfg.main_port, drained=[{"exit": True}])
+        self.change(status_wait_s=2, drain_wait_s=3)
+        code, text = self.stop("--yes")
+        self.assertIsNotNone(parent.poll())
+        self.assertEqual(code, 1, text)
+        self.assertRegex(text, r"  Main server: not stopped: process \d+ .*holds its port and runs from its folder")
+        self.database_stays(text)
+
     def test_servers_of_another_checkout_are_left(self):
         """Worktrees share the units, the state directory and the database. Listening, or not yet."""
         self.box.our_database()
@@ -658,7 +709,6 @@ class Ccg(ShutdownCase):
             for by_hand in (False, True):
                 with self.subTest(late=late, by_hand=by_hand):
                     (self.box.tree / "behaviour/ccg-projects").unlink(missing_ok=True)
-                    (self.box.tree / "cpg/.venv/bin/python3").unlink(missing_ok=True)
                     self.box.our_database()
                     if by_hand:  # only its lock file tells of it
                         for record in Path(self.cfg.state_dir).glob("*.launched"):
@@ -717,6 +767,27 @@ class Ccg(ShutdownCase):
                 self.change(repo=repo, systemctl="/usr/bin/systemctl")
                 self.box.systemctl("stop", *self.box.units())
 
+    def test_one_silent_answer_about_another_checkouts_rebuild(self):
+        """Exactly one question about its unit has no answer, each in turn: it is ended by none of them."""
+        self.box.our_database()
+        self.box.behave("refresh", "sleep 3000")
+        self.box.start("--rebuild-ccg")
+        other = self.box.tmp / "tree3"
+        shutil.copytree(self.box.tree, other, symlinks=True)
+        self.change(repo=str(other))
+        kth, before = 0, self.box.units()
+        self.assertIn(f"{self.box.prefix}ccg-rebuild-sandbox-system.service", before)
+        while True:
+            kth += 1
+            self.box.our_database()
+            count = self.one_call_fails("systemctl", "/usr/bin/systemctl", kth, '*" show "*ccg-rebuild*')
+            code, text = self.stop("--yes")
+            self.assertEqual(self.box.units(), before, (kth, text))
+            self.assertEqual(code, 1, text)
+            if count() < kth:
+                break
+        self.assertGreater(kth, 3)
+
     def test_what_a_rebuild_leaves_behind(self):
         """Its child ends with it. A sandbox that Docker goes on with is named, and is not "everything"."""
         self.box.our_database()
@@ -768,7 +839,6 @@ class Ccg(ShutdownCase):
     def holder(self, *words):
         """A process of ccg's own Python that holds the lock of a refresh."""
         venv = self.box.tree / "cpg/.venv/bin"
-        (venv / "python3").symlink_to("/usr/bin/python3")
         path = self.cfg.ccg_lock_file("sandbox-system")
         path.parent.mkdir(parents=True, exist_ok=True)
         p = self.box.spawn([venv / "python3", "-I", "-c", "import fcntl, sys, time; f = open(sys.argv[1], 'w'); "
@@ -781,7 +851,6 @@ class Ccg(ShutdownCase):
         for words, ends in ((("-m", "clients.cli.main", "refresh"), True), (("-m", "clients.mcp.server"), False),
                             (("-m", "clients.cli.main", "ask"), False)):
             with self.subTest(words):
-                (self.box.tree / "cpg/.venv/bin/python3").unlink(missing_ok=True)
                 self.box.our_database()
                 p = self.holder(*words)
                 self.list_sessions({"sessionId": "x", "cwd": "/p/rebuilder", "pid": p.pid})

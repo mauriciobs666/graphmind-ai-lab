@@ -393,10 +393,24 @@ def _on_port(cfg: Config, service: str) -> Finding:
     return Finding(kind, f"{what} holds port {port}" if what else "", process=known)
 
 
+def orphan(cfg: Config, service: str) -> Process | None:
+    """What listens on the service's port with the service's own program and no other sign of it."""
+    bind = cfg.dashboard_bind if service == DASHBOARD else "127.0.0.1"
+    for pid in _top(tuple({p for ln in listeners(cfg.port(service), bind) for p in ln.pids})):
+        p = process(pid)
+        if p and p.uid == os.getuid() and p.argv and _runs_from(_venv(cfg, service), p) \
+                and classify(cfg, service, p)[0] == OTHER:
+            return p
+    return None
+
+
+def _venv(cfg: Config, service: str) -> Path:
+    return cfg.dashboard_venv if service == DASHBOARD else cfg.server_venv
+
+
 def classify(cfg: Config, service: str, p: Process) -> tuple[str, str]:
     """The signs of a process that listens on the service's port: (kind, what it is)."""
-    venv = cfg.dashboard_venv if service == DASHBOARD else cfg.server_venv
-    if p.uid != os.getuid() or not p.argv or not _runs_from(venv, p):
+    if p.uid != os.getuid() or not p.argv or not _runs_from(_venv(cfg, service), p):
         return OTHER, str(p)
     if service == DASHBOARD:
         module = any(p.argv[i:i + 2] == ("-m", "dashboard") for i in range(1, len(p.argv)))

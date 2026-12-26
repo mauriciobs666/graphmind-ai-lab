@@ -15,13 +15,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from devenv import ccg, identity, image, launch, mark, outside, probe, units
+from devenv import broker, ccg, identity, image, launch, mark, outside, probe, tools, units
 from devenv.clock import LOOK_S, Clock
 from devenv.config import (
     AGENTS, BROKER, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN, SERVICES, Config,
 )
 from devenv.lock import is_held
-from devenv.text import shown
+from devenv.text import quoted, shown
 
 LAUNCHED = "launched now"
 RUNNING = "already running"
@@ -59,10 +59,14 @@ class Result:
     def tidy(self) -> None:
         """Names, settings and messages of other programs are part of these texts."""
         self.reason = self.reason and shown(self.reason)
-        self.notes = [shown(n) for n in self.notes]
+        self.notes = [shown(n, 1500) for n in self.notes]
         self.cannot_drain = self.cannot_drain and shown(self.cannot_drain)
 
 
+NO_MANAGER = ("there is no user manager, so it shares the control group of the program that started it, and can "
+              "end with it")
+SILENT_MANAGER = "the user manager does not answer, so nothing is launched"
+NOT_YET = "not available yet"
 LATER = "later"      # it is on its way, and comes up without anybody doing more
 AGAIN = "again"      # the next `start` launches it
 
@@ -132,7 +136,7 @@ class Starter:
         """One service, whatever happens: a failure is its reason, and never another's."""
         result = Result(name, self.cfg.address(name))
         try:
-            if name != BROKER:
+            if name != BROKER:  # which may not be there at all
                 self._need_time(name)
             if BY_NAME[name].needs_database and not self.database_ready:
                 raise NotReady("skipped: the main database is not ready", AGAIN if self.database_late else None)
@@ -144,6 +148,8 @@ class Starter:
             result.reason, result.next = str(exc), AGAIN
         except identity.DockerError as exc:
             result.reason = f"Docker does not answer: {exc}"
+        except tools.NoAnswer as exc:
+            result.reason = str(exc)
         except OSError as exc:
             result.reason = f"{exc.strerror or type(exc).__name__}: {exc.filename or name}"
         except Exception as exc:  # noqa: BLE001 - one service's trouble must not hide the others
@@ -350,7 +356,7 @@ class Starter:
                 result.unit = unit if units.holds(state, unit, pid) else None
                 return self._wait(result, lambda: identity.process(pid) is not None)
             if state is units.SILENT:
-                raise NotReady("the user manager does not answer, so nothing is launched")
+                raise NotReady(SILENT_MANAGER)
             if state.coming_up:
                 result.outcome, result.unit = STARTING, unit
                 return self._wait(result, self._unit_alive(name))
@@ -373,8 +379,7 @@ class Starter:
             since, began = launch.open_log(what.log, f"start launches {name}"), time.time()
             child = None
             if not units.has_manager(self.env):
-                result.notes = ["there is no user manager, so it shares the control group of the program "
-                                "that started it, and can end with it"]
+                result.notes = [NO_MANAGER]
                 child = launch.detached(launch.without_a_unit(self.cfg, what))
             else:
                 asked = launch.in_unit(self.cfg, what, self._left(name, 60))
@@ -480,10 +485,56 @@ class Starter:
         if watched:
             raise NotReady(refuses(watched))
 
-    # ccg's broker: U8 of the plan
+    # ccg's broker
 
     def _broker(self, result: Result) -> None:
-        result.ready, result.reason = None, "not available yet"
+        seen = broker.look(self.cfg, self.environ, max(LOOK_S, self._left(BROKER, self.cfg.command_limit_s)))
+        if seen.kind == broker.NOT_YET:
+            result.ready, result.reason = None, NOT_YET
+            return
+        if seen.kind == broker.ELSEWHERE:
+            raise NotReady(f"{seen.what}was left alone")
+        reply, result.outcome = seen.reply, RUNNING
+        if not (reply and reply.answers):
+            result.outcome = None
+            reply = self._start_broker(result, launches=seen.kind == broker.DOWN)
+        result.address, result.pid = reply.address, seen.process and seen.process.pid
+        result.notes += broker.notes(reply)
+        ours, others = broker.brokers(self.cfg, reply.address)
+        if others:
+            raise NotReady(f"{broker.elsewhere(others)}was left alone")
+        if len(ours) == 1:
+            result.pid = ours[0].pid
+        if reply.reason == broker.STILL_STARTING:
+            raise NotReady("still starting: it does not answer yet", LATER)
+        if reply.code:
+            raise NotReady(f"its start says {quoted(reply.reason)}", AGAIN if reply.reason == broker.BUSY else None)
+        if not reply.answers:
+            raise NotReady("it runs, and does not answer")
+        if not ours:
+            raise NotReady(f"it runs, and {broker.WHOSE}")
+        result.ready = True
+
+    def _start_broker(self, result: Result, launches: bool) -> broker.Reply:
+        """Asked again while the broker is only slow: its entry point never launches a second one."""
+        self._need_time(BROKER)
+        if self._state(BROKER) is units.SILENT:
+            raise NotReady(SILENT_MANAGER)
+        clock = Clock(self._left(BROKER, self.cfg.broker_start_wait_s))
+        while True:
+            reply = broker.ask(self.cfg, self.environ, "start",
+                               max(LOOK_S, self._left(BROKER, self.cfg.broker_call_wait_s)))
+            slow = reply.reason == broker.STILL_STARTING
+            if reply.state == "started" or launches and (slow or reply.code == 0):
+                result.outcome = LAUNCHED
+            elif slow or reply.code == 0:
+                result.outcome = STARTING if slow else RUNNING
+            if not slow or clock.left() < broker.ONE_START_S:
+                break
+            time.sleep(self.cfg.poll_s)
+        if result.outcome == LAUNCHED and not units.has_manager(self.env):
+            result.notes.append(NO_MANAGER)
+        return reply
 
 
 def drain_watched(body: bytes, process: identity.Process) -> str | None:

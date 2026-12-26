@@ -2,6 +2,22 @@
 
 > Dated log of actual changes to the `dev-env` component. Most recent first.
 
+## 2026-12-25 — ccg's broker is the sixth service, not yet in use (GAL-F0080, U8)
+
+**What:** `start` brings ccg's broker up through `cpg/infra/ccg-broker.sh`, in a control group of its own, and
+tells whether hosted use is on, and if not why; `status` shows it; `stop` counts its open calls as unfinished
+work, waits for them and stops it by its own command, never by force. A broker that is still stopping gives exit
+1 and does not hold back the main database; one of another checkout is left alone. Only the known fields of its
+answer are used, and its second line is quoted for the owner. Plan `docs/plans/dev-environment-switch.md` §3.2,
+§3.3, §3.5.
+
+## 2026-12-25 — `stop`: one unanswered question proves nothing (GAL-F0080, U5b)
+
+**What:** a rebuild of another checkout is no longer ended when systemd misses one answer about its unit, and a
+main database that is gone, after Docker could not say whether it ran, gives exit 1. The orphaned child of a
+`--reload` server and an unreadable container after a rebuild count as not ended; a checkout inside this one is
+another one. Review `docs/reviews/dev-environment-switch-impl.md`, "U5b and U4c, Pass 2" (M3, M4, m7 to m9, m12).
+
 ## 2026-12-25 — `stop` built, not yet in use (GAL-F0080, U5)
 
 **What:** one command takes the environment down. It lists the open agent sessions, the unfinished work and
@@ -35,4 +51,4 @@ and a Docker that is not on this machine is refused. Plan `docs/plans/dev-enviro
 `docs/reviews/dev-environment-switch-security.md`; cold start times
 `docs/reviews/dev-environment-switch-evidence/README.md`.
 
-**Open:** the broker, the agents' hooks, and the activation on the live environment.
+**Open:** the agents' hooks, and the activation on the live environment.

@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from devenv import ccg, identity, launch, lock, tools, units
+from devenv import broker, ccg, identity, launch, lock, tools, units
 from devenv.clock import Clock
 from devenv.config import CCG, DASHBOARD, Config
 from devenv.services import Starter
@@ -79,7 +79,7 @@ class Server:
             self._signal(found.process)
         if found.what:
             self.result.texts.append(f"{found.what}: left alone")
-        self.result.left = started_by_hand(self.cfg, self.name)
+        self.result.left = started_by_hand(self.cfg, self.name) or orphan(self.cfg, self.name)
         return self.result
 
     def _state(self) -> units.State:
@@ -120,6 +120,13 @@ def started_by_hand(cfg: Config, name: str) -> str:
     if lock.is_held(cfg.fallback_lock_file(name)):
         return "it is still starting, outside a unit, and was left alone"
     return ""
+
+
+def orphan(cfg: Config, name: str) -> str:
+    """The child of a server with --reload or several workers goes on answering when its parent is killed.
+    Only its program shows where it belongs, which is too little to signal it. Or ""."""
+    p = identity.orphan(cfg, name)
+    return f"{p} holds its port and runs from its folder, and was left alone" if p else ""
 
 
 Still = Callable[[], bool]
@@ -180,6 +187,51 @@ def _how(end: units.End) -> str:
     return f"it did not end cleanly: {end.result or 'no result'} ({end.code or 'nothing ran'} {end.status})".rstrip()
 
 
+# The broker, by its own verb and never by force
+
+def end_broker(cfg: Config, environ: Mapping[str, str], listed: broker.Look | None, title: str) -> Ended:
+    """`listed`: as the list found it; None: that look failed. What it cut off is in its answer. It
+    is stopped only when the answer says so and no process of it is left. Its command stops any broker of
+    this user, so whose it is is asked again just before that."""
+    result, address = Ended(title), listed.reply.address if listed and listed.reply else None
+    where = broker.elsewhere(broker.brokers(cfg, address)[1])
+    now = broker.Look(broker.ELSEWHERE, where) if where else broker.look(cfg, environ, cfg.command_limit_s)
+    address = now.reply.address if now.reply and now.reply.address else address
+    ours, others = broker.brokers(cfg, address)
+    if now.kind == broker.ELSEWHERE or others:
+        result.was_there, result.left = True, f"{broker.elsewhere(others) or now.what}was left alone"
+        return result
+    if not os.path.isfile(cfg.broker_entry):
+        result.was_there = bool(ours)
+        if ours:
+            result.left = f"its entry point is missing, and process {ours[0].pid} still runs"
+        else:
+            result.texts.append("its entry point is not there")
+        return result
+    if trouble := broker.not_known_whose(cfg, address, now, ours):
+        result.was_there, result.left = True, f"{trouble}, so it was left alone"
+        return result
+    try:
+        reply = broker.ask(cfg, environ, "stop", cfg.broker_call_wait_s)
+    except (tools.NoAnswer, launch.TooSlow) as exc:
+        result.was_there, result.left = True, f"{exc}, so it may still run"
+        return result
+    result.was_there = reply.state != "not-running"
+    ours, _ = broker.brokers(cfg, reply.address or address)
+    if reply.code:
+        result.left = ("it is still stopping" if reply.state == "still-stopping" else
+                       f"its stop says {quoted(reply.reason)}")
+    elif ours:
+        result.was_there, result.left = True, f"process {ours[0].pid} still runs"
+    elif reply.cut.isdigit() and int(reply.cut):
+        n = int(reply.cut)
+        result.texts.append(f"{n} open call{' was' if n == 1 else 's were'} cut off")
+    elif reply.cut != "0":
+        result.texts.append("whether open calls were cut off is not known")
+    result.texts += broker.advice(reply)
+    return result
+
+
 # ccg: its rebuilds, then its database
 
 def end_rebuild(cfg: Config, env: Mapping[str, str], system: str, session: Callable[[int], str]) -> Ended:
@@ -187,8 +239,7 @@ def end_rebuild(cfg: Config, env: Mapping[str, str], system: str, session: Calla
     result = Ended(f"Rebuild of ccg's graph of {system}")
     unit = cfg.unit(ccg.service(system))
     state = units.state(cfg, env, unit)
-    if where := units.elsewhere(cfg, state):
-        result.was_there, result.left = True, f"{where}was left alone; it is lost with the graph"
+    if _is_elsewhere(cfg, state, result):
         return result
     for pid in lock.holders(cfg.ccg_lock_file(system)):
         result.was_there = True
@@ -200,7 +251,9 @@ def end_rebuild(cfg: Config, env: Mapping[str, str], system: str, session: Calla
         result.failed = False
         result.left = (f"it runs in {whose} (process {pid}) and was left alone. It is lost with the graph; "
                        "closing that session frees its memory")
-    state = units.state(cfg, env, unit)
+    state = units.state(cfg, env, unit)  # the first answer can have been missing, or be out of date
+    if _is_elsewhere(cfg, state, result):
+        return result
     if state.alive:
         end_unit(cfg, env, unit, state, result)
     elif state is units.SILENT and cfg.launched_file(unit).exists():
@@ -208,6 +261,14 @@ def end_rebuild(cfg: Config, env: Mapping[str, str], system: str, session: Calla
     if result.stopped:
         result.texts.append("ended before it had finished")
     return result
+
+
+def _is_elsewhere(cfg: Config, state: units.State, result: Ended) -> bool:
+    where = units.elsewhere(cfg, state)
+    if where:
+        result.was_there = result.failed = True
+        result.left = f"{where}was left alone; it is lost with the graph"
+    return bool(where)
 
 
 def rebuilt_systems(cfg: Config, known: Sequence[str] | None) -> list[str]:

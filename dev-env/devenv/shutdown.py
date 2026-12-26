@@ -10,14 +10,14 @@ import threading
 import time
 
 from devenv import ccg, database_end, ending, identity, image, launch, notes, sessions, tools
-from devenv.config import AGENTS, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN
+from devenv.config import AGENTS, BROKER, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN
 from devenv.clock import Clock
 from devenv.database_end import KEPT, PENDING, STOPPED, UNCONFIRMED, UNTOUCHED, Outcome
 from devenv.services import Starter
 from devenv.text import quoted, shown
 
 EXIT_STOPPED, EXIT_FAILED = 0, 1
-SERVERS = (DASHBOARD, MAIN, AGENTS)  # the broker: U8 of the plan
+SERVERS = (DASHBOARD, MAIN, AGENTS)  # one that is left keeps the main database; the broker does not use it
 BACK = "`dev-env start` brings everything back"
 
 
@@ -32,6 +32,7 @@ class _ShutDown:
         self.env = launch.kept_environment(now.environ)
         self.starter = Starter(now.cfg, now.environ)
         self.servers: dict[str, ending.Ended] = {}
+        self.broker = ending.Ended(BY_NAME[BROKER].title)
         self.rebuilds: list[ending.Ended] = []
         self.ccg = ending.Ended(BY_NAME[CCG].title)
         self.sandboxes = ""                      # why those of an ended rebuild are not known to be gone
@@ -49,7 +50,7 @@ class _ShutDown:
             self.now.say(f"it ended before everything was stopped; {BACK}")
             raise
         self._report()
-        left = [*self.servers.values(), self.ccg, *(r for r in self.rebuilds if r.failed)]
+        left = [*self.servers.values(), self.broker, self.ccg, *(r for r in self.rebuilds if r.failed)]
         whole = not any(e.left or e.unwritable for e in left) and not self.replaced and not self.sandboxes \
             and (self.database is None or self.database.kind == STOPPED)
         return EXIT_STOPPED if whole else EXIT_FAILED
@@ -57,7 +58,7 @@ class _ShutDown:
     # Step 6
 
     def _servers(self) -> None:
-        self.now.put("Stopping the dashboard and the two servers.")
+        self.now.put("Stopping the dashboard, the two servers and ccg's broker.")
 
         def end(name: str) -> None:
             title = BY_NAME[name].title
@@ -65,13 +66,23 @@ class _ShutDown:
                 self.servers[name] = ending.Server(self.cfg, self.starter, name, title, self.listed[name].finding).end()
             except Exception as exc:  # noqa: BLE001 - it must hold back the database
                 self.servers[name] = ending.Ended(title, True, left=f"internal error ({type(exc).__name__}: {exc})")
+
+        def end_broker() -> None:
+            try:
+                self.broker = ending.end_broker(self.cfg, self.now.environ, self.listed[BROKER].broker, self.broker.title)
+            except Exception as exc:  # noqa: BLE001 - its end is not proven
+                self.broker.left = f"internal error ({type(exc).__name__}: {exc})"
         threads = [threading.Thread(target=end, args=(n,), daemon=True) for n in SERVERS]
+        threads.append(threading.Thread(target=end_broker, daemon=True))
         for t in threads:
             t.start()
         for t in threads:
             t.join()
         for name in SERVERS:
             self._tell(self.servers[name])
+        self._tell(self.broker)
+        if self.broker.was_there:  # its own answer says what was cut off, if it has ended
+            self.now.cut.pop(BROKER, None)
 
     def _tell(self, e: ending.Ended) -> None:
         said = f"not stopped: {e.left}" if e.left else "stopped" if e.was_there else "was not running"
@@ -103,7 +114,9 @@ class _ShutDown:
         limit = Clock(self.cfg.sandbox_wait_s)
         while True:
             found = self._containers()
-            names = [quoted(c.name) for c in notes.running_sandboxes(found or ())]
+            # One that cannot be read could be one of them.
+            names = [quoted(c.name) for c in [*notes.running_sandboxes(found or ()),
+                                              *(c for c in found or () if c.unreadable)]]
             if found is not None and not names:
                 return
             if not limit.left():
@@ -130,6 +143,9 @@ class _ShutDown:
             self._database_is(Outcome(UNTOUCHED, f"left as it is, and not saved: {alone}"))
         elif identity.OURS in (listed.kind, first.kind):
             self._database_is(Outcome(UNCONFIRMED, "it ended before it was told to, so its last save is not confirmed"))
+        elif identity.UNKNOWN in (listed.kind, first.kind):  # it can have crashed since
+            self._database_is(Outcome(UNCONFIRMED, "it does not run, and it could not be told whether it did, so its "
+                                                   f"last save is not confirmed{f'; {alone}: left alone' if alone else ''}"))
         else:
             self._line(f"{BY_NAME[DATABASE].title}: was not running{f'; {alone}: left alone' if alone else ''}")
         self.replaced = bool(found.container) and first.kind == identity.OURS \
@@ -156,7 +172,7 @@ class _ShutDown:
             result = self.servers[name]
             if result.left:
                 return f"{result.title} was not stopped"
-            by_hand = ending.started_by_hand(self.cfg, name)
+            by_hand = ending.started_by_hand(self.cfg, name) or ending.orphan(self.cfg, name)
             found = self.starter.look(name)
             if found.kind == identity.OURS:
                 by_hand = f"process {found.process.pid} has come up"

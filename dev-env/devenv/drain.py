@@ -10,9 +10,9 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from devenv import identity, probe
+from devenv import broker, identity, probe
 from devenv.clock import Clock
-from devenv.config import Config
+from devenv.config import BROKER, Config
 from devenv.folder import private_folder
 
 KINDS = {"requests": ("request", "requests"), "mcpJobs": ("background job", "background jobs"),
@@ -75,12 +75,14 @@ class Drained:
     seen: str = ""       # otherwise, for the owner: what was seen last
 
 
-def wait(cfg: Config, env: Mapping[str, str], servers: Mapping[str, identity.Process]) -> dict[str, Drained]:
-    """Reads all of them at the same time, for `cfg.drain_wait_s` together. The drain file exists."""
+def wait(cfg: Config, env: Mapping[str, str], servers: Mapping[str, identity.Process | None]) -> dict[str, Drained]:
+    """Reads all of them at the same time, for `cfg.drain_wait_s` together. The drain file exists. The broker
+    can be one of them; it knows nothing of the file and goes on taking calls."""
     clock, found = Clock(cfg.drain_wait_s), {}
 
-    def one(name: str, process: identity.Process) -> None:
-        found[name] = _until_finished(cfg, env, name, process.pid, clock)
+    def one(name: str, process: identity.Process | None) -> None:
+        found[name] = (_until_no_calls(cfg, env, clock) if name == BROKER
+                       else _until_finished(cfg, env, name, process.pid, clock))
     # Daemon threads: Ctrl-C ends the command, and each read ends with the clock.
     threads = [threading.Thread(target=one, args=item, daemon=True) for item in servers.items()]
     for t in threads:
@@ -88,6 +90,30 @@ def wait(cfg: Config, env: Mapping[str, str], servers: Mapping[str, identity.Pro
     for t in threads:
         t.join()
     return {name: found.get(name, Drained(False, "it could not be read")) for name in servers}
+
+
+def calls(n: int) -> str:
+    return f"{n} open call{'' if n == 1 else 's'}"
+
+
+def _until_no_calls(cfg: Config, env: Mapping[str, str], clock: Clock) -> Drained:
+    seen = ""
+    while clock.left():
+        now = broker.look(cfg, env, clock.left(cfg.command_limit_s))
+        if now.kind in (broker.DOWN, broker.NOT_YET):
+            return Drained(False, "it ended by itself meanwhile")
+        if now.kind == broker.ELSEWHERE:
+            return Drained(False, f"{now.what}is left alone")
+        if now.kind == broker.RUNNING and now.reply.calls == 0:
+            return Drained(True)
+        if clock.left() or not seen:  # the last question is cut off by the end
+            some = now.kind == broker.RUNNING and now.reply.calls
+            seen = calls(some) if some else now.what or CANNOT_SAY
+        time.sleep(clock.left(cfg.drain_pause_s))
+    return Drained(False, seen)
+
+
+CANNOT_SAY = "it cannot say how many calls are open"
 
 
 def _until_finished(cfg: Config, env: Mapping[str, str], name: str, pid: int, clock: Clock) -> Drained:
