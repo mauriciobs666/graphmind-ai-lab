@@ -177,6 +177,15 @@ def _title_shape(shape: str) -> str:
     return shape.title().replace("-", "")
 
 
+def _averages_text(spec: Mapping[str, Any], schema_block: Mapping[str, Any]) -> bool:
+    """Whether a `returns` entry of a validated query is `avg` of a property declared `str`."""
+    properties = schema_block["labels"][spec["matches"][0]["label"]]
+    return any(
+        entry.startswith("avg(") and properties.get(entry[4:-1].partition(".")[2]) == "str"
+        for entry in spec["returns"]
+    )
+
+
 def score_item(
     item_input: Mapping[str, Any], result: ChatResult | None, timing: ItemTiming, *, pack: Pack,
 ) -> ItemResult:
@@ -185,10 +194,13 @@ def score_item(
 
     1. `extract_own_line_json_object(..., require_key="matches")` is `None` ->
        `outcome="parse_failure"`, `detail={"failureClass": "no_json"}`.
-    2. `tools_exec.validate_structure(parsed)` raises `MalformedSpecError` -> `outcome="fail"`,
-       `detail={"failureClass": "malformed_spec"}`.
+    2. `tools_exec.validate_structure(parsed)` raises `MalformedSpecError`, or cannot check the
+       spec at all -> `outcome="fail"`, `detail={"failureClass": "malformed_spec"}`.
     3. `tools_exec.validate_against_schema(parsed, schema_for(dataset))` raises
        `SchemaViolationError` -> `outcome="fail"`, `detail={"failureClass": "schema_violation"}`.
+       So does a query that averages a text property and raises `TypeError` while it executes.
+       Any other `TypeError` from the execution is a defect of the code or of the pack, not of the
+       reply, and is raised.
 
     None of the three gates above declares ANY metric scoreable — they are counted separately, by
     `aggregate()`, straight off `detail["failureClass"]` (never pooled into `layer1ExactMatchRate`'s
@@ -238,7 +250,9 @@ def score_item(
 
     try:
         tool_module.validate_structure(parsed)
-    except tool_module.MalformedSpecError:
+    except (tool_module.MalformedSpecError, TypeError, RecursionError):
+        # The pack's check itself fails on a list or an object in place of `op` or `order_dir`, and
+        # on a value nested too deep for its message.
         return ItemResult(
             itemId=item_id, pairingKey=(item_id,), outcome="fail",
             scoreable={}, counts={}, timing=timing, detail={"failureClass": "malformed_spec"},
@@ -256,11 +270,15 @@ def score_item(
         tool_result = tool_module.compile_and_execute(
             parsed, tables=tables[dataset], schema=schema[dataset]
         )
-    except (tool_module.MalformedSpecError, tool_module.SchemaViolationError):
-        # Defensive only — neither layer should raise here, both already passed above. A boundary
-        # defect must not silently swallow or crash the run; classify as a schema violation
-        # (compile_and_execute's own docstring: "never raises past this point" is the contract
-        # this guards, not an expected path).
+    except (tool_module.MalformedSpecError, tool_module.SchemaViolationError, TypeError) as exc:
+        # `TypeError`: a reply can cause one only by averaging text, which Layer B does not check.
+        # Any other is a defect of the code or of the pack, such as a missing value in a sorted
+        # column (GAL-F0015, docs/BACKLOG.md): counted as the model's mistake, it would leave the
+        # main figure's denominator unseen. Asked only after the failure, because over no row the
+        # same query executes and is scored. The other two are defensive only: neither layer should
+        # raise here, both already passed above.
+        if isinstance(exc, TypeError) and not _averages_text(parsed, schema[dataset]):
+            raise
         return ItemResult(
             itemId=item_id, pairingKey=(item_id,), outcome="fail",
             scoreable={}, counts={}, timing=timing, detail={"failureClass": "schema_violation"},

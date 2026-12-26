@@ -300,7 +300,7 @@ and `cobb`'s to judge).
 
 `cpg/infra/ccg-broker.sh` and the simple key in the broker. None blocks their use. Details:
 `docs/reviews/simple-hosted-key-impl.md` Passes 11 and 12, `docs/reviews/simple-hosted-key-security.md`
-Passes 9 and 10.
+Passes 9 to 11.
 
 1. Nothing limits the size of `broker.log`.
 2. `control.py`: the remedy for `audit-unwritable` does not solve a full disk; a halted broker that was
@@ -312,6 +312,13 @@ Passes 9 and 10.
 5. `cpg/tests/test_broker_startup_process.py` leaves key-holder processes running when its broker refuses
    to start, as it does under umask 002. Stop the holder when the set-up fails; give the manifest a fixed mode.
 6. `ccg.gitsafe` leaves an empty `/tmp/gitsafe-home-*` folder when its process is killed.
+7. `codecheck.py` misses three cases of an edit that is undone while the broker starts: in
+   `ccg/__init__.py` or `ccg/broker/__init__.py` (harmless while both hold only a docstring; a test should
+   keep that true), in a module that replaces its own `sys.modules` entry (compare the recorded files too:
+   `{*loaded, *ran}`), and in the two JSON schemas.
+8. A wrong compiled file that cannot be deleted keeps hosted use paused after every `restart`, and only
+   `broker.log` names the file.
+9. Some tests of `test_broker_startup.py` and `test_broker_entry_code.py` fail with umask 0002.
 
 ### Deferred ⚪
 

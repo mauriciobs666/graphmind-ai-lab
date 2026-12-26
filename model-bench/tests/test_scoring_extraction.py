@@ -566,6 +566,107 @@ class TestScoreItem:
         }
         assert result.detail["luckyPass"] is True
 
+    @pytest.mark.parametrize("wrong", [["="], {}, [["="]]], ids=["list", "object", "nested"])
+    @pytest.mark.parametrize("field", ["op", "order_dir"])
+    def test_gate_2_a_list_or_an_object_for_a_fixed_word_is_malformed(
+        self, synthetic_pack, field, wrong
+    ):
+        spec = json.loads(_SPEC_WIDGET_PRICE)
+        (spec["matches"][0]["filters"][0] if field == "op" else spec)[field] = wrong
+        reply = _chat_result(json.dumps(spec))
+        result = extraction.score_item(_item_input(), reply, _timing(), pack=synthetic_pack)
+        assert (result.outcome, result.scoreable, result.counts) == ("fail", {}, {})
+        assert result.detail == {"failureClass": "malformed_spec"}
+
+    def test_gate_2_a_value_too_deep_to_write_as_text_is_malformed(
+        self, synthetic_pack, monkeypatch
+    ):
+        """The pack's check quotes the value in its message. The parser reads less deep than this,
+        so the value comes from a stand-in for it."""
+        deep: list[Any] = []
+        for _ in range(200_000):
+            deep = [deep]
+        spec = json.loads(_SPEC_WIDGET_PRICE)
+        spec["matches"][0]["filters"][0]["value"] = deep
+        monkeypatch.setattr(extraction, "extract_own_line_json_object", lambda *a, **k: spec)
+        result = extraction.score_item(
+            _item_input(), _chat_result("{}"), _timing(), pack=synthetic_pack
+        )
+        assert result.detail == {"failureClass": "malformed_spec"}
+
+    @pytest.mark.parametrize("answerable", [True, False])
+    def test_an_average_of_text_is_a_schema_violation(self, synthetic_pack, answerable):
+        """The property exists, and its type does not allow the query. Beside it, an average of a
+        number is executed and scored."""
+        spec = json.loads(_SPEC_WIDGET_PRICE)
+        item = _item_input(answerable=answerable)
+        found = {}
+        for expression in ("avg(p.name)", "avg(p.price)"):
+            spec["returns"] = [expression]
+            reply = _chat_result(json.dumps(spec))
+            found[expression] = extraction.score_item(item, reply, _timing(), pack=synthetic_pack)
+        text, number = found["avg(p.name)"], found["avg(p.price)"]
+        assert (text.outcome, text.scoreable, text.counts) == ("fail", {}, {})
+        assert text.detail == {"failureClass": "schema_violation"}
+        assert (number.outcome, number.counts["exactMatchBySingleFact"]) == ("pass", 1)
+
+    @pytest.mark.parametrize(
+        "returns",
+        [
+            ["avg(p.price)", "avg(p.name)"],
+            ["avg(p.name)", "avg(p.price)"],
+            ["p.price", "avg(p.name)"],
+        ],
+        ids=["second", "first", "beside a plain property"],
+    )
+    def test_an_average_of_text_counts_wherever_it_stands(self, synthetic_pack, returns):
+        spec = json.loads(_SPEC_WIDGET_PRICE) | {"returns": returns}
+        reply = _chat_result(json.dumps(spec))
+        result = extraction.score_item(_item_input(), reply, _timing(), pack=synthetic_pack)
+        assert (result.outcome, result.scoreable) == ("fail", {})
+        assert result.detail == {"failureClass": "schema_violation"}
+
+    def test_an_average_of_text_over_no_row_is_executed_and_scored(self, synthetic_pack):
+        """Nothing is added up, so nothing fails; stored figures rest on this."""
+        spec = json.loads(_SPEC_NO_MATCH) | {"returns": ["avg(p.name)"]}
+        reply = _chat_result(json.dumps(spec))
+        result = extraction.score_item(_item_input(), reply, _timing(), pack=synthetic_pack)
+        assert result.outcome == "pass"
+        assert result.scoreable == {"layer1ExactMatchRate": True, "exactMatchBySingleFact": True}
+        assert result.counts == {"layer1ExactMatchRate": 0, "exactMatchBySingleFact": 0}
+
+    @pytest.mark.parametrize("order_dir", ["ASC", "DESC"])
+    def test_a_missing_value_in_the_sorted_column_is_raised(self, synthetic_pack, order_dir):
+        """The pack's sort cannot place a missing value (GAL-F0015). The reply is a valid query, so
+        this must never count as its mistake."""
+        path = synthetic_pack.data_path("tables")
+        tables = json.loads(path.read_text(encoding="utf-8"))
+        tables["catalog"]["Product"].append({"name": "Unpriced"})
+        path.write_text(json.dumps(tables), encoding="utf-8")
+        spec = json.loads(_SPEC_ALL_ROWS) | {"order_by": "p.price", "order_dir": order_dir}
+        reply = _chat_result(json.dumps(spec))
+        with pytest.raises(TypeError, match="not supported between instances of"):
+            extraction.score_item(_item_input(), reply, _timing(), pack=synthetic_pack)
+
+    @pytest.mark.parametrize(
+        "returns",
+        [["avg(p.price)"], ["max(p.name)"], ["count(p)"], ["avg(p)"], ["p.name", "avg(p.price)"]],
+        ids=lambda returns: " ".join(returns),
+    )
+    def test_a_defect_in_the_packs_executor_is_raised(self, synthetic_pack, returns):
+        """No query here averages text, so the error is not the reply's doing."""
+        module = synthetic_pack.root / "tools" / "exec.py"
+        planted = """
+
+def _aggregate_value(func, prop, rows):
+    raise TypeError("planted defect")
+"""
+        module.write_text(module.read_text(encoding="utf-8") + planted, encoding="utf-8")
+        spec = json.loads(_SPEC_WIDGET_PRICE) | {"returns": returns}
+        reply = _chat_result(json.dumps(spec))
+        with pytest.raises(TypeError, match="planted defect"):
+            extraction.score_item(_item_input(), reply, _timing(), pack=synthetic_pack)
+
 
 # ==================================================================================================
 # Pass C, item 7: `aggregate` over a synthetic fixture spanning all seven shapes plus the

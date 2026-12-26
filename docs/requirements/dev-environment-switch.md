@@ -28,6 +28,7 @@ The stakeholder shares this machine with other projects. They want to bring the 
 - **FR-9** — Before stopping anything, the stop command lists the agent sessions open on this machine, with their project, idle ones included, and the work in progress it can see (a ccg rebuild, documents being processed, running workflows, anything else connected to the main database, another project's programs included). If there is any, it asks for confirmation; an option skips the question. The containers that listed agent sessions start for themselves are listed with them and do not by themselves cause the question. The session running the command is marked as its own and does not by itself cause the question. With no terminal to answer from, the command stops nothing, prints the list and exits with an error; an agent then shows the owner the list and uses the skip option only after the owner agrees. Agents in other tools may not be seen, and the command says so.
 - **FR-10** — Only the owner runs the stop command, or an agent when the owner asks it to. An agent never stops the environment because its own work is done. The agents' instructions hold this rule; nothing enforces it.
 - **FR-11** — `teco` and `tico`, and the agents they delegate to, can use the environment from any project: the connections defined today only in this repository (`.mcp.json`) work everywhere, set up once. In another project this covers a `teco` or `tico` opened as the session and the agents it starts; when `teco` is itself started by another agent, the agents it starts there may lack the connections. In a project ccg has no graph for, ccg says so.
+- **FR-12** — The main database saves itself at least every 5 minutes when anything has changed, so a crash loses about 5 minutes of changes at most. After it ends without a stop, its log is kept, so the cause can be looked into.
 
 **Accepted effects.** Opening `teco` or `tico` is enough to cause these, and the environment stays up after the session closes:
 - It can cost money: on this machine falkor-chat uses paid Haiku for mentions, for documents agents save and for overdue workflows it resumes, and ccg questions are paid too.
@@ -54,6 +55,7 @@ The stakeholder shares this machine with other projects. They want to bring the 
 - **AC-9** — Given another agent session open, in this repository or another project, when the stop command runs in a terminal, then it lists the session and stops nothing until confirmed; declined, everything keeps running; with the skip option, it stops without asking. Given only the session running the command is open and no work is in progress, it does not ask. Run without a terminal, it stops nothing, prints the list and exits with an error. (FR-9)
 - **AC-10** — The instructions of `teco`, `tico` and `devops` state the rule of FR-10. (FR-10)
 - **AC-11** — Given a `teco` session in another project with the environment up, when it, or an agent it delegates to, searches the agents' knowledge base and queries the main database, then both answer. (FR-11)
+- **AC-12** — Given a single change to the main database, when 5 minutes pass and it then crashes, then the change is there after the next start. Given a crash, the next start works with no manual step, says that recent changes may be missing and names the kept log; given an ordinary stop, no such message appears. (FR-12)
 
 ## Open questions
 None.
@@ -81,3 +83,4 @@ None.
 2026-12-24 — Is the ccg rebuild offered in every project? → For now only where ccg is set up, which is this repository; it must extend to other repositories as ccg does. Narrows the entry on offering the rebuild. (FR-8, AC-8)
 2026-12-24 — Consult: `analyst` and `devops` on the revised plan → approve with suggestions, and changes to three units; one clarification folded in here, the rest goes to the plan. (FR-9)
 2026-12-24 — What should the agents' server page show, since its workflow engine is off on purpose? → "Workflow engine off", not "Not ready". (AC-4)
+2026-12-25 — How much may a crash of the main database cost, and is its log kept? → It saves every 5 minutes when something has changed, and the log is kept. (FR-12, AC-12)

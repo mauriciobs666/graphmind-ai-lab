@@ -1,0 +1,43 @@
+# ccg's gateway configuration in the simple hosted key mode (docs/plans/simple-hosted-key.md §3.5). A template: `llm-gateway/bin/simple-key apply-ccg`
+# writes it, filled in, as gateway.toml into the owner's private folder, where it takes effect. Changing this file changes nothing until the owner applies it.
+#
+# To fill it in, replace the marker between the quotes of the two `chain` lines by the id of a provider table: `anthropic` for Claude Haiku, `lmstudio`
+# for the local model. Nothing else changes. A file that is not filled in names no provider, so every question is refused.
+#
+# A hosted chain has exactly one step and no local_chain, or ccg refuses to start: no other model ever answers in its place.
+
+[deployment]
+local_endpoints = ["http://127.0.0.1:1234"]
+
+[providers.lmstudio]
+kind = "lmstudio"
+base_url = "http://127.0.0.1:1234"
+# The model that is preferred; when it is not loaded, the first loaded chat model is used (none is ever loaded).
+model = "qwen/qwen3-4b-2507"
+
+# The one hosted model of this mode. Without `wire_profile` the broker refuses the request; it accepts no other model than this one. `pinned_models`
+# states the same model once more; nothing reads it in this mode, only the key holder does.
+[providers.anthropic]
+kind = "anthropic"
+base_url = "https://api.anthropic.com:443"
+model = "claude-haiku-5-5"
+pinned_models = ["claude-haiku-5-5"]
+wire_profile = "haiku-5-5"
+
+# Whether a codebase is local-only is answered by the applied ccg-system.yaml alone.
+[scope_sources.ccg-manifest]
+prefix = "ccg:"
+
+[call_sites.ccg_interpret]
+component = "answer.interpret"
+scopes = ["ccg:system:graphmind-ai-lab"]
+chain = ["@PROVIDER@"]
+bind_loaded = true
+retry = { max = 1, on = ["connection", "timeout", "outage"] }
+
+[call_sites.ccg_summarize]
+component = "answer.summarize"
+scopes = ["ccg:system:graphmind-ai-lab"]
+chain = ["@PROVIDER@"]
+bind_loaded = true
+retry = { max = 1, on = ["connection", "timeout", "outage"] }

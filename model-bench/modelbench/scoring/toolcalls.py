@@ -225,14 +225,21 @@ def _canon_str(value: Any) -> str:
 def _scalar_equal(expected: Any, actual: Any) -> bool:
     """Numeric epsilon for two numbers, canonical string equality otherwise, never coerced across
     the two; `bool` compared by identity, checked before the numeric branch since `bool` is an
-    `int` subclass (verbatim port of `nlq_scoring._scalar_equal`'s discipline)."""
+    `int` subclass (verbatim port of `nlq_scoring._scalar_equal`'s discipline). Never raises on a
+    value that a model sent as JSON: an exception here loses the whole run."""
     if isinstance(expected, bool) or isinstance(actual, bool):
         return expected is actual
     if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
-        return abs(float(expected) - float(actual)) <= _NUMERIC_EPSILON + 1e-9
+        try:
+            return abs(float(expected) - float(actual)) <= _NUMERIC_EPSILON + 1e-9
+        except OverflowError:  # an integer beyond a float's range
+            return expected == actual
     if isinstance(expected, (int, float)) or isinstance(actual, (int, float)):
         return False
-    return _canon_str(expected) == _canon_str(actual)
+    try:
+        return _canon_str(expected) == _canon_str(actual)
+    except RecursionError:  # a list or an object nested too deep to be written as text
+        return False
 
 
 def properties_for_tool(schemas: Sequence[Mapping[str, Any]], tool_name: str) -> Mapping[str, Any]:
@@ -327,12 +334,6 @@ class SpuriousAndDuplicate:
     duplicateCrossTurn: bool
 
 
-def _call_signature(
-    name: str, arguments: Mapping[str, Any]
-) -> tuple[str, tuple[tuple[str, Any], ...]]:
-    return (name, tuple(sorted(arguments.items())))
-
-
 def spurious_and_duplicate(
     required_names: Collection[str],
     dispatched_calls: Sequence[tuple[str, Mapping[str, Any]]],
@@ -345,20 +346,23 @@ def spurious_and_duplicate(
     `duplicateCrossTurn` — `E(t)` re-issues a call already completed in a PRIOR turn
     (`prior_completed_calls`, the same `(name, arguments)` shape). Both breakdowns key on the exact
     `(name, arguments)` pair, never name alone — a second, differently-argued call to the same tool
-    is not what either K-061 or the ministral defect named."""
+    is not what either K-061 or the ministral defect named.
+
+    Calls are compared with `==`, never hashed: an argument can be a list or an object. By `==` the
+    values `1`, `1.0` and `true` are one, and stored figures rest on that."""
     required = set(required_names)
     spurious = any(name not in required for name, _ in dispatched_calls)
-    prior_signatures = {_call_signature(name, args) for name, args in prior_completed_calls}
-    seen_this_turn: set[tuple[str, tuple[tuple[str, Any], ...]]] = set()
+    prior_calls = [(name, dict(arguments)) for name, arguments in prior_completed_calls]
+    seen_this_turn: list[tuple[str, dict[str, Any]]] = []
     duplicate_within = False
     duplicate_cross = False
     for name, arguments in dispatched_calls:
-        signature = _call_signature(name, arguments)
-        if signature in prior_signatures:
+        call = (name, dict(arguments))
+        if call in prior_calls:
             duplicate_cross = True
-        elif signature in seen_this_turn:
+        elif call in seen_this_turn:
             duplicate_within = True
-        seen_this_turn.add(signature)
+        seen_this_turn.append(call)
     return SpuriousAndDuplicate(
         spurious=spurious, duplicateWithinTurn=duplicate_within, duplicateCrossTurn=duplicate_cross
     )

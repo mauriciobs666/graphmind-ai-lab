@@ -51,9 +51,9 @@ Built-ins (§4):
   * `view_cart` / `add_to_cart` / `remove_from_cart` / `clear_cart` / `place_order` (K-053 M6,
     `docs/plans/workflow-cart-and-totals.md` §3.3) — the `salesperson` demo's cart/order
     capabilities, going through `services.get_cart`/`add_cart_item`/`remove_cart_item`/
-    `clear_cart`/`place_order`, which own the `ensure_customer`/`ensure_cart` write-path
-    ordering and the FR-8 pure-arithmetic call (`pricing.compute_line_total`) — no Cypher and
-    no arithmetic lives in this module. `add_to_cart`/`remove_from_cart` take the catalog's
+    `clear_cart`/`place_order`. `add_cart_item` owns the `ensure_customer`/`ensure_cart`
+    ordering, and every amount comes from `pricing` (FR-8) — no Cypher and no arithmetic
+    lives in this module. `add_to_cart`/`remove_from_cart` take the catalog's
     `productId` (K-078), never a name, and abstain `{"found": false, "reason": ...}` on an ID
     that doesn't resolve; `place_order` on an empty cart returns an explanatory **string**,
     not a zero-line order.
@@ -624,7 +624,8 @@ class ViewCartTool:
     totals.md` §3.3) — prices are resolved fresh from the catalog on every
     call (FR-3: never stale), never persisted on the cart line itself. No
     abstention shape: an empty cart is a normal, valid answer
-    (`{"items": [], "total": 0.0}`), not a "not found" case.
+    (`{"items": [], "subtotal": 0.0, "shipping": 0.0, "total": 0.0}`), not a
+    "not found" case.
     """
 
     name = "view_cart"
@@ -817,13 +818,18 @@ class PlaceOrderTool:
     """FR-4/FR-5 (K-053 M6) — place an order from the current cart.
 
     Thin dispatch onto `services.place_order`, which resolves each line's
-    *current* price via the batch catalog lookup, computes the frozen total
-    via `pricing.compute_line_total` (FR-8 — plain Python, no LLM call), and
-    persists the snapshot (AC-5/AC-6). On an empty cart (or one whose every
-    product has since vanished from the catalog), returns an explanatory
-    **string**, not a JSON envelope — deliberately not `{"found": false}`
-    (there is no "product name" here to have not been found; the established
-    idiom doesn't fit this abstention shape, plan §3.3).
+    *current* price via the batch catalog lookup, computes subtotal, shipping
+    and total in plain Python (FR-8, no LLM call), and persists the snapshot
+    (AC-5/AC-6). A placed order is returned as JSON. On an empty cart (or one
+    whose every product has since vanished from the catalog), and when the
+    cart changed at that moment, returns an explanatory **string**, not a JSON
+    envelope — deliberately not `{"found": false}` (there is no "product name"
+    here to have not been found; the established idiom doesn't fit this
+    abstention shape, plan §3.3).
+
+    Until the storefront's turn policy passes the summary the visitor agreed
+    to (U5b, `docs/plans/cyber-storefront.md` §4), this orders the live cart
+    without a confirmation.
     """
 
     name = "place_order"
@@ -848,9 +854,14 @@ class PlaceOrderTool:
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
         result = self._services.place_order(ctx)
-        if result is None:
+        if result["outcome"] == "empty":
             return "The cart is empty — add an item before placing an order."
-        return json.dumps(result)
+        if result["outcome"] == "cart_changed":
+            return (
+                "This call placed no order, because the cart or a price changed. "
+                "Look at the cart again and ask the customer."
+            )
+        return json.dumps(result["order"])
 
 
 class GetProfileTool:

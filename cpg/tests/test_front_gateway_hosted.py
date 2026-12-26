@@ -294,5 +294,6 @@ def test_the_default_wiring_reads_the_installed_manifest_as_root_owned(tmp_path,
     monkeypatch.setitem(sys.modules, "interpret_fresh", mod)
     spec.loader.exec_module(mod)
     mod.default_state_dir = lambda: tmp_path / "state"
+    mod._is_there = lambda path: True                       # as on a machine with /etc/llmgateway/gateway.toml (tests/test_front_simplekey.py has the order)
     m = mod.default_wiring().manifest
     assert (str(m.path), set(m.trusted_uids), m.anchor) == (DEFAULT_MANIFEST, {0}, None)

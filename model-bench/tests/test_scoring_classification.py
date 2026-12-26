@@ -192,6 +192,12 @@ class TestExtractOwnLineJsonObject:
         assert classification.extract_own_line_json_object("[1, 2, 3]") is None
         assert classification.extract_own_line_json_object('"just a string"') is None
 
+    @pytest.mark.parametrize("before", ["", "My verdict:\n"], ids=["alone", "after prose"])
+    def test_json_nested_too_deep_to_read_is_none(self, before):
+        nested = "[" * 200_000 + "]" * 200_000
+        reply = f'{before}{{"decision": {nested}}}'
+        assert classification.extract_own_line_json_object(reply, require_key="decision") is None
+
     def test_prose_with_no_object_is_none(self):
         assert (
             classification.extract_own_line_json_object("Yes, the condition is clearly satisfied.")

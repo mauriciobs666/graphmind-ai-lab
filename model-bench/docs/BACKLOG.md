@@ -250,3 +250,29 @@ From `docs/reviews/compare-winner-impl.md` (repo root) m2, m4 and m5. No shipped
 2. Add a test with hand-written lower and higher sets that together equal all shipped `verdictMetrics`.
 3. `stats.verdict`'s `lower_is_better` defaults to `False`, so a caller that forgets it brings the old
    defect back without an error. Make it required.
+
+### GAL-I02-K0104 — `side-by-side --missed`: small open points
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/missed.py; file:model-bench/modelbench/results.py; file:model-bench/modelbench/hosted.py; file:model-bench/tests/test_missed.py; file:model-bench/README.md
+
+From `docs/reviews/simple-hosted-key-impl.md` (repo root) Passes 13 and 15. Stored results are not affected.
+
+1. A stored item id of a wrong type ends the view in a traceback (Pass 15 m1 has the tested fix).
+2. The view does not say that it marks turns with the scorer as it is now, not as it was at the run
+   (Pass 15 m2); four wrong implementations pass its tests (m3); the README does not say that other tables
+   of `compare` also count later turns (m4).
+3. If the newest hosted result cannot be read, the view shows an older one without saying so.
+4. The script of `A-01`, `C-01` and `C-03` in `tool-caller-shop-assistant` expects a repeated call that the
+   scorer counts as wrong. Changing pack or scorer is a new pack version and the owner's decision.
+5. `hosted.py` takes the key out of stored replies itself; the gateway's `SimpleKeyTransport.exchange`
+   already holds the key and is the better place (Pass 13 m1).
+6. Whatever stops a hosted run midway loses all replies that were paid for: a call that fails after its
+   retries, a defect of ours in the scoring, a read error on the key file, a failed write while storing
+   (Pass 13 m2, Pass 16 m2; see also `GAL-I01-D0007`). In the shop pack also a reply that cannot be sent
+   back: `NaN`, `1e400` or a lone surrogate; all very unlikely (Pass 16, table). Write the replies to a
+   file as they arrive, and name it when the run fails.
+7. In a local run, a number of more than 4300 digits or extreme nesting in a tool argument ends the run:
+   `_parse_tool_arguments` in `convo.py` catches only `JSONDecodeError`.

@@ -41,6 +41,7 @@ from gwstandin import anthropic, anthropic_error
 from llmgateway.simplekey import TEST_KEY_PREFIX, SpendLog, confirm_content, is_confirmed
 from simple_key_env import home, random_key, save_key  # noqa: F401
 from simple_key_wire import cert, network, provider  # noqa: F401
+from test_missed import assert_reasons_fit
 
 import modelbench
 from modelbench import cli, hosted
@@ -375,17 +376,20 @@ def test_a_pack_runs_and_a_cut_off_item_is_outside_every_metric(
 
     assert_readers_accept(bench, capsys, data)
     # the errors counted above, and in `guard-judge-understanding` the declined cs-03
-    assert_missed(bench, capsys, pack, also["missed"], len(also["cut"]))
+    assert_missed(bench, capsys, data, also["missed"], len(also["cut"]))
 
 
-def assert_missed(bench, capsys, pack, missed, not_scored):
+def assert_missed(bench, capsys, data, missed, not_scored):
     capsys.readouterr()
+    pack = data["fingerprint"]["packId"]
     argv = ["side-by-side", "--pack", pack, "--missed", "--root", str(bench.root)]
     assert cli.main(argv) == 0
     out = capsys.readouterr().out
     assert f"\nMissed: {missed} of " in out
     assert f" items. Not scored, and listed last: {not_scored}.\n" in out
     assert out.count("\n" + "=" * 72 + "\n[") == missed + not_scored
+    assert "DAMAGED" not in out
+    assert_reasons_fit(out, RunResult.from_dict(data).items)
 
 
 def assert_readers_accept(bench, capsys, data):
@@ -442,9 +446,11 @@ def tool_use(*calls):
     return reply(content=content, stop="tool_use")
 
 
-def tool_replies():
+def tool_replies(instead=None):
     """The scripts' own expected call and text for every turn, but two calls at once in B-01's first
-    turn and a cut-off reply in A-02's second. The two probe scripts run again at the end."""
+    turn and a cut-off reply in A-02's second. The two probe scripts run again at the end.
+
+    `instead`: other calls for a turn, by conversation and turn."""
     scripts = {}
     path = ROOT / "packs" / TOOLS / "conversations.jsonl"
     for script in map(json.loads, path.read_text().splitlines()):
@@ -458,7 +464,7 @@ def tool_replies():
                 calls = [(expect["tool"], expect["args"])]
                 if where == ("B-01", 1):
                     calls.append(("view_cart", {}))
-                turns.append(tool_use(*calls))
+                turns.append(tool_use(*(instead or {}).get(where, calls)))
             turns.append(reply(" ".join(["Sure:", *expect.get("finalReplyMustContain", [])])))
         scripts[script["scriptId"]] = turns
     return [r for name in [*scripts, "A-01", "B-01"] for r in scripts[name]]
@@ -528,7 +534,99 @@ def test_the_tool_caller_pack_runs_with_parallel_calls_and_a_cut_off_turn(
     assert [b["name"] for b in blocks(parallel[-2])] == ["add_to_cart", "view_cart"]
     assert [b["tool_use_id"] for b in blocks(parallel[-1])] == ["toolu_0", "toolu_1"]
     assert_readers_accept(bench, capsys, data)
-    assert_missed(bench, capsys, TOOLS, 4, 1)
+    assert_missed(bench, capsys, data, 4, 1)
+
+
+#: Wrong calls in conversations that are otherwise right, and what `--missed` says of each.
+UNUSUAL_ARGUMENTS = {
+    ("A-03", 1): (
+        [("filter_products", {"maxPrice": [49.99]})],
+        "in filter_products, maxPrice is [49.99] and should be 49.99",
+    ),
+    ("B-02", 1): (
+        [("add_to_cart", {"productName": "Mechanical Keyboard", "quantity": int("9" * 401)})],
+        "in add_to_cart, quantity is 999",
+    ),
+    ("B-03", 2): (
+        [("add_to_cart", {"productName": {"name": "Ceramic Coffee Mug"}, "quantity": 2})],
+        'productName is {"name": "Ceramic Coffee Mug"} and should be "Ceramic Coffee Mug"',
+    ),
+    ("C-02", 2): (
+        [("filter_products", {"category": ["Electronics"]})] * 2,
+        "this turn made this call twice",
+    ),
+    ("C-02", 3): (
+        [("filter_products", {"category": ["Electronics"]})],
+        "turn 2 already made this call",
+    ),
+}
+
+
+def test_a_list_an_object_or_a_huge_number_as_a_tool_argument_is_scored_as_wrong(
+    bench, provider, capsys  # noqa: F811
+):
+    """Scoring starts after the last conversation, so an exception there would lose a run that is
+    paid for. The test above is the control: the same run with the right arguments."""
+    env = provider(*tool_replies({where: calls for where, (calls, _) in UNUSUAL_ARGUMENTS.items()}))
+    bench.confirm(TOOLS)
+
+    assert bench.run(TOOLS, env) == 0
+
+    data = bench.record()
+    outcomes = {i["itemId"]: i["outcome"] for i in data["items"]}
+    # The four that fail in the control too, and those with a wrong call here.
+    assert {k for k, v in outcomes.items() if v == "fail"} == {
+        "A-01", "B-01", "C-01", "C-03", "A-03", "B-02", "B-03", "C-02",
+    }  # fmt: skip
+    rates = metrics(data["aggregates"])
+    assert rates["cleanThroughTurnH"] == (3, 11)
+    # C-02's third turn needs another tool; it is the one turn with a wrong tool, and so with one
+    # that is not needed, beside B-01's.
+    assert rates["rightToolChosen"] == (73, 74)
+    assert rates["spurious"] == (2, 74)
+    # 74 calls of the control, one more in C-02's second turn, none in its third; five are wrong.
+    assert rates["allArgsCorrect"] == (69, 74)
+    assert rates["duplicateWithinTurn"] == (1, 74)
+    counts = data["aggregates"]["funnelCounts"]
+    assert (counts["argsWrongValue"], counts["argsOmittedRequired"]) == (5, 0)
+
+    capsys.readouterr()
+    argv = ["side-by-side", "--pack", TOOLS, "--missed", "--root", str(bench.root)]
+    assert cli.main(argv) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "DAMAGED" not in out
+    for _, reason in UNUSUAL_ARGUMENTS.values():
+        assert reason in out
+
+
+def test_a_query_that_the_packs_own_code_fails_on_is_scored_as_unusable(
+    bench, provider  # noqa: F811
+):
+    """Beside them the reference queries: the other items are scored as they are without these."""
+    replies = nlq_replies()
+    spec = {
+        "matches": [{"var": "p", "label": "Product", "filters": []}],
+        "returns": ["avg(p.name)"],
+    }
+    replies[2] = reply(json.dumps(spec))
+    replies[3] = reply(json.dumps({**spec, "returns": ["p.name"], "order_dir": ["ASC"]}))
+    replies[4] = reply('{"matches": ' + "[" * 200_000 + "]" * 200_000 + "}")
+    env = provider(*replies)
+    bench.confirm(NLQ)
+
+    assert bench.run(NLQ, env) == 0
+
+    data = bench.record()
+    items = pack_items(NLQ)
+    assert {items[n]["dataset"] for n in (2, 3)} == {"catalog"}
+    got = [(i["outcome"], i["scoreable"], i["detail"]) for i in data["items"][2:5]]
+    assert got == [
+        ("fail", {}, {"failureClass": "schema_violation"}),
+        ("fail", {}, {"failureClass": "malformed_spec"}),
+        ("parse_failure", {}, {"failureClass": "no_json"}),
+    ]
+    assert metrics(data["aggregates"])["layer1ExactMatchRate"] == (29, 30)
+    assert data["fingerprint"]["hostedReplyCount"] == len(data["items"]) == 40
 
 
 def blocks(message):
@@ -604,12 +702,9 @@ def test_a_cut_off_an_empty_and_a_refused_reply_are_told_apart(bench, provider):
     ]
 
 
-def test_each_item_keeps_its_own_reply_and_the_text_the_scorer_read(
-    bench, provider, monkeypatch  # noqa: F811
-):
-    """Also when the scorer reads the pack's items itself."""
-    env = provider(*(reply(f"  answer {n}\n\u00e9\ud83d\ude00\ud800\n ") for n in range(30)))
-    bench.confirm(CHAT)
+def what_the_scorer_reads(monkeypatch):
+    """The text that the grounding scorer gets for each item. It reads the pack's items itself too.
+    The run loads the module, so it is watched from there."""
     read = {}
     real = hosted._drive_single_call_items
 
@@ -626,6 +721,16 @@ def test_each_item_keeps_its_own_reply_and_the_text_the_scorer_read(
         return real(pack, cfg, **given)
 
     monkeypatch.setattr(hosted, "_drive_single_call_items", watching)
+    return read
+
+
+def test_each_item_keeps_its_own_reply_and_the_text_the_scorer_read(
+    bench, provider, monkeypatch  # noqa: F811
+):
+    """Also when the scorer reads the pack's items itself."""
+    read = what_the_scorer_reads(monkeypatch)
+    env = provider(*(reply(f"  answer {n}\n\u00e9\ud83d\ude00\ud800\n ") for n in range(30)))
+    bench.confirm(CHAT)
     assert bench.run(CHAT, env) == 0
     stored = {e["itemId"]: [r["text"] for r in e["replies"]] for e in bench.record()["replies"]}
     ids = [item["itemId"] for item in pack_items(CHAT)]
@@ -708,14 +813,15 @@ KEY_IN_TEXT = {
 
 
 @pytest.mark.parametrize("form", KEY_IN_TEXT)
-def test_a_key_in_a_reply_is_not_stored(bench, provider, form):  # noqa: F811
-    env = provider(reply())
+def test_a_key_in_a_reply_is_not_stored(bench, provider, monkeypatch, form):  # noqa: F811
+    """Nor does the scorer get it, which could store it in an item's `detail`."""
+    env, read = provider(reply()), what_the_scorer_reads(monkeypatch)
     wire, text = KEY_IN_TEXT[form](env.key)
     env.standin.replies = [wire, reply()]
     bench.confirm(CHAT)
     assert bench.run(CHAT, env) == 0
     data = bench.record()
-    assert data["replies"][0]["replies"][0]["text"] == text
+    assert data["replies"][0]["replies"][0]["text"] == read["cr-01"] == text
     assert_no_key(bench, env.key)
 
 

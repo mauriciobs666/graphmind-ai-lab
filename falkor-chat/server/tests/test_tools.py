@@ -93,7 +93,7 @@ class StubServices:
         self._add_result = add_result
         self._remove_result = remove_result
         self._cart_result = cart_result if cart_result is not None else {
-            "items": [], "total": 0.0,
+            "items": [], "subtotal": 0.0, "shipping": 0.0, "total": 0.0,
         }
         self._order_result = order_result
         self.added: list[dict] = []
@@ -167,9 +167,11 @@ class StubServices:
     def clear_cart(self, ctx):
         self.cleared += 1
 
-    def place_order(self, ctx):
+    def place_order(self, ctx, *, shown=None):
+        assert shown is None  # until U5b the tool has no summary to pass
         self.ordered += 1
-        return None if self._order_result is _UNSET else self._order_result
+        return {"outcome": "empty", "order": None} if self._order_result is _UNSET \
+            else self._order_result
 
     def get_profile(self, ctx):
         self.profile_reads += 1
@@ -738,7 +740,7 @@ def test_filter_products_non_numeric_price_bound_passes_through_unchanged():
 def test_view_cart_returns_the_services_cart_shape():
     cart = {"items": [{"productId": "prod2", "name": "Bluetooth Speaker",
                         "price": 89.99, "quantity": 2, "lineTotal": 179.98}],
-            "total": 179.98}
+            "subtotal": 179.98, "shipping": 0.0, "total": 179.98}
     svc = StubServices(cart_result=cart)
     tool = ViewCartTool(svc)
 
@@ -884,12 +886,12 @@ def test_clear_cart_calls_services_and_confirms():
     assert svc.cleared == 1
 
 
-def test_place_order_returns_json_receipt_on_success():
-    receipt = {"orderId": "o1", "created": True, "lineCount": 1,
+def test_place_order_returns_the_order_as_json_on_success():
+    receipt = {"orderId": "o1", "status": "placed", "placedAt": 5, "updatedAt": 5,
                "lines": [{"productId": "prod2", "name": "Bluetooth Speaker",
                           "unitPrice": 89.99, "quantity": 1, "lineTotal": 89.99}],
-               "total": 89.99}
-    svc = StubServices(order_result=receipt)
+               "subtotal": 89.99, "shipping": 15.0, "total": 104.99}
+    svc = StubServices(order_result={"outcome": "placed", "order": receipt})
     tool = PlaceOrderTool(svc)
 
     out = json.loads(tool.run({}, ctx=CTX, run={}))
@@ -899,14 +901,24 @@ def test_place_order_returns_json_receipt_on_success():
 
 
 def test_place_order_on_empty_cart_returns_an_explanatory_string_not_json():
-    svc = StubServices()  # order_result unset -> place_order returns None
+    svc = StubServices()  # order_result unset -> place_order finds nothing to order
     tool = PlaceOrderTool(svc)
 
     out = tool.run({}, ctx=CTX, run={})
 
-    assert isinstance(out, str)
-    with pytest.raises(json.JSONDecodeError):
-        json.loads(out)
+    assert out == "The cart is empty — add an item before placing an order."
+
+
+def test_place_order_on_a_changed_cart_says_that_nothing_was_ordered():
+    svc = StubServices(order_result={"outcome": "cart_changed", "order": None})
+
+    out = PlaceOrderTool(svc).run({}, ctx=CTX, run={})
+
+    assert out == (
+        "This call placed no order, because the cart or a price changed. "
+        "Look at the cart again and ask the customer."
+    )
+    assert svc.ordered == 1  # not tried again
 
 
 # ── get_profile / save_profile (K-054 M6, unit, stub services) ──────────────

@@ -2,9 +2,14 @@
 does with it is in ``test_broker_entry_code.py``."""
 from __future__ import annotations
 
+import importlib.util
+import marshal
 import os
+import py_compile
 import shutil
 import subprocess
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -143,6 +148,62 @@ def test_a_loaded_file_outside_the_list_pauses_too(repo):
         cause = codecheck.pause_cause(repo, loaded=[*listed, str(repo / extra)])
         assert cause.startswith("hosted use is paused: the broker loaded ") and extra in cause and "codecheck.py" in cause and len(cause) <= 300
     assert "/elsewhere/ccg/globs.py" in codecheck.pause_cause(repo, loaded=["/elsewhere/ccg/globs.py"])
+
+
+def ran(repo, *names):
+    """What a process records: each file's own code."""
+    return {str(repo / n): marshal.dumps(compile((repo / n).read_bytes(), "<another name>", "exec", dont_inherit=True)) for n in names}
+
+
+def test_code_that_ran_is_compared_with_the_text_and_a_wrong_compiled_file_goes_away(repo):
+    names = [f"{BROKER}/server.py", "cpg/ccg/globs.py"]
+    for name in names:
+        (repo / name).write_text("def f(x):\n    return x in {1, 2.0, 'a'}, -0.0, lambda: f\n")
+    commit(repo)
+    good, log = ran(repo, *names), []
+    files = [str(repo / n) for n in names]
+    assert codecheck.pause_cause(repo, loaded=files, ran=good, log=log.append) is None and not log
+    caches = [Path(py_compile.compile(f)) for f in files]
+    for other in ("def f(x):\n    return x in {1, 2.0, 'b'}, -0.0, lambda: f\n", "def f(x):\n    return x in {1, 2.0, 'a'}, 0.0, lambda: f\n", ""):
+        bad = {**good, files[1]: marshal.dumps(compile(other, "x", "exec"))}
+        assert codecheck.pause_cause(repo, loaded=files, ran=bad, log=log.append) == codecheck.CLEAN_AGAIN
+        assert log.pop() == "the code that was loaded is not that of the last commit: cpg/ccg/globs.py" and not log
+        assert caches[0].exists() and not caches[1].exists()  # or the next start would use it again
+    # a module that was loaded and not recorded is not taken on trust
+    assert codecheck.pause_cause(repo, loaded=files, ran={files[0]: good[files[0]]}) == codecheck.CLEAN_AGAIN
+    # an uncommitted change is told as that
+    (repo / names[1]).write_text("this is no Python (")
+    assert codecheck.pause_cause(repo, loaded=files, ran=good) == codecheck.CHANGED
+
+
+def test_a_compiled_file_that_cannot_be_removed_is_named(repo):
+    """Else every start would pause, and nobody would know why."""
+    file = repo / "cpg/ccg/globs.py"
+    cache = Path(importlib.util.cache_from_source(str(file)))
+    cache.mkdir(parents=True)
+    log = []
+    assert codecheck.pause_cause(repo, loaded=[str(file)], ran={}, log=log.append) == codecheck.CLEAN_AGAIN
+    assert log[0].startswith(f"remove {cache} by hand (") and len(log) == 2
+
+
+def test_a_module_of_the_repository_that_is_not_ccgs_counts_as_loaded_and_the_environments_do_not(tmp_path, monkeypatch):
+    root = tmp_path / "r"
+    monkeypatch.setattr(codecheck, "ROOT", root)
+    for name in ("cpg/lib.py", "cpg/.venv/lib/x.py", "elsewhere/y.py", "cpg/.venvs.py"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).touch()
+    (tmp_path / "out.py").symlink_to(root / "elsewhere/y.py")
+    (tmp_path / "same").symlink_to(root)  # the environment, reached through a link
+    monkeypatch.setitem(sys.modules, "zz_other_path", types.SimpleNamespace(__file__=str(tmp_path / "same/cpg/.venv/lib/x.py")))
+    (tmp_path / "far.py").touch(), (root / "cpg/link.py").symlink_to(tmp_path / "far.py")
+    monkeypatch.setitem(sys.modules, "zz_link_out", types.SimpleNamespace(__file__=str(root / "cpg/link.py")))
+    here = {"a": "cpg/lib.py", "b": "cpg/.venv/lib/x.py", "c": "cpg/.venvs.py"}
+    for name, file in here.items():
+        monkeypatch.setitem(sys.modules, f"zz_{name}", types.SimpleNamespace(__file__=str(root / file)))
+    monkeypatch.setitem(sys.modules, "zz_link", types.SimpleNamespace(__file__=str(tmp_path / "out.py")))
+    monkeypatch.setitem(sys.modules, "zz_none", None)
+    found = [f for f in codecheck.loaded_files() if "zz" not in f and str(tmp_path) in f]
+    assert sorted(found) == sorted([str(root / "cpg/lib.py"), str(root / "cpg/.venvs.py"), str(tmp_path / "out.py"), str(root / "cpg/link.py")])
 
 
 def test_the_modules_that_count_as_loaded_are_all_of_ccg():

@@ -2,6 +2,24 @@
 
 > Dated log of actual changes to the `model-bench` component. Most recent first.
 
+## 2026-12-25 — An unusual reply no longer ends the scoring with an exception (GAL-I01-D0013 delivered)
+
+**What:** a list or an object as a tool argument raised `TypeError` after the last conversation, so a paid
+hosted run of `tool-caller-shop-assistant` was lost. Calls are now compared with `==` instead of hashed:
+`1`, `1.0` and `true` stay one value, a list or object where a plain value is expected is a wrong value,
+and two calls with equal lists are a repeat. Four more kinds of reply ended the scoring in the same way
+and are now scored: a whole number beyond a float's range (wrong value); on `nlq-structured-query`, `avg`
+of a text property (`schema_violation`) and a list or an object as `op` or `order_dir`
+(`malformed_spec`); JSON nested too deep to read (parse failure). Any other `TypeError` from the execution
+of a query is still raised: it is a defect of ours, not of the reply (`GAL-F0015`).
+
+**Checked:** no stored figure changes. No stored record holds replies to score again, so old and new
+scorer were compared directly: 200,000 random turns, 625 value pairs, 150 runs of the 12 conversations and
+6,000 random queries, no difference wherever the old one gave an answer. Two stand-in hosted runs with such
+replies end with a stored result. Suite: 4133 passed, 5 deselected, 2 xfailed. `analyst`:
+`docs/reviews/simple-hosted-key-impl.md` (repo root) Pass 16, approve with suggestions; its M1 and m1 are
+in this change. What still stops a run is `GAL-I02-K0104` points 6 and 7.
+
 ## 2026-12-25 — `compare` names the model with fewer errors as better (GAL-F0023 delivered)
 
 **What:** on a metric that counts errors (`falseAdvanceRate`, `falseSuspendRate` and the guard's four

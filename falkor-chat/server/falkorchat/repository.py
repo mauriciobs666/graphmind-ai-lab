@@ -9,13 +9,14 @@ that is `services.py`'s job.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
 from falkordb import FalkorDB
 from redis.exceptions import ResponseError
 
-from . import config, db
+from . import config, db, pricing
 from .extraction import normalize_name
 from .querygen import DEFAULT_QUERY_TIMEOUT_MS, CompiledQuery
 from .update_detection import LSH_BAND_COUNT as _LSH_BAND_COUNT
@@ -206,6 +207,29 @@ def _escape_fuzzy_token(tok: str) -> str:
     """
     stripped = _FUZZY_TOKEN_UNSAFE.sub("", tok)
     return stripped if stripped.strip("_") else ""
+
+
+#: The longest value, in bytes, that a property with a unique constraint takes.
+MAX_UNIQUE_BYTES = 4096
+
+
+def _require_safe(**values: Any) -> None:
+    """Raise `ValueError` unless every value may go into a property with a unique constraint.
+
+    **There, a value with whitespace at either end, or over `MAX_UNIQUE_BYTES`, kills the
+    whole FalkorDB process**, not only the query (`claude/graph-dba/falkordb-quirks.md`).
+    So this runs before the query is sent, whoever calls. Refused too: anything but a
+    string, an empty one, control characters, and half an emoji, which no index can find.
+    """
+    for name, value in values.items():
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"{name} must be a string that is not empty: {value!r}")
+        if value != value.strip():
+            raise ValueError(f"{name} has whitespace at an end: {value[:80]!r}")
+        if any(unicodedata.category(char) in ("Cc", "Cs") for char in value):
+            raise ValueError(f"{name} has a control character: {value[:80]!r}")
+        if len(value.encode()) > MAX_UNIQUE_BYTES:
+            raise ValueError(f"{name} is longer than {MAX_UNIQUE_BYTES} bytes")
 
 
 class Repository:
@@ -579,6 +603,7 @@ class Repository:
         text: str, role: str, created_at: int,
         mentions: list[str] | None = None,
         seeds: list[tuple[str, float]] | None = None,
+        shop_facts: str | None = None, agent_text: str | None = None,
     ) -> MessageWriteStatus | None:
         """Agent answer with EMITTED provenance (subsequent path). QUERIES.md §10.1.
 
@@ -587,7 +612,12 @@ class Repository:
         edges inside the same guard. §4's first four columns (no `quotedFound`;
         None = no TAIL → retry as first). Mentions + seeds both ride inside the single
         GRAPH.QUERY (atomicity rule).
+
+        `shop_facts` and `agent_text` are the reply's two parts (graph note
+        `docs/plans/cyber-storefront-graph.md` G8), both or neither (`services` checks).
+        `None` creates no property, so other messages stay as they were.
         """
+        _require_safe(msg_id=msg_id)
         seed_ids, score_by, rank_by = self._seed_params(seeds)
         res = self._graph(ws).query(
             "MATCH (t:Thread {threadId: $threadId})-[tailRel:TAIL]->(prev:Message) "
@@ -608,7 +638,8 @@ class Repository:
             "     (dup IS NULL AND author IS NOT NULL) AS ok "
             "FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END | "
             "  CREATE (m:Message {msgId: $msgId, text: $text, role: $role, "
-            "                     createdAt: $createdAt, threadId: $threadId}) "
+            "                     createdAt: $createdAt, threadId: $threadId, "
+            "                     shopFacts: $shopFacts, agentText: $agentText}) "
             "  CREATE (prev)-[:NEXT]->(m) "
             "  DELETE tailRel "
             "  CREATE (t)-[:TAIL]->(m) "
@@ -628,6 +659,7 @@ class Repository:
                 "text": text, "role": role, "createdAt": created_at,
                 "mentions": list(mentions or []),
                 "seedIds": seed_ids, "scoreBy": score_by, "rankBy": rank_by,
+                "shopFacts": shop_facts, "agentText": agent_text,
             },
         )
         return self._write_status(res)
@@ -637,6 +669,7 @@ class Repository:
         text: str, role: str, created_at: int,
         mentions: list[str] | None = None,
         seeds: list[tuple[str, float]] | None = None,
+        shop_facts: str | None = None, agent_text: str | None = None,
     ) -> MessageWriteStatus | None:
         """First-path agent answer with EMITTED provenance. QUERIES.md §10.1 note.
 
@@ -645,6 +678,7 @@ class Repository:
         answers into a headless thread. Realistically the trigger message is the
         HEAD, so the subsequent path is the live one; both carry the block.
         """
+        _require_safe(msg_id=msg_id)
         seed_ids, score_by, rank_by = self._seed_params(seeds)
         res = self._graph(ws).query(
             "MATCH (t:Thread {threadId: $threadId}) "
@@ -665,7 +699,8 @@ class Repository:
             "     (h IS NULL AND dup IS NULL AND author IS NOT NULL) AS ok "
             "FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END | "
             "  CREATE (m:Message {msgId: $msgId, text: $text, role: $role, "
-            "                     createdAt: $createdAt, threadId: $threadId}) "
+            "                     createdAt: $createdAt, threadId: $threadId, "
+            "                     shopFacts: $shopFacts, agentText: $agentText}) "
             "  CREATE (t)-[:HEAD]->(m) "
             "  CREATE (t)-[:TAIL]->(m) "
             "  CREATE (m)-[:POSTED_BY]->(author) "
@@ -684,6 +719,7 @@ class Repository:
                 "text": text, "role": role, "createdAt": created_at,
                 "mentions": list(mentions or []),
                 "seedIds": seed_ids, "scoreBy": score_by, "rankBy": rank_by,
+                "shopFacts": shop_facts, "agentText": agent_text,
             },
         )
         return self._write_status(res)
@@ -775,6 +811,10 @@ class Repository:
         and a step that dispatched nothing) rides along so `executor._assemble_messages`
         can tag a tool-backed assistant turn when this thread is replayed into a later
         prompt.
+
+        `shopFacts` and `agentText` (graph note `docs/plans/cyber-storefront-graph.md` G8)
+        are keys of a row only when its message has them, so all other rows, and the
+        developer route that returns them as they are, have no new keys.
         """
         res = self._graph(ws).ro_query(
             "MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(first:Message) "
@@ -784,7 +824,8 @@ class Repository:
             "m.createdAt AS createdAt, "
             "coalesce(author.userId, author.agentId) AS authorId, "
             "author.displayName AS displayName, labels(author) AS authorType, "
-            "coalesce(m.toolsUsed, []) AS toolsUsed "
+            "coalesce(m.toolsUsed, []) AS toolsUsed, "
+            "m.shopFacts AS shopFacts, m.agentText AS agentText "
             "ORDER BY m.createdAt",
             {"threadId": thread_id},
         )
@@ -793,6 +834,7 @@ class Repository:
                 "msgId": row[0], "text": row[1], "role": row[2], "createdAt": row[3],
                 "authorId": row[4], "displayName": row[5], "authorType": row[6],
                 "toolsUsed": row[7],
+                **({} if row[8] is None else {"shopFacts": row[8], "agentText": row[9]}),
             }
             for row in res.result_set
         ]
@@ -3643,11 +3685,70 @@ class Repository:
             for row in res.result_set
         ]
 
+    _CATALOG_CYPHER = """\
+// $language
+MATCH (p:Product)
+WHERE p.price >= -1.0
+OPTIONAL MATCH (p)-[:HAS_TEXT]->(t:ProductText)
+  WHERE t.locale = $language
+RETURN p.productId AS productId, p.name AS name, p.category AS category,
+       p.price AS price, p.badge AS badge, p.featuredRank AS featuredRank,
+       p.relatedIds AS relatedIds, t.categoryLabel AS categoryLabel,
+       t.tagline AS tagline, t.description AS description, t.specs AS specs,
+       t.imageAlt AS imageAlt
+ORDER BY p.price ASC, p.productId ASC
+"""
+
+    _PRODUCT_DETAILS_CYPHER = """\
+// $nameNormalized $language
+MATCH (p:Product {nameNormalized: $nameNormalized})
+WITH p ORDER BY p.productId LIMIT 1
+OPTIONAL MATCH (p)-[:HAS_TEXT]->(t:ProductText)
+  WHERE t.locale = $language
+RETURN p.productId AS productId, p.name AS name, p.category AS category,
+       p.price AS price, p.badge AS badge, t.categoryLabel AS categoryLabel,
+       t.tagline AS tagline, t.description AS description, t.specs AS specs
+"""
+
+    def read_catalog(self, *, language: str) -> list[dict[str, Any]]:
+        """Every product with its text in `language`, cheapest first (graph note
+        `docs/plans/cyber-storefront-graph.md` G1). No row limit: this is the shop's page.
+
+        `specs` comes back as stored, a JSON string. A product without a text in
+        `language` still has its row, with `None` in the text fields; a text in another
+        language is never put in its place.
+        """
+        res = self._reference().ro_query(self._CATALOG_CYPHER, {"language": language})
+        fields = (
+            "productId", "name", "category", "price", "badge", "featuredRank",
+            "relatedIds", "categoryLabel", "tagline", "description", "specs", "imageAlt",
+        )
+        return [dict(zip(fields, row, strict=True)) for row in res.result_set]
+
+    def read_product_details(
+        self, *, name_normalized: str, language: str
+    ) -> dict[str, Any] | None:
+        """One product by exact normalized name, with its text in `language` (graph note
+        G1). `None` when no product has that name. `specs` and a missing text: as in
+        `read_catalog`.
+        """
+        res = self._reference().ro_query(
+            self._PRODUCT_DETAILS_CYPHER,
+            {"nameNormalized": name_normalized, "language": language},
+        )
+        if not res.result_set:
+            return None
+        fields = (
+            "productId", "name", "category", "price", "badge", "categoryLabel",
+            "tagline", "description", "specs",
+        )
+        return dict(zip(fields, res.result_set[0], strict=True))
+
     def filter_products(
         self, *, category: str | None, min_price: float | None,
-        max_price: float | None, limit: int = 20,
+        max_price: float | None, badge: str | None = None, limit: int = 20,
     ) -> list[dict[str, Any]]:
-        """Category/price-range catalog filter (FR-2/FR-3). QUERIES.md §15.2.
+        """Category/price-range/badge catalog filter (FR-2/FR-3). QUERIES.md §15.2.
 
         Each filter is optional (`None` = not applied); an all-`None` call lists
         the whole catalog, bounded by `limit`. **Deliberately not** a
@@ -3692,21 +3793,28 @@ class Repository:
         (`docs/reviews/salesperson-fabricated-prices-rca.md` CF-1). Done here,
         not in the tool, because this is where normalization already happens,
         so every caller gets the same meaning of "blank".
+
+        `badge` (`"bestseller"`, `"new"`) is stripped and lower-cased, and a blank one
+        is omitted for the same reason: sent as `""` it would find only the products
+        *without* a badge. The query compares `coalesce(p.badge, '')`, because a bare
+        `p.badge = coalesce($badge, p.badge)` drops those products (`null = null`).
         """
         category_normalized = (
             (normalize_name(category) or None) if category is not None else None
         )
+        badge_normalized = (badge or "").strip().lower() or None
         res = self._reference().ro_query(
             "MATCH (p:Product) "
             "WHERE p.categoryNormalized = coalesce($categoryNormalized, p.categoryNormalized) "
             "  AND p.price >= coalesce($minPrice, -1.0) "
             "  AND p.price <= coalesce($maxPrice, 1000000000.0) "
+            "  AND coalesce(p.badge, '') = coalesce($badge, p.badge, '') "
             "RETURN p.productId AS productId, p.name AS name, "
             "       p.category AS category, p.price AS price "
             "ORDER BY p.price ASC LIMIT $limit",
             {
                 "categoryNormalized": category_normalized, "minPrice": min_price,
-                "maxPrice": max_price, "limit": limit,
+                "maxPrice": max_price, "badge": badge_normalized, "limit": limit,
             },
         )
         return [
@@ -3723,8 +3831,8 @@ class Repository:
     # method here is a direct transcription of a `[verified]` Cypher shape in
     # `docs/plans/workflow-cart-and-totals-graph.md` (v2), named per-method
     # below. `Customer`/`Cart`/`CartItem`/`Order`/`OrderLine` schema: graph note
-    # §1/§2/§3. `services.py` (a later cluster) owns `ensure_customer`/
-    # `ensure_cart` call-ordering before `add_to_cart`/`place_order` — this
+    # §1/§2/§3. `services.py` owns `ensure_customer`/`ensure_cart`
+    # call-ordering before `add_to_cart` — this
     # layer stays a thin, faithful Cypher wrapper, same division as every other
     # section of this file.
 
@@ -3737,6 +3845,7 @@ class Repository:
         value — never re-applied on a `MERGE` hit. Backed by the
         `Customer.customerId` uniqueness constraint.
         """
+        _require_safe(customer_id=customer_id)
         res = self._graph(ws).query(
             "MERGE (c:Customer {customerId: $customerId}) "
             "ON CREATE SET c.createdAt = $now "
@@ -3759,6 +3868,7 @@ class Repository:
         (`customerId`) is fully specified and constraint-backed on both ends
         (graph note §2.3 — not the K-034 changed-endpoint gotcha).
         """
+        _require_safe(customer_id=customer_id)
         res = self._graph(ws).query(
             "MATCH (cust:Customer {customerId: $customerId}) "
             "MERGE (cust)-[:HAS_CART]->(cart:Cart {customerId: $customerId}) "
@@ -3781,6 +3891,7 @@ class Repository:
         `customer_id` — the caller runs `ensure_customer` + `ensure_cart` first
         (the `ensure_user`-before-write convention, applied here).
         """
+        _require_safe(customer_id=customer_id, product_id=product_id)
         res = self._graph(ws).query(
             "MATCH (cart:Cart {customerId: $customerId}) "
             "MERGE (cart)-[:HAS_ITEM]->(item:CartItem {customerId: $customerId, "
@@ -3823,6 +3934,104 @@ class Repository:
         row = res.result_set[0]
         return {"quantity": row[0], "removed": bool(row[1])}
 
+    _REMOVE_CART_LINE_CYPHER = """\
+// $customerId $productId $now
+MATCH (cart:Cart {customerId: $customerId})-[:HAS_ITEM]->(item:CartItem)
+WHERE item.productId = $productId
+WITH cart, item, item.quantity AS removedQuantity
+SET cart.updatedAt = $now
+DETACH DELETE item
+RETURN removedQuantity
+"""
+
+    _CLICK_CART_CYPHER = """\
+// $participantId $threadId $opId $productId $op ('add' | 'remove')
+// $quantity (null only with 'remove': the whole line) $now
+MATCH (u:User {userId: $participantId})
+WHERE u.tokenHash IS NOT NULL
+OPTIONAL MATCH (k0:Cart {customerId: $participantId})
+OPTIONAL MATCH (k0)-[:HAS_ITEM]->(i0:CartItem)
+  WHERE i0.productId = $productId
+WITH i0, coalesce(i0.quantity, 0) AS before,
+     coalesce(u.threadId = $threadId, false) AS sameVisit,
+     $opId IN coalesce(k0.opIds, []) AS seen
+WITH i0, before, sameVisit, seen, (sameVisit AND NOT seen) AS go,
+     CASE WHEN $op = 'add' THEN before + $quantity
+          WHEN $quantity IS NULL OR $quantity >= before THEN 0
+          ELSE before - $quantity END AS after
+FOREACH (_ IN CASE WHEN go THEN [1] ELSE [] END |
+  MERGE (c:Customer {customerId: $participantId})
+    ON CREATE SET c.createdAt = $now
+  MERGE (c)-[:HAS_CART]->(k:Cart {customerId: $participantId})
+    ON CREATE SET k.createdAt = $now
+  SET k.updatedAt = $now,
+      k.opIds = (coalesce(k.opIds, []) + [$opId])[-200..]
+  FOREACH (__ IN CASE WHEN i0 IS NULL AND after > 0 THEN [1] ELSE [] END |
+    CREATE (k)-[:HAS_ITEM]->(:CartItem {customerId: $participantId,
+                                        productId: $productId, quantity: after,
+                                        addedAt: $now, updatedAt: $now}))
+)
+FOREACH (i IN CASE WHEN go AND i0 IS NOT NULL AND after > 0 THEN [i0] ELSE [] END |
+  SET i.quantity = after, i.updatedAt = $now)
+FOREACH (i IN CASE WHEN go AND i0 IS NOT NULL AND after = 0 THEN [i0] ELSE [] END |
+  DETACH DELETE i)
+RETURN CASE WHEN NOT sameVisit THEN 'other_visit'
+            WHEN seen THEN 'repeat'
+            WHEN go THEN 'applied'
+            ELSE 'invalid' END AS outcome,
+       CASE WHEN go THEN after ELSE before END AS quantity
+"""
+
+    def remove_cart_line(
+        self, ws: str, *, customer_id: str, product_id: str, now: int
+    ) -> int | None:
+        """Delete one whole cart line, however much it holds *now*, and return how much
+        that was; `None` when there is no such line (nothing written). Graph note
+        `docs/plans/cyber-storefront-graph.md` G3.
+
+        One query, so a click that lands just before it goes with the line instead of
+        leaving a rest behind, as reading the quantity and subtracting it did.
+        """
+        res = self._graph(ws).query(
+            self._REMOVE_CART_LINE_CYPHER,
+            {"customerId": customer_id, "productId": product_id, "now": now},
+        )
+        return res.result_set[0][0] if res.result_set else None
+
+    def click_cart(
+        self, ws: str, *, participant_id: str, thread_id: str, op_id: str,
+        product_id: str, op: str, quantity: int | None, now: int,
+    ) -> dict[str, Any] | None:
+        """One click on the cart, one atomic query. Graph note G2.
+
+        Applies the change only while the visitor exists, still has the conversation
+        `thread_id`, and the cart has not seen `op_id`; creates customer and cart if
+        needed and records `op_id` (the last 200 are kept). All of that is in this one
+        query on purpose: a check made in a read before it would let a reset, or the same
+        click sent twice, in between.
+
+        `{"outcome": "applied" | "repeat" | "other_visit", "quantity": …}`, the quantity
+        being what the line holds afterwards, or `None` when there is no such visitor.
+        Raises on any other answer. The ids are only checked for what would stop the
+        database: the query takes every `op` but `add` as a removal, and an unknown
+        `product_id` as a product
+        (`services.click_cart` checks both).
+        """
+        _require_safe(participant_id=participant_id, product_id=product_id)
+        res = self._graph(ws).query(
+            self._CLICK_CART_CYPHER,
+            {
+                "participantId": participant_id, "threadId": thread_id, "opId": op_id,
+                "productId": product_id, "op": op, "quantity": quantity, "now": now,
+            },
+        )
+        if not res.result_set:
+            return None
+        outcome, left = res.result_set[0]
+        if outcome not in ("applied", "repeat", "other_visit"):
+            raise RuntimeError(f"click_cart answered {outcome!r} (op_id={op_id!r})")
+        return {"outcome": outcome, "quantity": left}
+
     def read_cart(self, ws: str, *, customer_id: str) -> list[dict[str, Any]]:
         """Current cart lines, oldest-added first (prices resolved separately —
         catalog reads live in `reference`, `services.py`'s job). Graph note §2.4.
@@ -3846,9 +4055,8 @@ class Repository:
     def clear_cart(self, ws: str, *, customer_id: str) -> None:
         """Delete every `CartItem` under this customer's cart. Graph note §2.5.
 
-        Used standalone (FR-1) and inside `place_order` (as part of checkout,
-        via this repository's own §3.2 write). A `MATCH` against zero items is
-        a plain no-op.
+        FR-1. `place_order` does not use it: an order takes only what it ordered. A `MATCH`
+        against zero items is a plain no-op.
         """
         self._graph(ws).query(
             "MATCH (cart:Cart {customerId: $customerId})-[:HAS_ITEM]->(item:CartItem) "
@@ -3856,99 +4064,134 @@ class Repository:
             {"customerId": customer_id},
         )
 
+    _PLACE_ORDER_CYPHER = """\
+// $customerId $orderId $now $shipping
+// $shown: the stored summary text the visitor agreed to; null only to order the live cart
+// $lines = [{productId, name, unitPrice, quantity, lineTotal}], one per product
+OPTIONAL MATCH (cust:Customer {customerId: $customerId})
+OPTIONAL MATCH (cust)-[:HAS_CART]->(cart:Cart)
+OPTIONAL MATCH (dup:Order {orderId: $orderId})
+WITH cust, cart, (dup IS NOT NULL) AS replayed
+UNWIND (CASE WHEN $lines = [] THEN [null] ELSE $lines END) AS line
+OPTIONAL MATCH (cart)-[:HAS_ITEM]->(held:CartItem)
+  WHERE held.productId = line.productId AND held.quantity >= line.quantity
+    AND line.quantity > 0
+WITH cust, cart, replayed, count(DISTINCT held) AS heldCount
+WITH cust, cart, replayed,
+     (NOT replayed AND size($lines) > 0 AND heldCount = size($lines)
+      AND ($shown IS NULL OR coalesce(cart.shownSummary = $shown, false))) AS ok
+FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END |
+  CREATE (cust)-[:PLACED]->(o:Order {orderId: $orderId, status: 'placed',
+                                     shipping: $shipping,
+                                     placedAt: $now, updatedAt: $now})
+  FOREACH (l IN $lines |
+    CREATE (o)-[:HAS_LINE]->(:OrderLine {productId: l.productId, name: l.name,
+                                         unitPrice: l.unitPrice,
+                                         quantity: l.quantity,
+                                         lineTotal: l.lineTotal}))
+  SET cart.updatedAt = $now, cart.shownSummary = null
+)
+WITH cart, replayed, ok
+UNWIND (CASE WHEN ok THEN $lines ELSE [null] END) AS line
+OPTIONAL MATCH (cart)-[:HAS_ITEM]->(item:CartItem)
+  WHERE item.productId = line.productId
+WITH replayed, ok, item, (item.quantity - line.quantity) AS remaining
+FOREACH (i IN CASE WHEN ok AND remaining > 0 THEN [item] ELSE [] END |
+  SET i.quantity = remaining, i.updatedAt = $now)
+FOREACH (i IN CASE WHEN ok AND remaining = 0 THEN [item] ELSE [] END |
+  DETACH DELETE i)
+RETURN DISTINCT CASE WHEN replayed THEN 'replayed'
+                     WHEN ok THEN 'placed'
+                     ELSE 'cart_changed' END AS outcome
+"""
+
     def place_order(
         self, ws: str, *, customer_id: str, order_id: str, now: int,
-        lines: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        """Snapshot + clear cart, one atomic query. Graph note §3.2.
+        lines: list[dict[str, Any]], shipping: float, shown: str | None,
+    ) -> str:
+        """Turn `lines` of the cart into an order, one atomic query. Graph note
+        `docs/plans/cyber-storefront-graph.md` G4.
 
-        `lines` is pre-resolved by the caller (current name/price from
-        `reference`, `lineTotal = unitPrice * quantity` via
-        `pricing.compute_line_total`) — no arithmetic happens in Cypher. Keyed
-        on a caller-minted `order_id` (the idempotency key): a guarded `CREATE`,
-        not a `MERGE` (mirrors `Message`'s guarded-`CREATE` idiom, DESIGN
-        §5.3/§9) — a retried call with the same `order_id` is a true no-op
-        (`created=False`), never a duplicate order. The cart's items are
-        cleared only on the call that actually creates the order (`created`),
-        so a replay never re-clears an already-emptied cart.
+        Answers `"placed"` (order written with its `shipping`, exactly these quantities
+        taken out of the cart, `Cart.shownSummary` cleared), `"replayed"` (`order_id` is
+        already an order: nothing written, so a write whose answer was lost can be sent
+        again) or `"cart_changed"` (nothing written): a line is missing or holds less than
+        asked, there is no cart, or the cart's summary is no longer `shown`.
 
-        Raises when the `Customer` anchor is missing — the whole query no-ops
-        then (its own `MATCH (cust:Customer …)` is unconditional, graph note
-        §3.2), and a silent no-op would lose the order; mirrors
-        `create_thread`'s missing-anchor tripwire. The service layer's job
-        (`ensure_customer` first, §3.3 of the owning plan) is to make this
-        unreachable in practice — this raise is a tripwire, not the intended
-        control-flow path.
+        `shown` is the stored text. All of these checks are in this one query on purpose: a
+        check made in a read before it would let a click, a reset or another order in
+        between. **`None` checks no summary at all**: it orders without a confirmation.
         """
+        _require_safe(customer_id=customer_id, order_id=order_id)
         res = self._graph(ws).query(
-            "MATCH (cust:Customer {customerId: $customerId}) "
-            "OPTIONAL MATCH (dup:Order {orderId: $orderId}) "
-            "WITH cust, (dup IS NULL) AS created "
-            "FOREACH (_ IN CASE WHEN created THEN [1] ELSE [] END | "
-            "  CREATE (cust)-[:PLACED]->(:Order {orderId: $orderId, status: 'placed', "
-            "                                     placedAt: $now, updatedAt: $now}) "
-            ") "
-            "WITH cust, created "
-            "UNWIND (CASE WHEN $lines = [] THEN [null] ELSE $lines END) AS line "
-            "OPTIONAL MATCH (o:Order {orderId: $orderId}) "
-            "FOREACH (_ IN CASE WHEN created AND line IS NOT NULL THEN [1] ELSE [] END | "
-            "  CREATE (o)-[:HAS_LINE]->(:OrderLine {productId: line.productId, "
-            "                                        name: line.name, "
-            "                                        unitPrice: line.unitPrice, "
-            "                                        quantity: line.quantity, "
-            "                                        lineTotal: line.lineTotal}) "
-            ") "
-            "WITH cust, created, count(CASE WHEN line IS NOT NULL THEN 1 END) AS lineCount "
-            "OPTIONAL MATCH (cart:Cart {customerId: cust.customerId})-[:HAS_ITEM]->(item:CartItem) "
-            "FOREACH (_ IN CASE WHEN created THEN [1] ELSE [] END | DETACH DELETE item) "
-            "RETURN created, lineCount",
+            self._PLACE_ORDER_CYPHER,
             {
                 "customerId": customer_id, "orderId": order_id, "now": now,
-                "lines": lines,
+                "lines": lines, "shipping": shipping, "shown": shown,
             },
         )
-        if not res.result_set:
-            raise RuntimeError(
-                f"place_order was a no-op — customer not found "
-                f"(customer={customer_id!r}, order={order_id!r})"
-            )
-        row = res.result_set[0]
-        return {"created": bool(row[0]), "lineCount": row[1]}
+        return res.result_set[0][0]
 
-    def get_order(self, ws: str, *, order_id: str) -> dict[str, Any] | None:
-        """Status + snapshot + computed total. Graph note §3.3.
+    _SAVE_SHOWN_SUMMARY_CYPHER = """\
+// $customerId $summary (JSON string; null clears it)
+MATCH (cart:Cart {customerId: $customerId})
+SET cart.shownSummary = $summary
+RETURN cart.customerId AS customerId
+"""
 
-        `total` is `sum(OrderLine.lineTotal)` computed on read — never stored
-        (graph note §3). `None` when no such `Order`.
-
-        Live-discovered nuance beyond the note's own verification (which only
-        exercised a 2-line order): `collect()` over a fan-out that matched zero
-        `OrderLine`s (a zero-line order — not reachable via the intended tool
-        path, §3.3 of the owning plan, but a valid direct call here) yields one
-        all-`null` placeholder entry, not `[]` — the same "constant scalar
-        beside an aggregate fan-out" shape as elsewhere in this engine, just
-        with the OPTIONAL MATCH finding nothing instead of finding one row per
-        distinct group. Filtered out client-side below rather than reshaping
-        the note's own `[verified]` Cypher.
+    def save_shown_summary(
+        self, ws: str, *, customer_id: str, summary: str | None
+    ) -> bool:
+        """Store the text of what the visitor was shown, `None` to clear it. Graph note G7.
+        `False`: there is no cart, and none is made.
         """
-        res = self._graph(ws).ro_query(
-            "MATCH (o:Order {orderId: $orderId}) "
-            "OPTIONAL MATCH (o)-[:HAS_LINE]->(l:OrderLine) "
-            "RETURN o.orderId AS orderId, o.status AS status, o.placedAt AS placedAt, "
-            "       o.updatedAt AS updatedAt, "
-            "       collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice, "
-            "                 quantity: l.quantity, lineTotal: l.lineTotal}) AS lines, "
-            "       sum(l.lineTotal) AS total",
-            {"orderId": order_id},
+        res = self._graph(ws).query(
+            self._SAVE_SHOWN_SUMMARY_CYPHER, {"customerId": customer_id, "summary": summary},
         )
-        if not res.result_set:
-            return None
-        row = res.result_set[0]
+        return bool(res.result_set)
+
+    _READ_SHOWN_SUMMARY_CYPHER = """\
+// $customerId
+MATCH (cart:Cart {customerId: $customerId})
+RETURN cart.shownSummary AS summary
+"""
+
+    def read_shown_summary(self, ws: str, *, customer_id: str) -> str | None:
+        """The stored text, or `None` when nothing was shown. Graph note G7."""
+        res = self._graph(ws).ro_query(
+            self._READ_SHOWN_SUMMARY_CYPHER, {"customerId": customer_id},
+        )
+        return res.result_set[0][0] if res.result_set else None
+
+    @staticmethod
+    def _order_row(row: list[Any]) -> dict[str, Any]:
+        """One order as both order reads return it. The total uses the shipping stored with
+        the order, never today's rule. An order without lines comes back from `collect()` as
+        one entry of nulls, which is dropped here.
+        """
         lines = [line for line in row[4] if line["productId"] is not None]
         return {
-            "orderId": row[0], "status": row[1], "placedAt": row[2],
-            "updatedAt": row[3], "lines": lines, "total": row[5],
+            "orderId": row[0], "status": row[1], "placedAt": row[2], "updatedAt": row[3],
+            "lines": lines, **pricing.order_totals(lines, shipping=row[5]),
         }
+
+    _GET_ORDER_CYPHER = """\
+// $orderId
+MATCH (o:Order {orderId: $orderId})
+OPTIONAL MATCH (o)-[:HAS_LINE]->(l:OrderLine)
+RETURN o.orderId AS orderId, o.status AS status, o.placedAt AS placedAt,
+       o.updatedAt AS updatedAt,
+       collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice,
+                quantity: l.quantity, lineTotal: l.lineTotal}) AS lines,
+       coalesce(o.shipping, 0) AS shipping
+"""
+
+    def get_order(self, ws: str, *, order_id: str) -> dict[str, Any] | None:
+        """One order: status, frozen lines, `subtotal`, stored `shipping` and `total`, all
+        three in dollars. Graph note G4. `None` when no such `Order`.
+        """
+        res = self._graph(ws).ro_query(self._GET_ORDER_CYPHER, {"orderId": order_id})
+        return self._order_row(res.result_set[0]) if res.result_set else None
 
     @staticmethod
     def _order_status_row(res) -> dict[str, Any] | None:
@@ -4030,6 +4273,7 @@ class Repository:
         `profileUpdatedAt` alone stays an unconditional `SET` — every call that
         reaches this query touched the profile, partial or full.
         """
+        _require_safe(customer_id=customer_id)
         res = self._graph(ws).query(
             "MERGE (c:Customer {customerId: $customerId}) "
             "ON CREATE SET c.createdAt = $now "
@@ -4293,7 +4537,7 @@ RETURN o.orderId AS orderId, o.status AS status,
        o.placedAt AS placedAt, o.updatedAt AS updatedAt,
        collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice,
                 quantity: l.quantity, lineTotal: l.lineTotal}) AS lines,
-       sum(l.lineTotal) AS total
+       coalesce(o.shipping, 0) AS shipping
 """
 
     _ORDER_OWNERSHIP_CYPHER = """\
@@ -4507,6 +4751,152 @@ RETURN o IS NOT NULL AS owned, o.status AS status
             "joinedAt": row[6],
         }
 
+    _LANGUAGE_STATE_CYPHER = """\
+// $participantId $threadId
+MATCH (u:User {userId: $participantId})
+WHERE u.tokenHash IS NOT NULL
+OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message)
+OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent)
+OPTIONAL MATCH (h)-[:NEXT]->(n:Message)
+RETURN u.language AS language,
+       (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked,
+       CASE WHEN a IS NOT NULL AND n IS NULL THEN h.msgId END AS openerMsgId,
+       coalesce(u.threadId = $threadId, false) AS sameVisit
+"""
+
+    def read_language_state(
+        self, ws: str, *, participant_id: str, thread_id: str
+    ) -> dict[str, Any] | None:
+        """The visitor's language, and whether the conversation `thread_id` locks it. Graph
+        note `docs/plans/cyber-storefront-graph.md` G5. `None`: no such visitor.
+
+        Locked means that the visitor has written: the thread has a first message, and
+        either no agent wrote it or a second one follows. `openerMsgId` is set only while
+        the thread holds just an agent's opener. When `sameVisit` is false, `thread_id` is
+        no longer the visitor's and the other fields do not describe their conversation.
+        """
+        res = self._graph(ws).ro_query(
+            self._LANGUAGE_STATE_CYPHER,
+            {"participantId": participant_id, "threadId": thread_id},
+        )
+        if not res.result_set:
+            return None
+        language, locked, opener_msg_id, same_visit = res.result_set[0]
+        return {
+            "language": language, "locked": locked, "openerMsgId": opener_msg_id,
+            "sameVisit": same_visit,
+        }
+
+    _SET_LANGUAGE_CYPHER = """\
+// $participantId $threadId $language $now
+// $openerText $shopFacts $agentText $summary (all null when the thread has no opener)
+MATCH (u:User {userId: $participantId})
+WHERE u.tokenHash IS NOT NULL
+OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message)
+OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent)
+OPTIONAL MATCH (h)-[:NEXT]->(n:Message)
+OPTIONAL MATCH (cart:Cart {customerId: $participantId})
+WITH u, t, h, cart, coalesce(u.threadId = $threadId, false) AS sameVisit,
+     (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked
+WITH u, t, h, cart, sameVisit, locked,
+     (h IS NOT NULL AND $openerText IS NULL) AS textMissing
+WITH u, t, h, cart, sameVisit, locked, textMissing,
+     (sameVisit AND NOT locked AND NOT textMissing) AS go
+FOREACH (_ IN CASE WHEN go THEN [1] ELSE [] END |
+  SET u.language = $language)
+FOREACH (m IN CASE WHEN go AND h IS NOT NULL THEN [h] ELSE [] END |
+  SET m.text = $openerText, m.shopFacts = $shopFacts, m.agentText = $agentText,
+      t.updatedAt = $now)
+FOREACH (k IN CASE WHEN go AND h IS NOT NULL AND cart IS NOT NULL
+                   THEN [cart] ELSE [] END |
+  SET k.shownSummary = $summary)
+RETURN CASE WHEN NOT sameVisit THEN 'other_visit'
+            WHEN locked THEN 'locked'
+            WHEN textMissing THEN 'opener_text_missing'
+            ELSE 'changed' END AS outcome,
+       u.language AS language, h.msgId AS openerMsgId
+"""
+
+    def set_language(
+        self, ws: str, *, participant_id: str, thread_id: str, language: str,
+        opener_text: str | None, shop_facts: str | None, agent_text: str | None,
+        summary: str | None, now: int,
+    ) -> dict[str, Any] | None:
+        """Change the visitor's language while it is unlocked and, when the thread holds an
+        opener, replace that message's text and parts and the cart's summary with it: one
+        atomic query, so a first message or a reset cannot come between the check and the
+        write. Graph note G5.
+
+        `{"outcome", "language", "openerMsgId"}` or `None` for no such visitor. Outcomes:
+        `"changed"`, and with nothing written `"locked"`, `"other_visit"` and
+        `"opener_text_missing"` (there is an opener, and `opener_text` is `None`). Without
+        an opener in the thread the four opener values are ignored. An unusable `language`
+        raises `ValueError`: `None` would delete the stored one.
+        """
+        _require_safe(language=language)
+        res = self._graph(ws).query(
+            self._SET_LANGUAGE_CYPHER,
+            {
+                "participantId": participant_id, "threadId": thread_id,
+                "language": language, "openerText": opener_text, "shopFacts": shop_facts,
+                "agentText": agent_text, "summary": summary, "now": now,
+            },
+        )
+        if not res.result_set:
+            return None
+        outcome, stored_language, opener_msg_id = res.result_set[0]
+        return {
+            "outcome": outcome, "language": stored_language, "openerMsgId": opener_msg_id,
+        }
+
+    _REWRITE_OPENER_CYPHER = """\
+// $participantId $threadId $text $shopFacts $agentText $summary $now
+MATCH (u:User {userId: $participantId})
+WHERE u.tokenHash IS NOT NULL
+OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message)
+OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent)
+OPTIONAL MATCH (h)-[:NEXT]->(n:Message)
+OPTIONAL MATCH (cart:Cart {customerId: $participantId})
+WITH t, h, cart, coalesce(u.threadId = $threadId, false) AS sameVisit,
+     (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked
+WITH t, h, cart, sameVisit, locked,
+     (sameVisit AND h IS NOT NULL AND NOT locked) AS go
+FOREACH (m IN CASE WHEN go THEN [h] ELSE [] END |
+  SET m.text = $text, m.shopFacts = $shopFacts, m.agentText = $agentText,
+      t.updatedAt = $now)
+FOREACH (k IN CASE WHEN go AND cart IS NOT NULL THEN [cart] ELSE [] END |
+  SET k.shownSummary = $summary)
+RETURN CASE WHEN NOT sameVisit THEN 'other_visit'
+            WHEN locked THEN 'locked'
+            WHEN h IS NULL THEN 'no_opener'
+            ELSE 'rewritten' END AS outcome,
+       h.msgId AS openerMsgId
+"""
+
+    def rewrite_opener(
+        self, ws: str, *, participant_id: str, thread_id: str, text: str,
+        shop_facts: str, agent_text: str, summary: str | None, now: int,
+    ) -> dict[str, Any] | None:
+        """Replace the opener's text and parts and the cart's summary, one atomic query,
+        only while the opener is the thread's one message. Graph note G6.
+
+        `{"outcome", "openerMsgId"}` or `None` for no such visitor. Outcomes:
+        `"rewritten"`, and with nothing written `"no_opener"`, `"locked"` and
+        `"other_visit"`.
+        """
+        res = self._graph(ws).query(
+            self._REWRITE_OPENER_CYPHER,
+            {
+                "participantId": participant_id, "threadId": thread_id, "text": text,
+                "shopFacts": shop_facts, "agentText": agent_text, "summary": summary,
+                "now": now,
+            },
+        )
+        if not res.result_set:
+            return None
+        outcome, opener_msg_id = res.result_set[0]
+        return {"outcome": outcome, "openerMsgId": opener_msg_id}
+
     def list_participants(
         self, ws: str, *, limit: int = 200
     ) -> list[dict[str, Any]]:
@@ -4665,27 +5055,14 @@ RETURN o IS NOT NULL AS owned, o.status AS status
         no orders — collapsed deliberately (`GET /shop/api/state` renders "no
         order" identically for both).
 
-        Return shape mirrors `get_order`'s, including both of its quirks: a
-        zero-line order yields one all-`null` placeholder from `collect()`
-        (filtered out here, exactly as `get_order` does) and `sum()` returns a
-        float (`0.0` on an empty aggregation, never `None`) — a `float`-vs-`int`
-        mismatch to expect wherever this feeds a response model. `collect()` and
-        `sum()` over one fan-out are safe because `LIMIT 1` guarantees exactly
-        one `o` for the whole aggregation. Ties on `placedAt` break by
-        `orderId DESC` — arbitrary but *stable across polls*, which is what a
-        card repainting every 2 s needs.
+        Same shape as `get_order`. Ties on `placedAt` break by `orderId DESC` —
+        arbitrary but *stable across polls*, which is what a card repainting every 2 s
+        needs.
         """
         res = self._graph(ws).ro_query(
             self._CURRENT_ORDER_CYPHER, {"customerId": customer_id},
         )
-        if not res.result_set:
-            return None
-        row = res.result_set[0]
-        lines = [line for line in row[4] if line["productId"] is not None]
-        return {
-            "orderId": row[0], "status": row[1], "placedAt": row[2],
-            "updatedAt": row[3], "lines": lines, "total": row[5],
-        }
+        return self._order_row(res.result_set[0]) if res.result_set else None
 
     def order_belongs_to_customer(
         self, ws: str, *, customer_id: str, order_id: str

@@ -1001,7 +1001,7 @@ def test_every_object_of_the_schema_is_closed_and_it_names_its_spec():
     assert set(schema["$defs"]) == {"Request", "AnchorSymbol", "AnchorContract", "AnchorConfig", "Scope", "Lookup", "Provenance", "Recipe",
                                     "Stamp", "DepthBound", "Unit", "Item", "SymbolSubject", "ConfigSubject", "Hop", "Lifted", "Bound",
                                     "Launch", "Group", "UnitSubject", "Notice", "TestMap", "TestEntry", "CodeEntry", "TestScore", "CoverageRunEntry",
-                                    "Review", "BrokenContract", "BrokenConsumer", "WiringRow", "WiringEntry", "ReviewExisting"}
+                                    "Review", "BrokenContract", "BrokenConsumer", "WiringRow", "WiringEntry", "ReviewExisting", "SettingsSent"}
     for path, node in answer._iter_schema(schema):
         if node.get("type") == "object":
             assert node.get("additionalProperties") is False, path
@@ -1910,7 +1910,18 @@ def b_windowed():
     return doc
 
 
+def b_settings_sent():
+    """A ``"1.5"`` answer: a hosted model of the simple key mode read the question (docs/plans/simple-hosted-key.md §3.5)."""
+    d = b_12()
+    d["answerSchemaVersion"] = "1.5"
+    prov = {**b_prov()["interpretation"]["provenance"], "endpoint": "hosted", "temperatureMilli": 1000, "settingsSent": {"maxTokens": 384, "thinking": "disabled"}}
+    del prov["quantization"]
+    d["interpretation"]["provenance"] = prov
+    return d
+
+
 INSTANCES = {
+    "SettingsSent": (b_settings_sent, lambda d: d["interpretation"]["provenance"]["settingsSent"]),
     "root": (golden, lambda d: d),
     "interpretation": (golden, lambda d: d["interpretation"]),
     "staleness": (golden, lambda d: d["staleness"]),
@@ -1963,6 +1974,7 @@ REQUIRED = {
     "AnchorConfig": "type entryId repoId path keyPath", "Scope.repoIds": "repoIds", "Scope.paths": "paths",
     "Lookup": "path repoId state",
     "Provenance": "modelFingerprint promptHash grammarHash samplingHash resolverVersion endpoint temperatureMilli cacheKey cacheHit",
+    "SettingsSent": "maxTokens thinking",
     "Recipe": "algorithm queries guards", "Recipe.algorithm": "id version", "Recipe.guards": "visitedSeedsAnchor levelGuard",
     "Recipe.queries[]": "name cypher", "Stamp": "snapshotId verdictLogOffset verdictLogHash", "DepthBound": "unexplored",
     "Unit": "unitId repoId rootPath lang buildStatus", "Item": "subject repoId unitId status directness distance viaData chain",
@@ -2077,7 +2089,7 @@ ENUMS = {  # location -> field -> allowed values (spec §3-§5)
     ("interpretation", "ambiguityKind"): "several-symbols unknown-name two-use-cases no-anchor",
     ("Request", "direction"): "impact depends-on",
     ("Lookup", "state"): "skipped-file not-found", ("Lookup", "reason"): "test frontend-ignore",
-    ("Provenance", "endpoint"): "local hosted",
+    ("Provenance", "endpoint"): "local hosted", ("SettingsSent", "thinking"): "disabled",
     ("Unit", "buildStatus"): "fresh stale-kept not-mapped",
     ("Launch", "launchKind"): "command port env-default mount",
     ("Lifted", "kind"): "CallSite Symbol",
@@ -2117,7 +2129,7 @@ def test_the_closed_enums_reject_a_value_outside_the_list():
 
 NUMERIC_BOUNDS = [  # (location, field, value below the minimum)
     ("Request", "rank", 0), ("DepthBound", "bound", 0), ("DepthBound", "unexplored", -1), ("Stamp", "verdictLogOffset", -1),
-    ("Provenance", "temperatureMilli", -1), ("Recipe.guards", "levelGuard", 0), ("SymbolSubject", "lineStart", 0),
+    ("Provenance", "temperatureMilli", -1), ("SettingsSent", "maxTokens", 0), ("Recipe.guards", "levelGuard", 0), ("SymbolSubject", "lineStart", 0),
     ("SymbolSubject", "lineEnd", 0), ("ConfigSubject", "line", 0), ("Hop", "line", 0), ("Hop", "candidateCount", 0),
     ("Lifted", "ord", -1), ("Lifted", "line", 0), ("Lifted", "viaLine", 0), ("Bound", "ord", -1), ("Bound", "line", 0),
     ("Item", "distance", -1), ("Group", "count", 0), ("Hop.via", "candidateCount", 0),
@@ -2573,8 +2585,8 @@ def _prov(d: dict) -> dict:
 def test_the_1_1_bases_validate_and_the_version_set_is_exactly_1_0_to_1_3():
     for build in (b_11, b_prov_11, b_chain, b_wire, b_dep, b_dep_11, b_unit):
         validate(build())
-    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3", "1.4")  # P1-45b moved this pin (spec2 §8.1), P3 A5 added 1.3, P3 D2a 1.4
-    for bad in ("1.5", "1", "2.0", "1.1.0", 11):
+    assert answer.ANSWER_SCHEMA_VERSIONS == ("1.0", "1.1", "1.2", "1.3", "1.4", "1.5")  # P1-45b moved this pin (spec2 §8.1), P3 A5 added 1.3, P3 D2a 1.4, GAL-F0079 1.5
+    for bad in ("1.6", "1", "2.0", "1.1.0", 11):
         rejects(b_11(), lambda d, bad=bad: d.update(answerSchemaVersion=bad), "schema")
     assert golden()["answerSchemaVersion"] == "1.0"
 
@@ -3434,3 +3446,44 @@ def test_v18_a_depends_on_1_2_document_with_the_shipped_has_call_exit_is_unaffec
     d["answerSchemaVersion"] = "1.2"
     d["notices"] = [copy.deepcopy(NOTICE)]
     validate(d)
+
+
+# --- GAL-F0079 U9: schema 1.5, a 1.3 answer whose provenance says what a hosted model was sent (docs/plans/simple-hosted-key.md §3.5) ----
+
+def test_settings_sent_rides_exactly_the_1_5_answers():
+    base = b_settings_sent()
+    validate(base)
+    rejects(base, lambda d: _prov(d).pop("settingsSent"), "V17")
+    rejects(base, lambda d: d["interpretation"].pop("provenance"), "V17")
+    for version in ("1.0", "1.1", "1.2", "1.3", "1.4"):
+        rejects(base, lambda d, version=version: d.update(answerSchemaVersion=version), "V17|V22")
+    rejects(base, lambda d: d.update(answerSchemaVersion="1.3"), "V17.*settingsSent")
+
+
+def test_settings_sent_belongs_to_a_hosted_model_at_the_providers_fixed_temperature():
+    base = b_settings_sent()
+    rejects(base, lambda d: _prov(d).update(temperatureMilli=0), "schema")
+    rejects(base, lambda d: _prov(d).update(endpoint="local", quantization="q4_k_m"), "schema")
+    rejects(base, lambda d: _prov(d)["settingsSent"].update(temperature=1), "schema")
+    rejects(base, lambda d: _prov(d)["settingsSent"].update(maxTokens="384"), "schema")
+    accepts(base, lambda d: _prov(d)["settingsSent"].update(maxTokens=200))
+
+
+def test_a_1_5_answer_follows_the_rules_of_1_3():
+    assert answer.prohibited_edge_types("1.5") == answer.prohibited_edge_types("1.3") and answer.is_1_1_or_later({"answerSchemaVersion": "1.5"})
+    rejects(b_settings_sent(), lambda d: d["depthBound"].update(bound=1), "V17")
+    rejects(b_settings_sent(), lambda d: d.update(notices=[{"code": "two-unreadable-queries-not-followed"}]), "V20")
+    test_answer = {**tm_doc("test-map"), "answerSchemaVersion": "1.5"}
+    test_answer["interpretation"] = {**test_answer["interpretation"], "provenance": _prov(b_settings_sent())}
+    validate(test_answer)
+
+
+def test_the_label_1_5_is_no_fact_of_the_answer():
+    """Who read the question is not a fact: the same answer to a structured request is a 1.3 one, and the two compare equal."""
+    base = b_settings_sent()
+    plain = copy.deepcopy(base)
+    plain["answerSchemaVersion"] = "1.3"
+    del plain["interpretation"]["provenance"]
+    validate(plain)
+    assert facts_bytes(base) == facts_bytes(plain) and base["answerSchemaVersion"] == "1.5"
+    assert dumps(base) != dumps(plain)

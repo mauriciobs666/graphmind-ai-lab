@@ -66,6 +66,18 @@ def call_site_providers(config: GatewayConfig, call_sites: Iterable[str]) -> dic
     return {p: str(config.providers.get(p, {}).get("base_url", "")) for p in sorted(ids)}
 
 
+def check_one_model(config: GatewayConfig, call_sites: Iterable[str]) -> None:
+    """The simple key mode's own rule (``docs/plans/simple-hosted-key.md`` §3.5): a chain that names a hosted provider has exactly one step, and its call site no
+    ``local_chain``, so no other model can answer in place of the hosted one. A chain of local steps is free. Raises :class:`StartupError`."""
+    for name in call_sites:
+        site = config.call_sites.get(name) or {}
+        chains = [site.get("chain"), *(o.get("chain") for o in config.scope_overrides if o.get("call_site") in (None, name))]
+        for steps in (c for c in chains if isinstance(c, list)):
+            hosted = any(p in config.providers and config.provider_is_hosted(p) for p in map(_provider, steps))
+            if hosted and (len(steps) != 1 or "local_chain" in site):
+                raise StartupError(f"the call site {name!r} uses a hosted model, so its chain must have exactly one step and it must have no local_chain")
+
+
 def check(config: GatewayConfig, manifest: InstalledManifest, call_sites: Iterable[str]) -> None:
     """Raise :class:`StartupError` naming each endpoint of ``call_sites`` the installed manifest's allow-list does not list, and any call site that is not configured or whose
     ``chain`` is not a list (it could not be checked, so it must not pass)."""

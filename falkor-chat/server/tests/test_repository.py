@@ -4715,21 +4715,36 @@ _ORDER_LINES = [
 ]
 
 
-def test_place_order_snapshots_lines_and_clears_cart(repo, conn):
-    repo.ensure_customer("test", customer_id="cust1", now=100)
-    repo.ensure_cart("test", customer_id="cust1", now=100)
-    repo.add_to_cart("test", customer_id="cust1", product_id="prod1", qty=2, now=100)
-    repo.add_to_cart("test", customer_id="cust1", product_id="prod2", qty=3, now=100)
+_ONE_WIDGET = [
+    {"productId": "prod1", "name": "Widget", "unitPrice": 5.0, "quantity": 1, "lineTotal": 5.0},
+]
 
-    result = repo.place_order(
-        "test", customer_id="cust1", order_id="order1", now=300, lines=_ORDER_LINES,
-    )
-    assert result == {"created": True, "lineCount": 2}
+
+# `place_order` itself, with its refusals, races and lost answers: `test_shop_orders.py`.
+
+
+def _place_test_order(
+    repo, *, customer_id="cust1", order_id="order1", now=300, lines=_ORDER_LINES,
+):
+    """Put the lines in the customer's cart and order them."""
+    repo.ensure_customer("test", customer_id=customer_id, now=now)
+    repo.ensure_cart("test", customer_id=customer_id, now=now)
+    for line in lines:
+        repo.add_to_cart("test", customer_id=customer_id, product_id=line["productId"],
+                         qty=line["quantity"], now=now)
+    assert repo.place_order(
+        "test", customer_id=customer_id, order_id=order_id, now=now, lines=lines,
+        shipping=15.0, shown=None,
+    ) == "placed"
+
+
+def test_place_order_snapshots_lines_and_clears_cart(repo, conn):
+    _place_test_order(repo)
 
     order = repo.get_order("test", order_id="order1")
     assert order["orderId"] == "order1"
     assert order["status"] == "placed"
-    assert order["total"] == 35.0
+    assert (order["subtotal"], order["shipping"], order["total"]) == (35.0, 15.0, 50.0)
     assert {(l["productId"], l["unitPrice"], l["quantity"], l["lineTotal"])
             for l in order["lines"]} == {
         ("prod1", 10.0, 2, 20.0), ("prod2", 5.0, 3, 15.0),
@@ -4737,62 +4752,31 @@ def test_place_order_snapshots_lines_and_clears_cart(repo, conn):
     assert repo.read_cart("test", customer_id="cust1") == []
 
 
-def test_place_order_retry_with_same_order_id_is_idempotent_noop(repo, conn):
-    repo.ensure_customer("test", customer_id="cust1", now=100)
-    repo.ensure_cart("test", customer_id="cust1", now=100)
-    repo.add_to_cart("test", customer_id="cust1", product_id="prod1", qty=2, now=100)
+def test_order_reads_total_in_cents(repo, conn):
+    """0.1 + 0.2 is 0.30000000000000004 in floats."""
+    _place_test_order(repo, lines=[
+        {"productId": pid, "name": pid, "unitPrice": price, "quantity": 1, "lineTotal": price}
+        for pid, price in (("a", 0.1), ("b", 0.2))
+    ])
 
-    lines = [_ORDER_LINES[0]]
-    first = repo.place_order(
-        "test", customer_id="cust1", order_id="order1", now=300, lines=lines,
-    )
-    assert first == {"created": True, "lineCount": 1}
-
-    # retry: cart already cleared, but the same orderId must not duplicate
-    retry = repo.place_order(
-        "test", customer_id="cust1", order_id="order1", now=400, lines=lines,
-    )
-    assert retry == {"created": False, "lineCount": 1}
-
-    rows = _probe(conn, "MATCH (o:Order {orderId: 'order1'}) RETURN count(o)")
-    assert rows[0][0] == 1
-    rows = _probe(
-        conn, "MATCH (:Order {orderId: 'order1'})-[:HAS_LINE]->(l) RETURN count(l)"
-    )
-    assert rows[0][0] == 1
+    for order in (repo.get_order("test", order_id="order1"),
+                  repo.get_customer_current_order("test", customer_id="cust1")):
+        assert (order["subtotal"], order["total"]) == (0.3, 15.3)
 
 
-def test_place_order_with_empty_lines_creates_a_zero_line_order(repo):
-    repo.ensure_customer("test", customer_id="cust1", now=100)
+def test_an_order_without_lines_reads_as_an_empty_one(repo, conn):
+    """No order is placed without lines; `collect()` answers one entry of nulls for it."""
+    _raw(conn, "CREATE (:Customer {customerId: 'cust1'})-[:PLACED]->"
+               "(:Order {orderId: 'order1', status: 'placed', placedAt: 1, updatedAt: 1})")
 
-    result = repo.place_order(
-        "test", customer_id="cust1", order_id="order-empty", now=300, lines=[],
-    )
-    assert result == {"created": True, "lineCount": 0}
-
-    order = repo.get_order("test", order_id="order-empty")
-    assert order["status"] == "placed"
+    order = repo.get_order("test", order_id="order1")
+    assert order == repo.get_customer_current_order("test", customer_id="cust1")
     assert order["lines"] == []
-    assert order["total"] == 0.0  # sum() over an empty/all-null set is 0, not null
-
-
-def test_place_order_missing_customer_raises_not_silent_noop(repo):
-    with pytest.raises(RuntimeError):
-        repo.place_order(
-            "test", customer_id="ghost", order_id="order1", now=300,
-            lines=_ORDER_LINES,
-        )
+    assert (order["subtotal"], order["shipping"], order["total"]) == (0.0, 0.0, 0.0)
 
 
 def test_get_order_none_when_absent(repo):
     assert repo.get_order("test", order_id="ghost") is None
-
-
-def _place_test_order(repo, *, order_id="order1"):
-    repo.ensure_customer("test", customer_id="cust1", now=100)
-    repo.place_order(
-        "test", customer_id="cust1", order_id=order_id, now=300, lines=_ORDER_LINES,
-    )
 
 
 def test_fulfill_order_from_placed_succeeds(repo):
@@ -5206,12 +5190,7 @@ def _seed_survivors(repo, conn):
     # in `pids`, so it is never in scope for either reset).
     repo.ensure_customer("test", customer_id="u1", now=120)
     repo.ensure_cart("test", customer_id="u1", now=120)
-    repo.add_to_cart("test", customer_id="u1", product_id="prod1", qty=1, now=120)
-    repo.place_order(
-        "test", customer_id="u1", order_id="u1-o1", now=121,
-        lines=[{"productId": "prod1", "name": "Widget", "unitPrice": 5.0,
-                "quantity": 1, "lineTotal": 5.0}],
-    )
+    _place_test_order(repo, customer_id="u1", order_id="u1-o1", now=121, lines=_ONE_WIDGET)
     repo.add_to_cart("test", customer_id="u1", product_id="prod2", qty=2, now=122)
     # F9's off-chain message: carries `threadId` but is not in any HEAD/NEXT
     # chain, so the structural walk cannot reach it. Documented to survive both.
@@ -5271,12 +5250,10 @@ def _seed_participant(repo, conn, pid, *, at, orders=1, cursors=True):
     )
     repo.ensure_customer("test", customer_id=pid, now=at + 7)
     repo.ensure_cart("test", customer_id=pid, now=at + 7)
-    repo.add_to_cart("test", customer_id=pid, product_id="prod1", qty=1, now=at + 7)
     for n in range(orders):
-        repo.place_order(
-            "test", customer_id=pid, order_id=f"{pid}-o{n + 1}", now=at + 8 + n,
-            lines=[{"productId": "prod1", "name": "Widget", "unitPrice": 5.0,
-                    "quantity": 1, "lineTotal": 5.0}],
+        _place_test_order(
+            repo, customer_id=pid, order_id=f"{pid}-o{n + 1}", now=at + 8 + n,
+            lines=_ONE_WIDGET,
         )
         repo.add_to_cart(
             "test", customer_id=pid, product_id="prod2", qty=1, now=at + 8 + n,
@@ -6064,18 +6041,14 @@ def test_get_customer_current_order_is_the_latest_placed_whatever_its_status(rep
         {"productId": "prod1", "name": "Widget", "unitPrice": 5.0,
          "quantity": 1, "lineTotal": 5.0}
     ]
-    assert current["total"] == 5.0
+    assert (current["subtotal"], current["shipping"], current["total"]) == (5.0, 15.0, 20.0)
 
 
 def test_get_customer_current_order_tie_breaks_by_order_id(repo, conn):
     _seed_survivors(repo, conn)
-    repo.ensure_customer("test", customer_id="p-aaa", now=200)
     for order_id in ("p-aaa-o2", "p-aaa-o3"):
-        repo.place_order(
-            "test", customer_id="p-aaa", order_id=order_id, now=300,
-            lines=[{"productId": "prod1", "name": "Widget", "unitPrice": 5.0,
-                    "quantity": 1, "lineTotal": 5.0}],
-        )
+        _place_test_order(
+            repo, customer_id="p-aaa", order_id=order_id, now=300, lines=_ONE_WIDGET)
 
     current = repo.get_customer_current_order("test", customer_id="p-aaa")
 
@@ -6088,19 +6061,6 @@ def test_get_customer_current_order_is_none_without_an_order(repo, conn):
 
     assert repo.get_customer_current_order("test", customer_id="p-aaa") is None
     assert repo.get_customer_current_order("test", customer_id="no-such") is None
-
-
-def test_get_customer_current_order_filters_the_zero_line_placeholder(repo, conn):
-    """Same `collect()` quirk `get_order` documents: a zero-line order yields
-    one all-`null` placeholder entry, not `[]`."""
-    _seed_survivors(repo, conn)
-    repo.ensure_customer("test", customer_id="p-aaa", now=200)
-    repo.place_order("test", customer_id="p-aaa", order_id="p-aaa-o1", now=300, lines=[])
-
-    current = repo.get_customer_current_order("test", customer_id="p-aaa")
-
-    assert current["lines"] == []
-    assert current["total"] == 0.0
 
 
 def test_order_belongs_to_customer_gates_the_lifecycle_action(repo, conn):
