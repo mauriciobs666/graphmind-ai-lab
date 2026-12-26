@@ -860,3 +860,40 @@ Finding rebuilds in three independent ways, the refusal of Docker told apart fro
 Root `REVIEW.md`, *Always check* (source: M3, m10):
 
 - A guard that is asked of one reading of a state, while the action uses a later one, is tested with only the first reading failing. A stub that fails always, or from a moment on, cannot show this: fail exactly the k-th call, for every k.
+
+## Combined review before the gate
+
+**Scope (2026-12-26).** 9f737888 (U8), 3b65ab88 (U5c, U5d), `activation.py` (bd3a491f) and the merges 35c5401d, 3808550e, 5b429067, at 5b429067. The bar is the product owner's: lost data or a false "saved"; something foreign touched; a weaker key guard; start, status or stop that does not work in normal use here. Everything else is one line under Backlog.
+
+CPG: considered, not relevant — none covers `dev-env/`, and the changed modules were read in full.
+
+**Verdict: approve.** No finding at the bar. The stopping condition holds in everything I ran. One condition before step 4 of the activation is below; it is about the main tree, not about this branch.
+
+### Checked
+
+- **The activation, rehearsed again on 5b429067,** so for the first time with the save rule, the kept log and U8's code together: all three cases as expected, 0 deviations, live containers unchanged, load about 30. From `stop --yes` until compared: 149 s. This replaces the rehearsal on 88d2e175 as evidence. The broker's entry point is absent in it.
+- **The same steps on a throwaway that held a dump of the live database** (2026-12-23, 522,182 relationships in the largest graph): `begin` to `compare` all YES, a copy with its check 26 s, 95 MB of memory against the checker's 1 GB.
+- **`activation.py --live`, read path by path:** the live volume is written only by `SAVE` and by `restore`. `restore` takes only a copy whose recorded and present SHA-256 are the one given, under `dev-env.lock`, with no container on the volume, and swaps the file in one step while the old one is kept. An error, a time limit or a missing record gives no YES. `compare` saves the live database before it compares: a bad state can then reach `dump.rdb`, but both copies exist by then.
+- **One failing question at a time,** the sweep that m10 asked for, on stubs with a broker of ours running: each of the 14 `systemctl` calls, and each `docker` call after the endpoint check, 29 with a good end and 17 with a database that crashes during the drain. No exit 0 without a proven end; no "every write … is saved" after a crash; no drain file left.
+- **Earlier findings:** M3 fixed (`elsewhere` is asked of the second state too; read). M4 fixed (sweep). m7, m8, m9 fixed (read).
+- **Broker:** `dev-env` uses the entry point only, drops its error output and unknown fields, and never names the key's folder. Its second line reaches an agent marked as the owner's. A process that hides itself like the real one (not dumpable) is still found by `broker._running` (run with a stand-in).
+- **Two databases on one volume:** the start script refuses on any running, paused or restarting container with the volume, and on no answer; a second start with the same name fails at `docker create`. Every removal is by id and without `--force`. Read; its real-container tests are in the coordinator's run.
+- **Merges:** only 35c5401d had a conflict (`app.py`). Drain and spending record are both wired in all three ways the app is built; a storefront ignores the drain and keeps its record. The files that both sides touched show no lost change.
+- **Unit tests:** 223, one error, which needs a Git checkout and my copy had none.
+
+### Condition before step 4 of the activation (verified)
+
+**The main tree is not clean, so the merge cannot be made as it stands.** The storefront build has uncommitted changes in four files of this branch: `falkor-chat/server/falkorchat/app.py`, `config.py`, `scripts/start_demo.sh`, `scripts/test_queries.sh`. A trial merge of their present content has two conflicts, both in `app.py`: the import line, and the block where the branch renamed `storefront_kwargs` to `deployment_kwargs`. The new line `storefront_kwargs["turn_record"] = …` has to take the new name, or the storefront ends with a `NameError` at its start.
+*To do:* that build commits first, `main` is merged into the branch once more, and that `app.py` is reviewed with its tests, before the live gate. The everyday servers also run from that working tree, so nobody should edit `falkor-chat/server/` there between steps 4 and 7.
+
+### Backlog
+
+- `activation.py`: `coordination` can shrink for a good reason (the hook after an edit of a plan or ledger). That gives a NO which the owner then has to judge: edit no coordination files from step 2 to step 7.
+- `activation.py stopped` accepts a shutdown from anywhere in the kept log, so from an earlier run of the same container too. Today's live container has had one run only (read).
+- `start_falkordb.sh`: a kill during the copy of a log leaves `.unfinished.*` in `db-logs/`, which nothing removes.
+- The gap between the last look at the broker and its stop stays, as `dev-env/docs/BACKLOG.md` says.
+- Keep the one-call-at-a-time sweep as a test that is run on request: about 20 minutes under this load.
+
+### Not checked
+
+The real broker, `--live`, a reboot, a Claude Code session, Ctrl-C (read only), the full suites (the coordinator's run), and the growth of the plan (not in scope).

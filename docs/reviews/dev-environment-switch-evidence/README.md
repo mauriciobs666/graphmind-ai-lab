@@ -154,6 +154,8 @@ It takes `dev-env/`, `falkor-chat/` and `dashboard/` from the commit and starts 
 | U5 | the directory `temp-1.rdb` blocks `SAVE` and `SHUTDOWN SAVE` but **not** a background save, which writes to another name: with it in place a `BGSAVE` succeeded. A test that expects a lost or unsaved write must not trigger one (the default save points are active) |
 | U7 | the settings checks that move to `dev-env/tests/` expect the two refused settings today and must change with U4 |
 
+Repeated on 5b429067, the first with the save rule and the kept log: all three cases as expected, 149 s from `stop --yes` until compared (`runs/activation-final.jsonl`).
+
 ## Crash and save rule
 
 `crash_proof.py` (what a crash of the database costs and what `dev-env` said about it, 2026-12-25) and `measure_save.py` (the 5-minute save, result in the plan §4.2) are kept as written: they ran from a scratch copy of the tree and need their paths adapted before a new run.

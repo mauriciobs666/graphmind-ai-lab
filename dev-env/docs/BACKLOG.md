@@ -22,3 +22,5 @@
 - Measure the cost of the 5-minute save a second time, on a quiet machine.
 - Close the gap between the last look at the broker and its stop.
 - Docker silent only at the first list of `stop`, while the main database is replaced: the run before is not told.
+- `activation.py stopped` accepts the shutdown of an earlier run of the same container.
+- A kill while `start_falkordb.sh` copies a log leaves an `.unfinished.*` file that nothing removes.
