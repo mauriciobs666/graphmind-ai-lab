@@ -16,6 +16,24 @@ export function formatCurrency(amount: number, locale: string, currency = 'USD')
   return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount);
 }
 
+const PRICE = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const ROUND_PRICE = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  trailingZeroDisplay: 'stripIfInteger',
+});
+
+/** A price or total of the shop: `$1,234.56` in all three languages, so the
+ * pages and the agent write the same (docs/plans/cyber-storefront.md §3.2). */
+export function formatPrice(amount: number): string {
+  return PRICE.format(amount);
+}
+
+/** An amount in a shop rule ("free shipping from $150"): no cents when round. */
+export function formatRuleAmount(amount: number): string {
+  return ROUND_PRICE.format(amount);
+}
+
 /** Formats a timestamp (epoch ms, matching this API's wire format — e.g.
  * `joinedAt`, `createdAt`, §5.2) or a `Date` for the given locale. */
 export function formatDate(

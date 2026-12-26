@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formatCurrency, formatDate, formatSpend, formatSpendStep } from './format';
+import {
+  formatCurrency,
+  formatDate,
+  formatPrice,
+  formatRuleAmount,
+  formatSpend,
+  formatSpendStep,
+} from './format';
 
 describe('formatCurrency', () => {
   it('uses locale-appropriate decimal separators', () => {
@@ -54,4 +61,9 @@ describe('formatSpend and formatSpendStep', () => {
     expect(formatSpendStep(2.5, 'en')).toBe('US$2.50');
     expect(plain(formatSpendStep(10, 'pt-BR'))).toBe('US$ 10');
   });
+});
+
+it('formatPrice writes $1,234.56 and formatRuleAmount leaves out zero cents', () => {
+  expect([1234.56, 10, 0, 29.9].map(formatPrice)).toEqual(['$1,234.56', '$10.00', '$0.00', '$29.90']);
+  expect([150, 1500, 99.5].map(formatRuleAmount)).toEqual(['$150', '$1,500', '$99.50']);
 });

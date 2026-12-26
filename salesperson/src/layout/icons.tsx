@@ -55,6 +55,15 @@ export function ProfileIcon({ className }: IconProps) {
   );
 }
 
+export function ChatIcon({ className }: IconProps) {
+  return (
+    <svg {...SHARED} className={className}>
+      <path d="M4 4.5h16v11.5H11l-4.5 4v-4H4Z" />
+      <path d="M8 9h8M8 12h5" />
+    </svg>
+  );
+}
+
 export function CloseIcon({ className }: IconProps) {
   return (
     <svg {...SHARED} className={className}>

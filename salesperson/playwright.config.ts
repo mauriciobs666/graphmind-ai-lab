@@ -23,10 +23,13 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   projects: [
-    // Mobile-first is the product requirement (§4.2, AC-4) — every project
-    // here is a mobile viewport, deliberately, at the two exact sizes S12b's
-    // done-condition names (docs/plans/salesperson-ui.md §5.1's S12b row):
-    // a small phone and a mid-size phone.
+    // The storefront is designed for a PC and stays usable on a phone
+    // (docs/requirements/cyber-storefront.md, FR-12): the main size first,
+    // then a small and a mid-size phone.
+    {
+      name: 'desktop-1440x900',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
     {
       name: 'mobile-360x740',
       use: { ...devices['Pixel 7'], viewport: { width: 360, height: 740 } },
