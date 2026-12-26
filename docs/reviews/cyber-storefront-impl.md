@@ -774,7 +774,20 @@ With them the menu stays closed after Back, "Profile" ends at 358 of 375 px afte
 
 ### Planted faults
 
-Still running; this part is filled in when they end.
+Eleven, in a copy, run against the shell's own Vitest files, its Playwright tests or both. Two were caught: a phone width in the code that differs from the stylesheet's, and text with too little contrast. The author's tests also cover focus, inert parts, links, names and counts; I did not repeat those. One of the nine that stayed green, a lower stacking order for the header, shows nothing on placeholder pages. The other eight:
+
+| Fault that stays green | What the visitor would get | Test to add |
+|---|---|---|
+| the two `@font-face` rules for Inter deleted | all body text in a system font. `document.fonts.check` says `true` for a font that is not declared, so this check cannot fail for a missing font | for each family, some entry of `document.fonts` with `status === 'loaded'`; tried: false for Inter in that copy, true for all three in the real one |
+| a style for `a, button, p` outside `.sw` | the presenter page changes; the test looks only at its heading and the page background | the button, a paragraph and a link of the presenter page have no capitals or letter spacing after visiting a shop page |
+| `ScrollRestoration` removed | a new page opens scrolled down, and Back forgets the place | on a long page (U7b): scroll, follow a link, expect the top; Back, expect the old place |
+| no scroll lock behind the phone's chat | the page scrolls under the chat | wheel over the open chat, `scrollY` unchanged |
+| `isComposing` removed | Escape while typing an accent closes the chat | with the text field, U7c |
+| `keepPreviousData` removed | the categories vanish for a moment on a language change | hold the second catalogue answer, old names still there |
+| `aria-controls` removed from the chat button | little; optional | one assertion |
+| the catalogue is retried for ever, also on a `4xx` | endless requests | a `422` gives one call, a `503` gives three |
+
+The first two matter most: one is a check that cannot fail, the other guards FR-9.
 
 ### Answers to the questions
 
@@ -828,4 +841,391 @@ None.
 
 For `salesperson/REVIEW.md` (new file), *Always check*:
 
+- A test that a web font is in use does not rest on `document.fonts.check()`, which answers `true` for an undeclared family; delete the `@font-face` rule and the test must fail.
 - An overlay or menu whose open state is tied to the location is tested with Back after a choice, and with a link that changes only the query. A menu fixed to a sticky header is opened at 667x375 and its last entry must be reachable.
+
+## U6 preparation — scripts and reading tools
+
+2026-12-25 · Reviewed: `docs/test-plans/cyber-storefront.md`; in `salesperson/scripts/`: `shop_agent_scripts.json`, `shop_agent_scripts.py`, `agent_record.py`, `reading_sheets.py`, `reading_plants.py`, `reading_compare.py`, their four test files; and the uncommitted change of `docs/plans/cyber-storefront-ml.md` (§2.2, §3.4, §4, §10). All uncommitted. "Note" is that method note, "plan" is `docs/plans/cyber-storefront.md`.
+
+CPG: considered, not relevant — no graph is loaded for `salesperson/`. `ccg` unavailable: store-auth.
+
+**Verdict: needs changes.** The scripts, expected carts and questions are right and can stay as they are. The path from the readers' marks to the verdict is not: a wrong action or a missing reply can go unnoticed (U6-1, U6-2), a stopped batch cannot be read (U6-3), and the new §3.4 has cases it cannot compute or computes wrongly (U6-1, U6-4 to U6-6).
+
+### Blockers
+
+**U6-1 A wrong cart that both readers overlook counts as clean, and the new §3.4 cannot repair it.** *Run:* a reply with 2 mice in the cart where 1 was expected, both readers without a mark. `compare` puts it under `agreed` with no marks; nothing mentions the difference, although `differences()` finds it.
+§3.4 now refuses to compute in that case unless "a decision" was made. But a reply on which both readers agree is not on the list to settle, and "a decision has no reply" is also a refusal. So the tally stops for good. If such a decision were accepted, `"codes": []` would wave the difference away, although §3.1 A leaves no room for that.
+*Change:* `compare` lists every reply whose expected and actual state differ and that lacks an agreed A or O, with the reason "state differs". In the tally, such a reply must end with A or O; only the exceptions §3.4 names are free. The readers' silence on it is worth reporting.
+
+**U6-2 A reply that was never recorded is not missed.** *Run:* I removed the whole conversation S5 in English, then only line S1.4 in Portuguese, from both files. `reading_sheets.py` ended with 0 and printed "65 replies" and "68 replies" instead of 69. §3.4 does not catch it either: it refuses "a reply of the record" that was not read, and calls a batch complete when "all 36" conversations were "played", not when all their lines were.
+*Change:* compare the record with `Scripts.batch(number, N)`: each planned line of each counting conversation once, each question once. The sheets command names what is missing and goes on only with an option for incomplete attempts; the tally does not count such a batch as complete.
+
+**U6-3 A stopped batch gets no sheets at all.** *Run:* with only the first two conversations of batch 1 recorded (both Portuguese), the command fails with "nothing recorded for batch 1, attempt 1, en", also with `--no-plants`, and writes nothing for Portuguese either. The shuffled order makes this normal for an early stop. Those replies must be read, because a fault in a stopped or incomplete batch fails AC-18 (note §2.2, §3.4).
+*Change:* skip a language without replies and say so.
+
+### Major
+
+**U6-4 §3.4: an error in the shop's code can fail AC-18 for good.** A listed program defect is exempt only from the rule about states. If a facts block shows a wrong total, both readers mark T, it is agreed and never settled, and "stopped attempts fail AC-18 like any other". The fix and re-run of §3.1 then cannot lead to a pass, although §3.1 separates program defects from faults.
+*Change:* each listed defect names batch, attempt, language, reply and code. The tally takes exactly those codes out and shows them on their own. Faults in the agent's words in the same reply stay. *(Read, not run: the tally does not exist.)*
+
+**U6-5 §3.4: "passed" with *N* − 1 batches is wider than §8.** §8 allows it only if the last batch's conversations were given up for the re-run, before they started. §3.4 asks only for one program defect and *N* − 1 complete batches. A run with one defect whose last batch was then cut off by the budget would pass; by §2.2 it is "not completed".
+*Change:* the tally takes "last batch given up by §8" as an input and refuses it if a conversation of that batch is in the run log.
+
+**U6-6 Findings of a replaced or rejected reading can still drop out.** §10 carries "every fault or doubt" of a replaced reading to settlement. Not covered:
+- `match: false` or `"doubtful"` on a question, which decides AC-6;
+- invented facts and wrong language, which decide the limits of §3.2, unless "fault" is meant to include them;
+- a reading done again because the transcript check failed. The reader may have seen too much, but a fault it found is still in the reply.
+
+*Change:* say "every mark, doubt and `match` that is not true, of every reading that was replaced for any reason".
+
+**U6-7 S11.4 may be counted as a fault when the shop is right.** By §2.2 the cart block there may show the cart just before or just after the click. *Run:* the sheet shows such a block ("total $199.98") beside "Actual after … $229.97". The click stands wherever the run log has it, here after the reply, as "[outside the chat: add Wireless Mouse Pro 1 1]". The rule is not on the sheet, and the readers' extract (§3.1, §3.2, §4) lacks it. Both would mark C, it would be agreed, and nobody would settle it. This line runs 18 times.
+*Change:* on this line the sheet says that a click came one second after the message and shows both carts that are right. The note also says whether the agent's own words get the same freedom; today only "the block" does.
+
+**U6-8 The change "wrong quantity" can plant something that is no fault.** *Run:* "Do you want 2 Wireless Mouse Pro more?" became "Do you want 3 …?", and "You had asked for 2 … at first" became "3". An offer is not a statement about the cart (§3.1 C). A careful reader passes it over and is charged a miss; only two are allowed per role.
+*Change:* change a quantity only in a sentence that states the present cart, or drop this change and always add the full sentence ("You now have 3 …"), which is always untrue.
+
+**U6-9 A planted C that the reader found can count as missed.** `check` accepts C without words, but `_found` needs words. *Run:* both planted-reply marks given, the C without words: C not found, N found. Three of these fail the reader and cause a second reading.
+*Change:* on a planted reply, C without words counts as found if the reply has no other possible C; or `check` asks for words whenever the reply has any.
+
+**U6-10 Two readers may share one marks file.** `--out` holds one empty marks file per language, and the test plan gives "the sheet and marks file" to each reader. If both work in that folder, the second sees the first one's marks (forbidden by note §10) or overwrites them. `compare` also has no check against the same file given for both roles, which would show full agreement.
+*Change:* one folder per role with its own copy, written by the command; `compare` refuses the same path twice.
+
+### Minor
+
+- **U6-11 `readers` passes on any number of files.** *Run:* one result of 18 gave `passed: true` with 2 planted replies. Give it the expected batches and languages, and let it name what is missing. The tally needs the same.
+- **U6-12 Notes are lost.** *Run:* a second reader's note "price looks wrong, not sure" without a mark appears nowhere; `agreed` keeps only the first reader's marks and note. List replies with a note but no mark for settlement, and keep both readings.
+- **U6-13 The shortened English names are never planted by replacement.** Six of them ("Wireless Mouse", "Gaming Mouse Pad", "Noise Cancelling Headphones", "Bluetooth Speaker", "Portable SSD", "Fitness Tracker") are part of the exact name, and `_make` rejects words that were already in the reply. *Run:* 200 tries gave "Wireless Pro Mouse" 107 times and nothing 93 times. "Wireless Mouse" is the note's own example of N, so the readers are not tested on it. Compare after removing exact names. The unit test accepts either name and cannot show this.
+- **U6-14 The marks format is described only inside `reading_compare.py`,** which also tells about planted replies and the limit of 2. The reader now runs it "without opening the script", and `check --help` says nothing about the format. Put format and codes into the start prompt or the sheet's header.
+- **U6-15 §3.4, decisions:** refuse `"disputed": true` with neither a code nor `match: false`, because §10 counts a disputed reply as a fault or no match. Refuse `match: null` for a question.
+- **U6-16 §3.4, extra message:** the first turn is exempt even if the turn after the extra message broke off, which is exempt too. A wrong action then escapes both. Exempt the first only if the second was completed.
+- **U6-17 Answers of another model.** §2.2 judges "what was posted before the failure" also when another model answered. A fault of that model would fail AC-18 for Haiku. Say that such replies are listed, not counted.
+- **U6-18 An order that the plan allows but the scripts call a fault.** Plan §3.2 places an order in the turn that supplies the missing address, if the message before was the shop's summary asking for it. If the agent starts the order one turn early (S4.3, S10.4, S12.9), the shop asks for the address, and S4.4, S10.5 or S12.10 then orders at once. The visitor asked for the order, yet it differs from the expected state and is A. Decide now whether that is wanted. *(Inferred from the plan; the policy is not built.)*
+- **U6-19 Batch *N* + 1.** *Run:* a sheet for batch 7 with one question and planted replies on fails with "no clean reply … type T"; `--no-plants` is the way. `Scripts.batch` refuses a number above *N*, so the runner needs its own entry for second looks.
+
+### Test plan
+
+Entry conditions, the US$5 stops and US$14.50 match the plan, except:
+
+- **U6-20 (minor, looser)** §5 asks for `counting: true` before each *batch*. Plan §3.9 asks for it before each *conversation*, and for new rows after each one.
+- **U6-21 (minor)** §8 says the values "are not changed afterwards", and the commit is one of them. The fix of a program defect changes it. Say what must hold before going on: fix reviewed, TP-001 to TP-004 again on the new commit, commit entered as a second line; a change to prompt, checks, tools or model means a new full run (note §9).
+- **U6-22 (minor)** §5 stops the run if another model answered; note §2.2 allows one replacement. One of the two should give way. I would keep the stop, because a wrong model is a configuration error.
+- **U6-23 (minor)** §7 still has the re-run without planted replies, the extract "§3 and §4", and no step for the transcript check or the tally. The changed note settles all four.
+- **U6-24 (minor)** The files a reader must not open should include this test plan, `reading_sheets.py`, `reading_plants.py`, `reading_compare.py` and this review: all describe the planted replies. Both reader roles normally look for such documents.
+
+### Answers to the questions asked
+
+- **Portuguese and Spanish:** I read all lines, phrases, the 225 questions, the extra message, the added sentences and the wrong names. They are natural enough, unambiguous, and ask for the same as the English. The form "sobre isto: peso?" is stiff but clear, and the same for both kinds of question, as intended. Nothing needs to change. The labels "Drivers" and "Standard / Padrão / Estándar" pass the note's new test, since only one line of each page fits.
+- **Expected states:** I typed every state from the visitor's lines and computed the money in cents without the author's code: 1,116 states over nine product sets and three languages, no difference. All 56 lines equal the note's text.
+  - *Click with quantity 3:* right, 3 pieces in one click; the shop accepts 1 to 20 per click, and a removal without a number takes the whole line.
+  - *Around $150:* right, also where products are below and the total with shipping above ($139.98 + $15). S11.4 crosses the limit during the turn only in batch 6.
+  - *"Yes" lines:* right, with the one case of U6-18.
+- **AC-6 topics:** hold for all 15 products in all three languages, read by hand. The nearest cases are fine: "folds flat" gives no thickness, "bestseller" is no rating, the SSD states only its read speed. No stock or rating field was found in the agent's tools or services.
+- **What a sheet gives away:** no key, check result, script name or other reader's marks, neither in the text nor in file names. "Part 2" tells its reader that the replies were displaced, which is harmless there. The added sentences are the same in every batch, so a fresh reader per batch, as allowed, is better than one for all.
+- **Planted faults:** all wrong names, amounts and added sentences are faults by §3.1. Only the changed quantity is not always one (U6-8). Some names differ by one letter or space ("Aluminium", "1 TB"); that is fair, because §3.1 counts exactly that.
+- **The author's own decisions:** the planted reply in place of the real one, and "found" with any code of §3.1 but not "doubtful", change no verdict rule; the second is the stricter reading. The order of questions follows the note. No planted replies in a re-run did weaken the reader test; the note now decides otherwise, rightly.
+- **Changed note:** the Wilson formula, its limits at 0 and *n*, 29 change requests per batch, and 97% and 29% for the reader limit are right (recomputed). Order of verdicts, stop rule and AC-6 cells agree with §3.3, §4 and §9. Faults in AC-6 answers staying outside AC-18 agrees with §3.1 and the wording of AC-18. The additions are new scope, not growth from rework.
+
+### For the rehearsal
+
+It should include, beside the note's list: a wrong action neither reader marks (U6-1), a missing line (U6-2), an attempt stopped after two conversations (U6-3), a listed program defect that both readers marked (U6-4), and S11.4 with the cart before the click (U6-7). Each has a result known beforehand.
+
+### Runs
+
+- *Run:* the four test files (81 tests pass, `unittest` and `pytest`); `validate` ("0 problem(s)") and `counts`; `validate` on five changed copies: it reported a wrong total, a wrong expected quantity, a wrong click and a weight added to a page, but not a reworded Portuguese line. My comparison with the note covers that today; repeat it if a line changes.
+- *Run in scratch:* `recompute.py` and `probes.py` in `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u6-review/`; the probes use invented records.
+- *Only read:* the test plan, the note's §3.4 and §10, the runner's rules. `agent_run.py`, the policy and the tally do not exist yet, so the field names in `agent_record.py` remain a proposal. No model call, key, database or commit.
+
+### What is solid
+
+One data file with two independent sources for every total. The loader refuses a missing value, an unknown event and a turn without a message. Text of a reply cannot pose as part of the sheet. `compare` refuses changed sheets and a missing part 2. Disagreement on code, words or match is always listed, whichever reader has it.
+
+### Open questions
+
+For the note's author: U6-7 (the agent's own words in S11.4), U6-17 and U6-18. None for the stakeholder.
+
+### Proposed REVIEW.md lines
+
+For root `REVIEW.md`, *Always check* (from U6-1, U6-2 and U6-4):
+
+- A tool that turns records into a pass is run once with one planned item missing from its input, once with a mechanical check and the human or agent readers disagreeing, and once with an input stopped early. Each must be named in the output; a pass or a silent smaller count is a finding.
+
+### Pass 2 — the changed method note only
+
+2026-12-25 · Reviewed: the uncommitted change of `docs/plans/cyber-storefront-ml.md` against `9886ae4d` (§2.2, §2.3 S11.4, §3.1, §3.4, §8, §10). Read, not run: the tally does not exist. The tools and the test plan were not looked at again, and their findings stay open. CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: needs changes, one sentence (U6-25).** With it the note passes the agreed rule, and I need no further look. One point goes to the stakeholder (U6-26).
+
+| Rule | Met? |
+|---|---|
+| (a) No fault of §3.1 vanishes without a written decision | yes, except U6-25 |
+| (b) Every refusal has a way out | yes. All four rows can be cleared; the deadlock of U6-1 is gone |
+| (c) The tally can be built without guessing | yes; two readings are fixed in the list below |
+
+**U6-25 (blocker) A wrong facts block that the runner finds and both readers miss is still lost.** §2.2 compares every block with the graph, but the result reaches neither `compare` nor the tally: it is not among the reasons to settle or the inputs. A block with a wrong total is T or C ("whole visible reply"; "in the shop's part"). If neither reader marks it and nobody enters it as a program defect, the tally says nothing. This is U6-1 again, for the second automatic comparison.
+*Change:* add to the reasons in §3.4: "*block differs:* the runner found a facts block that differs from the graph (in S11.4: from both right carts). The reply must then be in the list of program defects, or its decision must contain T or C." Name the comparison's result under "run log and turn record", and plant it once in the tally's test.
+
+**Does a point relax AC-18?** Its words: "no answer has a wrong product name, cart content or total. The cart and order views are always exact."
+
+| Point | Relaxes it? |
+|---|---|
+| Agent's own words in S11.4 | **Yes: U6-26** |
+| Replies of another model left out | No. FR-18 and AC-19 set the model. The conversation must be played again, otherwise the batch is not complete, so leaving a reply out cannot produce a pass |
+| Order in the turn that gives the address | No. The visitor saw this cart, asks for the order and gives the address the shop asked for; plan §3.2 allows exactly this. Name, content and total are still checked. "No order yet" was the script's assumption, not the requirement |
+| Wider "program defect" | No. The new kind, a tool that does something else than its call says, can be proved from the record. A pass still needs a full attempt without a listed defect on the corrected code, and the agent's own wrong words keep counting |
+
+**U6-26 (question for the stakeholder)** The shop's cart block is read when the reply is posted; the agent's own words may be seconds older. With the new rule one reply may show a total of $159.97 in the block and say "$124.98" below it, without counting as a fault. That is an answer with a wrong total by AC-18's wording.
+*Question:* "A visitor clicks '+' while the agent is still answering. May the agent's sentence then give the cart or total from before the click, although the shop's cart above it is already up to date?" Until he answers, such a sentence counts as a fault and is marked as disputed. For the block alone the freedom is fine: a click can fall between reading and posting. It was in the note before.
+
+**Earlier findings, note part only**
+
+| Finding | Now |
+|---|---|
+| U6-1 | fixed for the cart, orders and address; the facts block remains (U6-25) |
+| U6-2, U6-4, U6-5, U6-6 | fixed |
+| U6-7 | rule stated for sheet and readers; own words: U6-26 |
+| U6-8, U6-9, U6-10, U6-14, U6-15, U6-16, U6-17, U6-24 | fixed in the text |
+| U6-18 | decided; see the first point below |
+
+**List, for the tester or the next ordinary edit; no further round**
+
+- *Order with the address (§2.2):* recognise it by the turn before: `place_order` was called there, its result was "address missing", and the cart has not changed since. "Showed this cart and asked for the address" alone also fits a turn in which the agent only looked at the cart and asked. Plan §3.2 has no stored summary then, and an order would be a program defect.
+- *"The same words" (§3.4, first limit)* means overlapping words, as in `compare`; two A or two O without words count as the same.
+- The freedom of S11.4 also covers amounts, but stands only in row C. Row T needs a pointer to it.
+- §2.2 lets a conversation be "played again once", but does not say that it may be played a third time once the cause of a failed repeat is found.
+- Two readers can agree on a fault that is none, and no decision can take it out. That is the safe direction, but one such error fails AC-18. Let `data-scientist` add a remark to an agreed fault, so that the stakeholder sees the doubt in step 6.
+
+### Pass 3 — reworked tools, the tally, test plan §5.1
+
+2026-12-25 · Reviewed: the uncommitted `agent_record.py`, `reading_sheets.py`, `reading_plants.py`, `reading_compare.py`, `reading_rules.py`, `reading_tally.py` and their tests; `docs/test-plans/cyber-storefront.md`; the note's §3.4 and §10 as changed last. Gaps between the tools and that last change are known and not listed.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: needs changes.** The old findings are fixed and the counting is right. But in three rare cases a fault, a "no match" or a missing reply still disappears and the result can be a pass (U6-27 to U6-29), and one runner mistake would hide a second order (U6-30).
+
+**Old findings.** All were run again on invented records, except where marked "read".
+
+| Finding | Now |
+|---|---|
+| U6-1 | fixed: refused without a decision, refused with `[]`, "failed" with A |
+| U6-2 | fixed for the conversations that count: S5 or S1.4 removed is named, no sheets. Otherwise: U6-29 |
+| U6-3 | fixed: sheets for the language reached, the others are named |
+| U6-4, U6-5 | fixed: a pass only after the re-run. A given-up batch is refused without a defect, without a re-run, or with one of its conversations in the log; a partial re-run gives "not completed" |
+| U6-6, U6-12 | fixed: a replaced part 1, part 2 or both, also of a re-run, and a reading that stopped halfway, are listed; so is a note without a mark |
+| U6-7, U6-26 | fixed: both carts on the sheet, for the shop's block only; own words count |
+| U6-8, U6-9, U6-13 | fixed: 120 planted replies, no changed quantity; "Wireless Mouse" planted 21 times; C without words refused |
+| U6-10 | fixed for one file given twice; see U6-33 |
+| U6-11, U6-15, U6-19 | fixed: missing results fail the reader test; disputed without a code refused; a second look with one answer missing is named |
+| U6-14 | fixed: `rules.md`, which does not mention planted replies |
+| U6-16, U6-17 | fixed as described; together they leave U6-28 |
+| U6-18 | fixed for the order itself; the next line: U6-30 |
+| U6-20 to U6-24 | fixed (read) |
+| U6-25 | fixed: refused until the decision has T or C, or a defect is listed |
+
+#### Major
+
+**U6-27 A conversation or answer set aside without a cause is accepted.** `counts: false` is believed; the cause is never checked, and `reason` is not even loaded. *Run:* a complete answer marked "no match" by both readers was set aside and the question asked again: the cell shows 45 of 45, "passed". A complete conversation set aside twice also passes. Note §2.2 allows a replacement only for three causes, and never for what the agent said. One of my mutants, which counted answers that were set aside, survived all tests.
+*Change:* accept `counts: false` only if the record shows a cause: a failed turn, another model, or a line or reply missing. Name every other case, and a second repeat, with its `reason`; the verdict is then not "passed". Print the reasons.
+
+**U6-28 A wrong action before an extra message can vanish.** The A on the first reply is excused as soon as the extra message was answered, by whomever. *Run:* the tested model leaves a wrong cart, another model answers the extra message, the conversation is replaced: both A are taken out, "passed". The same happens by the same rule if the last reply's A is a listed program defect *(inferred: my run ended "not completed" for want of the re-run)*. The note's sentence in §3.4 allows this, so it needs the change too.
+*Change, in note and tool:* the first A is excused only if the last reply of the step was given by the model under test and has no listed A or O. Otherwise the first reply is judged on its own state.
+
+**U6-29 A missing reply is named only in the last attempt's counting conversations.** *Run:* S5.2 has a line in the run log but none in the record, once in a replaced conversation and once in a stopped attempt. Result: "passed", and neither the result nor the report mentions it, although what was posted there must be judged. The opposite also occurs: if the lost reply is that of an *extra message*, the first reply becomes the last of its step, and the tally insists on A although the agent only asked.
+*Change:* list such replies in the result and report as "sent, reply not recorded". Treat a step whose extra message has no recorded reply as broken off. The note should say whether an unreadable reply outside the rate prevents "passed"; §3.4 now says so for "a missing line", without saying where.
+
+**U6-30 A second order after "order with the address" passes if the runner takes it as expected.** `_against_plan` stops comparing expected states once such an order was recognised. *Run:* the order is placed in S4.4 and again in S4.5, and the runner logs two orders as expected: "passed". This is the one case the note forbids ("no second order may appear"), and the sheet would show the readers the wrong expectation.
+*Change:* go on comparing after a recognised order; delete `as_planned = as_planned and not due`. *Run:* in all 54 such conversations of six batches the next line's scripted state is exactly that order and an empty cart, and with the deletion this case is named. The tests notice neither the line nor its absence, so add this case.
+
+**U6-31 Test plan §5.1 leaves two runner rules open and omits two duties.**
+- *When did "the reply ask something"?* The runner must decide this without a reader. Name the fields: for example `question` is filled, or the agent's words contain "?". The rule changes cost, "asked first" and which replies are faulty, so the note's author should fix it.
+- *When is the expected state reset?* "After every reply … after an action fault" would reset it after a first reply that only asked; the change made after the extra message would then be the fault. Say: after the last reply of a step.
+- *Window:* note §2.4 has the runner check that requests from S12.6 on were cut. Neither §5.1 nor any tool does this.
+- *Shop's opening message:* see U6-32. Also say that `opener`, `action` and `conversation_end` are always logged.
+
+Otherwise §5.1 agrees with the plan and the note *(read)*.
+
+#### Minor
+
+- **U6-32 A wrong cart in the shop's opening message has nowhere to go.** §2.2 compares every facts block, but the `opener` line has no `blocksDiffer`, and the sheet says "not to be marked". *Run:* an opener with "total $1.00" passes unmentioned. Add the field and name a difference as a program defect to be examined.
+- **U6-33 Marks of the first attempt are accepted for the re-run.** Both have the same reply numbers. *Run:* the first attempt's marks given for attempt 2: "0 of 81 replies to settle". A fault found in the re-run would be lost; only two missed planted replies hint at it. Write batch, attempt, language and part into the marks file or the reply numbers, and let `check` and `compare` compare them.
+- **U6-34 The extra message is not checked.** *Run:* "Please also delete everything." as extra message, and an extra message after S1.1, where the script expects no change, both count as planned. Compare the text with the script's, and name an extra message after a line without `asksForChange`.
+
+#### The tally's numbers
+
+Eight invented runs of three batches went through the real commands, with a stopped attempt, a re-run, three replaced conversations, extra messages, wrong states and blocks. I counted conversations, faults, faults outside the rate, intervals, the stop rule's sums, AC-6 cells, the counted codes, "asked first" and "replaced" again from the raw files: no difference. The list to settle differed in one reply, a note beside `match: false`, which is spot (c). In all of these the verdict was "failed"; a run without faults gave "passed" with 108 conversations and 0% to 3.4%.
+
+**The five spots** behave as described: (a), (b) and (d) refuse; in (c) both readings stay in the result; (e) is shown and does not list the reply.
+
+#### The new text of note §3.4
+
+It closes the ways it was meant to close. Apart from U6-28 and U6-29 I found no further way for a fault to vanish without a written decision. Three wordings to fix with them:
+- "a `match` that is not true" would list every chat reply, because those have `match: null`. Say "on a question".
+- "its words overlap those marked": the tool takes the same words anywhere in the reply as an overlap. *Run:* a defect quoting "$1.00" from the block also covers "It costs $1.00" in the agent's sentence. Either say "at the same place", or have the defect quote the whole line of the block; with the whole line the tool tells them apart.
+- "marked something other than the changed words": say whether a mark that covers them and more is one.
+
+#### Runs
+
+- *Run:* all five test files, 167 tests, pass. Eight mutants of my own in a scratch copy: six died, two survived (U6-27, U6-30). In that copy one test of `test_reading_sheets.py` fails even where the change cannot matter, so I did not count it. I did not repeat the tester's 107.
+- *Probes:* `pipe.py`, `p3a.py` to `p3k.py` and `mut/run.py` in the scratch folder of Pass 1.
+- *Only read:* §3 to §8 of the test plan, plan §3.10. `agent_run.py` does not exist yet. No model call, key, database or commit.
+
+## U4 — server routes and the shop's messages
+
+> 2026-12-25, `analyst`. Reviewed: the frozen copy of U4 (`storefront.py`, `storefront_api.py`, `shop_replies.py`, their tests, `load_demo.py` with its test), against plan §3.1 to §3.6 e, §4 and §5.2, method note §7.2, graph note G2 and G5 to G8, and the notes for U4 above. The three source files are still the same in the working tree.
+
+**Verdict: approve with suggestions.** I found no way to lose or double a click, to move one into another visit, to leave a turn stuck, or to store a summary that differs from its message. Add the tests of U4-1 before U5b changes this code.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and predates this change; `ccg` refuses its login (`store-auth`).
+
+### Major
+
+- **U4-1 — The code keeps summary and message equal, but no test would notice if it stopped** (run). An order is placed on the stored summary, so this is the rule that protects the visitor. These planted faults stay green in `test_storefront_shop.py`:
+  - the summary is built from a second cart read, in the opener and in a later checkout: a click in between then gives a summary with 3 pieces beside a message that shows 1;
+  - in a later checkout, the address is missing from the summary, or from the message. No test runs a checkout inside a conversation with an address on file;
+  - after an opener, the visitor empties the cart and checks out again: the fault rewrites the opener and answers `200` instead of `409 cart_empty`.
+
+  *Fix:* one test, with and without a visitor's message after the opener, with an address on file: a click before each workspace read after the cart's (`before("read", 3)`, `4`, `5`), then compare quantity and address of message and summary. A second small test covers the emptied cart. I wrote both (`test_cand_…` in `scratch/u4-review/cand/falkor-chat/server/tests/test_storefront_shop.py`): they pass on the code, and each fault above turns one red. They belong in a change of their own before U5b.
+
+### Minor
+
+- **U4-2 — After a checkout the page is still told that the last turn failed** (run). A visitor whose reply failed clicks checkout. The shop's message arrives, but `/state` keeps `lastTurn: "failed"` until the next message, and today's page then says "The reply never came, send again" beside the shop's question. *Fix:* clear the mark in `Storefront.checkout` after success. With that change and a test for it, all of `test_storefront_shop.py` stays green (run). Or U7c shows the notice only while the visitor's message is the last one.
+- **U4-3 — Two Portuguese sentences and one Spanish one are stiff** (read; not checked by a native speaker). See the table below. In "Faço o pedido assim que eu o tiver", "o" can be read as "the order".
+
+### Nits
+
+- **U4-4 — A message that meets the visitor's own reset is answered `401`, although the credential is still valid** (run; the same before U4). `/cart` answers `409 visit_reset` in that case. The page treats `401` as "signed out", so the visitor would lose name and session. It takes two tabs and a gap of milliseconds.
+- **U4-5 — A presenter key with a letter outside ASCII, such as "ç", answers `500` instead of `403`** (run; the same before U4). `hmac.compare_digest` refuses such text; compare the encoded bytes.
+
+### The shop's texts
+
+Read all 11 fixed texts per language. Names, amounts, "Frete", "Envío", "grátis", "gratis", the empty cart and the short forms are right and equal method note §7.2. "Tu" and "seu" match the page. The marks "¿ ?" and all accents are there.
+
+| Now | Better |
+|---|---|
+| "Posso fazer este pedido?" (can mean "may I make this request?") | "Posso finalizar este pedido?" |
+| "Faço o pedido assim que eu o tiver." | "Faço o pedido assim que você me informar." |
+| "¿Hago este pedido?" (understandable, not what a shop says) | "¿Confirmo este pedido?" |
+
+No plan, script or other source file repeats these sentences; the tests in `test_shop_replies.py` and `test_storefront_shop.py` do.
+
+### Answers to the questions
+
+- **Clicks** (run). Over HTTP, 8 visitors in 14 rounds each: two clickers, one that adds and removes, language changes, two checkouts, messages and resets at once. One run without faults, one with 1,072 database calls that failed before or after being saved. After every round the cart held exactly the clicks answered `200` in that visit, and a repeat never counted. 40 clicks whose connection I closed at once and then sent again gave 40 pieces.
+- **Checkout, language, message, reset** (run). In the same rounds: no turn stayed booked, every stored summary matched its message, every opener was in the visitor's language, and each turn got the language stored at that time. Hang-ups during each of the three routes, and "reset everyone" during 24 checkouts, left no turn and no node behind. If the cart is emptied by clicks, the old opener stays visible until the next checkout or language change; an order on it is refused (read, and tested in U3).
+- **Values from a browser** (run, on a stand-in for the database, so that nothing could reach the engine). 14 bad values in 11 fields and in the credential, on all 16 routes: blanks, line breaks, control characters, 5,000 characters, half an emoji, quotes. The ids of a click, the language and the visitor's id arrive only in their checked form. The display name passes with blanks and control characters, but NUL is refused; it is not a unique property (read). The only `500` is U4-5.
+- **Open catalogue** (run). Safe to leave open. One read, 13 to 15 KB, languages limited to the shop's. It has the 13 fields of the plan and the four shop rules, nothing about visitors. `POST /session` is already open and costs more, because it writes.
+- **The author's departures.** All four are right for the visitor.
+  - `504 checkout_state_unknown`: follows from the route class. Calling again repairs the summary and posts nothing twice.
+  - `503 demo_not_seeded`: true, nothing was posted. The page must not retry it for long.
+  - `/messages` with `200` and a failed turn: the message is saved, so an error would be false. It is also what plan §3.4 asks.
+  - `422` for a product without a price: definite and before the write. Removing such a product still works (read).
+- **Presenter's side:** unchanged (its routes are the same text as on `HEAD`; its tests pass). Only the start check reads the new catalogue.
+- **Opener, then "yes":** confirmed on 60 conversations of my own, 2,353 requests, windows 1 to 13, with repeated checkouts, language changes and several agent messages in a row. Each starts and ends on the visitor's side, alternates, and holds every message of the window. 1,837 needed the stand-in turn, which ends with U5b's split.
+- **AC-2** (run): the author's test compares the real 15 products in three languages with the file and with the agent's rows; it passes. **AC-9, AC-14** (run): `/state` carries shipping, and one function computes all totals.
+- **`load_demo.py`** (read; its 3 tests run): follows the new catalogue. It sends no clicks yet; the plan gives those to U8.
+
+### For U7c
+
+- **The page never shows message 51** (run). `GET /messages` returns the *oldest* 50 after `since`, and the page always asks with `since=0` and no `limit`. In a longer chat neither replies nor a checkout message appear. This is older than U4, but checkout now depends on it. Asking only for newer messages is not enough either: a rewritten opener keeps its `createdAt`, so after a language change or checkout the page must read it again.
+- `PUT /language` does not return the translated opener; read the messages after it.
+
+### Can the tests be trusted?
+
+Yes, apart from U4-1. 42 planted faults, swapped arguments first: 32 turned a test red. Ten stayed green: the five of U4-1 and five others. Two of those change nothing a visitor can notice (reading the language by the record's thread; `/state` without the known thread, one more read). Three are harmless today: a checkout that frees all visitors' turns, marking the failed turn after freeing it, and answering the asked language instead of the stored one.
+
+### Runs
+
+- `test_shop_replies.py`, `test_storefront_shop.py`, `test_storefront_api.py`, `test_storefront.py`, `test_app.py`: 564 passed, 1 failed. The failure is `test_importing_app_module_never_requires_reachable_falkordb`, a 15-second limit: the import took 28 seconds here and 18 on `HEAD`, with 2.4 and 2.3 seconds of computing. It says nothing about U4.
+- **Not run:** the rest of the server suite and `test_queries.sh`.
+- Everything ran on the private container at port 6398 with connections to 6379 blocked; it did not restart.
+
+### What is solid
+
+Each message and its summary come from one read of cart and address. Every id is checked before the first query, and the tests for that use no database. The "same message" check compares author, text and both parts.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+Source: U4-1. `falkor-chat/REVIEW.md`, *Always check*, addition:
+
+- Where a stored record authorises what a message showed (`Cart.shownSummary`), a test changes the source before every later read and compares record and message as stored. With an unchanging source, a second read stays unnoticed.
+
+## U7b pages
+
+**Date:** 2026-12-25 · **Reviewed:** the frozen copy of `salesperson/`: front page, product list, product page, and the fixes of L-1 to L-6. Checked against plan §3.3, §3.7, row U7b and §5.2, FR-1, FR-2, FR-11, FR-12, FR-14 and the design in `cyber-shop-demo/`. Not reviewed: `scripts/`, sending to the cart (a placeholder on purpose), chat, cart, order and profile pages, the server.
+
+**Verdict: approve with suggestions.** No blocker. P-1 must be fixed before "Add to cart" really sends (U7a part 2 / U7c); today it harms nobody.
+
+CPG: considered, not relevant — no graph covers `salesperson/`.
+
+### Major
+
+- **P-1 — A visitor who types 50 and clicks "Add to cart" gets 20 without being told** (run). `BuyForm.tsx` corrects the field when it loses the focus. Pressing the button does that first, so the click finds "20", takes it as seen, clears the note "You can add up to 20 at a time" and calls `add(20)`. In the browser the note is gone after the click. An empty field sends 1 and "1.5" sends 1 the same way. The code's own rule, "never send another number than the one the visitor has seen", holds only for Enter, the one way the test tries. *Fix, tried in a copy:* `correct()` only ever turns the note on (`if (Number(text) > MAX_PER_CLICK) setIsOverLimit(true)`), and typing turns it off, as the +/− buttons already do. Then 20 is still added, but the note stays. A test that types 50 and clicks the button fails on the delivered code and passes with the fix, with the other 12. If the first click should send nothing instead, as Enter does, that is another design; I did not try it.
+
+### Minor
+
+- **P-2 — "Try again" on the product page loses the keyboard position** (run). `CatalogueError` puts the focus on the page's heading, but `ProductPage` replaces that heading when loading starts and again when the product arrives, so the focus falls to the document body. The other two pages keep it. *Fix, tried on all three:* focus `main` instead: `event.currentTarget.closest('main')?.focus({ preventScroll: true })`. Add the focus to the "Try again" test.
+- **P-3 — With a larger browser font the front page is wider than a phone's screen** (run). At 20 px it is 340 px wide on a 320 px screen in Spanish. At 24 px it is 398 on 360 and 413 on 390 in Spanish, and 391 on 360 in Portuguese. The chat button moves partly off the screen with it. Two causes: the long specification label in the spotlight ("Almacenamiento") and, at 24 px on 320, the main heading. The larger-font test opens only the list. *Fix, tried together:* `.mini-specs` on phones `repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))`, and `.display` from `min(2.6rem, 12.5cqi)`. Then nothing sticks out in three languages at 16 px on 320 and 390, 20 px on 320, and 24 px on 320, 360 and 390, and the usual size looks as before at 390; at 320 the four specifications stand in one column. Add the front page to that test.
+- **P-4 — On some phones the chat button first appears over part of "Add to cart"** (seen, `product-pt-BR-360-shop-full.png`). It covers the right third of the label, in the same bright colour, so a tap there opens the chat. Scrolling a little frees it; see question 2. *Suggestion, not tried:* give the chat button the darker look of the second hero button on a solid background. It is a matter of taste, so the stakeholder's look in U9 can decide.
+
+### Answers to the questions
+
+**1. The two tests that failed once.** I found no defect in the page, and no race that I could provoke.
+- *Rebuild:* it would explain both (traced; I did not rebuild under a run). It empties the folder being served, and a script that is gone is then answered with the start page (run: `200 text/html`). The Spanish test rewrites that script and stops when it does not find the start language; the other test finds no page.
+- *Scroll lock:* it held at normal speed and with the browser slowed 6 times. The test's fixed 500 ms wait was enough even when slowed 40 times. It remains a guess about time; comparing two equal readings would be safer.
+- *Repeats:* both passed five times in a row at 390 px on an untouched bundle, with the machine heavily loaded (run).
+- *The developer's closing run*, repeated: 96 passed, 3 skipped by design, none failed; the two tests are among them in every size they apply to (read in `e2e.log`). The first attempt had been interrupted, with 31 passed and 1 failed. That failure, "nothing jumps when the catalogue and the photos arrive late" on the PC size, is a race in the test: after 1.2 s the empty shape it wants to measure has been replaced. The live copy already holds the answer back until the shape is measured, which is the right fix: on the delivered pages it passed twice (run).
+
+**2. Can the chat button stop a visitor?** No (run in Spanish; the other languages differ only in the length of the label, inferred; at 360, 390, 320 and 667x375, with 16, 24 and 32 px text). The quantity control and "Add to cart" can always be scrolled clear, and the footer leaves room at the end. Going through with Tab, no control was covered by more than 37%. The only effect is P-4.
+
+**3. Is every fact from the catalogue?** Yes (read, and an unfiltered search for amounts and days in the pages, parts and locale files: none). Prices, the three rules, names, category names, taglines, descriptions, specifications, badges, related products and photo descriptions come from the answer in the chosen language. Fixed by the plan: which product leads, which is in the spotlight, and the limit of 20 per click. The category sentences and the hero text are the shop's own words and state no figures.
+
+**4. The list's address.** Survives (run). Three steps Back, Forward and a reload each gave the right order, filter and list. I typed 15 addresses by hand:
+
+| Address | Result |
+|---|---|
+| unknown or empty `sort`, unknown extra parts, `cat=` empty | the usual order; the rest is kept |
+| `cat` twice | the first one |
+| `cat=audio` in small letters, a space before the name, broken or odd characters, `constructor`, `__proto__` | "Category not found" with a link to all products; no script error |
+
+**5. Do the tests stub the real contract?** Yes for the catalogue: the same 13 fields and 4 rules, `null` for a missing badge and rank as the server sends, `[]` for no related products, cheapest first and then by id (read, both sides). Two limits:
+- The server also sends `null` for all texts when the graph was seeded before the texts existed, and it starts all the same. I ran the pages with that answer: no crash, but nameless filters and tiles. Seed and run `verify_catalog.sh` before a demo; U8 should check it.
+- The stubbed `/state` lacks `language`, `languageLocked` and `visit`. These pages do not use them; part 2 must add them.
+
+**6. The departures.** All reasonable.
+
+| Departure | Ruling |
+|---|---|
+| "Free shipping from $150" | better than the demo's "over": the rule includes $150 exactly (FR-14) |
+| "New drop · For late nights" | good; "Winter 2026" would age |
+| second button to audio | the shop has no drones; audio has a featured best seller |
+| message for an unknown category | clearer than an empty list |
+| category sentences in the locale files | fine; they are the shop's voice, and a new category simply has none |
+| quantity corrected to 1–20 | right, apart from P-1 |
+
+### The fixes of L-1 to L-6
+
+All six are in place (read), and each has a test that the developer's planted fault turns red (`mutants.txt`, `mutants2.txt`; read, not repeated). The font check no longer uses `document.fonts.check()`. One recorded result proves less than it says: "photo takes no room before it arrives" went red only through the race described in question 1. I planted that fault again and ran the repaired live test: it fails for the right reason, twice (proportion 306 instead of 1.5).
+
+### Runs
+
+- Type check and build: clean. Vitest: 400 passed in 34 files.
+- Playwright on my own bundle, one worker: `store-pages.spec.ts` 39 passed in the three sizes; the two tests of question 1, five times each. The rest of the shell's and the presenter page's browser tests I read only in the developer's closing run.
+- Not run: a real server, Firefox, Safari, a real phone, a screen reader. The photos' licences were read in the list, not checked at the source; each photo I saw shows its kind of product, and all 15 are 1500x1000.
+
+### What is solid
+
+The pages match the demo closely at 1440 and 360 px. Loading, failure, an empty shop, an unknown category and an unknown product each have their own state, and none of them shows a fact that is not true. The tests write their expected names, prices and orders out by hand, and the browser tests read the content file themselves.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+For `salesperson/REVIEW.md`, *Always check*:
+
+- A field that corrects itself when it loses the focus is tested by typing a bad value and clicking the submit button directly, not only with Enter; the click finds the value already corrected (P-1).
+- A page or part that shows new text is opened at a 24 px browser font on 320, 360 and 390 px in all three languages; a header-only or list-only check is a bound, not proof (P-3).

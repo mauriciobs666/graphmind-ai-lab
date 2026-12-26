@@ -54,6 +54,8 @@ import ast
 import contextlib
 import hmac
 import inspect
+import json
+import subprocess
 import sys
 import threading
 import time
@@ -161,6 +163,7 @@ TABLE: dict[tuple[str, str], set[tuple[int, str]]] = {
         (200, "ok"),
         (401, "invalid_token"),
         (409, "turn_in_progress"),
+        (409, "visit_reset"),
         (422, "validation_failed"),
         # [X] `UnknownMemberError` — the demo `Agent` named in `mentions` is
         # gone, and `_validate_and_derive_role` raises **before any write**, so
@@ -184,11 +187,39 @@ TABLE: dict[tuple[str, str], set[tuple[int, str]]] = {
         # still_answers_an_unmapped_5xx`.
         (500, "unhandled"),
     },
+    # The only read without a credential (`docs/plans/cyber-storefront.md` §3.3).
     ("GET", f"{API_PREFIX}/catalog"): {
         (200, "ok"),
-        (401, "invalid_token"),
+        (422, "validation_failed"),
         (503, "graph_unavailable"),          # [X]
         (503, "graph_read_timeout"),         # [X]
+    },
+    ("POST", f"{API_PREFIX}/cart"): {
+        (200, "ok"),
+        (401, "invalid_token"),
+        (404, "unknown_product"),
+        (409, "visit_reset"),
+        (422, "validation_failed"),
+        (503, "graph_unavailable"),          # [X]
+        (504, "cart_state_unknown"),         # [X] sent again with the same `opId`
+    },
+    ("PUT", f"{API_PREFIX}/language"): {
+        (200, "ok"),
+        (401, "invalid_token"),
+        (409, "language_locked"),
+        (409, "turn_in_progress"),
+        (422, "validation_failed"),
+        (503, "graph_unavailable"),          # [X]
+        (504, "language_state_unknown"),     # [X]
+    },
+    ("POST", f"{API_PREFIX}/checkout"): {
+        (200, "ok"),
+        (401, "invalid_token"),
+        (409, "cart_empty"),
+        (409, "turn_in_progress"),
+        (503, "demo_not_seeded"),
+        (503, "graph_unavailable"),          # [X]
+        (504, "checkout_state_unknown"),     # [X] called again, it repairs itself
     },
     ("POST", f"{API_PREFIX}/order/advance"): {
         (200, "ok"),
@@ -474,7 +505,7 @@ def service_error_pairs(app) -> set[tuple[str, str, int, str]]:
     """The re-shaping `ServiceError` handler × the routes it can fire on.
 
     `SERVICE_ERROR_ROUTES` is a measurement, not a reading — see
-    `test_only_post_messages_can_raise_a_service_error`, which arms each fault
+    `test_only_the_two_posting_routes_can_raise_a_service_error`, which arms each fault
     in turn and drives every route.
     """
     registered = set(storefront_routes(app))
@@ -751,7 +782,13 @@ CALLS: dict[tuple[str, str], dict] = {
     ("GET", f"{API_PREFIX}/state"): {},
     ("GET", f"{API_PREFIX}/messages"): {"params": {"since": 0, "limit": 10}},
     ("POST", f"{API_PREFIX}/messages"): {"json": {"text": "hello"}},
-    ("GET", f"{API_PREFIX}/catalog"): {},
+    ("GET", f"{API_PREFIX}/catalog"): {"params": {"language": "en"}},
+    # `visit` is well formed and nobody's; `_call` puts the session's own in its place
+    ("POST", f"{API_PREFIX}/cart"): {
+        "json": {"opId": "call-1", "visit": "0" * 32, "productId": "widget-001", "op": "add"}
+    },
+    ("PUT", f"{API_PREFIX}/language"): {"json": {"language": "es"}},
+    ("POST", f"{API_PREFIX}/checkout"): {},
     ("POST", f"{API_PREFIX}/order/advance"): {"json": {"transition": "cancel"}},
     ("POST", f"{API_PREFIX}/reset"): {},
     ("POST", f"{API_PREFIX}/presenter/session"): {"json": {"key": PRESENTER_KEY}},
@@ -768,7 +805,9 @@ PARTICIPANT_ROUTES = frozenset({
     ("GET", f"{API_PREFIX}/state"),
     ("GET", f"{API_PREFIX}/messages"),
     ("POST", f"{API_PREFIX}/messages"),
-    ("GET", f"{API_PREFIX}/catalog"),
+    ("POST", f"{API_PREFIX}/cart"),
+    ("PUT", f"{API_PREFIX}/language"),
+    ("POST", f"{API_PREFIX}/checkout"),
     ("POST", f"{API_PREFIX}/order/advance"),
     ("POST", f"{API_PREFIX}/reset"),
 })
@@ -779,14 +818,18 @@ PRESENTER_ROUTES = frozenset({
     ("POST", f"{API_PREFIX}/presenter/spend/ack"),
 })
 OPEN_ROUTES = frozenset({
+    ("GET", f"{API_PREFIX}/catalog"),
     ("GET", f"{API_PREFIX}/health"),
     ("POST", f"{API_PREFIX}/session"),
     ("POST", f"{API_PREFIX}/presenter/session"),
 })
 
 
-def _call(client, method, path, headers=None):
-    return client.request(method, path, headers=headers or {}, **CALLS[(method, path)])
+def _call(client, method, path, headers=None, session=None):
+    call = CALLS[(method, path)]
+    if session is not None and path == f"{API_PREFIX}/cart":
+        call = {"json": {**call["json"], "visit": session["visit"]}}
+    return client.request(method, path, headers=headers or {}, **call)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -835,17 +878,17 @@ def _route_object(app, method, path):
     return matches[0]
 
 
-def test_the_storefront_registers_exactly_the_thirteen_classified_routes():
+def test_the_storefront_registers_exactly_the_sixteen_classified_routes():
     """The control for everything below: the route table this gate is evaluated
     over is the one §5.3 classifies, at the paths §5.2 names — not a subset the
     walk happened to find, and not at some other prefix.
     """
     assert set(storefront_routes(_gate_app())) == set(ROUTE_CLASSES)
-    assert len(ROUTE_CLASSES) == 13
-    # §5.3's own counts: five `writes`, four `reads-only`, two `no graph access`, and the
-    # two spending routes, also `no graph access` (cyber-storefront §3.3)
+    assert len(ROUTE_CLASSES) == 16
+    # §5.3's own counts: five `writes`, four `reads-only`, two `no graph access`; and
+    # cyber-storefront §3.3's: three `writes`, and two spending routes without graph access
     classes = [klass for klass, _ in ROUTE_CLASSES.values()]
-    assert classes.count(storefront_api.WRITES) == 5
+    assert classes.count(storefront_api.WRITES) == 8
     assert classes.count(storefront_api.READS_ONLY) == 4
     assert classes.count(storefront_api.NO_GRAPH) == 4
     # and the request table this file drives them with covers all of them
@@ -891,6 +934,9 @@ def test_every_writing_route_gets_its_own_named_504_op_token():
     assert ops == {
         f"{API_PREFIX}/session": (504, "join_state_unknown"),
         f"{API_PREFIX}/messages": (504, "post_state_unknown"),
+        f"{API_PREFIX}/cart": (504, "cart_state_unknown"),
+        f"{API_PREFIX}/language": (504, "language_state_unknown"),
+        f"{API_PREFIX}/checkout": (504, "checkout_state_unknown"),
         f"{API_PREFIX}/order/advance": (504, "order_state_unknown"),
         f"{API_PREFIX}/reset": (504, "reset_state_unknown"),
         f"{API_PREFIX}/presenter/reset-all": (504, "reset_state_unknown"),
@@ -1122,15 +1168,15 @@ def test_the_gate_fails_when_a_route_gains_a_parameter_fastapi_will_validate(
     monkeypatch,
 ):
     """P10-3's mutation M-C, which survived the delivered gate: give
-    `GET /shop/api/catalog` a query parameter and it produces a `422` that is
+    `GET /shop/api/state` a query parameter and it produces a `422` that is
     undeclared and untabled. Derived from the route object, so this reddens."""
     app = _gate_app()
     evaluate_gate(app)
 
-    catalog = _route_object(app, "GET", f"{API_PREFIX}/catalog")
+    state = _route_object(app, "GET", f"{API_PREFIX}/state")
     borrowed = _route_object(app, "GET", f"{API_PREFIX}/messages")
     monkeypatch.setattr(
-        catalog.dependant, "query_params", list(borrowed.dependant.query_params)
+        state.dependant, "query_params", list(borrowed.dependant.query_params)
     )
 
     with pytest.raises(AssertionError, match="validating but undeclared"):
@@ -1153,18 +1199,18 @@ def test_the_gate_fails_when_a_dependency_gains_a_parameter_fastapi_will_validat
     app = _gate_app()
     evaluate_gate(app)
 
-    catalog = _route_object(app, "GET", f"{API_PREFIX}/catalog")
+    state = _route_object(app, "GET", f"{API_PREFIX}/state")
     borrowed = _route_object(app, "GET", f"{API_PREFIX}/messages")
-    assert not _takes_params(catalog.dependant)
+    assert not _takes_params(state.dependant)
 
     monkeypatch.setattr(
-        catalog.dependant,
+        state.dependant,
         "dependencies",
-        [*catalog.dependant.dependencies, borrowed.dependant],
+        [*state.dependant.dependencies, borrowed.dependant],
     )
     # the recursion, exercised: the parameter is on a sub-dependency, not here
-    assert not catalog.dependant.query_params and not catalog.dependant.path_params
-    assert _takes_params(catalog.dependant)
+    assert not state.dependant.query_params and not state.dependant.path_params
+    assert _takes_params(state.dependant)
 
     with pytest.raises(AssertionError, match="validating but undeclared"):
         evaluate_gate(app)
@@ -1174,7 +1220,7 @@ def test_the_gate_fails_when_a_route_declares_a_422_it_cannot_produce():
     """The other direction of the same derivation — a `422` on a route that
     takes no body, query or path parameter and so can never raise one."""
     app = _gate_app()
-    route = _route_object(app, "GET", f"{API_PREFIX}/catalog")
+    route = _route_object(app, "GET", f"{API_PREFIX}/state")
     route.responses = {
         **route.responses,
         422: {"description": "invented", "x-storefront-tokens": ["validation_failed"]},
@@ -1184,7 +1230,7 @@ def test_the_gate_fails_when_a_route_declares_a_422_it_cannot_produce():
         evaluate_gate(app)
 
 
-def test_the_derived_422_routes_are_the_six_that_declare_one():
+def test_the_derived_422_routes_are_exactly_those_that_declare_one():
     """The derivation's own control: it reproduces the declared set exactly, in
     both directions, on the delivered app — so the test above is measuring the
     mutation and not a pre-existing disagreement."""
@@ -1193,6 +1239,9 @@ def test_the_derived_422_routes_are_the_six_that_declare_one():
         ("POST", f"{API_PREFIX}/session"),
         ("GET", f"{API_PREFIX}/messages"),
         ("POST", f"{API_PREFIX}/messages"),
+        ("GET", f"{API_PREFIX}/catalog"),
+        ("POST", f"{API_PREFIX}/cart"),
+        ("PUT", f"{API_PREFIX}/language"),
         ("POST", f"{API_PREFIX}/order/advance"),
         ("POST", f"{API_PREFIX}/presenter/session"),
         ("POST", f"{API_PREFIX}/presenter/spend/ack"),
@@ -1254,7 +1303,7 @@ def _place_order(repo, participant_id: str, product_id: str = "widget-001") -> s
     services = _services_on(repo)
     ctx = CallContext(ws=WS, actor=participant_id)
     services.add_cart_item(ctx, product_id=product_id, quantity=1)
-    order = services.place_order(ctx)
+    order = services.place_order(ctx)["order"]
     assert order is not None
     return order["orderId"]
 
@@ -1299,7 +1348,7 @@ def test_join_mints_a_credential_and_returns_the_session_body(client, conn):
     assert body["participantId"].startswith("p-")
     assert body["displayName"] == "Ada"
     assert body["language"] == "pt-BR"
-    assert "Ada" in body["welcome"]
+    assert set(body) == {"participantId", "token", "displayName", "language", "visit"}
     # the token works, which is the only thing about it a client can check
     assert client.get(f"{API_PREFIX}/state", headers=_bearer(body)).status_code == 200
     # ...and only its hash reached the graph
@@ -1342,25 +1391,21 @@ def test_join_reports_the_first_violation_by_declaration_order(client):
     assert response.json() == {"error": "validation_failed", "field": "displayName"}
 
 
-def test_a_configured_locale_with_no_greeting_gets_the_english_line(seeded, monkeypatch):
-    """§5.2's `welcome` fallback, which had no test — M-O (`WELCOME.get(...)` →
-    `WELCOME[...]`) left the whole file green.
-
-    `WELCOME` covers exactly `config.STOREFRONT_LOCALES`'s default, so the
-    fallback is unreachable through the default deployment and reachable only
-    through `FALKORCHAT_STOREFRONT_LOCALES` — a real operator knob, not a
-    hypothetical. Without the fallback a deployment that adds a locale answers
-    `500` on the first join in it.
-    """
-    monkeypatch.setattr(config, "STOREFRONT_LOCALES", ("en", "de"))
+def test_a_configured_locale_without_texts_gets_the_shops_english_ones(seeded, monkeypatch):
+    """`FALKORCHAT_STOREFRONT_LOCALES` is a real operator knob. A shop that adds a locale
+    before its texts exist must still work in it, not answer `500`."""
+    monkeypatch.setattr(config, "STOREFRONT_LOCALES", ("de", "en"))
     with TestClient(_build_app(seeded)) as client:
-        assert client.get(f"{API_PREFIX}/health").json()["locales"] == ["en", "de"]
-        body = _join(client, "Ada", "de")
+        assert client.get(f"{API_PREFIX}/health").json()["locales"] == ["de", "en"]
+        session = _join(client, "Ada", "de")
+        assert _click(client, session).status_code == 200
+        posted = client.post(f"{API_PREFIX}/checkout", headers=_bearer(session))
+        catalog = client.get(f"{API_PREFIX}/catalog", params={"language": "de"})
 
-    assert body["language"] == "de"
-    assert body["welcome"] == storefront_api.WELCOME["en"].format(name="Ada")
-    # the control: a locale that *is* in the table does not take the fallback
-    assert storefront_api.WELCOME["pt-BR"] != storefront_api.WELCOME_FALLBACK
+    assert session["language"] == "de"
+    assert posted.json()["text"].startswith("Your cart:")
+    assert catalog.status_code == 200
+    assert {row["tagline"] for row in catalog.json()["products"]} == {None}
 
 
 def test_a_blank_display_name_is_a_422_not_a_participant_named_nothing(client):
@@ -1371,6 +1416,22 @@ def test_a_blank_display_name_is_a_422_not_a_participant_named_nothing(client):
     )
     assert response.status_code == 422
     assert response.json()["field"] == "displayName"
+
+
+@pytest.mark.parametrize("value", ["A\0da", "\0", r"\ud800"])
+def test_a_name_or_message_the_graph_cannot_hold_is_a_422(guarded, value):
+    client, session, repo = guarded
+    raw = value if value.startswith("\\") else json.dumps(value)[1:-1]
+    for path, field, body in (
+        ("session", "displayName", '{"displayName": "%s", "language": "en"}' % raw),
+        ("messages", "text", '{"text": "%s"}' % raw),
+    ):
+        response = client.post(
+            f"{API_PREFIX}/{path}", content=body,
+            headers={**_bearer(session), "Content-Type": "application/json"})
+        assert (response.status_code, response.json()) == (
+            422, {"error": "validation_failed", "field": field})
+    assert repo.asked == ["p-1"]
 
 
 def test_an_unknown_language_is_a_422_naming_language(client):
@@ -1407,7 +1468,12 @@ def test_state_carries_profile_cart_order_and_turn(client, seeded):
 
     state = client.get(f"{API_PREFIX}/state", headers=_bearer(session)).json()
 
-    assert set(state) == {"profile", "cart", "order", "turn"}
+    assert set(state) == {
+        "profile", "cart", "order", "turn", "language", "languageLocked", "visit",
+    }
+    assert (state["language"], state["languageLocked"], state["visit"]) == (
+        "en", False, session["visit"],
+    )
     assert state["profile"]["name"] == "Ada"
     assert state["order"]["status"] == "placed"
     assert state["turn"] == {"state": "idle", "queuePosition": 0, "lastTurn": None}
@@ -1527,18 +1593,417 @@ def test_a_second_post_while_a_turn_is_in_flight_is_409_with_nothing_written(
 # ── GET /shop/api/catalog ────────────────────────────────────────────────────
 
 
-def test_the_catalog_lists_every_product_with_an_image_url_field(client):
-    session = _join(client, "Ada", "en")
-    rows = client.get(f"{API_PREFIX}/catalog", headers=_bearer(session)).json()
-    assert len(rows) == 3
-    assert set(rows[0]) == {"productId", "name", "category", "price", "imageUrl"}
+def _catalog(client, language="en", headers=None):
+    return client.get(
+        f"{API_PREFIX}/catalog", params={"language": language}, headers=headers or {})
+
+
+def test_the_catalog_lists_every_product_and_the_shop_rules(client):
+    body = _catalog(client).json()
+    assert set(body) == {"products", "policies"}
+    assert body["policies"] == {
+        "freeShippingFrom": 150, "shippingCharge": 15, "returnDays": 30, "warrantyYears": 2,
+    }
+    assert [row["productId"] for row in body["products"]] == [
+        "widget-001", "widget-002", "widget-003",
+    ]
+    assert set(body["products"][0]) == {
+        "productId", "name", "category", "categoryLabel", "price", "imageUrl", "imageAlt",
+        "badge", "featuredRank", "relatedIds", "tagline", "description", "specs",
+    }
     # no asset directory in this fixture, so every URL is `null` — the
     # text-only card variant, which §4.7 calls a legitimate deployment
-    assert {row["imageUrl"] for row in rows} == {None}
+    assert {row["imageUrl"] for row in body["products"]} == {None}
 
 
-def test_the_catalog_needs_a_credential(client):
-    assert client.get(f"{API_PREFIX}/catalog").status_code == 401
+def test_the_shop_rules_are_the_ones_that_compute_the_money(client, monkeypatch):
+    monkeypatch.setattr(storefront_api.pricing, "FREE_SHIPPING_FROM", 99)
+    monkeypatch.setattr(storefront_api.pricing, "SHIPPING_CHARGE", 7)
+    monkeypatch.setattr(storefront_api.pricing, "RETURN_DAYS", 11)
+    monkeypatch.setattr(storefront_api.pricing, "WARRANTY_YEARS", 3)
+    assert _catalog(client).json()["policies"] == {
+        "freeShippingFrom": 99, "shippingCharge": 7, "returnDays": 11, "warrantyYears": 3,
+    }
+
+
+def test_the_catalog_ignores_a_credential_even_a_bad_one(client):
+    """A visitor browses before they have a name, and a page with a session that has just
+    been reset away must still show the shop."""
+    assert _catalog(client).json() == _catalog(
+        client, headers={"Authorization": "Bearer p-gone.token"}).json()
+
+
+@pytest.mark.parametrize("params", [
+    {}, {"language": ""}, {"language": "klingon"}, {"language": "pt-br"},
+    {"language": "en" * 40}, {"language": "en\n"}, {"language": " en"},
+])
+def test_a_catalog_language_the_shop_does_not_have_is_a_422(client, params):
+    response = client.get(f"{API_PREFIX}/catalog", params=params)
+    assert response.status_code == 422
+    assert response.json() == {"error": "validation_failed", "field": "language"}
+
+
+def test_the_catalog_is_the_content_file_and_what_the_agent_sees(client, conn):
+    """AC-2, with the shop's real content (`scripts/data/catalog.json`), in every language."""
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    content = json.loads((scripts / "data" / "catalog.json").read_text(encoding="utf-8"))
+    db.reference_graph(conn).query("MATCH (n) DETACH DELETE n")
+    subprocess.run(["bash", str(scripts / "seed_catalog.sh")], check=True, capture_output=True)
+    by_price = sorted(content["products"], key=lambda p: (p["price"], p["productId"]))
+    agent_rows = _services_on(client.app.state.storefront._repo).filter_products(
+        CTX(), category=None, min_price=None, max_price=None, limit=50)
+
+    assert len(by_price) == 15
+    for language in content["locales"]:
+        rows = _catalog(client, language).json()["products"]
+        assert rows == [
+            {
+                "productId": p["productId"], "name": p["name"], "category": p["category"],
+                "price": p["price"], "badge": p.get("badge"),
+                "featuredRank": p.get("featuredRank"), "relatedIds": p["relatedIds"],
+                "imageUrl": None, **p["text"][language],
+            }
+            for p in by_price
+        ]
+        shared = ("productId", "name", "category", "price")
+        # sorted: the agent's list leaves the order of equal prices to the database
+        assert sorted([row[key] for key in shared] for row in rows) == sorted(
+            [row[key] for key in shared] for row in agent_rows
+        )
+
+
+# ── POST /shop/api/cart ──────────────────────────────────────────────────────
+
+
+def _click(client, session, **changes):
+    click = {"opId": "c-1", "visit": session["visit"], "productId": "widget-001", "op": "add"}
+    return client.post(
+        f"{API_PREFIX}/cart", headers=_bearer(session), json={**click, **changes})
+
+
+def test_a_click_answers_with_the_cart(client):
+    session = _join(client, "Ada", "en")
+    response = _click(client, session, quantity=2)
+    line = {"productId": "widget-001", "name": "Widget 001", "price": 11.0,
+            "quantity": 2, "lineTotal": 22.0}
+    cart = {"items": [line], "subtotal": 22.0, "shipping": 15.0, "total": 37.0}
+    assert (response.status_code, response.json()) == (200, {"applied": True, **cart})
+    assert _click(client, session, quantity=2).json() == {"applied": False, **cart}
+    state = client.get(f"{API_PREFIX}/state", headers=_bearer(session)).json()
+    assert state["cart"] == cart
+
+
+def test_a_remove_without_a_quantity_takes_the_whole_line(client):
+    session = _join(client, "Ada", "en")
+    _click(client, session, quantity=3)
+    assert _click(client, session, opId="c-2", op="remove", quantity=1).json()["items"][0][
+        "quantity"] == 2
+    assert _click(client, session, opId="c-3", op="remove").json() == {
+        "applied": True, "items": [], "subtotal": 0.0, "shipping": 0.0, "total": 0.0,
+    }
+
+
+def test_a_click_on_an_unknown_product_is_404(client):
+    session = _join(client, "Ada", "en")
+    response = _click(client, session, productId="no-such-thing")
+    assert (response.status_code, response.json()["error"]) == (404, "unknown_product")
+
+
+def test_adding_a_product_without_a_price_is_a_422_and_changes_nothing(client, conn):
+    """Only a graph damaged by hand has one; the seed script refuses it."""
+    session = _join(client, "Ada", "en")
+    db.reference_graph(conn).query(
+        "MATCH (p:Product {productId: 'widget-001'}) SET p.price = NULL")
+    response = _click(client, session)
+    assert (response.status_code, response.json()) == (
+        422, {"error": "validation_failed", "field": "productId"})
+    state = client.get(f"{API_PREFIX}/state", headers=_bearer(session)).json()
+    assert state["cart"]["items"] == []
+
+
+def test_a_cart_line_that_lost_its_price_never_turns_a_saved_click_into_a_422(client, conn):
+    session = _join(client, "Ada", "en")
+    _click(client, session)
+    db.reference_graph(conn).query(
+        "MATCH (p:Product {productId: 'widget-001'}) SET p.price = NULL")
+    response = _click(client, session, opId="c-2", productId="widget-002")
+    assert (response.status_code, response.json()["applied"]) == (200, True)
+    assert [line["productId"] for line in response.json()["items"]] == ["widget-002"]
+
+
+def test_a_click_from_before_a_reset_is_409(client, conn):
+    session = _join(client, "Ada", "en")
+    assert client.post(f"{API_PREFIX}/reset", headers=_bearer(session)).status_code == 200
+    response = _click(client, session)
+    assert (response.status_code, response.json()["error"]) == (409, "visit_reset")
+    state = client.get(f"{API_PREFIX}/state", headers=_bearer(session)).json()
+    assert state["cart"]["items"] == [] and state["visit"] != session["visit"]
+    assert _click(client, session, visit=state["visit"]).status_code == 200
+
+
+class _OnlyLogsIn:
+    """A repository that answers the credential check and fails the test at any other call:
+    no unsafe id may ever reach the graph, so none is sent to a real one."""
+
+    def __init__(self, record: dict) -> None:
+        self._record = record
+        self.asked: list[str] = []
+
+    def get_participant_record(self, _ws, *, participant_id):
+        self.asked.append(participant_id)
+        return self._record if participant_id == self._record["participantId"] else None
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the graph was asked `{name}`")
+
+
+@pytest.fixture()
+def guarded(storefront_config):
+    """`(client, session, repo)`: a joined visitor on `_OnlyLogsIn`, no graph anywhere."""
+    repo = _OnlyLogsIn({
+        "participantId": "p-1", "displayName": "Ada", "language": "en",
+        "tokenHash": storefront.hash_token("secret"), "channelId": "ch-1",
+        "threadId": "th-1", "joinedAt": 1,
+    })
+    app = create_app(Services(repo), context_provider=CTX, mount_mcp=False,
+                     dev_surface=False, storefront=True)
+    session = {"participantId": "p-1", "token": "secret", "visit": storefront.visit_of("th-1")}
+    return TestClient(app), session, repo
+
+
+_UNSAFE = {
+    "empty": "", "blank": " ", "leading blank": " a", "trailing blank": "a ",
+    "trailing line break": "a\n", "leading tab": "\ta", "inner blank": "a b",
+    "null byte": "a\x00b", "delete": "a\x7f", "C1 control": "a\x85b",
+    "no-break space": "a\u00a0", "zero width": "a\u200b", "accent": "caf\u00e9",
+    "quote": "a'b", "over 4096 bytes": "a" * 5000,
+}
+
+
+@pytest.mark.parametrize("field", ["opId", "visit", "productId"])
+@pytest.mark.parametrize("value", _UNSAFE.values(), ids=_UNSAFE)
+def test_an_unsafe_id_in_a_click_never_reaches_the_graph(guarded, field, value):
+    client, session, repo = guarded
+    response = _click(client, session, **{field: value})
+    assert response.status_code == 422
+    assert response.json() == {"error": "validation_failed", "field": field}
+    assert repo.asked == ["p-1"]
+
+
+@pytest.mark.parametrize(("field", "longest"), [
+    ("opId", 64), ("visit", 64), ("productId", 100),
+])
+def test_the_longest_id_is_accepted_and_one_more_character_is_not(guarded, field, longest):
+    client, session, _repo = guarded
+    assert _click(client, session, **{field: "a" * (longest + 1)}).status_code == 422
+    if field == "visit":
+        assert _click(client, session, visit="a" * longest).status_code == 409
+    else:
+        with pytest.raises(AssertionError, match="the graph was asked"):
+            _click(client, session, **{field: "a" * longest})
+
+
+@pytest.mark.parametrize(("change", "field"), [
+    ({"opId": 7}, "opId"), ({"opId": None}, "opId"), ({"opId": ["c-1"]}, "opId"),
+    ({"productId": {"$ne": 1}}, "productId"), ({"visit": 1}, "visit"),
+    ({"op": "set"}, "op"), ({"op": "ADD"}, "op"),
+    ({"quantity": 0}, "quantity"), ({"quantity": 21}, "quantity"),
+    ({"quantity": -1}, "quantity"), ({"quantity": 1.0}, "quantity"),
+    ({"quantity": 1.5}, "quantity"), ({"quantity": "1"}, "quantity"),
+    ({"quantity": True}, "quantity"), ({"quantity": 10**30}, "quantity"),
+])
+def test_a_malformed_click_is_a_422_naming_its_field(guarded, change, field):
+    client, session, repo = guarded
+    response = _click(client, session, **change)
+    assert (response.status_code, response.json()) == (
+        422, {"error": "validation_failed", "field": field})
+    assert repo.asked == ["p-1"]
+
+
+@pytest.mark.parametrize("value", [
+    "p-1 ", "p 1", "p-1\t", "p-\x85", "p-\xe9", "p-\xa0", "p-" + "a" * 5000,
+    "p-" + "a" * 63,
+])
+def test_an_unsafe_participant_id_in_a_credential_is_401_without_a_query(guarded, value):
+    client, _session, repo = guarded
+    header = f"Bearer {value}.secret".encode("latin-1")
+    response = client.get(f"{API_PREFIX}/state", headers={"Authorization": header})
+    assert (response.status_code, response.json()["error"]) == (401, "invalid_token")
+    assert repo.asked == []
+
+
+@pytest.mark.parametrize("since", ["-1", str(2**53), "1" + "0" * 30, "x"])
+def test_a_since_outside_the_clocks_range_never_reaches_the_graph(guarded, since):
+    client, session, repo = guarded
+    response = client.get(
+        f"{API_PREFIX}/messages", params={"since": since}, headers=_bearer(session))
+    assert (response.status_code, response.json()["field"]) == (422, "since")
+    assert repo.asked == ["p-1"]
+
+
+@pytest.mark.parametrize("method", ["ConnectionError", "TimeoutError"])
+def test_a_click_without_an_answer_is_retried_with_the_same_op_id(seeded, method):
+    """`503` and `504` must never hide a click that a retry would count twice."""
+
+    class _SavesThenFails:
+        def __init__(self) -> None:
+            self.fail = True
+
+        def __getattr__(self, name):
+            real = getattr(seeded, name)
+            if name != "click_cart" or not self.fail:
+                return real
+
+            def call(*args, **kwargs):
+                real(*args, **kwargs)
+                self.fail = False
+                raise getattr(redis_exceptions, method)("lost")
+            return call
+
+    with TestClient(_build_app(_SavesThenFails())) as client:
+        session = _join(client, "Ada", "en")
+        lost, again = _click(client, session), _click(client, session)
+    assert (lost.status_code, lost.json()["error"]) == {
+        "ConnectionError": (503, "graph_unavailable"),
+        "TimeoutError": (504, "cart_state_unknown"),
+    }[method]
+    assert (again.status_code, again.json()["applied"]) == (200, False)
+    assert [line["quantity"] for line in again.json()["items"]] == [1]
+
+
+# ── PUT /shop/api/language ───────────────────────────────────────────────────
+
+
+def _set_language(client, session, language):
+    return client.put(
+        f"{API_PREFIX}/language", headers=_bearer(session), json={"language": language})
+
+
+def test_the_language_changes_and_the_state_follows(client):
+    session = _join(client, "Ada", "en")
+    response = _set_language(client, session, "pt-BR")
+    assert (response.status_code, response.json()) == (
+        200, {"language": "pt-BR", "languageLocked": False})
+    state = client.get(f"{API_PREFIX}/state", headers=_bearer(session)).json()
+    assert (state["language"], state["languageLocked"]) == ("pt-BR", False)
+
+
+def test_after_the_first_message_the_language_is_locked(client):
+    session = _join(client, "Ada", "en")
+    assert _set_language(client, session, "es").status_code == 200
+    client.post(f"{API_PREFIX}/messages", headers=_bearer(session), json={"text": "hola"})
+    shop = client.app.state.storefront
+    _wait_until_idle(shop, session)
+    response = _set_language(client, session, "en")
+    body = response.json()
+    assert (response.status_code, body["error"], body["language"]) == (
+        409, "language_locked", "es")
+    assert client.get(
+        f"{API_PREFIX}/state", headers=_bearer(session)).json()["languageLocked"] is True
+
+
+def _wait_until_idle(shop, session):
+    deadline = time.monotonic() + TURN_GATE_S
+    while shop.turn_in_flight(session["participantId"]):
+        assert time.monotonic() < deadline, "the turn never ended"
+        time.sleep(0.01)
+
+
+@pytest.mark.parametrize("route", ["language", "checkout"])
+def test_a_language_change_or_checkout_during_a_turn_is_409(client, route):
+    session = _join(client, "Ada", "en")
+    _click(client, session)
+    _pin_thinking(client, session["participantId"])
+    response = _call(client, *next(r for r in CALLS if r[1].endswith(f"/{route}")),
+                     headers=_bearer(session))
+    assert (response.status_code, response.json()["error"]) == (409, "turn_in_progress")
+
+
+@pytest.mark.parametrize("language", ["", "klingon", "EN", "en ", "en\n", "x" * 33, None, 1])
+def test_a_language_the_shop_does_not_have_is_a_422_and_never_reaches_the_graph(
+    guarded, language,
+):
+    client, session, repo = guarded
+    response = _set_language(client, session, language)
+    assert (response.status_code, response.json()) == (
+        422, {"error": "validation_failed", "field": "language"})
+    assert repo.asked == ["p-1"]
+
+
+# ── POST /shop/api/checkout ──────────────────────────────────────────────────
+
+
+def test_a_checkout_answers_with_the_message_the_chat_shows(client):
+    session = _join(client, "Ada", "en")
+    _click(client, session)
+    response = client.post(f"{API_PREFIX}/checkout", headers=_bearer(session))
+    [row] = client.get(f"{API_PREFIX}/messages", headers=_bearer(session)).json()
+    body = response.json()
+    assert response.status_code == 200
+    assert set(body) == {
+        "msgId", "threadId", "authorId", "text", "role", "createdAt", "mentions",
+    }
+    assert {key: body[key] for key in body if key != "mentions"} == {
+        key: row[key] for key in body if key != "mentions"}
+    assert (body["role"], body["authorId"], body["mentions"]) == ("assistant", AGENT, [])
+    assert body["text"] == (
+        "Your cart:\n- 1 × Widget 001: $11.00\nSubtotal: $11.00\nShipping: $15.00\n"
+        "Total: $26.00\n\nWhat is your delivery address? I will place the order once I have it."
+    )
+    # the two parts are for the model, never for the page
+    assert not {"shopFacts", "agentText"} & (set(body) | set(row))
+
+
+def test_a_language_change_translates_the_checkout_message(client):
+    session = _join(client, "Ada", "en")
+    _click(client, session)
+    client.post(f"{API_PREFIX}/checkout", headers=_bearer(session))
+    assert _set_language(client, session, "es").json()["languageLocked"] is False
+    [row] = client.get(f"{API_PREFIX}/messages", headers=_bearer(session)).json()
+    assert row["text"].startswith("Tu carrito:\n- 1 × Widget 001: $11.00")
+
+
+def test_a_checkout_of_an_empty_cart_is_409(client):
+    session = _join(client, "Ada", "en")
+    response = client.post(f"{API_PREFIX}/checkout", headers=_bearer(session))
+    assert (response.status_code, response.json()["error"]) == (409, "cart_empty")
+    assert client.get(f"{API_PREFIX}/messages", headers=_bearer(session)).json() == []
+
+
+@pytest.mark.parametrize("route", [
+    ("GET", "/state"), ("POST", "/cart"), ("PUT", "/language"), ("POST", "/checkout"),
+])
+def test_a_visitor_reset_away_after_the_credential_check_is_401(client, route, monkeypatch):
+    """`reset everyone` lands between the credential check and the work."""
+    session = _join(client, "Ada", "en")
+    _click(client, session, opId="before")
+    shop = client.app.state.storefront
+    resolve = shop.resolve_token
+
+    def resolved_then_reset(bearer):
+        record = resolve(bearer)
+        shop.reset_all()
+        return record
+
+    monkeypatch.setattr(shop, "resolve_token", resolved_then_reset)
+    response = _call(client, route[0], API_PREFIX + route[1],
+                     headers=_bearer(session), session=session)
+    assert (response.status_code, response.json()["error"]) == (401, "invalid_token")
+
+
+def test_a_message_whose_language_read_fails_stands_without_a_reply(seeded):
+    repo = _FailingMethodRepo(
+        seeded, "read_language_state", redis_exceptions.TimeoutError("slow"))
+    with TestClient(_build_app(repo)) as client:
+        session = _join(client, "Ada", "en")
+        posted = client.post(
+            f"{API_PREFIX}/messages", headers=_bearer(session), json={"text": "hello"})
+        shop = client.app.state.storefront
+        assert posted.status_code == 200
+        assert shop.turn_payload(session["participantId"]) == {
+            "state": "idle", "queuePosition": 0, "lastTurn": "failed"}
+        [row] = client.get(f"{API_PREFIX}/messages", headers=_bearer(session)).json()
+        assert row["text"] == "hello"
 
 
 # ── POST /shop/api/order/advance ─────────────────────────────────────────────
@@ -1750,7 +2215,7 @@ def test_a_configured_presenter_key_is_compared_once_in_constant_time(
         assert client.post(f"{API_PREFIX}/presenter/session",
                            json={"key": PRESENTER_KEY}).status_code == 200
 
-    assert spy.calls == [(PRESENTER_KEY, PRESENTER_KEY)]
+    assert spy.calls == [(PRESENTER_KEY.encode(), PRESENTER_KEY.encode())]
 
 
 def test_presenter_login_has_a_fixed_delay_on_every_attempt(seeded, monkeypatch):
@@ -1785,6 +2250,29 @@ def test_presenter_login_delay_applies_to_a_wrong_key_too(seeded, monkeypatch):
         elapsed = time.monotonic() - started
     assert response.status_code == 403
     assert elapsed >= 0.2
+
+
+@pytest.mark.parametrize("key", ["ç", "k\u00e9y", "\u9375", "\U0001f511"])
+def test_a_presenter_key_outside_ascii_is_compared_like_any_other(client, monkeypatch, key):
+    refused = client.post(f"{API_PREFIX}/presenter/session", json={"key": key})
+    assert (refused.status_code, refused.json()["error"]) == (403, "bad_presenter_key")
+
+    monkeypatch.setattr(client.app.state.storefront, "_presenter_key", key)
+    accepted = client.post(f"{API_PREFIX}/presenter/session", json={"key": key})
+    assert accepted.status_code == 200
+    # ...and none of its letters is left out of the comparison
+    other = client.post(f"{API_PREFIX}/presenter/session", json={"key": key + "\u00e3"})
+    assert other.status_code == 403
+
+
+def test_a_presenter_token_outside_ascii_is_refused_like_any_other(client):
+    _presenter(client)  # a live token, else there is nothing to compare with
+    def ask(token):
+        return client.get(f"{API_PREFIX}/presenter/participants",
+                          headers={"Authorization": f"Bearer presenter.{token}".encode("latin-1")})
+    plain, accented = ask("nope"), ask("nop\u00e9")
+    assert plain.status_code == 401
+    assert (accented.status_code, accented.json()) == (401, plain.json())
 
 
 def test_presenter_login_never_locks_out_after_repeated_failures(client):
@@ -2034,8 +2522,16 @@ def test_a_participant_token_reaches_no_other_participants_data(client, seeded):
             client.get(f"{API_PREFIX}/messages", headers=ada_h).json()] == ["ada speaks"]
 
     # the catalog is global `reference` data and is deliberately identical
-    assert (client.get(f"{API_PREFIX}/catalog", headers=bob_h).json()
-            == client.get(f"{API_PREFIX}/catalog", headers=ada_h).json())
+    assert _catalog(client, headers=bob_h).json() == _catalog(client, headers=ada_h).json()
+
+    # nor do B's click, language and checkout move anything of A's
+    visit = client.get(f"{API_PREFIX}/state", headers=bob_h).json()["visit"]
+    assert _click(client, bob, visit=ada["visit"]).status_code == 409
+    assert _click(client, bob, visit=visit).status_code == 200
+    assert _set_language(client, bob, "pt-BR").status_code == 200
+    assert client.post(f"{API_PREFIX}/checkout", headers=bob_h).status_code == 200
+    assert client.get(f"{API_PREFIX}/state", headers=ada_h).json() == ada_state
+    assert len(client.get(f"{API_PREFIX}/messages", headers=ada_h).json()) == 1
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2166,6 +2662,9 @@ _TIMEOUT = {
     ("GET", f"{API_PREFIX}/messages"): (503, "graph_read_timeout"),
     ("POST", f"{API_PREFIX}/messages"): (504, "post_state_unknown"),
     ("GET", f"{API_PREFIX}/catalog"): (503, "graph_read_timeout"),
+    ("POST", f"{API_PREFIX}/cart"): (504, "cart_state_unknown"),
+    ("PUT", f"{API_PREFIX}/language"): (504, "language_state_unknown"),
+    ("POST", f"{API_PREFIX}/checkout"): (504, "checkout_state_unknown"),
     ("POST", f"{API_PREFIX}/order/advance"): (504, "order_state_unknown"),
     ("POST", f"{API_PREFIX}/reset"): (504, "reset_state_unknown"),
     ("GET", f"{API_PREFIX}/presenter/participants"): (503, "graph_read_timeout"),
@@ -2307,12 +2806,12 @@ def test_presenter_token_verification_compares_every_candidate_in_constant_time(
     sessions = storefront._PresenterSessions()
     first, second = sessions.mint(), sessions.mint()
     assert first != second
-    seen: list[tuple[str, str]] = []
+    seen: list[tuple[str, str]] = []  # as text; the comparison itself is on bytes
 
     class _Hmac:
         @staticmethod
         def compare_digest(a, b):  # noqa: ANN001
-            seen.append((a, b))
+            seen.append((a.decode(), b.decode()))
             return hmac.compare_digest(a, b)
 
     monkeypatch.setattr(storefront, "hmac", _Hmac)
@@ -2742,6 +3241,38 @@ def test_a_post_into_a_swept_thread_is_401_not_a_python_class_name(client, conn)
     assert "ThreadNotFoundError" not in response.text
 
 
+@pytest.mark.parametrize(("reset", "answer"), [
+    ("reset_participant", (409, "visit_reset")),   # the same visitor, a new conversation
+    ("reset_all", (401, "invalid_token")),         # no visitor any more
+])
+def test_a_message_that_meets_a_reset_is_not_written(client, monkeypatch, reset, answer):
+    """The reset lands between the credential check and the write. After the visitor's own
+    one their credential still works, and a `401` would sign them out."""
+    session = _join(client, "Ada", "en")
+    shop = client.app.state.storefront
+    resolve = shop.resolve_token
+
+    def resolved_then_reset(bearer):
+        record = resolve(bearer)
+        getattr(shop, reset)(*([record] if reset == "reset_participant" else []))
+        return record
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shop, "resolve_token", resolved_then_reset)
+        response = client.post(
+            f"{API_PREFIX}/messages", headers=_bearer(session), json={"text": "hello"})
+
+    assert (response.status_code, response.json()["error"]) == answer
+    assert not shop.turn_in_flight(session["participantId"])
+    messages = client.get(f"{API_PREFIX}/messages", headers=_bearer(session))
+    if reset == "reset_participant":
+        assert (messages.status_code, messages.json()) == (200, [])
+        assert client.post(f"{API_PREFIX}/messages", headers=_bearer(session),
+                           json={"text": "hello"}).status_code == 200
+    else:
+        assert messages.status_code == 401
+
+
 def test_a_post_with_the_demo_agent_gone_is_503_demo_not_seeded(client, conn):
     """The same operator error as join's, one route over: every storefront post
     carries `mentions=[agent_id]`, and `_validate_and_derive_role` raises
@@ -2961,22 +3492,26 @@ _SERVICE_HEALTHY[("POST", f"{API_PREFIX}/presenter/spend/ack")] = (422, "validat
 
 _SERVICE_REFUSED = {
     "thread": {**_SERVICE_HEALTHY,
-               ("POST", f"{API_PREFIX}/messages"): (401, "invalid_token")},
+               ("POST", f"{API_PREFIX}/messages"): (401, "invalid_token"),
+               ("POST", f"{API_PREFIX}/checkout"): (401, "invalid_token")},
+    # a checkout is written by the agent, so the author who is missing there is the demo's
     "actor": {**_SERVICE_HEALTHY,
-              ("POST", f"{API_PREFIX}/messages"): (401, "invalid_token")},
+              ("POST", f"{API_PREFIX}/messages"): (401, "invalid_token"),
+              ("POST", f"{API_PREFIX}/checkout"): (503, "demo_not_seeded")},
     "member": {**_SERVICE_HEALTHY,
-               ("POST", f"{API_PREFIX}/messages"): (503, "demo_not_seeded")},
+               ("POST", f"{API_PREFIX}/messages"): (503, "demo_not_seeded"),
+               ("POST", f"{API_PREFIX}/checkout"): (503, "demo_not_seeded")},
 }
 
 
 @pytest.mark.parametrize("mode", ["thread", "actor", "member"])
-def test_only_post_messages_can_raise_a_service_error(seeded, mode):
+def test_only_the_two_posting_routes_can_raise_a_service_error(seeded, mode):
     """**`SERVICE_ERROR_ROUTES` is this measurement, not a hand-list.**
 
     Each of the three faults the storefront's service calls can hit is armed in
-    turn and every route is driven. Exactly one route's answer moves —
-    `POST /shop/api/messages`, the only route whose call reaches
-    `services._validate_and_derive_role`; every other route's service calls are
+    turn and every route is driven. Exactly two routes' answers move —
+    `POST /shop/api/messages` and `POST /shop/api/checkout`, the ones that post and so
+    reach `services._validate_and_derive_role`; every other route's service calls are
     thin reads and writes over the repository, which raises no `ServiceError`.
 
     The sweep is also the standing guard on P10-1: **every** response it sees
@@ -2989,10 +3524,12 @@ def test_only_post_messages_can_raise_a_service_error(seeded, mode):
     with TestClient(_build_app(repo), raise_server_exceptions=False) as client:
         for route in sorted(ROUTE_CLASSES):
             session = _join(client, "Ada", "en")
+            if route == ("POST", f"{API_PREFIX}/checkout"):
+                assert _click(client, session).status_code == 200  # else there is no post
             headers = _presenter(client) if route in PRESENTER_ROUTES else _bearer(session)
             repo.armed = True
             try:
-                response = _call(client, *route, headers=headers)
+                response = _call(client, *route, headers=headers, session=session)
             finally:
                 repo.armed = False
 
@@ -3252,7 +3789,7 @@ def test_create_app_forwards_one_directory_to_both_the_manifest_and_the_mount(
         assert app.state.storefront_preflight["images"] == 3
 
         session = _join(client, "Ada", "en")
-        rows = client.get(f"{API_PREFIX}/catalog", headers=_bearer(session)).json()
+        rows = _catalog(client).json()["products"]
         urls = {row["productId"]: row["imageUrl"] for row in rows}
 
         assert urls == {
@@ -3274,7 +3811,7 @@ def test_an_empty_asset_directory_is_a_legitimate_deployment(seeded, tmp_path):
     with TestClient(app) as client:
         assert app.state.storefront_preflight["images"] == 0
         session = _join(client, "Ada", "en")
-        rows = client.get(f"{API_PREFIX}/catalog", headers=_bearer(session)).json()
+        rows = _catalog(client).json()["products"]
         assert {row["imageUrl"] for row in rows} == {None}
 
 
@@ -3596,7 +4133,7 @@ def _storefront_reach(api_source: str, storefront_source: str) -> set[str]:
     The router's own frontier is `shop.<method>`, alias-resolved; each reached
     method's frontier is `self.<method>`, alias-resolved, intersected with the
     class's own methods. Walked to a fixpoint because `list_catalog` reaches
-    `filter_products` through `_catalog_rows`, two hops down, and a guard that
+    `services.catalog` through `_catalog_rows`, two hops down, and a guard that
     stopped at one would have to argue why one hop is the boundary.
     """
     router = _parse_router(api_source)
@@ -3889,11 +4426,12 @@ def _raise_sites(node) -> list[tuple[str, str]]:
 
 # Every `Services` method a `/shop/api` route can reach **today**, spelled out
 # so that the step which adds one has to come back here. Three of them are
-# direct — `services.<name>` in the router — and the other six arrive through
+# direct — `services.<name>` in the router — and the others arrive through
 # `shop.<method>`: `get_state` → `get_cart`/`get_current_order`/`get_profile`,
 # `advance_own_order` → `advance_order`/`order_belongs_to_customer`,
-# `join`/`reset_participant` → `save_profile`, and `list_catalog` →
-# `_catalog_rows` → `filter_products`, which is two hops down.
+# `join`/`reset_participant` → `save_profile`, `list_catalog` →
+# `_catalog_rows` → `catalog`, which is two hops down, and the cart, language
+# and checkout methods.
 #
 # Deliberately *not* forward-looking — and **not expected to move at S9**.
 # `docs/plans/salesperson-ui.md` v1.25 places the trigger on the turn worker,
@@ -3921,7 +4459,10 @@ SERVICE_LAYER_REACH_TODAY = frozenset({
     "read_messages", "post_message", "get_current_order",
     # through `shop.<method>` → `self._services.<name>`
     "get_cart", "get_profile", "save_profile",
-    "advance_order", "order_belongs_to_customer", "filter_products",
+    "advance_order", "order_belongs_to_customer",
+    # cyber-storefront §3.3 to §3.5: the catalogue, clicks, the language, the checkout
+    "catalog", "click_cart", "language_state", "set_language", "rewrite_opener",
+    "post_agent_answer", "read_thread", "save_shown_summary",
 })
 
 
@@ -4316,6 +4857,9 @@ STOREFRONT_RAISES_TODAY = frozenset({
     "UnscopedParticipantError", "ResetStateUnknownError",
     "UnknownOrderError", "OrderTransitionRefusedError",
     "TurnNotScheduledError", "BadPresenterKeyError", "ResetAllStateUnknownError",
+    # cyber-storefront §3.3 to §3.5
+    "TurnInProgressError", "LanguageLockedError", "CartEmptyError", "VisitResetError",
+    "UnknownProductError",
 })
 
 
@@ -4349,7 +4893,7 @@ STOREFRONT_RAISES_TODAY = frozenset({
 SERVICE_RAISES_TODAY = frozenset({
     "InputBoundError", "MessageTooLongError", "RuntimeError", "ThreadNotFoundError",
     "UnknownActorError", "UnknownMemberError", "UnknownOrderTransitionError",
-    "UnknownQuotedMessageError",
+    "UnknownQuotedMessageError", "ValueError",
 })
 
 # `Repository.ensure_participant`'s namespace refusal, reached from
@@ -4377,6 +4921,17 @@ REPOSITORY_RAISES_TODAY = frozenset({"MemberIdCollisionError"})
 # posture at startup, where `MemberIdCollisionError` is left to abort loudly
 # "instead of silently shadowing it (DEF-1)".
 NON_FAMILY_RAISES: dict[str, str] = {
+    "ValueError": (
+        "The cart, language and message methods of cyber-storefront refuse a malformed "
+        "argument with it (`click_cart`, `set_language`, `post_agent_answer`), as does the "
+        "repository's last check for an unsafe id. **No request can reach one**: "
+        "`CartClickIn` and `_check_language` are stricter and answer `422` first "
+        "(`test_an_unsafe_id_in_a_click_never_reaches_the_graph`, "
+        "`test_a_malformed_click_is_a_422_naming_its_field`), and the shop always gives "
+        "both parts of its own messages. `pricing` raises it too, outside this walk, when a "
+        "product without a price is added: the cart route answers `422` "
+        "(`test_adding_a_product_without_a_price_is_a_422_and_changes_nothing`)"
+    ),
     "RuntimeError": (
         "Raised in one of the three legs this dict governs — "
         "`storefront_api.py`'s own wiring-time `RuntimeError` "

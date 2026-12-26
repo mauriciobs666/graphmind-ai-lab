@@ -40,6 +40,7 @@ import hashlib
 import hmac
 import itertools
 import logging
+import re
 import secrets
 import threading
 import time
@@ -52,8 +53,9 @@ from typing import Any
 
 from redis import exceptions as redis_exceptions
 
-from . import config
+from . import config, shop_replies
 from .config import CallContext
+from .services import Opener, UnknownActorError
 
 _log = logging.getLogger(__name__)
 
@@ -70,6 +72,11 @@ CHANNEL_ID_PREFIX = "ch-"
 THREAD_ID_PREFIX = "th-"
 THREAD_TITLE = "Chat"
 
+# What a participant id presented by a browser may look like before it is looked up. An
+# unlimited value must not reach the graph: one with outer blanks, control characters or more
+# than 4,096 bytes can crash the engine at a unique property.
+_PARTICIPANT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
 _BEARER_SCHEME = "bearer"
 _CREDENTIAL_SEPARATOR = "."
 
@@ -85,13 +92,6 @@ TURN_THINKING = "thinking"
 # thread has exactly one human author, so the label loses nothing; it matches
 # the system prompt's "chatting with a customer".
 CUSTOMER_SPEAKER_LABEL = "Customer"
-
-# `list_catalog`'s **explicit** row bound (S7). `services.filter_products`
-# defaults `limit=20`, which is correct for the seeded 15-product catalog and
-# silently wrong at 21 — a truncated catalog with no error anywhere. The bound
-# is kept rather than removed (the repository query needs one) but raised far
-# above any plausible demo catalog, so it is a ceiling, not a page size.
-CATALOG_LIMIT = 500
 
 # §4.7: the manifest is built from the **served** directory
 # (`<FALKORCHAT_STOREFRONT_DIR>/products/`), never the source tree — ship
@@ -283,6 +283,43 @@ class ResetAllStateUnknownError(StorefrontError):
         self.participants = participants
 
 
+class TurnInProgressError(StorefrontError):
+    """The participant's turn is taken, or their conversation kept changing: nothing was
+    written, and the same request works a little later. `409 turn_in_progress`."""
+
+    code = "turn_in_progress"
+
+
+class LanguageLockedError(StorefrontError):
+    """The visitor has already written in this conversation, so its language stays.
+    `409 language_locked`, with the `language` that holds."""
+
+    code = "language_locked"
+
+    def __init__(self, language: str) -> None:
+        super().__init__(f"the conversation has started in {language!r}")
+        self.language = language
+
+
+class CartEmptyError(StorefrontError):
+    """A checkout with nothing in the cart: `409 cart_empty`."""
+
+    code = "cart_empty"
+
+
+class VisitResetError(StorefrontError):
+    """The click came from a conversation that a reset has ended: nothing was changed.
+    `409 visit_reset`."""
+
+    code = "visit_reset"
+
+
+class UnknownProductError(StorefrontError):
+    """The catalogue has no such product: `404 unknown_product`."""
+
+    code = "unknown_product"
+
+
 def _default_clock() -> int:
     """Server clock in milliseconds since the epoch (matches `services`)."""
     return int(time.time() * 1000)
@@ -299,6 +336,20 @@ def hash_token(token: str) -> str:
     the `ParticipantRecord` `join` hands back once. `User.tokenHash` holds this.
     """
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _same_secret(known: str, presented: str) -> bool:
+    """`hmac.compare_digest` on the encoded text: on `str` it raises for any letter outside
+    ASCII, which a presenter may well type."""
+    return hmac.compare_digest(
+        known.encode("utf-8", "surrogatepass"), presented.encode("utf-8", "surrogatepass"),
+    )
+
+
+def visit_of(thread_id: str) -> str:
+    """The opaque name of a conversation, which `/state` and `/session` return and each cart
+    click sends back (`docs/plans/cyber-storefront.md` §3.2): a hash of its thread id."""
+    return hashlib.sha256(thread_id.encode("utf-8")).hexdigest()[:32]
 
 
 def parse_bearer(bearer: str | None) -> tuple[str, str] | None:
@@ -461,6 +512,16 @@ class TurnState:
 IDLE_TURN = TurnState()
 
 
+def _message_body(row: dict[str, Any], thread_id: str) -> dict[str, Any]:
+    """A checkout message as `POST /shop/api/checkout` answers it: the fields a page needs
+    of any message, never the two parts meant for the model."""
+    return {
+        "msgId": row["msgId"], "threadId": thread_id, "authorId": row["authorId"],
+        "text": row["text"], "role": row["role"], "createdAt": row["createdAt"],
+        "mentions": [],
+    }
+
+
 class _PresenterSessions:
     """The presenter tokens minted in this process (S10, moved here from
     `storefront_api.py`'s S8 interim — see `Storefront.presenter_login`).
@@ -492,7 +553,7 @@ class _PresenterSessions:
         # comparisons than an invalid one. Harmless — the response already
         # reveals validity — and stated rather than overclaimed
         # (`docs/reviews/salesperson-ui-impl.md` `## Pass 10`, P10-10).
-        return any(hmac.compare_digest(known, token) for known in candidates)
+        return any(_same_secret(known, token) for known in candidates)
 
 
 class Storefront:
@@ -746,7 +807,7 @@ class Storefront:
                 "(failed attempts: %d)", failures,
             )
             raise BadPresenterKeyError("presenter key rejected")
-        if not hmac.compare_digest(self._presenter_key, key):
+        if not _same_secret(self._presenter_key, key):
             with self._login_failures_lock:
                 self._login_failures += 1
                 failures = self._login_failures
@@ -874,6 +935,8 @@ class Storefront:
         if parsed is None:
             return None
         participant_id, token = parsed
+        if not _PARTICIPANT_ID.fullmatch(participant_id):
+            return None
 
         row = self._repo.get_participant_record(
             self._ws, participant_id=participant_id
@@ -964,14 +1027,16 @@ class Storefront:
         """Set the dead-turn latch. Called from either of `_run_turn`'s two
         failure-marking places — its `except` block, on the same turn whose
         exception it logs, or its post-call check, on a turn whose trigger
-        returned a failed envelope without raising (§4.14, DEF-3) — never
-        from the request thread.
+        returned a failed envelope without raising (§4.14, DEF-3) — and from
+        `start_turn`, for a turn that could not be queued. Always before that
+        turn's booking is released.
         """
         with self._last_turn_failed_lock:
             self._last_turn_failed.add(participant_id)
 
     def _clear_turn_failed(self, participant_id: str) -> None:
-        """Clear the dead-turn latch. `set.discard` — a no-op when it was
+        """Clear the dead-turn latch, on behalf of whoever holds the participant's
+        booking (`enqueue_turn`, `checkout`). `set.discard` — a no-op when it was
         already clear, which is the ordinary case (most turns do not fail).
         """
         with self._last_turn_failed_lock:
@@ -1131,6 +1196,35 @@ class Storefront:
 
     # ── the turn queue (§4.4 measure 1) ─────────────────────────────────────
 
+    def start_turn(
+        self, ctx: CallContext, participant: ParticipantRecord, posted: dict[str, Any],
+        booking: TurnBooking,
+    ) -> None:
+        """Read the language again, then `enqueue_turn` — the route's step after the message
+        write (`docs/plans/cyber-storefront.md` §3.4).
+
+        The record is older than the booking, so the language may have changed since. The
+        message locks it, so it cannot change after this read. If the read fails, the message
+        stands, and answering with an error would say otherwise: the turn counts as failed
+        (`lastTurn`), no reply comes, and the visitor's next message works normally.
+        """
+        try:
+            state = self._services.language_state(ctx, thread_id=posted["threadId"])
+            if state is None:
+                raise UnknownParticipantError(f"{participant.participant_id!r} is gone")
+        except Exception:  # noqa: BLE001 — the message is saved; see above
+            _log.exception(
+                "the language of a turn could not be read, no reply will come "
+                "(participantId=%s, msgId=%s)",
+                participant.participant_id, posted.get("msgId"),
+            )
+            self._mark_turn_failed(participant.participant_id)
+            self.release_turn(participant.participant_id, booking)
+            return
+        self.enqueue_turn(
+            ctx, replace(participant, language=state["language"]), posted, booking,
+        )
+
     def enqueue_turn(
         self,
         ctx: CallContext,
@@ -1165,7 +1259,8 @@ class Storefront:
            inherits the rest.
         3. `participant` is **handed in** precisely so the worker never resolves
            a `ParticipantRecord` of its own: the request thread has already
-           re-read it from the graph in `resolve_token`, and it is where
+           re-read it from the graph in `resolve_token`, with the language that holds
+           since the message was written (`start_turn`), and it is where
            `run_ctx`'s `language` comes from (§4.5).
 
         **No queue position is written here, or anywhere.** The entry already
@@ -1359,7 +1454,7 @@ class Storefront:
         surface stays exactly what S8 measured.
 
         `run_ctx={"language": …}` is §4.5's carrier — the participant's chosen
-        language rides in the run ctx, which `executor._assemble_messages`
+        language (as `start_turn` read it after the message) rides in the run ctx, which `executor._assemble_messages`
         replays as the `CONTEXT:` block on every LLM iteration, so it survives
         the whole conversation rather than only its first turn.
 
@@ -1451,15 +1546,23 @@ class Storefront:
 
     # ── participant state (§5.2 `GET /shop/api/state`) ──────────────────────
 
-    def get_state(self, ctx: CallContext) -> dict[str, Any]:
+    def get_state(
+        self, ctx: CallContext, *, thread_id: str | None = None
+    ) -> dict[str, Any]:
         """Everything the storefront repaints on a 2 s poll, in one place (S7).
 
-        Four blocks, three of them repository reads through `Services` and the
-        fourth from this process's own turn map:
+        `thread_id` is the conversation of the record the caller has just read; without it,
+        or when a reset has replaced it, the record is read here. Raises
+        `UnknownParticipantError` when the participant is gone.
 
+        * `language`, `languageLocked`, `visit` — from one read of the conversation, **before
+          the cart**. If a reset comes between, the page gets the old visit with the new,
+          empty cart, and its next click is refused; the other order would let a click made
+          on the old cart count in the new one.
         * `profile` — `services.get_profile`, always both fields (`name` and
           `deliveryAddress` are `None` before the participant supplies them).
-        * `cart` — `services.get_cart`, lines priced live from `reference`.
+        * `cart` — `services.get_cart`, lines priced live from `reference`, with `subtotal`,
+          `shipping` and `total`.
         * `order` — **`services.get_current_order`**, the most recently *placed*
           order whatever its status, or `None`. It is a repository read
           (`docs/QUERIES.md` §18.8), deliberately **not** composed here from
@@ -1475,15 +1578,197 @@ class Storefront:
           deletes that entry (`turn_payload`).
 
         `ctx.actor` is the participant id and also their `customerId`, so all
-        three graph reads are scoped structurally rather than by a filter
+        graph reads are scoped structurally rather than by a filter
         anyone could forget (§4.3).
         """
+        thread_id, conversation = self._conversation(ctx, thread_id)
         return {
             "profile": self._services.get_profile(ctx),
             "cart": self._services.get_cart(ctx),
             "order": self._services.get_current_order(ctx),
             "turn": self.turn_payload(ctx.actor),
+            "language": conversation["language"],
+            "languageLocked": conversation["locked"],
+            "visit": visit_of(thread_id),
         }
+
+    def visit_ended(self, participant: ParticipantRecord) -> bool:
+        """Whether a reset has given this participant another conversation since `participant`
+        was read. False when they are gone altogether."""
+        row = self._repo.get_participant_record(
+            self._ws, participant_id=participant.participant_id)
+        return row is not None and row["threadId"] != participant.thread_id
+
+    def _conversation(
+        self, ctx: CallContext, thread_id: str | None
+    ) -> tuple[str, dict[str, Any]]:
+        """`(thread id, services.language_state)` of the participant's conversation as it is
+        now: `thread_id` if it still is theirs, else the one their record names. Raises
+        `UnknownParticipantError` when they are gone (or reset again during both reads)."""
+        for known in (thread_id, None):
+            if known is None:
+                row = self._repo.get_participant_record(self._ws, participant_id=ctx.actor)
+                if row is None:
+                    break
+                known = row["threadId"]
+            state = self._services.language_state(ctx, thread_id=known)
+            if state is None:
+                break
+            if state["sameVisit"]:
+                return known, state
+        raise UnknownParticipantError(f"{ctx.actor!r} has no conversation")
+
+    # ── the cart, the language and the checkout (cyber-storefront §3.2 to §3.5) ──
+
+    def click_cart(
+        self, participant: ParticipantRecord, *, op_id: str, visit: str, product_id: str,
+        op: str, quantity: int | None,
+    ) -> dict[str, Any]:
+        """One click on the cart: `{applied, items, subtotal, shipping, total}`, `applied`
+        false when `op_id` had been counted before. `quantity=None` means 1 for an `"add"`
+        and the whole line for a `"remove"`.
+
+        The caller has limited `op_id` and `product_id`; both end in the graph. A click works
+        during a turn, so it books none. After a redis error it may have been saved: the same
+        `op_id` again gives the definite answer.
+        """
+        if visit != visit_of(participant.thread_id):
+            raise VisitResetError("the click came from an earlier conversation")
+        if op == "add" and quantity is None:
+            quantity = 1
+        clicked = self._services.click_cart(
+            self.context_for(participant.participant_id), op_id=op_id,
+            thread_id=participant.thread_id, product_id=product_id, op=op, quantity=quantity,
+        )
+        outcome = clicked["outcome"]
+        if outcome == "visit_reset":
+            raise VisitResetError("a reset ended the conversation during the click")
+        if outcome == "no_visitor":
+            raise UnknownParticipantError(f"{participant.participant_id!r} is gone")
+        if outcome == "unknown_product":
+            raise UnknownProductError(f"the catalogue has no product {product_id!r}")
+        return {"applied": outcome == "applied", **clicked["cart"]}
+
+    def change_language(self, participant: ParticipantRecord, language: str) -> str:
+        """Change the visitor's language while they have not written yet, and translate the
+        shop's opener with it; returns the language that now holds. The caller checks that
+        the shop has `language`.
+
+        It books the visitor's turn while it runs, so it overlaps neither a checkout nor a
+        first message of this process.
+        """
+        return self._with_turn(participant, self._change_language, language)
+
+    def checkout(self, participant: ParticipantRecord) -> dict[str, Any]:
+        """Post, as the agent, what the visitor is about to order and the question that is
+        still open, and store it as the summary a "yes" confirms. Returns the message.
+
+        No model is involved. Before the visitor has written, the shop's opener is rewritten
+        instead, together with its summary. Otherwise the message and the summary are two
+        writes: if the second fails, the message stands, and any older summary names an older
+        message, so nothing can be ordered on it. The next checkout finds the message
+        identical and stores the summary.
+
+        A success also ends the notice of a reply that never came (`lastTurn`): the shop has
+        now spoken after it.
+        """
+        return self._with_turn(participant, self._checkout)
+
+    def _with_turn(self, participant: ParticipantRecord, action, *args):  # noqa: ANN001, ANN202
+        """Run `action(participant, *args)` while holding the participant's turn."""
+        booking = self.reserve_turn(participant.participant_id)
+        if booking is None:
+            raise TurnInProgressError("a turn is already in flight")
+        try:
+            return action(participant, *args)
+        finally:
+            self.release_turn(participant.participant_id, booking)
+
+    def _change_language(self, participant: ParticipantRecord, language: str) -> str:
+        ctx = self.context_for(participant.participant_id)
+        thread_id: str | None = participant.thread_id
+        for _attempt in range(2):
+            thread_id, conversation = self._conversation(ctx, thread_id)
+            if conversation["locked"]:
+                raise LanguageLockedError(conversation["language"])
+            opener = None
+            if conversation["openerMsgId"] is not None:
+                opener = self._opener(ctx, language, conversation["openerMsgId"])
+            result = self._services.set_language(
+                ctx, thread_id=thread_id, language=language, opener=opener,
+            )
+            if result["outcome"] == "changed":
+                return result["language"]
+            if result["outcome"] == "locked":
+                raise LanguageLockedError(result["language"])
+            # a reset or an opener came between; without a visitor, the next read says so
+        raise TurnInProgressError("the conversation kept changing")
+
+    def _checkout(self, participant: ParticipantRecord) -> dict[str, Any]:
+        message = self._say_checkout(participant)
+        # Before the turn is given back: later, it could be the next turn's failure.
+        self._clear_turn_failed(participant.participant_id)
+        return message
+
+    def _say_checkout(self, participant: ParticipantRecord) -> dict[str, Any]:
+        ctx = self.context_for(participant.participant_id)
+        thread_id: str | None = participant.thread_id
+        for _attempt in range(2):
+            thread_id, conversation = self._conversation(ctx, thread_id)
+            cart = self._services.get_cart(ctx)
+            if not cart["items"]:
+                raise CartEmptyError("the cart is empty")
+            language, opener_id = conversation["language"], conversation["openerMsgId"]
+            if opener_id is None:
+                return self._post_checkout(ctx, thread_id, cart, language)
+            opener = self._opener(ctx, language, opener_id, cart=cart)
+            result = self._services.rewrite_opener(ctx, thread_id=thread_id, opener=opener)
+            if result["outcome"] == "rewritten":
+                row = self._services.read_thread(ctx, thread_id=thread_id)[0]
+                return _message_body(row, thread_id)
+            # the visitor's first message or a reset came between
+        raise TurnInProgressError("the conversation kept changing")
+
+    def _opener(
+        self, ctx: CallContext, language: str, msg_id: str, *,
+        cart: dict[str, Any] | None = None,
+    ) -> Opener:
+        """The checkout message as the opener `msg_id`, from the live cart and address."""
+        cart = self._services.get_cart(ctx) if cart is None else cart
+        address = self._services.get_profile(ctx)["deliveryAddress"]
+        reply = shop_replies.checkout_reply(cart, address, language)
+        return Opener(
+            text=reply.text, shop_facts=reply.shop_facts, agent_text=reply.agent_text,
+            summary=shop_replies.shown_summary(cart, address, msg_id),
+        )
+
+    def _post_checkout(
+        self, ctx: CallContext, thread_id: str, cart: dict[str, Any], language: str
+    ) -> dict[str, Any]:
+        """The checkout message as a new one, or as the thread's last if that is the same,
+        then its summary."""
+        address = self._services.get_profile(ctx)["deliveryAddress"]
+        reply = shop_replies.checkout_reply(cart, address, language)
+        last = (self._services.read_thread(ctx, thread_id=thread_id) or [{}])[-1]
+        same = (
+            last.get("authorId"), last.get("text"),
+            last.get("shopFacts"), last.get("agentText"),
+        ) == (self._agent_id, reply.text, reply.shop_facts, reply.agent_text)
+        if not same:
+            try:
+                last = self._services.post_agent_answer(
+                    CallContext(ws=self._ws, actor=self._agent_id), thread_id=thread_id,
+                    text=reply.text, shop_facts=reply.shop_facts, agent_text=reply.agent_text,
+                )
+            except UnknownActorError as exc:  # the author here is the agent, not the visitor
+                raise DemoNotSeededError(
+                    f"the demo agent {self._agent_id!r} is not registered in ws:{self._ws} — "
+                    f"nothing was written. Seed it with ./scripts/seed_demo.sh {self._ws}"
+                ) from exc
+        summary = shop_replies.shown_summary(cart, address, last["msgId"])
+        if not self._services.save_shown_summary(ctx, summary=summary):
+            raise CartEmptyError("the cart is gone")
+        return _message_body(last, thread_id)
 
     # ── catalog + the product-image manifest (§4.7) ─────────────────────────
 
@@ -1500,34 +1785,10 @@ class Storefront:
         """
         return CallContext(ws=self._ws, actor=self._agent_id)
 
-    def _catalog_rows(self) -> list[dict[str, Any]]:
-        """The whole catalog as `{productId, name, category, price}` rows —
-        **one read**.
-
-        `services.filter_products` (S2/S4, `docs/QUERIES.md` §15.2) projects
-        exactly the row §5.2's `GET /shop/api/catalog` contract and §4.7's
-        image manifest are keyed on, so this method is the pass-through it
-        looks like.
-
-        **S7 shipped a `1 + n` here and S7c removed it.** At S7 the delivered
-        projection was `{name, category, price}` with no `productId`, so each
-        row's id came from a second, index-anchored `services.lookup_product`
-        point read, and a row whose name no longer resolved was silently
-        dropped — the catalog route's only unbounded failure path. S7c widened
-        `repository.filter_products`'s projection instead (the identical
-        additive change K-053 made to `lookup_product`), which deletes both the
-        second read and the silent drop. The two halves are bound by one test
-        — `test_the_catalog_is_read_once_not_once_per_product`, which patches
-        `services.lookup_product` to raise — so neither can be reverted alone
-        (`docs/plans/salesperson-ui.md` §5.1 S7c).
-
-        `limit=CATALOG_LIMIT` is the **explicit** bound: the delivered default is
-        `20`, right for 15 products and silently truncating at 21.
-        """
-        return self._services.filter_products(
-            self._catalog_ctx, category=None, min_price=None, max_price=None,
-            limit=CATALOG_LIMIT,
-        )
+    def _catalog_rows(self, language: str) -> list[dict[str, Any]]:
+        """The whole catalog with its texts in `language`, cheapest first — **one read**
+        without a row limit, never one per product."""
+        return self._services.catalog(self._catalog_ctx, language=language)
 
     def build_image_manifest(self) -> dict[str, str]:
         """`{productId: "/shop/products/<productId>.<ext>"}` from the **served**
@@ -1566,7 +1827,7 @@ class Storefront:
                 if suffix not in IMAGE_EXTENSIONS:
                     continue
                 by_id.setdefault(entry.stem, {}).setdefault(suffix, entry.name)
-            for row in self._catalog_rows():
+            for row in self._catalog_rows(self._locales[0]):  # only the ids matter here
                 available = by_id.get(row["productId"])
                 if not available:
                     continue
@@ -1578,19 +1839,18 @@ class Storefront:
         self._image_manifest = manifest
         return manifest
 
-    def list_catalog(self) -> list[dict[str, Any]]:
-        """The whole catalog with `imageUrl` attached (§5.2's `GET
-        /shop/api/catalog`) — `"/shop/products/<productId>.<ext>"` when an asset
-        was found for that product, `None` when there is none.
-
-        Row order is `services.filter_products`'s own (`price ASC`).
+    def list_catalog(self, *, language: str) -> list[dict[str, Any]]:
+        """Every product as the page shows it, texts in `language` and cheapest first
+        (`docs/plans/cyber-storefront.md` §3.3), with `imageUrl`
+        `"/shop/products/<productId>.<ext>"`, or `None` when there is no asset for it.
+        The caller checks that the shop has `language`.
         """
         if self._image_manifest is None:
             self.build_image_manifest()
         manifest = self._image_manifest or {}
         return [
             {**row, "imageUrl": manifest.get(row["productId"])}
-            for row in self._catalog_rows()
+            for row in self._catalog_rows(language)
         ]
 
     # ── the order lifecycle, gated on ownership (§4.6 / §5.2) ───────────────

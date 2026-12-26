@@ -1084,7 +1084,7 @@ def test_storefront_and_dev_surface_together_are_not_expressible():
         create_app(context_provider=CTX, storefront=True, dev_surface=True)
 
 
-def test_the_storefront_route_table_is_the_thirteen_api_routes_and_liveness():
+def test_the_storefront_route_table_is_the_sixteen_api_routes_and_liveness():
     """The whole route table, exactly. Two things it pins that a probe cannot:
     that the router landed at `/shop/api` and not at `/` (the helper threads the
     prefix), and that §4.9's un-mounted surfaces really are absent.
@@ -1099,6 +1099,9 @@ def test_the_storefront_route_table_is_the_thirteen_api_routes_and_liveness():
         "/shop/api/messages",   # GET
         "/shop/api/messages",   # POST — one path, two routes
         "/shop/api/catalog",
+        "/shop/api/cart",
+        "/shop/api/language",
+        "/shop/api/checkout",
         "/shop/api/order/advance",
         "/shop/api/reset",
         "/shop/api/presenter/session",

@@ -63,10 +63,14 @@ from falkorchat.storefront import (
     UnscopedParticipantError,
     hash_token,
     parse_bearer,
+    visit_of,
 )
 
 WS = "test"
 AGENT = "assistant"
+
+#: `/state`'s cart when there is nothing in it: no shipping either.
+EMPTY_CART = {"items": [], "subtotal": 0.0, "shipping": 0.0, "total": 0.0}
 LOCALES = ("en", "pt-BR", "es")
 
 # How long the stub turn in `test_the_reset_waits_for_an_in_flight_turn…` holds
@@ -1940,14 +1944,17 @@ def test_get_state_reports_profile_cart_order_and_turn(stocked, conn):
 
     state = stocked.get_state(ctx)
 
-    assert set(state) == {"profile", "cart", "order", "turn"}
+    assert set(state) == {
+        "profile", "cart", "order", "turn", "language", "languageLocked", "visit",
+    }
     assert state["profile"] == {
         "name": "Ada", "deliveryAddress": "12 Rua das Flores",
     }
     assert [line["name"] for line in state["cart"]["items"]] == [
         "Widget 001", "Widget 002",
     ]
-    assert state["cart"]["total"] == pytest.approx(11.0 * 2 + 12.0)
+    cart = state["cart"]
+    assert (cart["subtotal"], cart["shipping"], cart["total"]) == (34.0, 15.0, 49.0)
     assert state["order"] is None
     assert state["turn"] == {"state": TURN_QUEUED, "queuePosition": 2, "lastTurn": None}
 
@@ -1966,9 +1973,10 @@ def test_get_state_of_a_fresh_participant_is_the_join_shape(stocked, conn):
 
     assert state == {
         "profile": {"name": "Ada", "deliveryAddress": None},
-        "cart": {"items": [], "total": 0},
+        "cart": EMPTY_CART,
         "order": None,
         "turn": {"state": TURN_IDLE, "queuePosition": 0, "lastTurn": None},
+        "language": "en", "languageLocked": False, "visit": visit_of(record.thread_id),
     }
 
 
@@ -1990,9 +1998,9 @@ def test_get_states_order_block_is_the_repository_read_not_a_local_composition(
     ctx = stocked.context_for(record.participant_id)
     services = stocked._services
     services.add_cart_item(ctx, product_id="widget-001", quantity=1)
-    first = services.place_order(ctx)
+    first = services.place_order(ctx)["order"]
     services.add_cart_item(ctx, product_id="widget-002", quantity=3)
-    second = services.place_order(ctx)
+    second = services.place_order(ctx)["order"]
     services.add_cart_item(ctx, product_id="widget-003", quantity=1)
 
     order = stocked.get_state(ctx)["order"]
@@ -2004,7 +2012,7 @@ def test_get_states_order_block_is_the_repository_read_not_a_local_composition(
     assert [(line["productId"], line["quantity"]) for line in order["lines"]] == [
         ("widget-002", 3)
     ]
-    assert order["total"] == pytest.approx(12.0 * 3)
+    assert (order["subtotal"], order["shipping"], order["total"]) == (36.0, 15.0, 51.0)
     # …and it is exactly what the repository read returns, field for field.
     assert order == services.get_current_order(ctx)
 
@@ -2022,33 +2030,37 @@ def test_get_state_is_scoped_to_the_calling_participant(stocked, conn):
     bob_state = stocked.get_state(bob_ctx)
 
     assert bob_state["profile"] == {"name": "Bob", "deliveryAddress": None}
-    assert bob_state["cart"] == {"items": [], "total": 0}
+    assert bob_state["cart"] == EMPTY_CART
     assert bob_state["order"] is None
     assert bob_state["turn"] == {"state": TURN_IDLE, "queuePosition": 0, "lastTurn": None}
     # …while Ada's own state is unaffected by having been read past.
-    assert stocked.get_state(ada_ctx)["order"]["total"] == pytest.approx(44.0)
+    assert stocked.get_state(ada_ctx)["order"]["total"] == 59.0  # 4 x 11.00, shipping 15.00
 
 
 # ── list_catalog + the image manifest (§4.7) ─────────────────────────────────
 
 
+def _shown(product_id: str, name: str, price: float) -> dict:
+    """A product of `_seed_catalog` as the page gets it: these fixtures have no texts."""
+    return {
+        "productId": product_id, "name": name, "category": "Accessories", "price": price,
+        "badge": None, "featuredRank": None, "relatedIds": [], "categoryLabel": None,
+        "tagline": None, "description": None, "specs": [], "imageAlt": None,
+        "imageUrl": None,
+    }
+
+
 def test_list_catalog_returns_all_fifteen_rows(stocked, conn):
     _seed_catalog(conn, _catalog_rows(15))
 
-    rows = stocked.list_catalog()
+    rows = stocked.list_catalog(language="en")
 
     assert len(rows) == 15
     assert [row["productId"] for row in rows] == [
         f"widget-{i:03d}" for i in range(1, 16)
     ]
-    assert all(
-        set(row) == {"productId", "name", "category", "price", "imageUrl"}
-        for row in rows
-    )
-    assert rows[0] == {
-        "productId": "widget-001", "name": "Widget 001",
-        "category": "Accessories", "price": 11.0, "imageUrl": None,
-    }
+    assert all(set(row) == set(_shown("widget-001", "Widget 001", 11.0)) for row in rows)
+    assert rows[0] == _shown("widget-001", "Widget 001", 11.0)
 
 
 class _CountingReferenceGraph:
@@ -2149,20 +2161,14 @@ def test_the_catalog_is_read_once_not_once_per_product(
         _seed_catalog(conn, seeded)
         shop = _storefront(Services(catalog_repo))
         reference_reads.clear()
-        return seeded, shop.list_catalog(), len(reference_reads)
+        return seeded, shop.list_catalog(language="en"), len(reference_reads)
 
     _, _, reads_for_3 = _cold_list_catalog(3)
     seeded, rows, reads_for_15 = _cold_list_catalog(15)
 
     assert [row["productId"] for row in rows] == [p["productId"] for p in seeded]
-    assert rows[-1] == {
-        "productId": "opaque-sku-42", "name": "Widget 015",
-        "category": "Accessories", "price": 25.0, "imageUrl": None,
-    }
-    assert all(
-        set(row) == {"productId", "name", "category", "price", "imageUrl"}
-        for row in rows
-    )
+    assert rows[-1] == _shown("opaque-sku-42", "Widget 015", 25.0)
+    assert all(set(row) == set(_shown("widget-001", "Widget 001", 11.0)) for row in rows)
     assert 1 <= reads_for_15 <= 2, (
         f"expected listing 15 products to cost 1-2 reads of `reference`, got "
         f"{reads_for_15} — {_read_summary(reference_reads)}"
@@ -2174,24 +2180,18 @@ def test_the_catalog_is_read_once_not_once_per_product(
     )
 
 
-def test_list_catalog_carries_an_explicit_bound_past_the_delivered_default(
+def test_list_catalog_has_no_row_limit(
     stocked, conn
 ):
-    """§5.1's S7 row: `services.filter_products` defaults `limit=20` — correct
-    for 15 products, **silently wrong at 21**.
+    """The page shows every product. The services' other catalogue reads stop at 20 or 50
+    rows, and a page built on one of them would lose the last products without any error;
+    51 is the smallest catalogue that tells all of them apart."""
+    _seed_catalog(conn, _catalog_rows(51))
 
-    21 is the smallest catalog that can tell the two apart, and the failure it
-    guards is invisible: a truncated catalog raises nothing, logs nothing, and
-    simply stops offering the last products. Mutation-checked by dropping the
-    `limit=CATALOG_LIMIT` argument, which yields 20 rows here and 15 in every
-    other catalog test in this file.
-    """
-    _seed_catalog(conn, _catalog_rows(21))
+    rows = stocked.list_catalog(language="en")
 
-    rows = stocked.list_catalog()
-
-    assert len(rows) == 21
-    assert rows[-1]["productId"] == "widget-021"
+    assert len(rows) == 51
+    assert rows[-1]["productId"] == "widget-051"
 
 
 def test_the_image_manifest_is_non_empty_against_a_fixture_asset_directory(
@@ -2215,7 +2215,7 @@ def test_the_image_manifest_is_non_empty_against_a_fixture_asset_directory(
         "widget-001": "/shop/products/widget-001.webp",
         "widget-003": "/shop/products/widget-003.png",
     }
-    assert [row["imageUrl"] for row in shop.list_catalog()] == [
+    assert [row["imageUrl"] for row in shop.list_catalog(language="en")] == [
         "/shop/products/widget-001.webp", None, "/shop/products/widget-003.png",
     ]
 
@@ -2278,7 +2278,7 @@ def test_a_manifest_with_no_served_assets_is_empty_rather_than_wrong(
     shop = _storefront(Services(catalog_repo), storefront_dir=served)
 
     assert shop.build_image_manifest() == {}
-    assert [row["imageUrl"] for row in shop.list_catalog()] == [None, None]
+    assert [row["imageUrl"] for row in shop.list_catalog(language="en")] == [None, None]
 
 
 def test_the_manifest_is_built_once_not_per_catalog_call(conn, catalog_repo, tmp_path):
@@ -2299,7 +2299,7 @@ def test_the_manifest_is_built_once_not_per_catalog_call(conn, catalog_repo, tmp
 
     (root / "products" / "widget-002.webp").write_bytes(b"\x00")
 
-    assert [row["imageUrl"] for row in shop.list_catalog()] == [
+    assert [row["imageUrl"] for row in shop.list_catalog(language="en")] == [
         "/shop/products/widget-001.webp", None,
     ]
     # …until the next restart, which is what `build_image_manifest` stands for.
@@ -2318,7 +2318,7 @@ def test_list_catalog_builds_the_manifest_when_nobody_did(conn, catalog_repo, tm
     root = _assets(tmp_path / "dist", ["widget-001.webp"])
     shop = _storefront(Services(catalog_repo), storefront_dir=root)
 
-    assert shop.list_catalog()[0]["imageUrl"] == "/shop/products/widget-001.webp"
+    assert shop.list_catalog(language="en")[0]["imageUrl"] == "/shop/products/widget-001.webp"
 
 
 # ── advance_own_order (§4.6 / §5.2) ──────────────────────────────────────────
@@ -2329,7 +2329,7 @@ def _with_order(shop, name="Ada"):
     record = shop.join(name, "en")
     ctx = shop.context_for(record.participant_id)
     shop._services.add_cart_item(ctx, product_id="widget-001", quantity=1)
-    order = shop._services.place_order(ctx)
+    order = shop._services.place_order(ctx)["order"]
     return record, ctx, order["orderId"]
 
 
@@ -2529,7 +2529,7 @@ def test_reset_clears_the_participants_state_and_remints_their_thread(stocked, c
                 {"p": pid}) == "Ada"
     assert _one(conn, "MATCH (:Channel {channelId: $c})-[:HAS_THREAD]->(t) "
                       "RETURN t.threadId", {"c": record.channel_id}) == result["threadId"]
-    assert stocked.get_state(ctx)["cart"] == {"items": [], "total": 0}
+    assert stocked.get_state(ctx)["cart"] == EMPTY_CART
     assert stocked.get_state(ctx)["order"] is None
 
 
@@ -3167,7 +3167,9 @@ def test_a_socket_timeout_on_the_reset_is_unknown_with_a_fresh_state_read(
     assert not isinstance(exc.value, QuiesceTimeoutError)
     assert len(calls) == 1
     assert exc.value.state is not None
-    assert set(exc.value.state) == {"profile", "cart", "order", "turn"}
+    assert set(exc.value.state) == {
+        "profile", "cart", "order", "turn", "language", "languageLocked", "visit",
+    }
     assert exc.value.state["order"] is not None
     assert exc.value.state["cart"]["items"] != []
 
