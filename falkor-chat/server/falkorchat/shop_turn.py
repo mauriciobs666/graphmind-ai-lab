@@ -101,32 +101,70 @@ _MARKS = re.compile(r"[*_`~]+")
 _LIST_MARK = re.compile(r"^\s*(?:[-+•‣–—>]|\d{1,2}[.)])\s+")
 _QUESTION_END = re.compile(r"\?[\s*_`~\"'”’»)\]]*$")
 
-# Whether the agent's own words already ask what the shop is about to ask, on text without
-# accents and capitals. A question that is missed is asked twice; one taken for the shop's by
-# mistake makes a yes to something else an order. So the whole sentence must ask for the order
-# and for nothing else, naming it: "Shall I go ahead?" may be about anything said before. The
-# address is taken out of the sentence first.
+# The agent's own question for the order counts as the shop's only in one of these forms, on
+# text without accents and capitals (`asks_to_order`). A question that is missed is asked twice;
+# one taken for the shop's by mistake makes a yes to something else an order. So the list is
+# closed: the whole sentence asks for this order and for nothing else, naming it ("Shall I go
+# ahead?" and "that order" may be about anything said before). `_HERE` is the saved address.
+_HERE = "\ue000"
 _ORDER_QUESTIONS = {
-    "en": (r"(?:shall|should|may|can) (?:i|we)|(?:do|would) you (?:want|like) me to"
-           r"|(?:do you want|would you like|are you ready) to",
-           r"(?:go ahead and |now )?(?:place|submit|complete|confirm|finali[sz]e) "
-           r"(?:the|this|your|that) order",
-           r"(?: now| for you)?(?: and (?:send|ship|deliver) it)?(?: to)?"),
-    "pt-BR": (r"posso|podemos|devo|quer que eu|gostaria que eu|(?:voce )?(?:quer|deseja)",
-              r"(?:ja )?(?:faco|faca|fazer|fech[oe]|fechar|confirm[oae]|confirmar|finaliz[oe]"
-              r"|finalizar|conclu[oa]|concluir) (?:o|este|esse|seu|o seu) pedido",
-              r"(?: agora| para voce)?(?: e (?:envio|envie|enviar|mando|mande|mandar|entregar))?"
-              r"(?: para| em)?"),
-    "es": (r"puedo|podemos|debo|(?:quiere|quieres|desea|deseas|te gustaria) que"
-           r"|quieres|quiere|deseas|desea",
-           r"(?:ya )?(?:hago|haga|hacer|realizo|realice|realizar|confirm[oae]|confirmar"
-           r"|finalizo|finalice|finalizar|completo|complete|completar) "
-           r"(?:el|este|ese|tu|su) pedido",
-           r"(?: ahora| por ti)?(?: y lo (?:envio|envie|mando|mande))?(?: a| en)?"),
+    "en": (
+        r"(?:(?:great|perfect|ok|okay|so), )?",
+        [r"(?:(?:shall|should|may|can) (?:i|we)|(?:do|would) you (?:want|like) me to"
+         r"|(?:do you want|would you like|are you ready) to)"
+         r" (?:go ahead and |now )?(?:place|submit|complete|confirm|finali[sz]e)"],
+        r"(?:the|this|your) order(?: now| for you)?(?: and (?:send|ship|deliver) it)?"
+        rf"(?: to (?:this address|{_HERE}))?"),
+    "pt-BR": (
+        r"(?:(?:otimo|perfeito|certo|entao|pronto|ok), )?",
+        [r"(?:posso|podemos|devo|(?:voce )?(?:quer|deseja)) (?:ja )?"
+         r"(?:fazer|fechar|confirmar|finalizar|concluir)",
+         r"(?:quer|deseja|gostaria) que eu (?:ja )?(?:faca|feche|confirme|finalize|conclua)",
+         r"(?:ja )?(?:faco|fecho|confirmo|finalizo|concluo)", r"(?:voce )?confirma"],
+        r"(?:o|este|seu|o seu) pedido(?: agora| para voce)?"
+        r"(?: e (?:envio|envie|enviar|mando|mande|mandar|entregar))?"
+        rf"(?: (?:para|em) (?:este endereco|{_HERE}))?"),
+    "es": (
+        r"(?:(?:perfecto|genial|listo|bien|entonces|ok), )?",
+        [r"(?:(?:puedo|podemos|debo|quieres|quiere|deseas|desea)"
+         r"|confirmas? que (?:quieres|quiere|deseas|desea)) (?:ya )?"
+         r"(?:hacer|realizar|confirmar|finalizar|completar)",
+         r"(?:quieres|quiere|deseas|desea|te gustaria) que (?:ya )?"
+         r"(?:haga|realice|confirme|finalice|complete)",
+         r"(?:ya )?(?:hago|realizo|confirmo|finalizo|completo)", r"confirmas?"],
+        r"(?:el|este|tu|su) pedido(?: ahora| por ti)?(?: y lo (?:envio|envie|mando|mande))?"
+        rf"(?: a (?:esta direccion|{_HERE}))?"),
 }
 _ASKS_TO_ORDER = {
-    language: re.compile(rf"[¿\s]*(?:\w+, )?(?:(?:{who}) )?{what}{more}\s*\?")
-    for language, (who, what, more) in _ORDER_QUESTIONS.items()
+    language: re.compile(rf"(?P<before>.*?){well}¿?(?:{'|'.join(asks)}) {order}\?\s*",
+                         re.DOTALL)
+    for language, (well, asks, order) in _ORDER_QUESTIONS.items()
+}
+# The mark of a list item or an option: "-", "2.", "b)", "iii.". With one of them, or "etc.", at
+# its end, a line is not finished.
+_NUMBER = r"(?:\w|\d\d|[ivx]{2,4})"
+_ITEM = re.compile(rf"[-+*•‣–—>#(]|{_NUMBER}[.)]\s")
+_UNFINISHED = re.compile(rf"[^\w$]*(?:{_NUMBER}|etc)[.!]")
+# Words that offer or ask something else, for which the yes may be meant.
+_OFFERS = {
+    "en": r"\b(?:i|we) (?:can|could|will|would)\b|\b(?:i|we)'(?:d|ll)\b"
+          r"|\byou (?:can|could|may|need|prefer)\b"
+          r"|\b(?:do|would|did|are|have) you\b|\bif you\b|\byou'd (?:like|rather|prefer)\b"
+          r"|\b(?:shall|should) (?:i|we)\b|\b(?:let me know|tell me)\b"
+          r"|\bfeel free\b|\b(?:how|what) about\b|\balternatively\b|\botherwise\b|\binstead\b"
+          r"|\b(?:options?|maybe|perhaps|happy to|want|suggest|recommend|reply|say)\b"
+          r"|(?:^|[.!]\s+|\n\s*)or\b|\bor[.!]",
+    "pt-BR": r"\b(?:posso|podemos|poderia|podia|quer|quiser|deseja|desejar|gostaria|prefere"
+             r"|preferir|caso)\b|\bse (?:voce|precisar)\b|\bvoce pode\b|\bque tal\b"
+             r"|\bme (?:diga|avise|fale)\b|\be so (?:me )?(?:avisar|dizer|pedir|falar)\b"
+             r"|\b(?:fique a vontade|opcao|opcoes|talvez|vou|adiciono|coloco|incluo|mostro|sugiro"
+             r"|recomendo|responda)\b|(?:^|[.!]\s+|\n\s*)ou\b|\bou[.!]",
+    "es": r"\b(?:puedo|podemos|podria|puedes|puede|quieres|quiere|deseas|desea|prefieres"
+          r"|prefiere|gustaria|necesitas|necesita)\b|\bsi (?:lo|te|le|gustas|gusta)\b"
+          r"|\b(?:dime|digame|avisame|aviseme)\b|\bque tal\b"
+          r"|\b(?:opcion|opciones|tal vez|quizas?|voy a|agrego|anado|pongo|muestro|sugiero"
+          r"|recomiendo|responde)\b"
+          r"|(?:^|[.!]\s+|\n\s*)o\b",
 }
 # Words that make a sentence about the address something else than the question for it.
 _NOT_THE_QUESTION = {
@@ -151,6 +189,27 @@ def _fold(text: str) -> str:
     """Lower case without accents."""
     decomposed = unicodedata.normalize("NFD", text.casefold())
     return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def asks_to_order(own: str, language: str, address: str | None) -> bool:
+    """Whether a yes to the agent's words `own` can only mean this order: they end in one of
+    the plain questions for it, and all before that is finished sentences without another
+    question or an offer. `own` is without the lines that the shop shows itself."""
+    language = language if language in TEXTS else "en"
+    text = _MARKS.sub("", re.sub(r"(?m)^\s*\*\s", "- ", _fold(own))).replace("’", "'")
+    if address:
+        text = text.replace(_fold(_one_line(address)), _HERE)
+        shown = _fold(texts_of(language)["address"]).format(address=_HERE)
+        text = "\n".join(line for line in text.splitlines() if line.strip() != shown)
+    found = _ASKS_TO_ORDER[language].fullmatch(text)
+    if found is None:
+        return False
+    before = found["before"]
+    if re.search(r"[?¿؟？…]|\.\.", before) or re.search(_OFFERS[language], before):
+        return False
+    return all(line[-1] in ".!" and not _ITEM.match(line)
+               and not _UNFINISHED.fullmatch(line.split()[-1])
+               for line in map(str.strip, before.splitlines()) if line)
 
 
 def _tokens(text: str) -> list[str]:
@@ -568,12 +627,22 @@ class ShopTurnPolicy:
                 kind, question = self._question(state, cart, address)
             else:
                 lost_question = False       # nothing takes its place: the shop has just asked
+        # Not beside an order of this turn: the visitor did not ask for what is left in the cart.
+        if question is None and cart["items"] and not state.orders and not state.order_unknown:
+            shown = cart_block(cart, state.language).splitlines()
+            words = self._without_lines(own, state.shown_lines | set(map(_plain_line, shown)))
+            if asks_to_order(words, state.language, address):
+                # The agent asks by itself. A yes may only order what this message shows.
+                own, state.show_cart, state.ask_order = words, True, True
+                blocks, shorts, products = self._facts(state, cart)
+                kind, question = self._question(state, cart, address)
         # What takes the place of a faulty question is the shop's own: a yes must answer that.
         if question is not None and not lost_question and kind in ("order", "address") and (
                 self._asks(kind, own, state.language, address)):
-            question = None
-            if kind == "order" and not _contains(own, address or ""):
-                question = texts_of(state.language)["address"].format(address=_one_line(address))
+            # The address in the agent's words may be there as the one not to use. Only the shop's
+            # whole question, copied at the end, shows it as clearly as the shop's own line.
+            question = None if kind == "address" or own.endswith(question) else (
+                texts_of(state.language)["address"].format(address=_one_line(address)))
         replaced = None
         if lost_question:
             question = replaced = question or self._which_product(state)
@@ -680,19 +749,15 @@ class ShopTurnPolicy:
 
     @staticmethod
     def _asks(kind: str, own: str, language: str, address: str | None) -> bool:
-        """Whether the agent's own words already ask for the order or the address, and end on
-        it: the visitor answers the last question. A plain sentence may follow the question
+        """Whether the agent's own words already ask what the shop is about to ask: for the
+        order (`asks_to_order`) or for the address. A plain sentence may follow the question
         for the address, because no yes can answer that one."""
+        if kind == "order":
+            return asks_to_order(own, language, address)
         language = language if language in TEXTS else "en"
         text = _MARKS.sub("", _fold(own))
-        if address:
-            text = text.replace(_fold(_one_line(address)), "")
-        sentences = [part.strip() for part in re.split(r"(?<=[.!?…])\s+|\n+", text)
-                     if part.strip()]
-        if kind == "order":
-            return bool(sentences) and bool(_ASKS_TO_ORDER[language].fullmatch(sentences[-1]))
         question, request = _ASKS_ADDRESS[language]
-        for sentence in reversed(sentences):
+        for sentence in reversed(re.split(r"(?<=[.!?…])\s+|\n+", text)):
             asking = "?" in sentence
             if not re.search(_NOT_THE_QUESTION[language], sentence) and re.search(
                     question if asking else request, sentence):
@@ -713,11 +778,14 @@ class ShopTurnPolicy:
         return "".join(kept), copied
 
     def _without_facts(self, state: _State, own: str, cart: dict[str, Any]) -> str:
-        """`own` without lines that only repeat a line the shop shows, and without a heading
-        that has nothing left under it."""
+        """`own` without lines that only repeat a line the shop shows."""
         blocks, _shorts, _products = self._facts(state, cart)
-        facts = state.shown_lines | {
-            _plain_line(line) for block in blocks for line in block.splitlines()}
+        return self._without_lines(own, state.shown_lines | {
+            _plain_line(line) for block in blocks for line in block.splitlines()})
+
+    @staticmethod
+    def _without_lines(own: str, facts: set[str]) -> str:
+        """`own` without the lines in `facts`, nor a heading with nothing left under it."""
         kept: list[str] = []
         dropped = False         # since the last line that was kept
         for line in [*own.splitlines(), ""]:
@@ -793,9 +861,7 @@ class ShopTurnPolicy:
         state.shown_lines |= draft.lines
         if draft.own:
             state.said.add(draft.own)
-        if self._record is not None:
-            self._record.write("reply", replyId=msg_id, facts=draft.facts, ownWords=draft.own,
-                               question=draft.question)
+        stored = False
         if draft.asks_for is not None:
             state.asked = shown_summary(draft.asks_for, draft.address, msg_id)
             try:
@@ -805,6 +871,14 @@ class ShopTurnPolicy:
             else:
                 if not stored:
                     _log.error("no cart for the summary shown in message %s", msg_id)
+        if self._record is not None:
+            self._record.write(
+                "reply", replyId=msg_id, facts=draft.facts, ownWords=draft.own,
+                question=draft.question,
+                # Whoever asked: this message shows the cart, and a yes orders it, or an answer
+                # with the missing address does.
+                orderQuestionOpen=bool(stored) and draft.address is not None,
+                addressQuestionOpen=bool(stored) and draft.address is None)
 
     def finish(self, state: _State, *, failed: bool) -> Post | None:
         """The facts not posted yet, with the question if one is due. A turn that did not

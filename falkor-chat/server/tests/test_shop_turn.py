@@ -852,11 +852,37 @@ def test_the_shops_own_wording_from_the_agent_is_not_asked_again(
     assert shop.say("x", ORDER, question).count(question) == 1
 
 
-def test_the_agents_own_question_with_the_address_is_enough(shop):
+def test_the_agents_own_question_with_the_address_still_shows_the_shops_address_line(shop):
     shop.save_address()
     shop.click(MOUSE)
     own = f"Shall I place the order and send it to {ADDRESS}?"
-    assert shop.say("I want to order", ORDER, own) == f"{CART_MOUSE}\n\n{own}"
+    assert shop.say("I want to order", ORDER, own) == (
+        f"{CART_MOUSE}\n\n{own}\n\nDelivery address: {ADDRESS}")
+
+
+@pytest.mark.parametrize("steps", [[ORDER], []], ids=["held", "free"])
+@pytest.mark.parametrize(("language", "own"), [
+    ("en", f"This one goes to 5 Oak Ave, Boston, not {ADDRESS}. "
+           "Shall I place the order and send it to this address?"),
+    ("pt-BR", f"Este vai para 5 Oak Ave, Boston, e não para {ADDRESS}. "
+              "Posso finalizar o pedido para este endereço?"),
+    ("es", f"Este va a 5 Oak Ave, Boston, y no a {ADDRESS}. "
+           "¿Confirmo el pedido a esta dirección?"),
+    # the shop's own line, copied by the agent and then taken back
+    ("en", f"Delivery address: {ADDRESS}\nThat is the old one. Shall I place this order?"),
+    ("en", f"Delivery address: {ADDRESS}\nThat is the old one.\nShall I place this order?")])
+def test_an_address_the_agent_speaks_against_is_still_shown_as_the_one_ordered_to(
+    catalogue, checks, language, own, steps,
+):
+    """V-19: the agent claims a change that it did not save, and a yes orders to the saved one."""
+    shop = Shop(catalogue, checks, language)
+    shop.save_address()
+    shop.click(MOUSE)
+    line = shop_replies.TEXTS[language]["address"].format(address=ADDRESS)
+    assert shop.say("x", *steps, own).endswith(f"\n\n{own}\n\n{line}")
+    assert shop.summary["address"] == ADDRESS
+    assert line in shop.say("x", ORDER, "Ok.")
+    assert shop.orders == [{MOUSE: 1}]
 
 
 @pytest.mark.parametrize(("language", "own"), [
@@ -977,19 +1003,438 @@ def test_a_yes_to_the_question_about_more_orders_nothing(shop):
     assert shop.orders == []
 
 
-@pytest.mark.parametrize(("address", "own", "answer", "steps"), [
-    (ADDRESS, f"Shall I place the order and send it to {ADDRESS}?", "yes", [ORDER]),
-    (None, "Where should I send it?", ADDRESS, "save and order")])
-def test_the_agents_own_question_can_be_agreed_to(shop, address, own, answer, steps):
+@pytest.mark.parametrize(("address", "own", "below", "answer", "steps"), [
+    (ADDRESS, f"Shall I place the order and send it to {ADDRESS}?",
+     f"\n\nDelivery address: {ADDRESS}", "yes", [ORDER]),
+    (None, "Where should I send it?", "", ADDRESS, "save and order")])
+def test_the_agents_own_question_can_be_agreed_to(shop, address, own, below, answer, steps):
     if address:
         shop.save_address()
     else:
         steps = [save(ADDRESS), ORDER]
     shop.click(MOUSE)
-    assert shop.say("I want to order", ORDER, own).endswith(own)
+    assert shop.say("I want to order", ORDER, own).endswith(own + below)
     assert shop.summary["messageId"] == shop.rows[-1]["msgId"]
     shop.say(answer, *steps, "Done.")
     assert shop.orders == [{MOUSE: 1}]
+
+
+# ── the agent asks for the order without having called `place_order` (plan §3.2) ──
+
+RECORDED = json.loads((Path(__file__).parent / "data" / "shop-turns"
+                       / "asked-without-place-order.json").read_text("utf-8"))["conversations"]
+OWN_ASK = {"en": "Shall I place the order?", "pt-BR": "Quer que eu faça o pedido?",
+           "es": "¿Quiere que haga el pedido?"}
+
+
+@pytest.mark.parametrize("talk", RECORDED, ids=lambda talk: talk["language"])
+def test_the_recorded_conversations_end_with_the_order(catalogue, checks, talk):
+    """The agent of the paid trials asked by itself, the visitor agreed, and was asked again."""
+    shop = Shop(catalogue, checks, talk["language"])
+    for turn in talk["turns"]:
+        assert shop.orders == []
+        cart = shop.cart
+        shop.say(turn["visitor"], *([tuple(call) for call in step] or Plain("")
+                                    for step in turn["steps"]))
+    assert cart and shop.orders == [cart] and shop.cart == {}
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_yes_to_the_agents_question_orders_what_that_message_showed(
+    catalogue, checks, language,
+):
+    """The visitor names a product and an address; the agent adds it and asks by itself. The
+    message shows the cart and the address like the shop's own, so one yes is enough."""
+    shop, own = Shop(catalogue, checks, language), OWN_ASK[language]
+    text = shop.say("x", save(ADDRESS), add(MOUSE, 2), own)
+    cart = shop_replies.cart_block(shop.services.get_cart(shop.ctx), language)
+    line = shop_replies.TEXTS[language]["address"].format(address=ADDRESS)
+    assert text.split("\n\n")[1:] == [cart, own, line]
+    assert shop.orders == []
+    shop.say("x", ORDER, "Ok.")
+    assert shop.orders == [{MOUSE: 2}]
+
+
+def test_the_agents_question_brings_the_cart_when_nothing_else_showed_it(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    text = shop.say("is it quiet?", lookup(MOUSE), f"It is. {OWN_ASK['en']}")
+    assert text == (f"{CART_MOUSE}\n\nWireless Mouse Pro: $29.99\n\nIt is. {OWN_ASK['en']}\n\n"
+                    f"Delivery address: {ADDRESS}")
+    shop.say("yes", ORDER, "Ok.")
+    assert shop.orders == [{MOUSE: 1}]
+
+
+def test_a_cart_the_agent_wrote_above_its_question_is_shown_once(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    text = shop.say("what now?", f"{CART_MOUSE}\n\n{OWN_ASK['en']}")
+    assert text == f"{CART_MOUSE}\n\n{OWN_ASK['en']}\n\nDelivery address: {ADDRESS}"
+
+
+def test_the_agents_question_without_an_address_brings_the_one_for_it(shop):
+    """The answer with the address is then enough, as after the shop's own question."""
+    text = shop.say("I'll take it", add(MOUSE), OWN_ASK["en"])
+    assert text == (f"Added 1 × Wireless Mouse Pro\n\n{CART_MOUSE}\n\n{OWN_ASK['en']}\n\n"
+                    f"{ASK_ADDRESS}")
+    assert shop.say("yes", ORDER, "Ok.").endswith(ASK_ADDRESS)
+    assert shop.orders == []
+    shop.say(f"to {ADDRESS}", save(ADDRESS), ORDER, "Ok.")
+    assert shop.orders == [{MOUSE: 1}]
+
+
+@pytest.mark.parametrize(("language", "own"), [
+    # one or the other: a yes may mean either
+    ("en", "Shall I place the order, or do you want to see more products?"),
+    ("en", "Would you like anything else, or shall I place the order?"),
+    ("en", "Do you want to see more products? Or shall I place the order?"),
+    ("en", "Do you want to see more products? Shall I place the order?"),
+    ("pt-BR", "Quer que eu finalize o pedido ou quer ver mais produtos?"),
+    ("pt-BR", "Quer ver mais produtos? Posso finalizar o pedido?"),
+    ("es", "¿Confirmo el pedido o quieres ver más productos?"),
+    ("es", "¿Quieres ver más productos? ¿Confirmo el pedido?"),
+    # the order is not what is asked last
+    ("en", "Shall I place the order? Do you like the color?"),
+    ("en", "Shall I place the order? It is quiet."),
+    ("pt-BR", "Posso fazer o pedido? Gostou da cor?"),
+    ("es", "¿Hago el pedido? ¿Te gusta el color?"),
+    # something else is asked
+    ("en", "Is this address right?"), ("en", "Shall I add one more?"),
+    ("en", "Shall I go ahead?"), ("en", "Should I complete the order with a keyboard?"),
+    ("pt-BR", "O endereço está certo?"), ("pt-BR", "Coloco mais um?"),
+    ("es", "¿La dirección es correcta?"), ("es", "¿Agrego uno más?")])
+def test_a_yes_to_another_question_of_the_agent_orders_nothing(catalogue, checks, language, own):
+    """V-1. The message stays as the agent wrote it, and the shop asks after the yes."""
+    shop = Shop(catalogue, checks, language)
+    shop.save_address()
+    assert shop.say("x", add(MOUSE), own).endswith(f"\n\n{own}")
+    assert shop.summary is None
+    ask = shop_replies.checkout_reply(shop.services.get_cart(shop.ctx), ADDRESS, language)
+    assert shop.say("x", ORDER, "Ok.").endswith(ask.agent_text)
+    assert shop.orders == []
+
+
+def _own_question_opens(shop, own, *, held):
+    """Whether `own` is taken for the question about the order: after a held `place_order` the
+    shop then does not ask, and without that call the message shows the address."""
+    state = shop.policy.start(shop.ctx, {"threadId": shop.thread, "language": shop.language},
+                              shop.rows, window_cut=False)
+    if held:
+        assert shop.policy.before_call(state, ToolCall("c1", "place_order", {})) is not None
+    text = shop.policy.compose(state, own, can_retry=False).text
+    texts = shop_replies.TEXTS[shop.language]
+    assert own.strip().splitlines()[-1].strip() in text
+    if held:
+        return not text.endswith(f"\n{texts['ask_order']}")
+    return text.endswith(f"\n\n{texts['address'].format(address=ADDRESS)}")
+
+
+NO_PLAIN_QUESTION = [
+    ("en", "Would you like to see more products, or\nshall I place the order?"),
+    ("en", "Would you like to see more products, or\n\nshall I place the order?"),
+    ("en", "What would you like to do:\n1. See more products\n2. Place the order?"),
+    ("en", "What would you like to do:\n1. See more products.\n2. Shall I place the order?"),
+    ("en", "Options:\na. More products.\nb. Shall I place the order?"),
+    ("en", "Option one: more products. Option two. Shall I place the order?"),
+    ("en", "i. More products.\nii. Shall I place the order?"),
+    ("en", "Option 1. More products. Option 2. Shall I place the order?"),
+    ("en", "- More products\n- Shall I place the order?"),
+    ("en", "* More products.\nShall I place the order?"),
+    ("en", "1) More products.\nShall I place the order?"),
+    ("en", "Would you like to see mouse pads... or... shall I place the order?"),
+    ("en", "Would you like to see mouse pads… or… Shall I place the order?"),
+    ("en", "There are mouse pads, hubs, etc. Shall I place the order?"),
+    ("en", "Do you want to change the address before I\nconfirm the order?"),
+    ("en", "No, place the order?"), ("en", "Later, shall I place the order?"),
+    ("en", "I can show you pads. Or, shall I place the order?"),
+    ("en", "I can show you pads. Shall I place the order?"),
+    ("en", "I’ll show you some pads. Shall I place the order?"),
+    ("en", "I will add a pad too. Shall I place the order?"),
+    ("en", "Maybe a pad first. Shall I place the order?"),
+    ("en", "More products or.\nShall I place the order?"),
+    ("en", "There are pads… and hubs. Shall I place the order?"),
+    ("en", "See more products.\nPlace the order?"),
+    ("en", "More products\nIt is quiet.\nShall I place the order?"),
+    ("en", "Or you see more products. Shall I place the order?"),
+    ("en", "Let me know if you need a pad. Shall I place the order?"),
+    ("en", "Would you like more products. Shall I place the order?"),
+    ("en", "Your earlier order was sent. Do you want to confirm that order?"),
+    ("en", "More products; shall I place the order?"),
+    ("en", "More products: shall I place the order?"),
+    ("en", "More products - shall I place the order?"),
+    ("en", "More products — shall I place the order?"),
+    ("en", "More products (shall I place the order?"),
+    ("en", "More products (or not). (Shall I place the order?)"),
+    ("en", "More products / shall I place the order?"),
+    ("en", "More products?! Shall I place the order?"),
+    ("en", "\"Shall I place the order?\""), ("en", "If you are done, shall I place the order?"),
+    ("en", "Shall I place the order? 1. Yes. 2. More products."),
+    ("pt-BR", "Quer ver mais produtos ou\nposso finalizar o pedido?"),
+    ("pt-BR", "O que você prefere:\n1. Ver mais produtos\n2. Finalizar o pedido?"),
+    ("pt-BR", "Quando terminar… posso finalizar o pedido?"),
+    ("pt-BR", "Quer mudar o endereço antes que eu\nfinalize o pedido?"),
+    ("pt-BR", "Posso mostrar mais produtos. Posso finalizar o pedido?"),
+    ("pt-BR", "Se quiser, mostro mais produtos. Posso finalizar o pedido?"),
+    ("pt-BR", "Adiciono também um hub. Posso finalizar o pedido?"),
+    ("pt-BR", "Ou você vê mais produtos. Posso finalizar o pedido?"),
+    ("pt-BR", "O outro pedido foi enviado. Quer confirmar esse pedido?"),
+    ("pt-BR", "Ver mais; posso finalizar o pedido?"), ("pt-BR", "Depois, posso fazer o pedido?"),
+    ("es", "¿Quieres ver más productos o\nconfirmo el pedido?"),
+    ("es", "¿Quieres ver más productos o\n¿confirmo el pedido?"),
+    ("es", "¿Quieres ver más productos o ¿confirmo el pedido?"),
+    ("es", "¿Qué prefieres:\n1. Ver más productos\n2. Confirmar el pedido?"),
+    ("es", "Cuando termines… ¿confirmo el pedido?"),
+    ("es", "¿Quieres cambiar la dirección. ¿Confirmo el pedido?"),
+    ("es", "¿Vemos más productos. ¿Confirmo el pedido?"),
+    ("es", "Puedo mostrarte más productos. ¿Confirmo el pedido?"),
+    ("es", "Si quieres, te muestro más. ¿Confirmo el pedido?"),
+    ("es", "Agrego también un hub. ¿Confirmo el pedido?"),
+    ("es", "O ves más productos. ¿Confirmo el pedido?"),
+    ("es", "El otro pedido ya se envió. ¿Quieres confirmar ese pedido?"),
+    ("es", "Ver más; ¿confirmo el pedido?"), ("es", "Luego, ¿confirmo el pedido?")]
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "free"])
+@pytest.mark.parametrize(("language", "own"), NO_PLAIN_QUESTION)
+def test_a_question_that_may_mean_something_else_is_not_the_shops(
+    catalogue, checks, language, own, held,
+):
+    """V-17: the words before the last line break, "…" or list number belong to the question."""
+    shop = Shop(catalogue, checks, language)
+    shop.save_address()
+    shop.click(MOUSE)
+    assert not _own_question_opens(shop, own, held=held)
+
+
+@pytest.mark.parametrize(("language", "own"), [
+    ("en", "Would you like to see more products, or\nshall I place the order?"),
+    ("en", "What would you like to do:\n1. See more products\n2. Place the order?"),
+    ("pt-BR", "Quer ver mais produtos ou\nposso finalizar o pedido?"),
+    ("pt-BR", "Quando terminar… posso finalizar o pedido?"),
+    ("es", "¿Quieres ver más productos o\nconfirmo el pedido?"),
+    ("es", "Cuando termines… ¿confirmo el pedido?")])
+def test_a_yes_to_an_either_or_question_over_lines_orders_nothing(
+    catalogue, checks, language, own,
+):
+    shop = Shop(catalogue, checks, language)
+    shop.save_address()
+    shop.say("x", add(MOUSE), own)
+    assert shop.say("x", ORDER, "Ok.").endswith(shop_replies.TEXTS[language]["ask_order"])
+    assert shop.orders == []
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "free"])
+@pytest.mark.parametrize(("language", "own"), [
+    # as the agent wrote them in the paid rounds
+    ("en", "Orders of $150 or more ship free, so there's no shipping charge on this one. "
+           "The shop is showing you the cart total and address now. Shall I place the order?"),
+    ("pt-BR", "O subtotal fica em $29.99 e o frete é de $15. Quer finalizar o pedido?"),
+    ("pt-BR", "Como o subtotal é de $29.99, abaixo de $150, há frete de $15.00 por pedido. "
+              "Confirma o pedido para este endereço?"),
+    ("pt-BR", "Pronto! Coloquei 1 no carrinho.\n\nComo o pedido fica abaixo de $150, o frete é "
+              "de $15. Quer que eu finalize o pedido agora?"),
+    ("es", "El subtotal es de $29.99. Como es menor a $150, el envío cuesta $15, así que el "
+           "total sería $44.99. ¿Desea que confirme el pedido?"),
+    ("es", "Como el total no supera los $150, el envío cuesta $15. ¿Confirmas que quieres hacer "
+           "este pedido?"),
+    # and small variations
+    ("en", "Great, shall I place the order?"),
+    ("en", "Done!\n\nWould you like me to go ahead and place your order now?"),
+    ("pt-BR", "Perfeito, posso fazer o pedido?"), ("es", "Listo, ¿hago el pedido?")])
+def test_a_plain_question_after_finished_sentences_is_the_shops(
+    catalogue, checks, language, own, held,
+):
+    shop = Shop(catalogue, checks, language)
+    shop.save_address()
+    shop.click(MOUSE)
+    assert _own_question_opens(shop, own, held=held)
+
+
+#: per language: finished sentences, unfinished or second things to say yes to, the question
+GENERATED = {
+    "en": (["It is quiet.", "Done!", "I saved your address."],
+           ["Would you like to see more products", "See more products", "Something else",
+            "When you are done", "I can show you a pad", "No"],
+           ["or", "and"], "shall I place the order?"),
+    "pt-BR": (["É silencioso.", "Pronto!", "Salvei o endereço."],
+              ["Quer ver mais produtos", "Ver mais produtos", "Outra coisa",
+               "Quando terminar", "Posso mostrar um mousepad", "Não"],
+              ["ou", "e"], "posso finalizar o pedido?"),
+    "es": (["Es silencioso.", "¡Listo!", "Guardé la dirección."],
+           ["¿Quieres ver más productos", "Ver más productos", "Otra cosa",
+            "Cuando termines", "Puedo mostrarte una alfombrilla", "No"],
+           ["o", "y"], "confirmo el pedido?"),
+}
+SEPARATORS = [
+    " ", "\n", "\n\n", ", ", ",\n", "; ", ": ", ":\n", " - ", " — ", "\n- ", "\n• ", "\n* ",
+    "\n1. ", "\n2) ", ".\n2. ", ".\n- ", ". b. ", "... ", "… ", "…\n", " (", " / ", "? ", "?\n",
+    ' "', " > ", "\n> ", " etc. "]
+
+
+@pytest.mark.parametrize("steps", [[ORDER], []], ids=["held", "free"])
+def test_the_shops_question_copied_with_its_address_line_is_asked_once(shop, steps):
+    shop.save_address()
+    shop.click(MOUSE)
+    assert shop.say("hm", *steps, ASK_ORDER) == f"{CART_MOUSE}\n\n{ASK_ORDER}"
+    shop.say("yes", ORDER, "Ok.")
+    assert shop.orders == [{MOUSE: 1}]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_only_a_finished_sentence_and_the_plain_question_open_the_order(language):
+    """Every combination of something else to say yes to, a separator, a joining word and the
+    question. Nothing counts but the plain question, alone or after a finished sentence."""
+    finished, others, joins, question = GENERATED[language]
+    asked = [question, question.capitalize(), f"¿{question.capitalize()}"]
+    for one, ask in itertools.product(["", *finished], asked):
+        for gap in (" ", "\n", "\n\n") if one else ("",):
+            assert shop_turn.asks_to_order(f"{one}{gap}{ask}", language, ADDRESS)
+    wrong = {
+        own for one, gap, ask, join in itertools.product(others, SEPARATORS, asked, ["", *joins])
+        for own in (f"{one}{gap}{join} {ask}", f"{one} {join}{gap}{ask}", f"{one}{gap}{ask}")
+        if shop_turn.asks_to_order(own, language, ADDRESS)}
+    assert wrong == set()
+
+
+#: Per language: finished sentences with one word each that offers or asks something. No other
+#: such word stands beside it, so taking the word out of `_OFFERS` opens the order.
+OFFERS = {
+    "en": [
+        "I can show pads.", "We could look at pads.", "I will look for pads.",
+        "We would look at pads.", "I'd look at pads.", "We'll look at pads.",
+        "You can add a pad.", "You could add a pad.", "You may add a pad.",
+        "You need a pad.", "You prefer pads.",
+        "Do you like pads.", "Would you look at pads.", "Did you see the pads.",
+        "Are you looking for pads.", "Have you seen the pads.",
+        "There are pads if you like them.", "You'd like the pads.", "You'd rather see pads.",
+        "You'd prefer pads.", "Shall we see pads.", "Should I look for pads.",
+        "Let me know.", "Tell me.", "Feel free to look around.", "How about a pad.",
+        "What about a pad.", "Alternatively, there are pads.", "Otherwise there are pads.",
+        "There are pads instead.", "A pad is an option.", "Pads are options.",
+        "Maybe a pad.", "Perhaps a pad.", "Happy to look for pads.", "Pads are what people want.",
+        "Pads are what we suggest.", "Pads are what we recommend.", "Just reply.", "Just say so.",
+        "Or see pads.", "It is quiet. Or see pads.", "It is quiet. See pads or. Think.",
+        f"Delivery address: {ADDRESS}\n\nOr see pads."],
+    "pt-BR": [
+        "Posso buscar um hub.", "Podemos ver um hub.", "Poderia ser um hub.",
+        "Podia ser um hub.", "Quer um hub.", "Tem hub para quem quiser.", "Deseja um hub.",
+        "Tem hub para quem desejar.", "Gostaria de um hub.", "Prefere um hub.",
+        "Tem hub para quem preferir.", "Tem hub, caso falte um.", "Tem hub se você gostar.",
+        "Tem hub se precisar.", "Você pode levar um hub.", "Que tal um hub.",
+        "Me diga.", "Me avise.", "Me fale.", "É só avisar.", "É só me avisar.", "É só dizer.",
+        "É só pedir.", "É só falar.", "Fique à vontade.", "Um hub é uma opção.",
+        "Há mais opções.", "Talvez um hub.", "Vou buscar um hub.", "Adiciono um hub.",
+        "Coloco um hub.", "Incluo um hub.", "Mostro um hub.", "Sugiro um hub.",
+        "Recomendo um hub.", "Responda aqui.",
+        "Ou veja um hub.", "É silencioso. Ou veja um hub.", "É silencioso. Veja um hub ou. Pense.",
+        f"Endereço de entrega: {ADDRESS}\n\nOu veja um hub."],
+    "es": [
+        "Puedo buscar un hub.", "Podemos ver un hub.", "Podría ser un hub.",
+        "Puedes llevar un hub.", "Puede llevar un hub.", "Quieres un hub.", "Quiere un hub.",
+        "Deseas un hub.", "Desea un hub.", "Prefieres un hub.", "Prefiere un hub.",
+        "Te gustaría un hub.", "Necesitas un hub.", "Necesita un hub.",
+        "Hay un hub si lo buscas.", "Hay un hub si te sirve.", "Hay un hub si le sirve.",
+        "Hay un hub, si gustas.", "Hay un hub, si gusta.",
+        "Dime.", "Dígame.", "Avísame.", "Avíseme.", "Qué tal un hub.",
+        "Un hub es una opción.", "Hay más opciones.", "Tal vez un hub.", "Quizá un hub.",
+        "Quizás un hub.", "Voy a buscar un hub.", "Agrego un hub.", "Añado un hub.",
+        "Pongo un hub.", "Muestro un hub.", "Sugiero un hub.", "Recomiendo un hub.",
+        "Responde aquí.", "O mira un hub.", "Es silencioso. O mira un hub.",
+        f"Dirección de entrega: {ADDRESS}\n\nO mira un hub."],
+}
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_each_word_that_offers_something_else_keeps_the_order_closed_by_itself(language):
+    """V-20."""
+    question = GENERATED[language][3]
+    opened = [offer for offer in OFFERS[language]
+              if shop_turn.asks_to_order(f"{offer} {question}", language, ADDRESS)]
+    assert opened == []
+
+
+@pytest.mark.parametrize("change", ["click", "price", "address"])
+def test_what_changed_after_the_agents_question_is_shown_and_asked(shop, change):
+    shop.save_address()
+    shop.say("one mouse", add(MOUSE), OWN_ASK["en"])
+    if change == "click":
+        shop.click(MOUSE)
+    elif change == "price":
+        graph.set_price(shop.conn, MOUSE, 31.5)
+    else:
+        shop.save_address("1 Old Road")
+    assert shop.say("yes", ORDER, "Ok.").endswith("Shall I place this order?")
+    assert shop.orders == []
+
+
+def test_the_agents_question_left_after_a_faulty_one_brings_the_shops(shop):
+    """What was cut was a question too, so the shop asks in its own words what a yes means."""
+    shop.save_address()
+    shop.click(MOUSE)
+    own = f"{OWN_ASK['en']} And do you like the Gaming mouse pad XL?"
+    assert shop.say("hm", lookup(PAD), own, own).endswith(f"{OWN_ASK['en']}\n\n{ASK_ORDER}")
+    shop.say("yes", ORDER, "Ok.")
+    assert shop.orders == [{MOUSE: 1}]
+
+
+def test_the_agents_question_with_an_empty_cart_shows_and_opens_nothing(shop):
+    shop.save_address()
+    assert shop.say("hello", OWN_ASK["en"]) == OWN_ASK["en"]
+    assert shop.summary is None
+
+
+def test_the_agents_question_beside_an_order_opens_nothing(shop):
+    """The visitor has just ordered: what is left in the cart was not asked for."""
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.checkout()
+    shop.say("yes", ORDER, add(SSD), OWN_ASK["en"])
+    assert shop.orders == [{MOUSE: 1}] and shop.summary is None
+    assert shop.say("yes", ORDER, "Ok.").endswith(ASK_ORDER)
+    assert shop.orders == [{MOUSE: 1}]
+
+
+def test_the_agents_question_after_a_lost_order_answer_opens_nothing(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.checkout()
+    state = shop.policy.start(shop.ctx, {"threadId": shop.thread, "language": "en"},
+                              shop.rows, window_cut=False)
+    state.order_unknown = True
+    post = shop.policy.compose(state, OWN_ASK["en"], can_retry=False)
+    assert post.text == OWN_ASK["en"]
+
+
+def test_a_held_addition_is_asked_about_and_not_the_order(shop):
+    """The shop's question comes last, so the yes is about the addition."""
+    shop.save_address()
+    shop.click(MOUSE)
+    text = shop.say("hm", add(MOUSE), OWN_ASK["en"])
+    assert text.endswith("You already have 1 × Wireless Mouse Pro. Add 1 more?")
+    assert shop.summary is None
+
+
+def test_the_agent_that_asked_itself_cannot_order_in_the_same_turn(shop):
+    shop.save_address()
+    assert len(shop.turn("one mouse", add(MOUSE), OWN_ASK["en"], ORDER)) == 1
+    assert "has not answered yet" in shop.told()
+    assert shop.orders == []
+
+
+def test_words_after_the_agents_own_question_repeat_it_with_the_cart(shop):
+    """The yes answers the latest message, so that one has to show the order too."""
+    shop.save_address()
+    first, second = shop.turn("one mouse", add(MOUSE), OWN_ASK["en"], "It is quiet.")
+    assert second == f"{CART_MOUSE}\n\nIt is quiet.\n\n{ASK_ORDER}"
+    shop.say("yes", ORDER, "Ok.")
+    assert shop.orders == [{MOUSE: 1}]
+
+
+def test_an_ordinary_reply_to_an_addition_grows_by_nothing(shop):
+    shop.save_address()
+    text = shop.say("one mouse", add(MOUSE), "Would you like anything else?")
+    assert text == (f"Added 1 × Wireless Mouse Pro\n\n{CART_MOUSE}\n\n"
+                    "Would you like anything else?")
 
 
 def test_a_summary_that_cannot_be_stored_orders_nothing_later(shop, monkeypatch, caplog):
@@ -1574,7 +2019,45 @@ def test_the_policy_records_checks_and_replies(shop):
         f"Ok. {BAD_NAME}", None, [BAD_NAME])
     assert shop.record.of("reply") == [{
         "replyId": shop.rows[-1]["msgId"], "facts": [CART_MOUSE], "ownWords": "Ok.",
-        "question": ASK_ORDER}]
+        "question": ASK_ORDER, "orderQuestionOpen": True, "addressQuestionOpen": False}]
+
+
+@pytest.mark.parametrize(("address", "steps", "is_open"), [
+    (ADDRESS, [ORDER, "Sure."], "order"),                       # the shop asks
+    (ADDRESS, [VIEW, "Shall I place the order?"], "order"),     # the agent asks
+    (None, [ORDER, "Sure."], "address"),
+    (None, [ORDER, "Where should I send it?"], "address"),
+    (None, [VIEW, "Shall I place the order?"], "address"),
+    (ADDRESS, [add(MOUSE), "Sure."], None),                     # one more is asked about
+    (ADDRESS, ["Hello."], None), (None, ["Hello."], None)])
+def test_the_record_says_which_question_is_open(shop, address, steps, is_open):
+    """`orderQuestionOpen`: a yes would order. `addressQuestionOpen`: an answer with the
+    address would. So the reader of a run need not guess it from the words."""
+    if address:
+        shop.save_address()
+    shop.click(MOUSE)
+    shop.say("hm", *steps)
+    [reply] = shop.record.of("reply")
+    assert reply["orderQuestionOpen"] is (is_open == "order")
+    assert reply["addressQuestionOpen"] is (is_open == "address")
+    if address:
+        shop.say("yes", ORDER, "Ok.")
+    else:
+        shop.say(f"to {ADDRESS}", save(ADDRESS), ORDER, "Ok.")
+    assert (shop.orders != []) is (is_open is not None)
+
+
+@pytest.mark.parametrize("address", [ADDRESS, None])
+def test_the_record_calls_a_question_closed_when_its_summary_was_not_stored(
+    shop, monkeypatch, address,
+):
+    if address:
+        shop.save_address()
+    shop.click(MOUSE)
+    monkeypatch.setattr(shop.services, "save_shown_summary", lambda *_a, **_k: False)
+    shop.say("I want to order", ORDER, "Sure.")
+    [reply] = shop.record.of("reply")
+    assert (reply["orderQuestionOpen"], reply["addressQuestionOpen"]) == (False, False)
 
 
 def test_each_block_is_recorded_on_its_own(shop):
