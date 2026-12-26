@@ -542,3 +542,57 @@ No other conflict found.
 ### When no further pass is needed
 
 With M26 in the text, the plan needs no Pass 8. What is left is shown by code: U5c's gate, with the "Runs" row green, M26's test included, and each rule turned red by its own mutant (the "given" flag, both time limits, the exit code). The plan comes back only if U5c has to change the fields of `db-run`, the rule for exit 0 or the order of §4.5, or if the owner's first reboot gives a notice after an ordinary shutdown.
+
+## Pass 8 — 2026-12-25: plan version 10, the save rule and the kept log
+
+**Verdict: approve with suggestions** (0 blockers, 3 majors, 2 minors, 2 simplifications). M27 to M29 must be in the text before U5c touches `start_falkordb.sh`. S1 is best decided now, while the shutdown check is not built yet.
+
+Scope: the uncommitted diff from `d82e3f0f`, FR-12 and AC-12 on `main`, `start_falkordb.sh` and its callers, `dev-env/devenv/`. The cost of the save rule and the operation are `devops`'s and were not judged. Evidence: throwaway containers of the pinned image, removed afterwards. No service of the environment was touched and no `dev-env` was run.
+
+CPG: considered, not relevant — shell and container control outside the loaded graph.
+
+**Growth-stops check: pass.** 14,734 to 15,393 words, all new scope. Nothing of version 9 is lost: M26 and m40 to m42 are in the text.
+
+### Majors
+
+**M27 (verified by reading). Clearing up can delete the live logs from a test (§3.2).** The new name is fixed, `falkordb-dev-ended-<time>`, but `dev-env`'s own tests run with `FALKORDB_MAIN=1` and other names. Their ended containers get the live prefix. "Keeps the newest 5 … removes the rest" does not say of which containers. *Fix:* "to `<its name>-ended-<time of its end>`", and "of the ended containers with that prefix **and** that volume and mount point it keeps …; it removes no others, by id and without `--force`". Test: a planted ended container with the live prefix on another volume survives the clearing-up of a throwaway. The harness (`dev-env/tests/guard.py`) refuses the live prefix.
+
+**M28 (verified by running). Two removals in the script can hit the wrong container (§3.2).**
+- **"If `docker run` fails"** is also true after a crash in the foreground, the script's default form: `docker run` ended with 139, and `--cidfile` names the crashed container. Its log, the one to keep, would be deleted. With a taken port the exit code was 125 and the container had never run.
+- **"If the container still has the name afterwards"**, with two starts at once: the first has moved the old one and just created the new one. The second one's rename fails, it sees the name still in use, and removes the new container: without `--force`, Docker removes one that is only created.
+
+*Fix:* "It removes the container of this call only if it never ran (state `created`)." And: "If **that id** still has the name, it is removed by id, without `--force`. A name held by another container is left alone." Tests: a crash in the foreground keeps its log; the second start's rename fails after the first has created its container.
+
+**M29 (verified by reading). A dry run can block the live database (§3.2).** The script documents `FALKORDB_VOLUME` with a scratch folder "for a dry run", under the default name. Today `--rm` clears that container away. Now it stays as `falkordb-dev`, and since it is on another volume no start moves it: every start is "something else" until somebody removes it by hand. *Fix:* "the default only for the container name `falkordb-dev` **with the volume `falkordb-data`**"; any other call keeps today's command, `--rm` included. Test: a dry run that ended, then a live start (on throwaway names).
+
+### Minors
+
+- **m43.** A notice stays "until the next proven end". Say that an end proven by the shutdown check counts too. Otherwise an owner who only shuts the machine down sees one crash in `status` for ever, and its log is meanwhile cleared away. "Or says that there is none" is decided each time it is shown.
+- **m44.** `stop` can delete a crash's log that nobody has reported: a crash and a `docker start` by hand, both between two `dev-env` calls and after a proven end. The record knows no earlier run of that container, so there is no notice to protect it. S2 removes the case.
+
+### Simplifications
+
+**S1. The kept log proves the save itself; the journal and the comparison of times can go (§3.3).** Measured:
+
+| End | Exit code | Last lines of the log |
+|---|---|---|
+| `docker stop` | 0 | `User requested shutdown`, `Saving the final RDB snapshot`, `DB saved on disk`, `ready to exit, bye bye` |
+| `SHUTDOWN NOSAVE` | 0 | `User requested shutdown`, `ready to exit`, **no** `DB saved on disk` |
+| `docker stop`, save refused | 137 | `Error trying to save the DB, can't exit` |
+
+This is direct proof about the run itself. A database started later cannot disturb it, so the reason for the upper time limit is gone, and so is M26. It works with the database down and covers a plain `docker stop`, which then needs no notice. *Text, replacing the bullet on a shutdown of the machine:* "**An end that saved.** If the recorded container has exited with code 0, still has the recorded `StartedAt`, and its log ends with `DB saved on disk` followed by `ready to exit`, the end is proven: `start` says once 'saved when it ended, at <time>'. Anything else gives the notice." The boot id is then not needed. *Not verified:* that these last lines reach the log when Docker itself is shut down with the machine. If they do not, the notice is given, which is the safe side; the owner's reboot check (§6) shows it.
+
+**S2. `stop` need not remove the container (§3.5).** The next start moves it aside and keeps 3 with exit code 0, so nothing piles up. The removal, its exception and its failure message go, with m44. The cost: one ended container after a stop, and AC-12's test says "no message" instead of "no message, no container". Before a revert the container must be renamed, which §6 already says.
+
+### The questions
+
+- **Three ways of starting:** the rule holds for all. `dev-env`, `start_server.sh`, `start_agent_team.sh` and a call by hand end in `start_falkordb.sh`. `docker start` by hand keeps the container's own settings. The old script gets nothing until the merge, as decided. The tank stack is another service and does not get the rule.
+- **The rule's effect:** between two containers of the image, with and without `REDIS_ARGS`, `CONFIG GET *` differs only in `save`.
+- **Version 9's rules without `--rm`:** they agree. An exited container counts as ended, `docker wait` still prints the number, and only running containers count as sharing the volume. §4.5's comparison holds, and it says that the first container still has `--rm`.
+- **Log named by a notice:** at most five newer failed ends can push it out; the text then says that there is none.
+- **Two starts at once:** two `dev-env` calls are safe through the lock; two scripts need M28.
+- **`FALKORDB_MAIN`:** reaches every start. Throwaways under another name keep today's command; M27 and M29 are the exceptions.
+
+### When no further pass is needed
+
+With M27 to M29 in the text, no Pass 9 is needed, also if S1 and S2 are taken as worded. The rest is shown at U5c's gate: the rows "Runs", "Kept logs" and AC-12 green, each new test turned red by its own mutant, and for S1 the three ends of the table. The plan comes back only if `devops`'s measurement changes the save rule, or in the cases named in Pass 7.

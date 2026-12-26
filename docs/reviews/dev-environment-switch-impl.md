@@ -784,3 +784,79 @@ The save and shutdown of the main database, the second list by identity, the rec
 Root `REVIEW.md`, *Always check* (source: M1, m2):
 
 - Where a command falls back or loops over the result of a lookup (`found or ()`), plant the lookup's failure together with the thing it would have found, and read the final report and the exit code, not only the warning before the question.
+
+## U5b and U4c, Pass 2
+
+**Scope (2026-12-25).** Commit `88d2e175` against `d82e3f0f`, plan §3.2, §3.3, §3.5 as committed there, from archive copies, load 30 to 60. The run record of the main database and the exited container (U5c) are left out. Run:
+- *Stub:* `test_stop`, `test_start`, `test_shutdown`, 210 tests: 209 passed; `test_a_slow_server_is_still_starting…` failed under load and passed alone. Not one uninterrupted run: my limit of two hours cut it after 183 tests, and the classes `Servers` and `StartAfter` were then run whole. `test_status.Ends` (9): 8 passed, one the second time, alone.
+- *Unit:* 190, 188 passed; two need Git and `dashboard/`, which my copy lacked.
+- *`test-ccg-falkordb.sh`:* 612 checks, all passed, in two runs (8 failed at first because my copy lacked `cpg/ccg`).
+- 22 mutants in Python and one of the drift check, 8 cases of my own, a sweep that fails one call at a time (66 stops), five trial fixes.
+
+Not run: `tests/sandbox`, `test_rebuild`, `test_drain`, the rest of `test_status`, a real download, the shipped entry. No run was void for lack of space.
+
+CPG: considered, not relevant — none covers `dev-env/`, and the changed modules were read in full.
+
+**Verdict: needs changes** (M3, M4). Both halves of the stopping condition were broken by one unanswered question: M3 ends something foreign, M4 gives exit 0 with an unproven save. Every earlier finding is fixed.
+
+### Earlier findings
+
+U5b and U4c, Pass 1:
+
+- **M1 fixed.** Rebuilds are found by lock file, launch record and process, with ccg silent from the first or the second list on.
+- **M2 fixed** for a unit whose state is read; one silent answer brings it back for a rebuild: M3.
+- **m1 fixed** (work of an ending server, and of the run that ended). **m2 fixed** (mutant red). **m3 fixed** (paused, or under another name: asked, exit 1; mutant red). **m4 fixed** (the child ends, the sandbox is named, exit 1; mutants red). **m5 fixed** (log and mark; mutant red).
+- **m6 fixed:** the eight have assertions now. New survivors: m10.
+- **Nits fixed:** the wait after Ctrl-C, the test's wait for `child`, the hooks in `AGENTS.md`.
+- **U4 m4 fixed**, **"gave up at" fixed:** the tests in `test_status.Ends` pass.
+
+Security, U4c and U5 recheck: **S25 fixed**, **S26 fixed** (marks, the fixed line, `AGENTS.md`), **S27 fixed** for both start scripts; one more place in m11.
+
+Operations: (1) port range **fixed**, but see m8; (2) full disk **fixed**; (3) refused exec **fixed**; (4) own unit **fixed** (mutant red); (5) time bound **fixed**, it no longer promises an end; (6) sandboxes **fixed**, but see m8; (7) Ctrl-C during the download **fixed**.
+
+### New findings
+
+**M3 (major, verified). One silent answer of systemd, and `stop` ends another checkout's rebuild.** `ending.end_rebuild` reads the unit's state twice. `units.elsewhere` is asked only of the first answer; after a silent one it says "not elsewhere", and `end_unit` acts on the second. Run: the rebuild launched from one tree, `stop --yes` from another, only the first of these two `systemctl show` calls failing. The unit was stopped, the report said "Rebuild of ccg's graph …: stopped", exit 0. Read, not run: the same gap is open when the other checkout launches between the two reads.
+*Fix (tried: the unit stays, is named, exit 1; class `Ccg`, seven server tests and `unit/test_stop` stay green, with all five trial fixes in place):* ask `elsewhere` of the second state too, just before `end_unit`. The test has to fail **one call**, not all from a moment on: see m10.
+
+**M4 (major, verified). A main database that ended unproven gives exit 0, "was not running", if Docker was silent at the first list.** `_ShutDown._database` calls the end unconfirmed only if one of the lists says `OURS`; `UNKNOWN` falls through to "was not running". Run: Docker fails for the first list, which says so; the database crashes during the drain; Docker answers again. With Docker answering throughout, the same crash gives exit 1. The record of U5c does not close this by itself, because a silent Docker cannot be recorded either.
+*Fix (tried: exit 1):* `UNKNOWN` in either list, and nothing there now, is "it does not run, and it could not be told whether it did, so its last save is not confirmed". The price is an exit 1 when it had really been down.
+
+**m7 (minor, verified). The child of a `--reload` server outlives its parent, serves on, and `stop` exits 0.** `start_server.sh` uses `--reload` unless told otherwise. With the real uvicorn, a parent killed by SIGKILL leaves a child that goes on answering on the port; its command line has none of our signs. Run with a stub whose parent ended during the drain: "Main server: was not running; process N holds port …: left alone", the main database shut down, "nothing that dev-env knows of", exit 0.
+*Fix (tried, tests as in M3 green):* a process on the service's port that runs from that service's own venv and is classed `OTHER` is "not stopped". It need not be signalled.
+
+**m8 (minor, verified). The rule "could be ours" for an unreadable container does not cover ccg's sandboxes.** A rebuild is ended by force and its sandbox, labelled `ccg.sandbox`, cannot be read: the list names it as unknown, then `_sandboxes` takes it for gone, "Still running" is empty, exit 0. The same container, readable, gives exit 1.
+*Fix (tried):* in `_sandboxes`, an unreadable container counts as not proven to be gone.
+
+**m9 (minor, verified). A checkout inside this one counts as this one.** `units.elsewhere` accepts any folder below `cfg.repo`. A main server still starting from `<repo>/.claude/worktrees/x` was stopped as ours, exit 0. Today's only worktree lies beside the repository, so nothing is hit now; `.claude/worktrees/` is where Claude Code puts its own.
+*Fix (tried, tests as in M3 green):* compare with the folders that the launches use, `falkor-chat`, `dashboard` and `cpg`.
+
+**m10 (minor, verified). `OneQuestionFails` cannot see M3, and four mutants of mine survive.** It fails a program always, or from the drain on, never for one call. The survivors that matter:
+- `end_ccg`: Docker silent after `down` no longer counts as "may still run";
+- `_sandboxes`: a silent Docker counts as "gone";
+- `_servers`: an internal error while a server is ended no longer holds back the database and exit 0;
+- `Stopping.also`: another checkout's ending server is put into the cut work.
+
+*Fix:* a sweep that fails exactly the k-th call of `systemctl` and of `docker`, for every k, once with our own units and once with another checkout's, and requires: exit 0 only with nothing left, and nothing of the other checkout ended. That covers the first two and M3; the other two need an assertion each. It took me about an hour under this load, so it may be a test that is run on request.
+
+**m11 (minor, read). `falkor-chat/compose.yaml` still starts the main database's image by the tag,** and it opens the volume `falkordb-data`. This is S27 by another door. *Fix:* the same digest. The other places that name the tag start throwaway databases for tests and evaluations and can stay.
+
+**m12 (minor, verified). README: "Exit 0 means that nothing of it runs any more" is not true.** Exit 0 also comes with a download of the image under way, a sandbox left by an earlier rebuild, a rebuild inside an agent session, and a storefront demo of the list; all are named, and the plan wants it so. The next sentence says that the main database goes on for another checkout's rebuild; it goes on only for a server. *Fix:* "…that every service has ended and the data is saved; what else runs is named", and "server" alone in the second sentence.
+
+### Answers
+
+- **Can it end a process that is not this repository's?** By process: no way found. Program folder, module and unit are looked at again after the handle is taken, and the children are those of the refresh itself (mutants red). By unit: M3 and m9.
+- **"Left and named" and keeping the database:** consistent for servers. All 13 single failures of `systemctl` with another checkout's units left the servers alone; only the rebuild fell (M3).
+- **One question failing once, our own units:** each of the 22 `systemctl` calls and 31 `docker` calls of a stop, one at a time: no exit 0 with a unit, a container or a process left.
+- **Image digest:** right. Both scripts name the same one, both live containers run that image although started by the tag, and the drift check compares ids. A mutant that accepts any image is red.
+- **Growth-stops: pass.** README 1,831 → 2,062 words, `AGENTS.md` 1,135 → 1,290: new behaviour, present tense, no list of findings, no line over 700 characters.
+
+### What is solid
+
+Finding rebuilds in three independent ways, the refusal of Docker told apart from the database's own, the comparison by run for the cut work, and that a unit is judged by its folder and by what holds the port.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, *Always check* (source: M3, m10):
+
+- A guard that is asked of one reading of a state, while the action uses a later one, is tested with only the first reading failing. A stub that fails always, or from a moment on, cannot show this: fail exactly the k-th call, for every k.
