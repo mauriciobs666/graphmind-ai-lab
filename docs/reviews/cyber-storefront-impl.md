@@ -1646,3 +1646,50 @@ Source: X-2, X-3, X-4. Root `REVIEW.md`, *Always check*, additions:
 
 - An override that lets a run go on after a stop (`--cause`, `--force`) is tried with a stop of one kind followed by a fault of another; it may accept only the fault it was given for, and what it accepted is in the report.
 - A comparison that proves a recorder is run on real output with each field changed, and with text moved between neighbouring fields; a field that is never set in that output is named as not covered.
+
+### Pass 2 — 2026-12-26
+
+**Reviewed:** the second frozen copy (`u5b3-frozen2`) against the first, `agent_record.py` and `test_reading_chain.py` against `b66267af`, with the server of `2bf15e1e`. The seven main files are the same in the working tree. **Verdict: approve with suggestions.** The first paid trial may start with this runner once the conditions below are met.
+
+CPG: considered, not relevant — no graph covers `salesperson/`; `ccg` refuses its login (`store-auth`).
+
+**Before the first paid trial**
+1. Everything under `salesperson/scripts` and `falkor-chat/server` is committed (today the runner itself and `test_modelconfig.py` are not), and the server is started from that commit.
+2. Server and runner both get `FALKORCHAT_MODEL_CONFIG` set to the committed `falkor-chat/config/models.json`. This machine has an own `~/.config/graphmind-ai-lab/models.json`, and with it the run is refused. The price of Haiku is known without it (run).
+3. A workspace of its own on a test database, not `demo`, not 6379; a turn record; the ordinary spending record.
+4. Nobody adds or changes a file in `falkor-chat/server`, `falkor-chat/scripts` or `salesperson/scripts` until the trial is over: one new file there refuses the next start or `--resume` (run). Commits elsewhere do not matter.
+
+**Earlier findings**
+- **X-1 — fixed** (run). `demo` and 6379 are refused. With two real servers the wrong address is refused before a visitor is made.
+- **X-2 — fixed** (run): the US$0.47 stops the run although a cause was given for the opener; causes and accepted differences are in the report.
+- **X-3 — fixed** (run): every change in my table now gives problems. Still unnoticed: a changed rule or cut sentence inside a `check` line's faults, a failure's text, `threadId`. None decides a verdict alone.
+- **X-4 — fixed** (run): the kept turns play after `measure`.
+- **X-5 — fixed** (run): edited texts are refused with `--resume`.
+- **X-6 — fixed** (run): one more play per cause; in an outage the run stops after 2 conversations, not 10.
+- **X-7 — fixed for models with a price** (run); the rest is X-17.
+- **X-8 — fixed** (run): readable after each of the 44 kill points.
+- **X-9 — fixed** (run): a late click is a note. A different cart, or an order besides the click, is still named.
+- **X-10 — fixed** (run) while the shared file exists: X-15.
+- **X-11 — fixed** (run): 1450 is refused; path and total are in the journal. **X-12 — fixed** (run): a second folder is refused. **X-13 — fixed** (run). **X-14 — fixed** (run).
+- **Nits** — visitor names, unknown costs in `_check_size` and file rights fixed (read). The clock and the opener that asks for a saved address are unchanged (run); harmless.
+- *Answered:* X-6, is one more play wanted? → yes, test plan §5 stands. X-11, a budget over 15? → refused outright.
+
+**New, all minor**
+- **X-15 — A lost or damaged shared file loses a US$5 stop** (run). The record passed US$10, the run was killed before the report, and the next run used a new folder. With `RECORD.runner.jsonl` deleted, empty, cut off or full of text that is no JSON, it played on without a stop: `_share` (`paid_run.py`) then counts all steps so far as reported. The budget still holds. JSON lines without `steps`, or bytes that are no text, end in a traceback before anything is sent.
+  - *Fix:* if the file has no usable step, count none as reported; the cost is one stop too many. Tried: all these cases stop. `test_a_step_reached_before_the_run_began_is_not_reported` and one budget test in `test_live_run.py` expect today's behaviour, so this is a decision for the developer. Ignore rows without `steps`, and refuse an unreadable file with a message.
+- **X-16 — A reply whose later state the run log does not have is not named** (run). With `after` null in S1.4 the tally says "passed" and names nothing, even if the agent placed the same order twice, because the server's record has only the latest order. The runner reads `after` before it counts a conversation (read), so only a damaged or hand-made log gets there; but it breaks the reading chain's rule that nothing lost stays silent.
+  - *Fix, tried:* a gap "the state after it was not read" in `_turn`. The verdict becomes "not completed", and `test_agent_record.py` passes. Add both cases to `CASES`.
+- **X-17 — `load_demo.py` can still spend on a remote model that has no known price** (run). If its spending record is the server's, it stops after the first turn. With another `FALKORCHAT_SPEND_DB` and no `--record`, all 51 messages of a `live --local-model` run went out and it ended with 0 (`stub` uses the same check). Not possible with Haiku.
+  - *Fix:* without `--record`, accept only providers that run on this machine, or compare the total with `GET /presenter/spend`.
+
+**The questions**
+- **Shared file:** missing or damaged, X-15. In the *same* folder the step is still reported, from the folder's journal. A killed run leaves no lock; it is free at once (run).
+- **`load_demo.py` and the demo:** a priced model is refused, a test record costs nothing; else X-17. It changes the demo by two visitors more than before ("Start check" and one warm-up visitor with one turn).
+- **Causes:** they can repeat a conversation without limit, but only after a failed turn, another model or a lost line, never for what the agent said (read; run with four failures). It is visible: the report lists each failure with its cause, and the tally says "batch 1 en S5, 3 times" and still counts faults of the replaced plays.
+- **`--dry-run` over 15:** cannot reach a real record (run): refused by the server's record and by the runner's, also through a link with a test name. A folder cannot change its record.
+- **Second order:** counted as a fault in S1.4, S4.5 and S12.11, also when identical to the first or without a tool line; logged as expected, it is named (run). Exception: X-16. The stopping rule is kept otherwise; the four new rows pass, and `CASE=` selects them.
+- **Start check on a normal machine:** possible, under conditions 1, 2 and 4. Caches and logs are ignored by git and do not disturb.
+
+**Runs:** all tests of `salesperson/scripts` in the copy: 470 passed. My earlier cases again, about 30 new ones. The dry run on 6398: passed (9 conversations, 108 turns, 322 calls, one US$5 stop). Real server and stub with 4 `SIGKILL`s: 6 conversations, 31 turns, no fault. No model call, no key file read, 6379 not used, the owner's spending record still does not exist. Left on 6398: `ws:u5b3rev2`, `ws:u5b3rev2-b`, `reference-u5b3rev2`, besides those of pass 1.
+
+**Not checked:** `check_code` against the real repository (run in a copy with its own git); the older scripts against a real server; a paid provider's real failures; the open conditions of the other sections of this document.

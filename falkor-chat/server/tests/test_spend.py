@@ -939,6 +939,46 @@ def test_the_terminal_says_each_notice_once_and_again_when_another_call_joins(db
     ]
 
 
+def test_a_step_dismissed_before_the_next_check_is_still_said_once(db, caplog):
+    """D1. The presenter page shows a notice within seconds, so it can be gone in a minute."""
+    counter = SpendCounter(SpendRecord(db, warn_step=5 * USD // 2))
+    counter.check(start=True)
+    _call(counter, _known(8 * USD))
+    counter.record.dismiss("2.5")
+    counter.record.dismiss("7.5")
+    counter.check()
+    counter.check()
+    assert _warnings(caplog) == [
+        f"The shop's paid calls have passed US${step}. Total so far: US$8.00."
+        for step in ("2.5", "5", "7.5")
+    ]
+    counter.record.dismiss("5")
+    counter.check()
+    assert len(_warnings(caplog)) == 3
+
+
+@pytest.mark.parametrize("readable_at_start", [True, False])
+def test_a_step_dismissed_before_the_server_started_is_not_said(db, caplog, readable_at_start):
+    first = SpendCounter(SpendRecord(db))
+    _call(first, _known(6 * USD))
+    first.record.dismiss("5")
+    good = db.read_bytes()
+    if not readable_at_start:
+        db.write_bytes(b"garbage" * 500)
+    again = SpendCounter(SpendRecord(db))
+    again.check(start=True)
+    db.write_bytes(good)
+    again.check()
+    again.check()
+    assert not any("passed US$" in w for w in _warnings(caplog))
+    _call(again, _known(5 * USD))
+    again.record.dismiss("10")
+    again.check()
+    assert [w for w in _warnings(caplog) if "passed US$" in w] == [
+        "The shop's paid calls have passed US$10. Total so far: US$11.00."
+    ]
+
+
 def test_two_checks_at_the_same_moment_say_a_step_once(db, caplog, monkeypatch):
     """S-7. At shutdown the last check can start while the minute's one still runs. Each is
     held where it has decided what is new, until the other had time to get there too."""
