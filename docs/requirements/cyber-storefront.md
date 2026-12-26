@@ -1,5 +1,5 @@
 # Cyber storefront — Feature Requirements
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-24 · **Item:** `GAL-F0081`
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-26 · **Item:** `GAL-F0081`
 
 ## Intent
 The stakeholder likes the design of the cyber shop demo (`cyber-shop-demo/`, `docs/requirements/cyber-shop-demo.md`) and wants the salesperson shop to become a storefront with that design.
@@ -59,7 +59,7 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 - **AC-14** (FR-14) — Given a cart whose products total under $150 and one of $150 or more, when the visitor looks at the cart, asks the agent for the total and places the order, then all three show the same total, with $15 shipping on the first and none on the second; and when asked about returns or the warranty, the agent's answer matches the page.
 - **AC-15** (FR-15) — Given about 50 visitors using the shop at once, when they browse, use the cart and chat, then the shop keeps responding and none sees another's cart, conversation or orders.
 - **AC-16** (FR-16) — Given conversations in each of the three languages, when the agent lists products, then their names match the shop's; and when a visitor asks for a different product, then the items already in the cart keep their quantities. The checks that found K-089 and K-085 (`falkor-chat/docs/BACKLOG.md`) are repeated and no longer show either fault.
-- **AC-18** (FR-4, FR-14, FR-16) — Given the agent checks in AC-4, AC-14 and AC-16, repeated in each language as many times as the test plan sets before they are run, when the results are read, then no answer has a wrong product name, cart content or total. The cart and order views are always exact.
+- **AC-18** (FR-4, FR-14, FR-16) — Given the agent checks in AC-4, AC-14 and AC-16, repeated in each language as many times as the test plan sets before they are run, when the results are read, then no answer has a wrong product name, cart content or total. A cart or total that a click made out of date while the agent was answering counts as wrong. The cart and order views are always exact.
 - **AC-19** (FR-18) — Given the finished shop, when the agent checks (AC-4, AC-6, AC-14, AC-16, AC-18) are run, then they pass with Claude Haiku; and given another model, when it is chosen by configuration, then the shop's pages and code are unchanged and the same checks can be run on it before it is used in a demo.
 - **AC-20** (FR-19) — Given simulated paid calls that take the total from US$4 to US$11, when they are recorded, then the owner gets one warning at 5 and one at 10, each with the total, in all three places; and given a restart in between, then no warning is lost or repeated; and given a call that times out or a model without a known price, then it is shown as unknown cost.
 - **AC-17** (FR-17) — Given the finished shop, when the repository is checked, then `cyber-shop-demo/` is gone and nothing in use refers to it.
@@ -103,3 +103,4 @@ None.
 2026-12-24 — How is paid usage watched? → "Establish thresholds to warn about usage every 5 dollars" (FR-19, AC-20).
 2026-12-24 — What do the US$5 warnings cover? → The shop first; the project's other paid tools join the same total later (FR-19).
 2026-12-24 — Where do they appear? → On the presenter page, in the server's terminal and on the project dashboard (FR-19, AC-20).
+2026-12-26 — If a visitor changes the cart by clicking while the agent is answering, and its sentence gives the old cart or total, is that a mistake? → Yes (AC-18).
