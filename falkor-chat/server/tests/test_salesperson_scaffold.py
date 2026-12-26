@@ -420,6 +420,17 @@ def test_the_prompt_sends_every_order_through_the_shops_question():
     assert "Never invent a delivery address." in _config()["systemPrompt"]
 
 
+def test_the_prompt_asks_for_one_message_that_leaves_the_shops_part_alone():
+    """All seen in the paid trials: a second message that took the shop's question away, a
+    retelling of what the shop shows and asks, and a receipt with its ID said twice."""
+    assert "end your turn" in _sentence("one message")
+    aside = _sentence("Do not tell the customer what the shop shows")
+    assert "asks" in aside
+    receipt = _sentence("After an order")
+    assert "order ID" in receipt and "receipt" in receipt
+    assert "answer anything else" in receipt        # "yes, and when does it arrive?" (V-16)
+
+
 def test_the_prompt_keeps_the_delivery_rule():
     last = _config()["systemPrompt"].split("\n\n")[-1]
     assert "calling the `post_message` tool" in last and "Never pass `mentions`" in last

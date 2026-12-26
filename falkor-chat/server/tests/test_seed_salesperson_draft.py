@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 import pytest
-from test_start_demo_script import _REDIS_CLI, _SCRIPTS, _exe
+from test_start_demo_script import _SCRIPTS, _exe
 
 from falkorchat.proof_defs import SALESPERSON_DEF
 
@@ -55,7 +55,8 @@ def _seed(tmp_path, ws="shop", **env):
     (root / "scripts").mkdir(parents=True)
     shutil.copy2(_SCRIPTS / "seed_salesperson.sh", root / "scripts")
     _exe(root / "server" / ".venv" / "bin" / "python", _PYTHON)
-    _exe(tmp_path / "bin" / "redis-cli", _REDIS_CLI)
+    # one line only: the script's `grep -q` closes the pipe after it, and a second write fails
+    _exe(tmp_path / "bin" / "redis-cli", "#!/bin/sh\necho PONG\n")
     done = subprocess.run(
         ["bash", str(root / "scripts" / "seed_salesperson.sh"), ws], timeout=60,
         env={"HOME": str(tmp_path), "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin",

@@ -449,6 +449,133 @@ def test_a_product_already_shown_is_not_in_a_second_message(shop):
     assert second == "- Wireless Charging Pad: $24.99\n\nOr this."
 
 
+@pytest.mark.parametrize("address", [ADDRESS, None])
+@pytest.mark.parametrize("words", [
+    "Sorry, I made a typing error. Agreed?", "The shop has no information about payment."])
+def test_words_after_the_shops_question_repeat_it(shop, address, words):
+    """Seen in a paid trial: the agent apologised for a typing error, in a message of its own,
+    and the visitor's yes did not count any more. The words can also be an answer (V-14)."""
+    if address:
+        shop.save_address()
+    shop.click(MOUSE)
+    question = ASK_ORDER if address else ASK_ADDRESS
+    first, second = shop.turn("Order it. Can I pay by card?", ORDER, "Sure.", words)
+    assert second.startswith(f"{CART_MOUSE}\n\n{words}\n\n") and second.endswith(question)
+    assert first.endswith(question)
+    if address:
+        shop.say("yes", ORDER, "Thanks!")
+    else:
+        shop.say(ADDRESS, save(ADDRESS), ORDER, "Thanks!")
+    assert shop.orders == [{MOUSE: 1}]
+
+
+def test_the_same_words_after_the_shops_question_are_not_posted(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    assert shop.say("I want to order", ORDER, "Sure.", "Sure.").endswith(ASK_ORDER)
+    assert "nothing new" in shop.told()
+
+
+def test_a_faulty_question_after_the_shops_question_leaves_it_alone(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    bad = "Do you also like the Gaming mouse pad XL?"
+    first = shop.say("order, and is the pad good?", ORDER, lookup(PAD), "Yes, it is.", bad, bad)
+    assert first.endswith(ASK_ORDER)
+
+
+def test_words_after_the_question_about_more_repeat_it(shop):
+    shop.click(MOUSE)
+    _first, second = shop.turn("one more of those, with warranty?", add(MOUSE), "Ok.",
+                               "It has a warranty of 2 years.")
+    assert second == ("It has a warranty of 2 years.\n\n"
+                      "You already have 1 × Wireless Mouse Pro. Add 1 more?")
+    shop.say("yes", add(MOUSE), "Done.")
+    assert shop.cart == {MOUSE: 2}
+
+
+def test_words_after_the_cart_was_emptied_ask_nothing(shop):
+    """The order question is not the latest any more (V-15)."""
+    shop.save_address()
+    shop.click(MOUSE)
+    *_, last = shop.turn("order. no, empty it", ORDER, "Sure.", CLEAR, "Done.", "Anything else?")
+    assert last == "Anything else?"
+
+
+def test_words_after_another_addition_do_not_ask_about_more(shop):
+    shop.click(MOUSE)
+    *_, last = shop.turn("one more of those, and the SSD", add(MOUSE), "Ok.", add(SSD),
+                         "It is in.", "Anything else?")
+    assert last == "Anything else?"
+
+
+@pytest.mark.parametrize("ending", ["Your address is saved.", None])
+def test_an_address_saved_after_the_question_for_it_is_not_asked_for_again(shop, ending):
+    """A yes to the last message orders, also when the agent said nothing more (V-15)."""
+    shop.click(MOUSE)
+    steps = [save(ADDRESS), *([ending] if ending else [])]
+    first, second = shop.turn(f"Order it, to {ADDRESS}", ORDER, "Sure.", *steps)
+    assert first.endswith(ASK_ADDRESS)
+    assert second.startswith(CART_MOUSE) and second.endswith(ASK_ORDER)
+    shop.say("yes", ORDER, "Thanks!")
+    assert shop.orders == [{MOUSE: 1}]
+
+
+def test_new_facts_after_the_shops_question_repeat_it(shop):
+    """The message a yes answers shows the cart as it is, and asks."""
+    shop.save_address()
+    shop.click(MOUSE)
+    _first, second = shop.turn("I want to order", ORDER, "Sure.", lookup(PAD), "This one fits.")
+    assert "Gaming Mouse Pad XL: $19.99" in second and CART_MOUSE in second
+    assert second.endswith(ASK_ORDER)
+    shop.say("yes", ORDER, "Thanks!")
+    assert shop.orders == [{MOUSE: 1}]
+
+
+def test_new_facts_after_the_question_about_more_repeat_it(shop):
+    shop.click(MOUSE)
+    _first, second = shop.turn("one more of those", add(MOUSE), "Ok.", lookup(PAD), "Or this.")
+    assert "Gaming Mouse Pad XL: $19.99" in second
+    shop.say("yes", add(MOUSE), "Done.")
+    assert shop.cart == {MOUSE: 2}
+
+
+def test_a_change_after_the_shops_question_is_asked_about(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    _first, second = shop.turn("order, and the SSD", ORDER, "Sure.", add(SSD), "Added.")
+    assert second.startswith("Added 1 × Portable SSD 1TB") and second.endswith(ASK_ORDER)
+    shop.say("yes", ORDER, "Thanks!")
+    assert shop.orders == [{MOUSE: 1, SSD: 1}]
+
+
+def test_a_turn_that_ends_quietly_after_the_question_says_no_more(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    assert shop.say("order", ORDER, "Sure.", [("get_profile", {})], Plain("Done."))
+
+
+@pytest.mark.parametrize(("address", "steps"), [
+    (ADDRESS, ORDER), (None, ORDER), (None, add(MOUSE))])
+def test_the_agent_is_told_not_to_talk_about_the_shops_question(shop, address, steps):
+    """Seen in the paid trials: it retold what the shop shows and asks, or asked the same."""
+    if address:
+        shop.save_address()
+    shop.click(MOUSE)
+    shop.say("one more, or the order", steps, "Ok.")
+    told = json.loads(shop.told(1))
+    assert told["held"] and "do not ask" in told["reason"]
+    assert "below your words" in told["reason"]
+
+
+def test_the_agent_is_told_to_answer_the_rest_beside_an_order(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.say("order. can I pay by card?", ORDER, "The shop has no information about that.")
+    told = shop.told(1)
+    assert "answer anything else" in told and "address is saved" not in told
+
+
 def test_a_repeated_message_is_not_posted_twice(shop):
     shop.say("hi", "Hello!", "Hello!")
     assert "nothing new" in shop.told()

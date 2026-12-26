@@ -65,18 +65,20 @@ _JUST_ASKED = (
 )
 _NO_ADDRESS = (
     "No order was placed: there is no delivery address. The shop shows the customer the cart "
-    "and asks for the address, so do not ask for it yourself. If the customer has given an "
-    "address, save it with save_profile."
+    "and asks for the address below your words, so do not ask for it or write about it. If the "
+    "customer has given an address, save it with save_profile."
 )
 _ASK_FIRST = (
     "No order was placed yet. The shop shows the customer the cart with the total and the "
-    "address, and asks whether to place this order, so do not ask it yourself. Call "
-    "place_order again after the customer has agreed, in the next turn."
+    "address, and asks whether to place this order, below your words. So do not ask it and do not "
+    "write about it: say something short, answer anything else they asked, and end your turn. "
+    "Call place_order again after the customer has agreed, in the next turn."
 )
 _ALREADY_IN_CART = (
     "Not added: {name} was already in the cart before this message, and the message does not "
     "name it. Do not add it, unless the customer asks for more of it. If nothing else changes "
-    "in the cart, the shop asks the customer whether to add more."
+    "in the cart, the shop asks the customer below your words whether to add more, so do not ask "
+    "it yourself."
 )
 _BAD_QUANTITY = "`quantity` must be a whole number of 1 or more. Correct it and call again."
 # The check takes every amount in a sentence with one product for a price of that product.
@@ -199,6 +201,8 @@ class _Draft:
     products: set[str]
     #: Set when the message asks to confirm this cart, or for the missing address.
     asks_for: dict[str, Any] | None
+    #: Set when it asks whether to add more.
+    asks_again: tuple[dict[str, Any], int] | None
     address: str | None
 
 
@@ -249,6 +253,8 @@ class _State:
     sending: _Draft | None = None
     asked: dict[str, Any] | None = None
     asked_again: set[str] = field(default_factory=set)
+    open_again: tuple[dict[str, Any], int] | None = None    # the last question about more
+    open: str | None = None     # what the latest message asks: "order" (or the address), "again"
     posted_ids: set[str] = field(default_factory=set)
     said: set[str] = field(default_factory=set)
     shown_lines: set[str] = field(default_factory=set)
@@ -550,6 +556,18 @@ class ShopTurnPolicy:
         address = self._address(state)
         blocks, shorts, products = self._facts(state, cart)
         kind, question = self._question(state, cart, address)
+        if question is None and state.open and not state.orders:
+            # The visitor answers the latest message, so that one must hold the shop's question.
+            moved = state.open == "order" and state.asked["address"] != address
+            if blocks or own or moved:
+                if state.open == "order":
+                    state.show_cart = state.ask_order = True
+                else:
+                    state.ask_again = state.open_again
+                blocks, shorts, products = self._facts(state, cart)
+                kind, question = self._question(state, cart, address)
+            else:
+                lost_question = False       # nothing takes its place: the shop has just asked
         # What takes the place of a faulty question is the shop's own: a yes must answer that.
         if question is not None and not lost_question and kind in ("order", "address") and (
                 self._asks(kind, own, state.language, address)):
@@ -576,6 +594,7 @@ class ShopTurnPolicy:
             lines={_plain_line(line) for block in blocks for line in block.splitlines()},
             products=products, address=address,
             asks_for=cart if kind in ("order", "address") else None,
+            asks_again=state.ask_again if kind == "again" else None,
         )
         return post
 
@@ -767,6 +786,8 @@ class ShopTurnPolicy:
         if state.ask_again is not None:
             state.asked_again.add(state.ask_again[0]["productId"])
             state.ask_again = None
+        state.open_again = draft.asks_again
+        state.open = "order" if draft.asks_for else "again" if draft.asks_again else None
         state.posted_ids.add(msg_id)
         state.shown_products |= draft.products
         state.shown_lines |= draft.lines

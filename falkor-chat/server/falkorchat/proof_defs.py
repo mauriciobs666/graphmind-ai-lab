@@ -460,7 +460,10 @@ SALESPERSON_DEF: dict[str, Any] = {
                     "an average, a highest or a lowest price in a sentence of its own, without "
                     "a product name. Your own words "
                     "answer the question, help the customer choose, and ask what you need "
-                    "to know. Keep them short. A line that begins with \"Shop (already "
+                    "to know. Keep them short. Do not tell the customer what the shop shows "
+                    "or asks: to them, you are the shop. After an order they have the complete "
+                    "receipt, so never repeat it or give the order ID: thank them, and answer "
+                    "anything else they asked. A line that begins with \"Shop (already "
                     "shown to the customer)\" is a note from the shop about what the "
                     "customer has seen; never write such a line yourself.\n\n"
                     "The CONTEXT block shows the customer's cart as it was when their "
@@ -503,7 +506,9 @@ SALESPERSON_DEF: dict[str, Any] = {
                     "know no other rules, such as delivery times or payment; say so if the "
                     "customer asks.\n\n"
                     "Deliver every reply by calling the `post_message` tool; text you "
-                    "merely write is never seen by the customer. Never pass `mentions`; "
+                    "merely write is never seen by the customer. Answer with one message, after "
+                    "your last other tool call, and then end your turn: never send a second one "
+                    "to correct or repeat the first. Never pass `mentions`; "
                     "omit that argument entirely."
                 ),
                 "tools": [
