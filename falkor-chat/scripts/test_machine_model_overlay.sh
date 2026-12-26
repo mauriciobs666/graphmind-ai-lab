@@ -145,7 +145,7 @@ import json, sys
 tree, state, name, db, server, other, docker, proxy = sys.argv[1:]
 other = int(other)  # of what --only leaves alone
 print(json.dumps({
-    "repo": tree, "state_dir": f"{state}/graphmind-ai-lab", "unit_prefix": f"{name}-",
+    "repo": tree, "state_dir": f"{state}/graphmind-ai-lab", "broker_socket": f"{state}/broker.sock", "unit_prefix": f"{name}-",
     "db_container": name, "db_volume": name, "db_port": int(db), "db_web_port": other, "db_web_port_2": other,
     "agents_workspace": "agent-team", "agents_port": int(server), "main_workspace": "acme", "main_port": other,
     "ccg_container": f"{name}-ccg", "ccg_port": other, "dashboard_bind": "127.0.0.1", "dashboard_port": other,
