@@ -18,7 +18,7 @@ from devenv import tools
 from devenv.clock import Clock
 from devenv.config import Config
 from devenv.identity import Container
-from devenv.text import shown
+from devenv.text import quoted, shown
 
 HOST = "127.0.0.1"
 INSIDE = 6379        # the database's port in its container
@@ -155,7 +155,7 @@ def connected(port: int, database: Container, containers: Sequence[Container], p
         elif r.pids:
             pids |= r.pids
         elif not r.cgroup.endswith(PROXY):
-            others[f"a program of another user (control group {shown(r.cgroup, 200) or 'not told'})"] = None
+            others[f"a program of another user (control group {quoted(r.cgroup, 200)})"] = None
     published = _published(database, port)
     for r in rows:  # the published port's own end; a client on this machine has been seen above
         if r.here[1] == port and (r.here[0] in published or "0.0.0.0" in published) and r.there not in own_ends:
@@ -176,7 +176,7 @@ def connected(port: int, database: Container, containers: Sequence[Container], p
 
 
 def _hidden(address: str, database: Container, containers: Sequence[Container]) -> str:
-    may_be = [c.name for c in containers if any(c.networks.values())
+    may_be = [quoted(c.name) for c in containers if any(c.networks.values())
               and not set(c.networks) & set(database.networks)]
     return (f"a program that reaches it through {address} and has no socket on this machine, most likely a "
             f"container on another Docker network" + (f" (one of: {', '.join(sorted(may_be))})" if may_be else ""))

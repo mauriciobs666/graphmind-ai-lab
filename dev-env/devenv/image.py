@@ -22,8 +22,17 @@ class Missing(RuntimeError):
         self.later = later
 
 
+asked_for = False    # whether this command waits for a download that runs in its unit
+
+
+def goes_on(cfg: Config, environ: Mapping[str, str]) -> bool:
+    """For a command that is interrupted: a download that it waited for does not end with it."""
+    return asked_for and running(cfg, launch.kept_environment(environ), cfg.systemctl_limit_s) is not False
+
+
 def fetch(cfg: Config, environ: Mapping[str, str], image: str, left: Callable[[], float]) -> None:
     """Returns when the image is there; Missing otherwise. `left`: the seconds that it may take."""
+    global asked_for
     env = launch.kept_environment(environ)
 
     def there() -> bool:
@@ -33,7 +42,7 @@ def fetch(cfg: Config, environ: Mapping[str, str], image: str, left: Callable[[]
     child, tried, refused = None, False, 0
     while not there():
         while (state := running(cfg, env, max(LOOK_S, left()))) or (child and child.poll() is None):
-            tried = True
+            tried = asked_for = True
             if left() < 1:
                 raise Missing("its image is still being downloaded, which goes on in the background", later=True)
             time.sleep(cfg.poll_s)
@@ -59,7 +68,7 @@ def fetch(cfg: Config, environ: Mapping[str, str], image: str, left: Callable[[]
                 raise Missing(f"its image is not on this machine, and systemd-run refused the download: {said[-1]}")
             time.sleep(cfg.poll_s)
         else:
-            tried = True
+            tried = asked_for = True
 
 
 def running(cfg: Config, env: Mapping[str, str], limit_s: float) -> bool | None:

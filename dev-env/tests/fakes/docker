@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """A stand-in for the docker CLI: answers from containers.json beside it, logs every call.
 
-Files beside it change it: docker.down (no daemon), docker.endpoint (what `context inspect` says),
+Files beside it change it: docker.down (no daemon), docker.down-when (none while the path in it exists), docker.endpoint (what `context inspect` says),
 docker.fail (subcommands that fail, one per line), docker.failat (the number of the one call that
 fails), docker.hang (every call takes 60 s), docker.omit
 (an id left out of `inspect`), docker.ends (an id that is gone from `inspect` on), docker.images.
@@ -11,7 +11,8 @@ docker.hosts gets a line for each call, with the endpoint it was given.
 
 `exec <id> redis-cli ...` answers from docker.redis.json, {"SAVE": [replies], "CONFIG": [...], "SHUTDOWN": [how]}:
 each list is used up from the front and its last entry stays; {"sleep": s} waits instead, and {"crash": text}
-prints the text and the container is gone. A shutdown is "0", or the
+prints the text and the container is gone; with {"refused": text} Docker itself
+refuses the command. A shutdown is "0", or the
 number that `wait` prints, "gone" (it prints none), "stays" (nothing happens), or else a refusal, printed."""
 import json
 import os
@@ -47,7 +48,7 @@ with open(f"{here}/docker.calls") as f:
 if args[:2] == ["context", "inspect"]:  # reads files only, so it needs no daemon
     print((said("endpoint") or ["unix:///var/run/docker.sock"])[0])
     sys.exit("planted failure" if "context" in said("fail") else 0)
-if os.path.exists(f"{here}/docker.down") or args[0] in said("fail"):
+if os.path.exists(f"{here}/docker.down") or any(map(os.path.exists, said("down-when"))) or args[0] in said("fail"):
     if args[0] in ("inspect", "image"):
         print("[]")  # as the real one does
     sys.exit("failed to connect to the docker API")
@@ -105,6 +106,8 @@ elif args[:1] == ["exec"]:
         store([c for c in containers if c["Id"] != args[1]])
         print(reply["crash"])
         sys.exit(1)
+    if isinstance(reply, dict) and "refused" in reply:
+        sys.exit(reply["refused"])
     if isinstance(reply, dict):
         time.sleep(reply["sleep"])
     elif word != "SHUTDOWN" or not (reply.isdigit() or reply in ("gone", "stays")):

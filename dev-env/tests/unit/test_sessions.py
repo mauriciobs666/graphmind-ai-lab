@@ -120,7 +120,7 @@ class ReconnectNote(unittest.TestCase):
         note = self.note({"return_value": found})
         self.assertEqual(note["sessions"], [{"project": "/p/one", "state": "busy", "own": True},
                                             {"project": "/p/two", "state": "idle", "own": False}])
-        self.assertEqual(note["text"], "type /mcp reconnect x; open now: /p/one (busy, this session), /p/two (idle)")
+        self.assertEqual(note["text"], "type /mcp reconnect x; open now: ‹/p/one› (‹busy›, this session), ‹/p/two› (‹idle›)")
 
     def test_none_and_unknown_are_told_apart(self):
         note = self.note({"return_value": []})

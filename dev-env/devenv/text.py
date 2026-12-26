@@ -55,6 +55,12 @@ def masked(text: str) -> str:
     return text
 
 
+def quoted(text: object, limit: int = 600) -> str:
+    """A name that another program or person chose, in marks that it cannot leave: it could read like the
+    command's own words."""
+    return f"‹{shown(str(text).replace('‹', '').replace('›', ''), limit)}›"
+
+
 def shown(text: object, limit: int = 600) -> str:
     """One line of printable characters, without what looks like a credential."""
     line = plain(" ".join(str(text).split()))

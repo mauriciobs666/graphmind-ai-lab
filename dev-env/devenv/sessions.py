@@ -10,7 +10,7 @@ from pathlib import Path
 
 from devenv import tools
 from devenv.config import Config, kept_environment
-from devenv.text import shown
+from devenv.text import quoted, shown
 
 NOTE_LIMIT_S = 5  # `start`'s note is not worth more
 
@@ -79,6 +79,15 @@ def birth(pid: int) -> tuple[int, str]:
         return pid, ""
 
 
+def lives(who: tuple[int, str]) -> bool:
+    """Whether this very process still runs. One that has ended keeps its number until its parent asks."""
+    try:
+        fields = Path(f"/proc/{who[0]}/stat").read_text().rsplit(")", 1)[1].split()
+    except OSError:
+        return False
+    return fields[19] == who[1] and fields[0] not in "ZX"
+
+
 def ancestors(pid: int) -> list[int]:
     """The nearest first."""
     found = []
@@ -110,7 +119,7 @@ def with_sessions(notes: list[dict], cfg: Config, environ: Mapping[str, str]) ->
         found = open_sessions(cfg, environ, NOTE_LIMIT_S)
     except tools.NoAnswer:
         return [note | {"sessions": None} for note in notes]
-    told = ", ".join(f"{s.project} ({s.state}{', this session' if s.own else ''})" for s in found)
+    told = ", ".join(f"{quoted(s.project)} ({quoted(s.state)}{', this session' if s.own else ''})" for s in found)
     listed = [{"project": s.project, "state": s.state, "own": s.own} for s in found]
     return [note | {"sessions": listed, "text": note["text"] + (f"; open now: {told}" if told else "")}
             for note in notes]

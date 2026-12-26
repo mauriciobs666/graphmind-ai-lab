@@ -60,10 +60,12 @@ set -euo pipefail
 #                                                ccg-falkordb-tw-<port> if set at all)
 #   CCG_FALKORDB_PORT   host port on 127.0.0.1  (6390; with --throwaway: chosen if unset for up,
 #                                                required for status/down)
-#   CCG_FALKORDB_IMAGE  image                   (falkordb/falkordb:v4.18.11 — pinned, K-P0-9)
+#   CCG_FALKORDB_IMAGE  image                   (falkordb/falkordb v4.18.11 by its digest — pinned, K-P0-9)
 #   CCG_CONFIG_DIR      password/config dir     (~/.config/ccg)
 
-PINNED_IMAGE="falkordb/falkordb:v4.18.11"
+# v4.18.11, by its content: a tag can point to another image later. falkor-chat/scripts/start_falkordb.sh names the
+# same one.
+PINNED_IMAGE="falkordb/falkordb@sha256:2496643cabd67e87fd82458383400c049324daec1fe674ba0db4c5bdaca5d25f"
 PINNED_MODULE_VER="41811"            # graph module version shipped in PINNED_IMAGE
 SHARED_NAME="ccg-falkordb"
 SHARED_PORT=6390
@@ -499,7 +501,12 @@ cmd_status() {
   if [ "$THROWAWAY" -eq 1 ]; then
     [ "$(label_of "$TW_LABEL_KEY")" = 1 ] || drift "label $TW_LABEL_KEY=1 missing — $NAME is not a throwaway"
   fi
-  [ "$img" = "$PINNED_IMAGE" ] || drift "image is $img, not the pinned $PINNED_IMAGE"
+  # The id, not the name: a container started by the tag runs the same image.
+  local is wanted
+  is="$(docker inspect "$NAME" --format '{{.Image}}' </dev/null)"
+  wanted="$(docker image inspect "$PINNED_IMAGE" --format '{{.Id}}' </dev/null 2>/dev/null || true)"
+  [ -n "$is" ] && [ "$is" = "$wanted" ] \
+    || drift "image is $img ($is), not the pinned $PINNED_IMAGE (${wanted:-not on this machine})"
   [ "$nports" = 1 ]          || drift "expected exactly 1 binding line, got $nports"
   [ "$ports" = "6379/tcp -> $HOST:$PORT" ] || drift "binding is not exactly $HOST:$PORT"
   if ! p="$(container_port)"; then

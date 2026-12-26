@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.support import until
 
@@ -122,6 +123,22 @@ class LockTest(unittest.TestCase):
                 self.path.write_text(text)
                 self.assertEqual(holder(self.path), {"command": None, "pid": None}, text)
         self.assertIsNone(holder(self.path))
+
+    def test_the_moment_between_two_holders_is_none_of_them(self):
+        lock = Lock(self.path, "start", 1)
+        seen = iter(("another dev-env", "stop", "another dev-env", "stop", "another dev-env", "start"))
+        with mock.patch.object(lock, "_holder", lambda: next(seen)):
+            for n in range(6):
+                lock._waiting(n)
+        self.assertEqual(lock.waited["for"], ["stop", "start"])
+
+    def test_a_file_that_cannot_be_written_holds_all_the_same(self):
+        """As on a full disk: only its name is missing."""
+        with mock.patch("os.pwrite", side_effect=OSError(28, "No space left on device")), \
+                Lock(self.path, "stop", 1):
+            self.assertTrue(held(self.path))
+            self.assertEqual(holder(self.path), {"command": None, "pid": None})
+        self.assertFalse(held(self.path))
 
 
 if __name__ == "__main__":

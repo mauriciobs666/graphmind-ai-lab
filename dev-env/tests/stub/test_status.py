@@ -117,12 +117,20 @@ time.sleep(60)
         text = done.stdout
         self.assertRegex(text, rf"(?m)^Main database +running +127\.0\.0\.1:{self.cfg.db_port}$")
         self.assertRegex(text, r"(?m)^Main server +not running$")
-        self.assertRegex(text, r"(?m)^Dashboard +not running, gave up at 2026-12-24 22:10:00 with exit status 3$")
+        self.assertRegex(text, r"(?m)^Dashboard +not running, its last run in its unit failed at 2026-12-24 22:10:00 with exit status 3$")
         self.assertIn(f"    | planted trouble\n    log: {log}\n", text)
         self.assertRegex(text, r"(?m)^ccg's broker +not available yet$")
 
 
 class Ends(StatusCase):
+    def test_ccg_without_its_python_environment(self):
+        """A fresh checkout: its database runs all the same."""
+        self.box.start("--only", "ccg-database")
+        (self.box.tree / "cpg/.venv/bin/python").unlink()
+        seen = self.box.status()[1]["services"]["ccg-database"]
+        self.assertEqual((seen["state"], seen["ready"]), ("running", False))
+        self.assertRegex(seen["reason"], "ccg cannot be asked: No such file or directory: .*/cpg/.venv/bin/python")
+
     def one(self, service="dashboard"):
         code, result = self.box.status()
         self.assertEqual(code, 1)
@@ -139,7 +147,7 @@ class Ends(StatusCase):
         at = time.mktime((2026, 12, 24, 22, 10, 7, 0, 0, -1))
         self.ends("main-server", (at, "timeout", "killed", "KILL"))
         dash = self.one("main-server")
-        self.assertEqual((dash["state"], dash["reason"]), ("ended by force", "ended by force at 2026-12-24 22:10:07"))
+        self.assertEqual((dash["state"], dash["reason"]), ("ended by force", "its last run in its unit was ended by force at 2026-12-24 22:10:07"))
 
     def test_out_of_memory(self):
         """Its unit has a limit of its own."""
@@ -147,9 +155,9 @@ class Ends(StatusCase):
         self.ends("dashboard", (at, "oom-kill", "killed", "TERM"))
         dash = self.one()
         self.assertEqual((dash["state"], dash["reason"], dash["lastEnd"]["result"]),
-                         ("gave up", "gave up at 2026-12-24 22:10:07: out of memory", "oom-kill"))
+                         ("gave up", "its last run in its unit failed at 2026-12-24 22:10:07: out of memory", "oom-kill"))
         self.assertRegex(self.box.dev_env("status").stdout,
-                         r"(?m)^Dashboard +not running, gave up at 2026-12-24 22:10:07: out of memory$")
+                         r"(?m)^Dashboard +not running, its last run in its unit failed at 2026-12-24 22:10:07: out of memory$")
 
     def test_after_its_last_attempt(self):
         """A real unit that fails five times."""
@@ -161,7 +169,7 @@ class Ends(StatusCase):
         dash = self.one()
         when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at))
         self.assertEqual((dash["state"], dash["reason"], dash["unit"]),
-                         ("gave up", f"gave up at {when} with exit status 1", None))
+                         ("gave up", f"its last run in its unit failed at {when} with exit status 1", None))
         self.assertEqual(dash["logTail"], ["planted trouble"] * 5)
         self.assertEqual(dash["lastEnd"]["status"], "1")
 

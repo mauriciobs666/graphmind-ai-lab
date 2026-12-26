@@ -115,7 +115,7 @@ class Question(StopCase):
         code, text = t.ended()
         self.assertEqual(code, 0, text)
         self.assertNotIn("[y/N]", text)
-        self.assertIn("/p/own: busy, open since 2026-", text)
+        self.assertIn("‹/p/own›: ‹busy›, open since 2026-", text)
         self.assertIn("(the one that runs this command)", text)
         self.assertIn("other tools may not be seen", text)
         self.assertIn("would be stopped: Main server, Agents' server, Main database", text)
@@ -129,7 +129,7 @@ class Question(StopCase):
         for answer, why in (("n\n", "declined"), ("\n", "declined"), ("yikes\n", "declined"), ("\x04", "declined")):
             with self.subTest(answer):
                 t = self.box.terminal(STOP, env=self.env())
-                self.asks_for("/p/other: idle", t.until("[y/N]"))
+                self.asks_for("‹/p/other›: ‹idle›", t.until("[y/N]"))
                 self.assertFalse(self.drain.exists())
                 t.type(answer)
                 code, text = t.ended()
@@ -169,7 +169,7 @@ class Question(StopCase):
         self.list_sessions({"cwd": "/p/other"})
         code, text = self.stop()
         self.assertEqual(code, 3, text)
-        self.assertIn("  ! /p/other: busy", text)
+        self.assertIn("  ! ‹/p/other›: ‹busy›", text)
         self.assertIn(f"only after the owner agrees, runs: {self.cfg.repo}/dev-env/dev-env stop --yes", text)
         self.assertNotIn(GOES_ON, text)
         self.keeps_running()
@@ -247,8 +247,8 @@ class Work(StopCase):
         code, text = self.stop()
         line = self.asks_for("2 requests, 1 background job", text)
         self.assertIn("Agents' server", line)
-        self.assertIn("Title 0 (doc-0)", line)
-        self.assertIn("Title 4 (doc-4) and more", line)
+        self.assertIn("‹Title 0› (‹doc-0›)", line)
+        self.assertIn("‹Title 4› (‹doc-4›) and more", line)
         self.assertNotIn("Title 5", line)
         asked = self.log.read_text()
         for query in ("MATCH (d:Document) WHERE d.status = 'processing' RETURN d.title, d.documentId LIMIT 6",
@@ -265,7 +265,7 @@ class Work(StopCase):
             "ws:agent-team": {"Document": [[None, "doc-1"]]}}))
         code, text = self.stop()
         self.assertEqual(code, 0, text)
-        self.assertIn("documents being processed: untitled (doc-1)", text)
+        self.assertIn("documents being processed: ‹untitled› (‹doc-1›)", text)
 
     def test_a_server_that_does_not_answer(self):
         self.up()
@@ -349,7 +349,7 @@ class Work(StopCase):
         self.list_sessions({"sessionId": OWN}, {"pid": holder.pid, "cwd": "/p/rebuilder"})
         code, text = self.stop()
         line = self.asks_for("a rebuild of ccg's graph of sandbox-system", text)
-        self.assertIn(f"in the agent session of /p/rebuilder (process {holder.pid})", line)
+        self.assertIn(f"in the agent session of ‹/p/rebuilder› (process {holder.pid})", line)
 
     def test_whether_a_rebuild_runs_cannot_be_told(self):
         self.up()
@@ -484,10 +484,10 @@ class Since(StopCase):
             self.assertTrue(until(lambda: subprocess.run(["flock", "-n", path, "true"]).returncode))
             self.ps(self.container("newcomer", address=address))
             (self.log.parent / f"{self.log.name}.clients").write_text(f"id=901 addr={address}:4 flags=N\n")
-        code, text = self.second(begin, "/p/new: busy", "python3 .process", "container newcomer",
+        code, text = self.second(begin, "‹/p/new›: ‹busy›", "‹python3› .process", "container ‹newcomer›",
                                  "a rebuild of ccg's graph")
         self.assertEqual(code, 0, text)
-        self.assertRegex(text[text.rindex("Still running"):], "container newcomer: it has lost the main database")
+        self.assertRegex(text[text.rindex("Still running"):], "container ‹newcomer›: it has lost the main database")
 
     def test_a_server_that_came_up(self):
         """Idle or not: it was not listening at the first list, and is stopped like the others after a yes."""
@@ -541,7 +541,7 @@ class Since(StopCase):
                 p = self.client()
                 out, err = stop.communicate(timeout=150)
                 self.assertEqual(stop.returncode, expected, out + err)
-                self.assertRegex(out, r"Since the list:\n  ! python3 \(process")
+                self.assertRegex(out, r"Since the list:\n  ! ‹python3› \(process")
                 if not option:
                     self.keeps_running()
                 p.kill()
@@ -562,7 +562,7 @@ class Connected(StopCase):
         self.up()
         self.own_only()
         p = self.client()
-        line = self.asks_for(f"python3 (process {p.pid}, in ")
+        line = self.asks_for(f"‹python3› (process {p.pid}, in ")
         self.assertNotIn("import socket", line)  # its arguments may hold a password
 
     def test_our_own_services_are_no_foreign_programs(self):
@@ -599,7 +599,7 @@ class Connected(StopCase):
         self.up()
         p = self.client()
         self.list_sessions({"sessionId": OWN, "pid": p.pid})
-        self.assertIn("started by the agent session of /p/own", self.asks_for(f"process {p.pid}, in "))
+        self.assertIn("started by the agent session of ‹/p/own›", self.asks_for(f"process {p.pid}, in "))
 
     def test_containers_by_each_route(self):
         self.up()
@@ -617,9 +617,9 @@ class Connected(StopCase):
         (self.log.parent / f"{self.log.name}.clients").write_text(
             "id=901 addr=172.17.0.32:40003 flags=N\nid=902 addr=172.17.0.1:40004 flags=N\n")
         code, text = self.stop()
-        self.asks_for("container foreign-published", text)
-        self.asks_for("container foreign-host", text)
-        self.assertIn("of the Compose project shop", self.asks_for("container foreign-direct", text))
+        self.asks_for("container ‹foreign-published›", text)
+        self.asks_for("container ‹foreign-host›", text)
+        self.assertIn("of the Compose project ‹shop›", self.asks_for("container ‹foreign-direct›", text))
         self.assertIn("foreign-net", self.asks_for("another Docker network", text))
         self.assertNotIn("not-connected", text)
 
@@ -657,8 +657,8 @@ class Connected(StopCase):
         self.ps(self.cypher("mine", mine.pid))
         code, text = self.stop()
         self.assertEqual(code, 0, text)
-        (line,) = self.lines(text, "container mine (cypher MCP server)")
-        self.assertEqual(line, f"    container mine (cypher MCP server) of the agent session of /p/own (process {mine.pid})")
+        (line,) = self.lines(text, "container ‹mine› (cypher MCP server)")
+        self.assertEqual(line, f"    container ‹mine› (cypher MCP server) of the agent session of ‹/p/own› (process {mine.pid})")
         # connected or not makes no difference
         (self.log.parent / f"{self.log.name}.clients").write_text(f"id=901 addr=172.17.0.{len('mine') + 40}:4 flags=N\n")
         self.up()
@@ -679,7 +679,7 @@ class Connected(StopCase):
         t = self.box.terminal(STOP, env=self.env())
         code, text = t.ended()
         self.assertEqual((code, "[y/N]" in text), (0, False), text)
-        self.assertEqual(len(self.lines(text, "of the agent session of /p/own")), 2, text)
+        self.assertEqual(len(self.lines(text, "of the agent session of ‹/p/own›")), 2, text)
 
     def test_other_cypher_containers_are(self):
         self.up()
@@ -692,11 +692,11 @@ class Connected(StopCase):
                                ("nonsense", "4x", "has ended")):
             with self.subTest(name):
                 self.ps(self.cypher(name, pid))
-                self.assertIn(why, self.asks_for(f"container {name} (cypher MCP server)"))
+                self.assertIn(why, self.asks_for(f"container ‹{name}› (cypher MCP server)"))
         # a session that is not listed cannot be named: the list was not read
         self.box.claude("exit 1")
         self.ps(self.cypher("stray", stray.pid))
-        self.asks_for("container stray")
+        self.asks_for("container ‹stray›")
 
     def test_the_dashboards_cypher_container_is_no_question(self):
         self.up()
@@ -710,7 +710,7 @@ class Connected(StopCase):
         self.ps(self.cypher("probe", (self.box.tree / "bin/client").read_text().strip()))
         code, text = self.stop()
         self.assertEqual(code, 0, text)
-        self.assertRegex(text, r"\n    container probe \(cypher MCP server\) of the dashboard\n")
+        self.assertRegex(text, r"\n    container ‹probe› \(cypher MCP server\) of the dashboard\n")
 
 
 class Drain(StopCase):
@@ -768,7 +768,7 @@ class Drain(StopCase):
         self.change(drain_wait_s=5)
         code, text = self.stop()
         self.assertEqual(code, 3, text)
-        self.assertIn("Held (doc-9)", self.asks_for("did not confirm", text))
+        self.assertIn("‹Held› (‹doc-9›)", self.asks_for("did not confirm", text))
         self.assertIn("stop --yes", text)
         self.assertIn("everything keeps running", text)
         self.keeps_running()

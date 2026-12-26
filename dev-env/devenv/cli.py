@@ -96,7 +96,13 @@ def start(args: argparse.Namespace, cfg: Config) -> int:
             drained = services.remove_leftover_drain(cfg)
             if drained:
                 notes.append({"kind": "leftover-drain", "text": drained})
-            results = services.start(cfg, os.environ, clock, args.only, show)
+            try:
+                results = services.start(cfg, os.environ, clock, args.only, show)
+            except (KeyboardInterrupt, SystemExit):
+                if image.goes_on(cfg, os.environ):
+                    say(f"the download of the databases' image goes on in {cfg.unit(launch.IMAGE_PULL)}; "
+                        "`dev-env status` shows it, and the next `dev-env start` waits for it")
+                raise
             if system:
                 little = notes_.little_memory(cfg)
                 if any(r.name == CCG and r.ready for r in results):
@@ -191,7 +197,7 @@ def status(args: argparse.Namespace, cfg: Config) -> int:
 def stop(args: argparse.Namespace, cfg: Config) -> int:
     stop_.hold_signals()
     try:
-        if why_not := refusal(cfg):
+        if why_not := refusal(cfg) or stop_.from_within(cfg):
             raise Refused(why_not)
         with Lock(cfg.lock_file, "stop", cfg.lock_wait_s, say):
             return stop_.run(cfg, os.environ, args.yes, put, say)

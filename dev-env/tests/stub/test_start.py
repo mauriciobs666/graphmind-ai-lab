@@ -425,6 +425,29 @@ class Image(StartCase):
         code, result = self.box.start("--only", "database")
         self.assertEqual((code, result["services"]["database"]["outcome"], self.pulls()), (0, "launched now", 1), result)
 
+    def test_an_interrupted_start_says_that_the_download_goes_on(self):
+        self.box.docker_says("pull", "50")
+        for number, code in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            with self.subTest(number.name):
+                (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
+                p = self.box.dev_env("start", "--only", "database", wait=False)
+                self.assertTrue(until(lambda: any(c.startswith("image ") for c in self.box.docker_calls())))
+                self.assertTrue(until(lambda: self.box.units() == [f"{self.box.prefix}image-pull.service"]))
+                time.sleep(4)
+                p.send_signal(number)
+                err = p.communicate(timeout=60)[1]
+                self.assertEqual(p.returncode, code, err)
+                self.assertIn(f"image goes on in {self.box.prefix}image-pull; `dev-env status` shows it", err)
+                self.assertEqual(len(self.box.units()), 1)
+        # Control: a start that waits for something else says nothing of it.
+        self.box.systemctl("stop", *self.box.units())
+        self.box.docker_says("pull", "0")
+        self.box.behave("start_falkordb.sh", "sleep 60")
+        p = self.box.dev_env("start", "--only", "database", wait=False)
+        self.assertTrue(until(self.box.launches))
+        p.send_signal(signal.SIGTERM)
+        self.assertNotIn("goes on", p.communicate(timeout=60)[1])
+
     def test_one_that_fails_is_told_with_dockers_words_and_tried_again_by_the_next_start(self):
         self.box.docker_says("pullfail", "planted: no such host")
         code, result = self.box.start("--only", "database")
@@ -500,7 +523,7 @@ class SomethingElse(StartCase):
             log = self.box.fake_database(port)
             code, result = self.box.start("--only", name)
             self.assertEqual(code, 1)
-            self.assertRegex(result["services"][name]["reason"], r"process \d+ \(python3\) holds port")
+            self.assertRegex(result["services"][name]["reason"], r"process \d+ \(‹python3›\) holds port")
             self.assertFalse(log.exists(), "something connected to the foreign process")
         self.assertEqual(self.box.launches(), [])
 

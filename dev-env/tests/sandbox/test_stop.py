@@ -84,11 +84,11 @@ class Stop(RealCase):
         self.assertEqual(code, 3, text)
         reasons = "\n".join(self.reasons(text)) + "\n"
         for name in (published, host):
-            self.assertIn(f"container {name}\n", reasons)
-        self.assertIn(f"container {direct} of the Compose project shop\n", reasons)
+            self.assertIn(f"container ‹{name}›\n", reasons)
+        self.assertIn(f"container ‹{direct}› of the Compose project ‹shop›\n", reasons)
         self.assertRegex(reasons, f"another Docker network .*{away}")
         for p in programs:
-            self.assertIn(f"redis-cli (process {p.pid}, in ", reasons)
+            self.assertIn(f"‹redis-cli› (process {p.pid}, in ", reasons)
         self.assertEqual(len(reasons.splitlines()), 7, reasons)
 
         for name in ("published", "direct", "host", "away"):
@@ -118,7 +118,7 @@ class Stop(RealCase):
         code, text = self.stop()
         self.assertEqual(code, 3, text)
         (line,) = [ln for ln in text.splitlines() if "Held one" in ln]
-        self.assertRegex(line, r"^  ! Agents' server: 1 request; documents being processed: Held one \(")
+        self.assertRegex(line, r"^  ! Agents' server: 1 request; documents being processed: ‹Held one› \(‹")
         self.assertFalse(self.cfg.drain_file.exists())
         self.assertEqual((health()["draining"], health()["inFlight"]["requests"]), (False, 1))
 

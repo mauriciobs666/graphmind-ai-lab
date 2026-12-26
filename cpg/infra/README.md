@@ -10,7 +10,7 @@ touches. The sandbox images (`toolchain/`, incl. the P1 `indexer` image) are des
 | Setting | Value |
 |---|---|
 | Container | `ccg-falkordb` (label `ccg-falkordb=1`) |
-| Image | `falkordb/falkordb:v4.18.11`, pinned, same as `falkordb-dev` |
+| Image | `falkordb/falkordb` v4.18.11, pinned by its digest in `ccg-falkordb.sh`, same as `falkordb-dev` |
 | Binding | `127.0.0.1:6390` only (`falkordb-dev` also publishes on the Docker bridge, so don't copy its `-p` form) |
 | Memory | `maxmemory 1536mb`, `maxmemory-policy noeviction` |
 | Persistence | none: `save ""`, `appendonly no`, no volume, so the first query after a restart is a rebuild |
@@ -69,8 +69,9 @@ cpg/infra/ccg-falkordb.sh --throwaway list
   ACL users and `GRAPH.CONFIG` changes survive, so use the clean start above if you need those
   reset too. Run it only with approval.
 - Env overrides: `CCG_FALKORDB_NAME`, `CCG_FALKORDB_PORT`, `CCG_FALKORDB_IMAGE`,
-  `CCG_CONFIG_DIR`. `reset-p0` refuses any name or port override. `status` checks the image
-  against the pinned default, not against `CCG_FALKORDB_IMAGE`.
+  `CCG_CONFIG_DIR`. `reset-p0` refuses any name or port override. `status` compares the
+  container's image id with that of the pinned default, not of `CCG_FALKORDB_IMAGE`: started by the tag it is
+  no drift while the tag means the same image.
 
 ## Throwaway instances
 

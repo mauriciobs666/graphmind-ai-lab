@@ -53,7 +53,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-FALKORDB_IMAGE="${FALKORDB_IMAGE:-falkordb/falkordb:v4.18.11}"
+# v4.18.11, by its content: a tag can point to another image later. cpg/infra/ccg-falkordb.sh names the same one.
+FALKORDB_IMAGE="${FALKORDB_IMAGE:-falkordb/falkordb@sha256:2496643cabd67e87fd82458383400c049324daec1fe674ba0db4c5bdaca5d25f}"
 FALKORDB_PORT="${FALKORDB_PORT:-6379}"
 FALKORDB_WEB_PORT="${FALKORDB_WEB_PORT:-3000}"
 FALKORDB_CONTAINER_NAME="${FALKORDB_CONTAINER_NAME:-falkordb-dev}"

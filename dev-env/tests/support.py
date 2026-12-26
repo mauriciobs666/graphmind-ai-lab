@@ -352,7 +352,7 @@ class StubTree(Sandbox):
 
     def who(self, port: int) -> dict:
         path = self.tree / f"{port}.json"
-        assert until(path.exists), f"no stub on {port}"
+        assert until(lambda: path.exists() and path.read_text().endswith("}")), f"no stub on {port}"
         return json.loads(path.read_text())
 
     def docker_says(self, name: str, *lines: str) -> None:

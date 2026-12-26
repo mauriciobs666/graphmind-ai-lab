@@ -4,9 +4,11 @@ Its own containers, volume, ports, home and state directory; the models are a cl
 Needs Docker, a user manager and the three Python environments of this checkout.
 """
 
+import contextlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import time
 import unittest
@@ -17,9 +19,10 @@ from tests.support import HERE, Sandbox, until
 
 import guard
 from devenv import launch
+from devenv.config import DATABASE, Config
 
 REPO = os.environ.get("DEVENV_TEST_REPO") or str(HERE.parents[1])
-IMAGE = "falkordb/falkordb:v4.18.11"
+IMAGE = launch.image(Config.live(REPO), DATABASE)
 FIVE = ["database", "agents-server", "main-server", "ccg-database", "dashboard"]
 
 
@@ -312,6 +315,32 @@ class LookAlikes(RealCase):
 
 class DashboardUnit(RealCase):
     """The settings through the real systemd-run: a stub accepts everything."""
+
+    def test_it_reads_the_shops_spending_record(self):
+        """At its default place without any setting of ours, and elsewhere when the owner names the place
+        in `Config.extra_env`."""
+        schema = Path(REPO, "falkor-chat/server/falkorchat/spend_schema.sql").read_text()
+        default = self.box.home / ".local/state/graphmind-ai-lab/spend.sqlite3"
+        for path, step, extra in ((default, 10, {}), (self.box.tmp / "moved/spend.sqlite3", 25, {
+                "DASHBOARD_SHOP_SPEND_DB": str(self.box.tmp / "moved/spend.sqlite3")})):
+            with self.subTest(path.name, moved=bool(extra)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with contextlib.closing(sqlite3.connect(path)) as db:
+                    db.executescript(schema)
+                    db.execute("INSERT INTO warnings (step, total, at) VALUES (?, ?, 1)", (step * 10**9, step * 10**9))
+                    db.commit()
+                self.box.change(extra_env={"dashboard": self.box.settings["dashboard"] | extra})
+                code, result = self.box.start("--only", "dashboard")
+                dash = result["services"]["dashboard"]
+                self.assertEqual((code, dash["outcome"]), (0, "launched now"), dash)
+                url, body = dash["address"] + "api/state", ""
+
+                def told():
+                    nonlocal body
+                    body = self.get(url)[1]
+                    return f"Shop spending passed US${step}," in str(body)
+                self.assertTrue(until(told, 90), body)
+                self.box.systemctl("stop", f"{self.box.prefix}dashboard")
 
     def test_it_runs_with_its_settings_and_not_with_either_refused_one(self):
         code, result = self.box.start("--only", "dashboard")

@@ -38,9 +38,12 @@ W="$STUB_WORLD"; echo "docker $*" >>"$W/log"
 viol() { echo "$*" >>"$W/violations"; }
 lbl() { cat "$W/c/$1/label" 2>/dev/null; }
 twl() { cat "$W/c/$1/twlabel" 2>/dev/null; }
+# An image has one id, under its tag and under its digest. $W/noimage: it is not on this machine.
+iid() { case "$1" in *:v4.18.11|*@sha256:2496643cabd67e87fd82458383400c049324daec1fe674ba0db4c5bdaca5d25f) echo sha256:2496 ;; *) echo "sha256:of-$1" ;; esac; }
 cmd="$1"; shift
 case "$cmd" in
   info) exit 0 ;;
+  image) [ "$1" = inspect ] && [ ! -e "$W/noimage" ] || { echo "Error: No such image" >&2; exit 1; }; iid "$2" ;;
   inspect)
     name=""; fmt=""
     while [ $# -gt 0 ]; do
@@ -53,6 +56,7 @@ case "$cmd" in
       *Labels*throwaway*)    echo "$(twl "$name")" ;;
       *Labels*)              echo "$(lbl "$name")" ;;
       *Config.Image*)        cat "$d/image" ;;
+      *.Image*)              iid "$(cat "$d/image")" ;;
       *HostConfig.MemorySwap*) cat "$d/memswap" ;;
       *HostConfig.Memory*)   cat "$d/mem" ;;
       *) echo "stub docker inspect: unsupported format $fmt" >&2; exit 3 ;;
@@ -340,6 +344,7 @@ check "S0c status reports QUERY_MEM_CAPACITY" 'echo "$OUT" | grep -q "QUERY_MEM_
 check "S0b status reports RESULTSET_SIZE" 'echo "$OUT" | grep -q "RESULTSET_SIZE:.*10000"'
 st_case "no password"        'echo 0 >"$W/c/ccg-falkordb/auth"'
 st_case "label missing"      ': >"$W/c/ccg-falkordb/label"'
+st_case "a container whose image cannot be compared" 'touch "$W/noimage"'
 st_case "wrong image"        'echo falkordb/falkordb:latest >"$W/c/ccg-falkordb/image"'
 st_case "wrong module ver"   'echo 41900 >"$W/c/ccg-falkordb/modver"'
 st_case "two binding lines"  'printf "6379/tcp -> 127.0.0.1:6390\n6379/tcp -> [::1]:6390\n" >"$W/c/ccg-falkordb/ports"'

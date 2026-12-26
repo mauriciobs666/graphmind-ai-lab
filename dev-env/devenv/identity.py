@@ -21,7 +21,7 @@ from devenv.clock import Clock
 from devenv.config import (
     ACCEPTED_DOCKER, AGENTS, CCG, DASHBOARD, DATABASE, MAIN, Config, kept_environment,
 )
-from devenv.text import shown
+from devenv.text import quoted, shown
 
 DATA_DIR = "/var/lib/falkordb/data"
 COMPOSE_LABEL = "com.docker.compose.project"
@@ -55,6 +55,7 @@ class Container:
     ports: tuple[tuple[str, str, int], ...]  # (container port, host address, host port)
     wanted_ports: tuple[tuple[str, str, int], ...] = ()  # those it was created with, running or not
     networks: Mapping[str, str] = field(default_factory=dict)  # Docker network -> its address there, or ""
+    unreadable: bool = False         # only its id and name are known, and that it is not ours
 
     @property
     def running(self) -> bool:
@@ -78,7 +79,7 @@ class Process:
     cwd: str
 
     def __str__(self) -> str:
-        return f"process {self.pid} ({os.path.basename(self.argv[0]) if self.argv else '?'})"
+        return f"process {self.pid} ({quoted(os.path.basename(self.argv[0]), 80) if self.argv else '?'})"
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,7 @@ def containers(cfg: Config, env: Mapping[str, str], limit_s: float = math.inf) -
     # prints a list, an empty one. Only a second listing tells the two apart.
     done = docker(cfg, env, clock.left(), "inspect", "--type", "container", *ids, may_fail=True)
     try:
-        found = [_container(c) for c in json.loads(done.stdout)]
+        found = [_read(cfg, c) for c in json.loads(done.stdout)]
     except (ValueError, KeyError, TypeError) as exc:
         raise DockerError(f"unexpected answer to docker inspect ({type(exc).__name__})") from None
     missing = set(ids) - {c.id for c in found}
@@ -171,6 +172,17 @@ def docker_refusal(cfg: Config, environ: MutableMapping[str, str]) -> str | None
     return f"Docker's commands go to {shown(endpoint, 200) or 'an unknown place'}, not to this machine"
 
 
+def _read(cfg: Config, c: dict) -> Container:
+    """One that is surely not ours does not hide the others when it cannot be read."""
+    try:
+        return _container(c)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        name, text = str(c["Name"]).lstrip("/"), json.dumps(c)
+        if name in (cfg.db_container, cfg.ccg_container) or cfg.db_volume in text:
+            raise
+        return Container(c["Id"], name, "unknown", {}, {}, (), unreadable=True)
+
+
 def _container(c: dict) -> Container:
     return Container(
         id=c["Id"], name=c["Name"].lstrip("/"), status=c["State"]["Status"],
@@ -182,14 +194,15 @@ def _container(c: dict) -> Container:
 
 
 def _ports(bindings: dict | None) -> tuple[tuple[str, str, int], ...]:
-    return tuple((inside, b["HostIp"], int(b["HostPort"] or 0))
+    """Port 0: not known, as when Docker chooses it, also out of a range ("31990-31995")."""
+    return tuple((inside, b["HostIp"], int(b["HostPort"]) if b["HostPort"].isdigit() else 0)
                  for inside, bound in (bindings or {}).items() for b in bound or ())
 
 
 def _called(c: Container) -> str:
     if c.labels.get(COMPOSE_LABEL) == TANK_PROJECT:
-        return f"the tank agent's stack (container {c.name})"
-    return f"container {c.name}"
+        return f"the tank agent's stack (container {quoted(c.name)})"
+    return f"container {quoted(c.name)}"
 
 
 def _database(cfg: Config, found: list[Container]) -> Finding:
@@ -237,12 +250,24 @@ def _ccg(cfg: Config, found: list[Container]) -> Finding:
         return _held(cfg.ccg_port, found) or Finding(ABSENT)
     if named.labels.get(CCG_LABEL) != "1" or CCG_THROWAWAY_LABEL in named.labels:
         return Finding(OTHER, f"{_called(named)} has the name, but not ccg's label", container=named)
+    if named.status != "running" and named.running:
+        return Finding(OTHER, f"{_called(named)} is {named.status}", container=named)
     if named.status != "running":
         return _held(cfg.ccg_port, found) or Finding(ABSENT)  # `up` replaces a stopped one of its own
     if not named.publishes(cfg.ccg_port):
         return Finding(OTHER, f"{_called(named)} has the name, but does not publish port {cfg.ccg_port}",
                        container=named)
     return Finding(OURS, container=named)
+
+
+def left_running(cfg: Config, found: Finding) -> bool:
+    """Whether what was found is no service of ours as it stands, and still the main database's data in
+    use, or ccg's own container: paused, on another port, or under another name."""
+    c = found.container
+    if found.kind != OTHER or not c or not c.running or c.status == "removing":
+        return False
+    return cfg.db_volume in c.volumes.values() or (
+        c.name == cfg.ccg_container and c.labels.get(CCG_LABEL) == "1" and CCG_THROWAWAY_LABEL not in c.labels)
 
 
 def _held(port: int, found: list[Container]) -> Finding | None:
@@ -383,7 +408,7 @@ def classify(cfg: Config, service: str, p: Process) -> tuple[str, str]:
         return UNMANAGED, f"a storefront demo of this repository, {p},"
     if workspace != _workspace(cfg, service):
         return UNMANAGED, (f"a falkor-chat server of this repository for the workspace "
-                           f"{workspace or 'it chose by default'}, {p},")
+                           f"{quoted(workspace) if workspace else 'it chose by default'}, {p},")
     return OURS, ""
 
 
@@ -409,14 +434,14 @@ CHAT_SCRIPTS = ("start_server.sh", "start_agent_team.sh", "start_demo.sh")
 def coming_up_by_hand(cfg: Config, service: str) -> Process | None:
     """A process of ours outside our units that is about to become this service: its start script, or
     its server before it listens. One for another port or workspace is none."""
-    return next((p for p in _processes() if (_is_script(cfg, service, p) or _is_server(cfg, service, p))
-                 and not _in_our_unit(cfg, p.pid)), None)
+    return next((p for p in processes() if (_is_script(cfg, service, p) or _is_server(cfg, service, p))
+                 and not in_our_unit(cfg, p.pid)), None)
 
 
 def chat_servers(cfg: Config) -> list[Process]:
     """Every falkor-chat server of this repository outside our units, whatever its port and workspace, a
     storefront demo included, and every start script of one."""
-    return [p for p in _processes() if not _in_our_unit(cfg, p.pid) and (
+    return [p for p in processes() if not in_our_unit(cfg, p.pid) and (
         any(_runs_script(cfg, f"falkor-chat/scripts/{s}", p) for s in CHAT_SCRIPTS)
         or _runs_from(cfg.server_venv, p) and "falkorchat.app:app" in p.argv[1:])]
 
@@ -431,7 +456,7 @@ def chat_server(p: Process) -> str:
     return f"{what} of this repository, {p}"
 
 
-def _processes() -> Iterator[Process]:
+def processes() -> Iterator[Process]:
     """This user's, but for those that have ended."""
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
@@ -481,5 +506,5 @@ def _workspace(cfg: Config, service: str) -> str:
     return cfg.agents_workspace if service == AGENTS else cfg.main_workspace
 
 
-def _in_our_unit(cfg: Config, pid: int) -> bool:
+def in_our_unit(cfg: Config, pid: int) -> bool:
     return units.unit_of(pid).startswith(cfg.unit_prefix)

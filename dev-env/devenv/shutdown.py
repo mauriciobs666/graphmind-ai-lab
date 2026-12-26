@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 
 from devenv import ccg, database_end, ending, identity, image, launch, notes, sessions, tools
 from devenv.config import AGENTS, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN
-from devenv.database_end import KEPT, PENDING, STOPPED, UNCONFIRMED, Outcome
+from devenv.clock import Clock
+from devenv.database_end import KEPT, PENDING, STOPPED, UNCONFIRMED, UNTOUCHED, Outcome
 from devenv.services import Starter
-from devenv.text import shown
+from devenv.text import quoted, shown
 
 EXIT_STOPPED, EXIT_FAILED = 0, 1
 SERVERS = (DASHBOARD, MAIN, AGENTS)  # the broker: U8 of the plan
@@ -32,6 +34,7 @@ class _ShutDown:
         self.servers: dict[str, ending.Ended] = {}
         self.rebuilds: list[ending.Ended] = []
         self.ccg = ending.Ended(BY_NAME[CCG].title)
+        self.sandboxes = ""                      # why those of an ended rebuild are not known to be gone
         self.clients, self.clients_unknown = now.found.clients, ""
         self.database: Outcome | None = None     # None: it was not running
         self.replaced = False                    # the one of the first list has ended, and another one came
@@ -47,7 +50,7 @@ class _ShutDown:
             raise
         self._report()
         left = [*self.servers.values(), self.ccg, *(r for r in self.rebuilds if r.failed)]
-        whole = not any(e.left for e in left) and not self.replaced \
+        whole = not any(e.left or e.unwritable for e in left) and not self.replaced and not self.sandboxes \
             and (self.database is None or self.database.kind == STOPPED)
         return EXIT_STOPPED if whole else EXIT_FAILED
 
@@ -80,14 +83,35 @@ class _ShutDown:
     # Step 7, and before it the rebuilds that would fill the graph
 
     def _ccg(self) -> None:
-        for system in self.now.found.systems or ():
-            result = ending.end_rebuild(self.cfg, self.env, system, self._session)
-            if result.was_there:
-                self.rebuilds.append(result)
-                self._tell(result)
+        for system in ending.rebuilt_systems(self.cfg, self.now.found.systems):
+            self._rebuild(ending.end_rebuild(self.cfg, self.env, system, self._session))
+        for result in ending.end_other_rebuilds(self.cfg):  # whatever those files say, the processes are the proof
+            self._rebuild(result)
+        if any(r.stopped for r in self.rebuilds):
+            self._sandboxes()
         self.ccg = ending.end_ccg(self.cfg, self.now.environ, self.starter.look, self.listed[CCG].finding,
                                   self.ccg.title)
         self._tell(self.ccg)
+
+    def _rebuild(self, result: ending.Ended) -> None:
+        if result.was_there or result.left:
+            self.rebuilds.append(result)
+            self._tell(result)
+
+    def _sandboxes(self) -> None:
+        """Those of a rebuild go with it, but Docker goes on with one whose client was ended by force."""
+        limit = Clock(self.cfg.sandbox_wait_s)
+        while True:
+            found = self._containers()
+            names = [quoted(c.name) for c in notes.running_sandboxes(found or ())]
+            if found is not None and not names:
+                return
+            if not limit.left():
+                break
+            time.sleep(limit.left(self.cfg.poll_s))
+        self.sandboxes = f"not proven to be gone: {', '.join(names)}" if names else \
+            "not known to be gone: Docker does not answer"
+        self._line(f"Sandboxes of the rebuild: {self.sandboxes}")
 
     def _session(self, pid: int) -> str:
         by = sessions.owner(pid, self.now.found.sessions)
@@ -102,11 +126,14 @@ class _ShutDown:
             database_end.Ending(self.cfg, self.env, found.container.id, self._in_use).run(self._database_is)
         elif found.kind == identity.UNKNOWN or found.kind == identity.OURS:
             self._database_is(Outcome(KEPT, alone))
+        elif identity.left_running(self.cfg, found):
+            self._database_is(Outcome(UNTOUCHED, f"left as it is, and not saved: {alone}"))
         elif identity.OURS in (listed.kind, first.kind):
             self._database_is(Outcome(UNCONFIRMED, "it ended before it was told to, so its last save is not confirmed"))
         else:
             self._line(f"{BY_NAME[DATABASE].title}: was not running{f'; {alone}: left alone' if alone else ''}")
-        self.replaced = found.kind == first.kind == identity.OURS and found.container.id != first.container.id
+        self.replaced = bool(found.container) and first.kind == identity.OURS \
+            and found.container.id != first.container.id
         if self.replaced:  # a crash, and somebody has started it again
             self._line("The main database of the first list ended before it was told to, so its last save is not "
                        "confirmed; another one had taken its place")
@@ -123,6 +150,8 @@ class _ShutDown:
             self.clients = self.now.clients_now()  # only to name them, and before the look that decides
         except tools.NoAnswer as exc:
             self.clients_unknown = str(exc)
+        if self.ccg.unwritable:  # a full disk would fail its own save too
+            return self.ccg.unwritable
         for name in SERVERS:
             result = self.servers[name]
             if result.left:
@@ -145,7 +174,7 @@ class _ShutDown:
     def _report(self) -> None:
         now, put = self.now, self.now.put
         for name, seen in now.cut.items():
-            if not self.servers[name].left:  # also when it has ended by itself since
+            if now.cut_off(name):  # also when it has ended by itself since, or was started again
                 self._line(f"{BY_NAME[name].title}: what it had not finished was cut off ({seen})")
         if self.ccg.stopped:
             for system in now.found.systems or [""]:
@@ -175,7 +204,7 @@ class _ShutDown:
     def _holder(self, port: int, containers: list[identity.Container] | None) -> str:
         for c in containers or ():
             if c.running and any(p == port for _, _, p in c.ports):
-                return f"taken by container {c.name}"
+                return f"taken by container {quoted(c.name)}"
         holder = identity.port_holder(port)
         return f"taken by {holder}" if holder else "free"
 
@@ -194,10 +223,13 @@ class _ShutDown:
         if containers is None:
             found.append("containers: Docker does not answer, so they are not known")
         running = {c.id: c for c in containers or () if c.running}
-        cypher = sorted(c.name for c in running.values() if c.labels.get("cypher-mcp") == "1")
+        found += [f"ccg's sandbox {quoted(c.name)}: it ends by itself, and can use up to 4 GB until then"
+                  for c in notes.running_sandboxes(running.values())]
+        cypher = sorted(quoted(c.name) for c in running.values() if c.labels.get("cypher-mcp") == "1")
         if cypher:
             found.append(f"cypher MCP servers of agent sessions: {', '.join(cypher)}")
-        tank = sorted(c.name for c in running.values() if c.labels.get(identity.COMPOSE_LABEL) == identity.TANK_PROJECT)
+        tank = sorted(quoted(c.name) for c in running.values()
+                      if c.labels.get(identity.COMPOSE_LABEL) == identity.TANK_PROJECT)
         if tank:
             found.append(f"the tank agent's stack: {', '.join(tank)}")
         if self.database and self.database.kind in (STOPPED, UNCONFIRMED):

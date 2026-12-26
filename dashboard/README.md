@@ -252,7 +252,7 @@ The dashboard does not start by itself, at boot or at login. From the repo root:
 ```bash
 dev-env/dev-env start                     # starts it with the other services; what already runs is left alone
 dev-env/dev-env start --only dashboard    # only the dashboard
-dev-env/dev-env status                    # what runs; for a dashboard that gave up: when, and the last lines of its log
+dev-env/dev-env status                    # what runs; for a dashboard whose last run failed: when, and the last lines of its log
 dev-env/dev-env stop                      # stops the whole environment, at a cost (below)
 systemctl --user stop graphmind-dashboard # stops only the dashboard
 ```

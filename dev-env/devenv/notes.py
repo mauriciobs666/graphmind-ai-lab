@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from devenv import ccg, identity, launch, probe
 from devenv.config import AGENTS, BY_NAME, Config
-from devenv.text import shown
+from devenv.text import quoted, shown
 
 REBUILD_NEEDS_MB = 3584  # 3.5 GB: the rebuild 2.2, its store 0.4, its sandboxes 0.8
 RECONNECT = "/mcp reconnect falkor-chat-agent-team"
@@ -87,18 +87,23 @@ def little_memory(cfg: Config) -> dict | None:
             "do not need"}
 
 
+def running_sandboxes(containers: Iterable[identity.Container]) -> list[identity.Container]:
+    return [c for c in containers if c.running and "ccg.sandbox" in c.labels]  # cpg/sandbox/offline-run.sh
+
+
 def sandboxes(cfg: Config, environ: Mapping[str, str], limit_s: float) -> list[dict]:
     """Asked when no rebuild runs. Docker goes on with a container whose `docker run` was ended by force."""
     try:
         found = identity.containers(cfg, launch.kept_environment(environ), limit_s)
     except identity.DockerError:
         return []  # the databases say so
-    names = [shown(c.name, 100) for c in found if c.running and "ccg.sandbox" in c.labels]  # cpg/sandbox/offline-run.sh
+    names = [shown(c.name, 100) for c in running_sandboxes(found)]
     if not names:
         return []
     return [{"kind": "ccg-sandbox", "containers": names, "text":
-             f"ccg's sandbox {', '.join(names)} runs, and no rebuild of dev-env does: it was left by one that was "
-             "ended by force, or belongs to another build. It ends by itself and can use up to 4 GB until then"}]
+             f"ccg's sandbox {', '.join(map(quoted, names))} runs, and no rebuild of dev-env does: it was "
+             "left by one that was ended by force, or belongs to another build. It ends by itself and can use "
+             "up to 4 GB until then"}]
 
 
 # The local model server. Of the configuration files only the address is ever shown: they hold keys.

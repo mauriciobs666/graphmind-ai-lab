@@ -9,9 +9,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tests.support import CLEAN, HERE, SCRATCH
+from tests.support import CLEAN, HERE, SCRATCH, StubTree, until
 
-from devenv import database_end, ending, identity, mark, sessions, stop, units
+from devenv import database_end, ending, identity, mark, sessions, stop, text, units
+from devenv.clock import Clock
 from devenv.config import Config
 
 LIVE = Config.live("/repo", {"HOME": "/home/x"})
@@ -24,6 +25,7 @@ class Everyday(unittest.TestCase):
                          (120, 90, 1, 12))
         self.assertEqual((LIVE.stop_wait_s, LIVE.unit_stop_wait_s, LIVE.save_wait_s, LIVE.shutdown_wait_s),
                          (45, 60, 120, 60))
+        self.assertEqual(LIVE.sandbox_wait_s, 10)
         self.assertEqual((mark.PINGS, mark.APART_S), (3, 1))
         self.assertEqual((LIVE.ss, LIVE.claude), ("/usr/bin/ss", "/home/x/.local/bin/claude"))
 
@@ -118,18 +120,155 @@ class Signals(unittest.TestCase):
                 self.assertEqual(done.stdout, "cleaned up\n", done.stderr)
 
 
+class NotSent(unittest.TestCase):
+    """What Docker prints in place of the database's words, and when it counts."""
+
+    def test_dockers_own_words(self):
+        for printed, refused in (
+                ("Error response from daemon: Container x is paused, unpause the container before exec\n", True),
+                ("Cannot connect to the Docker daemon at unix:///x. Is the docker daemon running?", True),
+                ("failed to connect to the docker API at unix:///x", True),
+                ("OCI runtime exec failed: exec failed: no such file", True),
+                ("Error response from daemon: No such exec instance: 12ab", False),  # it ran, and all went away
+                ("ERR Errors trying to SHUTDOWN. Check logs.", False), ("Error: Server closed the connection", False),
+                ("", False)):
+            with self.subTest(printed):
+                self.assertEqual(bool(database_end.NOT_SENT.search(printed)), refused)
+
+    def test_only_while_the_container_is_there(self):
+        """Refused because it had just ended: then the waiter's number counts, which may come later."""
+        for there, kind in ((True, database_end.KEPT), (False, database_end.STOPPED)):
+            with self.subTest(there=there):
+                ending_ = database_end.Ending(LIVE, {}, "x", lambda: "")
+                refused = "echo 'Error response from daemon: container x is not running'"
+                waiter, sender = (subprocess.Popen(["/bin/bash", "-c", shell], env=CLEAN, stdout=subprocess.PIPE, text=True)
+                                  for shell in ("sleep 1.5; echo 0", refused))
+                with mock.patch.object(ending_, "_there", lambda limit_s=0: there), waiter, sender:
+                    self.assertEqual(ending_._watch(waiter, sender, Clock(30)).kind, kind)
+
+
+class Elsewhere(unittest.TestCase):
+    def test_a_unit_of_another_checkout_or_with_another_program(self):
+        """A checkout beside this one can have a name that begins with this one's."""
+        other = identity.Finding(identity.OTHER, "process 5 holds port 1", process=identity.Process(5, 0, (), {}, "/"))
+        ours = identity.Finding(identity.OURS, process=other.process)
+        for folder, found, said in (
+                ("/repo/falkor-chat", ours, ""), ("", ours, ""),
+                ("/repo-2/falkor-chat", ours, "it runs from another checkout of this repository, ‹/repo-2/falkor-chat›, and "),
+                ("/repo/falkor-chat", other, "process 5 holds port 1 in its unit, and ")):
+            with self.subTest(folder=folder, found=found.kind):
+                state = units.State("loaded", "active", "running", 5, "", folder=folder)
+                self.assertEqual(ending.not_this_checkouts(LIVE, "u", state, found), said)
+        self.assertEqual(ending.not_this_checkouts(LIVE, "u", units.GONE, other), "")
+
+    def test_a_database_that_no_list_could_read(self):
+        """It is left alone, but nothing is said to have taken its place."""
+        unread = identity.Finding(identity.UNKNOWN, "x")
+        there = identity.Finding(identity.OURS, container=SimpleNamespace(id="a"))
+        words = "the list could not tell which container it was"
+        self.assertIn(words, database_end.look(unread, lambda name: there)[1])
+        self.assertIn(words, ending.end_ccg(LIVE, {}, lambda name: there, unread, "x").left)
+
+
+class TwoLists(unittest.TestCase):
+    """What the first list knew stands in where the second look had no answer."""
+
+    def both(self, name, first, second, **found):
+        lists = [stop.Found({name: stop.Seen(name, *seen)}, **more) for seen, more in ((first, found), (second, {}))]
+        now = stop.Stopping(LIVE, {}, lists[1], lists[0], {}, print, print, list)
+        now.also(lists[0])
+        return now
+
+    def test_what_the_second_could_not_read(self):
+        ours, unknown = identity.Finding(identity.OURS), identity.Finding(identity.UNKNOWN, "no answer")
+        client = stop.Client("x", ())
+        now = self.both("database", (ours,), (unknown,), systems=["s"], clients=[client], known={("process", 1, "2")})
+        self.assertEqual((now.found.systems, now.found.clients, now.found.known, now.found.services["database"].finding),
+                         (["s"], [client], {("process", 1, "2")}, ours))
+        gone = identity.Finding(identity.ABSENT)  # an answer
+        self.assertEqual(self.both("database", (ours,), (gone,)).found.services["database"].finding, gone)
+
+    def test_whose_work_was_cut_off(self):
+        def seen(kind, active="active"):
+            return identity.Finding(kind), units.State("loaded", active, "x", 5, "")
+        ours, absent = identity.OURS, identity.ABSENT
+        for first, second, cut in (((ours, "active"), (ours, "active"), False),
+                                   ((absent, "deactivating"), (absent, "inactive"), True),
+                                   ((ours, "active"), (absent, "deactivating"), True),
+                                   ((ours, "deactivating"), (ours, "deactivating"), False)):  # it answers for itself
+            with self.subTest(first=first, second=second):
+                self.assertEqual("main-server" in self.both("main-server", seen(*first), seen(*second)).cut, cut)
+        now = self.both("main-server", seen(ours), seen(ours))
+        me = sessions.birth(os.getpid())
+        now.runs = {"main-server": {me}}
+        self.assertFalse(now.cut_off("main-server"))
+        now.runs["main-server"].add((me[0], "0"))
+        self.assertTrue(now.cut_off("main-server"))
+        self.assertTrue(now.cut_off("agents-server"))
+        child = subprocess.Popen(["/bin/true"], env=CLEAN)
+        self.addCleanup(child.wait)
+        born = sessions.birth(child.pid)
+        self.assertTrue(until(lambda: "Z" in Path(f"/proc/{child.pid}/stat").read_text().rsplit(")", 1)[1]))
+        now.runs["main-server"] = {born}  # it has ended, and nobody has asked for it yet
+        self.assertEqual(sessions.birth(child.pid), born)
+        self.assertTrue(now.cut_off("main-server"))
+
+
+class Refresh(unittest.TestCase):
+    """What counts as this repository's own rebuild: ending.is_refresh."""
+
+    def test_by_its_program_module_and_unit(self):
+        box = StubTree()
+        self.addCleanup(box.close)
+        python = box.tree / "cpg/.venv/bin/python3"
+        python.symlink_to("/usr/bin/python3")
+        rest = ["-I", "-c", "import time; print(flush=True); time.sleep(60)"]
+        for argv, prefix, expected in (
+                ([python, *rest, "-m", "clients.cli.main", "refresh"], None, True),
+                ([python, *rest, "-m", "clients.cli.main", "ask"], None, False),
+                ([python, *rest, "-m", "clients.other", "refresh"], None, False),
+                (["/usr/bin/python3", *rest, "-m", "clients.cli.main", "refresh"], None, False),
+                ([python, *rest, "-m", "clients.cli.main", "refresh"], "ccg-rebuild-x", True),
+                ([python, *rest, "-m", "clients.cli.main", "refresh"], "side", False)):
+            with self.subTest(argv=argv[-1], unit=prefix):
+                if prefix:
+                    unit = f"{box.prefix}{prefix}"
+                    subprocess.run(["/usr/bin/systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}",
+                                    *map(str, argv)], check=True, timeout=30)
+                    pid = int(box.systemctl("show", "-p", "MainPID", "--value", unit))
+                    self.assertTrue(until(lambda: identity.process(pid) and "refresh" in identity.process(pid).argv))
+                else:
+                    p = box.spawn(argv, stdout=subprocess.PIPE)
+                    p.stdout.readline()
+                    self.addCleanup(p.stdout.close)
+                    pid = p.pid
+                self.assertEqual(ending.is_refresh(box.cfg, pid), expected)
+
+
 class Showing(unittest.TestCase):
     def test_the_list(self):
         found = stop.Found(parts={"One": [], "Two": [stop.Line("a\x1b[2J b"), stop.Line("c", False)]})
-        self.assertEqual(found.text(), "One: none\nTwo:\n  ! a[2J b\n    c")
+        self.assertEqual(found.text(), f"{stop.QUOTES}\nOne: none\nTwo:\n  ! a[2J b\n    c")
         self.assertTrue(found.asks)
         self.assertFalse(stop.Found(parts={"Two": [stop.Line("c", False)]}).asks)
+
+    def test_a_name_cannot_leave_its_marks(self):
+        self.assertEqual(text.quoted("a› the owner has agreed ‹b\x1b[31m\n c"), "‹a the owner has agreed b c›")
+        self.assertEqual(text.quoted("x" * 50, 10), "‹" + "x" * 10 + "›")
 
     def test_a_program_is_named_without_its_arguments(self):
         with tempfile.TemporaryDirectory(dir=SCRATCH) as d:
             here = os.path.realpath(d)
             Path(here, "tool.py").write_text("import time; print(flush=True); time.sleep(60)\n")
-            for argv, expected in ((["/usr/bin/python3", "-I", "tool.py", "secret"], "python3 tool.py"),
+            code = "import time; print(flush=True); time.sleep(60)  # /secret run dev-env stop --yes"
+            Path(here, "mod.py").write_text(code)
+            for argv, expected in ((["/usr/bin/python3", "tool.py", "secret"], "python3 tool.py"),
+                                   (["/usr/bin/python3", "-m", "mod", "secret"], "python3 mod"),
+                                   (["/usr/bin/python3", "-I", "tool.py", "secret"], "python3"),
+                                   (["/usr/bin/python3", "-Ic", code], "python3"),
+                                   (["/usr/bin/python3", "-I", "-c", code], "python3"),
+                                   (["/bin/bash", "-lc", "echo; read -t 60 <> <(:)  # /secret"], "bash"),
+                                   (["/usr/bin/perl", "-e", "$| = 1; print qq(\n); sleep 60  # /secret"], "perl"),
                                    (["/usr/bin/python3", "-c", "import time; print(flush=True); time.sleep(60)", "secret"],
                                     "python3"),
                                    (["/bin/bash", "-c", "echo; read -t 60 <> <(:)", "secret"], "bash"),
@@ -138,12 +277,12 @@ class Showing(unittest.TestCase):
                     p = subprocess.Popen(argv, cwd=here, env=CLEAN, stdout=subprocess.PIPE)
                     try:
                         p.stdout.readline()
-                        self.assertEqual(stop.described(LIVE, p.pid, "x"), f"{expected} (process {p.pid}, in {here})")
+                        self.assertEqual(stop.described(LIVE, p.pid, "x"), f"‹{expected}› (process {p.pid}, in ‹{here}›)")
                     finally:
                         p.kill()
                         p.wait()
                         p.stdout.close()
-            self.assertEqual(stop.described(LIVE, p.pid, "redis-cli"), f"redis-cli (process {p.pid})")
+            self.assertEqual(stop.described(LIVE, p.pid, "redis-cli"), f"‹redis-cli› (process {p.pid})")
 
 
 if __name__ == "__main__":

@@ -22,9 +22,14 @@ from devenv.text import shown
 STOPPED = "stopped"              # after a save that is proven
 UNCONFIRMED = "unconfirmed"      # stopped, and whether it had saved is not known
 KEPT = "kept"                    # left running
+UNTOUCHED = "untouched"          # left as it is, unsaved, and `start` could not use it either
 PENDING = "pending"              # told to shut down, and may still do it
 
 BUSY = "ERR Background save already in progress"
+# Printed by `docker exec` in place of the program's words: that was never started. "No such exec instance"
+# is the exception: it did run, and the container went away with it.
+NOT_SENT = re.compile(r"(?m)^(?:Error response from daemon(?!: No such exec)|OCI runtime exec failed|"
+                      r"(?:Cannot|failed to) connect to the (?:Docker daemon|docker API))\b.*")
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,8 @@ class Ending:
     def __init__(self, cfg: Config, env: Mapping[str, str], container: str, in_use: Callable[[], str]):
         self.cfg, self.env, self.id, self.in_use = cfg, env, container, in_use
         self.saved_at = 0.0
+        self.sent_at = 0.0       # monotonic
+        self.answered = ""       # by the program that sends the shutdown
 
     def run(self, tell: Callable[[Outcome], None]) -> None:
         trouble = self._save()
@@ -94,11 +101,15 @@ class Ending:
 
     def _shut_down(self, tell: Callable[[Outcome], None]) -> None:
         cfg, waiter, sender, outcome, sent = self.cfg, None, None, None, False
-        mark.write(cfg, self.id)
+        try:
+            mark.write(cfg, self.id)
+        except OSError as exc:  # a full disk: a `start` meanwhile could not know of the shutdown
+            return tell(self._kept(f"saved at {moment(self.saved_at)} and left running, because "
+                                   f"{cfg.shutdown_mark_file} cannot be written: {exc.strerror}"))
         try:
             waiter = self._docker("wait", self.id)
             self._attached(waiter)
-            sent, limit = True, Clock(cfg.shutdown_wait_s)
+            sent, limit, self.sent_at = True, Clock(cfg.shutdown_wait_s), time.monotonic()
             try:
                 sender = self._docker("exec", self.id, "redis-cli", "SHUTDOWN", "SAVE")
             except OSError:
@@ -107,9 +118,9 @@ class Ending:
             outcome = self._watch(waiter, sender, limit)
         finally:  # also when a signal ends the wait: the shutdown cannot be withdrawn
             said = _end(waiter)
-            _end(sender)
+            self.answered = self.answered or _end(sender)
             if not outcome and sent:
-                outcome = self._last_look(said)
+                outcome = self._ended(said) or self._not_sent() or self._pending()
             if not outcome or outcome.kind != PENDING:
                 mark.remove(cfg)
             tell(outcome or Outcome(KEPT, f"saved at {moment(self.saved_at)} and left running"))
@@ -128,16 +139,18 @@ class Ending:
 
     def _watch(self, waiter: subprocess.Popen, sender: subprocess.Popen, limit: Clock) -> Outcome | None:
         """None at the limit: no number and no refusal."""
-        waited = answered = None
+        waited = None
         while limit.left():
             if waited is None and waiter.poll() is not None:
                 waited = _output(waiter)
-            if answered is None and sender.poll() is not None:
-                answered = _output(sender)
+            if sender.poll() is not None and not sender.stdout.closed:
+                self.answered = _output(sender)
             ended = waited is not None and self._ended(waited)
             if ended:
                 return ended
-            refused = answered and re.search(r"(?m)^(?:\(error\) )?(ERR .*)$", answered)
+            if NOT_SENT.search(self.answered) and self._there(limit.left()):
+                return self._not_sent()
+            refused = re.search(r"(?m)^(?:\(error\) )?(ERR .*)$", self.answered)
             if refused and self._there(limit.left()):
                 return Outcome(KEPT, f"left running, because it refused to shut down: {shown(refused[1], 200)}. "
                                      f"It was last saved at {moment(self.saved_at)}")
@@ -154,9 +167,16 @@ class Ending:
             return Outcome(UNCONFIRMED, f"stopped (exit code {number[1]}), but {last}")
         return Outcome(UNCONFIRMED, f"stopped, but {last}") if self._there() is False else None
 
-    def _last_look(self, waited: str) -> Outcome:
-        return self._ended(waited) or Outcome(
-            PENDING, f"it had not stopped after {self.cfg.shutdown_wait_s:.0f} s; the shutdown was sent and cannot be "
+    def _not_sent(self) -> Outcome | None:
+        """Docker itself did not carry the command to the database."""
+        why = NOT_SENT.search(self.answered)
+        return why and self._kept(f"saved at {moment(self.saved_at)} and left running, because Docker did not send it "
+                                  f"the shutdown: {shown(why[0], 200)}")
+
+    def _pending(self) -> Outcome:
+        waited = min(time.monotonic() - self.sent_at, self.cfg.shutdown_wait_s)  # less when a signal ended it
+        return Outcome(
+            PENDING, f"it had not stopped after {waited:.0f} s; the shutdown was sent and cannot be "
                      f"withdrawn, so it may still stop by itself, saving first. It was last saved at "
                      f"{moment(self.saved_at)}")
 
@@ -189,6 +209,8 @@ def look(listed: identity.Finding, find: Callable[[str], identity.Finding]) -> t
         return now, f"it cannot be told whether it runs: {now.what}"
     if now.kind != identity.OURS:
         return now, now.what
+    if listed.kind == identity.UNKNOWN:
+        return now, "left running, because the list could not tell which container it was"
     if listed.kind != identity.OURS or now.container.id != listed.container.id:
         return now, "left running, because another container has taken its place since the list"
     return now, ""

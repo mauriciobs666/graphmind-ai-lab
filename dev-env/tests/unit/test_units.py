@@ -252,8 +252,9 @@ class Commands(unittest.TestCase):
     def test_the_images_named_by_the_real_scripts(self):
         """They have one home, the scripts, and are read there."""
         cfg = Config.live(os.environ.get("DEVENV_TEST_REPO") or str(ROOT.parent), {"HOME": "/h"})
-        for service in (DATABASE, CCG):
-            self.assertRegex(launch.image(cfg, service), r"^falkordb/falkordb:v[\d.]+$")
+        image = launch.image(cfg, DATABASE)  # by its content: a tag can point to another one later
+        self.assertRegex(image, r"^falkordb/falkordb@sha256:[0-9a-f]{64}$")
+        self.assertEqual(launch.image(cfg, CCG), image)
         self.assertIsNone(launch.image(self.cfg, DATABASE))  # the stand-in names none
 
     def test_systemd_expands_nothing_in_the_command(self):

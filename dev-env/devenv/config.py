@@ -112,6 +112,8 @@ class Config:
     save_wait_s: float = 120                 # `stop`: the main database's first save, repeats included
     shutdown_wait_s: float = 60              # `stop`: from telling it to shut down to its end
 
+    sandbox_wait_s: float = 10               # `stop`: until the sandboxes of a rebuild that it ended are gone
+
     docker: str = "docker"                   # found on the PATH, as the scripts find it
     systemctl: str = "/usr/bin/systemctl"
     systemd_run: str = "/usr/bin/systemd-run"

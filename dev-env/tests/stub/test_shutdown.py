@@ -5,6 +5,7 @@ tests/sandbox/test_shutdown.py shows what a real database does."""
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
@@ -12,7 +13,7 @@ import unittest
 from pathlib import Path
 
 from tests.stub.test_stop import STOP, StopCase
-from tests.support import CLEAN, containers, until
+from tests.support import CLEAN, RUNNER, alive, containers, sandbox_processes, until
 
 from devenv import launch, units
 
@@ -47,6 +48,67 @@ class ShutdownCase(StopCase):
         self.assertNotIn("redis-cli SHUTDOWN SAVE", self.execs())
         self.assertFalse(self.cfg.shutdown_mark_file.exists())
         self.assertFalse(self.drain.exists())
+
+
+class OneQuestionFails(ShutdownCase):
+    """Everything runs, a rebuild too, and one question has no answer: from the beginning, or from the
+    drain on. Exit 0 needs the proof that nothing of ours is left."""
+
+    def with_failing(self, question, codes):
+        for late, code_wanted in zip((False, True), codes):
+            with self.subTest(late=late):
+                self.box.behave("refresh", "sleep 100")
+                self.change(systemctl="/usr/bin/systemctl")
+                code, result = self.box.start("--rebuild-ccg")
+                self.assertEqual((code, result["rebuild"]["outcome"]), (0, "launched now"), result)
+                self.assertEqual((len(self.box.units()), len(self.names())), (4, 2))
+                when = f'[ -e "{self.drain}" ]' if late else "true"
+                question(when)
+                code, text = self.stop("--yes")
+                self.change(systemctl="/usr/bin/systemctl")
+                self.assertEqual(code, code_wanted, text)
+                left = (self.box.units(), self.names(),
+                        [p for p in sandbox_processes(self.box.tmp) if p != os.getpid()])
+                if code == 0:
+                    self.assertEqual(left, ([], [], []), text)
+                    self.assertNotIn("not stopped", text)
+                else:
+                    self.assertRegex(text, "not stopped|left running|cannot be told")
+                if self.box.units():
+                    self.box.systemctl("stop", *self.box.units())
+                for path in ("bin/docker.down-when", "behaviour/ccg-projects"):
+                    (self.box.tree / path).unlink(missing_ok=True)
+
+    def stub(self, name, when, real, answer="exit 1"):
+        path = self.box.tree / f"bin/failing-{name}"
+        path.write_text(f'#!/bin/bash\nif {when}; then {answer}; fi\nexec {real} "$@"\n')
+        path.chmod(0o755)
+        self.change(**{name: str(path)})
+
+    def test_docker(self):
+        def question(when):
+            (self.box.tree / "bin/docker.down-when").write_text(str(self.drain) if "-e" in when else "/")
+        self.with_failing(question, (1, 1))
+
+    def test_systemd(self):
+        self.with_failing(lambda when: self.stub("systemctl", when, "/usr/bin/systemctl"), (1, 1))
+
+    def test_claude(self):
+        real = self.cfg.claude
+        self.with_failing(lambda when: self.stub("claude", when, real), (0, 0))
+
+    def test_the_connections(self):
+        real = self.cfg.ss
+        self.with_failing(lambda when: self.stub("ss", when, real), (0, 0))
+
+    def test_ccgs_systems(self):
+        self.with_failing(lambda when: self.box.behave("ccg-projects", f"! {when} || exit 3"), (0, 0))
+
+    def test_the_servers_replies(self):
+        def question(when):
+            for port in (self.cfg.main_port, self.cfg.agents_port):
+                self.box.health(port, now=[{} if "-e" in when else {"raw": "?"}], drained=[{"raw": "?"}])
+        self.with_failing(question, (0, 0))
 
 
 class Servers(ShutdownCase):
@@ -208,7 +270,7 @@ server.serve_forever()"""))
                     until(lambda: "start_server.sh" in self.box.launches())
                     code, text = self.stop("--yes")
                 self.assertEqual(code, 1, text)
-                self.assertIn(f"process {p.pid} (bash) is starting it by hand, and was left alone", text)
+                self.assertIn(f"process {p.pid} (‹bash›) is starting it by hand, and was left alone", text)
                 self.assertRegex(text, r"Main database: saved at .* left running, because Main server")
                 self.database_stays(text)
                 self.assertIsNone(p.poll())
@@ -240,7 +302,7 @@ server.serve_forever()"""))
                     self.assertTrue(until(lambda: b"uvicorn" in Path(f"/proc/{p.pid}/cmdline").read_bytes()))
                     code, text = self.stop("--yes")
                 self.assertEqual(code, 1, text)
-                self.assertIn(f"process {p.pid} (python3) is starting it by hand, and was left alone", text)
+                self.assertIn(f"process {p.pid} (‹python3›) is starting it by hand, and was left alone", text)
                 self.assertRegex(text, r"Main database: saved at .* left running, because Main server")
                 self.database_stays(text)
                 self.assertIsNone(p.poll())
@@ -331,7 +393,7 @@ server.serve_forever()"""))
         self.assertEqual(code, 0, text)
         before, after = text.split("Stopping the dashboard")
         self.assertNotIn(f"process {p.pid}", before)
-        self.assertRegex(after, rf"python3 \(process {p.pid}, in .*\): it has lost the main database")
+        self.assertRegex(after, rf"‹python3› \(process {p.pid}, in .*\): it has lost the main database")
 
     def test_who_lost_it_cannot_be_read_again(self):
         """It holds nothing back, and the list stands in."""
@@ -347,7 +409,7 @@ server.serve_forever()"""))
         code, text = t.ended()
         self.assertEqual(code, 0, text)
         self.assertRegex(text, r"could not be read again \(.*broken\); from the list:")
-        self.assertRegex(text, rf"python3 \(process {p.pid}, in .*\): it has lost the main database")
+        self.assertRegex(text, rf"‹python3› \(process {p.pid}, in .*\): it has lost the main database")
 
     def test_a_unit_in_trouble_and_one_by_hand_on_its_port(self):
         """Both are ended, the one by hand not through the unit, which does not hold it."""
@@ -381,6 +443,19 @@ server.serve_forever()"""))
         self.assertIsNone(p.poll())
         self.database_stays(text)
 
+    def test_from_inside_one_of_its_units(self):
+        """It would end itself halfway, so it does not begin."""
+        self.box.our_database()
+        done = subprocess.run(
+            ["/usr/bin/systemd-run", "--user", "--collect", "--quiet", "--pipe", "--wait",
+             f"--unit={self.box.prefix}side", "/usr/bin/env", "-i", *map("=".join, self.env().items()),
+             str(RUNNER), str(self.box.write_config()), "stop", "--yes"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(f"this command runs in {self.box.prefix}side, which it would stop; nothing was done", done.stderr)
+        self.assertEqual(done.stdout, "")
+        self.assertFalse(self.cfg.lock_file.exists())
+
     def test_a_process_in_another_unit_of_ours_is_not_signalled(self):
         """Its command line says main server; the kernel says another unit."""
         self.box.our_database()
@@ -412,7 +487,9 @@ child = subprocess.Popen([sys.executable, "-c", stays], close_fds=False)
 open(f"{tree}/child", "w").write(str(child.pid))"""))
         self.change(stop_wait_s=2)
         self.box.server(self.cfg.main_port, "acme", FALKORCHAT_DRAIN_FILE=str(self.drain))
-        child = int((self.box.tree / "child").read_text())
+        born = self.box.tree / "child"
+        self.assertTrue(until(lambda: born.exists() and born.read_text()))  # the port listens before that
+        child = int(born.read_text())
         time.sleep(1)
         code, text = self.stop()
         self.assertEqual(code, 0, text)
@@ -420,6 +497,87 @@ open(f"{tree}/child", "w").write(str(child.pid))"""))
         self.assertTrue(until(lambda: not os.path.exists(f"/proc/{child}") or
                               Path(f"/proc/{child}/stat").read_text().split()[2] == "Z", 5))
         self.assertIn(f"  {self.cfg.main_port}: free\n", text)
+
+    def test_servers_of_another_checkout_are_left(self):
+        """Worktrees share the units, the state directory and the database. Listening, or not yet."""
+        self.box.our_database()
+        self.assertEqual(self.box.start("--only", "agents-server")[0], 0)
+        self.box.behave("start_server.sh", "sleep 100")
+        self.change(ready_wait_s=1)
+        self.box.start("--only", "main-server")
+        other = self.box.tmp / "tree2"
+        shutil.copytree(self.box.tree, other, symlinks=True)
+        self.change(repo=str(other))
+        code, text = self.stop()
+        self.assertEqual(code, 3, text)
+        for title in ("Agents' server", "Main server"):
+            self.assertRegex(text, rf"  ! {title}: it runs from another checkout of this repository, ‹{self.box.tree}/"
+                                   "falkor-chat›, and is left alone; it keeps the main database running")
+        self.assertNotIn("still starting", text)
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 1, text)
+        for title in ("Agents' server", "Main server"):
+            self.assertIn("not stopped: it runs from another checkout", self.line(text, title))
+        self.assertRegex(self.line(text, "Main database"), "saved at .* and left running, because .* was not stopped")
+        self.assertEqual(len(self.box.units()), 2)
+        self.database_stays(text)
+
+    def test_work_of_a_server_that_was_already_ending(self):
+        """Ended by force after the list, so whatever it still did was cut off."""
+        self.box.our_database()
+        self.change(stop_wait_s=60, unit_stop_wait_s=80, ready_wait_s=1)
+        self.box.behave("start_server.sh", IGNORES_TERM + "/usr/bin/sleep 100")  # it listens no more
+        self.box.start("--only", "main-server")
+        self.box.systemctl("stop", "--no-block", self.cfg.unit("main-server"))
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertIn("Main server: it is ending", text)
+        self.assertIn("stopped; ended by force", self.line(text[:text.index("  ccg's database")], "Main server"))
+        self.assertIn("  Main server: what it had not finished was cut off (it was already ending, and could not be "
+                      "asked)\n", text)
+
+    def test_cut_work_is_named_by_the_run_that_ended(self):
+        """Also when somebody starts it again by hand; and not of a server that goes on."""
+        self.box.our_database()
+        self.assertEqual(self.box.start("--only", "main-server")[0], 0)
+        self.box.health(self.cfg.main_port, now=[{"counts": {"requests": 2}}], drained=[{"counts": {"requests": 2}}])
+        self.change(drain_wait_s=2)
+        stub, script = self.box.tree / "bin/systemctl", self.box.tree / "falkor-chat/scripts/start_server.sh"
+        held = '#!/bin/bash\ncase " $* " in *" stop "*) exit 0 ;; esac\nexec /usr/bin/systemctl "$@"\n'
+        stub.write_text(held)
+        stub.chmod(0o755)
+        self.change(systemctl=str(stub))
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 1, text)
+        self.assertNotIn("was cut off", text)
+        self.box.behave("start_server.sh", "sleep 100")
+        stub.write_text(f'#!/bin/bash\n/usr/bin/systemctl "$@"; code=$?\ncase " $* " in *" stop "*)\n'
+                        f'  FALKORCHAT_WS_ID=acme UVICORN_ARGS="--port {self.cfg.main_port}" setsid {script} '
+                        '>/dev/null 2>&1 </dev/null & sleep 1 ;; esac\nexit $code\n')
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 1, text)
+        self.assertIn("is starting it by hand", text)
+        self.assertIn("Main server: what it had not finished was cut off (still unfinished: 2 requests", text)
+
+    def test_systemd_falls_silent(self):
+        """Before the unit would be stopped, and after: nothing is known of the server, so the database stays."""
+        stub, stopped = self.box.tree / "bin/systemctl", self.box.tree / "stopped"
+        for quiet, words in ((self.drain, "systemd does not answer, so it was left as it is"),
+                             (stopped, "systemd does not answer, so it may still run")):
+            with self.subTest(words):
+                self.box.our_database()
+                (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
+                self.change(systemctl="/usr/bin/systemctl")
+                self.assertEqual(self.box.start("--only", "main-server")[0], 0)
+                stub.write_text(f'#!/bin/bash\n[ ! -e "{quiet}" ] || exit 1\n'
+                                f'case " $* " in *" stop "*) touch "{stopped}"; exit 0 ;; esac\n'
+                                'exec /usr/bin/systemctl "$@"\n')
+                stub.chmod(0o755)
+                self.change(systemctl=str(stub))
+                code, text = self.stop("--yes")
+                self.assertEqual(code, 1, text)
+                self.assertIn(words, self.line(text, "Main server"))
+                self.database_stays(text)
 
     def test_look_alikes_survive_and_are_named(self):
         db = self.box.our_database()
@@ -439,9 +597,9 @@ open(f"{tree}/child", "w").write(str(child.pid))"""))
         self.assertIsNone(demo.poll())
         still = text[text.index("Still running"):]
         self.assertIn(f"a storefront demo of this repository, process {demo.pid}", still)
-        self.assertIn("the tank agent's stack: falkor-chat-falkordb-1", still)
-        self.assertIn("cypher MCP servers of agent sessions: cy", still)
-        self.assertRegex(still, rf"python3 \(process {client.pid}, in .*\): it has lost the main database")
+        self.assertIn("the tank agent's stack: ‹falkor-chat-falkordb-1›", still)
+        self.assertIn("cypher MCP servers of agent sessions: ‹cy›", still)
+        self.assertRegex(still, rf"‹python3› \(process {client.pid}, in .*\): it has lost the main database")
         self.assertIn("not ccg's label: left alone", self.line(text, "ccg's database"))
         self.assertIn(f"  {self.cfg.main_port}: taken by process {demo.pid}", text)
         self.assertNotIn("graph of sandbox-system is gone", text)
@@ -494,6 +652,119 @@ open(f"{tree}/child", "w").write(str(child.pid))"""))
 
 
 class Ccg(ShutdownCase):
+    def test_a_rebuild_although_ccg_cannot_say_which_systems_it_serves(self):
+        """In its unit, or by hand; from the first list on, or only from the second."""
+        for late in (False, True):
+            for by_hand in (False, True):
+                with self.subTest(late=late, by_hand=by_hand):
+                    (self.box.tree / "behaviour/ccg-projects").unlink(missing_ok=True)
+                    (self.box.tree / "cpg/.venv/bin/python3").unlink(missing_ok=True)
+                    self.box.our_database()
+                    if by_hand:  # only its lock file tells of it
+                        for record in Path(self.cfg.state_dir).glob("*.launched"):
+                            record.unlink()
+                        p = self.holder("-m", "clients.cli.main", "refresh")
+                    else:
+                        self.box.behave("refresh", "sleep 100")
+                        self.assertEqual(self.box.start("--rebuild-ccg")[1]["rebuild"]["outcome"], "launched now")
+                    self.box.behave("ccg-projects", f"[ ! -e {self.drain} ] || exit 3" if late else "exit 3")
+                    code, text = self.stop("--yes")
+                    self.assertEqual(self.box.units(), [], text)
+                    if by_hand:
+                        self.assertIsNotNone(p.poll())
+                    self.assertIn("stopped", self.line(text, "Rebuild of ccg's graph of sandbox-system"))
+                    self.assertIn("a rebuild of ccg's graph of sandbox-system", text[:text.index("Stopping the")])
+                    if not by_hand:
+                        self.assertIn("graph of sandbox-system is gone" if late else "ccg's graph is gone", text)
+                    self.assertEqual(code, 0, text)
+
+    def test_a_rebuild_that_no_file_tells_of(self):
+        """Another system's, whose lock is somewhere else: the processes themselves are looked at."""
+        self.box.our_database()
+        p = self.holder("-m", "clients.cli.main", "refresh")
+        self.cfg.ccg_lock_file("sandbox-system").unlink()
+        self.box.behave("ccg-projects", "exit 3")
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertIsNotNone(p.poll())
+        self.assertIn(f"Another rebuild of ccg's graph (process {p.pid}): stopped", text)
+        self.assertRegex(text[:text.index("Stopping the")], rf"  ! a rebuild of ccg's graph, process {p.pid} \(")
+
+    def test_a_rebuild_that_does_not_end(self):
+        """It counts for the exit code, in its unit, with a silent systemd, and from another checkout."""
+        for how, words in (("stays", "it has not ended"), ("silent", "systemd does not answer"),
+                           ("elsewhere", "it runs from another checkout")):
+            with self.subTest(how):
+                self.box.our_database()
+                self.box.behave("refresh", "sleep 100")
+                self.box.start("--rebuild-ccg")
+                stub = self.box.tree / "bin/systemctl"
+                stub.write_text("#!/bin/bash\n" + {
+                    "stays": 'case " $* " in *" stop "*ccg-rebuild*) exit 0 ;; esac',
+                    "silent": f'[ ! -e {self.drain} ] || case " $* " in *ccg-rebuild*) exit 1 ;; esac',
+                    "elsewhere": ""}[how] + '\nexec /usr/bin/systemctl "$@"\n')
+                stub.chmod(0o755)
+                self.change(systemctl=str(stub))
+                repo = self.cfg.repo
+                if how == "elsewhere":
+                    other = self.box.tmp / "tree3"
+                    shutil.copytree(self.box.tree, other, symlinks=True)
+                    self.change(repo=str(other))
+                code, text = self.stop("--yes")
+                self.assertEqual(code, 1, text)
+                self.assertIn(f"not stopped: {words}", self.line(text, "Rebuild of ccg's graph of sandbox-system"))
+                self.assertIn(f"{self.box.prefix}ccg-rebuild-sandbox-system.service", self.box.units())
+                self.change(repo=repo, systemctl="/usr/bin/systemctl")
+                self.box.systemctl("stop", *self.box.units())
+
+    def test_what_a_rebuild_leaves_behind(self):
+        """Its child ends with it. A sandbox that Docker goes on with is named, and is not "everything"."""
+        self.box.our_database()
+        p = self.holder("-m", "clients.cli.main", "refresh")
+        child = self.box.tree / "child"
+        script = self.box.tmp / "child.sh"
+        script.write_text(f"#!/bin/bash\necho $$ >{child}.new; mv {child}.new {child}; exec sleep 300\n")
+        p.kill()
+        p.wait()
+        path = self.cfg.ccg_lock_file("sandbox-system")
+        p = self.box.spawn([self.box.tree / "cpg/.venv/bin/python3", "-I", "-c", "import fcntl, subprocess, sys, time; "
+                            "f = open(sys.argv[1], 'w'); fcntl.flock(f, fcntl.LOCK_EX); "
+                            f"subprocess.Popen(['/bin/bash', {str(script)!r}], start_new_session=True, "
+                            f"env={{'TEST': {str(script)!r}}}); time.sleep(300)",
+                            path, "-m", "clients.cli.main", "refresh"])
+        self.assertTrue(until(child.exists))
+        found = json.loads((self.box.tree / "bin/containers.json").read_text())
+        self.box.set_containers([*found, self.container("sandboxed", {"ccg.sandbox": "1"})])
+        self.change(sandbox_wait_s=1)
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 1, text)
+        self.assertIsNotNone(p.poll())
+        self.assertFalse(alive(int(child.read_text())))
+        self.assertIn("ccg's sandbox ‹sandboxed›", text[text.index("Still running"):])
+
+    def test_a_log_that_cannot_be_written(self):
+        """As on a full disk: all is ended without it, but for the main database, which is saved."""
+        self.assertEqual(self.box.start()[0], 0)
+        log = self.cfg.log_file("ccg-database")
+        log.unlink()
+        log.mkdir()
+        code, text = self.stop()
+        self.assertEqual(code, 1, text)
+        self.assertRegex(self.line(text, "ccg's database"), "stopped; its log .* cannot be written: Is a directory")
+        self.assertRegex(self.line(text, "Main database"), "saved at .* and left running, because .*cannot be written")
+        self.database_stays(text)
+
+    def test_a_paused_one(self):
+        self.box.start("--only", "ccg-database")
+        found = json.loads((self.box.tree / "bin/containers.json").read_text())
+        found[0]["State"]["Status"] = "paused"
+        self.box.set_containers(found)
+        code, text = self.stop()
+        self.assertEqual(code, 3, text)
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 1, text)
+        self.assertIn("is paused", self.line(text, "ccg's database"))
+
     def holder(self, *words):
         """A process of ccg's own Python that holds the lock of a refresh."""
         venv = self.box.tree / "cpg/.venv/bin"
@@ -522,7 +793,7 @@ class Ccg(ShutdownCase):
                     self.assertIn("stopped; ended before it had finished", said)
                 else:
                     self.assertIsNone(p.poll())
-                    self.assertIn(f"in the agent session of /p/rebuilder (process {p.pid}) and was left alone. "
+                    self.assertIn(f"in the agent session of ‹/p/rebuilder› (process {p.pid}) and was left alone. "
                                   "It is lost with the graph; closing that session frees its memory", said)
                     p.kill()
                     p.wait()
@@ -644,6 +915,7 @@ class Database(ShutdownCase):
         code, text = t.ended()
         self.assertEqual(code, 130, text)
         self.assertIn("it may still stop by itself, saving first", text)
+        self.assertNotIn("after 60 s", text)
         self.assertIn("ended before everything was stopped", text)
         self.assertTrue(self.cfg.shutdown_mark_file.exists())
         self.assertFalse(self.drain.exists())
@@ -677,6 +949,81 @@ class Database(ShutdownCase):
         code, text = t.ended()
         self.assertEqual(code, 1, text)
         self.assertIn("it ended before it was told to, so its last save is not confirmed", text)
+
+    def test_one_with_our_data_that_cannot_be_saved(self):
+        """Paused, or under another name: it is asked about, and is never "was not running"."""
+        (c,) = json.loads((self.box.tree / "bin/containers.json").read_text())
+        paused, other = json.loads(json.dumps(c)), json.loads(json.dumps(c))
+        paused["State"]["Status"] = "paused"
+        other["Name"] = "/somebody"
+        for container, words in ((paused, "it is paused"), (other, "is using the volume")):
+            with self.subTest(words):
+                self.box.set_containers([container])
+                code, text = self.stop()
+                self.assertEqual(code, 3, text)
+                self.assertRegex(text, f"  ! Main database: .*{words}.*: left as it is, and not saved")
+                code, text = self.stop("--yes")
+                self.assertEqual(code, 1, text)
+                self.assertRegex(self.line(text, "Main database"), f"left as it is, and not saved: .*{words}")
+                self.assertNotIn("brings everything back", text)
+
+    def test_docker_is_silent_for_one_list(self):
+        """The first or the second: the databases are still the ones of the other list."""
+        for first in (True, False):
+            with self.subTest(first=first):
+                self.box.start()
+                down = self.box.tree / "bin/docker.down"
+                if first:
+                    down.touch()
+                t = self.box.terminal(STOP, env=self.env())
+                if first:
+                    t.until("[y/N]")
+                    down.unlink()
+                    t.type("y\n")
+                else:
+                    t.until("Waiting until nothing is unfinished")
+                    down.touch()
+                t.until("Stop now and cut that off?")
+                down.unlink(missing_ok=True)
+                t.type("y\n")
+                code, text = t.ended()
+                self.assertNotIn("another container", text)
+                self.assertEqual(code, 0, text)
+                self.assertEqual(self.names(), [])
+
+    def test_the_mark_cannot_be_written(self):
+        self.cfg.shutdown_mark_file.parent.mkdir(exist_ok=True)
+        self.cfg.shutdown_mark_file.mkdir()
+        code, text = self.stop()
+        self.assertEqual(code, 1, text)
+        self.assertRegex(self.line(text, "Main database"),
+                         "saved at .* and left running, because .*db-shutdown-sent.* cannot be written")
+        self.assertIn("Ports:", text)
+        self.assertNotIn("redis-cli SHUTDOWN SAVE", self.execs())
+
+    def test_docker_refuses_to_send_the_shutdown(self):
+        """Nothing was sent, so nothing "may still stop"."""
+        self.redis(SHUTDOWN=[{"refused": "Error response from daemon: Container x is paused, unpause it first"}])
+        self.change(shutdown_wait_s=60)
+        code, text = self.stop()
+        self.assertEqual(code, 1, text)
+        self.assertRegex(self.line(text, "Main database"), "saved at .* and left running, because Docker did not send it "
+                                                           "the shutdown: Error response from daemon")
+        self.assertFalse(self.cfg.shutdown_mark_file.exists())
+        self.no_docker_process()
+
+    def test_a_container_that_cannot_be_read(self):
+        """A foreign one is named; one that could be ours makes the whole answer unknown, as before."""
+        db = json.loads((self.box.tree / "bin/containers.json").read_text())
+        ranged = self.container("ranged")
+        ranged["HostConfig"]["PortBindings"] = {"80/tcp": [{"HostIp": "", "HostPort": "31990-31995"}]}
+        broken = self.container("broken")
+        del broken["NetworkSettings"]
+        self.box.set_containers([ranged, broken, *db])
+        self.assertIn("container ‹broken› cannot be read", self.asks_for("cannot be read"))
+        code, text = self.stop("--yes")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.names(), ["ranged", "broken"])
 
     def test_a_crash_during_the_drain(self):
         self.up(database=False)

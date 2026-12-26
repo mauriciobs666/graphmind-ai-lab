@@ -164,7 +164,7 @@ class Foreign(RealCase):
         self.assertTrue(until(lambda: "OK" in log.read_text(), 30))
         done = self.box.dev_env("stop", "--yes")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertRegex(done.stdout, rf"Main database: was not running; container {name} holds port \d+: left alone")
+        self.assertRegex(done.stdout, rf"Main database: was not running; container ‹{name}› holds port \d+: left alone")
         docker("exec", name, "redis-cli", "ECHO", "end")
         self.assertTrue(until(lambda: "end" in log.read_text(), 10))
         heard = [ln for ln in log.read_text().splitlines() if '"' in ln]

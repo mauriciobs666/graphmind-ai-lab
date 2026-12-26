@@ -21,6 +21,7 @@ from devenv.clock import Clock
 from devenv.config import CCG, DASHBOARD, Config
 from devenv.services import Starter
 from devenv.sessions import ancestors
+from devenv.text import quoted
 
 KILLED_WAIT_S = 10   # after SIGKILL
 
@@ -33,6 +34,7 @@ class Ended:
     was_there: bool = False
     texts: list[str] = field(default_factory=list)
     left: str = ""           # why it, or something that becomes it, still runs
+    unwritable: str = ""     # a file that this end could not write
     failed: bool = True      # whether what is left means that `stop` has not done all
 
     @property
@@ -57,7 +59,10 @@ class Server:
             self.result.was_there = self.listed.kind == identity.OURS
             return self.result
         if state.alive:
-            end_unit(self.cfg, self.starter.env, self.unit, state, self.result)
+            left = not_this_checkouts(self.cfg, self.unit, state, self.starter.look(self.name))
+            self.result.left = f"{left}was left alone" if left else ""
+            if not self.result.left:
+                end_unit(self.cfg, self.starter.env, self.unit, state, self.result)
             if self.result.left:
                 return self.result
         limit = Clock(self.cfg.stop_wait_s + KILLED_WAIT_S)
@@ -99,6 +104,12 @@ class Server:
     def _on_port(self) -> set[int]:
         bind = self.cfg.dashboard_bind if self.name == DASHBOARD else "127.0.0.1"
         return {pid for ln in identity.listeners(self.cfg.port(self.name), bind) for pid in ln.pids}
+
+
+def not_this_checkouts(cfg: Config, unit: str, state: units.State, found: identity.Finding) -> str:
+    """Why the unit with our name does not hold our service, to go before "is left alone", or ""."""
+    foreign = found.kind != identity.OURS and found.process and units.holds(state, unit, found.process.pid)
+    return units.elsewhere(cfg, state) or (f"{found.what} in its unit, and " if foreign else "")
 
 
 def started_by_hand(cfg: Config, name: str) -> str:
@@ -174,29 +185,56 @@ def _how(end: units.End) -> str:
 def end_rebuild(cfg: Config, env: Mapping[str, str], system: str, session: Callable[[int], str]) -> Ended:
     """`session`: the project of the agent session that a process belongs to, or ""."""
     result = Ended(f"Rebuild of ccg's graph of {system}")
+    unit = cfg.unit(ccg.service(system))
+    state = units.state(cfg, env, unit)
+    if where := units.elsewhere(cfg, state):
+        result.was_there, result.left = True, f"{where}was left alone; it is lost with the graph"
+        return result
     for pid in lock.holders(cfg.ccg_lock_file(system)):
         result.was_there = True
-        if _is_refresh(cfg, pid):
-            end_process(cfg, pid, lambda pid=pid: _is_refresh(cfg, pid)
-                        and pid in lock.holders(cfg.ccg_lock_file(system)), result)
-            if identity.process(pid) and _is_refresh(cfg, pid):
-                result.left = f"process {pid} has not ended"
+        if is_refresh(cfg, pid):
+            _end_refresh(cfg, pid, lambda pid=pid: pid in lock.holders(cfg.ccg_lock_file(system)), result)
             continue
         project = session(pid)
-        whose = f"the agent session of {project}" if project else "an agent session or another program"
+        whose = f"the agent session of {quoted(project)}" if project else "an agent session or another program"
         result.failed = False
         result.left = (f"it runs in {whose} (process {pid}) and was left alone. It is lost with the graph; "
                        "closing that session frees its memory")
-    unit = cfg.unit(ccg.service(system))
     state = units.state(cfg, env, unit)
     if state.alive:
         end_unit(cfg, env, unit, state, result)
+    elif state is units.SILENT and cfg.launched_file(unit).exists():
+        result.failed, result.left = True, "systemd does not answer, so it may still run in its unit"
     if result.stopped:
         result.texts.append("ended before it had finished")
     return result
 
 
-def _is_refresh(cfg: Config, pid: int) -> bool:
+def rebuilt_systems(cfg: Config, known: Sequence[str] | None) -> list[str]:
+    """All that can have a rebuild; `known`: those that ccg names, None when it cannot say."""
+    return list(dict.fromkeys([*(known or ()), *ccg.ever_rebuilt(cfg)]))
+
+
+def end_other_rebuilds(cfg: Config) -> list[Ended]:
+    """Those that no lock file and no launch tells of: the processes themselves are looked at."""
+    results = []
+    for p in identity.processes():
+        if is_refresh(cfg, p.pid):
+            results.append(Ended(f"Another rebuild of ccg's graph (process {p.pid})", True))
+            _end_refresh(cfg, p.pid, lambda: True, results[-1])
+    return results
+
+
+def _end_refresh(cfg: Config, pid: int, still_it: Still, result: Ended) -> None:
+    """With all that it has started: they would go on with a graph that is gone."""
+    begun = [p.pid for p in identity.processes() if pid in ancestors(p.pid)]
+    end_process(cfg, pid, lambda: is_refresh(cfg, pid) and still_it(), result,
+                [(c, lambda c=c: pid in ancestors(c)) for c in begun])
+    if identity.process(pid) and is_refresh(cfg, pid):
+        result.left = f"process {pid} has not ended"
+
+
+def is_refresh(cfg: Config, pid: int) -> bool:
     """This repository's own refresh command. In a unit, it has to be in the unit of a rebuild."""
     p = identity.process(pid)
     if not p or p.uid != os.getuid() or not p.argv or not identity._runs_from(Path(cfg.repo, "cpg/.venv"), p):
@@ -212,18 +250,25 @@ def end_ccg(cfg: Config, environ: Mapping[str, str], find, listed: identity.Find
     if found.kind != identity.OURS:
         if found.kind == identity.UNKNOWN:
             result.left = f"it cannot be told whether it runs: {found.what}"
+        elif identity.left_running(cfg, found):
+            result.was_there, result.left = True, f"{found.what}, and was left as it is"
         elif found.what:
             result.texts.append(f"{found.what}: left alone")
         return result
     result.was_there = True
     if listed.kind != identity.OURS or found.container.id != listed.container.id:
-        result.left = "another container has taken its place since the list; it was left alone"
+        result.left = ("the list could not tell which container it was" if listed.kind == identity.UNKNOWN
+                       else "another container has taken its place since the list") + "; it was left alone"
         return result
     what = launch.ccg_down(cfg, environ)
-    launch.open_log(what.log, f"stop ends {CCG}")
+    try:
+        launch.open_log(what.log, f"stop ends {CCG}")
+    except OSError as exc:  # a full disk is no reason to leave everything running
+        result.unwritable = f"its log {what.log} cannot be written: {exc.strerror}"
+        result.texts.append(result.unwritable)
     failed = ""
     try:
-        done = launch.as_child(what, cfg.unit_stop_wait_s)
+        done = launch.as_child(what, cfg.unit_stop_wait_s, log=not result.unwritable)
         if done.returncode:
             failed = f"its script failed (exit status {done.returncode}); its log: {what.log}"
     except launch.TooSlow as exc:

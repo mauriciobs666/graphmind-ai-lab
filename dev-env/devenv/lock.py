@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -69,7 +70,7 @@ class Lock:
             self.say(f"waiting for {_article(holder)} that is still running "
                      f"(at most {self.limit_s:.0f} s)")
         self.waited["seconds"] = round(seconds, 1)
-        if holder != self.waited["for"][-1]:
+        if holder not in (self.waited["for"][-1], UNNAMED):  # unnamed: the moment between two of them
             if self.waited["for"][-1] == UNNAMED:  # it had not written its name yet
                 self.waited["for"].pop()
             self.waited["for"].append(holder)
@@ -82,8 +83,9 @@ class Lock:
         return command if command in ("start", "stop") else UNNAMED
 
     def _write(self, text: str) -> None:
-        os.ftruncate(self._fd, 0)
-        os.pwrite(self._fd, text.encode(), 0)
+        with contextlib.suppress(OSError):  # a full disk: who holds it is then not told, and it holds
+            os.ftruncate(self._fd, 0)
+            os.pwrite(self._fd, text.encode(), 0)
 
 
 def _article(holder: str) -> str:

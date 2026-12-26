@@ -75,6 +75,16 @@ def service(system: str) -> str:
     return f"ccg-rebuild-{system}"
 
 
+def ever_rebuilt(cfg: Config) -> list[str]:
+    """The systems of every rebuild that this checkout or `dev-env` began, without asking ccg: each one
+    leaves its lock file, and each launch in a unit its time."""
+    unit = cfg.unit(service(""))
+    return sorted({p.name.removeprefix("refresh-").removesuffix(".lock")
+                   for p in cfg.ccg_lock_file("").parent.glob("refresh-?*.lock")}
+                  | {p.name.removeprefix(unit).removesuffix(".launched")
+                     for p in Path(cfg.state_dir).glob(f"{unit}?*.launched")})
+
+
 def _seconds(end: units.End) -> float | None:
     """How long a rebuild took that ran to its end; one that did not measures nothing."""
     ran = (end.result, end.code, end.status) == ("success", "exited", "0")

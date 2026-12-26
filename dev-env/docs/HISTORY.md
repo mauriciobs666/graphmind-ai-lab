@@ -5,18 +5,24 @@
 ## 2026-12-25 — `stop` built, not yet in use (GAL-F0080, U5)
 
 **What:** one command takes the environment down. It lists the open agent sessions, the unfinished work and
-every program connected to the main database, asks when something would be cut off, makes both servers
-refuse new work until they have finished (at most 90 s) and looks once more for what has begun since. Then
-it stops the servers, ccg's database and the main database, and reports what became of each. The main
-database is left running when its save is not proven or a server still uses it; one that ended by itself is
-told as "last save not confirmed". A `start` right after waits for a shutdown that may still complete.
+every program connected to the main database, asks when something would be cut off, makes both servers refuse
+new work until they have finished (at most 90 s) and looks once more for what has begun since. Then it stops
+the servers, ccg's database and the main database, and reports what became of each. The main database is left
+running when its save is not proven or a server still uses it; one that ended by itself is told as "last save
+not confirmed". Exit 0 needs the proof that nothing of it runs any more, whichever question to Docker,
+systemd, ccg or a server fails; what belongs to another checkout is left alone and named, and then the main
+database goes on for it. A `start` right after waits for a shutdown that may still complete.
 `cypher-mcp/docker-run.sh` labels its container with the process that started it and uses this machine's
-Docker only. Plan `docs/plans/dev-environment-switch.md` §3.5; reviews as below.
+Docker only. Names that other programs choose are shown in ‹ ›. Plan `docs/plans/dev-environment-switch.md`
+§3.5; reviews as below.
 
 **`start` and `status` since:** a missing image of the databases is downloaded in a unit of its own
-(`image-pull`). A rebuild that built only parts is `incomplete`, one that was cut off `interrupted`. New
-notes: `ccg-sandbox`, `still-starting`, `start-again`, `image-pull`. Docker's accepted endpoint is passed on
-as `DOCKER_HOST`, and ccg's credentials are only checked (`ready.py --check`), never made anew, by `status`.
+(`image-pull`), by the digest that both start scripts name; `ccg-falkordb.sh status` compares image ids, so a
+container started by the tag is no drift. An interrupted `start` says that the download goes on. One foreign
+container that cannot be read no longer hides the others. A rebuild that built only parts is `incomplete`, one
+that was cut off `interrupted`. New notes: `ccg-sandbox`, `still-starting`, `start-again`, `image-pull`.
+Docker's accepted endpoint is passed on as `DOCKER_HOST`, and ccg's credentials are only checked (`ready.py
+--check`), never made anew, by `status`.
 
 ## 2026-12-25 — `start` and `status` built, not yet in use (GAL-F0080, U4)
 

@@ -168,6 +168,32 @@ class Containers(unittest.TestCase):
         self.assertEqual(self.find(DATABASE).kind, "unknown")
         self.assertLess(time.monotonic() - began, 20)
 
+    def test_a_port_range_and_a_container_that_cannot_be_read(self):
+        """Only what could be ours makes the answer unknown."""
+        def unread(c):
+            del c["NetworkSettings"]
+            return c
+        ranged = copy.deepcopy(self.ccg) | {"Name": "/ranged", "Id": "a" * 64}
+        ranged["HostConfig"]["PortBindings"] = {"80/tcp": [{"HostIp": "", "HostPort": "31990-31995"}]}
+        ranged["NetworkSettings"]["Ports"] = {}
+        foreign = unread(copy.deepcopy(self.ccg) | {"Name": "/foreign", "Id": "c" * 64, "Config": {}})
+        got = self.find(DATABASE, ranged, foreign, self.db)
+        self.assertEqual(got.kind, "ours", got)
+        self.assertEqual([c.name for c in identity.containers(self.cfg, self.box.environ()) if c.unreadable],
+                         ["foreign"])
+        on_volume = unread(copy.deepcopy(self.db) | {"Name": "/someone", "Id": "d" * 64})
+        nameless = {"Id": "e" * 64}
+        for ours in (unread(copy.deepcopy(self.db)), unread(copy.deepcopy(self.ccg)), on_volume, nameless):
+            with self.subTest(ours.get("Name")):
+                self.assertEqual(self.find(CCG, ours, ranged).kind, "unknown")
+
+    def test_a_paused_ccg_is_still_there(self):
+        self.ccg["State"] |= {"Status": "paused"}
+        got = self.find(CCG, self.ccg)
+        self.assertEqual(got.kind, "other")
+        self.assertIn("is paused", got.what)
+        self.assertTrue(identity.left_running(self.cfg, got))
+
     def created(self):
         self.db["State"] |= {"Status": "created", "Running": False}
         self.db["NetworkSettings"]["Ports"] = {}  # as Docker shows one that never ran

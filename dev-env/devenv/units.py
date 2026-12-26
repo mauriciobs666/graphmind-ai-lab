@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from devenv.config import DEFAULT_PATH, Config
-from devenv.text import shown
+from devenv.text import quoted, shown
 
 RECORD_END = Path(__file__).resolve().parents[1] / "libexec/record-end"
 
@@ -24,6 +24,7 @@ class State:
     main_pid: int
     invocation: str      # of the current run; the same id is in its record
     since: float = 0     # epoch seconds, when the current run became active
+    folder: str = ""     # its working directory: which checkout launched it
 
     @property
     def coming_up(self) -> bool:
@@ -74,13 +75,21 @@ def state(cfg: Config, env: Mapping[str, str], unit: str, limit_s: float = math.
     if not has_manager(env):
         return GONE
     out = _systemctl(cfg, env, limit_s, "show", f"{unit}.service", "--timestamp=unix", "--property=LoadState,"
-                     "ActiveState,SubState,MainPID,InvocationID,ActiveEnterTimestamp")
+                     "ActiveState,SubState,MainPID,InvocationID,ActiveEnterTimestamp,WorkingDirectory")
     if out is None:
         return SILENT
     got = dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln)
     return State(got.get("LoadState", ""), got.get("ActiveState", ""), got.get("SubState", ""),
                  int(got.get("MainPID") or 0), got.get("InvocationID", ""),
-                 float(got.get("ActiveEnterTimestamp", "").lstrip("@") or 0))
+                 float(got.get("ActiveEnterTimestamp", "").lstrip("@") or 0), got.get("WorkingDirectory", ""))
+
+
+def elsewhere(cfg: Config, seen: State) -> str:
+    """Why a unit with one of our names is not this checkout's, or "". Every launch from here has its
+    working directory in it; worktrees share the names of the units."""
+    if not seen.alive or not seen.folder or os.path.realpath(seen.folder).startswith(f"{os.path.realpath(cfg.repo)}/"):
+        return ""
+    return f"it runs from another checkout of this repository, {quoted(seen.folder, 300)}, and "
 
 
 def unit_of(pid: int) -> str:

@@ -18,7 +18,10 @@ REPO = Path(__file__).resolve().parents[3]
 
 # The full gateway installation writes and names its units, but enables none, and only the owner runs
 # it, as root. It is parked (root AGENTS.md, `llm-gateway/`).
-EXCEPTIONS = ("llm-gateway/deploy/install.sh", "llm-gateway/tests/deploy/")
+EXCEPTIONS = ("llm-gateway/deploy/install.sh", "llm-gateway/tests/deploy/",
+              # Command lines that this test gives to the hosted-key guard to judge, and nothing runs. Of this one
+              # kind only: `found` lists a file and a kind.
+              "llm-gateway/tests/test_hosted_guard_shell.py: crontab")
 SELF = "dev-env/tests/unit/test_nothing_by_itself.py"  # holds the planted cases
 
 # The value may stand on the next line, and the key may be quoted.
@@ -98,6 +101,14 @@ class NothingByItself(unittest.TestCase):
     def test_this_repository(self):
         self.assertIn("falkor-chat/compose.yaml", compose_files(REPO))
         self.assertEqual(self_starting(REPO), [])
+
+    def test_the_guards_test_is_excepted_for_its_crontab_lines_alone(self):
+        """It feeds the hosted-key guard with them; nothing runs them."""
+        path, line = "llm-gateway/tests/test_hosted_guard_shell.py", "echo x | crontab -\n"
+        self.assertEqual(self.found(path, line), [])
+        self.assertEqual(self.found(path, line + "docker run --restart=always x\n"), [f"{path}: docker --restart"])
+        other = "llm-gateway/tests/test_hosted_guard_tools.py"
+        self.assertEqual(self.found(other, line), [f"{other}: crontab"])
 
     def test_compose_files(self):
         compose = "services:\n  a:\n    image: x\n"

@@ -144,7 +144,11 @@ class Looker:
         found = self._find(seen)
         if found:
             seen.container = found.container.id
-            done = launch.as_child(launch.ccg_graphs(self.cfg, self.environ), CCG_LIMIT_S, log=False)
+            try:
+                done = launch.as_child(launch.ccg_graphs(self.cfg, self.environ), CCG_LIMIT_S, log=False)
+            except OSError as exc:  # a checkout without ccg's Python environment
+                seen.reason = f"ccg cannot be asked: {exc.strerror}: {exc.filename}"
+                return
             seen.graphs, seen.reason = ccg.graphs(done)
             seen.ready = seen.reason is None
 
@@ -217,7 +221,8 @@ class Looker:
         elif by_hand:
             seen.state, seen.reason = STARTING, f"started by hand, {by_hand}; nothing listens on its port yet"
         elif end and end.result == "timeout":
-            seen.state, seen.reason = BY_FORCE, f"ended by force at {moment(end.at)}"
+            seen.state, seen.reason = BY_FORCE, f"its last run in its unit was ended by force at {moment(end.at)}"
         elif end and end.result != "success":
-            seen.state, seen.reason = GAVE_UP, f"gave up at {moment(end.at)}{end.how}"
+            seen.state = GAVE_UP
+            seen.reason = f"its last run in its unit failed at {moment(end.at)}{end.how}"
             self._log(seen, tail=True)
