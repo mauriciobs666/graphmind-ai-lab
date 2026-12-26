@@ -153,7 +153,7 @@ A held call tells the model not to add it. If the turn changed nothing else in t
 - **Combinations.** Blocks appear in the order receipt or cart, lists, products. The cart appears once, as it is at posting time. A product appears once across lists and lookups. If several questions apply, the last `place_order` result wins, then the held re-add. The server's question is left out only if the agent's own words already ask for the same thing (an address, or placing the order) and pass the checks.
 - **Ordering from the chat.** The prompt tells the agent to call `place_order` when the visitor wants to order. Unless the message just before was the shop's summary, that call never orders: it shows the cart and asks. So the visitor always gets the summary and the question, whichever tools the agent also used.
 - **Every fact is posted once, whatever happens to the agent.** At the end of the turn, `finish` posts all facts not yet posted, with the question if one is due. That covers an agent that said nothing, one that posted first and changed the cart afterwards, and a model call that failed after a change or an order. In the last case `finish` runs before the error is passed on.
-- **A second message in the same turn** carries only new facts.
+- **A second message in the same turn** carries only new facts and new words. If the shop's question is still open, it is asked again below them, with the cart for an order or an address, because a yes counts for the latest message only.
 
 **(d) Two checks on the agent's own words.** Before posting, `shop_checks.py` tests each sentence:
 
