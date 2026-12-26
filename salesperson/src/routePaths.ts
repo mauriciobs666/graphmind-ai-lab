@@ -1,13 +1,28 @@
-// The two top-level URL trees this SPA mounts (docs/plans/salesperson-ui.md
-// §3/§5.1: "route shell for join / chat / presenter"). `App.tsx`'s router is
-// given `basename="/shop"` (the FastAPI mount point, §4.1), so these are
-// paths *inside* that mount, not full URLs.
+// Every URL this SPA mounts. The router is given `basename="/shop"` (the
+// FastAPI mount point), so these are paths inside that mount, not full URLs.
 export const APP_PATHS = {
-  /** Join screen when no participant session exists; the same screen also
-   * renders the post-reset language step (C7) and, once a session exists,
-   * is where S13's chat view mounts. */
+  /** The front page. */
+  home: '/',
+  /** Where a visitor lands when their credential is cleared: the front page. */
   participant: '/',
-  /** Presenter key entry when no presenter session exists; the roster/reset
-   * view once one does (S12d). */
+  products: '/products',
+  product: '/product/:productId',
+  cart: '/cart',
+  order: '/order',
+  profile: '/profile',
+  /** Presenter key entry, and the roster once a presenter session exists. */
   presenter: '/presenter',
 } as const;
+
+/** The product list, filtered when `category` is given: the catalogue's
+ * untranslated `category`, so a link means the same in every language. */
+export function productsPath(category?: string, sort?: string): string {
+  const query = new URLSearchParams();
+  if (category) query.set('cat', category);
+  if (sort) query.set('sort', sort);
+  return query.size > 0 ? `${APP_PATHS.products}?${query}` : APP_PATHS.products;
+}
+
+export function productPath(productId: string): string {
+  return APP_PATHS.product.replace(':productId', encodeURIComponent(productId));
+}

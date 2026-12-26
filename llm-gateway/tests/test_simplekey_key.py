@@ -3,15 +3,26 @@ flows run here in a private home, with the terminal and the check of the guard r
 part runs the real commands in a real pseudo-terminal."""
 
 import contextlib
+import functools
 import os
 import select
+import shutil
 import signal
 import stat
 import termios
 
 import pytest
 from simple_key_env import OWNER, chain, home, random_key  # noqa: F401
-from simplekey_harness import Box, Shell, expected_deny, expected_hooks, tree
+from simplekey_harness import (
+    CCG_FILES,
+    CPG,
+    Box,
+    FakeBroker,
+    Shell,
+    expected_deny,
+    expected_hooks,
+    tree,
+)
 
 from llmgateway import simplekey, simplekey_cli
 
@@ -24,6 +35,15 @@ class Desk:
 
     def __init__(self, home, monkeypatch, capsys):  # noqa: F811
         self.home, self.capsys = home, capsys
+        home.chmod(0o755)
+        self.cpg = home.parent / "cpg"
+        for name in CCG_FILES:
+            (self.cpg / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(CPG / name, self.cpg / name)
+        self.broker = FakeBroker(self.cpg)
+        monkeypatch.setattr(simplekey_cli, "_CPG", self.cpg)
+        owner_check = functools.partial(simplekey_cli.read_owner_file, anchor=home)
+        monkeypatch.setattr(simplekey_cli, "read_owner_file", owner_check)
         self.folder = home / ".config" / "llmgateway" / "simple"
         self.key = self.folder / "simple-mode.key"
         self.guard = home / ".claude" / "hooks" / "hosted_guard.py"
@@ -40,6 +60,8 @@ class Desk:
             "check_guard": self._check,
             "committed_guard": lambda: (b"the guard\n", "commit 1, branch b"),
             "_uncommitted": lambda committed: [],
+            "_own_uncommitted": lambda: [],
+            "_ccg_uncommitted": lambda read: [],
             "_hidden_input": self._hide,
             "_read_line": self._read_line,
         }.items():
@@ -62,6 +84,7 @@ class Desk:
         assert self.hidden is (KEY_PROMPT in prompt)
         if self.meanwhile:
             self.meanwhile()
+        assert self.typed, f"a question was asked: {prompt}"
         if isinstance(answer := self.typed.pop(0), bytes):
             return answer
         raise answer

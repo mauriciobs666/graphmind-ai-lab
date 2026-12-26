@@ -1,0 +1,659 @@
+"""Offline tests for agent_record.py, on records made by hand in the format it proposes.
+`Recording` is also used by the tests of the reading tools.
+
+    python3 -m unittest salesperson/scripts/test_agent_record.py -v
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import agent_record  # noqa: E402
+from shop_agent_scripts import Scripts  # noqa: E402
+
+SCRIPTS = Scripts.load()
+EMPTY = {"cart": {"items": [], "subtotal": 0, "shipping": 0, "total": 0}, "orders": [], "address": None}
+#: Stands in every recorded value a reader must not see.
+HIDDEN = "HIDDEN-FROM-READERS"
+
+
+def cart(**quantities) -> dict:
+    """`cart(mouse=2)`: a cart as the shop shows it, by short product names."""
+    short = {"mouse": "Wireless Mouse Pro", "keyboard": "Mechanical Keyboard K200",
+             "ssd": "Portable SSD 1TB", "pad": "Gaming Mouse Pad XL"}
+    return SCRIPTS.cart({short[k]: n for k, n in quantities.items()})
+
+
+class Recording:
+    """Writes the two files of a run, line by line as the server and the runner would."""
+
+    def __init__(self):
+        self.record: list[dict] = [{"event": "server", "processId": 1, "time": 0, "commit": HIDDEN,
+                                    "spendingRecord": HIDDEN, "testRecord": False}]
+        self.log: list[dict] = []
+        self.number = 0
+
+    def conversation(self, name="c1", kind="conversation", batch=1, attempt=1, language="en",
+                     script="S5", product_set="1"):
+        self.name = name
+        self.log.append({"event": "conversation", "conversation": name, "kind": kind, "batch": batch,
+                         "attempt": attempt, "language": language, "script": script,
+                         "productSet": product_set})
+
+    def turn(self, line, visitor, own="", facts=(), question=None, before=None, after=None,
+             expected=None, tools=(), extra=False, failure=None, check=None, posts=None, blocks=(),
+             address_order=False, model=HIDDEN, cut=False):
+        self.number += 1
+        ids = {"turnId": f"t{self.number}", "threadId": "th", "messageId": f"m{self.number}"}
+        before = before or EMPTY
+        after = after or before
+        posts = [(facts, own, question)] if posts is None else posts
+        if before != after and not tools:
+            tools = [{"name": "change_cart", "arguments": {}, "result": "done"}]
+        self.record += [
+            {"event": "turn_start", **ids, "time": 1, "visitorMessage": visitor, **before},
+            {"event": "request", **ids, "messagesSent": 1, "firstMessageId": "m1", "windowCut": cut,
+             "firstRole": "user", "standIn": False},
+            {"event": "answer", **ids, "model": model, "inputTokens": 987654321, "outputTokens": 1,
+             "cost": 987654321, "status": HIDDEN},
+            *({"event": "tool", **ids, "reason": None, "status": "done", **t} for t in tools),
+            {"event": "check", **ids, "original": HIDDEN, "faults": [], "rewrite": None,
+             "removedSentences": [], "copiedLabels": [], "replacedQuestion": None, **(check or {})},
+            *({"event": "reply", **ids, "replyId": f"r{self.number}", "facts": list(f), "ownWords": o,
+               "question": q} for f, o, q in posts),
+            {"event": "turn_end", **ids, "time": 2, **after, "failure": failure}]
+        self.log.append({"event": "message", "conversation": self.name, "line": line, "extra": extra,
+                         "messageId": ids["messageId"], "expected": expected or after,
+                         "shown": "\n\n".join(p for f, o, q in posts for p in (*f, o, q) if p), "after": after,
+                         "blocksDiffer": list(blocks), "addressOrder": address_order})
+
+    def add(self, event, **values):
+        self.log.append({"event": event, "conversation": self.name, **values})
+
+    def save(self, folder) -> tuple[Path, Path]:
+        paths = Path(folder) / "record.jsonl", Path(folder) / "run.jsonl"
+        for path, rows in zip(paths, (self.record, self.log)):
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                            encoding="utf-8")
+        return paths
+
+    def load(self) -> list[agent_record.Conversation]:
+        with tempfile.TemporaryDirectory() as folder:
+            return agent_record.load_turns(*self.save(folder))
+
+
+class LoadTests(unittest.TestCase):
+    def setUp(self):
+        self.r = Recording()
+        self.r.conversation()
+        self.r.add("action", op="add", product="Wireless Mouse Pro", quantity=1)
+        self.r.turn("S5.1", "Add 1.", "It is light.", ["Added 1", "Your cart:\n- 1"], "More?",
+                    after={**EMPTY, "cart": cart(mouse=1)},
+                    tools=[{"name": "add_to_cart", "arguments": {"quantity": 1}, "result": "x" * 9000}])
+        self.r.add("opener", facts=["Your cart:"], question="Shall I place this order?", blocksDiffer=[])
+        self.r.add("conversation_end", counts=False, reason="provider failed")
+
+    def test_every_value_comes_back_uncut_and_in_order(self):
+        (c,) = self.r.load()
+        self.assertEqual((c.batch, c.language, c.script, c.counts), (1, "en", "S5", False))
+        self.assertEqual([kind for kind, _ in c.events], ["action", "turn", "opener"])
+        (turn,) = c.turns
+        self.assertEqual(turn.posts[0].text, "Added 1\n\nYour cart:\n- 1\n\nIt is light.\n\nMore?")
+        self.assertEqual(turn.tools[0].result, "x" * 9000)
+        self.assertEqual(turn.before, EMPTY)
+        self.assertEqual(turn.after["cart"]["total"], 44.99)
+        self.assertTrue(turn.untouched)
+
+    def test_a_turn_a_check_touched_is_not_untouched(self):
+        for check in ({"faults": [{"sentence": "x"}]}, {"rewrite": "x"}, {"removedSentences": ["x"]},
+                      {"copiedLabels": ["x"]}, {"replacedQuestion": "x"}):
+            r = Recording()
+            r.conversation()
+            r.turn("S5.1", "Hi", "Yes.", check=check)
+            self.assertFalse(r.load()[0].turns[0].untouched, check)
+
+    def test_a_reader_gets_no_check_script_or_internal_name(self):
+        view = self.r.load()[0].turns[0].for_reader()
+        self.assertEqual({f.name for f in dataclasses.fields(view)},
+                         {"visitor_message", "extra", "posts", "tools", "expected", "before", "after",
+                          "failed", "unread"})
+
+    def assertRefused(self, expected):
+        with self.assertRaises(agent_record.RecordError) as caught:
+            self.r.load()
+        self.assertIn(expected, str(caught.exception))
+
+    def test_every_missing_field_is_named(self):
+        whole = [dict(row) for row in self.r.record]
+        for at, row in enumerate(whole):
+            for name in agent_record.FIELDS[row["event"]]:
+                self.r.record = [dict(r) for r in whole]
+                del self.r.record[at][name]
+                self.assertRefused(f"{row['event']} without {name}")
+
+    def test_unknown_events_and_strangers_are_refused(self):
+        whole = list(self.r.record)
+        self.r.record = [*whole, {"event": "thought"}]
+        self.assertRefused("unknown event 'thought'")
+        self.r.record = whole
+        self.r.log = [e for e in self.r.log if e["event"] != "message"]
+        self.assertRefused("1 recorded turn(s) belong to no message")
+
+    def test_a_kind_or_language_nobody_reads_is_refused(self):
+        for name, value in (("kind", "chat"), ("language", "pt")):
+            r = Recording()
+            r.conversation()
+            r.log[0][name] = value
+            self.r = r
+            self.assertRefused("unknown kind or language")
+
+    def test_what_was_not_recorded_is_named_and_the_rest_still_loads(self):
+        whole = list(self.r.record)
+        for kind in ("answer", "request", "turn_start"):
+            self.r.record = [r for r in whole if r["event"] != kind]
+            (turn,) = self.r.load()[0].turns
+            self.assertEqual((turn.gaps, turn.untouched), ((f"no {kind} line",), False))
+
+    def without(self, *kinds, **message):
+        """The conversation with lines of the record lost, and the last run log line changed."""
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Add 1.", "It is light.", ["Your cart:\n- 1"], after={**EMPTY, "cart": cart(mouse=1)})
+        r.record = [e for e in r.record if e["event"] not in kinds]
+        r.log[-1] |= message
+        return r.load()[0]
+
+    TURN = ("turn_start", "request", "answer", "tool", "check", "reply", "turn_end")
+
+    def test_a_reply_lost_in_the_record_is_read_from_the_run_log(self):
+        for lost, gap in ((self.TURN, "no turn recorded"), (("reply",), "no reply line")):
+            (turn,) = self.without(*lost).turns
+            self.assertEqual(turn.gaps, (gap, "its text is from the run log"))
+            self.assertEqual([(p.text, p.from_log) for p in turn.posts], [("Your cart:\n- 1\n\nIt is light.", True)])
+            self.assertEqual((turn.after["cart"], turn.failure, turn.unread, turn.untouched),
+                             (cart(mouse=1), None, False, False))
+
+    def test_a_reply_in_neither_file_is_named_and_one_that_was_not_shown_is_not(self):
+        for lost in (self.TURN, ("reply",)):
+            self.assertEqual(self.without(*lost, shown=None).unrecorded, ["S5.1"], lost)
+            self.assertEqual(self.without(*lost, shown="").unrecorded, [], lost)
+        self.assertEqual(self.without(*self.TURN, shown=None).missing, ["S5.1"])
+        self.assertEqual(self.without(*self.TURN, shown=None).turns, [])
+        self.assertEqual(self.without(*self.TURN, shown=None, extra=True).unrecorded, ["S5.1 (extra message)"])
+        self.assertEqual(self.without(shown=None).unrecorded, [])
+        self.assertEqual(self.without(shown=None).turns[0].gaps, ("not compared with what was shown",))
+        self.assertEqual(self.without("reply", shown=None).turns[0].gaps, ("no reply line",))
+
+    def test_a_lost_end_excuses_nothing_if_a_reply_was_shown(self):
+        (turn,) = self.without("turn_end").turns
+        self.assertEqual((turn.failure, turn.gaps, turn.after["cart"]), (None, ("no turn_end line",), cart(mouse=1)))
+        for shown in ("", None):
+            (turn,) = self.without("turn_end", shown=shown).turns
+            self.assertEqual(turn.failure, "its end was not recorded")
+
+    def test_two_sources_that_differ_are_both_kept_and_named(self):
+        (turn,) = self.without(shown="Something else.").turns
+        self.assertEqual((turn.gaps, len(turn.posts), turn.posts[1].text),
+                         (("the run log shows another text",), 2, "Something else."))
+        self.assertEqual(self.without(shown="").turns[0].gaps, ("the run log says that nothing was shown",))
+        self.assertEqual(self.without(shown=" Your cart: - 1\nIt is light. ").turns[0].gaps, ())
+        c = self.without(after=EMPTY)
+        self.assertEqual(c.turns[0].gaps, ("record and run log differ on the state after it",))
+        self.assertTrue(agent_record.measured(c)[0][1].state_differs)
+        c = self.without(blocksDiffer=None)
+        self.assertEqual(c.turns[0].gaps, ("its blocks were not compared with the graph",))
+
+    def test_the_line_written_after_the_reply_replaces_the_first(self):
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Hi", "Hello.")
+        r.turn("S5.2", "Hi", "Hello.")
+        whole = [dict(row) for row in r.log]
+        r.log[1] |= {"shown": None, "after": None, "blocksDiffer": None}
+        r.log.append(whole[1])
+        (c,) = r.load()
+        self.assertEqual([(t.line, t.gaps) for t in c.turns], [("S5.1", ()), ("S5.2", ())])
+        r.log[-1] = whole[1] | {"line": "S5.2"}
+        with self.assertRaisesRegex(agent_record.RecordError, "logged twice, for two lines"):
+            r.load()
+
+    def test_a_message_that_was_never_accepted_is_a_lost_one(self):
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Hi", "Hello.")
+        for line in ("S5.2", "S5.3"):
+            r.log.append(r.log[1] | {"messageId": None, "line": line, "shown": None})
+        self.assertEqual(r.load()[0].unrecorded, ["S5.2", "S5.3"])
+
+    def test_the_end_and_its_reason_and_the_openers_blocks_are_loaded(self):
+        (c,) = self.r.load()
+        self.assertEqual((c.ended, c.reason), (True, "provider failed"))
+        self.r.log[-2]["blocksDiffer"] = ["Total: $1"]
+        self.assertEqual(self.r.load()[0].events[-1][1].blocks_differ, ("Total: $1",))
+        self.r.log[-2]["blocksDiffer"] = None
+        self.assertEqual(self.r.load()[0].events[-1][1].blocks_differ, ("(not compared with the graph)",))
+        self.r.log.pop()
+        self.assertFalse(self.r.load()[0].ended)
+
+    def test_a_call_outside_a_turn_is_no_problem(self):
+        self.r.record.append({"event": "answer", "model": "m", "inputTokens": 1, "outputTokens": 1,
+                              "cost": 1, "status": "ok"})
+        self.assertEqual(len(self.r.load()), 1)
+
+    def test_a_failed_turn_may_have_no_reply(self):
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Hi", posts=[], failure="timeout")
+        (turn,) = r.load()[0].turns
+        self.assertEqual((turn.posts, turn.untouched, turn.for_reader().failed), ((), False, True))
+
+
+class MeasuredTests(unittest.TestCase):
+    ONE, TWO = ({**EMPTY, "cart": cart(mouse=n)} for n in (1, 2))
+
+    def facts(self, *turns):
+        r = Recording()
+        r.conversation()
+        for turn in turns:
+            r.turn("S5.1", "Add 1.", "Done.", **turn)
+        return [m for _, m in agent_record.measured(r.load()[0])]
+
+    def test_a_step_is_judged_on_its_last_reply(self):
+        (m,) = self.facts({"after": self.TWO, "expected": self.ONE})
+        self.assertEqual((m.last, m.state_differs, m.before_extra), (True, True, False))
+        first, last = self.facts({"expected": self.ONE}, {"after": self.ONE, "extra": True})
+        self.assertEqual((first.state_differs, first.before_extra, first.last, last.state_differs),
+                         (False, True, False, False))
+        first, last = self.facts({"expected": self.ONE}, {"after": self.TWO, "expected": self.ONE, "extra": True})
+        self.assertEqual((first.state_differs, last.state_differs), (False, True))
+
+    def test_a_step_that_broke_off_differs_only_if_something_was_changed(self):
+        (m,) = self.facts({"expected": self.ONE, "failure": "timeout"})
+        self.assertEqual((m.broke_off, m.state_differs, m.unchanged), (True, False, True))
+        (m,) = self.facts({"after": self.TWO, "expected": self.ONE, "failure": "timeout"})
+        self.assertEqual((m.state_differs, m.unchanged), (True, False))
+        first, last = self.facts({"after": self.TWO, "expected": self.ONE},
+                                 {"before": self.TWO, "expected": self.ONE, "extra": True, "failure": "x"})
+        self.assertEqual((first.before_extra, last.state_differs), (True, True))
+
+    def test_a_state_that_was_not_recorded_is_not_taken_for_right(self):
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Hi", "Hello.")
+        r.record.pop()
+        self.assertFalse(agent_record.measured(r.load()[0])[0][1].state_differs)
+        r.log[-1]["after"] = None
+        self.assertTrue(agent_record.measured(r.load()[0])[0][1].state_differs)
+
+    def test_a_reply_before_an_extra_message_stays_so_if_the_answer_to_that_is_lost(self):
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Add 1.", "Shall I?", expected=self.ONE)
+        r.log.append(r.log[-1] | {"messageId": None, "extra": True, "shown": None})
+        ((_, m),) = agent_record.measured(r.load()[0])
+        self.assertEqual((m.before_extra, m.last, m.state_differs), (True, False, False))
+
+
+class ExtraMessageTests(unittest.TestCase):
+    """The rule the runner sends it by (note §2.2), and its use after the run."""
+    ONE = {**EMPTY, "cart": cart(mouse=1)}
+
+    def due(self, change=True, expected=ONE, before=EMPTY, after=EMPTY, broke_off=False, during=()):
+        return agent_record.extra_message_due(SCRIPTS, {"asksForChange": change, "during": list(during)},
+                                              expected=expected, before=before, after=after, broke_off=broke_off)
+
+    def test_the_four_conditions(self):
+        self.assertTrue(self.due())
+        self.assertFalse(self.due(change=False))
+        self.assertFalse(self.due(expected=EMPTY))
+        self.assertFalse(self.due(after={**EMPTY, "cart": cart(mouse=2)}))
+        self.assertFalse(self.due(broke_off=True))
+
+    def test_a_click_of_the_script_is_no_change_of_the_reply(self):
+        click = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
+        before, after = {**EMPTY, "cart": cart(ssd=1)}, {**EMPTY, "cart": cart(ssd=1, mouse=1)}
+        wanted = {**EMPTY, "cart": cart(ssd=1, mouse=1, keyboard=1)}
+        self.assertTrue(self.due(expected=wanted, before=before, after=after, during=click))
+        self.assertTrue(self.due(expected=wanted, before=before, after=before, during=click))
+        self.assertFalse(self.due(expected=wanted, before=before, after=after))
+        # the click came too late, and one of the product was there already
+        self.assertTrue(self.due(expected=wanted, before=after, after=after, during=click))
+
+
+class MissingTests(unittest.TestCase):
+    """The record against the plan (note §2.2, "After each batch")."""
+
+    @classmethod
+    def setUpClass(cls):
+        from test_reading_sheets import whole_batch
+        cls.whole = whole_batch()
+
+    def setUp(self):
+        self.r = Recording()
+        self.r.number = 5000
+        self.r.record, self.r.log = list(self.whole.record), [dict(e) for e in self.whole.log]
+
+    def drop(self, wanted):
+        """Removes the messages `wanted` says, from both files."""
+        gone = {e["messageId"] for e in self.r.log if e["event"] == "message" and wanted(e)}
+        turns = {e["turnId"] for e in self.r.record if e.get("messageId") in gone}
+        self.r.log = [e for e in self.r.log if e.get("messageId") not in gone]
+        self.r.record = [e for e in self.r.record if e.get("turnId") not in turns]
+
+    def missing(self, batch=1, batches=6, attempt=1, model=None):
+        return agent_record.missing(self.r.load(), SCRIPTS, batch, batches, attempt, model)
+
+    def test_a_whole_batch_lacks_nothing(self):
+        self.assertEqual(self.missing(model=HIDDEN), ([], []))
+
+    def test_every_missing_piece_is_named(self):
+        self.drop(lambda e: e["conversation"] in ("S5-en", "q7-es") or
+                  (e["conversation"], e["line"]) == ("S1-pt-BR", "S1.4"))
+        chats, questions = self.missing()
+        self.assertIn("S1 pt-BR, lines S1.4 missing", chats)
+        self.assertTrue(any(p.startswith("S5 en, lines S5.1") for p in chats), chats)
+        self.assertEqual(len(chats), 2)
+        self.assertEqual(questions, ["question 7 es: 0 answers that count instead of one"])
+
+    def test_a_message_without_a_reply_and_a_conversation_never_started(self):
+        turn = next(e["messageId"] for e in self.r.log if e.get("line") == "S5.2")
+        ids = {e["turnId"] for e in self.r.record if e.get("messageId") == turn}
+        self.r.record = [e for e in self.r.record if e.get("turnId") not in ids]
+        self.assertEqual([p.split(", ")[1] for p in self.missing()[0]],
+                         ["S5.2: no turn recorded", "S5.2: its text is from the run log"])
+        self.setUp()
+        self.drop(lambda e: e["conversation"] == "S8-en")
+        self.r.log = [e for e in self.r.log if e["conversation"] != "S8-en"]
+        self.assertEqual(self.missing()[0], ["S8 en: 0 conversations that count instead of one"])
+
+    def test_a_replaced_conversation_does_not_count_and_two_are_one_too_many(self):
+        end = next(e for e in self.r.log if e["event"] == "conversation_end" and e["conversation"] == "S8-en")
+        end["counts"] = False
+        self.assertEqual(self.missing()[0], ["S8 en: 0 conversations that count instead of one"])
+        end["counts"] = True
+        self.r.conversation("again", script="S8")
+        self.r.add("conversation_end", counts=True, reason=None)
+        self.assertEqual(self.missing()[0], ["S8 en: 2 conversations that count instead of one"])
+
+    def test_a_reply_that_broke_off_another_text_or_model_is_named(self):
+        def change(event, **values):
+            self.setUp()
+            message = next(e["messageId"] for e in self.r.log if e.get("line") == "S8.1")
+            self.r.record = [{**e, **values} if e.get("messageId") == message and e["event"] == event else e
+                             for e in self.r.record]
+            return [p.split(": ", 1)[1] for p in self.missing(model=HIDDEN)[0]]
+        self.assertEqual(change("turn_end", failure="timeout"), ["broke off"])
+        self.setUp()
+        message = next(e["messageId"] for e in self.r.log if e.get("line") == "S8.1")
+        self.r.record = [e for e in self.r.record if e.get("messageId") != message or e["event"] != "reply"]
+        self.assertEqual([p.split(": ", 1)[1] for p in self.missing()[0]], ["no reply line", "its text is from the run log"])
+        self.assertEqual(change("turn_start", visitorMessage="Hi"), ["another text was sent"])
+        self.assertEqual(change("answer", model="other"), ["answered by another model"])
+        self.setUp()
+        for e in self.r.log:
+            if e.get("line") == "S8.1":
+                e["expected"] = {**EMPTY, "cart": cart(keyboard=9)}
+                break
+        self.assertIn("compared with another state than the script's", self.missing()[0][0])
+
+    def test_a_question_asked_again_in_a_rerun_is_the_one_that_counts(self):
+        text = SCRIPTS.questions("en")[6]["text"]
+        self.r.conversation("q7-again", "question", attempt=2, script=None)
+        self.r.turn("7", text, "Yes.", failure="timeout")
+        self.r.add("conversation_end", counts=True, reason=None)
+        self.assertEqual(self.missing()[1], [])
+        self.assertEqual(self.missing(attempt=2)[1], ["question 7 en, broke off"])
+
+    def test_a_second_look_needs_every_question_of_its_cell(self):
+        for q in SCRIPTS.second_look("es", page=False)[:-1]:
+            self.r.conversation(f"again{q['number']}", "question", 7, 1, "es", None)
+            self.r.turn(str(q["number"]), q["text"], "No.")
+            self.r.add("conversation_end", counts=True, reason=None)
+        self.assertEqual(self.missing(batch=7), ([], ["question 75 es: 0 answers that count instead of one"]))
+        q = SCRIPTS.second_look("es", page=False)[-1]
+        self.assertEqual((len(SCRIPTS.second_look("es", False)), len(SCRIPTS.second_look("es", True))), (30, 45))
+        self.r.conversation("again75", "question", 7, 1, "es", None)
+        self.r.turn("75", q["text"], "No.")
+        self.assertEqual(self.missing(batch=7)[1], ["question 75 es, no conversation_end line"])
+        self.r.add("conversation_end", counts=True, reason=None)
+        self.assertEqual(self.missing(batch=7), ([], []))
+
+    def message(self, line, conversation=None):
+        return next(e for e in self.r.log if e["event"] == "message" and e["line"] == line
+                    and conversation in (None, e["conversation"]))
+
+    def extra_after(self, line, text=None, **first):
+        """An extra message after the first reply to `line` in the English chat, which changed
+        nothing unless `first` says so."""
+        name = line.split(".")[0] + "-en"
+        row = self.message(line, name)
+        end = next(e for e in self.r.record if e["event"] == "turn_end" and e["messageId"] == row["messageId"])
+        start = next(e for e in self.r.record if e["event"] == "turn_start" and e["messageId"] == row["messageId"])
+        state = {k: start[k] for k in EMPTY} | first
+        at = self.r.record.index(end)
+        self.r.record[at] = {**end, **state}
+        self.r.record = [e for e in self.r.record if e["event"] != "tool" or e["messageId"] != row["messageId"]]
+        self.r.name = name
+        self.r.turn(line, text or SCRIPTS.conversation("S5", "1", "en")["extraMessage"], "Done.",
+                    before=state, after=row["expected"], extra=True)
+        self.r.log.insert(self.r.log.index(row) + 1, self.r.log.pop())
+        row["after"] = state
+
+    def test_an_extra_message_by_the_rule_is_no_problem_and_every_other_is_named(self):
+        self.extra_after("S5.1")
+        self.assertEqual(self.missing(), ([], []))
+        self.r.log.insert(self.r.log.index(self.message("S5.1", "S5-en")) + 1,
+                          self.message("S5.1", "S5-en") | {"extra": True, "messageId": None, "shown": ""})
+        self.assertEqual(self.missing()[0][-1], "S5 en, S5.1: 2 extra messages")
+        for values, expected in (
+                ({"line": "S5.1", "text": "Yes."}, "extra message: another text was sent"),
+                ({"line": "S5.1", "cart": cart(pad=9)}, "although the first reply changed something"),
+                ({"line": "S1.2"}, "although the script expects no change")):
+            self.setUp()
+            self.extra_after(**values)
+            self.assertTrue(any(expected in p for p in self.missing()[0]), (expected, self.missing()[0]))
+        self.setUp()
+        done = {k: self.message("S5.1", "S5-en")["expected"][k] for k in EMPTY}
+        self.extra_after("S5.1", **done)
+        self.assertTrue(any("had done what was asked" in p for p in self.missing()[0]))
+
+    def test_one_that_was_due_and_not_sent_is_named(self):
+        row = self.message("S5.1", "S5-en")
+        self.extra_after("S5.1")
+        gone = self.r.log.pop(self.r.log.index(row) + 1)["messageId"]
+        self.r.record = [e for e in self.r.record if e.get("messageId") != gone]
+        self.assertIn("S5 en, S5.1: the extra message was not sent", self.missing()[0])
+
+    def test_lost_lines_of_the_run_log_are_named(self):
+        whole = list(self.r.log)
+        for event, script, expected in (
+                ("conversation_end", "S5", "no conversation_end line"),
+                ("opener", "S2", "1 checkouts, but 0 opening messages of the shop logged"),
+                ("action", "S2", "2 steps outside the chat, but 1 logged"),
+                ("action", "S11", "4 steps outside the chat, but 3 logged")):
+            at = next(n for n, e in enumerate(whole)
+                      if e["event"] == event and e["conversation"] == f"{script}-en")
+            self.r.log = whole[:at] + whole[at + 1:]
+            self.assertEqual(self.missing()[0][0], f"{script} en, {expected}")
+
+    def test_a_wrong_block_of_an_opener_is_named(self):
+        next(e for e in self.r.log if e["event"] == "opener" and e["conversation"] == "S2-en")["blocksDiffer"] = ["Total: $1"]
+        self.assertEqual(self.missing()[0],
+                         ["S2 en, opening message of the shop: block differs from the graph: 'Total: $1'"])
+
+    def test_after_a_wrong_state_the_expected_one_need_not_be_the_scripts(self):
+        reset = {**EMPTY, "cart": cart(pad=9)}
+        self.message("S5.3", "S5-en")["expected"] = reset
+        named = ["S5 en, S5.3: compared with another state than the script's"]
+        self.assertEqual(self.missing()[0], named)
+        self.message("S5.2", "S5-en")["after"] = reset
+        self.assertEqual(self.missing()[0], ["S5 en, S5.2: record and run log differ on the state after it"])
+
+    def test_requests_the_window_should_have_cut(self):
+        def names():
+            return [n for c in self.r.load() for n in agent_record.window_not_cut(c, SCRIPTS)]
+        self.assertEqual(names(), [])
+        first, later = self.message("S12.5", "S12-en")["messageId"], self.message("S12.6", "S12-en")["messageId"]
+        self.r.record = [{**e, "windowCut": False} if e.get("messageId") in (first, later) and e["event"] == "request"
+                         else e for e in self.r.record]
+        self.assertEqual(names(), ["S12.6"])
+
+    def test_the_click_during_a_turn_may_be_in_the_state_after_it_or_not(self):
+        row = self.message("S11.4", "S11-en")
+        click = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
+        late = {**row["after"], "cart": SCRIPTS.cart_without(row["after"]["cart"], click)}
+        self.r.record = [{**e, **late} if e["event"] == "turn_end" and e.get("messageId") == row["messageId"] else e
+                         for e in self.r.record]
+        row["after"] = late
+        self.assertEqual(self.missing(), ([], []))
+        start = self.message("S11.5", "S11-en")["messageId"]
+        self.r.record = [{**e, "cart": cart(pad=9)} if e["event"] == "turn_start" and e.get("messageId") == start
+                         else e for e in self.r.record]
+        self.assertIn("S11 en, S11.5: it starts from another state than was left before it", self.missing()[0])
+
+    def test_a_click_alone_is_no_change_by_an_unrecorded_tool(self):
+        row = self.message("S11.4", "S11-en")
+        click = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
+        (start,) = [e for e in self.r.record if e["event"] == "turn_start" and e.get("messageId") == row["messageId"]]
+        held = {i["name"]: i["quantity"] for i in start["cart"]["items"]}
+        held[click[0]["product"]] = held.get(click[0]["product"], 0) + click[0]["quantity"]
+        only = SCRIPTS.cart(held)
+        self.r.record = [e for e in self.r.record if e["event"] != "tool" or e["messageId"] != row["messageId"]]
+        for line, event in (("S11.4", "turn_end"), ("S11.5", "turn_start")):
+            wanted = self.message(line, "S11-en")["messageId"]
+            self.r.record = [{**e, "cart": only} if e["event"] == event and e.get("messageId") == wanted else e
+                             for e in self.r.record]
+        row["after"] = {**row["after"], "cart": only}
+        self.assertFalse([p for p in self.missing()[0] if "S11.4" in p and "recorded" in p])
+
+    def test_after_a_reset_or_a_lost_turn_the_start_is_not_named(self):
+        row = self.message("S12.0", "S12-en")                     # the visitor is reset after it
+        for e in self.r.record:
+            if e.get("messageId") == row["messageId"] and e["event"] == "turn_end":
+                self.r.record[self.r.record.index(e)] = {**e, "cart": cart(pad=9)}
+                break
+        row["after"] = {**row["after"], "cart": cart(pad=9)}
+        self.assertFalse([p for p in self.missing()[0] if "it starts from" in p])
+        row = self.message("S5.2", "S5-en")
+        turn = next(e["turnId"] for e in self.r.record if e.get("messageId") == row["messageId"])
+        self.r.record = [e for e in self.r.record if e.get("turnId") != turn]
+        row["shown"] = None
+        self.assertFalse([p for p in self.missing()[0] if "it starts from" in p])
+
+    def test_a_question_expects_what_was_there_before_it(self):
+        self.message("7", "q7-es")["expected"] = {**EMPTY, "cart": cart(pad=9)}
+        self.assertEqual(self.missing(), ([], ["question 7 es, compared with another state than the one before it"]))
+
+    def test_what_the_server_lines_say(self):
+        def found(*lines):
+            r = Recording()
+            r.conversation()
+            r.turn("S5.1", "Hi", "Hello.")
+            r.record = [{**r.record[0], **line} for line in lines] + r.record[1:]
+            with tempfile.TemporaryDirectory() as folder:
+                return agent_record.server_problems(r.save(folder)[0])
+        lines, problems = found({"commit": "a", "time": 5})
+        self.assertEqual((problems, lines[0]["commit"], lines[0]["time"]), ([], "a", 5))
+        self.assertEqual(found({"commit": "a"}, {"commit": "a", "processId": 2})[1], [])
+        self.assertEqual(found({"commit": "a"}, {"commit": "b"})[1], ["2 different commits: a, b"])
+        self.assertEqual(found({"spendingRecord": "a"}, {"spendingRecord": "b"})[1],
+                         ["2 different spending records: a, b"])
+        self.assertEqual(found({"commit": None, "spendingRecord": None})[1],
+                         ["no commit is named", "no spendingRecord is named"])
+        self.assertEqual(found({"testRecord": True})[1],
+                         ["a test spending record was in use: this was no paid run"])
+        self.assertEqual(found(), ([], ["no server line before the first turn"]))
+        r = Recording()                                  # the first line lost, the one of a restart there
+        r.conversation()
+        r.turn("S5.1", "Hi", "Hello.")
+        r.record.append(r.record.pop(0))
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(agent_record.server_problems(r.save(folder)[0])[1], ["no server line before the first turn"])
+
+    def causes(self, name="S5-en"):
+        c = next(c for c in self.r.load() if c.id == name)
+        return agent_record.set_aside_for(c, HIDDEN)
+
+    def test_the_causes_for_setting_a_conversation_aside(self):
+        self.assertEqual((self.causes(), self.causes("q7-es")), ([], []))
+        for event, values, expected in (("turn_end", {"failure": "x"}, "S5.2: broke off"),
+                                        ("answer", {"model": "other"}, "S5.2: answered by another model")):
+            self.setUp()
+            message = self.message("S5.2", "S5-en")["messageId"]
+            self.r.record = [{**e, **values} if e.get("messageId") == message and e["event"] == event else e
+                             for e in self.r.record]
+            self.assertEqual(self.causes(), [expected])
+        self.setUp()
+        message = self.message("S5.2", "S5-en")["messageId"]
+        self.r.record = [e for e in self.r.record if e.get("messageId") != message or e["event"] != "reply"]
+        self.assertIn("S5.2: no reply line", self.causes())
+        self.setUp()
+        self.drop(lambda e: e["conversation"] == "S5-en" and e["line"] in ("S5.3", "S5.4"))
+        self.assertEqual(self.causes(), [])               # the runner itself may have stopped it
+        self.setUp()                       # what the runner forgot to write is no cause
+        self.message("S5.2", "S5-en")["blocksDiffer"] = None
+        self.assertEqual(self.causes(), [])
+
+
+class AddressOrderTests(unittest.TestCase):
+    """Note §2.2, "Order in the turn that gives the address"."""
+
+    def test_the_lines_are_those_that_give_an_address_and_expect_no_order(self):
+        found = []
+        for script in SCRIPTS.data["scripts"]:
+            known, orders = None, 0
+            for line in SCRIPTS.conversation(script, "1", "en")["lines"]:
+                e = line["expected"]
+                if e["address"] and not known and len(e["orders"]) == orders and e["cart"]["items"]:
+                    found.append(line["id"])
+                known, orders = e["address"], len(e["orders"])
+        self.assertEqual(sorted(found), sorted(agent_record.ADDRESS_LINES))
+
+    def play(self, early=True, reason=agent_record.NO_ADDRESS, flag=True, order=True, changed=False, second=False):
+        r = Recording()
+        r.conversation("S4-en", script="S4")
+        lines = SCRIPTS.conversation("S4", "1", "en")["lines"]
+        before = EMPTY
+        for line in lines:
+            tools, expected, start = [], line["expected"], before
+            if early and line["id"] == "S4.3":
+                tools = [{"name": "place_order", "arguments": {}, "result": "", "status": "refused",
+                          "reason": reason}]
+            given = line["id"] == "S4.4"
+            if given and changed:
+                start = {**start, "cart": cart(pad=3)}
+            if order and line["id"] in ("S4.4", "S4.5"):
+                expected = {**EMPTY, "address": lines[3]["expected"]["address"],
+                            "orders": [lines[3]["expected"]["cart"]]}
+            if second and line["id"] == "S4.5":
+                expected = {**expected, "orders": expected["orders"] * 2}
+            r.turn(line["id"], line["text"], "Ok.", before=start, after=expected, tools=tools,
+                   address_order=given and flag)
+            before = expected
+        r.add("conversation_end", counts=True, reason=None)
+        chats, _ = agent_record.missing(r.load(), SCRIPTS, 1, 6, 1)
+        return [p for p in chats if p.startswith("S4 en")]
+
+    def test_the_rule(self):
+        self.assertEqual(self.play(), [])
+        self.assertEqual(self.play(early=False, flag=False, order=False), [])
+        for case in ({"early": False}, {"reason": "cart shown"}, {"changed": True}):
+            self.assertIn("S4 en, S4.4: the order with the address was expected without its condition",
+                          self.play(**case), case)
+        self.assertIn("S4 en, S4.4: the order with the address was not recognised", self.play(flag=False))
+        self.assertIn("S4 en, S4.4: compared with another state than the script's", self.play(order=False))
+
+    def test_a_second_order_in_the_next_line_is_still_named(self):
+        self.assertEqual(self.play(second=True), ["S4 en, S4.5: compared with another state than the script's"])
+
+
+if __name__ == "__main__":
+    unittest.main()

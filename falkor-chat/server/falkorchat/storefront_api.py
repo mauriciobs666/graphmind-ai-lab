@@ -80,7 +80,7 @@ from pydantic import BaseModel, Field, field_validator
 from redis import exceptions as redis_exceptions
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config
+from . import config, pricing
 from .db import FalkorDBUnreachableError
 from .guards import WorkflowConfigError
 from .services import (
@@ -119,18 +119,24 @@ from .spend import (
 )
 from .storefront import (
     BadPresenterKeyError,
+    CartEmptyError,
     DemoNotSeededError,
+    LanguageLockedError,
     OrderTransitionRefusedError,
     ParticipantRecord,
     QuiesceTimeoutError,
     ResetAllStateUnknownError,
     ResetStateUnknownError,
     Storefront,
+    TurnInProgressError,
     TurnNotScheduledError,
     UnknownOrderError,
     UnknownParticipantError,
+    UnknownProductError,
     UnscopedParticipantError,
+    VisitResetError,
     parse_bearer,
+    visit_of,
 )
 
 _log = logging.getLogger(__name__)
@@ -171,6 +177,9 @@ ROUTE_CLASSES: dict[tuple[str, str], tuple[str, str | None]] = {
     ("GET", f"{API_PREFIX}/messages"): (READS_ONLY, None),
     ("POST", f"{API_PREFIX}/messages"): (WRITES, "post"),
     ("GET", f"{API_PREFIX}/catalog"): (READS_ONLY, None),
+    ("POST", f"{API_PREFIX}/cart"): (WRITES, "cart"),
+    ("PUT", f"{API_PREFIX}/language"): (WRITES, "language"),
+    ("POST", f"{API_PREFIX}/checkout"): (WRITES, "checkout"),
     ("POST", f"{API_PREFIX}/order/advance"): (WRITES, "order"),
     ("POST", f"{API_PREFIX}/reset"): (WRITES, "reset"),
     ("POST", f"{API_PREFIX}/presenter/session"): (NO_GRAPH, None),
@@ -214,7 +223,7 @@ def cross_cutting_response(
     share code with is a gate that cannot see the handler drift. What the gate
     therefore cannot check is this function itself, which is why the per-route
     contract tests assert the same answers by *execution* against a stubbed
-    repository on every one of the nine graph-touching routes.
+    repository on every one of the graph-touching routes.
     """
     klass, op = ROUTE_CLASSES[(method, path)]
     if klass == NO_GRAPH:
@@ -236,19 +245,29 @@ MAX_MESSAGE_PAGE = 200
 DEFAULT_MESSAGE_PAGE = 50
 MAX_PRESENTER_KEY_LEN = 200
 
-# The join response's `welcome` line (§5.2). Server-side because the join
-# response is minted before the SPA knows the participant's language is
-# accepted; S12c/S13 own every other string the participant reads.
-WELCOME: dict[str, str] = {
-    "en": "Welcome to the store, {name}.",
-    "pt-BR": "Bem-vindo à loja, {name}.",
-    "es": "Bienvenido a la tienda, {name}.",
-}
-WELCOME_FALLBACK = WELCOME["en"]
+# A cart click changes a line by at most this many pieces.
+MAX_CLICK_QUANTITY = 20
+# `createdAt` is a millisecond clock; the largest whole number JavaScript holds exactly.
+MAX_SINCE = 2**53 - 1
+
+# What a browser may send as an id. `opId` is stored on the cart, `productId` is looked up at
+# a unique property, and `visit` is only compared. An id with outer blanks, control characters
+# or more than 4,096 bytes can crash the graph engine at such a property, so each is refused
+# here, before any query. A pattern's `$` is the very end: a trailing line break is refused.
+OP_ID_PATTERN = r"^[A-Za-z0-9-]{1,64}$"
+VISIT_PATTERN = r"^[A-Za-z0-9]{1,64}$"
+PRODUCT_ID_PATTERN = r"^[A-Za-z0-9_-]{1,100}$"
 
 
-def _welcome(display_name: str, language: str) -> str:
-    return WELCOME.get(language, WELCOME_FALLBACK).format(name=display_name)
+def _check_language(language: str, locales: tuple[str, ...], place: str) -> None:
+    """Refuse a language this shop does not have, as Pydantic refuses a bad field: one
+    response shape and one code path for every `422`. A route's own check because the
+    languages are configuration (`FALKORCHAT_STOREFRONT_LOCALES`)."""
+    if language not in locales:
+        raise RequestValidationError([{
+            "type": "value_error", "loc": (place, "language"),
+            "msg": f"language must be one of {list(locales)}", "input": language,
+        }])
 
 
 def _nonblank(value: str) -> str:
@@ -264,6 +283,13 @@ def _nonblank(value: str) -> str:
     if not value.strip():
         raise ValueError("must not be blank")
     return value
+
+
+def _storable(value: str) -> str:
+    """`_nonblank`, and no NUL character, which the graph refuses: a bare `500` else."""
+    if "\0" in value:
+        raise ValueError("must not contain a NUL character")
+    return _nonblank(value)
 
 
 class JoinIn(BaseModel):
@@ -285,7 +311,7 @@ class JoinIn(BaseModel):
     displayName: str = Field(min_length=1, max_length=MAX_DISPLAY_NAME_LEN)
     language: str = Field(min_length=1, max_length=MAX_LANGUAGE_LEN)
 
-    _check_display_name = field_validator("displayName")(_nonblank)
+    _check_display_name = field_validator("displayName")(_storable)
 
 
 class PostMessageIn(BaseModel):
@@ -293,7 +319,25 @@ class PostMessageIn(BaseModel):
 
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_TEXT_LEN)
 
-    _check_text = field_validator("text")(_nonblank)
+    _check_text = field_validator("text")(_storable)
+
+
+class CartClickIn(BaseModel):
+    """`POST /shop/api/cart`: one click, a change and never a new quantity
+    (`docs/plans/cyber-storefront.md` §3.2). The same `opId` sent again changes nothing.
+    Without `quantity`, `"add"` adds one and `"remove"` takes the whole line."""
+
+    opId: str = Field(pattern=OP_ID_PATTERN)
+    visit: str = Field(pattern=VISIT_PATTERN)
+    productId: str = Field(pattern=PRODUCT_ID_PATTERN)
+    op: Literal["add", "remove"]
+    quantity: int | None = Field(default=None, strict=True, ge=1, le=MAX_CLICK_QUANTITY)
+
+
+class LanguageIn(BaseModel):
+    """`PUT /shop/api/language`; the route checks that the shop has the language."""
+
+    language: str = Field(min_length=1, max_length=MAX_LANGUAGE_LEN)
 
 
 class AdvanceOrderIn(BaseModel):
@@ -703,7 +747,9 @@ RESHAPED_HANDLERS: frozenset[type[BaseException]] = frozenset({ServiceError})
 # names. Their honest answer is **C3's `401`**: the credential names nothing
 # live, and `resolve_token` (which re-reads the graph on every call) answers
 # `401` on the very next request anyway, so this converges the race with the
-# steady state instead of inventing a third outcome.
+# steady state instead of inventing a third outcome. The exception is a
+# participant whose own reset has given them another `Thread`: their credential
+# is good, so `POST /messages` answers `409 visit_reset` itself, as `/cart` does.
 #
 # `UnknownMemberError` is a different thing wearing the same class: the demo
 # `Agent` in `mentions=[agent_id]` is gone. That is not the participant's
@@ -768,16 +814,17 @@ SERVICE_ERRORS_UNREACHABLE: dict[type[ServiceError], str] = {
 
 # The routes a `ServiceError` can actually be raised on, and therefore the
 # cross-product input for the handler above. **Derived by execution, not by
-# reading**: `test_only_post_messages_can_raise_a_service_error` arms each of
+# reading**: `test_only_the_two_posting_routes_can_raise_a_service_error` arms each of
 # the three faults in turn and drives every route, so this set is a
 # measurement rather than a hand-list (`docs/reviews/salesperson-ui-impl.md`
-# `## Pass 10`, P10-11's objection to hand-maintained route sets). It is one
-# route because `POST /shop/api/messages` is the only route whose call reaches
-# `services._validate_and_derive_role`; every other route's service calls are
-# thin reads and writes over the repository, which raises no `ServiceError`.
-SERVICE_ERROR_ROUTES: frozenset[tuple[str, str]] = frozenset(
-    {("POST", f"{API_PREFIX}/messages")}
-)
+# `## Pass 10`, P10-11's objection to hand-maintained route sets). These two
+# post a message, which is what reaches `services._validate_and_derive_role`;
+# every other route's service calls are thin reads and writes over the
+# repository, which raises no `ServiceError`. On `/checkout` the author is the
+# agent, so `Storefront` turns `UnknownActorError` into `DemoNotSeededError`.
+SERVICE_ERROR_ROUTES: frozenset[tuple[str, str]] = frozenset({
+    ("POST", f"{API_PREFIX}/messages"), ("POST", f"{API_PREFIX}/checkout"),
+})
 
 
 def service_error_response(exc: BaseException) -> tuple[int, str] | None:
@@ -1081,20 +1128,7 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
         `agentMissing` having created nothing), so this is exactly C9's
         *nothing changed* and the plan carries the row (§5.3, v1.20).
         """
-        if body.language not in shop.locales:
-            # The same `RequestValidationError` Pydantic would have raised, so
-            # this is one response shape and one code path — and `loc`'s last
-            # element is `language`, which is the field C11 branches on.
-            raise RequestValidationError(
-                [
-                    {
-                        "type": "value_error",
-                        "loc": ("body", "language"),
-                        "msg": f"language must be one of {list(shop.locales)}",
-                        "input": body.language,
-                    }
-                ]
-            )
+        _check_language(body.language, shop.locales, "body")
         try:
             record = shop.join(body.displayName, body.language)
         except DemoNotSeededError as exc:
@@ -1104,14 +1138,15 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
             "token": record.token,
             "displayName": record.display_name,
             "language": record.language,
-            "welcome": _welcome(record.display_name, record.language),
+            "visit": visit_of(record.thread_id),
         }
 
     @router.get(
         "/state",
         responses={
             200: {
-                "description": "profile, cart, order and turn — the 2 s poll",
+                "description": "profile, cart, order, turn, language and visit — the "
+                               "2 s poll",
                 "x-storefront-tokens": ["ok"],
             },
             401: {
@@ -1121,7 +1156,13 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
         },
     )
     def state(who: ParticipantRecord = Depends(get_participant)) -> dict[str, Any]:
-        return shop.get_state(shop.context_for(who.participant_id))
+        """The whole visitor, once every 2 s; see `Storefront.get_state`."""
+        try:
+            return shop.get_state(
+                shop.context_for(who.participant_id), thread_id=who.thread_id
+            )
+        except UnknownParticipantError as exc:  # gone since the credential was read
+            raise StorefrontHTTPError(401, "invalid_token", str(exc)) from exc
 
     @router.get(
         "/messages",
@@ -1142,7 +1183,7 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
     )
     def messages(
         who: ParticipantRecord = Depends(get_participant),
-        since: int = Query(0, ge=0),
+        since: int = Query(0, ge=0, le=MAX_SINCE),
         limit: int = Query(DEFAULT_MESSAGE_PAGE, ge=1, le=MAX_MESSAGE_PAGE),
     ) -> list[dict[str, Any]]:
         """The participant's transcript since `since` — **a pure read**.
@@ -1171,9 +1212,11 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
                 "x-storefront-tokens": ["invalid_token"],
             },
             409: {
-                "description": "that participant already has a turn in flight — "
-                               "**nothing written** (§4.4 measure 1a, C6a)",
-                "x-storefront-tokens": ["turn_in_progress"],
+                "description": "that participant already has a turn in flight "
+                               "(§4.4 measure 1a, C6a), or their own reset ended the "
+                               "conversation during the request (`visit_reset`) — "
+                               "**nothing written**",
+                "x-storefront-tokens": ["turn_in_progress", "visit_reset"],
             },
             422: {
                 "description": "`text` bounds (C11, user-supplied)",
@@ -1259,9 +1302,10 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
         storefront message is pure GPU contention for zero benefit — and it is
         the second structural barrier under §4.3 part 4.
 
-        The participant's `ParticipantRecord` is handed to `enqueue_turn`
-        rather than re-resolved on the worker: this thread has already read it
-        from the graph, and it carries the `language` §4.5's `run_ctx` needs.
+        The participant's `ParticipantRecord` is handed on rather than re-resolved on the
+        worker: this thread has already read it from the graph. Only its `language` can be
+        out of date by now, so `Storefront.start_turn` reads that once more, after the
+        message has locked it (`docs/plans/cyber-storefront.md` §3.4).
         """
         booking = shop.reserve_turn(who.participant_id)
         if booking is None:
@@ -1273,15 +1317,20 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
             posted = services.post_message(
                 ctx, thread_id=who.thread_id, text=body.text, mentions=[agent_id],
             )
-        except BaseException:
+        except BaseException as exc:
             shop.release_turn(who.participant_id, booking)
+            if isinstance(exc, ThreadNotFoundError) and shop.visit_ended(who):
+                # the credential is still good, so not the `401` of the error map
+                raise StorefrontHTTPError(
+                    409, VisitResetError.code, "a reset ended the conversation"
+                ) from exc
             raise
         # `enqueue_turn` already released the booking on this branch (§5.1's
         # S9 row) — this `except` only reshapes the exception, C14. The other
         # two refusals `enqueue_turn` can raise out of `submit` itself stay a
         # bare `RuntimeError`, uncaught here on purpose: C13's residual (P23-2).
         try:
-            shop.enqueue_turn(ctx, who, posted, booking)
+            shop.start_turn(ctx, who, posted, booking)
         except TurnNotScheduledError as exc:
             raise StorefrontHTTPError(503, "turn_not_scheduled", str(exc)) from exc
         return posted
@@ -1290,19 +1339,168 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
         "/catalog",
         responses={
             200: {
-                "description": "every product with `imageUrl` or `null` (§4.7)",
+                "description": "every product in one language, with `imageUrl` or `null` "
+                               "(§4.7), and the shop's rules",
+                "x-storefront-tokens": ["ok"],
+            },
+            422: {
+                "description": "`language` missing or not one of `locales`",
+                "x-storefront-tokens": ["validation_failed"],
+            },
+        },
+    )
+    def catalog(
+        language: str = Query(min_length=1, max_length=MAX_LANGUAGE_LEN),
+    ) -> dict[str, Any]:
+        """The shop window, open to a visitor who has not given a name yet: the only read
+        without a credential. It holds nothing about any visitor."""
+        _check_language(language, shop.locales, "query")
+        return {
+            "products": shop.list_catalog(language=language),
+            "policies": {
+                "freeShippingFrom": pricing.FREE_SHIPPING_FROM,
+                "shippingCharge": pricing.SHIPPING_CHARGE,
+                "returnDays": pricing.RETURN_DAYS,
+                "warrantyYears": pricing.WARRANTY_YEARS,
+            },
+        }
+
+    # ── the cart, the language and the checkout (cyber-storefront §3.3) ──────
+
+    @router.post(
+        "/cart",
+        responses={
+            200: {
+                "description": "the cart after the click; `applied` is false when this "
+                               "`opId` had been counted before",
+                "x-storefront-tokens": ["ok"],
+            },
+            401: {
+                "description": "credential rejected, or the visitor was reset away during "
+                               "the click",
+                "x-storefront-tokens": ["invalid_token"],
+            },
+            404: {
+                "description": "no such product — nothing changed",
+                "x-storefront-tokens": ["unknown_product"],
+            },
+            409: {
+                "description": "the click came from a conversation that a reset has ended "
+                               "— nothing changed",
+                "x-storefront-tokens": ["visit_reset"],
+            },
+            422: {
+                "description": "a malformed click, or a product without a price — nothing "
+                               "changed",
+                "x-storefront-tokens": ["validation_failed"],
+            },
+        },
+    )
+    def click_cart(
+        body: CartClickIn, who: ParticipantRecord = Depends(get_participant)
+    ) -> dict[str, Any]:
+        """One click on "add", "+", "−" or "remove". All answers above are definite. After
+        a `503` or `504` the click may or may not be saved: sent again with the same
+        `opId`, it counts once."""
+        try:
+            return shop.click_cart(
+                who, op_id=body.opId, visit=body.visit, product_id=body.productId,
+                op=body.op, quantity=body.quantity,
+            )
+        except VisitResetError as exc:
+            raise StorefrontHTTPError(409, VisitResetError.code, str(exc)) from exc
+        except UnknownProductError as exc:
+            raise StorefrontHTTPError(404, UnknownProductError.code, str(exc)) from exc
+        except UnknownParticipantError as exc:
+            raise StorefrontHTTPError(401, "invalid_token", str(exc)) from exc
+        except ValueError as exc:
+            # `CartClickIn` lets no malformed click through, so this is a product without a
+            # price. It is refused before the write, as definitely as a bad field.
+            raise RequestValidationError([{
+                "type": "value_error", "loc": ("body", "productId"),
+                "msg": "the product cannot be sold", "input": body.productId,
+            }]) from exc
+
+    @router.put(
+        "/language",
+        responses={
+            200: {
+                "description": "`{language, languageLocked: false}`; an opener of the shop "
+                               "is translated with it",
                 "x-storefront-tokens": ["ok"],
             },
             401: {
                 "description": "credential rejected (C3)",
                 "x-storefront-tokens": ["invalid_token"],
             },
+            409: {
+                "description": "the visitor has already written: `language_locked`, with "
+                               "the `language` that holds; or their turn is taken: "
+                               "`turn_in_progress`. Nothing changed",
+                "x-storefront-tokens": ["language_locked", "turn_in_progress"],
+            },
+            422: {
+                "description": "`language` is not one of `locales`",
+                "x-storefront-tokens": ["validation_failed"],
+            },
         },
     )
-    def catalog(
-        _who: ParticipantRecord = Depends(get_participant),
-    ) -> list[dict[str, Any]]:
-        return shop.list_catalog()
+    def change_language(
+        body: LanguageIn, who: ParticipantRecord = Depends(get_participant)
+    ) -> dict[str, Any]:
+        """Change the visitor's language, possible until their first message."""
+        _check_language(body.language, shop.locales, "body")
+        try:
+            language = shop.change_language(who, body.language)
+        except LanguageLockedError as exc:
+            raise StorefrontHTTPError(
+                409, LanguageLockedError.code, str(exc), language=exc.language
+            ) from exc
+        except TurnInProgressError as exc:
+            raise StorefrontHTTPError(409, TurnInProgressError.code, str(exc)) from exc
+        except UnknownParticipantError as exc:
+            raise StorefrontHTTPError(401, "invalid_token", str(exc)) from exc
+        return {"language": language, "languageLocked": False}
+
+    @router.post(
+        "/checkout",
+        responses={
+            200: {
+                "description": "the shop's message: the cart, and the question still open",
+                "x-storefront-tokens": ["ok"],
+            },
+            401: {
+                "description": "credential rejected (C3)",
+                "x-storefront-tokens": ["invalid_token"],
+            },
+            409: {
+                "description": "`cart_empty`, or `turn_in_progress` while the agent "
+                               "replies. Nothing was posted",
+                "x-storefront-tokens": ["cart_empty", "turn_in_progress"],
+            },
+            503: {
+                "description": "the demo `Agent` is gone — nothing was posted (C9)",
+                "x-storefront-tokens": ["demo_not_seeded"],
+            },
+        },
+    )
+    def checkout(who: ParticipantRecord = Depends(get_participant)) -> dict[str, Any]:
+        """The agent speaks first (FR-13): the shop posts the order in fixed words and asks
+        for the address or the confirmation; the visitor's answer starts a normal turn.
+
+        After a `503 graph_unavailable` or `504` the message may stand without the summary
+        that a "yes" needs. Nothing can be ordered on it, and calling again repairs it
+        without posting a second message."""
+        try:
+            return shop.checkout(who)
+        except CartEmptyError as exc:
+            raise StorefrontHTTPError(409, CartEmptyError.code, str(exc)) from exc
+        except TurnInProgressError as exc:
+            raise StorefrontHTTPError(409, TurnInProgressError.code, str(exc)) from exc
+        except DemoNotSeededError as exc:
+            raise StorefrontHTTPError(503, "demo_not_seeded", str(exc)) from exc
+        except UnknownParticipantError as exc:
+            raise StorefrontHTTPError(401, "invalid_token", str(exc)) from exc
 
     @router.post(
         "/order/advance",
@@ -1666,7 +1864,7 @@ def storefront_preflight(shop: Storefront) -> dict[str, Any]:
             f"./scripts/seed_salesperson.sh {ws} (then ./scripts/verify_salesperson.sh {ws})"
         )
 
-    catalog = shop.list_catalog()
+    catalog = shop.list_catalog(language=shop.locales[0])
     if not catalog:
         problems.append(
             "the product catalog is empty — run ./scripts/seed_catalog.sh "

@@ -181,5 +181,137 @@
       "closed": "Notice closed.",
       "dismissError": "This notice couldn't be dismissed, so it stays here. Please try again."
     }
+  },
+  "store": {
+    "skip": "Skip to content",
+    "home": "{{shop}}, home",
+    "nav": {
+      "label": "Main",
+      "all": "All gear",
+      "menu": "Menu",
+      "order": "Order",
+      "profile": "Profile"
+    },
+    "chat": {
+      "toggle": "Chat",
+      "label": "Chat with the salesperson",
+      "close": "Close chat",
+      "placeholder": "The chat will open here soon."
+    },
+    "cart": {
+      "link": "Cart",
+      "label_zero": "Cart, empty",
+      "label_one": "Cart, {{count}} item",
+      "label_other": "Cart, {{count}} items"
+    },
+    "footer": {
+      "note": "A demo shop with sample products. No real payments or deliveries."
+    },
+    "title": {
+      "home": "{{shop}} — hardware for the night shift",
+      "page": "{{page}} — {{shop}}"
+    },
+    "page": {
+      "products": "All gear",
+      "product": "Product",
+      "cart": "Your cart",
+      "order": "Your order",
+      "profile": "Your profile",
+      "presenter": "Presenter",
+      "placeholder": "This page is still being built."
+    },
+    "notFound": {
+      "title": "Page not found",
+      "heading": "Signal lost.",
+      "body": "That page does not exist.",
+      "cta": "Back to the front page"
+    },
+    "badge": {
+      "bestseller": "Best seller",
+      "new": "New"
+    },
+    "photo": {
+      "missing": "No photo yet"
+    },
+    "policy": {
+      "freeShipping": "Free shipping from {{amount}}",
+      "returns_one": "{{count}}-day returns",
+      "returns_other": "{{count}}-day returns",
+      "warranty_one": "{{count}}-year warranty",
+      "warranty_other": "{{count}}-year warranty"
+    },
+    "catalogue": {
+      "loading": "Loading products…",
+      "errorTitle": "The products did not load.",
+      "errorBody": "Check your connection and try again.",
+      "retry": "Try again"
+    },
+    "crumbs": {
+      "label": "Breadcrumb",
+      "home": "Home"
+    },
+    "front": {
+      "eyebrow": "New drop · For late nights",
+      "heading": "Hardware for the <glow>night shift</glow>.",
+      "lead": "Keyboards, headphones, smartwatches and cameras, picked for people who build, play and create after dark.",
+      "shopAll": "Shop all gear",
+      "shopCategory": "Explore audio",
+      "featuredChip": "Featured",
+      "categories": "Shop by category",
+      "featured": "Featured gear",
+      "viewAll": "View all",
+      "spotlight": "Spotlight",
+      "seeProduct": "See the {{name}}"
+    },
+    "list": {
+      "heading": "Products",
+      "count_zero": "No products",
+      "count_one": "{{count}} product",
+      "count_other": "{{count}} products",
+      "blurbAll": "Everything in the {{shop}} catalog.",
+      "blurb": {
+        "Peripherals": "Everything around the keyboard, for long hours at the desk.",
+        "Accessories": "The small things that keep a desk running.",
+        "Audio": "Sound for focus, and for the break after it.",
+        "Wearables": "On your wrist, day and night.",
+        "Displays": "More room for what you are working on.",
+        "Storage": "Your files, wherever you work.",
+        "Cameras": "Made to go along for the ride.",
+        "Smart Home": "One place to run the room."
+      },
+      "filterLabel": "Filter by category",
+      "filterAll": "All",
+      "sortLabel": "Sort by",
+      "sort": {
+        "featured": "Featured",
+        "price-asc": "Price: low to high",
+        "price-desc": "Price: high to low",
+        "name": "Name"
+      },
+      "empty": "There are no products to show yet.",
+      "unknownHeading": "Category not found",
+      "unknownBody": "The shop has no category with this name.",
+      "seeAll": "See all gear"
+    },
+    "product": {
+      "loading": "Loading the product…",
+      "about": "About this product",
+      "specs": "Specifications",
+      "related": "You may also like",
+      "quantity": "Quantity",
+      "decrease": "Decrease quantity",
+      "increase": "Increase quantity",
+      "corrected": "The quantity is now {{quantity}}: you can add 1 to {{max}} at a time. To add this quantity, choose “{{button}}” again.",
+      "add": "Add to cart",
+      "adding": "Adding…",
+      "notAdded": "Nothing was added to your cart. Please try again later.",
+      "unconfirmed": "We could not confirm this change.",
+      "retry": "Try again",
+      "checkQuantity": "Please check the quantity of {{name}}.",
+      "inCart": "{{count}} in your cart.",
+      "viewCart": "View cart",
+      "unknownHeading": "Product not found",
+      "unknownBody": "The shop does not sell this product, or its address has changed."
+    }
   }
 }

@@ -111,7 +111,14 @@ def test_an_edited_working_copy_is_a_warning_and_not_a_fault(box):
 
 
 @pytest.mark.parametrize(
-    "name", ["bin/simple-key", "src/llmgateway/simplekey.py", "src/llmgateway/simplekey_cli.py"]
+    "name",
+    [
+        "bin/simple-key",
+        "src/llmgateway/config.py",
+        "src/llmgateway/ownercheck.py",
+        "src/llmgateway/simplekey.py",
+        "src/llmgateway/simplekey_cli.py",
+    ],
 )
 def test_the_code_of_the_command_itself_uncommitted_is_a_warning(box, name):
     file = box.component / name

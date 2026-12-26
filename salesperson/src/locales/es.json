@@ -181,5 +181,137 @@
       "closed": "Aviso cerrado.",
       "dismissError": "No se pudo descartar este aviso, así que sigue aquí. Inténtalo de nuevo."
     }
+  },
+  "store": {
+    "skip": "Saltar al contenido",
+    "home": "{{shop}}, página de inicio",
+    "nav": {
+      "label": "Principal",
+      "all": "Todo",
+      "menu": "Menú",
+      "order": "Pedido",
+      "profile": "Perfil"
+    },
+    "chat": {
+      "toggle": "Chat",
+      "label": "Chat con el vendedor",
+      "close": "Cerrar chat",
+      "placeholder": "El chat se abrirá aquí próximamente."
+    },
+    "cart": {
+      "link": "Carrito",
+      "label_zero": "Carrito vacío",
+      "label_one": "Carrito, {{count}} artículo",
+      "label_other": "Carrito, {{count}} artículos"
+    },
+    "footer": {
+      "note": "Una tienda de demostración con productos de ejemplo. Sin pagos ni entregas reales."
+    },
+    "title": {
+      "home": "{{shop}} — hardware para el turno de noche",
+      "page": "{{page}} — {{shop}}"
+    },
+    "page": {
+      "products": "Todos los productos",
+      "product": "Producto",
+      "cart": "Tu carrito",
+      "order": "Tu pedido",
+      "profile": "Tu perfil",
+      "presenter": "Presentador",
+      "placeholder": "Esta página todavía está en construcción."
+    },
+    "notFound": {
+      "title": "Página no encontrada",
+      "heading": "Señal perdida.",
+      "body": "Esta página no existe.",
+      "cta": "Volver a la página de inicio"
+    },
+    "badge": {
+      "bestseller": "Más vendido",
+      "new": "Nuevo"
+    },
+    "photo": {
+      "missing": "Todavía sin foto"
+    },
+    "policy": {
+      "freeShipping": "Envío gratis desde {{amount}}",
+      "returns_one": "{{count}} día para devoluciones",
+      "returns_other": "{{count}} días para devoluciones",
+      "warranty_one": "Garantía de {{count}} año",
+      "warranty_other": "Garantía de {{count}} años"
+    },
+    "catalogue": {
+      "loading": "Cargando los productos…",
+      "errorTitle": "No se pudieron cargar los productos.",
+      "errorBody": "Revisa tu conexión e inténtalo de nuevo.",
+      "retry": "Intentar de nuevo"
+    },
+    "crumbs": {
+      "label": "Estás aquí",
+      "home": "Inicio"
+    },
+    "front": {
+      "eyebrow": "Novedad · Para trasnochar",
+      "heading": "Hardware para el <glow>turno de noche</glow>.",
+      "lead": "Teclados, auriculares, smartwatches y cámaras, elegidos para quienes construyen, juegan y crean cuando oscurece.",
+      "shopAll": "Ver todos los productos",
+      "shopCategory": "Explorar audio",
+      "featuredChip": "Destacado",
+      "categories": "Compra por categoría",
+      "featured": "Productos destacados",
+      "viewAll": "Ver todos",
+      "spotlight": "En primer plano",
+      "seeProduct": "Ver {{name}}"
+    },
+    "list": {
+      "heading": "Productos",
+      "count_zero": "Ningún producto",
+      "count_one": "{{count}} producto",
+      "count_other": "{{count}} productos",
+      "blurbAll": "Todo lo que hay en el catálogo de {{shop}}.",
+      "blurb": {
+        "Peripherals": "Todo lo que rodea al teclado, para largas horas en el escritorio.",
+        "Accessories": "Las pequeñas cosas que mantienen el escritorio en marcha.",
+        "Audio": "Sonido para concentrarse, y para la pausa que viene después.",
+        "Wearables": "En tu muñeca, de día y de noche.",
+        "Displays": "Más espacio para lo que estás haciendo.",
+        "Storage": "Tus archivos, donde sea que trabajes.",
+        "Cameras": "Hechas para acompañarte en la aventura.",
+        "Smart Home": "Un solo lugar para controlar el ambiente."
+      },
+      "filterLabel": "Filtrar por categoría",
+      "filterAll": "Todos",
+      "sortLabel": "Ordenar por",
+      "sort": {
+        "featured": "Destacados",
+        "price-asc": "Precio: de menor a mayor",
+        "price-desc": "Precio: de mayor a menor",
+        "name": "Nombre"
+      },
+      "empty": "Todavía no hay productos para mostrar.",
+      "unknownHeading": "Categoría no encontrada",
+      "unknownBody": "La tienda no tiene una categoría con ese nombre.",
+      "seeAll": "Ver todos los productos"
+    },
+    "product": {
+      "loading": "Cargando el producto…",
+      "about": "Sobre este producto",
+      "specs": "Especificaciones",
+      "related": "También te puede interesar",
+      "quantity": "Cantidad",
+      "decrease": "Disminuir la cantidad",
+      "increase": "Aumentar la cantidad",
+      "corrected": "La cantidad ahora es {{quantity}}: puedes agregar de 1 a {{max}} a la vez. Para agregar esta cantidad, elige «{{button}}» otra vez.",
+      "add": "Agregar al carrito",
+      "adding": "Agregando…",
+      "notAdded": "No se agregó nada a tu carrito. Inténtalo de nuevo más tarde.",
+      "unconfirmed": "No pudimos confirmar este cambio.",
+      "retry": "Intentar de nuevo",
+      "checkQuantity": "Revisa la cantidad de {{name}}.",
+      "inCart": "{{count}} en tu carrito.",
+      "viewCart": "Ver carrito",
+      "unknownHeading": "Producto no encontrado",
+      "unknownBody": "La tienda no vende este producto, o su dirección cambió."
+    }
   }
 }

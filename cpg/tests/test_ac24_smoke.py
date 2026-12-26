@@ -18,8 +18,9 @@ from pathlib import Path
 
 import pytest
 from front_helpers import FrontReader
-from front_model_helpers import FINGERPRINT, FakeBroker, draft_reply
+from front_model_helpers import FINGERPRINT, FakeBroker, draft_reply, gateway_wiring
 from test_front_documents import world
+from test_front_gateway_hosted import HOSTED_TOML, HostedBroker
 
 from ccg.engine.answer_build import build_answer
 from ccg.front import Front
@@ -791,6 +792,50 @@ def test_the_canary_runs_through_the_real_client_and_front_and_leaves_the_cache_
     assert c["n"] == 6 and len(interp.cache) == 0 and len(S.completions(rig.log.entries)) == 6
     other, _, _ = rig_over(g, [draft_reply(direction="depends-on")])
     assert S.run_canary(other.client, other.log)["digest"] != c["digest"]                  # a different reply text is a different digest
+
+
+def simple_key_toml(provider):
+    """What `simple-key apply-ccg` makes of the shipped template, for the system of these tests."""
+    text = (CPG / "ccg/gateway/gateway.simple.toml").read_text("utf-8").replace("@PROVIDER@", provider)
+    return text.replace("{", "{{").replace("}", "}}").replace("ccg:system:graphmind-ai-lab", "ccg:system:{system}")
+
+
+@pytest.fixture
+def live(monkeypatch, tmp_path):
+    """``live(toml)``: the harness's own wiring (`build_live_rig`) on that gateway configuration; returned is the broker's stand-in. Replaced are the broker and the graph store."""
+    from clients import common
+
+    def make(toml):
+        g, _ = world()
+        broker, wiring = HostedBroker([draft_reply()]), gateway_wiring(tmp_path, toml=toml)
+        monkeypatch.setattr("ccg.broker.client.BrokerClient", lambda: broker)
+        monkeypatch.setattr(I, "default_wiring", lambda: wiring)
+        monkeypatch.setattr(common, "system_repos", lambda system: (g.repo,))
+        monkeypatch.setattr(common, "Client", lambda system, front: Client(system, host="127.0.0.1", port=16399, reader_factory=lambda *a: FrontReader(g), front=front))
+        return broker
+    return make
+
+
+@pytest.mark.parametrize("verb", ["canary", "dev", "heldout"])
+@pytest.mark.parametrize("toml", [simple_key_toml("anthropic"), HOSTED_TOML], ids=["simple-key", "key-holder"])
+def test_every_verb_that_asks_refuses_a_hosted_model_before_anything_is_sent(live, tmp_path, capsys, toml, verb):
+    broker, out = live(toml), tmp_path / "dev-out.json"
+    if verb == "heldout":
+        e = Env(tmp_path)
+        with pytest.raises(S.Refusal, match="hosted"):
+            S.run_heldout(explicit=True, root=e.root, marker_dir=e.marker_dir, prereg_path=e.prereg, dev_result_path=e.dev, rig_factory=lambda: S.build_live_rig(SYSTEM),
+                          committed_text=lambda p: e.committed, eval_commit=EVAL, tree_state=lambda core: dict(TREE), harness_sha=lambda: TREE["harnessHash"])
+        assert not e.marker().exists()                                                       # the one held-out run is not spent
+    else:
+        assert S.main([verb, "--system", SYSTEM, *(["--out", str(out)] if verb == "dev" else [])], home=tmp_path, tree_state=lambda c: dict(STAMP)) == 4
+        assert "`llm-gateway/bin/simple-key apply-ccg --model local`" in capsys.readouterr().err and not out.exists()
+    assert broker.requests == [] and len(broker.closes) == len(broker.opens)
+
+
+def test_the_same_settings_with_the_local_model_are_not_refused(live, capsys):
+    broker = live(simple_key_toml("lmstudio"))
+    assert S.main(["canary", "--system", SYSTEM]) == 0
+    assert json.loads(capsys.readouterr().out)["n"] == 6 and broker.hosted == [] and broker.requests
 
 
 # ------------------------------------------------------------------------------------------------------------------ the tree (EP 12.3)

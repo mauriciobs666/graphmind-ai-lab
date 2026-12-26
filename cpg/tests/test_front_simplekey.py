@@ -674,7 +674,7 @@ def test_a_broker_that_is_not_there(hosted, monkeypatch):
         def open_run(self, *a, **k):
             raise BrokerUnavailable("no socket")
     monkeypatch.setattr(I, "BrokerClient", Gone)
-    assert hosted.refused()[0] == "the egress broker is not reachable, so no model call is made"
+    assert hosted.refused()[0] == "the egress broker is not reachable, so no model call is made. Start it with `cpg/infra/ccg-broker.sh start`; an agent may do this."
 
 
 def test_the_table_of_refusals_is_the_brokers():

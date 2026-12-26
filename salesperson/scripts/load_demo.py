@@ -164,6 +164,14 @@ class Results:
 # ── one participant's flow ──────────────────────────────────────────────────
 
 
+def is_catalogue(body) -> bool:
+    """Whether `GET /shop/api/catalog` gave what the page shows: products with their texts,
+    and the shop's rules."""
+    if not isinstance(body, dict) or not body.get("products") or not body.get("policies"):
+        return False
+    return all(product.get("tagline") for product in body["products"])
+
+
 def run_participant(base_url: str, idx: int, turns: int, results: Results, turn_wait_ceiling: float) -> dict | None:
     name = f"LoadP{idx:04d}"
     language = LANGUAGES[idx % len(LANGUAGES)]
@@ -228,10 +236,13 @@ def run_participant(base_url: str, idx: int, turns: int, results: Results, turn_
             if last_state.get("turn", {}).get("lastTurn") == "failed":
                 results.note_dead_turn()
 
-    status, resp, ms = http_json("GET", f"{base_url}/shop/api/catalog", token=token)
+    # The one read without a credential: the shop window, in the visitor's language.
+    status, resp, ms = http_json("GET", f"{base_url}/shop/api/catalog?language={language}")
     results.record("read", ms)
     if status != 200:
         results.error(f"participant {name}: catalog read status={status}")
+    elif not is_catalogue(resp):
+        results.error(f"participant {name}: catalog read gave no usable catalogue")
 
     return {"participantId": participant_id, "displayName": name, "token": token}
 

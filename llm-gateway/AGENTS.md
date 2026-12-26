@@ -12,13 +12,21 @@ close).
   calls through it (`cpg/ccg/front/interpret.py`), the broker's holder forward
   (`cpg/ccg/broker/holderclient.py`, `server.py`) and the cross-component suites
   (`cpg/tests/test_gateway_suite_fr*.py`).
-- **Simple key mode (`GAL-F0079`, plan `docs/plans/simple-hosted-key.md`): step 1, hosted model-bench
-  runs, is built and waits for the owner's steps (`README.md`, "Simple key mode"); step 2, ccg,
-  remains.** `simplekey.py` (key rules, transport, client, spending record), `spend.py`,
+- **Simple key mode (`GAL-F0079`, plan `docs/plans/simple-hosted-key.md`) is built for hosted
+  model-bench runs and for ccg's plain-language questions;** the owner's steps are in `README.md`,
+  "Simple key mode". `simplekey.py` (key rules, transport, client, spending record), `spend.py`,
   `simplekey_cli.py` (owner commands), `bin/simple-key`, `bin/spend`, `guard/hosted_guard.py`.
   What bites:
-  - **An agent runs only `simple-key check` and `bin/spend`.** `setup`, `key` and `guard`, with and
-    without `--remove`, are the owner's; never run them on the real home.
+  - **An agent runs only `simple-key check` and `bin/spend`.** `setup`, `key`, `guard` and `apply-ccg`
+    are the owner's, with every option; never run them on the real home.
+  - **`setup` and `apply-ccg` read `cpg/ccg/system.yaml` and `cpg/ccg/gateway/gateway.simple.toml` in
+    this checkout.** With one missing, or a manifest not in the plain form (its head comment), `apply-ccg`
+    refuses; `setup` still does the guard and the test key, leaves ccg's settings as they are, gives
+    the reason in its last line and exits 1. Neither notices that `cpg/.venv` lacks `llmgateway`.
+  - **Both may restart the account's real broker (`cpg/infra/ccg-broker.sh`), so a test replaces
+    `simplekey_cli._CPG`.** `tests/conftest.py` points it at nothing; a test that needs ccg's part uses
+    a copy with `FakeBroker` (`tests/simplekey_harness.py`). In another suite or a child process nothing
+    does this for you.
   - **The installed guard is the one of the last commit**, never the working copy. A change to
     `guard/hosted_guard.py` counts only once it is committed and the owner has run `simple-key setup`.
     Before the commit `simple-key check` only warns; from the commit until that `setup` it reports a
@@ -26,9 +34,9 @@ close).
   - **`tests/private_dir_block.py` fails any test that opens the real `~/.config/llmgateway`.** It does
     not reach child processes: a launcher calls `install_in_child()` itself (`simplekey_launcher.py`,
     `guard_launcher.py`). model-bench's suite uses the same file by path.
-  - **`tests/simple_key_cases.json` is written by hand for two implementations:** the gateway and,
-    once step 2 builds it, ccg's broker, which must not import `llmgateway`. A change of a key, price
-    or record rule starts there.
+  - **`tests/simple_key_cases.json` is written by hand for two implementations:** `simplekey.py` here
+    and `cpg/ccg/broker/simplekey.py`, which must not import `llmgateway`. A change of a key, price or
+    record rule starts there, and both suites have to pass.
   - **Two proofs run by hand** (`tests/proof/`). `broken_guard_proof.py` starts real `claude -p`
     sessions, which use the account's quota: repeat it when the hook entries change or `check` warns
     about a new Claude Code version, then update `CLAUDE_PROVEN`. `shell_comparison_run.py --seed <n>`

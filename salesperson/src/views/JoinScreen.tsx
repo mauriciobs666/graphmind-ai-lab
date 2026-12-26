@@ -1,0 +1,106 @@
+// The old shop's join screen and chat page, moved out of `../routes.tsx`
+// unchanged. No route shows them any more; the storefront's name dialog and chat
+// replace them (docs/plans/cyber-storefront.md §4, U7a and U7c), and U7c deletes
+// this file with its test.
+import { type FormEvent, useState } from 'react';
+import { useHealth, useJoin } from '../api/hooks';
+import { LanguageChooser } from '../i18n/LanguageChooser';
+import { useSession } from '../session/SessionContext';
+import { ChatView } from './ChatView';
+
+function JoinScreen() {
+  const { participant, pendingLanguageStep } = useSession();
+  const health = useHealth();
+  const join = useJoin();
+  const locales = health.data?.locales ?? ['en'];
+  // The step has no name field, so it needs the stored name. A 401 can clear
+  // the participant while the step is showing (an open sheet polls `/state`);
+  // the visitor then gets the ordinary join form.
+  const rejoining = pendingLanguageStep !== null ? participant : null;
+  const isLanguageStep = rejoining !== null;
+
+  const [displayName, setDisplayName] = useState('');
+  const [language, setLanguage] = useState(pendingLanguageStep ?? locales[0] ?? 'en');
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    join.mutate({ displayName: rejoining?.displayName ?? displayName.trim(), language });
+  }
+
+  const fieldError =
+    join.action?.kind === 'fieldError' && join.action.audience === 'user' ? join.action : null;
+  const transientFailure = join.action?.kind === 'nothingChangedRetry' ? join.action : null;
+  const lostJoin = join.action?.kind === 'reread' && join.action.via.endpoint === 'none';
+  // Every other failure, a 422 included: the language step has no field to
+  // show it in.
+  const otherLanguageStepFailure =
+    isLanguageStep && join.action !== null && !transientFailure && !lostJoin;
+
+  return (
+    <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 px-6 py-10">
+      <div className="text-center">
+        <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-50">
+          {isLanguageStep ? 'Choose your language' : 'Welcome to the store'}
+        </h1>
+        {!isLanguageStep && (
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Tell us your name to start chatting.
+          </p>
+        )}
+      </div>
+
+      {lostJoin && (
+        <p role="alert" className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
+          Your join may not have completed — please join again.
+        </p>
+      )}
+      {transientFailure && (
+        <p role="alert" className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
+          Something went wrong and nothing was saved. Please try again.
+        </p>
+      )}
+      {otherLanguageStepFailure && (
+        <p role="alert" className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
+          Something went wrong and we could not continue. Please try again.
+        </p>
+      )}
+
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {!isLanguageStep && (
+          <label className="flex flex-col gap-1 text-sm text-slate-700 dark:text-slate-200">
+            Your name
+            <input
+              className="rounded-md border border-slate-300 px-3 py-2 text-base outline-none focus:border-slate-500 dark:border-slate-600 dark:bg-slate-900"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              maxLength={60}
+              required
+            />
+            {fieldError?.field === 'displayName' && (
+              <span className="text-xs text-red-600">Please enter a name.</span>
+            )}
+          </label>
+        )}
+
+        <LanguageChooser value={language} onChange={setLanguage} locales={locales} />
+
+
+        <button
+          type="submit"
+          disabled={join.isPending || (!isLanguageStep && displayName.trim().length === 0)}
+          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
+        >
+          {join.isPending ? 'Joining…' : isLanguageStep ? 'Continue' : 'Join'}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+export function ParticipantRoute() {
+  const { participant, pendingLanguageStep } = useSession();
+  if (!participant || pendingLanguageStep !== null) {
+    return <JoinScreen />;
+  }
+  return <ChatView />;
+}

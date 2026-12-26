@@ -20,6 +20,9 @@ from dataclasses import dataclass
 
 HERE = pathlib.Path(__file__).resolve().parent
 COMPONENT = HERE.parent
+CPG = COMPONENT.parent / "cpg"
+# What `simple-key` takes from the `cpg/` beside it.
+CCG_FILES = ("ccg/system.yaml", "ccg/gateway/gateway.simple.toml")
 LAUNCHER = HERE / "simplekey_launcher.py"
 PROMPT = "[y/N]"
 GIT_ENV = {
@@ -67,6 +70,49 @@ OWNER_SETTINGS = {
     "voiceEnabled": False,
     "voice": {"enabled": True, "mode": "hold"},
 }
+# In the place of `cpg/infra/ccg-broker.sh`: it notes the verb and says what the test wants.
+FAKE_BROKER = """\
+#!/bin/sh
+here=$(dirname "$0")
+echo "$*" >> "$here/calls"
+. "$here/$1.sh"
+"""
+
+
+def broker_line(**fields) -> str:
+    """The line of fields of the real script (`cpg/ccg/broker/control.py`)."""
+    line = {"state": "running", "socket": "/x/broker.sock", "hosted": "on", "reason": "-"}
+    line |= {"open": "0", "cut": "0", "settings": "applied", "guard": "ok"} | fields
+    return " ".join(f"{name}={value}" for name, value in line.items())
+
+
+NOT_RUNNING = "not running: run `cpg/infra/ccg-broker.sh start`."
+
+
+class FakeBroker:
+    """The stand-in script in a copy of `cpg/`; at first no broker runs."""
+
+    def __init__(self, cpg: pathlib.Path):
+        self.folder = cpg / "infra"
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.script = self.folder / "ccg-broker.sh"
+        self.script.write_text(FAKE_BROKER)
+        self.script.chmod(0o755)
+        self.says("status", 3, broker_line(state="not-running", hosted="off"), NOT_RUNNING)
+
+    def says(self, verb: str, status: int, *lines: str, then: str = "") -> None:
+        """`then` is more shell, before the end."""
+        shell = "".join(f"echo {shlex.quote(line)}\n" for line in lines)
+        (self.folder / f"{verb}.sh").write_text(f"{shell}{then}\nexit {status}\n")
+
+    def runs(self, **fields) -> None:
+        """A broker that runs and restarts well."""
+        self.says("status", 0, broker_line(**fields))
+        self.says("restart", 0, broker_line(state="started", **fields))
+
+    def calls(self) -> list[str]:
+        noted = self.folder / "calls"
+        return noted.read_text().split("\n")[:-1] if noted.exists() else []
 
 
 @dataclass
@@ -102,7 +148,7 @@ def tree(folder: pathlib.Path) -> dict:
 
 @functools.cache
 def _checkout() -> pathlib.Path:
-    """One committed copy of this component's files per test run; each box gets its own copy."""
+    """One committed copy of the files per test run; each box gets its own copy."""
     folder = tempfile.TemporaryDirectory(prefix="simple-key-checkout-")
     atexit.register(folder.cleanup)
     lab = pathlib.Path(folder.name) / "lab"
@@ -112,6 +158,9 @@ def _checkout() -> pathlib.Path:
             lab / "llm-gateway" / part,
             ignore=shutil.ignore_patterns("__pyc*"),
         )
+    for name in CCG_FILES:
+        (lab / "cpg" / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(CPG / name, lab / "cpg" / name)
     git(lab, "init", "-q")
     git(lab, "add", "-A")
     git(lab, "commit", "-q", "-m", "x")
@@ -128,10 +177,13 @@ class Box:
         self.key = self.home / ".config" / "llmgateway" / "simple" / "simple-mode.key"
         self.note = self.key.with_name("guard-note.json")
         self.claude_dir.mkdir(parents=True)  # without `hooks`, as on the owner's machine
+        self.home.chmod(0o755)  # ccg refuses settings in a home that others may change
         self.write_settings(OWNER_SETTINGS)
 
         shutil.copytree(_checkout(), root / "lab")
         self.component = root / "lab" / "llm-gateway"
+        self.cpg = root / "lab" / "cpg"
+        self.broker = FakeBroker(self.cpg)
         self.script = self.component / "bin" / "simple-key"
         self.source = self.component / "guard" / "hosted_guard.py"
         self.committed = self.source.read_bytes()

@@ -1,11 +1,9 @@
 // AC-5's presenter view (docs/plans/salesperson-ui.md §5.1's S12d row):
 // key entry -> roster table (name + language only, §5.2's four-key
 // projection, no activity data) -> reset-everyone behind a confirm step,
-// including the `incomplete`/`unresolved` rendering. Own spec file —
-// `./mobile-shell.spec.ts` is S12b's and is not touched here (§5.0's
-// `tests/e2e/**` row: separate spec files, S12d owns this one).
-// `/shop/api/*` is mocked via `page.route()` throughout, the same posture
-// `mobile-shell.spec.ts` takes: this suite verifies the *client's*
+// including the `incomplete`/`unresolved` rendering. The storefront's
+// shell has its own file, `./store-shell.spec.ts`.
+// `/shop/api/*` is mocked via `page.route()` throughout: this suite verifies the *client's*
 // rendering contract, not a live falkor-chat backend.
 import { expect, test } from '@playwright/test'
 

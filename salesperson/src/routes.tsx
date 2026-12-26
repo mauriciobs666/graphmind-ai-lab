@@ -1,139 +1,43 @@
-// The route shell (docs/plans/salesperson-ui.md §5.1's S12a row: "route
-// shell for join / chat / presenter"). The screens below are deliberately
-// minimal — enough to prove the join -> chat round trip end to end and to
-// exercise every hook in `./api/hooks` — not the polished, styled surface
-// the plan's later steps own: S13 replaces the chat surface with
-// `src/views/Chat*` + `src/components/message/**`, S14 adds
-// `src/views/{Cart,Order,Profile,Catalog}*`, and S12d adds
-// `src/views/Presenter*`. Session/API wiring, and everything not owned by
-// one of those three, stays this file's job (§5.0's shared-file map).
-import { type FormEvent, useState } from 'react';
-import { Navigate, createBrowserRouter } from 'react-router-dom';
-import { LanguageChooser } from './i18n/LanguageChooser';
-import { LayoutShell } from './layout/Shell';
-import { ChatView } from './views/ChatView';
-import { PresenterKeyScreen } from './views/PresenterKeyScreen';
-import { PresenterRoster } from './views/PresenterRoster';
-import { useHealth, useJoin } from './api/hooks';
+// Every URL of the shop. The storefront pages share one `StoreLayout`, so the
+// header, the cart count and the chat survive moving between them. The
+// presenter page has a layout and a look of its own.
+import { type RouteObject, createBrowserRouter } from 'react-router-dom';
+import { PresenterLayout } from './layout/PresenterLayout';
+import { StoreLayout } from './layout/StoreLayout';
+import { CartPage } from './pages/CartPage';
+import { HomePage } from './pages/HomePage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { OrderPage } from './pages/OrderPage';
+import { ProductPage } from './pages/ProductPage';
+import { ProductsPage } from './pages/ProductsPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { APP_PATHS } from './routePaths';
 import { useSession } from './session/SessionContext';
-
-function JoinScreen() {
-  const { participant, pendingLanguageStep } = useSession();
-  const health = useHealth();
-  const join = useJoin();
-  const locales = health.data?.locales ?? ['en'];
-  // The step has no name field, so it needs the stored name. A 401 can clear
-  // the participant while the step is showing (an open sheet polls `/state`);
-  // the visitor then gets the ordinary join form.
-  const rejoining = pendingLanguageStep !== null ? participant : null;
-  const isLanguageStep = rejoining !== null;
-
-  const [displayName, setDisplayName] = useState('');
-  const [language, setLanguage] = useState(pendingLanguageStep ?? locales[0] ?? 'en');
-
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    join.mutate({ displayName: rejoining?.displayName ?? displayName.trim(), language });
-  }
-
-  const fieldError =
-    join.action?.kind === 'fieldError' && join.action.audience === 'user' ? join.action : null;
-  const transientFailure = join.action?.kind === 'nothingChangedRetry' ? join.action : null;
-  const lostJoin = join.action?.kind === 'reread' && join.action.via.endpoint === 'none';
-  // Every other failure, a 422 included: the language step has no field to
-  // show it in.
-  const otherLanguageStepFailure =
-    isLanguageStep && join.action !== null && !transientFailure && !lostJoin;
-
-  return (
-    <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 px-6 py-10">
-      <div className="text-center">
-        <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-50">
-          {isLanguageStep ? 'Choose your language' : 'Welcome to the store'}
-        </h1>
-        {!isLanguageStep && (
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Tell us your name to start chatting.
-          </p>
-        )}
-      </div>
-
-      {lostJoin && (
-        <p role="alert" className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
-          Your join may not have completed — please join again.
-        </p>
-      )}
-      {transientFailure && (
-        <p role="alert" className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
-          Something went wrong and nothing was saved. Please try again.
-        </p>
-      )}
-      {otherLanguageStepFailure && (
-        <p role="alert" className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
-          Something went wrong and we could not continue. Please try again.
-        </p>
-      )}
-
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        {!isLanguageStep && (
-          <label className="flex flex-col gap-1 text-sm text-slate-700 dark:text-slate-200">
-            Your name
-            <input
-              className="rounded-md border border-slate-300 px-3 py-2 text-base outline-none focus:border-slate-500 dark:border-slate-600 dark:bg-slate-900"
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              maxLength={60}
-              required
-            />
-            {fieldError?.field === 'displayName' && (
-              <span className="text-xs text-red-600">Please enter a name.</span>
-            )}
-          </label>
-        )}
-
-        <LanguageChooser value={language} onChange={setLanguage} locales={locales} />
-
-
-        <button
-          type="submit"
-          disabled={join.isPending || (!isLanguageStep && displayName.trim().length === 0)}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
-        >
-          {join.isPending ? 'Joining…' : isLanguageStep ? 'Continue' : 'Join'}
-        </button>
-      </form>
-    </main>
-  );
-}
-
-function ParticipantRoute() {
-  const { participant, pendingLanguageStep } = useSession();
-  if (!participant || pendingLanguageStep !== null) {
-    return <JoinScreen />;
-  }
-  return <ChatView />;
-}
+import { PresenterKeyScreen } from './views/PresenterKeyScreen';
+import { PresenterRoster } from './views/PresenterRoster';
 
 function PresenterRoute() {
   const { presenter } = useSession();
   return presenter ? <PresenterRoster /> : <PresenterKeyScreen />;
 }
 
-export const router = createBrowserRouter(
-  [
-    {
-      // v1.36/§4.11 — a pathless layout route: `LayoutShell` is rendered by
-      // the router as part of its own matched-route tree, so everything it
-      // renders (not just its `<Outlet/>`) sits inside `RouterProvider`'s
-      // context, not as its sibling. See `LayoutShell`'s own top comment.
-      element: <LayoutShell />,
-      children: [
-        { path: APP_PATHS.participant, element: <ParticipantRoute /> },
-        { path: APP_PATHS.presenter, element: <PresenterRoute /> },
-        { path: '*', element: <Navigate to={APP_PATHS.participant} replace /> },
-      ],
-    },
-  ],
-  { basename: '/shop' },
-);
+export const routes: RouteObject[] = [
+  {
+    element: <PresenterLayout />,
+    children: [{ path: APP_PATHS.presenter, element: <PresenterRoute /> }],
+  },
+  {
+    element: <StoreLayout />,
+    children: [
+      { path: APP_PATHS.home, element: <HomePage /> },
+      { path: APP_PATHS.products, element: <ProductsPage /> },
+      { path: APP_PATHS.product, element: <ProductPage /> },
+      { path: APP_PATHS.cart, element: <CartPage /> },
+      { path: APP_PATHS.order, element: <OrderPage /> },
+      { path: APP_PATHS.profile, element: <ProfilePage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+];
+
+export const router = createBrowserRouter(routes, { basename: '/shop' });
