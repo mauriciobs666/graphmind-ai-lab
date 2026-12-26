@@ -123,6 +123,7 @@ def check_launch(service: str, env: Mapping[str, str]) -> None:
         _name("FALKORDB_CONTAINER_NAME", env.get("FALKORDB_CONTAINER_NAME"))
         _name("FALKORDB_VOLUME", env.get("FALKORDB_VOLUME"))
         _port("FALKORDB_WEB_PORT", env.get("FALKORDB_WEB_PORT"))
+        _path("FALKORDB_LOG_DIR", env.get("FALKORDB_LOG_DIR"))
     if service in ("agents-server", "main-server"):
         _path("FALKORCHAT_DRAIN_FILE", env.get("FALKORCHAT_DRAIN_FILE"))
         _only_local_models(env)

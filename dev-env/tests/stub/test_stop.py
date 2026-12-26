@@ -310,6 +310,7 @@ class Work(StopCase):
     def test_a_server_that_cannot_drain(self):
         """Asked about once, never read in the drain, and no reason for a second question."""
         elsewhere = self.box.tmp / "another-drain"
+        self.box.ended_database()  # which proves its last save
         for env, why in (({"FALKORCHAT_DRAIN_FILE": None}, "no drain file"),
                          ({"FALKORCHAT_DRAIN_FILE": str(elsewhere)}, "another drain file"),
                          ({"WEB_CONCURRENCY": "2"}, "2 workers"),
@@ -446,6 +447,7 @@ esac
     def test_nothing_runs(self):
         self.servers = []
         self.own_only()
+        self.box.ended_database()  # which proves its last save
         code, text = self.stop()
         self.assertEqual(code, 0, text)
         self.assertIn("would be stopped: none", text)

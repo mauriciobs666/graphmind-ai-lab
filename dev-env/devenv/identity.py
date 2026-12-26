@@ -13,7 +13,7 @@ import os
 import re
 import subprocess
 from collections.abc import Iterator, Mapping, MutableMapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from devenv import units
@@ -26,6 +26,7 @@ from devenv.text import quoted, shown
 DATA_DIR = "/var/lib/falkordb/data"
 COMPOSE_LABEL = "com.docker.compose.project"
 TANK_PROJECT = "falkor-chat"
+SAVE_RULE = "--save 300 1"    # of falkor-chat/scripts/start_falkordb.sh
 CCG_LABEL = "ccg-falkordb"
 CCG_THROWAWAY_LABEL = "ccg-falkordb.throwaway"
 
@@ -55,11 +56,22 @@ class Container:
     ports: tuple[tuple[str, str, int], ...]  # (container port, host address, host port)
     wanted_ports: tuple[tuple[str, str, int], ...] = ()  # those it was created with, running or not
     networks: Mapping[str, str] = field(default_factory=dict)  # Docker network -> its address there, or ""
+    started: str = ""                # Docker's own words, compared and handed back only
+    finished: str = ""
+    code: int | None = None          # its exit code
+    policy: str = ""                 # its restart policy, if it has one
+    auto_remove: bool = False
+    save_rule: bool = False          # whether it was created to save every 5 minutes when changed
     unreadable: bool = False         # only its id and name are known, and that it is not ours
 
     @property
     def running(self) -> bool:
         return self.status in ("running", "paused", "restarting", "removing")
+
+    @property
+    def run(self) -> tuple[str, str]:
+        """One run of it: a new start can keep the id."""
+        return self.id, self.started
 
     def publishes(self, port: int, inside: str = "6379/tcp") -> bool:
         """On 127.0.0.1, where we look for it: another address does not answer there."""
@@ -88,6 +100,7 @@ class Finding:
     what: str = ""                   # for the owner: what it is, when it is not ours
     container: Container | None = None
     process: Process | None = None
+    ended: Container | None = None   # the main database's own, which has run and ended; it holds nothing
     notes: tuple[str, ...] = ()
 
 
@@ -189,8 +202,16 @@ def _container(c: dict) -> Container:
         labels=c["Config"]["Labels"] or {},
         volumes={m["Destination"]: m["Name"] for m in c["Mounts"] if m["Type"] == "volume"},
         ports=_ports(c["NetworkSettings"]["Ports"]), wanted_ports=_ports(c["HostConfig"]["PortBindings"]),
+        started=c["State"].get("StartedAt", ""), finished=c["State"].get("FinishedAt", ""),
+        code=c["State"].get("ExitCode"), auto_remove=bool(c["HostConfig"].get("AutoRemove")),
+        policy=_policy(c["HostConfig"].get("RestartPolicy") or {}),
+        save_rule=any(e.startswith("REDIS_ARGS=") and SAVE_RULE in e for e in c["Config"].get("Env") or ()),
         networks={name: n["IPAddress"] or "" for name, n in (c["NetworkSettings"].get("Networks") or {}).items()},
     )
+
+
+def _policy(policy: dict) -> str:
+    return "" if policy.get("Name") in (None, "", "no") else policy["Name"]
 
 
 def _ports(bindings: dict | None) -> tuple[tuple[str, str, int], ...]:
@@ -209,7 +230,7 @@ def _database(cfg: Config, found: list[Container]) -> Finding:
     named = next((c for c in found if c.name == cfg.db_container), None)
     sharing = [c for c in found if c.running and c is not named and cfg.db_volume in c.volumes.values()]
     if named:
-        wrong = []
+        wrong, ended = [], named.status in ("exited", "dead")
         if named.labels.get(COMPOSE_LABEL) == TANK_PROJECT:
             wrong.append("it belongs to the tank agent's stack")
         if named.volumes.get(DATA_DIR) != cfg.db_volume:
@@ -217,13 +238,16 @@ def _database(cfg: Config, found: list[Container]) -> Finding:
         if named.status == "created":
             if not _published(named.wanted_ports, cfg.db_port, "6379/tcp"):
                 wrong.append(f"it was not created for port {cfg.db_port}")
-        elif named.status != "running":
+        elif named.status != "running" and (wrong or not ended):
             wrong.append(f"it is {named.status}")
-        elif not named.publishes(cfg.db_port):
+        elif not ended and not named.publishes(cfg.db_port):
             wrong.append(f"it does not publish port {cfg.db_port}")
         if wrong:
             return Finding(OTHER, f"{_called(named)} has the name, but {' and '.join(wrong)}",
                            container=named)
+        if ended:  # the next start replaces it
+            return replace(_shares(cfg, sharing[0]) if sharing else
+                           _held(cfg.db_port, found) or Finding(ABSENT), ended=named)
         if sharing and named.status == "created":
             return _shares(cfg, sharing[0])
         if named.status == "created":

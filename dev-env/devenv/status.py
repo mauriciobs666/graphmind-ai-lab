@@ -12,8 +12,9 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from devenv import broker, ccg, identity, launch, lock, outside, probe, services, units
+from devenv import broker, ccg, identity, last_end, launch, lock, outside, probe, services, units
 from devenv.config import AGENTS, BROKER, CCG, DASHBOARD, DATABASE, MAIN, SERVICES, Config
+from devenv.text import quoted
 
 RUNNING = "running"
 STARTING = "starting"
@@ -117,13 +118,16 @@ class Looker:
     def _find(self, seen: Seen) -> identity.Finding | None:
         """The finding when the service is ours and runs; otherwise `seen` says what is there."""
         found = self.starter.look(seen.name)
+        self._say(seen, found)
+        return found if found.kind == identity.OURS else None
+
+    def _say(self, seen: Seen, found: identity.Finding) -> None:
         if found.kind == identity.OURS:
             seen.state = RUNNING
-            return found
+            return
         seen.state = {identity.OTHER: ELSE, identity.UNMANAGED: UNMANAGED, identity.UNKNOWN: UNKNOWN,
                       identity.ABSENT: NOT_RUNNING, identity.LEFTOVER: NOT_RUNNING}[found.kind]
         seen.reason = found.what or None
-        return None
 
     def _log(self, seen: Seen, tail: bool = False) -> None:
         path = self.cfg.log_file(seen.name)
@@ -133,11 +137,31 @@ class Looker:
 
     def _database(self, seen: Seen) -> None:
         self._log(seen)
-        found = self._find(seen)
-        if found:
-            seen.container, seen.notes = found.container.id, list(found.notes)
+        found = self.starter.look(DATABASE)
+        self._say(seen, found)
+        if found.ended:
+            end = str(last_end.read(self.cfg, self.env, found.ended))
+            seen.reason = f"{found.what}; its last run: {end}" if found.what else end
+        elif found.kind == identity.ABSENT:
+            seen.reason = last_end.UNKNOWN
+        elif found.kind == identity.OURS:
+            c = found.container
+            seen.container, seen.notes = c.id, [*found.notes, *self._settings(c)]
             seen.reason = self.starter.database_trouble(self.cfg.status_wait_s)
             seen.ready = seen.reason is None
+
+    def _settings(self, c: identity.Container) -> list[str]:
+        """What the next start puts right."""
+        notes = []
+        if c.policy:
+            notes.append(f"it has the restart policy {quoted(c.policy)}, and would come back after a stop: the next "
+                         "`dev-env start` takes it off")
+        lacks = [text for lacking, text in ((not c.save_rule, "it does not save by itself every 5 minutes"),
+                                            (c.auto_remove, "its log goes with it when it ends (--rm)")) if lacking]
+        if lacks:
+            notes.append(f"it was started before its settings changed: {', and '.join(lacks)}. The next start "
+                         "after a stop puts that right")
+        return notes
 
     def _ccg(self, seen: Seen) -> None:
         self._log(seen)

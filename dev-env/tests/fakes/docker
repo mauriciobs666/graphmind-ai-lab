@@ -38,6 +38,19 @@ def store(found):
         json.dump(found, f)
 
 
+def ended(id_, code):
+    """One with --rm goes, any other one stays, with the log that belongs to its exit code."""
+    for c in containers:
+        if c["Id"] == id_ and not c["HostConfig"]["AutoRemove"]:
+            c["State"] |= {"Status": "exited", "Running": False, "ExitCode": code, "FinishedAt": "2026-12-25T10:00:00.5Z"}
+            c["_log"] = SAVED if code == 0 else []
+            return store(containers)
+    store([c for c in containers if c["Id"] != id_])
+
+
+SAVED = [["2026-12-25T10:00:00.1Z", f"1:M 25 Dec 2026 10:00:00.100 {line}"] for line in (
+    "* User requested shutdown...", "* DB saved on disk", "# Redis is now ready to exit, bye bye...")]
+
 if os.path.exists(f"{here}/docker.hang"):
     time.sleep(60)
 with open(f"{here}/docker.calls") as f:
@@ -92,6 +105,14 @@ elif args[:1] == ["wait"]:
     if said == "gone":
         sys.exit("Error: the wait was cut off")
     print(said)
+elif args[:2] == ["logs", "--since"]:  # what a container of the list has as "_log": [[time, line], ...]
+    (c,) = [c for c in containers if c["Id"] == args[3]]
+    print("\n".join(line for at, line in c.get("_log", []) if at >= args[2]))
+elif args[:2] == ["update", "--restart=no"]:
+    for c in containers:
+        if c["Id"] == args[2]:
+            c["HostConfig"]["RestartPolicy"]["Name"] = "no"
+    store(containers)
 elif args[:1] == ["exec"]:
     if not any(c["Id"] == args[1] for c in containers):
         sys.exit(f"Error response from daemon: No such container: {args[1]}")
@@ -103,7 +124,7 @@ elif args[:1] == ["exec"]:
         nth = sum(ln.startswith("exec ") and ln.split()[3] == word for ln in f)
     reply = replies[min(nth, len(replies)) - 1]
     if isinstance(reply, dict) and "crash" in reply:
-        store([c for c in containers if c["Id"] != args[1]])
+        ended(args[1], 139)
         print(reply["crash"])
         sys.exit(1)
     if isinstance(reply, dict) and "refused" in reply:
@@ -120,7 +141,7 @@ elif args[:1] == ["exec"]:
                 s.recv(1)
         except OSError:
             pass
-        store([c for c in containers if c["Id"] != args[1]])
+        ended(args[1], int(reply) if reply.isdigit() else 0)
         with open(f"{here}/docker.code.new", "w") as f:
             f.write(reply)
         os.replace(f"{here}/docker.code.new", f"{here}/docker.code")

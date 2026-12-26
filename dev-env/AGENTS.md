@@ -2,7 +2,7 @@
 
 `dev-env start`, `status` and `stop` for this repository's own services; use: `README.md`. Design:
 `docs/plans/dev-environment-switch.md` §3 (repo root); requirements:
-`docs/requirements/dev-environment-switch.md`; record: `docs/HISTORY.md`. No live spec yet (it lands
+`docs/requirements/dev-environment-switch.md`; record: `docs/HISTORY.md`; open: `docs/BACKLOG.md`. No live spec yet (it lands
 at the feature's close). The agents'
 hooks are in `claude/scripts/`.
 
@@ -59,6 +59,11 @@ hooks are in `claude/scripts/`.
   never an exit status, and `docker stop` and `docker kill` are never used. After its save comes the last look:
   a service coming up by hand, or any falkor-chat server that was not in the list (`identity.chat_servers`,
   wider than `coming_up_by_hand`, which `start` uses), keeps it running.
+- **How the main database last ended** (`last_end.py`) is read from its ended container, `Finding.ended`: exit code 0
+  and, in the log of its last run, the save that belongs to its shutdown. Nothing about it is stored. That container
+  blocks no start: `start_falkordb.sh` keeps its log in `Config.db_log_dir` (`FALKORDB_LOG_DIR`), under a name that
+  `last_end.kept_file` builds too, and replaces it. **One run is its id and `StartedAt`** (`Container.run`), because
+  `docker start` keeps the id; compare runs, not ids. `docker wait` on an ended container prints its old exit code.
 - **Exit 0 of `stop` needs a proven end, whichever question fails** (`OneQuestionFails` in
   `tests/stub/test_shutdown.py`). ccg's rebuilds are found without ccg: by lock files, launch records and the
   processes themselves. Worktrees share the units, the state directory and the databases, so a unit counts as
@@ -74,7 +79,7 @@ hooks are in `claude/scripts/`.
   comes from the bridge gateway's address like every program on this machine, but has no socket here.
 - Look whether a lock is held with `lock.is_held` or `lock.holder`. Trying it takes it for a moment,
   and a `flock -n` launch in that moment gives up.
-- Files in the state directory: `dev-env.lock` (who holds it), `drain`, `db-shutdown-sent`, `<service>.log`,
+- Files in the state directory: `dev-env.lock` (who holds it), `db-logs/` (written by `start_falkordb.sh`), `drain`, `db-shutdown-sent`, `<service>.log`,
   `agent-team-8200.lock` (held by the agents' server for its whole life), `<service>.lock` (the same for
   one launched without a user manager),
   `<unit>.ends` (one JSON line per end of a unit, written by `libexec/record-end`, read by

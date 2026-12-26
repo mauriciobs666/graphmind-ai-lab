@@ -55,6 +55,9 @@ starts.
   the key or its folder. A slow broker is waited for, about 40 s.
 - A server that was started by hand is used as it is. If it brought settings from its shell, such as a proxy,
   its line names them, without their values.
+- **If the main database ended without `dev-env stop`,** as after a crash, its line says that writes since its last
+  save may be missing, and names the log of that run, kept in `~/.local/state/graphmind-ai-lab/db-logs/`. There is
+  nothing to do for the start itself. The database saves by itself every 5 minutes when something changed.
 - Afterwards it notes: whether ccg's graph is there, a server that a stop could not drain, free
   memory, whether the local model server answers (knowledge-base search needs it), and how an open
   agent session reconnects.
@@ -69,6 +72,7 @@ happened since:
 | `running` | up and answering. `not ready` with a reason: it runs but does not answer, or refuses new work |
 | `starting`, `stopping`, `restarting after a failure` | on its way |
 | `not running` | never started, or stopped cleanly |
+| `not running`, for the main database | with how it last ended: `saved when it ended`, or `ended without dev-env stop; writes since its last save may be missing`, with the command that shows its log. Only its ended container tells, which the next `start` replaces |
 | `not running, its last run in its unit failed at …` | it will not be tried again until the next `start`; a run by hand since then is not known |
 | `not running, its last run in its unit was ended by force at …` | it did not stop within its time limit |
 | `something else`, `not managed` | the port or the name is held by another program, or by a server of this repository that was started by hand with other settings |
@@ -115,7 +119,9 @@ question had no answer, it is exit 1 and the line says what. The broker is never
 same, because the broker does not use it. A server or a rebuild from another checkout of
 this repository is left alone and named (exit 1): run `stop` in that checkout. For a server, the main database
 is saved and goes on. If Docker could not say at first whether the main database ran, and it does not run now,
-that is exit 1 too: nobody can tell whether its last writes were saved. `stop` refuses to run from inside one of the units that it would stop.
+that is exit 1 too, unless its ended container proves the save. The same holds for a main database that was down
+before `stop` began: with no such proof, or no such container, the line says so and it is exit 1. One that went down
+and was started again while `stop` ran is saved and stopped too, with exit 1 for the run before. `stop` refuses to run from inside one of the units that it would stop.
 
 **What a stop costs:** ccg's graph is gone (see below for the time a rebuild takes), and open agent sessions
 lose their connections; after the next start, `/mcp reconnect falkor-chat-agent-team` in each.

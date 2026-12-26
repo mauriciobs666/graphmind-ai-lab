@@ -130,8 +130,8 @@ class Stop(RealCase):
         self.assertIn("\n  Main database: stopped; every write that it had confirmed is saved\n", text)
         self.assertEqual(self.box.units(), [])
         self.assertFalse(self.cfg.drain_file.exists())
-        left = docker("ps", "-a", "--filter", f"name={self.box.prefix}", "--format", "{{.Names}}")
-        self.assertEqual(left, "")
+        left = docker("ps", "-a", "--filter", f"name={self.box.prefix}", "--format", "{{.Names}} {{.State}}")
+        self.assertEqual(left, f"{self.cfg.db_container} exited")  # it proves its last save until the next start
         model.close()
         code, result = self.box.start()
         self.assertEqual(code, 0, json.dumps(result, indent=1))

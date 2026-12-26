@@ -2,6 +2,15 @@
 
 > Dated log of actual changes to the `dev-env` component. Most recent first.
 
+## 2026-12-26 — How the main database last ended is told, and proven for exit 0 of `stop` (GAL-F0080, U5c)
+
+**What:** the main database's container stays after its end, blocks no start, and its log tells whether its last save
+is proven. After any other end, as a crash, `start` says that writes since the last save may be missing and names the
+kept log, which the session-start report passes on; `status` and `stop` name the command that shows it. `stop` ends
+with 0 only if it proved the save itself, or that container does; it compares runs (id and start time), so a database
+that was started again meanwhile is seen. A restart policy is taken off, and a database that refuses writes because
+its last save failed is "not ready". Plan `docs/plans/dev-environment-switch.md` §3.2, §3.3, §3.5.
+
 ## 2026-12-25 — ccg's broker is the sixth service, not yet in use (GAL-F0080, U8)
 
 **What:** `start` brings ccg's broker up through `cpg/infra/ccg-broker.sh`, in a control group of its own, and

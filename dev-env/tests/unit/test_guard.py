@@ -66,7 +66,9 @@ class Refusals(unittest.TestCase):
         good = self.box.cfg
         for service, name, value in (
                 ("database", "FALKORDB_VOLUME", "falkordb-data"), ("database", "FALKORDB_PORT", "6379"),
-                ("database", "FALKORDB_CONTAINER_NAME", ""), ("database", "FALKORDB_WEB_PORT", "3000"),
+                ("database", "FALKORDB_CONTAINER_NAME", ""),
+                ("database", "FALKORDB_LOG_DIR", os.path.expanduser("~/.local/state/graphmind-ai-lab/db-logs")),
+                ("database", "FALKORDB_WEB_PORT", "3000"),
                 ("ccg-database", "CCG_FALKORDB_NAME", "ccg-falkordb"),
                 ("dashboard", "DASHBOARD_BIND", "0.0.0.0"), ("dashboard", "DASHBOARD_PORT", "8300")):
             with self.subTest(name):
@@ -86,7 +88,7 @@ class Refusals(unittest.TestCase):
             self.assertEqual(seen, dict(what.env))
             guard.check_launch(service, seen)
             for name in ("FALKORDB_PORT", "FALKORDB_CONTAINER_NAME", "FALKORDB_VOLUME",
-                         "FALKORDB_WEB_PORT", "FALKORCHAT_DRAIN_FILE", "HOME"):
+                         "FALKORDB_WEB_PORT", "FALKORDB_LOG_DIR", "FALKORCHAT_DRAIN_FILE", "HOME"):
                 with self.subTest(service=service, missing=name), self.assertRaises(guard.Refused):
                     guard.check_launch(service, {k: v for k, v in seen.items() if k != name})
             live = os.path.expanduser("~/.local/state/graphmind-ai-lab/drain")

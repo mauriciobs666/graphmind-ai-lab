@@ -199,7 +199,8 @@ class Commands(unittest.TestCase):
         cfg = Config.live("/repo", {"HOME": "/h"})
         caller = {"HOME": "/h", "PATH": "/p", "CLAUDE_CODE_SESSION_ID": "s"}
         falkordb = {"HOME": "/h", "PATH": "/p", "FALKORDB_HOST": "127.0.0.1", "FALKORDB_PORT": "6379",
-                    "FALKORDB_CONTAINER_NAME": "falkordb-dev", "FALKORDB_VOLUME": "falkordb-data"}
+                    "FALKORDB_CONTAINER_NAME": "falkordb-dev", "FALKORDB_VOLUME": "falkordb-data",
+                    "FALKORDB_LOG_DIR": "/h/.local/state/graphmind-ai-lab/db-logs"}
         console = {"FALKORDB_WEB_PORT": "3000"}
         chat = falkordb | console | {"FALKORCHAT_DRAIN_FILE": "/h/.local/state/graphmind-ai-lab/drain"}
         ccg = {"HOME": "/h", "PATH": "/p", "CCG_FALKORDB_NAME": "ccg-falkordb", "CCG_FALKORDB_PORT": "6390"}

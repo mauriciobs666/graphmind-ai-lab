@@ -94,11 +94,11 @@ class Containers(unittest.TestCase):
                 self.assertEqual(got.kind, "other")
                 self.assertIn("tank", got.what)
 
-    def test_a_stopped_container_of_our_name_is_named_not_launched_over(self):
+    def test_an_ended_container_of_ours_blocks_no_start(self):
+        """Its log says how the database ended; the start script then replaces it."""
         self.db["State"] |= {"Status": "exited", "Running": False}
         got = self.find(DATABASE, self.db)
-        self.assertEqual(got.kind, "other")
-        self.assertIn("exited", got.what)
+        self.assertEqual((got.kind, got.container, got.ended.id), ("absent", None, self.db["Id"]))
 
     def test_ccg_needs_its_label_and_no_throwaway_label(self):
         self.assertEqual(self.find(CCG, self.ccg).kind, "ours")
@@ -218,10 +218,8 @@ class Containers(unittest.TestCase):
         def tank():
             self.db["Config"]["Labels"]["com.docker.compose.project"] = "falkor-chat"
 
-        def ran():
-            self.db["State"]["Status"] = "exited"
         whole = copy.deepcopy(self.db)
-        for change in (port, volume, place, tank, ran):
+        for change in (port, volume, place, tank):
             with self.subTest(change.__name__):
                 self.db = copy.deepcopy(whole)
                 self.created()

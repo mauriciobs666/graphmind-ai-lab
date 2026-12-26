@@ -63,17 +63,18 @@ class Ending(unittest.TestCase):
         self.assertEqual((p.wait(5), result.texts), (-signal.SIGTERM, []))
         ending.end_process(LIVE, p.pid, lambda: True, result)  # it has gone: nothing to do
 
-    def test_a_database_that_is_not_the_listed_container_is_left(self):
-        """Compared again just before it would be ended: by its id, whatever its other signs say."""
+    def test_a_database_that_was_not_listed_is_left(self):
+        """Compared again just before it would be ended. Another run of the main database is saved and stopped too;
+        of ccg's, which holds nothing to save, only the listed container is ended."""
         def finding(id_, kind=identity.OURS):
             return identity.Finding(kind, "what" if kind != identity.OURS else "",
                                     container=SimpleNamespace(id=id_) if id_ else None)
         gone = finding(None, identity.ABSENT)
-        for listed, now, left in ((finding("a"), finding("a"), False), (finding("a"), finding("b"), True),
+        for listed, now, left in ((finding("a"), finding("a"), False), (finding("a"), finding("b"), False),
                                   (gone, finding("a"), True), (finding("a"), finding(None, identity.UNKNOWN), True)):
             with self.subTest(listed=listed, now=now):
                 self.assertEqual(bool(database_end.look(listed, lambda name: now)[1]), left)
-                if now.kind == identity.OURS and left:
+                if now.kind == identity.OURS and now.container != listed.container:
                     with mock.patch.object(ending.launch, "ccg_down") as down:
                         result = ending.end_ccg(LIVE, {}, lambda name: now, listed, "ccg's database")
                     self.assertIn("another container has taken its place", result.left)
@@ -139,7 +140,7 @@ class NotSent(unittest.TestCase):
         """Refused because it had just ended: then the waiter's number counts, which may come later."""
         for there, kind in ((True, database_end.KEPT), (False, database_end.STOPPED)):
             with self.subTest(there=there):
-                ending_ = database_end.Ending(LIVE, {}, "x", lambda: "")
+                ending_ = database_end.Ending(LIVE, {}, identity.Container("x", "", "", {}, {}, ()), lambda: "")
                 refused = "echo 'Error response from daemon: container x is not running'"
                 waiter, sender = (subprocess.Popen(["/bin/bash", "-c", shell], env=CLEAN, stdout=subprocess.PIPE, text=True)
                                   for shell in ("sleep 1.5; echo 0", refused))
@@ -204,7 +205,8 @@ class ShutDown(unittest.TestCase):
     """Single steps of it, with the answers planted."""
 
     def one(self, first=identity.ABSENT, listed=None):
-        lists = [stop.Found({name: stop.Seen(name, identity.Finding(kind)) for name in stop.STOPPED_HERE})
+        lists = [stop.Found({name: stop.Seen(name, identity.Finding(
+            kind, container=identity.Container("x", "", "", {}, {}, ()))) for name in stop.STOPPED_HERE})
                  for kind in (first, listed or first)]
         self.said = []
         return shutdown._ShutDown(stop.Stopping(LIVE, {}, lists[1], lists[0], {}, self.said.append, print, list))
@@ -212,7 +214,7 @@ class ShutDown(unittest.TestCase):
     def test_a_database_that_is_gone_and_may_have_run(self):
         """A silent Docker is no "was not running": it can have crashed since, with writes that nobody saved."""
         absent, unknown, ours = identity.ABSENT, identity.UNKNOWN, identity.OURS
-        for first, listed, words in ((absent, absent, None), (unknown, absent, "could not be told whether it did"),
+        for first, listed, words in ((absent, absent, "not running; how it last ended is not known"), (unknown, absent, "could not be told whether it did"),
                                      (absent, unknown, "could not be told whether it did"),
                                      (unknown, unknown, "could not be told whether it did"),
                                      (ours, absent, "it ended before it was told to"),
@@ -221,8 +223,8 @@ class ShutDown(unittest.TestCase):
                     mock.patch.object(shutdown.database_end, "look", lambda *_: (identity.Finding(absent), "")):
                 s = self.one(first, listed)
                 s._database()
-                self.assertEqual(s.database and s.database.kind, words and database_end.UNCONFIRMED)
-                self.assertIn(words or "was not running", self.said[-1])
+                self.assertEqual(s.database.kind, database_end.UNCONFIRMED)
+                self.assertIn(words, self.said[-1])
 
     def test_an_error_while_a_server_is_ended(self):
         """It is not proven to have ended: the database stays, and there is no exit 0."""

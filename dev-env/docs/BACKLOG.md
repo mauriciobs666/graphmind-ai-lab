@@ -1,0 +1,24 @@
+# Backlog — dev-env
+
+> **Status:** active · **Owner:** `teco` · **Tracks:** GAL-F0080
+
+> Forward-looking only: delivered work leaves this file and is recorded in `HISTORY.md` (root `AGENTS.md`).
+> Status markers: 🔵 proposed · 🟡 in-progress · ⚪ rejected/deferred.
+
+## Open items
+
+### Follow-ups of the start and stop command (GAL-F0080; own ID when work on it is opened)
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Touches:** `dev-env/`, `dashboard/`, `falkor-chat/compose.yaml`
+
+- Bound the growth of the service logs and the `.ends` files in the state directory.
+- Give the dashboard's checks a unit of their own.
+- Test every single `systemctl` and `docker` call failing in turn, not only the groups of `OneQuestionFails`.
+- Mask secrets inside nested JSON in quoted log lines.
+- Name `HOME` and `XDG_CONFIG_HOME` too when a server that was started by hand brought its own.
+- `falkor-chat/compose.yaml` names the databases' image by its tag; name it by its digest, as the start scripts do.
+- Measure the cost of the 5-minute save a second time, on a quiet machine.
+- Close the gap between the last look at the broker and its stop.
+- Docker silent only at the first list of `stop`, while the main database is replaced: the run before is not told.

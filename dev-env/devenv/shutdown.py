@@ -9,7 +9,7 @@ import os
 import threading
 import time
 
-from devenv import ccg, database_end, ending, identity, image, launch, notes, sessions, tools
+from devenv import ccg, database_end, ending, identity, image, last_end, launch, notes, sessions, tools
 from devenv.config import AGENTS, BROKER, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN
 from devenv.clock import Clock
 from devenv.database_end import KEPT, PENDING, STOPPED, UNCONFIRMED, UNTOUCHED, Outcome
@@ -37,7 +37,7 @@ class _ShutDown:
         self.ccg = ending.Ended(BY_NAME[CCG].title)
         self.sandboxes = ""                      # why those of an ended rebuild are not known to be gone
         self.clients, self.clients_unknown = now.found.clients, ""
-        self.database: Outcome | None = None     # None: it was not running
+        self.database: Outcome | None = None
         self.replaced = False                    # the one of the first list has ended, and another one came
 
     def run(self) -> int:
@@ -52,7 +52,7 @@ class _ShutDown:
         self._report()
         left = [*self.servers.values(), self.broker, self.ccg, *(r for r in self.rebuilds if r.failed)]
         whole = not any(e.left or e.unwritable for e in left) and not self.replaced and not self.sandboxes \
-            and (self.database is None or self.database.kind == STOPPED)
+            and self.database.kind == STOPPED
         return EXIT_STOPPED if whole else EXIT_FAILED
 
     # Step 6
@@ -136,23 +136,29 @@ class _ShutDown:
         listed, first = self.listed[DATABASE].finding, self.now.first.services[DATABASE].finding
         found, alone = database_end.look(listed, self.starter.look)
         if found.kind == identity.OURS and not alone:
-            database_end.Ending(self.cfg, self.env, found.container.id, self._in_use).run(self._database_is)
+            database_end.Ending(self.cfg, self.env, found.container, self._in_use).run(self._database_is)
         elif found.kind == identity.UNKNOWN or found.kind == identity.OURS:
             self._database_is(Outcome(KEPT, alone))
         elif identity.left_running(self.cfg, found):
             self._database_is(Outcome(UNTOUCHED, f"left as it is, and not saved: {alone}"))
-        elif identity.OURS in (listed.kind, first.kind):
-            self._database_is(Outcome(UNCONFIRMED, "it ended before it was told to, so its last save is not confirmed"))
-        elif identity.UNKNOWN in (listed.kind, first.kind):  # it can have crashed since
-            self._database_is(Outcome(UNCONFIRMED, "it does not run, and it could not be told whether it did, so its "
-                                                   f"last save is not confirmed{f'; {alone}: left alone' if alone else ''}"))
         else:
-            self._line(f"{BY_NAME[DATABASE].title}: was not running{f'; {alone}: left alone' if alone else ''}")
-        self.replaced = bool(found.container) and first.kind == identity.OURS \
-            and found.container.id != first.container.id
+            self._database_is(self._was_down(found, (listed.kind, first.kind), f"; {alone}: left alone" if alone else ""))
+        listed_run = next((f.container.run for f in (first, listed) if f.kind == identity.OURS), None)
+        last = found.ended or found.container
+        self.replaced = bool(listed_run and last) and last.run != listed_run
         if self.replaced:  # a crash, and somebody has started it again
-            self._line("The main database of the first list ended before it was told to, so its last save is not "
-                       "confirmed; another one had taken its place")
+            self._line(f"The main database of the first list {last_end.MISSING}; another run had taken its place")
+
+    def _was_down(self, found: identity.Finding, listed: tuple[str, str], left: str) -> Outcome:
+        """It does not run, and this stop has not ended it: only the log of its ended container proves a save."""
+        end = last_end.read(self.cfg, self.env, found.ended) if found.ended else None
+        if identity.OURS in listed:
+            what = "it ended before it was told to"
+        elif identity.UNKNOWN in listed:
+            what = "it does not run, and it could not be told whether it did"
+        else:
+            what, self.clients = "was not running" if end else "not running", []
+        return Outcome(STOPPED if end and end.saved else UNCONFIRMED, f"{what}; {end or last_end.UNKNOWN}{left}")
 
     def _database_is(self, outcome: Outcome) -> None:
         self.database = outcome

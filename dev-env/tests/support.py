@@ -300,6 +300,10 @@ def sandbox_processes(tmp: Path) -> list[int]:
     return found
 
 
+SAVED_LOG = [["2026-12-25T10:00:00.1Z", f"1:M 25 Dec 2026 10:00:00.100 {line}"] for line in (
+    "* User requested shutdown...", "* DB saved on disk", "# Redis is now ready to exit, bye bye...")]
+
+
 class StubTree(Sandbox):
     """A sandbox whose repository is a stand-in with stub services, docker and databases."""
 
@@ -417,6 +421,17 @@ class StubTree(Sandbox):
         db["NetworkSettings"]["Ports"]["6379/tcp"][0]["HostPort"] = str(self.cfg.db_port)
         db["NetworkSettings"]["Networks"] = {"bridge": {"IPAddress": "172.17.0.30"}}
         self.fake_database(self.cfg.db_port, mode)
+        self.set_containers([db])
+        return db
+
+    def ended_database(self, code: int = 0, log=None, **state) -> dict:
+        """The main database's container after its end, which is not running. `log`: [[time, line], ...]."""
+        db = containers()["falkordb-dev"]
+        db["Name"], db["Mounts"][0]["Name"] = f"/{self.cfg.db_container}", self.cfg.db_volume
+        db["Id"], db["HostConfig"]["AutoRemove"], db["NetworkSettings"]["Ports"] = os.urandom(32).hex(), False, {}
+        db["State"] |= {"Status": "exited", "Running": False, "ExitCode": code, "StartedAt": "2026-12-25T09:00:00Z",
+                        "FinishedAt": "2026-12-25T10:00:00.123456789Z"} | state
+        db["_log"] = SAVED_LOG if log is None else log
         self.set_containers([db])
         return db
 

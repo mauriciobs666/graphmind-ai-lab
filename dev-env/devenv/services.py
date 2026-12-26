@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from devenv import broker, ccg, identity, image, launch, mark, outside, probe, tools, units
+from devenv import broker, ccg, identity, image, last_end, launch, mark, outside, probe, tools, units
 from devenv.clock import LOOK_S, Clock
 from devenv.config import (
     AGENTS, BROKER, BY_NAME, CCG, DASHBOARD, DATABASE, MAIN, SERVICES, Config,
@@ -23,6 +23,7 @@ from devenv.config import (
 from devenv.lock import is_held
 from devenv.text import quoted, shown
 
+REFUSES_WRITES = "refuses writes: its last save failed"
 LAUNCHED = "launched now"
 RUNNING = "already running"
 STARTING = "already starting"    # by an earlier start, by hand, or a restart after a failure
@@ -191,7 +192,12 @@ class Starter:
     def _database(self, result: Result) -> None:
         self._settle_the_mark()
         self._clear_the_name(result)
-        found = self._ours_or_absent(DATABASE)
+        found, end = self.look(DATABASE), None
+        if found.ended:
+            end = last_end.read(self.cfg, self.env, found.ended)
+            result.notes.append(f"its last run {'was ' if end.saved else ''}{end}")
+        if found.kind not in (identity.OURS, identity.ABSENT):
+            raise NotReady(found.what)
         result.outcome = RUNNING if found.kind == identity.OURS else None
         result.log = str(self.cfg.log_file(DATABASE))
         limit = Clock(self._left(DATABASE, self.cfg.ready_wait_s))
@@ -209,9 +215,14 @@ class Starter:
                 failed = ended.returncode and f"its start script failed (exit status {ended.returncode})"
             except launch.TooSlow as exc:
                 failed, late = str(exc), AGAIN
+            if end and not end.saved:
+                result.notes[0] = f"its last run {end.text}; {self._its_log(found.ended)}"
             if failed and self.look(DATABASE).kind != identity.OURS:
                 result.log_tail = launch.last_lines(what.log, since)
                 raise NotReady(failed, late)
+        policy = found.container and self._no_policy(found.container)
+        if policy:
+            result.notes.append(policy)
         while True:
             found = self.look(DATABASE)
             if found.kind != identity.OURS:
@@ -223,9 +234,30 @@ class Starter:
             if not trouble:
                 result.ready = True
                 return
+            if trouble == REFUSES_WRITES:
+                raise NotReady(trouble)
             if not limit.left():
                 raise NotReady(f"still starting: {trouble}", LATER)
             time.sleep(self.cfg.poll_s)
+
+    def _its_log(self, ended: identity.Container) -> str:
+        """After its container was to be replaced, which keeps its log in a file."""
+        file = last_end.kept_file(self.cfg, ended)
+        if file.exists():
+            return f"its log: {file}"
+        still = self._find(DATABASE)
+        return "its log could not be kept" if still.kind != identity.UNKNOWN and not still.ended \
+            else f"its log: docker logs {ended.id[:12]}"
+
+    def _no_policy(self, c: identity.Container) -> str | None:
+        """A restart policy would bring it back after a `stop`."""
+        if not c.policy:
+            return None
+        try:
+            identity.docker(self.cfg, self.env, self._left(DATABASE), "update", "--restart=no", c.id)
+        except identity.DockerError as exc:
+            return f"its restart policy {quoted(c.policy)} could not be taken off: {exc}"
+        return f"its restart policy {quoted(c.policy)} was taken off: it would have come back after a stop"
 
     def _settle_the_mark(self) -> None:
         """A database that an earlier stop told to shut down could answer once more and then go."""
@@ -235,6 +267,8 @@ class Starter:
 
     def database_trouble(self, timeout_s: float) -> str | None:
         pong = probe.redis(self.cfg.db_port, "PING", timeout_s=timeout_s)
+        if pong.startswith("-MISCONF"):
+            return REFUSES_WRITES
         if pong != "+PONG":
             return f"PING got {pong!r}" if pong else "no answer to PING"
         graphs = probe.redis(self.cfg.db_port, "GRAPH.LIST", timeout_s=timeout_s)
@@ -248,9 +282,12 @@ class Starter:
             found = self._find(DATABASE)
             c = found.container
             leftover = found.kind == identity.LEFTOVER
+            going = c and c.name == self.cfg.db_container and c.status == "removing"
+            if found.ended and found.ended.auto_remove:  # Docker is about to remove it
+                c, going = found.ended, True
             if found.kind == identity.UNKNOWN:
                 raise NotReady(found.what)
-            if not leftover and not (c and c.name == self.cfg.db_container and c.status == "removing"):
+            if not leftover and not going:
                 return
             if (c.id, c.status) != seen:
                 seen = (c.id, c.status)

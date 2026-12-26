@@ -174,6 +174,11 @@ class Config:
         """Held for its whole life by a server that was launched without a user manager."""
         return self.agents_lock_file if service == AGENTS else Path(self.state_dir, f"{service}.lock")
 
+    @property
+    def db_log_dir(self) -> Path:
+        """Where falkor-chat/scripts/start_falkordb.sh keeps the logs of the main database's ended runs."""
+        return Path(self.state_dir, "db-logs")
+
     def log_file(self, service: str) -> Path:
         return Path(self.state_dir, f"{service}.log")
 

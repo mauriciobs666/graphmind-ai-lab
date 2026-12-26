@@ -86,6 +86,7 @@ DEV_ENV = repo + "/dev-env/dev-env"
 CCG = "ccg-database"
 TOOLS = {"database": "cypher", "agents-server": "falkor-chat-agent-team"}  # service -> its MCP server
 out = []
+NOTE_LIMIT = 1500  # as in dev-env: the broker's command or the path of a log can stand at the end of a note
 
 
 def quoted(*texts, limit=400):
@@ -131,7 +132,7 @@ def services(result):
                            "it running: what answers at its address may be another program.")
         if s["notes"]:
             out.append("  notes on it:")
-            quoted(*s["notes"])
+            quoted(*s["notes"], limit=NOTE_LIMIT)
 
 
 WHAT_TO_DO = [

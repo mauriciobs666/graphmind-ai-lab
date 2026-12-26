@@ -26,6 +26,7 @@ class ShutdownCase(StopCase):
         super().setUp()
         self.change(drain_wait_s=6, shutdown_wait_s=10, save_wait_s=10, unit_stop_wait_s=20)
         self.own_only()
+        self.box.ended_database()  # exit 0 needs a proven end, also when the database is already down
 
     def redis(self, **replies):
         (self.box.tree / "bin/docker.redis.json").write_text(json.dumps(replies))
@@ -139,7 +140,7 @@ class DockerSilentAtFirst(ShutdownCase):
         self.stub("docker", f'[ "$1" != context ] && [ ! -e "{self.drain}" ]', self.cfg.docker, "exit 1", f"""
 if [ -e "{self.drain}" ]; then kill -9 {fake.pid} 2>/dev/null; echo '[]' >"{there}"; fi""")
         code, text = self.stop("--yes")
-        self.assertIn("could not be told whether it did, so its last save is not confirmed",
+        self.assertIn("could not be told whether it did; how it last ended is not known",
                       self.line(text, "Main database"))
         self.assertEqual(code, 1, text)
 
@@ -668,16 +669,16 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], close_f
             others.append(c)
         for ours in (True, False):
             with self.subTest(ours=ours):
-                db = [self.box.our_database()] if ours else []
+                db = [self.box.our_database() if ours else self.box.ended_database()]
                 self.box.set_containers(others + db)
                 (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
                 code, text = self.stop("--yes")
                 self.assertEqual(code, 0, text)
                 self.assertIn("stopped; every" if ours else "was not running", self.line(text, "Main database"))
                 self.assertEqual(self.line(text, "ccg's database"), "ccg's database: was not running")
-                self.assertEqual(self.names(), [c["Name"].lstrip("/") for c in others])
-                acted = [c for c in self.box.docker_calls() if c.split()[0] not in ("ps", "inspect", "context")]
-                self.assertEqual({c.split()[1] for c in acted}, {c["Id"] for c in db})
+                self.assertEqual(self.names(), [c["Name"].lstrip("/") for c in (others if ours else others + db)])
+                acted = [c for c in self.box.docker_calls() if c.split()[0] not in ("ps", "inspect", "context", "logs")]
+                self.assertEqual({c.split()[1] for c in acted}, {c["Id"] for c in db if ours})
                 self.assertNotIn("ccg-falkordb.sh down", " ".join(self.box.launches()))
 
     def test_a_program_that_only_looks_like_a_server(self):
@@ -828,7 +829,8 @@ class Ccg(ShutdownCase):
     def test_a_paused_one(self):
         self.box.start("--only", "ccg-database")
         found = json.loads((self.box.tree / "bin/containers.json").read_text())
-        found[0]["State"]["Status"] = "paused"
+        (ccg,) = [c for c in found if c["Name"] == f"/{self.cfg.ccg_container}"]
+        ccg["State"]["Status"] = "paused"
         self.box.set_containers(found)
         code, text = self.stop()
         self.assertEqual(code, 3, text)
@@ -1004,8 +1006,8 @@ class Database(ShutdownCase):
         self.assertEqual(code, 1, text)
         self.assertIn("  ! Main database: it has come up since the list", text)
         self.assertIn("stopped; every write that it had confirmed is saved", self.line(text, "Main database"))
-        self.assertIn("  The main database of the first list ended before it was told to, so its last save is not "
-                      "confirmed; another one had taken its place\n", text)
+        self.assertIn("  The main database of the first list ended without `dev-env stop`; writes since its last save may "
+                      "be missing; another run had taken its place\n", text)
         self.assertEqual({c.split()[1] for c in self.box.docker_calls() if c.startswith("exec ")}, {"f" * 64})
 
     def test_it_has_ended_by_itself(self):
@@ -1017,7 +1019,7 @@ class Database(ShutdownCase):
         t.type("y\n")
         code, text = t.ended()
         self.assertEqual(code, 1, text)
-        self.assertIn("it ended before it was told to, so its last save is not confirmed", text)
+        self.assertIn("it ended before it was told to; how it last ended is not known", text)
 
     def test_one_with_our_data_that_cannot_be_saved(self):
         """Paused, or under another name: it is asked about, and is never "was not running"."""
@@ -1104,7 +1106,7 @@ class Database(ShutdownCase):
         self.box.processes[0].kill()
         code, text = t.ended()
         self.assertEqual(code, 1, text)
-        self.assertIn("it ended before it was told to, so its last save is not confirmed",
+        self.assertIn("it ended before it was told to; how it last ended is not known",
                       self.line(text, "Main database"))
         self.assertNotIn("is saved", text)
 
@@ -1113,7 +1115,7 @@ class Database(ShutdownCase):
         for replies, words in (
                 ({"CONFIG": [{"crash": "Error: Server closed the connection"}]}, ended),
                 ({"SAVE": [{"crash": "Error: Server closed the connection"}]}, ended),
-                ({"SAVE": [{"crash": "OK"}]}, r"stopped, but its last save is not confirmed\. It was last saved at 20"),
+                ({"SAVE": [{"crash": "OK"}]}, rf"{ended}\. It was last saved at 20"),
                 ({"SHUTDOWN": [{"crash": "Error: Server closed the connection"}]},
                  r"stopped, but its last save is not confirmed\. It was last saved at 20")):
             with self.subTest(replies):

@@ -89,6 +89,8 @@ def _of_process(pid: int) -> tuple:
 def _of_finding(name: str, finding: identity.Finding) -> tuple:
     if finding.process:
         return _of_process(finding.process.pid)
+    if finding.container and name == DATABASE:
+        return (("container", *finding.container.run),)
     return (("container", finding.container.id),) if finding.container else (("service", name),)
 
 

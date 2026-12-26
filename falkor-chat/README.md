@@ -87,6 +87,11 @@ The script runs FalkorDB in the **foreground** so you see the logs. Open a dedic
 
 **Ctrl+C** ends that foreground run. Data survives in the Docker volume.
 
+The database saves itself 5 minutes after any change. When it has ended, its container stays until
+the next start, which copies the container's log to `~/.local/state/graphmind-ai-lab/db-logs`
+(it can hold data; `FALKORDB_LOG_DIR` names another folder, empty switches all this off), prints the
+file, and removes the container. After a crash it also says that the latest writes may be missing.
+
 Need it in the **background** instead? Use the `-d` / `--detach` flag:
 ```bash
 ./scripts/start_falkordb.sh -d     # run headless
@@ -107,8 +112,9 @@ docker port falkordb-dev           # expect 127.0.0.1 and the bridge gateway onl
 ../dev-env/dev-env start
 ```
 
-Wipe all data and start fresh:
+Wipe all data and start fresh, with the database stopped:
 ```bash
+docker rm falkordb-dev             # the ended container still holds the volume; "No such container" is fine
 docker volume rm falkordb-data
 ```
 

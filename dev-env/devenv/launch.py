@@ -65,7 +65,7 @@ def _database_variables(cfg: Config, web_port: int | None = None) -> dict:
     """With these a start script that finds no database never falls back to another name."""
     return {"FALKORDB_HOST": "127.0.0.1", "FALKORDB_PORT": cfg.db_port,
             "FALKORDB_CONTAINER_NAME": cfg.db_container, "FALKORDB_VOLUME": cfg.db_volume,
-            "FALKORDB_WEB_PORT": web_port or cfg.db_web_port}
+            "FALKORDB_WEB_PORT": web_port or cfg.db_web_port, "FALKORDB_LOG_DIR": cfg.db_log_dir}
 
 
 def database(cfg: Config, environ: Mapping[str, str], web_port: int) -> Launch:

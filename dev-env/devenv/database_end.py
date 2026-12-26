@@ -7,6 +7,7 @@ used: they end the database after a time limit even when its last save failed.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
 import time
@@ -17,7 +18,7 @@ from devenv import identity, mark, tools
 from devenv.clock import Clock
 from devenv.config import DATABASE, Config
 from devenv.status import moment
-from devenv.text import shown
+from devenv.text import quoted, shown
 
 STOPPED = "stopped"              # after a save that is proven
 UNCONFIRMED = "unconfirmed"      # stopped, and whether it had saved is not known
@@ -39,11 +40,12 @@ class Outcome:
 
 
 class Ending:
-    """`container`: the full id, the only handle used. `in_use()`: why it has to go on, or "", asked
+    """`container`: only its id is used as a handle. `in_use()`: why it has to go on, or "", asked
     again at the last moment. `tell`: hears the outcome also when a signal cuts the wait short."""
 
-    def __init__(self, cfg: Config, env: Mapping[str, str], container: str, in_use: Callable[[], str]):
-        self.cfg, self.env, self.id, self.in_use = cfg, env, container, in_use
+    def __init__(self, cfg: Config, env: Mapping[str, str], container: identity.Container, in_use: Callable[[], str]):
+        self.cfg, self.env, self.id, self.in_use = cfg, env, container.id, in_use
+        self.run_, self.policy = container.run, container.policy
         self.saved_at = 0.0
         self.sent_at = 0.0       # monotonic
         self.answered = ""       # by the program that sends the shutdown
@@ -55,14 +57,38 @@ class Ending:
         used = self.in_use()
         if used:
             return tell(self._kept(f"saved at {moment(self.saved_at)} and left running, because {used}"))
+        if self.policy:  # it would come back
+            try:
+                identity.docker(self.cfg, self.env, self.cfg.command_limit_s, "update", "--restart=no", self.id)
+            except identity.DockerError:
+                pass  # the last look decides
         self._shut_down(tell)
+
+    def _changed(self) -> str:
+        """Why the run that would be ended is not the one that was saved, or would come back; or ""."""
+        try:
+            now = next((c for c in identity.containers(self.cfg, self.env) if c.id == self.id), None)
+        except identity.DockerError as exc:
+            return f"it cannot be told whether it is still the same run: {exc}"
+        if now is None or now.status != "running":  # `_kept` finds that out: a waiter would print its old code
+            return "it does not run as it did"
+        if now.run != self.run_:
+            return "it was started again since"
+        return f"its restart policy {quoted(now.policy)} could not be taken off" if now.policy else ""
 
     def _kept(self, text: str) -> Outcome:
         """Not told to shut down. It can have crashed all the same, which reads like a failed save."""
         if self._there() is not False:
             return Outcome(KEPT, text)
         last = f". It was last saved at {moment(self.saved_at)}" if self.saved_at else ""
-        return Outcome(UNCONFIRMED, f"it ended by itself, so its last save is not confirmed{last}")
+        return self._unconfirmed(f"it ended by itself, so its last save is not confirmed{last}")
+
+    def _unconfirmed(self, text: str) -> Outcome:
+        """With the way to its log, if its container is still there."""
+        with contextlib.suppress(identity.DockerError):
+            if any(c.id == self.id for c in identity.containers(self.cfg, self.env)):
+                text += f"; its log: docker logs {self.id[:12]}"
+        return Outcome(UNCONFIRMED, text)
 
     # The first save
 
@@ -109,6 +135,10 @@ class Ending:
         try:
             waiter = self._docker("wait", self.id)
             self._attached(waiter)
+            changed = self._changed()
+            if changed:
+                outcome = self._kept(f"saved at {moment(self.saved_at)} and left running, because {changed}")
+                return
             sent, limit, self.sent_at = True, Clock(cfg.shutdown_wait_s), time.monotonic()
             try:
                 sender = self._docker("exec", self.id, "redis-cli", "SHUTDOWN", "SAVE")
@@ -164,8 +194,8 @@ class Ending:
         if number and int(number[1]) == 0:
             return Outcome(STOPPED, "stopped; every write that it had confirmed is saved")
         if number:
-            return Outcome(UNCONFIRMED, f"stopped (exit code {number[1]}), but {last}")
-        return Outcome(UNCONFIRMED, f"stopped, but {last}") if self._there() is False else None
+            return self._unconfirmed(f"stopped (exit code {number[1]}), but {last}")
+        return self._unconfirmed(f"stopped, but {last}") if self._there() is False else None
 
     def _not_sent(self) -> Outcome | None:
         """Docker itself did not carry the command to the database."""
@@ -203,7 +233,8 @@ def _end(p: subprocess.Popen | None) -> str:
 
 
 def look(listed: identity.Finding, find: Callable[[str], identity.Finding]) -> tuple[identity.Finding, str]:
-    """The main database compared again with what the list found: (the finding, why it is left alone)."""
+    """The main database compared again with what the list found: (the finding, why it is left alone). Another
+    run of it is not left: the one of the list has gone down, and the owner agreed to a stop."""
     now = find(DATABASE)
     if now.kind == identity.UNKNOWN:
         return now, f"it cannot be told whether it runs: {now.what}"
@@ -211,6 +242,6 @@ def look(listed: identity.Finding, find: Callable[[str], identity.Finding]) -> t
         return now, now.what
     if listed.kind == identity.UNKNOWN:
         return now, "left running, because the list could not tell which container it was"
-    if listed.kind != identity.OURS or now.container.id != listed.container.id:
+    if listed.kind != identity.OURS:
         return now, "left running, because another container has taken its place since the list"
     return now, ""

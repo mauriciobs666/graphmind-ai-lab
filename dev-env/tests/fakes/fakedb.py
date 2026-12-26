@@ -2,7 +2,7 @@
 GRAPH.RO_QUERY from <log>.rows ({graph: {label: rows}}); logs every byte it is sent. <log>.clients has
 more lines for CLIENT LIST; <log>.mute has words, and a command with one of them gets no reply.
 
-fakedb.py <port> <log> [silent|loading|plain]
+fakedb.py <port> <log> [silent|loading|plain|misconf]
 """
 import json
 import os
@@ -67,6 +67,8 @@ class Handler(socketserver.BaseRequestHandler):
                 continue
             if MODE == "loading":
                 self.request.sendall(b"-LOADING Redis is loading the dataset in memory\r\n")
+            elif b"PING" in data and MODE == "misconf":
+                self.request.sendall(b"-MISCONF Redis is configured to save RDB snapshots, but ...\r\n")
             elif b"PING" in data:
                 self.request.sendall(b"+PONG\r\n")
             elif b"GRAPH.LIST" in data and MODE != "plain":
