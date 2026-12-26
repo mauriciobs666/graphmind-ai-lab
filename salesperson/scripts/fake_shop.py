@@ -261,7 +261,8 @@ class FakeShop:
         v["said"].append(turn["text"])
         found = self.line(v)
         turn.update(v=v, ops=[], words=f"Reply {self.next()}.", question=None, tools=[], calls=2, failure=None,
-                    plan=found and found[0], record=True, lines=True, reason=None, facts=None, model=self.answering)
+                    plan=found and found[0], record=True, lines=True, reason=None, facts=None, model=self.answering,
+                    asks=(None,))
         if found:
             extra = turn["text"] in self.scripts.data["extraMessage"].values()
             turn["ops"] = self.planned_ops(*found)
@@ -314,7 +315,12 @@ class FakeShop:
                   replacedQuestion=None)
             text = "\n\n".join(p for p in (*facts, turn["words"], turn["question"]) if p)
             mid = self._say(v, "assistant", text)
-            write("reply", replyId=mid, facts=facts, ownWords=turn["words"], question=turn["question"])
+            *earlier, last = turn["asks"]
+            write("reply", replyId=mid, facts=facts, ownWords=turn["words"], question=turn["question"],
+                  **_open(earlier[0] if earlier else last))
+            if earlier:
+                mid = self._say(v, "assistant", "One more word.")
+                write("reply", replyId=mid, facts=[], ownWords="One more word.", question=None, **_open(last))
         v["failed"] = bool(turn["failure"])
         self.steps.setdefault(v["thread"], []).append(
             ("failed", None) if turn["failure"] else ("done", turn["model"]))
@@ -322,6 +328,10 @@ class FakeShop:
 
 
 _append = paid_run.append
+
+
+def _open(question: str | None) -> dict:
+    return {"orderQuestionOpen": question == "order", "addressQuestionOpen": question == "address"}
 
 
 # --- what the agent may do instead -------------------------------------------------------------
@@ -345,10 +355,10 @@ def lose(*events):
     return special
 
 
-def held_order(turn) -> None:
-    """The agent asks for the order too early, without an address."""
-    turn["tools"] = [{"name": "place_order", "arguments": {}, "result": "", "status": "held",
-                      "reason": "address missing"}]
+def asks(*questions):
+    """What the reply asks for: "order", "address" or None. Two: there is a second reply. The agent asks
+    by itself, so no `place_order` is recorded."""
+    return lambda turn: turn.update(asks=questions)
 
 
 def do(*ops, words="Done."):

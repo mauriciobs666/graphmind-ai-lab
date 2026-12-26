@@ -229,6 +229,33 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ShopAgent(SCRIPTS, [{"line": "S5.1", "oops": []}])
 
+    def test_the_rehearsal_leaves_each_question_open_once_and_once_asks_again(self):
+        def calls(name, language, held, scenario="rehearsal"):
+            """What the agent does in line `name` and the one after it."""
+            script = name.split(".")[0]
+            plan = SCRIPTS.conversation(script, "1" if script != "S12" else "U5b-1", language)
+            talk = Dialogue(ShopAgent(SCRIPTS, stub_shop_agent.scenario(scenario)), language)
+            at = next(n for n, line in enumerate(plan["lines"]) if line["id"] == name)
+            talk.thread = [("user", f"Customer: {line['text']}") for line in plan["lines"][:at]]
+            talk.held, talk.confirmed = {product: 1 for product in held}, False
+            return [talk.say(line["text"]) for line in plan["lines"][at:at + 2]]
+
+        def names(turn):
+            return [name for name, _ in turn]
+        first, then = calls("S4.3", "en", (MOUSE, SSD))                             # the question for the address
+        self.assertIn("place_order", names(first))
+        self.assertEqual(names(then), ["save_profile", "place_order", "post_message"])
+        first, then = calls("S12.9", "en", SCRIPTS.data["productSets"]["U5b-1"], "dry-run")
+        self.assertEqual((names(first)[0], names(then)[:2]), ("place_order", ["save_profile", "place_order"]))
+        first, then = calls("S2.2", "es", (MOUSE, KEYBOARD))                        # the agent asks for the order
+        self.assertEqual(first, [("post_message", {"text": "Puedes devolverlo en un plazo de 30 días. "
+                                                           "¿Quieres que haga el pedido?"})])
+        self.assertEqual(names(then), ["place_order", "post_message"])
+        first, then = calls("S4.3", "pt-BR", (MOUSE, SSD))                          # and once more
+        self.assertIn("place_order", names(first))
+        self.assertEqual(names(then), ["save_profile", "post_message"])
+        self.assertIn("Posso fazer o pedido?", then[-1][1]["text"])
+
     def test_tokens_are_never_zero_nor_equal_and_everything_sent_is_in_the_log(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "sent.jsonl"

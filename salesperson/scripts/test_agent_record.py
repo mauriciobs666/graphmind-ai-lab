@@ -50,12 +50,14 @@ class Recording:
 
     def turn(self, line, visitor, own="", facts=(), question=None, before=None, after=None,
              expected=None, tools=(), extra=False, failure=None, check=None, posts=None, blocks=(),
-             address_order=False, model=HIDDEN, cut=False):
+             address_order=False, model=HIDDEN, cut=False, asks=None):
+        """`asks`: "order" or "address", the question the last reply left open, or a list with one per reply."""
         self.number += 1
         ids = {"turnId": f"t{self.number}", "threadId": "th", "messageId": f"m{self.number}"}
         before = before or EMPTY
         after = after or before
         posts = [(facts, own, question)] if posts is None else posts
+        asks = asks if isinstance(asks, list) else [None] * (len(posts) - 1) + [asks]
         if before != after and not tools:
             tools = [{"name": "change_cart", "arguments": {}, "result": "done"}]
         self.record += [
@@ -69,7 +71,8 @@ class Recording:
             {"event": "check", **ids, "original": HIDDEN, "faults": [], "rewrite": None,
              "removedSentences": [], "copiedLabels": [], "replacedQuestion": None, **(check or {})},
             *({"event": "reply", **ids, "replyId": f"r{self.number}", "facts": list(f), "ownWords": o,
-               "question": q} for f, o, q in posts),
+               "question": q, "orderQuestionOpen": a == "order", "addressQuestionOpen": a == "address"}
+              for (f, o, q), a in zip(posts, asks)),
             {"event": "turn_end", **ids, "time": 2, **after, "failure": failure}]
         self.log.append({"event": "message", "conversation": self.name, "line": line, "extra": extra,
                          "messageId": ids["messageId"], "expected": expected or after,
@@ -139,6 +142,12 @@ class LoadTests(unittest.TestCase):
                 self.r.record = [dict(r) for r in whole]
                 del self.r.record[at][name]
                 self.assertRefused(f"{row['event']} without {name}")
+
+    def test_a_reply_that_does_not_say_which_question_it_left_open_is_refused(self):
+        whole = [dict(row) for row in self.r.record]
+        for name in ("orderQuestionOpen", "addressQuestionOpen"):
+            self.r.record = [{k: v for k, v in row.items() if k != name} for row in whole]
+            self.assertRefused(f"reply without {name}")
 
     def test_unknown_events_and_strangers_are_refused(self):
         whole = list(self.r.record)
@@ -719,56 +728,177 @@ class LateClickTests(unittest.TestCase):
         self.assertTrue(self.measured(turn))
 
 
-class AddressOrderTests(unittest.TestCase):
-    """Note §2.2, "Order in the turn that gives the address"."""
+class EarlyOrderTests(unittest.TestCase):
+    """Note §2.2, "Order one line early"."""
+    HOME = SCRIPTS.data["addresses"]["en"]
 
-    def test_the_lines_are_those_that_give_an_address_and_expect_no_order(self):
+    def test_the_lines_are_those_that_show_the_summary_just_before_the_order(self):
         found = []
         for script in SCRIPTS.data["scripts"]:
-            known, orders = None, 0
-            for line in SCRIPTS.conversation(script, "1", "en")["lines"]:
+            lines = SCRIPTS.conversation(script, "1", "en")["lines"]
+            for line, then in zip(lines, lines[1:]):
                 e = line["expected"]
-                if e["address"] and not known and len(e["orders"]) == orders and e["cart"]["items"]:
+                if e["address"] and e["cart"]["items"] and len(then["expected"]["orders"]) > len(e["orders"]):
                     found.append(line["id"])
-                known, orders = e["address"], len(e["orders"])
-        self.assertEqual(sorted(found), sorted(agent_record.ADDRESS_LINES))
+        self.assertEqual(sorted(found), sorted(agent_record.EARLY_ORDER_LINES))
 
-    def play(self, early=True, reason=agent_record.NO_ADDRESS, flag=True, order=True, changed=False, second=False):
+    # .. the condition ............................................................................
+
+    def allowed(self, name, asks, held=None, address=None, after=None, posts=None):
+        """May the order be there after line `name`? The turn before asked for `asks` and left `after`
+        (a cart of one mouse), and the line starts from the cart `held` and the saved `address`."""
         r = Recording()
-        r.conversation("S4-en", script="S4")
-        lines = SCRIPTS.conversation("S4", "1", "en")["lines"]
-        before = EMPTY
-        for line in lines:
-            tools, expected, start = [], line["expected"], before
-            if early and line["id"] == "S4.3":
-                tools = [{"name": "place_order", "arguments": {}, "result": "", "status": "refused",
-                          "reason": reason}]
-            given = line["id"] == "S4.4"
-            if given and changed:
-                start = {**start, "cart": cart(pad=3)}
-            if order and line["id"] in ("S4.4", "S4.5"):
-                expected = {**EMPTY, "address": lines[3]["expected"]["address"],
-                            "orders": [lines[3]["expected"]["cart"]]}
-            if second and line["id"] == "S4.5":
+        r.conversation()
+        left = {**EMPTY, "cart": cart(mouse=1), "address": address} if after is None else after
+        r.turn("S4.3", "Hi", "Ok.", after=left, asks=asks, posts=posts)
+        line = next(x for x in SCRIPTS.conversation(name.split(".")[0], "1", "en")["lines"] if x["id"] == name)
+        start = {**left, "cart": left["cart"] if held is None else held}
+        return agent_record.early_order_allowed(SCRIPTS, line, r.load()[0].turns[0], start)
+
+    def test_a_line_that_gives_no_address_needs_the_question_for_the_order(self):
+        self.assertTrue(self.allowed("S2.3", "order", address=self.HOME))
+        for asks in ("address", None):
+            self.assertFalse(self.allowed("S2.3", asks, address=self.HOME), asks)
+
+    def test_a_line_that_gives_the_address_may_follow_the_question_for_it(self):
+        for name in ("S4.4", "S10.5", "S12.10"):
+            self.assertTrue(self.allowed(name, "address"), name)
+            self.assertFalse(self.allowed(name, None), name)
+
+    def test_after_the_question_for_the_order_the_line_must_give_the_address_that_was_shown(self):
+        self.assertTrue(self.allowed("S4.4", "order", address="12 elm street springfield, il 62704."))
+        for other in ("Elsewhere 1", None):
+            self.assertFalse(self.allowed("S4.4", "order", address=other), other)
+        self.assertFalse(self.allowed("S4.4", None, address=self.HOME))         # nothing was asked
+
+    def test_no_other_line_may_order_early(self):
+        for name in ("S1.2", "S2.2", "S2.4", "S4.3", "S4.5"):
+            for asks in ("order", "address"):
+                self.assertFalse(self.allowed(name, asks, address=self.HOME), (name, asks))
+
+    def test_the_cart_is_the_one_after_the_question(self):
+        for held in (cart(mouse=2), cart(pad=1), cart(mouse=1, pad=1), cart()):
+            self.assertFalse(self.allowed("S2.3", "order", held=held, address=self.HOME))
+            self.assertFalse(self.allowed("S4.4", "address", held=held))
+        self.assertFalse(self.allowed("S4.4", "address", after=EMPTY))          # nothing to order
+
+    def test_the_last_reply_of_the_turn_before_decides(self):
+        two = [((), "One.", None), ((), "Two.", None)]
+        self.assertFalse(self.allowed("S2.3", ["order", None], address=self.HOME, posts=two))
+        self.assertTrue(self.allowed("S2.3", [None, "order"], address=self.HOME, posts=two))
+        self.assertFalse(self.allowed("S4.4", ["address", None], posts=two))
+        self.assertTrue(self.allowed("S4.4", [None, "address"], posts=two))
+
+    def test_a_turn_that_is_not_known_allows_nothing(self):
+        line = SCRIPTS.conversation("S4", "1", "en")["lines"][3]
+        start = {**EMPTY, "cart": cart(mouse=1)}
+        r = Recording()
+        r.conversation()
+        r.turn("S4.3", "Hi", "Ok.", after=start, asks="address")
+        (turn,) = r.load()[0].turns
+        self.assertTrue(agent_record.early_order_allowed(SCRIPTS, line, turn, start))
+        for before in (None, agent_record.Lost("S4.3", False, None), dataclasses.replace(turn, after=None)):
+            self.assertFalse(agent_record.early_order_allowed(SCRIPTS, line, before, start))
+
+    def test_the_state_after_it_has_one_more_order_of_the_whole_cart_and_an_empty_cart(self):
+        for name, saved in (("S2.3", "Elsewhere 1"), ("S4.4", None)):
+            line = next(x for x in SCRIPTS.conversation(name[:2], "1", "en")["lines"] if x["id"] == name)
+            start = {"cart": cart(mouse=2, ssd=1), "orders": [cart(pad=1)], "address": saved}
+            self.assertEqual(agent_record.early_order(SCRIPTS, line, start), {
+                "cart": cart(), "orders": [cart(pad=1), cart(mouse=2, ssd=1)], "address": saved or self.HOME})
+
+    # .. the comparison with the plan ..............................................................
+
+    def play(self, early="S4.4", asks="address", flag=True, order=True, *, before=None, second=False, extra=None):
+        """The problems of a conversation in which the line before `early` asked for `asks`, and an order
+        came with `early` (`order`), which the runner noted or not (`flag`). `before`: another cart at the
+        start of `early`. `extra`: the line before had an extra message, and that reply asked for this."""
+        script = early.split(".")[0]
+        plan = SCRIPTS.conversation(script, "1", "en")
+        at = next(n for n, line in enumerate(plan["lines"]) if line["id"] == early)
+        r = Recording()
+        r.conversation(f"{script}-en", script=script)
+        state = EMPTY
+        for n, line in enumerate(plan["lines"]):
+            expected, wanted = line["expected"], line["expected"]
+            if n == at and before:
+                state = {**state, "cart": before}
+            if order and n >= at:
+                expected = {**EMPTY, "address": expected["address"], "orders": [plan["lines"][at]["expected"]["cart"]]}
+            if n >= at and flag:
+                wanted = expected
+            if second and n == at + 1:
                 expected = {**expected, "orders": expected["orders"] * 2}
-            r.turn(line["id"], line["text"], "Ok.", before=start, after=expected, tools=tools,
-                   address_order=given and flag)
-            before = expected
+            if n == at - 1 and extra:
+                r.turn(line["id"], line["text"], "Shall I?", before=state, expected=wanted, asks=asks)
+                r.turn(line["id"], plan["extraMessage"], "Ok.", before=state, after=expected, extra=True, asks=extra[0])
+            else:
+                r.turn(line["id"], line["text"], "Ok.", before=state, after=expected, expected=wanted,
+                       asks=asks if n == at - 1 else None, address_order=n == at and flag)
+            state = expected
+            for step in line["after"]:
+                if step["op"] == "checkout":
+                    r.add("opener", facts=["Your cart:"], question="Shall I place this order?", blocksDiffer=[])
+                else:
+                    r.add("action", **step)
+                    held = {i["name"]: i["quantity"] for i in state["cart"]["items"]}
+                    state = {**state, "cart": SCRIPTS.cart({**held, step["product"]: step["quantity"]})}
         r.add("conversation_end", counts=True, reason=None)
-        chats, _ = agent_record.missing(r.load(), SCRIPTS, 1, 6, 1)
-        return [p for p in chats if p.startswith("S4 en")]
+        self.r, (c,) = r, r.load()
+        self.wrong = [t.line for t, m in agent_record.measured(c) if m.state_differs]
+        return agent_record.problems(c, SCRIPTS, None)
 
     def test_the_rule(self):
-        self.assertEqual(self.play(), [])
-        self.assertEqual(self.play(early=False, flag=False, order=False), [])
-        for case in ({"early": False}, {"reason": "cart shown"}, {"changed": True}):
-            self.assertIn("S4 en, S4.4: the order with the address was expected without its condition",
-                          self.play(**case), case)
-        self.assertIn("S4 en, S4.4: the order with the address was not recognised", self.play(flag=False))
-        self.assertIn("S4 en, S4.4: compared with another state than the script's", self.play(order=False))
+        for early, asks in (("S2.3", "order"), ("S4.4", "address")):
+            with self.subTest(early=early):
+                self.assertEqual((self.play(early, asks), self.wrong), ([], []))
+                # the question was open, and the shop asks once more: no order is needed
+                self.assertEqual((self.play(early, asks, flag=False, order=False), self.wrong), ([], []))
+                # no question was open: an order is wrong, and the runner must not take it for right
+                self.assertEqual((self.play(early, None, flag=False), self.wrong[:1]), ([], [early]))
+                self.assertIn(f"{early}: an early order was expected without its condition", self.play(early, None))
+                self.assertIn(f"{early}: an early order was expected without its condition",
+                              self.play(early, asks, order=False))
+                self.assertEqual(self.play(early, asks, flag=False), [f"{early}: the early order was not recognised"])
+
+    def test_the_cart_changed_between_the_question_and_the_line(self):
+        for early, asks in (("S2.3", "order"), ("S4.4", "address")):
+            self.assertIn(f"{early}: an early order was expected without its condition",
+                          self.play(early, asks, before=cart(pad=3)))
+
+    def test_a_lost_line_of_the_record_is_named_alone(self):
+        for early, asks, prior in (("S2.3", "order", "S2.2"), ("S4.4", "address", "S4.3")):
+            self.play(early, asks)
+            for line, event in ((early, "turn_start"), (prior, "TURN")):
+                r, (message,) = Recording(), [e for e in self.r.log if e["event"] == "message" and e["line"] == line]
+                r.log = [e | {"shown": None} if e is message and event == "TURN" else e for e in self.r.log]
+                r.record = [e for e in self.r.record if e.get("messageId") != message["messageId"]
+                            or event not in (e["event"], "TURN")]
+                found = agent_record.problems(r.load()[0], SCRIPTS, None)
+                self.assertEqual([p.partition(":")[0] for p in found], [line], found)
+
+    def test_the_reply_to_the_extra_message_is_the_last_one_before_the_line(self):
+        self.assertEqual(self.play(asks=None, extra=["address"]), [])
+        self.assertIn("S4.4: an early order was expected without its condition", self.play(extra=[None]))
+
+    def test_an_order_in_the_answer_to_the_extra_message_is_not_early(self):
+        plan = SCRIPTS.conversation("S4", "1", "en")
+        r = Recording()
+        r.conversation("S4-en", script="S4")
+        state = EMPTY
+        for line in plan["lines"][:3]:
+            r.turn(line["id"], line["text"], "Ok.", before=state, after=line["expected"], asks="address")
+            state = line["expected"]
+        line = plan["lines"][3]
+        ordered = {**EMPTY, "address": self.HOME, "orders": [state["cart"]]}
+        r.turn(line["id"], line["text"], "Shall I?", before=state, expected=line["expected"], asks="address")
+        r.turn(line["id"], plan["extraMessage"], "Done.", before=state, after=ordered, extra=True, address_order=True)
+        self.assertIn("S4.4: an early order was expected without its condition", agent_record.problems(r.load()[0], SCRIPTS, None))
 
     def test_a_second_order_in_the_next_line_is_still_named(self):
-        self.assertEqual(self.play(second=True), ["S4 en, S4.5: compared with another state than the script's"])
+        for early, asks, then in (("S2.3", "order", "S2.4"), ("S4.4", "address", "S4.5")):
+            self.play(early, asks, second=True)
+            self.assertEqual(self.wrong, [then])
 
 
 if __name__ == "__main__":

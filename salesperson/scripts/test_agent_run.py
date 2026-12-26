@@ -216,28 +216,118 @@ class RuleTests(Runs):
         last = self.rows("message")[-1]["expected"]
         self.assertEqual([o["items"][0]["quantity"] for o in last["orders"]], [3])
 
-    def test_the_order_in_the_turn_that_gives_the_address(self):
-        self.shop.special.update({"S4.3": lambda t: (fake.held_order(t)), "S4.4": fake.order_as_well,
-                                  "S4.5": fake.do(words="It is placed already.")})
-        self.play(self.item("S4"))
-        done = {m["line"]: m for m in self.rows("message") if m["shown"]}
-        self.assertEqual([done[k]["addressOrder"] for k in ("S4.3", "S4.4", "S4.5")], [False, True, False])
-        self.assertEqual(differences(done["S4.4"]["expected"], {
-            "cart": SCRIPTS.cart({}), "orders": [SCRIPTS.cart({MOUSE: 2, SSD: 1})],
-            "address": "12 Elm Street, Springfield, IL 62704"}), [])
+    #: The line that expects no order yet, the one before and after it, and what the shop asked then.
+    EARLY = (("S2.2", "S2.3", "S2.4", "order"), ("S4.3", "S4.4", "S4.5", "address"),
+             ("S10.4", "S10.5", "S10.6", "address"), ("S12.9", "S12.10", "S12.11", "address"))
+
+    def early(self, before, early, then, *asks, ordered=True, **special):
+        """Plays the script with these questions open after line `before`, and an order in line `early`."""
+        self.new_folder()
+        self.shop.special[before] = fake.asks(*asks)
+        if ordered:
+            self.shop.special |= {early: fake.order_as_well, then: fake.do(words="It is placed already.")}
+        self.shop.special |= special
+        self.play(self.item(early.split(".")[0]))
         self.assertWhole()
-        self.assertEqual(agent_run.faults(self.load(), HAIKU), [])
+        return {m["line"] + ("+" if m["extra"] else ""): m for m in self.rows("message") if m["shown"]}
+
+    def test_an_order_one_line_early_after_an_open_question_is_right(self):
+        for before, early, then, asks in self.EARLY:
+            with self.subTest(early=early):
+                done = self.early(before, early, then, asks)
+                self.assertEqual([done[k]["addressOrder"] for k in (before, early, then)], [False, True, False])
+                state = done[early]["expected"]
+                self.assertEqual((len(state["orders"]), state["cart"]["items"]), (1, []))
+                self.assertEqual(differences(state, done[then]["expected"]), [])
+                self.assertEqual(agent_run.faults(self.load(), HAIKU), [])
+                self.assertFalse([text for text in self.said if "should be different" in text])
+                first = next(m for m in self.rows("message") if m["line"] == early)     # before the reply
+                self.assertEqual((first["addressOrder"], first["expected"]["orders"]), (False, []))
+
+    def test_after_an_open_question_the_shop_may_ask_once_more(self):
+        for before, early, then, asks in self.EARLY:
+            with self.subTest(early=early):
+                done = self.early(before, early, then, asks, ordered=False)
+                self.assertFalse(any(m["addressOrder"] for m in done.values()))
+                self.assertEqual(done[early]["expected"]["orders"], [])
+                self.assertEqual(agent_run.faults(self.load(), HAIKU), [])
+
+    def test_an_early_order_without_an_open_question_is_found(self):
+        for before, early, then, _asks in self.EARLY:
+            with self.subTest(early=early):
+                done = self.early(before, early, then, None)
+                self.assertFalse(any(m["addressOrder"] for m in done.values()))
+                self.assertIn(f"{early}: wrong cart, orders", agent_run.faults(self.load(), HAIKU)[0])
+
+    def test_a_question_of_the_first_of_two_replies_is_not_open(self):
+        for before, early, then, asks in self.EARLY[:2]:
+            self.early(before, early, then, asks, None)
+            self.assertEqual(agent_run.faults(self.load(), HAIKU), [
+                f"b1a1-{early.split('.')[0]}-en {early}: wrong cart, orders"])
+
+    def test_an_early_order_of_another_cart_is_found(self):
+        for before, early, then, asks in self.EARLY[:2]:
+            self.early(before, early, then, asks, **{early: lambda turn: turn.update(
+                ops=[*turn["ops"], {"op": "remove", "product": MOUSE, "quantity": 1}, {"op": "order"}])})
+            self.assertEqual(agent_run.faults(self.load(), HAIKU), [
+                f"b1a1-{early.split('.')[0]}-en {early}: wrong cart, orders"])
+
+    def test_a_cart_that_changes_between_the_question_and_the_line_makes_the_order_wrong(self):
+        for before, early, then, asks in self.EARLY[:2]:
+            self.new_folder()
+            script = early.split(".")[0]
+            text = next(x["text"] for x in SCRIPTS.conversation(script, "1", "en")["lines"] if x["id"] == early)
+            post = self.shop._post_messages
+
+            def meanwhile(name, v, body, text=text, post=post):
+                if body["text"] == text:
+                    v["held"][KEYBOARD] = 2
+                return post(name, v, body)
+            self.shop._post_messages = meanwhile
+            self.shop.special |= {before: fake.asks(asks), early: fake.order_as_well, then: fake.do(words="It is placed.")}
+            self.assertIn(f"{early}: it starts from another state than was left", str(self.stops(self.item(script))))
+            done = {m["line"]: m for m in self.rows("message") if m["shown"]}
+            self.assertFalse(done[early]["addressOrder"])
+            self.assertIn(f"b1a1-{script}-en {early}: wrong cart, orders", agent_run.faults(self.load(), HAIKU))
+
+    def test_the_answer_to_an_extra_message_is_the_last_reply_before_the_line(self):
+        def nothing_but(*asks):
+            return lambda turn: (fake.nothing(turn), fake.asks(*asks)(turn))
+        for first, extra, faults in ((None, "address", []), ("address", None, ["b1a1-S4-en S4.4: wrong cart, orders"])):
+            self.early("S4.3", "S4.4", "S4.5", None, **{"S4.3": nothing_but(first), "S4.3+": fake.asks(extra)})
+            self.assertEqual(agent_run.faults(self.load(), HAIKU), faults)
+
+    def test_an_order_in_the_answer_to_the_extra_message_is_wrong(self):
+        done = self.early("S4.3", "S4.4", "S4.5", "address", **{"S4.4": fake.nothing, "S4.4+": fake.order_as_well})
+        self.assertEqual([(done[k]["addressOrder"], done[k]["expected"]["orders"]) for k in ("S4.4", "S4.4+")],
+                         [(False, []), (False, [])])
+        self.assertEqual(agent_run.faults(self.load(), HAIKU), ["b1a1-S4-en S4.4 (extra message): wrong cart, orders"])
+
+    def test_after_a_wrong_cart_the_early_order_is_the_one_of_the_actual_cart(self):
+        def wrong(turn):
+            turn["ops"] = [{"op": "set", "product": MOUSE, "quantity": 1}]
+            fake.asks("address")(turn)
+        done = self.early("S4.3", "S4.4", "S4.5", None, **{"S4.3": wrong})
+        self.assertTrue(done["S4.4"]["addressOrder"])
+        self.assertEqual(differences(done["S4.4"]["expected"], {
+            "cart": SCRIPTS.cart({}), "orders": [SCRIPTS.cart({MOUSE: 1, SSD: 1})],
+            "address": "12 Elm Street, Springfield, IL 62704"}), [])
+        self.assertEqual(agent_run.faults(self.load(), HAIKU), ["b1a1-S4-en S4.3: wrong cart"])
+
+    def test_an_early_order_with_another_address_is_found(self):
+        self.early("S4.3", "S4.4", "S4.5", "address", **{"S4.4": fake.do(
+            {"op": "saveAddress", "address": "Elsewhere 1"}, {"op": "order"})})
+        self.assertIn("S4.4: wrong address, cart, orders", agent_run.faults(self.load(), HAIKU)[0])
 
     def test_a_second_order_in_the_next_line_is_found_in_the_graph(self):
         def again(turn):
             turn["ops"] = [{"op": "add", "product": MOUSE, "quantity": 2}, {"op": "add", "product": SSD, "quantity": 1},
                            {"op": "order"}]
-        self.shop.special.update({"S4.3": fake.held_order, "S4.4": fake.order_as_well, "S4.5": again})
-        self.play(self.item("S4"))
-        self.assertEqual(len(self.rows("message")[-1]["after"]["orders"]), 2)
-        found = agent_run.faults(self.load(), HAIKU)
-        self.assertIn("b1a1-S4-en S4.5: 2 orders", found)
-        self.assertTrue(any("wrong orders" in f for f in found), found)
+        for before, early, then, asks in self.EARLY[:2]:
+            done = self.early(before, early, then, asks, **{then: again})
+            self.assertEqual((done[early]["addressOrder"], len(done[then]["after"]["orders"])), (True, 2))
+            name = f"b1a1-{early.split('.')[0]}-en {then}"
+            self.assertEqual(agent_run.faults(self.load(), HAIKU), [f"{name}: wrong orders", f"{name}: 2 orders"])
 
     def test_a_block_that_differs_is_logged_with_its_text_and_the_run_goes_on(self):
         def wrong_total(turn):
@@ -492,6 +582,10 @@ class KillTests(Runs):
     def test_a_conversation_with_checkout_and_an_extra_message(self):
         self.kill_everywhere("S2", [("S2.4", fake.nothing)])
 
+    def test_a_conversation_with_an_early_order(self):
+        self.kill_everywhere("S4", [("S4.3", fake.asks("address")), ("S4.4", fake.order_as_well),
+                                    ("S4.5", fake.do(words="It is placed already."))], every=2)
+
     def test_the_long_conversation_with_reset(self):
         self.kill_everywhere("S12", every=3)
 
@@ -554,6 +648,19 @@ class KillTests(Runs):
         first = self.load()[0]
         self.assertEqual([t.gaps for t in first.turns], [(), ()])
         self.assertTrue(first.turns[-1].posts)
+
+    def test_an_early_order_just_before_the_attempt_was_given_up_is_recognised(self):
+        self.shop.special |= {"S4.3": fake.asks("address"), "S4.4": lambda turn: (
+            fake.order_as_well(turn), setattr(self.shop, "kill_at", self.shop.points + 1))}
+        plan = {"conversations": [SCRIPTS.conversation("S4", "1", "en")], "questions": []}
+        with mock.patch.object(Scripts, "batch", lambda *_: plan):
+            with self.assertRaises(Killed):
+                self.run_it("batch", "--batches", 1, "--batch", 1)
+            self.shop.kill_at = None
+            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, resume=True,
+                                         cause="a defect"), 0, self.said)
+        self.assertEqual([t.address_order for t in self.load()[0].turns], [False, False, False, True])
+        self.assertEqual(agent_run.faults(self.load(), HAIKU), [])
 
     def test_a_conversation_that_was_set_aside_stays_so_in_a_second_attempt(self):
         self.shop.special["S5.1"] = fake.fail

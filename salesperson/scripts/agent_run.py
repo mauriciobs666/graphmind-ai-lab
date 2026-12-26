@@ -437,18 +437,15 @@ class Runner:
                 self._outside(talk, f"{line['id']}.after.{n}", step, plan["language"])
 
     def _line(self, talk: Talk, line: dict) -> None:
-        due = bool(line["id"] in agent_record.ADDRESS_LINES and isinstance(talk.last, Turn)
-                   and agent_record.address_order_due(talk.last, talk.state))
         expected = line["expected"] if talk.as_planned else self._from_here(talk, line)
-        if due:
-            cart = talk.state["cart"]
-            expected = {"cart": self.scripts.cart({}), "orders": [*talk.state["orders"], cart],
-                        "address": self.scripts.data["addresses"][talk.item.plan["language"]]}
+        due = agent_record.early_order_allowed(self.scripts, line, talk.last, talk.state)
         turn = self._message(talk, line, line["text"], False, expected, due)
+        if turn.address_order:
+            expected = turn.expected
         if talk.item.kind == "conversation" and turn.before and agent_record.extra_message_due(
                 self.scripts, line, expected=expected, before=turn.before, after=turn.after,
                 broke_off=bool(turn.failure)):
-            turn = self._message(talk, line, talk.item.plan["extraMessage"], True, expected, due)
+            turn = self._message(talk, line, talk.item.plan["extraMessage"], True, expected, False)
         talk.last = turn
         if expected is not None and differences(expected, talk.state):
             talk.as_planned = False             # from here on the actual state is the expected one
@@ -495,7 +492,9 @@ class Runner:
     # .. one message ............................................................................
 
     def _message(self, talk: Talk, line: dict, text: str, extra: bool, expected: dict | None, due: bool) -> Turn:
-        """Sends the message, unless it was sent before, waits for the reply and logs both."""
+        """Sends the message, unless it was sent before, waits for the reply and logs both. `due`: an
+        order one line early is allowed (note §2.2). If exactly this happened, that state is the
+        expected one, and otherwise `expected`."""
         key = line["id"] + ("+" if extra else "")
         row = self.log.message(talk.name, line["id"], extra)
         if row is None:
@@ -503,7 +502,7 @@ class Runner:
             row = self.log.write("message", talk.name, line=line["id"], extra=extra, messageId=sent,
                                  expected=talk.state if expected is None else expected,
                                  shown=None if sent else "", after=None if sent else talk.state, blocksDiffer=None,
-                                 addressOrder=due)
+                                 addressOrder=False)
         if row["messageId"] is None:
             raise Ended(f"{key}: the server did not accept the message", stop=True)
         whole = row["shown"] is not None and row["after"] is not None
@@ -518,9 +517,13 @@ class Runner:
             after = self.graph.state(talk.visitor, self.scripts)
             self.record.refresh()
             rows = self.record.rows(row["messageId"])
+            early = agent_record.early_order(self.scripts, line, talk.state) if due else None
+            came = early is not None and not differences(early, after)
+            if came:
+                expected = early
             row = self.log.write("message", talk.name, line=line["id"], extra=extra, messageId=row["messageId"],
                                  expected=after if expected is None else expected, shown=shown, after=after,
-                                 blocksDiffer=self._differing(talk, rows, after, line, extra), addressOrder=due)
+                                 blocksDiffer=self._differing(talk, rows, after, line, extra), addressOrder=came)
         rows = self.record.rows(row["messageId"])
         talk.state = row["after"]
         turn = agent_record._turn(row, rows, [])        # as the reading tools will see it

@@ -84,18 +84,23 @@ def example():
         check("It is $1.", [{"rule": "price", "sentence": "It is $1."}], LAST, [], [], None),
         check(LAST, [{"rule": "name", "sentence": "Do you want the X?"}], None, ["Do you want the X?"],
               ["Shop (already shown): y"], ORDER),
-        {"event": "reply", **turn, "replyId": "m4", "facts": ["Cart: 1"], "ownWords": "Fine.", "question": ORDER},
+        {"event": "reply", **turn, "replyId": "m4", "facts": ["Cart: 1"], "ownWords": "Fine.", "question": ORDER,
+         "orderQuestionOpen": True, "addressQuestionOpen": False},
         request, answer(5),
         {"event": "turn_end", **turn, "time": 2_600, "cart": ONE, "orders": [], "address": "Elm", "failure": None}]
     log = [{"event": "message", "conversation": "c", "line": "L1", "messageId": "m1", "shown": "Hi.",
             "after": {"cart": EMPTY, "orders": [], "address": None}},
            {"event": "message", "conversation": "c", "line": "L2", "messageId": "m3", "shown": "x",
-            "after": {"cart": ONE, "orders": [], "address": "Elm"}}]
+            "after": {"cart": ONE, "orders": [], "address": "Elm"}, "addressOrder": True}]
     return copy.deepcopy({"record": [dict(r) for r in record], "sent": sent, "log": log, "chats": {"c": chat}})
 
 
 def compare(data):
     return dry_run.compare(**data, model=MODEL, cost=lambda i, o: i * 2_000 + o * 3_000)
+
+
+def not_covered(data):
+    return dry_run.not_covered(data["record"], data["sent"], data["log"])
 
 
 class CompareTests(unittest.TestCase):
@@ -104,7 +109,7 @@ class CompareTests(unittest.TestCase):
     def test_equal_records_have_no_problem_and_cover_the_planned_cases(self):
         data = example()
         self.assertEqual([p for p in compare(data) if "L1" not in p], [])
-        self.assertEqual(dry_run.not_covered(data["record"], data["sent"]), [])
+        self.assertEqual(not_covered(data), [])
 
     def test_a_turn_that_was_never_recorded_is_named(self):
         self.assertEqual(compare(example()), ["c L1: no turn recorded"])
@@ -136,7 +141,7 @@ class CompareTests(unittest.TestCase):
         ("check", 0, "original", "It is"), ("check", 0, "faults", []), ("check", 0, "rewrite", "Fine."),
         ("check", 0, "rewrite", None), ("check", 1, "copiedLabels", []), ("check", 1, "original", "Fine."),
         ("reply", 0, "facts", []), ("reply", 0, "ownWords", "Other."), ("reply", 0, "question", ""),
-        ("reply", 0, "replyId", "m2"),
+        ("reply", 0, "replyId", "m2"), ("reply", 0, "orderQuestionOpen", False), ("reply", 0, "addressQuestionOpen", True),
         ("turn_start", 0, "visitorMessage", "One"), ("turn_start", 0, "cart", EMPTY), ("turn_start", 0, "orders", [EMPTY]),
         ("turn_start", 0, "address", "Elm"), ("turn_start", 0, "time", 1_999),
         ("turn_end", 0, "cart", EMPTY), ("turn_end", 0, "orders", [EMPTY]), ("turn_end", 0, "address", None),
@@ -149,7 +154,7 @@ class CompareTests(unittest.TestCase):
                 row = [r for r in data["record"] if r["event"] == event][which]
                 self.assertNotEqual(row[field], value)
                 row[field] = value
-                found = [p for p in compare(data) if "L1" not in p] + dry_run.not_covered(data["record"], data["sent"])
+                found = [p for p in compare(data) if "L1" not in p] + not_covered(data)
                 self.assertNotEqual(found, [])
 
     def test_text_that_stands_in_the_part_beside_its_own_is_noticed(self):
@@ -181,6 +186,17 @@ class CompareTests(unittest.TestCase):
         self.assertTrue(any("is a question of the shop" in p for p in compare(data)))
         fallback = "I could not answer that. Could you ask it another way?"
         self.assertNotEqual(turn(["Cart: 1"], ORDER, fallback), [])          # said only when there is nothing else
+
+    def test_the_open_question_is_the_one_that_the_shop_asked(self):
+        texts = dry_run.TEXTS["en"]
+        shown = texts["address"].format(address="Elm")
+        for question, right in ((ORDER, "order"), (f"{shown}\n{ORDER}", "order"), (shown, "order"),
+                                (texts["ask_address"], "address"), (texts["ask_which_any"], None), (None, None)):
+            for noted in ("order", "address", None, "both"):
+                data = example()
+                next(r for r in data["record"] if r["event"] == "reply").update(
+                    question=question, orderQuestionOpen=noted in ("order", "both"), addressQuestionOpen=noted in ("address", "both"))
+                self.assertEqual(any("question open" in p for p in compare(data)), noted != right, (question, noted))
 
     def test_a_sum_that_is_wrong_everywhere_is_noticed(self):
         text = json.dumps(example())
@@ -227,15 +243,16 @@ class CompareTests(unittest.TestCase):
 
     def test_a_planned_case_that_did_not_happen_is_named(self):
         data = example()
-        self.assertEqual(len(dry_run.not_covered([], [])), 9)
+        self.assertEqual(len(dry_run.not_covered([], [], [])), 10)
         data["record"] = [r for r in data["record"] if r.get("status") != "held"]
-        self.assertEqual(dry_run.not_covered(data["record"], data["sent"]), ["a held call"])
+        self.assertEqual(not_covered(data), ["a held call"])
         for row in data["record"]:
             row.update({k: v for k, v in (("standIn", False), ("replacedQuestion", None)) if k in row})
         for s in data["sent"]:
             s["reported"] = s["model"]
-        self.assertEqual(dry_run.not_covered(data["record"], data["sent"])[1:], [
-            "a stand-in", "a replaced question", "another name of the provider for the model"])
+        data["log"][1]["addressOrder"] = False
+        self.assertEqual(not_covered(data)[1:], [
+            "a stand-in", "a replaced question", "another name of the provider for the model", "an order one line early"])
 
 
 class StartTests(unittest.TestCase):

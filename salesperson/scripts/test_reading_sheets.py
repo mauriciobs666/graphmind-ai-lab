@@ -322,7 +322,7 @@ class RulesTests(unittest.TestCase):
                         "classify_language", "Unit: the reply", "AC-18 rate"):
             self.assertNotIn(useless, text)
         for useful in ("the agent or the\nshop's program", "untrue when the reply is posted, is a fault (C or T) |",
-                       "**Empty answer**", "| **O** order", "The order in the turn that gives the address (the sheet's",
+                       "**Empty answer**", "| **O** order", "An order one line early (the sheet's",
                        "including the AC-6 answers.\n\n| Code |", "Do not add other keys"):
             self.assertIn(useful, text)
 

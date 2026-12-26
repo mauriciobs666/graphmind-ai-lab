@@ -79,6 +79,18 @@ def _is_question(text: str) -> bool:
     return False
 
 
+def _open_question(text: str | None) -> str | None:
+    """What the shop's question asks for: "order" or "address". If the agent has asked for the order in
+    its own words, the shop only adds the address. The stub never asks by itself in this run."""
+    for texts in TEXTS.values():
+        for line in (text or "").split("\n"):
+            if line in (texts["ask_order"], texts["ask_address"]):
+                return "order" if line == texts["ask_order"] else "address"
+            if _like(texts["address"], line):
+                return "order"
+    return None
+
+
 def _like(pattern: str, line: str) -> bool:
     return bool(re.fullmatch(re.sub(r"\\{\w+\\}", ".+", re.escape(pattern)), line))
 
@@ -231,6 +243,9 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
         parts = [*r["facts"], r["ownWords"], r["question"]]
         problems.same(where, "text shown", _flat("\n".join(p for p in parts if p)),
                       _flat(posted.get(r["replyId"], {}).get("text")))
+        asked = _open_question(r["question"])
+        for kind in ("order", "address"):
+            problems.same(where, f"{kind} question open", r[f"{kind}QuestionOpen"], asked == kind)
 
     # the parts of each reply: the agent's own words are what is left of its last text
     finals = [c for c in checks if c["rewrite"] is None]
@@ -278,7 +293,7 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
         problems.same(where, "failure", stop["failure"], None)
 
 
-def not_covered(record: list[dict], sent: list[dict]) -> list[str]:
+def not_covered(record: list[dict], sent: list[dict], log: list[dict]) -> list[str]:
     """The cases that the stub plays on purpose, and that did not happen."""
     checks = [r for r in record if r["event"] == "check"]
     tools = [r for r in record if r["event"] == "tool"]
@@ -292,6 +307,7 @@ def not_covered(record: list[dict], sent: list[dict]) -> list[str]:
         "a replaced question": any(c["replacedQuestion"] for c in checks),
         "another name of the provider for the model": any(s["status"] == 200 and s["reported"] != s["model"] for s in sent),
         "a call of the query generator": any(s["line"] == "query generator" for s in sent),
+        "an order one line early": any(r["event"] == "message" and r.get("addressOrder") for r in log),
     }
     return [case for case, happened in cases.items() if not happened]
 
@@ -426,7 +442,7 @@ def judge(folder: Path, chats: dict, stops: int) -> dict:
     record, sent, log = (_rows(folder / name) for name in ("turns.jsonl", "sent.jsonl", "log/run_log.jsonl"))
     price = paid_run.price_of(MODEL, folder / "models.json")
     problems = compare(record, sent, log, chats, model=MODEL, cost=price.cost)
-    problems += [f"planned, but it did not happen: {case}" for case in not_covered(record, sent)]
+    problems += [f"planned, but it did not happen: {case}" for case in not_covered(record, sent, log)]
     if not stops:
         problems.append("planned, but it did not happen: a stop at a US$5 step")
     counted = paid_run.SpendBook(folder / "spend.test.sqlite3", dry_run=True).read()
