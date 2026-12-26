@@ -14,7 +14,13 @@
 
 ## Setup
 
-Python 3.12. The venv lives at `cpg/.venv`, which the repo-root `.venv` rule ignores.
+CPython 3.12, no other version: the Joern normalizer refuses the rest (`require_runtime`,
+`extractors/joern/normalize/core.py`). The venv lives at `cpg/.venv`, which the repo-root `.venv` rule ignores.
+
+If the system has no `python3.12`, use a python-build-standalone release (github.com/astral-sh/python-build-standalone,
+`cpython-3.12.*-x86_64-unknown-linux-gnu-install_only.tar.gz`): check it against the release's `SHA256SUMS`, unpack its
+`python/` folder as `~/.local/share/cpython-<version>` (no `sudo`, nothing on `PATH`), and write
+`~/.local/share/cpython-<version>/bin/python3.12` for `python3.12` below. The venv needs that folder to stay where it is.
 
 ```bash
 cd cpg
