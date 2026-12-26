@@ -24,11 +24,14 @@ marked "open" is this module's proposal; if U5b writes something else, change it
 1. Field names. All of them are in `FIELDS` and `LOG_FIELDS`.
 2. Event kinds: the key `event`, with the line names of plan §3.10. `answer` lines may lack a
    `turnId` (a call outside a turn); every other line has one, and at least one line of a turn has
-   the `messageId`. `time` is UTC milliseconds. `answer.model` is null if no model answered; `cost`
-   is in US dollars, null if unknown.
+   the `messageId`. `time` is UTC milliseconds. `answer.model` is null if no model answered;
+   `reportedModel` is the provider's own name for the one that did; `cost` is in US dollars, null
+   if unknown.
 3. States in `turn_start`, `turn_end` and `expected`: `cart` as `services.get_cart` returns it;
    `orders` a list of all the visitor's orders, each with `lines` or `items`, `subtotal`,
-   `shipping`, `total`; `address` the text or null.
+   `shipping`, `total`; `address` the text or null. The server records the latest order only: the
+   run log has them all, latest first, and completes the record. It also completes the state after
+   a turn that ended before the visitor's click in it arrived (`Turn.late_clicks`).
 4. `reply.facts` is a list of blocks, each as shown to the visitor; `ownWords` and `question` are
    text, `""` or null without one. The visible text is these three in this order. A turn may have
    several `reply` lines.
@@ -60,13 +63,16 @@ Stdlib only.
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from paid_run import other_reported
 from shop_agent_scripts import LANGUAGES, PAGE_QUESTIONS, Scripts, differences
 
 #: Turn record: the fields this module needs of each kind of line. A missing one is an error.
@@ -74,7 +80,7 @@ FIELDS: dict[str, tuple[str, ...]] = {
     "turn_start": ("turnId", "threadId", "messageId", "time", "visitorMessage",
                    "cart", "orders", "address"),
     "request": ("turnId", "messagesSent", "firstMessageId", "windowCut", "firstRole", "standIn"),
-    "answer": ("model", "inputTokens", "outputTokens", "cost", "status"),
+    "answer": ("model", "reportedModel", "inputTokens", "outputTokens", "cost", "status"),
     "tool": ("turnId", "name", "arguments", "result", "status", "reason"),
     "check": ("turnId", "original", "faults", "rewrite", "removedSentences", "copiedLabels",
               "replacedQuestion"),
@@ -97,6 +103,9 @@ TOOL_STATUS = ("done", "held", "refused")
 NO_ADDRESS = "address missing"
 #: The lines that ask for the order and give the address, but expect no order yet (note §2.2).
 ADDRESS_LINES = ("S4.4", "S10.5", "S12.10")
+
+
+_DIFFER = "record and run log differ on the state after it"
 
 
 class RecordError(ValueError):
@@ -153,7 +162,8 @@ class Turn:
     after: dict | None
     failure: str | None
     checks: tuple[dict, ...]
-    models: tuple[str, ...]         # every model that answered a call of this turn
+    models: tuple[str, ...]         # every model that answered a call; `load_turns` adds another name
+                                    # that the provider gave
     costs: tuple[float | None, ...]
     milliseconds: int | None
     blocks_differ: tuple[str, ...]
@@ -162,6 +172,7 @@ class Turn:
     after_log: dict | None = None   # the state the runner read
     unread: bool = False            # what was shown is in neither file
     window_cut: tuple[bool, ...] = ()       # of every request
+    late_clicks: bool = False       # the visitor's clicks came after the turn's end: `after` has them
 
     @property
     def states(self) -> list[dict]:
@@ -258,6 +269,28 @@ def _state(row: dict) -> dict:
     return {k: row[k] for k in ("cart", "orders", "address")}
 
 
+def _with_all_orders(state: dict, orders: list[dict]) -> dict:
+    """`state` from the turn record with all of `orders` (latest first), if its own is their latest."""
+    same = len(orders) > 1 and not differences({**state, "orders": orders[:1]}, state)
+    return {**state, "orders": orders} if same else state
+
+
+def with_late_clicks(turn: Turn, clicks: Sequence[dict]) -> Turn:
+    """In S11.4 the visitor clicks while the agent answers. If the answer was faster, `turn_end` has
+    the cart without the click and the run log the later one with it: then the later one is the state
+    after the turn. The steps since the message are the `clicks`; any other difference stays named."""
+    end, now = turn.after, turn.after_log
+    if not clicks or _DIFFER not in turn.gaps or any(c["op"] != "add" for c in clicks):
+        return turn
+    held = Counter({i["name"]: i["quantity"] for i in end["cart"]["items"]})
+    for click in clicks:
+        held[click["product"]] += click["quantity"]
+    if held != Counter({i["name"]: i["quantity"] for i in now["cart"]["items"]}) or \
+            differences({**end, "cart": now["cart"]}, now):
+        return turn
+    return replace(turn, after=now, late_clicks=True, gaps=tuple(g for g in turn.gaps if g != _DIFFER))
+
+
 def _post(row: dict) -> Post:
     return Post(tuple(row["facts"]), row.get("ownWords") or "", row["question"] or "")
 
@@ -296,8 +329,12 @@ def _turn(message: dict, rows: list[dict], problems: list[str]) -> Turn | Lost:
     elif posts and shown == "":
         gaps.append("the run log says that nothing was shown")
     after, after_log = end and _state(end), message["after"]
+    if after and after_log:
+        after = _with_all_orders(after, after_log["orders"])
     if after and after_log and differences(after, after_log):
-        gaps.append("record and run log differ on the state after it")
+        gaps.append(_DIFFER)
+    if after and not after_log:                 # a second order is only in the run log
+        gaps.append("the state after it was not read")
     if shown is None and posts:                 # one more message of this reply may be lost
         gaps.append("not compared with what was shown")
     if message["blocksDiffer"] is None and posts:
@@ -331,6 +368,7 @@ def load_turns(record: Path | str, run_log: Path | str) -> list[Conversation]:
         if row.get("messageId") is not None:
             message_of_turn[row["messageId"]] = row["turnId"]
     out: dict[str, Conversation] = {}
+    orders: dict[str, list[dict]] = {}         # of each conversation, as they were last known
     used = set()
     log = _read(run_log, LOG_FIELDS, problems)
     last = {row["messageId"]: row for row in log if row["event"] == "message" and row["messageId"] is not None}
@@ -362,16 +400,31 @@ def load_turns(record: Path | str, run_log: Path | str) -> list[Conversation]:
             turn_id = message_of_turn.get(message_id)
             used.add(turn_id)
             turn = _turn(row, turns.get(turn_id, []), problems)
+            if isinstance(turn, Turn):
+                renamed = {said or "a model without a name" for answer in turns.get(turn_id, [])
+                           if answer["event"] == "answer" for said in other_reported([answer], answer["model"] or "")}
+                turn = replace(turn, models=tuple(sorted({*turn.models, *renamed})),
+                               before=turn.before and _with_all_orders(turn.before, orders.get(name, [])))
+                if turn.states:
+                    orders[name] = turn.states[-1]["orders"]
             conversation.events.append(("lost" if isinstance(turn, Lost) else "turn", turn))
         elif kind == "opener":
             conversation.events.append(("opener", replace(_post(row), blocks_differ=tuple(
                 ["(not compared with the graph)"] if row["blocksDiffer"] is None else row["blocksDiffer"]))))
         elif kind == "action":
+            if row["op"] == "reset":
+                orders.pop(name, None)
             conversation.events.append(("action", {k: v for k, v in row.items()
                                                    if k not in ("event", "conversation")}))
         else:
             conversation.counts, conversation.reason, conversation.ended = (
                 bool(row["counts"]), row["reason"], True)
+    for conversation in out.values():
+        events = conversation.events
+        for n, (kind, turn) in enumerate(events):
+            if kind == "turn":
+                since = itertools.takewhile(lambda event: event[0] == "action", events[n + 1:])
+                events[n] = kind, with_late_clicks(turn, [click for _, click in since])
     unused = [t for t in turns if t not in used]
     if unused:
         problems.append(f"{len(unused)} recorded turn(s) belong to no message of the run log: "

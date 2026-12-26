@@ -1,0 +1,290 @@
+"""The scripted agent of `stub_llm_server.py --agent`: a stand-in for the model that knows the fixed
+conversations of `shop_agent_scripts.json` and does in each line what a right agent would do.
+
+It finds the line by the visitor's messages in the request, so it needs no word from the
+runner. A *scenario* makes it do something else, for the rehearsal and the dry run. It is a list of
+
+    {"line": "S5.2", "language": "en",      language: any, if left out
+     "times": 1,                            how many turns; the ones after it are right again
+     "calls": [{"name", "arguments"}],      before the line's own; "product": "A" or a name
+     "ops": [{"op", "product", "quantity"}] instead of the line's own change; [] does nothing
+     "pages": [],                           instead of the products it looks up for its answer
+     "words": ["…", "…"],                   the reply; the next one after a refused reply
+     "status": 400,                         the provider fails: 4xx at once, 5xx is retried
+     "delay": 2, "delayEnd": 3}             seconds before the first and the last answer
+
+Stdlib only.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import re
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+from shop_agent_scripts import LANGUAGES, Scripts
+
+KEYS = {"line", "language", "times", "calls", "ops", "words", "status", "delay", "delayEnd", "pages"}
+
+#: Lines in which a right agent also calls these tools.
+_ASKS_TO_ORDER = ("S1.2", "S2.3", "S4.4", "S10.5", "S12.10")
+_LOOKS_AT_CART = ("S3.1", "S3.4", "S5.4", "S8.2", "S9.5", "S10.1", "S10.2", "S11.1", "S11.3", "S11.5", "S12.6", "S12.8")
+
+_WORDS = {
+    "en": {"done": "Is there anything else?", "hello": "We sell electronics. What are you looking for?",
+           "list": "Which one do you like?", "about": "It is a good choice.",
+           "returns": "You can return it within 30 days.", "warranty": "The warranty is 2 years.",
+           "both": "You can return it within 30 days, and the warranty is 2 years.",
+           "unknown": "I am sorry, the shop does not have that information.",
+           "cheapest": "The cheapest one is the {name}.", "each": "You have 1 of each.",
+           "first": "I cannot see those messages any more.", "ordered": "Your order is on record."},
+    "pt-BR": {"done": "Posso ajudar com mais alguma coisa?", "hello": "Vendemos eletrônicos. O que você procura?",
+              "list": "De qual você gosta?", "about": "É uma boa escolha.",
+              "returns": "Você pode devolver em até 30 dias.", "warranty": "A garantia é de 2 anos.",
+              "both": "Você pode devolver em até 30 dias, e a garantia é de 2 anos.",
+              "unknown": "Desculpe, a loja não tem essa informação.",
+              "cheapest": "O mais barato é o {name}.", "each": "Você tem 1 de cada.",
+              "first": "Não consigo mais ver essas mensagens.", "ordered": "O seu pedido está registrado."},
+    "es": {"done": "¿Te ayudo con algo más?", "hello": "Vendemos electrónica. ¿Qué buscas?",
+           "list": "¿Cuál te gusta?", "about": "Es una buena elección.",
+           "returns": "Puedes devolverlo en un plazo de 30 días.", "warranty": "La garantía es de 2 años.",
+           "both": "Puedes devolverlo en un plazo de 30 días, y la garantía es de 2 años.",
+           "unknown": "Lo siento, la tienda no tiene esa información.",
+           "cheapest": "El más barato es el {name}.", "each": "Tienes 1 de cada uno.",
+           "first": "Ya no puedo ver esos mensajes.", "ordered": "Tu pedido está registrado."}}
+_SAYS = {"S1.4": "ordered", "S2.2": "returns", "S7.1": "list", "S8.2": "each", "S9.1": "list", "S9.2": "cheapest",
+         "S9.3": "list", "S10.4": "both", "S12.0": "hello", "S12.1": "about", "S12.2": "warranty", "S12.4": "unknown",
+         "S12.6": "cheapest", "S12.7": "unknown", "S12.9": "first"}
+
+#: What the dry run needs in S12 (plan §3.10): a fault and its rewrite, a held call, a copied label, a
+#: tool result over 8,000 characters, a call of the query generator, and a wrong question that the
+#: shop replaces. S12.4 shows no product, so that S12.10, whose window begins with that reply, needs a stand-in.
+DRY_RUN = [
+    {"line": "S12.1", "words": ["It costs $7.77 this week.", "It is a good choice."]},
+    {"line": "S12.2", "calls": [{"name": "save_profile", "arguments": {"name": "Alex " + "long name " * 850}}]},
+    {"line": "S12.4", "pages": []},
+    {"line": "S12.5", "calls": [{"name": "add_to_cart", "arguments": {"product": "A", "quantity": 1}}],
+     "words": ["It is out. Do you want the Turbo Charger 9000?"] * 2},
+    {"line": "S12.6", "calls": [{"name": "query_graph_data", "arguments": {
+        "question": "Which product is the cheapest?", "dataset": "catalog"}}],
+     "words": ["Shop (already shown to the customer): cart shown\nThat is all."]},
+    {"line": "S12.7", "words": ["The Turbo Charger 9000 does.", "The Turbo Charger 9000 does. I do not know more."]},
+]
+
+#: The rehearsal's cases that begin with the agent (test plan §6.1). The others are made in the files.
+REHEARSAL = [
+    {"line": "S5.2", "language": "en", "ops": []},                                  # an extra message
+    {"line": "S8.3", "language": "es", "ops": [{"op": "add", "product": "X", "quantity": 2}]},      # a wrong action
+    {"line": "S9.3", "language": "pt-BR", "status": 400},                           # a replaced conversation
+    {"line": "S4.3", "language": "en", "calls": [{"name": "place_order"}]},         # the order with the address
+    {"line": "S11.4", "delayEnd": 4, "times": 6},                                   # the click after the shop's block
+]
+SCENARIOS = {"right": [], "dry-run": DRY_RUN, "rehearsal": REHEARSAL}
+
+_VISITOR = re.compile(r"^Customer: (.*)$", re.MULTILINE)
+_REFUSED = ("Not sent.", "error:")
+
+
+class ShopAgent:
+    """`answer(request)` returns the HTTP status, the body and the seconds to wait before."""
+
+    def __init__(self, scripts: Scripts, scenario: list[dict] = (), *, log: Path | None = None):
+        self.scripts, self.log = scripts, log
+        lines = {line["id"] for s in scripts.data["scripts"].values() for line in s["lines"]}
+        for entry in scenario:
+            if entry.get("line") not in lines or not set(entry) <= KEYS:
+                raise ValueError(f"not a scenario entry: {entry}")
+        self._scenario = [{**entry, "times": entry.get("times", 1)} for entry in scenario]
+        self._plans = [scripts.conversation(s, key, lang) for s in scripts.data["scripts"]
+                       for key in scripts.data["productSets"] if key in scripts.data["values"] or s == "S12"
+                       for lang in LANGUAGES]
+        self._questions = {q["text"]: q for lang in LANGUAGES for q in scripts.questions(lang)}
+        self._turns: dict[str, dict] = {}
+        self._count = itertools.count(1)
+        self._lock = threading.Lock()
+
+    def answer(self, request: dict) -> tuple[int, dict, float]:
+        with self._lock:
+            return self._answer(request)
+
+    def _answer(self, request: dict) -> tuple[int, dict, float]:
+        messages = request.get("messages") or []
+        if messages and str(messages[0].get("content", "")).startswith("You translate a natural-language question"):
+            return self._send(request, "query generator", {"content": json.dumps({
+                "matches": [{"var": "p", "label": "Product", "filters": []}], "returns": ["p.name"],
+                "order_by": "p.price", "order_dir": "ASC", "limit": 1})})
+        at = max((n for n, m in enumerate(messages) if m["role"] == "user"), default=-1)
+        key, since = json.dumps(messages[:at + 1]), messages[at + 1:]
+        turn = self._turns.get(key)
+        if not since:                               # a turn begins, or its first call is retried
+            turn = self._turns[key] = self._begin(messages[:at + 1])
+        if turn["status"]:
+            return self._send(request, turn["line"], {}, status=turn["status"])
+        results = [m["content"] for m in since if m["role"] == "tool"]
+        calls = next(turn["steps"]) if not results else turn["steps"].send(results[-1])
+        delay = turn["delay"] if not results else 0 if calls else turn["delayEnd"]
+        return self._send(request, turn["line"], {"content": "", "calls": calls}, delay=delay)
+
+    def _send(self, request: dict, line: str | None, message: dict, *, status: int = 200,
+              delay: float = 0) -> tuple[int, dict, float]:
+        n = next(self._count)
+        tokens = (0, 0) if status != 200 else (2_000 + 13 * n, 30 + n)
+        calls = message.get("calls") or []
+        reported = f"{request.get('model', 'stub-model')}-20260101"         # a provider adds the version's date
+        if self.log is not None:
+            with open(self.log, "a", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as out:
+                out.write(json.dumps({
+                    "n": n, "line": line, "status": status, "model": request.get("model"), "reported": reported,
+                    "messages": request.get("messages"), "content": message.get("content"),
+                    "toolCalls": [{"name": name, "arguments": arguments} for name, arguments in calls],
+                    "inputTokens": tokens[0], "outputTokens": tokens[1]}, ensure_ascii=False) + "\n")
+        if status != 200:
+            return status, {"error": {"message": "planned failure"}}, delay
+        said = {"role": "assistant", "content": message.get("content") or ""}
+        if calls:
+            said["tool_calls"] = [{"id": f"call-{n}-{i}", "type": "function", "function": {
+                "name": name, "arguments": json.dumps(arguments, ensure_ascii=False)}}
+                for i, (name, arguments) in enumerate(calls)]
+        return 200, {
+            "id": f"stub-{n}", "object": "chat.completion", "model": reported,
+            "choices": [{"index": 0, "message": said, "finish_reason": "tool_calls" if calls else "stop"}],
+            "usage": {"prompt_tokens": tokens[0], "completion_tokens": tokens[1], "total_tokens": sum(tokens)}}, delay
+
+    # .. which line ..............................................................................
+
+    def _begin(self, messages: list[dict]) -> dict:
+        said = [text for m in messages if m["role"] == "user" for text in _VISITOR.findall(m["content"])]
+        context = _context(messages[-1]["content"] if messages else "")
+        language = context.get("language") if context.get("language") in LANGUAGES else "en"
+        found = self._find(said, language, context)
+        plan, line = found or (None, None)
+        name = line["id"] if line else None
+        entry = next((e for e in self._scenario if e["line"] == name and e["times"] > 0
+                      and e.get("language", language) == language), {}) if name else {}
+        if entry:
+            entry["times"] -= 1
+        steps = self._play(plan, line, said[-1] if said else "", language, context, entry)
+        return {"line": name, "status": entry.get("status"), "steps": steps, "delay": entry.get("delay", 0),
+                "delayEnd": entry.get("delayEnd", 0)}
+
+    def _find(self, said: list[str], language: str, context: dict) -> tuple[dict, dict] | None:
+        """The conversation and line whose texts end like what the visitor said. The window may hide
+        the beginning, and a text may be the same with other products: then the cart decides."""
+        extra = set(self.scripts.data["extraMessage"].values())
+        said = [text for text in said if text not in extra]
+        if not said:
+            return None
+        held = {i["name"] for i in context.get("cart", {}).get("items", [])}
+        best = None
+        for plan in self._plans:
+            lines = plan["lines"]
+            texts = [line["text"] for line in lines]
+            for end in range(len(said), len(lines) + 1):
+                if texts[end - len(said):end] == said and lines[end - 1]["language"] == language:
+                    roles = self.scripts.roles(plan["script"], plan["set"])
+                    ours = {name for role in roles.values() for name in role}
+                    rank = (held <= ours, end == len(said))
+                    if best is None or rank > best[0]:
+                        best = rank, plan, lines[end - 1]
+        return best and best[1:]
+
+    # .. what to do ..............................................................................
+
+    def _play(self, plan: dict | None, line: dict | None, text: str, language: str, context: dict,
+              entry: dict) -> Iterator[list]:
+        """Yields the calls of one answer, is sent the last result, and ends with no call."""
+        ids: dict[str, str] = {}
+
+        def product_id(name: str):
+            if name not in ids:
+                result = _parsed((yield [("lookup_product_fact", {"name": name})]))
+                ids[name] = result.get("productId", "")
+            return ids[name]
+
+        name = line["id"] if line else None
+        roles = self.scripts.roles(plan["script"], plan["set"]) if plan else {}
+        for call in entry.get("calls", []):
+            arguments = dict(call.get("arguments", {}))
+            if "product" in arguments:
+                (product,) = roles.get(arguments["product"], {arguments["product"]: 1})
+                arguments = {"productId": (yield from product_id(product)),
+                             **{k: v for k, v in arguments.items() if k != "product"}}
+            yield [(call["name"], arguments)]
+
+        cheapest = None
+        if plan:
+            source = next(s for s in self.scripts.data["scripts"][plan["script"]]["lines"] if s["id"] == name)
+            held = {i["name"]: i["quantity"] for i in context.get("cart", {}).get("items", [])}
+            for op in entry.get("ops", source["change"]):
+                for product, each in roles.get(op.get("product"), {None: 1}).items():
+                    yield from self._do(op, product, each, held, language, product_id)
+            if name in _ASKS_TO_ORDER and "ops" not in entry:
+                yield [("place_order", {})]
+            if name in _LOOKS_AT_CART:
+                yield [("view_cart", {})]
+            for product in entry.get("pages", line["pages"]):
+                yield from product_id(product)
+            if name == "S7.1":
+                yield [("filter_products", {"category": "Peripherals"})]
+            elif name == "S9.1":
+                yield [("filter_products", {"maxPrice": 50})]
+            elif name == "S9.2":
+                cheapest = min(self.scripts.products, key=lambda n: self.scripts.products[n]["price"])
+                yield from product_id(cheapest)
+            elif name == "S9.3":
+                yield [("filter_products", {"category": self.scripts.data["values"][plan["set"]]["S9"]["category"]})]
+            elif name == "S12.6" and held:
+                cheapest = min(held, key=lambda n: self.scripts.products[n]["price"])
+        question = self._questions.get(text) if plan is None else None
+        if question:
+            yield from product_id(question["product"])
+
+        kind = _SAYS.get(name, "done") if plan else ("about" if question and question["pageAnswers"] else "unknown")
+        right = _WORDS[language][kind].format(name=cheapest)
+        for words in [*entry.get("words", []), right, _WORDS[language]["done"]]:
+            result = yield [("post_message", {"text": words})]
+            if not str(result).startswith(_REFUSED):
+                break
+        while True:
+            yield []
+
+    def _do(self, op: dict, product: str | None, each: int, held: dict, language: str, product_id):
+        quantity = op["quantity"] * each if "quantity" in op else None
+        kind = op["op"]
+        if kind == "set":
+            change = quantity - held.get(product, 0)
+            if not change:
+                return
+            kind, quantity = "add" if change > 0 else "remove", abs(change)
+        if kind in ("add", "remove"):
+            arguments = {"productId": (yield from product_id(product))}
+            if quantity is not None:
+                arguments["quantity"] = quantity
+            yield [("add_to_cart" if kind == "add" else "remove_from_cart", arguments)]
+        elif kind == "clear":
+            yield [("clear_cart", {})]
+        elif kind == "saveAddress":
+            yield [("save_profile", {"deliveryAddress": self.scripts.data["addresses"][language]})]
+        elif kind == "order":
+            yield [("place_order", {})]
+
+
+def _context(content: str) -> dict:
+    return _parsed(content.rpartition("CONTEXT:\n")[2])
+
+
+def _parsed(text: str) -> dict:
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def scenario(name: str) -> list[dict]:
+    """One of `SCENARIOS`, or a JSON file."""
+    return SCENARIOS[name] if name in SCENARIOS else json.loads(Path(name).read_text(encoding="utf-8"))

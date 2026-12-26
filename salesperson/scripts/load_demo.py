@@ -34,13 +34,19 @@ Two run shapes (see plan §6.4):
     # (and the dead-turn count beside it, never the curve alone).
     python3 load_demo.py live --base-url http://127.0.0.1:8000 \\
         --concurrencies 1,2,4,8,16,32,50 --turns 1 \\
-        --out /tmp/run-b.json
+        --out /tmp/run-b.json --expect-model <provider/model> …
+
+`live_run.py` has the other arguments of Run B: they say which model may answer and what the run may
+cost. Both runs may be used by hand in the owner's demo, but only on a model without a price; Run A
+asks the workspace for its model (`--ws`, `--redis-port`), or takes any model of a server with a test
+spending record (`--record`), which cannot call a paid one.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -50,6 +56,10 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import live_run  # noqa: E402
 
 POLL_INTERVAL_S = 2.0  # matches the SPA's own poll cadence (R10)
 DEFAULT_TURN_WAIT_CEILING_S = 200.0  # > the 180s agent-call timeout (§4.4)
@@ -411,7 +421,7 @@ def run_stub(args) -> dict:
 # ── Run B: live-LLM, concurrency sweep ───────────────────────────────────────
 
 
-def run_live_sweep(args) -> dict:
+def run_live_sweep(args, live) -> dict:
     sweep_results = []
     for concurrency in args.concurrencies:
         results = Results()
@@ -422,6 +432,9 @@ def run_live_sweep(args) -> dict:
             ]
             participants = [f.result() for f in futures]
         participants = [p for p in participants if p is not None]
+        for p in participants:
+            live.saw(p["participantId"], turns=args.turns)
+        live.failed += results.dead_turns_seen
 
         sweep_results.append(
             {
@@ -451,7 +464,7 @@ def run_live_sweep(args) -> dict:
 # ── CLI ───────────────────────────────────────────────────────────────────────
 
 
-def main() -> None:
+def main(argv: list[str] | None = None, *, request=None, graph=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="run_mode", required=True)
 
@@ -465,22 +478,62 @@ def main() -> None:
     p_stub.add_argument("--redis-host", default="127.0.0.1")
     p_stub.add_argument("--redis-port", type=int, default=6379)
     p_stub.add_argument("--out", default="")
+    p_stub.add_argument("--ws", default=os.environ.get("FALKORCHAT_WS_ID") or "demo", help="the workspace of the server")
+    p_stub.add_argument("--record", type=Path, default=os.environ.get("FALKORCHAT_TURN_RECORD"),
+                        help="the server's turn record, if it writes one")
 
     p_live = sub.add_parser("live", help="Run B — live LLM, concurrency sweep, publishes the latency curve")
     p_live.add_argument("--base-url", default="http://127.0.0.1:8000")
     p_live.add_argument("--concurrencies", default="1,2,4,8,16,32,50")
     p_live.add_argument("--turns", type=int, default=1)
     p_live.add_argument("--turn-wait-ceiling", type=float, default=DEFAULT_TURN_WAIT_CEILING_S)
-    p_live.add_argument("--out", default="")
+    p_live.add_argument("--out", required=True)
+    p_live.add_argument("--resume", action="store_true", help="after a stop: start another run with this --out")
+    live_run.add_arguments(p_live)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.run_mode == "stub":
-        report = run_stub(args)
-    else:
-        args.concurrencies = [int(x) for x in args.concurrencies.split(",") if x.strip()]
-        report = run_live_sweep(args)
+        return live_run.exit_code(lambda: run_free(args, request, graph))
+    args.concurrencies = [int(x) for x in args.concurrencies.split(",") if x.strip()]
+    return live_run.exit_code(lambda: run_live(args, request, graph))
 
+
+def run_free(args, request=None, graph=None) -> int:
+    """Run A, once it is certain that no paid model answers."""
+    server = args.record and live_run.paid_run.running_server(args.record, args.base_url)
+    if server and server["testRecord"]:
+        write_report(args, run_stub(args))
+        return 0
+    graph = graph or live_run.Graph(args.redis_host, args.redis_port, args.ws)
+    args.local_model, args.graph_host, args.graph_port = True, args.redis_host, args.redis_port
+    args.expect_model = graph.model()
+    if args.expect_model is None:
+        raise live_run.Stop("refused", f"the shop's model in ws:{args.ws} is not chosen: "
+                                       "see falkor-chat/scripts/set_shop_model.sh")
+    with live_run.LiveRun(args, resume=False, request=request, graph=graph, demo=True) as live:
+        live.first_alone(lambda: one_turn(args))
+        write_report(args, run_stub(args))
+        live.check_nothing_spent("the run")
+    return 0
+
+
+def one_turn(args) -> None:
+    run_participant(args.base_url, 9999, 1, Results(), args.turn_wait_ceiling)
+
+
+def run_live(args, request=None, graph=None) -> int:
+    """The whole sweep is one load run: it is not interrupted, so all of it must fit before the
+    next US$5 step and the budget. The report is written before anything can stop the run."""
+    turns = sum(args.concurrencies) * args.turns
+    with live_run.LiveRun(args, resume=args.resume, request=request, graph=graph, demo=True) as live:
+        live.first_alone(lambda: one_turn(args))
+        name = f"load-{int(time.time() * 1000)}"
+        live.conversation(name, turns, lambda: write_report(args, run_live_sweep(args, live)), load=True)
+    return 0
+
+
+def write_report(args, report: dict) -> None:
     text = json.dumps(report, indent=2, default=str)
     print(text)
     if args.out:
@@ -489,4 +542,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

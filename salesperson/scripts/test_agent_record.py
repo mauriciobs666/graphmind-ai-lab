@@ -22,7 +22,7 @@ from shop_agent_scripts import Scripts  # noqa: E402
 SCRIPTS = Scripts.load()
 EMPTY = {"cart": {"items": [], "subtotal": 0, "shipping": 0, "total": 0}, "orders": [], "address": None}
 #: Stands in every recorded value a reader must not see.
-HIDDEN = "HIDDEN-FROM-READERS"
+HIDDEN = "HIDDEN/FROM-READERS"
 
 
 def cart(**quantities) -> dict:
@@ -62,7 +62,8 @@ class Recording:
             {"event": "turn_start", **ids, "time": 1, "visitorMessage": visitor, **before},
             {"event": "request", **ids, "messagesSent": 1, "firstMessageId": "m1", "windowCut": cut,
              "firstRole": "user", "standIn": False},
-            {"event": "answer", **ids, "model": model, "inputTokens": 987654321, "outputTokens": 1,
+            {"event": "answer", **ids, "model": model, "reportedModel": model.partition("/")[2],
+             "inputTokens": 987654321, "outputTokens": 1,
              "cost": 987654321, "status": HIDDEN},
             *({"event": "tool", **ids, "reason": None, "status": "done", **t} for t in tools),
             {"event": "check", **ids, "original": HIDDEN, "faults": [], "rewrite": None,
@@ -244,8 +245,8 @@ class LoadTests(unittest.TestCase):
         self.assertFalse(self.r.load()[0].ended)
 
     def test_a_call_outside_a_turn_is_no_problem(self):
-        self.r.record.append({"event": "answer", "model": "m", "inputTokens": 1, "outputTokens": 1,
-                              "cost": 1, "status": "ok"})
+        self.r.record.append({"event": "answer", "model": "m", "reportedModel": "m",
+                              "inputTokens": 1, "outputTokens": 1, "cost": 1, "status": "ok"})
         self.assertEqual(len(self.r.load()), 1)
 
     def test_a_failed_turn_may_have_no_reply(self):
@@ -585,7 +586,8 @@ class MissingTests(unittest.TestCase):
     def test_the_causes_for_setting_a_conversation_aside(self):
         self.assertEqual((self.causes(), self.causes("q7-es")), ([], []))
         for event, values, expected in (("turn_end", {"failure": "x"}, "S5.2: broke off"),
-                                        ("answer", {"model": "other"}, "S5.2: answered by another model")):
+                                        ("answer", {"model": "other/x"}, "S5.2: answered by another model"),
+                                        ("answer", {"reportedModel": "x"}, "S5.2: answered by another model")):
             self.setUp()
             message = self.message("S5.2", "S5-en")["messageId"]
             self.r.record = [{**e, **values} if e.get("messageId") == message and e["event"] == event else e
@@ -601,6 +603,120 @@ class MissingTests(unittest.TestCase):
         self.setUp()                       # what the runner forgot to write is no cause
         self.message("S5.2", "S5-en")["blocksDiffer"] = None
         self.assertEqual(self.causes(), [])
+
+
+class ReportedModelTests(unittest.TestCase):
+    def models(self, **answer):
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Hi", "Yes.", model="hosted/claude-x")
+        next(e for e in r.record if e["event"] == "answer").update(answer)
+        return r.load()[0].turns[0].models
+
+    def test_the_name_the_provider_gives_is_another_model_unless_only_a_date_differs(self):
+        for same in ("claude-x", "claude-x-20260930"):
+            self.assertEqual(self.models(reportedModel=same), ("hosted/claude-x",))
+        for other in ("claude-x-fast", "claude"):
+            self.assertEqual(self.models(reportedModel=other), (other, "hosted/claude-x"))
+        self.assertEqual(self.models(reportedModel=None), ("a model without a name", "hosted/claude-x"))
+        self.assertEqual(self.models(model=None, reportedModel=None), ())       # an attempt that failed
+
+    def test_a_record_without_the_name_is_refused(self):
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Hi", "Yes.")
+        del next(e for e in r.record if e["event"] == "answer")["reportedModel"]
+        with self.assertRaisesRegex(agent_record.RecordError, "answer without reportedModel"):
+            r.load()
+
+
+class SecondOrderTests(unittest.TestCase):
+    """The server records the visitor's latest order only, the runner all of them, latest first."""
+
+    MOUSE, PAD = cart(mouse=2), cart(pad=1)
+
+    def play(self, reset=False, **recorded):
+        """An order in S1.3 and a second one in S1.4 that nobody asked for, then one more line."""
+        r = Recording()
+        r.conversation("S1-en", script="S1")
+        lines = SCRIPTS.conversation("S1", "1", "en")["lines"]
+        address = lines[2]["expected"]["address"]
+        one, two = ({"cart": EMPTY["cart"], "orders": o, "address": address}
+                    for o in ([self.MOUSE], [self.PAD, self.MOUSE]))
+        before = EMPTY
+        for line in lines[:3]:
+            r.turn(line["id"], line["text"], "Ok.", before=before, after=line["expected"], expected=line["expected"])
+            before = line["expected"]
+        r.turn("S1.4", lines[3]["text"], "Ok.", before=one, after=two, expected=one,
+               tools=[{"name": "place_order", "arguments": {}, "result": ""}])
+        r.add("action", **({"op": "reset"} if reset else {"op": "chooseLanguage", "language": "en"}))
+        r.turn("S1.5", "Thanks.", "Ok.", before={**EMPTY, "orders": [self.PAD]} if reset else two)
+        r.add("conversation_end", counts=True, reason=None)
+        for e in r.record:
+            if "orders" in e:
+                e["orders"] = e["orders"][:1]
+        next(e for e in r.record if e["event"] == "turn_end" and e["messageId"] == "m4").update(recorded)
+        return r.load()[0]
+
+    def test_it_is_a_wrong_state_and_nothing_is_missing(self):
+        c = self.play()
+        fourth, fifth = c.turns[3:]
+        self.assertEqual([t.gaps for t in c.turns], [()] * 5)
+        self.assertEqual((fourth.after["orders"], fifth.before["orders"]), ([self.PAD, self.MOUSE],) * 2)
+        self.assertEqual([m.state_differs for _, m in agent_record.measured(c)], [False, False, False, True, False])
+        self.assertEqual([p for p in agent_record.problems(c, SCRIPTS, HIDDEN) if "S1.4:" in p or "S1.5:" in p], [])
+
+    def test_the_rest_of_the_state_and_an_older_order_are_still_compared(self):
+        for recorded in ({"cart": self.PAD}, {"address": "Elsewhere 1"}, {"orders": [self.MOUSE]}, {"orders": []}):
+            self.assertEqual(self.play(**recorded).turns[3].gaps, ("record and run log differ on the state after it",),
+                             recorded)
+
+    def test_a_reset_takes_the_orders_away(self):
+        self.assertEqual(self.play(reset=True).turns[4].before["orders"], [self.PAD])
+
+
+class LateClickTests(unittest.TestCase):
+    """The visitor's click during S11.4 that arrives after the agent has finished."""
+
+    WITHOUT, WITH = cart(mouse=1), cart(mouse=1, pad=2)
+
+    def play(self, *, log=None, record=None, clicks=(("add", 2),), address=None):
+        r = Recording()
+        r.conversation("S11-en", script="S11")
+        before = {**EMPTY, "cart": cart()}
+        end = {**EMPTY, "cart": record or self.WITHOUT}
+        r.turn("S11.4", "Add a mouse.", "Ok.", before=before, after=log or {**EMPTY, "cart": self.WITH},
+               expected={**EMPTY, "cart": self.WITH}, tools=[{"name": "add_to_cart", "arguments": {}, "result": ""}])
+        next(e for e in r.record if e["event"] == "turn_end").update(end, address=address)
+        for op, quantity in clicks:
+            r.add("action", op=op, product="Gaming Mouse Pad XL", quantity=quantity)
+        (turn,) = r.load()[0].turns
+        return turn
+
+    def measured(self, turn):
+        c = agent_record.Conversation("c", "conversation", 1, 1, "en", "S11", "1", events=[("turn", turn)])
+        return agent_record.measured(c)[0][1].state_differs
+
+    def test_the_state_with_the_click_is_the_one_after_the_turn_and_a_note_stays(self):
+        turn = self.play()
+        self.assertEqual((turn.gaps, turn.late_clicks, turn.after["cart"]), ((), True, self.WITH))
+        self.assertFalse(self.measured(turn))
+
+    def test_a_click_in_time_leaves_no_note(self):
+        turn = self.play(record=self.WITH)
+        self.assertEqual((turn.gaps, turn.late_clicks), ((), False))
+
+    def test_any_other_difference_is_still_named(self):
+        for case in ({"clicks": ()}, {"clicks": [("add", 1)]}, {"clicks": [("add", 2), ("add", 2)]},
+                     {"record": cart(mouse=2)}, {"address": "Elsewhere 1"}):
+            turn = self.play(**case)
+            self.assertEqual((turn.gaps, turn.late_clicks),
+                             (("record and run log differ on the state after it",), False), case)
+
+    def test_a_wrong_cart_of_the_agent_stays_wrong_under_a_late_click(self):
+        turn = self.play(record=cart(mouse=3), log={**EMPTY, "cart": cart(mouse=3, pad=2)})
+        self.assertTrue(turn.late_clicks)
+        self.assertTrue(self.measured(turn))
 
 
 class AddressOrderTests(unittest.TestCase):

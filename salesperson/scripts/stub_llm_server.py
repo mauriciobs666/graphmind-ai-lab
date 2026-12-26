@@ -16,6 +16,11 @@ assume a Python virtualenv exists anywhere in `salesperson/`).
 
 Usage:
     python3 stub_llm_server.py --port 8899 --delay-ms 300
+    python3 stub_llm_server.py --port 8899 --delay-ms 0 --agent rehearsal --log /abs/sent.jsonl
+
+With `--agent` it plays the shop's agent instead, with tool calls and token counts, for the fixed
+conversations of `shop_agent_scripts.json`: `right`, `dry-run`, `rehearsal`, or a JSON file with a
+scenario of your own (`stub_shop_agent.py` has the format). `--log` keeps every answer.
 
 Point a scratch `opencode.json`'s `provider.lmstudio.options.baseURL` at
 `http://127.0.0.1:8899` and pass it via `FALKORCHAT_OPENCODE_CONFIG` when
@@ -26,8 +31,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 CANNED_REPLY = (
     "Thanks for reaching out. I can help you browse the catalog, add items to "
@@ -35,7 +42,7 @@ CANNED_REPLY = (
 )
 
 
-def make_handler(delay_s: float):
+def make_handler(delay_s: float, agent=None):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -98,6 +105,11 @@ def make_handler(delay_s: float):
 
             if self.path.rstrip("/").endswith("/chat/completions"):
                 time.sleep(delay_s)
+                if agent is not None:
+                    status, body, wait = agent.answer(req)
+                    time.sleep(wait)
+                    self._send_json(status, body)
+                    return
                 self._send_json(
                     200,
                     {
@@ -135,9 +147,18 @@ def main() -> None:
         default=300,
         help="fixed artificial latency per call, milliseconds (default 300)",
     )
+    parser.add_argument("--agent", help="play the shop's agent: right, dry-run, rehearsal or a JSON file")
+    parser.add_argument("--log", type=Path, help="with --agent: a JSON Lines file of what was sent")
     args = parser.parse_args()
 
-    handler = make_handler(args.delay_ms / 1000.0)
+    agent = None
+    if args.agent:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from shop_agent_scripts import Scripts
+        from stub_shop_agent import ShopAgent, scenario
+
+        agent = ShopAgent(Scripts.load(), scenario(args.agent), log=args.log)
+    handler = make_handler(args.delay_ms / 1000.0, agent)
     server = ThreadingHTTPServer((args.host, args.port), handler)
     print(
         f"stub_llm_server: listening on http://{args.host}:{args.port} "

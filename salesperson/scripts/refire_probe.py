@@ -25,6 +25,8 @@ alternating), so trial `t` always runs the same script and `--resume` continues 
 unused trial index. Every turn record carries `script` and `conversation` fields on top
 of the probe's own (`participantId`, `language`, `prompt`, `turn_ms`, `reply_text`, …).
 
+The model, the budget and the records of the run: see `live_run.py`.
+
 Ground truth is the graph, never reply text: a **re-fire** is a participant whose final
 Wireless Mouse Pro quantity, summed over `CartItem` and `OrderLine`, is > 1. Count it with
 `cart_outcome_analysis.py RUN.jsonl --scripts <name> …` (its M3 column is exactly that).
@@ -46,6 +48,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import language_salience_probe as probe  # noqa: E402
+import live_run  # noqa: E402
 
 SCRIPTS: dict[str, list[str]] = {
     "same-category-immediate": [
@@ -87,37 +90,36 @@ def build_schedule(names: list[str], repeat: int) -> list[str]:
     return [n for _ in range(repeat) for n in names]
 
 
-def cmd_run(a) -> int:
+def cmd_run(a, request=None, graph=None) -> int:
     languages = [s.strip() for s in a.languages.split(",") if s.strip()]
     schedule = build_schedule([s.strip() for s in a.schedule.split(",") if s.strip()], a.repeat)
     if os.path.exists(a.out) and os.path.getsize(a.out) > 0 and not a.resume:
         print(f"error: {a.out} exists; pass --resume to continue it", file=sys.stderr)
         return 2
+    return live_run.exit_code(lambda: _run_schedule(a, languages, schedule, request, graph))
+
+
+def _run_schedule(a, languages, schedule, request, graph) -> int:
     start = probe.next_trial_index(a.out) if a.resume else 0
     run_id = uuid.uuid4().hex
-    w = probe.JsonlWriter(a.out)
-    try:
-        w.write({"type": "run_start", "run_id": run_id, "at": probe.now_iso(), "harness": "refire_probe",
-                 "harness_version": HARNESS_VERSION, "base_url": a.base_url, "languages": languages,
-                 "schedule": schedule, "scripts": {n: SCRIPTS[n] for n in set(schedule)},
-                 "first_trial": start, "resume": bool(a.resume),
-                 "lmstudio_pre": probe.lmstudio_snapshot(a.lmstudio_url)})
-        for trial in range(start, len(schedule)):
-            script = schedule[trial]
-            started = probe.now_iso()
-            tw = TaggingWriter(w, script=script, conversation=trial, harness="refire_probe")
-            with ThreadPoolExecutor(max_workers=len(languages)) as pool:
-                futs = [pool.submit(probe.run_participant, a.base_url, run_id, trial, lang,
-                                    SCRIPTS[script], tw, a.turn_wait_ceiling) for lang in languages]
-                for f in futs:
-                    f.result()
-            w.write({"type": "trial_end", "run_id": run_id, "trial": trial, "script": script,
-                     "started_at": started, "ended_at": probe.now_iso()})
-            print(f"[refire] trial {trial} ({script}) done ({trial + 1}/{len(schedule)})", file=sys.stderr, flush=True)
-        w.write({"type": "run_end", "run_id": run_id, "at": probe.now_iso(),
-                 "lmstudio_post": probe.lmstudio_snapshot(a.lmstudio_url)})
-    finally:
-        w.close()
+    with live_run.LiveRun(a, resume=a.resume, request=request, graph=graph) as live:
+        w = probe.JsonlWriter(a.out)
+        try:
+            w.write({"type": "run_start", "run_id": run_id, "at": probe.now_iso(), "harness": "refire_probe",
+                     "harness_version": HARNESS_VERSION, "base_url": a.base_url, "languages": languages,
+                     "schedule": schedule, "scripts": {n: SCRIPTS[n] for n in set(schedule)},
+                     "first_trial": start, "resume": bool(a.resume),
+                     "lmstudio_pre": probe.lmstudio_snapshot(a.lmstudio_url)})
+            for trial in range(start, len(schedule)):
+                script = schedule[trial]
+                tw = TaggingWriter(w, script=script, conversation=trial, harness="refire_probe")
+                probe.play_trial(live, a, run_id, trial, languages, SCRIPTS[script], tw)
+                print(f"[refire] trial {trial} ({script}) done ({trial + 1}/{len(schedule)})", file=sys.stderr,
+                      flush=True)
+            w.write({"type": "run_end", "run_id": run_id, "at": probe.now_iso(),
+                     "lmstudio_post": probe.lmstudio_snapshot(a.lmstudio_url)})
+        finally:
+            w.close()
     return 0
 
 
@@ -133,6 +135,7 @@ def main(argv=None) -> int:
     r.add_argument("--base-url", default="http://127.0.0.1:8000")
     r.add_argument("--lmstudio-url", default="http://localhost:1234")
     r.add_argument("--turn-wait-ceiling", type=float, default=probe.DEFAULT_TURN_WAIT_CEILING_S)
+    live_run.add_arguments(r)
     a = ap.parse_args(argv)
     return cmd_run(a)
 

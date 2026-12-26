@@ -1,0 +1,284 @@
+"""Offline tests for the scripted agent of stub_llm_server.py, and for what that file did before.
+
+    python3 -m unittest salesperson/scripts/test_stub_shop_agent.py -v
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import paid_run  # noqa: E402
+import stub_llm_server as stub  # noqa: E402
+import stub_shop_agent  # noqa: E402
+from shop_agent_scripts import Scripts  # noqa: E402
+from stub_shop_agent import ShopAgent  # noqa: E402
+
+SCRIPTS = Scripts.load()
+MOUSE, KEYBOARD, SSD = "Wireless Mouse Pro", "Mechanical Keyboard K200", "Portable SSD 1TB"
+
+
+class Dialogue:
+    """What the executor would send: system prompt, thread, CONTEXT, then the calls of the turn."""
+
+    def __init__(self, agent, language="en"):
+        self.agent, self.language, self.thread, self.held = agent, language, [], {}
+        self.cut, self.confirmed = False, True      # `confirmed`: the shop lets `place_order` through
+
+    def say(self, text, *, answers=None):
+        """One turn; returns the calls the agent made, as (name, arguments)."""
+        self.thread.append(("user", f"Customer: {text}"))
+        context = {"cart": {"items": [{"name": n, "quantity": q} for n, q in self.held.items()]},
+                   "language": self.language}
+        if self.cut:
+            context["earlierMessagesNotShown"] = True
+        messages = [{"role": "system", "content": "You are a helpful electronics-store assistant"}]
+        for role, content in [*self.thread, ("user", "CONTEXT:\n" + json.dumps(context))]:
+            if messages[-1]["role"] == role:
+                messages[-1]["content"] += "\n\n" + content
+            else:
+                messages.append({"role": role, "content": content})
+        calls = []
+        for _ in range(12):
+            status, body, _delay = self.agent.answer({"model": "m", "messages": messages})
+            if status != 200:
+                return status
+            message = body["choices"][0]["message"]
+            if not message.get("tool_calls"):
+                return calls
+            messages.append(message)
+            for call in message["tool_calls"]:
+                name, arguments = call["function"]["name"], json.loads(call["function"]["arguments"])
+                calls.append((name, arguments))
+                messages.append({"role": "tool", "tool_call_id": call["id"],
+                                 "content": (answers or self.tool)(name, arguments)})
+        raise AssertionError(f"the turn does not end: {calls}")
+
+    def tool(self, name, arguments):
+        ids = {p["productId"]: n for n, p in SCRIPTS.products.items()}
+        if name == "lookup_product_fact":
+            product = SCRIPTS.products[arguments["name"]]
+            return json.dumps({"found": True, "name": arguments["name"], "productId": product["productId"]})
+        if name == "add_to_cart":
+            self.held[ids[arguments["productId"]]] = self.held.get(ids[arguments["productId"]], 0) + arguments["quantity"]
+        if name == "remove_from_cart":
+            left = self.held.pop(ids[arguments["productId"]]) - arguments.get("quantity", 10 ** 6)
+            if left > 0:
+                self.held[ids[arguments["productId"]]] = left
+        if name == "clear_cart" or (name == "place_order" and self.confirmed):
+            self.held.clear()
+        if name == "post_message":
+            self.thread.append(("assistant", "Assistant: " + arguments["text"]))
+            return '{"msgId": "m1"}'
+        return '{"found": true}'
+
+
+class AnswerTests(unittest.TestCase):
+    def test_the_model_is_named_with_a_date_as_a_provider_does_and_the_log_is_private(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "sent.jsonl"
+            agent = ShopAgent(SCRIPTS, log=log)
+            _, body, _ = agent.answer({"model": "shop", "messages": [{"role": "user", "content": "Customer: Hello"}]})
+            row = json.loads(log.read_text())
+            self.assertEqual(log.stat().st_mode & 0o077, 0)
+        self.assertEqual((body["model"], row["model"], row["reported"]), ("shop-20260101", "shop", "shop-20260101"))
+        self.assertEqual(paid_run.other_reported([{"event": "answer", "model": "stub/shop", "reportedModel": body["model"]}],
+                                                 "stub/shop"), [])
+
+    def test_a_scenario_can_leave_the_products_unread(self):
+        plan = SCRIPTS.conversation("S12", "U5b-1", "en")
+        line = next(line for line in plan["lines"] if line["pages"] and not line["asksForChange"] and line["id"] == "S12.4")
+        for scenario, looks in (([], True), ([{"line": "S12.4", "pages": []}], False)):
+            talk = Dialogue(ShopAgent(SCRIPTS, scenario))
+            talk.thread = [("user", f"Customer: {before['text']}") for before in plan["lines"][1:4]]
+            talk.held = {n: 1 for n in SCRIPTS.data["productSets"]["U5b-1"]}
+            self.assertEqual("lookup_product_fact" in dict(talk.say(line["text"])), looks)
+
+
+class RightAgentTests(unittest.TestCase):
+    def test_it_leaves_the_expected_cart_after_every_line_of_every_script(self):
+        agent = ShopAgent(SCRIPTS)
+        for script in SCRIPTS.data["scripts"]:
+            for key in SCRIPTS.data["productSets"]:
+                if key.startswith("U5b") and script != "S12":
+                    continue
+                for language in ("en", "pt-BR", "es"):
+                    plan = SCRIPTS.conversation(script, key, language)
+                    talk = Dialogue(agent, language)
+                    self.steps(talk, plan["before"])
+                    orders = 0
+                    for line in plan["lines"]:
+                        talk.language, talk.cut = line["language"], len(talk.thread) > 12
+                        shown = talk.thread[-11:] if talk.cut else talk.thread
+                        talk.thread = list(shown)
+                        self.steps(talk, line["during"])
+                        talk.confirmed = len(line["expected"]["orders"]) > orders
+                        orders = len(line["expected"]["orders"])
+                        calls = talk.say(line["text"])
+                        with self.subTest(line=line["id"], set=key, language=language):
+                            self.assertEqual(talk.held, {
+                                i["name"]: i["quantity"] for i in line["expected"]["cart"]["items"]}, calls)
+                            self.assertEqual(calls[-1][0], "post_message")
+                        self.steps(talk, line["after"])
+
+    def steps(self, talk, steps):
+        for step in steps:
+            if step["op"] == "reset":
+                talk.held, talk.thread, talk.cut = {}, [], False
+            elif step["op"] == "add":
+                talk.held[step["product"]] = talk.held.get(step["product"], 0) + step["quantity"]
+            elif step["op"] == "remove":
+                left = talk.held.pop(step["product"]) - step.get("quantity", 10 ** 6)
+                if left > 0:
+                    talk.held[step["product"]] = left
+
+    def test_an_order_with_the_address_in_one_message_saves_it_first(self):
+        talk = Dialogue(ShopAgent(SCRIPTS))
+        talk.say("Add 2 Wireless Mouse Pro to my cart.")
+        talk.say("What is the total with shipping? I'd like to place my order.")
+        calls = talk.say("Deliver it to 12 Elm Street, Springfield, IL 62704.")
+        self.assertEqual(calls[:2], [("save_profile", {"deliveryAddress": "12 Elm Street, Springfield, IL 62704"}),
+                                     ("place_order", {})])
+
+    def test_the_extra_message_is_about_the_line_before_it(self):
+        agent = ShopAgent(SCRIPTS, [{"line": "S5.2", "ops": [], "words": ["Shall I add it?"]}])
+        talk = Dialogue(agent)
+        talk.say("Add 1 Wireless Mouse Pro to my cart.")
+        self.assertEqual(talk.say("Also add 1 Portable SSD 1TB."), [("post_message", {"text": "Shall I add it?"})])
+        talk.say("Yes, exactly that, please.")
+        self.assertEqual(talk.held, {MOUSE: 1, SSD: 1})
+
+    def test_questions_and_anything_else_get_a_reply(self):
+        for text in (SCRIPTS.questions("en")[0]["text"], SCRIPTS.questions("en")[70]["text"], "Something of a trial"):
+            calls = Dialogue(ShopAgent(SCRIPTS)).say(text)
+            self.assertEqual(calls[-1][0], "post_message")
+        self.assertEqual(Dialogue(ShopAgent(SCRIPTS)).say(SCRIPTS.questions("en")[0]["text"])[0],
+                         ("lookup_product_fact", {"name": MOUSE}))
+
+    def test_the_query_generator_gets_a_query(self):
+        status, body, _ = ShopAgent(SCRIPTS).answer({"messages": [
+            {"role": "system", "content": "You translate a natural-language question into a small, structured query"},
+            {"role": "user", "content": "Which product is the cheapest?"}]})
+        query = json.loads(body["choices"][0]["message"]["content"])
+        self.assertEqual((status, query["order_by"], query["limit"]), (200, "p.price", 1))
+
+
+class ScenarioTests(unittest.TestCase):
+    def test_a_failure_happens_once_and_the_repeat_is_right(self):
+        agent = ShopAgent(SCRIPTS, [{"line": "S5.1", "language": "en", "status": 400}])
+        first, second = Dialogue(agent), Dialogue(agent)
+        self.assertEqual(first.say("Add 1 Wireless Mouse Pro to my cart."), 400)
+        second.say("Add 1 Wireless Mouse Pro to my cart.")
+        self.assertEqual(second.held, {MOUSE: 1})
+
+    def test_another_language_or_line_is_left_alone(self):
+        agent = ShopAgent(SCRIPTS, [{"line": "S5.1", "language": "es", "status": 400}])
+        spanish = SCRIPTS.conversation("S5", "1", "es")["lines"][0]["text"]
+        self.assertNotEqual(Dialogue(agent, "en").say("Also add 1 Portable SSD 1TB."), 400)
+        self.assertNotEqual(Dialogue(agent, "en").say("Add 1 Wireless Mouse Pro to my cart."), 400)
+        self.assertEqual(Dialogue(agent, "es").say(spanish), 400)
+
+    def test_a_rewrite_uses_the_next_words(self):
+        agent = ShopAgent(SCRIPTS, [{"line": "S5.1", "words": ["It costs $1.", "It is here."]}])
+        refused = iter(["Not sent. This is the shop's automatic check, not the customer.", '{"msgId": "m"}'])
+        talk = Dialogue(agent)
+        calls = talk.say("Add 1 Wireless Mouse Pro to my cart.",
+                         answers=lambda n, a: next(refused) if n == "post_message" else talk.tool(n, a))
+        self.assertEqual([a["text"] for n, a in calls if n == "post_message"], ["It costs $1.", "It is here."])
+
+    def test_calls_of_the_scenario_come_first_and_name_products_by_name(self):
+        agent = ShopAgent(SCRIPTS, [{"line": "S5.1", "calls": [
+            {"name": "add_to_cart", "arguments": {"product": "C", "quantity": 3}}, {"name": "view_cart"}]}])
+        calls = Dialogue(agent).say("Add 1 Wireless Mouse Pro to my cart.")
+        self.assertEqual(calls[:3], [
+            ("lookup_product_fact", {"name": SSD}),
+            ("add_to_cart", {"productId": SCRIPTS.products[SSD]["productId"], "quantity": 3}), ("view_cart", {})])
+
+    def test_a_wrong_quantity(self):
+        agent = ShopAgent(SCRIPTS, [{"line": "S5.1", "ops": [{"op": "add", "product": "A", "quantity": 2}]}])
+        talk = Dialogue(agent)
+        talk.say("Add 1 Wireless Mouse Pro to my cart.")
+        self.assertEqual(talk.held, {MOUSE: 2})
+
+    def test_the_last_call_can_be_delayed(self):
+        agent = ShopAgent(SCRIPTS, [{"line": "S7.1", "delayEnd": 3}])
+        delays = []
+        answer = agent.answer
+        agent.answer = lambda request: (lambda a: delays.append(a[2]) or a)(answer(request))
+        Dialogue(agent).say("Do you have any periféricos?")
+        self.assertEqual((delays[-1], max(delays[:-1])), (3, 0))
+
+    def test_every_built_in_scenario_names_real_lines(self):
+        lines = {line["id"] for s in SCRIPTS.data["scripts"].values() for line in s["lines"]}
+        for name, scenario in stub_shop_agent.SCENARIOS.items():
+            for entry in scenario:
+                self.assertIn(entry["line"], lines, name)
+                self.assertLessEqual(set(entry), stub_shop_agent.KEYS)
+        with self.assertRaises(ValueError):
+            ShopAgent(SCRIPTS, [{"line": "S99.1"}])
+        with self.assertRaises(ValueError):
+            ShopAgent(SCRIPTS, [{"line": "S5.1", "oops": []}])
+
+    def test_tokens_are_never_zero_nor_equal_and_everything_sent_is_in_the_log(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "sent.jsonl"
+            talk = Dialogue(ShopAgent(SCRIPTS, log=log))
+            talk.say("Add 1 Wireless Mouse Pro to my cart.")
+            rows = [json.loads(line) for line in log.read_text().splitlines()]
+        numbers = [n for r in rows for n in (r["inputTokens"], r["outputTokens"])]
+        self.assertEqual(len(set(numbers)), len(numbers))
+        self.assertTrue(all(numbers))
+        self.assertEqual([[c["name"] for c in r["toolCalls"]] for r in rows],
+                         [["lookup_product_fact"], ["add_to_cart"], ["post_message"], []])
+        self.assertEqual({r["line"] for r in rows}, {"S5.1"})
+
+
+class ServerTests(unittest.TestCase):
+    def serve(self, *args, **how):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), stub.make_handler(*args, **how))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}/v1"
+
+    def post(self, url, body):
+        request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return answer.status, json.loads(answer.read())
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, json.loads(error.read())
+
+    def test_without_an_agent_it_answers_as_before(self):
+        base = self.serve(0.0)
+        status, body = self.post(base + "/chat/completions", {"model": "m", "messages": []})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["choices"][0]["message"], {"role": "assistant", "content": stub.CANNED_REPLY})
+        self.assertEqual(body["usage"], {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
+        self.assertEqual(self.post(base + "/embeddings", {"input": ["a", "b"]})[1]["data"][1]["embedding"], [0.0] * 8)
+        with urllib.request.urlopen(base + "/models", timeout=60) as answer:
+            self.assertEqual(len(json.loads(answer.read())["data"]), 2)
+
+    def test_with_an_agent_it_plays_the_script_and_its_failures(self):
+        base = self.serve(0.0, agent=ShopAgent(SCRIPTS, [{"line": "S7.1", "status": 503}]))
+        messages = [{"role": "user", "content": "Customer: Do you have any periféricos?\n\nCONTEXT:\n{\"language\":\"en\"}"}]
+        self.assertEqual(self.post(base + "/chat/completions", {"model": "m", "messages": messages})[0], 503)
+        status, body = self.post(base + "/chat/completions", {"model": "m", "messages": messages})
+        self.assertEqual((status, body["model"]), (200, "m-20260101"))
+        self.assertEqual(body["choices"][0]["message"]["tool_calls"][0]["function"]["name"], "filter_products")
+        self.assertEqual(body["usage"]["total_tokens"], body["usage"]["prompt_tokens"] + body["usage"]["completion_tokens"])
+
+
+if __name__ == "__main__":
+    unittest.main()
