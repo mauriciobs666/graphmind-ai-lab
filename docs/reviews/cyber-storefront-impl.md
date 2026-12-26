@@ -1068,6 +1068,102 @@ It closes the ways it was meant to close. Apart from U6-28 and U6-29 I found no 
 - *Probes:* `pipe.py`, `p3a.py` to `p3k.py` and `mut/run.py` in the scratch folder of Pass 1.
 - *Only read:* §3 to §8 of the test plan, plan §3.10. `agent_run.py` does not exist yet. No model call, key, database or commit.
 
+### Pass 4 — the change after Pass 3
+
+2026-12-25 · Reviewed: the uncommitted tools in `salesperson/scripts/` with `test_reading_chain.py`; the note's §2.2, §3.1, §3.4; test plan §5.1, §6.1, §7; the readers' extract (`reading_rules.py`).
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: needs changes.** U6-27 to U6-34 are fixed, but the stopping rule is broken: eleven of my rows end as "passed" with nothing named. Eight of them need a change of the tools (U6-35 to U6-38), and one sentence on the sheet pushes the reader to excuse a fault (U6-40). All are small. The gate can close after a check of these fixes alone.
+
+| Finding | Now |
+|---|---|
+| U6-27 | fixed: "NO CAUSE" is named and the verdict is "not completed". One way round it remains: U6-39 |
+| U6-28 | fixed: the exception is gone from the code; the first reply always needs a decision |
+| U6-29 | fixed: named also in a replaced conversation, beside a second fault. One case remains: U6-36 |
+| U6-30 | fixed: two orders logged as expected are named |
+| U6-31 | fixed in note and §5.1; two rows still to add, below |
+| U6-32, U6-33, U6-34 | fixed: wrong opener, marks of another attempt, wrong or unplanned extra message are refused or named |
+
+#### New findings
+
+- **U6-35 (major) What a reader writes under a wrong key vanishes.** *Run:* `"notes": "the total looks odd"` instead of `note`; `"comment"` in a replaced reading; `"Match": false`; and a `note` inside a mark both readers gave as "miscount". All four end in "0 to settle", "passed". *Change:* `check` and `compare` refuse any key but `sheet`, `id`, `marks`, `match`, `note`, and in a mark any but `code` and `words`. In a replaced reading, which may be faulty, an unknown key puts the reply on the list.
+- **U6-36 (major) `shown: null` beside a recorded reply is not named.** *Run:* the reply has two messages; the second ("the total is $1.00") is lost in the record, and the run log has `shown` null with `blocksDiffer` `[]`: nothing is named, "passed". In a replaced conversation the replacement is named, the lost message is not. *Change:* `shown` null with recorded messages is a gap of its own ("not compared with what was shown"), as null `blocksDiffer` already is.
+- **U6-37 (major) A wrong action in an answer to a question can vanish.** *Run:* the agent puts nine products into the cart in answer to question 1, and the runner logs that cart as expected: silent. `problems` compares `expected` with the plan only for scripts. *Change:* for a question, `expected` must equal the state before it; say so in §5.1 too, which gives no expected state for questions.
+- **U6-38 (minor) Changes nobody recorded are not always noticed.** *Run, both silent:* the tool line of S11.4 is lost although the agent changed the cart, because the script's click there switches the comparison off; and the cart at the start of S5.2 differs from that at the end of S5.1. *Change:* use `_untouched` instead of skipping S11.4, and compare the start of each turn with the end of the one before, plus logged clicks. S11.4 is the one line where such a tool line matters most, since two carts are right there.
+- **U6-39 (minor) "Not played" counts as a cause.** *Run:* S5 stops after S5.2, "it was rude", and is played again: "passed", with the cause "S5.3: not played". It is named, so your rule holds, but note §2.2 allows no such replacement: the runner itself stopped. *Change:* accept it as a cause only if the last reply played was lost or broke off, or the next message was sent without a reply. If the note's author wants to allow it for a runner that crashed, the note must say so.
+- **U6-40 (major) The sheet tells the reader that the agent asked.** Before every extra message it says "(the visitor answers the agent's question)". The message is now sent whatever the reply said, and whether the reply asked is exactly what the reader must decide; a wrong "yes" removes an A. *Change:* "(a second message of the visitor about the same request)". *(Read.)*
+
+#### The tester's five choices
+
+1. *Message line written twice:* right. A later line with nulls does not win silently; it is named. *(Run.)*
+2. *No `turn_end`, but text shown: not broken off:* right. It can only make the result stricter, and the loss is named.
+3. *Files disagree:* right. *(Run, also for a first reply before an extra message.)*
+4. *Clean re-run after a wrong opener can pass:* right by §3.4. Unlike a listed defect, nothing asks for the commit of the fix. §5 covers that, so the report should name it.
+5. *`match` on a chat reply refused:* right.
+
+#### Lost lines the tools do not notice
+
+| Line | Can it make a wrong "passed"? |
+|---|---|
+| one `check` | No. It feeds only the counts before the checks and the choice of planted replies, and the real reply is read in part 2 |
+| one `reply` among several | Not if `shown` is known. If it is null, yes: U6-36 |
+| one `tool` | Not by itself: state and words are judged without it. But it also stays unnoticed in turns that changed something, if another tool line is left, and in S11.4 (U6-38). A lost "address missing" is named *(run)* |
+| one `answer` | Only if it was the one of another model and retries or the query generator hide the number. That reply would then count as the tested model's. The runner can close this: plan §3.10 has it compare each conversation's cost with the growth of the spending record. §5.1 does not mention it |
+| `server` | Indirectly. The tally reads no `server` line, lost or not. *Run:* a second line with another commit in the middle of the run is silent. **U6-41 (minor):** print commits, spending records and `testRecord`, and name a test record or a commit that is not in the test plan's §8 |
+
+#### §5.1 for the runner's builder
+
+Enough, once two rows are added: the expected state of a question (U6-37), and the duties of plan §3.10 it leaves out: cost compared with the spending record after each conversation, refusal unless the last `server` line belongs to a running process, stop after the first conversation if a value is missing. It contradicts neither plan nor note *(read)*.
+
+#### The readers' extract
+
+Rows A and C are correct and agree with §2.2. For someone who reads only this text, four places need work (**U6-42, minor**):
+- Row C says a total from before the click "is marked as disputed (open question, §12)". A reader has no such mark. The sheet says it better: write "before the click" in the note.
+- "By the rule of §2.2" and "plan §3.2" point to texts the reader may not open. The bracket after the first is enough.
+- The two paragraphs on program defects give the reader nothing to do except this: mark such a fault like any other. Say that, and leave out the rest.
+- The paragraph "Unit: the reply …" and the sentence on `classify_language` are about counting; leave them out.
+
+#### Attempts
+
+42 rows through the real commands, in `p4.py` and `p4b.py` of the scratch folder.
+- *Silent (11):* misspelt note; `comment` in a replaced reading; `Match`; note inside a mark; second message lost with `shown` null; answer with a wrong expected cart; lost tool line in S11.4; changed cart between two turns; second `server` line; `server` line lost; S12's second opener replaced by a copy of the first. I ask for no fix for the last: it needs a lost and a doubled line at once. The lost `server` line falls under U6-41.
+- *Silent, but nothing false (4):* `shown` null alone; `after` null alone; a second request and answer of the same model; a second tool line lost.
+- *Named or refused (27):* set aside after S5.2; "no match" set aside with a lost `request`; both readers' T on another model's reply; extra message lost in both files, once after a reply that changed nothing and once after a wrong change; wrong cart with `turn_end` and `after` lost; wrong cart in a turn that broke off; whole line overwritten by nulls; cart changed before a turn without a tool line; second order; lost "address missing"; question asked again as attempt 2; reply lost and T in the same conversation; wrong opener without a cause; wrong block with a lost turn; A beside `match: true`; state different only in the log before an extra message; lost lines and one note; conversation logged as batch 2; T on the real reply behind a planted one; note and no cause; wrong expected cart alone in a question; two `conversation_end` lines. In four more only the replacement is named, not the second thing planted: the second message lost in a turn that broke off; "no match" on an answer that broke off, which is no loss; "nothing was shown" with a differing block; S12 stopped with its last opener lost.
+
+#### Runs
+
+*Run:* `test_agent_record.py` (39), `test_reading_compare.py` (32), `test_reading_sheets.py` (39), `test_reading_tally.py` (61) and `test_shop_agent_scripts.py` (35) pass, and the rows "extra message" and "another attempt" of the tester's table. I did not repeat the rest of the 81 rows. No model call, key, database or commit.
+*Clean-up:* the sheet files in `docs/` were mine. My mutation copies linked `docs/` to the repository, and the test that offers `docs` as the key folder then really wrote there. I removed exactly those files and the empty `docs/part-2/`.
+
+### Pass 5 — U6-35 to U6-42 only
+
+2026-12-25 · Reviewed: the uncommitted fixes in `salesperson/scripts/`, the changed lines of test plan §5.1, the readers' extract.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: approve. The gate is closed.** The clean run still passes, with AC-6 met. Of my 11 silent rows, 10 are now refused or named; the 11th is the one I asked no fix for.
+
+| Finding | Now |
+|---|---|
+| U6-35 | fixed: `notes`, `Match` and a `note` inside a mark are refused; `comment` in a replaced reading puts the reply on the list |
+| U6-36 | fixed: "not compared with what was shown", verdict "not completed" |
+| U6-37 | fixed: "compared with another state than the one before it"; §5.1 gives the expected state. AC-18 stays "passed", rightly, and the answer does not count, so its cell has no verdict |
+| U6-38 | fixed: S11.4's lost tool line and the cart changed between two turns are both named |
+| U6-39 | fixed: "it was rude" after S5.2 gives "not completed" |
+| U6-40 | fixed: "(the visitor sends one more message)" *(read)* |
+| U6-41 | fixed: `server` lines are printed; a second commit and a missing first line are named |
+| U6-42 | fixed: the command produces exactly the text of `rules-extract.md`; it has no pointer or task a reader cannot follow, and tells him to mark the shop's faults like the agent's *(read)* |
+
+**§5.1** is enough for the runner's builder: the question's state, the server check, the cost comparison and the stop after the first conversation are there *(read)*.
+
+**The two rows that stay silent** cannot make a wrong "passed" alone.
+- *S12's second opener replaced by a copy of the first:* needs a lost and a doubled line, and a wrong block in the lost one as well.
+- *The `server` line after a restart lost:* replies and states are judged without it. It would matter only if the restart also changed the commit; the runner's cost and process checks do not see that. A restart during the run should therefore be noted by hand in §8.
+
+**Notes, not holding the gate**
+- §5.1 still says that the note does not decide the case of a crashed runner. Since `--resume` continues the conversation, say that there instead.
+
+**Runs:** my 11 rows, the clean run and five controls (`p5.py`); `test_agent_record.py` (44), `test_reading_compare.py` (33), `test_reading_sheets.py` (41), `test_reading_tally.py` (61) pass. I did not run the 96-row table. No copy, link, commit, model call or database.
+
 ## U4 — server routes and the shop's messages
 
 > 2026-12-25, `analyst`. Reviewed: the frozen copy of U4 (`storefront.py`, `storefront_api.py`, `shop_replies.py`, their tests, `load_demo.py` with its test), against plan §3.1 to §3.6 e, §4 and §5.2, method note §7.2, graph note G2 and G5 to G8, and the notes for U4 above. The three source files are still the same in the working tree.
@@ -1229,3 +1325,97 @@ For `salesperson/REVIEW.md`, *Always check*:
 
 - A field that corrects itself when it loses the focus is tested by typing a bad value and clicking the submit button directly, not only with Enter; the click finds the value already corrected (P-1).
 - A page or part that shows new text is opened at a 24 px browser font on 320, 360 and 390 px in all three languages; a header-only or list-only check is a bound, not proof (P-3).
+
+## U5b part 2 — how the shop's agent runs a turn
+
+> 2026-12-25, `analyst`. Reviewed: the frozen copy of `shop_turn.py`, `executor.py`, `tools.py`, `repository.py` (sorting), `proof_defs.py` (v10), `shop_replies.py`, the four scripts, `docs/SERVER.md` and their tests, baseline `a65a1618`, against plan §3.2, §3.5, §3.6, §3.8, §3.10, §4, method note §3.1 and §7, graph note G4 to G8. The six source files are still the same in the working tree. Not reviewed: part 1 and the wiring in `app.py`, which does not pass the policy yet.
+
+**Verdict: needs changes.** V-1 lets a "yes" to another question place the order. The fix is small. V-2 to V-4 belong in the same round, and V-5 before v10 is published.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and predates this change; `ccg` refuses its login (`store-auth`).
+
+### Blocker
+
+- **V-1 — A "yes" to something else can place the order** (run). When the agent's own words seem to ask for the order, the shop leaves its question out but still stores the summary. `_ASKS_TO_ORDER` (`shop_turn.py:98-107`) takes any question with "go ahead", "proceed" or "place it" for that. After "I want to order", each of these removed "Shall I place this order?":
+  - "Would you like to go ahead and pick a mouse pad?"
+  - "Shall I go ahead and save that address for next time?"
+  - "Do you want to proceed with a keyboard?"
+  - "Should the courier place it at the door?"
+
+  The visitor sees cart, address and that question. On "yes" the scripted model called `place_order`, and the order was placed. A real model is pushed the same way, because CONTEXT then says that the shop asked "Shall I place this order?". By reading, Portuguese "posso seguir / prosseguir" and Spanish "procedo / sigo adelante" are as open.
+
+  A second way (run): the agent asks for the order and adds a faulty question. The faulty one becomes "Do you mean Gaming Mouse Pad XL?", so the message ends on that, and "yes" orders.
+
+  *Fix, tried:* a message that stores a summary must end on the order question. Only the agent's **last** sentence may replace the shop's question; the open phrases count only as a whole question ("Shall I go ahead?"); and when a faulty question was cut, the shop's own question always follows. The worst result is a question asked twice. The new test needs these sentences in all three languages.
+
+### Major
+
+- **V-2 — Correct amounts from `query_graph_data` are deleted, and the visitor gets "I could not answer that"** (run). `_queried` keeps only rows that name products, so an average, highest or lowest price is unknown to the amount check. For "What is your highest price?" the tool returned 349.99 and the agent wrote "The answer is $349.99." twice; both were rejected. The same happened with 19.99 (lowest) and 107.32 (average). The rewrite request says "use only prices the tools returned", which the agent had done. The v10 prompt sends such questions to this tool, and plan §3.6 d allows "a price in this turn's results". *Fix, tried:* pass the decimal numbers of the rows to the check as prices. Not whole numbers: a count of 1 would allow $1 to $20.
+- **V-3 — Four rules that protect an order can be broken without a red test** (run). This is the gap of U4-1 again, now where the agent asks. Green in `test_shop_turn.py`, `test_executor_turn_policy.py` and `test_shop_tools.py`:
+  - the address arrives after a click changed the cart, and the cart is no longer compared (`_agreed`, second case);
+  - the summary comes from a second cart read, after the message was posted;
+  - the question "Add 1 more?" stores a summary, so "yes" could order;
+  - the agent's own question with the address, or for it, stores no summary, so "yes" never orders.
+
+  *Fix, ready:* `test_v5_candidates.py` (5 tests, `scratch/u5b2-review/copy/falkor-chat/server/tests/`). They pass on the code, and each fault turns at least one red.
+- **V-4 — `start_demo.sh` and `seed_salesperson.sh` publish v10 to the live graph before its prompt is final** (read). Both default to v10, to port 6379 and to `reference`. A published prompt cannot change, so one normal start of the shop uses up v10 and any later correction needs v11. Plan §4 forbids this until the review passes, and `falkor-chat/REVIEW.md` names this case. Only a comment in `proof_defs.py` says so. Until the wiring lands it is worse: v10 without the policy orders at the first request, without address or question, and shows no names or prices (run). *Suggestion, not tried:* mark the definition as a draft beside `SALESPERSON_DEF`; the seed refuses a draft on `reference` unless told otherwise; the mark goes with the paid trials. Until then, nobody runs either script against 6379 from this tree.
+
+### Minor
+
+- **V-5 — Three sentences of v10 are untrue or leave a gap** (first two run up to what the model is given; how a real model reacts is not known):
+  - *"Never say that an order was placed unless `place_order` returned it in this turn."* A visitor who asks "did my order go through?" one message later has an order, and the model sees it in the `Shop` line, but may not say so. No tool reads orders. If it calls `place_order` to find out, it is told "No order was placed: the cart is empty", which invites a false no. Add "or the shop's note says so", and make `_NOTHING_TO_ORDER` speak of this call only.
+  - *"The shop itself shows … names, prices … whenever your tools returned them."* Not when the turn also changed a listed product: "add the mouse and show me the peripherals" gives no list, while the agent, as told, says "listed above". Amounts and counts from `query_graph_data` are never shown either. Say what is shown, or keep the list when more than the changed product was in it.
+  - *"Only add … what the customer asked for in their current message."* A "yes" to "Add 1 more?" names nothing. Add: or agreed to when the shop asked about it.
+- **V-6 — The gap with "pro" is not small in Portuguese** (run). "Adiciona o teclado **pro** meu carrinho", "Quero o SSD **pro** meu pai": with the Wireless Mouse Pro in the cart, a wrong repeat of the mouse passes, whatever was asked for. *Fix, tried:* do not count "pro" as a word of the name; at worst the shop asks once more.
+- **V-7 — If the answer to a cart change is lost, the visitor is not told of the change** (run, for add, remove, remove a line, clear). The change is saved, the turn fails, and at most the price line appears. A visitor who sends the message again gets the product twice. *Fix, tried:* remember a cart write without an answer, as for orders, and show the live cart in `finish`.
+- **V-8 — The policy also speaks for steps that may not post** (run). A step without `post_message` that ends in plain text makes the shop post "I could not answer that". The shop's server runs only the salesperson today, so nobody sees it yet. *Fix, not tried:* `_finish_turn` posts only if the step has `post_message`.
+
+### Nits
+
+- **V-9** — A `post_message` whose text is `null` shows the visitor "None" (run).
+- **V-10** — `docs/QUERIES.md` §15.2 still sorts by price alone. `README.md` and `AGENTS.md` still say `salesperson@v9`; `docs/SERVER.md`'s tool table lacks `badge` and the product page. Due at the feature's close.
+
+### Answers to the questions
+
+1. **Order without confirmation, or twice?** Not confirmed: yes, V-1. Otherwise not found. 196 random turns (cart clicks between steps, order answers lost once or twice, model errors, several calls at once, windows of 1 to 12) placed 20 orders: at most one per turn, each with exactly the summary stored under the agent's latest message. A click between the policy's check and the order, a summary that was not saved, and a changed price all lead to a new question. Two limits of the plan's rule, both run: the policy does not read the answer, so a model that calls `place_order` on "No, not yet!" orders; and an address the model shortens ("Elm Street 12" from "Elm Street 12, apt 4, Springfield") is accepted. The receipt shows it. A reset waits for the turn (read; tested in U3 and U4).
+2. **Changed and not told, or told twice?** Not told: only V-7, and a removal in the same turn as an order that leaves the cart empty (the plan's rule). Told twice: no fact in the random turns except the cart itself, after a further change or look.
+3. **Wrong facts, or good answers deleted?** Language, page texts, cart at posting time and orders are passed correctly, and each has a test that fails without it. Deleted: V-2. Also a bare amount or a sum about products looked up in an *earlier* message ("$60 more"); that is the plan's rule, and the rewrite gives the agent the chance to look again. If only the agent's words are cut and a facts line remains, the visitor's question stays unanswered without a word (the plan's rule).
+4. **Repeated additions.** With the other product's full name: held in all 210 pairs. With a shortened name: let through only among products that share a word (mouse / mouse pad / charging pad, the two hubs), as described. "pro" is larger than described: V-6. When the visitor asks for more without the name ("one more", "make it 2", "otro más"), the shop asks once, and a yes adds it.
+5. **Facts as the agent's own words, valid sequences?** Never, and always (run on every request of the 196 turns, with checkouts and windows from 1 to 12): starts with the visitor, alternates, no empty text, every tool call answered. Checked against the plan's rules, not by sending anything to Anthropic.
+6. **Other workflows.** Same messages as before without a policy. The two changed tools are granted only to the salesperson; the longer answer and the fixed order of equal prices are acceptable. The one exception is v10 itself without the policy (V-4).
+7. **Prompt.** V-5. Tools, sources of ids, shop rules and `pendingQuestion` agree with the code, apart from V-1's false question. I saw nothing written for one particular model.
+8. **Scripts.** `verify` only reads. `seed` and `start_demo.sh`: V-4. The new presenter text is right, and the command it names exists (read).
+9. **The developer's departures.** All four are fine: `failed` keeps half-checked words out of a failed turn; `None` avoids an empty second message; `Hold.code` serves the reader of a run; putting back what was taken out in the same turn is needed for "make it 3". Not asking for the address in the prompt is right, because the shop asks.
+
+### For the wiring
+
+- Pass policy, window of 12 and record together, and test on the built app that a first "I want to order" places nothing.
+- A conversation that is waiting when the shop is upgraded continues with v9's prompt under the new policy (read, `trigger.py:76`). Reset everyone before the first start with v10.
+
+### Can the tests be trusted?
+
+Mostly. 34 planted faults: 25 red, 9 green. Four are V-3. Four change nothing today: two checks that back each other up, the address read again after posting, and `mentions`, which the prompt forbids. One is a small gap: "You already have N" counted from the start of the turn instead of now.
+
+### Runs
+
+- `test_shop_turn.py`, `test_executor_turn_policy.py`, `test_shop_tools.py`, `test_shop_replies.py`: 308 passed.
+- The executor, tool, service, salesperson, storefront, trigger, query-copy and `start_demo` tests (14 files): 903 passed, 1 left out (it needs a live model).
+- With the fixes of V-1, V-2, V-6 and V-7 together (`scratch/u5b2-review/tried-fixes.diff`): `test_shop_turn.py`, `test_executor_turn_policy.py` and my five tests, 262 passed. The existing tests barely constrain these fixes, so each needs its own.
+- **Not run:** the rest of the suite, `test_queries.sh`, seed and verify against a graph, any real model.
+- All on port 6398, which did not restart, with the test copies' graph deletion taken out. Left there: `ws:` and `reference-` with `v5r`, `v5f`, `v5m0` to `v5m3`.
+
+### What is solid
+
+The one way to an order always hands over the stored summary, and `shown=None` cannot be reached. A lost message is found instead of repeated. A failed turn still tells what it did. The parts for the model cannot be written by the model.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+Source: V-1; V-2; V-3 with U4-1 (one line for both; it replaces the line proposed under U4). `falkor-chat/REVIEW.md`, *Always check*, additions:
+
+- A pattern that lets the model's words stand in for a question the shop must ask is fed questions about something else with the same words ("go ahead and …?"), and the message that stores the authorisation must end on the order question.
+- A check that deletes the model's words is run on a correct answer from every tool the prompt names, aggregates included.
+- Where a stored record authorises what a message showed (`Cart.shownSummary`), every writer of it has a test that changes the source before each later read, and one that no other question stores it.

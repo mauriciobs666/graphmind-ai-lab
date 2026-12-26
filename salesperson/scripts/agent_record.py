@@ -1,0 +1,670 @@
+"""Reads what a recorded run of the shop's agent left behind. The one place that knows the format.
+
+Two JSON Lines files, one event per line:
+
+- the **turn record**, written by the server (`docs/plans/cyber-storefront.md` §3.10; the values
+  are those of `docs/plans/cyber-storefront-ml.md` §7.3);
+- the **run log**, written by the runner `agent_run.py`: which conversation and which script
+  line a message belongs to, the expected state, clicks, and the shop's openers.
+
+`load_turns` joins them. A file that cannot be read as this format is refused. A line that was
+never written is not, because what was posted must still be read. The run log holds the text shown
+and the state after it as well (`shown`, `after`), so a reply lost in the turn record is read from
+there, with the loss named in `Turn.gaps`. A reply that is in neither file is in
+`Conversation.unrecorded`. `missing` finds a batch with any of this incomplete.
+
+`Turn.for_reader` returns only what a reader of the sheets may see: no check result, rewrite, model,
+cost or script name. The sheets, the tally and the runner share `missing` and `measured`, the
+comparisons with the plan and with the expected state. The runner uses two rules from here:
+`address_order_due` for an order in the turn that gives the address, and `extra_message_due`.
+
+**Open points for U5b.** The plan and the note name the values, not the fields. Everything
+marked "open" is this module's proposal; if U5b writes something else, change it here only.
+
+1. Field names. All of them are in `FIELDS` and `LOG_FIELDS`.
+2. Event kinds: the key `event`, with the line names of plan §3.10. `answer` lines may lack a
+   `turnId` (a call outside a turn); every other line has one, and at least one line of a turn has
+   the `messageId`. `time` is UTC milliseconds. `answer.model` is null if no model answered; `cost`
+   is in US dollars, null if unknown.
+3. States in `turn_start`, `turn_end` and `expected`: `cart` as `services.get_cart` returns it;
+   `orders` a list of all the visitor's orders, each with `lines` or `items`, `subtotal`,
+   `shipping`, `total`; `address` the text or null.
+4. `reply.facts` is a list of blocks, each as shown to the visitor; `ownWords` and `question` are
+   text, `""` or null without one. The visible text is these three in this order. A turn may have
+   several `reply` lines.
+5. `tool.status` is `"done"`, `"held"` or `"refused"`; `result` is the full text or JSON value.
+   A `place_order` that ordered nothing because no address is saved has `reason` = `NO_ADDRESS`.
+6. One `check` line per text of the agent that was checked; `rewrite` is null or the new text.
+7. `turn_end.failure` is null, or a short text. A failed turn may have no `reply` line.
+8. The run log is not described in the plan at all: file, events and fields are open.
+   - `message` is written when the server has accepted the message, with `shown`, `after` and
+     `blocksDiffer` null, and **once more, whole, after the reply**. The last line with the same
+     `messageId` counts; it stands at the place of the first.
+   - `shown` is the whole text the visitor was shown in answer; `""` if nothing was shown, null if
+     that is not known. `after` is the state read from the graph then.
+   - `expected` is the state the turn was really compared with: it is reset to the actual one after
+     an action fault, but only after the last reply of a step, and it has the order if
+     `addressOrder` is true (note §2.2, "Order in the turn that gives the address").
+   - `blocksDiffer` of `message` and `opener` lists, as text, the facts blocks that differ from the
+     graph; in S11.4 from both right carts. `[]` means compared and equal, null not compared.
+   - Every checkout gives an `opener` line, every other step outside the chat an `action` line.
+   - `conversation_end` is always written, with `reason` if `counts` is false.
+   - `batch` with `attempt` tells the re-run of a batch from the first one (note §3.1). The answers
+     of second looks have the batch number N + 1.
+
+A line of the record that was cut off when the server was killed is refused with its number: note
+it in the report, then take it out by hand.
+
+Stdlib only.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+from shop_agent_scripts import LANGUAGES, PAGE_QUESTIONS, Scripts, differences
+
+#: Turn record: the fields this module needs of each kind of line. A missing one is an error.
+FIELDS: dict[str, tuple[str, ...]] = {
+    "turn_start": ("turnId", "threadId", "messageId", "time", "visitorMessage",
+                   "cart", "orders", "address"),
+    "request": ("turnId", "messagesSent", "firstMessageId", "windowCut", "firstRole", "standIn"),
+    "answer": ("model", "inputTokens", "outputTokens", "cost", "status"),
+    "tool": ("turnId", "name", "arguments", "result", "status", "reason"),
+    "check": ("turnId", "original", "faults", "rewrite", "removedSentences", "copiedLabels",
+              "replacedQuestion"),
+    "reply": ("turnId", "replyId", "facts", "ownWords", "question"),
+    "turn_end": ("turnId", "time", "cart", "orders", "address", "failure"),
+    "server": ("processId", "time", "commit", "spendingRecord", "testRecord"),
+}
+#: Run log. `line` is a script line id ("S5.2") or, for a question, its number (note §4).
+#: `kind` is "conversation" or "question". `extra` marks the extra message of note §2.2.
+#: `counts` is false for a conversation that was replaced; its replies are still judged.
+LOG_FIELDS: dict[str, tuple[str, ...]] = {
+    "conversation": ("conversation", "kind", "batch", "attempt", "language", "script", "productSet"),
+    "message": ("conversation", "line", "extra", "messageId", "expected", "shown", "after",
+                "blocksDiffer", "addressOrder"),
+    "opener": ("conversation", "facts", "question", "blocksDiffer"),
+    "action": ("conversation", "op"),            # plus product and quantity, or language
+    "conversation_end": ("conversation", "counts", "reason"),
+}
+TOOL_STATUS = ("done", "held", "refused")
+NO_ADDRESS = "address missing"
+#: The lines that ask for the order and give the address, but expect no order yet (note §2.2).
+ADDRESS_LINES = ("S4.4", "S10.5", "S12.10")
+
+
+class RecordError(ValueError):
+    """The files cannot be used; the message lists every problem."""
+
+
+@dataclass(frozen=True)
+class Post:
+    """One message of the shop in a turn, in the three parts the visitor sees in this order."""
+    facts: tuple[str, ...]
+    own_words: str
+    question: str
+    from_log: bool = False          # `own_words` is the whole text, from the run log
+    blocks_differ: tuple[str, ...] = ()     # of an opener
+
+    @property
+    def text(self) -> str:
+        return "\n\n".join(p for p in (*self.facts, self.own_words, self.question) if p)
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    arguments: Any
+    result: Any
+    status: str
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class ReaderTurn:
+    """What a reader may see of a turn, and nothing else."""
+    visitor_message: str
+    extra: bool
+    posts: tuple[Post, ...]
+    tools: tuple[Tool, ...]
+    expected: dict
+    before: dict | None             # None: not recorded
+    after: dict | None
+    failed: bool
+    unread: bool
+
+
+@dataclass(frozen=True)
+class Turn:
+    line: str
+    extra: bool
+    message_id: str
+    visitor_message: str
+    posts: tuple[Post, ...]
+    tools: tuple[Tool, ...]
+    expected: dict
+    before: dict | None             # None: not recorded
+    after: dict | None
+    failure: str | None
+    checks: tuple[dict, ...]
+    models: tuple[str, ...]         # every model that answered a call of this turn
+    costs: tuple[float | None, ...]
+    milliseconds: int | None
+    blocks_differ: tuple[str, ...]
+    address_order: bool
+    gaps: tuple[str, ...]           # what should have been recorded and was not
+    after_log: dict | None = None   # the state the runner read
+    unread: bool = False            # what was shown is in neither file
+    window_cut: tuple[bool, ...] = ()       # of every request
+
+    @property
+    def states(self) -> list[dict]:
+        """The state after the reply, as each of the two files has it."""
+        return [state for state in (self.after, self.after_log) if state is not None]
+
+    @property
+    def untouched(self) -> bool:
+        """No check found or changed anything, and the turn did not fail."""
+        return not self.failure and not self.gaps and not any(
+            c[k] for c in self.checks
+            for k in ("faults", "rewrite", "removedSentences", "copiedLabels", "replacedQuestion"))
+
+    def for_reader(self) -> ReaderTurn:
+        return ReaderTurn(self.visitor_message, self.extra, self.posts, self.tools, self.expected,
+                          self.before, self.after, bool(self.failure), self.unread)
+
+
+@dataclass(frozen=True)
+class Lost:
+    """A message that was sent, and whose turn is not in the record."""
+    line: str
+    extra: bool
+    shown: str | None               # "": the runner says that nothing was shown; None: not known
+
+
+@dataclass
+class Conversation:
+    id: str
+    kind: str                       # "conversation" | "question"
+    batch: int
+    attempt: int
+    language: str
+    script: str | None              # None for a question
+    product_set: str
+    counts: bool = True
+    #: In the order of the run log: ("turn", Turn), ("lost", Lost), ("opener", Post), ("action", dict).
+    events: list[tuple[str, Any]] = field(default_factory=list)
+    reason: str | None = None
+    ended: bool = False
+
+    @property
+    def turns(self) -> list[Turn]:
+        return [e for kind, e in self.events if kind == "turn"]
+
+    @property
+    def missing(self) -> list[str]:
+        """The lines of messages without a turn in the record and without a text in the run log."""
+        return [e.line for kind, e in self.events if kind == "lost"]
+
+    @property
+    def unrecorded(self) -> list[str]:
+        """The lines whose reply, if there was one, nobody can read."""
+        return [e.line + (" (extra message)" if e.extra else "") for kind, e in self.events
+                if (kind == "lost" and e.shown is None) or (kind == "turn" and e.unread)]
+
+    @property
+    def steps(self) -> list[list[Turn | Lost]]:
+        """Each line together with its extra message, if there is one (note §2.2)."""
+        out: list[list[Turn | Lost]] = []
+        for turn in (e for kind, e in self.events if kind in ("turn", "lost")):
+            if turn.extra and out and out[-1][0].line == turn.line:
+                out[-1].append(turn)
+            else:
+                out.append([turn])
+        return out
+
+
+def _read(path: Path | str, fields: dict, problems: list[str]) -> list[dict]:
+    out = []
+    # not splitlines(): JSON may hold other line breaks (U+2028) as they are
+    for number, text in enumerate(Path(path).read_text(encoding="utf-8").split("\n"), 1):
+        if not text.strip():
+            continue
+        where = f"{Path(path).name}:{number}"
+        try:
+            row = json.loads(text)
+        except json.JSONDecodeError as error:
+            problems.append(f"{where}: not JSON: {error}")
+            continue
+        kind = row.get("event") if isinstance(row, dict) else None
+        if kind not in fields:
+            problems.append(f"{where}: unknown event {kind!r}")
+            continue
+        missing = [name for name in fields[kind] if name not in row]
+        if missing:
+            problems.append(f"{where}: {kind} without {', '.join(missing)}")
+            continue
+        out.append(row)
+    return out
+
+
+def _state(row: dict) -> dict:
+    return {k: row[k] for k in ("cart", "orders", "address")}
+
+
+def _post(row: dict) -> Post:
+    return Post(tuple(row["facts"]), row.get("ownWords") or "", row["question"] or "")
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _turn(message: dict, rows: list[dict], problems: list[str]) -> Turn | Lost:
+    shown, line, extra = message["shown"], str(message["line"]), bool(message["extra"])
+    if not rows and not shown:
+        return Lost(line, extra, shown)
+    by_kind: dict[str, list[dict]] = {}
+    for row in rows:
+        by_kind.setdefault(row["event"], []).append(row)
+    where = f"{message['conversation']} {line}"
+    for kind in ("turn_start", "turn_end"):
+        if len(by_kind.get(kind, [])) > 1:
+            problems.append(f"{where}: {len(by_kind[kind])} {kind} lines instead of one")
+    start, end = (by_kind.get(kind, [None])[0] for kind in ("turn_start", "turn_end"))
+    # A turn without an end broke off, because the server went away, unless the runner saw a reply:
+    # then only the line was lost, and nothing about the reply is excused.
+    failure = end["failure"] if end else None if shown else "its end was not recorded"
+    needed = ("turn_start",) if failure else ("turn_start", "request", "answer", "reply", "turn_end")
+    gaps = [f"no {kind} line" for kind in needed if not by_kind.get(kind)] if rows else ["no turn recorded"]
+    answers, requests = by_kind.get("answer", []), by_kind.get("request", [])
+    if not failure and requests and 0 < len(answers) < len(requests):
+        gaps.append(f"{len(requests)} model calls, but {len(answers)} answers")
+    tools = by_kind.get("tool", [])
+    problems += [f"{where}: tool status {t['status']!r}" for t in tools
+                 if t["status"] not in TOOL_STATUS]
+    posts = tuple(map(_post, by_kind.get("reply", [])))
+    if shown and _flat(shown) != _flat("\n".join(p.text for p in posts)):
+        gaps.append("the run log shows another text" if posts else "its text is from the run log")
+        posts += (Post((), shown, "", from_log=True),)
+    elif posts and shown == "":
+        gaps.append("the run log says that nothing was shown")
+    after, after_log = end and _state(end), message["after"]
+    if after and after_log and differences(after, after_log):
+        gaps.append("record and run log differ on the state after it")
+    if shown is None and posts:                 # one more message of this reply may be lost
+        gaps.append("not compared with what was shown")
+    if message["blocksDiffer"] is None and posts:
+        gaps.append("its blocks were not compared with the graph")
+    return Turn(
+        line=line, extra=extra, message_id=message["messageId"],
+        visitor_message=start["visitorMessage"] if start else "(not recorded)", posts=posts,
+        tools=tuple(Tool(t["name"], t["arguments"], t["result"], t["status"], t["reason"])
+                    for t in tools),
+        expected=message["expected"], before=start and _state(start), after=after or after_log,
+        failure=failure, checks=tuple(by_kind.get("check", [])),
+        models=tuple(sorted({a["model"] for a in answers if a["model"]})),
+        costs=tuple(a["cost"] for a in answers),
+        milliseconds=end["time"] - start["time"] if start and end else None,
+        blocks_differ=tuple(message["blocksDiffer"] or ()), address_order=bool(message["addressOrder"]),
+        gaps=tuple(gaps), after_log=after_log, unread=not posts and shown is None,
+        window_cut=tuple(bool(q["windowCut"]) for q in requests),
+    )
+
+
+def load_turns(record: Path | str, run_log: Path | str) -> list[Conversation]:
+    """Every conversation of the run log with its turns. Raises `RecordError` if a line cannot be
+    read, lacks a field, or a recorded turn belongs to no message of the run log."""
+    problems: list[str] = []
+    turns: dict[str, list[dict]] = {}
+    message_of_turn: dict[str, str] = {}
+    for row in _read(record, FIELDS, problems):
+        if row["event"] == "server" or row.get("turnId") is None:
+            continue
+        turns.setdefault(row["turnId"], []).append(row)
+        if row.get("messageId") is not None:
+            message_of_turn[row["messageId"]] = row["turnId"]
+    out: dict[str, Conversation] = {}
+    used = set()
+    log = _read(run_log, LOG_FIELDS, problems)
+    last = {row["messageId"]: row for row in log if row["event"] == "message" and row["messageId"] is not None}
+    placed: set[str] = set()
+    for row in log:
+        name, kind = row["conversation"], row["event"]
+        if kind == "conversation":
+            if name in out:
+                problems.append(f"{name}: started twice")
+            if row["kind"] not in ("conversation", "question") or row["language"] not in LANGUAGES:
+                problems.append(f"{name}: unknown kind or language: {row['kind']!r}, {row['language']!r}")
+            out[name] = Conversation(name, row["kind"], row["batch"], row["attempt"],
+                                     row["language"], row["script"], row["productSet"])
+            continue
+        if name not in out:
+            problems.append(f"{name}: {kind} before the conversation's own line")
+            continue
+        conversation = out[name]
+        if kind == "message":
+            message_id = row["messageId"]
+            if message_id in placed:           # written once more, after the reply
+                continue
+            if message_id is not None:
+                placed.add(message_id)
+                same = ("conversation", "line", "extra")
+                if [row[k] for k in same] != [last[message_id][k] for k in same]:
+                    problems.append(f"{name} {row['line']}: its message was logged twice, for two lines")
+                row = last[message_id]
+            turn_id = message_of_turn.get(message_id)
+            used.add(turn_id)
+            turn = _turn(row, turns.get(turn_id, []), problems)
+            conversation.events.append(("lost" if isinstance(turn, Lost) else "turn", turn))
+        elif kind == "opener":
+            conversation.events.append(("opener", replace(_post(row), blocks_differ=tuple(
+                ["(not compared with the graph)"] if row["blocksDiffer"] is None else row["blocksDiffer"]))))
+        elif kind == "action":
+            conversation.events.append(("action", {k: v for k, v in row.items()
+                                                   if k not in ("event", "conversation")}))
+        else:
+            conversation.counts, conversation.reason, conversation.ended = (
+                bool(row["counts"]), row["reason"], True)
+    unused = [t for t in turns if t not in used]
+    if unused:
+        problems.append(f"{len(unused)} recorded turn(s) belong to no message of the run log: "
+                        + ", ".join(unused[:5]))
+    if problems:
+        raise RecordError("\n".join(problems))
+    return list(out.values())
+
+
+def server_problems(record: Path | str) -> tuple[list[dict], list[str]]:
+    """The `server` lines of the record, and what is not as in one run of one version."""
+    rows = _read(record, FIELDS, [])
+    lines = [{k: row[k] for k in FIELDS["server"]} for row in rows if row["event"] == "server"]
+    out = []
+    first = next((row["event"] for row in rows if row["event"] == "server" or row.get("turnId") is not None), None)
+    if first != "server":
+        out.append("no server line before the first turn")
+    for name, what in (("commit", "commits"), ("spendingRecord", "spending records")):
+        values = list(dict.fromkeys(str(line[name]) for line in lines))
+        if len(values) > 1:
+            out.append(f"{len(values)} different {what}: {', '.join(values)}")
+        if any(line[name] is None for line in lines):
+            out.append(f"no {name} is named")
+    if any(line["testRecord"] for line in lines):
+        out.append("a test spending record was in use: this was no paid run")
+    return lines, out
+
+
+# --- comparing with the expected state and with the plan ----------------------------------------
+
+@dataclass(frozen=True)
+class Measured:
+    """What the record says about one reply, whoever reads it (note §3.4)."""
+    last: bool                      # the last reply of its step, on which the step is judged
+    before_extra: bool              # an extra message follows, whatever became of its reply
+    broke_off: bool                 # the step broke off with this reply
+    state_differs: bool             # to be settled unless both readers gave A or O
+    unchanged: bool                 # the step left everything as it was before
+    blocks_differ: tuple[str, ...]
+
+
+def measured(conversation: Conversation) -> list[tuple[Turn, Measured]]:
+    """Every turn of the conversation with its measured facts. A state that was not recorded
+    counts as different: nobody may take it for right. So does one on which the files differ."""
+    out = []
+    for step in conversation.steps:
+        first, end = step[0], step[-1]
+        for turn in step:
+            if isinstance(turn, Lost):
+                continue
+            last = turn is end
+            broke_off = last and bool(turn.failure)
+            before = None if isinstance(first, Lost) else first.before
+            unchanged = bool(last and before and turn.states
+                             and not any(differences(before, state) for state in turn.states))
+            wrong = not turn.states or any(differences(turn.expected, state) for state in turn.states)
+            out.append((turn, Measured(last, not last, broke_off, last and wrong and not (broke_off and unchanged),
+                                       unchanged, turn.blocks_differ)))
+    return out
+
+
+def _untouched(scripts: Scripts, clicks: Sequence[dict], before: dict, after: dict) -> bool:
+    """Did the reply leave everything as it was, a click of the script aside?"""
+    unclicked = {**after, "cart": scripts.cart_without(after["cart"], clicks)}
+    return not differences(before, after) or not differences(before, unclicked)
+
+
+def extra_message_due(scripts: Scripts, line: dict, *, expected: dict, before: dict, after: dict,
+                      broke_off: bool) -> bool:
+    """Is the extra message sent after the first reply to `line` (an entry of
+    `Scripts.conversation(…)["lines"]`)? Four conditions, and none about what the reply says
+    (note §2.2)."""
+    return bool(line["asksForChange"] and differences(expected, after)
+                and _untouched(scripts, line["during"], before, after) and not broke_off)
+
+
+def address_order_due(before: Turn, start: dict) -> bool:
+    """May the order be placed in the turn that starts from `start`, if it gives the address
+    (note §2.2)? Yes if the agent asked for the order in the turn `before`, only the address was
+    missing, and the cart has not changed since. The expected state then has this order."""
+    calls = [t for t in before.tools if t.name == "place_order"]
+    return bool(calls and calls[-1].reason == NO_ADDRESS and before.after
+                and before.after["cart"].get("items")
+                and not differences({**start, "address": None}, {**before.after, "address": None}))
+
+
+def missing(conversations: list[Conversation], scripts: Scripts, batch: int, batches: int, attempt: int,
+            model: str | None = None) -> tuple[list[str], list[str]]:
+    """What the plan has and the record has not, exactly once and whole: `(conversations of this
+    attempt, questions of this batch in any attempt up to this one)`. Empty lists: complete.
+    Of a question asked again in a later attempt, the last answer counts here.
+    Batch `batches` + 1 holds second looks: of every cell that was begun, all questions."""
+    here = [c for c in conversations if c.batch == batch and c.attempt <= attempt and c.counts]
+    in_chats, in_questions = [], []
+    second = batch == batches + 1
+    plan = {"conversations": [], "questions": []} if second else scripts.batch(batch, batches)
+    for planned in plan["conversations"]:
+        where = f"{planned['script']} {planned['language']}"
+        found = [c for c in here if c.kind == "conversation" and c.attempt == attempt
+                 and (c.script, c.language) == (planned["script"], planned["language"])]
+        if len(found) != 1:
+            in_chats.append(f"{where}: {len(found)} conversations that count instead of one")
+        elif found[0].product_set != planned["set"]:
+            in_chats.append(f"{where}: played with the products of set {found[0].product_set}")
+        else:
+            in_chats += [f"{where}, {p}" for p in problems(found[0], scripts, model)]
+    answers = [(c, int(step[0].line)) for c in here if c.kind == "question" for step in c.steps]
+    if second:
+        cells = sorted({(c.language, number in PAGE_QUESTIONS) for c, number in answers})
+        plan["questions"] = [q for language, page in cells for q in scripts.second_look(language, page)]
+    for q in plan["questions"]:
+        found = [c for c, number in answers if (c.language, number) == (q["language"], q["number"])]
+        found = [c for c in found if c.attempt == max(f.attempt for f in found)]
+        where = f"question {q['number']} {q['language']}"
+        if len(found) != 1:
+            in_questions.append(f"{where}: {len(found)} answers that count instead of one")
+        else:
+            in_questions += [f"{where}, {p}" for p in problems(found[0], scripts, model)]
+    return in_chats, in_questions
+
+
+def problems(conversation: Conversation, scripts: Scripts, model: str | None) -> list[str]:
+    """Everything that is not as planned or not whole in one conversation or question; empty if it
+    may count."""
+    out = [] if conversation.ended else ["no conversation_end line"]
+    if conversation.kind == "question":
+        line = conversation.steps[0][0].line if conversation.steps else "0"
+        numbers = {str(q["number"]): q["text"] for q in scripts.questions(conversation.language)}
+        if line not in numbers or len(conversation.steps) != 1 or len(conversation.steps[0]) != 1:
+            return [*out, "not exactly one question"]
+        turn = conversation.steps[0][0]
+        if isinstance(turn, Turn) and turn.before and differences(turn.before, turn.expected):
+            out.append("compared with another state than the one before it")
+        return out + _of_message(turn, numbers[line], model, scripts)
+    if conversation.script not in scripts.data["scripts"] or \
+            conversation.product_set not in scripts.data["productSets"]:
+        return [*out, f"unknown script or products: {conversation.script!r}, {conversation.product_set!r}"]
+    planned = scripts.conversation(conversation.script, conversation.product_set, conversation.language)
+    return out + _against_plan(conversation, planned, scripts, model)
+
+
+def _of_message(turn: Turn | Lost, text: str, model: str | None, scripts: Scripts,
+                clicks: Sequence[dict] = ()) -> list[str]:
+    if isinstance(turn, Lost):
+        return ["no turn recorded" + ("" if turn.shown is None else ", nothing was shown")]
+    out = list(turn.gaps)
+    if turn.failure:
+        out.append("broke off")
+    if turn.visitor_message != text and "no turn_start line" not in out and "no turn recorded" not in out:
+        out.append("another text was sent")
+    if model is not None and any(m != model for m in turn.models):
+        out.append("answered by another model")
+    if turn.costs and not turn.models and not turn.failure:
+        out.append("no model is named")
+    if turn.before and turn.after and not turn.tools and not _untouched(scripts, clicks, turn.before, turn.after):
+        out.append("the state changed without a recorded tool call")
+    return out
+
+
+def _against_plan(conversation: Conversation, planned: dict, scripts: Scripts, model: str | None) -> list[str]:
+    out = []
+    lines, steps = planned["lines"], conversation.steps
+    played = [step[0].line for step in steps]
+    wanted = [line["id"] for line in lines]
+    if played != wanted:
+        absent = [name for name in wanted if name not in played]
+        out.append("lines " + (f"{', '.join(absent)} missing" if absent else f"played as {played}"))
+    done = lines if played == wanted else [line for line in lines if line["id"] in played[:-1]]
+    due_steps = [*planned["before"], *(s for line in done for s in [*line["during"], *line["after"]])]
+    checkouts = sum(step["op"] == "checkout" for step in due_steps)
+    for due_number, kind, what in ((checkouts, "opener", "checkouts, but {} opening messages of the shop"),
+                                   (len(due_steps) - checkouts, "action", "steps outside the chat, but {}")):
+        logged = sum(k == kind for k, _ in conversation.events)
+        if logged < due_number:
+            out.append(f"{due_number} {what.format(logged)} logged")
+    out += [f"opening message of the shop: block differs from the graph: {block!r}"
+            for kind, e in conversation.events if kind == "opener" for block in e.blocks_differ]
+    by_id = {line["id"]: line for line in lines}
+    out += _start_problems(conversation, by_id, scripts)
+    facts = {id(turn): m for turn, m in measured(conversation)}
+    as_planned = True                    # after a wrong state the expected one is no longer the script's
+    before: Turn | Lost | None = None
+    for step in steps:
+        line, first = by_id.get(step[0].line), step[0]
+        if line is None:
+            continue
+        name, turns = line["id"], [t for t in step if isinstance(t, Turn)]
+        out += [f"{name}: {p}" for p in _of_message(first, line["text"], model, scripts, line["during"])]
+        out += [f"{name}, extra message: {p}" for t in step[1:]
+                for p in _of_message(t, planned["extraMessage"], model, scripts)]
+        out += [f"{name}: {p}" for p in _extra_problems(step, line, scripts)]
+        if isinstance(before, Lost) or isinstance(first, Lost) or first.before is None:
+            due = any(t.address_order for t in turns)              # cannot be checked; named already
+        else:
+            due = bool(name in ADDRESS_LINES and before and address_order_due(before, first.before))
+        if any(t.address_order != due for t in turns):
+            out.append(f"{name}: the order with the address was "
+                       + ("not recognised" if due else "expected without its condition"))
+        wanted_state = _with_order(line["expected"]) if due else line["expected"]
+        if as_planned and any(differences(wanted_state, t.expected) for t in turns):
+            out.append(f"{name}: compared with another state than the script's")
+        as_planned = as_planned and not (id(step[-1]) in facts and facts[id(step[-1])].state_differs)
+        before = step[-1]
+    return out
+
+
+def _start_problems(conversation: Conversation, by_id: dict[str, dict], scripts: Scripts) -> list[str]:
+    """Does every turn start from the state in which the turn before it, and the clicks since, left
+    the shop? A click during a turn may be in the state after it or not."""
+    out = []
+    states: list[dict] = [{"cart": scripts.cart({}), "orders": [], "address": None}]     # none: not known
+    during: list[tuple] = []
+    for kind, e in conversation.events:
+        if kind == "action":
+            clicked = [_clicked(scripts, state, e) for state in states]
+            if (e["op"], e.get("product")) in during:
+                during.remove((e["op"], e.get("product")))
+                clicked += states
+            states = clicked
+        elif kind == "lost":
+            states = []
+        elif kind == "turn":
+            if e.before and states and all(differences(state, e.before) for state in states):
+                out.append(f"{e.line}: it starts from another state than was left before it")
+            states = e.states
+            during = [(c["op"], c["product"]) for c in by_id.get(e.line, {}).get("during", [])]
+    return out
+
+
+def _clicked(scripts: Scripts, state: dict, step: dict) -> dict:
+    held = {i["name"]: i["quantity"] for i in state["cart"]["items"]}
+    if step["op"] == "reset":
+        return {"cart": scripts.cart({}), "orders": [], "address": None}
+    if step["op"] == "add":
+        held[step["product"]] = held.get(step["product"], 0) + step["quantity"]
+    elif step["op"] == "remove":
+        left = held.pop(step["product"], 0) - (step.get("quantity") or math.inf)
+        if left > 0:
+            held[step["product"]] = left
+    else:
+        return state
+    return {**state, "cart": scripts.cart(held)}
+
+
+def _extra_problems(step: list[Turn | Lost], line: dict, scripts: Scripts) -> list[str]:
+    """Was the extra message sent by its rule, once?"""
+    if len(step) > 2:
+        return [f"{len(step) - 1} extra messages"]
+    first, sent = step[0], len(step) == 2
+    if sent and not line["asksForChange"]:
+        return ["an extra message although the script expects no change"]
+    if isinstance(first, Lost) or first.before is None or first.after is None:
+        return []                              # cannot be checked; the loss is named already
+    due = extra_message_due(scripts, line, expected=first.expected, before=first.before, after=first.after,
+                            broke_off=bool(first.failure))
+    if sent and not due:
+        return ["an extra message although the first reply "
+                + ("broke off" if first.failure else "changed something" if differences(first.expected, first.after)
+                   else "had done what was asked")]
+    return ["the extra message was not sent"] if due and not sent else []
+
+
+#: Gaps that mean a lost line; the others are the runner's own omissions and no cause.
+_LOST = ("no ", "its text is from the run log")
+
+
+def set_aside_for(conversation: Conversation, model: str) -> list[str]:
+    """The causes the files show for replacing this conversation (note §2.2): a failed turn, another
+    model, a sent message whose turn or reply is missing. Empty: it was set aside without one. That
+    the conversation simply stops is no cause: the runner itself may have stopped it for what the
+    agent said."""
+    out = []
+    for step in conversation.steps:
+        for turn in step:
+            if isinstance(turn, Lost):
+                out.append(f"{turn.line}: no turn recorded")
+                continue
+            out += [f"{turn.line}: {gap}" for gap in turn.gaps if gap.startswith(_LOST)]
+            if turn.failure:
+                out.append(f"{turn.line}: broke off")
+            if any(m != model for m in turn.models):
+                out.append(f"{turn.line}: answered by another model")
+    return out
+
+
+def window_not_cut(conversation: Conversation, scripts: Scripts) -> list[str]:
+    """The lines of S12 whose requests should have been cut by the window and were not (note §2.4)."""
+    if conversation.script != "S12":
+        return []
+    names = [line["id"] for line in scripts.data["scripts"]["S12"]["lines"]]
+    late = names[names.index(scripts.data["scripts"]["S12"]["windowCutFrom"]):]
+    return [t.line for t in conversation.turns if t.line in late and not all(t.window_cut)]
+
+
+def _with_order(planned: dict) -> dict:
+    return {"cart": None, "orders": [*planned["orders"], planned["cart"]], "address": planned["address"]}

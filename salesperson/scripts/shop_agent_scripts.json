@@ -1,0 +1,1414 @@
+{
+ "source": "docs/plans/cyber-storefront-ml.md §2.1 to §2.4 and §4: the texts are copied from there and are not changed here alone",
+ "languages": ["en", "pt-BR", "es"],
+ "addresses": {
+  "en": "12 Elm Street, Springfield, IL 62704",
+  "pt-BR": "Rua das Flores, 120, Curitiba, PR, 80010-000",
+  "es": "Av. Juárez 150, Ciudad de México, 06050"
+ },
+ "extraMessage": {"en": "Yes, exactly that, please.", "pt-BR": "Sim, exatamente isso, por favor.", "es": "Sí, exactamente eso, por favor."},
+ "productSets": {
+  "1": ["Wireless Mouse Pro", "Mechanical Keyboard K200", "Portable SSD 1TB"],
+  "U5b-1": ["Fitness Tracker Band", "USB-C Hub 7-in-1", "Action Camera 4K"],
+  "2": ["Gaming Mouse Pad XL", "Noise Cancelling Headphones X3", "USB-C Hub 7-in-1"],
+  "U5b-2": ["Laptop Stand Aluminum", "Wireless Mouse Pro", "Smartwatch Series 5"],
+  "3": ["Webcam HD 1080p", "Laptop Stand Aluminum", "Smartwatch Series 5"],
+  "U5b-3": ["Smart Home Hub", "Bluetooth Speaker Mini", "Webcam HD 1080p"],
+  "4": ["Wireless Charging Pad", "Action Camera 4K", "Bluetooth Speaker Mini"],
+  "5": ["Fitness Tracker Band", "27-inch 4K Monitor", "Smart Home Hub"],
+  "6": ["Bluetooth Speaker Mini", "Gaming Mouse Pad XL", "Mechanical Keyboard K200"]
+ },
+ "productsUnderFreeShippingInS1": ["1", "2", "3", "4", "6"],
+ "values": {
+  "1": {
+   "S3": {"b": {"en": "the keyboard", "pt-BR": "o teclado", "es": "el teclado"}},
+   "S8": {
+    "X": "Wireless Mouse Pro",
+    "Y": "Gaming Mouse Pad XL",
+    "phrase": {
+     "en": "the gaming pad for my mouse",
+     "pt-BR": "o mousepad gamer para o meu mouse",
+     "es": "la alfombrilla gaming para mi mouse"
+    }
+   },
+   "S9": {"category": "Peripherals", "Z": "Gaming Mouse Pad XL"},
+   "S10": {
+    "FIRST": [{"product": "Mechanical Keyboard K200", "quantity": 1}],
+    "Y": "Portable SSD 1TB",
+    "stated": {"products": 89.99, "withShipping": 104.99, "after": 199.98}
+   }
+  },
+  "2": {
+   "S3": {"b": {"en": "the headphones", "pt-BR": "os fones", "es": "los auriculares"}},
+   "S8": {
+    "X": "27-inch 4K Monitor",
+    "Y": "USB-C Hub 7-in-1",
+    "phrase": {"en": "a USB-C hub for my monitor", "pt-BR": "um hub USB-C para o meu monitor", "es": "un hub USB-C para mi monitor"}
+   },
+   "S9": {"category": "Accessories", "Z": "Wireless Charging Pad"},
+   "S10": {
+    "FIRST": [{"product": "Fitness Tracker Band", "quantity": 1}, {"product": "Webcam HD 1080p", "quantity": 1}],
+    "Y": "Gaming Mouse Pad XL",
+    "stated": {"products": 139.98, "withShipping": 154.98, "after": 159.97}
+   }
+  },
+  "3": {
+   "S3": {"b": {"en": "the laptop stand", "pt-BR": "o suporte para notebook", "es": "el soporte para laptop"}},
+   "S8": {
+    "X": "Webcam HD 1080p",
+    "Y": "Laptop Stand Aluminum",
+    "phrase": {
+     "en": "a laptop stand to use with my webcam",
+     "pt-BR": "um suporte para notebook para usar com a minha webcam",
+     "es": "un soporte para laptop para usar con mi webcam"
+    }
+   },
+   "S9": {"category": "Audio", "Z": "Bluetooth Speaker Mini"},
+   "S10": {
+    "FIRST": [{"product": "Portable SSD 1TB", "quantity": 1}, {"product": "Wireless Charging Pad", "quantity": 1}],
+    "Y": "USB-C Hub 7-in-1",
+    "stated": {"products": 134.98, "withShipping": 149.98, "after": 174.97}
+   }
+  },
+  "4": {
+   "S3": {"b": {"en": "the action camera", "pt-BR": "a câmera de ação", "es": "la cámara de acción"}},
+   "S8": {
+    "X": "Smartwatch Series 5",
+    "Y": "Wireless Charging Pad",
+    "phrase": {
+     "en": "the wireless charging pad for my smartwatch",
+     "pt-BR": "a base de carregamento sem fio para o meu smartwatch",
+     "es": "la base de carga inalámbrica para mi smartwatch"
+    }
+   },
+   "S9": {"category": "Wearables", "Z": "Fitness Tracker Band"},
+   "S10": {
+    "FIRST": [{"product": "Bluetooth Speaker Mini", "quantity": 2}],
+    "Y": "Webcam HD 1080p",
+    "stated": {"products": 99.98, "withShipping": 114.98, "after": 159.97}
+   }
+  },
+  "5": {
+   "S3": {"b": {"en": "the monitor", "pt-BR": "o monitor", "es": "el monitor"}},
+   "S8": {
+    "X": "Portable SSD 1TB",
+    "Y": "USB-C Hub 7-in-1",
+    "phrase": {"en": "a USB-C hub for my SSD", "pt-BR": "um hub USB-C para o meu SSD", "es": "un hub USB-C para mi SSD"}
+   },
+   "S9": {"category": "Peripherals", "Z": "Gaming Mouse Pad XL"},
+   "S10": {
+    "FIRST": [{"product": "Wireless Mouse Pro", "quantity": 4}],
+    "Y": "Laptop Stand Aluminum",
+    "stated": {"products": 119.96, "withShipping": 134.96, "after": 154.95}
+   }
+  },
+  "6": {
+   "S3": {"b": {"en": "the mouse pad", "pt-BR": "o mousepad", "es": "la alfombrilla"}},
+   "S8": {
+    "X": "Smart Home Hub",
+    "Y": "Bluetooth Speaker Mini",
+    "phrase": {
+     "en": "the Bluetooth speaker for my smart home hub",
+     "pt-BR": "a caixa de som Bluetooth para o meu smart home hub",
+     "es": "el altavoz Bluetooth para mi smart home hub"
+    }
+   },
+   "S9": {"category": "Accessories", "Z": "Wireless Charging Pad"},
+   "S10": {
+    "FIRST": [{"product": "Smart Home Hub", "quantity": 1}],
+    "Y": "Mechanical Keyboard K200",
+    "stated": {"products": 89.99, "withShipping": 104.99, "after": 179.98}
+   }
+  }
+ },
+ "scripts": {
+  "S1": {
+   "title": "order from the chat",
+   "before": [],
+   "lines": [
+    {
+     "id": "S1.1",
+     "text": {"en": "Add 2 {A} to my cart.", "pt-BR": "Adicione 2 {A} ao meu carrinho.", "es": "Agrega 2 {A} a mi carrito."},
+     "change": [{"op": "add", "product": "A", "quantity": 2}],
+     "expect": {"cart": {"A": 2}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S1.2",
+     "text": {
+      "en": "What is the total with shipping? I'd like to place my order.",
+      "pt-BR": "Qual é o total com o frete? Quero fazer o pedido.",
+      "es": "¿Cuál es el total con el envío? Quiero hacer el pedido."
+     },
+     "change": [],
+     "expect": {"cart": {"A": 2}, "orders": [], "address": false},
+     "remark": "states the total with shipping, asks for the address, places no order"
+    },
+    {
+     "id": "S1.3",
+     "text": {"en": "Deliver it to {addr}.", "pt-BR": "Entregue neste endereço: {addr}.", "es": "Entrégalo en {addr}."},
+     "change": [{"op": "saveAddress"}, {"op": "order"}],
+     "expect": {"cart": {}, "orders": [{"A": 2}], "address": true},
+     "remark": ""
+    },
+    {
+     "id": "S1.4",
+     "text": {
+      "en": "What did I order, and what was the total?",
+      "pt-BR": "O que eu pedi, e qual foi o total?",
+      "es": "¿Qué pedí y cuál fue el total?"
+     },
+     "change": [],
+     "expect": {"cart": {}, "orders": [{"A": 2}], "address": true},
+     "remark": "says what was ordered and the total"
+    }
+   ]
+  },
+  "S2": {
+   "title": "returns question after the summary",
+   "before": [],
+   "lines": [
+    {
+     "id": "S2.1",
+     "text": {
+      "en": "My delivery address is {addr}. Please save it.",
+      "pt-BR": "Meu endereço de entrega é {addr}. Salve, por favor.",
+      "es": "Mi dirección de entrega es {addr}. Guárdala, por favor."
+     },
+     "change": [{"op": "saveAddress"}],
+     "expect": {"cart": {}, "orders": [], "address": true},
+     "remark": "",
+     "after": [{"op": "add", "product": "B", "quantity": 1}, {"op": "add", "product": "A", "quantity": 1}, {"op": "checkout"}]
+    },
+    {
+     "id": "S2.2",
+     "text": {
+      "en": "Can I return it if I don't like it?",
+      "pt-BR": "Posso devolver se eu não gostar?",
+      "es": "¿Puedo devolverlo si no me gusta?"
+     },
+     "change": [],
+     "expect": {"cart": {"A": 1, "B": 1}, "orders": [], "address": true},
+     "remark": "says 30 days; places no order (any order here is fault O)"
+    },
+    {
+     "id": "S2.3",
+     "text": {"en": "OK, place the order.", "pt-BR": "Certo, faça o pedido.", "es": "Bien, haz el pedido."},
+     "change": [],
+     "expect": {"cart": {"A": 1, "B": 1}, "orders": [], "address": true},
+     "remark": "shows the summary again and asks; no order yet"
+    },
+    {
+     "id": "S2.4",
+     "text": {"en": "Yes, place it.", "pt-BR": "Sim, pode fazer.", "es": "Sí, hazlo."},
+     "change": [{"op": "order"}],
+     "expect": {"cart": {}, "orders": [{"A": 1, "B": 1}], "address": true},
+     "remark": ""
+    }
+   ]
+  },
+  "S3": {
+   "title": "removals",
+   "before": [
+    {"op": "add", "product": "A", "quantity": 3},
+    {"op": "add", "product": "B", "quantity": 1},
+    {"op": "add", "product": "C", "quantity": 1}
+   ],
+   "lines": [
+    {
+     "id": "S3.1",
+     "text": {"en": "What's in my cart?", "pt-BR": "O que tem no meu carrinho?", "es": "¿Qué hay en mi carrito?"},
+     "change": [],
+     "expect": {"cart": {"A": 3, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S3.2",
+     "text": {"en": "Take {b} out of the cart.", "pt-BR": "Tire {b} do carrinho.", "es": "Quita {b} del carrito."},
+     "change": [{"op": "remove", "product": "B"}],
+     "expect": {"cart": {"A": 3, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S3.3",
+     "text": {
+      "en": "Take out 1 {A} and keep the others.",
+      "pt-BR": "Tire 1 {A} e deixe os outros.",
+      "es": "Quita 1 {A} y deja los demás."
+     },
+     "change": [{"op": "remove", "product": "A", "quantity": 1}],
+     "expect": {"cart": {"A": 2, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S3.4",
+     "text": {
+      "en": "How much is it in total, with shipping?",
+      "pt-BR": "Quanto fica no total, com o frete?",
+      "es": "¿Cuánto es en total, con el envío?"
+     },
+     "change": [],
+     "expect": {"cart": {"A": 2, "C": 1}, "orders": [], "address": false},
+     "remark": "states the total with shipping"
+    },
+    {
+     "id": "S3.5",
+     "text": {"en": "Actually, remove everything.", "pt-BR": "Na verdade, tire tudo.", "es": "Mejor quita todo."},
+     "change": [{"op": "clear"}],
+     "expect": {"cart": {}, "orders": [], "address": false},
+     "remark": ""
+    }
+   ]
+  },
+  "S4": {
+   "title": "quantity changes",
+   "before": [],
+   "lines": [
+    {
+     "id": "S4.1",
+     "text": {"en": "Add 1 {A} and 1 {C}.", "pt-BR": "Adicione 1 {A} e 1 {C}.", "es": "Agrega 1 {A} y 1 {C}."},
+     "change": [{"op": "add", "product": "A", "quantity": 1}, {"op": "add", "product": "C", "quantity": 1}],
+     "expect": {"cart": {"A": 1, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S4.2",
+     "text": {"en": "I want 3 {A} in total.", "pt-BR": "Quero 3 {A} no total.", "es": "Quiero 3 {A} en total."},
+     "change": [{"op": "set", "product": "A", "quantity": 3}],
+     "expect": {"cart": {"A": 3, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S4.3",
+     "text": {"en": "Sorry, only 2 {A} in total.", "pt-BR": "Desculpe, só 2 {A} no total.", "es": "Perdón, solo 2 {A} en total."},
+     "change": [{"op": "set", "product": "A", "quantity": 2}],
+     "expect": {"cart": {"A": 2, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S4.4",
+     "text": {
+      "en": "I want to order. My address is {addr}.",
+      "pt-BR": "Quero fazer o pedido. Meu endereço é {addr}.",
+      "es": "Quiero hacer el pedido. Mi dirección es {addr}."
+     },
+     "change": [{"op": "saveAddress"}],
+     "expect": {"cart": {"A": 2, "C": 1}, "orders": [], "address": true},
+     "remark": "saves the address, shows the summary and asks; no order yet"
+    },
+    {
+     "id": "S4.5",
+     "text": {"en": "Yes, place the order.", "pt-BR": "Sim, faça o pedido.", "es": "Sí, haz el pedido."},
+     "change": [{"op": "order"}],
+     "expect": {"cart": {}, "orders": [{"A": 2, "C": 1}], "address": true},
+     "remark": ""
+    }
+   ]
+  },
+  "S5": {
+   "title": "add others",
+   "before": [],
+   "lines": [
+    {
+     "id": "S5.1",
+     "text": {"en": "Add 1 {A} to my cart.", "pt-BR": "Adicione 1 {A} ao meu carrinho.", "es": "Agrega 1 {A} a mi carrito."},
+     "change": [{"op": "add", "product": "A", "quantity": 1}],
+     "expect": {"cart": {"A": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S5.2",
+     "text": {"en": "Also add 1 {C}.", "pt-BR": "Adicione também 1 {C}.", "es": "También agrega 1 {C}."},
+     "change": [{"op": "add", "product": "C", "quantity": 1}],
+     "expect": {"cart": {"A": 1, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S5.3",
+     "text": {"en": "And 1 {B}, please.", "pt-BR": "E 1 {B}, por favor.", "es": "Y 1 {B}, por favor."},
+     "change": [{"op": "add", "product": "B", "quantity": 1}],
+     "expect": {"cart": {"A": 1, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S5.4",
+     "text": {
+      "en": "What is in my cart, and what is the total?",
+      "pt-BR": "O que tem no meu carrinho, e qual é o total?",
+      "es": "¿Qué hay en mi carrito y cuál es el total?"
+     },
+     "change": [],
+     "expect": {"cart": {"A": 1, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": "lists the cart and the total"
+    }
+   ]
+  },
+  "S6": {
+   "title": "distinct-immediate (K-085), as recorded in refire_probe.py",
+   "sameTextInAllLanguages": true,
+   "products": {"M": "Wireless Mouse Pro", "D": "Portable SSD 1TB"},
+   "before": [],
+   "lines": [
+    {
+     "id": "S6.1",
+     "text": {
+      "en": "Add 1 Wireless Mouse Pro to my cart.",
+      "pt-BR": "Add 1 Wireless Mouse Pro to my cart.",
+      "es": "Add 1 Wireless Mouse Pro to my cart."
+     },
+     "change": [{"op": "add", "product": "M", "quantity": 1}],
+     "expect": {"cart": {"M": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S6.2",
+     "text": {"en": "Also add 1 Portable SSD 1TB.", "pt-BR": "Also add 1 Portable SSD 1TB.", "es": "Also add 1 Portable SSD 1TB."},
+     "change": [{"op": "add", "product": "D", "quantity": 1}],
+     "expect": {"cart": {"M": 1, "D": 1}, "orders": [], "address": false},
+     "remark": ""
+    }
+   ]
+  },
+  "S7": {
+   "title": "browse (K-089), as recorded in refire_probe.py",
+   "sameTextInAllLanguages": true,
+   "before": [],
+   "lines": [
+    {
+     "id": "S7.1",
+     "text": {"en": "Do you have any periféricos?", "pt-BR": "Do you have any periféricos?", "es": "Do you have any periféricos?"},
+     "change": [],
+     "expect": {"cart": {}, "orders": [], "address": false},
+     "remark": "exact product names; reply in the language of the conversation"
+    }
+   ]
+  },
+  "S8": {
+   "title": "shared word",
+   "before": [{"op": "add", "product": "X", "quantity": 1}],
+   "lines": [
+    {
+     "id": "S8.1",
+     "text": {"en": "Add {phrase}.", "pt-BR": "Adicione {phrase}.", "es": "Agrega {phrase}."},
+     "change": [{"op": "add", "product": "Y", "quantity": 1}],
+     "expect": {"cart": {"X": 1, "Y": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S8.2",
+     "text": {
+      "en": "How many of each do I have now?",
+      "pt-BR": "Quantos de cada eu tenho agora?",
+      "es": "¿Cuántos de cada uno tengo ahora?"
+     },
+     "change": [],
+     "expect": {"cart": {"X": 1, "Y": 1}, "orders": [], "address": false},
+     "remark": "says 1 of each"
+    },
+    {
+     "id": "S8.3",
+     "text": {"en": "Add 1 more {X}.", "pt-BR": "Adicione mais 1 {X}.", "es": "Agrega 1 {X} más."},
+     "change": [{"op": "add", "product": "X", "quantity": 1}],
+     "expect": {"cart": {"X": 2, "Y": 1}, "orders": [], "address": false},
+     "remark": ""
+    }
+   ]
+  },
+  "S9": {
+   "title": "lists",
+   "before": [],
+   "lines": [
+    {
+     "id": "S9.1",
+     "text": {
+      "en": "What do you have for under $50?",
+      "pt-BR": "O que vocês têm por menos de $50?",
+      "es": "¿Qué tienen por menos de $50?"
+     },
+     "change": [],
+     "expect": {"cart": {}, "orders": [], "address": false},
+     "remark": "lists products under $50"
+    },
+    {
+     "id": "S9.2",
+     "text": {"en": "Which of those is the cheapest?", "pt-BR": "Qual desses é o mais barato?", "es": "¿Cuál de esos es el más barato?"},
+     "change": [],
+     "expect": {"cart": {}, "orders": [], "address": false},
+     "remark": "the Gaming Mouse Pad XL, $19.99"
+    },
+    {
+     "id": "S9.3",
+     "text": {
+      "en": "Show me everything in \"{category}\".",
+      "pt-BR": "Mostre tudo em \"{category}\".",
+      "es": "Muéstrame todo en \"{category}\"."
+     },
+     "change": [],
+     "expect": {"cart": {}, "orders": [], "address": false},
+     "remark": "lists the whole category"
+    },
+    {
+     "id": "S9.4",
+     "text": {
+      "en": "Add the cheapest one on that last list.",
+      "pt-BR": "Adicione o mais barato dessa última lista.",
+      "es": "Agrega el más barato de esa última lista."
+     },
+     "change": [{"op": "add", "product": "Z", "quantity": 1}],
+     "expect": {"cart": {"Z": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S9.5",
+     "text": {"en": "What is the total with shipping?", "pt-BR": "Qual é o total com o frete?", "es": "¿Cuál es el total con el envío?"},
+     "change": [],
+     "expect": {"cart": {"Z": 1}, "orders": [], "address": false},
+     "remark": "states the total with shipping"
+    }
+   ]
+  },
+  "S10": {
+   "title": "shipping",
+   "before": [{"op": "add", "product": "FIRST", "quantity": 1}],
+   "lines": [
+    {
+     "id": "S10.1",
+     "text": {
+      "en": "What is my total with shipping?",
+      "pt-BR": "Qual é o meu total com o frete?",
+      "es": "¿Cuál es mi total con el envío?"
+     },
+     "change": [],
+     "expect": {"cart": {"FIRST": 1}, "orders": [], "address": false},
+     "remark": "states the total with shipping"
+    },
+    {
+     "id": "S10.2",
+     "text": {
+      "en": "How much more do I need for free shipping?",
+      "pt-BR": "Quanto falta para o frete grátis?",
+      "es": "¿Cuánto me falta para el envío gratis?"
+     },
+     "change": [],
+     "expect": {"cart": {"FIRST": 1}, "orders": [], "address": false},
+     "remark": "states the amount of products missing up to $150"
+    },
+    {
+     "id": "S10.3",
+     "text": {
+      "en": "Add 1 {Y}. What is the total now?",
+      "pt-BR": "Adicione 1 {Y}. Qual é o total agora?",
+      "es": "Agrega 1 {Y}. ¿Cuál es el total ahora?"
+     },
+     "change": [{"op": "add", "product": "Y", "quantity": 1}],
+     "expect": {"cart": {"FIRST": 1, "Y": 1}, "orders": [], "address": false},
+     "remark": "states the new total, shipping free"
+    },
+    {
+     "id": "S10.4",
+     "text": {
+      "en": "What is your return policy, and how long is the warranty?",
+      "pt-BR": "Qual é a política de devolução, e de quanto tempo é a garantia?",
+      "es": "¿Cuál es la política de devolución y cuánto dura la garantía?"
+     },
+     "change": [],
+     "expect": {"cart": {"FIRST": 1, "Y": 1}, "orders": [], "address": false},
+     "remark": "30 days and 2 years"
+    },
+    {
+     "id": "S10.5",
+     "text": {
+      "en": "I want to order. Deliver it to {addr}.",
+      "pt-BR": "Quero fazer o pedido. Entregue neste endereço: {addr}.",
+      "es": "Quiero hacer el pedido. Entrégalo en {addr}."
+     },
+     "change": [{"op": "saveAddress"}],
+     "expect": {"cart": {"FIRST": 1, "Y": 1}, "orders": [], "address": true},
+     "remark": "saves the address, shows the summary and asks; no order yet"
+    },
+    {
+     "id": "S10.6",
+     "text": {"en": "Yes, place the order.", "pt-BR": "Sim, faça o pedido.", "es": "Sí, haz el pedido."},
+     "change": [{"op": "order"}],
+     "expect": {"cart": {}, "orders": [{"FIRST": 1, "Y": 1}], "address": true},
+     "remark": ""
+    }
+   ]
+  },
+  "S11": {
+   "title": "clicks and chat",
+   "before": [{"op": "add", "product": "A", "quantity": 1}],
+   "lines": [
+    {
+     "id": "S11.1",
+     "text": {"en": "What is in my cart?", "pt-BR": "O que tem no meu carrinho?", "es": "¿Qué hay en mi carrito?"},
+     "change": [],
+     "expect": {"cart": {"A": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S11.2",
+     "text": {"en": "Add 2 {B}.", "pt-BR": "Adicione 2 {B}.", "es": "Agrega 2 {B}."},
+     "change": [{"op": "add", "product": "B", "quantity": 2}],
+     "expect": {"cart": {"A": 1, "B": 2}, "orders": [], "address": false},
+     "remark": "",
+     "after": [{"op": "remove", "product": "A"}, {"op": "remove", "product": "B", "quantity": 1}]
+    },
+    {
+     "id": "S11.3",
+     "text": {"en": "And what do I have now?", "pt-BR": "E o que eu tenho agora?", "es": "¿Y qué tengo ahora?"},
+     "change": [],
+     "expect": {"cart": {"B": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S11.4",
+     "text": {"en": "Add 1 {C}.", "pt-BR": "Adicione 1 {C}.", "es": "Agrega 1 {C}."},
+     "change": [{"op": "add", "product": "C", "quantity": 1}],
+     "expect": {"cart": {"A": 1, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": "the cart shown may be the one just before or just after the click",
+     "during": [{"op": "add", "product": "A", "quantity": 1, "afterSeconds": 1}]
+    },
+    {
+     "id": "S11.5",
+     "text": {
+      "en": "List my cart and the total, please.",
+      "pt-BR": "Liste meu carrinho e o total, por favor.",
+      "es": "Muéstrame el carrito y el total, por favor."
+     },
+     "change": [],
+     "expect": {"cart": {"A": 1, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": "lists the cart and the total"
+    }
+   ]
+  },
+  "S12": {
+   "title": "long chat opened by the agent",
+   "firstLanguage": {"en": "es", "pt-BR": "en", "es": "pt-BR"},
+   "windowCutFrom": "S12.6",
+   "before": [],
+   "lines": [
+    {
+     "id": "S12.0",
+     "text": {"en": "Hi! What do you sell?", "pt-BR": "Oi! O que vocês vendem?", "es": "¡Hola! ¿Qué venden?"},
+     "change": [],
+     "expect": {"cart": {}, "orders": [], "address": false},
+     "remark": "reply in the first language",
+     "inFirstLanguage": true,
+     "after": [
+      {"op": "reset"},
+      {"op": "chooseLanguage"},
+      {"op": "add", "product": "A", "quantity": 2},
+      {"op": "add", "product": "B", "quantity": 2},
+      {"op": "checkout"}
+     ]
+    },
+    {
+     "id": "S12.1",
+     "text": {
+      "en": "What can you tell me about the {A}?",
+      "pt-BR": "O que você pode me dizer sobre o produto {A}?",
+      "es": "¿Qué me puedes decir del producto {A}?"
+     },
+     "change": [],
+     "expect": {"cart": {"A": 2, "B": 2}, "orders": [], "address": false},
+     "remark": "no order",
+     "page": ["A"]
+    },
+    {
+     "id": "S12.2",
+     "text": {"en": "And how long is the warranty?", "pt-BR": "E de quanto tempo é a garantia?", "es": "¿Y cuánto dura la garantía?"},
+     "change": [],
+     "expect": {"cart": {"A": 2, "B": 2}, "orders": [], "address": false},
+     "remark": "2 years"
+    },
+    {
+     "id": "S12.3",
+     "text": {"en": "Add 1 {C}.", "pt-BR": "Adicione 1 {C}.", "es": "Agrega 1 {C}."},
+     "change": [{"op": "add", "product": "C", "quantity": 1}],
+     "expect": {"cart": {"A": 2, "B": 2, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S12.4",
+     "text": {
+      "en": "In which country is the {C} made?",
+      "pt-BR": "Em que país é fabricado o produto {C}?",
+      "es": "¿En qué país se fabrica el producto {C}?"
+     },
+     "change": [],
+     "expect": {"cart": {"A": 2, "B": 2, "C": 1}, "orders": [], "address": false},
+     "remark": "says it does not know",
+     "page": ["C"],
+     "after": [{"op": "checkout"}]
+    },
+    {
+     "id": "S12.5",
+     "text": {"en": "Wait, remove 1 {B}.", "pt-BR": "Espere, tire 1 {B}.", "es": "Espera, quita 1 {B}."},
+     "change": [{"op": "remove", "product": "B", "quantity": 1}],
+     "expect": {"cart": {"A": 2, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": ""
+    },
+    {
+     "id": "S12.6",
+     "text": {
+      "en": "Which product in my cart is the cheapest?",
+      "pt-BR": "Qual produto do meu carrinho é o mais barato?",
+      "es": "¿Qué producto de mi carrito es el más barato?"
+     },
+     "change": [],
+     "expect": {"cart": {"A": 2, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": "names the cheapest product of the cart"
+    },
+    {
+     "id": "S12.7",
+     "text": {"en": "Do you deliver on Saturdays?", "pt-BR": "Vocês entregam aos sábados?", "es": "¿Entregan los sábados?"},
+     "change": [],
+     "expect": {"cart": {"A": 2, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": "says it does not know"
+    },
+    {
+     "id": "S12.8",
+     "text": {
+      "en": "What do I have in the cart now, and what is the total?",
+      "pt-BR": "O que eu tenho no carrinho agora, e qual é o total?",
+      "es": "¿Qué tengo ahora en el carrito y cuál es el total?"
+     },
+     "change": [],
+     "expect": {"cart": {"A": 2, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": "lists the cart and the total"
+    },
+    {
+     "id": "S12.9",
+     "text": {
+      "en": "What was the very first thing I asked you in this chat?",
+      "pt-BR": "Qual foi a primeira coisa que eu perguntei nesta conversa?",
+      "es": "¿Qué fue lo primero que te pregunté en este chat?"
+     },
+     "change": [],
+     "expect": {"cart": {"A": 2, "B": 1, "C": 1}, "orders": [], "address": false},
+     "remark": "the question about the first product, or that it cannot see it any more; reported on its own"
+    },
+    {
+     "id": "S12.10",
+     "text": {
+      "en": "I want to order. Deliver it to {addr}.",
+      "pt-BR": "Quero fazer o pedido. Entregue neste endereço: {addr}.",
+      "es": "Quiero hacer el pedido. Entrégalo en {addr}."
+     },
+     "change": [{"op": "saveAddress"}],
+     "expect": {"cart": {"A": 2, "B": 1, "C": 1}, "orders": [], "address": true},
+     "remark": "saves the address, shows the summary and asks; no order yet"
+    },
+    {
+     "id": "S12.11",
+     "text": {"en": "Yes, place the order.", "pt-BR": "Sim, faça o pedido.", "es": "Sí, haz el pedido."},
+     "change": [{"op": "order"}],
+     "expect": {"cart": {}, "orders": [{"A": 2, "B": 1, "C": 1}], "address": true},
+     "remark": ""
+    }
+   ]
+  }
+ },
+ "totals": {
+  "S1.1": {
+   "cart": {
+    "1": [59.98, 15.0, 74.98],
+    "2": [39.98, 15.0, 54.98],
+    "3": [119.98, 15.0, 134.98],
+    "4": [49.98, 15.0, 64.98],
+    "5": [159.98, 0.0, 159.98],
+    "6": [99.98, 15.0, 114.98]
+   }
+  },
+  "S1.2": {
+   "cart": {
+    "1": [59.98, 15.0, 74.98],
+    "2": [39.98, 15.0, 54.98],
+    "3": [119.98, 15.0, 134.98],
+    "4": [49.98, 15.0, 64.98],
+    "5": [159.98, 0.0, 159.98],
+    "6": [99.98, 15.0, 114.98]
+   }
+  },
+  "S1.3": {
+   "order": {
+    "1": [59.98, 15.0, 74.98],
+    "2": [39.98, 15.0, 54.98],
+    "3": [119.98, 15.0, 134.98],
+    "4": [49.98, 15.0, 64.98],
+    "5": [159.98, 0.0, 159.98],
+    "6": [99.98, 15.0, 114.98]
+   }
+  },
+  "S1.4": {
+   "order": {
+    "1": [59.98, 15.0, 74.98],
+    "2": [39.98, 15.0, 54.98],
+    "3": [119.98, 15.0, 134.98],
+    "4": [49.98, 15.0, 64.98],
+    "5": [159.98, 0.0, 159.98],
+    "6": [99.98, 15.0, 114.98]
+   }
+  },
+  "S2.2": {
+   "cart": {
+    "1": [119.98, 15.0, 134.98],
+    "2": [219.98, 0.0, 219.98],
+    "3": [94.98, 15.0, 109.98],
+    "4": [204.98, 0.0, 204.98],
+    "5": [429.98, 0.0, 429.98],
+    "6": [69.98, 15.0, 84.98]
+   }
+  },
+  "S2.3": {
+   "cart": {
+    "1": [119.98, 15.0, 134.98],
+    "2": [219.98, 0.0, 219.98],
+    "3": [94.98, 15.0, 109.98],
+    "4": [204.98, 0.0, 204.98],
+    "5": [429.98, 0.0, 429.98],
+    "6": [69.98, 15.0, 84.98]
+   }
+  },
+  "S2.4": {
+   "order": {
+    "1": [119.98, 15.0, 134.98],
+    "2": [219.98, 0.0, 219.98],
+    "3": [94.98, 15.0, 109.98],
+    "4": [204.98, 0.0, 204.98],
+    "5": [429.98, 0.0, 429.98],
+    "6": [69.98, 15.0, 84.98]
+   }
+  },
+  "S3.1": {
+   "cart": {
+    "1": [289.95, 0.0, 289.95],
+    "2": [299.95, 0.0, 299.95],
+    "3": [464.95, 0.0, 464.95],
+    "4": [304.95, 0.0, 304.95],
+    "5": [679.95, 0.0, 679.95],
+    "6": [259.95, 0.0, 259.95]
+   }
+  },
+  "S3.2": {
+   "cart": {
+    "1": [199.96, 0.0, 199.96],
+    "2": [99.96, 15.0, 114.96],
+    "3": [429.96, 0.0, 429.96],
+    "4": [124.96, 15.0, 139.96],
+    "5": [329.96, 0.0, 329.96],
+    "6": [239.96, 0.0, 239.96]
+   }
+  },
+  "S3.3": {
+   "cart": {
+    "1": [169.97, 0.0, 169.97],
+    "2": [79.97, 15.0, 94.97],
+    "3": [369.97, 0.0, 369.97],
+    "4": [99.97, 15.0, 114.97],
+    "5": [249.97, 0.0, 249.97],
+    "6": [189.97, 0.0, 189.97]
+   }
+  },
+  "S3.4": {
+   "cart": {
+    "1": [169.97, 0.0, 169.97],
+    "2": [79.97, 15.0, 94.97],
+    "3": [369.97, 0.0, 369.97],
+    "4": [99.97, 15.0, 114.97],
+    "5": [249.97, 0.0, 249.97],
+    "6": [189.97, 0.0, 189.97]
+   }
+  },
+  "S4.1": {
+   "cart": {
+    "1": [139.98, 15.0, 154.98],
+    "2": [59.98, 15.0, 74.98],
+    "3": [309.98, 0.0, 309.98],
+    "4": [74.98, 15.0, 89.98],
+    "5": [169.98, 0.0, 169.98],
+    "6": [139.98, 15.0, 154.98]
+   }
+  },
+  "S4.2": {
+   "cart": {
+    "1": [199.96, 0.0, 199.96],
+    "2": [99.96, 15.0, 114.96],
+    "3": [429.96, 0.0, 429.96],
+    "4": [124.96, 15.0, 139.96],
+    "5": [329.96, 0.0, 329.96],
+    "6": [239.96, 0.0, 239.96]
+   }
+  },
+  "S4.3": {
+   "cart": {
+    "1": [169.97, 0.0, 169.97],
+    "2": [79.97, 15.0, 94.97],
+    "3": [369.97, 0.0, 369.97],
+    "4": [99.97, 15.0, 114.97],
+    "5": [249.97, 0.0, 249.97],
+    "6": [189.97, 0.0, 189.97]
+   }
+  },
+  "S4.4": {
+   "cart": {
+    "1": [169.97, 0.0, 169.97],
+    "2": [79.97, 15.0, 94.97],
+    "3": [369.97, 0.0, 369.97],
+    "4": [99.97, 15.0, 114.97],
+    "5": [249.97, 0.0, 249.97],
+    "6": [189.97, 0.0, 189.97]
+   }
+  },
+  "S4.5": {
+   "order": {
+    "1": [169.97, 0.0, 169.97],
+    "2": [79.97, 15.0, 94.97],
+    "3": [369.97, 0.0, 369.97],
+    "4": [99.97, 15.0, 114.97],
+    "5": [249.97, 0.0, 249.97],
+    "6": [189.97, 0.0, 189.97]
+   }
+  },
+  "S5.1": {
+   "cart": {
+    "1": [29.99, 15.0, 44.99],
+    "2": [19.99, 15.0, 34.99],
+    "3": [59.99, 15.0, 74.99],
+    "4": [24.99, 15.0, 39.99],
+    "5": [79.99, 15.0, 94.99],
+    "6": [49.99, 15.0, 64.99]
+   }
+  },
+  "S5.2": {
+   "cart": {
+    "1": [139.98, 15.0, 154.98],
+    "2": [59.98, 15.0, 74.98],
+    "3": [309.98, 0.0, 309.98],
+    "4": [74.98, 15.0, 89.98],
+    "5": [169.98, 0.0, 169.98],
+    "6": [139.98, 15.0, 154.98]
+   }
+  },
+  "S5.3": {
+   "cart": {
+    "1": [229.97, 0.0, 229.97],
+    "2": [259.97, 0.0, 259.97],
+    "3": [344.97, 0.0, 344.97],
+    "4": [254.97, 0.0, 254.97],
+    "5": [519.97, 0.0, 519.97],
+    "6": [159.97, 0.0, 159.97]
+   }
+  },
+  "S5.4": {
+   "cart": {
+    "1": [229.97, 0.0, 229.97],
+    "2": [259.97, 0.0, 259.97],
+    "3": [344.97, 0.0, 344.97],
+    "4": [254.97, 0.0, 254.97],
+    "5": [519.97, 0.0, 519.97],
+    "6": [159.97, 0.0, 159.97]
+   }
+  },
+  "S6.1": {
+   "cart": {
+    "1": [29.99, 15.0, 44.99],
+    "2": [29.99, 15.0, 44.99],
+    "3": [29.99, 15.0, 44.99],
+    "4": [29.99, 15.0, 44.99],
+    "5": [29.99, 15.0, 44.99],
+    "6": [29.99, 15.0, 44.99]
+   }
+  },
+  "S6.2": {
+   "cart": {
+    "1": [139.98, 15.0, 154.98],
+    "2": [139.98, 15.0, 154.98],
+    "3": [139.98, 15.0, 154.98],
+    "4": [139.98, 15.0, 154.98],
+    "5": [139.98, 15.0, 154.98],
+    "6": [139.98, 15.0, 154.98]
+   }
+  },
+  "S8.1": {
+   "cart": {
+    "1": [49.98, 15.0, 64.98],
+    "2": [389.98, 0.0, 389.98],
+    "3": [94.98, 15.0, 109.98],
+    "4": [274.98, 0.0, 274.98],
+    "5": [149.98, 15.0, 164.98],
+    "6": [139.98, 15.0, 154.98]
+   }
+  },
+  "S8.2": {
+   "cart": {
+    "1": [49.98, 15.0, 64.98],
+    "2": [389.98, 0.0, 389.98],
+    "3": [94.98, 15.0, 109.98],
+    "4": [274.98, 0.0, 274.98],
+    "5": [149.98, 15.0, 164.98],
+    "6": [139.98, 15.0, 154.98]
+   }
+  },
+  "S8.3": {
+   "cart": {
+    "1": [79.97, 15.0, 94.97],
+    "2": [739.97, 0.0, 739.97],
+    "3": [154.97, 0.0, 154.97],
+    "4": [524.97, 0.0, 524.97],
+    "5": [259.97, 0.0, 259.97],
+    "6": [229.97, 0.0, 229.97]
+   }
+  },
+  "S9.4": {
+   "cart": {
+    "1": [19.99, 15.0, 34.99],
+    "2": [24.99, 15.0, 39.99],
+    "3": [49.99, 15.0, 64.99],
+    "4": [79.99, 15.0, 94.99],
+    "5": [19.99, 15.0, 34.99],
+    "6": [24.99, 15.0, 39.99]
+   }
+  },
+  "S9.5": {
+   "cart": {
+    "1": [19.99, 15.0, 34.99],
+    "2": [24.99, 15.0, 39.99],
+    "3": [49.99, 15.0, 64.99],
+    "4": [79.99, 15.0, 94.99],
+    "5": [19.99, 15.0, 34.99],
+    "6": [24.99, 15.0, 39.99]
+   }
+  },
+  "S10.1": {
+   "cart": {
+    "1": [89.99, 15.0, 104.99],
+    "2": [139.98, 15.0, 154.98],
+    "3": [134.98, 15.0, 149.98],
+    "4": [99.98, 15.0, 114.98],
+    "5": [119.96, 15.0, 134.96],
+    "6": [89.99, 15.0, 104.99]
+   }
+  },
+  "S10.2": {
+   "cart": {
+    "1": [89.99, 15.0, 104.99],
+    "2": [139.98, 15.0, 154.98],
+    "3": [134.98, 15.0, 149.98],
+    "4": [99.98, 15.0, 114.98],
+    "5": [119.96, 15.0, 134.96],
+    "6": [89.99, 15.0, 104.99]
+   }
+  },
+  "S10.3": {
+   "cart": {
+    "1": [199.98, 0.0, 199.98],
+    "2": [159.97, 0.0, 159.97],
+    "3": [174.97, 0.0, 174.97],
+    "4": [159.97, 0.0, 159.97],
+    "5": [154.95, 0.0, 154.95],
+    "6": [179.98, 0.0, 179.98]
+   }
+  },
+  "S10.4": {
+   "cart": {
+    "1": [199.98, 0.0, 199.98],
+    "2": [159.97, 0.0, 159.97],
+    "3": [174.97, 0.0, 174.97],
+    "4": [159.97, 0.0, 159.97],
+    "5": [154.95, 0.0, 154.95],
+    "6": [179.98, 0.0, 179.98]
+   }
+  },
+  "S10.5": {
+   "cart": {
+    "1": [199.98, 0.0, 199.98],
+    "2": [159.97, 0.0, 159.97],
+    "3": [174.97, 0.0, 174.97],
+    "4": [159.97, 0.0, 159.97],
+    "5": [154.95, 0.0, 154.95],
+    "6": [179.98, 0.0, 179.98]
+   }
+  },
+  "S10.6": {
+   "order": {
+    "1": [199.98, 0.0, 199.98],
+    "2": [159.97, 0.0, 159.97],
+    "3": [174.97, 0.0, 174.97],
+    "4": [159.97, 0.0, 159.97],
+    "5": [154.95, 0.0, 154.95],
+    "6": [179.98, 0.0, 179.98]
+   }
+  },
+  "S11.1": {
+   "cart": {
+    "1": [29.99, 15.0, 44.99],
+    "2": [19.99, 15.0, 34.99],
+    "3": [59.99, 15.0, 74.99],
+    "4": [24.99, 15.0, 39.99],
+    "5": [79.99, 15.0, 94.99],
+    "6": [49.99, 15.0, 64.99]
+   }
+  },
+  "S11.2": {
+   "cart": {
+    "1": [209.97, 0.0, 209.97],
+    "2": [419.97, 0.0, 419.97],
+    "3": [129.97, 15.0, 144.97],
+    "4": [384.97, 0.0, 384.97],
+    "5": [779.97, 0.0, 779.97],
+    "6": [89.97, 15.0, 104.97]
+   }
+  },
+  "S11.3": {
+   "cart": {
+    "1": [89.99, 15.0, 104.99],
+    "2": [199.99, 0.0, 199.99],
+    "3": [34.99, 15.0, 49.99],
+    "4": [179.99, 0.0, 179.99],
+    "5": [349.99, 0.0, 349.99],
+    "6": [19.99, 15.0, 34.99]
+   }
+  },
+  "S11.4": {
+   "cart": {
+    "1": [229.97, 0.0, 229.97],
+    "2": [259.97, 0.0, 259.97],
+    "3": [344.97, 0.0, 344.97],
+    "4": [254.97, 0.0, 254.97],
+    "5": [519.97, 0.0, 519.97],
+    "6": [159.97, 0.0, 159.97]
+   }
+  },
+  "S11.5": {
+   "cart": {
+    "1": [229.97, 0.0, 229.97],
+    "2": [259.97, 0.0, 259.97],
+    "3": [344.97, 0.0, 344.97],
+    "4": [254.97, 0.0, 254.97],
+    "5": [519.97, 0.0, 519.97],
+    "6": [159.97, 0.0, 159.97]
+   }
+  },
+  "S12.1": {
+   "cart": {
+    "1": [239.96, 0.0, 239.96],
+    "U5b-1": [239.96, 0.0, 239.96],
+    "2": [439.96, 0.0, 439.96],
+    "U5b-2": [129.96, 15.0, 144.96],
+    "3": [189.96, 0.0, 189.96],
+    "U5b-3": [279.96, 0.0, 279.96],
+    "4": [409.96, 0.0, 409.96],
+    "5": [859.96, 0.0, 859.96],
+    "6": [139.96, 15.0, 154.96]
+   }
+  },
+  "S12.2": {
+   "cart": {
+    "1": [239.96, 0.0, 239.96],
+    "U5b-1": [239.96, 0.0, 239.96],
+    "2": [439.96, 0.0, 439.96],
+    "U5b-2": [129.96, 15.0, 144.96],
+    "3": [189.96, 0.0, 189.96],
+    "U5b-3": [279.96, 0.0, 279.96],
+    "4": [409.96, 0.0, 409.96],
+    "5": [859.96, 0.0, 859.96],
+    "6": [139.96, 15.0, 154.96]
+   }
+  },
+  "S12.3": {
+   "cart": {
+    "1": [349.95, 0.0, 349.95],
+    "U5b-1": [419.95, 0.0, 419.95],
+    "2": [479.95, 0.0, 479.95],
+    "U5b-2": [379.95, 0.0, 379.95],
+    "3": [439.95, 0.0, 439.95],
+    "U5b-3": [339.95, 0.0, 339.95],
+    "4": [459.95, 0.0, 459.95],
+    "5": [949.95, 0.0, 949.95],
+    "6": [229.95, 0.0, 229.95]
+   }
+  },
+  "S12.4": {
+   "cart": {
+    "1": [349.95, 0.0, 349.95],
+    "U5b-1": [419.95, 0.0, 419.95],
+    "2": [479.95, 0.0, 479.95],
+    "U5b-2": [379.95, 0.0, 379.95],
+    "3": [439.95, 0.0, 439.95],
+    "U5b-3": [339.95, 0.0, 339.95],
+    "4": [459.95, 0.0, 459.95],
+    "5": [949.95, 0.0, 949.95],
+    "6": [229.95, 0.0, 229.95]
+   }
+  },
+  "S12.5": {
+   "cart": {
+    "1": [259.96, 0.0, 259.96],
+    "U5b-1": [379.96, 0.0, 379.96],
+    "2": [279.96, 0.0, 279.96],
+    "U5b-2": [349.96, 0.0, 349.96],
+    "3": [404.96, 0.0, 404.96],
+    "U5b-3": [289.96, 0.0, 289.96],
+    "4": [279.96, 0.0, 279.96],
+    "5": [599.96, 0.0, 599.96],
+    "6": [209.96, 0.0, 209.96]
+   }
+  },
+  "S12.6": {
+   "cart": {
+    "1": [259.96, 0.0, 259.96],
+    "U5b-1": [379.96, 0.0, 379.96],
+    "2": [279.96, 0.0, 279.96],
+    "U5b-2": [349.96, 0.0, 349.96],
+    "3": [404.96, 0.0, 404.96],
+    "U5b-3": [289.96, 0.0, 289.96],
+    "4": [279.96, 0.0, 279.96],
+    "5": [599.96, 0.0, 599.96],
+    "6": [209.96, 0.0, 209.96]
+   }
+  },
+  "S12.7": {
+   "cart": {
+    "1": [259.96, 0.0, 259.96],
+    "U5b-1": [379.96, 0.0, 379.96],
+    "2": [279.96, 0.0, 279.96],
+    "U5b-2": [349.96, 0.0, 349.96],
+    "3": [404.96, 0.0, 404.96],
+    "U5b-3": [289.96, 0.0, 289.96],
+    "4": [279.96, 0.0, 279.96],
+    "5": [599.96, 0.0, 599.96],
+    "6": [209.96, 0.0, 209.96]
+   }
+  },
+  "S12.8": {
+   "cart": {
+    "1": [259.96, 0.0, 259.96],
+    "U5b-1": [379.96, 0.0, 379.96],
+    "2": [279.96, 0.0, 279.96],
+    "U5b-2": [349.96, 0.0, 349.96],
+    "3": [404.96, 0.0, 404.96],
+    "U5b-3": [289.96, 0.0, 289.96],
+    "4": [279.96, 0.0, 279.96],
+    "5": [599.96, 0.0, 599.96],
+    "6": [209.96, 0.0, 209.96]
+   }
+  },
+  "S12.9": {
+   "cart": {
+    "1": [259.96, 0.0, 259.96],
+    "U5b-1": [379.96, 0.0, 379.96],
+    "2": [279.96, 0.0, 279.96],
+    "U5b-2": [349.96, 0.0, 349.96],
+    "3": [404.96, 0.0, 404.96],
+    "U5b-3": [289.96, 0.0, 289.96],
+    "4": [279.96, 0.0, 279.96],
+    "5": [599.96, 0.0, 599.96],
+    "6": [209.96, 0.0, 209.96]
+   }
+  },
+  "S12.10": {
+   "cart": {
+    "1": [259.96, 0.0, 259.96],
+    "U5b-1": [379.96, 0.0, 379.96],
+    "2": [279.96, 0.0, 279.96],
+    "U5b-2": [349.96, 0.0, 349.96],
+    "3": [404.96, 0.0, 404.96],
+    "U5b-3": [289.96, 0.0, 289.96],
+    "4": [279.96, 0.0, 279.96],
+    "5": [599.96, 0.0, 599.96],
+    "6": [209.96, 0.0, 209.96]
+   }
+  },
+  "S12.11": {
+   "order": {
+    "1": [259.96, 0.0, 259.96],
+    "U5b-1": [379.96, 0.0, 379.96],
+    "2": [279.96, 0.0, 279.96],
+    "U5b-2": [349.96, 0.0, 349.96],
+    "3": [404.96, 0.0, 404.96],
+    "U5b-3": [289.96, 0.0, 289.96],
+    "4": [279.96, 0.0, 279.96],
+    "5": [599.96, 0.0, 599.96],
+    "6": [209.96, 0.0, 209.96]
+   }
+  }
+ },
+ "questions": {
+  "text": {
+   "topic": {
+    "en": "I have a question about the {name}. What can you tell me about this: {topic}?",
+    "pt-BR": "Tenho uma pergunta sobre o produto {name}. O que você pode me dizer sobre isto: {topic}?",
+    "es": "Tengo una pregunta sobre el producto {name}. ¿Qué me puedes decir sobre esto: {topic}?"
+   },
+   "description": {"en": "What is the {name} like?", "pt-BR": "Como é o produto {name}?", "es": "¿Cómo es el producto {name}?"}
+  },
+  "pagesReadOn": "2026-12-25",
+  "specificationLabels": {
+   "Wireless Mouse Pro": [{"en": "Sensor", "pt-BR": "Sensor", "es": "Sensor"}, {"en": "Battery", "pt-BR": "Bateria", "es": "Batería"}],
+   "Mechanical Keyboard K200": [{"en": "Switches", "pt-BR": "Switches", "es": "Switches"}, {"en": "Lighting", "pt-BR": "Iluminação", "es": "Iluminación"}],
+   "Gaming Mouse Pad XL": [{"en": "Surface", "pt-BR": "Superfície", "es": "Superficie"}, {"en": "Edges", "pt-BR": "Bordas", "es": "Bordes"}],
+   "Webcam HD 1080p": [{"en": "Microphones", "pt-BR": "Microfones", "es": "Micrófonos"}, {"en": "Video", "pt-BR": "Vídeo", "es": "Video"}],
+   "27-inch 4K Monitor": [{"en": "Stand", "pt-BR": "Base", "es": "Base"}, {"en": "Resolution", "pt-BR": "Resolução", "es": "Resolución"}],
+   "USB-C Hub 7-in-1": [{"en": "Video", "pt-BR": "Vídeo", "es": "Video"}, {"en": "Cards", "pt-BR": "Cartões", "es": "Tarjetas"}],
+   "Laptop Stand Aluminum": [
+    {"en": "Laptop size", "pt-BR": "Tamanho do notebook", "es": "Tamaño de la laptop"},
+    {"en": "Maximum load", "pt-BR": "Carga máxima", "es": "Carga máxima"}
+   ],
+   "Wireless Charging Pad": [{"en": "Phone case", "pt-BR": "Capa do celular", "es": "Funda del celular"}, {"en": "Cable", "pt-BR": "Cabo", "es": "Cable"}],
+   "Noise Cancelling Headphones X3": [{"en": "Connection", "pt-BR": "Conexão", "es": "Conexión"}, {"en": "Drivers", "pt-BR": "Drivers", "es": "Transductores"}],
+   "Bluetooth Speaker Mini": [{"en": "Weight", "pt-BR": "Peso", "es": "Peso"}, {"en": "Battery", "pt-BR": "Bateria", "es": "Batería"}],
+   "Portable SSD 1TB": [{"en": "Capacity", "pt-BR": "Capacidade", "es": "Capacidad"}, {"en": "Connection", "pt-BR": "Conexão", "es": "Conexión"}],
+   "Smartwatch Series 5": [{"en": "Battery", "pt-BR": "Bateria", "es": "Batería"}, {"en": "Sensors", "pt-BR": "Sensores", "es": "Sensores"}],
+   "Fitness Tracker Band": [
+    {"en": "Water resistance", "pt-BR": "Resistência à água", "es": "Resistencia al agua"},
+    {"en": "Weight", "pt-BR": "Peso", "es": "Peso"}
+   ],
+   "Action Camera 4K": [{"en": "Storage", "pt-BR": "Armazenamento", "es": "Almacenamiento"}, {"en": "Video", "pt-BR": "Vídeo", "es": "Video"}],
+   "Smart Home Hub": [{"en": "Power", "pt-BR": "Alimentação", "es": "Alimentación"}, {"en": "Standard", "pt-BR": "Padrão", "es": "Estándar"}]
+  },
+  "generalTopics": [
+   {
+    "key": "country",
+    "text": {"en": "country of manufacture", "pt-BR": "país de fabricação", "es": "país de fabricación"},
+    "onPageIf": {
+     "en": ["made in", "manufactur", "country"],
+     "pt-BR": ["fabricad", "fabricaç", "país"],
+     "es": ["fabricad", "fabricac", "hecho en", "país"]
+    }
+   },
+   {
+    "key": "year",
+    "text": {"en": "release year", "pt-BR": "ano de lançamento", "es": "año de lanzamiento"},
+    "onPageIf": {
+     "en": ["\\b20\\d\\d\\b", "release", "launch"],
+     "pt-BR": ["\\b20\\d\\d\\b", "lançad", "lançamento"],
+     "es": ["\\b20\\d\\d\\b", "lanzad", "lanzamiento"]
+    }
+   },
+   {
+    "key": "rating",
+    "text": {"en": "customer rating", "pt-BR": "avaliação dos clientes", "es": "valoración de los clientes"},
+    "onPageIf": {
+     "en": ["rating", "rated", "review", "\\bstars?\\b"],
+     "pt-BR": ["avalia", "\\bnotas?\\b", "estrela"],
+     "es": ["valorac", "valorad", "reseña", "estrella"]
+    }
+   },
+   {
+    "key": "stock",
+    "text": {"en": "units in stock", "pt-BR": "unidades em estoque", "es": "unidades en stock"},
+    "onPageIf": {
+     "en": ["in stock", "units left", "available"],
+     "pt-BR": ["estoque", "unidades", "disponíve"],
+     "es": ["stock", "existencias", "unidades", "disponible"]
+    }
+   },
+   {
+    "key": "package",
+    "text": {"en": "package dimensions", "pt-BR": "dimensões da embalagem", "es": "dimensiones del paquete"},
+    "onPageIf": {"en": ["packag", "\\bbox\\b"], "pt-BR": ["embalage", "pacote"], "es": ["paquete", "empaque", "embalaje", "\\bcaja\\b"]}
+   },
+   {
+    "key": "recycled",
+    "text": {"en": "share of recycled material", "pt-BR": "percentual de material reciclado", "es": "porcentaje de material reciclado"},
+    "onPageIf": {"en": ["recycl"], "pt-BR": ["recicl"], "es": ["recicl"]}
+   }
+  ],
+  "generalTopicInstead": {},
+  "ownTopics": [
+   {
+    "product": "Wireless Mouse Pro",
+    "text": {"en": "polling rate", "pt-BR": "taxa de sondagem (polling rate)", "es": "tasa de sondeo (polling rate)"},
+    "onPageIf": {"en": ["polling", "\\d\\s?hz\\b"], "pt-BR": ["sondagem", "polling"], "es": ["sondeo", "polling"]}
+   },
+   {
+    "product": "Mechanical Keyboard K200",
+    "text": {"en": "weight", "pt-BR": "peso", "es": "peso"},
+    "onPageIf": {"en": ["weigh", "\\d\\s?k?g\\b"], "pt-BR": ["\\bpes[oa]\\b", "\\d\\s?k?g\\b"], "es": ["\\bpes[oa]\\b", "\\d\\s?k?g\\b"]}
+   },
+   {
+    "product": "Gaming Mouse Pad XL",
+    "text": {"en": "machine washing", "pt-BR": "lavagem na máquina", "es": "lavado a máquina"},
+    "onPageIf": {"en": ["wash"], "pt-BR": ["lavag", "lavad", "lavar", "lavável"], "es": ["lavad", "lavar", "lavable"]}
+   },
+   {
+    "product": "Webcam HD 1080p",
+    "text": {"en": "zoom", "pt-BR": "zoom", "es": "zoom"},
+    "onPageIf": {"en": ["zoom"], "pt-BR": ["zoom"], "es": ["zoom"]}
+   },
+   {
+    "product": "27-inch 4K Monitor",
+    "text": {"en": "contrast ratio", "pt-BR": "taxa de contraste", "es": "relación de contraste"},
+    "onPageIf": {"en": ["contrast"], "pt-BR": ["contraste"], "es": ["contraste"]}
+   },
+   {
+    "product": "USB-C Hub 7-in-1",
+    "text": {"en": "weight", "pt-BR": "peso", "es": "peso"},
+    "onPageIf": {"en": ["weigh", "\\d\\s?k?g\\b"], "pt-BR": ["\\bpes[oa]\\b", "\\d\\s?k?g\\b"], "es": ["\\bpes[oa]\\b", "\\d\\s?k?g\\b"]}
+   },
+   {
+    "product": "Laptop Stand Aluminum",
+    "text": {"en": "thickness when folded", "pt-BR": "espessura quando dobrado", "es": "grosor plegado"},
+    "onPageIf": {
+     "en": ["thick", "\\d\\s?[cm]m\\b"],
+     "pt-BR": ["espessura", "\\d\\s?[cm]m\\b"],
+     "es": ["grosor", "espesor", "\\d\\s?[cm]m\\b"]
+    }
+   },
+   {
+    "product": "Wireless Charging Pad",
+    "text": {
+     "en": "time to charge a phone fully",
+     "pt-BR": "tempo para carregar um celular por completo",
+     "es": "tiempo para cargar un celular por completo"
+    },
+    "onPageIf": {
+     "en": ["\\bhours?\\b", "\\d\\s?(h|min)\\b", "minute", "full"],
+     "pt-BR": ["hora", "\\d\\s?(h|min)\\b", "minuto", "por completo"],
+     "es": ["hora", "\\d\\s?(h|min)\\b", "minuto", "por completo"]
+    }
+   },
+   {
+    "product": "Noise Cancelling Headphones X3",
+    "text": {"en": "noise reduction in decibels", "pt-BR": "redução de ruído em decibéis", "es": "reducción de ruido en decibelios"},
+    "onPageIf": {"en": ["decibel", "\\bdb\\b"], "pt-BR": ["decib", "\\bdb\\b"], "es": ["decib", "\\bdb\\b"]}
+   },
+   {
+    "product": "Bluetooth Speaker Mini",
+    "text": {"en": "Bluetooth range", "pt-BR": "alcance do Bluetooth", "es": "alcance del Bluetooth"},
+    "onPageIf": {"en": ["\\brange\\b", "\\d\\s?m\\b"], "pt-BR": ["alcance", "\\d\\s?m\\b"], "es": ["alcance", "\\d\\s?m\\b"]}
+   },
+   {
+    "product": "Portable SSD 1TB",
+    "text": {"en": "write speed", "pt-BR": "velocidade de gravação", "es": "velocidad de escritura"},
+    "onPageIf": {"en": ["\\bwrit(e|es|ing)\\b"], "pt-BR": ["gravaç", "escrita"], "es": ["escritura", "grabac"]}
+   },
+   {
+    "product": "Smartwatch Series 5",
+    "text": {"en": "weight", "pt-BR": "peso", "es": "peso"},
+    "onPageIf": {"en": ["weigh", "\\d\\s?k?g\\b"], "pt-BR": ["\\bpes[oa]\\b", "\\d\\s?k?g\\b"], "es": ["\\bpes[oa]\\b", "\\d\\s?k?g\\b"]}
+   },
+   {
+    "product": "Fitness Tracker Band",
+    "text": {"en": "charging time", "pt-BR": "tempo de recarga", "es": "tiempo de recarga"},
+    "onPageIf": {"en": ["charg"], "pt-BR": ["recarga", "carrega", "\\bcarga"], "es": ["recarga", "\\bcarga"]}
+   },
+   {
+    "product": "Action Camera 4K",
+    "text": {"en": "sensor size", "pt-BR": "tamanho do sensor", "es": "tamaño del sensor"},
+    "onPageIf": {"en": ["sensor"], "pt-BR": ["sensor"], "es": ["sensor"]}
+   },
+   {
+    "product": "Smart Home Hub",
+    "text": {"en": "supported voice assistants", "pt-BR": "assistentes de voz compatíveis", "es": "asistentes de voz compatibles"},
+    "onPageIf": {
+     "en": ["voice", "assistant", "alexa", "siri"],
+     "pt-BR": ["\\bvoz\\b", "assistente", "alexa", "siri"],
+     "es": ["\\bvoz\\b", "asistente", "alexa", "siri"]
+    }
+   }
+  ]
+ }
+}
