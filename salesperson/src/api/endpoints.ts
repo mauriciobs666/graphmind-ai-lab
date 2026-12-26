@@ -134,13 +134,13 @@ export interface MessageRow {
 /** The most messages one `GET /messages` answers with. */
 const MESSAGE_PAGE = 200;
 
-/** The whole conversation, oldest first. The server answers with the oldest
- * messages after `since`, so a long one takes several requests. Always from the
- * start: a language change or a checkout rewrites the first message and leaves
- * its `createdAt` as it was. */
-export async function getMessages(authHeader: string, signal?: AbortSignal): Promise<MessageRow[]> {
+/** All messages of the conversation after `since`, oldest first. The server answers
+ * with the oldest ones, so a long conversation takes several requests. */
+export async function getMessages(
+  authHeader: string,
+  { since = 0, signal }: { since?: number; signal?: AbortSignal } = {},
+): Promise<MessageRow[]> {
   const rows = new Map<string, MessageRow>();
-  let since = 0;
   for (;;) {
     const page = await participantGet<MessageRow[]>(`${API_PREFIX}/messages`, authHeader, {
       query: { since, limit: MESSAGE_PAGE },

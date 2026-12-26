@@ -236,6 +236,65 @@ describe('the chat dock', () => {
   });
 });
 
+describe('the chat dock on a phone', () => {
+  beforeEach(giveName);
+
+  async function openOnOrderPage() {
+    startShopServer();
+    const { user, router } = renderShop('/profile', { phone: true });
+    await act(() => router.navigate('/order'));
+    await user.click(chatButton());
+    expect(dock()).toBeVisible();
+    return { user, router };
+  }
+
+  it('closes with Back, and the page behind it is still the same', async () => {
+    const { user, router } = await openOnOrderPage();
+    await act(() => router.navigate(-1));
+    expect(dock()).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/order');
+    expect(chatButton()).toHaveFocus();
+
+    await user.click(chatButton());
+    await user.keyboard('{Escape}');
+    expect(dock()).not.toBeInTheDocument();
+    // Nothing of it is left: the next Back leaves the page.
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname).toBe('/profile');
+    expect(dock()).not.toBeInTheDocument();
+  });
+
+  it('is one step only, however often its buttons are tapped', async () => {
+    const { router } = await openOnOrderPage();
+    const close = screen.getByRole('button', { name: 'Close chat' });
+    await act(async () => {
+      close.click();
+      close.click();
+    });
+    expect(dock()).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/order');
+    const open = chatButton();
+    await act(async () => {
+      open.click();
+      open.click();
+    });
+    expect(dock()).toBeVisible();
+    await act(() => router.navigate(-1));
+    expect(dock()).not.toBeInTheDocument();
+  });
+
+  it('does not open for the next visitor by an old step of the history', async () => {
+    const { router } = await openOnOrderPage();
+    await act(() => router.navigate(-1));
+    saveParticipantSession({ participantId: 'p-2', token: 'tok-2', displayName: 'Eva', language: 'en' });
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'salesperson.participant' }));
+    });
+    await act(() => router.navigate(1));
+    expect(dock()).not.toBeInTheDocument();
+  });
+});
+
 describe('moving to another page', () => {
   it('puts the focus on its heading, except while the visitor is in the chat', async () => {
     startShopServer();

@@ -58,12 +58,12 @@ a structural map of which subtree covers which feature area; the step labels bel
 | `playwright.config.ts` | S5 scaffolded → S12b extends |
 | `src/{main.tsx,index.css}` — the SPA's shared entry files | S5 scaffolded → **S12a owns thereafter; no later step edits them** |
 | `src/App.tsx` | S5 scaffolded → S12a → **S12b** (v1.36, §4.11: reorders the three providers to wrap `RouterProvider` normally, one narrow structural edit — closes the review's Major); no step edits it after |
-| `src/api/**`, `src/session/**` | S12a — **except two named files**: `src/session/SessionContext.tsx` and `src/api/hooks.ts` gain one narrow, additive S13 grant (`welcomeMessage` field + `useJoin()` one-liner; see `docs/plans/salesperson-ui.md` §4.12, v1.37); every other file in both subtrees stays S12a-only |
+| `src/api/**`, `src/session/**` | S12a |
 | `src/routes.tsx` | S12a (builds it) → S12c → **S12b** (v1.36, §4.11: wraps the three routes in one pathless layout route, `element: <LayoutShell/>`) → S13, S12d — each adds one narrow, additive swap; see `docs/plans/salesperson-ui.md` §5.0 |
 | `src/layout/**`, `src/components/sheets/**` | S12b → one-time additive **S17** (i18n chrome sweep; `docs/plans/salesperson-ui.md` §4.13, v1.38) |
 | `src/i18n/**` | S12c |
 | `src/locales/**` | S12c → **S17** (new `chat`/`layout`/`cart`/`order`/`profile`/`catalog` namespaces) → **S12d** (adds its own `presenter` namespace once built) |
-| `src/views/Chat*`, `src/components/message/**` | S13 (incl. its own fix-back and the welcome-turn follow-up, §4.12) → one-time additive **S17** |
+| `src/chat/**` | cyber-storefront U7c (replaces S13's chat view; `docs/plans/cyber-storefront.md` §3.4, §3.5) |
 | `src/views/{Cart,Order,Profile,Catalog}*` | S14 → one-time additive **S17** |
 | `tests/e2e/**` | S12b |
 | `public/products/**` | S14 |
@@ -83,14 +83,16 @@ chosen**: routing is S12a's design call (`src/routes.tsx`), so S12a picks and in
 route. `src/App.tsx` composes the session/query/i18n providers around `RouterProvider`.
 `src/session/**` + `src/api/**` are the join/auth/dispatch layer (S12a); `src/layout/**` +
 `src/components/sheets/**` are the mobile shell — sticky header, four sheet-triggering icons
-(S12b); `src/views/{Chat,Cart,Order,Profile,Catalog,Presenter*}*` are the panels (S13/S14/S12d);
+(S12b); `src/views/{Cart,Order,Profile,Catalog,Presenter*}*` are the panels (S14/S12d);
+`src/chat/**` is the conversation: `useConversation` reads it, `useSendMessage` sends once and then
+finds out what arrived (a POST is never repeated: a "yes" places an order);
 `src/i18n/**` + `src/locales/{en,pt-BR,es}.json` carry the three-locale translation bundles
 (S12c, swept across the remaining chrome at S17). No `VITE_*` environment configuration —
 everything the client needs is either public (per hard constraint 3) or read at runtime from
 `/shop/api`.
 
-`tests/e2e/` holds the two live Playwright specs (`mobile-shell.spec.ts`, `presenter.spec.ts`),
-driven against a running server — see `README.md`, "Test" / "Running the demo". `vitest`'s
+`tests/e2e/` holds the Playwright specs. Most answer `/shop/api` themselves (`fakeShop.ts`) and need
+only the served bundle; `live-shop.spec.ts` needs a real server — see `README.md`, "Test" / "Running the demo". `vitest`'s
 `passWithNoTests` carve-out (needed only while the suite was empty) is gone.
 
 ## Conventions

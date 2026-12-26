@@ -187,9 +187,13 @@ export function resolveErrorAction(route: Route, error: ApiError, trigger: Trigg
     return { kind: 'deadTurn' };
   }
 
-  // A checkout writes twice: its message may stand although the second write
-  // failed. Only `demo_not_seeded` comes before the first.
-  if (status === 503 && route === 'checkout' && token !== 'demo_not_seeded') {
+  // The message of a checkout or of the visitor may stand although the answer is a
+  // 503. Only `demo_not_seeded` comes before the write.
+  if (
+    status === 503 &&
+    (route === 'checkout' || route === 'messagesPost') &&
+    token !== 'demo_not_seeded'
+  ) {
     return { kind: 'reread', via: { endpoint: 'messagesAndState' } };
   }
 

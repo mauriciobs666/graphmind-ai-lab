@@ -85,7 +85,7 @@ it('starts again at 1 on the next product', async () => {
 describe('the note about a corrected quantity, on a phone', () => {
   /** `height` pixels are seen, from 10 down; the note ends at 400. */
   async function correctOn(height: number) {
-    const phone = Object.assign(new EventTarget(), { height, offsetTop: 10 });
+    const phone = Object.assign(new EventTarget(), { height, offsetTop: 10, scale: 1 });
     vi.stubGlobal('visualViewport', phone);
     const { user, quantity } = await openWith('ready');
     const scrollBy = vi.fn();
@@ -99,7 +99,7 @@ describe('the note about a corrected quantity, on a phone', () => {
       phone.height = next;
       act(() => void phone.dispatchEvent(new Event('resize')));
     };
-    return { user, quantity, scrollBy, resizeTo };
+    return { user, quantity, scrollBy, resizeTo, phone };
   }
 
   it('comes above the open keyboard, by no more than it takes', async () => {
@@ -120,6 +120,36 @@ describe('the note about a corrected quantity, on a phone', () => {
     const { scrollBy, resizeTo } = await correctOn(450);
     resizeTo(390);
     expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('stays where it is when the phone is turned', async () => {
+    const { scrollBy, resizeTo } = await correctOn(600);
+    vi.stubGlobal('innerWidth', window.innerWidth - 300);
+    resizeTo(300);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('stays where it is when the visitor zooms in', async () => {
+    const { scrollBy, resizeTo, phone } = await correctOn(600);
+    phone.scale = 2;
+    resizeTo(300);
+    expect(scrollBy).not.toHaveBeenCalled();
+    // A keyboard that opens afterwards still counts.
+    phone.scale = 1;
+    resizeTo(340);
+    expect(scrollBy).toHaveBeenCalledOnce();
+  });
+
+  it('stays where it is when the keyboard opens for another field', async () => {
+    const { quantity, scrollBy, resizeTo } = await correctOn(600);
+    const other = document.body.appendChild(document.createElement('textarea')); // the chat's
+    other.focus();
+    resizeTo(300);
+    expect(scrollBy).not.toHaveBeenCalled();
+    other.remove();
+    quantity.focus();
+    resizeTo(300);
+    expect(scrollBy).toHaveBeenCalledOnce();
   });
 
   it('is left alone once the visitor types again', async () => {

@@ -11,30 +11,30 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { SessionProvider, useSession } from '../session/SessionContext';
 import { saveParticipantSession } from '../session/storage';
 import {
-  reconcilePostMessageFailure,
   useAdvanceOrder,
   useCatalog,
   useErrorEffects,
-  useMessages,
-  usePostMessage,
   usePresenterParticipants,
   usePresenterResetAll,
   useResetMine,
   useShopState,
 } from './hooks';
+import { useConversation } from '../chat/useConversation';
 import { POLL_INTERVAL_MS } from './polling';
 
 // C8's dedicated test below overrides this module-wide so it can assert
 // against a value that is NOT today's real production constant (2_000) —
 // the only way to tell "both hooks import the shared binding" apart from
 // "both hooks happen to hard-code the same number today" (§5.3 C8; a
-// reverted mutation of `useMessages`'s `refetchInterval` to a hard-coded
+// reverted mutation of `useConversation`'s `refetchInterval` to a hard-coded
 // `2_000` left the whole suite green before this mock existed, precisely
 // because the real constant IS 2_000). `vi.mock` calls are hoisted above
 // every import in this file, so this applies to every test here, including
 // the "both refetch together" test further down — which stays correct
 // because it never hard-codes the constant's value, only reads it.
 vi.mock('./polling', () => ({ POLL_INTERVAL_MS: 5_000 }));
+
+const ADA = { participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' };
 
 function jsonResponse(status: number, body: unknown) {
   return {
@@ -110,37 +110,6 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-describe('reconcilePostMessageFailure (C4\'s POST /messages reconciliation)', () => {
-  const state = (turnState: 'idle' | 'queued' | 'thinking') => ({
-    ...sampleStateResponse(),
-    turn: { state: turnState, queuePosition: 0, lastTurn: null },
-  });
-
-  it('message present and turn idle -> turnLost', () => {
-    const rows = [{ msgId: '1', threadId: 't', authorId: 'p', text: 'hi', role: 'user', createdAt: 1, mentions: [] }];
-    expect(reconcilePostMessageFailure('hi', rows, state('idle'))).toBe('turnLost');
-  });
-
-  it('message present and turn still running -> turnRunning', () => {
-    const rows = [{ msgId: '1', threadId: 't', authorId: 'p', text: 'hi', role: 'user', createdAt: 1, mentions: [] }];
-    expect(reconcilePostMessageFailure('hi', rows, state('thinking'))).toBe('turnRunning');
-  });
-
-  it('message absent -> nothingCommitted', () => {
-    expect(reconcilePostMessageFailure('hi', [], state('idle'))).toBe('nothingCommitted');
-  });
-});
-
-// C4 (hook level) — dispatch.test.ts's C4 block proves `resolveErrorAction`
-// classifies each writing route's 504 correctly as a pure function; it never
-// drives an actual `fetch`, so it cannot see whether the hook that consumes
-// the classification issues the right *network* re-read. These four tests
-// mock a global `fetch`, fail the write with a 504, and assert on the next
-// recorded call's URL — the same call-inspection pattern C8/C12 already use
-// on this surface (`hooks.test.tsx` below). A reverted mutation of
-// `usePresenterResetAll`'s `onError` check (`resolved.via.endpoint ===
-// 'state'` instead of `'presenterParticipants'`) left the full suite green
-// before these existed.
 describe('C4 (hook level) — resetMine\'s 504 actually re-reads GET /shop/api/state', () => {
   it('the next fetch call after the failed write targets /shop/api/state', async () => {
     saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
@@ -295,57 +264,6 @@ describe('C4 (hook level) — presenterResetAll\'s 504 actually re-reads GET /sh
   });
 });
 
-describe('C4 (hook level) — messagesPost\'s 504 actually re-reads GET /shop/api/messages AND GET /shop/api/state', () => {
-  it('the two fetch calls after the failed write target /messages then /state, in that order', async () => {
-    saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (method === 'POST' && url.includes('/shop/api/messages')) {
-        return jsonResponse(504, null);
-      }
-      if (method === 'GET' && url.includes('/shop/api/messages')) {
-        return jsonResponse(200, []);
-      }
-      if (url.includes('/shop/api/state')) {
-        return jsonResponse(200, sampleStateResponse());
-      }
-      throw new Error(`unexpected fetch: ${method} ${url}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const client = makeClient();
-    let mutateFn: ReturnType<typeof usePostMessage>['mutate'] | null = null;
-
-    function Capture() {
-      mutateFn = usePostMessage().mutate;
-      return null;
-    }
-
-    render(
-      <Providers client={client}>
-        <Capture />
-      </Providers>,
-    );
-
-    await act(async () => {
-      mutateFn!('hello');
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    await waitFor(() => {
-      const log = fetchCallLog(fetchMock);
-      const writeIndex = log.findIndex((c) => c.startsWith('POST') && c.includes('/shop/api/messages'));
-      expect(writeIndex).toBeGreaterThanOrEqual(0);
-      expect(log.length).toBeGreaterThanOrEqual(writeIndex + 3);
-    });
-
-    const log = fetchCallLog(fetchMock);
-    const writeIndex = log.findIndex((c) => c.startsWith('POST') && c.includes('/shop/api/messages'));
-    expect(log[writeIndex + 1]).toMatch(/^GET .*\/shop\/api\/messages/);
-    expect(log[writeIndex + 2]).toMatch(/^GET .*\/shop\/api\/state/);
-  });
-});
-
 describe('C3 (hook level) — clearing the participant must not navigate away from /shop/presenter', () => {
   it('stays on /presenter when the clear fires while the presenter view is mounted', async () => {
     saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
@@ -452,7 +370,7 @@ describe('C8 — /state and /messages poll on one shared exported constant', () 
 
     function Capture() {
       useShopState();
-      useMessages();
+      useConversation(ADA, true);
       return null;
     }
 
@@ -504,7 +422,7 @@ describe('C8 — the two poll hooks import one shared exported symbol, not two l
 
     function Capture() {
       useShopState();
-      useMessages();
+      useConversation(ADA, true);
       return null;
     }
 
@@ -538,39 +456,6 @@ describe('C8 — the two poll hooks import one shared exported symbol, not two l
 });
 
 describe('C12 — no automatic retry on mutations; the browser layer is the only one that can prove it', () => {
-  it('POST /messages is never retried after a 5xx (retry: 0 pinned explicitly)', async () => {
-    vi.useFakeTimers();
-    saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
-    const fetchMock = vi.fn(async () => jsonResponse(500, null));
-    vi.stubGlobal('fetch', fetchMock);
-    const client = makeClient();
-    let mutateFn: ReturnType<typeof usePostMessage>['mutate'] | null = null;
-
-    function Capture() {
-      mutateFn = usePostMessage().mutate;
-      return null;
-    }
-
-    render(
-      <Providers client={client}>
-        <Capture />
-      </Providers>,
-    );
-
-    await act(async () => {
-      mutateFn!('hello');
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    // Even after a generous window (well past the library's default 1s/2s/4s
-    // backoff ladder), still exactly one call.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
   it('the one-shot catalog fetch keeps a bounded 5xx-only retry (unlike every other route)', async () => {
     vi.useFakeTimers();
     saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
@@ -635,7 +520,7 @@ describe('C12 — no automatic retry on mutations; the browser layer is the only
   });
 });
 
-describe('C12 — the reset mutations pin networkMode "always"; everything else stays default', () => {
+describe('C12 — the reset mutations pin networkMode "always"', () => {
   it('reset-mine fires immediately while the browser is offline', async () => {
     saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
     onlineManager.setOnline(false);
@@ -688,32 +573,5 @@ describe('C12 — the reset mutations pin networkMode "always"; everything else 
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('by contrast, POST /messages (default networkMode) does NOT fire while offline', async () => {
-    saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
-    onlineManager.setOnline(false);
-    const fetchMock = vi.fn(async () => jsonResponse(200, { msgId: '1' }));
-    vi.stubGlobal('fetch', fetchMock);
-    const client = makeClient();
-    let mutateFn: ReturnType<typeof usePostMessage>['mutate'] | null = null;
-
-    function Capture() {
-      mutateFn = usePostMessage().mutate;
-      return null;
-    }
-
-    render(
-      <Providers client={client}>
-        <Capture />
-      </Providers>,
-    );
-
-    await act(async () => {
-      mutateFn!('hi');
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

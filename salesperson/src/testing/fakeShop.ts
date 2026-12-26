@@ -38,14 +38,51 @@ export interface FakeVisitor {
   /** The `opId`s counted in this visit. */
   counted: Set<string>;
   messages: Message[];
-  turn: 'idle' | 'thinking';
+  turn: 'idle' | 'queued' | 'thinking';
+  /** Turns ahead of a queued one. */
+  queuePosition: number;
+  /** The last turn ended without an answer. */
+  hasFailed: boolean;
 }
 
 const LANGUAGES: readonly string[] = ['en', 'pt-BR', 'es'] satisfies Language[];
-const OPENER: Record<string, string> = {
-  en: 'Your cart',
-  'pt-BR': 'Seu carrinho',
-  es: 'Tu carrito',
+/** The shop's own words, as in `falkor-chat`'s `shop_replies.py`. */
+const TEXTS: Record<string, Record<string, string>> = {
+  en: {
+    cart: 'Your cart:',
+    subtotal: 'Subtotal',
+    shipping: 'Shipping',
+    free: 'free',
+    total: 'Total',
+    empty: 'Your cart is empty.',
+    askAddress: 'What is your delivery address? I will place the order once I have it.',
+  },
+  'pt-BR': {
+    cart: 'Seu carrinho:',
+    subtotal: 'Subtotal',
+    shipping: 'Frete',
+    free: 'grátis',
+    total: 'Total',
+    empty: 'Seu carrinho está vazio.',
+    askAddress: 'Qual é o seu endereço de entrega? Faço o pedido assim que você me informar.',
+  },
+  es: {
+    cart: 'Tu carrito:',
+    subtotal: 'Subtotal',
+    shipping: 'Envío',
+    free: 'gratis',
+    total: 'Total',
+    empty: 'Tu carrito está vacío.',
+    askAddress: '¿Cuál es tu dirección de entrega? Haré el pedido en cuanto la tenga.',
+  },
+};
+const TRANSITIONS = ['fulfill', 'deliver', 'cancel'];
+
+/** What a message gets that meets the visitor's own reset, which only two requests at
+ * the same moment can bring about. For `intercept`. */
+export const VISIT_RESET: ShopAnswer = {
+  status: 409,
+  body: { error: 'visit_reset', detail: 'a reset ended the conversation' },
 };
 
 const refused = (status: number, error: string, more: object = {}): ShopAnswer => ({
@@ -55,11 +92,16 @@ const refused = (status: number, error: string, more: object = {}): ShopAnswer =
 const invalid = (field: string) => refused(422, 'validation_failed', { field });
 const ok = (body: unknown): ShopAnswer => ({ status: 200, body });
 const cents = (amount: number) => Math.round(amount * 100) / 100;
+const money = (amount: number) =>
+  `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export class FakeShop {
   visitors: FakeVisitor[] = [];
   /** Requests this shop has no route for. */
   readonly unexpected: string[] = [];
+  /** With it, a message starts a turn, which lasts until `reply` or `fail`. Without it,
+   * a turn is over at once and says nothing, as on a server without a model. */
+  hasAgent = false;
   private count = 0;
   private readonly catalogue: (language: string) => Catalogue;
 
@@ -79,6 +121,8 @@ export class FakeShop {
       counted: new Set(),
       messages: [],
       turn: 'idle',
+      queuePosition: 0,
+      hasFailed: false,
       ...known,
     };
     this.visitors.push(visitor);
@@ -91,6 +135,20 @@ export class FakeShop {
     visitor.cart.clear();
     visitor.counted.clear();
     visitor.messages = [];
+    visitor.turn = 'idle';
+    visitor.hasFailed = false;
+  }
+
+  /** The agent's answer, and the end of its turn. */
+  reply(visitor: FakeVisitor, text: string): Message {
+    visitor.turn = 'idle';
+    return this.say(visitor, 'assistant', text);
+  }
+
+  /** The turn ends without an answer. */
+  fail(visitor: FakeVisitor): void {
+    visitor.turn = 'idle';
+    visitor.hasFailed = true;
   }
 
   /** The presenter's "Reset everyone". */
@@ -141,7 +199,11 @@ export class FakeShop {
           profile: { name: who.displayName, deliveryAddress: null },
           cart: this.cartOf(who),
           order: null,
-          turn: { state: who.turn, queuePosition: 0, lastTurn: null },
+          turn: {
+            state: who.turn,
+            queuePosition: who.turn === 'queued' ? who.queuePosition : 0,
+            lastTurn: who.hasFailed ? 'failed' : null,
+          },
           language: who.language,
           languageLocked: isLocked,
           visit: who.visit,
@@ -149,6 +211,7 @@ export class FakeShop {
       'GET /messages': (who) => {
         const since = Number(query.get('since') ?? 0);
         const limit = Number(query.get('limit') ?? 50);
+        if (!Number.isInteger(since) || since < 0) return invalid('since');
         if (limit < 1 || limit > 200) return invalid('limit');
         // The oldest ones, as the real server does.
         const page = who.messages.filter(({ createdAt }) => createdAt > since).slice(0, limit);
@@ -164,8 +227,10 @@ export class FakeShop {
       },
       'POST /messages': (who) => {
         const text = String(body.text ?? '');
-        if (!text.trim() || text.length > 2000) return invalid('text');
+        if (!text.trim() || text.length > 2000 || text.includes('\0')) return invalid('text');
         if (who.turn !== 'idle') return refused(409, 'turn_in_progress', { detail: '' });
+        who.hasFailed = false;
+        if (this.hasAgent) who.turn = 'thinking';
         return ok({ ...this.posted(who, this.say(who, 'user', text)), quotedId: null });
       },
       'POST /cart': (who) => this.click(who, body),
@@ -182,12 +247,19 @@ export class FakeShop {
       'POST /checkout': (who) => {
         if (who.turn !== 'idle') return refused(409, 'turn_in_progress', { detail: '' });
         if (who.cart.size === 0) return refused(409, 'cart_empty', { detail: '' });
+        who.hasFailed = false;
         const text = this.opener(who);
         const opener = isLocked ? undefined : who.messages[0];
         if (opener) opener.text = text;
-        return ok(this.posted(who, opener ?? this.say(who, 'assistant', text)));
+        // Asked twice without a change, the shop says it once.
+        const last = who.messages.at(-1);
+        const said = last?.role === 'assistant' && last.text === text ? last : undefined;
+        return ok(this.posted(who, opener ?? said ?? this.say(who, 'assistant', text)));
       },
-      'POST /order/advance': () => refused(404, 'no_current_order', { detail: '' }),
+      'POST /order/advance': () =>
+        TRANSITIONS.includes(String(body.transition))
+          ? refused(404, 'no_current_order', { detail: '' })
+          : invalid('transition'),
       'POST /reset': (who) => {
         this.reset(who);
         return ok({ threadId: `th-${who.visit}`, language: who.language });
@@ -206,10 +278,20 @@ export class FakeShop {
     return this.count;
   }
 
+  /** What the shop says at checkout to a visitor without an address. */
   private opener(who: FakeVisitor): string {
-    const { items, total } = this.cartOf(who);
-    const lines = items.map(({ quantity, name }) => `- ${quantity} × ${name}`);
-    return [`${OPENER[who.language]}:`, ...lines, `Total: $${total.toFixed(2)}`].join('\n');
+    const { items, subtotal, shipping, total } = this.cartOf(who);
+    const texts = TEXTS[who.language];
+    if (items.length === 0) return texts.empty;
+    return [
+      texts.cart,
+      ...items.map(({ quantity, name, lineTotal }) => `- ${quantity} × ${name}: ${money(lineTotal)}`),
+      `${texts.subtotal}: ${money(subtotal)}`,
+      `${texts.shipping}: ${shipping > 0 ? money(shipping) : texts.free}`,
+      `${texts.total}: ${money(total)}`,
+      '',
+      texts.askAddress,
+    ].join('\n');
   }
 
   private posted(who: FakeVisitor, { msgId, text, role, createdAt, authorId }: Message) {

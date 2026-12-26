@@ -3,42 +3,6 @@
     "languageLabel": "Language",
     "languageHint": "Choose the language you'd like to chat in."
   },
-  "chat": {
-    "welcome": "Welcome to {{shop}}, {{name}}. Ask me about any product.",
-    "composer": {
-      "messageLabel": "Message",
-      "placeholder": "Type a message…",
-      "send": "Send"
-    },
-    "transcript": {
-      "label": "Transcript",
-      "empty": "No messages yet — say hello."
-    },
-    "turn": {
-      "thinking": "Thinking…",
-      "firstInLine": "You're first in line — thinking starts shortly.",
-      "aheadOfYou_one": "{{count}} person ahead of you.",
-      "aheadOfYou_other": "{{count}} people ahead of you."
-    },
-    "deadTurn": {
-      "notice": "The reply never arrived — send again."
-    },
-    "message": {
-      "sending": "Sending…"
-    },
-    "notice": {
-      "turnInProgress": "Still working on your last message…",
-      "messageTooLong": "That message is too long. Please shorten it and send again.",
-      "sendFailedRetry": "Something went wrong and your message was not sent. Please try again.",
-      "messageNotSent": "Your message was not sent. Please try again.",
-      "sentAwaitingReply": "Your message was sent — a reply is on its way.",
-      "replyUnconfirmed": "We couldn't confirm a reply arrived. Sending again will add a new line to the chat.",
-      "checkingDelivery": "We couldn't confirm your message went through — checking…",
-      "messageSentNoReply": "Your message was sent, but no reply will be generated right now. Please send it again shortly.",
-      "sessionUnscoped": "Your session is no longer scoped to this store. Reload the page to continue.",
-      "unexpectedStatus": "Unexpected response from the server (status {{status}}). Please try again."
-    }
-  },
   "layout": {
     "header": {
       "brand": "Storefront",
@@ -204,7 +168,33 @@
       "toggle": "Chat",
       "label": "Chat with the salesperson",
       "close": "Close chat",
-      "placeholder": "The chat will open here soon."
+      "log": "Conversation",
+      "loading": "Loading the conversation…",
+      "greeting": "Welcome to {{shop}}, {{name}}. Ask me about any product.",
+      "you": "You:",
+      "agent": "Salesperson:",
+      "new": "New message",
+      "message": "Your message",
+      "placeholder": "Write a message…",
+      "send": "Send",
+      "thinking": "The salesperson is answering",
+      "next": "You are next in line.",
+      "ahead_one": "{{count}} person is ahead of you.",
+      "ahead_other": "{{count}} people are ahead of you.",
+      "progress": {
+        "sending": "Sending…",
+        "checking": "Checking whether your message arrived…",
+        "unreachable": "No connection to the shop. Your message stays here. When the connection is back, the chat checks whether it arrived."
+      },
+      "notSent": {
+        "lost": "Your message was not sent. Please send it again.",
+        "busy": "Your message was not sent, because the salesperson was still answering. Send it after the answer.",
+        "visit-reset": "Your message was not sent, because your session was reset. You can send it now.",
+        "refused": "The shop did not take this message. Please change it and send it again."
+      },
+      "noAnswer": "No answer came to your last message. You can write again.",
+      "cutOff": "No connection to the shop. Trying again…",
+      "full": "A message can have {{max}} characters at most."
     },
     "name": {
       "heading": "What is your name?",

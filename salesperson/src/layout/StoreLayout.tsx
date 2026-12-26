@@ -9,6 +9,7 @@ import { categoriesOf, useCatalogue } from '../api/catalogue';
 import type { StateResponse } from '../api/endpoints';
 import { useShopState } from '../api/hooks';
 import { clickQueueOf } from '../cart/clickQueue';
+import { Chat } from '../chat/Chat';
 import { DEFAULT_LOCALE, isSupportedLocale } from '../i18n/config';
 import { useLocale } from '../i18n/useLocale';
 import { APP_PATHS } from '../routePaths';
@@ -72,6 +73,7 @@ function useFollowVisitor(state: StateResponse | undefined) {
 function StoreShell() {
   const { t } = useTranslation();
   const { locale } = useLocale();
+  const { participant } = useSession();
   const { isOpen } = useChatDock();
   const chatToggleRef = useRef<HTMLButtonElement>(null);
   const catalogue = useCatalogue(locale);
@@ -112,8 +114,10 @@ function StoreShell() {
         {isPhone && (
           <ChatToggle ref={chatToggleRef} className="btn btn--primary chat-launcher" inert={isOpen} />
         )}
-        <ChatDock toggleRef={chatToggleRef}>
-          <p className="body">{t('store.chat.placeholder')}</p>
+        <ChatDock toggleRef={chatToggleRef} isFullScreen={isPhone}>
+          {participant && (
+            <Chat key={participant.participantId} session={participant} isOpen={isOpen} />
+          )}
         </ChatDock>
       </div>
       <ScrollRestoration />

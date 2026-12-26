@@ -14,7 +14,6 @@ import {
 } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { clickQueueOf } from '../cart/clickQueue';
-import i18n from '../i18n/config';
 import { APP_PATHS } from '../routePaths';
 import { useSession } from '../session/SessionContext';
 import {
@@ -23,7 +22,6 @@ import {
   presenterAuthHeader,
 } from '../session/storage';
 import type { ParticipantSession } from '../session/types';
-import { SHOP_NAME } from '../shop';
 import { ApiError } from './client';
 import { type ErrorAction, type Route, type Trigger, resolveErrorAction } from './dispatch';
 import {
@@ -33,7 +31,6 @@ import {
   type JoinRequest,
   type JoinResponse,
   type LanguageResponse,
-  type MessageRow,
   type OrderTransition,
   type PresenterParticipantRow,
   type PresenterResetAllResponse,
@@ -44,10 +41,8 @@ import {
   advanceOrder,
   getCatalog,
   getHealth,
-  getMessages,
   getState,
   joinSession,
-  postMessage,
   presenterParticipants as fetchPresenterParticipants,
   presenterResetAll as fetchPresenterResetAll,
   presenterSession as fetchPresenterSession,
@@ -88,21 +83,6 @@ export function useErrorEffects() {
   };
 }
 
-/** C4/C6a's message-post reconciliation, isolated as a pure function so it
- * is unit-testable without a mutation in the loop. `text` is the line that
- * was being sent when the `504` fired. */
-export type PostMessageReconciliation = 'turnLost' | 'turnRunning' | 'nothingCommitted';
-
-export function reconcilePostMessageFailure(
-  text: string,
-  freshMessages: readonly MessageRow[],
-  freshState: StateResponse,
-): PostMessageReconciliation {
-  const present = freshMessages.some((row) => row.text === text);
-  if (!present) return 'nothingCommitted';
-  return freshState.turn.state === 'idle' ? 'turnLost' : 'turnRunning';
-}
-
 // ── health (no credential, no graph access — §5.3) ───────────────────────
 
 /** Seeds the join screen's language chooser from the deployment's own
@@ -122,9 +102,6 @@ export function useHealth(): UseQueryResult<HealthResponse, ApiError> {
 
 export type UseShopStateResult = UseQueryResult<StateResponse, ApiError> & {
   action: ErrorAction | null;
-  /** C6a's second half — `turn.lastTurn === 'failed'`, surfaced without
-   * gating the composer. */
-  deadTurnNotice: boolean;
 };
 
 export function useShopState(): UseShopStateResult {
@@ -139,6 +116,7 @@ export function useShopState(): UseShopStateResult {
     enabled: Boolean(authHeader),
     refetchInterval: POLL_INTERVAL_MS, // C8 — shared constant
     retry: 0, // C12 — refetchInterval already is the retry
+    networkMode: 'always', // the shop may run on this very computer
   });
 
   useEffect(() => {
@@ -149,90 +127,7 @@ export function useShopState(): UseShopStateResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query.error]);
 
-  return {
-    ...query,
-    action,
-    deadTurnNotice: query.data?.turn.lastTurn === 'failed',
-  };
-}
-
-// ── participant: messages (poll, C8) ─────────────────────────────────────
-
-export type UseMessagesResult = UseQueryResult<MessageRow[], ApiError> & {
-  action: ErrorAction | null;
-};
-
-/** The visitor's whole conversation, read whole every time (`getMessages`). */
-export function useMessages(): UseMessagesResult {
-  const { participant } = useSession();
-  const dispatch = useErrorEffects();
-  const authHeader = participant ? participantAuthHeader(participant) : null;
-  const [action, setAction] = useState<ErrorAction | null>(null);
-
-  const query = useQuery<MessageRow[], ApiError>({
-    queryKey: queryKeys.messages(participant?.participantId),
-    queryFn: ({ signal }) => getMessages(authHeader as string, signal),
-    enabled: Boolean(authHeader),
-    refetchInterval: POLL_INTERVAL_MS, // C8 — same shared constant as /state
-    retry: 0,
-  });
-
-  useEffect(() => {
-    setAction(query.error ? dispatch('messagesRead', query.error, 'poll') : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query.error]);
-
   return { ...query, action };
-}
-
-// ── participant: post message ────────────────────────────────────────────
-
-export type UsePostMessageResult = UseMutationResult<MessageRow, ApiError, string> & {
-  action: ErrorAction | null;
-  reconciliation: PostMessageReconciliation | null;
-};
-
-export function usePostMessage(): UsePostMessageResult {
-  const { participant } = useSession();
-  const dispatch = useErrorEffects();
-  const queryClient = useQueryClient();
-  const authHeader = participant ? participantAuthHeader(participant) : null;
-  const [action, setAction] = useState<ErrorAction | null>(null);
-  const [reconciliation, setReconciliation] = useState<PostMessageReconciliation | null>(null);
-
-  const mutation = useMutation<MessageRow, ApiError, string>({
-    mutationFn: (text) => postMessage(authHeader as string, text),
-    retry: 0, // C12 — pinned explicitly rather than inherited
-    onSuccess: async () => {
-      setAction(null);
-      setReconciliation(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.messages(participant?.participantId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) }),
-      ]);
-    },
-    onError: async (error, text) => {
-      const resolved = dispatch('messagesPost', error, 'user');
-      setAction(resolved);
-      if (resolved.kind === 'reread' && resolved.via.endpoint === 'messagesAndState') {
-        // C4's POST /messages row: re-read BOTH and reconcile — never just
-        // /messages, which would say nothing about the turn.
-        const [freshMessages, freshState] = await Promise.all([
-          getMessages(authHeader as string),
-          getState(authHeader as string),
-        ]);
-        setReconciliation(reconcilePostMessageFailure(text, freshMessages, freshState));
-      }
-      if (resolved.kind === 'reread' || resolved.kind === 'visitReset') {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: queryKeys.messages(participant?.participantId) }),
-          queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) }),
-        ]);
-      }
-    },
-  });
-
-  return { ...mutation, action, reconciliation };
 }
 
 // ── participant: language ────────────────────────────────────────────────
@@ -397,8 +292,7 @@ export type UseJoinResult = UseMutationResult<JoinResponse, ApiError, JoinReques
 };
 
 export function useJoin(): UseJoinResult {
-  const { setParticipant, pendingLanguageStep, setPendingLanguageStep, setWelcomeMessage } =
-    useSession();
+  const { setParticipant, pendingLanguageStep, setPendingLanguageStep } = useSession();
   const dispatch = useErrorEffects();
   const [action, setAction] = useState<ErrorAction | null>(null);
 
@@ -421,9 +315,6 @@ export function useJoin(): UseJoinResult {
           visit: data.visit,
         },
       );
-      // `ChatView.tsx` is the only clearing site.
-      const { displayName: name, language: lng } = data;
-      setWelcomeMessage(i18n.t('chat.welcome', { shop: SHOP_NAME, name, lng }));
     },
     onError: (error) => {
       // C4's join row: the token that would carry a credential is what was

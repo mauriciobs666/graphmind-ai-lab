@@ -1,8 +1,10 @@
 // The visitor's first steps against a real server: docs/plans/cyber-storefront.md
 // §5.2 for AC-7 and AC-8, a click that meets a reset, and whether the shop that
 // all other tests use (`src/testing/fakeShop.ts`) still answers like the real one.
+// Then the chat (AC-3).
 //
-// Needs a seeded falkor-chat server that serves the bundle, and no model:
+// Needs a seeded falkor-chat server that serves the bundle. The tests of the chat run
+// only if its agent is on; `scripts/stub_llm_server.py` is enough of a model:
 //   SALESPERSON_E2E_LIVE=1 SALESPERSON_E2E_BASE_URL=http://127.0.0.1:<port>/shop/
 // "Reset everyone" clears every visitor of that server, so its test runs only with
 // SALESPERSON_E2E_PRESENTER_KEY as well.
@@ -46,6 +48,7 @@ const authorizationOf = (page: Page) =>
 
 const dialog = (page: Page) => page.getByRole('dialog')
 const languageMenu = (page: Page) => page.getByRole('banner').getByRole('combobox')
+const isPhone = (page: Page) => page.viewportSize()!.width <= 720
 const cartLink = (page: Page) => page.locator('.cart-link')
 
 /** Requests of the page that need or make a visitor. */
@@ -69,12 +72,21 @@ function comparable(value: unknown, key = ''): unknown {
   // `null` until the server has the photo's file.
   if (key === 'imageUrl') return 'photo'
   const own = ['participantId', 'token', 'visit', 'msgId', 'threadId', 'authorId', 'createdAt', 'detail']
-  return own.includes(key) || (key === 'text' && String(value).includes('\n')) ? typeof value : value
+  return own.includes(key) ? typeof value : value
+}
+
+/** Whether the server has an agent that answers. */
+async function hasAgent(request: APIRequestContext) {
+  const { body } = await send(request, 'POST', '/session', undefined, { displayName: 'Probe', language: 'en' })
+  const who = `Bearer ${body.participantId}.${body.token}`
+  await send(request, 'POST', '/messages', who, { text: 'hi' })
+  return (await send(request, 'GET', '/state', who)).body.turn.state !== 'idle'
 }
 
 test('the shop of the other tests answers like the real one', async ({ request }) => {
-  test.slow() // many requests
+  test.setTimeout(300_000) // many requests, and a turn for each message
   const fake = new FakeShop((language) => fakeCatalogue(language as Language))
+  fake.hasAgent = await hasAgent(request)
   const ask = async (method: string, route: string, who?: { real: string; fake: string }, body?: unknown) => {
     const [path, query] = route.split('?')
     const real = await send(request, method, route, who?.real, body)
@@ -112,6 +124,16 @@ test('the shop of the other tests answers like the real one', async ({ request }
     expect.soft(comparable(faked), `click ${JSON.stringify(body)}`).toEqual(comparable(real))
   }
 
+  /** One message, and the agent's answer as the real server gave it. */
+  const say = async (text: string) => {
+    await ask('POST', '/messages', who, { text })
+    if (!fake.hasAgent) return
+    const turn = async () => (await send(request, 'GET', '/state', who.real)).body.turn.state
+    await expect.poll(turn).toBe('idle')
+    const { body } = await send(request, 'GET', '/messages?limit=200', who.real)
+    fake.reply(fake.visitors[0], body.at(-1).text)
+  }
+
   for (const [method, route] of [
     ['GET', '/state'],
     ['GET', '/messages'],
@@ -126,6 +148,7 @@ test('the shop of the other tests answers like the real one', async ({ request }
   await ask('GET', '/state', who)
   await ask('POST', '/checkout', who)
   await ask('POST', '/order/advance', who, { transition: 'cancel' })
+  await ask('POST', '/order/advance', who, { transition: 'lose' })
 
   const add = { opId: 'op-1', productId: HUB, op: 'add', quantity: 2 }
   await click(add)
@@ -152,18 +175,55 @@ test('the shop of the other tests answers like the real one', async ({ request }
   await ask('PUT', '/language', who, { language: 'pt-BR' })
   await ask('PUT', '/language', who, { language: 'fr' })
   await ask('GET', '/messages', who)
+  // The opener follows the cart at each change of the language, until the visitor writes.
+  for (const productId of [HUB, '27-inch-4k-monitor']) {
+    await click({ opId: `op-out-${productId}`, productId, op: 'remove', quantity: 1 })
+  }
+  await ask('PUT', '/language', who, { language: 'es' })
+  await ask('GET', '/messages', who)
+  await click({ ...add, opId: 'op-6' })
+  await ask('PUT', '/language', who, { language: 'pt-BR' })
+  await ask('GET', '/messages', who)
   await ask('POST', '/messages', who, { text: ' ' })
-  await ask('POST', '/messages', who, { text: 'oi' })
+  await ask('POST', '/messages', who, { text: 'a\0b' })
+  await ask('POST', '/messages', who, { text: 'x'.repeat(2001) })
+  await say('  oi\n  tudo bem? ')
   await ask('PUT', '/language', who, { language: 'en' })
   await ask('GET', '/state', who)
 
+  // A checkout says its text once, and again after another message or another cart.
+  for (let i = 0; i < 2; i += 1) await ask('POST', '/checkout', who)
+  await ask('GET', '/messages', who)
+  await click({ ...add, opId: 'op-7' })
+  await ask('POST', '/checkout', who)
+  await say('one more')
+  await ask('POST', '/checkout', who)
+  await ask('GET', '/messages', who)
+
+  if (fake.hasAgent) {
+    await ask('POST', '/messages', who, { text: 'first' })
+    await expect
+      .poll(async () => (await send(request, 'GET', '/state', who.real)).body.turn.state)
+      .toBe('thinking')
+    await ask('GET', '/state', who)
+    await ask('POST', '/messages', who, { text: 'too early' })
+    await ask('POST', '/checkout', who)
+    await expect
+      .poll(async () => (await send(request, 'GET', '/state', who.real)).body.turn.state)
+      .toBe('idle')
+    const { body } = await send(request, 'GET', '/messages?limit=200', who.real)
+    fake.reply(fake.visitors[0], body.at(-1).text)
+    await ask('GET', '/state', who)
+  }
+
   // Past the 50 messages of one answer: the oldest, and no more than asked for.
-  for (let i = 0; i < 52; i += 1) await ask('POST', '/messages', who, { text: `message ${i}` })
+  for (let i = 0; fake.visitors[0].messages.length <= 52; i += 1) await say(`message ${i}`)
   const page = await ask('GET', '/messages', who)
   expect(page.real).toHaveLength(50)
-  expect(page.real[1].text).toBe('oi')
+  expect(page.real[1].text).toBe('  oi\n  tudo bem? ')
   await ask('GET', '/messages?since=0&limit=200', who)
   await ask('GET', '/messages?limit=201', who)
+  await ask('GET', '/messages?since=yesterday', who)
 
   await ask('POST', '/reset', who)
   await click({ ...add, opId: 'op-old' }) // from the conversation before
@@ -242,8 +302,11 @@ test('AC-8: browse in Spanish, add, give a name, change to Portuguese, write', a
   await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR')
   expect(await state()).toMatchObject({ language: 'pt-BR', languageLocked: false })
 
-  // The chat page comes with U7c; the message goes the way it will take.
-  expect((await send(request, 'POST', '/messages', who, { text: 'oi' })).status).toBe(200)
+  await page.getByRole('button', { name: 'Chat', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Sua mensagem' }).fill('oi')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('log').getByText('oi', { exact: true })).toBeVisible()
+  if (isPhone(page)) await page.getByRole('button', { name: 'Fechar chat' }).click()
   await expect(languageMenu(page).getByRole('option', { name: 'English' })).toBeDisabled()
   await page.reload()
   await expect(page.getByText('1 no seu carrinho.')).toBeVisible()
@@ -318,4 +381,113 @@ test('after "Reset everyone" the visitor is back on the front page, in English',
   await page.getByRole('textbox', { name: 'Your name' }).fill('Ada')
   await page.keyboard.press('Enter')
   await expect(page.getByText('1 in your cart.')).toBeVisible()
+})
+
+test.describe('the chat', () => {
+  const log = (page: Page) => page.getByRole('log')
+  const field = (page: Page) => page.locator('#chat-dock').getByRole('textbox')
+  const note = (page: Page) => page.locator('#chat-dock').getByRole('status')
+  const chatButton = (page: Page) => page.getByRole('button', { name: 'Chat', exact: true })
+  const messages = (page: Page) => log(page).getByRole('listitem')
+  const PAGES = ['', 'products', `product/${HUB}`, 'cart', 'order', 'profile']
+
+  async function openChat(page: Page) {
+    await page.goto('')
+    await chatButton(page).click()
+    await page.getByRole('textbox', { name: 'Your name' }).fill('Ada')
+    await page.keyboard.press('Enter')
+    await expect(log(page)).toBeVisible()
+    return authorizationOf(page)
+  }
+
+  test.beforeEach(async ({ request }) => {
+    test.skip(!(await hasAgent(request)), 'needs a server with an agent')
+    test.slow()
+  })
+
+  test('AC-3: asked and answered on all six pages, and as it was after each change', async ({ page, request }) => {
+    const who = await openChat(page)
+    let top = 0
+    for (const [i, path] of PAGES.entries()) {
+      if (i > 0) {
+        if (isPhone(page)) await page.getByRole('button', { name: 'Close chat' }).click()
+        await page.locator(`a[href="/shop/${path}"]`).first().evaluate((link: HTMLElement) => link.click())
+        await expect(page).toHaveURL(new RegExp(`/shop/${path}$`))
+        if (isPhone(page)) await chatButton(page).click()
+        await expect(field(page)).toHaveValue(`unsent ${i - 1}`)
+        // This close to the end the list goes to the end; the exact place is in `chat.spec.ts`.
+        const now = await log(page).evaluate((list) => list.scrollTop)
+        expect(Math.abs(now - top)).toBeLessThan(40)
+      }
+      await field(page).fill(`question ${i}`)
+      await page.keyboard.press('Enter')
+      await expect(log(page).getByText(`question ${i}`)).toBeInViewport()
+      await expect(note(page)).toContainText('The salesperson is answering')
+      await expect(messages(page)).toHaveCount(1 + 2 * (i + 1)) // with the greeting
+      await expect(note(page)).toBeEmpty()
+      await expect(messages(page).last()).toBeInViewport()
+      await field(page).fill(`unsent ${i}`)
+      top = await log(page).evaluate((list) => {
+        list.scrollTop = Math.floor((list.scrollHeight - list.clientHeight) / 2)
+        return list.scrollTop
+      })
+    }
+    // The same conversation as the server's, also after a reload.
+    const { body } = await send(request, 'GET', '/messages', who)
+    const texts = body.map(({ text }: { text: string }) => text)
+    const shown = () => log(page).locator('.msg__text').allTextContents()
+    expect((await shown()).slice(1)).toEqual(texts)
+    await page.reload()
+    // A phone's chat is a step of the history, so there it is still open.
+    if (!isPhone(page)) await chatButton(page).click()
+    await expect(messages(page)).toHaveCount(13)
+    expect((await shown()).slice(1)).toEqual(texts)
+  })
+
+  test('a second "yes" that is lost is not taken for sent, one whose answer is lost is', async ({ page, request }) => {
+    const who = await openChat(page)
+    const yes = async () => {
+      await field(page).fill('yes')
+      await page.keyboard.press('Enter')
+    }
+    await yes()
+    await expect(messages(page)).toHaveCount(3)
+
+    await page.route('**/shop/api/messages', (route) =>
+      route.request().method() === 'POST' ? route.abort('connectionreset') : route.continue(),
+    )
+    await yes()
+    await expect(note(page)).toContainText('Your message was not sent. Please send it again.')
+    await expect(field(page)).toHaveValue('yes')
+    await expect(messages(page)).toHaveCount(3)
+
+    await page.unroute('**/shop/api/messages')
+    await page.route('**/shop/api/messages', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await route.fetch() // the server has it
+      await route.abort('connectionreset')
+    })
+    await yes()
+    await expect(messages(page)).toHaveCount(5)
+    await expect(field(page)).toHaveValue('')
+    await expect(note(page)).toBeEmpty()
+    const { body } = await send(request, 'GET', '/messages', who)
+    expect(body.filter(({ text }: { text: string }) => text === 'yes')).toHaveLength(2)
+  })
+
+  test('the opener of a checkout, rewritten in another language, then a reset', async ({ page, request }) => {
+    const who = await openChat(page)
+    const { visit } = (await send(request, 'GET', '/state', who)).body
+    await send(request, 'POST', '/cart', who, { visit, opId: 'op-1', productId: HUB, op: 'add', quantity: 2 })
+    await send(request, 'POST', '/checkout', who)
+    await expect(messages(page).first()).toContainText('Your cart:\n- 2 × USB-C Hub 7-in-1: $79.98')
+    if (isPhone(page)) await page.getByRole('button', { name: 'Close chat' }).click()
+    await languageMenu(page).selectOption('Español')
+    if (isPhone(page)) await chatButton(page).click()
+    await expect(messages(page).first()).toContainText('Tu carrito:')
+    await expect(messages(page)).toHaveCount(1)
+    await send(request, 'POST', '/reset', who)
+    await expect(messages(page).first()).toContainText('Te damos la bienvenida a Synthwire, Ada.')
+    await expect(messages(page)).toHaveCount(1)
+  })
 })

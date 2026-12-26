@@ -14,6 +14,8 @@ export function useAboveKeyboard(ref: RefObject<HTMLElement | null>, isShown: bo
     const screen = window.visualViewport;
     if (!isShown || !screen) return;
     const heightAtFirst = screen.height;
+    const widthAtFirst = window.innerWidth;
+    const field = document.activeElement;
 
     function scroll() {
       const { bottom } = ref.current!.getBoundingClientRect();
@@ -21,6 +23,10 @@ export function useAboveKeyboard(ref: RefObject<HTMLElement | null>, isShown: bo
       if (hidden > 0) window.scrollBy(0, hidden);
     }
     function handleResize() {
+      // A turned phone and a zoomed page are no keyboard, and one that opens for
+      // another field, the chat's for example, does not ask for this element.
+      if (window.innerWidth !== widthAtFirst || screen!.scale > 1) return;
+      if (document.activeElement !== field) return;
       if (heightAtFirst - screen!.height < LEAST_KEYBOARD_HEIGHT) return;
       screen!.removeEventListener('resize', handleResize);
       scroll();

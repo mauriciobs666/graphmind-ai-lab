@@ -1,15 +1,16 @@
-// What the visitor's own reset, and a reset met by a message, do to the page.
+// What the visitor's own reset does to the clicks. A message that meets one is in
+// `src/chat/Chat.test.tsx`.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clickQueueOf } from '../cart/clickQueue';
-import { SessionProvider, useSession } from '../session/SessionContext';
-import { loadParticipantSession, saveParticipantSession } from '../session/storage';
+import { SessionProvider } from '../session/SessionContext';
+import { saveParticipantSession } from '../session/storage';
 import { FakeShop } from '../testing/fakeShop';
 import { catalogueIn, serveShop } from '../testing/shop';
-import { useMessages, usePostMessage, useResetMine, useShopState } from './hooks';
+import { useResetMine, useShopState } from './hooks';
 
 // No poll comes to help: what is read again is read at once.
 vi.mock('./polling', () => ({ POLL_INTERVAL_MS: 600_000 }));
@@ -56,48 +57,4 @@ it('the visitor\'s own reset drops the clicks before it is sent, and empties the
   expect(queue.stateOf('speaker')).toBeUndefined();
   expect(requests.filter(isClick)).toHaveLength(1);
   expect(visitor.cart.size).toBe(0);
-});
-
-it('a message refused with visit_reset has both read again and keeps the session', async () => {
-  const { shop, visitor, wrapper } = start();
-  shop.say(visitor, 'user', 'old');
-  serveShop(shop, ({ method, path }) =>
-    method === 'POST' && path === '/shop/api/messages'
-      ? { status: 409, body: { error: 'visit_reset', detail: '' } }
-      : undefined,
-  );
-  const { result } = renderHook(
-    () => ({ post: usePostMessage(), messages: useMessages(), state: useShopState() }),
-    { wrapper },
-  );
-  await waitFor(() => expect(result.current.messages.data).toHaveLength(1));
-  await waitFor(() => expect(result.current.state.data).toBeDefined());
-  shop.reset(visitor);
-  act(() => result.current.post.mutate('hi'));
-  await waitFor(() => expect(result.current.messages.data).toEqual([]));
-  await waitFor(() => expect(result.current.state.data?.visit).toBe(visitor.visit));
-  expect(result.current.post.action).toEqual({ kind: 'visitReset' });
-  expect(loadParticipantSession()).not.toBeNull();
-});
-
-it('a refusal of the old credential leaves the session that has begun since', async () => {
-  const { shop, session, wrapper } = start();
-  let refuse: (() => void) | undefined;
-  serveShop(shop, ({ method, path }) =>
-    method === 'POST' && path === '/shop/api/messages'
-      ? new Promise((resolve) => {
-          refuse = () => resolve({ status: 401, body: { error: 'invalid_token' } });
-        })
-      : undefined,
-  );
-  const { result } = renderHook(() => ({ post: usePostMessage(), session: useSession() }), { wrapper });
-  act(() => result.current.post.mutate('hi'));
-  await waitFor(() => expect(refuse).toBeDefined());
-  // The same component goes on with the next visitor.
-  const next = { ...session, participantId: 'p-next', token: 'next', displayName: 'Eva' };
-  act(() => result.current.session.setParticipant(next));
-  await act(async () => refuse!());
-  await waitFor(() => expect(result.current.post.isError).toBe(true));
-  expect(result.current.session.participant).toMatchObject({ participantId: 'p-next' });
-  expect(loadParticipantSession()).toMatchObject({ participantId: 'p-next' });
 });

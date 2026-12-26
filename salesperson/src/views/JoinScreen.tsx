@@ -6,7 +6,7 @@ import { type FormEvent, useState } from 'react';
 import { useHealth, useJoin } from '../api/hooks';
 import { LanguageChooser } from '../i18n/LanguageChooser';
 import { useSession } from '../session/SessionContext';
-import { ChatView } from './ChatView';
+import { Chat } from '../chat/Chat';
 
 function JoinScreen() {
   const { participant, pendingLanguageStep } = useSession();
@@ -102,5 +102,5 @@ export function ParticipantRoute() {
   if (!participant || pendingLanguageStep !== null) {
     return <JoinScreen />;
   }
-  return <ChatView />;
+  return <Chat key={participant.participantId} session={participant} isOpen />;
 }

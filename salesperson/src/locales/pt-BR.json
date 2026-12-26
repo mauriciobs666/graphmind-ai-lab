@@ -3,42 +3,6 @@
     "languageLabel": "Idioma",
     "languageHint": "Escolha o idioma em que você quer conversar."
   },
-  "chat": {
-    "welcome": "Boas-vindas à {{shop}}, {{name}}. Pergunte sobre qualquer produto.",
-    "composer": {
-      "messageLabel": "Mensagem",
-      "placeholder": "Digite uma mensagem…",
-      "send": "Enviar"
-    },
-    "transcript": {
-      "label": "Transcrição",
-      "empty": "Nenhuma mensagem ainda — diga olá."
-    },
-    "turn": {
-      "thinking": "Pensando…",
-      "firstInLine": "Você é o primeiro da fila — o processamento começa em breve.",
-      "aheadOfYou_one": "{{count}} pessoa na sua frente.",
-      "aheadOfYou_other": "{{count}} pessoas na sua frente."
-    },
-    "deadTurn": {
-      "notice": "A resposta nunca chegou — envie novamente."
-    },
-    "message": {
-      "sending": "Enviando…"
-    },
-    "notice": {
-      "turnInProgress": "Ainda processando sua última mensagem…",
-      "messageTooLong": "Essa mensagem é muito longa. Encurte-a e envie novamente.",
-      "sendFailedRetry": "Algo deu errado e sua mensagem não foi enviada. Tente novamente.",
-      "messageNotSent": "Sua mensagem não foi enviada. Tente novamente.",
-      "sentAwaitingReply": "Sua mensagem foi enviada — uma resposta está a caminho.",
-      "replyUnconfirmed": "Não conseguimos confirmar se uma resposta chegou. Enviar novamente adicionará uma nova linha ao chat.",
-      "checkingDelivery": "Não conseguimos confirmar se sua mensagem foi entregue — verificando…",
-      "messageSentNoReply": "Sua mensagem foi enviada, mas nenhuma resposta será gerada agora. Envie-a novamente em breve.",
-      "sessionUnscoped": "Sua sessão não está mais vinculada a esta loja. Recarregue a página para continuar.",
-      "unexpectedStatus": "Resposta inesperada do servidor (status {{status}}). Tente novamente."
-    }
-  },
   "layout": {
     "header": {
       "brand": "Storefront",
@@ -204,7 +168,33 @@
       "toggle": "Chat",
       "label": "Chat com o vendedor",
       "close": "Fechar chat",
-      "placeholder": "Em breve, o chat vai abrir aqui."
+      "log": "Conversa",
+      "loading": "Carregando a conversa…",
+      "greeting": "Boas-vindas à {{shop}}, {{name}}. Pergunte sobre qualquer produto.",
+      "you": "Você:",
+      "agent": "Vendedor:",
+      "new": "Nova mensagem",
+      "message": "Sua mensagem",
+      "placeholder": "Escreva uma mensagem…",
+      "send": "Enviar",
+      "thinking": "O vendedor está respondendo",
+      "next": "Você é o próximo da fila.",
+      "ahead_one": "Há {{count}} pessoa na sua frente.",
+      "ahead_other": "Há {{count}} pessoas na sua frente.",
+      "progress": {
+        "sending": "Enviando…",
+        "checking": "Verificando se a sua mensagem chegou…",
+        "unreachable": "Sem conexão com a loja. A sua mensagem continua aqui. Quando a conexão voltar, o chat verifica se ela chegou."
+      },
+      "notSent": {
+        "lost": "A sua mensagem não foi enviada. Envie de novo.",
+        "busy": "A sua mensagem não foi enviada, porque o vendedor ainda estava respondendo. Envie depois da resposta.",
+        "visit-reset": "A sua mensagem não foi enviada, porque a sua sessão foi redefinida. Você já pode enviá-la.",
+        "refused": "A loja não aceitou esta mensagem. Mude o texto e envie de novo."
+      },
+      "noAnswer": "A sua última mensagem ficou sem resposta. Você pode escrever de novo.",
+      "cutOff": "Sem conexão com a loja. Tentando de novo…",
+      "full": "Uma mensagem pode ter no máximo {{max}} caracteres."
     },
     "name": {
       "heading": "Qual é o seu nome?",

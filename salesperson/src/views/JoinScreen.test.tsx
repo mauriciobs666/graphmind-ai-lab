@@ -36,6 +36,7 @@ const OLD_PRODUCT = 'Wireless Mouse Pro';
 
 interface Shopper {
   name: string;
+  language: unknown;
   messages: unknown[];
   cart: { items: unknown[]; total: number };
   order: unknown;
@@ -57,6 +58,7 @@ function startServer() {
       OLD_AUTH,
       {
         name: OLD.displayName,
+        language: OLD.language,
         messages: [
           {
             msgId: 'm-old',
@@ -93,6 +95,7 @@ function startServer() {
     const token = `tok-new-${minted}`;
     shoppers.set(`Bearer ${participantId}.${token}`, {
       name: body.displayName,
+      language: body.language,
       messages: [],
       cart: { items: [], total: 0 },
       order: null,
@@ -129,6 +132,9 @@ function startServer() {
         cart: shopper.cart,
         order: shopper.order,
         turn: { state: 'idle', queuePosition: 0, lastTurn: null },
+        language: shopper.language,
+        languageLocked: shopper.messages.length > 0,
+        visit: `visit-of-${shopper.name}`,
       });
     }
     throw new Error(`unexpected request: ${path}`);
@@ -217,14 +223,12 @@ describe('the language step after a visitor resets their own session', () => {
       await waitFor(() => expect(server.joinBodies).toHaveLength(1), WAIT);
       expect(server.joinBodies[0]).toEqual({ displayName: 'Ada', language: 'es' });
 
-      // The greeting lives only in memory, so seeing it also means no reload.
-      expect(await screen.findByText(/^Te damos la bienvenida a Synthwire, Ada/, undefined, WAIT)).toBeInTheDocument();
-      expect(loadParticipantSession()).toEqual({
+      await waitFor(() => expect(loadParticipantSession()).toEqual({
         participantId: 'p-new-1',
         token: 'tok-new-1',
         displayName: 'Ada',
         language: 'es',
-      });
+      }), WAIT);
 
       // Nothing has answered the new participant yet, so any old data on
       // screen here would come from the cache.
@@ -236,6 +240,7 @@ describe('the language step after a visitor resets their own session', () => {
       releaseNewReads();
       expect(await cart.findByText(i18n.t('cart.empty'), undefined, WAIT)).toBeInTheDocument();
       await closeSheet(user);
+      expect(await screen.findByText(/^Te damos la bienvenida a Synthwire, Ada/, undefined, WAIT)).toBeInTheDocument();
       const order = await openSheet(user, 'order');
       expect(await order.findByText(i18n.t('order.empty'), undefined, WAIT)).toBeInTheDocument();
       await closeSheet(user);
@@ -303,7 +308,7 @@ describe('the language step after a visitor resets their own session', () => {
       await user.type(name, 'Grace');
       await user.click(screen.getByRole('button', { name: 'Join' }));
       expect(
-        await screen.findByText(/^Boas-vindas à Synthwire, Grace/, undefined, WAIT),
+        await screen.findByText(/ Synthwire, Grace\. /, undefined, WAIT),
       ).toBeInTheDocument();
       expect(server.joinBodies).toEqual([{ displayName: 'Grace', language: 'pt-BR' }]);
     },

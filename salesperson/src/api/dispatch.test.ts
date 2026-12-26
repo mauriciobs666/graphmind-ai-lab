@@ -351,6 +351,8 @@ describe('language and checkout', () => {
     ['checkout', 409, 'turn_in_progress', 'turnInProgressRetain'],
     ['checkout', 504, 'dependency_timeout', 'reread'],
     ['checkout', 503, 'dependency_unavailable', 'reread'], // its message may stand
+    ['messagesPost', 503, 'graph_unavailable', 'reread'], // and so may the visitor's
+    ['messagesPost', 503, 'dependency_unavailable', 'reread'],
   ])('%s: %i %s -> %s', (route, status, error, kind) => {
     expect(resolveErrorAction(route, err(status, { error }), 'user').kind).toBe(kind);
   });
