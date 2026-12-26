@@ -27,7 +27,7 @@ async function open(page: Page, path: string) {
 function sidewaysOverflow(page: Page) {
   return page.evaluate(() => {
     const width = document.documentElement.clientWidth
-    const parts = [...document.querySelectorAll('.site-header :is(a, button)')]
+    const parts = [...document.querySelectorAll('.site-header :is(a, button, select)')]
       .map((part) => part.getBoundingClientRect())
       .filter((box) => box.width > 0)
     return Math.max(
@@ -41,8 +41,8 @@ function sidewaysOverflow(page: Page) {
 /** Header controls that lie on top of each other. */
 function headerCollisions(page: Page) {
   return page.evaluate(() => {
-    const parts = [...document.querySelectorAll('.site-header__inner :is(a, button)')]
-      .map((part) => ({ text: part.textContent, box: part.getBoundingClientRect() }))
+    const parts = [...document.querySelectorAll('.site-header__inner :is(a, button, select)')]
+      .map((part) => ({ text: part.getAttribute('aria-label') ?? part.textContent, box: part.getBoundingClientRect() }))
       .filter(({ box }) => box.width > 0)
     return parts.flatMap((a, i) =>
       parts
@@ -241,7 +241,7 @@ test('the keyboard goes through the page in reading order and never into the clo
   }
   expect(order).toEqual(
     isPhone(page)
-      ? ['Skip to content', 'Synthwire, home', 'Menu', 'Cart, empty', 'Back to the front page', 'Chat']
+      ? ['Skip to content', 'Synthwire, home', 'Menu', 'Language', 'Cart, empty', 'Back to the front page', 'Chat']
       : [
           'Skip to content',
           'Synthwire, home',
@@ -250,6 +250,7 @@ test('the keyboard goes through the page in reading order and never into the clo
           'Accessories',
           'Audio',
           'Wearables',
+          'Language',
           'Chat',
           'Order',
           'Profile',
@@ -269,7 +270,7 @@ test('the skip link passes the header', async ({ page }) => {
 })
 
 test('the open chat stands beside the page on a PC and fills the screen on a phone', async ({ page }) => {
-  await fakeShop(page)
+  await fakeShop(page, { cartQuantities: [] })
   await open(page, 'nowhere')
   await expect(dock(page)).toBeHidden()
   await chatButton(page).click()
@@ -340,7 +341,7 @@ test('every entry of the phone menu can be reached on a low screen', async ({ pa
 
 test('the page behind the phone\'s chat does not scroll', async ({ page }) => {
   test.skip(!isPhone(page), 'a PC shows the page beside the chat')
-  await fakeShop(page)
+  await fakeShop(page, { cartQuantities: [] })
   await open(page, 'products')
   await expect(page.getByRole('article')).toHaveCount(15)
   const scrollDownAt = async (y: number) => {

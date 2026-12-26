@@ -4,6 +4,7 @@
     "languageHint": "Choose the language you'd like to chat in."
   },
   "chat": {
+    "welcome": "Welcome to {{shop}}, {{name}}. Ask me about any product.",
     "composer": {
       "messageLabel": "Message",
       "placeholder": "Type a message…",
@@ -192,11 +193,31 @@
       "order": "Order",
       "profile": "Profile"
     },
+    "language": {
+      "label": "Language",
+      "locked": "Fixed since your first chat message, until you reset your session.",
+      "failed": "The language could not be changed.",
+      "retry": "Try again",
+      "close": "Close message"
+    },
     "chat": {
       "toggle": "Chat",
       "label": "Chat with the salesperson",
       "close": "Close chat",
       "placeholder": "The chat will open here soon."
+    },
+    "name": {
+      "heading": "What is your name?",
+      "body": "Your cart and the chat need a name. No account, no password.",
+      "label": "Your name",
+      "submit": "Continue",
+      "sending": "One moment…",
+      "cancel": "Not now",
+      "failure": {
+        "name": "Enter a name of up to {{max}} characters.",
+        "connection": "We could not reach the shop. Check your connection and try again.",
+        "failed": "Something went wrong and we could not continue. Please try again."
+      }
     },
     "cart": {
       "link": "Cart",

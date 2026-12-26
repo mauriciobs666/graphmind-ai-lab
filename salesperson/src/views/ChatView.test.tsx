@@ -36,9 +36,12 @@ function makeClient() {
 function baseState(overrides: Partial<StateResponse['turn']> = {}): StateResponse {
   return {
     profile: { name: 'Ada', deliveryAddress: null },
-    cart: { items: [], total: 0 },
+    cart: { items: [], subtotal: 0, shipping: 0, total: 0 },
     order: null,
     turn: { state: 'idle', queuePosition: 0, lastTurn: null, ...overrides },
+    language: 'en',
+    languageLocked: false,
+    visit: 'visit1',
   };
 }
 
@@ -125,13 +128,15 @@ function renderWithHarness(client: QueryClient, Harness: () => ReactElement) {
   );
 }
 
-function mockJoinAndPollFetch(welcome: string) {
+const WELCOME = 'Welcome to Synthwire, Ada. Ask me about any product.';
+
+function mockJoinAndPollFetch() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
     if (method === 'POST' && url.includes('/shop/api/session')) {
       return jsonResponse(200, {
-        participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en', welcome,
+        participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en', visit: 'visit1',
       });
     }
     if (url.includes('/shop/api/messages')) return jsonResponse(200, []);
@@ -343,13 +348,13 @@ describe('ChatView — C4 reread: the in-between "checking…" state before reco
 // row's set.
 describe('ChatView — the welcome turn (§4.12, v1.37)', () => {
   it("a fresh join's welcome line renders once in the chat view before anything is sent", async () => {
-    vi.stubGlobal('fetch', mockJoinAndPollFetch('Welcome to the store, Ada.'));
+    vi.stubGlobal('fetch', mockJoinAndPollFetch());
     const user = userEvent.setup();
     renderWithHarness(makeClient(), JoinThenChat);
 
     await user.click(screen.getByRole('button', { name: 'Join' }));
 
-    expect(await screen.findByText('Welcome to the store, Ada.')).toBeInTheDocument();
+    expect(await screen.findByText(WELCOME)).toBeInTheDocument();
     // Nothing sent yet — the composer is still empty.
     expect(screen.getByLabelText('Message')).toHaveValue('');
   });
@@ -372,16 +377,16 @@ describe('ChatView — the welcome turn (§4.12, v1.37)', () => {
     // The transcript renders its ordinary empty state, not a welcome turn —
     // proving `welcomeMessage` came up `null` rather than stale/leaked.
     expect(await screen.findByText(/no messages yet/i)).toBeInTheDocument();
-    expect(screen.queryByText(/welcome to the store/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/welcome to/i)).not.toBeInTheDocument();
   });
 
   it('does not reappear on a second ChatView mount within the same join', async () => {
-    vi.stubGlobal('fetch', mockJoinAndPollFetch('Welcome to the store, Ada.'));
+    vi.stubGlobal('fetch', mockJoinAndPollFetch());
     const user = userEvent.setup();
     renderWithHarness(makeClient(), JoinThenToggleChat);
 
     await user.click(screen.getByRole('button', { name: 'Join' }));
-    expect(await screen.findByText('Welcome to the store, Ada.')).toBeInTheDocument();
+    expect(await screen.findByText(WELCOME)).toBeInTheDocument();
 
     // Unmount ChatView, then remount it — `SessionProvider` (and therefore
     // the already-cleared `welcomeMessage`) never itself remounts.
@@ -392,7 +397,7 @@ describe('ChatView — the welcome turn (§4.12, v1.37)', () => {
     // The second mount renders normally (the composer is back)…
     expect(await screen.findByLabelText('Message')).toBeInTheDocument();
     // …but the welcome line does not return.
-    expect(screen.queryByText('Welcome to the store, Ada.')).not.toBeInTheDocument();
+    expect(screen.queryByText(WELCOME)).not.toBeInTheDocument();
   });
 });
 

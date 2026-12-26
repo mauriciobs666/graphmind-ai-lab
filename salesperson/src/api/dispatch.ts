@@ -11,6 +11,9 @@
 // credential — §5.3's credentials table makes route -> credential a
 // function) before it ever looks at `status`, so there is no single
 // `status === 401` branch shared by both credentials to regress into one.
+//
+// The rules of the cart, the language, the checkout and `visit_reset` are those
+// of docs/plans/cyber-storefront.md §3.2 to §3.5.
 import type { ApiError } from './client';
 
 export type Route =
@@ -20,6 +23,9 @@ export type Route =
   | 'messagesRead'
   | 'messagesPost'
   | 'catalog'
+  | 'cart'
+  | 'language'
+  | 'checkout'
   | 'orderAdvance'
   | 'resetMine'
   | 'presenterSession'
@@ -61,6 +67,17 @@ export type ErrorAction =
   | { kind: 'unscopedAlarm' }
   // C9 — nothing changed; the action splits on who asked, not on the route.
   | { kind: 'nothingChangedRetry'; scope: Trigger }
+  // A reset ended the conversation this came from: nothing changed, the
+  // credential is still good, and state and messages are to be read again.
+  | { kind: 'visitReset' }
+  // A cart click that was definitely not counted.
+  | { kind: 'clickRefused' }
+  // A cart click that may have been counted: the same one is sent again.
+  | { kind: 'clickUnclear' }
+  // The visitor has already written; `language` is the one that holds.
+  | { kind: 'languageLocked'; language: string }
+  // Nothing to check out.
+  | { kind: 'cartEmpty' }
   // C10 — /order/advance's 404/409 are ordinary stale-button outcomes.
   | { kind: 'staleOrderRefresh' }
   // C11 — 422 dispatches on the field, not the route.
@@ -76,6 +93,9 @@ const PARTICIPANT_ROUTES: ReadonlySet<Route> = new Set([
   'messagesRead',
   'messagesPost',
   'catalog',
+  'cart',
+  'language',
+  'checkout',
   'orderAdvance',
   'resetMine',
 ]);
@@ -100,6 +120,8 @@ const USER_SUPPLIED_FIELDS: ReadonlySet<string> = new Set(['displayName', 'text'
 const C4_REREAD: Partial<Record<Route, RereadTarget>> = {
   join: { endpoint: 'none' },
   messagesPost: { endpoint: 'messagesAndState' },
+  language: { endpoint: 'messagesAndState' },
+  checkout: { endpoint: 'messagesAndState' },
   orderAdvance: { endpoint: 'state' },
   resetMine: { endpoint: 'state' },
   presenterResetAll: { endpoint: 'presenterParticipants' },
@@ -109,6 +131,13 @@ const C4_REREAD: Partial<Record<Route, RereadTarget>> = {
 export function resolveErrorAction(route: Route, error: ApiError, trigger: Trigger): ErrorAction {
   const { status, body } = error;
   const token = body?.error;
+
+  // ── A cart click: only these answers are definite ───────────────────────
+  if (route === 'cart' && status !== 401) {
+    if (status === 409 && token === 'visit_reset') return { kind: 'visitReset' };
+    if (status === 404 || status === 409 || status === 422) return { kind: 'clickRefused' };
+    return { kind: 'clickUnclear' };
+  }
 
   // ── C11 — 422 dispatches on the field, ahead of everything else ─────────
   if (status === 422) {
@@ -158,6 +187,12 @@ export function resolveErrorAction(route: Route, error: ApiError, trigger: Trigg
     return { kind: 'deadTurn' };
   }
 
+  // A checkout writes twice: its message may stand although the second write
+  // failed. Only `demo_not_seeded` comes before the first.
+  if (status === 503 && route === 'checkout' && token !== 'demo_not_seeded') {
+    return { kind: 'reread', via: { endpoint: 'messagesAndState' } };
+  }
+
   // ── C9 — 503 means nothing changed; the action keys on who asked ───────
   if (status === 503) {
     return { kind: 'nothingChangedRetry', scope: trigger };
@@ -170,9 +205,23 @@ export function resolveErrorAction(route: Route, error: ApiError, trigger: Trigg
     return { kind: 'unhandled', route, status };
   }
 
-  // ── C6a — 409 TurnInProgress on POST /messages ──────────────────────────
-  if (status === 409 && route === 'messagesPost' && token === 'turn_in_progress') {
+  // ── C6a — 409 TurnInProgress: the visitor's turn is taken ───────────────
+  if (
+    status === 409 &&
+    token === 'turn_in_progress' &&
+    (route === 'messagesPost' || route === 'language' || route === 'checkout')
+  ) {
     return { kind: 'turnInProgressRetain' };
+  }
+
+  if (status === 409 && route === 'messagesPost' && token === 'visit_reset') {
+    return { kind: 'visitReset' };
+  }
+  if (status === 409 && route === 'language' && token === 'language_locked') {
+    return { kind: 'languageLocked', language: String(body?.language) };
+  }
+  if (status === 409 && route === 'checkout' && token === 'cart_empty') {
+    return { kind: 'cartEmpty' };
   }
 
   // ── C6b — 409 unscoped_participant on POST /reset ───────────────────────

@@ -54,9 +54,12 @@ function makeClient() {
 function sampleStateResponse() {
   return {
     profile: { name: 'Ada', deliveryAddress: null },
-    cart: { items: [], total: 0 },
+    cart: { items: [], subtotal: 0, shipping: 0, total: 0 },
     order: null,
     turn: { state: 'idle', queuePosition: 0, lastTurn: null },
+    language: 'en',
+    languageLocked: false,
+    visit: 'visit1',
   };
 }
 
@@ -109,9 +112,7 @@ afterEach(() => {
 
 describe('reconcilePostMessageFailure (C4\'s POST /messages reconciliation)', () => {
   const state = (turnState: 'idle' | 'queued' | 'thinking') => ({
-    profile: { name: 'A', deliveryAddress: null },
-    cart: { items: [], total: 0 },
-    order: null,
+    ...sampleStateResponse(),
     turn: { state: turnState, queuePosition: 0, lastTurn: null },
   });
 
@@ -444,12 +445,7 @@ describe('C8 — /state and /messages poll on one shared exported constant', () 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/messages')) return jsonResponse(200, []);
-      return jsonResponse(200, {
-        profile: { name: 'Ada', deliveryAddress: null },
-        cart: { items: [], total: 0 },
-        order: null,
-        turn: { state: 'idle', queuePosition: 0, lastTurn: null },
-      });
+      return jsonResponse(200, sampleStateResponse());
     });
     vi.stubGlobal('fetch', fetchMock);
     const client = makeClient();
@@ -501,12 +497,7 @@ describe('C8 — the two poll hooks import one shared exported symbol, not two l
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/messages')) return jsonResponse(200, []);
-      return jsonResponse(200, {
-        profile: { name: 'Ada', deliveryAddress: null },
-        cart: { items: [], total: 0 },
-        order: null,
-        turn: { state: 'idle', queuePosition: 0, lastTurn: null },
-      });
+      return jsonResponse(200, sampleStateResponse());
     });
     vi.stubGlobal('fetch', fetchMock);
     const client = makeClient();

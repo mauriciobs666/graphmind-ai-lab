@@ -13,9 +13,17 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { clickQueueOf } from '../cart/clickQueue';
+import i18n from '../i18n/config';
 import { APP_PATHS } from '../routePaths';
 import { useSession } from '../session/SessionContext';
-import { participantAuthHeader, presenterAuthHeader } from '../session/storage';
+import {
+  loadParticipantSession,
+  participantAuthHeader,
+  presenterAuthHeader,
+} from '../session/storage';
+import type { ParticipantSession } from '../session/types';
+import { SHOP_NAME } from '../shop';
 import { ApiError } from './client';
 import { type ErrorAction, type Route, type Trigger, resolveErrorAction } from './dispatch';
 import {
@@ -24,6 +32,7 @@ import {
   type HealthResponse,
   type JoinRequest,
   type JoinResponse,
+  type LanguageResponse,
   type MessageRow,
   type OrderTransition,
   type PresenterParticipantRow,
@@ -44,18 +53,13 @@ import {
   presenterSession as fetchPresenterSession,
   presenterSpend as fetchPresenterSpend,
   presenterSpendAck as fetchPresenterSpendAck,
+  putLanguage,
   resetMine as fetchResetMine,
 } from './endpoints';
 import { POLL_INTERVAL_MS } from './polling';
+import { queryKeys } from './queryKeys';
 
-export const queryKeys = {
-  state: (participantId?: string | null) => ['state', participantId] as const,
-  messages: (participantId?: string | null) => ['messages', participantId] as const,
-  catalog: (participantId?: string | null) => ['catalog', participantId] as const,
-  presenterParticipants: (presenterToken?: string | null) =>
-    ['presenterParticipants', presenterToken] as const,
-  presenterSpend: (presenterToken?: string | null) => ['presenterSpend', presenterToken] as const,
-};
+export { queryKeys };
 
 /** The one place C1–C3's side effects happen: which credential a failed
  * request carried decides what is cleared and where the user lands — never
@@ -71,9 +75,9 @@ export function useErrorEffects() {
   return (route: Route, error: ApiError, trigger: Trigger): ErrorAction => {
     const action = resolveErrorAction(route, error, trigger);
     if (action.kind === 'clearParticipant') {
-      clearParticipant();
+      const hasEnded = clearParticipant(error.authHeader);
       // C3 — must not navigate the presenter away from /shop/presenter.
-      if (!location.pathname.startsWith(APP_PATHS.presenter)) {
+      if (hasEnded && !location.pathname.startsWith(APP_PATHS.presenter)) {
         navigate(APP_PATHS.participant, { replace: true });
       }
     } else if (action.kind === 'clearPresenter') {
@@ -131,7 +135,7 @@ export function useShopState(): UseShopStateResult {
 
   const query = useQuery<StateResponse, ApiError>({
     queryKey: queryKeys.state(participant?.participantId),
-    queryFn: ({ signal }) => getState(authHeader as string, signal),
+    queryFn: ({ signal }) => getState(authHeader as string, { signal }),
     enabled: Boolean(authHeader),
     refetchInterval: POLL_INTERVAL_MS, // C8 — shared constant
     retry: 0, // C12 — refetchInterval already is the retry
@@ -158,7 +162,8 @@ export type UseMessagesResult = UseQueryResult<MessageRow[], ApiError> & {
   action: ErrorAction | null;
 };
 
-export function useMessages(since = 0): UseMessagesResult {
+/** The visitor's whole conversation, read whole every time (`getMessages`). */
+export function useMessages(): UseMessagesResult {
   const { participant } = useSession();
   const dispatch = useErrorEffects();
   const authHeader = participant ? participantAuthHeader(participant) : null;
@@ -166,7 +171,7 @@ export function useMessages(since = 0): UseMessagesResult {
 
   const query = useQuery<MessageRow[], ApiError>({
     queryKey: queryKeys.messages(participant?.participantId),
-    queryFn: ({ signal }) => getMessages(authHeader as string, { since, signal }),
+    queryFn: ({ signal }) => getMessages(authHeader as string, signal),
     enabled: Boolean(authHeader),
     refetchInterval: POLL_INTERVAL_MS, // C8 — same shared constant as /state
     retry: 0,
@@ -213,10 +218,12 @@ export function usePostMessage(): UsePostMessageResult {
         // C4's POST /messages row: re-read BOTH and reconcile — never just
         // /messages, which would say nothing about the turn.
         const [freshMessages, freshState] = await Promise.all([
-          getMessages(authHeader as string, { since: 0 }),
+          getMessages(authHeader as string),
           getState(authHeader as string),
         ]);
         setReconciliation(reconcilePostMessageFailure(text, freshMessages, freshState));
+      }
+      if (resolved.kind === 'reread' || resolved.kind === 'visitReset') {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: queryKeys.messages(participant?.participantId) }),
           queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) }),
@@ -226,6 +233,49 @@ export function usePostMessage(): UsePostMessageResult {
   });
 
   return { ...mutation, action, reconciliation };
+}
+
+// ── participant: language ────────────────────────────────────────────────
+
+/** Changes the visitor's language on the server. The pages follow it through
+ * `/state` (`StoreLayout`), so what is shown is always what the agent has. */
+export function usePutLanguage(): UseMutationResult<LanguageResponse, Error, string> {
+  const { participant } = useSession();
+  const dispatch = useErrorEffects();
+  const queryClient = useQueryClient();
+  const participantId = participant?.participantId;
+  const stateKey = queryKeys.state(participantId);
+
+  /** Shows an answer of the server's, which a poll sent before it could undo. */
+  async function show(answer: LanguageResponse) {
+    await queryClient.cancelQueries({ queryKey: stateKey });
+    if (queryClient.getQueryData(stateKey)) {
+      queryClient.setQueryData<StateResponse>(stateKey, (old) => old && { ...old, ...answer });
+    } else {
+      void queryClient.invalidateQueries({ queryKey: stateKey });
+    }
+    // The shop's opener is translated with it, under the same `msgId`.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.messages(participantId) });
+  }
+
+  return useMutation<LanguageResponse, Error, string>({
+    mutationFn: (language) =>
+      putLanguage(participantAuthHeader(participant as ParticipantSession), language),
+    scope: { id: 'language' }, // two choices in a row arrive in that order
+    retry: 0,
+    networkMode: 'always', // C12 — fail fast rather than queue while offline
+    onSuccess: ({ language, languageLocked }) => show({ language, languageLocked }),
+    onError: async (error) => {
+      const action =
+        error instanceof ApiError ? dispatch('language', error, 'user') : ({ kind: 'lost' } as const);
+      if (action.kind === 'languageLocked') {
+        await show({ language: action.language, languageLocked: true });
+      } else if (action.kind !== 'clearParticipant') {
+        // It may have been changed all the same; `/state` says.
+        await queryClient.invalidateQueries({ queryKey: stateKey });
+      }
+    },
+  });
 }
 
 // ── participant: catalog (one-shot, C8/C12) ──────────────────────────────
@@ -317,8 +367,12 @@ export function useResetMine(): UseResetMineResult {
     mutationFn: () => fetchResetMine(authHeader as string),
     retry: 0,
     networkMode: 'always', // C12 — fail fast rather than queue while offline
+    // A click made before the reset has no place in the cart after it.
+    onMutate: () => clickQueueOf(queryClient).dropAll(),
     onSuccess: (data) => {
       setAction(null);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(participant?.participantId) });
       // C7 — the credential survives; land on the language step, never join.
       setPendingLanguageStep(data.language);
       navigate(APP_PATHS.participant, { replace: true });
@@ -326,7 +380,8 @@ export function useResetMine(): UseResetMineResult {
     onError: async (error) => {
       const resolved = dispatch('resetMine', error, 'user');
       setAction(resolved);
-      if (resolved.kind === 'reread' && resolved.via.endpoint === 'state') {
+      // Also when nothing was reset: a click dropped above may have been counted.
+      if (resolved.kind !== 'clearParticipant') {
         await queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) });
       }
     },
@@ -342,27 +397,33 @@ export type UseJoinResult = UseMutationResult<JoinResponse, ApiError, JoinReques
 };
 
 export function useJoin(): UseJoinResult {
-  const { setParticipant, setPendingLanguageStep, setWelcomeMessage } = useSession();
+  const { setParticipant, pendingLanguageStep, setPendingLanguageStep, setWelcomeMessage } =
+    useSession();
   const dispatch = useErrorEffects();
   const [action, setAction] = useState<ErrorAction | null>(null);
 
   const mutation = useMutation<JoinResponse, ApiError, JoinRequest>({
     mutationFn: (body) => joinSession(body),
     retry: 0,
+    networkMode: 'always', // offline, it fails and says so instead of waiting in silence
     onSuccess: (data) => {
       setAction(null);
+      // Another tab was faster: this one follows it, or the cart filled there
+      // would be lost. The old shop's language step joins again on purpose.
+      const known = pendingLanguageStep === null ? loadParticipantSession() : null;
       setPendingLanguageStep(null);
-      setParticipant({
-        participantId: data.participantId,
-        token: data.token,
-        displayName: data.displayName,
-        language: data.language,
-      });
-      // §4.12 (v1.37) — the join response's one-shot `welcome` line; not
-      // part of `ParticipantSession`/`storage.ts` (§5.2/§5.3), so it rides
-      // this ephemeral context field instead. `ChatView.tsx` is the only
-      // clearing site.
-      setWelcomeMessage(data.welcome);
+      setParticipant(
+        known ?? {
+          participantId: data.participantId,
+          token: data.token,
+          displayName: data.displayName,
+          language: data.language,
+          visit: data.visit,
+        },
+      );
+      // `ChatView.tsx` is the only clearing site.
+      const { displayName: name, language: lng } = data;
+      setWelcomeMessage(i18n.t('chat.welcome', { shop: SHOP_NAME, name, lng }));
     },
     onError: (error) => {
       // C4's join row: the token that would carry a credential is what was

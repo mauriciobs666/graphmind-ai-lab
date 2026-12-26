@@ -1,5 +1,6 @@
-// The `/shop/api` routes (docs/plans/salesperson-ui.md §5.2; the two spending
-// routes: docs/plans/cyber-storefront.md §3.3), typed.
+// The `/shop/api` routes (docs/plans/salesperson-ui.md §5.2;
+// docs/plans/cyber-storefront.md §3.3), typed. The public catalogue is in
+// `./catalogue`.
 // One function per route, aggregated as `apiClient` — the third symbol S12a's
 // row names alongside `useSession()`/`useShopState()`. No route here decides
 // what a failure means; that is `./dispatch`'s job against the `ApiError`
@@ -33,9 +34,8 @@ export interface JoinResponse {
   token: string;
   displayName: string;
   language: string;
-  /** One-shot join greeting — not session state (§5.2/§5.3: deliberately not
-   * stored alongside the other four keys). */
-  welcome: string;
+  /** Names the conversation; see `StateResponse.visit`. */
+  visit: string;
 }
 
 export function joinSession(body: JoinRequest, signal?: AbortSignal): Promise<JoinResponse> {
@@ -66,39 +66,58 @@ export interface CartItem {
    * frozen order lines are a *separate* server shape that does use
    * `unitPrice` (`place_order`'s `order_lines`) — do not conflate the two. */
   price: number;
+  lineTotal: number;
 }
 
-export interface OrderBlock {
+/** The three amounts of a cart or an order, computed by the server. */
+interface Totals {
+  subtotal: number;
+  shipping: number;
+  total: number;
+}
+
+export interface CartBlock extends Totals {
+  items: CartItem[];
+}
+
+export interface OrderBlock extends Totals {
   orderId: string;
   status: string;
   lines: unknown[];
-  total: number;
 }
 
 export interface StateResponse {
   profile: { name: string; deliveryAddress: string | null };
-  cart: { items: CartItem[]; total: number };
+  cart: CartBlock;
   order: OrderBlock | null;
   turn: TurnBlock;
+  language: string;
+  /** From the visitor's first message until a reset. */
+  languageLocked: boolean;
+  /** Names the conversation: a reset gives another one. A cart click sends back
+   * the one it was made in, so it cannot end up in the cart after a reset. */
+  visit: string;
 }
 
 function participantGet<T>(
   path: string,
   authHeader: string,
-  opts: { query?: ApiFetchOptions['query']; signal?: AbortSignal } = {},
+  opts: Pick<ApiFetchOptions, 'query' | 'signal' | 'timeoutMs'> = {},
 ): Promise<T> {
   return apiFetch<T>({
     method: 'GET',
     path,
     credential: 'participant',
     authHeader,
-    query: opts.query,
-    signal: opts.signal,
+    ...opts,
   });
 }
 
-export function getState(authHeader: string, signal?: AbortSignal): Promise<StateResponse> {
-  return participantGet<StateResponse>(`${API_PREFIX}/state`, authHeader, { signal });
+export function getState(
+  authHeader: string,
+  opts: Pick<ApiFetchOptions, 'signal' | 'timeoutMs'> = {},
+): Promise<StateResponse> {
+  return participantGet<StateResponse>(`${API_PREFIX}/state`, authHeader, opts);
 }
 
 export interface MessageRow {
@@ -108,17 +127,31 @@ export interface MessageRow {
   text: string;
   role: string;
   createdAt: number;
-  mentions: string[];
+  /** Only in the answers of `POST /messages` and `POST /checkout`. */
+  mentions?: string[];
 }
 
-export function getMessages(
-  authHeader: string,
-  opts: { since?: number; limit?: number; signal?: AbortSignal } = {},
-): Promise<MessageRow[]> {
-  return participantGet<MessageRow[]>(`${API_PREFIX}/messages`, authHeader, {
-    query: { since: opts.since ?? 0, limit: opts.limit },
-    signal: opts.signal,
-  });
+/** The most messages one `GET /messages` answers with. */
+const MESSAGE_PAGE = 200;
+
+/** The whole conversation, oldest first. The server answers with the oldest
+ * messages after `since`, so a long one takes several requests. Always from the
+ * start: a language change or a checkout rewrites the first message and leaves
+ * its `createdAt` as it was. */
+export async function getMessages(authHeader: string, signal?: AbortSignal): Promise<MessageRow[]> {
+  const rows = new Map<string, MessageRow>();
+  let since = 0;
+  for (;;) {
+    const page = await participantGet<MessageRow[]>(`${API_PREFIX}/messages`, authHeader, {
+      query: { since, limit: MESSAGE_PAGE },
+      signal,
+    });
+    const known = rows.size;
+    for (const row of page) rows.set(row.msgId, row);
+    if (page.length < MESSAGE_PAGE || rows.size === known) return [...rows.values()];
+    // `since` leaves out its own millisecond, in which more messages may lie.
+    since = page[page.length - 1].createdAt - 1;
+  }
 }
 
 export function postMessage(
@@ -136,6 +169,66 @@ export function postMessage(
   });
 }
 
+export interface CartChange {
+  /** The same one on every repeat: the server counts it once. */
+  opId: string;
+  visit: string;
+  productId: string;
+  op: 'add' | 'remove';
+  /** 1 to 20. Left out, `add` adds one and `remove` takes the whole line. */
+  quantity?: number;
+}
+
+/** The cart after the change. `applied` is false for a repeat. */
+export type CartChangeResponse = CartBlock & { applied: boolean };
+
+export function changeCart(
+  authHeader: string,
+  change: CartChange,
+  opts: Pick<ApiFetchOptions, 'signal' | 'timeoutMs'> = {},
+): Promise<CartChangeResponse> {
+  return apiFetch<CartChangeResponse>({
+    method: 'POST',
+    path: `${API_PREFIX}/cart`,
+    credential: 'participant',
+    authHeader,
+    body: change,
+    ...opts,
+  });
+}
+
+export interface LanguageResponse {
+  language: string;
+  languageLocked: boolean;
+}
+
+export function putLanguage(
+  authHeader: string,
+  language: string,
+  signal?: AbortSignal,
+): Promise<LanguageResponse> {
+  return apiFetch<LanguageResponse>({
+    method: 'PUT',
+    path: `${API_PREFIX}/language`,
+    credential: 'participant',
+    authHeader,
+    body: { language },
+    signal,
+  });
+}
+
+/** Has the shop post the order and its question; answers with that message. */
+export function checkout(authHeader: string, signal?: AbortSignal): Promise<MessageRow> {
+  return apiFetch<MessageRow>({
+    method: 'POST',
+    path: `${API_PREFIX}/checkout`,
+    credential: 'participant',
+    authHeader,
+    signal,
+  });
+}
+
+/** An entry of the old catalogue panel; goes with it. */
 export interface CatalogEntry {
   productId: string;
   name: string;
@@ -327,6 +420,9 @@ export const apiClient = {
   getState,
   getMessages,
   postMessage,
+  changeCart,
+  putLanguage,
+  checkout,
   getCatalog,
   advanceOrder,
   resetMine,

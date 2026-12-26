@@ -47,6 +47,10 @@ export function composerNoticeFor(
         text: t('chat.notice.sendFailedRetry'),
       };
 
+    case 'visitReset':
+      // A reset, in another tab, ended the conversation; nothing was written.
+      return { tone: 'warning', text: t('chat.notice.messageNotSent') };
+
     case 'reread':
       // C4 — a 504 on the write: ambiguous, resolved by the hook's own
       // re-read + `reconcilePostMessageFailure`.

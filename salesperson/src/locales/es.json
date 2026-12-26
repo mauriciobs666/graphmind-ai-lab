@@ -4,6 +4,7 @@
     "languageHint": "Elige el idioma en el que quieres chatear."
   },
   "chat": {
+    "welcome": "Te damos la bienvenida a {{shop}}, {{name}}. Pregúntame por cualquier producto.",
     "composer": {
       "messageLabel": "Mensaje",
       "placeholder": "Escribe un mensaje…",
@@ -192,11 +193,31 @@
       "order": "Pedido",
       "profile": "Perfil"
     },
+    "language": {
+      "label": "Idioma",
+      "locked": "Fijo desde tu primer mensaje en el chat, hasta que restablezcas tu sesión.",
+      "failed": "No se pudo cambiar el idioma.",
+      "retry": "Intentar de nuevo",
+      "close": "Cerrar mensaje"
+    },
     "chat": {
       "toggle": "Chat",
       "label": "Chat con el vendedor",
       "close": "Cerrar chat",
       "placeholder": "El chat se abrirá aquí próximamente."
+    },
+    "name": {
+      "heading": "¿Cómo te llamas?",
+      "body": "El carrito y el chat necesitan un nombre. Sin cuenta ni contraseña.",
+      "label": "Tu nombre",
+      "submit": "Continuar",
+      "sending": "Un momento…",
+      "cancel": "Ahora no",
+      "failure": {
+        "name": "Escribe un nombre de hasta {{max}} caracteres.",
+        "connection": "No pudimos comunicarnos con la tienda. Revisa tu conexión e inténtalo de nuevo.",
+        "failed": "Algo salió mal y no pudimos continuar. Inténtalo de nuevo."
+      }
     },
     "cart": {
       "link": "Carrito",
@@ -301,7 +322,7 @@
       "quantity": "Cantidad",
       "decrease": "Disminuir la cantidad",
       "increase": "Aumentar la cantidad",
-      "corrected": "La cantidad ahora es {{quantity}}: puedes agregar de 1 a {{max}} a la vez. Para agregar esta cantidad, elige «{{button}}» otra vez.",
+      "corrected": "La cantidad ahora es {{quantity}}: puedes agregar de 1 a {{max}} a la vez. Para agregarla, elige «{{button}}» otra vez.",
       "add": "Agregar al carrito",
       "adding": "Agregando…",
       "notAdded": "No se agregó nada a tu carrito. Inténtalo de nuevo más tarde.",

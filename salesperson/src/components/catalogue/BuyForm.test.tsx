@@ -1,5 +1,5 @@
 // Quantity and "Add to cart": what each answer of `useAddToCart` looks like.
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as cart from '../../cart/useAddToCart';
 import { realCatalogue } from '../../testing/realCatalogue';
@@ -13,15 +13,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openWith(state?: cart.AddToCartState) {
+async function openWith(state: cart.AddToCartState) {
   const add = vi.fn();
   const retry = vi.fn();
   const hook = vi.spyOn(cart, 'useAddToCart');
-  if (state) hook.mockReturnValue({ state, add, retry });
-  const calls = startShopServer({ catalogue: realCatalogue });
+  hook.mockReturnValue({ state, add, retry });
+  startShopServer({ catalogue: realCatalogue });
   const { user } = renderShop('/product/usb-c-hub-7-in-1');
   const quantity = await screen.findByRole('spinbutton', { name: 'Quantity' });
-  return { add, retry, hook, calls, user, quantity };
+  return { add, retry, hook, user, quantity };
 }
 const button = (name: string) => screen.getByRole('button', { name });
 
@@ -82,6 +82,61 @@ it('starts again at 1 on the next product', async () => {
   expect(screen.getByRole('spinbutton', { name: 'Quantity' })).toHaveValue(1);
 });
 
+describe('the note about a corrected quantity, on a phone', () => {
+  /** `height` pixels are seen, from 10 down; the note ends at 400. */
+  async function correctOn(height: number) {
+    const phone = Object.assign(new EventTarget(), { height, offsetTop: 10 });
+    vi.stubGlobal('visualViewport', phone);
+    const { user, quantity } = await openWith('ready');
+    const scrollBy = vi.fn();
+    vi.stubGlobal('scrollBy', scrollBy);
+    vi.spyOn(HTMLParagraphElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 340, 300, 60),
+    );
+    await user.clear(quantity);
+    await user.type(quantity, '50{Enter}');
+    const resizeTo = (next: number) => {
+      phone.height = next;
+      act(() => void phone.dispatchEvent(new Event('resize')));
+    };
+    return { user, quantity, scrollBy, resizeTo };
+  }
+
+  it('comes above the open keyboard, by no more than it takes', async () => {
+    const { scrollBy } = await correctOn(300);
+    expect(scrollBy.mock.calls).toEqual([[0, 98]]);
+  });
+
+  it('comes above a keyboard that opens after it, once', async () => {
+    const { scrollBy, resizeTo } = await correctOn(600);
+    expect(scrollBy).not.toHaveBeenCalled(); // in view: the page stays where it is
+    resizeTo(340);
+    expect(scrollBy.mock.calls).toEqual([[0, 58]]);
+    resizeTo(330);
+    expect(scrollBy).toHaveBeenCalledOnce();
+  });
+
+  it('does not hold the page when only the address bar comes back', async () => {
+    const { scrollBy, resizeTo } = await correctOn(450);
+    resizeTo(390);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('is left alone once the visitor types again', async () => {
+    const { user, quantity, scrollBy, resizeTo } = await correctOn(600);
+    await user.type(quantity, '{Backspace}');
+    resizeTo(300);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('comes into view once when a second quantity was corrected too', async () => {
+    const { user, quantity, scrollBy, resizeTo } = await correctOn(600);
+    await user.type(quantity, '{Backspace}50{Enter}');
+    resizeTo(300);
+    expect(scrollBy).toHaveBeenCalledOnce();
+  });
+});
+
 describe('"Add to cart"', () => {
   it.each(['sending', 'unconfirmed'] as const)('takes no click while "%s"', async (state) => {
     const { add, user, quantity } = await openWith(state);
@@ -100,6 +155,7 @@ describe('"Add to cart"', () => {
     expect(screen.getByText(/We could not confirm this change/)).toBeVisible();
     await user.click(button('Try again'));
     expect(retry).toHaveBeenCalledOnce();
+    expect(button('Add to cart')).toHaveFocus(); // "Try again" is about to disappear
   });
 
   it('asks for a look at the quantity after an unconfirmed change was overtaken', async () => {
@@ -108,16 +164,5 @@ describe('"Add to cart"', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     await user.click(button('Add to cart'));
     expect(add).toHaveBeenCalledOnce();
-  });
-
-  // Goes when the real `useAddToCart` arrives.
-  it('until clicks can be sent, sends nothing and says that nothing was added', async () => {
-    const { calls, user } = await openWith();
-    const before = calls.length;
-    await user.click(button('Add to cart'));
-    expect(screen.getByText('Nothing was added to your cart. Please try again later.')).toBeVisible();
-    expect(screen.queryByText(/in your cart/)).toBeNull();
-    expect(screen.getByRole('link', { name: 'Cart, empty' })).toBeVisible();
-    expect(calls).toHaveLength(before);
   });
 });

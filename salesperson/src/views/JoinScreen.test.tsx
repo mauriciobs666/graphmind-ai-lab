@@ -102,7 +102,7 @@ function startServer() {
       token,
       displayName: body.displayName,
       language: body.language,
-      welcome: `Welcome ${body.displayName} [${String(body.language)}]`,
+      visit: 'visit1',
     });
   }
 
@@ -218,7 +218,7 @@ describe('the language step after a visitor resets their own session', () => {
       expect(server.joinBodies[0]).toEqual({ displayName: 'Ada', language: 'es' });
 
       // The greeting lives only in memory, so seeing it also means no reload.
-      expect(await screen.findByText('Welcome Ada [es]', undefined, WAIT)).toBeInTheDocument();
+      expect(await screen.findByText(/^Te damos la bienvenida a Synthwire, Ada/, undefined, WAIT)).toBeInTheDocument();
       expect(loadParticipantSession()).toEqual({
         participantId: 'p-new-1',
         token: 'tok-new-1',
@@ -273,7 +273,7 @@ describe('the language step after a visitor resets their own session', () => {
       expect(continueButton()).toBeEnabled();
 
       await user.click(continueButton());
-      expect(await screen.findByText('Welcome Ada [es]', undefined, WAIT)).toBeInTheDocument();
+      expect(await screen.findByText(/^Te damos la bienvenida a Synthwire, Ada/, undefined, WAIT)).toBeInTheDocument();
       expect(server.joinBodies).toEqual([
         { displayName: 'Ada', language: 'es' },
         { displayName: 'Ada', language: 'es' },
@@ -303,7 +303,7 @@ describe('the language step after a visitor resets their own session', () => {
       await user.type(name, 'Grace');
       await user.click(screen.getByRole('button', { name: 'Join' }));
       expect(
-        await screen.findByText('Welcome Grace [pt-BR]', undefined, WAIT),
+        await screen.findByText(/^Boas-vindas à Synthwire, Grace/, undefined, WAIT),
       ).toBeInTheDocument();
       expect(server.joinBodies).toEqual([{ displayName: 'Grace', language: 'pt-BR' }]);
     },
@@ -324,7 +324,7 @@ describe('the ordinary first join', () => {
       await user.selectOptions(screen.getByRole('combobox'), 'es');
       await user.click(screen.getByRole('button', { name: 'Join' }));
 
-      expect(await screen.findByText('Welcome Grace [es]', undefined, WAIT)).toBeInTheDocument();
+      expect(await screen.findByText(/^Te damos la bienvenida a Synthwire, Grace/, undefined, WAIT)).toBeInTheDocument();
       expect(server.joinBodies).toEqual([{ displayName: 'Grace', language: 'es' }]);
     },
     TEST_TIMEOUT_MS,

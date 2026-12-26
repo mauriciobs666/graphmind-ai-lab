@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import type { CatalogueProduct } from '../../api/catalogue';
 import { MAX_PER_CLICK, useAddToCart } from '../../cart/useAddToCart';
 import { useQuantityInCart } from '../../cart/useQuantityInCart';
+import { useAboveKeyboard } from '../../layout/useAboveKeyboard';
 import { APP_PATHS } from '../../routePaths';
 
 /** The nearest quantity the shop takes; 1 for anything that is no number. */
@@ -22,6 +23,10 @@ export function BuyForm({ product }: { product: CatalogueProduct }) {
   const [text, setText] = useState('1');
   const [isCorrected, setIsCorrected] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const correctionRef = useRef<HTMLParagraphElement>(null);
+  // The focus goes back to the field, so a phone's keyboard stays open.
+  useAboveKeyboard(correctionRef, isCorrected);
 
   const isOff = state === 'sending' || state === 'unconfirmed';
 
@@ -39,6 +44,11 @@ export function BuyForm({ product }: { product: CatalogueProduct }) {
     setIsCorrected(!isAccepted);
     if (isAccepted) add(quantity);
     else inputRef.current?.focus();
+  }
+
+  function handleRetry() {
+    submitRef.current?.focus(); // "Try again" disappears
+    retry();
   }
 
   return (
@@ -82,13 +92,18 @@ export function BuyForm({ product }: { product: CatalogueProduct }) {
           </div>
         </div>
         {/* `aria-disabled`, not `disabled`: that would throw the focus away. */}
-        <button type="submit" className="btn btn--primary btn--block" aria-disabled={isOff}>
+        <button
+          ref={submitRef}
+          type="submit"
+          className="btn btn--primary btn--block"
+          aria-disabled={isOff}
+        >
           {t(state === 'sending' ? 'store.product.adding' : 'store.product.add')}
         </button>
       </form>
       <div className="note" role="status">
         {isCorrected && (
-          <p>
+          <p ref={correctionRef}>
             {t('store.product.corrected', {
               quantity: text,
               max: MAX_PER_CLICK,
@@ -103,7 +118,7 @@ export function BuyForm({ product }: { product: CatalogueProduct }) {
         {state === 'unconfirmed' && (
           <p>
             {t('store.product.unconfirmed')}{' '}
-            <button type="button" className="link-btn" onClick={retry}>
+            <button type="button" className="link-btn" onClick={handleRetry}>
               {t('store.product.retry')}
             </button>
           </p>

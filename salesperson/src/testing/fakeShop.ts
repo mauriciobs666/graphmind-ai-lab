@@ -1,0 +1,257 @@
+// A shop server in memory, for unit and browser tests: every `/shop/api` route a
+// visitor's page calls, with the answers of `falkor-chat`'s `storefront_api.py`.
+// `tests/e2e/live-shop.spec.ts` sends the same requests to a real server and
+// compares the answers, so a change there shows here.
+import type { Catalogue } from '../api/catalogue.ts';
+import type { Language } from './catalogueFile.ts';
+
+export interface ShopRequest {
+  method: string;
+  /** Without the query. */
+  path: string;
+  query: URLSearchParams;
+  authorization: string | null;
+  body: unknown;
+}
+
+export interface ShopAnswer {
+  status: number;
+  body: unknown;
+}
+
+interface Message {
+  msgId: string;
+  text: string;
+  role: 'user' | 'assistant';
+  createdAt: number;
+  authorId: string;
+}
+
+export interface FakeVisitor {
+  participantId: string;
+  token: string;
+  displayName: string;
+  language: string;
+  visit: string;
+  /** Pieces by `productId`. */
+  cart: Map<string, number>;
+  /** The `opId`s counted in this visit. */
+  counted: Set<string>;
+  messages: Message[];
+  turn: 'idle' | 'thinking';
+}
+
+const LANGUAGES: readonly string[] = ['en', 'pt-BR', 'es'] satisfies Language[];
+const OPENER: Record<string, string> = {
+  en: 'Your cart',
+  'pt-BR': 'Seu carrinho',
+  es: 'Tu carrito',
+};
+
+const refused = (status: number, error: string, more: object = {}): ShopAnswer => ({
+  status,
+  body: { error, ...more },
+});
+const invalid = (field: string) => refused(422, 'validation_failed', { field });
+const ok = (body: unknown): ShopAnswer => ({ status: 200, body });
+const cents = (amount: number) => Math.round(amount * 100) / 100;
+
+export class FakeShop {
+  visitors: FakeVisitor[] = [];
+  /** Requests this shop has no route for. */
+  readonly unexpected: string[] = [];
+  private count = 0;
+  private readonly catalogue: (language: string) => Catalogue;
+
+  constructor(catalogue: (language: string) => Catalogue) {
+    this.catalogue = catalogue;
+  }
+
+  join(displayName: string, language: string, known: Partial<FakeVisitor> = {}): FakeVisitor {
+    const id = this.next();
+    const visitor: FakeVisitor = {
+      participantId: `p-${id}`,
+      token: `tok-${id}`,
+      displayName,
+      language,
+      visit: `visit${id}`,
+      cart: new Map(),
+      counted: new Set(),
+      messages: [],
+      turn: 'idle',
+      ...known,
+    };
+    this.visitors.push(visitor);
+    return visitor;
+  }
+
+  /** The visitor's own reset: the same visitor, in a new conversation. */
+  reset(visitor: FakeVisitor): void {
+    visitor.visit = `visit${this.next()}`;
+    visitor.cart.clear();
+    visitor.counted.clear();
+    visitor.messages = [];
+  }
+
+  /** The presenter's "Reset everyone". */
+  resetEveryone(): void {
+    this.visitors = [];
+  }
+
+  say(visitor: FakeVisitor, role: Message['role'], text: string): Message {
+    const id = this.next();
+    const message: Message = {
+      msgId: `m-${id}`,
+      text,
+      role,
+      createdAt: 1_798_000_000_000 + id,
+      authorId: role === 'user' ? visitor.participantId : 'assistant',
+    };
+    visitor.messages.push(message);
+    return message;
+  }
+
+  answer(request: ShopRequest): ShopAnswer {
+    const { method, path, query, authorization } = request;
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const route = `${method} ${path.replace('/shop/api', '')}`;
+
+    if (route === 'GET /health') {
+      return ok({ status: 'ok', storefrontEnabled: true, locales: LANGUAGES });
+    }
+    if (route === 'GET /catalog') {
+      const language = query.get('language') ?? '';
+      return LANGUAGES.includes(language) ? ok(this.catalogue(language)) : invalid('language');
+    }
+    if (route === 'POST /session') {
+      const displayName = String(body.displayName ?? '');
+      if (!displayName.trim() || displayName.length > 60) return invalid('displayName');
+      if (!LANGUAGES.includes(String(body.language))) return invalid('language');
+      const { participantId, token, language, visit } = this.join(displayName, String(body.language));
+      return ok({ participantId, token, displayName, language, visit });
+    }
+
+    const visitor = this.visitors.find(
+      ({ participantId, token }) => authorization === `Bearer ${participantId}.${token}`,
+    );
+    const isLocked = visitor?.messages.some(({ role }) => role === 'user') ?? false;
+    const handlers: Record<string, (who: FakeVisitor) => ShopAnswer> = {
+      'GET /state': (who) =>
+        ok({
+          profile: { name: who.displayName, deliveryAddress: null },
+          cart: this.cartOf(who),
+          order: null,
+          turn: { state: who.turn, queuePosition: 0, lastTurn: null },
+          language: who.language,
+          languageLocked: isLocked,
+          visit: who.visit,
+        }),
+      'GET /messages': (who) => {
+        const since = Number(query.get('since') ?? 0);
+        const limit = Number(query.get('limit') ?? 50);
+        if (limit < 1 || limit > 200) return invalid('limit');
+        // The oldest ones, as the real server does.
+        const page = who.messages.filter(({ createdAt }) => createdAt > since).slice(0, limit);
+        return ok(
+          page.map((message) => ({
+            ...message,
+            authorType: [message.role === 'user' ? 'User' : 'Agent'],
+            isMention: false,
+            threadId: `th-${who.visit}`,
+            displayName: message.role === 'user' ? who.displayName : 'Assistant',
+          })),
+        );
+      },
+      'POST /messages': (who) => {
+        const text = String(body.text ?? '');
+        if (!text.trim() || text.length > 2000) return invalid('text');
+        if (who.turn !== 'idle') return refused(409, 'turn_in_progress', { detail: '' });
+        return ok({ ...this.posted(who, this.say(who, 'user', text)), quotedId: null });
+      },
+      'POST /cart': (who) => this.click(who, body),
+      'PUT /language': (who) => {
+        const language = String(body.language ?? '');
+        if (!LANGUAGES.includes(language)) return invalid('language');
+        if (who.turn !== 'idle') return refused(409, 'turn_in_progress', { detail: '' });
+        if (isLocked) return refused(409, 'language_locked', { detail: '', language: who.language });
+        who.language = language;
+        // The opener is translated in its place.
+        if (who.messages.length > 0) who.messages[0].text = this.opener(who);
+        return ok({ language, languageLocked: false });
+      },
+      'POST /checkout': (who) => {
+        if (who.turn !== 'idle') return refused(409, 'turn_in_progress', { detail: '' });
+        if (who.cart.size === 0) return refused(409, 'cart_empty', { detail: '' });
+        const text = this.opener(who);
+        const opener = isLocked ? undefined : who.messages[0];
+        if (opener) opener.text = text;
+        return ok(this.posted(who, opener ?? this.say(who, 'assistant', text)));
+      },
+      'POST /order/advance': () => refused(404, 'no_current_order', { detail: '' }),
+      'POST /reset': (who) => {
+        this.reset(who);
+        return ok({ threadId: `th-${who.visit}`, language: who.language });
+      },
+    };
+    const handler = handlers[route];
+    if (!handler) {
+      this.unexpected.push(`${method} ${path}`);
+      return refused(500, 'unexpected_in_test');
+    }
+    return visitor ? handler(visitor) : refused(401, 'invalid_token', { detail: '' });
+  }
+
+  private next(): number {
+    this.count += 1;
+    return this.count;
+  }
+
+  private opener(who: FakeVisitor): string {
+    const { items, total } = this.cartOf(who);
+    const lines = items.map(({ quantity, name }) => `- ${quantity} × ${name}`);
+    return [`${OPENER[who.language]}:`, ...lines, `Total: $${total.toFixed(2)}`].join('\n');
+  }
+
+  private posted(who: FakeVisitor, { msgId, text, role, createdAt, authorId }: Message) {
+    const mentions = role === 'user' ? ['assistant'] : [];
+    return { msgId, threadId: `th-${who.visit}`, authorId, text, role, createdAt, mentions };
+  }
+
+  private click(who: FakeVisitor, body: Record<string, unknown>): ShopAnswer {
+    const { opId, visit, productId, op, quantity } = body;
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(String(opId ?? ''))) return invalid('opId');
+    if (!/^[A-Za-z0-9]{1,64}$/.test(String(visit ?? ''))) return invalid('visit');
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(String(productId ?? ''))) return invalid('productId');
+    if (op !== 'add' && op !== 'remove') return invalid('op');
+    const isCount = Number.isInteger(quantity) && Number(quantity) >= 1 && Number(quantity) <= 20;
+    if (quantity !== undefined && quantity !== null && !isCount) return invalid('quantity');
+    if (visit !== who.visit) return refused(409, 'visit_reset', { detail: '' });
+    const id = String(productId);
+    if (!this.catalogue('en').products.some((product) => product.productId === id)) {
+      return refused(404, 'unknown_product', { detail: '' });
+    }
+    const applied = !who.counted.has(String(opId));
+    if (applied) {
+      who.counted.add(String(opId));
+      const before = who.cart.get(id) ?? 0;
+      const change = Number(quantity ?? (op === 'add' ? 1 : before));
+      const after = op === 'add' ? before + change : before - change;
+      if (after > 0) who.cart.set(id, after);
+      else who.cart.delete(id);
+    }
+    return ok({ applied, ...this.cartOf(who) });
+  }
+
+  private cartOf(who: FakeVisitor) {
+    const { products, policies } = this.catalogue('en');
+    const items = [...who.cart].map(([productId, quantity]) => {
+      const product = products.find((entry) => entry.productId === productId);
+      const { name, price } = product ?? { name: productId, price: 1 };
+      return { productId, name, price, quantity, lineTotal: cents(price * quantity) };
+    });
+    const subtotal = cents(items.reduce((sum, { lineTotal }) => sum + lineTotal, 0));
+    const isFree = items.length === 0 || subtotal >= policies.freeShippingFrom;
+    const shipping = isFree ? 0 : policies.shippingCharge;
+    return { items, subtotal, shipping, total: cents(subtotal + shipping) };
+  }
+}

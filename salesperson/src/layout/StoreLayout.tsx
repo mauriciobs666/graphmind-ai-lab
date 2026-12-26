@@ -1,13 +1,20 @@
 // The storefront's layout route: header, page, footer, and the chat beside
 // them. `routes.tsx` renders it once around every storefront page, so what it
 // holds survives navigation.
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet, ScrollRestoration, useLocation } from 'react-router-dom';
+import { Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router-dom';
 import { categoriesOf, useCatalogue } from '../api/catalogue';
+import type { StateResponse } from '../api/endpoints';
 import { useShopState } from '../api/hooks';
+import { clickQueueOf } from '../cart/clickQueue';
+import { DEFAULT_LOCALE, isSupportedLocale } from '../i18n/config';
 import { useLocale } from '../i18n/useLocale';
+import { APP_PATHS } from '../routePaths';
+import { useSession } from '../session/SessionContext';
 import '../styles/synthwire.css';
+import { VisitorProvider } from '../visitor/VisitorContext';
 import { CHAT_DOCK_ID, ChatDock } from './ChatDock';
 import { ChatDockProvider, useChatDock } from './ChatDockContext';
 import { ChatToggle } from './ChatToggle';
@@ -30,6 +37,38 @@ function useFocusPageHeading() {
   }, [pathname]);
 }
 
+/** Does what a change on the server asks of the pages: another language, a reset,
+ * the end of the session. All three can come from another tab or the presenter. */
+function useFollowVisitor(state: StateResponse | undefined) {
+  const { participant } = useSession();
+  const { locale, setLocale } = useLocale();
+  const navigate = useNavigate();
+  const clicks = clickQueueOf(useQueryClient());
+
+  const language = state?.language;
+  useEffect(() => {
+    if (isSupportedLocale(language) && language !== locale) setLocale(language);
+  }, [language, locale, setLocale]);
+
+  const visit = state?.visit;
+  useEffect(() => {
+    if (visit) clicks.endOtherVisits(visit);
+  }, [visit, clicks]);
+
+  const participantId = participant?.participantId;
+  const lastId = useRef(participantId);
+  useEffect(() => {
+    const hadSession = lastId.current !== undefined && lastId.current !== participantId;
+    lastId.current = participantId;
+    if (!hadSession) return;
+    clicks.dropAll();
+    if (participantId !== undefined) return;
+    // The next visitor of this browser starts like a new one (§3.4).
+    setLocale(DEFAULT_LOCALE);
+    navigate(APP_PATHS.home, { replace: true });
+  }, [participantId, clicks, setLocale, navigate]);
+}
+
 function StoreShell() {
   const { t } = useTranslation();
   const { locale } = useLocale();
@@ -41,11 +80,12 @@ function StoreShell() {
   const isPhone = useMediaQuery(PHONE_QUERY);
   const isPageCovered = isPhone && isOpen;
   useFocusPageHeading();
+  useFollowVisitor(state.data);
 
   const cartCount = (state.data?.cart.items ?? []).reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <div className="sw">
+    <>
       <a className="skip" href="#main" inert={isPageCovered}>
         {t('store.skip')}
       </a>
@@ -77,14 +117,18 @@ function StoreShell() {
         </ChatDock>
       </div>
       <ScrollRestoration />
-    </div>
+    </>
   );
 }
 
 export function StoreLayout() {
   return (
-    <ChatDockProvider>
-      <StoreShell />
-    </ChatDockProvider>
+    <div className="sw">
+      <VisitorProvider>
+        <ChatDockProvider>
+          <StoreShell />
+        </ChatDockProvider>
+      </VisitorProvider>
+    </div>
   );
 }

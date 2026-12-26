@@ -5,8 +5,7 @@
 // the `ApiError` this module throws — kept apart deliberately, so the rules
 // can be unit-tested against a plain object with no `fetch` in sight.
 
-/** Which of the two credentials (or neither) a request carried. Not the
- * credential's *value* — `dispatch.ts` only ever needs to know which one. */
+/** Which of the two credentials (or neither) a request carried. */
 export type CredentialKind = 'participant' | 'presenter' | 'none';
 
 /** The storefront's stable error envelope (§5.2/§5.3 C11): `{error, detail?,
@@ -28,6 +27,9 @@ export class ApiError extends Error {
   readonly method: string;
   readonly path: string;
   readonly credential: CredentialKind;
+  /** The `Authorization` header it was sent with: the answer may come after
+   * another session has begun, and says nothing about that one. */
+  readonly authHeader?: string;
   /** True for a real `504`, a bodyless proxy-style `504`, and a browser fetch
    * timeout alike — all three take C4's branch (§5.3). */
   readonly isTimeout: boolean;
@@ -38,6 +40,7 @@ export class ApiError extends Error {
     method: string;
     path: string;
     credential: CredentialKind;
+    authHeader?: string;
     isTimeout?: boolean;
   }) {
     super(`${opts.method} ${opts.path} -> ${opts.status}${opts.body?.error ? ` ${opts.body.error}` : ''}`);
@@ -47,6 +50,7 @@ export class ApiError extends Error {
     this.method = opts.method;
     this.path = opts.path;
     this.credential = opts.credential;
+    this.authHeader = opts.authHeader;
     this.isTimeout = opts.isTimeout ?? opts.status === 504;
   }
 }
@@ -57,7 +61,7 @@ export class ApiError extends Error {
 export const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
 
 export interface ApiFetchOptions {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
   path: string;
   credential: CredentialKind;
   /** Pre-built `Authorization` header value, e.g. via
@@ -94,6 +98,7 @@ function timedSignal(external: AbortSignal | undefined, timeoutMs: number) {
   }, timeoutMs);
   const onExternalAbort = () => controller.abort();
   external?.addEventListener('abort', onExternalAbort);
+  if (external?.aborted) controller.abort();
   return {
     signal: controller.signal,
     isTimeout: () => timedOut,
@@ -114,6 +119,9 @@ export async function apiFetch<T>(opts: ApiFetchOptions): Promise<T> {
   const { signal, isTimeout, cleanup } = timedSignal(opts.signal, timeoutMs);
 
   let response: Response;
+  // The answer's text is read under the same clock: an answer that starts and
+  // never ends is as lost as one that never starts.
+  let text = '';
   try {
     response = await fetch(url, {
       method: opts.method,
@@ -121,8 +129,8 @@ export async function apiFetch<T>(opts: ApiFetchOptions): Promise<T> {
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal,
     });
+    if (response.status !== 204) text = await response.text();
   } catch (err) {
-    cleanup();
     if (isTimeout()) {
       // §5.3 C4's third shape: "a fetch that times out in the browser takes
       // the same branch" as a named/bodyless `504`.
@@ -135,21 +143,19 @@ export async function apiFetch<T>(opts: ApiFetchOptions): Promise<T> {
         isTimeout: true,
       });
     }
-    // An external cancellation (e.g. React Query unmount/refetch supersede) —
-    // not a response, not a rule this dispatches on. Let it propagate as-is.
+    // A dropped connection, or an external cancellation (e.g. React Query
+    // unmount/refetch supersede) — not a response, not a rule this dispatches
+    // on. Let it propagate as-is.
     throw err;
+  } finally {
+    cleanup();
   }
-  cleanup();
 
-  if (response.ok) {
-    if (response.status === 204) return undefined as T;
-    const text = await response.text();
-    return (text ? JSON.parse(text) : undefined) as T;
-  }
+  if (response.ok) return (text ? JSON.parse(text) : undefined) as T;
 
   let body: ApiErrorBody = null;
   try {
-    body = (await response.json()) as ApiErrorBody;
+    body = JSON.parse(text) as ApiErrorBody;
   } catch {
     // A bodyless/HTML proxy error (§5.3 C4's second shape) — `body` stays
     // `null`, and the status code alone must still carry the branch.
@@ -162,5 +168,6 @@ export async function apiFetch<T>(opts: ApiFetchOptions): Promise<T> {
     method: opts.method,
     path: opts.path,
     credential: opts.credential,
+    authHeader: opts.authHeader,
   });
 }

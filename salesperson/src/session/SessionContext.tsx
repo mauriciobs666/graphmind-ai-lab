@@ -8,14 +8,17 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
 import {
+  SESSION_STORAGE_KEYS,
   clearParticipantSession,
   clearPresenterSession,
   loadParticipantSession,
   loadPresenterSession,
+  participantAuthHeader,
   saveParticipantSession,
   savePresenterSession,
 } from './storage';
@@ -25,8 +28,10 @@ interface SessionContextValue {
   participant: ParticipantSession | null;
   presenter: PresenterSession | null;
   setParticipant: (session: ParticipantSession) => void;
-  /** C3 — clears only the participant credential. */
-  clearParticipant: () => void;
+  /** C3 — clears only the participant credential. With `refused`, the
+   * `Authorization` header the server refused, only if it is that session's:
+   * one begun since stays, is used from now on, and the answer is `false`. */
+  clearParticipant: (refused?: string) => boolean;
   setPresenter: (session: PresenterSession) => void;
   /** C2 — clears only the presenter credential. */
   clearPresenter: () => void;
@@ -37,12 +42,12 @@ interface SessionContextValue {
    * session goes straight back to the ordinary chat/join render). */
   pendingLanguageStep: string | null;
   setPendingLanguageStep: (language: string | null) => void;
-  /** §4.12 (v1.37) — the join response's one-shot `welcome` line (§5.2 *The
-   * join greeting*). Mirrors `pendingLanguageStep` exactly: plain React
-   * state, never persisted (`storage.ts` never sees it, `ParticipantSession`
-   * never carries it), so a reload always starts this `null`. Set once by
-   * `api/hooks.ts`'s `useJoin()` `onSuccess`; cleared once, by `ChatView.tsx`
-   * after it has rendered the line — the only clearing site. */
+  /** §4.12 (v1.37) — the one-shot greeting after joining. Mirrors
+   * `pendingLanguageStep` exactly: plain React state, never persisted
+   * (`storage.ts` never sees it, `ParticipantSession` never carries it), so a
+   * reload always starts this `null`. Set once by `api/hooks.ts`'s `useJoin()`
+   * `onSuccess`; cleared once, by `ChatView.tsx` after it has rendered the line —
+   * the only clearing site. */
   welcomeMessage: string | null;
   setWelcomeMessage: (message: string | null) => void;
 }
@@ -64,9 +69,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setParticipantState(session);
   }, []);
 
-  const clearParticipant = useCallback(() => {
+  // The same visitor in every tab of this browser: one who has given a name in
+  // another tab is not asked again here, and does not get a second cart.
+  useEffect(() => {
+    function handleStorage({ key }: StorageEvent) {
+      if (key === SESSION_STORAGE_KEYS.participant || key === null) {
+        setParticipantState(loadParticipantSession());
+      }
+    }
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
+  const clearParticipant = useCallback((refused?: string) => {
+    // Not the state: this tab may have missed another tab's new session.
+    const stored = loadParticipantSession();
+    if (stored && refused !== undefined && participantAuthHeader(stored) !== refused) {
+      setParticipantState(stored);
+      return false;
+    }
     clearParticipantSession();
     setParticipantState(null);
+    return true;
   }, []);
 
   const setPresenter = useCallback((session: PresenterSession) => {

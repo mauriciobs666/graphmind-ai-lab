@@ -9,9 +9,21 @@ import type { Catalogue, CatalogueProduct } from '../api/catalogue';
 import { I18nProvider } from '../i18n/Provider';
 import { routes } from '../routes';
 import { SessionProvider } from '../session/SessionContext';
+import { FakeShop, type ShopAnswer, type ShopRequest } from './fakeShop';
 
 // The default of one second is too short on a busy machine.
 configure({ asyncUtilTimeout: 10_000 });
+
+// jsdom has `<dialog>` without its methods. Only what tests can see of them; the
+// focus they move and the page they close off are in `tests/e2e/visitor.spec.ts`.
+HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
+  if (!this.open) return;
+  this.open = false;
+  setTimeout(() => this.dispatchEvent(new Event('close')));
+};
 
 const LABELS: Record<string, Record<string, string>> = {
   Audio: { en: 'Audio', 'pt-BR': 'Áudio', es: 'Audio' },
@@ -63,46 +75,65 @@ export interface ShopServer {
   refuseCredentials?: boolean;
 }
 
-/** Stubs `fetch`; returns the calls it got as `[path?query, Authorization]`. */
+/** What a request meets instead of the shop's answer. `answer()` gives the shop's,
+ * and has its effect: called and thrown away, the answer was lost on the way. */
+export type Intercept = (
+  request: ShopRequest,
+  answer: () => ShopAnswer,
+) => ShopAnswer | undefined | Promise<ShopAnswer | undefined>;
+
+/** Stubs `fetch` with `shop`; returns the requests it got. */
+export function serveShop(shop: FakeShop, intercept: Intercept = () => undefined): ShopRequest[] {
+  const requests: ShopRequest[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://shop.test');
+      const request: ShopRequest = {
+        method: init?.method ?? 'GET',
+        path: url.pathname,
+        query: url.searchParams,
+        authorization: new Headers(init?.headers).get('Authorization'),
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      };
+      requests.push(request);
+      const answer = () => shop.answer(request);
+      // Cancelled requests end like a browser's, whatever the shop does.
+      const cancelled = new Promise<never>((_, reject) => {
+        const { signal } = init ?? {};
+        const cancel = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (signal?.aborted) cancel();
+        signal?.addEventListener('abort', cancel);
+      });
+      const { status, body } = await Promise.race([
+        cancelled,
+        Promise.resolve(intercept(request, answer)).then((other) => other ?? answer()),
+      ]);
+      return new Response(JSON.stringify(body), { status });
+    }),
+  );
+  return requests;
+}
+
+/** `serveShop` with one visitor, `Bearer p-1.tok-1`; returns the calls as
+ * `[path?query, Authorization]`. */
 export function startShopServer({
   cart = [],
   cartProduct,
   catalogue = catalogueIn,
   refuseCredentials = false,
 }: ShopServer = {}) {
+  const shop = new FakeShop(catalogueIn);
+  const visitor = shop.join('Ada', 'en', { participantId: 'p-1', token: 'tok-1' });
+  cart.forEach((quantity, i) => visitor.cart.set(`p${i}`, quantity));
+  if (cartProduct) visitor.cart.set(cartProduct.productId, cartProduct.quantity);
+  if (refuseCredentials) shop.resetEveryone();
   const calls: Array<[string, string | null]> = [];
-  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string, init?: RequestInit) => {
-      const authorization = new Headers(init?.headers).get('Authorization');
-      calls.push([input, authorization]);
-      const url = new URL(input, 'http://shop.test');
-      if (url.pathname === '/shop/api/catalog') {
-        return reply(200, await catalogue(url.searchParams.get('language') ?? ''));
-      }
-      if (url.pathname === '/shop/api/state') {
-        if (refuseCredentials || authorization !== 'Bearer p-1.tok-1') {
-          return reply(401, { error: 'invalid_token' });
-        }
-        return reply(200, {
-          profile: { name: 'Ada', deliveryAddress: null },
-          cart: {
-            items: [
-              ...cart.map((quantity, i) => ({ productId: `p${i}`, name: `P${i}`, quantity, price: 1 })),
-              ...(cartProduct ? [{ ...cartProduct, name: 'P', price: 1 }] : []),
-            ],
-            subtotal: 0,
-            shipping: 0,
-            total: 0,
-          },
-          order: null,
-          turn: { state: 'idle', queuePosition: 0, lastTurn: null },
-        });
-      }
-      return reply(500, { error: 'unexpected_in_test' });
-    }),
-  );
+  serveShop(shop, async ({ path, query, authorization }) => {
+    calls.push([query.size > 0 ? `${path}?${query}` : path, authorization]);
+    if (path !== '/shop/api/catalog') return undefined;
+    return { status: 200, body: await catalogue(query.get('language') ?? '') };
+  });
   return calls;
 }
 
@@ -116,14 +147,15 @@ export function renderShop(path: string, { phone = false } = {}) {
     removeEventListener: () => {},
   }));
   const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const queryClient = new QueryClient();
   render(
     <I18nProvider>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <SessionProvider>
           <RouterProvider router={router} />
         </SessionProvider>
       </QueryClientProvider>
     </I18nProvider>,
   );
-  return { router, user: userEvent.setup() };
+  return { router, queryClient, user: userEvent.setup() };
 }

@@ -4,14 +4,14 @@
 // this hook is only for reading/changing which locale is active.
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { saveLanguage } from '../session/storage';
 import { DEFAULT_LOCALE } from './config';
 
 export interface UseLocaleResult {
   /** The active `i18next` language tag, e.g. `"pt-BR"`. */
   locale: string;
-  /** Switches the UI chrome's locale immediately — does not touch the
-   * server-side per-participant `language` (§4.5), which is a separate
-   * value carried in `run_ctx` and set once at join time. */
+  /** Switches the pages at once and keeps the choice for the next visit. Does
+   * not touch the visitor's language on the server; that is `usePutLanguage`. */
   setLocale: (locale: string) => void;
 }
 
@@ -20,6 +20,7 @@ export function useLocale(): UseLocaleResult {
 
   const setLocale = useCallback(
     (locale: string) => {
+      saveLanguage(locale);
       void i18n.changeLanguage(locale);
     },
     [i18n],

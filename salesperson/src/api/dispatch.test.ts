@@ -319,3 +319,45 @@ describe('C14 — 503 turn_not_scheduled on POST /messages is the one 503 that i
     ).toEqual({ kind: 'nothingChangedRetry', scope: 'user' });
   });
 });
+
+// The routes of docs/plans/cyber-storefront.md §3.3.
+describe('a cart click counts as undone only after a definite answer', () => {
+  it.each<[number, string | null, string]>([
+    [409, 'visit_reset', 'visitReset'],
+    [404, 'unknown_product', 'clickRefused'],
+    [422, 'validation_failed', 'clickRefused'],
+    [500, null, 'clickUnclear'],
+    [502, null, 'clickUnclear'],
+    [503, 'dependency_unavailable', 'clickUnclear'],
+    [503, 'demo_not_seeded', 'clickUnclear'],
+    [504, 'dependency_timeout', 'clickUnclear'],
+    [401, 'invalid_token', 'clearParticipant'],
+  ])('%i %s -> %s', (status, error, kind) => {
+    expect(resolveErrorAction('cart', err(status, error ? { error } : null), 'user').kind).toBe(kind);
+  });
+});
+
+describe('language and checkout', () => {
+  it('a fixed language comes with the one that holds', () => {
+    expect(
+      resolveErrorAction('language', err(409, { error: 'language_locked', language: 'es' }), 'user'),
+    ).toEqual({ kind: 'languageLocked', language: 'es' });
+  });
+
+  it.each<[Route, number, string, string]>([
+    ['language', 409, 'turn_in_progress', 'turnInProgressRetain'],
+    ['language', 504, 'dependency_timeout', 'reread'],
+    ['checkout', 409, 'cart_empty', 'cartEmpty'],
+    ['checkout', 409, 'turn_in_progress', 'turnInProgressRetain'],
+    ['checkout', 504, 'dependency_timeout', 'reread'],
+    ['checkout', 503, 'dependency_unavailable', 'reread'], // its message may stand
+  ])('%s: %i %s -> %s', (route, status, error, kind) => {
+    expect(resolveErrorAction(route, err(status, { error }), 'user').kind).toBe(kind);
+  });
+
+  it('a message that met a reset does not end the session', () => {
+    expect(resolveErrorAction('messagesPost', err(409, { error: 'visit_reset' }), 'user')).toEqual({
+      kind: 'visitReset',
+    });
+  });
+});

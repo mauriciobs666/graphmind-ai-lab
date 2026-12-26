@@ -13,6 +13,15 @@ afterEach(async () => {
   await i18n.changeLanguage('en');
 });
 
+/** The visitor `startShopServer` knows, who is not asked for a name any more. */
+const giveName = () =>
+  saveParticipantSession({
+    participantId: 'p-1',
+    token: 'tok-1',
+    displayName: 'Ada',
+    language: 'en',
+  });
+
 const nav = () => within(screen.getByRole('navigation', { name: 'Main' }));
 const linkNames = () => nav().getAllByRole('link').map((link) => link.textContent);
 const chatButton = () => screen.getByRole('button', { name: 'Chat' });
@@ -154,12 +163,7 @@ describe('the cart button', () => {
     [[1, 12], 'Cart, 13 items', '13'],
   ])('with %j in the cart is named "%s"', async (cart, name, badge) => {
     startShopServer({ cart });
-    saveParticipantSession({
-      participantId: 'p-1',
-      token: 'tok-1',
-      displayName: 'Ada',
-      language: 'en',
-    });
+    giveName();
     renderShop('/');
     const link = await screen.findByRole('link', { name });
     expect(link).toHaveAttribute('href', '/cart');
@@ -168,6 +172,8 @@ describe('the cart button', () => {
 });
 
 describe('the chat dock', () => {
+  beforeEach(giveName);
+
   it('is out of reach until opened, then takes the focus; closing gives it back', async () => {
     startShopServer();
     const { user } = renderShop('/');
@@ -233,6 +239,7 @@ describe('the chat dock', () => {
 describe('moving to another page', () => {
   it('puts the focus on its heading, except while the visitor is in the chat', async () => {
     startShopServer();
+    giveName();
     const { user, router } = renderShop('/');
     expect(document.body).toHaveFocus(); // the first page takes nothing
     await user.click(screen.getByRole('link', { name: 'Order' }));

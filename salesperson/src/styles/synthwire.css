@@ -300,6 +300,15 @@
   .icon-btn { background: none; cursor: pointer; }
   .icon-btn--square { justify-content: center; width: 2.75rem; padding-inline: 0; }
   .cart-link, .icon-btn { min-height: 2.75rem; }
+  /* the language: the browser's own menu, invisible over a box as narrow as the header needs */
+  .lang { position: relative; }
+  .lang__box { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-width: 2.75rem; min-height: 2.75rem; padding-inline: 0.6rem; border: 1px solid var(--line-strong); border-radius: 4px; font: 500 0.9rem/1 var(--font-display); letter-spacing: 0.06em; }
+  .lang__box:hover { border-color: var(--cyan); box-shadow: var(--glow); }
+  .lang__box:focus-within:has(:focus-visible) { outline: 2px solid var(--cyan); outline-offset: 3px; }
+  .lang__select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font: 400 1rem var(--font-body); background: var(--surface); color: var(--text); cursor: pointer; }
+  .lang__note { position: absolute; top: calc(100% + 0.6rem); right: 0; z-index: 1; width: max-content; max-width: 20rem; padding: 0.85rem 2.75rem 0.85rem 1rem; background: var(--surface-2); border: 1px solid var(--line-strong); border-left: 3px solid var(--magenta); font-size: 0.9rem; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); }
+  .lang__close { position: absolute; top: 0.25rem; right: 0.25rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; background: none; border: 0; color: var(--muted); cursor: pointer; }
+  .lang__close:hover { color: var(--text); }
   .cart-link:hover, .icon-btn:hover { border-color: var(--cyan); color: var(--text); box-shadow: var(--glow); }
   .cart-link[aria-current], .icon-btn[aria-current], .icon-btn[aria-expanded="true"] { border-color: var(--cyan); }
   .cart-link__count { min-width: 1.4rem; height: 1.4rem; padding: 0 0.35rem; display: inline-grid; place-items: center; border-radius: 999px; background: var(--magenta-fill); color: #fff; font: 500 0.75rem/1 var(--font-mono); }
@@ -322,6 +331,18 @@
   .dock { position: sticky; top: var(--header-h); z-index: 40; flex: 0 0 var(--dock-w); align-self: flex-start; height: calc(100svh - var(--header-h)); display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line-strong); }
   .dock__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem 1.25rem; border-bottom: 1px solid var(--line); }
   .dock__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.25rem; }
+
+  /* ---------- the name dialog ---------- */
+  .name-dialog { width: min(27rem, calc(100vw - 2rem)); max-width: none; max-height: calc(100dvh - 2rem); margin: auto; padding: 0; overflow-y: auto; background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); border-top: 3px solid var(--cyan); border-radius: 4px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8), var(--glow); }
+  .name-dialog::backdrop { background: rgba(6, 7, 12, 0.78); }
+  .name-dialog__form { display: grid; gap: 1rem; padding: clamp(1.25rem, 5vw, 1.75rem); }
+  .name-dialog__failure { padding: 0.7rem 0.9rem; border-left: 3px solid var(--magenta); background: var(--surface-2); font-size: 0.95rem; }
+  .name-dialog .btn { flex: 1 1 9rem; }
+  .field { display: grid; gap: 0.35rem; }
+  .field label { font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+  .field input { width: 100%; min-height: 2.9rem; padding: 0.55rem 0.8rem; background: var(--bg); color: var(--text); border: 1px solid var(--line-strong); border-radius: 4px; font: inherit; }
+  .field input:hover { border-color: var(--cyan); }
+  .field input[aria-invalid="true"] { border-color: var(--magenta); }
 
   /* footer */
   .site-footer { border-top: 1px solid var(--line); background: rgba(6, 7, 12, 0.7); margin-top: 2rem; }
@@ -381,6 +402,11 @@
     .site-header__inner { flex-wrap: nowrap; gap: 0.5rem; }
     .brand__word:not(.brand__word--sm) { font-size: min(1.15rem, 5.1vw); }
     .cart-link { justify-content: center; width: 2.75rem; padding-inline: 0; }
+    .lang__box { padding-inline: 0; }
+    .lang__box .icon { display: none; }
+    /* across the screen, under the header */
+    .lang { position: static; }
+    .lang__note { top: calc(100% + 0.5rem); inset-inline: var(--gutter); width: auto; max-width: none; }
     .cart-link__count { position: absolute; top: -0.45rem; right: -0.45rem; }
     .menu-btn { display: inline-grid; order: 1; }
     .nav { display: none; position: absolute; left: 0; right: 0; top: 100%; margin: 0; background: #06070c; border-bottom: 1px solid var(--line-strong); padding: 0.5rem var(--gutter) 1rem; box-shadow: 0 24px 40px rgba(0, 0, 0, 0.6); max-height: calc(100svh - var(--header-h)); overflow-y: auto; overscroll-behavior: contain; }
@@ -391,9 +417,21 @@
     .site-footer { padding-bottom: 4.5rem; }
     .dock { position: fixed; inset: 0; z-index: 60; align-self: stretch; height: auto; border-left: 0; }
   }
-  /* The narrowest phones: the word alone, so the buttons keep their size. */
+  /* With the keyboard open, field, button and the note about them just fit on a
+     small phone; the chat button would cover them. */
+  @media (max-width: 45em) {
+    .buy + .note { margin-top: 0; }
+  }
+  @media (max-width: 45em) and (max-height: 40em) {
+    .sw__page:has(input:focus) ~ .chat-launcher { display: none; }
+  }
+  /* The narrowest phones, and any with a larger font: the word alone, and buttons
+     that keep the size of a finger instead of growing with the font. */
   @media (max-width: 23.75em) {
     .brand__mark { display: none; }
+    .site-header__inner, .header-actions { gap: 8px; }
+    .menu-btn, .cart-link { width: 44px; }
+    .lang__box { min-width: 44px; }
   }
 
   /* ---------- motion ---------- */

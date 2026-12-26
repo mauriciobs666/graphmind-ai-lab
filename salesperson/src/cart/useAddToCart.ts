@@ -1,11 +1,15 @@
 // The product page's "Add to cart", seen from the page. The page draws `state`
 // and calls `add` and `retry`; it knows nothing about names, requests or
-// repeats. The real implementation (docs/plans/cyber-storefront.md §3.2, §3.4)
-// replaces the body of `useAddToCart`; this one sends nothing and says so.
+// repeats (`./useCartClicks`, `./clickQueue`).
 //
 // How many pieces are in the cart is not part of this: the page reads that from
 // `/state`, so it only ever reports what the server has confirmed.
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { type ClickState, clickQueueOf } from './clickQueue';
+import { type CartClicks, MAX_PER_CLICK, useCartClicks } from './useCartClicks';
+
+export { MAX_PER_CLICK };
 
 export type AddToCartState =
   /** Nothing going on; also after a confirmed click. */
@@ -20,19 +24,21 @@ export type AddToCartState =
   /** Definitely not added. */
   | 'not-added';
 
-export interface AddToCart {
+const ADD_STATE: Record<ClickState, AddToCartState> = {
+  sending: 'sending',
+  unconfirmed: 'unconfirmed',
+  'check-quantity': 'check-quantity',
+  refused: 'not-added',
+};
+
+export interface AddToCart extends Pick<CartClicks, 'add' | 'retry'> {
   state: AddToCartState;
-  /** Adds `quantity` (1 to `MAX_PER_CLICK`) pieces, asking for a name first if
-   * the visitor has not given one. */
-  add: (quantity: number) => void;
-  /** Sends the unconfirmed change once more. Called in `unconfirmed` only. */
-  retry: () => void;
 }
 
-/** The most pieces one `POST /cart` accepts (§3.3). */
-export const MAX_PER_CLICK = 20;
-
-export function useAddToCart(_productId: string): AddToCart {
-  const [state, setState] = useState<AddToCartState>('ready');
-  return { state, add: () => setState('not-added'), retry: () => {} };
+export function useAddToCart(productId: string): AddToCart {
+  const { state, add, retry } = useCartClicks(productId);
+  const queue = clickQueueOf(useQueryClient());
+  // What the page said is not said again when the visitor comes back to it.
+  useEffect(() => () => queue.forget(productId), [queue, productId]);
+  return { state: state ? ADD_STATE[state] : 'ready', add, retry };
 }

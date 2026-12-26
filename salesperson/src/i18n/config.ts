@@ -9,17 +9,23 @@
 // from (`./LanguageChooser.tsx`). A deployment that widens
 // `FALKORCHAT_STOREFRONT_LOCALES` offers a locale this bundle set has no
 // translation for; `i18next`'s `fallbackLng` renders English chrome for it
-// rather than throwing, mirroring the server's own `welcome`-line fallback
-// (§5.2).
+// rather than throwing.
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import en from '../locales/en.json';
 import es from '../locales/es.json';
 import ptBR from '../locales/pt-BR.json';
+import { loadLanguage } from '../session/storage';
 
 export const SUPPORTED_LOCALES = ['en', 'pt-BR', 'es'] as const;
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 export const DEFAULT_LOCALE: SupportedLocale = 'en';
+
+export function isSupportedLocale(locale: string | null | undefined): locale is SupportedLocale {
+  return SUPPORTED_LOCALES.some((supported) => supported === locale);
+}
+
+const storedLanguage = loadLanguage();
 
 export const localeResources: Record<SupportedLocale, unknown> = {
   en,
@@ -36,7 +42,8 @@ if (!i18n.isInitialized) {
       'pt-BR': { translation: ptBR },
       es: { translation: es },
     },
-    lng: DEFAULT_LOCALE,
+    // The visitor's last choice, never a guess from the browser's own settings.
+    lng: isSupportedLocale(storedLanguage) ? storedLanguage : DEFAULT_LOCALE,
     fallbackLng: DEFAULT_LOCALE,
     interpolation: { escapeValue: false },
     returnNull: false,
