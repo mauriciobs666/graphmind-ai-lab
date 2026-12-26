@@ -18,6 +18,7 @@ From this folder. Each script cleans up after itself, also when it fails or gets
 | `transient_unit_proof.py` | the units, with `stub_service.py` | 25 s |
 | `dashboard_unit_proof.py` | the settings one by one, then the real dashboard on 127.0.0.1:18399; needs `dashboard/.venv` | 4 min |
 | `cold_start.py` | how long `dev-env start` takes until the agents' server answers, on the sandbox of `dev-env/tests/` (`--runs`) | 6 min for 5 runs |
+| `activation.py` | the steps of the activation, plan §4.5, and their rehearsal (below) | 11 min |
 
 `--out FILE` appends one JSON line per result. Exit 0: every expectation held; 1: one did not; 64: refused to run.
 
@@ -119,6 +120,24 @@ From the call of `dev-env start` to the first 200 on the agents' server's `/heal
 - Other agents' work made the load, so no run shows an idle machine.
 - The second file was measured a few hours earlier, before the review fixes. These add a few short questions to Docker, so the difference between the two is the load.
 
+## The activation, rehearsed (U6b)
+
+`activation.py` has one command for each data-critical step of plan §4.5; its last line is YES (exit 0) or NO (exit 1), and 64 means refused. It merges, starts and stops nothing. The rehearsal, which can be repeated on any commit:
+
+`python3 activation.py rehearse --commit <commit> --scratch <own folder> --out runs/activation.jsonl`
+
+It takes `dev-env/`, `falkor-chat/` and `dashboard/` from the commit and starts the database with `main`'s script, as the live one was. Result on 88d2e175 (`runs/activation.jsonl`, 1-minute load about 32 on 4 processors):
+
+| Case | Result |
+|---|---|
+| Good pass: 6 graphs, 164,028 nodes, a vector index, all services | every step YES. From `stop --yes` until the services were back: 115 s, and 125 s until compared. A graph deleted after the start: NO. Restore of `after-stop.rdb` with stop, start and compare: 87 s; the vector search works again, the write made after the copy is gone |
+| A graph deleted between the two copies | `stop` is a good one; the second copy says NO, "graph vectors is missing" |
+| A real crash (139) between steps 2 and 5 | every later step says NO, also after somebody started the database again and stopped it properly: the log of the run noted in step 1 has no save and shutdown at its end. Begun again at step 1: YES |
+
+- Refused with exit 64: the live container, volume, port and state directory without `--live`, and a restore with a SHA-256 of no copy. A restore while a container mounts the volume: NO.
+- **Not shown:** `--live` itself was never used. The broker (U8) and the save rule and kept log (U5c) are not in this commit.
+- The restore differs from the plan's order: the new file is checked under a temporary name first and then replaces `dump.rdb` in one step, so the volume never lacks one.
+
 ## What the units must do
 
 | Unit | Consequence |
@@ -134,3 +153,7 @@ From the call of `dev-env start` to the first 200 on the agents' server's `/heal
 | U5 | `redis-cli SAVE` also exits 0 when it fails. The reply while a background save runs is `ERR Background save already in progress`, and only that one is worth repeating for 120 s; a plain `ERR` is a failed save |
 | U5 | the directory `temp-1.rdb` blocks `SAVE` and `SHUTDOWN SAVE` but **not** a background save, which writes to another name: with it in place a `BGSAVE` succeeded. A test that expects a lost or unsaved write must not trigger one (the default save points are active) |
 | U7 | the settings checks that move to `dev-env/tests/` expect the two refused settings today and must change with U4 |
+
+## Crash and save rule
+
+`crash_proof.py` (what a crash of the database costs and what `dev-env` said about it, 2026-12-25) and `measure_save.py` (the 5-minute save, result in the plan §4.2) are kept as written: they ran from a scratch copy of the tree and need their paths adapted before a new run.
