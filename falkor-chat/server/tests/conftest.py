@@ -38,6 +38,8 @@ atexit.register(shutil.rmtree, _SPEND_DIR, ignore_errors=True)
 _spend_names = itertools.count()
 os.environ["FALKORCHAT_SPEND_DB"] = os.path.join(_SPEND_DIR, "import.sqlite3")
 os.environ.pop("FALKORCHAT_SPEND_WARN_USD", None)
+# The record of a measured run (§3.10) belongs to that run: no test may write into it.
+os.environ.pop("FALKORCHAT_TURN_RECORD", None)
 
 from falkorchat import config, db  # noqa: E402 - after the variables
 from falkorchat.repository import Repository  # noqa: E402 - after the variables

@@ -1419,3 +1419,230 @@ Source: V-1; V-2; V-3 with U4-1 (one line for both; it replaces the line propose
 - A pattern that lets the model's words stand in for a question the shop must ask is fed questions about something else with the same words ("go ahead and …?"), and the message that stores the authorisation must end on the order question.
 - A check that deletes the model's words is run on a correct answer from every tool the prompt names, aggregates included.
 - Where a stored record authorises what a message showed (`Cart.shownSummary`), every writer of it has a test that changes the source before each later read, and one that no other question stores it.
+
+### Pass 2 — 2026-12-26
+
+**Reviewed:** the rework of `shop_turn.py`, `executor.py`, `proof_defs.py`, `seed_salesperson.sh`, the wiring in `app.py` and their tests, in `u5b2-frozen2`; `falkorchat/`, `scripts/` and `tests/` are the same in the working tree. **Verdict: approve with suggestions.** No wrong order was found. V-12 must be closed before anyone tries the draft on this machine's live store, V-11 before v10 is final. CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and predates this change; ccg refuses its login (store-auth).
+
+**Earlier findings**
+- **V-1 — fixed** (run). 47 wrong questions in three languages, directly against `_asks`: none is taken for the shop's (two questions in one sentence, "order" about something else, another product or address, a closing sentence, "Shall I go ahead?"). In 13 full turns with such words the message ended on the shop's own address and question, also where the check had cut the agent's question. If the model posts twice, "yes" to the second message orders nothing. 16 further random conversations of 14 turns (at least 15 orders) with these questions mixed in: no order that was not shown and agreed to.
+- **V-2 — fixed for what it reported** (run). "The average price is $107.32." passes; "The Wireless Mouse Pro costs $107.32." or "$34.99" is stopped, also beside an average. What remains is V-11.
+- **V-3 — fixed** (run). All four planted faults turn a test red.
+- **V-4 — half fixed** (run). Nothing reaches `reference` by accident any more. The workspace is still open: V-12.
+- **V-5 — fixed** (read, and run up to what the model is given). The three sentences are true now. The agent may name products and prices itself when the list is left out; the check lets them through.
+- **V-6, V-7, V-8, V-9 — fixed** (run). Undoing V-6, V-7 or V-8 turns a test red; V-9's test passes, and I planted no fault for it.
+- **V-10** — still due at the feature's close.
+- **W-1, the `executor.py` half — fixed** (run). An error with an address, a key and the provider's answer, raised in the model call, in a tool's own model call, in a guard and at the end of a turn, in a workflow without the shop: only "http 400" is left in the run's note, the returned result and the log with its traceback. In the built shop also in the turn record. Taking away any of the three guards turns a test red.
+
+**New**
+- **V-12, major — The way to try the draft that the refusal names uses up v10 in the workspace** (run). The block looks only at the reference graph, and its message says to use another one. The seed also writes v10 as a create-only snapshot into the workspace, and the shop runs that snapshot. I seeded the draft with another reference graph, changed one sentence of the prompt and seeded the same workspace again with a fresh reference graph: the seed reported success, the workspace kept the draft, and `verify_salesperson.sh` failed with "bump the version". So `FALKORCHAT_REFERENCE_GRAPH=reference-try` with `start_demo.sh` and its usual workspace spoils that workspace for the final v10, and its next normal start stops at the verify step. Plan §4 forbids both graphs ("`reference` or `ws:demo`"). *Suggestion, not tried:* refuse the draft for the workspace `demo` too, unless the switch is set, and name both variables in the message. One test per graph.
+- **V-11, minor — A true average in one sentence with a product is still deleted** (run). "The average price is $107.32, and the Wireless Mouse Pro costs $29.99.", both right: the check ties $107.32 to the mouse. The agent gets one rewrite. Written as two sentences it passes; repeated, the visitor gets "I could not answer that", or only the price line if the mouse was looked up. The fault text says "with the product or label they belong to", which the agent had done. This is the price of stopping wrong prices, so I would not loosen the check. *Suggestion, not tried:* say in the prompt, beside "say those yourself", and in the fault text: write such a figure in a sentence of its own, without a product name.
+- **V-13, minor — Other workflows lose the only explanation of a refused call** (run). For "model not loaded" or "too many tokens" the chat server's log and run note now say only "http 400". Nothing else keeps the text. This follows from the decision "for all workflows"; if a local provider's text is wanted for repairs, that is the coordinator's choice. `docs/SERVER.md`'s row on a fault during the drive (`<type>: <message>`) should say that a provider's message is reduced to kind and status, at the feature's close.
+
+**The questions**
+- **Another path to `reference`?** `start_demo.sh` goes through the seed. `seed_workflows.sh` publishes other definitions, and the dry run uses its own graphs (read). `POST /workflow-defs` of the chat server can publish anything, v10 included, but only if someone sends the definition; the shop's server does not offer it (read).
+- **Anything left of W-1?** Not in the executor. The background jobs (embedding, extraction) and the plain responder still log their errors in full; they are outside this change (read).
+- **Wiring?** Policy, window, recorder, and the recorder handed to the policy: without any one of them `test_shop_app.py` is red; also when the policy is on without the storefront. In the built app "I want to order" places nothing even when the agent says "Done, it is ordered!"; it shows cart, address and question, and "yes" then places exactly that order (run, my own test; the suite only orders after checkout).
+- **The fixes against each other?** An average, a false price and "Shall I place this order?" in one message: the false price goes, the average stays, the shop's question comes last (run).
+
+**Runs:** the five test files of this unit, `test_shop_replies.py` and my five candidates: 386 passed. The 14 related files: 1,217 passed. 21 planted faults, all red. **Not run:** the rest of the suite, `test_queries.sh`, any real model, so how a model follows the new sentences is not known. All on port 6398, which did not restart. Left there besides the graphs of pass 1: `ws:v6r`, `ws:v6s`, `ws:v6live`, `reference-v6r`, `reference-v6s`, `reference-v6try`, `reference-v6final`.
+
+**Proposed REVIEW.md line.** Source: V-12. `falkor-chat/REVIEW.md`, *Always check*: a guard against publishing a create-only definition covers every graph the script writes it to, the workspace snapshot included.
+
+## U5b part 1 — recording, spending, retries and the choice of model
+
+> 2026-12-26, `analyst`. Reviewed: the frozen copy of `turn_record.py`, `spend.py`, `modelconfig.py`, `retry.py`, `config.py`, `app.py`, `set_shop_model.*`, `ensure_demo_models.*`, the model part of `start_demo.sh` and their tests, baseline `a65a1618`, against plan §3.8 to §3.10 and §4 and method note §7.3. These source files and scripts were the same in the working tree when checked. Not reviewed: the policy, executor and tools (part 2), and the lines in `app.py` that pass policy, window and record to the executor.
+
+**Verdict: approve with suggestions.** No blocker: every attempt of a call by the shop's server to a provider at a public address gets its row. Fix W-1 before the first paid call. Settle W-2 and W-4 before the first measured run.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and predates these files; `ccg` refuses its login (`store-auth`).
+
+### Major
+
+- **W-1 — After a failed call, the turn record holds the provider's address, and with a badly formed key the key itself** (run, invented keys). The `answer` line is clean. The `turn_end` line is not: `executor.py:1036` writes `repr(exc)`, and that text names the URL and quotes the provider's answer. If the key has a line break, for example a `\r` from a variable set out of a file with Windows line ends (`{file:…}` is trimmed, `{env:…}` is not), the text is `Invalid header value b'Bearer sk-invented-crlf\r'`. The same text goes to the log with the traceback. §3.10 and the head of `turn_record.py` promise neither. The runner also prints `failure`.
+  - *Fix, tried:* (a) in the executor, for a `ProviderCallError` write only its kind and status, as `turn_record._failure` does, and keep `repr` for other errors; (b) in `modelconfig._auth_headers`, refuse a header value with characters that cannot be sent, naming the provider and header but not the value. With both, no key was left in the record or the log, and `test_turn_record.py`, `test_executor_turn_policy.py` and `test_modelconfig.py` pass.
+  - *Test:* `test_no_key_header_or_address_is_in_the_file` calls the client directly, so it never sees `turn_end`. Run it through the executor, with a failing provider and with such a key.
+  - (a) is in the other developer's file.
+
+### Minor
+
+- **W-2 — `commit` does not say which code ran** (read). It is `git rev-parse HEAD`, also when the code is not committed, as now. Two runs of different code then look like one version to `server_problems`. Enough for prompt trials, not for a measured run. *Suggestion, not tried:* also write a checksum of the server's `*.py` files and of the model overlay, and let the runner refuse a batch if it changes. Or commit before each measured run and have the runner refuse uncommitted files.
+- **W-3 — Two ways to spend without a row in the real record**
+  - *Any process without the storefront* (read; `test_a_gateway_built_without_a_counter_is_blocked_too` pins it). A development server started on `ws:demo` answers its workflows with the Haiku chosen there, and nothing is counted or said. The same holds for an evaluation script with a hosted model. This is the limit noted under U0a; the choice stored in the workspace makes it easier to meet. *Before the paid runs:* start nothing but the storefront on a workspace with a paid model. *Suggestion:* `from_env` builds the counter for a test record already; doing so for every record closes it. That changes "with the storefront enabled" in §3.9, so it is the coordinator's decision.
+  - *A name that moves* (run). With an ordinary record, a name that is local when `is_local_address` asks and public when the call connects is paid without a row; the turn record showed US$0.0028 and the spending record nothing. It cannot happen with `api.anthropic.com`. *Fix, tried:* send local calls through `open_local_only` with every record. The call is then refused, and `test_spend_wiring.py`, `test_spend_test_record.py` and `test_turn_record.py` pass.
+- **W-4 — Nobody looks at the model name the provider reports** (read). `model` in the `answer` line is the model we asked for. `reportedModel` has what the provider says, but no reader in `salesperson/scripts/` uses it, so another model behind the same name would not be noticed. *Suggestion:* the runner's report lists the names seen, and a change within a run is a problem.
+- **W-5 — Retries have no limit on the total time** (run, shortened: three slow `503` with a limit of 2 s took 17.7 s). A timeout is not repeated, but a `504` or a connection lost just before the 180 s is, twice. By calculation one call can then take about 9 minutes, hold one of the four turn workers, and keep a reset from working, which waits 30 s. Quick refusals, the usual case, cost 10 to 15 s for each call that fails three times. *Fix, tried on `call_with_retry` alone:* retry only while less than about 30 s have passed since the first attempt. Its `keep_going` parameter does it, but the log line then speaks of a "document" and needs other words.
+
+### Nits
+
+- **W-6** — `FALKORCHAT_TURN_RECORD` set to the spending record's file is accepted (run). The money survived: 150 calls, right total, file intact. But 126 of the 150 `answer` lines were overwritten without a word. Refuse equal paths at start.
+- **W-7** — One rule has no test (run): in `_connect_local`, `all` changed to `any` stays green. A name with a local and a public answer at the second look could then be reached. Add a second answer of that kind to the "leads elsewhere" test.
+- **W-8** — The start line `model provider …: baseURL …` prints a password written into the address (run). This was so before; W-1's check is a good place to refuse it.
+- **W-9** — `set_shop_model` reads the other overrides and writes them back in two steps (read). A change by `embedding_migration` between them is lost. Both are run by hand; a comment is enough.
+
+### Answers to the questions
+
+1. **Paid without a row, or with a test record in use?** Without a row: W-3 only. With a test record nothing left this machine or its private networks: other addresses, redirects, a proxy, a moving name, a fallback chain and the embedder are all refused (run by the unit's tests, which I read; the mutant without the special connection goes red). Two limits: a program on this machine that forwards to a provider is taken for local, so do not point the shop at one; and scripts that build a `ModelGateway` without `from_env` (`test_guard_calibration_live.py`, `probe_ministral_judge.py`) or call a provider themselves are outside the rule.
+2. **Each attempt once, same cost in both files?** Yes. 120 turns through two counters with random `503`, `429` and lost connections: 198 requests, 198 rows, 198 `answer` lines, 63 unknown in both, US$54.000000000 in both. They differ only in the moving-name case of W-3, and for local calls with an ordinary record, which are in the turn file only.
+3. **Warnings once?** Yes. In the same run the record had each of the ten steps once, and each server said each once. A restarted server lists the open ones in one line and does not repeat them. S-7 and S-8 are closed: undoing either fix turns its new test red.
+4. **Key, header or address?** Not in the `answer` lines. Yes in `turn_end` and the log: W-1. The address and the provider's text are also in each retry line of the log, as before for background calls.
+5. **Can the recorder stop, slow or change a reply?** I found no way. A full disk (simulated by a file size limit), an unusable path or a value that cannot be written gives a log line and no error. A line of 20,000 characters took at most 13 ms; eight results of 20 MB at once, 4.2 s at worst. Three processes wrote 600 long lines whole. A full disk leaves one cut line, which the reader refuses by number, as documented. A disk that hangs would hold up every turn (read). **Wrong turn:** no; threads used again, turns inside turns and two visitors at once are tested, and I found nothing in the server that carries a turn to another thread.
+6. **Another model unnoticed?** Not by configuration: the choice wins over everything, one that cannot be resolved fails instead of falling back, and `answer.model` and `--expect-model` show it. By the provider: W-4. `set_shop_model` keeps the other three overrides, and the embedding pin that `start_demo.sh` runs later keeps the shop's. `start_demo.sh` (the real `--check` output matched against its pattern): no choice, stops with the command; local, goes on with 2 workers; paid without a price or with a mistyped name, stops; unknown provider, cannot be chosen and stops if stored. A mistyped *local* model passes this step and is left to the LM Studio step.
+7. **Time limits, and only harmless repeats?** I found no 60 s limit in the page. It asks for the state every 2 s, and each of its own requests has 20 s; the turn runs apart from them, so no request breaks. The wait itself: W-5. Only the model call is repeated, never a tool. One that breaks off after the provider worked is paid twice and counted as unknown plus known.
+8. **The developer's departures**
+   - *Test record blocks every process that uses `from_env`:* right, and safer than the plan.
+   - *Retries only for agent, query generator and judge:* right; extraction and embedding have their own.
+   - *`reportedModel`, `failure`:* fine, the reader accepts more fields. W-4 to make use of the first.
+   - *`free` row after an address change:* fine; the call did not leave, and the turn file says `refused` with cost 0.
+   - *`commit`:* not enough for a measured run, W-2.
+   - *`start_demo.sh` stops on a new machine:* right, it is the plan's rule, and the message names both steps in order.
+
+### Can the tests be trusted?
+
+Yes. 14 planted faults, 12 red. The two green ones are W-7 and the recorder's own lock, without which whole lines still arrive because each is one write.
+
+### Runs
+
+- `test_turn_record.py`, `test_spend_test_record.py`, `test_shop_model_calls.py`, `test_set_shop_model_script.py`, `test_spend.py`, `test_spend_wiring.py`, `test_start_demo_script.py`: 420 passed, 1 failed. The failure is the comparison of `commit` with git, because the copy is no git repository.
+- `test_modelconfig.py`, `test_opencode_config_resolution.py`, `test_ensure_demo_models_script.py`: 178 passed.
+- **Not run:** the rest of the suite, the real `start_demo.sh`, a whole turn over HTTP, the dry run of §3.10 with the runner (part 3), LM Studio, any real model. Nothing was sent to a provider. The owner's record still does not exist.
+- Port 6398 only, with the graph deletion taken out of the test copies. Left there: `ws:rev-u5b1-model`, `ws:rev-u5b1-ensure`.
+
+### What is solid
+
+One place builds every connection, and the recorder is outside the counter, so what is retried, refused or lost shows in both files. The refusal is not a provider error, so neither a retry nor a second model can hide it. One function says which model answers, for server and scripts alike.
+
+### Open questions
+
+- W-3: count paid calls in every process, or only in the shop's server? The coordinator decides.
+
+### Proposed REVIEW.md lines
+
+Source: W-1; W-5. `falkor-chat/REVIEW.md`, *Always check*, additions:
+
+- A claim that a file or log holds no key or address is tested through the outermost writer with a provider that fails, and once with a key that `http.client` refuses (`\r` at its end); the client's own line is a bound.
+- A retry added to a call someone waits for is checked against a failure that comes just before the call's own time limit, and the longest total wait is stated.
+
+### Pass 2 — 2026-12-26
+
+**Reviewed:** only the rework of `spend.py`, `modelconfig.py`, `retry.py`, `turn_record.py`, the recorder line in `app.py` and their tests; the five source files are the same in the working tree. **Verdict: approve with suggestions.** Nothing here blocks the paid calls. The other half of W-1 still must land first. CPG: considered, not relevant — as in pass 1.
+
+**Earlier findings**
+- **W-1, this half — fixed** (run). A key with a line break, a control character or a character outside latin-1 is refused before anything is sent, without a row and without showing it. The shop's retry lines name model and kind only. `turn_end` still depends on the change in `executor.py` (not reviewed).
+- **W-3, moving name — fixed** (run): refused, nothing sent. The first case (a process without the storefront) stays the coordinator's decision.
+- **W-5 — fixed** (run with a simulated clock). No attempt starts later than 30 s after the first one began: three quick failures still give three attempts, a failure after 29 s or 179 s gives one. The longest wait for one call is now about 30 s plus one 180 s limit, instead of about 9 minutes.
+- **W-6 — fixed** (run), also through a hard link or a symbolic link.
+- **W-7 — fixed**: the changed rule turns the new test red.
+- **W-8 — fixed** (run). Every form tried with a name or password is refused and not shown. A key in the *query* of an address (`…/v1?key=…`) is still accepted and logged.
+- **W-2, W-4, W-9** — not part of this round.
+
+**New**
+- **W-10, minor — Each local call now costs about 19 ms of processor time instead of 1** (run). On this loaded machine that was about 130 ms on the clock instead of 10. `open_local_only` builds its opener for every call, and Python loads all certificates each time, for `http` too. Hosted calls are not affected, and beside a model's answer it is little, but a load run on the stub measures it. *Fix, tried:* build the opener once for the module; the time is then as before.
+- **W-11, nit — A name that leads only to a link-local IPv6 address (`fe80::…`) no longer works** (run; it did before). `_connect_local` drops the network interface from the address. It can happen with `.local` names; if the name also has an IPv4 address, the next one is tried. *Fix, tried:* add `%<interface number>` to the host when there is one. With both fixes the two spending test files pass (85).
+
+**The questions**
+- **A paid attempt without a row?** Not found for the shop's server: public address, moving in either direction, through a proxy. **A row without an attempt?** One: with a test record, a name that moves after the check leaves a `free` row, without cost. With the ordinary record none; that call has no row, and its `answer` line says `refused`.
+- **Real local models?** They work, with either kind of record: `localhost`, a private address (`172.17.0.1`), this machine's own name, a WSL-like name leading to a private address, and local `https` with a trusted certificate. Tried with a stub, not with LM Studio or a real WSL. The exception is W-11.
+- **Proxy for the real provider?** Still used, for `http` and `https`, and counted. If the proxy refuses the tunnel, the cost is unknown, which is the safe side.
+- **Time?** The address check takes 0.1 ms. A hosted call is otherwise built as before; a local one, W-10.
+- **What goes beyond my proposals:** all right. Local calls without the environment's proxy and without redirects are what "local" should mean. Refusing an address with a password takes nothing away, because such an address never worked (run). It also refuses for a provider nobody uses, and then nothing that reads the file starts; the message names the provider, and an address in the overlay's `providers` gets around it without touching the shared file (run).
+
+**Runs:** the six test files of this unit without the scripts, `test_modelconfig.py`, `test_retry.py`, `test_transport.py`, `test_set_shop_model_script.py`: 628 passed, 1 failed (the comparison with git, as in pass 1). Eight planted faults, all red. Not run: the other script tests, whose files did not change, and what pass 1 lists.
+
+## U5b part 3 — the runner, the stub agent, the money rules and the dry run
+
+> 2026-12-26, `analyst`. Reviewed: the frozen copy of `agent_run.py`, `paid_run.py`, `live_run.py`, `shop_client.py`, `facts_blocks.py`, `stub_shop_agent.py`, `stub_llm_server.py`, `dry_run.py`, the four older live scripts and their tests, baseline `ba5f24cb`, against plan §3.8 to §3.10, §4, §5.2, §5.3, test plan §5, §5.1, §6.1 and method note §2, §4, §6, §7.3, §8. The nine files other than the older probes were the same in the working tree when checked. `agent_record.py` is being changed by someone else and was only read.
+
+**Verdict: needs changes.** The core is sound: no message or click was sent twice in any kill tried, and `agent_run.py` keeps to its budget. But one start check is missing that would let it play in the owner's demo shop (X-1), the cost check can be switched off without a word (X-2), and the dry run, which is the gate for the recorder, does not see two values it exists to check (X-3). Fix X-1 to X-5 before the first paid call and X-6 before U6; X-7 before an older script is used on a paid model.
+
+CPG: considered, not relevant — no graph covers `salesperson/`; `ccg` refuses its login (`store-auth`).
+
+### Major
+
+- **X-1 — Nothing keeps a paid run away from `ws:demo` on port 6379, or ties `--base-url` to the checked server** (run). `start_paid` (`live_run.py:52`) checks neither `--ws` nor `--graph-port`, and both can come from the shell's `FALKORCHAT_WS_ID` and `FALKORDB_PORT`. With `--ws demo --graph-port 6379` the run started and played (fake shop, no database). Test plan §4 forbids that database.
+  - *Wrong address:* `check_server` proves that the process in the turn record runs, not that it answers at `--base-url`, whose default is port 8000. Tried with two servers on 6398, same key and spending record: the runner stopped before any message, but had already created a visitor in the other workspace.
+  - *And after that stop:* the graph check runs only for a visitor who has just joined (`_join`, `agent_run.py:374-381`). With `--resume --cause` it is skipped and a paid message goes to the wrong server (run). If the address was corrected instead, the old visitor is unknown there (`401`) and the folder cannot go on (traced).
+  - *Fix:* refuse port 6379 and `demo` for every run of these scripts; print workspace, port, address, spending record and its total at the start; check before joining that the process of the `server` line listens on the port of `--base-url` (from `/proc/<pid>/net/tcp` and `/proc/<pid>/fd`; tried, tells right from wrong). Run the graph check at every start (tried: no message is sent), and let a visitor who fails it be replaced by a new one.
+- **X-2 — After any stop with a cause in a conversation, its cost is no longer checked, and nobody is told** (run). `Money.end` (`paid_run.py:466-469`) takes any `--cause` given after any stop that names this conversation as acceptance of a cost difference, also a stop for a wrong opener. Tried: opener stop, `--cause "opener text"`, then US$0.47 of foreign calls in the same conversation. The output says only "played"; the difference of US$0.47 stands in `runner.jsonl`, which no reading tool reads.
+  - *Fix, tried:* accept only after a stop for this very difference (`and "key" not in s`; the other stops have a key). The case then stops, and `test_paid_run.py` and `test_live_run.py` pass. Also print every accepted difference and every cause in the report, and add the test.
+- **X-3 — The dry run passes with a recorder that mixes up the parts of a reply** (run on the files of a dry run that passed). Method note §7.3 asks for facts blocks, own words and question "told apart", and the reading sheets depend on it. `compare` only joins the three. These changed records still give 0 problems:
+
+  | Change | Lines changed |
+  |---|---|
+  | facts moved into `ownWords`, `facts` empty | 72 |
+  | question moved into `ownWords` | 9 |
+  | `replacedQuestion` invented everywhere | 110; no question is replaced in the run, and `not_covered` does not say so |
+  | reason of a held call changed to `zzz` | 10 |
+  | cart amounts at `turn_start` changed | 108 |
+  | `turn_start.time` one hour later (the turn time) | 108 |
+
+  Also never `true` in the run: `standIn`. And the stub answers under the model name it was asked for, so a recorder that copies the request into `reportedModel` passes.
+  - *Fix:* compare `ownWords` with the last text sent, less its removed sentences and copied labels (tried: equal on all 108 turns); compare the reason with the one in the tool result, and all amounts of the cart; bound `turn_start.time` by the time of the reply. Let the stub name a dated model (`shop-20260101`, which the rule allows), play a replaced question and a stand-in, and name both in `not_covered`. Add these changes to `CHANGES` in `test_dry_run.py`.
+- **X-4 — The 24 kept turns cannot be used after the measurements** (run). `_check_size` (`agent_run.py:907`) counts every message in the folder as a trial, S12's included. After 20 trial turns and `measure`, `--kept-turns` with 12 turns is refused: "128 turns were used for trials". This is just what the 24 are for (note §6). A new folder with a new record gets past it, but counts from zero.
+  - *Fix, tried:* count only conversations whose script begins with `trial:`. The 12 turns then play. Add the sequence as a test.
+- **X-5 — `--resume` with an edited trials file plays more than the cap** (run). The plan in the journal has names only, and the size is checked only for a new plan. Killed after 1 turn, then resumed with 100 more messages in the same conversation: 102 turns played, no complaint. An edited `shop_agent_scripts.json` is not noticed either (traced). The budget still holds.
+  - *Fix:* write a hash of all texts into the `plan` line and refuse another one with `--resume`.
+- **X-6 — A conversation whose repeat fails is never played again, and an outage uses up every repeat** (run). Test plan §5 says: the run stops until the cause is found, "then that conversation is played once more". After that stop, `--resume --cause` plays nothing and the run ends normally; the batch stays incomplete. The only way out is attempt 2 of all 36 conversations. An outage makes it likely: with the provider down, all 10 of 10 conversations were set aside one after the other before the first stop.
+  - *Fix:* after a stop for a failed repeat, allow one more play once a cause is given; stop when two conversations in a row are set aside. An existing test (`test_when_the_repeat_fails_too_the_run_stops`) fixes today's behaviour and must change. If the plan is meant otherwise, `qa-engineer` corrects the test plan.
+- **X-7 — Two ways to call a paid model through the older scripts without a budget** (run).
+  - `--local-model` believes the caller. `load_demo.py live --local-model --expect-model anthropic/claude-haiku-5-5` sent all 100 turns of the sweep before it said that the record had grown. With another `FALKORCHAT_SPEND_DB` than the server's it ended with 0 and said nothing. *Fix, tried:* refuse a model that has a price; the tests pass.
+  - `load_demo.py stub` has no check at all, only a sentence in its help, and its default address is that of the demo. *Fix:* require a server with a test spending record there too.
+
+### Minor
+
+- **X-8 — "Attempt 2" after a kill can make the whole folder unreadable** (run). Killed between the shop's acceptance of a message and its line in the run log, then `--attempt 2 --cause` instead of finishing first: `RecordError` as a traceback at every start from then on, and every reading tool refuses the files. 4 of 44 kill points in S1. `_give_up` (`agent_run.py:920`) does not look the message up as `_send` does, nor wait for a running turn. *Fix:* do both, and sweep the kill points in a test.
+- **X-9 — A click that comes after a fast reply in S11.4 is reported as a fault of the agent** (run). The report says "S11.4: wrong cart", and the batch counts as not whole, although nothing went wrong. The click leaves about 1 s after the message, plus four requests; the five known Haiku turns took 1.7 s or more, so it is unlikely but possible (3 chances per batch). The change under way in `agent_record.py` covers second orders, not this. *Fix:* there, accept the state at `turn_end` if it is the later one without the clicks of the line, and keep it as a note.
+- **X-10 — A US$5 stop can be passed by starting in another folder** (run, with a new turn record as well): no `--resume` was asked for. The step is known only to the folder's journal, and test plan §4 asks for new files per run. *Fix:* on the first start in a folder, refuse if the record has a step passed since the last report, or at least print the steps passed.
+- **X-11 — The budget has no upper bound, and the journal does not name the spending record** (run, traced). `--budget 1450` is accepted; the US$5 stops then limit the damage. Any file name that is not a test name counts as real, and its total begins at zero, so a wrong setting shared by server and runner hides what was spent. *Fix:* refuse more than 15 without a second, explicit option; write path and total into `opened`, and refuse another path or a smaller total with `--resume`.
+- **X-12 — Two runs at once are kept apart only by folder** (traced). With two folders each looks at the total before its own next message, so together they can pass the budget by about one turn (US$0.01); two load runs by a whole load. `agent_run.py` notices the other afterwards by the cost, the older scripts do not. *Fix:* one lock per spending record.
+- **X-13 — A paid run does not check its own texts** (traced). `CODE` (`paid_run.py:43`) has the server and its scripts, not `salesperson/scripts/`. Note §2.1 wants the script file committed before U6, and today the runner itself is uncommitted. *Fix:* add the folder.
+- **X-14 — A wrong "Added 5 × …" line is not noticed if the same turn places an order** (run). `differing` skips all change lines then (`facts_blocks.py:130`). *Fix:* with one new order, compare them with its products plus what is left in the cart.
+
+### Nits
+
+- All visitors are called "Alex"; note §2.1 says "new name". Harmless, but the note or the code should change.
+- `mean` in `_check_size` counts a call of unknown cost as 0, so a batch looks cheaper than it was.
+- If the clock is set back between a stop and `--resume --cause`, the cause is not accepted until the time has passed the stop (run). It fails on the safe side.
+- An opening message that asks for the address although one is saved is not reported (run). No script reaches that state.
+- In the dry run's folder, chats and the stub's log are readable by all; the folder itself is not.
+
+### Answers to the questions
+
+1. **Spending.** `agent_run.py` does not pass `--budget` in any case tried, except by at most the part of one turn that is dearer than any before. Failing record, dead server, other record, other model (also behind the same name), unknown costs, kills and a clock change all stop it. Open: X-1 (wrong server), X-2, X-7 (older scripts), X-10 to X-12.
+2. **After a kill.** Nothing was sent twice, lost or assigned to another line: 8 random `SIGKILL`s against the real server and stub left 6 conversations whole, with 31 messages and 31 turns; the developer's sweep over every point passes. Exception: X-8.
+3. **§5.1 by row.** *Not met:* "Replaced conversation", the play after a failed repeat (X-6). *Partly:* "Facts blocks" (X-14); "Message line" and "State", when a late click falls after the reply (X-9). *Differently, acceptable:* "Text shown", where on `--resume` a click still owed is sent first and `after` is read then; "Run log", where a conversation given up gets its end only when attempt 2 starts; "First conversation", where every one is checked. *Outside the runner:* reading "after each batch". All other rows are met.
+4. **Hidden or caused faults.** Caused: X-9. Hidden: X-14. Expected states, the extra message and the repeats follow the rules. Waiting is right: the shop reserves the turn before it saves the message, and releases it after `turn_end` is written.
+5. **Dry run.** It ran here on 6398 and passed (9 conversations, 108 turns, 322 calls, one US$5 stop). It would also pass with the recorders of X-3. Token counts and costs are all different; model names are not.
+6. **Workspace.** Only through the shop's routes; the graph is only read (`GRAPH.RO_QUERY`), and `reference` never written. The dry run refuses 6379. The runner does not: with those settings it would make visitors, carts and orders in `ws:demo` (X-1).
+7. **Keys.** None found: with an invented presenter key, `agent_run.py` and the older scripts leave it in no file or output. Visitors' tokens are only in `runner.jsonl`, readable by the owner, as documented. The journal copies the whole model settings; for a paid run that is a committed file.
+8. **`--cause`.** It cannot by itself repeat a conversation: only a failed turn, another model or a loss in the record does. But any text, even `-`, is accepted, it can hide a cost difference (X-2), and with `--attempt 2` it gives up a batch without a defect having been found. The first attempt stays in the run log and is read; the cause is not in the report.
+9. **Departures.** *Code and overlay for paid runs only:* yes, with X-13. *Conversation finished before the US$5 report after a kill:* yes, it is what §3.9 asks. *Unknown calls:* yes, as in §3.9. *Older scripts check rows and models only:* yes, §3.9 asks no more; X-7 is separate. *Overlay from the runner's own environment:* acceptable with one settings file. A cheap addition: compare each `answer` line's cost with the runner's own price for its tokens, which shows a server with another price.
+
+### Can the tests be trusted?
+
+Mostly. Ten planted faults in `paid_run.py` (budget, unknown calls, steps, rows, cost, process age, load) all turn `test_paid_run.py` red. The gaps are sequences across commands: trials, then `measure`, then kept trials; a stop of one kind, then a difference of another; a kill, then attempt 2.
+
+### Runs
+
+- `test_agent_run.py` 62 passed; the other test files of this unit 129 passed. The dry run and a run with kills and a second server, on 6398, in copies outside the repository, ports 8710, 8711 and 8720 to 8722. About 20 planted cases on the fake shop; X-2, X-4, X-7 (first part) and the check in X-1 tried as fixes in another copy.
+- No model call, no key file read, 6379 not used; the owner's spending record did not exist before and does not exist now.
+- Left on 6398: `ws:u5b3rev`, `ws:u5b3rev-b`, `reference-u5b3rev`.
+
+### What is solid
+
+Intention first, then the act, then a look at the chat or the graph: this is why kills do no harm. The journal is on disk before money is spent. Every refusal says what to do next. The comparison of blocks uses the graph and the catalogue, not the shop's own code.
+
+### Not checked
+
+`check_code` against the real repository; the reading tools and the change under way in `agent_record.py`; the rehearsal of test plan §6.1 as a whole; a paid provider's real failures; the older scripts against a real server; the fixes of X-2 and X-4 with `test_agent_run.py`.
+
+### Open questions
+
+- X-6: is the third play in test plan §5 wanted, or is attempt 2 of the batch enough? I followed the test plan.
+
+### Proposed REVIEW.md lines
+
+Source: X-2, X-3, X-4. Root `REVIEW.md`, *Always check*, additions:
+
+- An override that lets a run go on after a stop (`--cause`, `--force`) is tried with a stop of one kind followed by a fault of another; it may accept only the fault it was given for, and what it accepted is in the report.
+- A comparison that proves a recorder is run on real output with each field changed, and with text moved between neighbouring fields; a field that is never set in that output is named as not covered.

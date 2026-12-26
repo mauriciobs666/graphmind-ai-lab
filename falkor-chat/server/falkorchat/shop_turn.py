@@ -1,0 +1,850 @@
+"""How the shop's agent takes a turn: `ShopTurnPolicy`, the storefront's `executor.TurnPolicy`
+(`docs/plans/cyber-storefront.md` §3.2 and §3.6; method note §7.2).
+
+The agent decides what to do and says it in its own words. Everything that has to be exact is
+the shop's: it shows names, prices, cart and orders as facts blocks above the agent's words,
+asks the questions a yes will be held to, and holds the calls nobody asked for. The checks of
+`shop_checks` run on the agent's words only; the blocks are exact because they are printed
+from the services' results.
+
+A reply is `facts blocks`, `the agent's words`, `at most one question of the shop`, in this
+order, with a blank line between them.
+
+`ShopTurnPolicy` keeps nothing between turns. All of a turn is in its `_State`.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import unicodedata
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from .config import CallContext
+from .executor import SHOP_LINE_START, Hold, Post, Retry
+from .llm import ToolCall
+from .services import CATALOG_INDEX_LIMIT
+from .shop_checks import LANGUAGES, Sentence, ShopChecks, TurnFacts
+from .shop_replies import (
+    TEXTS,
+    cart_block,
+    checkout_reply,
+    money,
+    shown_summary,
+    texts_of,
+)
+from .tools import ORDER_CART_CHANGED, ORDER_CART_EMPTY
+
+_log = logging.getLogger(__name__)
+
+#: More products than this are not listed in "Do you mean …?".
+_MAX_NAMED = 5
+#: So much of a wrong sentence is quoted back to the model.
+_MAX_QUOTED = 300
+
+#: The recorded reason of a `place_order` that ordered nothing for want of an address. The
+#: run's reader knows it by this text (`agent_record.NO_ADDRESS` in `salesperson/scripts/`).
+_ADDRESS_MISSING = "address missing"
+
+# ── what the model is told ───────────────────────────────────────────────────
+
+_ALREADY_ORDERED = (
+    "The order was already placed in this turn, and the customer sees it. "
+    "Do not call place_order again."
+)
+_NOTHING_TO_ORDER = (
+    "This call placed no order: the cart is empty, and the shop tells the customer so. It says "
+    "nothing about an earlier order. Help the customer choose a product."
+)
+_JUST_ASKED = (
+    "No order was placed. The customer was just asked and has not answered yet. "
+    "End your turn and wait for the answer."
+)
+_NO_ADDRESS = (
+    "No order was placed: there is no delivery address. The shop shows the customer the cart "
+    "and asks for the address, so do not ask for it yourself. If the customer has given an "
+    "address, save it with save_profile."
+)
+_ASK_FIRST = (
+    "No order was placed yet. The shop shows the customer the cart with the total and the "
+    "address, and asks whether to place this order, so do not ask it yourself. Call "
+    "place_order again after the customer has agreed, in the next turn."
+)
+_ALREADY_IN_CART = (
+    "Not added: {name} was already in the cart before this message, and the message does not "
+    "name it. Do not add it, unless the customer asks for more of it. If nothing else changes "
+    "in the cart, the shop asks the customer whether to add more."
+)
+_BAD_QUANTITY = "`quantity` must be a whole number of 1 or more. Correct it and call again."
+# The check takes every amount in a sentence with one product for a price of that product.
+_FIGURE_ALONE = (
+    "- An average, a highest or a lowest price goes in a sentence of its own, without a product "
+    "name."
+)
+_REWRITE = (
+    "Not sent. This is the shop's automatic check, not the customer. The customer has not seen "
+    "your message. What is wrong in it:\n{faults}\n"
+    "Write the whole message again without these mistakes. Copy product names exactly from the "
+    "catalog, and use only prices and totals that the tools returned. The shop already shows "
+    "names, prices and the cart above your words, so you can say \"it\" instead."
+)
+
+# ── reading the agent's words ────────────────────────────────────────────────
+
+_COPIED_LABEL = re.compile(SHOP_LINE_START, re.IGNORECASE)
+_MARKS = re.compile(r"[*_`~]+")
+_LIST_MARK = re.compile(r"^\s*(?:[-+•‣–—>]|\d{1,2}[.)])\s+")
+_QUESTION_END = re.compile(r"\?[\s*_`~\"'”’»)\]]*$")
+
+# Whether the agent's own words already ask what the shop is about to ask, on text without
+# accents and capitals. A question that is missed is asked twice; one taken for the shop's by
+# mistake makes a yes to something else an order. So the whole sentence must ask for the order
+# and for nothing else, naming it: "Shall I go ahead?" may be about anything said before. The
+# address is taken out of the sentence first.
+_ORDER_QUESTIONS = {
+    "en": (r"(?:shall|should|may|can) (?:i|we)|(?:do|would) you (?:want|like) me to"
+           r"|(?:do you want|would you like|are you ready) to",
+           r"(?:go ahead and |now )?(?:place|submit|complete|confirm|finali[sz]e) "
+           r"(?:the|this|your|that) order",
+           r"(?: now| for you)?(?: and (?:send|ship|deliver) it)?(?: to)?"),
+    "pt-BR": (r"posso|podemos|devo|quer que eu|gostaria que eu|(?:voce )?(?:quer|deseja)",
+              r"(?:ja )?(?:faco|faca|fazer|fech[oe]|fechar|confirm[oae]|confirmar|finaliz[oe]"
+              r"|finalizar|conclu[oa]|concluir) (?:o|este|esse|seu|o seu) pedido",
+              r"(?: agora| para voce)?(?: e (?:envio|envie|enviar|mando|mande|mandar|entregar))?"
+              r"(?: para| em)?"),
+    "es": (r"puedo|podemos|debo|(?:quiere|quieres|desea|deseas|te gustaria) que"
+           r"|quieres|quiere|deseas|desea",
+           r"(?:ya )?(?:hago|haga|hacer|realizo|realice|realizar|confirm[oae]|confirmar"
+           r"|finalizo|finalice|finalizar|completo|complete|completar) "
+           r"(?:el|este|ese|tu|su) pedido",
+           r"(?: ahora| por ti)?(?: y lo (?:envio|envie|mando|mande))?(?: a| en)?"),
+}
+_ASKS_TO_ORDER = {
+    language: re.compile(rf"[¿\s]*(?:\w+, )?(?:(?:{who}) )?{what}{more}\s*\?")
+    for language, (who, what, more) in _ORDER_QUESTIONS.items()
+}
+# Words that make a sentence about the address something else than the question for it.
+_NOT_THE_QUESTION = {
+    "en": r"\b(?:before|after|else|too|also|more|another|other|add|remove|change|cancel)\b",
+    "pt-BR": r"\b(?:antes|depois|mais|outr\w+|tambem|adicion\w+|remov\w+|mud\w+|alter\w+"
+             r"|cancel\w+)\b",
+    "es": r"\b(?:antes|despues|mas|otr\w+|tambien|agreg\w+|anad\w+|quit\w+|cambi\w+"
+          r"|cancel\w+)\b",
+}
+_ASKS_ADDRESS = {
+    "en": (r"\bwhere\b.*\b(?:send|ship|deliver)|\baddress\b",
+           r"\b(?:tell|give|send|share|provide|need|let me know|type|enter)\b.*\baddress\b"),
+    "pt-BR": (r"\bonde\b.*\b(?:entreg|envi|mand)\w*|\bendereco\b",
+              r"\b(?:diga|informe|passe|mande|envie|preciso|compartilhe|escreva)\b.*\bendereco\b"),
+    "es": (r"\bdonde\b.*\b(?:entreg|envi|mand)\w*|\bdireccion\b",
+           r"\b(?:dime|dame|indica\w*|pasame|envia\w*|necesito|comparte|escribe)\b"
+           r".*\bdireccion\b"),
+}
+
+
+def _fold(text: str) -> str:
+    """Lower case without accents."""
+    decomposed = unicodedata.normalize("NFD", text.casefold())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def _tokens(text: str) -> list[str]:
+    """The words and numbers of `text`, ignoring case, spacing and punctuation."""
+    return re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold())
+
+
+def _contains(text: str, part: str) -> bool:
+    """Whether the words of `part` stand in `text` one after the other. An empty `part`
+    never does, and "2 Elm" is not in "12 Elm"."""
+    words, wanted = _tokens(text), _tokens(part)
+    return bool(wanted) and any(
+        words[i:i + len(wanted)] == wanted for i in range(len(words) - len(wanted) + 1)
+    )
+
+
+def _one_line(text: str | None) -> str:
+    return " ".join((text or "").split())
+
+
+def _plain_line(line: str) -> str:
+    """A line without its list mark, bold marks and spacing, to compare it with a fact."""
+    text = _LIST_MARK.sub("", _MARKS.sub("", line))
+    text = re.sub(r"(?<=\d)\s*[x×]\s+", " × ", text, flags=re.IGNORECASE)
+    return _one_line(text).casefold()
+
+
+def _json(result: str) -> dict[str, Any]:
+    """A tool's JSON answer, or `{}` for one in words."""
+    try:
+        value = json.loads(result)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+# ── the state of one turn ────────────────────────────────────────────────────
+
+@dataclass
+class _Draft:
+    """A message on its way: what `posted` needs once it is sent."""
+
+    post: Post
+    own: str
+    question: str | None
+    facts: list[str]
+    lines: set[str]
+    products: set[str]
+    #: Set when the message asks to confirm this cart, or for the missing address.
+    asks_for: dict[str, Any] | None
+    address: str | None
+
+
+@dataclass
+class _Check:
+    """The check of one message, until its line can be recorded (plan §3.10)."""
+
+    original: str
+    faults: list[dict[str, str]]
+    copied: list[str]
+
+
+@dataclass
+class _State:
+    ctx: CallContext
+    thread_id: str | None
+    language: str
+    message: str                        # the visitor's
+    message_id: str | None
+    window_cut: bool
+    start_cart: dict[str, Any]
+    summary: dict[str, Any] | None      # what a yes in this turn agrees to
+    agreed_again: set[str] = field(default_factory=set)  # products the shop asked about
+    catalog: list[dict[str, Any]] | None = None
+
+    # what the tools did, and is not posted yet
+    changes: list[str] = field(default_factory=list)
+    receipts: list[tuple[dict[str, Any], str | None]] = field(default_factory=list)
+    lists: list[list[dict[str, Any]]] = field(default_factory=list)
+    looked_up: list[dict[str, Any]] = field(default_factory=list)
+    show_cart: bool = False
+    ask_order: bool = False
+    ask_again: tuple[dict[str, Any], int] | None = None
+
+    # the whole turn
+    changed: set[str] = field(default_factory=set)      # products whose cart line changed
+    taken_out: set[str] = field(default_factory=set)
+    cleared: set[str] = field(default_factory=set)      # what the cart held before a clear
+    results: dict[str, dict[str, Any]] = field(default_factory=dict)
+    product_texts: list[str] = field(default_factory=list)
+    figures: set[float] = field(default_factory=set)    # averages, highest and lowest prices
+    orders: list[dict[str, Any]] = field(default_factory=list)
+    order_address: str | None = None
+    order_unknown: bool = False         # `place_order` ran and has not answered
+    cart_unknown: bool = False          # the same for a call that changes the cart
+
+    # what was posted
+    sending: _Draft | None = None
+    asked: dict[str, Any] | None = None
+    asked_again: set[str] = field(default_factory=set)
+    posted_ids: set[str] = field(default_factory=set)
+    said: set[str] = field(default_factory=set)
+    shown_lines: set[str] = field(default_factory=set)
+    shown_products: set[str] = field(default_factory=set)
+
+    # the one rewrite
+    rewrite_used: bool = False
+    rewriting: _Check | None = None
+
+
+class ShopTurnPolicy:
+    """The storefront's rules for a turn. One object serves all turns.
+
+    `record` is where a measured run keeps the checks and the replies
+    (`turn_record.TurnRecorder`); `None` keeps nothing."""
+
+    def __init__(self, services: Any, checks: ShopChecks, *, record: Any = None) -> None:
+        self._services = services
+        self._checks = checks
+        self._record = record
+
+    # ── the start: what the agent sees (§3.6 a) ──
+
+    def start(
+        self, ctx: CallContext, run_ctx: dict[str, Any], thread_msgs: list[dict[str, Any]],
+        *, window_cut: bool,
+    ) -> _State:
+        visitors = [m for m in thread_msgs if m.get("role") != "assistant"]
+        agents = [m for m in thread_msgs if m.get("role") == "assistant"]
+        asked = visitors[-1] if visitors else {}
+        latest = agents[-1] if agents else {}
+        cart = self._services.get_cart(ctx)
+        summary = self._services.get_shown_summary(ctx)
+        if summary is None or not latest or summary["messageId"] != latest.get("msgId"):
+            summary = None      # not the agent's latest message, so no yes can mean it
+        return _State(
+            ctx=ctx, thread_id=run_ctx.get("threadId"), language=run_ctx.get("language") or "en",
+            message=asked.get("text") or "", message_id=asked.get("msgId"),
+            window_cut=window_cut, start_cart=cart, summary=summary,
+            agreed_again=self._asked_about(cart, latest.get("text") or ""),
+        )
+
+    @staticmethod
+    def _asked_about(cart: dict[str, Any], text: str) -> set[str]:
+        """The products of the cart for which `text` ends in the shop's own question about
+        adding more, in any language and with any numbers."""
+        found = set()
+        for line in cart["items"]:
+            for texts in TEXTS.values():
+                pattern = re.escape(texts["ask_again"].format(
+                    have="HAVE", name=line["name"], quantity="QUANTITY"))
+                pattern = pattern.replace("HAVE", r"\d+").replace("QUANTITY", r"\d+")
+                if re.search(rf"(?:^|\n){pattern}\s*\Z", text):
+                    found.add(line["productId"])
+        return found
+
+    def context(self, state: _State) -> dict[str, Any]:
+        """The cart in words, the open question and whether the window cut the thread. No
+        ids: the cart must not authorise a write (K-058)."""
+        cart = state.start_cart
+        shown: dict[str, Any] = {"cart": {
+            "items": [{"name": line["name"], "quantity": line["quantity"]}
+                      for line in cart["items"]],
+            **{key: money(cart[key]) for key in ("subtotal", "shipping", "total")},
+        }}
+        if state.summary is not None:
+            shown["pendingQuestion"] = checkout_reply(
+                {**state.summary, "items": state.summary["lines"]},
+                state.summary["address"], state.language,
+            ).agent_text
+        if state.window_cut:
+            shown["earlierMessagesNotShown"] = True
+        return shown
+
+    # ── tool calls (§3.2, §3.6 b) ──
+
+    def before_call(self, state: _State, call: ToolCall) -> Hold | dict[str, Any] | None:
+        if call.name == "place_order":
+            return self._before_order(state)
+        if call.name in ("add_to_cart", "remove_from_cart"):
+            quantity = call.arguments.get("quantity")
+            if quantity is not None and (type(quantity) is not int or quantity < 1):
+                return Hold(_BAD_QUANTITY, "quantity")
+        if call.name == "add_to_cart":
+            held = self._before_add(state, call.arguments)
+            if held is not None:
+                return held
+        if call.name == "clear_cart":
+            cart = self._services.get_cart(state.ctx)
+            state.cleared = {line["productId"] for line in cart["items"]}
+        if call.name in ("add_to_cart", "remove_from_cart", "clear_cart"):
+            state.cart_unknown = True
+        return None
+
+    def _before_order(self, state: _State) -> Hold | dict[str, Any]:
+        """The rules of §3.2. The one way out that lets the call run returns the summary the
+        visitor agreed to: `place_order(shown=None)` would order without any confirmation."""
+        if state.orders:
+            return Hold(_ALREADY_ORDERED, "already placed in this turn")
+        cart = self._services.get_cart(state.ctx)
+        address = self._address(state)
+        if not cart["items"]:
+            state.show_cart, state.ask_order = True, False
+            return Hold(_NOTHING_TO_ORDER, "cart is empty")
+        if state.asked is not None and self._same(state.asked, cart, address):
+            return Hold(_JUST_ASKED, _ADDRESS_MISSING if address is None else "just asked")
+        if address is not None and self._agreed(state, cart, address):
+            state.ask_order = False
+            state.order_address, state.order_unknown = address, True
+            return {"shown": state.summary}
+        state.show_cart = state.ask_order = True
+        if address is None:
+            return Hold(_NO_ADDRESS, _ADDRESS_MISSING)
+        return Hold(_ASK_FIRST, "not confirmed")
+
+    @staticmethod
+    def _same(summary: dict[str, Any], cart: dict[str, Any], address: str | None) -> bool:
+        """Whether `summary` shows exactly this cart, with today's prices, and address."""
+        def compared(shown: dict[str, Any]) -> tuple[Any, ...]:
+            lines = sorted(shown["lines"], key=lambda line: line["productId"])
+            return lines, shown["subtotal"], shown["shipping"], shown["total"], shown["address"]
+        now = shown_summary(cart, address, summary["messageId"])
+        return now is not None and compared(summary) == compared(now)
+
+    def _agreed(self, state: _State, cart: dict[str, Any], address: str) -> bool:
+        """Whether the visitor's message can agree to an order of `cart` to `address`: both
+        are what the agent's latest message showed. An address that was missing there may
+        come from the message itself, word for word."""
+        summary = state.summary
+        if summary is None or state.posted_ids:
+            return False
+        if self._same(summary, cart, address):
+            return True
+        return (summary["address"] is None and self._same(summary, cart, None)
+                and _contains(state.message, address))
+
+    def _before_add(self, state: _State, arguments: dict[str, Any]) -> Hold | None:
+        """Hold more of a product that was in the cart before this message, unless the visitor
+        named it, or agreed to the shop's question about it, or it was taken out since."""
+        product_id = arguments.get("productId")
+        line = next((line for line in state.start_cart["items"]
+                     if line["productId"] == product_id), None)
+        if (line is None or product_id in state.taken_out or product_id in state.agreed_again
+                or self._names(state, line["name"])):
+            return None
+        if product_id not in state.asked_again:
+            state.ask_again = (line, arguments.get("quantity") or 1)
+        return Hold(_ALREADY_IN_CART.format(name=line["name"]), "already in the cart")
+
+    def _names(self, state: _State, name: str) -> bool:
+        """Whether the visitor's message has a word of `name` of three letters or more, apart
+        from the full names of other products. "Pro" is none: Portuguese says it for "para o"."""
+        rest = _fold(state.message)
+        for other in sorted((p["name"] for p in self._catalog(state)), key=len, reverse=True):
+            if other != name:
+                words = map(re.escape, re.findall(r"\w+", _fold(other)))
+                rest = re.sub(rf"\b{r'[\W_]+'.join(words)}\b", " ", rest)
+        letters = re.compile(r"[^\W\d_]{3,}")
+        words = set(letters.findall(_fold(name))) - {"pro"}
+        return not words.isdisjoint(re.findall(r"\w+", rest))
+
+    def after_call(self, state: _State, call: ToolCall, result: str) -> None:
+        state.cart_unknown = False
+        answer = _json(result)
+        handler = {
+            "add_to_cart": self._added, "remove_from_cart": self._removed,
+            "clear_cart": self._cleared, "view_cart": self._viewed,
+            "place_order": self._ordered, "lookup_product_fact": self._looked_up,
+            "filter_products": self._listed, "query_graph_data": self._queried,
+        }.get(call.name)
+        if handler is not None:
+            handler(state, call.arguments, answer, result)
+
+    def _added(self, state: _State, arguments: dict[str, Any], answer: dict[str, Any],
+               _result: str) -> None:
+        if not answer.get("found"):
+            return
+        self._change(state, answer["productId"], texts_of(state.language)["added"].format(
+            quantity=arguments.get("quantity") or 1, name=answer["name"]))
+        state.agreed_again.discard(answer["productId"])     # one yes, one addition
+
+    def _removed(self, state: _State, arguments: dict[str, Any], answer: dict[str, Any],
+                 _result: str) -> None:
+        if not answer.get("found") or "quantity" not in answer:     # it was not in the cart
+            return
+        texts, left, asked = texts_of(state.language), answer["quantity"], arguments.get("quantity")
+        if left <= 0:
+            state.taken_out.add(answer["productId"])
+        # `left` is below zero by as much as was asked for in excess.
+        self._change(state, answer["productId"], (
+            texts["removed_line"].format(name=answer["name"]) if asked is None
+            else texts["removed"].format(quantity=asked + min(left, 0), name=answer["name"])))
+
+    def _cleared(self, state: _State, _arguments: Any, _answer: Any, _result: str) -> None:
+        state.show_cart = True
+        if state.cleared:
+            state.changes.append(texts_of(state.language)["cleared"])
+            state.changed |= state.cleared
+            state.taken_out |= state.cleared
+
+    @staticmethod
+    def _change(state: _State, product_id: str, line: str) -> None:
+        state.changes.append(line)
+        state.changed.add(product_id)
+        state.show_cart = True
+
+    def _viewed(self, state: _State, _arguments: Any, _answer: Any, _result: str) -> None:
+        state.show_cart = True
+
+    def _ordered(self, state: _State, _arguments: Any, answer: dict[str, Any],
+                 result: str) -> None:
+        state.order_unknown = False
+        if answer:
+            state.orders.append(answer)
+            state.receipts.append((answer, state.order_address))
+            state.show_cart = True      # shown only if something is left in it
+            state.ask_order, state.ask_again = False, None
+        else:
+            assert result in (ORDER_CART_CHANGED, ORDER_CART_EMPTY)
+            state.show_cart = state.ask_order = True    # an empty cart is only shown
+
+    def _looked_up(self, state: _State, _arguments: Any, answer: dict[str, Any],
+                   _result: str) -> None:
+        if not answer.get("found"):
+            return
+        self._keep_products(state, [answer])
+        state.looked_up.append(answer)
+        state.product_texts += [
+            str(answer[key]) for key in ("categoryLabel", "tagline", "description")
+            if answer.get(key)
+        ]
+        state.product_texts += [f"{spec['label']}: {spec['value']}"
+                                for spec in answer.get("specs") or []]
+
+    def _listed(self, state: _State, _arguments: Any, answer: dict[str, Any],
+                _result: str) -> None:
+        if answer.get("items"):
+            self._keep_products(state, answer["items"])
+            state.lists.append(answer["items"])
+
+    def _queried(self, state: _State, _arguments: Any, answer: dict[str, Any],
+                 _result: str) -> None:
+        """Rows that name products become a list with the catalogue's names and prices. The
+        agent may also say their amounts. A whole number is none: prices and averages come as
+        decimals, counts do not."""
+        rows = answer.get("items")
+        if not isinstance(rows, list) or not rows:
+            return
+        state.figures |= {value for row in rows if isinstance(row, dict)
+                          for value in row.values() if type(value) is float}
+        named = {key.casefold(): product for product in self._catalog(state)
+                 for key in (product["name"], product["productId"])}
+        products = [
+            named[value.casefold()] for row in rows if isinstance(row, dict)
+            for value in row.values() if isinstance(value, str) and value.casefold() in named
+        ]
+        if products:
+            self._keep_products(state, products)
+            state.lists.append(products)
+
+    @staticmethod
+    def _keep_products(state: _State, products: Iterable[dict[str, Any]]) -> None:
+        for product in products:
+            state.results.setdefault(product["productId"], product)
+
+    # ── writing a message (§3.6 c, d) ──
+
+    def compose(self, state: _State, text: str, *, can_retry: bool) -> Post | Retry | None:
+        original = "" if text is None else str(text)
+        previous, state.rewriting = state.rewriting, None
+        if previous is not None:
+            self._write_check(previous, rewrite=original)
+        cart = self._services.get_cart(state.ctx)
+        own, copied = self._without_copied_labels(original)
+        own = self._without_facts(state, own, cart)
+        sentences = self._checks.check_reply(own, self._turn_facts(state, cart))
+        check = _Check(original, [
+            {"sentence": s.text, "check": f.check, "found": f.found, "message": f.message}
+            for s in sentences for f in s.faults], copied)
+        if check.faults and can_retry and not state.rewrite_used:
+            state.rewrite_used, state.rewriting = True, check
+            faults = [f"- \"{f['sentence'][:_MAX_QUOTED]}\": {f['message']}" for f in check.faults]
+            if state.figures and any(f["check"] == "amount" for f in check.faults):
+                faults.append(_FIGURE_ALONE)
+            return Retry(_REWRITE.format(faults="\n".join(faults)))
+        return self._message(state, cart, own, sentences, check, rewrite=None)
+
+    def _message(
+        self, state: _State, cart: dict[str, Any], own: str, sentences: list[Sentence],
+        check: _Check | None, *, rewrite: str | None, only_facts: bool = False,
+    ) -> Post | None:
+        """The message from the facts not yet posted, the sound sentences of `own` and the
+        shop's question. `None` when the turn has nothing new to say."""
+        removed = [s.text for s in sentences if s.faults]
+        lost_question = any(_QUESTION_END.search(text) for text in removed)
+        own = self._cut(own, sentences) if removed else own.strip()
+        if own in state.said:
+            own = ""
+        address = self._address(state)
+        blocks, shorts, products = self._facts(state, cart)
+        kind, question = self._question(state, cart, address)
+        # What takes the place of a faulty question is the shop's own: a yes must answer that.
+        if question is not None and not lost_question and kind in ("order", "address") and (
+                self._asks(kind, own, state.language, address)):
+            question = None
+            if kind == "order" and not _contains(own, address or ""):
+                question = texts_of(state.language)["address"].format(address=_one_line(address))
+        replaced = None
+        if lost_question:
+            question = replaced = question or self._which_product(state)
+        if check is not None:
+            self._write_check(check, rewrite=rewrite, removed=removed, replaced=replaced)
+
+        parts = [*blocks, *([own] if own else []), *([question] if question else [])]
+        if not parts:
+            if state.posted_ids or only_facts:
+                return None
+            own = texts_of(state.language)["fallback"]
+            parts = [own]
+        words = "\n\n".join(part for part in (own, question) if part)
+        post = Post("\n\n".join(parts), *((" | ".join(shorts), words) if blocks
+                                          else (None, None)))
+        state.sending = _Draft(
+            post=post, own=own, question=question, facts=blocks,
+            lines={_plain_line(line) for block in blocks for line in block.splitlines()},
+            products=products, address=address,
+            asks_for=cart if kind in ("order", "address") else None,
+        )
+        return post
+
+    def _facts(self, state: _State, cart: dict[str, Any]
+               ) -> tuple[list[str], list[str], set[str]]:
+        """The blocks not yet posted, their short forms for the model (method note §7.2), and
+        the products whose price they show."""
+        texts, blocks, shorts = texts_of(state.language), [], []
+        for order, address in state.receipts:
+            lines = order["lines"]
+            amounts = cart_block({**order, "items": lines}, state.language).splitlines()[1:]
+            blocks.append("\n".join([
+                texts["receipt"], *amounts,
+                texts["address"].format(address=_one_line(address))]))
+            shorts.append(texts["facts_receipt"].format(
+                lines=", ".join(f"{line['quantity']} × {line['name']}" for line in lines),
+                total=money(order["total"])))
+        if state.show_cart and (cart["items"] or not state.receipts):
+            if state.changes:
+                blocks.append("\n".join(state.changes))
+                shorts.append("; ".join(state.changes))
+            reply = checkout_reply(cart, None, state.language)
+            blocks.append(cart_block(cart, state.language))
+            shorts.append(reply.shop_facts)
+
+        shown: set[str] = set()
+        def new(products: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            fresh = []
+            for product in products:
+                if product["productId"] not in shown | state.shown_products:
+                    shown.add(product["productId"])
+                    fresh.append(product)
+            return fresh
+
+        for listed in state.lists:
+            if state.changed.isdisjoint(product["productId"] for product in listed):
+                self._add_products(new(listed), "- ", blocks, shorts)
+        self._add_products(
+            new([p for p in state.looked_up if p["productId"] not in state.changed]),
+            "", blocks, shorts)
+        return blocks, shorts, shown
+
+    @staticmethod
+    def _add_products(products: list[dict[str, Any]], mark: str, blocks: list[str],
+                      shorts: list[str]) -> None:
+        if products:
+            lines = [f"{product['name']}: {money(product['price'])}" for product in products]
+            blocks.append("\n".join(f"{mark}{line}" for line in lines))
+            shorts.append(", ".join(lines))
+
+    def _question(self, state: _State, cart: dict[str, Any], address: str | None
+                  ) -> tuple[str | None, str | None]:
+        """What the shop has to ask, and its kind: the last `place_order` result first, then a
+        held addition, if nothing else happened to the cart."""
+        if state.order_unknown:
+            return None, None
+        if state.ask_order and cart["items"]:
+            return ("address" if address is None else "order",
+                    checkout_reply(cart, address, state.language).agent_text)
+        if state.ask_again and not state.changed and not state.orders:
+            line, quantity = state.ask_again
+            have = next((item["quantity"] for item in cart["items"]
+                         if item["productId"] == line["productId"]), 0)
+            if have:
+                return "again", texts_of(state.language)["ask_again"].format(
+                    have=have, name=line["name"], quantity=quantity)
+        return None, None
+
+    @staticmethod
+    def _which_product(state: _State) -> str | None:
+        """In place of a faulty question, when the shop has none of its own to ask."""
+        settled = {line["name"] for order in state.orders for line in order["lines"]}
+        names = [product["name"] for product_id, product in state.results.items()
+                 if product_id not in state.changed and product["name"] not in settled]
+        texts = texts_of(state.language)
+        if not names:
+            return None
+        if len(names) > _MAX_NAMED:
+            return texts["ask_which_any"]
+        listed = ", ".join(names[:-1])
+        return texts["ask_which"].format(
+            names=f"{listed}{texts['or']}{names[-1]}" if listed else names[-1])
+
+    @staticmethod
+    def _asks(kind: str, own: str, language: str, address: str | None) -> bool:
+        """Whether the agent's own words already ask for the order or the address, and end on
+        it: the visitor answers the last question. A plain sentence may follow the question
+        for the address, because no yes can answer that one."""
+        language = language if language in TEXTS else "en"
+        text = _MARKS.sub("", _fold(own))
+        if address:
+            text = text.replace(_fold(_one_line(address)), "")
+        sentences = [part.strip() for part in re.split(r"(?<=[.!?…])\s+|\n+", text)
+                     if part.strip()]
+        if kind == "order":
+            return bool(sentences) and bool(_ASKS_TO_ORDER[language].fullmatch(sentences[-1]))
+        question, request = _ASKS_ADDRESS[language]
+        for sentence in reversed(sentences):
+            asking = "?" in sentence
+            if not re.search(_NOT_THE_QUESTION[language], sentence) and re.search(
+                    question if asking else request, sentence):
+                return True
+            if asking:
+                return False
+        return False
+
+    @staticmethod
+    def _without_copied_labels(text: str) -> tuple[str, list[str]]:
+        """`text` without lines that begin like the shop's own (method note §7.2)."""
+        kept, copied = [], []
+        for line in text.splitlines(keepends=True):
+            if _COPIED_LABEL.match(line.lstrip()):
+                copied.append(line.strip())
+            else:
+                kept.append(line)
+        return "".join(kept), copied
+
+    def _without_facts(self, state: _State, own: str, cart: dict[str, Any]) -> str:
+        """`own` without lines that only repeat a line the shop shows, and without a heading
+        that has nothing left under it."""
+        blocks, _shorts, _products = self._facts(state, cart)
+        facts = state.shown_lines | {
+            _plain_line(line) for block in blocks for line in block.splitlines()}
+        kept: list[str] = []
+        dropped = False         # since the last line that was kept
+        for line in [*own.splitlines(), ""]:
+            plain = _plain_line(line)
+            if plain and plain in facts:
+                dropped = True
+                continue
+            if not plain and dropped and kept and kept[-1].rstrip(" *_`~").endswith(":"):
+                kept.pop()
+            dropped = False
+            kept.append(line)
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+
+    @staticmethod
+    def _cut(own: str, sentences: list[Sentence]) -> str:
+        """`own` without its faulty sentences. The lines and paragraphs of the rest stay, and
+        a heading goes with the last thing under it."""
+        kept: list[tuple[str, str]] = []      # (white space before, sentence)
+        gap, lost = "", False
+        for sentence in sentences:
+            whole = own[sentence.start:sentence.end]
+            core = whole.strip()
+            before = whole[:len(whole) - len(whole.lstrip())]
+            after = whole[len(whole.rstrip()):] if core else ""
+            gap = max(gap, before, key=lambda g: g.count("\n"))
+            if sentence.faults or not core:
+                lost = lost or bool(sentence.faults)
+            else:
+                if lost and "\n\n" in gap and kept and kept[-1][1].endswith(":"):
+                    gap = max(gap, kept.pop()[0], key=lambda g: g.count("\n"))
+                kept.append((gap, core))
+                gap, lost = "", False
+            gap = max(gap, after, key=lambda g: g.count("\n"))
+        if lost and kept and kept[-1][1].endswith(":"):
+            kept.pop()
+        return "".join((space or " ") + core for space, core in kept).strip()
+
+    def _turn_facts(self, state: _State, cart: dict[str, Any]) -> TurnFacts:
+        """What the agent's words are held against. The latest order counts as known also
+        when it is not of this turn: the visitor may ask about it."""
+        orders = state.orders
+        if not orders:
+            latest = self._services.get_current_order(state.ctx)
+            orders = [latest] if latest else []
+        return TurnFacts(
+            language=state.language if state.language in LANGUAGES else "en",
+            visitor_message=state.message, product_texts=tuple(state.product_texts),
+            # Each figure needs a name of its own: the check keeps one price per name.
+            prices=tuple([{"name": p["name"], "price": p["price"]}
+                          for p in state.results.values()]
+                         + [{"name": f"figure {n}", "price": value}
+                            for n, value in enumerate(sorted(state.figures))]),
+            cart=cart, orders=tuple(orders),
+        )
+
+    # ── after a message, and at the end (§3.6 c) ──
+
+    def posted(self, state: _State, post: Post, msg_id: str) -> None:
+        """The facts of `post` are shown now. Then what it asks to confirm is stored; if that
+        fails, the older summary names an older message, so a yes shows the cart again."""
+        draft = state.sending
+        assert draft is not None and draft.post is post
+        state.sending = None
+        state.changes, state.receipts, state.lists, state.looked_up = [], [], [], []
+        state.show_cart = state.ask_order = False
+        if state.ask_again is not None:
+            state.asked_again.add(state.ask_again[0]["productId"])
+            state.ask_again = None
+        state.posted_ids.add(msg_id)
+        state.shown_products |= draft.products
+        state.shown_lines |= draft.lines
+        if draft.own:
+            state.said.add(draft.own)
+        if self._record is not None:
+            self._record.write("reply", replyId=msg_id, facts=draft.facts, ownWords=draft.own,
+                               question=draft.question)
+        if draft.asks_for is not None:
+            state.asked = shown_summary(draft.asks_for, draft.address, msg_id)
+            try:
+                stored = self._services.save_shown_summary(state.ctx, summary=state.asked)
+            except Exception:  # noqa: BLE001 — the message stands
+                _log.exception("the summary shown in message %s was not stored", msg_id)
+            else:
+                if not stored:
+                    _log.error("no cart for the summary shown in message %s", msg_id)
+
+    def finish(self, state: _State, *, failed: bool) -> Post | None:
+        """The facts not posted yet, with the question if one is due. A turn that did not
+        fail also says something when it has not: the sound part of a message whose rewrite
+        never came, else the fixed sentence."""
+        if state.sending is not None:
+            self._find_lost_post(state, state.sending)
+        check, state.rewriting = state.rewriting, None
+        own, sentences = "", []
+        cart = self._services.get_cart(state.ctx)
+        if failed:
+            # The change may be saved: the visitor sees the cart, or would ask for it again.
+            state.show_cart = state.show_cart or state.cart_unknown
+            if check is not None:
+                self._write_check(check, rewrite="")
+                check = None
+        elif check is not None:
+            own = self._without_facts(state, self._without_copied_labels(check.original)[0],
+                                      cart)
+            sentences = self._checks.check_reply(own, self._turn_facts(state, cart))
+        return self._message(state, cart, own, sentences, check, rewrite="",
+                             only_facts=failed)
+
+    def _find_lost_post(self, state: _State, draft: _Draft) -> None:
+        """A message can be saved although its answer was lost. Then it is in the thread after
+        the visitor's, and must not be posted again."""
+        rows = self._services.read_thread(state.ctx, thread_id=state.thread_id)
+        ids = [row["msgId"] for row in rows]
+        since = ids.index(state.message_id) + 1 if state.message_id in ids else 0
+        for row in rows[since:]:
+            if (row.get("role") == "assistant" and row["text"] == draft.post.text
+                    and row["msgId"] not in state.posted_ids):
+                self.posted(state, draft.post, row["msgId"])
+                return
+
+    # ── recording (§3.10) ──
+
+    def snapshot(self, state: _State) -> dict[str, Any]:
+        """Cart, orders and address now. The services give the latest order only."""
+        latest = self._services.get_current_order(state.ctx)
+        return {"cart": self._services.get_cart(state.ctx),
+                "orders": [latest] if latest else [], "address": self._address(state)}
+
+    def _write_check(self, check: _Check, *, rewrite: str | None,
+                     removed: Iterable[str] = (), replaced: str | None = None) -> None:
+        if self._record is not None:
+            self._record.write(
+                "check", original=check.original, faults=check.faults, rewrite=rewrite,
+                removedSentences=list(removed), copiedLabels=check.copied,
+                replacedQuestion=replaced)
+
+    # ── small reads ──
+
+    def _address(self, state: _State) -> str | None:
+        address = self._services.get_profile(state.ctx)["deliveryAddress"]
+        return address if address and address.strip() else None
+
+    def _catalog(self, state: _State) -> list[dict[str, Any]]:
+        """Every product with its price; read once per turn, when first needed."""
+        if state.catalog is None:
+            state.catalog = self._services.filter_products(
+                state.ctx, category=None, min_price=None, max_price=None,
+                limit=CATALOG_INDEX_LIMIT)
+        return state.catalog

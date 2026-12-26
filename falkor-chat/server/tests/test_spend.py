@@ -8,6 +8,7 @@ because the views use SQLite's own.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import re
@@ -503,6 +504,20 @@ def test_dismissing_a_moment_in_the_future_covers_only_the_call_it_names(db):
     assert left.calls == 1
 
 
+def test_dismissing_an_overdue_notice_clears_every_call_it_showed(db):
+    """S-8. A killed server left two calls open; a page that stores nothing showed both."""
+    moments = iter([_now() - 30 * MINUTE, _now() - 20 * MINUTE])
+    SpendRecord(db, clock=lambda: next(moments)).write(
+        [spend.Entry(name, HAIKU, _now() - 30 * MINUTE) for name in ("first", "second")]
+    )
+    assert _rows(db, "SELECT count(*), count(unknown_at) FROM calls") == [(2, 0)]
+    [(shown, calls)] = _readonly(db, "SELECT id, calls FROM notices")
+    assert calls == 2
+    record = SpendRecord(db)
+    assert record.dismiss(shown) == "dismissed"
+    assert record.read().notices == ()
+
+
 def test_two_unknown_calls_in_the_same_millisecond_are_told_apart(db):
     frozen = _now()
     counter = SpendCounter(SpendRecord(db, clock=lambda: frozen), clock=lambda: frozen)
@@ -924,6 +939,31 @@ def test_the_terminal_says_each_notice_once_and_again_when_another_call_joins(db
     ]
 
 
+def test_two_checks_at_the_same_moment_say_a_step_once(db, caplog, monkeypatch):
+    """S-7. At shutdown the last check can start while the minute's one still runs. Each is
+    held where it has decided what is new, until the other had time to get there too."""
+    counter = SpendCounter(SpendRecord(db))
+    _call(counter, _known(6 * USD))
+    both = threading.Barrier(2)
+    real = spend.Notice.__getattribute__
+
+    def slow(self, name):
+        if name == "id":
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both.wait(0.5)
+        return real(self, name)
+
+    monkeypatch.setattr(spend.Notice, "__getattribute__", slow)
+    checks = [threading.Thread(target=counter.check, kwargs=k) for k in ({}, {"final": True})]
+    for check in checks:
+        check.start()
+    for check in checks:
+        check.join(20)
+    assert _warnings(caplog) == [
+        "The shop's paid calls have passed US$5. Total so far: US$6.00."
+    ]
+
+
 def test_an_unknown_call_that_is_solved_is_not_announced_again(db, caplog):
     old = _shifted(db, -20 * MINUTE)
     old.start(HAIKU)
@@ -1274,7 +1314,9 @@ def test_the_wrapper_records_neither_text_nor_address_nor_key(db, counter, caplo
     def transport(url, payload):
         raise ProviderCallError(f"{url}: {secret} {words}", kind="http", status=500, detail=words)
 
-    counted = spend.counting_transport(transport, counter=counter, model=HAIKU, price=None)
+    counted = spend.counting_transport(
+        transport, local=transport, counter=counter, model=HAIKU, price=None
+    )
     with pytest.raises(ProviderCallError):
         counted(f"https://u:{secret}@paid.example.com/v1", {"messages": [{"content": words}]})
     counter.check()

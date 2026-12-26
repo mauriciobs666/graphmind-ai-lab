@@ -5,7 +5,8 @@ Three layers, all in this file:
 
   * `counting_transport` wraps the HTTP transport of one model (`modelconfig` applies it). A
     call to an address on this machine or a private network passes through untouched. Any
-    other call gets a row **before** it is sent, completed when it ends.
+    other call gets a row **before** it is sent, completed when it ends. With a *test
+    record* it is the other way round: local calls get the row, and no other is sent.
   * `SpendCounter` is the server's side of the record. **It never raises**: a call that cannot
     be written waits in memory and is written later, and until then `counting` is False.
   * `SpendRecord` is the SQLite file. Its schema and views are `spend_schema.sql`, the contract
@@ -23,6 +24,7 @@ No conversation text, address or credential is stored or logged.
 from __future__ import annotations
 
 import argparse
+import http.client
 import ipaddress
 import logging
 import os
@@ -32,11 +34,13 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
+from functools import cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -47,6 +51,9 @@ SCHEMA_VERSION = 1
 _SCHEMA_PATH = Path(__file__).with_name("spend_schema.sql")
 
 DEFAULT_DB = "~/.local/state/graphmind-ai-lab/spend.sqlite3"
+# A record whose file name ends like this is a test record (§3.10); nothing else makes one.
+TEST_SUFFIX = ".test.sqlite3"
+TEST_RECORD_TEXT = "Test spending record: paid models are blocked"
 NANOS_PER_USD = 1_000_000_000
 # An open row is unknown this long after it was written (`calls.overdue_at`). The views use
 # the same 10 minutes for rows dated in the future.
@@ -73,6 +80,12 @@ def db_path_from_env() -> str:
     """`FALKORCHAT_SPEND_DB`, else the default. A relative path is kept as it is, and then
     refused by `SpendRecord`: the server and the script would resolve it differently."""
     return str(Path(os.environ.get("FALKORCHAT_SPEND_DB") or DEFAULT_DB).expanduser())
+
+
+def is_test_record(path: str | Path) -> bool:
+    """By the name alone, also when only the file a link leads to has such a name: paid calls
+    must not end up in a test record under either name."""
+    return any(str(p).endswith(TEST_SUFFIX) for p in (path, os.path.realpath(path)))
 
 
 def warn_step_from_env() -> int:
@@ -211,6 +224,73 @@ def is_local_address(url: str) -> bool:
         return False
 
 
+class PaidCallBlockedError(RuntimeError):
+    """The call would have left this machine and its private networks, although a test record
+    is in use, or although its address was local a moment ago and so it was not counted. Not a
+    `ProviderCallError`, so neither a retry nor a fallback model hides it."""
+
+
+def _connect_local(address: tuple[str, int], *args: Any, **kwargs: Any) -> socket.socket:
+    """`socket.create_connection`, to nowhere but a local address. The name is asked for once
+    and the connection goes to that answer, so a name that has moved since
+    `is_local_address` looked cannot lead anywhere else."""
+    answers = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)
+    if not all(_is_local_ip(a[4][0]) for a in answers):
+        raise PaidCallBlockedError("not called: its address no longer leads to this machine")
+    for last, (*_, found) in enumerate(answers, 1):
+        host, port, *more = found
+        if more and more[1] and "%" not in host:  # `fe80::…` needs its network interface
+            host = f"{host}%{more[1]}"
+        try:
+            return socket.create_connection((host, port), *args, **kwargs)
+        except OSError:
+            if last == len(answers):
+                raise
+    raise OSError("the name has no address")
+
+
+class _LocalHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_local
+
+
+class _LocalHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_local
+
+
+class _LocalHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(_LocalHTTPConnection, req)
+
+
+class _LocalHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(_LocalHTTPSConnection, req)
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args: Any) -> None:
+        return None  # the redirect is then an ordinary HTTP error
+
+
+@cache
+def _local_opener() -> urllib.request.OpenerDirector:
+    """Built once: building it loads all certificates. Threads can share it, because what
+    belongs to a call is kept in its request and its own connection."""
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _NoRedirects, _LocalHTTPHandler, _LocalHTTPSHandler
+    )
+
+
+def open_local_only(request: urllib.request.Request, *, timeout: float) -> Any:
+    """`urllib.request.urlopen` for calls to local addresses: connects only to this machine
+    and its private networks, uses no proxy from the environment and follows no redirect."""
+    return _local_opener().open(request, timeout=timeout)
+
+
 # ── the outcome of a call ────────────────────────────────────────────────────
 
 
@@ -263,6 +343,8 @@ def failed_outcome(exc: BaseException) -> Outcome:
     `kind="connection"` alone does not separate these, because a connection lost while sending
     has it too, so the underlying error decides. Read with `getattr`: this file does not
     import `transport.ProviderCallError`."""
+    if isinstance(exc, PaidCallBlockedError):
+        return Outcome("free")
     kind, status = getattr(exc, "kind", None), getattr(exc, "status", None)
     if kind == "http" and isinstance(status, int) and 400 <= status < 500 and status != 408:
         return Outcome("free")
@@ -275,19 +357,33 @@ def failed_outcome(exc: BaseException) -> Outcome:
 def counting_transport(
     transport: Callable[[str, dict[str, Any]], dict[str, Any]],
     *,
+    local: Callable[[str, dict[str, Any]], dict[str, Any]],
     counter: SpendCounter,
     model: str,
     price: TokenPrice | None,
 ) -> Callable[[str, dict[str, Any]], dict[str, Any]]:
     """`transport`, with each call to a counted address recorded. What it sends, returns and
-    raises is unchanged."""
+    raises is unchanged, except that with a test record it refuses any address that is not
+    local.
+
+    A call to a local address goes through `local`, which must connect with
+    `open_local_only`: this function sees only the address that is asked for, not where the
+    connection goes, and a name can lead elsewhere a moment later."""
 
     def _counted(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        send = transport
         if is_local_address(url):
-            return transport(url, payload)
+            if not counter.record.is_test:
+                return local(url, payload)
+            send = local
+        elif counter.record.is_test:
+            raise PaidCallBlockedError(
+                f"{model} was not called: a test spending record is in use "
+                "(FALKORCHAT_SPEND_DB), so paid models are blocked"
+            )
         entry = counter.start(model)
         try:
-            body = transport(url, payload)
+            body = send(url, payload)
         except BaseException as exc:
             counter.finish(entry, failed_outcome(exc))
             raise
@@ -361,6 +457,7 @@ class SpendRecord:
         timeout: float = LOCK_WAIT_S,
     ) -> None:
         self.path = str(path)
+        self.is_test = is_test_record(path)
         self._warn_step = warn_step
         self._clock = clock
         self._timeout = timeout
@@ -377,6 +474,8 @@ class SpendRecord:
         try:
             if not os.path.isabs(self.path):
                 raise SpendRecordError(f"the path must be absolute: {self.path!r}")
+            if self.is_test and not os.path.realpath(self.path).endswith(TEST_SUFFIX):
+                raise SpendRecordError("this test record is a link to a file that is not one")
             if create:
                 os.makedirs(os.path.dirname(self.path), exist_ok=True)
             else:
@@ -639,6 +738,9 @@ class SpendCounter:
         self._waiting: dict[str, Entry] = {}
         self._failing = False
         self._told = False  # the log's last word on it is "not being counted"
+        # One check at a time: the one at shutdown can start while the minute's still runs, and
+        # both would say the same step.
+        self._checking = threading.Lock()
         # what the log has already said; used by `check` only
         self._announced_steps: set[str] = set()
         self._announced_unknown_at = 0
@@ -723,18 +825,21 @@ class SpendCounter:
         """Every minute, at start and at shutdown: write what waits, and say each new notice
         once. This is also what finds a call that became unknown because time passed."""
         try:
-            self._write_waiting()
-            try:
-                summary = self.record.read()
-            except SpendRecordError as exc:
-                self._note_failure(exc, ())
-            else:
-                self._announce(summary, start=start)
-            if final and self.waiting:
-                _log.warning(
-                    "The server is stopping: %s was never written to the spending record, and "
-                    "is missing from the total.", _calls(self.waiting),
-                )
+            with self._checking:
+                if start and self.record.is_test:
+                    _log.warning(TEST_RECORD_TEXT)
+                self._write_waiting()
+                try:
+                    summary = self.record.read()
+                except SpendRecordError as exc:
+                    self._note_failure(exc, ())
+                else:
+                    self._announce(summary, start=start)
+                if final and self.waiting:
+                    _log.warning(
+                        "The server is stopping: %s was never written to the spending record, "
+                        "and is missing from the total.", _calls(self.waiting),
+                    )
         except Exception:  # noqa: BLE001 - as above
             _log.exception("the check of the spending record failed")
 

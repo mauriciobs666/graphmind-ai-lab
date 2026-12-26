@@ -212,6 +212,15 @@ def test_u6_transient_twice_then_success_returns_the_value_after_three_calls(cap
     assert "kind=connection" in warnings[1] and "status=None" in warnings[1]
 
 
+def test_u6_the_log_of_a_background_call_has_the_errors_text(caplog):
+    fn = _Script(*[_pce("http", 503) for _ in range(4)])
+    with pytest.raises(ProviderCallError) as excinfo:
+        call_with_retry(fn, sleep=_FakeSleep())
+    lines = _warnings(caplog)
+    assert len(lines) == 4
+    assert all(line.endswith(f": {excinfo.value}") for line in lines)
+
+
 def test_u6_jitter_is_upward_only_floor_at_the_nominal_delay():
     fn = _Script(_pce("http", 503), _pce("http", 503), "ok")
     sleep = _FakeSleep()

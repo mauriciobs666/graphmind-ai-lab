@@ -165,10 +165,11 @@ def test_every_entry_point_sources_the_one_definition(script):
 
 def _print_set(home: Path, env_value: str | None) -> subprocess.CompletedProcess:
     env = {"HOME": str(home), "PATH": "/usr/bin:/bin",
-           "FALKORCHAT_MODEL_CONFIG": str(_MODELS_JSON)}
+           "FALKORCHAT_MODEL_CONFIG": str(_MODELS_JSON), "FALKORDB_PORT": "1"}
     if env_value is not None:
         env["FALKORCHAT_OPENCODE_CONFIG"] = env_value
-    return subprocess.run(["bash", str(_SCRIPTS / "ensure_demo_models.sh"), "--print-set"],
+    return subprocess.run(["bash", str(_SCRIPTS / "ensure_demo_models.sh"), "--print-set",
+                           "--model", "lmstudio/any"],
                           env=env, capture_output=True, text=True, timeout=60)
 
 
@@ -207,6 +208,8 @@ with open(os.environ["STUB_RECORD"], "a") as fh:
                          "agent_name": os.environ.get("FALKORCHAT_AGENT_NAME"),
                          "overlay": os.environ.get("FALKORCHAT_MODEL_CONFIG"),
                          "args": sys.argv[1:]}}) + "\\n")
+if sys.argv[0].endswith("set_shop_model.sh"):
+    print(os.environ.get("STUB_SHOP_MODEL", "model=lmstudio/m\\nturn_workers=2"))
 sys.exit(int(os.environ.get("STUB_RC_" + os.path.basename(sys.argv[0]).replace(".", "_"), "0")))
 '''
 
@@ -225,7 +228,8 @@ class Tree:
         (self.root / "config").mkdir()
         (self.root / "config" / "logging.json").write_text("{}")
         for callee in ("create_workspace.sh", "seed_demo.sh", "seed_workflows.sh",
-                       "seed_agent_team.sh", "start_falkordb.sh", "ensure_demo_models.sh"):
+                       "seed_agent_team.sh", "start_falkordb.sh", "ensure_demo_models.sh",
+                       "set_shop_model.sh"):
             if callee != script:
                 _exe(self.root / "scripts" / callee, _RECORD_ENV)
         venv = self.root / "server" / ".venv" / "bin"

@@ -1718,9 +1718,9 @@ _PACKAGE_DIR = Path(__file__).resolve().parents[1] / "falkorchat"
 
 
 def test_config_reads_exactly_the_documented_storefront_env_vars():
-    """The seven S6 names, spelled once each, in the one module that reads them.
+    """The names of the storefront, spelled once each, in the one module that reads them.
 
-    Six take the `FALKORCHAT_STOREFRONT_` prefix and `FALKORCHAT_THREAD_LIMIT`
+    All but one take the `FALKORCHAT_STOREFRONT_` prefix and `FALKORCHAT_THREAD_LIMIT`
     does not — the presenter key included, so the delivered spelling is
     `FALKORCHAT_STOREFRONT_PRESENTER_KEY`. The justification is deliberately
     **in-repo and checkable**: this set is exactly what `config.py` reads and
@@ -1738,6 +1738,7 @@ def test_config_reads_exactly_the_documented_storefront_env_vars():
         "FALKORCHAT_STOREFRONT_QUIESCE_S",
         "FALKORCHAT_STOREFRONT_PRESENTER_LOGIN_DELAY_S",
         "FALKORCHAT_STOREFRONT_LOCALES",
+        "FALKORCHAT_STOREFRONT_THREAD_WINDOW",
     }
     read = set(re.findall(r'"(FALKORCHAT_[A-Z_]+)"', _CONFIG_SOURCE))
 

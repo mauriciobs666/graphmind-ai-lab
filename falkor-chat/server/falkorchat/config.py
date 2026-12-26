@@ -102,6 +102,14 @@ def _env_flag(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _env_count(name: str, default: int) -> int:
+    """Parse an env var that is a number of things, at least 1."""
+    raw = os.environ.get(name) or str(default)
+    if not raw.strip().isdecimal() or int(raw) < 1:
+        raise ValueError(f"{name}={raw!r} must be a whole number, at least 1")
+    return int(raw)
+
+
 def _env_csv(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     """Parse a comma-separated env var into an order-preserving tuple.
 
@@ -263,6 +271,13 @@ STOREFRONT_LOCALES: tuple[str, ...] = _env_csv(
 # so the path must be absolute.
 SPEND_DB: str = spend.db_path_from_env()
 SPEND_WARN_STEP: int = spend.warn_step_from_env()
+
+# How many messages of the conversation the shop's agent is sent (cyber-storefront note §7.1).
+STOREFRONT_THREAD_WINDOW: int = _env_count("FALKORCHAT_STOREFRONT_THREAD_WINDOW", 12)
+
+# The record of a measured run (cyber-storefront §3.10, `turn_record.py`): an absolute path
+# outside the repository, because the file holds chat texts. Unset, nothing is recorded.
+TURN_RECORD: str | None = os.environ.get("FALKORCHAT_TURN_RECORD") or None
 
 # §4.4 measure 2 — **delivered.** `create_app`'s `_lifespan` assigns this to
 # `anyio.to_thread.current_default_thread_limiter().total_tokens` **before

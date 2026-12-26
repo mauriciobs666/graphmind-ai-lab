@@ -1,4 +1,5 @@
-"""Transient provider-error retry for background model calls (K-067).
+"""Transient provider-error retry for background model calls (K-067) and, with a shorter
+policy, for the shop's turns (`SHOP_TURN_RETRY`, cyber-storefront plan §3.8).
 
 Design: `falkor-chat/docs/plans/extract-transient-retry.md` (§3.1 classifier, §3.2
 policy, §3.6 helper). This module is the **only** place that decides whether a
@@ -34,7 +35,7 @@ import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from .transport import ProviderCallError
 
@@ -99,12 +100,14 @@ def is_transient(exc: BaseException, *, retry_timeouts: bool = False) -> bool:
 @dataclass(frozen=True)
 class RetryPolicy:
     """How many attempts, how long to wait before each retry, and whether a
-    `timeout` counts as transient (plan §3.2)."""
+    `timeout` counts as transient (plan §3.2). With `max_wait_s`, no attempt starts later
+    than that after the first one did; one that is running is not cut short."""
 
     max_attempts: int
     delays_s: tuple[float, ...]
     jitter: float = 0.5
     retry_timeouts: bool = False
+    max_wait_s: float | None = None
 
     def __post_init__(self) -> None:
         if self.max_attempts < 1:
@@ -126,6 +129,10 @@ DEFAULT_PROVIDER_RETRY = RetryPolicy(max_attempts=4, delays_s=(2.0, 8.0, 30.0), 
 EMBED_CHUNK_RETRY = RetryPolicy(
     max_attempts=4, delays_s=(2.0, 8.0, 30.0), jitter=0.5, retry_timeouts=True
 )
+
+# A visitor waits for the answer, so fewer attempts than in the background, and none after a
+# slow failure: a `504` can take as long as the call's own limit. Longest: 30 s and one call.
+SHOP_TURN_RETRY = RetryPolicy(max_attempts=3, delays_s=(2.0, 8.0), max_wait_s=30.0)
 
 
 def _gate_open(
@@ -157,6 +164,8 @@ def call_with_retry(
     rand: Callable[[], float] = random.random,
     keep_going: Callable[[], bool] | None = None,
     label: str = "",
+    clock: Callable[[], float] = time.monotonic,
+    log_error: bool = True,
 ) -> T:
     """Call `fn()`, retrying a transient failure per `policy` (plan §3.6).
 
@@ -170,7 +179,22 @@ def call_with_retry(
     jitter only, so no attempt fires before its derived point. `kind`/`status` are
     logged via `getattr`, so a non-provider error is logged safely too. Only
     `Exception` is caught: `KeyboardInterrupt`/`SystemExit` propagate at once.
+
+    A retry that `policy.max_wait_s` no longer allows ends like the last attempt, without a
+    sleep. `log_error=False` leaves the error's text out of the log lines: it names the
+    address and quotes the provider, which may quote what a visitor wrote.
     """
+    started = clock()
+
+    def _text(exc: Exception) -> str:
+        return f": {exc}" if log_error else ""
+
+    def _give_up(attempt: int, kind: object, status: object, exc: Exception) -> None:
+        _log.warning(
+            "giving up after %d attempts (%s, kind=%s, status=%s)%s",
+            attempt, label, kind, status, _text(exc),
+        )
+
     for attempt in range(1, policy.max_attempts + 1):
         try:
             return fn()
@@ -179,18 +203,18 @@ def call_with_retry(
                 raise
             kind, status = getattr(exc, "kind", None), getattr(exc, "status", None)
             if attempt == policy.max_attempts:
-                _log.warning(
-                    "giving up after %d attempts (%s, kind=%s, status=%s): %s",
-                    attempt, label, kind, status, exc,
-                )
+                _give_up(attempt, kind, status, exc)
                 raise
             if not _gate_open(keep_going, label, kind, status):  # pre-sleep read
                 raise
             delay = policy.delays_s[attempt - 1] * (1 + policy.jitter * rand())
+            if policy.max_wait_s is not None and clock() - started + delay > policy.max_wait_s:
+                _give_up(attempt, kind, status, exc)
+                raise
             _log.warning(
                 "transient provider error (%s, kind=%s, status=%s), attempt %d/%d, "
-                "retrying in %.1fs: %s",
-                label, kind, status, attempt, policy.max_attempts, delay, exc,
+                "retrying in %.1fs%s",
+                label, kind, status, attempt, policy.max_attempts, delay, _text(exc),
             )
             sleep(delay)
             # Post-sleep read (review M-1): the document may have failed while we
@@ -198,3 +222,28 @@ def call_with_retry(
             if not _gate_open(keep_going, label, kind, status):
                 raise
     raise AssertionError("unreachable: the loop returns or raises")  # pragma: no cover
+
+
+class RetryingClient:
+    """An `LLM`-shaped client that calls `client` under `policy`. A model call changes nothing
+    by itself, so repeating it is safe. Around a `FallbackClient` one attempt is the whole
+    chain: its next model is tried at once, and only then does the visitor wait. The log names
+    the models and the kind of the failure, not its text."""
+
+    __slots__ = ("_client", "_options")
+
+    def __init__(
+        self, client: Any, policy: RetryPolicy, *, label: str,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._client = client
+        self._options: dict[str, Any] = {
+            "policy": policy, "label": label, "sleep": sleep, "clock": clock, "log_error": False,
+        }
+
+    def chat(self, messages: list[Any], tools: list[Any]) -> Any:
+        return call_with_retry(lambda: self._client.chat(messages, tools), **self._options)
+
+    def complete(self, messages: list[Any]) -> str:
+        return call_with_retry(lambda: self._client.complete(messages), **self._options)

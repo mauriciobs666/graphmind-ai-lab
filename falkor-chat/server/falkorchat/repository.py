@@ -3811,7 +3811,7 @@ RETURN p.productId AS productId, p.name AS name, p.category AS category,
             "  AND coalesce(p.badge, '') = coalesce($badge, p.badge, '') "
             "RETURN p.productId AS productId, p.name AS name, "
             "       p.category AS category, p.price AS price "
-            "ORDER BY p.price ASC LIMIT $limit",
+            "ORDER BY p.price ASC, p.productId ASC LIMIT $limit",
             {
                 "categoryNormalized": category_normalized, "minPrice": min_price,
                 "maxPrice": max_price, "badge": badge_normalized, "limit": limit,

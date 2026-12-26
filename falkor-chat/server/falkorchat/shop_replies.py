@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 #: Every fixed sentence, per language. All three have the same keys.
-_TEXTS: dict[str, dict[str, str]] = {
+TEXTS: dict[str, dict[str, str]] = {
     "en": {
         "cart": "Your cart:", "subtotal": "Subtotal", "shipping": "Shipping",
         "free": "free", "total": "Total",
@@ -22,6 +22,17 @@ _TEXTS: dict[str, dict[str, str]] = {
         "ask_address": "What is your delivery address? "
                        "I will place the order once I have it.",
         "facts_cart": "cart shown", "facts_empty": "cart is empty",
+        "added": "Added {quantity} × {name}",
+        "removed": "Removed {quantity} × {name}",
+        "removed_line": "Removed {name}",
+        "cleared": "Removed all products",
+        "receipt": "Order placed:",
+        "facts_receipt": "Order placed: {lines}, total {total}",
+        "ask_again": "You already have {have} × {name}. Add {quantity} more?",
+        "ask_which": "Do you mean {names}?",
+        "ask_which_any": "Which product do you mean?",
+        "or": " or ",
+        "fallback": "I could not answer that. Could you ask it another way?",
     },
     "pt-BR": {
         "cart": "Seu carrinho:", "subtotal": "Subtotal", "shipping": "Frete",
@@ -32,6 +43,17 @@ _TEXTS: dict[str, dict[str, str]] = {
         "ask_address": "Qual é o seu endereço de entrega? "
                        "Faço o pedido assim que você me informar.",
         "facts_cart": "carrinho mostrado", "facts_empty": "carrinho vazio",
+        "added": "Adicionado: {quantity} × {name}",
+        "removed": "Removido: {quantity} × {name}",
+        "removed_line": "Removido: {name}",
+        "cleared": "Todos os produtos removidos",
+        "receipt": "Pedido feito:",
+        "facts_receipt": "Pedido feito: {lines}, total {total}",
+        "ask_again": "Você já tem {have} × {name}. Adiciono mais {quantity}?",
+        "ask_which": "Você quer dizer {names}?",
+        "ask_which_any": "De qual produto você está falando?",
+        "or": " ou ",
+        "fallback": "Não consegui responder a isso. Pode perguntar de outro jeito?",
     },
     "es": {
         "cart": "Tu carrito:", "subtotal": "Subtotal", "shipping": "Envío",
@@ -42,13 +64,24 @@ _TEXTS: dict[str, dict[str, str]] = {
         "ask_address": "¿Cuál es tu dirección de entrega? "
                        "Haré el pedido en cuanto la tenga.",
         "facts_cart": "carrito mostrado", "facts_empty": "carrito vacío",
+        "added": "Agregado: {quantity} × {name}",
+        "removed": "Quitado: {quantity} × {name}",
+        "removed_line": "Quitado: {name}",
+        "cleared": "Todos los productos quitados",
+        "receipt": "Pedido realizado:",
+        "facts_receipt": "Pedido realizado: {lines}, total {total}",
+        "ask_again": "Ya tienes {have} × {name}. ¿Agrego {quantity} más?",
+        "ask_which": "¿Te refieres a {names}?",
+        "ask_which_any": "¿A qué producto te refieres?",
+        "or": " o ",
+        "fallback": "No pude responder a eso. ¿Podrías preguntarlo de otra forma?",
     },
 }
 
 
-def _texts(language: str) -> dict[str, str]:
+def texts_of(language: str) -> dict[str, str]:
     """English for a configured locale this module has no texts for."""
-    return _TEXTS.get(language, _TEXTS["en"])
+    return TEXTS.get(language, TEXTS["en"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +101,7 @@ def money(amount: float) -> str:
 
 def cart_block(cart: dict[str, Any], language: str) -> str:
     """The cart of `services.get_cart`, one line per product, then the three amounts."""
-    texts = _texts(language)
+    texts = texts_of(language)
     if not cart["items"]:
         return texts["empty"]
     shipping = money(cart["shipping"]) if cart["shipping"] else texts["free"]
@@ -85,7 +118,7 @@ def cart_block(cart: dict[str, Any], language: str) -> str:
 def checkout_reply(cart: dict[str, Any], address: str | None, language: str) -> ShopReply:
     """What the shop says at checkout: the cart, then its question. With an address it shows
     it and asks whether to order; without one it asks for it. An empty cart is only said."""
-    texts = _texts(language)
+    texts = texts_of(language)
     block = cart_block(cart, language)
     if not cart["items"]:
         return ShopReply(text=block, shop_facts=texts["facts_empty"], agent_text="")

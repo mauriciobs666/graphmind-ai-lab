@@ -3,6 +3,8 @@ languages (`docs/plans/cyber-storefront.md` §3.2, §3.5, §3.6 e; method note �
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from falkorchat import shop_replies
@@ -103,6 +105,13 @@ def test_an_empty_cart_is_said_without_a_question(language):
 def test_an_address_of_several_lines_is_shown_on_one():
     reply = shop_replies.checkout_reply(CART, " 12 Rua\n das  Flores ", "en")
     assert reply.agent_text == ASK_ORDER["en"]
+
+
+def test_every_language_has_the_same_texts_with_the_same_places():
+    def shape(texts):
+        return {key: sorted(re.findall(r"{\w+}", text)) for key, text in texts.items()}
+    english, *others = [shape(shop_replies.TEXTS[language]) for language in LANGUAGES]
+    assert others == [english, english] and set(shop_replies.TEXTS) == set(LANGUAGES)
 
 
 def test_a_language_without_texts_falls_back_to_english():

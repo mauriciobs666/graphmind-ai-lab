@@ -6,18 +6,17 @@ Run through `scripts/ensure_demo_models.sh` (which uses `server/.venv/bin/python
 
 What it does, in order — every refusal happens before any load:
 
-  1. Derives the demo's model set from the code that owns it, never a copy:
-     the chat model is each `agent` step's `config.model` in
-     `falkorchat.proof_defs.SALESPERSON_DEF` (the same model `query_graph_data`'s
-     internal call inherits), and the embedder is the overlay's `embedding` default
-     (`FALKORCHAT_MODEL_CONFIG`). Both are resolved through `ModelGateway` with the same
-     `FALKORCHAT_OPENCODE_CONFIG` the server gets, so the LM Studio URL checked is the
-     one the server will call.
-     LIMIT: workspace model overrides on `ws:demo` are NOT read. An override is a hard
-     cap over `config.model`, so an `agentModelOverride` set there would make the
-     storefront call a model this step never checks. No script sets one; the only
-     override `ws:demo` carries is the embedding pin `create_workspace.sh` writes, which
-     equalled the overlay default at pin time (it is never re-pinned).
+  1. Derives the demo's model set as the server resolves it, never from a copy:
+     the chat model is the one that answers for `falkorchat.proof_defs.SALESPERSON_DEF` in
+     `ws:$FALKORCHAT_WS_ID` (`modelconfig.shop_model`): the choice made with
+     `set_shop_model.sh`, else the def's own model, else the overlay's `step` default.
+     `query_graph_data`'s internal call uses the same one. `--model` checks another model
+     without reading the workspace. The embedder is the overlay's `embedding` default
+     (`FALKORCHAT_MODEL_CONFIG`). Both are resolved with the same `FALKORCHAT_OPENCODE_CONFIG`
+     the server gets, so the LM Studio URL checked is the one the server will call.
+     A chat model that is not on this machine or a private network is not in LM Studio: the
+     rest is skipped with a notice (exit 0), the embedder included, because the storefront
+     never embeds.
   2. Reads what is loaded: `GET <host>/api/v0/models` (portable, read-only). Unreachable,
      any HTTP error other than 404/405 (a sick LM Studio), or an answer cut off mid-body
      (`http.client.HTTPException`) -> stop (exit 1). A server
@@ -135,6 +134,10 @@ class NotLMStudio(Refusal):
     exit_code = 3
 
 
+class HostedModel(Exception):
+    """The shop's model is not in LM Studio, so there is nothing to ensure."""
+
+
 @dataclass(frozen=True)
 class DemoSet:
     api_root: str            # e.g. http://localhost:1234 (no /v1)
@@ -156,32 +159,44 @@ def _say(msg: str) -> None:
 
 # ── 1. derive the demo set from its owners ─────────────────────────────────────────
 
-def derive_demo_set() -> DemoSet:
+def derive_demo_set(model: str | None = None) -> DemoSet:
+    """The set for `model`, or for the model the server would use in the shop's workspace.
+    Raises `HostedModel` for one that is not in LM Studio."""
     try:
-        from falkorchat.modelconfig import ModelGateway
+        from falkorchat import db
+        from falkorchat.modelconfig import GraphWorkspaceOverrides, ModelGateway, shop_model
         from falkorchat.proof_defs import SALESPERSON_DEF
+        from falkorchat.repository import Repository
+        from falkorchat.spend import is_local_address
     except Exception as exc:  # noqa: BLE001 — surfaced verbatim to the operator
         raise Refusal(f"cannot import falkorchat to derive the demo models: {exc!r}")
 
     try:
-        gateway = ModelGateway.from_env()
-        resolutions = [
-            gateway.resolve("step", requested=(step.get("config") or {}).get("model"))
-            for step in SALESPERSON_DEF["steps"]
-            if step.get("type") == "agent"
-        ]
+        gateway = ModelGateway.from_env(
+            workspace_overrides=GraphWorkspaceOverrides(Repository(db.LazyFalkorDB()))
+        )
+        if model is not None:
+            chat_model = gateway.resolve("step", requested=model)
+        else:
+            chat_model = shop_model(
+                gateway, SALESPERSON_DEF["steps"], ws=os.environ.get("FALKORCHAT_WS_ID") or "demo"
+            )
+        hosted = [m.ref for m in chat_model.chain if not is_local_address(m.base_url)]
+        if hosted:
+            raise HostedModel(", ".join(hosted))
         embedding = gateway.resolve("embedding")
+    except HostedModel:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise Refusal(
             f"cannot resolve the demo models through ModelGateway: {exc}\n"
-            "  Check FALKORCHAT_OPENCODE_CONFIG / FALKORCHAT_MODEL_CONFIG."
+            "  Check FALKORCHAT_OPENCODE_CONFIG / FALKORCHAT_MODEL_CONFIG, and that FalkorDB\n"
+            "  runs and holds the shop's workspace (FALKORCHAT_WS_ID, default demo)."
         )
-    if not resolutions:
-        raise Refusal("SALESPERSON_DEF has no type 'agent' step — nothing to derive a chat model from")
 
     chat: list[str] = []
     roots: set[str] = set()
-    for res in (*resolutions, embedding):
+    for res in (chat_model, embedding):
         if len(res.chain) != 1:
             raise Refusal(
                 f"kind {res.kind!r} resolves to a {len(res.chain)}-model fallback chain "
@@ -455,14 +470,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--print-set", action="store_true",
                         help="print the derived demo model set and LM Studio URL, then exit")
+    parser.add_argument("--model", metavar="PROVIDER/MODEL",
+                        help="check this chat model instead of the shop's own")
     args = parser.parse_args(argv)
     try:
-        demo = derive_demo_set()
+        demo = derive_demo_set(args.model)
         if args.print_set:
             print(json.dumps({"api_root": demo.api_root, "chat": list(demo.chat),
                               "embedding": demo.embedding}))
             return 0
         return ensure(demo)
+    except HostedModel as hosted:
+        if args.print_set:
+            print(json.dumps({"api_root": None, "chat": str(hosted).split(", "),
+                              "embedding": None}))
+        else:
+            _say(f"the shop's model {hosted} is not in LM Studio — LM Studio checks skipped "
+                 "(the storefront never embeds)")
+        return 0
     except Refusal as exc:
         print(f"{PREFIX} ERROR: {exc}", file=sys.stderr, flush=True)
         return exc.exit_code
