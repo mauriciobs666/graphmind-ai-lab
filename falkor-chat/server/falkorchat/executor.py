@@ -44,7 +44,8 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -56,6 +57,7 @@ from .modelconfig import StaticModelGateway
 from .repository import Repository, WorkflowRunNotFoundError
 from .services import InvalidSearchQueryError, ServiceError, UnknownMemberError
 from .tools import HumanHandoffSignal
+from .transport import ProviderCallError
 
 _log = logging.getLogger(__name__)
 
@@ -84,6 +86,19 @@ MODEL_CORRECTABLE_TOOL_ERRORS: tuple[type[ServiceError], ...] = (
     UnknownMemberError,
     InvalidSearchQueryError,
 )
+# What stands in front of the facts an earlier reply showed, when they go back to the model on
+# the visitor's side (`docs/plans/cyber-storefront-ml.md` §7.2). Not a speaker label of the
+# transcript: neither the visitor nor the agent said it.
+SHOP_LABEL = "Shop (already shown to the customer): "
+# A line that begins like `SHOP_LABEL`, in any case, also behind a list mark, a bold mark or a
+# speaker label. A visitor's line of this kind gets the visitor's own label, and the agent's
+# words lose it (`shop_turn`). `\r\n` counts as one line break, as in `str.splitlines`.
+LINE_START = r"(?:^|(?<=[\n\v\f\x1c-\x1e\x85\u2028\u2029])|(?<=\r)(?!\n))"
+SHOP_LINE_START = (
+    r"(?:[ \t\u00a0*_~`>#+•‣–—-]|\d{1,2}[.)]|(?:assistant|assistente|asistente)[ \t]*:)*"
+    r"shop[ \t\u00a0]*\("
+)
+_VISITOR_SHOP_LINE = re.compile(f"{LINE_START}(?={SHOP_LINE_START})", re.IGNORECASE)
 # Guard kinds that contribute a `guard_judgment` trace line (M-6): the LLM judge's
 # verdicts **and** the deterministic `cmp` family. The unconditional default guard
 # judges nothing and is deliberately absent.
@@ -183,6 +198,104 @@ class _TransitionDecision:
     )
 
 
+# ── the turn policy (`docs/plans/cyber-storefront.md` §3.6, §4) ───────────────
+
+@dataclass(frozen=True)
+class Post:
+    """A message ready to be posted: the whole visible `text` and, for a reply with facts, the
+    two parts in which it goes back to the model later. Both parts, or neither."""
+
+    text: str
+    shop_facts: str | None
+    agent_text: str | None
+
+
+@dataclass(frozen=True)
+class Retry:
+    """The model is to write its message again; `message` tells it why."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class Hold:
+    """A tool call that is not run. The model is told `reason`; a recorded run keeps `code`
+    instead, if there is one."""
+
+    reason: str
+    code: str | None = None
+
+
+class TurnPolicy(Protocol):
+    """What a deployment decides about an agent's turn: which calls run, and what is posted.
+
+    One object serves all turns, some at the same time, and keeps nothing between them:
+    everything of a turn is in the state that `start` returns. Its one user is the
+    storefront (`shop_turn.ShopTurnPolicy`)."""
+
+    def start(self, ctx: CallContext, run_ctx: dict[str, Any],
+              thread_msgs: list[dict[str, Any]], *, window_cut: bool) -> Any: ...
+
+    def context(self, state: Any) -> dict[str, Any]:
+        """Added to the CONTEXT block of this turn; never stored in the run."""
+
+    def before_call(self, state: Any, call: ToolCall) -> Hold | dict[str, Any] | None:
+        """Hold the call, or hand the tool arguments the model has no part in, or neither."""
+
+    def after_call(self, state: Any, call: ToolCall, result: str) -> None: ...
+
+    def compose(self, state: Any, text: str, *, can_retry: bool) -> Post | Retry | None:
+        """What to post for the agent's `text`; `None`: nothing new to say. Never a `Retry`
+        when `can_retry` is false."""
+
+    def posted(self, state: Any, post: Post, msg_id: str) -> None: ...
+
+    def finish(self, state: Any, *, failed: bool) -> Post | None:
+        """What the turn still owes the visitor. Runs once, at the end of every turn, and
+        when it `failed` before the error is passed on."""
+
+    def snapshot(self, state: Any) -> dict[str, Any]:
+        """`{"cart", "orders", "address"}` as they are now, for a recorded run."""
+
+
+class TurnRecord(Protocol):
+    """Where a measured run keeps every step of a turn (plan §3.10)."""
+
+    def turn(self, *, turn_id: str, thread_id: str | None,
+             message_id: str | None) -> AbstractContextManager[Any]: ...
+
+    def write(self, line: str, **values: Any) -> None: ...
+
+
+class _NoRecord:
+    """No run is being recorded."""
+
+    def turn(self, **_ids: Any) -> AbstractContextManager[Any]:
+        return nullcontext()
+
+    def write(self, line: str, **values: Any) -> None:
+        return None
+
+
+_NO_RECORD = _NoRecord()
+
+
+@dataclass
+class _Turn:
+    """One agent turn as the loop needs it. `policy` is `None` in a workflow without one."""
+
+    policy: TurnPolicy | None = None
+    window_cut: bool = False
+    state: Any = None
+    #: Whether an answer of the model is left for a rewrite.
+    can_retry: bool = False
+    #: Whether the step has `post_message`; without it the policy only watches its tools.
+    may_post: bool = False
+    #: The rewrite just asked for, until the loop has passed it on.
+    rewrite: str | None = None
+    finished: bool = False
+
+
 # ── tracing (FR-4 / AC-5) ────────────────────────────────────────────────────
 
 class Tracer(Protocol):
@@ -222,6 +335,32 @@ class GraphTracer:
 
 
 _NULL_TRACER = NullTracer()
+
+
+def _provider_failure(exc: ProviderCallError) -> ProviderCallError:
+    """The same error with only its kind and status as its text, as in the turn record."""
+    text = str(exc.kind or type(exc).__name__)
+    if exc.status is not None:
+        text += f" {exc.status}"
+    causes = tuple(_provider_failure(cause) for cause in exc.causes)
+    if causes:
+        text += f" ({'; '.join(map(str, causes))})"
+    return ProviderCallError(text, kind=exc.kind, status=exc.status, causes=causes)
+
+
+@contextmanager
+def _without_the_providers_text() -> Iterator[None]:
+    """A provider's error names its address and quotes its answer, or the key when that cannot
+    be sent. It ends in the log, the run's stored note and the turn record, so what a model
+    call raises goes on without that text, and its traceback without the original."""
+    try:
+        yield
+    except ProviderCallError as exc:
+        raise _provider_failure(exc) from None
+
+
+def _failure_text(exc: Exception) -> str:
+    return str(exc) if isinstance(exc, ProviderCallError) else repr(exc)
 
 
 def _short(value: Any, limit: int = 200) -> str:
@@ -558,6 +697,12 @@ class WorkflowExecutor:
         D9: the storefront passes `storefront.CUSTOMER_SPEAKER_LABEL`, so a participant's
         display name never reaches the model as a speaker prefix). `None`, the default,
         keeps display names, which a multi-human dev thread needs.
+      * `turn_policy` — the storefront's rules for a turn (`TurnPolicy`). `None`: agent
+        nodes run as they always did, and the model gets exactly the same messages.
+      * `thread_window` — how many messages of the thread the model sees, about
+        (`_read_window`). `None` is `THREAD_CONTEXT_WINDOW`.
+      * `turn_record` — records every step of a turn for a measured run; `None` records
+        nothing (`docs/plans/cyber-storefront.md` §3.10).
 
     `id_gen`/`clock` mint `stepRunId`s and monotonic `startedAt`/`endedAt` stamps;
     the clock is wrapped monotonic (like the message clock) so same-ms StepRun ties
@@ -579,8 +724,15 @@ class WorkflowExecutor:
         clock: Callable[[], int] = _default_clock,
         models: Any = None,
         human_speaker_label: str | None = None,
+        turn_policy: TurnPolicy | None = None,
+        thread_window: int | None = None,
+        turn_record: TurnRecord | None = None,
     ) -> None:
         self._services = services
+        self._turn_policy = turn_policy
+        self._thread_window = thread_window
+        self._record_turns = turn_record is not None
+        self._turn_record: TurnRecord = turn_record or _NO_RECORD
         self._human_speaker_label = human_speaker_label
         self._repo = repo
         # FR-4 sugar (§3): a directly-injected `llm=` wraps into a `StaticModelGateway`
@@ -699,7 +851,8 @@ class WorkflowExecutor:
         # stable value for the whole drive.
         run["modelOverrides"] = self._repo.read_model_overrides(ctx.ws)
         try:
-            return self._drive_loop(ctx, run)
+            with _without_the_providers_text():     # a guard asks a model too
+                return self._drive_loop(ctx, run)
         except HumanHandoffSignal:
             self._repo.suspend_run(
                 ctx.ws, run_id=run_id, thread_id=run_ctx.get("threadId", "")
@@ -883,6 +1036,91 @@ class WorkflowExecutor:
         self, ctx: CallContext, run: dict[str, Any], step: dict[str, Any],
         config: dict[str, Any], run_ctx: dict[str, Any],
     ) -> StepResult:
+        """One turn of an `agent` node: the loop (`_agent_loop`) inside its policy and its
+        recording, if the executor has them.
+
+        The policy's `finish` runs once, however the turn ends. After an error it runs
+        first and the error is passed on then, so that what was already changed is told; a
+        second error meanwhile is logged and never replaces the first."""
+        thread_msgs, window_cut = self._read_window(ctx, run_ctx)
+        turn = _Turn(policy=self._turn_policy, window_cut=window_cut)
+        visitors = [m for m in thread_msgs if m.get("role") != "assistant"]
+        asked = visitors[-1] if visitors else {}
+        with self._turn_record.turn(
+            turn_id=uuid.uuid4().hex, thread_id=run_ctx.get("threadId"),
+            message_id=asked.get("msgId"),
+        ):
+            failure: str | None = None
+            started = False
+            try:
+                if turn.policy is not None:
+                    turn.state = turn.policy.start(
+                        ctx, run_ctx, thread_msgs, window_cut=window_cut,
+                    )
+                started = True
+                self._record_state(turn, "turn_start", visitorMessage=asked.get("text"))
+                return self._agent_loop(ctx, run, step, config, run_ctx, thread_msgs, turn)
+            except Exception as exc:
+                failure = _failure_text(exc)
+                if not started:
+                    self._record_state(None, "turn_start", visitorMessage=asked.get("text"))
+                elif turn.policy is not None and not turn.finished:
+                    try:
+                        self._finish_turn(ctx, run, turn, [], failed=True)
+                    except Exception:  # noqa: BLE001 — the first error is the one to pass on
+                        _log.exception("the end of a failed turn failed too")
+                raise
+            finally:
+                self._record_state(turn if started else None, "turn_end", failure=failure)
+
+    def _record_state(self, turn: _Turn | None, line: str, **values: Any) -> None:
+        """Record `line` with cart, orders and address as they are now; `None` for each when
+        there is no policy to ask, or when they cannot be read."""
+        if not self._record_turns:
+            return
+        state: dict[str, Any] = {"cart": None, "orders": None, "address": None}
+        if turn is not None and turn.policy is not None:
+            try:
+                state = turn.policy.snapshot(turn.state)
+            except Exception:  # noqa: BLE001 — recording never fails a turn
+                _log.exception("the state for %s could not be read", line)
+        self._turn_record.write(line, **values, **state)
+
+    def _finish_turn(
+        self, ctx: CallContext, run: dict[str, Any], turn: _Turn, emissions: list[str], *,
+        failed: bool = False,
+    ) -> None:
+        """Post what the policy says the turn still owes the visitor, if the step may post."""
+        if turn.policy is None or not turn.may_post:
+            return
+        turn.finished = True
+        post = turn.policy.finish(turn.state, failed=failed)
+        if post is not None:
+            self._send_post(ctx, run, turn, post, {}, emissions)
+
+    def _send_post(
+        self, ctx: CallContext, run: dict[str, Any], turn: _Turn, post: Post,
+        arguments: dict[str, Any], emissions: list[str],
+    ) -> str:
+        """Post `post` with the `post_message` tool. The two parts go through `run`, which
+        the model cannot write to."""
+        parts = {} if post.shop_facts is None else {
+            "postParts": {"shop_facts": post.shop_facts, "agent_text": post.agent_text},
+        }
+        content = self._tools.dispatch(
+            "post_message", {**arguments, "text": post.text}, ctx=ctx, run={**run, **parts},
+        )
+        before = len(emissions)
+        self._buffer_emission(content, emissions)
+        for msg_id in emissions[before:]:
+            turn.policy.posted(turn.state, post, msg_id)
+        return content
+
+    def _agent_loop(
+        self, ctx: CallContext, run: dict[str, Any], step: dict[str, Any],
+        config: dict[str, Any], run_ctx: dict[str, Any], thread_msgs: list[dict[str, Any]],
+        turn: _Turn,
+    ) -> StepResult:
         """Run a `type:'agent'` node as a bounded, tool-scoped agent loop (§2.2 / Q3).
 
         Builds the message list (node `systemPrompt` + assembled context), offers the LLM
@@ -942,6 +1180,11 @@ class WorkflowExecutor:
         actually reached a successful dispatch; `post_message`'s own satisfaction is read
         off the richer `emissions` list instead (see `_missing_required_tools`'s
         docstring for why).
+
+        **With a turn policy** (`docs/plans/cyber-storefront.md` §3.6) its `context` joins the
+        CONTEXT block, each message goes through its `compose`, and a rewrite it asks for
+        continues the loop, also after an answer in plain text. Its `finish` runs at both
+        return points, before the must-post check.
         """
         requested_model = config.get("model")
         llm, resolution = self._models.resolve_llm(
@@ -958,6 +1201,7 @@ class WorkflowExecutor:
         tool_run = {**run, "stepModel": requested_model}
         granted = list(config.get("tools", []))
         granted_set = set(granted)
+        turn.may_post = "post_message" in granted_set
         offered = [self._tools.schema(name) for name in granted]
         required_by = {
             name: self._required_params(schema)
@@ -970,10 +1214,20 @@ class WorkflowExecutor:
         # raised or falsely flagged as a violation (plan §3.2).
         required = set(_str_list(config.get("requiredTools", []))) & granted_set
 
-        thread_msgs = self._read_thread_context(ctx, run_ctx)
+        shown_ctx, own_shop_lines = run_ctx, False
+        if turn.policy is not None:
+            shown_ctx, own_shop_lines = {**run_ctx, **turn.policy.context(turn.state)}, True
         messages = self._assemble_messages(
-            config, run_ctx, thread_msgs, human_speaker_label=self._human_speaker_label,
+            config, shown_ctx, thread_msgs, human_speaker_label=self._human_speaker_label,
+            own_shop_lines=own_shop_lines,
         )
+        opening = next(m for m in messages if m["role"] != "system")
+        request = {
+            "messagesSent": len(thread_msgs),
+            "firstMessageId": thread_msgs[0].get("msgId") if thread_msgs else None,
+            "windowCut": turn.window_cut, "firstRole": opening["role"],
+            "standIn": opening["content"] == NEUTRAL_USER_TURN,
+        }
         trace: list[tuple[str, str]] = []
         emissions: list[str] = []
         satisfied: set[str] = set()
@@ -999,7 +1253,10 @@ class WorkflowExecutor:
                 ("llm_prompt", f"iter {iteration}/{max_iter}: {len(messages)} msgs, "
                                f"{len(offered)} tool(s)")
             )
-            result = llm.chat(messages, offered)
+            turn.can_retry = iteration < max_iter
+            self._turn_record.write("request", **request)
+            with _without_the_providers_text():
+                result = llm.chat(messages, offered)
             trace.append(("llm_response", _describe_result(result)))
             if result.text:
                 last_text = result.text
@@ -1038,8 +1295,16 @@ class WorkflowExecutor:
                     ))
                     self._handle_tool_call(
                         implicit_call, granted_set, required_by, ctx, tool_run, step,
-                        trace, emissions, satisfied, dispatched_writes, surfaced,
+                        trace, emissions, satisfied, dispatched_writes, surfaced, turn,
                     )
+                    if turn.rewrite is not None:
+                        messages += [
+                            {"role": "assistant", "content": result.text},
+                            {"role": "user", "content": turn.rewrite},
+                        ]
+                        turn.rewrite = None
+                        continue
+                self._finish_turn(ctx, tool_run, turn, emissions)
                 missing = _missing_required_tools(required, satisfied, emissions)
                 if missing:
                     self._note_must_post_violation(missing, run, step, trace)
@@ -1059,8 +1324,9 @@ class WorkflowExecutor:
             for call in result.tool_calls:
                 content = self._handle_tool_call(
                     call, granted_set, required_by, ctx, tool_run, step, trace,
-                    emissions, satisfied, dispatched_writes, surfaced,
+                    emissions, satisfied, dispatched_writes, surfaced, turn,
                 )
+                turn.rewrite = None     # the tool result has told the model
                 messages.append(
                     {"role": "tool", "tool_call_id": call.id, "content": content}
                 )
@@ -1070,6 +1336,7 @@ class WorkflowExecutor:
             ("node_note", f"max iterations ({max_iter}) reached; terminating node "
                           f"with best current text")
         )
+        self._finish_turn(ctx, tool_run, turn, emissions)
         missing = _missing_required_tools(required, satisfied, emissions)
         if missing:
             self._note_must_post_violation(missing, run, step, trace)
@@ -1088,7 +1355,7 @@ class WorkflowExecutor:
         required_by: dict[str, list[str]], ctx: CallContext, run: dict[str, Any],
         step: dict[str, Any], trace: list[tuple[str, str]], emissions: list[str],
         satisfied: set[str], dispatched_writes: set[tuple[str, str]],
-        surfaced: dict[str, set[str]],
+        surfaced: dict[str, set[str]], turn: _Turn,
     ) -> str:
         """Validate + dispatch one tool call; return the message content fed back to the
         model. Enforces AC-6 (ungranted → reject) and arg-schema validity (malformed →
@@ -1147,16 +1414,24 @@ class WorkflowExecutor:
         actually dispatched this node execution. A held call (K-058) never reaches this
         success path either, by design — it is exactly as "not dispatched" as a rejected
         or malformed one, and so it neither satisfies a required tool nor surfaces an ID
-        into `surfaced`."""
+        into `surfaced`.
+
+        **With a turn policy** (`TurnPolicy`), after all of the above: a `post_message` posts
+        what the policy composes from the text, or returns the rewrite it asks for; any other
+        call can be held by the policy, or get arguments from it in `run["serverArguments"]`,
+        apart from the model's own. Each outcome is recorded (`_record_call`), except a
+        composed message, whose texts the policy records itself."""
         if call.name not in granted_set:  # AC-6 defensive rejection
             trace.append(("tool_call", f"REJECTED ungranted tool {call.name!r} (AC-6)"))
-            return (f"error: tool {call.name!r} is not granted to this node "
-                    f"and was not run; use only your available tools")
+            return self._record_call(call, "refused", (
+                f"error: tool {call.name!r} is not granted to this node "
+                f"and was not run; use only your available tools"))
         missing = [p for p in required_by.get(call.name, []) if p not in call.arguments]
         if missing:
             trace.append(("tool_call", f"INVALID {call.name}: missing {missing}"))
-            return (f"error: call to {call.name} is missing required argument(s) "
-                    f"{missing}; fix the arguments and retry")
+            return self._record_call(call, "refused", (
+                f"error: call to {call.name} is missing required argument(s) "
+                f"{missing}; fix the arguments and retry"))
         target_arg = _WRITE_TARGET_ARG.get(call.name)
         dispatch_key: tuple[str, str] | None = None
         if target_arg:
@@ -1168,10 +1443,8 @@ class WorkflowExecutor:
                     f"returned by a grounding tool this turn (K-058)",
                 ))
                 self._note_off_turn_write_held(call.name, target_value, run, step, trace)
-                return json.dumps({
-                    "held": True,
-                    "reason": _HELD_REASON[call.name].format(value=repr(target_value)),
-                })
+                return self._hold_call(
+                    call, _HELD_REASON[call.name].format(value=repr(target_value)))
             dispatch_key = (
                 call.name,
                 _dumps(_resolve_dedup_arguments(call.name, call.arguments)),
@@ -1183,18 +1456,43 @@ class WorkflowExecutor:
                     f"dispatched this turn (K-061)",
                 ))
                 self._note_same_turn_write_held(call.name, call.arguments, run, step, trace)
-                return json.dumps({
-                    "held": True,
-                    "reason": (
-                        f"a call to {call.name} with these exact arguments "
-                        f"({_short(call.arguments)}) already succeeded earlier in this "
-                        f"same turn; it was not run again — this exact request was "
-                        f"already completed, no need to repeat it"
-                    ),
-                })
+                return self._hold_call(
+                    call,
+                    f"a call to {call.name} with these exact arguments "
+                    f"({_short(call.arguments)}) already succeeded earlier in this "
+                    f"same turn; it was not run again — this exact request was "
+                    f"already completed, no need to repeat it",
+                )
+        post: Post | None = None
+        if turn.policy is not None and call.name == "post_message":
+            composed = turn.policy.compose(
+                turn.state, call.arguments["text"], can_retry=turn.can_retry)
+            if isinstance(composed, Retry):
+                trace.append(("tool_call", f"REWRITE asked: {_short(composed.message)}"))
+                turn.rewrite = composed.message
+                return composed.message
+            if composed is None:
+                trace.append(("tool_call", "NOT POSTED: nothing new"))
+                return ("not posted: there is nothing new in this message for the customer; "
+                        "end your turn now")
+            post = composed
+        elif turn.policy is not None:
+            decision = turn.policy.before_call(turn.state, call)
+            if isinstance(decision, Hold):
+                trace.append((
+                    "tool_call", f"HELD {call.name}({_short(call.arguments)}) — turn policy"))
+                return self._hold_call(call, decision.reason, code=decision.code)
+            if decision is not None:
+                run = {**run, "serverArguments": decision}
         trace.append(("tool_call", f"{call.name}({_short(call.arguments)})"))
         try:
-            out = self._tools.dispatch(call.name, call.arguments, ctx=ctx, run=run)
+            if post is not None:
+                out = self._send_post(ctx, run, turn, post, call.arguments, emissions)
+                trace.append(("tool_result", _short(out)))
+                satisfied.add(call.name)
+                return out
+            with _without_the_providers_text():
+                out = self._tools.dispatch(call.name, call.arguments, ctx=ctx, run=run)
         except ServiceError as exc:
             # D16 (`m3-executor.md` §2.2) — **log always, absorb only what the model can
             # fix.** Every failed dispatch is logged unconditionally here: the trace is not a
@@ -1223,10 +1521,15 @@ class WorkflowExecutor:
             # that keeps failing exhausts the node gracefully, it never spins.
             _log.warning("tool %s failed: %r", call.name, exc)
             if not isinstance(exc, MODEL_CORRECTABLE_TOOL_ERRORS):
+                self._record_call(call, "refused", None, reason=repr(exc))
                 raise
             trace.append(("tool_result", f"ERROR: {type(exc).__name__}: {exc}"))
-            return (f"error: {call.name} failed: {type(exc).__name__}: {exc}; "
-                    f"fix the arguments and retry, or continue without this tool")
+            return self._record_call(call, "refused", (
+                f"error: {call.name} failed: {type(exc).__name__}: {exc}; "
+                f"fix the arguments and retry, or continue without this tool"))
+        except Exception as exc:
+            self._record_call(call, "refused", None, reason=_failure_text(exc))
+            raise
         trace.append(("tool_result", _short(out)))
         satisfied.add(call.name)
         if dispatch_key is not None:
@@ -1237,7 +1540,26 @@ class WorkflowExecutor:
             if call.name in _GROUNDING_SOURCES[write_tool]:
                 surfaced[write_tool] |= _collect_target_values(content, target)
         self._buffer_emission(content, emissions)
+        self._record_call(call, "done", content, reason=None)
+        if turn.policy is not None:
+            turn.policy.after_call(turn.state, call, content)
         return content
+
+    def _hold_call(self, call: Any, reason: str, *, code: str | None = None) -> str:
+        """Record a held call and return what the model is told: that it was held, and why."""
+        return self._record_call(
+            call, "held", json.dumps({"held": True, "reason": reason}), reason=code or reason)
+
+    def _record_call(
+        self, call: Any, status: str, result: str | None, *, reason: str | None = "",
+    ) -> str | None:
+        """Record a call that ended with `status`, and return its `result`, which is also the
+        reason unless one is given."""
+        self._turn_record.write(
+            "tool", name=call.name, arguments=call.arguments, result=result, status=status,
+            reason=result if reason == "" else reason,
+        )
+        return result
 
     @staticmethod
     def _buffer_emission(content: str, emissions: list[str]) -> None:
@@ -1360,6 +1682,12 @@ class WorkflowExecutor:
     def _read_thread_context(
         self, ctx: CallContext, run_ctx: dict[str, Any]
     ) -> list[dict[str, Any]]:
+        """The messages of `_read_window`."""
+        return self._read_window(ctx, run_ctx)[0]
+
+    def _read_window(
+        self, ctx: CallContext, run_ctx: dict[str, Any]
+    ) -> tuple[list[dict[str, Any]], bool]:
         """Fetch the recent thread transcript for the agent node (U11.3, AC-2 prereq).
 
         The intake node must see the human's replies to judge "enough info" — so the
@@ -1372,22 +1700,26 @@ class WorkflowExecutor:
 
         When the cut would fall on an agent message, the window starts one message earlier,
         so a reply keeps the message it answers and the conversation opens on that user turn.
-        It is therefore at most `THREAD_CONTEXT_WINDOW + 1` messages. If the earlier message
+        It is therefore at most one message longer than the window (the constructor's
+        `thread_window`, else `THREAD_CONTEXT_WINDOW`). If the earlier message
         is the agent's too, or the thread itself opens on one, the window still opens on an
-        agent message, which `_assemble_messages` covers."""
+        agent message, which `_assemble_messages` covers. The second value says whether
+        older messages were left out."""
         thread_id = run_ctx.get("threadId")
         if not thread_id or self._services is None:
-            return []
+            return [], False
         msgs = self._services.read_thread(ctx, thread_id=thread_id)
-        start = max(0, len(msgs) - THREAD_CONTEXT_WINDOW)
+        window = THREAD_CONTEXT_WINDOW if self._thread_window is None else self._thread_window
+        start = max(0, len(msgs) - window)
         if start and msgs[start].get("role") == "assistant":
             start -= 1
-        return msgs[start:]
+        return msgs[start:], start > 0
 
     @staticmethod
     def _assemble_messages(
         config: dict[str, Any], run_ctx: dict[str, Any],
         thread_msgs: list[dict[str, Any]], *, human_speaker_label: str | None = None,
+        own_shop_lines: bool = False,
     ) -> list[dict[str, Any]]:
         """Build the node's opening message list (§2.2): the node `systemPrompt`, then the
         recent thread turns as conversation messages (role-mapped, each `"{speaker}:
@@ -1412,6 +1744,13 @@ class WorkflowExecutor:
         `user` turn gets nothing added. The turn exists only in this list: never in the
         thread, nor in the window handed to the guards.
 
+        **A reply stored in two parts** (`shopFacts`, `agentText`; only the storefront writes
+        them, `docs/plans/cyber-storefront-ml.md` §7.2) is sent as two turns: the facts on
+        the visitor's side behind `SHOP_LABEL`, then the agent's own words as its turn. An
+        empty part sends nothing. A model continues what its own turns look like, so it must
+        not find the shop's facts in them. With `own_shop_lines` a visitor's line that
+        begins like the shop's gets the visitor's label, so nobody can write in its name.
+
         K-056 (`docs/reviews/salesperson-tool-reliability-ml.md` §4.1/§4.3) originally folded
         a `[verified via <tool>]` breadcrumb into a replayed `assistant` turn here, sourced
         from `Message.toolsUsed`. Reverted (`docs/reviews/salesperson-tool-reliability-impl.md`,
@@ -1431,7 +1770,18 @@ class WorkflowExecutor:
                 speaker = human_speaker_label
             else:
                 speaker = m.get("displayName") or m.get("authorId") or "member"
-            _append_turn(messages, role, f"{speaker}: {m.get('text', '')}")
+            text = m.get("text", "")
+            if role == "assistant" and m.get("shopFacts") is not None:
+                if m["shopFacts"]:
+                    _append_turn(messages, "user", f"{SHOP_LABEL}{m['shopFacts']}")
+                if m.get("agentText"):
+                    _append_turn(messages, role, f"{speaker}: {m['agentText']}")
+                continue
+            if own_shop_lines and role != "assistant":
+                # The message's first line has its label already.
+                own = f"{speaker}: "
+                text = _VISITOR_SHOP_LINE.sub(lambda m: own if m.start() else "", text)
+            _append_turn(messages, role, f"{speaker}: {text}")
         context = json.dumps(run_ctx, separators=(",", ":"), sort_keys=True)
         _append_turn(messages, "user", f"CONTEXT:\n{context}")
         opening = 1 if system else 0

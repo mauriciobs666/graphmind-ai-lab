@@ -1448,7 +1448,7 @@ assert_index_scan "§15.1 lookup_product anchors on Product.nameNormalized index
 # rather than the raw, differently-cased Product.category (K-052 M6 live-discovered fix,
 # 2026-08-28: an LLM call passed a lowercased "audio" against seeded Title-Case "Audio"
 # and the old exact p.category = $category comparison silently returned zero rows).
-FILTER='MATCH (p:Product) WHERE p.categoryNormalized = coalesce($categoryNormalized, p.categoryNormalized) AND p.price >= coalesce($minPrice, -1.0) AND p.price <= coalesce($maxPrice, 1000000000.0) AND coalesce(p.badge, "") = coalesce($badge, p.badge, "") RETURN p.productId AS productId, p.name AS name, p.category AS category, p.price AS price ORDER BY p.price ASC LIMIT $limit'
+FILTER='MATCH (p:Product) WHERE p.categoryNormalized = coalesce($categoryNormalized, p.categoryNormalized) AND p.price >= coalesce($minPrice, -1.0) AND p.price <= coalesce($maxPrice, 1000000000.0) AND coalesce(p.badge, "") = coalesce($badge, p.badge, "") RETURN p.productId AS productId, p.name AS name, p.category AS category, p.price AS price ORDER BY p.price ASC, p.productId ASC LIMIT $limit'
 
 # §15.2 filter_products — unfiltered lists the whole catalog, price ascending
 out=$(rq "$REF" "CYPHER categoryNormalized=null minPrice=null maxPrice=null badge=null limit=20 $FILTER")

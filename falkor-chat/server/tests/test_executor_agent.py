@@ -1845,7 +1845,7 @@ class FakeCartServices:
     def __init__(self):
         self.calls: list[dict] = []
 
-    def lookup_product(self, ctx, *, name):
+    def product_details(self, ctx, *, name, language):
         return {"productId": "widget", "name": name, "category": "misc",
                 "price": 9.99}
 

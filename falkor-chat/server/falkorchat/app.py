@@ -20,6 +20,7 @@ import contextlib
 import json
 import logging
 import os
+import subprocess
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,13 +32,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import api, config, db, storefront_api
+from . import api, config, db, pricing, storefront_api
 from . import mcp as mcp_mod
 from .config import CallContext
 from .guards import WorkflowConfigError
 from .llm import extract_own_line_json_object
-from .modelconfig import ModelGateway, StaticModelGateway
+from .modelconfig import ModelGateway, StaticModelGateway, shop_model
 from .repository import Repository
+from .retry import SHOP_TURN_RETRY
 from .services import (
     DEFAULT_SWEEP_LIMIT,
     AgentNotFoundError,
@@ -59,6 +61,7 @@ from .services import (
 )
 from .spend import SpendCounter, SpendRecord
 from .storefront import CUSTOMER_SPEAKER_LABEL, Storefront
+from .turn_record import TurnRecorder
 
 _log = logging.getLogger(__name__)
 
@@ -121,6 +124,8 @@ class _SPAStaticFiles(StaticFiles):
 # The minimal browser client (DESIGN §14.5) lives at the repo root `web/`,
 # a sibling of `server/`. Served from this process so there is no CORS seam.
 _DEFAULT_WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+# What `scripts/seed_catalog.sh` loads: the names and words the shop's checks go by.
+_CATALOG_FILE = Path(__file__).resolve().parents[2] / "scripts" / "data" / "catalog.json"
 
 
 def _register_error_handlers(app: FastAPI) -> None:
@@ -252,6 +257,58 @@ async def _spend_check(spend: SpendCounter, **when: bool) -> None:
         _log.exception("spending record check failed")
 
 
+def _commit() -> str | None:
+    """The commit this server's code was started from, or None if git cannot say."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=5, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip()
+
+
+def _record_server(turn_record: TurnRecorder, spend: SpendCounter | None) -> None:
+    """The `server` line: which process writes the lines that follow, and where the calls it
+    makes are counted (cyber-storefront §3.10)."""
+    _log.warning(
+        "Every turn is recorded, with its chat texts, in %s (FALKORCHAT_TURN_RECORD)",
+        turn_record.path,
+    )
+    turn_record.write(
+        "server", processId=os.getpid(), commit=_commit(),
+        spendingRecord=spend.record.path if spend is not None else None,
+        testRecord=spend is not None and spend.record.is_test,
+    )
+
+
+def _say_shop_model(services: Services, ctx: CallContext) -> None:
+    """Name the model of the shop's agent, with a warning if nobody chose it for this
+    workspace: the default serves every workflow (cyber-storefront §3.8). Never raises."""
+    models = getattr(services, "_models", None)
+    if models is None:
+        return
+    key, version = config.TRIGGER_DEF_KEY, config.TRIGGER_DEF_VERSION
+    try:
+        snapshot = services.get_snapshot(ctx, key=key, version=version)
+        resolution = shop_model(models, (snapshot or {}).get("steps") or (), ws=ctx.ws)
+    except Exception as exc:  # noqa: BLE001 — the shop's pages work without its agent
+        _log.warning("The model of the shop's agent cannot be told: %s", exc)
+        return
+    names = ", ".join(r.ref for r in resolution.chain)
+    if resolution.source == "workspace":
+        _log.info("The shop's agent in ws:%s uses %s", ctx.ws, names)
+        return
+    _log.warning(
+        "No model is chosen for the shop in ws:%s: its agent uses %s, %s. To choose one: "
+        "FALKORCHAT_WS_ID=%s scripts/set_shop_model.sh <provider/model>",
+        ctx.ws, names,
+        f"which {key}@{version} names" if resolution.source == "requested"
+        else "the default of every workflow", ctx.ws,
+    )
+
+
 def create_app(
     services: Services | None = None,
     *,
@@ -269,6 +326,7 @@ def create_app(
     sweep_limit: int = DEFAULT_SWEEP_LIMIT,
     spend: SpendCounter | None = None,
     spend_check_interval_s: float = SPEND_CHECK_INTERVAL_S,
+    turn_record: TurnRecorder | None = None,
 ) -> FastAPI:
     """Build the FastAPI app.
 
@@ -355,6 +413,10 @@ def create_app(
     written. `None` builds one from `config`; without the storefront it is not used. The
     lifespan checks it at start, every `spend_check_interval_s`, and once more after the last
     turns have ended.
+
+    `turn_record` is the record of a measured run (cyber-storefront §3.10), the one the model
+    gateway and the executor write to. The lifespan writes its `server` line once the server
+    is ready to start.
     """
     if storefront and dev_surface:
         # §4.9's route-table assertion, as a startup failure rather than a
@@ -479,6 +541,9 @@ def create_app(
             app_.state.storefront_preflight = storefront_api.storefront_preflight(
                 shop
             )
+            _say_shop_model(services, provider())
+        if turn_record is not None:
+            _record_server(turn_record, spend)
         # K-028 §3.6: the periodic sweep task, opt-in (`sweep_interval_s is
         # None` starts nothing — the plain M1/M2 app and the disabled-engine
         # default both leave it `None`, see `_build_default_app`). Held on
@@ -603,6 +668,18 @@ def _build_spend_counter() -> SpendCounter:
     return SpendCounter(SpendRecord(config.SPEND_DB, warn_step=config.SPEND_WARN_STEP))
 
 
+def _build_turn_policy(services: Services, turn_record: TurnRecorder | None) -> object:
+    """The shop's rules for a turn of its agent (cyber-storefront §3.6)."""
+    from .shop_checks import ShopChecks
+    from .shop_turn import ShopTurnPolicy
+
+    checks = ShopChecks.from_catalog(
+        _CATALOG_FILE, free_shipping_from=pricing.FREE_SHIPPING_FROM,
+        shipping=pricing.SHIPPING_CHARGE,
+    )
+    return ShopTurnPolicy(services, checks, record=turn_record)
+
+
 def _build_default_app() -> FastAPI:
     """Construct the module-level ASGI app for `uvicorn falkorchat.app:app`.
 
@@ -639,6 +716,13 @@ def _build_default_app() -> FastAPI:
     spend = _build_spend_counter() if config.STOREFRONT_ENABLED else None
     if spend is not None:
         storefront_kwargs["spend"] = spend
+    # One recorder for everything that writes into the record of a measured run.
+    turn_record = (
+        TurnRecorder(config.TURN_RECORD, spending_record=config.SPEND_DB)
+        if config.TURN_RECORD else None
+    )
+    if turn_record is not None:
+        storefront_kwargs["turn_record"] = turn_record
     if not config.ENABLE_AGENT:
         return create_app(
             services, mount_mcp=dev_surface, dev_surface=dev_surface,
@@ -659,7 +743,9 @@ def _build_default_app() -> FastAPI:
     # below); the executor/guard path instead reads once per drive in `_drive` and
     # never touches this port (§2.6).
     models = ModelGateway.from_env(
-        workspace_overrides=GraphWorkspaceOverrides(repo), spend=spend
+        workspace_overrides=GraphWorkspaceOverrides(repo), spend=spend,
+        turn_record=turn_record,
+        turn_retry=SHOP_TURN_RETRY if config.STOREFRONT_ENABLED else None,
     )
     # K-042 L2-4 (FR-9): `services` was already constructed above (line 262) — this
     # gateway is only built when `config.ENABLE_AGENT` is on, so it cannot be passed
@@ -696,6 +782,14 @@ def _build_default_app() -> FastAPI:
             human_speaker_label=(
                 CUSTOMER_SPEAKER_LABEL if config.STOREFRONT_ENABLED else None
             ),
+            turn_policy=(
+                _build_turn_policy(services, turn_record)
+                if config.STOREFRONT_ENABLED else None
+            ),
+            thread_window=(
+                config.STOREFRONT_THREAD_WINDOW if config.STOREFRONT_ENABLED else None
+            ),
+            turn_record=turn_record,
         )
         services.set_executor(executor)  # late-bind (breaks the services↔executor cycle)
         trigger = WorkflowTrigger(

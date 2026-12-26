@@ -15,13 +15,20 @@ set -euo pipefail
 # though the pin already makes their own default correct: defence in depth,
 # not a load-bearing requirement (docs/plans/salesperson-ui.md §4.9 move 2).
 #
+# **Needs a chosen model (docs/plans/cyber-storefront.md §3.8).** The model that
+# answers in the shop is a choice of the workspace, made once with
+#   scripts/set_shop_model.sh <provider/model>     (--show, --clear)
+# and needs no change of code. Step 3 stops without one, because the default
+# model serves every workflow, and it stops for a paid model whose price is not
+# known. It prints the model, also in the summary before the server starts.
+#
 # **Ensures LM Studio has the demo's models loaded before serving (K-066,
-# step 3, scripts/ensure_demo_models.sh).** The set is derived from
-# SALESPERSON_DEF's agent-step config.model (ministral) and the overlay's
-# embedding default, at the lmstudio baseURL in FALKORCHAT_OPENCODE_CONFIG. A
+# step 3, scripts/ensure_demo_models.sh).** The set is the chosen model and the
+# overlay's embedding default, at the lmstudio baseURL in
+# FALKORCHAT_OPENCODE_CONFIG; for a hosted model there is nothing to load. A
 # missing model is loaded (`lms load <id> -c 8192 --gpu max`); nothing is ever
 # unloaded or reloaded — a foreign loaded model (e.g. qwen, which the :8200
-# agent-team server may use) or ministral at the wrong context stops bring-up
+# agent-team server may use) or the chosen one at the wrong context stops bring-up
 # with what to unload yourself. Both already loaded: a read-only no-op that
 # needs no CLI. No lms CLI and a model missing: stops with load-it-yourself
 # instructions (load in the LM Studio app, re-run). An unreachable LM Studio URL
@@ -29,9 +36,7 @@ set -euo pipefail
 # the shared opencode.json (see FALKORCHAT_OPENCODE_CONFIG below).
 # DEMO_ENSURE_MODELS=0 skips the step with a printed warning — for a
 # non-LM-Studio provider only (the step exits 3 and says so); a live audience
-# demo without it is the ~63% dead-turn JIT regime. LIMIT: workspace model
-# overrides on ws:demo are not read — an agentModelOverride there (none is set
-# by any script) would cap config.model and go unchecked.
+# demo without it is the ~63% dead-turn JIT regime. The choice is checked anyway.
 #
 # Deliberately NOT run: seed_workflows.sh — this demo needs neither `triage`
 # nor `access-request`, only `salesperson`/`order-fulfillment`.
@@ -48,7 +53,7 @@ set -euo pipefail
 #   FALKORCHAT_AGENT_NAME  (default: Assistant) — the seeded Agent's display name;
 #                          handed to seed_demo.sh only (the server never reads it).
 #   FALKORCHAT_TRIGGER_DEF_KEY     (default: salesperson) — pinned so an @mention
-#   FALKORCHAT_TRIGGER_DEF_VERSION (default: v9)           starts the demo agent,
+#   FALKORCHAT_TRIGGER_DEF_VERSION (default: v10)          starts the demo agent,
 #                          not the dev deployment's `triage`.
 #   FALKORCHAT_TRIGGER_RESPONDER_FALLTHROUGH (default: 0) — OFF: the M2 responder's
 #                          workspace-wide retrieval must stay structurally
@@ -63,9 +68,10 @@ set -euo pipefail
 #                          SPA output, never the source tree. Overriding this to a
 #                          directory with no `index.html` is a loud failure below,
 #                          not a silent 404 once uvicorn is up.
-#   FALKORCHAT_STOREFRONT_TURN_WORKERS (default: 2 — config.py's own default is 4)
+#   FALKORCHAT_STOREFRONT_TURN_WORKERS (default: 2 for a model on this machine or
+#                          network, 4 for a hosted one)
 #                          — how many storefront turns run at once. Capped at 2 for
-#                          the demo because LM Studio's 8,192-token KV pool is shared
+#                          a local model because LM Studio's 8,192-token KV pool is shared
 #                          by every in-flight call: 3-way concurrent turns overflow it
 #                          and every in-flight call dies together; 2-way leaves ~22%
 #                          headroom. A third concurrent customer queues instead
@@ -85,7 +91,8 @@ set -euo pipefail
 #                          checked before step 3 (chat models may differ per machine,
 #                          the embedding model may not); else the shipped
 #                          falkor-chat/config/models.json.
-#   DEMO_ENSURE_MODELS     (default: 1) — 0 skips step 3's LM Studio model ensure
+#   DEMO_ENSURE_MODELS     (default: 1) — 0 skips step 3's LM Studio model ensure,
+#                          not its check that a model is chosen
 #                          (see the K-066 note above); anything else runs it.
 #   LMS_CLI                (default: unset — `lms`, then `lms.exe`, on PATH) — the
 #                          lms CLI step 3 loads a missing model with, e.g. under
@@ -128,8 +135,9 @@ From a cold box, brings up the full salesperson storefront demo in one
 terminal:
   1. Starts FalkorDB (detached) if not already running
   2. Creates/updates the server's Python venv
-  3. Ensures LM Studio has the demo's two models loaded (loads a missing
-     one; never unloads; stops on a foreign model or wrong context)
+  3. Checks that a model is chosen for the shop (set_shop_model.sh) and, for a
+     local one, that LM Studio has the demo's two models loaded (loads a
+     missing one; never unloads; stops on a foreign model or wrong context)
   4. Bootstraps schema for the demo workspace (EMBEDDING_DIM)
   5. Seeds the demo agent + channel/thread, then verifies the Agent exists
   6. Seeds the product catalog, then preflight-verifies it
@@ -164,14 +172,13 @@ EMBEDDING_DIM="${EMBEDDING_DIM:-1024}"
 FALKORCHAT_AGENT_ID="${FALKORCHAT_AGENT_ID:-assistant}"
 FALKORCHAT_AGENT_NAME="${FALKORCHAT_AGENT_NAME:-Assistant}"
 FALKORCHAT_TRIGGER_DEF_KEY="${FALKORCHAT_TRIGGER_DEF_KEY:-salesperson}"
-FALKORCHAT_TRIGGER_DEF_VERSION="${FALKORCHAT_TRIGGER_DEF_VERSION:-v9}"
+FALKORCHAT_TRIGGER_DEF_VERSION="${FALKORCHAT_TRIGGER_DEF_VERSION:-v10}"
 FALKORCHAT_TRIGGER_RESPONDER_FALLTHROUGH="${FALKORCHAT_TRIGGER_RESPONDER_FALLTHROUGH:-0}"
 FALKORCHAT_ENABLE_AGENT="${FALKORCHAT_ENABLE_AGENT:-1}"
 FALKORCHAT_WORKFLOW_ENABLED="${FALKORCHAT_WORKFLOW_ENABLED:-1}"
 FALKORCHAT_WORKFLOW_SWEEP_INTERVAL_S="${FALKORCHAT_WORKFLOW_SWEEP_INTERVAL_S:-30}"
 FALKORCHAT_STOREFRONT_ENABLED="${FALKORCHAT_STOREFRONT_ENABLED:-1}"
-# 2, not config.py's 4: the shared KV pool overflows at 3-way (header, RCA DEF-1).
-FALKORCHAT_STOREFRONT_TURN_WORKERS="${FALKORCHAT_STOREFRONT_TURN_WORKERS:-2}"
+# FALKORCHAT_STOREFRONT_TURN_WORKERS gets its default in step 3: it depends on the model.
 DEMO_ENSURE_MODELS="${DEMO_ENSURE_MODELS:-1}"
 # K-042 §4.1: no product default pointing into one user's home — this dev/demo
 # script supplies the convenience default. K-083: env var → opencode.local.json →
@@ -251,15 +258,27 @@ fi
 # Before step 3, which loads the overlay's embedding model.
 check_model_overlay "$VENV_DIR/bin/python"
 
-# ── 3. LM Studio: ensure the demo's models are loaded (K-066) ────────────────
+# ── 3. The shop's model, and LM Studio's part of it (K-066) ───────────────────
 # Before any seeding, so a refusal costs nothing. Never unloads — see header.
-echo "[3/$TOTAL_STEPS] LM Studio demo models"
+echo "[3/$TOTAL_STEPS] The shop's model"
+shop_model="$(FALKORCHAT_WS_ID="$FALKORCHAT_WS_ID" FALKORDB_HOST="$FALKORDB_HOST" \
+  FALKORDB_PORT="$FALKORDB_PORT" FALKORCHAT_OPENCODE_CONFIG="$FALKORCHAT_OPENCODE_CONFIG" \
+  "$REPO_DIR/scripts/set_shop_model.sh" --check)" || shop_model=""
+if ! [[ "$shop_model" =~ ^model=([^[:space:]]+)$'\n'turn_workers=([1-9][0-9]*)$ ]]; then
+  echo "ERROR: the shop's model is not ready — see the message above." >&2
+  exit 1
+fi
+SHOP_MODEL="${BASH_REMATCH[1]}"
+# 2 for a local model: its shared KV pool overflows at 3-way (header, RCA DEF-1).
+FALKORCHAT_STOREFRONT_TURN_WORKERS="${FALKORCHAT_STOREFRONT_TURN_WORKERS:-${BASH_REMATCH[2]}}"
+echo "      The shop's agent uses $SHOP_MODEL (change it: scripts/set_shop_model.sh)"
 if [ "$DEMO_ENSURE_MODELS" = "0" ]; then
   echo "      WARNING: DEMO_ENSURE_MODELS=0 — skipping the model ensure. Unless the demo's"
   echo "      models are already resident, the first turns JIT-load them (the dead-turn regime)."
 else
   ensure_rc=0
-  FALKORCHAT_OPENCODE_CONFIG="$FALKORCHAT_OPENCODE_CONFIG" \
+  FALKORCHAT_WS_ID="$FALKORCHAT_WS_ID" FALKORDB_HOST="$FALKORDB_HOST" \
+  FALKORDB_PORT="$FALKORDB_PORT" FALKORCHAT_OPENCODE_CONFIG="$FALKORCHAT_OPENCODE_CONFIG" \
     "$REPO_DIR/scripts/ensure_demo_models.sh" || ensure_rc=$?
   if [ "$ensure_rc" -ne 0 ]; then
     echo "ERROR: the demo's LM Studio models are not ready — see the message above." >&2
@@ -364,10 +383,17 @@ echo "      Workspace: ws:${FALKORCHAT_WS_ID}  (pinned — never config.py's 'ac
 echo "      User:      $FALKORCHAT_USER_ID   |  Dim: $EMBEDDING_DIM"
 echo "      AI agent:  enabled=$FALKORCHAT_ENABLE_AGENT  id=$FALKORCHAT_AGENT_ID"
 echo "      Workflow:  enabled=$FALKORCHAT_WORKFLOW_ENABLED  trigger=${FALKORCHAT_TRIGGER_DEF_KEY}@${FALKORCHAT_TRIGGER_DEF_VERSION}  fallthrough=${FALKORCHAT_TRIGGER_RESPONDER_FALLTHROUGH}"
+echo "      Model:     $SHOP_MODEL"
 echo "      Storefront: enabled=$FALKORCHAT_STOREFRONT_ENABLED  dir=$FALKORCHAT_STOREFRONT_DIR"
 echo "      Turn workers: $FALKORCHAT_STOREFRONT_TURN_WORKERS  (concurrent storefront turns)"
 echo "      Model config: opencode=$FALKORCHAT_OPENCODE_CONFIG  overlay=${FALKORCHAT_MODEL_CONFIG:-<falkor-chat>/config/models.json}"
 echo "      Shop:      http://localhost:8000/shop"
+if [ -z "${FALKORCHAT_STOREFRONT_PRESENTER_KEY:-}" ]; then
+  echo "      Presenter: no presenter page, because FALKORCHAT_STOREFRONT_PRESENTER_KEY is not set."
+  echo "                 Cost notices of paid models still appear in this terminal and on the dashboard."
+  echo "                 Totals: $REPO_DIR/scripts/shop_spend.sh"
+  echo "                 Clear a notice: $REPO_DIR/scripts/shop_spend.sh --dismiss 10   (its US\$ step)"
+fi
 echo "      UVICORN_ARGS: $UVICORN_ARGS  (--reload OFF)"
 echo "      Log config:   $LOG_CONFIG_DESC"
 echo "      Stop with Ctrl+C (FalkorDB keeps running in background)"

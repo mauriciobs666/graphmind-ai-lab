@@ -195,26 +195,22 @@ class ToolRegistry:
         return result if isinstance(result, str) else json.dumps(result, default=str)
 
 
-def _thread_id_of(run: dict[str, Any]) -> str | None:
-    """The run's thread id — the post target (§4 `post_message`).
-
-    Prefers an explicit `run['threadId']`; else parses the serialized run `ctx`
-    (`{"threadId": …}`, set by `services.start_workflow_run`). `None` when unbound.
-    """
-    tid = run.get("threadId")
-    if tid:
-        return tid
-    ctx_raw = run.get("ctx")
-    if isinstance(ctx_raw, dict):
-        return ctx_raw.get("threadId")
-    if isinstance(ctx_raw, str) and ctx_raw:
+def _run_ctx_of(run: dict[str, Any]) -> dict[str, Any]:
+    """The run's `ctx`, serialized or not (`{"threadId": …}`, set by
+    `services.start_workflow_run`); `{}` when there is none that can be read."""
+    ctx = run.get("ctx")
+    if isinstance(ctx, str) and ctx:
         try:
-            obj = json.loads(ctx_raw)
+            ctx = json.loads(ctx)
         except (ValueError, TypeError):
-            return None
-        if isinstance(obj, dict):
-            return obj.get("threadId")
-    return None
+            return {}
+    return ctx if isinstance(ctx, dict) else {}
+
+
+def _thread_id_of(run: dict[str, Any]) -> str | None:
+    """The run's thread id — the post target (§4 `post_message`): an explicit
+    `run['threadId']`, else the one in the run's `ctx`. `None` when unbound."""
+    return run.get("threadId") or _run_ctx_of(run).get("threadId")
 
 
 # ── built-in tools ──────────────────────────────────────────────────────────────────────
@@ -229,6 +225,10 @@ class PostMessageTool:
     advance` *after* the node runs), so the tool returns the posted `msgId` in its result
     envelope and the **executor** buffers it and links after `_record` (`executor._link_
     emissions`). This keeps the tool decoupled — audit linking is the executor's concern.
+
+    `run["postParts"]`, set by the executor for a reply with facts (`executor.Post`), holds the
+    `shop_facts` and `agent_text` to store beside the text. They are never read from the
+    model's `arguments`.
     """
 
     name = "post_message"
@@ -276,7 +276,8 @@ class PostMessageTool:
         agent_ctx = CallContext(ws=ctx.ws, actor=self._agent_id)
         try:
             posted = self._services.post_agent_answer(
-                agent_ctx, thread_id=thread_id, text=text, mentions=mentions
+                agent_ctx, thread_id=thread_id, text=text, mentions=mentions,
+                **run.get("postParts", {}),
             )
         except UnknownMemberError as exc:
             # The node's prompt carries the thread transcript as `"{displayName}: {text}"`,
@@ -399,12 +400,14 @@ LOOKUP_MISS_HINT = (
     "no exact match; to get a product's price or category, call lookup_product_fact "
     "again with its exact catalog name from this list"
 )
+#: Ends a found product's page: what is not in it, the shop does not know.
+LOOKUP_COMPLETE_NOTE = "This is everything the shop knows about this product."
 
 #: `filter_products`' result when its `category` names no catalog category
 #: (K-078 id2 D8.2). Its own hint, not `LOOKUP_MISS_HINT`: no lookup preceded
-#: it, so "again" would be false, and the frozen `v9` prompt only says to pick
-#: from a list after a lookup miss, so the pick instruction rides here. The
-#: price half keeps D2's K-079 purpose: the list carries no prices.
+#: it, so "again" would be false, and the prompt only says to pick from a list
+#: after a lookup miss, so the pick instruction rides here. The price half keeps
+#: D2's K-079 purpose: the list carries no prices.
 FILTER_CATEGORY_MISS_FINDING = "no catalog category has that name"
 FILTER_CATEGORY_MISS_HINT = (
     "that is not a catalog category, so this is every product in the catalog "
@@ -419,7 +422,7 @@ FILTER_CATEGORY_MISS_HINT = (
 #: "no matching", the phrase models turn into "we have none" (K-078 R2). The
 #: hint routes to the deterministic `filter_products` rather than a second
 #: `query_graph_data` translation, and to `lookup_product_fact` for one
-#: product; both are granted in `salesperson@v9`, which never mentions this
+#: product; both are granted in `salesperson`, which never mentions this
 #: result, so the instruction rides here, as with `FILTER_CATEGORY_MISS_HINT`.
 QUERY_CATALOG_MISS_FINDING = "no catalog category or product has that exact name"
 QUERY_CATALOG_MISS_HINT = (
@@ -446,10 +449,13 @@ def _product_not_found(product_id: Any) -> str:
 
 
 class LookupProductFactTool:
-    """FR-1/FR-4 (K-052 M6) — exact-name catalog fact lookup: one product's category/price.
+    """FR-1/FR-4 (K-052 M6) — exact-name catalog lookup: everything about one product.
 
-    Thin dispatch onto `services.lookup_product`, which normalizes the model-supplied
-    name and does the exact `=` lookup (`docs/QUERIES.md` §15.1). When nothing matches it
+    Thin dispatch onto `services.product_details`, which normalizes the model-supplied
+    name and does the exact `=` lookup. A hit returns the product's page in the run's
+    language (`ctx.language`, English without one): category, price, badge, description
+    and specifications, and says that there is no more to know, so that a question the page
+    does not answer gets that answer and not a guess. When nothing matches it
     never fabricates a row (AC-3): it returns `{"found": false, "hint": …, "catalog": […]}`,
     where `catalog` is `services.catalog_index` — every product as `{productId, name}`
     only, sorted by name, no price or category (K-078 D2). A model that looked up a
@@ -473,7 +479,8 @@ class LookupProductFactTool:
             "function": {
                 "name": self.name,
                 "description": (
-                    "Look up a fact (category, price) about one specific product by name. "
+                    "Look up one specific product by name: price, category, description "
+                    "and specifications. "
                     "Use this to answer a question about a single named product."
                 ),
                 "parameters": {
@@ -491,13 +498,18 @@ class LookupProductFactTool:
 
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
-        row = self._services.lookup_product(ctx, name=arguments.get("name", ""))
+        row = self._services.product_details(
+            ctx, name=arguments.get("name", ""),
+            language=_run_ctx_of(run).get("language") or "en",
+        )
         if row is None:
             return json.dumps({
                 "found": False, "hint": LOOKUP_MISS_HINT,
                 "catalog": self._services.catalog_index(ctx),
             })
-        return json.dumps({"found": True, **row})
+        known = {key: value for key, value in row.items() if value is not None}
+        return json.dumps(
+            {"found": True, **known, "note": LOOKUP_COMPLETE_NOTE}, ensure_ascii=False)
 
 
 def _coerce_price_bound(value: Any) -> Any:
@@ -528,7 +540,7 @@ def _coerce_price_bound(value: Any) -> Any:
 
 
 class FilterProductsTool:
-    """FR-2/FR-3 (K-052 M6) — category/price-range catalog filter: list matching products.
+    """FR-2/FR-3 (K-052 M6) — category/price-range/badge filter: list matching products.
 
     Thin dispatch onto `services.filter_products` (`docs/QUERIES.md` §15.2). Every filter
     argument is optional; an all-omitted call lists the whole catalog up to
@@ -560,7 +572,8 @@ class FilterProductsTool:
             "function": {
                 "name": self.name,
                 "description": (
-                    "List products matching an optional category and/or price range. "
+                    "List products matching an optional category, price range and/or "
+                    "badge. "
                     "Omit any argument you don't need to filter by (an empty value counts "
                     "as omitted); omitting all of them lists the whole catalog."
                 ),
@@ -588,6 +601,11 @@ class FilterProductsTool:
                                 "a product priced at exactly X - 0.01 must still match."
                             ),
                         },
+                        "badge": {
+                            "type": "string",
+                            "enum": ["bestseller", "new"],
+                            "description": "Only best sellers, or only new products.",
+                        },
                     },
                     "required": [],
                 },
@@ -602,6 +620,7 @@ class FilterProductsTool:
             category=category,
             min_price=_coerce_price_bound(arguments.get("minPrice")),
             max_price=_coerce_price_bound(arguments.get("maxPrice")),
+            badge=arguments.get("badge"),
             limit=DEFAULT_FILTER_LIMIT,
         )
         if rows:
@@ -814,6 +833,14 @@ class ClearCartTool:
         return json.dumps({"cleared": True})
 
 
+#: What `place_order` answers when it ordered nothing.
+ORDER_CART_EMPTY = "The cart is empty — add an item before placing an order."
+ORDER_CART_CHANGED = (
+    "This call placed no order, because the cart or a price changed. "
+    "Look at the cart again and ask the customer."
+)
+
+
 class PlaceOrderTool:
     """FR-4/FR-5 (K-053 M6) — place an order from the current cart.
 
@@ -827,9 +854,10 @@ class PlaceOrderTool:
     here to have not been found; the established idiom doesn't fit this
     abstention shape, plan §3.3).
 
-    Until the storefront's turn policy passes the summary the visitor agreed
-    to (U5b, `docs/plans/cyber-storefront.md` §4), this orders the live cart
-    without a confirmation.
+    The storefront's turn policy lets this run only with the summary the visitor
+    agreed to, `run["serverArguments"]["shown"]` (`shop_turn`,
+    `docs/plans/cyber-storefront.md` §3.2). Without a policy there is none, and this
+    orders the live cart without a confirmation.
     """
 
     name = "place_order"
@@ -853,14 +881,11 @@ class PlaceOrderTool:
 
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
-        result = self._services.place_order(ctx)
+        result = self._services.place_order(ctx, **run.get("serverArguments", {}))
         if result["outcome"] == "empty":
-            return "The cart is empty — add an item before placing an order."
+            return ORDER_CART_EMPTY
         if result["outcome"] == "cart_changed":
-            return (
-                "This call placed no order, because the cart or a price changed. "
-                "Look at the cart again and ask the customer."
-            )
+            return ORDER_CART_CHANGED
         return json.dumps(result["order"])
 
 

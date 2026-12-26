@@ -16,7 +16,7 @@
 # `server/tests/test_order_fulfillment.py`), so the seeded defs and the tested
 # defs cannot drift.
 #
-#   salesperson@v9         — kind `conversation`, one `type:'agent'` step
+#   salesperson@v10        — kind `conversation`, one `type:'agent'` step
 #                           (`assistant`, start, waitsForHuman) with the
 #                           catalog-lookup tools (K-052) PLUS the five
 #                           cart/order tools (K-053: `view_cart`, `add_to_cart`,
@@ -92,6 +92,10 @@
 #                           `lookup_product_fact`/`filter_products` result
 #                           (`view_cart` for a remove only), and prices are
 #                           stated in US dollars.
+#                           `v10` (the cyber storefront, docs/plans/
+#                           cyber-storefront.md §3.6/§3.8): new `systemPrompt`,
+#                           no `config.model` any more (the deployment
+#                           chooses the model), tools and topology as v9.
 #   order-fulfillment@v1  — kind `process`, the LLM-FREE order-lifecycle proof
 #                           flow (K-053, docs/plans/workflow-cart-and-totals.md
 #                           §3.4): four `human`/`decision` steps, three
@@ -115,7 +119,7 @@
 # profile bumped `salesperson` to v3; K-055 NL query generation bumped it
 # further to v4; K-057's wording fix bumped it to v5; the storefront demo
 # bumped it to v7; K-065/DEF-6's Mitigation D bumped it to v8; K-078 bumped it
-# to v9; K-053 landed
+# to v9; the cyber storefront bumped it to v10; K-053 landed
 # `order-fulfillment` alongside it) and re-run —
 # it is the same evolving artifact seed_workflows.sh itself is across
 # K-022/K-024/etc., not a new script per capability (docs/plans/
@@ -141,7 +145,7 @@
 #   FALKORDB_PORT                        (default: 6379)
 #   FALKORCHAT_WS_ID                     (default: acme)     — workspace id (graph key ws:<id>)
 #   FALKORCHAT_SALESPERSON_DEF_KEY       (default: salesperson)      — LOCAL to this script
-#   FALKORCHAT_SALESPERSON_DEF_VERSION   (default: v9)              (K-037-style decoupling:
+#   FALKORCHAT_SALESPERSON_DEF_VERSION   (default: v10)             (K-037-style decoupling:
 #                                        no config var reads either of these two — this
 #                                        def is never an @mention trigger target in this
 #                                        milestone, only ever started/observed directly)
@@ -157,7 +161,7 @@ HOST="${FALKORDB_HOST:-127.0.0.1}"
 PORT="${FALKORDB_PORT:-6379}"
 WS_ID="${1:-${FALKORCHAT_WS_ID:-acme}}"
 SALESPERSON_DEF_KEY="${FALKORCHAT_SALESPERSON_DEF_KEY:-salesperson}"
-SALESPERSON_DEF_VERSION="${FALKORCHAT_SALESPERSON_DEF_VERSION:-v9}"
+SALESPERSON_DEF_VERSION="${FALKORCHAT_SALESPERSON_DEF_VERSION:-v10}"
 ORDER_FULFILLMENT_DEF_KEY="${FALKORCHAT_ORDER_FULFILLMENT_DEF_KEY:-order-fulfillment}"
 ORDER_FULFILLMENT_DEF_VERSION="${FALKORCHAT_ORDER_FULFILLMENT_DEF_VERSION:-v1}"
 
@@ -234,6 +238,28 @@ def _probe(fn):
             return None
         raise
 
+
+# ── DRAFT, until the paid trials have settled the prompt of salesperson@v10 (cyber-storefront
+# plan §4). Neither the published def nor its copy in a workspace can be changed, so an ordinary
+# start must not use the version up in `reference` or `ws:demo`.
+# THEN DELETE from this line to "end of DRAFT", and server/tests/test_seed_salesperson_draft.py.
+draft = {"key": SALESPERSON_KEY, "version": SALESPERSON_VERSION}
+live = []
+if config.REFERENCE_GRAPH == "reference" and _probe(
+        lambda: services.get_workflow_def(ctx, **draft)) is None:
+    live.append("`reference`")
+if ctx.ws == "demo" and _probe(lambda: services.get_snapshot(ctx, **draft)) is None:
+    live.append("`ws:demo`")
+if live and os.environ.get("FALKORCHAT_PUBLISH_DRAFT") != "1":
+    sys.exit(
+        f"ERROR: {SALESPERSON_KEY}@{SALESPERSON_VERSION} was not published into "
+        f"{' and '.join(live)}: its prompt is a draft until the paid trials are done, and what "
+        "is written there cannot be changed.\n"
+        "       To try it, use another reference graph and another workspace, both:\n"
+        "         FALKORCHAT_REFERENCE_GRAPH=reference-try FALKORCHAT_WS_ID=try\n"
+        "       To publish it for good: FALKORCHAT_PUBLISH_DRAFT=1"
+    )
+# ── end of DRAFT
 
 for spec in DEFS:
     key, version = spec["key"], spec["version"]

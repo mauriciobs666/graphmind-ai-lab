@@ -4,6 +4,9 @@ Studio has the storefront demo's models loaded, and never unloads or reloads.
 Subprocess-integration convention (`test_create_workspace_script.py`): this drives the
 real wrapper + Python script end to end. LM Studio is replaced by two stubs:
 
+The chat model is given with `--model`, except in the last section, where the workspace's
+choice is read from FalkorDB (skipped without one).
+
   * a stub `/api/v0/models` HTTP server on 127.0.0.1 (a thread in this process) that
     serves a JSON state file, reached through a throwaway `FALKORCHAT_OPENCODE_CONFIG`
     whose `lmstudio` baseURL points at it — so the script's real derivation path
@@ -13,7 +16,7 @@ real wrapper + Python script end to end. LM Studio is replaced by two stubs:
     the loaded instances with their real context (`_ps_ctx`, which the API side
     misreports as 2048 for embedders — K-099's advisory embedder-context check).
 
-No FalkorDB, no network beyond loopback, no real LM Studio. Never touches `reference`.
+No network beyond loopback, no real LM Studio. Never touches `reference`.
 """
 
 from __future__ import annotations
@@ -28,6 +31,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from conftest import _falkordb_reachable
+
+from falkorchat import config, db
+from falkorchat.repository import Repository
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]  # .../falkor-chat
 _SCRIPT = _REPO_ROOT / "scripts" / "ensure_demo_models.sh"
@@ -153,7 +160,8 @@ class Rig:
 
     def run(self, *, lms: bool = True, opencode: Path | None = None,
             settle_s: float | str = 2.0,
-            settle_interval_s: float | str = 0.05) -> subprocess.CompletedProcess:
+            settle_interval_s: float | str = 0.05, args=("--model", f"lmstudio/{CHAT}"),
+            **extra: str) -> subprocess.CompletedProcess:
         env = {
             # Post-load settle wait, shrunk from the operator default so the suite stays fast.
             "ENSURE_DEMO_MODELS_SETTLE_S": str(settle_s),
@@ -163,10 +171,12 @@ class Rig:
             "PATH": "/usr/bin:/bin",
             "FALKORCHAT_OPENCODE_CONFIG": str(opencode or self.opencode),
             "FALKORCHAT_MODEL_CONFIG": str(_MODELS_JSON),
+            "FALKORDB_PORT": "1",  # nothing listens there: only the last section reads a graph
+            **extra,
         }
         if lms:
             env["LMS_CLI"] = str(self.lms)
-        return subprocess.run(["bash", str(_SCRIPT)], env=env, capture_output=True,
+        return subprocess.run(["bash", str(_SCRIPT), *args], env=env, capture_output=True,
                               text=True, timeout=60)
 
 
@@ -217,8 +227,9 @@ def _mutating(calls):
 def test_derives_the_demo_set_from_its_owners(rig):
     env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", ""),
            "FALKORCHAT_OPENCODE_CONFIG": str(rig.opencode),
-           "FALKORCHAT_MODEL_CONFIG": str(_MODELS_JSON)}
-    out = subprocess.run(["bash", str(_SCRIPT), "--print-set"], env=env,
+           "FALKORCHAT_MODEL_CONFIG": str(_MODELS_JSON), "FALKORDB_PORT": "1"}
+    out = subprocess.run(["bash", str(_SCRIPT), "--print-set", "--model", f"lmstudio/{CHAT}"],
+                         env=env,
                          capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"api_root": f"http://127.0.0.1:{rig.port}",
@@ -673,3 +684,62 @@ def test_non_integer_embedder_context_is_a_note_not_a_verdict(rig, ctx):
     assert out.returncode == 0, out.stdout + out.stderr
     assert "embedder context not checked (`lms ps --json` contextLength" in out.stdout
     assert "WARNING" not in out.stderr and "None tokens" not in out.stderr
+
+
+# ── the workspace's choice, resolved as the server does (cyber-storefront plan §3.8) ───────
+
+WS = "ensure-demo-models-probe"
+HOSTED = "https://93.184.216.34/v1"  # a public address, never contacted
+
+
+@pytest.fixture()
+def choice(rig):
+    """`choice(ref)` stores the choice; the rig's config also knows a hosted provider."""
+    if not _falkordb_reachable():
+        pytest.skip("FalkorDB not reachable")
+    doc = json.loads(rig.opencode.read_text())
+    doc["provider"]["hosted"] = {"options": {"baseURL": HOSTED}}
+    rig.opencode.write_text(json.dumps(doc))
+    graph = db.connect().select_graph(f"ws:{WS}")
+    graph.query("CREATE (:Probe)")
+
+    def _choose(ref: str) -> dict:
+        Repository(db.connect()).write_model_overrides(WS, agent=ref, at=1, by="test")
+        return {"args": (), "FALKORCHAT_WS_ID": WS, "FALKORDB_HOST": config.FALKORDB_HOST,
+                "FALKORDB_PORT": str(config.FALKORDB_PORT)}
+
+    yield _choose
+    graph.delete()
+
+
+def test_the_workspaces_choice_is_the_model_that_is_checked(rig, choice):
+    rig.set_models([*_catalog(embed=2048), _model("chosen", loaded=True, ctx=8192)])
+    out = rig.run(**choice("lmstudio/chosen"))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "chat=chosen" in out.stdout and "nothing to load" in out.stdout
+
+
+def test_a_hosted_choice_skips_the_lm_studio_checks_with_a_notice(rig, choice):
+    models = _catalog(chat=None, embed=None)
+    models[2] = _model(QWEN, loaded=True, ctx=4096)      # a refusal for a local shop
+    rig.set_models(models)
+    out = rig.run(**choice("hosted/x"))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "hosted/x" in out.stdout and "skipped" in out.stdout
+    assert rig.calls() == []
+
+
+def test_print_set_names_a_hosted_model_without_a_server(rig):
+    doc = {"provider": {"hosted": {"options": {"baseURL": HOSTED}}}}
+    rig.opencode.write_text(json.dumps(doc))         # and no lmstudio provider at all
+    out = rig.run(args=("--print-set", "--model", "hosted/x"))
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == {"api_root": None, "chat": ["hosted/x"], "embedding": None}
+
+
+def test_a_choice_that_cannot_be_read_is_a_refusal_not_the_default(rig):
+    rig.set_models(_catalog(chat=8192, embed=2048))
+    out = rig.run(args=())
+    assert out.returncode == 1
+    assert "unreachable" in out.stderr and "Traceback" not in out.stderr
+    assert "demo models:" not in out.stdout

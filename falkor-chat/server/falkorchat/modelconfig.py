@@ -61,11 +61,23 @@ import logging
 import os
 import re
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
-from .spend import SpendCounter, TokenPrice, counting_transport, price_for
+from .retry import RetryingClient, RetryPolicy
+from .spend import (
+    TEST_RECORD_TEXT,
+    SpendCounter,
+    SpendRecord,
+    TokenPrice,
+    counting_transport,
+    is_test_record,
+    open_local_only,
+    price_for,
+)
+from .turn_record import TurnRecorder, recording_transport
 
 _log = logging.getLogger(__name__)
 
@@ -107,6 +119,13 @@ _KIND_TO_OVERRIDE_KEY: dict[str, str] = {
     "guard": "guardModel",
     "embedding": "embeddingModel",
 }
+
+# The kinds of call that belong to a turn of the shop's agent: its own, those of its query tool,
+# and the judge of its workflow. `extraction` and `embedding` retry where they are called.
+_TURN_KINDS = frozenset({"step", "guard"})
+
+# What a header may hold: no control character but the tab, and nothing outside latin-1.
+_SENDABLE_RE = re.compile(r"[\t\x20-\x7e\x80-\xff]*")
 
 _ENV_RE = re.compile(r"\{env:([^{}]+)\}")
 _FILE_RE = re.compile(r"\{file:([^{}]+)\}")
@@ -316,8 +335,20 @@ def _substitute(value: str, *, source: str) -> str:
 # ── the /v1 normalization rule (AC-1, §4.3) ────────────────────────────────────────
 
 def _validate_url(raw: str, *, provider_id: str, source: str) -> None:
-    parsed = urlparse(raw)
+    try:
+        parsed = urlparse(raw)
+    except ValueError:
+        parsed = None
+    if parsed is None or "@" in parsed.netloc:
+        # `http.client` takes a name and password for a part of the host, so such an address
+        # never works. It is not shown: neither here nor in the start log, nor in an error.
+        raise ModelConfigError(
+            f"provider {provider_id!r} ({source}): invalid baseURL (not shown) — it cannot be "
+            "read, or has a user name or password in it; a key belongs in apiKey"
+        )
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        if "@" in raw:
+            raw = "(not shown)"
         raise ModelConfigError(
             f"provider {provider_id!r} ({source}): invalid baseURL {raw!r} — must "
             f"include an http(s) scheme and host, e.g. 'http://host:1234'"
@@ -567,33 +598,53 @@ def _build_providers(
 #    so a top-level import here would cycle with embedding.py's StaticModelGateway use) ──
 
 def _auth_headers(resolved: ResolvedModel) -> dict[str, str]:
+    """Refuses a value that cannot be sent: `http.client` would quote it in its error, and so
+    in the log and the record of a run."""
     headers = dict(resolved.headers)
     if resolved.api_key is not None:
         headers.setdefault("Authorization", f"Bearer {resolved.api_key.get()}")
+    for name, value in headers.items():
+        if isinstance(value, str) and not _SENDABLE_RE.fullmatch(value):
+            raise ModelConfigError(
+                f"provider {resolved.provider!r}: the value for the header {name!r} has a line "
+                "break or another character that cannot be sent (often the line end of a file "
+                "written on Windows); it is not shown"
+            )
     return headers
 
 
 def _build_transport(resolved: ResolvedModel, spend: SpendCounter | None) -> Any:
     """The one place a provider transport is built, so no model call can be left out of the
-    spending record (cyber-storefront §3.9). `spend` is None outside the storefront."""
+    spending record (cyber-storefront §3.9), and none can leave this machine while a test
+    record is in use (§3.10). `spend` is None outside the storefront."""
     from .transport import make_http_transport
 
-    transport = make_http_transport(
-        timeout=resolved.timeout, headers=_auth_headers(resolved),
+    build = partial(
+        make_http_transport, timeout=resolved.timeout, headers=_auth_headers(resolved),
         provider=resolved.provider, model=resolved.model,
     )
     if spend is None:
-        return transport
+        return build()
     return counting_transport(
-        transport, counter=spend, model=resolved.ref, price=resolved.price
+        build(), local=build(opener=open_local_only), counter=spend, model=resolved.ref,
+        price=resolved.price,
     )
 
 
-def _build_llm(resolved: ResolvedModel, spend: SpendCounter | None = None) -> Any:
+def _build_llm(
+    resolved: ResolvedModel, spend: SpendCounter | None = None,
+    turn_record: TurnRecorder | None = None,
+) -> Any:
+    """`turn_record` takes the `answer` lines of calls outside a recorded turn; a call inside
+    one goes to that turn's recorder (cyber-storefront §3.10)."""
     from .llm import OpenAICompatibleLLM
 
+    transport = recording_transport(
+        _build_transport(resolved, spend), recorder=turn_record, model=resolved.ref,
+        price=resolved.price,
+    )
     return OpenAICompatibleLLM(
-        resolved.base_url, resolved.model, transport=_build_transport(resolved, spend),
+        resolved.base_url, resolved.model, transport=transport,
         params=resolved.params or None, ref=resolved.ref,
     )
 
@@ -623,9 +674,13 @@ class ModelGateway:
         *,
         workspace_overrides: WorkspaceOverrides | None = None,
         spend: SpendCounter | None = None,
+        turn_record: TurnRecorder | None = None,
+        turn_retry: RetryPolicy | None = None,
     ) -> None:
         self._catalog = catalog
         self._spend = spend
+        self._turn_record = turn_record
+        self._turn_retry = turn_retry
         self._overlay = overlay
         self._providers = _build_providers(catalog, overlay)
         self._ws_overrides = workspace_overrides or NullWorkspaceOverrides()
@@ -636,7 +691,8 @@ class ModelGateway:
     @classmethod
     def from_env(
         cls, *, workspace_overrides: WorkspaceOverrides | None = None,
-        spend: SpendCounter | None = None,
+        spend: SpendCounter | None = None, turn_record: TurnRecorder | None = None,
+        turn_retry: RetryPolicy | None = None,
     ) -> "ModelGateway":
         """Parse both config files (FR-15, no reload path). `workspace_overrides`
         (L2-3) is the production seam for FR-16/FR-17: the caller (`app.py`) builds a
@@ -644,10 +700,17 @@ class ModelGateway:
         rest of the app shares and passes it here; omitted, every workspace resolves
         as override-free (`NullWorkspaceOverrides`, Landing 1's behavior, still the
         default for offline construction and every existing caller). `spend` records what
-        each call to a hosted model costs; `app.py` passes it for the storefront."""
+        each call to a hosted model costs; `app.py` passes it for the storefront. Without it
+        nothing is counted, unless `FALKORCHAT_SPEND_DB` names a test record: that blocks
+        paid calls in every process that builds its gateway here. `turn_record` is the record
+        of a measured run, or None. `turn_retry` repeats a failed call of a workflow turn
+        (`_TURN_KINDS`); `app.py` passes it for the storefront."""
         from . import config as _config
 
         _config.assert_no_legacy_model_env()
+        if spend is None and is_test_record(_config.SPEND_DB):
+            spend = SpendCounter(SpendRecord(_config.SPEND_DB))
+            _log.warning(TEST_RECORD_TEXT)
         opencode_path = _config.OPENCODE_CONFIG_PATH
         if not opencode_path:
             raise ModelConfigError(
@@ -659,7 +722,8 @@ class ModelGateway:
         catalog = ProviderCatalog.load(opencode_path)
         overlay = Overlay.load(overlay_path)
         return cls(
-            catalog, overlay, workspace_overrides=workspace_overrides, spend=spend
+            catalog, overlay, workspace_overrides=workspace_overrides, spend=spend,
+            turn_record=turn_record, turn_retry=turn_retry,
         )
 
     def has_chat(self) -> bool:
@@ -775,10 +839,10 @@ class ModelGateway:
 
     def _client_for_chain(self, resolution: Resolution) -> Any:
         if len(resolution.chain) == 1:
-            return _build_llm(resolution.primary, self._spend)
+            return _build_llm(resolution.primary, self._spend, self._turn_record)
         from .llm import FallbackClient
 
-        clients = tuple(_build_llm(r, self._spend) for r in resolution.chain)
+        clients = tuple(_build_llm(r, self._spend, self._turn_record) for r in resolution.chain)
         refs = tuple(r.ref for r in resolution.chain)
         return FallbackClient(clients, refs)
 
@@ -794,7 +858,11 @@ class ModelGateway:
         same as `.llm()` always has). `.llm()` is the simple form for callers that
         only need the client (`guard`, `agent`/responder, `embedding`)."""
         resolution = self.resolve(kind, requested=requested, ws=ws, overrides=overrides)
-        return self._client_for_chain(resolution), resolution
+        client = self._client_for_chain(resolution)
+        if self._turn_retry is not None and kind in _TURN_KINDS:
+            label = ", ".join(r.ref for r in resolution.chain)
+            client = RetryingClient(client, self._turn_retry, label=label)
+        return client, resolution
 
     def llm(
         self, kind: str, *, requested: str | None = None, ws: str | None = None,
@@ -828,6 +896,20 @@ class ModelGateway:
             "embedder() does not",
             kind, len(resolution.chain), resolution.primary.ref,
         )
+
+
+def shop_model(models: Any, steps: Any, *, ws: str) -> Resolution:
+    """The model of the shop's agent: the `agent` step of its workflow in workspace `ws`,
+    resolved as the executor does it. `steps` as in a def or a stored snapshot, where `config`
+    is JSON text. The one definition for the server and the scripts, so that what they print
+    and check is what answers."""
+    for step in steps:
+        if step.get("type") == "agent":
+            settings = step.get("config") or {}
+            if isinstance(settings, str):
+                settings = json.loads(settings)
+            return models.resolve("step", requested=settings.get("model"), ws=ws)
+    raise ModelResolutionError("the shop's workflow has no agent step")
 
 
 # The degenerate `ResolvedModel` a `StaticModelGateway` reports — never used to build a

@@ -133,10 +133,14 @@ class StubServices:
         self.looked_up.append(name)
         return self._products_by_name.get(name)
 
-    def filter_products(self, ctx, *, category, min_price, max_price, limit):
+    def product_details(self, ctx, *, name, language):
+        self.looked_up.append(name)
+        return self._products_by_name.get(name)
+
+    def filter_products(self, ctx, *, category, min_price, max_price, badge, limit):
         self.filtered.append(
             {"category": category, "min_price": min_price,
-             "max_price": max_price, "limit": limit}
+             "max_price": max_price, "badge": badge, "limit": limit}
         )
         return list(self._filter_result)
 
@@ -521,7 +525,8 @@ def test_lookup_product_fact_returns_found_row():
     out = json.loads(tool.run({"name": "Bluetooth Speaker"}, ctx=CTX, run={}))
 
     assert out == {"found": True, "productId": "bluetooth-speaker",
-                   "name": "Bluetooth Speaker", "category": "audio", "price": 89.99}
+                   "name": "Bluetooth Speaker", "category": "audio", "price": 89.99,
+                   "note": "This is everything the shop knows about this product."}
     assert svc.looked_up == ["Bluetooth Speaker"]
     assert svc.catalog_reads == 0  # a hit never lists the catalog
 
@@ -564,7 +569,7 @@ def test_filter_products_returns_items():
 
     assert out == {"items": rows}
     assert svc.filtered == [
-        {"category": "audio", "min_price": 50.0, "max_price": 150.0,
+        {"category": "audio", "min_price": 50.0, "max_price": 150.0, "badge": None,
          "limit": DEFAULT_FILTER_LIMIT}
     ]
     # id2 plan §8 R-E: a non-empty result never pays the category re-check
@@ -678,7 +683,7 @@ def test_filter_products_all_arguments_optional():
 
     assert out == {"items": rows}
     assert svc.filtered == [
-        {"category": None, "min_price": None, "max_price": None,
+        {"category": None, "min_price": None, "max_price": None, "badge": None,
          "limit": DEFAULT_FILTER_LIMIT}
     ]
 
@@ -698,7 +703,7 @@ def test_filter_products_blank_price_bounds_are_treated_as_omitted():
         tool.run({"minPrice": blank, "maxPrice": blank}, ctx=CTX, run={})
 
         assert svc.filtered == [
-            {"category": None, "min_price": None, "max_price": None,
+            {"category": None, "min_price": None, "max_price": None, "badge": None,
              "limit": DEFAULT_FILTER_LIMIT}
         ], f"price bound {blank!r} did not behave as omitted"
 

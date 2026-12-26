@@ -3,9 +3,11 @@
 # models loaded, with the demo settings, before the storefront serves.
 # start_demo.sh runs it before uvicorn; it is also safe to run on its own.
 #
-# The demo set is derived from the code that owns it (never a copy):
-#   chat model — SALESPERSON_DEF's `agent` step config.model (falkorchat/proof_defs.py),
-#                which query_graph_data's internal call inherits
+# The demo set is derived as the server resolves it (never from a copy):
+#   chat model — the choice made with set_shop_model.sh in ws:$FALKORCHAT_WS_ID, else the
+#                salesperson def's own model, else the overlay's `step` default. One that is
+#                not on this machine or a private network is not in LM Studio: everything
+#                below is skipped with a notice, exit 0 (the storefront never embeds)
 #   embedder   — the overlay's `embedding` default (FALKORCHAT_MODEL_CONFIG)
 # resolved through ModelGateway, so the LM Studio URL it checks is the lmstudio
 # baseURL in FALKORCHAT_OPENCODE_CONFIG — the one the server will call.
@@ -45,8 +47,11 @@
 #                              shipped falkor-chat/config/models.json
 #                              (scripts/shlib/model_overlay.sh).
 #
+#   FALKORCHAT_WS_ID           the shop's workspace (default: demo), read from
+#                              FALKORDB_HOST:FALKORDB_PORT (127.0.0.1:6379)
+#
 # Options: --print-set   print the derived set and LM Studio URL as JSON, then exit.
-# Workspace model overrides on ws:demo are not read (see the .py docstring's LIMIT).
+#          --model REF   check this <provider/model> instead; the workspace is not read.
 #
 # Exit: 0 ready · 1 refused/failed (the message says what to do) · 2 usage ·
 #       3 the URL answered but is not LM Studio — HTTP 404/405, or a 200 that is not

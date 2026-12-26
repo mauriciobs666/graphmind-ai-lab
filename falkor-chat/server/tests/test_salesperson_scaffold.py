@@ -31,7 +31,9 @@ from __future__ import annotations
 import itertools
 import json
 import re
+from pathlib import Path
 
+from falkorchat import proof_defs
 from falkorchat.config import CallContext
 from falkorchat.executor import WorkflowExecutor
 from falkorchat.llm import ChatResult, ToolCall
@@ -299,161 +301,35 @@ def test_salesperson_def_publishes_clean_through_validate_def_spec(wf_repo):
     assert guard == {
         "kind": "cmp", "path": "ctx.endConversation", "op": "truthy",
     }
-    # K-056: the `assistant` step's own requested model choice survives the
-    # publish/materialize round trip through the graph's opaque-string storage.
-    assistant_config = json.loads(
-        next(s for s in snap["steps"] if s["key"] == "assistant")["config"]
-    )
-    assert assistant_config["model"] == "lmstudio/mistralai/ministral-3-3b"
+    # The whole config survives the publish/materialize round trip through the graph's
+    # opaque-string storage.
+    stored = json.loads(next(s for s in snap["steps"] if s["key"] == "assistant")["config"])
+    assert stored == SALESPERSON_DEF["steps"][0]["config"]
 
 
-def test_salesperson_def_pins_ministral_model_and_version_bump():
-    """K-056 regression pin, on the shipped constant directly (no publish round
-    trip needed): the `assistant` step's `config.model` re-points the def at
-    `mistralai/ministral-3-3b` (replacing the shared `qwen/qwen3-4b-2507` `step`-
-    role default, which K-056 found silently skips tool calls on ~97.5% of
-    conversations reaching a 4th turn — `docs/reviews/
-    salesperson-tool-reliability-ml.md` §8), first bumped at `v2.1` and carried
-    forward unchanged into `v3` (K-054, the durable-profile capability bump),
-    `v4` (K-055, NL query generation), `v5` (K-057, the compound-filter
-    wording fix), `v7` (the storefront demo's two `systemPrompt` sentences),
-    `v8` (K-065/DEF-6, Mitigation D's language-salience `systemPrompt`
-    sentence) and `v9` (K-078's `productId` cart guidance + K-079 F3's
-    US-dollar sentence — `v2.1` → `v3` → `v4` → `v5` → `v7` → `v8` → `v9`;
-    `v6` is burned) — `config.model` is
-    create-only exactly like `config.tools`/`systemPrompt` (`proof_defs.py`'s
-    module docstring), so a version that republished a full, fresh `config`
-    without repeating this line would silently fall back to the shared
-    `step`-role default and undo the re-point."""
-    assistant = next(s for s in SALESPERSON_DEF["steps"] if s["key"] == "assistant")
-    assert assistant["config"]["model"] == "lmstudio/mistralai/ministral-3-3b"
-    assert SALESPERSON_DEF["version"] == "v9"
-
-
-#: The exact `config.tools` list `salesperson@v5` shipped — the cumulative set
-#: `v1`->`v2`->`v3`->`v4` built up and `v5` (a prompt-only bump) left untouched.
-#: Hard-coded rather than derived from `SALESPERSON_DEF`, so it is a real
-#: baseline: `config.tools` is create-only (`proof_defs.py`'s module docstring),
-#: so a bump that republishes a fresh `config` and drops a tool would strand
-#: every capability that tool implements at the previous version, with no
-#: runtime error to notice.
-V5_TOOLS = frozenset({
+#: The tools granted since `v4`. Written out, so that a bump which drops one fails here:
+#: `config.tools` is create-only, and nothing complains about a missing one at run time.
+TOOLS = [
     "post_message", "lookup_product_fact", "filter_products",
     "view_cart", "add_to_cart", "remove_from_cart", "clear_cart",
     "place_order", "get_profile", "save_profile", "query_graph_data",
-})
+]
 
 
-def test_salesperson_v7_carries_v5_tools_forward_and_adds_both_prompt_sentences():
-    """`v7` (`docs/plans/salesperson-ui.md` §4.5/§4.10) is a `v2.1`/`v5`-shaped
-    bump: `config.tools` and topology are unchanged from `v5` and only
-    `systemPrompt` grows, by exactly two sentences.
-
-    The cumulative-republish rule is what this pins. All three of `config.tools`,
-    `config.model` and `systemPrompt` are create-only properties, so a version
-    bump republishes the FULL `config` — and a bump that quietly omitted a tool
-    would silently strand that capability, since the graph never errors on a
-    missing create-only field, it just keeps whatever the new version declared.
-    Hence a **superset** assertion against a hard-coded `v5` baseline, plus a
-    present-tense check on both added sentences' load-bearing content: the
-    `language` CONTEXT-block carrier (§4.5) and the order-time delivery-address
-    confirmation (§4.10)."""
-    assistant = next(s for s in SALESPERSON_DEF["steps"] if s["key"] == "assistant")
-    config = assistant["config"]
-
-    assert V5_TOOLS <= set(config["tools"])
-    # No duplicates smuggled in by a hand-edited cumulative republish.
-    assert len(config["tools"]) == len(set(config["tools"]))
-    assert config["requiredTools"] == ["post_message"]
-
-    prompt = config["systemPrompt"]
-    # §4.5 — the language carrier is `language` in the run ctx, which the
-    # executor re-sends as a CONTEXT turn every iteration; English is the
-    # documented fallback when the key is absent.
-    assert "`language`" in prompt and "CONTEXT" in prompt
-    assert "English" in prompt
-    # §4.10 — order-time address confirmation, the half `v5` genuinely lacked
-    # (its own profile guidance is explicitly early-conversation only).
-    assert "Before you place an order, confirm the delivery address on file" in prompt
-    assert "Never invent a delivery address." in prompt
-
-    # Topology is byte-identical to v5 — a change here is the K-034 409 path.
-    assert [s["key"] for s in SALESPERSON_DEF["steps"]] == ["assistant", "ended"]
-    assert len(SALESPERSON_DEF["transitions"]) == 1
+def _config():
+    return next(s for s in SALESPERSON_DEF["steps"] if s["key"] == "assistant")["config"]
 
 
-def test_salesperson_v8_carries_v7_forward_and_adds_language_salience_sentence():
-    """`v8` (K-065/DEF-6, Mitigation D — `docs/plans/salesperson-ui-ml.md`
-    "Mitigation options assessed" item D / "Recommendation") is a
-    `v2.1`/`v5`/`v7`-shaped bump: `config.tools` and topology are unchanged
-    from `v7` and only `systemPrompt` grows, by one more sentence, additive
-    to (never replacing) `v7`'s own two sentences.
-
-    DEF-6: an `en`-configured participant can occasionally get a fully-formed
-    Spanish reply under concurrency — confirmed reproducing at LM Studio's
-    own serving layer with application code bypassed entirely. The only
-    per-language differentiator anywhere in the prompt is a single JSON
-    `language` key sitting at the tail of a long, mostly-prompt-identical
-    coalesced user turn — a weak signal even before concurrency-induced
-    decoding noise gets a chance to flip it. Mitigation D raises that
-    signal's margin with a second, redundant, more emphatic instruction
-    living in `systemPrompt` itself — resent as part of the `system` message
-    on every turn, not buried in the tail of the user turn — without
-    touching the existing CONTEXT-block mechanism at all."""
-    assistant = next(s for s in SALESPERSON_DEF["steps"] if s["key"] == "assistant")
-    config = assistant["config"]
-
-    assert V5_TOOLS <= set(config["tools"])
-    assert len(config["tools"]) == len(set(config["tools"]))
-    assert config["requiredTools"] == ["post_message"]
-
-    prompt = config["systemPrompt"]
-    # v7's own two sentences stay untouched — Mitigation D is explicitly
-    # additive, never a replacement of the existing CONTEXT-block mechanism.
-    assert "`language`" in prompt and "CONTEXT" in prompt
-    assert "English" in prompt
-    assert "Before you place an order, confirm the delivery address on file" in prompt
-    assert "Never invent a delivery address." in prompt
-    # v8's own new sentence — redundant, entire-reply-scoped language salience,
-    # load-bearing content pinned so a mutant that drops or waters it down
-    # (e.g. loses the "entire reply" framing or the anti-drift clause) is caught.
-    assert "governs your entire reply" in prompt
-    assert "no drifting into a different language" in prompt
-
-    # Topology is byte-identical to v7/v5 — a change here is the K-034 409 path.
-    assert [s["key"] for s in SALESPERSON_DEF["steps"]] == ["assistant", "ended"]
-    assert len(SALESPERSON_DEF["transitions"]) == 1
-
-
-def _sentences(text: str) -> list[str]:
-    """Split a prompt into sentences at a period followed by whitespace — good
-    enough for the hand-written `systemPrompt`, whose sentences never embed one."""
-    return [s.strip() for s in re.split(r"(?<=\.)\s+", text) if s.strip()]
-
-
-def test_salesperson_v9_keys_cart_writes_on_product_id_and_states_usd():
-    """`v9` (K-078 + K-079 F3, `docs/plans/salesperson-cart-product-id.md` D7)
-    is a prompt-only bump: every other `config` field and the topology are
-    `v8`'s, asserted as literals so a bump that republishes a fresh `config`
-    cannot drop one silently (all create-only).
-
-    The prompt changes in two places. The cart paragraph's name-matching
-    sentence is replaced by `productId` guidance whose per-tool sources must
-    match the K-058 guard (`executor._GROUNDING_SOURCES`): an add copies the
-    ID from `lookup_product_fact`/`filter_products`, **never** `view_cart` (a
-    cart view is exactly the previous turn's writes, i.e. the re-fire shape),
-    while a remove may also use `view_cart`. The catalog paragraph gains K-079
-    F3's US-dollar sentence."""
-    assistant = next(s for s in SALESPERSON_DEF["steps"] if s["key"] == "assistant")
-    config = assistant["config"]
-
-    # Carried forward byte-identical from v8 (create-only fields).
-    assert config["model"] == "lmstudio/mistralai/ministral-3-3b"
-    assert set(config["tools"]) == V5_TOOLS
-    assert len(config["tools"]) == len(V5_TOOLS)
-    assert config["requiredTools"] == ["post_message"]
-    assert config["maxIterations"] == 8
-    assert config["waitsForHuman"] is True
+def test_v10_changes_the_prompt_and_drops_the_model_and_nothing_else():
+    """The model is chosen per deployment (`docs/plans/cyber-storefront.md` §3.8), so the def
+    names none. Topology and tools stay those of v9: another topology under a new version is
+    fine for the graph, but nothing in the plan asks for it."""
+    assert SALESPERSON_DEF["version"] == "v10"
+    config = _config()
+    assert config == {
+        "waitsForHuman": True, "systemPrompt": config["systemPrompt"], "tools": TOOLS,
+        "requiredTools": ["post_message"], "maxIterations": 8,
+    }
     assert [(s["key"], s["type"]) for s in SALESPERSON_DEF["steps"]] == [
         ("assistant", "agent"), ("ended", "decision"),
     ]
@@ -462,55 +338,100 @@ def test_salesperson_v9_keys_cart_writes_on_product_id_and_states_usd():
         "guard": {"kind": "cmp", "path": "ctx.endConversation", "op": "truthy"},
     }]
 
-    prompt = config["systemPrompt"]
-    # v8's name-matching sentence is gone (it is the translation failure).
-    assert "if a product name does not match anything in the catalog" not in prompt
-    # ID guidance. Each pin is a behaviour the guard or the plan's live gates
-    # depend on, located inside its own sentence rather than matched anywhere.
-    sentences = _sentences(prompt)
 
-    def sentence(prefix: str) -> str:
-        return next(s for s in sentences if s.startswith(prefix))
+def _sentences(text: str) -> list[str]:
+    """`text` cut after each period that white space follows."""
+    return [s.strip() for s in re.split(r"(?<=\.)\s+", text) if s.strip()]
 
-    add_sentence = sentence("To add an item")
-    # Sources the K-058 guard accepts for an add, scoped to the current turn
-    # (the guard is per node execution) and copied, never retyped (R1).
-    assert "`lookup_product_fact`" in add_sentence
-    assert "`filter_products`" in add_sentence
-    assert "in this same turn" in add_sentence
-    assert "copied exactly" in add_sentence
-    assert "view_cart" not in add_sentence
-    assert "`view_cart`" in sentence("To remove an item")
-    # An ID is never translated and never built from a name (slug guessing, R1).
-    identifier = sentence("A `productId` is an identifier")
-    assert "never translate it" in identifier
-    assert "build it from a product name" in identifier
-    assert "Only add or remove what the customer asked for in their current message." in sentences
-    # The miss path: look up by catalog name; a miss lists the catalog, the
-    # model picks from it and uses that row's ID; if nothing fits, it abstains
-    # (the only defence against a wrong-product add, the live run's M2 gate).
-    assert "catalog name" in sentence("Look products up")
-    pick = sentence("If `lookup_product_fact` finds no exact match")
-    assert "lists the catalog" in pick
-    assert "use its `productId`" in pick
-    assert "say so plainly rather than adding anything" in sentence(
-        "If nothing in the list matches"
-    )
-    # `view_cart` is an ID source for a remove only. Coverage over the whole
-    # prompt, not a keyword list: exactly these two sentences may name it, so
-    # any other wording of a `view_cart` source (e.g. "to increase a quantity,
-    # copy it from `view_cart`") fails here.
-    assert [s for s in sentences if "view_cart" in s] == [
-        "A `productId` you only saw in `view_cart` is not enough for an add.",
-        sentence("To remove an item"),
-    ]
 
-    # K-079 F3, in the catalog paragraph (the one that talks about prices).
-    catalog_paragraph = next(p for p in prompt.split("\n\n") if "Never guess a price" in p)
-    assert catalog_paragraph.endswith(
-        "All prices are in US dollars; always write them with `$`, "
-        "never another currency symbol."
-    )
+def _sentence(*words: str) -> str:
+    """The one sentence of the prompt with all of `words`."""
+    [found] = [s for s in _sentences(_config()["systemPrompt"]) if all(w in s for w in words)]
+    return found
+
+
+def test_the_prompt_keeps_the_language_rules():
+    assert "English" in _sentence("Reply in the language named by `language`", "CONTEXT")
+    assert "no drifting into a different language" in _sentence("governs your entire reply")
+
+
+def test_the_prompt_names_the_id_sources_the_guard_accepts():
+    """K-078: an add takes its ID from a lookup of this turn, a remove also from the cart. The
+    sources must be those of `executor._GROUNDING_SOURCES`, or the guard holds what the prompt
+    asked for."""
+    add = _sentence("To add an item")
+    for part in ("`lookup_product_fact`", "`filter_products`", "same turn", "copied exactly"):
+        assert part in add
+    assert "view_cart" not in add
+    assert "not enough for an add" in _sentence("you only saw in `view_cart`")
+    assert "`view_cart`" in _sentence("To remove an item")
+    assert "never translate it" in _sentence("is an identifier")
+    asked = _sentence("Only add or remove what")
+    assert "in their current message" in asked and "agreed to when the shop asked" in asked
+    assert "lists the catalog" in _sentence("finds no exact match")
+    assert "rather than adding anything" in _sentence("nothing in the list matches")
+
+
+def test_the_prompt_says_what_the_shop_already_shows():
+    shown = _sentence("The shop itself shows", "above your words")
+    for part in ("names", "prices", "cart", "total"):
+        assert part in shown
+    assert "\"it\"" in _sentence("do not repeat")
+
+
+def test_the_prompt_says_what_the_shop_does_not_show():
+    """The agent has to say it then (`shop_turn._facts`)."""
+    gaps = _sentence("It does not show")
+    assert "added or removed" in gaps and "`query_graph_data`" in gaps
+    alone = _sentence("sentence of its own")        # or the check ties it to the product (V-11)
+    assert all(w in alone for w in ("average", "highest", "lowest", "without a product name"))
+
+
+def test_the_prompt_answers_from_the_product_page_and_admits_what_is_not_there():
+    """It replaces v9's "Never claim not to know", which left a small model no honest answer."""
+    prompt = _config()["systemPrompt"]
+    assert "Never claim not to know" not in prompt
+    assert "`lookup_product_fact`" in _sentence("question about a product")
+    assert "say that the shop does not have that information" in _sentence(
+        "do not contain the answer")
+
+
+def test_the_prompt_admits_that_older_messages_are_out_of_sight():
+    assert "cannot see" in _sentence("`earlierMessagesNotShown`")
+
+
+def test_the_prompt_reads_the_shop_rules_from_the_constants():
+    rules = next(p for p in _config()["systemPrompt"].split("\n\n") if "Shop rules" in p)
+    for part in ("$150", "$15 ", "30 days", "2 years"):
+        assert part in rules
+    source = Path(proof_defs.__file__).read_text("utf-8")
+    for constant in ("FREE_SHIPPING_FROM", "SHIPPING_CHARGE", "RETURN_DAYS", "WARRANTY_YEARS"):
+        assert f"{{pricing.{constant}}}" in source
+
+
+def test_the_prompt_sends_every_order_through_the_shops_question():
+    """The shop asks, not the agent (`shop_turn`), so the agent must call `place_order` at the
+    first request too, and must not say that an order was placed when it was held."""
+    order = _sentence("call `place_order`", "wants to order")
+    assert "agrees" in order
+    assert "`save_profile` first" in _sentence("delivery address in the same message")
+    placed = _sentence("Never say that an order was placed unless")
+    assert "in this turn" in placed and "a note from the shop" in placed
+    assert "Never invent a delivery address." in _config()["systemPrompt"]
+
+
+def test_the_prompt_keeps_the_delivery_rule():
+    last = _config()["systemPrompt"].split("\n\n")[-1]
+    assert "calling the `post_message` tool" in last and "Never pass `mentions`" in last
+
+
+def test_the_prompt_names_no_product_and_no_model():
+    """It is not tuned to one catalogue or one model, and gives away no answer of the tests."""
+    catalog = Path(__file__).resolve().parents[2] / "scripts" / "data" / "catalog.json"
+    prompt = _config()["systemPrompt"].lower()
+    words = [p["name"].lower() for p in json.loads(catalog.read_text("utf-8"))["products"]]
+    words += ["haiku", "claude", "ministral", "qwen"]
+    assert not [word for word in words if word in prompt]
 
 
 # ── 2. a same-version republish is a clean structural no-op ───────────────────

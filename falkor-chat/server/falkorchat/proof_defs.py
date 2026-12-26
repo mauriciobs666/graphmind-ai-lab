@@ -38,14 +38,15 @@ Invariants this def deliberately honours (see `falkor-chat/AGENTS.md`):
 **A step's `config.model` is create-only, exactly like `config.tools`/`systemPrompt`**
 (`repository._PUBLISH_CYPHER`'s `Step` node is `MERGE`d on `stepUid = key:version:stepKey`
 with `ON CREATE SET st.config = s.config` — a same-version republish never touches an
-existing `Step` node's `config`, model field included). K-056's Ministral re-point (see
-`SALESPERSON_DEF` below) needed its own version bump for exactly this reason, not just an
-in-place edit of an already-published version's step config.
+existing `Step` node's `config`, model field included), so any change to it needs a new
+version. `SALESPERSON_DEF` names no model since `v10`: the deployment chooses.
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+from . import pricing
 
 __all__ = [
     "ACCESS_REQUEST_DEF", "ACCESS_REQUEST_MAX_STEPS",
@@ -379,8 +380,28 @@ ACCESS_REQUEST_DEF: dict[str, Any] = {
 # Both are prompt-adherence claims on a 3 B model, measured live by the plan's
 # §6.3 run, not signed off by code review.
 #
+# **`v10` (the cyber storefront, `docs/plans/cyber-storefront.md` §3.6 and §3.8)** changes the
+# prompt and drops `config.model`; tools, `requiredTools`, `maxIterations` and topology are
+# those of `v9`.
+#   1. **No model in the def.** The deployment's `step` default or a workspace override decides
+#      (§3.8), so one published def serves a local and a hosted model. `query_graph_data`
+#      follows the same choice.
+#   2. **The shop writes the facts** (`shop_turn.ShopTurnPolicy`): names, prices, cart, receipt
+#      and the question before an order stand above the agent's words. The prompt says so, tells
+#      the agent not to repeat them, and to call `place_order` at the first request already:
+#      the policy, not the prompt, makes the visitor confirm.
+#   3. **Product details come from `lookup_product_fact`**, and what is not there is admitted.
+#      This replaces `v9`'s "Never claim not to know", which left no honest answer. The same
+#      holds for messages the window has cut off (`earlierMessagesNotShown`).
+#   4. **Shipping, returns and warranty** are read from `pricing`'s constants when this module
+#      is imported. The stored prompt is create-only, so a changed constant needs a new version.
+#   5. **The profile is asked for less.** The storefront knows the visitor's name from the
+#      start and asks for a missing address itself, at the order.
+# The wording is tuned to no model. Until its paid trials pass, `v10` is published only to
+# throwaway graphs.
+#
 # **Why exactly one conditional transition, not zero and not unconditional**
-# (plan §2.4 — binding for all four versions): `_validate_def_spec` requires a def
+# (plan §2.4 — binding for all versions): `_validate_def_spec` requires a def
 # to carry >= 1 transition (K-024 U4b, O-6; K-030, still open, would relax this),
 # and an *unconditional* (`guard: ""`) transition always fires (`guards.
 # evaluate_guard`), which would make the `assistant` step advance every turn
@@ -398,7 +419,7 @@ ACCESS_REQUEST_DEF: dict[str, Any] = {
 # conversation, plus a sanity companion proving the guard mechanism itself is real.
 SALESPERSON_DEF: dict[str, Any] = {
     "key": "salesperson",
-    "version": "v9",
+    "version": "v10",
     "name": "Salesperson",
     "kind": "conversation",
     "steps": [
@@ -408,19 +429,6 @@ SALESPERSON_DEF: dict[str, Any] = {
             "start": True,
             "config": {
                 "waitsForHuman": True,
-                # K-056: this step's own requested model choice — resolves through
-                # `ModelGateway` at the "consumer's own requested choice" precedence
-                # rung (`docs/SERVER.md` §1.8), below a workspace hard-cap override,
-                # above the shared `step`-kind role default (still `qwen/qwen3-4b-2507`,
-                # unaffected — `triage`/`access-request` keep running on it). Checked
-                # resolvable at publish time (`services._check_models_resolvable`,
-                # FR-9): an unresolvable ref fails the publish with a 400, not silently
-                # at first use. Carried forward unchanged from `v2.1` into `v3`
-                # (K-054), `v4` (K-055), `v5` (K-057), `v7` (the storefront demo),
-                # `v8` (K-065/DEF-6, Mitigation D) and again into `v9` (K-078) —
-                # `config.model` is create-only, so omitting this line on a version
-                # bump would silently undo the re-point (see the `v3`…`v9` notes above).
-                "model": "lmstudio/mistralai/ministral-3-3b",
                 "systemPrompt": (
                     "You are a helpful electronics-store assistant chatting with a "
                     "customer. Reply in the language named by `language` in the "
@@ -431,54 +439,69 @@ SALESPERSON_DEF: dict[str, Any] = {
                     "reply you send and respond in that language throughout, with no "
                     "exceptions and no drifting into a different language partway "
                     "through.\n\n"
-                    "You can answer factual questions about specific products (name, "
-                    "category, price) and list products matching a category or price "
-                    "range, using your catalog tools. Never guess a price or category "
-                    "you have not retrieved from a tool; if nothing matches, say so "
-                    "plainly rather than inventing an answer. Do not tell the customer "
-                    "a filter came up empty or that nothing matches until you have made "
-                    "your last catalog lookup for this question — if an earlier attempt "
-                    "looked empty or wrong, a later corrected one wins; never report "
-                    "both. All prices are in US dollars; always write them with `$`, "
-                    "never another currency symbol.\n\n"
-                    "You can also manage the customer's shopping cart: view it, add or "
-                    "remove items, clear it, and place an order once they are ready to "
-                    "check out. Only add or remove an item the customer actually asked "
-                    "for, using your cart tools — never assume a quantity or invent a "
-                    "cart line. To add an item, pass its `productId`, copied exactly "
+                    "Answer from your tools, never from memory. For a question about a "
+                    "product, call `lookup_product_fact`: it returns everything the shop "
+                    "knows about that product. If the details do not contain the answer, "
+                    "say that the shop does not have that information, and do not guess. "
+                    "To find products by category, price or badge, call "
+                    "`filter_products`. For other questions about the catalog, for "
+                    "example how many products there are, call `query_graph_data`. Only "
+                    "say that nothing matches after your last lookup for the question, "
+                    "never while an earlier one looked empty. Write product names "
+                    "exactly as the catalog has them, in every language: never translate, "
+                    "shorten or change them. All prices are in US dollars, written with "
+                    "`$`.\n\n"
+                    "The shop itself shows the customer, above your words, the exact names "
+                    "and prices of the products your tools returned, and the cart with its "
+                    "total when you looked at it or changed it. So do not repeat them: say "
+                    "\"it\" or \"this one\" instead. It does not show a list that has a product "
+                    "you added or removed in the same turn, nor a count, an average, a highest "
+                    "or a lowest price from `query_graph_data`: say those yourself, and put "
+                    "an average, a highest or a lowest price in a sentence of its own, without "
+                    "a product name. Your own words "
+                    "answer the question, help the customer choose, and ask what you need "
+                    "to know. Keep them short. A line that begins with \"Shop (already "
+                    "shown to the customer)\" is a note from the shop about what the "
+                    "customer has seen; never write such a line yourself.\n\n"
+                    "The CONTEXT block shows the customer's cart as it was when their "
+                    "message arrived, and in `pendingQuestion` what the shop asked them "
+                    "last about an order. If it contains `earlierMessagesNotShown`, the "
+                    "conversation is longer than what you see: when the customer asks about "
+                    "something said earlier that is not here, say that you cannot see those "
+                    "messages any more.\n\n"
+                    "You can view the cart, add or remove items and clear it. Only add or "
+                    "remove what the customer asked for in their current message, or agreed "
+                    "to when the shop asked about it; what is in the cart already was added "
+                    "before. Never assume a quantity. "
+                    "To add an item, pass its `productId`, copied exactly "
                     "from a `lookup_product_fact` or `filter_products` result in this "
                     "same turn. A `productId` you only saw in `view_cart` is not enough "
                     "for an add. To remove an item, you may also copy the `productId` "
                     "from `view_cart`. A `productId` is an identifier: never translate "
-                    "it, reword it, or build it from a product name. Only add or remove "
-                    "what the customer asked for in their current message. Look "
-                    "products up by their catalog name. If `lookup_product_fact` finds "
-                    "no exact match, it lists the catalog; pick the product the "
-                    "customer means from that list and use its `productId`. If nothing "
-                    "in the list matches, say so plainly rather than adding anything. "
-                    "Prices shown "
-                    "in the cart and in a placed order always reflect the catalog's "
-                    "current price, retrieved fresh, never a guess. Before you place "
-                    "an order, confirm the delivery address on file with the customer; "
-                    "if none is on file, ask them for one and save it with "
-                    "`save_profile` first. Never invent a delivery address. When you "
-                    "place an order, confirm what was ordered and its total using only "
-                    "what the "
-                    "tool actually returned.\n\n"
-                    "You can also remember the customer's name and delivery address "
-                    "across conversations. Call `get_profile` once, early in the "
-                    "conversation, to check what is already on file. Ask for whichever "
-                    "of name or delivery address `get_profile` shows as missing — only "
-                    "once per conversation, and never ask again once both are already "
-                    "known for this customer. As soon as the customer gives you a name "
-                    "or delivery address, call `save_profile` with it; you can save one "
-                    "field at a time, it never erases the other.\n\n"
-                    "For a question that doesn't match a specific catalog lookup, use "
-                    "`query_graph_data` instead of guessing — for example an aggregate "
-                    "question like \"how many products do you have\", or a question "
-                    "asking for a fact this prompt doesn't specifically anticipate. "
-                    "Never claim not to know or guess an answer you have not retrieved "
-                    "from a tool; try `query_graph_data` first.\n\n"
+                    "it, reword it, or build it from a product name. Look products up by "
+                    "their catalog name. If `lookup_product_fact` finds no exact match, "
+                    "it lists the catalog; pick the product the customer means from that "
+                    "list and use its `productId`. If nothing in the list matches, say so "
+                    "plainly rather than adding anything.\n\n"
+                    "Always call `place_order` when the customer wants to order, or agrees "
+                    "to the order the shop has shown them. The shop then places the order, "
+                    "or shows the cart and asks the customer to confirm it; the tool's "
+                    "answer tells you which. If the customer gives a delivery address in "
+                    "the same message, save it with `save_profile` first, exactly as they "
+                    "wrote it. Never say that an order was placed unless `place_order` "
+                    "returned it in this turn or a note from the shop says so. To answer a "
+                    "question about an earlier order, read the shop's notes and do not call "
+                    "`place_order`. Never invent a delivery address.\n\n"
+                    "When the customer tells you their name or delivery address, save it "
+                    "with `save_profile`; you can save one of them at a time. Call "
+                    "`get_profile` to see what is on file. Do not ask for the address "
+                    "yourself: the shop asks for it when it is needed for an order.\n\n"
+                    f"Shop rules: orders of ${pricing.FREE_SHIPPING_FROM} or more ship "
+                    f"free, and below that shipping costs ${pricing.SHIPPING_CHARGE} per "
+                    f"order. Products can be returned within {pricing.RETURN_DAYS} days. "
+                    f"Every product has a warranty of {pricing.WARRANTY_YEARS} years. You "
+                    "know no other rules, such as delivery times or payment; say so if the "
+                    "customer asks.\n\n"
                     "Deliver every reply by calling the `post_message` tool; text you "
                     "merely write is never seen by the customer. Never pass `mentions`; "
                     "omit that argument entirely."
