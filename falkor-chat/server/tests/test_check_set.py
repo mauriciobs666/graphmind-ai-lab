@@ -329,3 +329,88 @@ def test_show_prints_the_misjudged_sentences_for_development(run, rows, monkeypa
 def test_show_is_refused_for_an_acceptance_set(run, rows):
     with pytest.raises(SystemExit):
         run(rows, "--exact", "--score", "--show")
+
+
+# --- a set for the check of counts ----------------------------------------------------------------
+
+COUNT_SET = {"count": 50, "ok-count": 80}
+
+
+def _count_rows():
+    items = [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99}]
+    cart = {"items": items, "subtotal": 59.98, "shipping": 15, "total": 74.98}
+    say = {"count": "Your cart has 3 items.", "ok-count": "Your cart has 2 items."}
+    return [{"id": f"{language}-{name}-{i}", "language": language, "class": name,
+             "sentence": say[name], "visitorMessage": "", "productTexts": [], "prices": [],
+             "cart": cart, "expect": {"name": False, "amount": False, "count": name == "count"}}
+            for language in LANGUAGES for name, wanted in COUNT_SET.items()
+            for i in range(wanted)]
+
+
+def test_a_count_set_is_valid_and_scored_with_one_command(run):
+    rows = _count_rows()
+    code, text = run(rows, "--exact", "--score")
+    assert code == 0 and "limits met" in text
+    assert "wrong counts missed: en 0 of 50, pt-BR 0 of 50, es 0 of 50" in text
+    assert "correct sentences rejected: en 0 of 80, pt-BR 0 of 80, es 0 of 80" in text
+    assert "Your cart" not in text and "wrong names" not in text
+
+
+def test_a_small_count_set_is_enough_without_exact(run):
+    rows = [r for r in _count_rows() if r["id"].endswith("-0")]
+    assert run(rows, "--score")[0] == 0
+    code, text = run(rows, "--exact")
+    assert code == 2 and "count en: 1 sentences, must be 50" in text
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: r["expect"].pop("count"),
+    lambda r: r["expect"].update(count=False),
+    lambda r: r["expect"].update(name=True),
+    lambda r: r.pop("cart"),
+])
+def test_refuses_a_malformed_count_row(run, change):
+    rows = _count_rows()
+    change(rows[4])
+    code, text = run(rows)
+    assert code == 2 and "line 5" in text
+
+
+def test_the_expected_count_is_no_field_of_the_other_classes(run, rows):
+    rows[4]["expect"]["count"] = False
+    code, text = run(rows)
+    assert code == 2 and "line 5" in text
+
+
+def test_count_rows_are_not_mixed_with_others(run, rows):
+    code, text = run(rows + _count_rows())
+    assert code == 2 and "two kinds of set" in text
+
+
+@pytest.mark.parametrize("name, reports, allowed, label", [
+    ("count", ["name"], 0, "wrong counts missed"),      # another check's report is no catch
+    ("ok-count", ["count"], 3, "correct sentences rejected"),
+    ("ok-count", ["name"], 3, "correct sentences rejected"),
+])
+def test_the_verdict_on_counts_changes_just_past_each_limit(
+        run, monkeypatch, name, reports, allowed, label):
+    rows = _count_rows()
+    for i, row in enumerate(rows):
+        row["sentence"] = f"sentence {i}"
+    for wrong, expected in ((allowed, 0), (allowed + 1, 1)):
+        found = {r["sentence"]: ["count"] for r in rows if r["class"] == "count"}
+        for row in [r for r in rows if (r["language"], r["class"]) == ("es", name)][:wrong]:
+            found[row["sentence"]] = reports
+        monkeypatch.setattr(check_set, "build_checks", lambda catalog, f=found: _Checks(f))
+        code, text = run(rows, "--exact", "--score")
+        assert code == expected
+        assert _spanish_count(text, label) == wrong
+
+
+def test_the_examples_in_the_header_are_valid():
+    products = json.loads(check_set.CATALOG.read_text("utf-8"))["products"]
+    catalogue = {p["name"]: p["price"] for p in products}
+    lines = [ln.strip() for ln in check_set.__doc__.splitlines() if ln.strip().startswith("{")]
+    found = [json.loads(ln) for ln in lines]
+    assert {r["class"] for r in found} == set(COUNT_SET)
+    assert [check_set.row_problems(r, catalogue) for r in found] == [[] for _ in found]

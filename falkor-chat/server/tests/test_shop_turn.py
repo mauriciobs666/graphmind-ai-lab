@@ -1632,6 +1632,75 @@ def test_an_amount_of_the_order_just_placed_is_right(shop):
     assert "Your order comes to $44.99." in shop.say("yes", ORDER, "Your order comes to $44.99.")
 
 
+WRONG_COUNT = "Tu carrito tiene 3 artículos en total, de 2 productos distintos."
+RIGHT_COUNT = "Tu carrito tiene 4 artículos en total, de 3 productos distintos."
+
+
+@pytest.fixture()
+def shop_with_four(catalogue, checks):
+    """The recorded cart: four items of three products."""
+    shop = Shop(catalogue, checks, "es")
+    for product_id, quantity in (("smart-home-hub", 2), ("bluetooth-speaker-mini", 1),
+                                 ("webcam-hd-1080p", 1)):
+        shop.click(product_id, quantity)
+    return shop
+
+
+def test_a_wrong_count_of_the_cart_is_written_again(shop_with_four):
+    text = shop_with_four.say("¿Qué llevo?", VIEW, WRONG_COUNT, RIGHT_COUNT)
+    assert text.endswith(RIGHT_COUNT) and WRONG_COUNT not in text
+    note = shop_with_four.told(2)
+    assert WRONG_COUNT in note and "4 items of 3 different products" in note
+    first, second = shop_with_four.record.of("check")
+    assert [f["check"] for f in first["faults"]] == ["count", "count"]
+    assert first["rewrite"] == RIGHT_COUNT and second["faults"] == []
+
+
+def test_a_count_that_is_wrong_twice_is_cut_out(shop_with_four):
+    again = "Tu carrito tiene 5 artículos."
+    text = shop_with_four.say("¿Qué llevo?", VIEW, WRONG_COUNT, f"El envío es gratis. {again}")
+    assert text.endswith("El envío es gratis.") and again not in text
+    assert "2 × Smart Home Hub" in text
+    assert shop_with_four.record.of("check")[-1]["removedSentences"] == [again]
+
+
+def test_a_count_is_held_against_the_cart_at_posting_time(shop):
+    """Not the cart the turn began with: the shop shows the new one with the words."""
+    shop.click(MOUSE)
+    assert shop.say("one more mouse", add(MOUSE), "Your cart has 1 item.",
+                    "Your cart has 2 items.").endswith("Your cart has 2 items.")
+    assert "2 items of 1 product" in shop.told(2)
+
+
+def test_a_total_beside_the_shown_cart_is_a_count_of_it(shop_with_four):
+    text = shop_with_four.say("¿Qué llevo?", VIEW, "En total son 3 artículos.",
+                              "En total son 4 artículos.")
+    assert text.endswith("En total son 4 artículos.")
+
+
+def test_a_total_beside_a_list_of_products_is_not_a_count_of_the_cart(shop):
+    shop.click(MOUSE)
+    words = "That's 5 items in total."
+    assert words in shop.say("what mice are there", VIEW, lookup(MOUSE), words)
+
+
+def test_a_count_of_the_order_just_placed_is_right(shop):
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.checkout()
+    words = "Your order of 2 items is placed."
+    assert words in shop.say("yes", ORDER, words)
+    assert [check["faults"] for check in shop.record.of("check")] == [[]]
+
+
+def test_the_question_for_the_order_with_a_wrong_count_does_not_open_it(shop):
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    bad = "Your cart has 3 items, shall I place the order?"
+    text = shop.say("I am ready", VIEW, bad, bad)
+    assert bad not in text
+
+
 def test_the_latest_order_can_be_spoken_of_later(shop):
     shop.save_address()
     shop.click(MOUSE)

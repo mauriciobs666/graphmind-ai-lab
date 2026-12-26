@@ -839,6 +839,7 @@ class ShopTurnPolicy:
                          + [{"name": f"figure {n}", "price": value}
                             for n, value in enumerate(sorted(state.figures))]),
             cart=cart, orders=tuple(orders),
+            cart_shown=state.show_cart and not (state.lists or state.looked_up),
         )
 
     # ── after a message, and at the end (§3.6 c) ──

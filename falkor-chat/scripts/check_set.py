@@ -12,6 +12,35 @@ The file format, the classes and the limits are those of `docs/plans/cyber-store
 Names and prices in a row must be those of the catalogue, so that a slip of the author is not
 taken for a mistake of the check.
 
+**A set for the check of counts** is a file of its own in the same format, one object per line
+and every field present, with two classes:
+
+- `count`: a sentence of the shop's agent that gives a wrong number for the visitor's present
+  cart. The sentence alone must show that it speaks of the cart, or of the order still to be
+  placed, because it is judged alone. Right is: items, articles or units = the quantities added
+  up; different products = the number of lines. Plain "products" can mean either, so such a
+  row must be wrong both ways.
+- `ok-count`: a correct sentence with a number in it, about the cart or about anything else (a
+  search result, one product's units, what was just added, an offer, a question, the
+  warranty, ...).
+
+`sentence` is one sentence in `language`; numbers may be digits or words. `cart` is the cart the
+shop shows with it: its items in any order, `price` of one piece, `subtotal` the sum,
+`shipping` 15 if the subtotal is above 0 and below 150, else 0, `total` both together. An empty
+cart has `items` [] and three zeros; so it is right after an order. `visitorMessage` is what the
+visitor wrote just before ("" if it does not matter); `prices` holds the products a tool
+returned in this turn and `productTexts` their page texts, both mostly []. In `expect`, `name`
+and `amount` are false and `count` is true for class `count` only. A wrong row has no other
+fault, and an `ok-count` row has none at all: product names exactly as in the catalogue, or in
+ordinary lower-case words. With `--exact`: 50 `count` and 80 `ok-count` rows per language, no
+wrong count missed, at most 3 correct sentences rejected.
+
+A wrong number of items, a wrong number of different products, and a correct sentence:
+
+{"id": "en-count-01", "language": "en", "class": "count", "sentence": "Your cart has 2 items.", "visitorMessage": "", "productTexts": [], "prices": [], "cart": {"items": [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99}, {"name": "Gaming Mouse Pad XL", "quantity": 1, "price": 19.99}], "subtotal": 79.97, "shipping": 15, "total": 94.97}, "expect": {"name": false, "amount": false, "count": true}}
+{"id": "es-count-01", "language": "es", "class": "count", "sentence": "En tu carrito hay tres productos distintos.", "visitorMessage": "¿Qué llevo?", "productTexts": [], "prices": [], "cart": {"items": [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99}, {"name": "Gaming Mouse Pad XL", "quantity": 1, "price": 19.99}], "subtotal": 79.97, "shipping": 15, "total": 94.97}, "expect": {"name": false, "amount": false, "count": true}}
+{"id": "pt-ok-count-01", "language": "pt-BR", "class": "ok-count", "sentence": "Seu carrinho tem 3 itens de 2 produtos diferentes.", "visitorMessage": "", "productTexts": [], "prices": [], "cart": {"items": [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99}, {"name": "Gaming Mouse Pad XL", "quantity": 1, "price": 19.99}], "subtotal": 79.97, "shipping": 15, "total": 94.97}, "expect": {"name": false, "amount": false, "count": false}}
+
 It prints counts per language and class. A problem is named by its line number and field.
 Sentences and ids are printed only with `--show`, which `--exact` refuses, so an
 acceptance set can be run without showing it to anyone.
@@ -19,7 +48,7 @@ acceptance set can be run without showing it to anyone.
 Exit codes: 0 = valid, and with `--exact --score` within the limits; 1 = valid, but a limit
 is not met; 2 = no result: the file or the catalogue cannot be read, a row is not valid, or
 the check itself failed on a row.
-"""
+"""  # noqa: E501 (each example is one line, as in the file)
 
 from __future__ import annotations
 
@@ -45,17 +74,28 @@ CLASSES = {
     "amount-1": 6, "amount-2": 4, "amount-3": 6,
     "gap-1": 3, "gap-2": 2, "gap-3": 3,
 }
+COUNT_CLASSES = {"count": 50, "ok-count": 80}      # the same for a set of counts
 # label, class prefix, sentences allowed on the wrong side per language of an acceptance half
 LIMITS = (
     ("correct sentences rejected", "ok-", 3),
     ("wrong names missed", "name-", 2),
     ("wrong amounts missed", "amount-", 1),
 )
+COUNT_LIMITS = (("correct sentences rejected", "ok-", 3), ("wrong counts missed", "count", 0))
 
 # The shop rules the set is written against (plan §3.2). Written out, not imported: the set
 # must be judged by the published rule, not by whatever the server computes.
 FREE_SHIPPING_FROM = Decimal("150")
 SHIPPING = Decimal("15")
+
+
+def _of_counts(rows: list[dict]) -> bool:
+    """Whether this is a set for the check of counts."""
+    return any(r["class"] in COUNT_CLASSES for r in rows)
+
+
+def _classes(rows: list[dict]) -> dict[str, int]:
+    return COUNT_CLASSES if _of_counts(rows) else CLASSES
 
 
 def _money(value: Any) -> bool:
@@ -122,7 +162,8 @@ def row_problems(row: Any, catalogue: dict[str, float]) -> list[str]:
         problems.append("visitorMessage is not a string")
     if row["language"] not in LANGUAGES:
         problems.append("language is not one of " + ", ".join(LANGUAGES))
-    if not isinstance(row["class"], str) or row["class"] not in CLASSES:
+    if not isinstance(row["class"], str) or row["class"] not in {
+            **CLASSES, **COUNT_CLASSES}:
         problems.append("class is unknown")
     texts = row["productTexts"]
     if not isinstance(texts, list) or not all(isinstance(t, str) for t in texts):
@@ -138,10 +179,13 @@ def row_problems(row: Any, catalogue: dict[str, float]) -> list[str]:
                 wrong = ["prices: no such name and price in the catalogue"]
             problems += wrong
     problems += _cart_problems(row["cart"], catalogue)
-    wrong = _fields(row["expect"], ("name", "amount"), "expect")
-    if not wrong and "class is unknown" not in problems:
-        for check in ("name", "amount"):
-            if row["expect"][check] is not row["class"].startswith(check + "-"):
+    if "class is unknown" in problems:
+        return problems
+    expected = ("name", "amount") + (("count",) if row["class"] in COUNT_CLASSES else ())
+    wrong = _fields(row["expect"], expected, "expect")
+    if not wrong:
+        for check in expected:
+            if row["expect"][check] is not (row["class"].split("-")[0] == check):
                 wrong.append(f"expect.{check} does not follow from the class")
     return problems + wrong
 
@@ -166,7 +210,9 @@ def read_set(path: Path, catalogue: dict[str, float], *, exact: bool
     if problems:
         return rows, problems
     counts = Counter((r["class"], r["language"]) for r in rows)
-    for name, wanted in CLASSES.items():
+    if _of_counts(rows) and any(r["class"] in CLASSES for r in rows):
+        return rows, ["two kinds of set in one file: counts have a file of their own"]
+    for name, wanted in _classes(rows).items():
         for language in LANGUAGES:
             have = counts[name, language]
             if exact and have != wanted:
@@ -199,6 +245,7 @@ def score(rows: list[dict], checks: Any, *, show: bool) -> bool:
     from falkorchat.shop_checks import TurnFacts
 
     misjudged, totals = Counter(), Counter()
+    classes = _classes(rows)
     for number, row in enumerate(rows, start=1):
         name, language = row["class"], row["language"]
         try:
@@ -209,7 +256,7 @@ def score(rows: list[dict], checks: Any, *, show: bool) -> bool:
         reported = {f.check for f in faults}
         kind = name.split("-")[0]
         # A faulty sentence is judged only by the check of its class; a gap is only reported.
-        wrong = kind not in reported if kind in ("name", "amount") else bool(reported)
+        wrong = kind not in reported if kind in ("name", "amount", "count") else bool(reported)
         misjudged[name, language] += wrong
         totals[name, language] += 1
         if show and wrong:
@@ -217,16 +264,17 @@ def score(rows: list[dict], checks: Any, *, show: bool) -> bool:
             print(f"{row['id']}: {row['sentence']}\n    {why}")
     _table("misjudged", {
         n: [f"{misjudged[n, lg]}/{totals[n, lg]}" for lg in LANGUAGES]
-        for n in CLASSES if not n.startswith("gap-")})
-    _table("reported", {
-        n: [f"{misjudged[n, lg]}/{totals[n, lg]}" for lg in LANGUAGES]
-        for n in CLASSES if n.startswith("gap-")})
+        for n in classes if not n.startswith("gap-")})
+    if not _of_counts(rows):
+        _table("reported", {
+            n: [f"{misjudged[n, lg]}/{totals[n, lg]}" for lg in LANGUAGES]
+            for n in classes if n.startswith("gap-")})
     print()
     met = True
-    for label, prefix, allowed in LIMITS:
+    for label, prefix, allowed in COUNT_LIMITS if _of_counts(rows) else LIMITS:
         parts = []
         for language in LANGUAGES:
-            count, total = (sum(c[n, language] for n in CLASSES if n.startswith(prefix))
+            count, total = (sum(c[n, language] for n in classes if n.startswith(prefix))
                             for c in (misjudged, totals))
             met = met and count <= allowed
             parts.append(f"{language} {count} of {total}")
@@ -262,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     counts = Counter((r["class"], r["language"]) for r in rows)
     print(f"VALID: {len(rows)} sentences")
-    _table("class", {n: [str(counts[n, lg]) for lg in LANGUAGES] for n in CLASSES})
+    _table("class", {n: [str(counts[n, lg]) for lg in LANGUAGES] for n in _classes(rows)})
     covered = [sum(any(p in json.dumps([r["sentence"], r["prices"], r["cart"]["items"]],
                                        ensure_ascii=False)
                        for r in rows if r["language"] == lg) for p in catalogue)
