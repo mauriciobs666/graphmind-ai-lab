@@ -431,6 +431,14 @@ def test_the_prompt_asks_for_one_message_that_leaves_the_shops_part_alone():
     assert "answer anything else" in receipt        # "yes, and when does it arrive?" (V-16)
 
 
+def test_the_prompt_says_what_a_placed_order_does_not_tell():
+    """`place_order` answers with the status "placed" and nothing about shipping. In the paid
+    trials the agent said of a new order that it was already travelling."""
+    rule = _sentence("A placed order is only recorded")
+    assert "do not know whether or when it is sent or arrives" in rule
+    assert "never say that it has been sent or is moving" in rule
+
+
 def test_the_prompt_keeps_the_delivery_rule():
     last = _config()["systemPrompt"].split("\n\n")[-1]
     assert "calling the `post_message` tool" in last and "Never pass `mentions`" in last
