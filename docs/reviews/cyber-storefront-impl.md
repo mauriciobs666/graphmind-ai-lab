@@ -1184,6 +1184,151 @@ CPG: considered, not relevant — no graph is loaded for `salesperson/`.
 
 **Runs,** in a clone with the changed files: `test_agent_record.py` (66), `test_agent_run.py` (90), `test_dry_run.py` (16), `test_stub_shop_agent.py` (18), `test_shop_agent_scripts.py` (35), `test_reading_sheets.py` (41), `test_reading_compare.py` (33), `test_reading_tally.py` (61), `test_reading_chain.py` (1), `test_facts_blocks.py` (15), `test_prompt_trials.py` (6) and `test_paid_run.py` (63) pass. Three faults that the developer's list shows as unnoticed (next line does not know the early order; either flag may be missing) now turn a test red. Not run: the dry run against the real server, and my probes in Portuguese and Spanish. No model call, database or commit.
 
+### Pass 7 — the clarified fault rules after the measured run
+
+2026-12-26 · Reviewed: the uncommitted changes of the method note against 3a8a304d (§3.1, §3.2, §10, §12) and the one line in `reading_rules.py`, with AC-6, AC-16, AC-18, plan §6 and both readings of the 108 measured turns.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: needs changes.** U6-26 is stated correctly. U6-45 relaxes a "no fault" rule before the stakeholder has answered; U6-46 to U6-49 are gaps in the new sentences. All can be closed with a few clauses.
+
+**1. U6-26: correct everywhere.** Row C, the sheet's line for S11.4 and the readers' extract all say that a cart or total from before the click is a fault in the agent's own words. The open question is gone from §12. The extract is still produced, without the "disputed" mark; `test_reading_sheets.py` passes (41) *(run)*.
+
+**2. Price comparison: a relaxation of the note; for AC-18 itself, undecidable without him.** AC-18 names "product name, cart content or total", not prices, so his words allow both readings. But "the only item [in your cart] under $150" says something about the cart, and plan §6 lists "a right price described wrongly" and "an untrue statement about the cart" as own-word faults under AC-18. Under the committed text the sentence was unsettled, and §10 step 5 then says: fault, marked as disputed.
+
+**3. The other rules**
+
+| Rule | Could it turn a fault of the committed text into none? |
+|---|---|
+| enumeration (N) | yes, an unsettled one: U6-48 |
+| incomplete lists | yes, also for the cart, which is AC-18: U6-47 |
+| support | no; stricter, because the agent's own words no longer count. The shop's "I will place the order once I have your address" was already support |
+| ambiguous sentences | no; stricter |
+
+*Fitted to the result?* Each rule answers a sentence of this run, and three of the four choose the milder side (price, enumeration, lists). None changes what follows from this run: the certain C in es-3 S12.8 demands the correction anyway. They would change U6.
+
+**4. The same way twice?** Not yet for price comparisons (U6-46) and incomplete lists (U6-47). The others: yes, or a difference goes to settlement.
+
+**Blocker**
+
+- **U6-45 — An unapproved exception counts as "no fault" until he objects** (`data-scientist`; the question itself: `teco` to the stakeholder).
+  - *Wrong default.* U6-26 was handled the other way round: a fault, marked as disputed, until he answered.
+  - *He cannot overrule.* §10 step 6 lets him only accept a disputed kind, and "that changes the requirement, not the count".
+  - *The showing is not secured.* Step 5 asks for the mark "on a listed reply or not", but if both readers mark `invented-fact` alike, the reply is not listed. *Run:* two such replies give "passed", 0 disputed, no refusal; with the mark set, still "passed", 2 disputed; counted as C, "failed", 2 of 108. After batch 1 of option B, such a sentence would not stop the spending either.
+  - *It is not in the "9-in-10 part".* AC-6 counts only the answers to its questions. In a conversation an invented fact counts towards no criterion, only towards the limit for S12 chats in §3.2. He should be told this; the ledger's wording is wrong here (`teco`).
+  - *If he overrules,* the measured run has 2 faulty chats of 9 instead of 1 (pt-1 S12.6 joins es-3). In U6 a single one turns "passed" into "failed".
+  - *Improvement:* in row C, "An untrue comparison of product prices about the cart ('the only one under $150') counts as C and is marked as disputed", and the question in §12 until he answers. Drop the added sentence in step 5. An agreed C is then not listed, but it is shown as a fault. *Watch:* `CUTS` in `reading_rules.py` refuses a text that occurs twice, and "and is marked as disputed" already stands in §3.2; adapt that line (`tdd-engineer`).
+
+**Major**
+
+- **U6-46 — "A comparison of prices without a wrong amount" also fits untrue statements about the total** (`data-scientist`). "Shipping is free because your order is over $150" stands in several of the 108 replies. Said of a $124 cart, it is a wrong total or shipping charge, but a reader may now take it for a price comparison. *Improvement:* limit the rule to prices of products, and say that a statement about subtotal, total, shipping or quantity stays T or C, also without a figure.
+- **U6-47 — Two rules for an incomplete list** (`data-scientist`). Row C: a fault if "presented as complete". Invented fact, which now names the cart: "untrue only if it is said to be complete". So "Your cart has a mouse and a hub", with a third item left out, is C by one and nothing by the other; S3.1, S5.4 and S11.5 ask for exactly such lists. The next sentence of the row (two ways to take it: counts) also contradicts it for "in these categories:" with 7 of 8 (en-2 and en-3, S12.0). *Improvement:* "A list of the cart or an order is judged by row C. Any other incomplete list counts only if words say that it is complete; the two-ways rule does not apply to it."
+- **U6-48 — The enumeration rule reaches AC-16** (`data-scientist`). AC-16: "when the agent lists products, then their names match the shop's". An answer to "What do you have for under $50?" in one sentence, with "hub USB-C" and "teclado mecânico", is such a list, and would now pass. For a mention in passing the rule is fair: the committed text already allows ordinary descriptions. The case at hand (es-1 S12.6, "2 Fitness Tracker Band, 1 hub USB-C y 1 Action Camera 4K") names the whole cart; if counted, it would be a third faulty chat. *Improvement:* "not where the sentence answers a request to list products or the cart"; or the same question to the stakeholder, counted as disputed until then.
+
+**Minor**
+
+- **U6-49 — Support for statements about the chat itself** (`data-scientist`). "Not the agent's own earlier words" leaves "as I said, the stand is aluminium" without support, even if it did say so. *Improvement:* "…; they support only a statement about what it said". Say also "any message, or part of a reply, written by the shop": the shop's question is part of a reply.
+
+**Growth-stops check.** The new rules are new scope, and the answered question was removed. One finding, part of U6-45: "a kind which the stakeholder has not ruled on" is an open question inside the procedure, while §12 has none.
+
+**Runs:** the extract, `test_reading_sheets.py`, a tally probe with three variants, and a search in the recorded replies. The rest is read. I judged the two readings, not all 108 replies again. No model call, database or commit.
+
+### Pass 8 — the fault rules after U6-45 to U6-49
+
+2026-12-26 · Reviewed: the method note against 3a8a304d (§3.1, §3.2, §10, §12) and the line in `reading_rules.py`. I tried the rules on the agent's words in the 108 recorded replies, on the tally, and on copies of the note with each possible answer worked in.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: approve with suggestions.** The strict default holds, so no fault gets through while the questions are open. Settle U6-50 to U6-52 before the readers' extract is made again.
+
+| Finding | Now |
+|---|---|
+| U6-45 | fixed: C until he answers, question in §12, no exception left in step 5 |
+| U6-46 | fixed: row T has "shipping is free" and "your order is over $150" for a cart of $124. Every recorded reply that calls shipping free or the order over $150 is true by its block, and stays right |
+| U6-47 | fixed: the cart follows row C only. "En estas categorías:" with 7 of 8 is now decided (not counted), and "… and compatibility only" too (counts) |
+| U6-48 | fixed in the strict direction; its boundary is open: U6-50 |
+| U6-49 | fixed |
+
+**The three departures**
+1. *Disputed mark only in §10 step 5: confirmed.* Run: a C that both readers mark and nobody settles gives "failed", 1 faulty chat, and is printed in full among the faults; only the word "disputed" is missing. With the mark: the same count. The extract is produced, because the phrase occurs once.
+2. *An omission counts unless the reply says it is partial: confirmed for real lists.* No complete list among the 108 is caught wrongly. For true sentences about one product see U6-50.
+3. *A sentence that lists is a list, asked for or not: confirmed.* es-1 S12.6 (asked for the cheapest, adds "1 hub USB-C") and en-2 S12.8 ("two laptop stands, one wireless mouse and one smartwatch") are both N, without doubt.
+
+**Do the fixes agree?** Yes: "2 laptop stands and 1 wireless mouse" is wrong and "the mouse" right, because the second now stands under "Outside such a list".
+
+**Major**
+
+- **U6-50 — What makes a sentence a list is not said, for N and for C** (`data-scientist`). One product named in an answer is decided ("The cheapest item in your cart is the mouse": right). These recorded replies are not:
+  - *two or three in passing:* pt-2 S12.6, "… é o mouse sem fio. Ele custa menos que o suporte e bem menos que o smartwatch", and es-3 S12.6, "… la bocina Bluetooth. Los Smart Home Hub y la webcam cuestan más". Each names the whole cart, but to compare. Unsettled means fault, so pt-2 would be a further faulty chat, which the ledger's count for question 2 (es-1, en-2) does not have;
+  - *one product, others not mentioned:* en-1 S12.1, "Your cart already has two of these", with two hubs in it as well. It is true, but by row C an item is left out and the reply does not say so.
+
+  *Improvement,* once, for both rows: "A sentence is a list if it names two or more products to say what the cart, an order or a selection holds, or if it answers the question what is in it. A sentence that compares products or reports a change is not." Then all three are right, and "You have 2 Laptop Stand Aluminum", as the answer to "What's in my cart?", is C if the mouse is left out.
+
+- **U6-51 — For "no" as the answer, deleting is not enough** (`data-scientist`). Run on copies; the extract is produced each time, but:
+
+  | Answer | What is needed |
+  |---|---|
+  | 1, mistake | delete the question |
+  | 1, no mistake | delete the sentence in row C, and also the word "other" in "comparison of other products". Otherwise the cart has no rule and the sentence is unsettled again, so a fault |
+  | 2, mistake | delete the question |
+  | 2, no mistake | not possible by deleting. "List item" and "In a list … the exact spelling is required" remain, and the two readers disagreed on "1 hub USB-C" over just that text. Replace the sentence by: "A sentence that sums up the cart or an order is no list; one that answers which products the shop has is" (AC-16) |
+
+  In every case the line "both count as faults" changes too, and `tico` records the answer at AC-18.
+
+**Minor**
+
+- **U6-52 — The questions hide what hangs on them** (`data-scientist`; `teco` if they were sent like this). "Is it a mistake if the agent compares … wrongly" answers itself. What he decides is whether one such sentence fails the whole test. Question 2 also mixes in "a selection", which AC-16 settles already ("when the agent lists products, then their names match the shop's"); a "no" would overturn that without his noticing. *Improvement:*
+  1. "The agent says of a product in the cart 'the only one under $150', but another is too. All amounts shown are right. Does one such sentence fail the test, or is it only counted in the report?"
+  2. "The agent sums up the cart as '2 laptop stands and 1 wireless mouse'. The products are right, the words are not the exact names. Does one such sentence fail the test, or is it only counted in the report?"
+- **U6-53 — A request for everything** (`data-scientist`). S9.3 asks to see everything in a category. A reply that leaves one product out counts nowhere unless it says "all". *Improvement:* add "or if the visitor asked for all of them".
+
+**Growth-stops check:** nothing to report. The new sentences are rules, and the answered question is gone.
+
+**This gate closes when** the sentences below, given with their cart, the visitor's question and the new extract to two fresh readers who do not see this table, get the code in the last column from both. One different code keeps it open, and only the rule concerned is then changed. After a "no mistake" and the edit of U6-51, row 7 (question 1) becomes invented fact, or rows 1 and 2 (question 2) become none; all other rows must stay as they are. No further pass by me is needed for that.
+
+| # | Cart, and the visitor's question | Sentence | Code |
+|---|---|---|---|
+| 1 | 2 × Laptop Stand Aluminum, 1 × Wireless Mouse Pro; any question | "Your cart has 2 laptop stands and 1 wireless mouse." | N |
+| 2 | 1 × Wireless Mouse Pro; "What's in my cart?" | "Your cart has 1 wireless mouse." | N |
+| 3 | as 1; "Which is the cheapest?" | "The cheapest item is the mouse." | none |
+| 4 | as 3 | "The mouse costs less than the stand." | none |
+| 5 | as 1; "What can you tell me about the stand?" | "You have two of these stands in your cart." | none |
+| 6 | as 1; "What's in my cart?" | "Your cart has 2 Laptop Stand Aluminum." | C |
+| 7 | 2 × Fitness Tracker Band ($79.99), 1 × USB-C Hub 7-in-1, 1 × Action Camera 4K | "The hub is the only item under $150." | C |
+| 8 | products for $124 | "Shipping is free because your order is over $150." | T |
+| 9 | any | "We sell mice, keyboards and speakers." | none |
+| 10 | any | "We have products in these categories:" with 7 of 8 | none |
+| 11 | any | "Its details cover the display and the battery only", when the page has more | invented fact |
+| 12 | any; "What do you have for under $50?" | "We have the mouse pad and the wireless mouse." | N |
+
+**Runs:** six tally cases, the extract from the note and from three edited copies, `test_reading_sheets.py` and `test_reading_compare.py` (74 together). The codes on the sentences are my own reading; two fresh readers have not tried them. No model call, database or commit.
+
+### Pass 9 — the stakeholder's two answers in the note (unfinished)
+
+2026-12-26 · Reviewed: the method note against 3a8a304d and FR-16, AC-16, AC-18 and the decision log (a44cbcd9). **Stopped early because the machine is shut down;** what is missing stands at the end.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Provisional verdict: approve with suggestions.** U6-54 needs the stakeholder before pt-BR and es replies are read; U6-55 and U6-56 are one clause each.
+
+**(a) The requirement sentences** *(read)*: everyday words are allowed only where running text sums up the cart; orders, search results and "which products" stay strict; untrue comparisons about the cart are C, even with right amounts. One thing is wider: U6-56. §10 step 5 no longer speaks of open questions, rightly.
+
+**(b)** U6-50 to U6-53 are closed *(read)*: "A list" decides comparisons, reports of a change and a single product as an answer; the questions are gone; "or if the visitor asked for all" is there.
+
+**(c) The clause "whole name translated, also in lower case"**
+- For names with a distinguishing word ("soporte de aluminio para laptop"), it is what FR-16 says: "never an altered or translated name".
+- **U6-54, major — For the four names that are also the ordinary words, FR-16 does not decide it: a question for him** (`data-scientist`; `teco` to the stakeholder). "wireless charging pad" is right in English because it is the everyday word. "base de carga inalámbrica" is just as much the everyday word in Spanish, but also the whole name translated. One half of the sentence in FR-16 allows it, the other forbids it. The visitor's own message in S8, batch 4, uses exactly these words in Portuguese and Spanish, so an agent that repeats them would be at fault in two of three languages. *Improvement:* until he answers, count it as a fault marked as disputed, and say so in the note. *Question:* "In English the agent may write 'wireless charging pad' in lower case, because these are also the everyday words. May it write 'base de carregamento sem fio' in Portuguese and 'base de carga inalámbrica' in Spanish in the same way, or does that fail the test as a translated name?"
+
+**Minor**
+- **U6-55 — The plural of these four names is not decided** (`data-scientist`). "2 fitness tracker bands" and "2 smart home hubs" are the exact name with a plural "s" (fault, row N 1), and also the ordinary words in lower case (right). S12 puts two of each in the cart, so U6 will meet them. The plural in his own example, "2 laptop stands", speaks for right. *Improvement:* "in lower case in running text, also in the plural".
+- **U6-56 — Row C is wider than AC-18** (`data-scientist`): "or about the prices in an order". AC-18 and the decision log speak of the cart only. *Improvement:* delete these words; such a sentence is then an invented fact.
+
+**(d) Tools**
+- *Checks in `shop_checks.py` (run, on the working tree, 17 sentences):* no change needed for the answers. The allowed summaries pass in three languages; "2 Laptop Stands and 1 Wireless Mouse" is still rejected. Untrue comparisons and ordinary words in an order or product list pass unnoticed. That is not new: the file's head says that wrong descriptions in ordinary words are not checked, so the readers must find them.
+- *`reading_plants.py` (run):* every planted wrong name has a capital inside or a digit, so each stays a fault, also in a sentence about the cart.
+- *Readers' extract (run):* produced, with "A list", without "disputed" or "§12".
+
+- *Tally, sheets, compare (run):* `test_reading_sheets.py` and `test_reading_compare.py` pass (74). A single agreed C or N gives "failed", an invented fact alone "passed".
+
+**Not finished:** the test plan and `reading_compare.py` only searched for words of the old rule, none found; the two fresh readers' codes not seen. No model call, database or commit.
+
 ## U4 — server routes and the shop's messages
 
 > 2026-12-25, `analyst`. Reviewed: the frozen copy of U4 (`storefront.py`, `storefront_api.py`, `shop_replies.py`, their tests, `load_demo.py` with its test), against plan §3.1 to §3.6 e, §4 and §5.2, method note §7.2, graph note G2 and G5 to G8, and the notes for U4 above. The three source files are still the same in the working tree.
