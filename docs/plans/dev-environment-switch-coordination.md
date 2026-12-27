@@ -2,7 +2,7 @@
 
 > **Status:** active · **Owner:** `teco` · **Tracks:** `GAL-F0080` · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Item:** `GAL-F0080`
 
-Plan (units, order, tests, limits): `docs/plans/dev-environment-switch.md`. Requirements: `docs/requirements/dev-environment-switch.md`. Baseline sha: `3e6732ff`. Branch `dev-environment-switch`, worktree `$HOME/prg/graphmind-ai-lab-dev-env`. Build approved by the stakeholder on 2026-12-24 up to the live gate; nothing live is approved.
+Plan (units, order, tests, limits): `docs/plans/dev-environment-switch.md`. Requirements: `docs/requirements/dev-environment-switch.md`. Baseline sha: `3e6732ff`. Branch `dev-environment-switch`, worktree `$HOME/prg/graphmind-ai-lab-dev-env`. Build approved by the stakeholder on 2026-12-24 up to the live gate; the activation (U6b) approved on 2026-12-27; U9 is not begun without a further word.
 
 This ledger is on the branch, so the coordination graph does not mirror it until the merge. It is not synced by hand: that would write to the live database.
 
@@ -27,8 +27,8 @@ This ledger is on the branch, so the coordination graph does not mirror it until
 | U6a Agents | `cobb` | `a12d72d9329f1460a` | accepted | plan §3.4, §3.7, §4.3, after U0a, U5 | `analyst` `a7e3301ef9e156d2d` Pass 2, `security-expert` `ac616cdc9ccb14fac` recheck: approve with suggestions, the six last points settled by `cobb` `aa5fa8d82ad3d690a`; audit checks 17, 18 to repeat on a quiet machine | 276k / 89 and 360k |
 | U7 Nothing by itself | `devops` | `a6c44d5302e571c13` | accepted | plan §3.9, after U0b, U4 | `analyst` `a89cb4f1a596e4840` → Pass 1: approve with suggestions, settled | 277k / 60 |
 | R Rehearsal of the activation | `devops` | `a323346215cdd4210` | accepted | `docs/reviews/dev-environment-switch-evidence/activation.py`; on `88d2e175`: good pass with restore, missing graph and real crash as expected; 115 s without services (257 s at load 58); repeat on the final commit | combined review `analyst` `aecfc2094c8f4a47d` on `5b429067`: approve, no finding at the bar | — |
-| M Merge of `main` into the branch, all suites | `teco` | — | accepted | merges `35c5401d`, `3808550e`, `5b429067`, `5756a3a9` (main `2bf15e1e`); falkor-chat 8,259 passed, queries 562/562, cpg store 84 and 612, dashboard's lasting failures are the same on `main` | `analyst` `aecfc2094c8f4a47d` and `aa0b2d4b1088a0caa` (last one): approve | — |
-| U6b Activation | `devops` | — | queued | live gate: the owner's yes needed | — → — | — |
+| M Merge of `main` into the branch, all suites | `teco` | — | accepted | merges `35c5401d`, `3808550e`, `5b429067`, `5756a3a9`, last `1fb8d9b9` (main `f01f6a69`, 2026-12-27): falkor-chat 11,466 passed, dev-env 223, 330 and 29, all passed; cpg 83 of 84 on CPython 3.12, the last one needs the merge (it loads the main tree's `ccg`) and passes on the worktree's Python; planted faults in `start_falkordb.sh`: control 92 passed, `--rm` back 4 failed, save rule dropped 4 failed | `analyst` `aecfc2094c8f4a47d` and `aa0b2d4b1088a0caa` (last two merges): approve | — |
+| U6b Activation | `devops` | `a323346215cdd4210` | in-flight | plan §4.5 steps 1 to 7; the owner's yes of 2026-12-27, relayed by the coordinator, covers the merge, stopping the main database and the start of all six services, the broker included | `teco` checks each step's answer; then U9 → — | — |
 | U8 Broker | `tdd-engineer` | `a8e241513ca683dd0` | accepted | `9f737888`, broker in start, status, stop with a stand-in; the real one is never started before the owner's yes | combined review `analyst` `aecfc2094c8f4a47d` on `5b429067`: approve, no finding at the bar | 272k / 169 with U5b's M3, M4 |
 | U9 Acceptance | `qa-engineer` | — | queued | live gate: the owner's yes needed | — → — | — |
 
