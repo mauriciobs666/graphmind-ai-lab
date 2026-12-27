@@ -12,7 +12,6 @@ import { SessionProvider, useSession } from '../session/SessionContext';
 import { saveParticipantSession } from '../session/storage';
 import {
   useAdvanceOrder,
-  useCatalog,
   useErrorEffects,
   usePresenterParticipants,
   usePresenterResetAll,
@@ -290,7 +289,7 @@ describe('C3 (hook level) — clearing the participant must not navigate away fr
     expect(currentPath).toBe('/presenter');
   });
 
-  it('does navigate to the join screen when the clear fires on the participant view', async () => {
+  it('does navigate to the front page when the clear fires on the participant view', async () => {
     saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
     const client = makeClient();
     let currentPath = '';
@@ -316,43 +315,107 @@ describe('C3 (hook level) — clearing the participant must not navigate away fr
   });
 });
 
-describe('C7 (hook level) — reset-mine keeps the credential and lands on the language step', () => {
-  it('sets pendingLanguageStep and navigates to the participant path on success', async () => {
-    saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
+describe('C7 (hook level) — reset-mine keeps the credential and the page', () => {
+  it('stays where the visitor is, with the same session', async () => {
+    saveParticipantSession(ADA);
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => jsonResponse(200, { threadId: 'th-1', language: 'pt-BR' })),
     );
-    const client = makeClient();
     let sessionBox: ReturnType<typeof useSession> | null = null;
-    let mutateFn: ReturnType<typeof useResetMine>['mutate'] | null = null;
-    let currentPath = '';
+    let reset: ReturnType<typeof useResetMine> | null = null;
+    const paths: string[] = [];
 
     function Capture() {
       sessionBox = useSession();
-      mutateFn = useResetMine().mutate;
+      reset = useResetMine();
       return null;
     }
 
     render(
-      <Providers client={client} initialPath="/somewhere">
+      <Providers client={makeClient()} initialPath="/somewhere">
         <Capture />
-        <LocationProbe onChange={(p) => (currentPath = p)} />
+        <LocationProbe onChange={(path) => paths.push(path)} />
       </Providers>,
     );
+    act(() => reset!.mutate());
+    await waitFor(() => expect(reset!.isSuccess).toBe(true));
+    expect(sessionBox!.participant).toEqual(ADA);
+    expect(new Set(paths)).toEqual(new Set(['/somewhere']));
+  });
+});
 
+describe('an order that is moved on', () => {
+  const order = {
+    orderId: 'order-7',
+    status: 'placed',
+    placedAt: 5,
+    updatedAt: 5,
+    lines: [],
+    subtotal: 0,
+    shipping: 0,
+    total: 0,
+  };
+  type Hooks = { advance: ReturnType<typeof useAdvanceOrder>; state: ReturnType<typeof useShopState> };
+
+  function start(answer: (url: string) => Promise<Response>) {
+    saveParticipantSession(ADA);
+    const fetchMock = vi.fn((input: RequestInfo | URL) => answer(String(input)));
+    vi.stubGlobal('fetch', fetchMock);
+    const now = {} as Hooks;
+    function Capture() {
+      now.advance = useAdvanceOrder();
+      now.state = useShopState();
+      return null;
+    }
+    const client = makeClient();
+    render(
+      <Providers client={client}>
+        <Capture />
+      </Providers>,
+    );
+    return { now, client, fetchMock };
+  }
+
+  it.each(['offline', 'dropped'])('%s: fails at once, is not sent later, and /state is asked', async (how) => {
+    const { now, fetchMock } = start(async (url) => {
+      if (url.includes('/order/advance')) throw new TypeError('Failed to fetch');
+      return jsonResponse(200, { ...sampleStateResponse(), order });
+    });
+    await waitFor(() => expect(now.state.data).toBeDefined());
+    if (how === 'offline') act(() => onlineManager.setOnline(false));
+    fetchMock.mockClear();
+    act(() => now.advance.mutate('cancel'));
+    await waitFor(() => expect(now.advance.action).toEqual({ kind: 'reread', via: { endpoint: 'state' } }));
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(now.advance.isError).toBe(true));
+    const log = fetchCallLog(fetchMock);
+    expect(log.filter((call) => call.includes('/order/advance'))).toHaveLength(1);
+    expect(log).toContain('GET /shop/api/state');
+  });
+
+  it('shows the new status at once, whatever an older poll brings', async () => {
+    let answerPoll: ((answer: Response) => void) | undefined;
+    let isHeld = false;
+    const { now, client } = start((url) => {
+      if (url.includes('/order/advance')) {
+        return Promise.resolve(jsonResponse(200, { orderId: 'order-7', status: 'fulfilled' }));
+      }
+      if (isHeld) return new Promise((resolve) => (answerPoll = resolve));
+      return Promise.resolve(jsonResponse(200, { ...sampleStateResponse(), order }));
+    });
+    await waitFor(() => expect(now.state.data?.order?.status).toBe('placed'));
+    isHeld = true;
+    void client.invalidateQueries({ queryKey: ['state'] });
+    await waitFor(() => expect(answerPoll).toBeDefined());
+    const olderPoll = answerPoll!;
+    act(() => now.advance.mutate('fulfill'));
+    await waitFor(() => expect(now.state.data?.order?.status).toBe('fulfilled'));
     await act(async () => {
-      mutateFn!();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      olderPoll(jsonResponse(200, { ...sampleStateResponse(), order }));
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
-
-    await waitFor(() => {
-      expect(sessionBox!.pendingLanguageStep).toBe('pt-BR');
-    });
-    // The credential itself survives reset-mine (§4.8) — only the language
-    // step flag changes.
-    expect(sessionBox!.participant?.participantId).toBe('p-1');
-    expect(currentPath).toBe('/');
+    expect(now.state.data?.order?.status).toBe('fulfilled');
   });
 });
 
@@ -452,71 +515,6 @@ describe('C8 — the two poll hooks import one shared exported symbol, not two l
       await vi.advanceTimersByTimeAsync(200);
     });
     expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(callsAfterMount + 2);
-  });
-});
-
-describe('C12 — no automatic retry on mutations; the browser layer is the only one that can prove it', () => {
-  it('the one-shot catalog fetch keeps a bounded 5xx-only retry (unlike every other route)', async () => {
-    vi.useFakeTimers();
-    saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
-    const fetchMock = vi.fn(async () => jsonResponse(500, null));
-    vi.stubGlobal('fetch', fetchMock);
-    const client = makeClient();
-
-    function Capture() {
-      useCatalog();
-      return null;
-    }
-
-    render(
-      <Providers client={client}>
-        <Capture />
-      </Providers>,
-    );
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_000);
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4_000);
-    });
-
-    // One initial attempt + at most 2 retries (failureCount < 2).
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(3);
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
-  });
-
-  it('the catalog fetch does not retry a 401 — only a 5xx qualifies', async () => {
-    vi.useFakeTimers();
-    saveParticipantSession({ participantId: 'p-1', token: 'tok', displayName: 'Ada', language: 'en' });
-    const fetchMock = vi.fn(async () => jsonResponse(401, { error: 'invalid_token' }));
-    vi.stubGlobal('fetch', fetchMock);
-    const client = makeClient();
-
-    function Capture() {
-      useCatalog();
-      return null;
-    }
-
-    render(
-      <Providers client={client} initialPath="/">
-        <Capture />
-      </Providers>,
-    );
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5_000);
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

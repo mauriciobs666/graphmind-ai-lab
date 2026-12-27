@@ -56,7 +56,7 @@ function newOpId(): string {
     .join('');
 }
 
-function pause(ms: number, signal: AbortSignal): Promise<void> {
+export function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) return resolve();
     const timer = setTimeout(resolve, ms);
@@ -73,6 +73,8 @@ export class ClickQueue {
   private readonly waiting: Click[] = [];
   private current: { click: Click; abort: AbortController } | null = null;
   private count = 0;
+  private visitShown: string | undefined;
+  private visitEnd = new AbortController();
   private readonly listeners = new Set<() => void>();
   private readonly queryClient: QueryClient;
 
@@ -84,6 +86,17 @@ export class ClickQueue {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  /** Aborted when the conversation on show ends: by a reset, from its start on, or with
+   * the session. For what goes on beside the clicks and must end with them. */
+  get untilReset(): AbortSignal {
+    return this.visitEnd.signal;
+  }
+
+  /** The products whose last click has a state. */
+  productIds(): string[] {
+    return [...this.clicks.keys()];
+  }
 
   stateOf(productId: string): ClickState | undefined {
     return this.clicks.get(productId)?.state;
@@ -119,17 +132,37 @@ export class ClickQueue {
     this.changed();
   }
 
+  /** Waits for the clicks that are on their way, further ones included. False if one of
+   * them did not certainly change the cart. */
+  async settled(): Promise<boolean> {
+    const awaited = new Set<string>();
+    for (;;) {
+      const open = this.productIds().filter((id) => this.stateOf(id) === 'sending');
+      if (open.length === 0) return [...awaited].every((id) => this.stateOf(id) === undefined);
+      open.forEach((id) => awaited.add(id));
+      await new Promise<void>((resolve) => {
+        const stop = this.subscribe(() => {
+          stop();
+          resolve();
+        });
+      });
+    }
+  }
+
   /** Forgets every click. For the start of a reset, and the end of a session. */
   dropAll(): void {
     this.waiting.length = 0;
     this.current?.abort.abort();
     this.clicks.clear();
+    this.endVisit();
     this.changed();
   }
 
   /** The conversation is now `visit`: a click made in another one can no longer
    * be in the cart. */
   endOtherVisits(visit: string): void {
+    if (this.visitShown !== undefined && this.visitShown !== visit) this.endVisit();
+    this.visitShown = visit;
     for (const click of this.clicks.values()) {
       click.visit ??= visit;
       if (click.visit === visit) continue;
@@ -137,6 +170,11 @@ export class ClickQueue {
       else this.settle(click, 'refused');
     }
     this.changed();
+  }
+
+  private endVisit(): void {
+    this.visitEnd.abort();
+    this.visitEnd = new AbortController();
   }
 
   private enqueue(click: Click): void {

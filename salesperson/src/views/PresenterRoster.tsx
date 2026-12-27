@@ -23,7 +23,7 @@ export function PresenterRoster() {
   // navigates back to key entry (`useErrorEffects`, run inside
   // `usePresenterParticipants` itself); render nothing for that one instant
   // rather than an alarming "couldn't load" flash right before this view
-  // unmounts (mirrors `views/CartPanel.tsx`'s own C3 instant).
+  // unmounts.
   if (roster.action?.kind === 'clearPresenter') return null;
 
   // C13 — a genuinely unmapped response (never `roster.isError`'s C9

@@ -9,21 +9,6 @@ import { ApiError, type ApiFetchOptions, apiFetch } from './client';
 
 const API_PREFIX = '/shop/api';
 
-export interface HealthResponse {
-  status: string;
-  storefrontEnabled: boolean;
-  locales: string[];
-}
-
-export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return apiFetch<HealthResponse>({
-    method: 'GET',
-    path: `${API_PREFIX}/health`,
-    credential: 'none',
-    signal,
-  });
-}
-
 export interface JoinRequest {
   displayName: string;
   language: string;
@@ -60,17 +45,13 @@ export interface CartItem {
   productId: string;
   name: string;
   quantity: number;
-  /** DEF-2: named `price`, not `unitPrice` — matches the server's actual
-   * `/shop/api/state` `cart.items[]` shape (`falkor-chat/server/falkorchat/
-   * services.py`'s `_priced_cart_lines`/`get_cart`). `OrderBlock.lines`'
-   * frozen order lines are a *separate* server shape that does use
-   * `unitPrice` (`place_order`'s `order_lines`) — do not conflate the two. */
+  /** Today's price. The lines of an order call theirs `unitPrice`. */
   price: number;
   lineTotal: number;
 }
 
 /** The three amounts of a cart or an order, computed by the server. */
-interface Totals {
+export interface Totals {
   subtotal: number;
   shipping: number;
   total: number;
@@ -80,10 +61,23 @@ export interface CartBlock extends Totals {
   items: CartItem[];
 }
 
+/** A line as it was ordered; later changes of the product do not touch it. */
+export interface OrderLine {
+  productId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export type OrderStatus = 'placed' | 'fulfilled' | 'delivered' | 'cancelled';
+
 export interface OrderBlock extends Totals {
   orderId: string;
-  status: string;
-  lines: unknown[];
+  status: OrderStatus;
+  placedAt: number;
+  updatedAt: number;
+  lines: OrderLine[];
 }
 
 export interface StateResponse {
@@ -218,34 +212,24 @@ export function putLanguage(
 }
 
 /** Has the shop post the order and its question; answers with that message. */
-export function checkout(authHeader: string, signal?: AbortSignal): Promise<MessageRow> {
+export function checkout(
+  authHeader: string,
+  opts: Pick<ApiFetchOptions, 'signal' | 'timeoutMs'> = {},
+): Promise<MessageRow> {
   return apiFetch<MessageRow>({
     method: 'POST',
     path: `${API_PREFIX}/checkout`,
     credential: 'participant',
     authHeader,
-    signal,
+    ...opts,
   });
-}
-
-/** An entry of the old catalogue panel; goes with it. */
-export interface CatalogEntry {
-  productId: string;
-  name: string;
-  category: string;
-  price: number;
-  imageUrl: string | null;
-}
-
-export function getCatalog(authHeader: string, signal?: AbortSignal): Promise<CatalogEntry[]> {
-  return participantGet<CatalogEntry[]>(`${API_PREFIX}/catalog`, authHeader, { signal });
 }
 
 export type OrderTransition = 'fulfill' | 'deliver' | 'cancel';
 
 export interface AdvanceOrderResponse {
   orderId: string;
-  status: string;
+  status: OrderStatus;
 }
 
 export function advanceOrder(
@@ -415,7 +399,6 @@ export function presenterSpendAck(
 }
 
 export const apiClient = {
-  getHealth,
   joinSession,
   getState,
   getMessages,
@@ -423,7 +406,6 @@ export const apiClient = {
   changeCart,
   putLanguage,
   checkout,
-  getCatalog,
   advanceOrder,
   resetMine,
   presenterSession,

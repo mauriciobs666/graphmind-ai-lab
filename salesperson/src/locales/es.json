@@ -1,11 +1,6 @@
 {
-  "join": {
-    "languageLabel": "Idioma",
-    "languageHint": "Elige el idioma en el que quieres chatear."
-  },
   "layout": {
     "header": {
-      "brand": "Storefront",
       "nav": "Tienda",
       "icon": {
         "catalog": "Ver catálogo",
@@ -13,77 +8,7 @@
         "order": "Estado del pedido",
         "profile": "Perfil"
       }
-    },
-    "sheet": {
-      "close": "Cerrar",
-      "title": {
-        "cart": "Carrito",
-        "catalog": "Catálogo",
-        "order": "Estado del pedido",
-        "profile": "Perfil"
-      }
-    },
-    "reset": {
-      "joinPrompt": "Únete a la tienda para gestionar tu sesión.",
-      "heading": "Controles de la sesión",
-      "cta": "Restablecer mi sesión",
-      "confirmBody": "Esto borra tu carrito, pedido y chat. Esto no se puede deshacer.",
-      "cancel": "Cancelar",
-      "confirm": "Sí, restablecer",
-      "confirming": "Restableciendo…",
-      "error": {
-        "reread": "No pudimos confirmar si funcionó — verifica tu carrito/pedido antes de volver a intentarlo.",
-        "nothingChanged": "Algo salió mal y nada se restableció. Inténtalo de nuevo.",
-        "unscopedAlarm": "Tu sesión ya no está vinculada a esta tienda. Recarga la página para continuar.",
-        "unhandled": "Respuesta inesperada del servidor (estado {{status}}). Inténtalo de nuevo."
-      }
     }
-  },
-  "cart": {
-    "loadError": "No se pudo cargar tu carrito. Reintentando automáticamente…",
-    "loading": "Cargando tu carrito…",
-    "empty": "Tu carrito está vacío.",
-    "staleNotice": "Mostrando el último carrito conocido — reconectando…",
-    "total": "Total"
-  },
-  "order": {
-    "loadError": "No se pudo cargar tu pedido. Reintentando automáticamente…",
-    "loading": "Cargando tu pedido…",
-    "empty": "Aún no tienes un pedido. Explora el catálogo y chatea con nosotros para hacer uno.",
-    "staleNotice": "Mostrando el último pedido conocido — reconectando…",
-    "idLabel": "Pedido n.º {{orderId}}",
-    "total": "Total",
-    "cancel": "Cancelar pedido",
-    "status": {
-      "placed": "Realizado",
-      "fulfilled": "Preparado",
-      "delivered": "Entregado",
-      "cancelled": "Cancelado"
-    },
-    "demoControls": {
-      "label": "Controles de demostración — simulación de almacén",
-      "description": "Estos sustituyen al personal del almacén. Un cliente real nunca prepara ni entrega su propio pedido — están aquí solo para que esta demostración pueda mostrar el ciclo completo.",
-      "fulfill": "Simular: marcar como preparado",
-      "deliver": "Simular: marcar como entregado"
-    },
-    "error": {
-      "staleOrderRefresh": "Eso no funcionó — el pedido de arriba ahora refleja su estado actual.",
-      "reread": "No pudimos confirmar si funcionó — el pedido de arriba refleja lo último que pudimos leer.",
-      "unhandled": "Respuesta inesperada del servidor (estado {{status}}). Inténtalo de nuevo."
-    }
-  },
-  "profile": {
-    "loadError": "No se pudo cargar tu perfil. Reintentando automáticamente…",
-    "loading": "Cargando tu perfil…",
-    "staleNotice": "Mostrando el último perfil conocido — reconectando…",
-    "nameLabel": "Nombre",
-    "addressLabel": "Dirección de entrega"
-  },
-  "catalog": {
-    "loadError": "No se pudo cargar el catálogo. Inténtalo de nuevo en breve.",
-    "loading": "Cargando el catálogo…",
-    "empty": "Aún no hay productos para mostrar.",
-    "noPhoto": "No hay foto disponible"
   },
   "presenter": {
     "keyScreen": {
@@ -184,7 +109,7 @@
       "progress": {
         "sending": "Enviando…",
         "checking": "Comprobando si tu mensaje llegó…",
-        "unreachable": "Sin conexión con la tienda. Tu mensaje sigue aquí. Cuando vuelva la conexión, el chat comprueba si llegó."
+        "unreachable": "Sin conexión con la tienda. Tu mensaje sigue aquí. Cuando vuelva la conexión, el chat comprobará si el mensaje llegó."
       },
       "notSent": {
         "lost": "Tu mensaje no se envió. Envíalo de nuevo.",
@@ -213,7 +138,106 @@
       "link": "Carrito",
       "label_zero": "Carrito vacío",
       "label_one": "Carrito, {{count}} artículo",
-      "label_other": "Carrito, {{count}} artículos"
+      "label_other": "Carrito, {{count}} artículos",
+      "crumb": "Carrito",
+      "lines": "Artículos en tu carrito",
+      "emptyTitle": "Tu carrito está vacío.",
+      "emptyBody": "Agrega un teclado, unos auriculares o una cámara para verlos aquí.",
+      "browse": "Ver la tienda",
+      "decrease": "Disminuir la cantidad de {{name}}",
+      "increase": "Aumentar la cantidad de {{name}}",
+      "quantity": "Cantidad de {{name}}",
+      "remove": "Quitar",
+      "removeName": "Quitar {{name}}",
+      "removed": "{{name}} ya no está en tu carrito.",
+      "refused": "La cantidad de {{name}} no se cambió. Inténtalo de nuevo más tarde.",
+      "unconfirmed": "No pudimos confirmar el cambio de {{name}}.",
+      "retry": "Intentar de nuevo",
+      "checkQuantity": "Revisa la cantidad de {{name}}.",
+      "summary": "Resumen del pedido",
+      "toFree": "Te faltan {{amount}} para el envío gratis.",
+      "isFree": "Tienes envío gratis.",
+      "checkout": "Finalizar compra",
+      "continue": "Seguir comprando"
+    },
+    "visitor": {
+      "loading": "Cargando…",
+      "cutOff": "Sin conexión con la tienda, así que esto puede no estar al día. Intentando de nuevo…",
+      "unread": "Sin conexión con la tienda. Intentando de nuevo…"
+    },
+    "totals": {
+      "subtotal": "Subtotal",
+      "shipping": "Envío",
+      "free": "Gratis",
+      "total": "Total",
+      "each": "{{price}} c/u"
+    },
+    "checkout": {
+      "changes": "Un momento: se está guardando tu último cambio en el carrito…",
+      "turn": "El cierre de la compra viene justo después de esta respuesta.",
+      "sending": "Iniciando el cierre de la compra…",
+      "repeating": "La tienda aún no respondió. Intentando finalizar de nuevo…",
+      "unsure": "Tu último cambio en el carrito no está confirmado, así que el cierre de la compra no empezó. Revisa primero tu carrito.",
+      "empty": "Tu carrito está vacío, así que no hay nada que pedir.",
+      "busy": "El vendedor todavía estaba ocupado, así que el cierre de la compra no empezó.",
+      "failed": "El cierre de la compra no funcionó. No se pidió nada.",
+      "retry": "Intentar de nuevo"
+    },
+    "order": {
+      "crumb": "Pedido",
+      "emptyTitle": "Aún no tienes un pedido.",
+      "emptyBody": "Llena tu carrito y elige Finalizar compra. El vendedor toma tu pedido en el chat.",
+      "lines": "Artículos de tu pedido",
+      "summary": "Resumen del pedido",
+      "number": "Número de pedido",
+      "placedAt": "Realizado",
+      "statusLabel": "Estado",
+      "address": "Dirección de entrega",
+      "noAddress": "Sin indicar",
+      "status": {
+        "placed": "Realizado",
+        "fulfilled": "Enviado",
+        "delivered": "Entregado",
+        "cancelled": "Cancelado"
+      },
+      "cancel": "Cancelar pedido",
+      "demo": {
+        "title": "Controles de demostración",
+        "body": "Hacen el papel del almacén, para que una demostración muestre todo el recorrido de un pedido. Un cliente real no los tendría.",
+        "fulfill": "Marcar como enviado",
+        "deliver": "Marcar como entregado"
+      },
+      "failure": {
+        "stale": "Tu pedido ya había cambiado. El estado que ves es el actual.",
+        "unconfirmed": "No pudimos confirmar este cambio. Revisa el estado antes de intentarlo de nuevo.",
+        "failed": "Tu pedido no se cambió. Inténtalo de nuevo."
+      }
+    },
+    "profile": {
+      "crumb": "Perfil",
+      "emptyTitle": "Aún no has dado un nombre.",
+      "emptyBody": "La tienda te lo pide cuando agregas el primer producto o abres el chat.",
+      "details": "Tus datos",
+      "name": "Nombre",
+      "language": "Idioma",
+      "address": "Dirección de entrega",
+      "noAddress": "Aún no hay. El vendedor la pide cuando haces un pedido."
+    },
+    "reset": {
+      "title": "Empezar de nuevo",
+      "body": "Borra tu carrito, tu pedido, tu dirección de entrega y el chat. Tu nombre y tu idioma se quedan, y puedes volver a elegir el idioma.",
+      "cta": "Restablecer mi sesión",
+      "question": "¿Restablecer ahora? Esto no se puede deshacer.",
+      "confirm": "Sí, restablecer",
+      "confirming": "Restableciendo…",
+      "cancel": "Cancelar",
+      "done": "Tu sesión se restableció. Puedes seguir aquí mismo.",
+      "failure": {
+        "unconfirmed": "No pudimos confirmar si funcionó. Revisa tu carrito y tu pedido antes de intentarlo de nuevo.",
+        "nothingChanged": "Algo salió mal y no se restableció nada. Inténtalo de nuevo.",
+        "unscoped": "Tu sesión ya no pertenece a esta tienda. Avisa al presentador.",
+        "failed": "La tienda respondió con un error ({{status}}). Inténtalo de nuevo."
+      }
     },
     "footer": {
       "note": "Una tienda de demostración con productos de ejemplo. Sin pagos ni entregas reales."
@@ -228,8 +252,7 @@
       "cart": "Tu carrito",
       "order": "Tu pedido",
       "profile": "Tu perfil",
-      "presenter": "Presentador",
-      "placeholder": "Esta página todavía está en construcción."
+      "presenter": "Presentador"
     },
     "notFound": {
       "title": "Página no encontrada",

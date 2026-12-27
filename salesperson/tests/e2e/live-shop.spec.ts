@@ -1,10 +1,11 @@
 // The visitor's first steps against a real server: docs/plans/cyber-storefront.md
 // §5.2 for AC-7 and AC-8, a click that meets a reset, and whether the shop that
 // all other tests use (`src/testing/fakeShop.ts`) still answers like the real one.
-// Then the chat (AC-3).
+// Then the chat (AC-3), and the way from the cart to an order and back (AC-4, AC-9, AC-13).
 //
 // Needs a seeded falkor-chat server that serves the bundle. The tests of the chat run
-// only if its agent is on; `scripts/stub_llm_server.py` is enough of a model:
+// only if its agent is on; `scripts/stub_llm_server.py` is enough of a model. Orders are
+// placed only by one that plays the agent: start the stub with `--agent right`.
 //   SALESPERSON_E2E_LIVE=1 SALESPERSON_E2E_BASE_URL=http://127.0.0.1:<port>/shop/
 // "Reset everyone" clears every visitor of that server, so its test runs only with
 // SALESPERSON_E2E_PRESENTER_KEY as well.
@@ -18,6 +19,10 @@ const PRESENTER_KEY = process.env.SALESPERSON_E2E_PRESENTER_KEY
 test.skip(!process.env.SALESPERSON_E2E_LIVE, 'needs a real server: SALESPERSON_E2E_LIVE=1')
 
 const HUB = 'usb-c-hub-7-in-1'
+const MOUSE = 'wireless-mouse-pro'
+const ADDRESS = '12 Elm Street, Springfield, IL 62704'
+/** What the stub's agent takes for an address and an order (`shop_agent_scripts.json`, S1). */
+const DELIVER = `Deliver it to ${ADDRESS}.`
 
 interface Answer {
   status: number
@@ -71,7 +76,7 @@ function comparable(value: unknown, key = ''): unknown {
   }
   // `null` until the server has the photo's file.
   if (key === 'imageUrl') return 'photo'
-  const own = ['participantId', 'token', 'visit', 'msgId', 'threadId', 'authorId', 'createdAt', 'detail']
+  const own = ['participantId', 'token', 'visit', 'msgId', 'threadId', 'authorId', 'createdAt', 'detail', 'orderId', 'placedAt', 'updatedAt']
   return own.includes(key) ? typeof value : value
 }
 
@@ -230,6 +235,30 @@ test('the shop of the other tests answers like the real one', async ({ request }
   const after = await ask('GET', '/state', who)
   visits = { real: after.real.visit, fake: after.fake.visit }
   await click({ ...add, opId: 'op-1' }) // counted before, but in another cart
+
+  // An order, which only the agent places.
+  await ask('POST', '/reset', who)
+  const { real, fake: faked } = await ask('GET', '/state', who)
+  visits = { real: real.visit, fake: faked.visit }
+  await ask('PUT', '/language', who, { language: 'en' })
+  await click({ opId: 'op-8', productId: MOUSE, op: 'add', quantity: 2 })
+  await ask('POST', '/checkout', who)
+  if (!fake.hasAgent) return
+  const [visitor] = fake.visitors
+  await say(DELIVER)
+  if (!(await send(request, 'GET', '/state', who.real)).body.order) return // a stub that only talks
+  visitor.address = ADDRESS
+  fake.placeOrder(visitor)
+  await ask('GET', '/state', who)
+  await ask('POST', '/checkout', who)
+  await click({ opId: 'op-9', productId: HUB, op: 'add' })
+  await ask('POST', '/checkout', who) // now with the address
+  for (const transition of ['deliver', 'fulfill', 'fulfill', 'cancel', 'deliver', 'deliver']) {
+    await ask('POST', '/order/advance', who, { transition })
+    await ask('GET', '/state', who)
+  }
+  await ask('POST', '/reset', who)
+  await ask('GET', '/state', who)
 })
 
 test('AC-7: every product without a name, then the first "Add to cart"', async ({ page, request }) => {
@@ -452,6 +481,7 @@ test.describe('the chat', () => {
     }
     await yes()
     await expect(messages(page)).toHaveCount(3)
+    await expect(note(page)).toBeEmpty() // the turn is over a moment after its answer
 
     await page.route('**/shop/api/messages', (route) =>
       route.request().method() === 'POST' ? route.abort('connectionreset') : route.continue(),
@@ -489,5 +519,129 @@ test.describe('the chat', () => {
     await send(request, 'POST', '/reset', who)
     await expect(messages(page).first()).toContainText('Te damos la bienvenida a Synthwire, Ada.')
     await expect(messages(page)).toHaveCount(1)
+  })
+  /** A visitor in front of the cart, with two mice in it put there by clicking. */
+  async function fillCart(page: Page) {
+    await page.goto(`product/${MOUSE}`)
+    await page.getByRole('button', { name: 'Increase quantity' }).click()
+    await page.getByRole('button', { name: 'Add to cart' }).click()
+    await page.getByRole('textbox', { name: 'Your name' }).fill('Ada')
+    await page.keyboard.press('Enter')
+    await page.getByRole('link', { name: 'View cart' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Your cart' })).toBeVisible()
+    return authorizationOf(page)
+  }
+  const totals = (page: Page) => page.locator('.sum dd').allTextContents()
+  const closeOnPhone = async (page: Page) => {
+    if (isPhone(page)) await page.getByRole('button', { name: 'Close chat' }).click()
+  }
+
+  test('AC-4: clicks and the chat change the same cart, also while the agent answers', async ({ page, request }) => {
+    const who = await fillCart(page)
+    await chatButton(page).click()
+    await field(page).fill('Add 2 Webcam HD 1080p to my cart.')
+    await page.keyboard.press('Enter')
+    await expect(note(page)).toContainText('The salesperson is answering')
+    await closeOnPhone(page)
+    await page.getByRole('button', { name: 'Increase quantity of Wireless Mouse Pro' }).click()
+    const quantity = (name: string) => page.getByRole('status', { name: `Quantity of ${name}` })
+    await expect(quantity('Wireless Mouse Pro')).toHaveText('3')
+    const inCart = async () =>
+      Object.fromEntries(
+        (await send(request, 'GET', '/state', who)).body.cart.items.map(
+          (item: { productId: string; quantity: number }) => [item.productId, item.quantity],
+        ),
+      )
+    await expect(quantity('Webcam HD 1080p')).toHaveText('2')
+    expect(await inCart()).toEqual({ [MOUSE]: 3, 'webcam-hd-1080p': 2 })
+    // What came from the chat can be changed and removed by clicking.
+    await page.getByRole('button', { name: 'Decrease quantity of Webcam HD 1080p' }).click()
+    await expect(quantity('Webcam HD 1080p')).toHaveText('1')
+    await page.getByRole('button', { name: 'Remove Webcam HD 1080p' }).click()
+    await expect(page.getByText('Webcam HD 1080p is no longer in your cart.')).toBeVisible()
+    expect(await inCart()).toEqual({ [MOUSE]: 3 })
+  })
+
+  test('AC-13 and AC-9: checkout, the order, its way, and the reset', async ({ page, request }) => {
+    const who = await fillCart(page)
+    expect(await totals(page)).toEqual(['$59.98', '$15.00', '$74.98'])
+    await page.evaluate(() => Object.assign(window, { isSamePage: true }))
+    await page.getByRole('button', { name: 'Checkout' }).click()
+    await expect(messages(page)).toHaveCount(1) // the agent speaks first
+    await expect(messages(page).first()).toContainText('- 2 × Wireless Mouse Pro: $59.98')
+    await expect(messages(page).first()).toContainText('What is your delivery address?')
+    const state = async () => (await send(request, 'GET', '/state', who)).body
+    expect(await state()).toMatchObject({ order: null, languageLocked: false })
+
+    // The language can still be changed, and the message follows.
+    await closeOnPhone(page)
+    await languageMenu(page).selectOption('Español')
+    await expect(page.getByRole('heading', { level: 1, name: 'Tu carrito' })).toBeVisible()
+    await languageMenu(page).selectOption('English')
+    await expect(page.getByRole('heading', { level: 1, name: 'Your cart' })).toBeVisible()
+    if (isPhone(page)) await chatButton(page).click()
+    await expect(messages(page).first()).toContainText('Your cart:')
+
+    await field(page).fill(DELIVER)
+    await page.keyboard.press('Enter')
+    await expect(messages(page).last()).toContainText('Order placed:')
+    await closeOnPhone(page)
+    await expect(page.getByText('Your cart is empty.')).toBeVisible()
+    await page.locator('a[href="/shop/order"]').first().evaluate((link: HTMLElement) => link.click())
+    const { order } = await state()
+    await expect(page.getByText(order.orderId)).toBeVisible()
+    await expect(page.locator('.status')).toHaveText('Placed')
+    await expect(page.getByRole('complementary').filter({ hasText: 'Order summary' })).toContainText(ADDRESS)
+    expect(await totals(page)).toEqual(['$59.98', '$15.00', '$74.98'])
+    await page.getByRole('button', { name: 'Mark as shipped' }).click()
+    await expect(page.locator('.status')).toHaveText('Shipped')
+    await expect(page.getByRole('button', { name: 'Cancel order' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Mark as delivered' }).click()
+    await expect(page.locator('.status')).toHaveText('Delivered')
+    expect((await state()).order.status).toBe('delivered')
+
+    await page.locator('a[href="/shop/profile"]').first().evaluate((link: HTMLElement) => link.click())
+    const address = page.getByRole('main').getByText(ADDRESS)
+    await expect(address).toBeVisible()
+    await page.getByRole('button', { name: 'Reset my session' }).click()
+    await page.getByRole('button', { name: 'Yes, reset' }).click()
+    await expect(page.getByText(/Your session was reset/)).toBeVisible()
+    await expect(address).toHaveCount(0)
+    await expect(languageMenu(page).getByRole('option', { name: 'Español' })).toBeEnabled()
+    expect(await state()).toMatchObject({ profile: { name: 'Ada', deliveryAddress: null }, order: null })
+
+    // On without a reload, as the same visitor.
+    await page.locator('a[href="/shop/products"]').first().evaluate((link: HTMLElement) => link.click())
+    await page.locator(`main a[href="/shop/product/${HUB}"]`).first().click()
+    await page.getByRole('button', { name: 'Add to cart' }).click()
+    await expect(page.getByText('1 in your cart.')).toBeVisible()
+    await expect(dialog(page)).toHaveCount(0)
+    expect(await page.evaluate(() => 'isSamePage' in window)).toBe(true)
+    expect(await authorizationOf(page)).toBe(who)
+  })
+
+  test('an order can be cancelled', async ({ page, request }) => {
+    const who = await fillCart(page)
+    await send(request, 'POST', '/checkout', who)
+    await send(request, 'POST', '/messages', who, { text: DELIVER })
+    await expect.poll(async () => (await send(request, 'GET', '/state', who)).body.order?.status).toBe('placed')
+    await page.goto('order')
+    await page.getByRole('button', { name: 'Cancel order' }).click()
+    await expect(page.locator('.status')).toHaveText('Cancelled')
+    expect((await send(request, 'GET', '/state', who)).body.order.status).toBe('cancelled')
+  })
+
+  test('a checkout asked while the agent answers comes after the answer', async ({ page }) => {
+    await fillCart(page)
+    await chatButton(page).click()
+    await field(page).fill('Hello')
+    await page.keyboard.press('Enter')
+    await expect(note(page)).toContainText('The salesperson is answering')
+    await closeOnPhone(page)
+    await page.getByRole('button', { name: 'Checkout' }).click()
+    await expect(note(page)).toContainText('Your checkout comes right after this answer.')
+    await expect(messages(page).last()).toContainText('2 × Wireless Mouse Pro')
+    await expect(messages(page)).toHaveCount(4) // greeting, question, answer, checkout
+    await expect(note(page)).toBeEmpty()
   })
 })

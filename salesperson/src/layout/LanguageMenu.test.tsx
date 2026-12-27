@@ -1,5 +1,5 @@
 // The language menu: docs/plans/cyber-storefront.md §3.4 and §5.2 (AC-8).
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { SUPPORTED_LOCALES, localeResources } from '../i18n/config';
 import { FakeShop, type ShopRequest } from '../testing/fakeShop';
@@ -69,7 +69,8 @@ describe('with a name', () => {
     await screen.findByRole('button', { name: 'Add to cart' });
     await user.selectOptions(menu(), 'es');
     await waitFor(() => expect(puts()).toEqual([{ language: 'es' }]));
-    expect(menu()).toHaveValue('en');
+    expect(menu()).toHaveValue('es');
+    expect(document.documentElement).toHaveAttribute('lang', 'en');
     answerPut();
     await pageIsIn('es');
     expect(visitor.language).toBe('es');
@@ -80,6 +81,50 @@ describe('with a name', () => {
     answerPut();
     await pageIsIn('pt-BR');
     expect(visitor.language).toBe('pt-BR');
+  });
+
+  it('goes on from the language chosen, not from the one before, while the server answers', async () => {
+    const { visitor, puts } = open({
+      intercept: (request, answer) =>
+        isPut(request)
+          ? new Promise((resolve) => setTimeout(() => resolve(answer()), 600))
+          : undefined,
+    });
+    await screen.findByRole('button', { name: 'Add to cart' });
+    // What an arrow key does to a closed menu.
+    const next = () => {
+      menu().selectedIndex += 1;
+      fireEvent.change(menu());
+    };
+    next();
+    await waitFor(() => expect(menu()).toHaveValue('pt-BR'));
+    next();
+    await waitFor(() => expect(menu()).toHaveValue('es'));
+    expect(visitor.language).toBe('en'); // both before the first answer
+    const seen: string[] = [];
+    const watch = setInterval(() => seen.push(menu().value), 10);
+    await pageIsIn('es');
+    clearInterval(watch);
+    expect(new Set(seen)).toEqual(new Set(['es'])); // never back
+    expect(puts()).toEqual([{ language: 'pt-BR' }, { language: 'es' }]);
+    expect(visitor.language).toBe('es');
+  });
+
+  it('never shows the old one again, not for one drawing', async () => {
+    const { user } = open();
+    await screen.findByRole('button', { name: 'Add to cart' });
+    const seen: (string | null)[] = [];
+    const watch = new MutationObserver((changes) => seen.push(...changes.map((c) => c.oldValue)));
+    watch.observe(menu().parentElement!, {
+      characterData: true,
+      characterDataOldValue: true,
+      subtree: true,
+    });
+    await user.selectOptions(menu(), 'es');
+    await pageIsIn('es');
+    await waitFor(() => expect(menu()).toHaveAttribute('aria-busy', 'false'));
+    watch.disconnect();
+    expect(seen.filter((text) => text === 'EN' || text === 'ES')).toEqual(['EN']);
   });
 
   it('follows a change made in another tab', async () => {

@@ -1,7 +1,5 @@
 // The storefront's public catalogue: `GET /shop/api/catalog?language=`, the one
 // read that carries no credential (docs/plans/cyber-storefront.md §3.3).
-// `./endpoints.ts`'s `getCatalog` is the old, credentialed form of the same
-// route and goes with the old catalogue panel.
 import { type UseQueryResult, keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ApiError, apiFetch } from './client';
 

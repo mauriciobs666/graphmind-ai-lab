@@ -1,27 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  formatCurrency,
   formatDate,
   formatPrice,
   formatRuleAmount,
   formatSpend,
   formatSpendStep,
 } from './format';
-
-describe('formatCurrency', () => {
-  it('uses locale-appropriate decimal separators', () => {
-    // en-US: period decimal. pt-BR/es use a comma instead (and, per this
-    // runtime's CLDR data, group only from 10,000 up, so a 4-digit amount
-    // is the sharper probe for the separator swap than grouping would be).
-    expect(formatCurrency(1234.5, 'en')).toMatch(/1,?234\.50/);
-    expect(formatCurrency(1234.5, 'pt-BR')).toMatch(/1\.?234,50/);
-    expect(formatCurrency(1234.5, 'es')).toMatch(/1\.?234,50/);
-  });
-
-  it('honours an explicit currency', () => {
-    expect(formatCurrency(10, 'en', 'EUR')).toContain('€');
-  });
-});
 
 describe('formatDate', () => {
   it('renders the same instant differently across locales', () => {

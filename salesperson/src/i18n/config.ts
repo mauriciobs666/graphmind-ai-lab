@@ -4,12 +4,7 @@
 // The three bundles below are the shipped locale set (§4.5, OQ-2): English
 // (default), Brazilian Portuguese, Spanish — the same three
 // `config.STOREFRONT_LOCALES` ships server-side
-// (`falkor-chat/server/falkorchat/config.py`), which is what
-// `GET /shop/api/health`'s `locales` field seeds the join-screen chooser
-// from (`./LanguageChooser.tsx`). A deployment that widens
-// `FALKORCHAT_STOREFRONT_LOCALES` offers a locale this bundle set has no
-// translation for; `i18next`'s `fallbackLng` renders English chrome for it
-// rather than throwing.
+// (`falkor-chat/server/falkorchat/config.py`). The language menu offers these.
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import en from '../locales/en.json';

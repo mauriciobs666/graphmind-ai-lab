@@ -1,7 +1,164 @@
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PlaceholderPage } from './PlaceholderPage';
+import { useCatalogue } from '../api/catalogue';
+import type { ErrorAction } from '../api/dispatch';
+import type { OrderBlock } from '../api/endpoints';
+import { useAdvanceOrder } from '../api/hooks';
+import { PurchaseLine } from '../components/purchase/PurchaseLine';
+import { Totals } from '../components/purchase/Totals';
+import { formatDate } from '../i18n/format';
+import { useLocale } from '../i18n/useLocale';
+import { EmptyPage } from './EmptyPage';
+import { VisitorPage } from './VisitorPage';
 
 export function OrderPage() {
   const { t } = useTranslation();
-  return <PlaceholderPage heading={t('store.page.order')} />;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const empty = (
+    <EmptyPage title={t('store.order.emptyTitle')} body={t('store.order.emptyBody')} />
+  );
+  return (
+    <VisitorPage
+      heading={t('store.page.order')}
+      crumb={t('store.order.crumb')}
+      headingRef={headingRef}
+      empty={empty}
+    >
+      {({ order, profile }) =>
+        order ? (
+          <PlacedOrder
+            key={order.orderId}
+            order={order}
+            address={profile.deliveryAddress}
+            onButtonGone={() => headingRef.current?.focus({ preventScroll: true })}
+          />
+        ) : (
+          empty
+        )
+      }
+    </VisitorPage>
+  );
+}
+
+/** Which text of `store.order.failure` says what went wrong. */
+function failureOf(action: ErrorAction | null) {
+  switch (action?.kind) {
+    case undefined:
+    case 'clearParticipant': // the page is about to leave
+      return null;
+    case 'staleOrderRefresh':
+      return 'stale';
+    case 'reread':
+      return 'unconfirmed';
+    default:
+      return 'failed';
+  }
+}
+
+interface PlacedOrderProps {
+  order: OrderBlock;
+  /** The visitor's; the shop keeps none with the order. */
+  address: string | null;
+  onButtonGone: () => void;
+}
+
+function PlacedOrder({ order, address, onButtonGone }: PlacedOrderProps) {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
+  const products = useCatalogue(locale).data?.products;
+  const { advance, action, isPending } = useAdvanceOrder();
+  const { status } = order;
+  const failure = isPending ? null : failureOf(action);
+
+  // "Cancel order" goes away with the status it belongs to.
+  useEffect(() => {
+    if (status !== 'placed' && document.activeElement === document.body) onButtonGone();
+  }, [status, onButtonGone]);
+
+  const step = (transition: 'fulfill' | 'deliver', isPossible: boolean) => {
+    const isOff = !isPossible || isPending;
+    return (
+      <button
+        type="button"
+        className="btn btn--ghost"
+        aria-disabled={isOff}
+        onClick={() => !isOff && advance(transition)}
+      >
+        {t(`store.order.demo.${transition}`)}
+      </button>
+    );
+  };
+
+  return (
+    <div className="cart cart--order">
+      <ul className="lines" role="list" aria-label={t('store.order.lines')}>
+        {order.lines.map((line) => (
+          <PurchaseLine
+            key={line.productId}
+            line={line}
+            unitPrice={line.unitPrice}
+            product={products?.find((product) => product.productId === line.productId)}
+            quantity={
+              <p className="line__count">
+                <span className="sr-only">{t('store.product.quantity')}: </span>
+                <span aria-hidden="true">× </span>
+                {line.quantity}
+              </p>
+            }
+          />
+        ))}
+      </ul>
+      <aside className="summary" aria-labelledby="summary-title">
+        <h2 id="summary-title" className="h3">
+          {t('store.order.summary')}
+        </h2>
+        <dl className="facts">
+          <div>
+            <dt>{t('store.order.statusLabel')}</dt>
+            <dd>
+              <span className={`status status--${status}`} role="status">
+                {t(`store.order.status.${status}`)}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>{t('store.order.number')}</dt>
+            <dd className="facts__code">{order.orderId}</dd>
+          </div>
+          <div>
+            <dt>{t('store.order.placedAt')}</dt>
+            <dd>{formatDate(order.placedAt, locale)}</dd>
+          </div>
+          <div>
+            <dt>{t('store.order.address')}</dt>
+            <dd>{address ?? t('store.order.noAddress')}</dd>
+          </div>
+        </dl>
+        <Totals totals={order} />
+        {status === 'placed' && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--block"
+            aria-disabled={isPending}
+            onClick={() => advance('cancel')}
+          >
+            {t('store.order.cancel')}
+          </button>
+        )}
+        <div className="note" role="status">
+          {failure && <p className="note--alert">{t(`store.order.failure.${failure}`)}</p>}
+        </div>
+      </aside>
+      <section className="demo-box" aria-labelledby="demo-title">
+        <h2 id="demo-title" className="h3">
+          {t('store.order.demo.title')}
+        </h2>
+        <p className="body">{t('store.order.demo.body')}</p>
+        <div className="actions">
+          {step('fulfill', status === 'placed')}
+          {step('deliver', status === 'fulfilled')}
+        </div>
+      </section>
+    </div>
+  );
 }

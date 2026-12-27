@@ -35,13 +35,6 @@ interface SessionContextValue {
   setPresenter: (session: PresenterSession) => void;
   /** C2 — clears only the presenter credential. */
   clearPresenter: () => void;
-  /** C7 — after the participant's own reset, the credential survives and the
-   * join screen renders the language step (previous language pre-selected)
-   * instead of the full join form. `null` means "no pending language step" —
-   * ephemeral UI state, never persisted (a reload with a live participant
-   * session goes straight back to the ordinary chat/join render). */
-  pendingLanguageStep: string | null;
-  setPendingLanguageStep: (language: string | null) => void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -53,7 +46,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [presenter, setPresenterState] = useState<PresenterSession | null>(
     () => loadPresenterSession(),
   );
-  const [pendingLanguageStep, setPendingLanguageStep] = useState<string | null>(null);
 
   const setParticipant = useCallback((session: ParticipantSession) => {
     saveParticipantSession(session);
@@ -102,8 +94,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearParticipant,
       setPresenter,
       clearPresenter,
-      pendingLanguageStep,
-      setPendingLanguageStep,
     }),
     [
       participant,
@@ -112,7 +102,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearParticipant,
       setPresenter,
       clearPresenter,
-      pendingLanguageStep,
     ],
   );
 

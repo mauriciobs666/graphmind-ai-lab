@@ -46,6 +46,9 @@ describe('the quantity', () => {
     ['2.7', 2],
     ['50', 20],
   ])('typed as "%s" becomes %i, says so, and is not sent unseen', async (typed, corrected) => {
+    const now = performance.now.bind(performance);
+    let later = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + later);
     const note = `The quantity is now ${corrected}: you can add 1 to 20 at a time.`;
     for (const way of ['click', 'Enter']) {
       const { add, user, quantity } = await openWith('ready');
@@ -57,11 +60,26 @@ describe('the quantity', () => {
       expect(quantity).toHaveValue(corrected);
       expect(quantity).toHaveFocus();
       expect(screen.getByText(note, { exact: false })).toBeVisible();
+      later += 600; // time to read it
       await send();
       expect(add.mock.calls).toEqual([[corrected]]);
       expect(screen.queryByText(note, { exact: false })).toBeNull();
       cleanup();
     }
+  });
+
+  it.each(['dblClick', 'Enter twice'])('is not sent unseen by a %s either', async (way) => {
+    const { add, user, quantity } = await openWith('ready');
+    await user.clear(quantity);
+    await user.type(quantity, '50');
+    if (way === 'dblClick') await user.dblClick(button('Add to cart'));
+    else await user.keyboard('{Enter}{Enter}');
+    expect(quantity).toHaveValue(20);
+    expect(screen.getByText(/The quantity is now 20/)).toBeVisible();
+    expect(add).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    await user.click(button('Add to cart'));
+    expect(add.mock.calls).toEqual([[20]]);
   });
 
   it('typed within the limits goes out with the first click', async () => {

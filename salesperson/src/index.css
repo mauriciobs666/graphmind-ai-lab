@@ -1,6 +1,5 @@
-/* The Tailwind layer entry (docs/plans/salesperson-ui.md §5.1's S12a row).
-   S12b's `LayoutShell` and S12c's `I18nProvider` mount into App.tsx's slots
-   without ever touching this file — nothing below is specific to either. */
+/* Tailwind and the page's ground, for the presenter page. The shop's own look is
+   `styles/synthwire.css`, under `.sw`. */
 @import 'tailwindcss';
 
 :root {

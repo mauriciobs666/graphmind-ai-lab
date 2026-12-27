@@ -14,6 +14,10 @@ function toQuantity(text: string): number {
   return Math.min(MAX_PER_CLICK, Math.max(1, Math.floor(Number(text)) || 1));
 }
 
+/** A double click corrects the quantity and must not send it as well: the visitor has
+ * not seen it yet. */
+const UNSEEN_MS = 600;
+
 export function BuyForm({ product }: { product: CatalogueProduct }) {
   const { t } = useTranslation();
   const { state, add, retry } = useAddToCart(product.productId);
@@ -22,6 +26,7 @@ export function BuyForm({ product }: { product: CatalogueProduct }) {
   // button leaves it too, and would send a number the visitor has not seen.
   const [text, setText] = useState('1');
   const [isCorrected, setIsCorrected] = useState(false);
+  const correctedAt = useRef(Number.NEGATIVE_INFINITY);
   const inputRef = useRef<HTMLInputElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
   const correctionRef = useRef<HTMLParagraphElement>(null);
@@ -30,20 +35,27 @@ export function BuyForm({ product }: { product: CatalogueProduct }) {
 
   const isOff = state === 'sending' || state === 'unconfirmed';
 
-  function step(by: number) {
+  /** Another quantity, which the visitor sees. */
+  function change(next: string) {
+    correctedAt.current = Number.NEGATIVE_INFINITY;
     setIsCorrected(false);
-    setText(String(toQuantity(String(toQuantity(text) + by))));
+    setText(next);
+  }
+
+  function step(by: number) {
+    change(String(toQuantity(String(toQuantity(text) + by))));
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (isOff) return;
+    if (isOff || performance.now() - correctedAt.current < UNSEEN_MS) return;
     const quantity = toQuantity(text);
     const isAccepted = text !== '' && Number(text) === quantity;
     setText(String(quantity));
     setIsCorrected(!isAccepted);
-    if (isAccepted) add(quantity);
-    else inputRef.current?.focus();
+    if (isAccepted) return add(quantity);
+    correctedAt.current = performance.now();
+    inputRef.current?.focus();
   }
 
   function handleRetry() {
@@ -75,10 +87,7 @@ export function BuyForm({ product }: { product: CatalogueProduct }) {
               max={MAX_PER_CLICK}
               value={text}
               readOnly={isOff}
-              onChange={(event) => {
-                setIsCorrected(false);
-                setText(event.target.value);
-              }}
+              onChange={(event) => change(event.target.value)}
             />
             <button
               type="button"

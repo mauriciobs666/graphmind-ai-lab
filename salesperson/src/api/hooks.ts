@@ -26,8 +26,6 @@ import { ApiError } from './client';
 import { type ErrorAction, type Route, type Trigger, resolveErrorAction } from './dispatch';
 import {
   type AdvanceOrderResponse,
-  type CatalogEntry,
-  type HealthResponse,
   type JoinRequest,
   type JoinResponse,
   type LanguageResponse,
@@ -39,8 +37,6 @@ import {
   type ResetMineResponse,
   type StateResponse,
   advanceOrder,
-  getCatalog,
-  getHealth,
   getState,
   joinSession,
   presenterParticipants as fetchPresenterParticipants,
@@ -67,10 +63,10 @@ export function useErrorEffects() {
   const location = useLocation();
   const { clearParticipant, clearPresenter } = useSession();
 
-  return (route: Route, error: ApiError, trigger: Trigger): ErrorAction => {
+  return (route: Route, error: ApiError | Error, trigger: Trigger): ErrorAction => {
     const action = resolveErrorAction(route, error, trigger);
     if (action.kind === 'clearParticipant') {
-      const hasEnded = clearParticipant(error.authHeader);
+      const hasEnded = clearParticipant((error as ApiError).authHeader);
       // C3 — must not navigate the presenter away from /shop/presenter.
       if (hasEnded && !location.pathname.startsWith(APP_PATHS.presenter)) {
         navigate(APP_PATHS.participant, { replace: true });
@@ -81,21 +77,6 @@ export function useErrorEffects() {
     }
     return action;
   };
-}
-
-// ── health (no credential, no graph access — §5.3) ───────────────────────
-
-/** Seeds the join screen's language chooser from the deployment's own
- * `locales` (§5.3 C11's note: this is what makes a UI-supplied `language`
- * `422` unreachable in practice rather than merely well-rendered — S12c
- * wires the actual chooser; this hook is the data it will read). */
-export function useHealth(): UseQueryResult<HealthResponse, ApiError> {
-  return useQuery<HealthResponse, ApiError>({
-    queryKey: ['health'],
-    queryFn: ({ signal }) => getHealth(signal),
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: 0,
-  });
 }
 
 // ── participant: state (poll, C8) ────────────────────────────────────────
@@ -173,46 +154,16 @@ export function usePutLanguage(): UseMutationResult<LanguageResponse, Error, str
   });
 }
 
-// ── participant: catalog (one-shot, C8/C12) ──────────────────────────────
-
-export type UseCatalogResult = UseQueryResult<CatalogEntry[], ApiError> & {
-  action: ErrorAction | null;
-};
-
-export function useCatalog(): UseCatalogResult {
-  const { participant } = useSession();
-  const dispatch = useErrorEffects();
-  const authHeader = participant ? participantAuthHeader(participant) : null;
-  const [action, setAction] = useState<ErrorAction | null>(null);
-
-  const query = useQuery<CatalogEntry[], ApiError>({
-    queryKey: queryKeys.catalog(participant?.participantId),
-    queryFn: ({ signal }) => getCatalog(authHeader as string, signal),
-    enabled: Boolean(authHeader),
-    // C12 — "the one-shot catalog fetch may keep a bounded retry with a
-    // 5xx-only predicate". No `refetchInterval`: fetched once.
-    retry: (failureCount, error) => {
-      if (!(error instanceof ApiError)) return false;
-      if (error.status < 500) return false;
-      return failureCount < 2;
-    },
-  });
-
-  useEffect(() => {
-    setAction(query.error ? dispatch('catalog', query.error, 'user') : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query.error]);
-
-  return { ...query, action };
-}
-
 // ── participant: order advance ───────────────────────────────────────────
 
 export type UseAdvanceOrderResult = UseMutationResult<
   AdvanceOrderResponse,
-  ApiError,
+  Error,
   OrderTransition
 > & {
+  /** `mutate`, unless one is on its way: also for a second click that comes before the
+   * page has drawn the first. */
+  advance: (transition: OrderTransition) => void;
   action: ErrorAction | null;
 };
 
@@ -220,69 +171,78 @@ export function useAdvanceOrder(): UseAdvanceOrderResult {
   const { participant } = useSession();
   const dispatch = useErrorEffects();
   const queryClient = useQueryClient();
-  const authHeader = participant ? participantAuthHeader(participant) : null;
+  const queryKey = queryKeys.state(participant?.participantId);
   const [action, setAction] = useState<ErrorAction | null>(null);
 
-  const mutation = useMutation<AdvanceOrderResponse, ApiError, OrderTransition>({
-    mutationFn: (transition) => advanceOrder(authHeader as string, transition),
+  const mutation = useMutation<AdvanceOrderResponse, Error, OrderTransition>({
+    mutationKey: ['advanceOrder'],
+    mutationFn: (transition) =>
+      advanceOrder(participantAuthHeader(participant as ParticipantSession), transition),
     retry: 0,
-    onSuccess: async () => {
-      setAction(null);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) });
+    networkMode: 'always', // C12 — fail fast rather than queue while offline
+    onMutate: () => setAction(null),
+    onSuccess: ({ orderId, status }) => {
+      queryClient.setQueryData<StateResponse>(queryKey, (old) =>
+        old?.order?.orderId === orderId ? { ...old, order: { ...old.order, status } } : old,
+      );
+      // This also drops a poll sent before the change, which could still bring the old status.
+      void queryClient.invalidateQueries({ queryKey });
     },
     onError: async (error) => {
       const resolved = dispatch('orderAdvance', error, 'user');
       setAction(resolved);
-      // C10's stale-button outcomes and C4's 504 both resolve the same way
-      // here: re-read /state and re-render the order.
-      if (resolved.kind === 'reread' || resolved.kind === 'staleOrderRefresh') {
-        await queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) });
-      }
+      // Whatever went wrong, `/state` says what the order is now (C4, C10).
+      if (resolved.kind !== 'clearParticipant') await queryClient.invalidateQueries({ queryKey });
     },
   });
 
-  return { ...mutation, action };
+  const advance = (transition: OrderTransition) => {
+    if (queryClient.isMutating({ mutationKey: ['advanceOrder'] }) === 0) mutation.mutate(transition);
+  };
+  return { ...mutation, advance, action };
 }
 
 // ── participant: reset mine ──────────────────────────────────────────────
 
-export type UseResetMineResult = UseMutationResult<ResetMineResponse, ApiError, void> & {
+export type UseResetMineResult = UseMutationResult<ResetMineResponse, Error, void> & {
+  /** `mutate`, unless one is on its way. */
+  start: () => void;
   action: ErrorAction | null;
 };
 
+/** The visitor stays where they are, with the same name and language. The pages and
+ * the chat see the new conversation in `/state`. */
 export function useResetMine(): UseResetMineResult {
-  const { participant, setPendingLanguageStep } = useSession();
+  const { participant } = useSession();
   const dispatch = useErrorEffects();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const authHeader = participant ? participantAuthHeader(participant) : null;
+  const queryKey = queryKeys.state(participant?.participantId);
   const [action, setAction] = useState<ErrorAction | null>(null);
 
-  const mutation = useMutation<ResetMineResponse, ApiError, void>({
-    mutationFn: () => fetchResetMine(authHeader as string),
+  const mutation = useMutation<ResetMineResponse, Error, void>({
+    mutationKey: ['resetMine'],
+    mutationFn: () => fetchResetMine(participantAuthHeader(participant as ParticipantSession)),
     retry: 0,
     networkMode: 'always', // C12 — fail fast rather than queue while offline
-    // A click made before the reset has no place in the cart after it.
-    onMutate: () => clickQueueOf(queryClient).dropAll(),
-    onSuccess: (data) => {
+    onMutate: () => {
       setAction(null);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(participant?.participantId) });
-      // C7 — the credential survives; land on the language step, never join.
-      setPendingLanguageStep(data.language);
-      navigate(APP_PATHS.participant, { replace: true });
+      // A click made before the reset has no place in the cart after it.
+      clickQueueOf(queryClient).dropAll();
     },
+    // Waits for the new state, so "done" is never said beside the old cart.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
     onError: async (error) => {
       const resolved = dispatch('resetMine', error, 'user');
       setAction(resolved);
       // Also when nothing was reset: a click dropped above may have been counted.
-      if (resolved.kind !== 'clearParticipant') {
-        await queryClient.invalidateQueries({ queryKey: queryKeys.state(participant?.participantId) });
-      }
+      if (resolved.kind !== 'clearParticipant') await queryClient.invalidateQueries({ queryKey });
     },
   });
 
-  return { ...mutation, action };
+  const start = () => {
+    if (queryClient.isMutating({ mutationKey: ['resetMine'] }) === 0) mutation.mutate();
+  };
+  return { ...mutation, start, action };
 }
 
 // ── join ──────────────────────────────────────────────────────────────────
@@ -292,7 +252,7 @@ export type UseJoinResult = UseMutationResult<JoinResponse, ApiError, JoinReques
 };
 
 export function useJoin(): UseJoinResult {
-  const { setParticipant, pendingLanguageStep, setPendingLanguageStep } = useSession();
+  const { setParticipant } = useSession();
   const dispatch = useErrorEffects();
   const [action, setAction] = useState<ErrorAction | null>(null);
 
@@ -303,11 +263,9 @@ export function useJoin(): UseJoinResult {
     onSuccess: (data) => {
       setAction(null);
       // Another tab was faster: this one follows it, or the cart filled there
-      // would be lost. The old shop's language step joins again on purpose.
-      const known = pendingLanguageStep === null ? loadParticipantSession() : null;
-      setPendingLanguageStep(null);
+      // would be lost.
       setParticipant(
-        known ?? {
+        loadParticipantSession() ?? {
           participantId: data.participantId,
           token: data.token,
           displayName: data.displayName,

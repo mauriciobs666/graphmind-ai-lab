@@ -128,9 +128,17 @@ const C4_REREAD: Partial<Record<Route, RereadTarget>> = {
   presenterSpendAck: { endpoint: 'presenterSpend' },
 };
 
-export function resolveErrorAction(route: Route, error: ApiError, trigger: Trigger): ErrorAction {
-  const { status, body } = error;
+export function resolveErrorAction(
+  route: Route,
+  error: ApiError | Error,
+  trigger: Trigger,
+): ErrorAction {
+  const { status, body } = error as ApiError;
   const token = body?.error;
+
+  // No answer at all (a dropped connection, offline): a write may have been carried
+  // out all the same, as after a 504.
+  if (status === undefined && C4_REREAD[route]) return { kind: 'reread', via: C4_REREAD[route] };
 
   // ── A cart click: only these answers are definite ───────────────────────
   if (route === 'cart' && status !== 401) {

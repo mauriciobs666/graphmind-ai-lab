@@ -27,6 +27,23 @@ interface Message {
   authorId: string;
 }
 
+export interface FakeOrder {
+  orderId: string;
+  status: 'placed' | 'fulfilled' | 'delivered' | 'cancelled';
+  placedAt: number;
+  updatedAt: number;
+  lines: Array<{
+    productId: string;
+    name: string;
+    unitPrice: number;
+    quantity: number;
+    lineTotal: number;
+  }>;
+  subtotal: number;
+  shipping: number;
+  total: number;
+}
+
 export interface FakeVisitor {
   participantId: string;
   token: string;
@@ -37,6 +54,9 @@ export interface FakeVisitor {
   cart: Map<string, number>;
   /** The `opId`s counted in this visit. */
   counted: Set<string>;
+  address: string | null;
+  /** The one placed last. */
+  order: FakeOrder | null;
   messages: Message[];
   turn: 'idle' | 'queued' | 'thinking';
   /** Turns ahead of a queued one. */
@@ -55,6 +75,8 @@ const TEXTS: Record<string, Record<string, string>> = {
     free: 'free',
     total: 'Total',
     empty: 'Your cart is empty.',
+    address: 'Delivery address: {address}',
+    askOrder: 'Shall I place this order?',
     askAddress: 'What is your delivery address? I will place the order once I have it.',
   },
   'pt-BR': {
@@ -64,6 +86,8 @@ const TEXTS: Record<string, Record<string, string>> = {
     free: 'grátis',
     total: 'Total',
     empty: 'Seu carrinho está vazio.',
+    address: 'Endereço de entrega: {address}',
+    askOrder: 'Posso finalizar este pedido?',
     askAddress: 'Qual é o seu endereço de entrega? Faço o pedido assim que você me informar.',
   },
   es: {
@@ -73,10 +97,17 @@ const TEXTS: Record<string, Record<string, string>> = {
     free: 'gratis',
     total: 'Total',
     empty: 'Tu carrito está vacío.',
+    address: 'Dirección de entrega: {address}',
+    askOrder: '¿Confirmo este pedido?',
     askAddress: '¿Cuál es tu dirección de entrega? Haré el pedido en cuanto la tenga.',
   },
 };
-const TRANSITIONS = ['fulfill', 'deliver', 'cancel'];
+const TRANSITIONS = {
+  fulfill: { from: 'placed', to: 'fulfilled' },
+  deliver: { from: 'fulfilled', to: 'delivered' },
+  cancel: { from: 'placed', to: 'cancelled' },
+} as const;
+const START = 1_798_000_000_000;
 
 /** What a message gets that meets the visitor's own reset, which only two requests at
  * the same moment can bring about. For `intercept`. */
@@ -119,6 +150,8 @@ export class FakeShop {
       visit: `visit${id}`,
       cart: new Map(),
       counted: new Set(),
+      address: null,
+      order: null,
       messages: [],
       turn: 'idle',
       queuePosition: 0,
@@ -134,9 +167,27 @@ export class FakeShop {
     visitor.visit = `visit${this.next()}`;
     visitor.cart.clear();
     visitor.counted.clear();
+    visitor.address = null;
+    visitor.order = null;
     visitor.messages = [];
     visitor.turn = 'idle';
     visitor.hasFailed = false;
+  }
+
+  /** What the agent does after the visitor's "yes": the cart becomes the order. */
+  placeOrder(visitor: FakeVisitor): FakeOrder {
+    const id = this.next();
+    const { items, ...totals } = this.cartOf(visitor);
+    visitor.order = {
+      orderId: `order-${id}`,
+      status: 'placed',
+      placedAt: START + id,
+      updatedAt: START + id,
+      lines: items.map(({ price, ...line }) => ({ ...line, unitPrice: price })),
+      ...totals,
+    };
+    visitor.cart.clear();
+    return visitor.order;
   }
 
   /** The agent's answer, and the end of its turn. */
@@ -162,7 +213,7 @@ export class FakeShop {
       msgId: `m-${id}`,
       text,
       role,
-      createdAt: 1_798_000_000_000 + id,
+      createdAt: START + id,
       authorId: role === 'user' ? visitor.participantId : 'assistant',
     };
     visitor.messages.push(message);
@@ -196,9 +247,9 @@ export class FakeShop {
     const handlers: Record<string, (who: FakeVisitor) => ShopAnswer> = {
       'GET /state': (who) =>
         ok({
-          profile: { name: who.displayName, deliveryAddress: null },
+          profile: { name: who.displayName, deliveryAddress: who.address },
           cart: this.cartOf(who),
-          order: null,
+          order: who.order,
           turn: {
             state: who.turn,
             queuePosition: who.turn === 'queued' ? who.queuePosition : 0,
@@ -256,10 +307,17 @@ export class FakeShop {
         const said = last?.role === 'assistant' && last.text === text ? last : undefined;
         return ok(this.posted(who, opener ?? said ?? this.say(who, 'assistant', text)));
       },
-      'POST /order/advance': () =>
-        TRANSITIONS.includes(String(body.transition))
-          ? refused(404, 'no_current_order', { detail: '' })
-          : invalid('transition'),
+      'POST /order/advance': (who) => {
+        const change = TRANSITIONS[body.transition as keyof typeof TRANSITIONS];
+        if (!change) return invalid('transition');
+        const { order } = who;
+        if (!order) return refused(404, 'no_current_order', { detail: '' });
+        if (order.status !== change.from) {
+          return refused(409, 'order_transition_refused', { detail: '', status: order.status });
+        }
+        who.order = { ...order, status: change.to, updatedAt: START + this.next() };
+        return ok({ orderId: order.orderId, status: change.to });
+      },
       'POST /reset': (who) => {
         this.reset(who);
         return ok({ threadId: `th-${who.visit}`, language: who.language });
@@ -278,7 +336,7 @@ export class FakeShop {
     return this.count;
   }
 
-  /** What the shop says at checkout to a visitor without an address. */
+  /** What the shop says at checkout. */
   private opener(who: FakeVisitor): string {
     const { items, subtotal, shipping, total } = this.cartOf(who);
     const texts = TEXTS[who.language];
@@ -290,7 +348,9 @@ export class FakeShop {
       `${texts.shipping}: ${shipping > 0 ? money(shipping) : texts.free}`,
       `${texts.total}: ${money(total)}`,
       '',
-      texts.askAddress,
+      ...(who.address
+        ? [texts.address.replace('{address}', who.address), texts.askOrder]
+        : [texts.askAddress]),
     ].join('\n');
   }
 

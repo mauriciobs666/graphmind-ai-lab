@@ -2,6 +2,7 @@
 // field, so that a screen reader reads each of them once.
 import { useTranslation } from 'react-i18next';
 import type { TurnBlock } from '../api/endpoints';
+import { CheckoutNote } from '../checkout/CheckoutNote';
 import { MAX_MESSAGE_LENGTH } from './Composer';
 import type { SendOutcome, SendProgress } from './useSendMessage';
 
@@ -56,6 +57,7 @@ export function ChatStatus({ turn, progress, outcome, isCutOff, isUnanswered, te
             : t('store.chat.ahead', { count: turn.queuePosition })}
         </p>
       )}
+      <CheckoutNote className="chat__note" />
       {isNotSent && <p className="chat__note">{t(`store.chat.notSent.${outcome}`)}</p>}
       {hasNoAnswer && <p className="chat__note">{t('store.chat.noAnswer')}</p>}
       {text.length >= MAX_MESSAGE_LENGTH && (

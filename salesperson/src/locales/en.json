@@ -1,11 +1,6 @@
 {
-  "join": {
-    "languageLabel": "Language",
-    "languageHint": "Choose the language you'd like to chat in."
-  },
   "layout": {
     "header": {
-      "brand": "Storefront",
       "nav": "Shop",
       "icon": {
         "catalog": "Browse catalog",
@@ -13,77 +8,7 @@
         "order": "Order status",
         "profile": "Profile"
       }
-    },
-    "sheet": {
-      "close": "Close",
-      "title": {
-        "cart": "Cart",
-        "catalog": "Catalog",
-        "order": "Order status",
-        "profile": "Profile"
-      }
-    },
-    "reset": {
-      "joinPrompt": "Join the store to manage your session.",
-      "heading": "Session controls",
-      "cta": "Reset my session",
-      "confirmBody": "This clears your cart, order and chat. This cannot be undone.",
-      "cancel": "Cancel",
-      "confirm": "Yes, reset",
-      "confirming": "Resetting…",
-      "error": {
-        "reread": "We couldn't confirm whether that worked — check your cart/order before trying again.",
-        "nothingChanged": "Something went wrong and nothing was reset. Please try again.",
-        "unscopedAlarm": "Your session is no longer scoped to this store. Reload the page to continue.",
-        "unhandled": "Unexpected response from the server (status {{status}}). Please try again."
-      }
     }
-  },
-  "cart": {
-    "loadError": "Couldn't load your cart. Retrying automatically…",
-    "loading": "Loading your cart…",
-    "empty": "Your cart is empty.",
-    "staleNotice": "Showing the last known cart — reconnecting…",
-    "total": "Total"
-  },
-  "order": {
-    "loadError": "Couldn't load your order. Retrying automatically…",
-    "loading": "Loading your order…",
-    "empty": "You don't have an order yet. Browse the catalog and chat with us to place one.",
-    "staleNotice": "Showing the last known order — reconnecting…",
-    "idLabel": "Order #{{orderId}}",
-    "total": "Total",
-    "cancel": "Cancel order",
-    "status": {
-      "placed": "Placed",
-      "fulfilled": "Fulfilled",
-      "delivered": "Delivered",
-      "cancelled": "Cancelled"
-    },
-    "demoControls": {
-      "label": "Demo controls — warehouse simulation",
-      "description": "These stand in for warehouse staff. A real customer never fulfils or delivers their own order — they're here only so this demo can show the full lifecycle.",
-      "fulfill": "Simulate: mark fulfilled",
-      "deliver": "Simulate: mark delivered"
-    },
-    "error": {
-      "staleOrderRefresh": "That didn't go through — the order above now reflects its current status.",
-      "reread": "We couldn't confirm whether that worked — the order above reflects the latest we could read.",
-      "unhandled": "Unexpected response from the server (status {{status}}). Please try again."
-    }
-  },
-  "profile": {
-    "loadError": "Couldn't load your profile. Retrying automatically…",
-    "loading": "Loading your profile…",
-    "staleNotice": "Showing the last known profile — reconnecting…",
-    "nameLabel": "Name",
-    "addressLabel": "Delivery address"
-  },
-  "catalog": {
-    "loadError": "Couldn't load the catalog. Please try again shortly.",
-    "loading": "Loading the catalog…",
-    "empty": "No products to show yet.",
-    "noPhoto": "No photo available"
   },
   "presenter": {
     "keyScreen": {
@@ -213,7 +138,106 @@
       "link": "Cart",
       "label_zero": "Cart, empty",
       "label_one": "Cart, {{count}} item",
-      "label_other": "Cart, {{count}} items"
+      "label_other": "Cart, {{count}} items",
+      "crumb": "Cart",
+      "lines": "Items in your cart",
+      "emptyTitle": "Your cart is empty.",
+      "emptyBody": "Add a keyboard, a pair of headphones or a camera to see it here.",
+      "browse": "Browse the shop",
+      "decrease": "Decrease quantity of {{name}}",
+      "increase": "Increase quantity of {{name}}",
+      "quantity": "Quantity of {{name}}",
+      "remove": "Remove",
+      "removeName": "Remove {{name}}",
+      "removed": "{{name}} is no longer in your cart.",
+      "refused": "The quantity of {{name}} was not changed. Please try again later.",
+      "unconfirmed": "We could not confirm the change to {{name}}.",
+      "retry": "Try again",
+      "checkQuantity": "Please check the quantity of {{name}}.",
+      "summary": "Order summary",
+      "toFree": "Add {{amount}} more for free shipping.",
+      "isFree": "You get free shipping.",
+      "checkout": "Checkout",
+      "continue": "Continue shopping"
+    },
+    "visitor": {
+      "loading": "Loading…",
+      "cutOff": "No connection to the shop, so this may be out of date. Trying again…",
+      "unread": "No connection to the shop. Trying again…"
+    },
+    "totals": {
+      "subtotal": "Subtotal",
+      "shipping": "Shipping",
+      "free": "Free",
+      "total": "Total",
+      "each": "{{price}} each"
+    },
+    "checkout": {
+      "changes": "One moment: your last change to the cart is being saved…",
+      "turn": "Your checkout comes right after this answer.",
+      "sending": "Starting your checkout…",
+      "repeating": "The shop has not answered yet. Trying the checkout again…",
+      "unsure": "Your last change to the cart is not confirmed, so the checkout has not started. Please look at your cart first.",
+      "empty": "Your cart is empty, so there is nothing to order.",
+      "busy": "The salesperson was still busy, so the checkout has not started.",
+      "failed": "The checkout did not work. Nothing was ordered.",
+      "retry": "Try again"
+    },
+    "order": {
+      "crumb": "Order",
+      "emptyTitle": "You have no order yet.",
+      "emptyBody": "Fill your cart and choose Checkout. The salesperson takes your order in the chat.",
+      "lines": "Items in your order",
+      "summary": "Order summary",
+      "number": "Order number",
+      "placedAt": "Placed",
+      "statusLabel": "Status",
+      "address": "Delivery address",
+      "noAddress": "Not given",
+      "status": {
+        "placed": "Placed",
+        "fulfilled": "Shipped",
+        "delivered": "Delivered",
+        "cancelled": "Cancelled"
+      },
+      "cancel": "Cancel order",
+      "demo": {
+        "title": "Demo controls",
+        "body": "They stand in for the warehouse, so that a demo can show the whole way of an order. A real customer would not have them.",
+        "fulfill": "Mark as shipped",
+        "deliver": "Mark as delivered"
+      },
+      "failure": {
+        "stale": "Your order had already changed. The status shown is the current one.",
+        "unconfirmed": "We could not confirm this change. Please check the status before you try again.",
+        "failed": "Your order was not changed. Please try again."
+      }
+    },
+    "profile": {
+      "crumb": "Profile",
+      "emptyTitle": "You have not given a name yet.",
+      "emptyBody": "The shop asks for it when you first add a product or open the chat.",
+      "details": "Your details",
+      "name": "Name",
+      "language": "Language",
+      "address": "Delivery address",
+      "noAddress": "None yet. The salesperson asks for it when you order."
+    },
+    "reset": {
+      "title": "Start over",
+      "body": "Clears your cart, your order, your delivery address and the chat. Your name and language stay, and you can choose the language again.",
+      "cta": "Reset my session",
+      "question": "Reset now? This cannot be undone.",
+      "confirm": "Yes, reset",
+      "confirming": "Resetting…",
+      "cancel": "Cancel",
+      "done": "Your session was reset. You can go on right here.",
+      "failure": {
+        "unconfirmed": "We could not confirm whether that worked. Please look at your cart and your order before you try again.",
+        "nothingChanged": "Something went wrong and nothing was reset. Please try again.",
+        "unscoped": "Your session no longer belongs to this shop. Please tell the presenter.",
+        "failed": "The shop answered with an error ({{status}}). Please try again."
+      }
     },
     "footer": {
       "note": "A demo shop with sample products. No real payments or deliveries."
@@ -228,8 +252,7 @@
       "cart": "Your cart",
       "order": "Your order",
       "profile": "Your profile",
-      "presenter": "Presenter",
-      "placeholder": "This page is still being built."
+      "presenter": "Presenter"
     },
     "notFound": {
       "title": "Page not found",

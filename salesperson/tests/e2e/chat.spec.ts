@@ -2,7 +2,7 @@
 // Back button can show (docs/plans/cyber-storefront.md §5.2, AC-3). What is sent, and
 // what happens when that fails, is in `src/chat/Chat.test.tsx`; the same chat against a
 // real server in `live-shop.spec.ts`.
-import { type Page, expect as baseExpect, test } from '@playwright/test'
+import { type Locator, type Page, expect as baseExpect, test } from '@playwright/test'
 import { FakeShop, type Language, fakeCatalogue, serveShop } from './fakeShop.ts'
 
 // Room for a busy machine; what is asserted does not depend on it.
@@ -191,6 +191,60 @@ test('Back closes the phone\'s chat and stays on the page; on a PC it changes th
   await expect(dock(page)).toBeHidden()
 })
 
+test('a chat opened on a phone held sideways closes with Back once it is upright', async ({ page }) => {
+  test.skip(!isPhone(page), 'a PC is not turned')
+  await visit(page, chatter(3))
+  const upright = page.viewportSize()!
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('products')
+  await page.goto('order')
+  await openChat(page)
+  await field(page).fill('half a')
+  await page.setViewportSize(upright)
+  await expect(field(page)).toHaveValue('half a')
+  await expect.poll(() => page.evaluate(() => history.state?.usr?.chatFor)).toBeTruthy()
+  await page.goBack()
+  await expect(dock(page)).toBeHidden()
+  await expect(page).toHaveURL(/\/order$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/products$/)
+})
+
+test('a Back right after the chat has become an entry of the history closes it too', async ({ page }) => {
+  test.skip(!isPhone(page), 'a PC is not turned')
+  await visit(page, chatter(3))
+  const upright = page.viewportSize()!
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('order')
+  await openChat(page)
+  await page.evaluate(() => {
+    const push = history.pushState.bind(history)
+    history.pushState = (...entry) => {
+      push(...entry)
+      history.back()
+    }
+  })
+  await page.setViewportSize(upright)
+  await expect(dock(page)).toBeHidden()
+  await expect(page).toHaveURL(/\/order$/)
+})
+
+test('the longest note leaves "Send" on a low screen, also with a larger font', async ({ page }) => {
+  await visit(page, chatter(3))
+  await page.goto('order')
+  await openChat(page)
+  await field(page).fill('A long text for a low screen.\n'.repeat(9))
+  await page.route('**/shop/api/**', (route) => route.abort())
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(dock(page).getByRole('status')).toContainText('No connection')
+  for (const [width, height, font] of [[844, 390, 16], [667, 375, 16], [320, 568, 24], [360, 640, 24]]) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate((size) => (document.documentElement.style.fontSize = `${size}px`), font)
+    await expect(page.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: 'Close chat' })).toBeInViewport({ ratio: 1 })
+  }
+})
+
 test('a phone that is turned keeps the chat open, and Back closes it afterwards', async ({ page }) => {
   test.skip(!isPhone(page), 'a PC is not turned')
   await visit(page, chatter(20))
@@ -229,12 +283,16 @@ test('a phone\'s keyboard leaves the text field and the newest message in view',
   await page.evaluate(() => window.visualViewport!.dispatchEvent(new Event('resize')))
   const seen = page.viewportSize()!.height - 300
   await expect.poll(async () => (await dock(page).boundingBox())!.height).toBe(seen)
-  const [composer, last] = await Promise.all([
-    page.locator('.composer').boundingBox(),
-    log(page).getByRole('listitem').last().boundingBox(),
-  ])
-  expect(composer!.y + composer!.height).toBeLessThanOrEqual(seen)
-  expect(last!.y + last!.height).toBeLessThanOrEqual(composer!.y)
+  const bottomOf = async (part: Locator) => {
+    const box = (await part.boundingBox())!
+    return box.y + box.height
+  }
+  const composer = page.locator('.composer')
+  expect(await bottomOf(composer)).toBeLessThanOrEqual(seen)
+  // The list follows the new height a moment later.
+  const last = log(page).getByRole('listitem').last()
+  const covered = async () => (await bottomOf(last)) - (await composer.boundingBox())!.y
+  await expect.poll(covered).toBeLessThanOrEqual(0)
 
   // The worst of it: a very small phone, a long text, and the longest note.
   await page.setViewportSize({ width: 320, height: 568 })

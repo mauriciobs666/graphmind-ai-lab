@@ -1,0 +1,282 @@
+// The cart page and its checkout, over a shop in memory. The rules of the clicks are in
+// `src/cart/clickQueue.test.ts`, those of the checkout in `src/checkout/checkout.test.ts`.
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n from '../i18n/config';
+import { FakeShop, type FakeVisitor, type ShopAnswer, type ShopRequest } from '../testing/fakeShop';
+import { catalogueIn, openAsVisitor, renderShop, serveShop } from '../testing/shop';
+
+vi.mock('../api/polling', () => ({ POLL_INTERVAL_MS: 60 }));
+
+beforeEach(() => window.localStorage.clear());
+afterEach(async () => {
+  cleanup();
+  vi.unstubAllGlobals();
+  await i18n.changeLanguage('en');
+});
+
+const isClick = ({ path }: ShopRequest) => path === '/shop/api/cart';
+const isCheckout = ({ path }: ShopRequest) => path === '/shop/api/checkout';
+const NOT_FOUND: ShopAnswer = { status: 404, body: { error: 'unknown_product' } };
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const line = (name: string) =>
+  screen.getByRole('heading', { level: 2, name }).closest<HTMLElement>('li')!;
+const summary = () => screen.getByRole('complementary', { name: 'Order summary' });
+const amounts = () =>
+  within(summary())
+    .getAllByRole('definition')
+    .map((amount) => amount.textContent);
+const heading = () => screen.getByRole('heading', { level: 1 });
+const chat = () => screen.queryByRole('complementary', { name: 'Chat with the salesperson' });
+
+const withCart = (cart: Record<string, number>) => (_: FakeShop, visitor: FakeVisitor) =>
+  Object.entries(cart).forEach(([id, quantity]) => visitor.cart.set(id, quantity));
+
+describe('the cart', () => {
+  it('shows each line and the totals as the shop worked them out', async () => {
+    await openAsVisitor('/cart', { before: withCart({ mouse: 2, speaker: 1 }) });
+    const mouse = await screen.findByRole('link', { name: 'The mouse' });
+    expect(mouse).toHaveAttribute('href', '/product/mouse');
+    expect(line('The mouse')).toHaveTextContent('Peripherals');
+    expect(line('The mouse')).toHaveTextContent('$40.25 each');
+    expect(line('The mouse')).toHaveTextContent('$80.50');
+    expect(within(line('The mouse')).getByRole('status', { name: 'Quantity of The mouse' })).toHaveTextContent('2');
+    expect(line('The speaker')).toHaveTextContent('$27.50');
+    expect(amounts()).toEqual(['$108.00', '$15.00', '$123.00']);
+    expect(summary()).toHaveTextContent('Add $42.00 more for free shipping.');
+    expect(screen.getByRole('link', { name: 'Continue shopping' })).toHaveAttribute('href', '/products');
+    expect(document.title).toBe('Your cart — Synthwire');
+  });
+
+  it('says when shipping is free', async () => {
+    await openAsVisitor('/cart', { before: withCart({ camera: 1 }) });
+    await screen.findByRole('link', { name: 'The camera' });
+    expect(amounts()).toEqual(['$1,299.00', 'Free', '$1,299.00']);
+    expect(summary()).toHaveTextContent('You get free shipping.');
+    expect(summary()).not.toHaveTextContent('more for');
+  });
+
+  it('is empty, with a way to the products, also without a name and without asking for one', async () => {
+    await openAsVisitor('/cart');
+    expect(await screen.findByText('Your cart is empty.')).toBeInTheDocument();
+    cleanup();
+    window.localStorage.clear();
+    const requests = serveShop(new FakeShop(catalogueIn));
+    renderShop('/cart');
+    expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Browse the shop' })).toHaveAttribute('href', '/products');
+    expect(screen.queryByRole('button', { name: 'Checkout' })).not.toBeInTheDocument();
+    expect(requests.some(({ path }) => path.endsWith('/state'))).toBe(false);
+  });
+
+  it('keeps showing the last cart while the shop cannot be reached, and says so', async () => {
+    let isDown = false;
+    await openAsVisitor('/cart', {
+      before: withCart({ mouse: 2 }),
+      intercept: () => ({ path }) =>
+        isDown && path === '/shop/api/state' ? Promise.reject(new TypeError('Failed to fetch')) : undefined,
+    });
+    await screen.findByRole('link', { name: 'The mouse' });
+    isDown = true;
+    expect(await screen.findByText(/this may be out of date/)).toBeInTheDocument();
+    expect(line('The mouse')).toHaveTextContent('$80.50');
+    isDown = false;
+    await waitFor(() => expect(screen.queryByText(/out of date/)).not.toBeInTheDocument());
+  });
+
+  it('does not say "empty" when it has never been read', async () => {
+    await openAsVisitor('/cart', {
+      intercept: () => ({ path }) =>
+        path === '/shop/api/state' ? Promise.reject(new TypeError('Failed to fetch')) : undefined,
+    });
+    expect(await screen.findByText('No connection to the shop. Trying again…')).toBeInTheDocument();
+    expect(screen.queryByText('Your cart is empty.')).not.toBeInTheDocument();
+  });
+});
+
+describe('the buttons of a line', () => {
+  it('change the quantity by one, on the line pressed', async () => {
+    const { user, requests, visitor } = await openAsVisitor('/cart', {
+      before: withCart({ mouse: 2, speaker: 5 }),
+    });
+    await screen.findByRole('link', { name: 'The mouse' });
+    await user.click(button('Increase quantity of The mouse'));
+    await waitFor(() => expect(amounts()[0]).toBe('$258.25'));
+    await user.click(button('Decrease quantity of The speaker'));
+    await waitFor(() => expect(amounts()[0]).toBe('$230.75'));
+    expect(requests.filter(isClick).map(({ body }) => body)).toEqual([
+      expect.objectContaining({ productId: 'mouse', op: 'add', quantity: 1, visit: visitor.visit }),
+      expect.objectContaining({ productId: 'speaker', op: 'remove', quantity: 1 }),
+    ]);
+    expect(button('Decrease quantity of The speaker')).toHaveFocus();
+  });
+
+  it.each([
+    ['Remove The mouse', 3],
+    ['Decrease quantity of The mouse', 1],
+  ])('"%s" takes the line out, says so, and moves the focus to the heading', async (name, quantity) => {
+    const { user, visitor } = await openAsVisitor('/cart', {
+      before: withCart({ mouse: quantity, speaker: 1 }),
+    });
+    await screen.findByRole('link', { name: 'The mouse' });
+    await user.click(button(name));
+    expect(await screen.findByText('The mouse is no longer in your cart.')).toBeInTheDocument();
+    expect(heading()).toHaveFocus();
+    expect([...visitor.cart]).toEqual([['speaker', 1]]);
+  });
+
+  it('do nothing until the click before is answered', async () => {
+    let answerIt = () => {};
+    const { user, requests } = await openAsVisitor('/cart', {
+      before: withCart({ mouse: 2 }),
+      intercept: () => (request, answer) =>
+        isClick(request)
+          ? new Promise((resolve) => (answerIt = () => resolve(answer())))
+          : undefined,
+    });
+    await screen.findByRole('link', { name: 'The mouse' });
+    await user.click(button('Increase quantity of The mouse'));
+    for (const name of ['Increase quantity of The mouse', 'Decrease quantity of The mouse', 'Remove The mouse']) {
+      expect(button(name)).toHaveAttribute('aria-disabled', 'true');
+      await user.click(button(name));
+    }
+    answerIt();
+    await waitFor(() => expect(amounts()[0]).toBe('$120.75'));
+    expect(requests.filter(isClick)).toHaveLength(1);
+  });
+
+  it.each([
+    ['en', 'Decrease quantity of The mouse', 'The quantity of The mouse was not changed.'],
+    ['pt-BR', 'Remover The mouse', 'A quantidade de The mouse não foi alterada.'],
+    ['es', 'Quitar The mouse', 'La cantidad de The mouse no se cambió.'],
+  ])('say in their own words that nothing changed (%s)', async (language, name, text) => {
+    const { user, router } = await openAsVisitor('/cart', {
+      language,
+      before: withCart({ mouse: 2, speaker: 1 }),
+      intercept: () => (request) => (isClick(request) ? NOT_FOUND : undefined),
+    });
+    await screen.findByRole('link', { name: 'The mouse' });
+    await user.click(button(name));
+    await waitFor(() => expect(line('The mouse')).toHaveTextContent(text));
+    expect(line('The speaker')).not.toHaveTextContent('The mouse');
+    // Read once: it is gone when the visitor comes back.
+    await router.navigate('/order');
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'The mouse' })).not.toBeInTheDocument());
+    await router.navigate('/cart');
+    await screen.findByRole('link', { name: 'The mouse' });
+    expect(line('The mouse')).not.toHaveTextContent(text);
+  });
+
+  it('say what came of a click on another page', async () => {
+    let refuse = () => {};
+    const { user, router } = await openAsVisitor('/product/speaker', {
+      before: withCart({ mouse: 2 }),
+      intercept: () => (request) =>
+        isClick(request) ? new Promise((resolve) => (refuse = () => resolve(NOT_FOUND))) : undefined,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add to cart' }));
+    await router.navigate('/cart');
+    await screen.findByRole('link', { name: 'The mouse' });
+    refuse();
+    expect(await screen.findByText(/The quantity of The speaker was not changed/)).toBeInTheDocument();
+  });
+});
+
+describe('"Checkout"', () => {
+  it('opens the chat, where the agent speaks first; nothing is ordered', async () => {
+    const { user, visitor, requests } = await openAsVisitor('/cart', {
+      before: withCart({ mouse: 2 }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Checkout' }));
+    expect(chat()).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('2 × The mouse: $80.50'));
+    expect(screen.getByRole('log')).toHaveTextContent('Total: $95.50');
+    expect(screen.getByRole('log')).not.toHaveTextContent('Ask me about any product');
+    expect(requests.filter(isCheckout)).toHaveLength(1);
+    expect(visitor.order).toBeNull();
+    expect(visitor.cart.size).toBe(1);
+  });
+
+  it('is asked once for two presses in one go, and none is called a failure', async () => {
+    const { requests } = await openAsVisitor('/cart', { before: withCart({ mouse: 2 }) });
+    await screen.findByRole('link', { name: 'The mouse' });
+    act(() => {
+      fireEvent.click(button('Checkout'));
+      fireEvent.click(button('Checkout'));
+    });
+    await within(await screen.findByRole('log')).findByText(/2 × /);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(requests.filter(isCheckout)).toHaveLength(1);
+    expect(within(chat()!).getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('says in the chat what it waits for, and lets the visitor send nothing meanwhile', async () => {
+    let answerIt = () => {};
+    const { user, visitor, requests } = await openAsVisitor('/cart', {
+      before: withCart({ mouse: 2 }),
+      intercept: () => (request, answer) =>
+        isClick(request)
+          ? new Promise((resolve) => (answerIt = () => resolve(answer())))
+          : undefined,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Increase quantity of The mouse' }));
+    await user.click(button('Checkout'));
+    const status = () => within(chat()!).getByRole('status');
+    expect(status()).toHaveTextContent('your last change to the cart is being saved');
+    expect(summary()).not.toHaveTextContent('is being saved'); // said once
+    expect(button('Checkout')).toHaveAttribute('aria-disabled', 'true');
+    await user.type(screen.getByRole('textbox'), 'yes{Enter}');
+    expect(button('Send')).toHaveAttribute('aria-disabled', 'true');
+    answerIt();
+    await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('3 × The mouse'));
+    expect(status()).toBeEmptyDOMElement();
+    expect(visitor.messages).toHaveLength(1);
+    expect(requests.filter(({ path, method }) => method === 'POST' && path.endsWith('/messages'))).toEqual([]);
+    expect(screen.getByRole('textbox')).toHaveValue('yes');
+  });
+
+  it('stays on the page when a change is not confirmed, and says what to do', async () => {
+    const { user, requests, queryClient, visitor } = await openAsVisitor('/cart', {
+      before: withCart({ mouse: 2 }),
+    });
+    await screen.findByRole('button', { name: 'Checkout' });
+    const { clickQueueOf } = await import('../cart/clickQueue');
+    vi.spyOn(clickQueueOf(queryClient), 'productIds').mockReturnValue(['mouse']);
+    vi.spyOn(clickQueueOf(queryClient), 'stateOf').mockReturnValue('unconfirmed');
+    await user.click(button('Checkout'));
+    expect(summary()).toHaveTextContent('Your last change to the cart is not confirmed');
+    expect(chat()).not.toBeInTheDocument();
+    expect(requests.filter(isCheckout)).toEqual([]);
+    expect(visitor.messages).toEqual([]);
+  });
+
+  it('says in the chat that it failed, and "Try again" there starts it again', async () => {
+    let isDown = true;
+    const { user, visitor } = await openAsVisitor('/cart', {
+      before: withCart({ mouse: 2 }),
+      intercept: () => (request) =>
+        isDown && isCheckout(request) ? { status: 503, body: { error: 'demo_not_seeded' } } : undefined,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Checkout' }));
+    expect(await screen.findByText(/Nothing was ordered/)).toBeInTheDocument();
+    isDown = false;
+    await user.click(within(chat()!).getByRole('button', { name: 'Try again' }));
+    expect(chat()).toContainElement(document.activeElement as HTMLElement);
+    await waitFor(() => expect(visitor.messages).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText(/Nothing was ordered/)).not.toBeInTheDocument());
+  });
+
+  it('says so in the visitor\'s language when the cart was ordered in another tab', async () => {
+    const { user } = await openAsVisitor('/cart', {
+      language: 'pt-BR',
+      before: withCart({ mouse: 2 }),
+      intercept: () => (request) =>
+        isCheckout(request) ? { status: 409, body: { error: 'cart_empty', detail: '' } } : undefined,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Finalizar compra' }));
+    expect(await screen.findByText(/O seu carrinho está vazio/)).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox'), 'oi');
+    expect(screen.queryByText(/O seu carrinho está vazio/)).not.toBeInTheDocument();
+  });
+});

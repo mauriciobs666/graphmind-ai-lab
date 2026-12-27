@@ -25,6 +25,9 @@ function Menu({ hasName }: { hasName: boolean }) {
   const languageLocked = useShownState()?.languageLocked;
   const isLocked = languageLocked ?? false;
   const change = usePutLanguage();
+  // At once the one chosen, before the server has answered: an arrow key on the closed
+  // menu goes on from the language it shows.
+  const shown = change.isPending ? change.variables : locale;
   const selectRef = useRef<HTMLSelectElement>(null);
 
   const options = SUPPORTED_LOCALES.map((language) => (
@@ -65,7 +68,7 @@ function Menu({ hasName }: { hasName: boolean }) {
     <div className="lang">
       <span className="lang__box">
         <GlobeIcon className="icon" />
-        <span aria-hidden="true">{locale.slice(0, 2).toUpperCase()}</span>
+        <span aria-hidden="true">{shown.slice(0, 2).toUpperCase()}</span>
         {/* Invisible over the box: the browser's own menu, with full names. */}
         <select
           ref={selectRef}
@@ -73,7 +76,7 @@ function Menu({ hasName }: { hasName: boolean }) {
           aria-label={t('store.language.label')}
           title={t(isLocked ? 'store.language.locked' : 'store.language.label')}
           aria-busy={change.isPending}
-          value={locale}
+          value={shown}
           onChange={(event) => choose(event.target.value)}
         >
           {/* A heading in the list, so that touch and keyboard find the reason too. */}

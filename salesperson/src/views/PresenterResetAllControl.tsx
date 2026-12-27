@@ -1,6 +1,5 @@
 // AC-5's reset-everyone control (docs/plans/salesperson-ui.md §5.1's S12d
-// row) — behind a confirm step, same shape as the participant's own
-// `components/sheets/ResetControl.tsx`, and rendering `reset-all`'s
+// row) — behind a confirm step, and rendering `reset-all`'s
 // `incomplete: true`/`unresolved` body (§5.2) as a named list of
 // participants whose state is still live rather than letting it read as a
 // clean sweep.
@@ -52,8 +51,7 @@ export function PresenterResetAllControl() {
   }
 
   // A retry in flight clears the previous attempt's error/result immediately
-  // rather than leaving it rendered until the new response lands (mirrors
-  // `ResetControl.tsx`'s own analyst-flagged fix).
+  // rather than leaving it rendered until the new response lands.
   const error = resetAll.isPending ? null : errorMessageFor(resetAll.action, t);
   const result = resetAll.isPending ? null : resetAll.data;
   const unresolved = result?.unresolved ?? [];

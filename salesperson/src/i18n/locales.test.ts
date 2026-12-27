@@ -52,6 +52,20 @@ describe('locale bundle key coverage', () => {
     expect(missingByLocale).toEqual({});
   });
 
+  // Words that are the same in the languages.
+  const SAME = ['chat.toggle', 'title.page', 'totals.subtotal', 'totals.total'];
+  it.each([
+    ['pt-BR', [...SAME, 'nav.menu']],
+    ['es', SAME],
+  ])('leaves no text of the shop in English in %s', (locale, same) => {
+    const textAt = (bundle: JsonObject, path: string) =>
+      path.split('.').reduce<unknown>((part, key) => (part as JsonObject)[key], bundle.store);
+    const inEnglish = flattenKeys(en.store).filter(
+      (path) => textAt(BUNDLES[locale], path) === textAt(en, path),
+    );
+    expect(inEnglish.sort()).toEqual([...same].sort());
+  });
+
   it('has at least one key, so the coverage check above cannot pass vacuously', () => {
     for (const bundle of Object.values(BUNDLES)) {
       expect(flattenKeys(bundle).length).toBeGreaterThan(0);

@@ -1,17 +1,31 @@
 # salesperson
 
-Business-facing, mobile-first **storefront UI** for the workflow-engine-backed `salesperson`
-agent hosted by `falkor-chat/`. Around 50 audience members each join with nothing but a display
-name and then hold their own independent, isolated conversation — own cart, own order, own
-profile — in the language each of them picks.
+**Synthwire**, an online shop for electronics with a salesperson to chat with: the web UI for the
+workflow-engine-backed `salesperson` agent hosted by `falkor-chat/`. It is designed for a PC and
+works on a phone from 320 px. Visitors look around without a name; adding to the cart or opening
+the chat asks for one, and from then on each has a cart, an order, a profile and a conversation of
+their own, in English, Brazilian Portuguese or Spanish.
+
+| Page | What it is for |
+|---|---|
+| `/shop/` | front page: featured product, categories, bestsellers |
+| `/shop/products`, `/shop/product/<id>` | the list with filter and sorting; one product, with "Add to cart" |
+| `/shop/cart` | quantities, totals, and "Checkout", which opens the chat |
+| `/shop/order` | the last order: status, cancelling, and the demo controls that stand in for the warehouse |
+| `/shop/profile` | name, language, address, and the visitor's own reset |
+| `/shop/presenter` | the presenter's page: who is there, spending, "Reset everyone" |
+
+The chat stands beside every page of the shop. **Only the agent places an order**, after the
+visitor has confirmed it there; the checkout button only makes the agent speak first.
 
 It is a **pure static bundle**. There is no Node server at runtime: `falkor-chat`'s single
 FastAPI process serves the built assets at `/shop`, so the demo stays one process, one port, no
 CORS. Node is a **build-time dependency only**.
 
-Delivered per `docs/requirements/salesperson-ui.md` (FR-1…FR-11, AC-1…AC-11) and
-`docs/plans/salesperson-ui.md` (the stack rationale is §4.2); delivery record, the S15 QA pass and
-defect-fix wave, and open items are in `falkor-chat/docs/HISTORY.md`/`BACKLOG.md`, not here.
+What it must do: `docs/requirements/cyber-storefront.md`. How it is built:
+`docs/plans/cyber-storefront.md` (§3.2 to §3.5), on top of `docs/plans/salesperson-ui.md` (stack
+§4.2, handling of failed requests §5.3). What was delivered when, and open items:
+`falkor-chat/docs/HISTORY.md`/`BACKLOG.md`.
 
 ## Stack
 
@@ -20,7 +34,7 @@ defect-fix wave, and open items are in `falkor-chat/docs/HISTORY.md`/`BACKLOG.md
 | Build / dev server | Vite 8 |
 | UI | React 19 + TypeScript 6 |
 | Routing | `react-router-dom` v7 (`createBrowserRouter`, HTML5 history) |
-| Styling | Tailwind CSS v4 (via `@tailwindcss/vite`) |
+| Styling | plain CSS in `src/styles/synthwire.css`, under `.sw`; Tailwind CSS v4 on the presenter page only |
 | Server state / polling | TanStack Query v5 |
 | Localization | `i18next` + `react-i18next` — English (default), Brazilian Portuguese, Spanish |
 | Unit / component tests | Vitest 4 + Testing Library + jsdom |
@@ -100,7 +114,7 @@ others only the served bundle. It drives a **running** storefront rather than st
 `falkor-chat/scripts/start_demo.sh` is the supported one-command, from-cold-box bring-up: FalkorDB
 → LM Studio model ensure → schema → seed demo/catalog/salesperson → preflight checks →
 `./build.sh` → uvicorn as the **storefront** deployment (`FALKORCHAT_WS_ID=demo`, trigger pinned
-to `salesperson@v9`, responder fall-through off, `--reload` off). The model ensure
+to `salesperson@v10`, responder fall-through off, `--reload` off). The model ensure
 (`falkor-chat/scripts/ensure_demo_models.sh`) loads whichever of the demo's two models is missing
 on the LM Studio at the `lmstudio` baseURL in `FALKORCHAT_OPENCODE_CONFIG`, and never unloads:
 another loaded model (e.g. `qwen`) stops bring-up with what to unload yourself. If that URL is
@@ -132,13 +146,13 @@ server/.venv/bin/pip install -e 'server[dev]'`):
 EMBEDDING_DIM=1024 ./scripts/bootstrap_schema.sh demo   # ws:demo, NOT the "acme" default
 ./scripts/seed_demo.sh demo                             # the Agent the storefront posts to
 ./scripts/seed_catalog.sh                               # products live in `reference`
-./scripts/seed_salesperson.sh demo                      # publishes salesperson@v9
+./scripts/seed_salesperson.sh demo                      # publishes salesperson@v10
 ./scripts/verify_salesperson.sh demo && ./scripts/verify_catalog.sh   # read-only checks
 
 cd ../salesperson && ./build.sh && cd ../falkor-chat/server && \
   FALKORCHAT_WS_ID=demo FALKORCHAT_EMBEDDING_DIM=1024 \
   FALKORCHAT_ENABLE_AGENT=1 FALKORCHAT_WORKFLOW_ENABLED=1 \
-  FALKORCHAT_TRIGGER_DEF_KEY=salesperson FALKORCHAT_TRIGGER_DEF_VERSION=v9 \
+  FALKORCHAT_TRIGGER_DEF_KEY=salesperson FALKORCHAT_TRIGGER_DEF_VERSION=v10 \
   FALKORCHAT_TRIGGER_RESPONDER_FALLTHROUGH=0 \
   FALKORCHAT_STOREFRONT_ENABLED=1 \
   FALKORCHAT_STOREFRONT_DIR="$PWD/../../salesperson/dist" \
@@ -181,41 +195,24 @@ salesperson/
 ├── vite.config.ts           # base "/shop/", Tailwind, Vitest config
 ├── playwright.config.ts     # one PC and two phone sizes
 ├── vitest.setup.ts          # jest-dom matchers
+├── PHOTO_SOURCES.md         # where the product photos come from
 ├── public/                  # copied verbatim into dist/
-├── src/                     # the application
+├── src/                     # the application (its folders: AGENTS.md, "Application overview")
 └── tests/e2e/               # Playwright specs
 ```
 
 ## Product images
 
-The catalog's 15 `Product` nodes (`falkor-chat/scripts/seed_catalog.sh`) carry **no image field**
-of any kind, so images are client-side assets keyed by the deterministic `productId` slug, under
-`public/products/<productId>.jpg`. `storefront.build_image_manifest()` (`falkor-chat` §4.7) turns
-presence/absence into `imageUrl: string | null` per product; the catalog panel (`src/views/
-CatalogPanel.tsx`) renders an `<img>` only when it is non-null.
-
-**Source and licence (OQ-6):** 14 of the 15 products carry a photo sourced from **[Lorem
-Picsum](https://picsum.photos)** — Picsum's own photos are drawn from Unsplash and distributed
-under the **[Unsplash License](https://unsplash.com/license)** (free for commercial and
-non-commercial use, no permission or attribution required). Each file is a deterministic,
-per-product photo fetched at build time from `https://picsum.photos/seed/<productId>/640/480.jpg`
-(the `seed` makes the pick stable across re-fetches, not a fresh-random image per run) and
-committed verbatim — no further processing. The photos are generic stock photography, not literal
-product shots (Picsum has no product/keyword search), consistent with the rest of this storefront
-being a simulated demo catalog rather than a real one.
-
-**`smart-home-hub` is deliberately left without a file** — one product with no asset is kept on
-purpose so the catalog panel's text-only card path is exercised by the running app itself, not
-only by a mocked unit test. Adding an image for it later is a drop-in: name the file
-`public/products/smart-home-hub.<ext>` and the manifest picks it up on the next server start
-(`falkor-chat` §4.7's accepted extensions are `.webp`, `.jpg`, `.jpeg`, `.png`, first match in that
-order).
+`public/products/<productId>.jpg`, one per product of the catalogue
+(`falkor-chat/scripts/seed_catalog.sh`), 1500 × 1000. Where each comes from and its licence:
+`PHOTO_SOURCES.md`; a new or replaced photo needs its row there. The server looks at the served
+folder when it starts and gives the pages an `imageUrl`, or `null` for a product without a file;
+the pages then show an empty frame that says so. A photo added later appears after a restart.
 
 ## Status
 
-Delivered — every FR/AC in `docs/requirements/salesperson-ui.md` is built and QA'd
-(`docs/test-reports/salesperson-ui-report.md`; `docs/plans/salesperson-ui2-coordination.md`
-carries the full unit-by-unit ledger). The demo runs on one
+The shop is being rebuilt as Synthwire; how far it is: `docs/plans/cyber-storefront-coordination.md`.
+The demo runs on one
 chat model, `ministral-3-3b` (the agent and its `query_graph_data` tool), plus the embedding model,
 and its dead-turn rate depends on LM Studio keeping both resident; `start_demo.sh` ensures both are
 loaded before serving and refuses to start while any other model is loaded (K-066, closed; measured

@@ -3,12 +3,14 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShownState } from '../api/useShownState';
+import { useCheckout } from '../checkout/useCheckout';
 import type { ParticipantSession } from '../session/types';
 import { SHOP_NAME } from '../shop';
 import { ChatStatus } from './ChatStatus';
 import { Composer } from './Composer';
 import { Transcript } from './Transcript';
 import { useConversation } from './useConversation';
+import { loadUnsent } from './unsent';
 import { useSendMessage } from './useSendMessage';
 
 export interface ChatProps {
@@ -21,17 +23,25 @@ export function Chat({ session, isOpen }: ChatProps) {
   const { t } = useTranslation();
   const { conversation, isCutOff } = useConversation(session, isOpen);
   const turn = useShownState()?.turn;
-  const [text, setText] = useState('');
+  // A reload may have come before it was known what became of the last message.
+  const [text, setText] = useState(() => loadUnsent(session.participantId)?.text ?? '');
   const { progress, outcome, send, forget } = useSendMessage(
     session,
+    conversation,
     useCallback(() => setText(''), []),
   );
+  const checkout = useCheckout();
 
   const rows = conversation?.rows;
   const isSending = progress !== undefined;
   const isAgentBusy = turn !== undefined && turn.state !== 'idle';
   const message = text.trim();
-  const canSend = conversation !== undefined && !isSending && !isAgentBusy && message !== '';
+  const canSend =
+    conversation !== undefined &&
+    !isSending &&
+    !isAgentBusy &&
+    !checkout.isRunning &&
+    message !== '';
 
   return (
     <div className="chat">
@@ -61,6 +71,7 @@ export function Chat({ session, isOpen }: ChatProps) {
         text={text}
         onChange={(next) => {
           forget();
+          checkout.forget();
           setText(next);
         }}
         onSend={() => conversation && send(message, conversation)}

@@ -12,6 +12,7 @@ import { queryKeys } from '../api/queryKeys';
 import { participantAuthHeader } from '../session/storage';
 import type { ParticipantSession } from '../session/types';
 import { type Conversation, readConversation } from './conversation';
+import { type Unsent, loadUnsent, saveUnsent } from './unsent';
 import { showMessage } from './useConversation';
 
 /** What became of a message. */
@@ -42,9 +43,12 @@ export type SendProgress =
 
 const isOwn = ({ role }: MessageRow) => role !== 'assistant';
 
-/** Whether a message without an answer has arrived. `knownIds` are the messages shown
- * before it was sent: the same text among them is an earlier message, not this one.
- * `undefined` while the shop is still at work on it. */
+/** Where the message is in the conversation, or -1. The same text among `knownIds`, the
+ * messages shown before it was sent, is an earlier message. */
+const indexOfSent = (rows: readonly MessageRow[], text: string, knownIds: ReadonlySet<string>) =>
+  rows.findIndex((row) => isOwn(row) && row.text === text && !knownIds.has(row.msgId));
+
+/** Whether a message without an answer has arrived; `undefined` while the shop is still at work on it. */
 export function reconcilePostMessageFailure(
   text: string,
   knownIds: ReadonlySet<string>,
@@ -52,7 +56,7 @@ export function reconcilePostMessageFailure(
   state: StateResponse,
 ): 'sent' | 'unanswered' | 'lost' | undefined {
   const isBusy = state.turn.state !== 'idle';
-  const at = rows.findIndex((row) => isOwn(row) && row.text === text && !knownIds.has(row.msgId));
+  const at = indexOfSent(rows, text, knownIds);
   if (at < 0) return isBusy ? undefined : 'lost';
   return isBusy || rows.slice(at).some((row) => !isOwn(row)) ? 'sent' : 'unanswered';
 }
@@ -68,12 +72,27 @@ export interface SendMessage {
   forget: () => void;
 }
 
-export function useSendMessage(session: ParticipantSession, onArrived: () => void): SendMessage {
+interface Sending {
+  text: string;
+  shown: Conversation;
+  knownIds: ReadonlySet<string>;
+  /** Sent before a reload of the page: only its fate is to be found out. */
+  isFromBefore?: boolean;
+}
+
+/** `conversation` is the one that is shown, `onArrived` empties the field. */
+export function useSendMessage(
+  session: ParticipantSession,
+  conversation: Conversation | undefined,
+  onArrived: () => void,
+): SendMessage {
   const { participantId } = session;
   const auth = participantAuthHeader(session);
   const queryClient = useQueryClient();
   const dispatch = useErrorEffects();
   const [progress, setProgress] = useState<SendProgress>('sending');
+  /** Set in the event itself: `isPending` is only known after the next drawing. */
+  const isUnderWay = useRef(false);
   const leaving = useRef<AbortController>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -93,8 +112,7 @@ export function useSendMessage(session: ParticipantSession, onArrived: () => voi
 
   /** Believes only what two readings in a row say: the first may have overtaken the
    * message on its way to the shop. */
-  async function findOut(text: string, shown: Conversation): Promise<SendOutcome> {
-    const knownIds = new Set(shown.rows.map(({ msgId }) => msgId));
+  async function findOut({ text, shown, knownIds }: Sending): Promise<SendOutcome> {
     let before: SendOutcome | undefined;
     for (;;) {
       const { signal } = leaving.current!;
@@ -121,10 +139,14 @@ export function useSendMessage(session: ParticipantSession, onArrived: () => voi
   const mutation = useMutation({
     retry: 0, // never sent twice
     networkMode: 'always', // offline, it fails and says so instead of waiting in silence
-    mutationFn: async ({ text, shown }: { text: string; shown: Conversation }): Promise<SendOutcome> => {
+    mutationFn: async (sending: Sending): Promise<SendOutcome> => {
+      if (sending.isFromBefore) {
+        setProgress('checking');
+        return findOut(sending);
+      }
       setProgress('sending');
       try {
-        const row = await postMessage(auth, text);
+        const row = await postMessage(auth, sending.text);
         await showMessage(queryClient, participantId, row, {
           turn: { state: 'thinking', queuePosition: 0, lastTurn: null },
           languageLocked: true,
@@ -141,10 +163,14 @@ export function useSendMessage(session: ParticipantSession, onArrived: () => voi
           if (action.kind === 'deadTurn') return 'unanswered';
         }
         setProgress('checking');
-        return findOut(text, shown);
+        return findOut(sending);
       }
     },
+    onSettled: () => {
+      isUnderWay.current = false;
+    },
     onSuccess: (outcome) => {
+      if (loadUnsent(participantId)) saveUnsent(null);
       if (ARRIVED.includes(outcome)) onArrived();
       if (outcome === 'ended') return;
       void queryClient.invalidateQueries({ queryKey: queryKeys.messages(participantId) });
@@ -152,14 +178,48 @@ export function useSendMessage(session: ParticipantSession, onArrived: () => voi
     },
   });
 
+  function start(sending: Sending) {
+    // Both: just after the end, the page still shows the text that has gone.
+    if (isUnderWay.current || mutation.isPending) return;
+    isUnderWay.current = true;
+    const { text, shown, knownIds, isFromBefore } = sending;
+    if (!isFromBefore) {
+      saveUnsent({ participantId, text, visit: shown.visit, knownIds: [...knownIds] });
+    }
+    mutation.mutate(sending);
+  }
+
+  useEffect(() => {
+    const unsent: Unsent | null = loadUnsent(participantId);
+    if (!unsent) return;
+    const { text, visit, knownIds } = unsent;
+    const shown = { rows: [], visit, isSettled: false }; // read whole
+    start({ text, shown, knownIds: new Set(knownIds), isFromBefore: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // It was slower than the check that called it lost.
+  const sent = mutation.data === 'lost' ? mutation.variables : undefined;
+  const hasArrivedLate =
+    sent !== undefined &&
+    conversation !== undefined &&
+    (sent.shown.visit === null || conversation.visit === sent.shown.visit) &&
+    indexOfSent(conversation.rows, sent.text, sent.knownIds) >= 0;
+  useEffect(() => {
+    if (!hasArrivedLate) return;
+    onArrived();
+    mutation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasArrivedLate]);
+
   return {
     progress: mutation.isPending ? progress : undefined,
     outcome: mutation.data,
     send: (text, shown) => {
-      if (!mutation.isPending) mutation.mutate({ text, shown });
+      start({ text, shown, knownIds: new Set(shown.rows.map(({ msgId }) => msgId)) });
     },
     forget: () => {
-      if (!mutation.isPending) mutation.reset();
+      if (!isUnderWay.current) mutation.reset();
     },
   };
 }

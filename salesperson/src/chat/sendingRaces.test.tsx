@@ -34,7 +34,7 @@ it.each([1, 2, 3, 4])(
     });
     const onArrived = vi.fn();
     const queryClient = new QueryClient();
-    const { result } = renderHook(() => useSendMessage(session, onArrived), {
+    const { result } = renderHook(() => useSendMessage(session, undefined, onArrived), {
       wrapper: ({ children }) => (
         <QueryClientProvider client={queryClient}>
           <SessionProvider>

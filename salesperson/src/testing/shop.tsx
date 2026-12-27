@@ -6,10 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
 import type { Catalogue, CatalogueProduct } from '../api/catalogue';
+import i18n from '../i18n/config';
 import { I18nProvider } from '../i18n/Provider';
 import { routes } from '../routes';
 import { SessionProvider } from '../session/SessionContext';
-import { FakeShop, type ShopAnswer, type ShopRequest } from './fakeShop';
+import { saveParticipantSession } from '../session/storage';
+import { FakeShop, type FakeVisitor, type ShopAnswer, type ShopRequest } from './fakeShop';
 
 // The default of one second is too short on a busy machine.
 configure({ asyncUtilTimeout: 10_000 });
@@ -158,4 +160,45 @@ export function renderShop(path: string, { phone = false } = {}) {
     </I18nProvider>,
   );
   return { router, queryClient, user: userEvent.setup() };
+}
+
+/** `catalogueIn` with prices whose lines, subtotals and totals all differ. */
+export function pricedCatalogueIn(language: string): Catalogue {
+  const { products, policies } = catalogueIn(language);
+  const prices: Record<string, number> = { mouse: 40.25, speaker: 27.5, camera: 1_299 };
+  return {
+    products: products.map((entry) => ({
+      ...entry,
+      name: `The ${entry.productId}`,
+      price: prices[entry.productId] ?? entry.price,
+    })),
+    policies,
+  };
+}
+
+/** The pages for a visitor with a name, `Ada`, over a shop in memory. */
+export async function openAsVisitor(
+  path: string,
+  {
+    before,
+    intercept,
+    language = 'en',
+    phone,
+  }: {
+    /** What the shop and the visitor went through before. */
+    before?: (shop: FakeShop, visitor: FakeVisitor) => unknown;
+    intercept?: (shop: FakeShop, visitor: FakeVisitor) => Intercept;
+    language?: string;
+    phone?: boolean;
+  } = {},
+) {
+  const shop = new FakeShop(pricedCatalogueIn);
+  shop.hasAgent = true;
+  const visitor = shop.join('Ada', language);
+  before?.(shop, visitor);
+  const { participantId, token, displayName } = visitor;
+  saveParticipantSession({ participantId, token, displayName, language });
+  await i18n.changeLanguage(language);
+  const requests = serveShop(shop, intercept?.(shop, visitor));
+  return { shop, visitor, requests, ...renderShop(path, { phone }) };
 }

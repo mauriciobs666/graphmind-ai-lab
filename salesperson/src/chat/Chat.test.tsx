@@ -22,6 +22,7 @@ vi.mock('../api/polling', () => ({
 beforeEach(() => {
   TIMES.poll = 60;
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 afterEach(async () => {
   cleanup();
@@ -327,6 +328,59 @@ describe('sending', () => {
     expect(requests.filter(isPost)).toHaveLength(1);
   });
 
+  it('sends once for two Enter in one go, before the page is drawn again', async () => {
+    const { requests, shop, visitor } = await openChat();
+    fireEvent.change(field(), { target: { value: 'yes' } });
+    act(() => {
+      fireEvent.keyDown(field(), { key: 'Enter' });
+      fireEvent.keyDown(field(), { key: 'Enter' });
+    });
+    await waitFor(() => expect(shown()).toEqual([GREETING, 'You: yes']));
+    shop.reply(visitor, 'Order placed');
+    await screen.findByText('Order placed');
+    await waitFor(() => expect(status()).toBeEmptyDOMElement());
+    expect(requests.filter(isPost)).toHaveLength(1);
+  });
+
+  it('has the time of the shop under each message', async () => {
+    const { visitor } = await openChat({ before: (shop, v) => shop.say(v, 'user', 'hi') });
+    expect(items()[1].querySelector('time')).toHaveAttribute(
+      'datetime',
+      new Date(visitor.messages[0].createdAt).toISOString(),
+    );
+  });
+
+  it('is not undone by a /state that was asked before it', async () => {
+    TIMES.poll = 600_000;
+    let hold: 'old' | 'all' | undefined;
+    let releaseOld: (() => void) | undefined;
+    const { user, visitor, queryClient } = await openChat({
+      before: (shop, visitor) => {
+        shop.say(visitor, 'user', 'hi');
+        shop.fail(visitor);
+      },
+      intercept: () => async (request, answer) => {
+        if (!isState(request) || !hold) return undefined;
+        const given = answer();
+        const isOld = hold === 'old';
+        await new Promise<void>((resolve) => {
+          if (isOld) releaseOld = resolve; // a later one is never answered
+        });
+        return given;
+      },
+    });
+    await waitFor(() => expect(status()).toHaveTextContent('No answer came'));
+    hold = 'old';
+    void queryClient.invalidateQueries({ queryKey: queryKeys.state(visitor.participantId) });
+    await waitFor(() => expect(releaseOld).toBeDefined());
+    hold = 'all';
+    await user.type(field(), 'hi again{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+    await act(async () => releaseOld!());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(status()).toHaveTextContent('is answering');
+  });
+
   it('shows a message as soon as the shop has it, before the conversation is read again', async () => {
     let isSent = false;
     const { user } = await openChat({
@@ -498,6 +552,104 @@ describe('a message whose sending fails', () => {
     expect(status()).not.toHaveTextContent('was not sent');
   });
 
+  it('that arrives after all, once it was called lost, takes that back', async () => {
+    let write = (): unknown => undefined;
+    const { requests, shop, visitor } = await sayYesAgain(() => (_, give) => {
+      write = give;
+      return { status: 504, body: null };
+    });
+    await waitFor(() => expect(status()).toHaveTextContent('was not sent'));
+    await new Promise((resolve) => setTimeout(resolve, 300)); // the earlier "yes" is not it
+    expect(status()).toHaveTextContent('was not sent');
+    write();
+    await waitFor(() => expect(yesses()).toHaveLength(2));
+    await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+    expect(status()).not.toHaveTextContent('was not sent');
+    expect(field()).toHaveValue('');
+    shop.reply(visitor, 'Order placed');
+    await waitFor(() => expect(status()).toBeEmptyDOMElement());
+    expect(requests.filter(isPost)).toHaveLength(1);
+  });
+
+  it('is not found in another conversation, after it was called lost', async () => {
+    const { shop, visitor } = await sayYesAgain(() => () => ({ status: 504, body: null }));
+    await waitFor(() => expect(status()).toHaveTextContent('was not sent'));
+    shop.reset(visitor);
+    shop.say(visitor, 'user', 'yes'); // written in another tab
+    await waitFor(() => expect(shown()).toEqual([GREETING, 'You: yes']));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(field()).toHaveValue('yes');
+  });
+
+  describe('and the page is loaded again before its fate is known', () => {
+    /** Loads the page again. `meanwhile` is what the shop does in between. */
+    async function reload(meanwhile: (shop: FakeShop, visitor: FakeVisitor) => void) {
+      const { shop, visitor, requests } = await sayYesAgain((_, visitor) => () => {
+        visitor.turn = 'thinking';
+        return { status: 504, body: null };
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('Checking whether'));
+      cleanup();
+      visitor.turn = 'idle';
+      meanwhile(shop, visitor);
+      const { user } = renderShop('/');
+      await user.click(screen.getByRole('button', { name: 'Chat' }));
+      await screen.findByRole('log');
+      return { shop, visitor, requests };
+    }
+
+    it('finds out that it did not arrive, with the text still there', async () => {
+      const { requests } = await reload(() => {});
+      await waitFor(() => expect(status()).toHaveTextContent('Your message was not sent.'));
+      expect(field()).toHaveValue('yes');
+      expect(requests.filter(isPost)).toHaveLength(1);
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('finds out that it arrived, and the field is empty', async () => {
+      const { requests } = await reload((shop, visitor) => {
+        shop.say(visitor, 'user', 'yes');
+        shop.reply(visitor, 'Order placed');
+      });
+      await waitFor(() => expect(yesses()).toHaveLength(2));
+      await waitFor(() => expect(field()).toHaveValue(''));
+      await waitFor(() => expect(status()).toBeEmptyDOMElement());
+      expect(requests.filter(isPost)).toHaveLength(1);
+    });
+
+    it('does not look for it in the conversation after a reset', async () => {
+      await reload((shop, visitor) => {
+        shop.reset(visitor);
+        shop.say(visitor, 'user', 'yes');
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('because your session was reset'));
+      expect(field()).toHaveValue('yes');
+    });
+
+    it('does not show it to another visitor', async () => {
+      await reload((shop) => {
+        const { participantId, token, displayName, language } = shop.join('Eva', 'en');
+        saveParticipantSession({ participantId, token, displayName, language });
+      });
+      expect(field()).toHaveValue('');
+      expect(field()).not.toHaveAttribute('readonly');
+    });
+  });
+
+  it('says when the connection is back, although the shop is still at work', async () => {
+    let isOffline = false;
+    const { user, visitor } = await openChat({
+      intercept: () => () => (isOffline ? lostConnection() : undefined),
+    });
+    isOffline = true;
+    await user.type(field(), 'yes{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent('No connection to the shop.'));
+    visitor.turn = 'thinking';
+    isOffline = false;
+    await waitFor(() => expect(status()).toHaveTextContent('Checking whether your message arrived…'));
+    expect(status()).not.toHaveTextContent('No connection');
+  });
+
   it('without a connection is said at once, keeps its text, and is cleared up later', async () => {
     let isOffline = false;
     const { user, requests } = await openChat({
@@ -583,6 +735,9 @@ describe('a message whose sending fails', () => {
     cleanup();
     await new Promise((resolve) => setTimeout(resolve, 1_500)); // longer than a first retry waits
     expect(requests.filter(isPost)).toHaveLength(1);
+    const count = requests.length;
+    await new Promise((resolve) => setTimeout(resolve, 300)); // five polls
+    expect(requests).toHaveLength(count); // nor looked for any more
   });
 
   it('with a 401 ends the session', async () => {

@@ -76,11 +76,9 @@ export async function showMessage(
 ): Promise<void> {
   const queryKey = queryKeys.messages(participantId);
   const stateKey = queryKeys.state(participantId);
-  // A poll sent before the message was posted would take it away again.
-  await Promise.all([
-    queryClient.cancelQueries({ queryKey }),
-    queryClient.cancelQueries({ queryKey: stateKey }),
-  ]);
+  // A poll sent before the message was posted would take it away again. The read below
+  // ends an older one of `/state` too, but of the messages only while the chat is open.
+  await queryClient.cancelQueries({ queryKey });
   queryClient.setQueryData<Conversation>(
     queryKey,
     (old) => old && { ...old, rows: withMessages(old.rows, [row]) },

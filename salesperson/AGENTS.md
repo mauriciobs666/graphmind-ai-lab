@@ -1,12 +1,13 @@
 # salesperson — agent context
 
-Static storefront SPA for the workflow-engine-backed `salesperson` agent. Read
+Static SPA of the Synthwire shop, for the workflow-engine-backed `salesperson` agent. Read
 `salesperson/README.md` first for what it is and how to build it; this file carries the parts an
 agent working *inside* the component needs.
 
-Authoritative specs live at repo root, not here: `docs/requirements/salesperson-ui.md` and
-`docs/plans/salesperson-ui.md`. **This component deliberately has no `docs/` tree** — the plan's
-§4.1 keeps the requirement/plan document family at repo-root `docs/`, but delivery entries and the
+Authoritative specs live at repo root, not here: `docs/requirements/cyber-storefront.md` and
+`docs/plans/cyber-storefront.md`, which build on `docs/requirements/salesperson-ui.md` and
+`docs/plans/salesperson-ui.md`. **This component deliberately has no `docs/` tree** — §4.1 of the
+latter keeps the requirement/plan document family at repo-root `docs/`, but delivery entries and the
 backlog go to `falkor-chat/docs/HISTORY.md`/`BACKLOG.md` (root `docs/HISTORY.md`/`BACKLOG.md` are
 scoped to the CPG component only, not this feature). `salesperson/` adopts its own `docs/` tree
 only if it acquires topics of its own.
@@ -17,15 +18,15 @@ only if it acquires topics of its own.
    `falkor-chat`'s FastAPI app mounts this bundle at `/shop`; every hashed asset URL is emitted
    under that prefix. Changing it breaks the deployment. `build.sh` asserts the built
    `index.html` still contains `/shop/` and fails the build if it does not.
-2. **`dist/` is gitignored and never committed** (plan OQ-6). `./build.sh` is the only supported
-   way to produce it. `falkor-chat/scripts/start_demo.sh` (S11, delivered) invokes it during
+2. **`dist/` is gitignored and never committed**. `./build.sh` is the only supported
+   way to produce it. `falkor-chat/scripts/start_demo.sh` invokes it during
    bring-up; `./build.sh` run by hand and the server pointed at `dist/` by hand is the alternative
    for iterating on the SPA alone (`README.md`, "Running the demo").
 3. **No secrets in the bundle.** Everything Vite inlines is public. The participant bearer token
    is issued by the server at join time and lives in browser storage — it is never a build-time
    value, and no `VITE_*` variable may carry a credential.
-4. **Never render agent or participant output as markup.** Plan §4.2 commits to `textContent`
-   only — no `dangerouslySetInnerHTML` anywhere in this tree.
+4. **Never render agent or participant output as markup.** React writes every text as text;
+   there is no `dangerouslySetInnerHTML` anywhere in this tree.
 5. **Node is a build-time dependency only.** Nothing here may require a Node process at runtime;
    the demo is one Python process.
 
@@ -46,54 +47,43 @@ toolchain problem.
 Pinned `v24.20.0`; minimum supported major is `22` (`package.json` `engines`, and `build.sh`'s
 floor). The two differ on purpose: an existing Node 22 is acceptable, we just don't install one.
 
-## File ownership (from `docs/plans/salesperson-ui.md` §5.0)
-
-**The plan is delivered — S16 closes it, no further steps are dispatched.** This table is kept as
-a structural map of which subtree covers which feature area; the step labels below are history
-(cite `falkor-chat/docs/HISTORY.md` for what shipped when), not live parallel-work coordination.
-
-| Path | Owner |
-|---|---|
-| `package.json`, `package-lock.json`, `vite.config.ts`, `build.sh`, `scripts/install_node.sh`, `.gitignore`, `.node-version` | S5 (this scaffold) |
-| `playwright.config.ts` | S5 scaffolded → S12b extends |
-| `src/{main.tsx,index.css}` — the SPA's shared entry files | S5 scaffolded → **S12a owns thereafter; no later step edits them** |
-| `src/App.tsx` | S5 scaffolded → S12a → **S12b** (v1.36, §4.11: reorders the three providers to wrap `RouterProvider` normally, one narrow structural edit — closes the review's Major); no step edits it after |
-| `src/api/**`, `src/session/**` | S12a |
-| `src/routes.tsx` | S12a (builds it) → S12c → **S12b** (v1.36, §4.11: wraps the three routes in one pathless layout route, `element: <LayoutShell/>`) → S13, S12d — each adds one narrow, additive swap; see `docs/plans/salesperson-ui.md` §5.0 |
-| `src/layout/**`, `src/components/sheets/**` | S12b → one-time additive **S17** (i18n chrome sweep; `docs/plans/salesperson-ui.md` §4.13, v1.38) |
-| `src/i18n/**` | S12c |
-| `src/locales/**` | S12c → **S17** (new `chat`/`layout`/`cart`/`order`/`profile`/`catalog` namespaces) → **S12d** (adds its own `presenter` namespace once built) |
-| `src/chat/**` | cyber-storefront U7c (replaces S13's chat view; `docs/plans/cyber-storefront.md` §3.4, §3.5) |
-| `src/views/{Cart,Order,Profile,Catalog}*` | S14 → one-time additive **S17** |
-| `tests/e2e/**` | S12b |
-| `public/products/**` | S14 |
-| `scripts/load_demo.py` | S15 |
-| `scripts/language_salience_probe.py`, `scripts/test_language_salience_probe.py` | `qa-engineer` (K-065/K-066 TP-007 probe; README "Language-adherence probe") |
-| `README.md`, `AGENTS.md` | S5 → S16 |
-
-**Adding a dependency is the sanctioned exception** to `package.json`'s S5 ownership: any step may
-`npm install` what it needs. The scaffold pre-installs everything the plan's §4.2 names by
-name — TanStack Query v5, `i18next` + `react-i18next`, Tailwind, Vitest, Testing Library,
-Playwright — so the common case needs no such edit. A **router library is deliberately not
-chosen**: routing is S12a's design call (`src/routes.tsx`), so S12a picks and installs one.
-
 ## Application overview
 
-`src/routes.tsx` (`createBrowserRouter`) wraps three routes in one pathless `LayoutShell` layout
-route. `src/App.tsx` composes the session/query/i18n providers around `RouterProvider`.
-`src/session/**` + `src/api/**` are the join/auth/dispatch layer (S12a); `src/layout/**` +
-`src/components/sheets/**` are the mobile shell — sticky header, four sheet-triggering icons
-(S12b); `src/views/{Cart,Order,Profile,Catalog,Presenter*}*` are the panels (S14/S12d);
-`src/chat/**` is the conversation: `useConversation` reads it, `useSendMessage` sends once and then
-finds out what arrived (a POST is never repeated: a "yes" places an order);
-`src/i18n/**` + `src/locales/{en,pt-BR,es}.json` carry the three-locale translation bundles
-(S12c, swept across the remaining chrome at S17). No `VITE_*` environment configuration —
-everything the client needs is either public (per hard constraint 3) or read at runtime from
-`/shop/api`.
+One stylesheet and one layout per half: the shop (`StoreLayout`, `src/styles/synthwire.css`, all of
+it under `.sw`) and the presenter page (`PresenterLayout`, `src/views/Presenter*`, Tailwind).
+`src/App.tsx` puts the providers around the router; `src/routes.tsx` lists every page.
+
+| Folder of `src/` | What is there |
+|---|---|
+| `api/` | requests (`endpoints.ts`, `catalogue.ts`), what a failed one means (`dispatch.ts`), hooks (`hooks.ts`, `useShownState.ts`) |
+| `session/`, `visitor/` | the two credentials in browser storage; the name dialog (`useVisitor().asVisitor`) |
+| `layout/` | header, language menu, chat dock, presenter header |
+| `pages/`, `components/` | the pages of the shop and their parts |
+| `cart/` | every cart click, sent one after another by one queue (`clickQueue.ts`) |
+| `checkout/` | the "Checkout" button's request (`checkout.ts`) |
+| `chat/` | the conversation: `useConversation` reads it, `useSendMessage` sends |
+| `i18n/`, `locales/` | the three languages; every text is in all three files, or a test fails |
+| `testing/` | a shop in memory with the server's contract, for unit and browser tests |
+
+What bites:
+
+- **`/state` has one poll**, in `StoreLayout`. Pages read it with `useShown()` or `useShownState()`;
+  `useShopState()` would start a second one.
+- **`visit` names a conversation.** A reset gives a new one. Whatever goes on over a pause (a click,
+  a checkout, a message) must end when `visit` changes, or it lands in the new cart.
+- **A message is never sent twice**, because a "yes" orders. A cart click carries an `opId` and a
+  checkout is rewritten in its place, so those two are repeated after a lost answer.
+- **On a phone the open chat is an entry of the browser's history.** Do not `navigate` right after
+  `open()` or `close()` of `useChatDock()`.
+- **`.sw__page` is a CSS container**: the content follows the width that the open chat leaves
+  (`@container page`); only header and dock use `@media`.
+- **Buttons are `aria-disabled`, not `disabled`**, where they can be off with the focus on them.
+
+No `VITE_*` configuration: what the client needs is public or read at run time from `/shop/api`.
 
 `tests/e2e/` holds the Playwright specs. Most answer `/shop/api` themselves (`fakeShop.ts`) and need
-only the served bundle; `live-shop.spec.ts` needs a real server — see `README.md`, "Test" / "Running the demo". `vitest`'s
-`passWithNoTests` carve-out (needed only while the suite was empty) is gone.
+only the served bundle; `live-shop.spec.ts` needs a real server — see `README.md`, "Test" / "Running
+the demo".
 
 ## Conventions
 

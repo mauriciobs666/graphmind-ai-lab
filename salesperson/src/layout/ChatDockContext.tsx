@@ -85,6 +85,18 @@ export function ChatDockProvider({ children }: { children: ReactNode }) {
       },
     };
   }, [isOpen, asVisitor, navigate]);
+  // Opened on a phone held sideways, where it was no entry; upright, Back must close it.
+  const needsEntry = isPhone && isOpen && !isEntry;
+  useEffect(() => {
+    if (!needsEntry) return;
+    const { pathname, search, hash } = location;
+    const state: HistoryState = { chatFor: visitorId };
+    // Drawn at once: a Back between the entry and its drawing would leave the chat open.
+    const options = { state, preventScrollReset: true, flushSync: true };
+    void navigate({ pathname, search, hash }, options);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsEntry]);
+
   return <ChatDockContext.Provider value={value}>{children}</ChatDockContext.Provider>;
 }
 

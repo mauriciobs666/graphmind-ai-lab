@@ -5,8 +5,7 @@
 //
 // `usePresenterLogin()` (S12a, `api/hooks.ts`) already runs every submit
 // through §5.3's C1-C14 dispatch; this component only switches on
-// `.action.kind` for copy, the same division of labour
-// `components/sheets/ResetControl.tsx` uses for `useResetMine()`.
+// `.action.kind` for copy.
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePresenterLogin } from '../api/hooks';
@@ -22,9 +21,7 @@ export function PresenterKeyScreen() {
   }
 
   // A retry in flight clears the previous attempt's error immediately,
-  // rather than leaving it rendered until the new response lands (mirrors
-  // `PresenterResetAllControl.tsx`'s own analyst-flagged fix, itself
-  // mirroring `ResetControl.tsx`'s).
+  // rather than leaving it rendered until the new response lands.
   const action = login.isPending ? null : login.action;
   // C2's second half — the key just typed is wrong; no credential to clear,
   // report it in place.

@@ -1,6 +1,4 @@
-// Minimal stroke icon set for the header + sheet chrome — no icon library
-// dependency, matching the plan's "no branding/design-system pass beyond
-// polish" framing (§4.2, salesperson/AGENTS.md). Every icon is decorative
+// The icons of both headers, without an icon library. Every icon is decorative
 // (`aria-hidden`); the interactive element around it supplies the
 // accessible name.
 export type IconProps = { className?: string };
