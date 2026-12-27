@@ -151,6 +151,18 @@ test('the page does not move, and its place stays, when the chat gets a message'
   expect(await page.evaluate(() => window.scrollY)).toBe(400)
 })
 
+test('the chat makes no page longer that fits the screen', async ({ page }) => {
+  test.skip(isPhone(page), 'on a phone the chat is over the page')
+  await visit(page, chatter(30))
+  await page.goto('order')
+  await expect(page.locator('main h1')).toBeVisible()
+  const more = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)
+  expect(await more()).toBe(0)
+  await openChat(page)
+  await expect(field(page)).toBeInViewport({ ratio: 1 })
+  expect(await more()).toBe(0) // or a scroll bar would appear and push the page aside
+})
+
 test('Back closes the phone\'s chat and stays on the page; on a PC it changes the page', async ({ page }) => {
   await visit(page, ['hi'])
   await page.goto('products')
@@ -206,7 +218,8 @@ test('a phone\'s keyboard leaves the text field and the newest message in view',
     const full = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height')!.get!
     Object.defineProperty(VisualViewport.prototype, 'height', {
       get() {
-        return full.call(this) - (document.activeElement?.tagName === 'TEXTAREA' ? 300 : 0)
+        const keyboard = window.innerWidth < 340 ? 253 : 300 // a small phone's is lower
+        return full.call(this) - (document.activeElement?.tagName === 'TEXTAREA' ? keyboard : 0)
       },
     })
   })
@@ -222,6 +235,17 @@ test('a phone\'s keyboard leaves the text field and the newest message in view',
   ])
   expect(composer!.y + composer!.height).toBeLessThanOrEqual(seen)
   expect(last!.y + last!.height).toBeLessThanOrEqual(composer!.y)
+
+  // The worst of it: a very small phone, a long text, and the longest note.
+  await page.setViewportSize({ width: 320, height: 568 })
+  await field(page).fill('A long message. '.repeat(40))
+  await page.route('**/shop/api/**', (route) => route.abort())
+  await page.keyboard.press('Enter')
+  await expect(dock(page).getByRole('status')).toContainText('the chat checks whether it arrived')
+  await page.evaluate(() => window.visualViewport!.dispatchEvent(new Event('resize')))
+  await expect.poll(async () => (await dock(page).boundingBox())!.height).toBe(568 - 253)
+  const send = (await page.locator('.composer__send').boundingBox())!
+  expect(send.y + send.height).toBeLessThanOrEqual(568 - 253)
 })
 
 test('long words, long texts and big letters fit into the chat', async ({ page }) => {

@@ -120,7 +120,8 @@ async function click(user: UserEvent, element: HTMLElement) {
 /** Stops the component's clock, a second on, so that a busy machine cannot use
  * up the wait a test is about; the returned function moves it to `ms` later. */
 function stopClock() {
-  const stopped = performance.now() + 1_000;
+  // Whole milliseconds: for some fractions `(x + 1000) - x` is a little under 1000.
+  const stopped = Math.ceil(performance.now()) + 1_000;
   const setTo = (ms: number) =>
     vi.mocked(performance.now).mockImplementation(() => stopped + ms);
   setTo(0);

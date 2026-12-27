@@ -2,8 +2,9 @@
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
-import { saveParticipantSession } from '../session/storage';
-import { catalogueIn, renderShop, startShopServer } from '../testing/shop';
+import { loadParticipantSession, saveParticipantSession } from '../session/storage';
+import { FakeShop } from '../testing/fakeShop';
+import { catalogueIn, renderShop, serveShop, startShopServer } from '../testing/shop';
 
 beforeEach(() => window.localStorage.clear());
 
@@ -286,12 +287,18 @@ describe('the chat dock on a phone', () => {
   it('does not open for the next visitor by an old step of the history', async () => {
     const { router } = await openOnOrderPage();
     await act(() => router.navigate(-1));
+    // Known to the shop, or the session would end and close the chat by itself.
+    const shop = new FakeShop(catalogueIn);
+    shop.join('Eva', 'en', { participantId: 'p-2', token: 'tok-2' });
+    serveShop(shop);
     saveParticipantSession({ participantId: 'p-2', token: 'tok-2', displayName: 'Eva', language: 'en' });
     await act(async () => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'salesperson.participant' }));
     });
     await act(() => router.navigate(1));
+    expect(router.state.location.state).toEqual({ chatFor: 'p-1' });
     expect(dock()).not.toBeInTheDocument();
+    expect(loadParticipantSession()?.participantId).toBe('p-2');
   });
 });
 

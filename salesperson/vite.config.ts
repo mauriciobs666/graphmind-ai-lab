@@ -17,6 +17,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
+    // Room for a busy machine: more than the 10 s a test may wait for one thing
+    // (`asyncUtilTimeout` in `src/testing/shop.tsx`), or that wait never gets to report.
+    testTimeout: 30_000,
     // Unit/component tests live beside the code they cover.
     // tests/e2e/** is Playwright's; Vitest must not try to run it.
     include: ['src/**/*.{test,spec}.{ts,tsx}'],

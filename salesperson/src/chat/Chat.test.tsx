@@ -3,6 +3,7 @@
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '../api/queryKeys';
 import i18n from '../i18n/config';
 import { loadParticipantSession, saveParticipantSession } from '../session/storage';
 import { FakeShop, type FakeVisitor, type ShopRequest, VISIT_RESET } from '../testing/fakeShop';
@@ -155,6 +156,40 @@ describe('the conversation', () => {
     await waitFor(() => expect(shown()[0]).toMatch(/^Vendedor: Tu carrito:\n- 1 × mouse: \$10\.00\n/));
   });
 
+  it('is read as soon as the turn has ended, not at the next poll', async () => {
+    TIMES.poll = 600_000;
+    const { shop, visitor, user, queryClient } = await openChat();
+    await user.type(field(), 'hi{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+    shop.reply(visitor, 'here I am');
+    void queryClient.invalidateQueries({ queryKey: queryKeys.state(visitor.participantId) });
+    await screen.findByText('here I am');
+  });
+
+  it('that a reset has ended is gone at once, before the new one is here', async () => {
+    let isSlow = false;
+    let release = () => {};
+    const { shop, visitor, user, requests, queryClient } = await openChat({
+      before: (shop, visitor) => shop.say(visitor, 'assistant', 'Shall I place this order?'),
+      intercept: () => (request) =>
+        isSlow && isRead(request)
+          ? new Promise((resolve) => (release = () => resolve(undefined)))
+          : undefined,
+    });
+    TIMES.poll = 600_000; // once the running poll is over, none comes to help
+    isSlow = true;
+    shop.reset(visitor);
+    shop.say(visitor, 'assistant', 'hello again');
+    void queryClient.invalidateQueries({ queryKey: queryKeys.state(visitor.participantId) });
+    await waitFor(() => expect(screen.queryByText('Shall I place this order?')).toBeNull());
+    expect(screen.getByText('Loading the conversation…')).toBeVisible();
+    await user.type(field(), 'yes{Enter}'); // meant for what is not there any more
+    expect(requests.filter(isPost)).toHaveLength(0);
+    isSlow = false;
+    await act(async () => release());
+    await waitFor(() => expect(shown()).toEqual(['Salesperson: hello again']));
+  });
+
   it('is not read while the chat is closed, and is up to date when it opens again', async () => {
     const { user, requests, shop, visitor } = await openChat();
     await user.click(screen.getByRole('button', { name: 'Close chat' }));
@@ -186,6 +221,17 @@ describe('the conversation', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Your name' }), 'Eva{Enter}');
     await screen.findByRole('log');
     expect(shown()).toEqual([GREETING.replace('Ada', 'Eva')]);
+    expect(field()).toHaveValue('');
+  });
+
+  it("does not keep one visitor's text for another who begins in another tab", async () => {
+    const { shop, user } = await openChat();
+    await user.type(field(), 'my address is');
+    const { participantId, token, displayName, language } = shop.join('Eva', 'en');
+    saveParticipantSession({ participantId, token, displayName, language });
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'salesperson.participant' })));
+    await user.click(screen.getByRole('button', { name: 'Chat' }));
+    await waitFor(() => expect(shown()).toEqual([GREETING.replace('Ada', 'Eva')]));
     expect(field()).toHaveValue('');
   });
 
@@ -279,6 +325,51 @@ describe('sending', () => {
     await act(async () => release());
     await waitFor(() => expect(shown()).toEqual([GREETING, 'You: yes']));
     expect(requests.filter(isPost)).toHaveLength(1);
+  });
+
+  it('shows a message as soon as the shop has it, before the conversation is read again', async () => {
+    let isSent = false;
+    const { user } = await openChat({
+      intercept: () => (request) => {
+        if (isPost(request)) isSent = true;
+        return isSent && isRead(request) ? new Promise(() => {}) : undefined;
+      },
+    });
+    await user.type(field(), 'yes{Enter}');
+    await waitFor(() => expect(shown()).toEqual([GREETING, 'You: yes']));
+    expect(field()).toHaveValue('');
+  });
+
+  it('keeps a message that a read from before it does not have, also in the closed chat', async () => {
+    TIMES.poll = 600_000;
+    let hold: 'old' | 'all' | undefined;
+    const waiting: Array<() => void> = [];
+    const releaseAll = () => act(async () => waiting.splice(0).forEach((release) => release()));
+    const { user, visitor, requests, queryClient } = await openChat({
+      intercept: () => async (request, answer) => {
+        const isOldRead = isRead(request) && hold === 'old';
+        if (!isOldRead && !isPost(request) && !(hold === 'all' && isRead(request))) return undefined;
+        const given = isOldRead ? answer() : undefined;
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        return given;
+      },
+    });
+    const reads = () => requests.filter(isRead).length;
+    const before = reads();
+    hold = 'old';
+    void queryClient.invalidateQueries({ queryKey: queryKeys.messages(visitor.participantId) });
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    const [releaseRead] = waiting.splice(0);
+    await user.type(field(), 'yes{Enter}');
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Close chat' }));
+    await releaseAll();
+    await waitFor(() => expect(visitor.messages).toHaveLength(1));
+    await waitFor(() => expect(document.querySelector('textarea')).toHaveValue(''));
+    await act(async () => releaseRead());
+    hold = 'all';
+    await user.click(screen.getByRole('button', { name: 'Chat' }));
+    expect(shown()).toEqual([GREETING, 'You: yes']);
   });
 
   it('lets the visitor write on while the agent answers, and send after it', async () => {

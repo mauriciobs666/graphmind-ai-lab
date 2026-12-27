@@ -74,6 +74,16 @@ describe('after the first message of the visitor', () => {
     expect(sinces()).toEqual([0, 0, 0]);
   });
 
+  it('reads whole when `/state` names another conversation than at the last read', async () => {
+    shop.say(visitor, 'assistant', 'old total');
+    shop.say(visitor, 'assistant', 'more').createdAt += 120_000;
+    // The state of before a reset: another visit, and the language was fixed.
+    const last = await read(undefined, { visit: 'the one before', languageLocked: true });
+    visitor.messages[0].text = 'new total';
+    shop.say(visitor, 'user', 'yes').createdAt += 120_000;
+    expect(texts(await read(last))).toEqual(['new total', 'more', 'yes']);
+  });
+
   it('starts anew when a reset has ended the conversation', async () => {
     const last = await readTwice(3);
     const before = state();

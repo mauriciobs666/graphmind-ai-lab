@@ -24,7 +24,7 @@ defect-fix wave, and open items are in `falkor-chat/docs/HISTORY.md`/`BACKLOG.md
 | Server state / polling | TanStack Query v5 |
 | Localization | `i18next` + `react-i18next` — English (default), Brazilian Portuguese, Spanish |
 | Unit / component tests | Vitest 4 + Testing Library + jsdom |
-| End-to-end tests | Playwright (one mobile-viewport project) |
+| End-to-end tests | Playwright (1440x900, 360x740 and 390x844) |
 
 ## Prerequisites — the Node toolchain
 
@@ -179,7 +179,7 @@ salesperson/
 ├── .node-version / .nvmrc   # the toolchain pin
 ├── index.html               # Vite's HTML entry
 ├── vite.config.ts           # base "/shop/", Tailwind, Vitest config
-├── playwright.config.ts     # one mobile-viewport project
+├── playwright.config.ts     # one PC and two phone sizes
 ├── vitest.setup.ts          # jest-dom matchers
 ├── public/                  # copied verbatim into dist/
 ├── src/                     # the application
