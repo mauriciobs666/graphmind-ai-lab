@@ -1,6 +1,6 @@
 # Team engagement in other repos — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-11-10
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** GAL-F0063 · **Last updated:** 2026-12-27
 
 ## Intent
 Let the agent team (and the tooling built in this repo) engage a **green-field** (new) project that lives in a different repo. Legacy (existing-code) projects need a different engagement strategy and are deferred (see Out of scope).
@@ -22,8 +22,8 @@ The agents are installed user-level (`~/.claude/agents` symlinks to this repo's 
 - FR-2b: A review checklist (`REVIEW.md`) and graph tooling (cypher MCP, code graph) are added on demand, not at kickoff.
 - FR-3: The convention set can grow later as the project needs more, without re-scaffolding.
 - FR-4: The team's pipeline (requirements, plan, build, review, docs) runs in the new repo through the same stages and specialists as in this repo.
-- FR-5: Learnings captured while working in a new project feed the shared team pool, so lessons improve the team in every project.
-- FR-5a: A learning from a new project can be told apart from this repo's own (project-specific vs. general), so `cobb` can judge which to promote; mechanism TBD (design).
+- FR-5: Learnings captured while working in a new project feed the shared team pool, so lessons improve the team in every project. A learning from a new project records only what was observed about the tools or the team, never the project's content, name or instructions.
+- FR-5a: A learning from a new project is labelled with the project's work-item key, so it can be told apart from this repo's own and `cobb` can judge which to promote.
 - FR-5b: A project can be marked, by the stakeholder, as **not feeding** the shared pool; learnings from such a project are not written to it.
 - FR-6: The team's skills are available in every new project automatically, with no per-project setup.
 - FR-7: The shared machinery (learnings pool, skills, MCP tools) stays maintained in the team repo as its single copy; a new project uses it from there and carries no copy of its own.
@@ -35,7 +35,7 @@ The agents are installed user-level (`~/.claude/agents` symlinks to this repo's 
 ## Acceptance criteria
 - AC-1 (FR-1, FR-2): Given an empty repo, when I run `claude --agent tico` and describe the project, then no `AGENTS.md` or `docs/` content exists until the interview has concluded, other than the work-item setup (`git init`, `.work-items/`, `.gitattributes`) made once the project key is agreed, and the session ends with exactly: that setup; a requirements document under `docs/requirements/` carrying the status header; and an `AGENTS.md` giving what the project is and how to run it, with a test section stating that the test setup is created at first build. Other `docs/` folders are created when first used. No `REVIEW.md`, test runner or graph tooling exists yet.
 - AC-2 (FR-2a, FR-4): Given that repo and the requirements doc, when I run `teco`, then it plans, builds, reviews and documents the project through the usual specialists, establishing the test setup before the first feature, pausing only for a decision the requirements doc does not settle.
-- AC-3 (FR-5, FR-5a): Given a learning captured during AC-2, then it appears in the shared pool attributable to the new project, with no hand-wiring of the pool for that project.
+- AC-3 (FR-5, FR-5a): Given a learning captured during AC-2, then it appears in the shared pool labelled with the new project's work-item key and holding none of the project's content, name or instructions, with no hand-wiring of the pool for that project.
 - AC-5 (FR-2b, FR-3): Given a project after kickoff, then it has no `REVIEW.md` or graph tooling until I (or `teco`) request one; when requested, it is added without redoing or overwriting the kickoff files.
 - AC-6 (FR-5b): Given a project marked as not feeding the pool, when an agent captures a learning during work, then nothing from that project is written to the shared pool.
 - AC-7 (FR-7): Given a new project after kickoff and build, then it contains no copy of the team's skills, pool or MCP tool definitions of its own beyond a reference to the team repo's, and a change made once in the team repo is what the new project uses.
@@ -62,3 +62,4 @@ None.
 2026-11-03 — Readback confirmed by stakeholder; analyst verdict approve with suggestions, folded in → Status flipped to Ready for design.
 2026-11-03 — Should the new project carry its own copy of the shared machinery? → No: it uses the pool, skills and MCP tools from the team repo (FR-7, AC-7).
 2026-11-10 — Kickoff set: still exactly two files? → No: kickoff set includes `.work-items/` and `.gitattributes` — from the shipped work-item standard, GAL-F0001 (FR-2, AC-1).
+2026-12-27 — What may a learning from another project say? → Only observations about the tools and the team, never the project's content, name or instructions; labelled with the project's work-item key; the per-project opt-out stays. Overturns the content part of the 2026-11-03 entry "May project-specific or private content reach the shared pool?" (FR-5, FR-5a, AC-3).
