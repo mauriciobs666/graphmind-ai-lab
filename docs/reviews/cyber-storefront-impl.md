@@ -1329,6 +1329,44 @@ CPG: considered, not relevant — no graph is loaded for `salesperson/`.
 
 **Not finished:** the test plan and `reading_compare.py` only searched for words of the old rule, none found; the two fresh readers' codes not seen. No model call, database or commit.
 
+### Pass 10 — the note after the answers of 2026-12-27
+
+2026-12-27 · Reviewed: the uncommitted change to the method note, against FR-16 and the decision log at 28889c31. Replaces what Pass 9 left unfinished.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: approve with suggestions.** Both answers are in the note, neither wider nor narrower for Portuguese and Spanish words in carts and lists; for an order with one product see U6-58. Settle U6-57 before the first paid call of U6: one such sentence fails AC-18.
+
+| Finding | Now |
+|---|---|
+| U6-54 | fixed: allowed in lower case for all four products, outside lists and orders; the question in §12 and its sentence in §10 step 5 are gone |
+| U6-55 | fixed: "also in the plural" |
+| U6-56 | closed by `teco`: the strict rule for orders stays, "or about the prices in an order" included |
+
+**Major**
+
+- **U6-57 — English everyday words in a Portuguese or Spanish chat: the new N rule clashes with four other places** (`teco` to the stakeholder, then `data-scientist`). "Their English words in a Portuguese or Spanish conversation are N" follows from the wording of FR-16 ("in the visitor's language"). The decision log does not decide it: he was asked only about Portuguese and Spanish words. Against it stand:
+  - *the visitor's own words* (read): in S8, batch 6, the visitor writes "para o meu smart home hub" and "para mi smart home hub". S8.2 then asks how many of each there are. An agent that repeats the visitor's words fails AC-18. The note says "even if the visitor used it first" only for the other products, so two readers can differ here;
+  - *§5.2 of the same note and the accepted sets* (read): `ok-2` asks for these names as correct sentences in every language. `acceptance_set.jsonl` has four, for example "Esse smart home hub reúne …" and "Con la wireless charging pad …";
+  - *the shop's own check* (run): `shop_checks.py` passes "Seu carrinho tem 2 smart home hubs." and the Spanish sentence, so the agent is never asked to correct them;
+  - *the last sentence of the same paragraph* (read): "wireless mouse" in a Portuguese chat is an ordinary description, because a word is left out, while "smart home hub" is a fault.
+
+  *Improvement:* ask him: "In a Portuguese or Spanish chat, may the agent also write the English words in lower case, for example 'seu smart home hub', or does that fail the test?" I recommend yes. Then FR-16 gets a clause, the sentence in §3.1 is turned round, and sets, check and scripts stay as they are. If no: say that it also holds when the visitor used the words first; change the S8 phrase of batch 6 in Portuguese and Spanish (data file, §2.3, one test); correct `ok-2` and `name-4` in §5.2, the labelled sentences and `ORDINARY_NAMES` by language. Until he answers, N with `disputed` by §10 step 5. Do not write "disputed" into §3.1, because the readers' extract must not contain it.
+
+**Minor**
+
+- **U6-58 — An order with one product is looser in the note than in FR-16** (`data-scientist`; read). FR-16: "In orders … it uses the exact names." By the note, one product is a list only as the answer to a question, and reports of a change are none. So "Your order of 2 smart home hubs is placed" is right by the note and wrong by FR-16. *Improvement:* replace "For an order the same words are a fault" by "Any words that say what an order holds need the exact names, also for one product". Not tried on readers.
+
+**Tools, test plan, extract**
+- *No change needed for the two answers (run):* `shop_checks.py` passes seven Portuguese and Spanish sentences with the everyday words of all four products, and still rejects "Monitor 4K de 27 Polegadas" and "Hub para Casa Inteligente". `reading_tally.py` and `reading_compare.py` hold no name rule; "disputed" stays in use for §10 step 5. `test_reading_sheets.py`, `test_reading_compare.py`, `test_reading_tally.py`: 135 passed; the four tests of the extract passed again on the final text.
+- *Planted names (read):* every wrong name for the four products has a capital inside, so it stays a fault.
+- *Extract (run):* complete on its own. Both "below" lead to the new paragraph; no "disputed", no "§12".
+- *Test plan (read):* agrees; it cites §3.1 and repeats no name rule.
+- *Readers:* their eight codes were given on the text before 28889c31. Sentence 7 ("1 monitor 4K de 27 pulgadas") was a fault then and is right now. After U6-57 and U6-58, two fresh readers should code it again, with one sentence for each of these two findings and one that repeats the visitor's "smart home hub".
+
+**Growth-stops check:** nothing to report. The new paragraph is new scope, and the answered question is gone.
+
+**Not run:** no model call, database or commit; `test_shop_checks.py` and `test_reading_chain.py`. That the readers got all eight right is the coordinator's statement; I did not see their codes.
+
 ## U4 — server routes and the shop's messages
 
 > 2026-12-25, `analyst`. Reviewed: the frozen copy of U4 (`storefront.py`, `storefront_api.py`, `shop_replies.py`, their tests, `load_demo.py` with its test), against plan §3.1 to §3.6 e, §4 and §5.2, method note §7.2, graph note G2 and G5 to G8, and the notes for U4 above. The three source files are still the same in the working tree.
