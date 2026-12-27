@@ -147,7 +147,7 @@ terminal:
   9. Starts uvicorn as the storefront deployment (--reload OFF)
 
 Stop with Ctrl+C; FalkorDB keeps running in the background.
-Stop FalkorDB: docker stop falkordb-dev
+Stop FalkorDB with the whole environment, saved first: dev-env/dev-env stop (repo root)
 
 Every env override is documented in this script's own header comment.
 The workspace defaults to 'demo', never falkorchat.config's 'acme' default —

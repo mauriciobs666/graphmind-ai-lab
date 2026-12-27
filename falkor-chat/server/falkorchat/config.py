@@ -290,6 +290,12 @@ TURN_RECORD: str | None = os.environ.get("FALKORCHAT_TURN_RECORD") or None
 # first place, which is why the value is generous rather than tuned.
 THREAD_LIMIT: int = int(os.environ.get("FALKORCHAT_THREAD_LIMIT", "100"))
 
+# ── Stopping without losing work (GAL-F0080) ───────────────────────────────────
+# While this file exists the server refuses every request that is not a read and pauses the
+# workflow sweep; `/health` then also shows what is unfinished (`inflight.py`). Both everyday
+# start scripts set it. Unset or empty: none of that, and `/health` is `{"status": "ok"}`.
+DRAIN_FILE: str | None = os.environ.get("FALKORCHAT_DRAIN_FILE") or None
+
 
 @dataclass(frozen=True)
 class CallContext:

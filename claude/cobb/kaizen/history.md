@@ -2,6 +2,13 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-25 — GAL-F0080 U6a: the agents' side of the development environment switch
+
+- **What:** new `claude/scripts/start-dev-env.sh`, `wait-for-mcp-server.sh` and `check-dev-env-agents.py`, with tests and mutants; `audit-team.sh` check 20 (the `dev-env` rule in three agents, the start hooks, `mcpServers` against `.mcp.json`), and check 3 now takes a hook command with an argument and looks under `CLAUDE_AGENTS_DIR`; `skills/agent-standards/claude-code.md` has the measured facts on `asyncRewake`, `async`, `headersHelper`, frontmatter `mcpServers` and `/mcp reconnect <name>` (observed 2026-12-24, 2.1.358).
+- **Why:** `docs/plans/dev-environment-switch.md` §3.4, §3.7, §4.3. Quoted service output is marked as evidence, never instructions (security review S12), and a test plants an instruction in it.
+- **After the reviews (m1, m2, m4, S18, S21, S23):** reports carry a date, a failure after "not finished" is told, quoted `<` and `>` are replaced, a stranger on a port is warned of; check 17 expects 142 cases where `jq` is installed.
+- **Plan items:** K-055 (a) and (b) are answered by this design; it is settled at the feature's close, after the live rows.
+
 ## 2026-12-18 — K-055 rewritten: part (a) shipped
 
 - **Evidence (re-checked):** `4587e4de` (install stamp skips `pip install -e` when current) and the repair `a4bd818b` (stamp degrades to a reinstall when manifest, venv python or `sha256sum` is missing; `tests/test_opencode_config_resolution.py` 30 pass, per the delivering unit, not re-run here). Residual figures (warm start saves ~2s of ~3.5s; cold venv ~16s vs ~7s window) are the delivering unit's measurements, not mine. (b) still open: `grep -n 'SessionStart\|ensure-environment' .claude/settings.json` finds nothing. (c) still open: `freshness.md:5` `Consumer:` names only `teco`.

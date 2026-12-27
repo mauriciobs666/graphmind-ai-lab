@@ -74,6 +74,9 @@ tool = "read_messages"
 # so mcp-monitor never touches falkor-chat's shared actor's read cursor. See
 # docs/plans/mcp-monitor.md §8 for why this is the AC-3 detection mechanism
 # instead of the isMention flag.
+#
+# "demo-welcome" is sample data: load it once with
+# ./falkor-chat/scripts/load_sample_data.sh, or name a thread of your own.
 args = { re = "demo-welcome", since = 0, limit = 200 }
 interval_seconds = 5
 pattern = '@mcp-monitor\b'

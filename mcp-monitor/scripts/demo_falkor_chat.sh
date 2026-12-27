@@ -13,10 +13,11 @@ set -euo pipefail
 #
 # What it does:
 #   1. Checks falkor-chat's MCP endpoint is reachable (does NOT start
-#      FalkorDB/falkor-chat for you — start those first, see below).
+#      FalkorDB/falkor-chat for you — start those first, see below), and that
+#      the demo thread exists: it is sample data, loaded by hand.
 #   2. Writes a throwaway mcp-monitor config with one watch against
 #      falkor-chat's read_messages tool, thread "demo-welcome" (the same
-#      seeded demo thread kiro's falkor-chat-demo agent uses), pattern
+#      sample thread kiro's falkor-chat-demo agent uses), pattern
 #      '@mcp-monitor\b', repeat_trigger = false, launching a script that
 #      appends to a marker file.
 #   3. Starts mcp-monitor in the background against that config.
@@ -31,14 +32,14 @@ set -euo pipefail
 # Prerequisites (start these yourself first, in another terminal or backgrounded):
 #   ./falkor-chat/scripts/start_falkordb.sh -d
 #   ./falkor-chat/scripts/start_server.sh          # REST + MCP on :8000 by default
-#   (bootstrap_schema.sh + seed_demo.sh are both run by start_server.sh already)
+#   ./falkor-chat/scripts/load_sample_data.sh      # the demo thread; the server does not load it
 #
 # Usage:
 #   mcp-monitor/scripts/demo_falkor_chat.sh
 #
 # Env overrides:
 #   FALKORCHAT_MCP_URL   (default: http://localhost:8000/mcp)
-#   DEMO_THREAD_ID        (default: demo-welcome — must match falkor-chat's seed)
+#   DEMO_THREAD_ID        (default: demo-welcome — must match falkor-chat's sample data)
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
@@ -79,6 +80,49 @@ EOF
   exit 1
 fi
 echo "  reachable."
+
+echo "── checking for thread '$THREAD_ID' ───────────────────────"
+if ! "$PY" - "$MCP_URL" "$THREAD_ID" <<'PY'
+import asyncio
+import sys
+
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+
+url, thread_id = sys.argv[1], sys.argv[2]
+
+
+async def main() -> bool:
+    async with streamablehttp_client(url) as (read, write, *_rest):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+
+            async def rows(tool: str, **args) -> list[dict]:
+                result = await session.call_tool(tool, {**args, "limit": 200})
+                if result.isError:
+                    print(f"{tool} reported an error: {result.content}", file=sys.stderr)
+                    return []
+                return result.structuredContent["result"]
+
+            for channel in await rows("list_channels"):
+                threads = await rows("list_threads", channel_id=channel["channelId"])
+                if any(t["threadId"] == thread_id for t in threads):
+                    return True
+    return False
+
+
+sys.exit(0 if asyncio.run(main()) else 1)
+PY
+then
+  cat >&2 <<EOF
+demo_falkor_chat.sh: thread '$THREAD_ID' was not found in the served workspace.
+
+It is sample data, which falkor-chat does not load by itself. Load it first:
+  ./falkor-chat/scripts/load_sample_data.sh
+EOF
+  exit 1
+fi
+echo "  found."
 
 WORKDIR="$(mktemp -d)"
 trap 'kill "${MONITOR_PID:-0}" 2>/dev/null || true; rm -rf "$WORKDIR"' EXIT

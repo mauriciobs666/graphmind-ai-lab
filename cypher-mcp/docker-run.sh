@@ -21,6 +21,7 @@ set -euo pipefail
 #     that forks nothing and reads no stdin — named here so the invariant reads as
 #     absolute rather than as an unexplained exception.
 #
+# DOCKER_* variables and the caller's PATH are ignored: see "this machine's Docker" below.
 # Env (all optional): FALKORDB_HOST/_PORT, CYPHER_MCP_MAX_ROWS/_MAX_CELL/_MAX_CHARS/
 # _TIMEOUT_MS — forwarded into the container if set, else the image defaults apply.
 #   CYPHER_MCP_IMAGE=<ref>       run this exact image, bypassing the hash gate entirely
@@ -33,10 +34,22 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# --- this machine's Docker, always. Agents carry this server into every project, and
+# --- host.docker.internal on another machine would be that machine's database, taken for
+# --- ours. So the project's Docker settings and PATH do not count.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+unset "${!DOCKER_@}"
+
 # --- preflight, HERE and not only in build.sh: it must also cover the no-autobuild
 # --- path, where build.sh never runs at all.
 if ! command -v docker >/dev/null 2>&1; then
   echo "cypher-mcp/docker-run.sh: docker not on PATH. Fall back to cypher-mcp/run.sh (host venv)." >&2
+  exit 1
+fi
+# The context chosen with `docker context use` is no variable. No daemon is asked here.
+ENDPOINT="$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null </dev/null || true)"
+if [[ "$ENDPOINT" != unix://* ]]; then
+  echo "cypher-mcp/docker-run.sh: Docker's commands go to ${ENDPOINT:-a place that is not told}, not to this machine; nothing was started. Check 'docker context ls'." >&2
   exit 1
 fi
 if ! docker info >/dev/null 2>&1 </dev/null; then
@@ -122,7 +135,9 @@ done
 
 # --add-host is what makes host.docker.internal resolve on a Linux engine.
 # --init: PID-1 python IGNORES SIGTERM; tini forwards it. Measured, not defensive.
-# --label: the only handle for finding a leaked container.
+# --label: cypher-mcp=1 is the only handle for finding a leaked container. client-pid says whose
+#   container it is: this script ends in `exec`, so $$ is the `docker run` process, a child of
+#   the session that started it. `dev-env stop` reads it.
 # --pull=never: this image is local-only, so a missing tag must say "No such image"
 #   rather than docker's misleading "pull access denied".
 # No --name: a fixed name would collide the moment two sessions run concurrently,
@@ -136,6 +151,7 @@ done
 #   in cypher-mcp/README.md.
 exec docker run -i --rm --init \
   --label cypher-mcp=1 \
+  --label "cypher-mcp.client-pid=$$" \
   --pull=never \
   --read-only --tmpfs /tmp \
   --add-host=host.docker.internal:host-gateway \

@@ -1,0 +1,13 @@
+"""Whether ccg can read its store, and changes nothing: one line per system, as `ccg.store.ready`.
+
+    <repo>/cpg/.venv/bin/python -I -B ccg-graphs
+
+`ccg.store.ready` alone is for `start`: when the store refuses the password it makes new ones, which
+cuts off a running ccg. `status` only reads.
+"""
+
+import sys
+
+from ccg.store import ready
+
+sys.exit(ready.main(["--check"]))

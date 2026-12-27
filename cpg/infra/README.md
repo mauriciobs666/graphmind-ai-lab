@@ -10,19 +10,19 @@ touches. The sandbox images (`toolchain/`, incl. the P1 `indexer` image) are des
 | Setting | Value |
 |---|---|
 | Container | `ccg-falkordb` (label `ccg-falkordb=1`) |
-| Image | `falkordb/falkordb:v4.18.11`, pinned, same as `falkordb-dev` |
+| Image | `falkordb/falkordb` v4.18.11, pinned by its digest in `ccg-falkordb.sh`, same as `falkordb-dev` |
 | Binding | `127.0.0.1:6390` only (`falkordb-dev` also publishes on the Docker bridge, so don't copy its `-p` form) |
 | Memory | `maxmemory 1536mb`, `maxmemory-policy noeviction` |
 | Persistence | none: `save ""`, `appendonly no`, no volume, so the first query after a restart is a rebuild |
 | Module config (P1) | `GRAPH.CONFIG SET TIMEOUT_MAX 10000`, `MAX_INFO_QUERIES 0`, applied by `up` (`-p0-graph.md` §6 rows 5, 12); `QUERY_MEM_CAPACITY 268435456` (256 MiB, module-wide, per query; **a `raw_query` can still kill the instance**: the cap refuses only some shapes, see `docs/plans/connected-code-graph-p1-raw-query-memory-graph.md`) |
 | Container memory | `--memory 2g --memory-swap 2g` (cap, no swap; see below) |
-| Web console | off (`BROWSER=0`), which saves RAM on the 6 GB WSL host |
+| Web console | off (`BROWSER=0`), which saves RAM on a small host |
 | Admin password | `~/.config/ccg/falkordb-admin.pass` (mode 600, outside the repo, created on first `up`) |
 
 ## Commands
 
 ```bash
-cpg/infra/ccg-falkordb.sh up        # start if not running (no-op if it is); reports TIMEOUT_MAX / MAX_INFO_QUERIES / QUERY_MEM_CAPACITY
+cpg/infra/ccg-falkordb.sh up        # start if not running, or give a running one its lost module config back; reports TIMEOUT_MAX / MAX_INFO_QUERIES / QUERY_MEM_CAPACITY
 cpg/infra/ccg-falkordb.sh status    # state, binding, D7 config, P1 hygiene, module version, key count
 cpg/infra/ccg-falkordb.sh down      # stop and remove; refuses a non-empty keyspace
 cpg/infra/ccg-falkordb.sh down --force
@@ -46,15 +46,17 @@ cpg/infra/ccg-falkordb.sh --throwaway list
   - auth is off (an unauthenticated `PING` must get `NOAUTH`);
   - any of the four D7 values;
   - the P1 steady state: `GRAPH.CONFIG TIMEOUT_MAX` must be nonzero (`up` sets 10000; P1-19
-    re-derives it) and at least the engine's `QUERY_TIMEOUT_MS` (read from `cpg/ccg/engine/config.py`; the engine role cannot read it, and a lower server value makes every engine ask fail), `MAX_INFO_QUERIES` must be `0`, and `QUERY_MEM_CAPACITY` must be `268435456` (a restart behind `up`'s back turns it off, and `up` on that running instance refuses until `down --force` + `up`);
+    re-derives it) and at least the engine's `QUERY_TIMEOUT_MS` (read from `cpg/ccg/engine/config.py`; the engine role cannot read it, and a lower server value makes every engine ask fail), `MAX_INFO_QUERIES` must be `0`, and `QUERY_MEM_CAPACITY` must be `268435456` (a restart behind `up`'s back turns it off, and `up` sets it again);
   - the ACL users: every user must be `default` or `ccg_<role>_<system>`, with role `build`,
     `verdict`, `engine` or `raw`. `<system>` must match the system-name whitelist of
     `docs/plans/connected-code-graph-p1-graph.md` §7. Any other user is drift, including a bare
     `ccg_build`.
 
   A `TIMEOUT_MAX` of `0` usually means the container was restarted behind `up`'s back, which also
-  emptied it. In that case `up` on the running instance fails too, and names the remedy
-  (`down --force`, then `up`). `teco` can run `status` when a reservation is released.
+  emptied it. `up` then sets the module config again and keeps whatever graph was loaded since. If
+  the config cannot be set, `up` recreates the instance only when it holds no key; otherwise it
+  fails with the reason and leaves it as it is. The ACL users are gone too:
+  `python -I -m ccg.store.ready` makes them again. `teco` can run `status` when a reservation is released.
 - `down` refuses while any db holds keys, because they may belong to another step's
   reservation (§5.1). A stopped container has already lost its data, because nothing persists.
   `up` recreates our own stopped container from scratch.
@@ -67,8 +69,9 @@ cpg/infra/ccg-falkordb.sh --throwaway list
   ACL users and `GRAPH.CONFIG` changes survive, so use the clean start above if you need those
   reset too. Run it only with approval.
 - Env overrides: `CCG_FALKORDB_NAME`, `CCG_FALKORDB_PORT`, `CCG_FALKORDB_IMAGE`,
-  `CCG_CONFIG_DIR`. `reset-p0` refuses any name or port override. `status` checks the image
-  against the pinned default, not against `CCG_FALKORDB_IMAGE`.
+  `CCG_CONFIG_DIR`. `reset-p0` refuses any name or port override. `status` compares the
+  container's image id with that of the pinned default, not of `CCG_FALKORDB_IMAGE`: started by the tag it is
+  no drift while the tag means the same image.
 
 ## Throwaway instances
 
@@ -148,7 +151,7 @@ The test covers the ownership guard across every combination of:
 
 It also covers positive controls, the case where `down` must count the keys of the container it
 removes, the `status` drift checks (including the P1 steady state), `reset-p0`'s check after the
-flush, `up`'s module config, and every `--throwaway` refusal, port pick and race described above.
+flush, `up`'s module config (lost ones included), and every `--throwaway` refusal, port pick and race described above.
 
 ## Refresh triggers (cron and CI)
 

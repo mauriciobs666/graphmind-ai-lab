@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `devops` agent. Most recent first.
 
+## 2026-12-25 — GAL-F0080 U6a: the `dev-env` rule
+
+- **What:** one bullet in "Claude Code specifics" (outside the shared-persona span): `dev-env stop` only when the user asks, only in their own message; `--yes` only after they agree to that list, start and stop in the background or with a 10-minute limit. Word for word the same in `teco` and `tico` (`audit-team.sh` check 20).
+- **Why:** `docs/plans/dev-environment-switch.md` §4.3.
+- **Plan items:** none.
+
 ## 2026-12-17 — KB-retrieval paragraph moved out of the shared-persona span
 
 - **What:** the `ws:agent-team` knowledge-base retrieval paragraph (4 lines) moved from inside the `SHARED-PERSONA` markers of `devops.md` to the top of `## Claude Code specifics`, text unchanged. On a scratch copy, `sync-persona.sh` before the move changed `devops.md` (diff exit 1, deleting those 4 lines); after it, no change (diff exit 0).

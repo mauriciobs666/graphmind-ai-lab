@@ -33,7 +33,9 @@ Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
   unreadable result, never carried over), `compose.py` (per request: a result older than 45 s or missing is an unreadable
   notice, never a clear), `server.py` (Host allowlist, caps, headers, `Watchdog`), `identity_ro.py`, `readonly.py`,
   `checks/*` (`initiatives.py` builds page 2's rows from `efforts.py`, pure stage/link rules, and `gitdates.py`, last-changed
-  dates), `web/*` (vanilla JS, `textContent` only; `initiatives.js` is page 2's gate and view). `deploy/dashboard.service` is a template, never installed by code.
+  dates), `web/*` (vanilla JS, `textContent` only; `initiatives.js` is page 2's gate and view). It starts with `dev-env/dev-env start` in
+  the transient user unit `graphmind-dashboard`, whose settings live in `dev-env/devenv/launch.py` (`DASHBOARD_PROPERTIES`; tests in `dev-env/tests/unit/`): no unit file, nothing
+  starts by itself. Log: `~/.local/state/graphmind-ai-lab/dashboard.log`, not the journal. It stops with `dev-env/dev-env stop`.
 - **Read-only is structural and guard-tested**: only `checks/probe_mcp.py` and `checks/gitdates.py` (read-only `git` verbs pinned in
   `ALLOWED_VERBS`, scratch environment, configured filter drivers neutralised, `git` found on `DASHBOARD_PATH`) may import `subprocess`, only `checks/coordination.py` and `readonly.py` `falkordb`, only `identity_ro.py` `wilib`.
   The read surface is the graph, the work-item registry, the repo's documents (opened non-blocking, regular files only) and `git` history. Never call `coordgraph.identity.load_identity`/`Store.read_state`
@@ -44,16 +46,16 @@ Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
   paths/slugs/ids through `waiting.plain` (never redacted). Emphasis markers are stripped. Redaction is best effort (UUIDs, pure-letter/digit runs, `ASIA`
   keys, `Basic <base64>`, `Token <value>` and `password: value` are not masked; list in `README.md`).
 - `DASHBOARD_TEST_SEAMS=1` plus `DASHBOARD_CYPHER_COMMAND`/`_CYPHER_ENV` make the cypher probe exec an arbitrary command. They
-  must never appear in `run.sh` or `deploy/` (a guard test greps both); a seams-on service shows a permanent Health finding.
+  must never appear in `run.sh` (a guard test greps it) or in what `dev-env start` passes (it passes exactly six `DASHBOARD_*` keys, tested there; any other key keeps its default); a seams-on service shows a permanent Health finding.
 - The cypher probe builds its child environment from scratch (`PATH`=`DASHBOARD_PATH`, whose set entries must be their own realpath: no symlinks, so `/usr/bin` not `/bin`; `HOME`, `CYPHER_MCP_NO_AUTOBUILD=1`,
   host/port from `.mcp.json`); never forward `os.environ`. Any edit under `cypher-mcp/` makes it `image-not-built` until
   `cypher-mcp/build.sh` runs.
-- The process exits non-zero when its oldest result is over 120 s old (dead poller; systemd restarts it). A timed-out check is
+- The process exits non-zero when its oldest result is over 120 s old (dead poller; its unit restarts it, 5 starts in 300 s at most). A timed-out check is
   re-stamped fresh each cycle on purpose; stamping only on success would restart the service on a hung dependency.
 - The imports of `coordgraph`/`wilib` internals (`views.Q_*`, `needs_view.needs_for`, `drift.check`, `identity.Registry`,
   `wilib.events.fold`) are confined to `checks/` and `identity_ro.py`; the live tests run them against the real package. A
   public API is deferred (`docs/BACKLOG.md`).
 - **Mutation-test on copies, never the tree**: copy `dashboard/` to a scratch directory (or `git stash`-free equivalent) to
   prove a test goes red; stale `.pyc` can hide an edit, so remove `__pycache__` in the copy.
-- AC-7 (reaching the page from another LAN device through the Windows firewall) is an owner step recorded by `teco`/QA; it is
+- AC-7 (reaching the page from another LAN device) is an owner step recorded by `teco`/QA; it is
   not covered by any test here.

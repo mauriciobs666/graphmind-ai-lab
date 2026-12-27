@@ -3,6 +3,12 @@
 # ws:agent-team embedder cutover (docs/plans/python-web-quirks-kb-prod-migration.md
 # §4 "Step 3-5"). Rehearsed by scripts/rehearse_agent_team_wrapper.sh against stand-ins.
 #
+# SHELVED with its migration, and not usable as it is: it relies on the launch that
+# claude/teco/hooks/ensure-environment.sh had until `dev-env` took it over
+# (docs/plans/dev-environment-switch.md §4.3). If the migration is revived, adapt this script to
+# `dev-env` first: the agents' server is a user unit now, launched by `dev-env start`, and
+# `dev-env stop` ends it.
+#
 # WHY: claude/teco/hooks/ensure-environment.sh relaunches start_agent_team.sh (at the
 # script's default EMBEDDING_DIM) whenever :PORT/health refuses the connection AND
 # `flock -n -E 75 <lock> true` does not return 75. The lock is held by the running

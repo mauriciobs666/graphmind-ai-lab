@@ -2,6 +2,13 @@
 
 > Dated log of actual changes to the `tico` agent. Most recent first.
 
+## 2026-12-25 — GAL-F0080 U6a: opening tico brings the environment up
+
+- **What:** the same three `SessionStart` hooks, `mcpServers`, ccg tools and `dev-env` guardrail as `teco`. "Never do it unannounced" and "you don't touch Docker" have one exception, `dev-env start`.
+- **Why:** stakeholder decision in `docs/plans/dev-environment-switch.md`: opening `teco` or `tico`, in any project, starts everything.
+- **After the reviews (S16, S17, S19, S22):** the same additions as `teco`, step 1 apart.
+- **Plan items:** none.
+
 ## 2026-12-18 — K-015 closed: `docs/manuals/graph-ontology.md` rewritten for `ws:agent-team`
 
 - **What:** the manual no longer documents the deleted `kaizen_team` graph as live; it now describes `ws:agent-team`, the real Document/Chunk/Entity shape, the eight-key `CpgBuildInfo` stamp and the `MARKER_ORIGIN` check, and the storefront commerce nodes. Delivered by teco unit U1 (tico), analyst gate approve with suggestions (`claude/docs/reviews/agent-backlog-tier1-fixes.md`), suggestions applied.

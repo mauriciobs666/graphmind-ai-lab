@@ -132,12 +132,23 @@ These agents live in this repo but run from Claude Code's config dir via symlink
     not guards. One is `teco`'s playbook hook, [`teco/hooks/inject-playbook.sh`](./teco/hooks/inject-playbook.sh)
     over [`scripts/inject-playbook.sh`](./scripts/inject-playbook.sh) (needs `python3`; without it
     nothing is delivered and nothing is blocked). The other is `teco`'s `SessionStart` hook,
-    [`teco/hooks/ensure-environment.sh`](./teco/hooks/ensure-environment.sh) (standalone, also
-    run by hand as teco's step-1 probe), which brings FalkorDB and the `ws:agent-team` server up and
-    reports CPG freshness. It needs `redis-cli`, `curl`, `git`, `flock`, `setsid`, `timeout` and
-    `date` (no `python3`), and logs to `~/.local/state/graphmind-ai-lab/`. Its regression test,
+    [`teco/hooks/ensure-environment.sh`](./teco/hooks/ensure-environment.sh) (also run by hand in
+    teco's step 1), which reports CPG freshness in this repository and starts nothing. It needs
+    `redis-cli`, `git`, `timeout` and `date`; its test,
     [`teco/hooks/test-ensure-environment.sh`](./teco/hooks/test-ensure-environment.sh), runs
     against a throwaway FalkorDB and stubs, never the live services.
+  - **Opening `teco` or `tico`, in any project, brings the development environment up** and the agent
+    says how that went. Three `SessionStart` hooks do it with
+    [`scripts/start-dev-env.sh`](./scripts/start-dev-env.sh), which runs `dev-env start`
+    ([`dev-env/README.md`](../dev-env/README.md)); a rebuild of ccg's graph is offered, never started, and an
+    agent runs `dev-env stop` only when you ask. Both agents carry the MCP servers of `.mcp.json`
+    themselves, so they have them in every project;
+    [`scripts/wait-for-mcp-server.sh`](./scripts/wait-for-mcp-server.sh) gives a server that is still
+    starting the time to answer. If its tools are missing, type `/mcp reconnect falkor-chat-agent-team`.
+    A delegate without a `tools:` line gets every tool of these servers, in every project (ccg's `refresh`,
+    `raw_query` and `preview` too), and this repository's `ask` rules (`.claude/settings.json`) do not apply
+    there: do not open these agents in a folder you would not trust.
+    Tests: `scripts/test-start-dev-env.py` and `scripts/test-wait-for-mcp-server.py` (`--mutants` in both).
   - **tico is interactive:** launch it as the main-session agent — `claude --agent tico` — so the
     interview is a live conversation (frontmatter hooks fire in main-session mode too, so its guard
     still applies; invoking it as a subagent degrades it to one interview round per invocation).

@@ -1,0 +1,1 @@
+{"refreshed":true,"report":["refresh sandbox-system: 2 fresh, 0 stale-kept, 0 not-mapped (local head)","trigger demand"],"scope":null,"snapshotId":"s1","system":"sandbox-system","trigger":"demand","units":[{"failReason":null,"language":"python","repoId":"r","status":"fresh","unitId":"u1"},{"failReason":null,"language":"python","repoId":"r","status":"fresh","unitId":"u2"}]}

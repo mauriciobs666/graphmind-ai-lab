@@ -9,10 +9,12 @@ response instead, and REST keeps working alongside it.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
 import warnings
+from pathlib import Path
 from typing import NamedTuple
 
 import pytest
@@ -278,6 +280,27 @@ def test_workflow_wiring_is_gated_on_workflow_enabled(monkeypatch):
     # K-028 §3.6: the sweep interval is only ever passed inside this same
     # WORKFLOW_ENABLED branch, sourced from config, not hardcoded.
     assert captured.get("sweep_interval_s") == 45.0
+
+
+@pytest.mark.parametrize("enable_agent, workflow_enabled, state", [
+    (False, False, "workflow-engine-off"),
+    (True, False, "workflow-engine-off"),   # the agents' server (start_agent_team.sh)
+    (False, True, "workflow-engine-off"),   # this flag alone wires no engine
+    (True, True, "not-ready"),              # nothing is seeded in ws:test
+])
+def test_the_readiness_report_follows_the_servers_engine_settings(
+        monkeypatch, wf_repo, enable_agent, workflow_enabled, state):
+    from falkorchat import app as app_mod
+
+    built: list = []
+    monkeypatch.setattr(app_mod, "create_app",
+                        lambda services=None, **kwargs: built.append(services))
+    monkeypatch.setattr(app_mod.config, "ENABLE_AGENT", enable_agent)
+    monkeypatch.setattr(app_mod.config, "WORKFLOW_ENABLED", workflow_enabled)
+    app_mod._build_default_app()
+
+    report = built[0].check_demo_readiness(CallContext(ws="test", actor="u1"))
+    assert (report["state"], report["ready"]) == (state, False)
 
 
 def test_storefront_executor_labels_customer_lines(monkeypatch):
@@ -1318,3 +1341,17 @@ def test_the_storefront_error_map_refuses_to_be_wired_before_the_app_wide_one():
 
     with pytest.raises(RuntimeError, match="must run after"):
         storefront_api.register_storefront_error_handlers(FastAPI())
+
+
+# ── the shipped dev web UI ────────────────────────────────────────────────────
+
+
+def test_the_dev_page_loads_every_helper_script_before_app_js():
+    """`app.js` calls what the helper scripts put on `window`: a missing tag breaks the page
+    only in a browser."""
+    web = Path(__file__).resolve().parents[2] / "web"
+    helpers = {p.name for p in web.glob("*.js")} - {"app.js"}
+    tags = re.findall(r'<script src="([^"]+)"', (web / "index.html").read_text())
+
+    assert helpers and set(tags) == helpers | {"app.js"}
+    assert tags[-1] == "app.js"

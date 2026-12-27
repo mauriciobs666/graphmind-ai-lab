@@ -60,13 +60,17 @@ set -euo pipefail
 #                          goes stale silently). It matters most here: this is
 #                          an always-on process nobody may be watching when it
 #                          is cold-restarted, so a provider baseURL unreachable
-#                          from this box (e.g. a stale LAN IP under WSL2 — see
+#                          from this box (e.g. another machine's old LAN IP — see
 #                          claude/qa-engineer/qa-testing-techniques.md) would
 #                          leave every embed/search call failing with no
 #                          obvious cause. Never edit the shared file.
 #   FALKORCHAT_MODEL_CONFIG(default: $HOME/.config/graphmind-ai-lab/models.json if
 #                          present, checked; else falkor-chat/config/models.json).
 #                          A value set here is used unchecked, with a warning.
+#   FALKORCHAT_DRAIN_FILE  (default: $HOME/.local/state/graphmind-ai-lab/drain) — while
+#                          this file exists the server refuses every request that is not
+#                          a read, MCP calls included; `dev-env stop` creates it and
+#                          removes it again (scripts/shlib/drain_file.sh).
 #   UVICORN_ARGS           (default: --port ${AGENT_TEAM_PORT}) — deliberately
 #                          NOT `--reload` (§ lifecycle note below: this is an
 #                          always-on process many independent agent sessions
@@ -106,7 +110,7 @@ Brings up the dedicated falkor-chat server process for ws:agent-team:
   5. Starts uvicorn on its own port (default 8200), --reload OFF
 
 Stop with Ctrl+C; FalkorDB keeps running in the background.
-Stop FalkorDB: docker stop falkordb-dev
+Stop FalkorDB with the whole environment, saved first: dev-env/dev-env stop (repo root)
 
 Every env override is documented in this script's own header comment. The
 workspace defaults to 'agent-team', never falkorchat.config's 'acme' default.
@@ -143,9 +147,14 @@ fi
 # shellcheck source=shlib/opencode_config.sh
 . "$(dirname "$0")/shlib/opencode_config.sh"
 resolve_opencode_config
+# shellcheck source=shlib/server_venv.sh
+. "$(dirname "$0")/shlib/server_venv.sh"
 # shellcheck source=shlib/model_overlay.sh
 . "$(dirname "$0")/shlib/model_overlay.sh"
 resolve_model_overlay
+# shellcheck source=shlib/drain_file.sh
+. "$(dirname "$0")/shlib/drain_file.sh"
+resolve_drain_file
 if [ "$MODEL_OVERLAY_SOURCE" = env ]; then
   echo "WARNING: FALKORCHAT_MODEL_CONFIG is set, so its overlay is not checked. An" >&2
   echo "         embedding model or settings other than the shipped ones would break" >&2
@@ -210,29 +219,7 @@ fi
 
 # ── 2. venv + deps ────────────────────────────────────────────────────────────
 echo "[2/$TOTAL_STEPS] Python venv (server)"
-if [ ! -d "$VENV_DIR" ]; then
-  python3 -m venv "$VENV_DIR"
-fi
-# `pip install -e` costs ~2s even as a no-op and ~16s on a cold venv, and the MCP client
-# only retries a refused connect for ~7s (claude/teco/hooks/ensure-environment.sh). So it
-# runs only when the stamp (manifest hash + server path + interpreter) is missing or stale;
-# the stamp is written after a successful install, so a failed install retries next start.
-# Delete $VENV_DIR/.install-stamp, or set AGENT_TEAM_FORCE_INSTALL=1, to force a reinstall.
-INSTALL_STAMP="$VENV_DIR/.install-stamp"
-# No venv python or no hashing tool fails the pipeline (pipefail), leaving want_stamp empty:
-# it never matches, so pip runs and no stamp is written. A missing manifest is NOT caught
-# here (cat's failure is masked by the brace group's last command): the partial hash is
-# harmless, since pip then fails on the missing manifest before any stamp is written.
-# Either way the stamp step itself never aborts under set -e.
-want_stamp="$( { cat "$SERVER_DIR/pyproject.toml"; echo "$SERVER_DIR"; "$VENV_DIR/bin/python" -V 2>&1; } 2>/dev/null \
-  | sha256sum 2>/dev/null | cut -d' ' -f1 )" || want_stamp=""
-if [ "${AGENT_TEAM_FORCE_INSTALL:-}" != 1 ] && [ -n "$want_stamp" ] && [ -f "$INSTALL_STAMP" ] \
-   && [ "$(cat "$INSTALL_STAMP")" = "$want_stamp" ]; then
-  echo "      Editable install current — skipping pip"
-else
-  "$VENV_DIR/bin/pip" install -q -e "$SERVER_DIR[dev]"
-  if [ -n "$want_stamp" ]; then echo "$want_stamp" > "$INSTALL_STAMP" || true; fi
-fi
+ensure_server_venv "$SERVER_DIR"
 # Before step 3, which pins the workspace's embedding model from the overlay.
 check_model_overlay "$VENV_DIR/bin/python"
 
@@ -276,4 +263,5 @@ export FALKORCHAT_OPENCODE_CONFIG
 # FALKORCHAT_WORKFLOW_ENABLED / FALKORCHAT_STOREFRONT_ENABLED intentionally NOT
 # exported — config.py's own defaults (both off) are exactly right here.
 # FALKORCHAT_MODEL_CONFIG was already exported, or unset, by resolve_model_overlay.
+warn_drain_file
 exec "$VENV_DIR/bin/uvicorn" falkorchat.app:app $UVICORN_ARGS ${LOG_CONFIG_ARGS[@]+"${LOG_CONFIG_ARGS[@]}"}

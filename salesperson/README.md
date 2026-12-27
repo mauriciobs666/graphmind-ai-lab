@@ -118,9 +118,9 @@ settings must be the shipped ones, or bring-up stops), else the shipped `falkor-
 ./scripts/start_demo.sh
 ```
 
-It is **not** `start_server.sh` with different flags — `start_server.sh` also seeds the `triage`/
-`access-request` defs the demo doesn't need and defaults to `--reload`, which a live demo doesn't
-want. Env overrides live in the script's own header comment.
+It is **not** `start_server.sh` with different flags — `start_server.sh` seeds the `triage` def,
+which the demo doesn't need, loads none of the data the demo does, and defaults to `--reload`,
+which a live demo doesn't want. Env overrides live in the script's own header comment.
 
 To iterate on the SPA alone without the full bring-up script, the equivalent manual sequence, also
 run from `falkor-chat/`

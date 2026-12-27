@@ -1,0 +1,77 @@
+#!/usr/bin/python3 -I
+"""`dev-env` with the Config of a test: run-dev-env <config.json> start|stop|status ...
+
+The shipped entry has no such switch. Refuses (exit 70) when anything in the Config, or in the
+command of a launch at the moment it would be executed, is live (guard.py).
+"""
+
+import json
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path[:0] = [os.path.dirname(HERE), HERE]
+
+import guard  # noqa: E402
+from devenv import cli, connections, launch, tools  # noqa: E402
+from devenv.config import Config  # noqa: E402
+
+EXIT_REFUSED = 70
+
+
+def refuse(why):
+    print(f"REFUSED: {why}", file=sys.stderr, flush=True)
+    os._exit(EXIT_REFUSED)  # not an exception: `start` reports those and goes on
+
+
+def guarded(execute):
+    def checked(what, argv, env):
+        try:
+            if what.unit:
+                guard._name("unit", what.unit)
+            for path in (what.log, *([what.ends] if what.ends else [])):
+                guard._path("a launch's file", path)
+            if argv[0].endswith("systemd-run"):
+                env = guard.command_environment(argv)
+            guard.check_program(argv)
+            guard.check_launch(what.service, env)
+            if what.service == "ccg-rebuild":
+                guard.check_rebuild(argv)
+            if what.service == "image-pull":
+                guard.check_pull(argv)
+        except guard.Refused as exc:
+            refuse(exc)
+    def run(what, argv, env, **kw):
+        checked(what, argv, env)
+        return execute(what, argv, env, **kw)
+    return run
+
+
+def asked(check, ask):
+    def run(first, *args, **kw):
+        try:
+            check(first)
+        except guard.Refused as exc:
+            refuse(exc)
+        return ask(first, *args, **kw)
+    return run
+
+
+def main():
+    with open(sys.argv[1]) as f:
+        cfg = Config.from_dict(json.load(f))
+    try:
+        guard.check_config(cfg)
+        guard._home("HOME", os.environ.get("HOME"))
+    except guard.Refused as exc:
+        refuse(exc)
+    launch.execute = guarded(launch.execute)
+    tools.run = asked(guard.check_question, tools.run)
+    tools.docker = asked(guard.check_docker, tools.docker)
+    tools.Handle = asked(guard.check_signal, tools.Handle)
+    connections.Database = asked(guard.check_database, connections.Database)
+    return cli.main(sys.argv[2:], cfg)
+
+
+sys.exit(main())

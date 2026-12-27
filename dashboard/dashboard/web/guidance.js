@@ -50,7 +50,9 @@ const Guidance = (() => {
       fix: [
         w(ROOT),
         c('cpg/infra/ccg-falkordb.sh status'),
-        w("Only if it reports drift and nobody is building: a clean restart (take it down, then up again) wipes the store and needs a rebuild."),
+        w("If it reports drift, this sets lost limits again and keeps the graph:"),
+        c('cpg/infra/ccg-falkordb.sh up'),
+        w("Only if the drift stays and nobody is building: a clean restart (take it down, then up again) wipes the store and needs a rebuild."),
       ],
       why: "Agents cannot trust code-impact answers from it.",
     }],
@@ -83,23 +85,32 @@ const Guidance = (() => {
       why: "The graphs cannot be read or written reliably.",
     }],
     ['finding:falkor-chat|refused', {
-      means: "The chat server (falkor-chat) is not running or cannot be reached.",
+      means: "The agents' chat server (falkor-chat, port 8200) is not running or cannot be reached.",
       fix: [
         w(ROOT),
-        c('falkor-chat/scripts/start_server.sh'),
-        w("Leave that terminal open. It also starts FalkorDB if needed, sets up its Python environment and seeds the demo agent and workflows (repeatable, harmless)."),
+        c('dev-env/dev-env start'),
+        w("It starts what is down, FalkorDB included, and leaves the rest running. If the server is still not ready, the command says why."),
       ],
-      why: "Chat, the shop and agents that talk through it are unreachable.",
+      why: "Agents cannot search or add to their shared knowledge.",
     }],
     ['finding:falkor-chat|timeout', {
-      means: "The chat server did not answer its health check within 4 seconds (busy, stuck, or the connection never completed).",
-      fix: [w("Wait a minute. If it stays, stop it (Ctrl+C in its terminal) and run falkor-chat/scripts/start_server.sh again.")],
-      why: "Chat and agents are slow or stuck.",
+      means: "The agents' chat server did not answer its health check within 4 seconds (busy, stuck, or the connection never completed).",
+      fix: [
+        w("Wait a minute: one slow search can hold it for half of that. If it stays, look in its log (~/.local/state/graphmind-ai-lab/agents-server.log). A server that is stuck has to be stopped first, because dev-env start restarts nothing that runs. This stops only this server, at once:"),
+        c('systemctl --user stop graphmind-agents-server'),
+        w("It cuts off what the server is still doing, without listing it: a document an agent is storing may stay unfinished and has to be sent again, and open agent sessions may have to reconnect. Then, from the repo root:"),
+        c('dev-env/dev-env start'),
+      ],
+      why: "Agents' knowledge searches are slow or stuck.",
     }],
     ['finding:falkor-chat|http-5xx', {
-      means: "The chat server answered its health check with an internal error.",
-      fix: [w("Read the error in the server's terminal; restart it with falkor-chat/scripts/start_server.sh if it does not recover.")],
-      why: "Parts of chat may fail while it is in error.",
+      means: "The agents' chat server runs but reports that it is not working, most often because it cannot reach FalkorDB.",
+      fix: [
+        w("If falkordb-dev is also unhealthy, repair that first; the server recovers by itself. Starting what is down, from the repo root, restarts nothing that runs:"),
+        c('dev-env/dev-env start'),
+        w("If the error stays, read the server's log (~/.local/state/graphmind-ai-lab/agents-server.log)."),
+      ],
+      why: "Agents' knowledge searches may fail while it is in error.",
     }],
     ['finding:falkor-chat|bad-reply', {
       means: "Something answered at the chat address, but not with the expected \"healthy\" reply (another program, or a wrong address).",
@@ -127,7 +138,7 @@ const Guidance = (() => {
     }],
     ['finding:cypher-mcp|bad-reply', {
       means: "The graph-query tool started but its answer was not what was expected.",
-      fix: [w("Look in the dashboard's log for the cause (journalctl --user -u dashboard if it runs as a service).")],
+      fix: [w("Look in the dashboard's log for the cause (~/.local/state/graphmind-ai-lab/dashboard.log if dev-env started it).")],
       why: "Agents' graph queries may return wrong or no results.",
     }],
     ['finding:cypher-mcp|image-not-built', {
@@ -152,7 +163,7 @@ const Guidance = (() => {
     }],
     ['finding:*|unexpected', {
       means: "A check failed in a way the dashboard does not recognise.",
-      fix: [w("Look in the dashboard's log (journalctl --user -u dashboard if it runs as a service).")],
+      fix: [w("Look in the dashboard's log (~/.local/state/graphmind-ai-lab/dashboard.log if dev-env started it).")],
       why: "That service's state is unknown: treat it as down until checked.",
     }],
     ['notice:*|timeout', {
@@ -162,12 +173,12 @@ const Guidance = (() => {
     }],
     ['notice:*|no-fresh-result', {
       means: "The dashboard has no recent result for this source (it has just started, or its checker stopped).",
-      fix: [w("Wait a minute after a start. If it stays and the dashboard runs as a service, check systemctl --user status dashboard.")],
+      fix: [w("Wait a minute after a start. If it stays, look in the dashboard's log (~/.local/state/graphmind-ai-lab/dashboard.log if dev-env started it).")],
       why: "An all-clear here would be false, so none is shown.",
     }],
     ['notice:*|unexpected', {
       means: "Reading this source failed in a way the dashboard does not recognise.",
-      fix: [w("Look in the dashboard's log (journalctl --user -u dashboard if it runs as a service).")],
+      fix: [w("Look in the dashboard's log (~/.local/state/graphmind-ai-lab/dashboard.log if dev-env started it).")],
       why: "What this area shows may be missing something.",
     }],
     ['notice:coordination|graph-unreadable', {
@@ -260,12 +271,12 @@ const Guidance = (() => {
     }],
     ['banner:stale', {
       means: "The dashboard's own checks have stopped refreshing, so nothing shown is current.",
-      fix: [w("Wait a minute: the dashboard process exits after about two minutes of this, and if it runs as a service it restarts itself. If it does not come back, check systemctl --user status dashboard.")],
+      fix: [w("Wait a minute: the dashboard process exits after about two minutes of this, and if dev-env started it, it is started again. If it does not come back, run dev-env/dev-env start from the repo root.")],
       why: "A clear area could be false while the data is old.",
     }],
     ['banner:fetch-failed', {
       means: "This page cannot get data from the dashboard (it stopped, restarted or is unreachable).",
-      fix: [w("Reload the page; if it runs as a service, check systemctl --user status dashboard. After a WSL restart, check the service came back (dashboard/README.md).")],
+      fix: [w("Reload the page. If that does not help, run dev-env/dev-env start from the repo root; after a restart of the computer nothing starts by itself (dashboard/README.md).")],
       why: "What is shown may be out of date.",
     }],
   ]);

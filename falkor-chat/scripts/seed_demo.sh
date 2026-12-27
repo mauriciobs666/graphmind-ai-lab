@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# seed_demo.sh — register the AI agent + a minimal demo (channel + thread) so a
-# human can open the web UI, post into a real channel, and @mention the agent.
+# seed_demo.sh — register the user and the AI agent, and a minimal demo (channel + thread)
+# so a human can open the web UI, post into a real channel, and @mention the agent.
 #
 # Usage:
-#   ./scripts/seed_demo.sh [<workspaceId>]        # default: $FALKORCHAT_WS_ID or "acme"
+#   ./scripts/seed_demo.sh [--agent-only] [<workspaceId>]   # default: $FALKORCHAT_WS_ID or "acme"
+#
+#   --agent-only   the User and the Agent, which the server needs; no channel, thread or
+#                  membership, which are sample data. start_server.sh passes it; by hand,
+#                  load_sample_data.sh loads the rest.
 #
 # What it seeds (all idempotent — safe to re-run):
 #   * User  {userId}          — the hardcoded M1 tenant actor (config.USER_ID)
@@ -38,9 +42,21 @@
 
 set -euo pipefail
 
+usage() { echo "Usage: seed_demo.sh [--agent-only] [<workspaceId>]" >&2; }
+AGENT_ONLY=0
+WS_ARG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --agent-only) AGENT_ONLY=1; shift ;;
+    -*) echo "seed_demo.sh: unknown option '$1'" >&2; usage; exit 2 ;;
+    *) if [ -n "$WS_ARG" ]; then echo "seed_demo.sh: one workspace at a time" >&2; usage; exit 2; fi
+       WS_ARG="$1"; shift ;;
+  esac
+done
+
 HOST="${FALKORDB_HOST:-127.0.0.1}"
 PORT="${FALKORDB_PORT:-6379}"
-WS_ID="${1:-${FALKORCHAT_WS_ID:-acme}}"
+WS_ID="${WS_ARG:-${FALKORCHAT_WS_ID:-acme}}"
 USER_ID="${FALKORCHAT_USER_ID:-u1}"
 USER_NAME="${FALKORCHAT_USER_NAME:-Demo User}"
 AGENT_ID="${FALKORCHAT_AGENT_ID:-assistant}"
@@ -86,6 +102,13 @@ redis-cli -h "$HOST" -p "$PORT" GRAPH.QUERY "$G" \
    FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END |
      CREATE (:Agent {agentId: \$agentId, name: \$name, displayName: \$name}))
    RETURN ok AS created" --compact >/dev/null
+
+if [ "$AGENT_ONLY" = 1 ]; then
+  echo ""
+  echo "User and agent seeded (idempotent). Demo channel and thread not loaded;"
+  echo "to load the sample data: ./scripts/load_sample_data.sh ${WS_ID}"
+  exit 0
+fi
 
 # Channel (fixed id → MERGE, backed by the Channel.channelId uniqueness constraint).
 echo "[3/5] Channel ${CHANNEL_ID} (#${CHANNEL_NAME})"

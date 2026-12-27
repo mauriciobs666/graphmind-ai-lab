@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_machine_model_overlay.sh — proof that a hook-started agent-team server uses this
+# test_machine_model_overlay.sh — proof that an agent-team server started by `dev-env` uses this
 # machine's model overlay, and that a bad one stops the bring-up before anything is written
 # (GAL-F0077, docs/plans/machine-model-overlay.md §7).
 #
@@ -8,18 +8,22 @@
 # Exit: 0 PASS · 1 a case failed · 2 refused before launching anything.
 # TEST_SERVER_PORT / TEST_FALKORDB_PORT fix a port instead of picking a free one.
 #
-# What runs: the real hook and the real falkor-chat scripts, from copies in a scratch tree,
-# against a throwaway FalkorDB container and a fake provider. The server code is the
-# repository's (the venv's editable install), only read.
+# What runs: the real `dev-env start --only agents-server`, through dev-env/tests/run-dev-env
+# (case 6: `start_agent_team.sh` itself, as a person would run it), with the real falkor-chat
+# scripts from copies in a scratch tree, against a throwaway FalkorDB
+# container and a fake provider. The server code is the repository's (the venv's editable
+# install), only read. It needs a user manager (systemd --user): the server runs in a unit.
 #
 # What keeps the live services out of reach:
+#   - run-dev-env refuses every live name, port, home and state folder, once for the whole
+#     configuration and again for the launch (dev-env/tests/guard.py);
 #   - the scripts find their paths from their own location, so the copies run copies;
 #   - in the scratch tree, start_falkordb.sh only records its call and fails, and pip does
 #     nothing;
-#   - the hook runs under `env -i`, with DOCKER_HOST on a dead socket, a proxy on a closed
-#     port for every host but 127.0.0.1, a scratch HOME and scratch ports;
-#   - the preflight refuses a live port, a reachable Docker daemon or a missing stub, and
-#     each of those refusals is shown first.
+#   - the server's unit, and case 6, get DOCKER_HOST on a dead socket, a proxy on a closed port for every
+#     host but 127.0.0.1, a scratch HOME and scratch ports;
+#   - the preflight refuses a live port, a Docker daemon that the unit could reach or a missing
+#     stub, and each of those refusals is shown first.
 set -uo pipefail
 
 CONTROLS=0
@@ -34,27 +38,35 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT_DIR="$(cd "$REPO_DIR/.." && pwd)"
 VENV_BIN="$REPO_DIR/server/.venv/bin"
 IMAGE="${FALKORDB_IMAGE:-falkordb/falkordb:v4.18.11}"
-CONTAINER="machine-overlay-proof-$$"
-LIVE_PORTS=" 3000 6379 6390 8000 8200 8300 "
+NAME="devenv-test-overlay-$$"   # of the container, its volume and the unit
+CONTAINER="$NAME"
+UNIT="$NAME-agents-server"
+LIVE_PORTS=" 3000 3001 6379 6390 8000 8001 8200 8300 "
 
 refuse() { echo "REFUSED: $*" >&2; exit 2; }
 
-for tool in docker redis-cli curl fuser flock setsid ss python3; do
+for tool in docker redis-cli curl fuser flock setsid ss python3 systemctl systemd-run; do
   command -v "$tool" >/dev/null 2>&1 || refuse "$tool is not installed"
 done
 [ -x "$VENV_BIN/uvicorn" ] || refuse "no server venv at $VENV_BIN"
 docker image inspect "$IMAGE" >/dev/null 2>&1 || refuse "image $IMAGE is not available locally"
+systemctl --user show-environment >/dev/null 2>&1 || refuse "no user manager (systemctl --user)"
 
 # ── cleanup: whatever happens, nothing of ours stays ────────────────────────────────
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d -t "$NAME-XXXXXX")"
 TREE="$WORK/tree"
 FC="$TREE/falkor-chat"
 FAKE_PID=""
 
 holders() { fuser "$1" 2>/dev/null | tr -s ' ' '\n' | grep -E '^[0-9]+$'; }
 
-stop_holders() {  # <lock file>: stop every process of the bring-up that holds it
+stop_unit() {  # by our own unique name; the unit kills what outlives its SIGTERM
+  systemctl --user stop "$UNIT" 2>/dev/null
+  systemctl --user reset-failed "$UNIT" 2>/dev/null
+}
+
+stop_holders() {  # <lock file>: stop every process of the bring-up that still holds it
   local lock="$1" pids signal=TERM start=$SECONDS
   [ -e "$lock" ] || return 0
   while pids="$(holders "$lock")"; [ -n "$pids" ]; do
@@ -71,10 +83,12 @@ cleanup() {
   trap '' INT TERM HUP
   # First, so that a launch still in flight finds nothing to start.
   rm -f "$FC/scripts/start_agent_team.sh"
+  stop_unit
   local lock
   for lock in "$WORK"/state-*/graphmind-ai-lab/*.lock; do stop_holders "$lock"; done
   [ -n "$FAKE_PID" ] && kill "$FAKE_PID" 2>/dev/null
-  docker rm -f "$CONTAINER" >/dev/null 2>&1  # by our own unique name; --rm drops the rest
+  docker rm -f "$CONTAINER" >/dev/null 2>&1  # by our own unique name, like the volume
+  docker volume rm "$NAME" >/dev/null 2>&1
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -83,8 +97,7 @@ trap 'exit 143' TERM HUP
 
 # ── the scratch tree ────────────────────────────────────────────────────────────────
 
-mkdir -p "$TREE/claude/teco/hooks" "$FC/server/.venv/bin" "$WORK/home/.config/opencode"
-cp "$ROOT_DIR/claude/teco/hooks/ensure-environment.sh" "$TREE/claude/teco/hooks/"
+mkdir -p "$FC/server/.venv/bin" "$WORK/home/.config/opencode"
 cp -r "$REPO_DIR/scripts" "$REPO_DIR/config" "$FC/"
 cp "$REPO_DIR/server/pyproject.toml" "$FC/server/"
 
@@ -97,21 +110,26 @@ chmod +x "$WORK/stub_start_falkordb.sh"
 rm -f "$FC/scripts/start_falkordb.sh"
 cp "$WORK/stub_start_falkordb.sh" "$FC/scripts/start_falkordb.sh"
 
-for tool in python uvicorn; do
-  printf '#!/bin/sh\nexport PYTHONDONTWRITEBYTECODE=1\nexec "%s" "$@"\n' "$VENV_BIN/$tool" \
-    >"$FC/server/.venv/bin/$tool"
-done
+# A venv of the scratch tree, because dev-env knows the server by the venv its python is in. The
+# packages are the repository's, by a link; nothing is written there.
+VENV="$FC/server/.venv"
+cp "$VENV_BIN/../pyvenv.cfg" "$VENV/"
+ln -s "$(readlink -f "$VENV_BIN/../lib")" "$VENV/lib"
+ln -s "$(readlink -f "$VENV_BIN/python3")" "$VENV/bin/python3"
+printf '#!/bin/sh\nexport PYTHONDONTWRITEBYTECODE=1\nexec "%s" "$@"\n' "$VENV/bin/python3" >"$VENV/bin/python"
+printf '#!/bin/sh\nexport PYTHONDONTWRITEBYTECODE=1\nexec "%s" "%s" "$@"\n' "$VENV/bin/python3" "$VENV_BIN/uvicorn" \
+  >"$VENV/bin/uvicorn"
 printf '#!/bin/sh\nexit 0\n' >"$FC/server/.venv/bin/pip"
-chmod +x "$FC"/server/.venv/bin/*
+chmod +x "$VENV/bin/python" "$VENV/bin/uvicorn" "$VENV/bin/pip"
 
 OVERLAY="$WORK/home/.config/graphmind-ai-lab/models.json"
 mkdir -p "$(dirname "$OVERLAY")"
 
 # ── ports and the preflight ─────────────────────────────────────────────────────────
 
-read -r FREE1 FREE2 DEAD_DB_PORT FAKE_PORT CLOSED_PORT < <(python3 - <<'EOF'
+read -r FREE1 FREE2 DEAD_DB_PORT FAKE_PORT CLOSED_PORT OTHER_PORT < <(python3 - <<'EOF'
 import socket
-held = [socket.socket() for _ in range(5)]
+held = [socket.socket() for _ in range(6)]
 for s in held:
     s.bind(("127.0.0.1", 0))
 print(*(s.getsockname()[1] for s in held))
@@ -121,24 +139,33 @@ SERVER_PORT="${TEST_SERVER_PORT:-$FREE1}"
 DB_PORT="${TEST_FALKORDB_PORT:-$FREE2}"
 DOCKER_ENDPOINT="unix:///nonexistent.sock"
 
-hook_env() {  # <state dir> <FalkorDB port>: fills HOOK_ENV, all the hook gets to see
-  local proxy="http://127.0.0.1:$CLOSED_PORT"
-  HOOK_ENV=(PATH="$PATH" HOME="$WORK/home" CLAUDE_PROJECT_DIR="$TREE" XDG_STATE_HOME="$1"
-            AGENT_TEAM_PORT="$SERVER_PORT" FALKORDB_PORT="$2" DOCKER_HOST="$DOCKER_ENDPOINT"
-            http_proxy="$proxy" https_proxy="$proxy" no_proxy=127.0.0.1)
+config() {  # <state dir> <FalkorDB port>: dev-env's configuration for one case, on stdout
+  python3 - "$TREE" "$1" "$NAME" "$2" "$SERVER_PORT" "$OTHER_PORT" "$DOCKER_ENDPOINT" "http://127.0.0.1:$CLOSED_PORT" <<'EOF'
+import json, sys
+tree, state, name, db, server, other, docker, proxy = sys.argv[1:]
+other = int(other)  # of what --only leaves alone
+print(json.dumps({
+    "repo": tree, "state_dir": f"{state}/graphmind-ai-lab", "broker_socket": f"{state}/broker.sock", "unit_prefix": f"{name}-",
+    "db_container": name, "db_volume": name, "db_port": int(db), "db_web_port": other, "db_web_port_2": other,
+    "agents_workspace": "agent-team", "agents_port": int(server), "main_workspace": "acme", "main_port": other,
+    "ccg_container": f"{name}-ccg", "ccg_port": other, "dashboard_bind": "127.0.0.1", "dashboard_port": other,
+    "ccg_config_dir": f"{state}/ccg", "ccg_credentials_dir": f"{state}/ccg/keys", "ccg_work_root": f"{state}/work",
+    "stop_wait_s": 5,
+    "extra_env": {"agents-server": {"DOCKER_HOST": docker, "http_proxy": proxy, "https_proxy": proxy,
+                                    "no_proxy": "127.0.0.1"}}}))
+EOF
 }
 
 preflight() {
   local port
-  for port in "$SERVER_PORT" "$DB_PORT" "$DEAD_DB_PORT" "$FAKE_PORT" "$CLOSED_PORT"; do
+  for port in "$SERVER_PORT" "$DB_PORT" "$DEAD_DB_PORT" "$FAKE_PORT" "$CLOSED_PORT" "$OTHER_PORT"; do
     case "$LIVE_PORTS" in *" $port "*) refuse "port $port belongs to a live service" ;; esac
     [ -z "$(ss -ltnH "sport = :$port")" ] || refuse "port $port is in use"
   done
   cmp -s "$WORK/stub_start_falkordb.sh" "$FC/scripts/start_falkordb.sh" \
     || refuse "the scratch start_falkordb.sh is not the stub"
-  hook_env "$WORK/state-preflight" "$DB_PORT"
-  if env -i "${HOOK_ENV[@]}" docker ps >/dev/null 2>&1; then
-    refuse "Docker is reachable from the hook's environment"
+  if env -i PATH="$PATH" HOME="$WORK/home" DOCKER_HOST="$DOCKER_ENDPOINT" docker ps >/dev/null 2>&1; then
+    refuse "Docker is reachable from the server's environment"
   fi
 }
 
@@ -180,7 +207,7 @@ db() { redis-cli -h 127.0.0.1 -p "$DB_PORT" "$@"; }
 db_up() { [ "$(db ping 2>/dev/null)" = PONG ]; }
 
 docker run --rm -d --pull never --name "$CONTAINER" --memory 1g \
-  -p "127.0.0.1:$DB_PORT:6379" "$IMAGE" >/dev/null || refuse "the throwaway FalkorDB did not start"
+  -v "$NAME:/var/lib/falkordb/data" -p "127.0.0.1:$DB_PORT:6379" "$IMAGE" >/dev/null || refuse "the throwaway FalkorDB did not start"
 wait_for 60 db_up || refuse "the throwaway FalkorDB does not answer"
 
 FAKE_LOG="$WORK/fake.log"
@@ -256,17 +283,28 @@ in_log() { grep -qE -- "$1" "$LOG" 2>/dev/null; }
 FAILED=()
 bad() { FAILED+=("$1"); echo "      FAIL: $1"; }
 
-launch() {  # <FalkorDB port>: run the real hook once for this case
+launch() {  # <FalkorDB port>: `dev-env start` once for this case; it waits until the server is up or has ended
   port_refuses || { bad "port $SERVER_PORT answers before the launch"; return 1; }
-  hook_env "$STATE" "$1"
-  env -i "${HOOK_ENV[@]}" bash "$TREE/claude/teco/hooks/ensure-environment.sh" \
-    </dev/null >"$STATE/hook.out" 2>&1
+  config "$STATE" "$1" >"$STATE/config.json"
+  env -i PATH="$PATH" HOME="$WORK/home" USER="$(id -un)" XDG_RUNTIME_DIR="/run/user/$(id -u)" \
+    "$ROOT_DIR/dev-env/tests/run-dev-env" "$STATE/config.json" start --json --only agents-server \
+    </dev/null >"$STATE/start.json" 2>"$STATE/start.err"
+  START_EXIT=$?
 }
+launch_by_hand() {  # <FalkorDB port>: start_agent_team.sh with no dev-env before it; it holds LOCK while it runs
+  port_refuses || { bad "port $SERVER_PORT answers before the launch"; return 1; }
+  mkdir -p "$(dirname "$LOG")"
+  local proxy="http://127.0.0.1:$CLOSED_PORT"
+  setsid flock -n "$LOCK" env -i PATH="$PATH" HOME="$WORK/home" XDG_STATE_HOME="$STATE" AGENT_TEAM_PORT="$SERVER_PORT" \
+    FALKORDB_PORT="$1" DOCKER_HOST="$DOCKER_ENDPOINT" http_proxy="$proxy" https_proxy="$proxy" no_proxy=127.0.0.1 \
+    bash "$FC/scripts/start_agent_team.sh" </dev/null >"$LOG" 2>&1 &
+}
+told() { grep -qF -- "$1" "$STATE/start.json"; }
 
 run_case() {  # <label> <title> <function...>
   local label="$1" title="$2"; shift 2
   STATE="$WORK/state-$label"
-  LOG="$STATE/graphmind-ai-lab/agent-team-$SERVER_PORT.log"
+  LOG="$STATE/graphmind-ai-lab/agents-server.log"
   LOCK="$STATE/graphmind-ai-lab/agent-team-$SERVER_PORT.lock"
   FAILED=()
   mkdir -p "$STATE"
@@ -276,18 +314,28 @@ run_case() {  # <label> <title> <function...>
   docker exec "$CONTAINER" redis-cli FLUSHALL >/dev/null || bad "the scratch store was not emptied"
   echo "[$label] $title"
   "$@"
+  stop_unit
   stop_holders "$LOCK" || bad "the bring-up could not be stopped"
   wait_for 10 port_refuses || bad "port $SERVER_PORT still answers after the stop"
   if [ "${#FAILED[@]}" -eq 0 ]; then echo "      ok"
-  else echo "      --- end of $LOG"; tail -n 15 "$LOG" 2>/dev/null | sed 's/^/      | /'; fi
+  else tail -c 1500 "$STATE/start.json" "$STATE/start.err" 2>/dev/null; echo; echo "      --- end of $LOG"; tail -n 15 "$LOG" 2>/dev/null | sed 's/^/      | /'; fi
 }
 
 # ── the cases ───────────────────────────────────────────────────────────────────────
 
+case_dead_falkordb() {  # the container is there, on another port than dev-env is told
+  launch "$DEAD_DB_PORT" || return
+  [ "$START_EXIT" -eq 1 ] || bad "dev-env ended with $START_EXIT, not 1"
+  told "skipped: the main database is not ready" || bad "the main database is not given as the reason"
+  [ ! -s "$WORK/start_falkordb.calls" ] || bad "start_falkordb.sh was called"
+  [ ! -e "$LOG" ] || bad "the server was launched"
+  [ "$(live_falkordb)" = "$LIVE_BEFORE" ] || bad "falkordb-dev changed"
+}
+
 stub_called() { [ -s "$WORK/start_falkordb.calls" ]; }
 
-case_dead_falkordb() {
-  launch "$DEAD_DB_PORT" || return
+case_by_hand_dead_falkordb() {  # only the stub stands between this and the live container
+  launch_by_hand "$DEAD_DB_PORT" || return
   wait_for 60 stub_called || { bad "the stubbed start_falkordb.sh was not called"; return; }
   wait_for 30 unheld || bad "the bring-up did not end"
   [ "$(live_falkordb)" = "$LIVE_BEFORE" ] || bad "falkordb-dev changed"
@@ -299,6 +347,8 @@ expect_refusal() {  # <message>: the bring-up refuses the overlay and writes not
   wait_for 60 in_log '^ERROR: |^\[3/5\]' || { bad "no ERROR line in the log"; return; }
   in_log '^\[3/5\]' && { bad "the bring-up went past the check"; return; }
   wait_for 30 unheld || bad "the bring-up did not end"
+  [ "$START_EXIT" -eq 1 ] || bad "dev-env ended with $START_EXIT, not 1"
+  told "ERROR: per-machine model overlay" || bad "dev-env does not pass the reason on"
   grep -qF "ERROR: per-machine model overlay $OVERLAY: $1" "$LOG" || bad "the log lacks: $1"
   # A store that is down prints nothing on stdout, like an empty one.
   local graphs; graphs="$(db GRAPH.LIST)" || bad "the scratch store does not answer"
@@ -363,11 +413,12 @@ case_no_file() {
   expect_models "A second and different text, for the control." "$SHIPPED_EXTRACTION"
 }
 
-TITLE1="dead FalkorDB port: nothing real is started"
+TITLE1="no main database on its port: nothing is started"
 TITLE2="invalid JSON: refused, nothing written"
 TITLE3="another embedding model: refused, nothing written"
 TITLE4="valid file: the server uses it"
 TITLE5="no file: the shipped models"
+TITLE6="by hand, dead database: reaches the stubbed start_falkordb.sh, touches nothing live"
 
 result=0
 settle() { [ "${#FAILED[@]}" -eq 0 ] || result=1; }
@@ -376,6 +427,7 @@ run_case 2 "$TITLE2" case_invalid_json; settle
 run_case 3 "$TITLE3" case_other_embedder; settle
 run_case 4 "$TITLE4" case_valid_file; settle
 run_case 5 "$TITLE5" case_no_file; settle
+run_case 6 "$TITLE6" case_by_hand_dead_falkordb; settle
 
 # ── negative controls: the same cases must go red ───────────────────────────────────
 
@@ -408,6 +460,10 @@ if [ "$CONTROLS" -eq 1 ]; then
   break_helper '  if [ -n "${HOME:-}" ]; then' '  if false; then'
   run_case 4-local-tier-disabled "$TITLE4" case_valid_file; settle_red
   cp "$REPO_DIR/scripts/shlib/model_overlay.sh" "$HELPER"
+  # A bring-up that ends before it looks at the database.
+  sed -i '2i exit 0' "$FC/scripts/start_agent_team.sh"
+  run_case 6-never-began "$TITLE6" case_by_hand_dead_falkordb
+  settle_red "the stubbed start_falkordb.sh was not called"
 fi
 
 [ "$(live_falkordb)" = "$LIVE_BEFORE" ] || { echo "FAIL: falkordb-dev changed"; result=1; }

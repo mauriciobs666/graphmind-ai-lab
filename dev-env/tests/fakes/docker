@@ -1,0 +1,150 @@
+#!/usr/bin/python3 -I
+"""A stand-in for the docker CLI: answers from containers.json beside it, logs every call.
+
+Files beside it change it: docker.down (no daemon), docker.down-when (none while the path in it exists), docker.endpoint (what `context inspect` says),
+docker.fail (subcommands that fail, one per line), docker.failat (the number of the one call that
+fails), docker.hang (every call takes 60 s), docker.omit
+(an id left out of `inspect`), docker.ends (an id that is gone from `inspect` on), docker.images.
+
+`pull` takes the seconds in docker.pull, then adds the image, or fails with the text in docker.pullfail.
+docker.hosts gets a line for each call, with the endpoint it was given.
+
+`exec <id> redis-cli ...` answers from docker.redis.json, {"SAVE": [replies], "CONFIG": [...], "SHUTDOWN": [how]}:
+each list is used up from the front and its last entry stays; {"sleep": s} waits instead, and {"crash": text}
+prints the text and the container is gone; with {"refused": text} Docker itself
+refuses the command. A shutdown is "0", or the
+number that `wait` prints, "gone" (it prints none), "stays" (nothing happens), or else a refusal, printed."""
+import json
+import os
+import socket
+import sys
+import time
+
+here = os.path.dirname(os.path.abspath(sys.argv[0]))
+args = sys.argv[1:]
+with open(f"{here}/docker.calls", "a") as f:
+    f.write(" ".join(args) + "\n")
+with open(f"{here}/docker.hosts", "a") as f:
+    f.write(f"{args[0]} {os.environ.get('DOCKER_HOST')}\n")
+
+
+def said(name):
+    path = f"{here}/docker.{name}"
+    return open(path).read().split() if os.path.exists(path) else []
+
+
+def store(found):
+    with open(f"{here}/containers.json", "w") as f:
+        json.dump(found, f)
+
+
+def ended(id_, code):
+    """One with --rm goes, any other one stays, with the log that belongs to its exit code."""
+    for c in containers:
+        if c["Id"] == id_ and not c["HostConfig"]["AutoRemove"]:
+            c["State"] |= {"Status": "exited", "Running": False, "ExitCode": code, "FinishedAt": "2026-12-25T10:00:00.5Z"}
+            c["_log"] = SAVED if code == 0 else []
+            return store(containers)
+    store([c for c in containers if c["Id"] != id_])
+
+
+SAVED = [["2026-12-25T10:00:00.1Z", f"1:M 25 Dec 2026 10:00:00.100 {line}"] for line in (
+    "* User requested shutdown...", "* DB saved on disk", "# Redis is now ready to exit, bye bye...")]
+
+if os.path.exists(f"{here}/docker.hang"):
+    time.sleep(60)
+with open(f"{here}/docker.calls") as f:
+    if said("failat") == [str(len(f.readlines()))]:
+        if "inspect" in args:
+            print("[]")
+        sys.exit("failed to connect to the docker API")
+if args[:2] == ["context", "inspect"]:  # reads files only, so it needs no daemon
+    print((said("endpoint") or ["unix:///var/run/docker.sock"])[0])
+    sys.exit("planted failure" if "context" in said("fail") else 0)
+if os.path.exists(f"{here}/docker.down") or any(map(os.path.exists, said("down-when"))) or args[0] in said("fail"):
+    if args[0] in ("inspect", "image"):
+        print("[]")  # as the real one does
+    sys.exit("failed to connect to the docker API")
+with open(f"{here}/containers.json") as f:
+    containers = json.load(f)
+if args[:1] == ["ps"]:
+    print("\n".join(c["Id"] for c in containers if "-a" in args or c["State"]["Running"]))
+elif args[:1] == ["inspect"]:
+    ids = [a for a in args[1:] if len(a) == 64]
+    if said("ends"):
+        containers = [c for c in containers if c["Id"] not in said("ends")]
+        store(containers)
+    found = [c for c in containers if c["Id"] in ids and c["Id"] not in said("omit")]
+    print(json.dumps(found))
+    if len(found) < len(ids):
+        sys.exit("Error: No such container")
+elif args[:1] == ["rm"]:
+    if "rm" in said("refuse"):
+        sys.exit("Error response from daemon: planted: device or resource busy")
+    store([c for c in containers if c["Id"] != args[1]])
+elif args[:1] == ["pull"]:
+    print("v1: Pulling from some/image", flush=True)
+    time.sleep(float((said("pull") or ["0"])[0]))
+    if said("pullfail"):
+        sys.exit("Error response from daemon: " + " ".join(said("pullfail")))
+    with open(f"{here}/docker.images", "a") as f:
+        f.write(f"\n{args[1]}")
+elif args[:2] == ["image", "inspect"]:
+    if args[2] not in said("images"):
+        print("[]")
+        sys.exit(f"Error response from daemon: No such image: {args[2]}")
+    print("[{}]")
+elif args[:1] == ["wait"]:
+    if os.path.exists(f"{here}/docker.code"):  # of an earlier shutdown
+        os.unlink(f"{here}/docker.code")
+    if not any(c["Id"] == args[1] for c in containers):
+        sys.exit(f"Error response from daemon: No such container: {args[1]}")
+    while not os.path.exists(f"{here}/docker.code"):
+        time.sleep(0.02)
+    said = open(f"{here}/docker.code").read()
+    if said == "gone":
+        sys.exit("Error: the wait was cut off")
+    print(said)
+elif args[:2] == ["logs", "--since"]:  # what a container of the list has as "_log": [[time, line], ...]
+    (c,) = [c for c in containers if c["Id"] == args[3]]
+    print("\n".join(line for at, line in c.get("_log", []) if at >= args[2]))
+elif args[:2] == ["update", "--restart=no"]:
+    for c in containers:
+        if c["Id"] == args[2]:
+            c["HostConfig"]["RestartPolicy"]["Name"] = "no"
+    store(containers)
+elif args[:1] == ["exec"]:
+    if not any(c["Id"] == args[1] for c in containers):
+        sys.exit(f"Error response from daemon: No such container: {args[1]}")
+    word = args[3]
+    path = f"{here}/docker.redis.json"
+    plan = json.load(open(path)) if os.path.exists(path) else {}
+    replies = plan.get(word) or [{"SAVE": "OK", "CONFIG": "dir\n/var/lib/falkordb/data", "SHUTDOWN": "0"}[word]]
+    with open(f"{here}/docker.calls") as f:
+        nth = sum(ln.startswith("exec ") and ln.split()[3] == word for ln in f)
+    reply = replies[min(nth, len(replies)) - 1]
+    if isinstance(reply, dict) and "crash" in reply:
+        ended(args[1], 139)
+        print(reply["crash"])
+        sys.exit(1)
+    if isinstance(reply, dict) and "refused" in reply:
+        sys.exit(reply["refused"])
+    if isinstance(reply, dict):
+        time.sleep(reply["sleep"])
+    elif word != "SHUTDOWN" or not (reply.isdigit() or reply in ("gone", "stays")):
+        print(reply)
+    elif reply != "stays":
+        port = [c for c in containers if c["Id"] == args[1]][0]["NetworkSettings"]["Ports"]["6379/tcp"][0]["HostPort"]
+        try:
+            with socket.create_connection(("127.0.0.1", int(port))) as s:
+                s.sendall(b"SHUTDOWN")
+                s.recv(1)
+        except OSError:
+            pass
+        ended(args[1], int(reply) if reply.isdigit() else 0)
+        with open(f"{here}/docker.code.new", "w") as f:
+            f.write(reply)
+        os.replace(f"{here}/docker.code.new", f"{here}/docker.code")
+        sys.exit(137)
+else:
+    sys.exit(f"fake docker: unexpected {args}")

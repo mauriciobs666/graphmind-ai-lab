@@ -613,18 +613,18 @@ async function loadReadiness() {
 }
 
 function renderReadinessBadge(report) {
+  const view = readinessView(report);
   const badge = $("readiness-badge");
-  badge.className = "readiness " + (report.ready ? "readiness--ready" : "readiness--not-ready");
-  badge.textContent = report.ready ? "Ready to demo" : "Not ready";
-  renderReadinessPanel(report);
+  badge.className = `readiness readiness--${view.tone}`;
+  badge.textContent = view.label;
+  renderReadinessPanel(view);
 }
 
-function renderReadinessPanel(report) {
-  const problems = (report.defs || []).flatMap((d) => d.problems || []);
-  const defsHtml = problems.length
-    ? `<ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>`
-    : '<div class="sub">All expected definitions are published, materialized, and in sync.</div>';
-  $("readiness-content").innerHTML = defsHtml + renderPostSuccess(report.postSuccess);
+function renderReadinessPanel({ problems, notes, postSuccess }) {
+  const defsHtml = (problems.length
+    ? `<ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>` : "")
+    + notes.map((n) => `<div class="sub">${escapeHtml(n)}</div>`).join("");
+  $("readiness-content").innerHTML = defsHtml + renderPostSuccess(postSuccess);
 }
 
 // Recent triage post-success (K-039 item 3) — a lagging, production-data

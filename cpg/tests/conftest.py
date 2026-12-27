@@ -21,6 +21,7 @@ def _no_real_credentials_dir(monkeypatch, tmp_path_factory):
     monkeypatch.setenv(atrest.FORBID_REAL_ENV, "1")
     monkeypatch.setenv("CCG_CREDENTIALS_DIR", str(env / "credentials"))
     monkeypatch.setenv("CCG_CONFIG_DIR", str(env / "config"))
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)      # set in an agent's shell: the MCP server would answer for that project instead of the test's system
 
 
 @pytest.fixture(autouse=True)

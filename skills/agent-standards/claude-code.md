@@ -376,6 +376,12 @@ the always-loaded project memory (`CLAUDE.md`).
     tool result — in main, foreground, background and worktree subagents alike.
   - The log's `permission_mode` field is the only way to read the mode; subagents could not
     report it. **Not tested:** `acceptEdits`/`default` modes, teammate/agent-team sessions, MCP tools.
+- **Telling an agent the result of a long background start: two hooks, because each reaches the
+  model in one case only** (observed 2026-12-24, 2.1.358, interactive sessions). `asyncRewake: true`
+  + **exit 2** wakes an idle agent with the hook's stderr, but the output of an exit 0 is lost.
+  `async: true` never wakes; its `additionalContext` arrives with the next message the user types, and
+  no time limit ended it. So one hook launches and speaks on failure, the other waits for the same
+  result and speaks on success; worked example `claude/scripts/start-dev-env.sh`.
 - **A `SessionStart` hook in an agent's own frontmatter fires for `claude --agent
   <name>`** (main-session mode) — live-verified 2026-10-14, Claude Code 2.1.300, user-scoped
   agent, both `-p` and interactive, under the user's `defaultMode: auto`; its
@@ -392,8 +398,7 @@ the always-loaded project memory (`CLAUDE.md`).
   detach fully** — `setsid nohup … >>log 2>&1 </dev/null &` (plus `flock -n` for
   single-flight across concurrent sessions) — so the hook returns in ms and the service
   outlives the session; verified surviving `claude -p` exit. Worked example:
-  `claude/teco/hooks/ensure-environment.sh`, which doubles as a by-hand probe
-  (`</dev/null`, since the hook drains stdin). Matchers include `fork`; leave `compact` out when a
+  `claude/scripts/start-dev-env.sh`. Matchers include `fork`; leave `compact` out when a
   per-task re-run already covers it. Verified against
   `code.claude.com/docs/en/hooks` and `/en/sub-agents` ("All hook events are supported"
   in frontmatter) 2026-10-14.
@@ -1036,7 +1041,11 @@ claude.ai connectors). When the same server name exists in two scopes the
 ```
 
 Remote servers use `type` (`http` | `sse` | `ws`) + `url` + `headers` /
-`headersHelper` instead of `command`/`args`.
+`headersHelper` instead of `command`/`args`. `headersHelper` is a shell command that prints a JSON
+object of headers; it gets `CLAUDE_CODE_MCP_SERVER_URL` and runs before **each** connection attempt.
+Claude Code waits 10 s for it and then goes on **without ending it**, so a helper must end itself. A
+helper that waits for the server's health and prints `{}` stretches the connect window from ~7 s to
+~23 s (observed 2026-12-24, 2.1.358; worked example `claude/scripts/wait-for-mcp-server.sh`).
 
 - **The only expansion syntax is `${VAR}` and `${VAR:-default}`** — a bare
   `$VAR` is passed through untouched. Expansion applies in `command`, `args`,
@@ -1179,8 +1188,8 @@ prompts surface as slash commands: `/mcp__<server>__<prompt>`.
   connect fires in parallel with the hook (a 10s-sleeping `SessionStart` hook did not
   delay it at all), then retries `ECONNREFUSED` exactly 3 times at 1s/2s/4s backoff
   (`Transient ECONNREFUSED on initial connect — retry n/3`) — a ~7s window — and then
-  never again: `/mcp` shows `✘ failed` until the user picks **Reconnect**, and no tool
-  lets the model reconnect. A server the hook launches *detached* that is healthy
+  never again, also not on a tool call: `/mcp` shows `✘ failed` until the user picks **Reconnect** or
+  types `/mcp reconnect <name>`; no tool lets the model reconnect. A `headersHelper` can stretch the window (above). A server the hook launches *detached* that is healthy
   inside those ~7s connects unaided (observed: ~3.5s start, connected on retry 2).
   Under `-p`, the stream-json `init` event reported `failed` even when a synchronous
   hook had waited until the server was healthy. Docs only state that launch-time
@@ -1206,9 +1215,10 @@ prompts surface as slash commands: `/mcp__<server>__<prompt>`.
   agent that declares `tools:` sees **no** MCP tool that isn't named there — the
   single easiest way to ship an MCP feature that is silently inert for some agents.
   Agents that omit `tools:` inherit everything.
-- Subagent frontmatter also accepts `mcpServers`, but see the caveats above:
-  **ignored for teammates** (`:110-111`) and **ignored for plugin subagents**
-  (`:46`) — don't rely on it to scope a server to particular agents.
+- Subagent frontmatter also accepts `mcpServers`, but it is **ignored for teammates** and **for
+  plugin subagents** — don't rely on it to scope a server to particular agents. Under `claude
+  --agent <name>` it works in every project and wins over a server of the same name in `.mcp.json`; a
+  Task-dispatched delegate uses its parent's connection (observed 2026-12-24, 2.1.358).
 - A skill's `allowed-tools` **pre-approves** the listed tools for the turn that
   invokes the skill; it does not gate them, and it does not grant a tool the
   session doesn't have. Naming an MCP tool there is also harmless in other

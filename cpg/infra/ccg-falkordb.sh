@@ -8,8 +8,10 @@ set -euo pipefail
 # (docs/plans/connected-code-graph-p1-extraction.md). Instance flags: -p0-graph.md §6 rows 5, 12.
 # Regression test (stubbed docker/redis-cli, never real containers): tests/test-ccg-falkordb.sh
 #
-#   up        start the instance if it is not running (idempotent; a running instance is a no-op),
-#             set the P1 module config, and report TIMEOUT_MAX / MAX_INFO_QUERIES / QUERY_MEM_CAPACITY from GRAPH.CONFIG GET
+#   up        start the instance if it is not running (idempotent; a running instance with its config is a no-op),
+#             set the P1 module config, and report TIMEOUT_MAX / MAX_INFO_QUERIES / QUERY_MEM_CAPACITY from GRAPH.CONFIG GET.
+#             A running instance that lost the module config gets it back and keeps its graph. Only if that fails and the
+#             store is empty is it recreated; with keys in it, up fails with the reason and leaves everything in place
 #   status    print state, binding, the D7 config, image/module, memory cap, P1 steady-state
 #             hygiene and key count (read-only; non-zero exit if the instance is down or drifted)
 #   down      stop and remove the container (refuses if its keyspace is non-empty unless
@@ -50,7 +52,7 @@ set -euo pipefail
 #  - P1 module config (TIMEOUT_MAX, MAX_INFO_QUERIES, QUERY_MEM_CAPACITY) is set at runtime by `up` with GRAPH.CONFIG
 #    SET right after the container starts; FALKORDB_ARGS is never passed, so the image's other
 #    module defaults stay as they are on falkordb-dev. An instance restarted behind this script's
-#    back loses them, and `status` reports that as drift.
+#    back loses them: `status` reports that as drift, and `up` sets them again.
 #
 # Env overrides (defaults are D7's; reset-p0 still refuses anything but the defaults, and status
 # compares the image against the pinned default, not against the override):
@@ -58,10 +60,12 @@ set -euo pipefail
 #                                                ccg-falkordb-tw-<port> if set at all)
 #   CCG_FALKORDB_PORT   host port on 127.0.0.1  (6390; with --throwaway: chosen if unset for up,
 #                                                required for status/down)
-#   CCG_FALKORDB_IMAGE  image                   (falkordb/falkordb:v4.18.11 — pinned, K-P0-9)
+#   CCG_FALKORDB_IMAGE  image                   (falkordb/falkordb v4.18.11 by its digest — pinned, K-P0-9)
 #   CCG_CONFIG_DIR      password/config dir     (~/.config/ccg)
 
-PINNED_IMAGE="falkordb/falkordb:v4.18.11"
+# v4.18.11, by its content: a tag can point to another image later. falkor-chat/scripts/start_falkordb.sh names the
+# same one.
+PINNED_IMAGE="falkordb/falkordb@sha256:2496643cabd67e87fd82458383400c049324daec1fe674ba0db4c5bdaca5d25f"
 PINNED_MODULE_VER="41811"            # graph module version shipped in PINNED_IMAGE
 SHARED_NAME="ccg-falkordb"
 SHARED_PORT=6390
@@ -105,7 +109,7 @@ POLICY="noeviction"
 # Container memory cap. maxmemory bounds only Redis's accounted used_memory, checked when a
 # command starts; allocator fragmentation, client buffers and one admitted query's overshoot
 # are outside it. 2g = maxmemory + 512 MiB (~1.33x) covers those, and keeps a runaway inside
-# this container instead of the 6 GB VM's OOM killer, which could take falkordb-dev or a timed
+# this container instead of the host's own OOM killer, which could take falkordb-dev or a timed
 # Joern JVM. memory-swap == memory means no swap: a would-be-swapping instance (silently
 # distorted S20 timings) becomes a loud OOM kill instead, which costs nothing here because
 # nothing persists.
@@ -147,7 +151,8 @@ usage() {
 Usage: ccg-falkordb.sh <up|status|down [--force]|reset-p0 --yes|-h>
        ccg-falkordb.sh --throwaway [up|status|down|list]
 
-  up        start $SHARED_NAME on $HOST:$SHARED_PORT if not running (idempotent); sets and reports
+  up        start $SHARED_NAME on $HOST:$SHARED_PORT if not running (idempotent), or give a running one
+            its lost module config back (the graph is kept); sets and reports
             TIMEOUT_MAX $TIMEOUT_MAX_UP, MAX_INFO_QUERIES $MAX_INFO_QUERIES_UP and QUERY_MEM_CAPACITY $QUERY_MEM_CAPACITY_UP
   status    report state + D7 config + P1 hygiene; non-zero exit if down or drifted
   down      stop and remove $SHARED_NAME (refuses a non-empty keyspace without --force)
@@ -267,14 +272,16 @@ wait_ready() {
 
 graph_config_get() { cli GRAPH.CONFIG GET "$1" | sed -n 2p; }
 
-# Applied only to a container this run just started (ownership is implied: our own docker run).
+# Sets the P1 module config and verifies it; returns 1 with the reason logged. Applied only to a container this run
+# just started or one that passed own_container.
 apply_module_config() {
-  local k v r
+  local kv k v r
   for kv in "TIMEOUT_MAX $TIMEOUT_MAX_UP" "MAX_INFO_QUERIES $MAX_INFO_QUERIES_UP" "QUERY_MEM_CAPACITY $QUERY_MEM_CAPACITY_UP"; do
     k="${kv% *}"; v="${kv#* }"
-    r="$(cli GRAPH.CONFIG SET "$k" "$v")"
-    [ "$r" = OK ] || die "GRAPH.CONFIG SET $k $v replied '$r'"
+    r="$(cli GRAPH.CONFIG SET "$k" "$v" || true)"
+    [ "$r" = OK ] || { log "GRAPH.CONFIG SET $k $v replied '$r'"; return 1; }
   done
+  module_config_ok || { log "GRAPH.CONFIG SET replied OK but the values did not take"; return 1; }
 }
 
 module_config_ok() {
@@ -313,6 +320,29 @@ tw_check_name() {
     || die "--throwaway: CCG_FALKORDB_NAME='$NAME_ENV' is not $TW_PREFIX<port> for port ${PORT:-?}; throwaway names derive from the port"
 }
 
+RECREATE_PAUSE_MS=30000
+resume_writes() { cli CLIENT UNPAUSE >/dev/null 2>&1 || true; }
+
+# A running instance of ours without the module config (restarted behind up's back). The graph may have been loaded
+# since, and rebuilding it takes long, so it is never given up: the container is recreated only when it holds no key.
+restore_module_config() {
+  local n
+  log "$NAME is running without its module config (restarted behind up's back?) — setting it again"
+  if apply_module_config; then log "module config applied again; the graph was kept"; return 0; fi
+  # Writes are held back from before the count until the stop, so no graph can appear in between (a write already running
+  # shows its key at once). The pause ends by itself, also if this script is killed; it outlasts docker stop's 10 s.
+  [ "$(cli CLIENT PAUSE "$RECREATE_PAUSE_MS" WRITE || true)" = OK ] \
+    || die "$NAME is not ready: its module config could not be set (reason above), and its writes could not be held back to check that it is empty, so it was left as it is"
+  n="$(key_count)"
+  [ "$n" = 0 ] || { resume_writes; die "$NAME is not ready: its module config could not be set (reason above). It holds $n key(s), so it was left as it is; to give them up: $0 down --force, then $0 up"; }
+  log "$NAME holds no key — recreating it"
+  docker stop "$NAME" >/dev/null </dev/null \
+    || { resume_writes; die "$NAME is not ready: its module config could not be set (reason above) and the container could not be stopped"; }
+  docker rm "$NAME" >/dev/null </dev/null
+  PORT="$CLI_PORT"                     # where it was published, whatever $CCG_FALKORDB_PORT says
+  run_container || die "docker run failed for $NAME on $HOST:$PORT"
+}
+
 cmd_up() {
   preflight
   local st p
@@ -322,15 +352,14 @@ cmd_up() {
       own_container
       p="$(container_port)" || die "$NAME is running but not published on exactly one $HOST port (see: $0 status)"
       CLI_PORT="$p"
-      log "$NAME already running — no-op"
       wait_ready
-      report_module_config
       # (Only the shared instance gets here: --throwaway up refuses an existing name earlier.)
-      module_config_ok || die "$NAME is running but its module config was lost (restarted behind up's back?); it holds no data, so: $0 down --force, then $0 up"
+      if module_config_ok; then log "$NAME already running — no-op"; else restore_module_config; fi
+      report_module_config
       return 0 ;;
     absent) ;;
     *)
-      # Our own container, stopped (e.g. after a Docker/WSL restart). It holds no data
+      # Our own container, stopped (e.g. after a Docker restart). It holds no data
       # (no persistence), so removing it to recreate with current config loses nothing.
       own_container
       log "$NAME exists in state '$st' — removing the stopped container and recreating"
@@ -348,7 +377,7 @@ run_container() {
   ensure_password
   write_conf
   log "starting $NAME ($IMAGE) on $HOST:$PORT, memory cap $MEM_CAP (no swap)"
-  # BROWSER=0: skip the bundled Node web console (saves RAM on the 6 GB host; no port 3000).
+  # BROWSER=0: skip the bundled Node web console (saves RAM on a small host; no port 3000).
   # REDIS_ARGS: the image's run.sh puts it first on redis-server's argv, which is where a
   #   config-file path must go. FALKORDB_ARGS is deliberately NOT passed, so the image's
   #   module defaults stay as they are on falkordb-dev (bare `-e VAR` would delete them).
@@ -375,7 +404,7 @@ run_container() {
   # shared instance is left for `status` to explain.
   if [ "$THROWAWAY" -eq 1 ]; then TW_STARTED="$NAME"; trap tw_cleanup_on_exit EXIT; fi
   wait_ready
-  apply_module_config
+  apply_module_config || die "$NAME started but its module config could not be set (reason above)"
   report_module_config
   TW_STARTED=""
   log "$NAME up"
@@ -472,7 +501,12 @@ cmd_status() {
   if [ "$THROWAWAY" -eq 1 ]; then
     [ "$(label_of "$TW_LABEL_KEY")" = 1 ] || drift "label $TW_LABEL_KEY=1 missing — $NAME is not a throwaway"
   fi
-  [ "$img" = "$PINNED_IMAGE" ] || drift "image is $img, not the pinned $PINNED_IMAGE"
+  # The id, not the name: a container started by the tag runs the same image.
+  local is wanted
+  is="$(docker inspect "$NAME" --format '{{.Image}}' </dev/null)"
+  wanted="$(docker image inspect "$PINNED_IMAGE" --format '{{.Id}}' </dev/null 2>/dev/null || true)"
+  [ -n "$is" ] && [ "$is" = "$wanted" ] \
+    || drift "image is $img ($is), not the pinned $PINNED_IMAGE (${wanted:-not on this machine})"
   [ "$nports" = 1 ]          || drift "expected exactly 1 binding line, got $nports"
   [ "$ports" = "6379/tcp -> $HOST:$PORT" ] || drift "binding is not exactly $HOST:$PORT"
   if ! p="$(container_port)"; then

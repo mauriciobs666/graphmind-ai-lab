@@ -542,7 +542,7 @@ def test_a_wildcard_satisfies_a_reason_it_covers_but_a_planted_loading_does_not(
 
 # ---------------------------------------------------------------------------- repo paths in text
 
-SCRIPT_RX = re.compile(r"(?:\$CLAUDE_PROJECT_DIR/)?[A-Za-z0-9_][A-Za-z0-9_./-]*\.sh\b")
+SCRIPT_RX = re.compile(r"(?:\$CLAUDE_PROJECT_DIR/)?(?:[A-Za-z0-9_][A-Za-z0-9_./-]*\.sh|dev-env/[a-z-]+)\b")
 
 
 def _table(b) -> dict:
@@ -564,6 +564,14 @@ def missing_scripts(table: dict, root: Path) -> list[str]:
     return sorted(s for s in seen if not ((root / s).is_file() and os.access(root / s, os.X_OK)))
 
 
+def test_every_script_in_the_source_exists_and_is_executable_without_a_browser():
+    source = {"file": {"means": JS.read_text(), "why": "", "fix": []}}
+    assert missing_scripts(source, REPO) == []
+    assert "dev-env/dev-env" in SCRIPT_RX.findall(source["file"]["means"])
+    source["file"]["why"] = "run dev-env/dev-envs start or falkor-chat/scripts/none.sh"
+    assert missing_scripts(source, REPO) == ["dev-env/dev-envs", "falkor-chat/scripts/none.sh"]
+
+
 @needs_chrome
 def test_every_script_the_table_names_exists_and_is_executable(rig, tmp_path):
     _, b = _open(rig, "clear")
@@ -573,7 +581,7 @@ def test_every_script_the_table_names_exists_and_is_executable(rig, tmp_path):
     for entry in table.values():
         for text in _texts_of(entry):
             named |= {t.removeprefix("$CLAUDE_PROJECT_DIR/") for t in SCRIPT_RX.findall(text)}
-    assert {"cpg/infra/ccg-falkordb.sh", "cypher-mcp/docker-run.sh", "cypher-mcp/build.sh"} <= named
+    assert {"cpg/infra/ccg-falkordb.sh", "cypher-mcp/docker-run.sh", "cypher-mcp/build.sh", "dev-env/dev-env"} <= named
     # planted: a renamed script is reported (every other one present in a scratch root)
     for s in named:
         p = tmp_path / s

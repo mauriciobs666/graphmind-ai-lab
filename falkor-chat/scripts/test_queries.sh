@@ -4,7 +4,7 @@
 # Usage:
 #   ./scripts/test_queries.sh
 #
-# Uses an isolated graph (ws:test + reference) wiped at start and end.
+# Uses an isolated graph (ws:test + reference-test) wiped at start and end.
 # Exits non-zero on the first unexpected result.
 
 set -euo pipefail

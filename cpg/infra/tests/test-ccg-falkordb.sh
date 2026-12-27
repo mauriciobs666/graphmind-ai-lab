@@ -38,9 +38,12 @@ W="$STUB_WORLD"; echo "docker $*" >>"$W/log"
 viol() { echo "$*" >>"$W/violations"; }
 lbl() { cat "$W/c/$1/label" 2>/dev/null; }
 twl() { cat "$W/c/$1/twlabel" 2>/dev/null; }
+# An image has one id, under its tag and under its digest. $W/noimage: it is not on this machine.
+iid() { case "$1" in *:v4.18.11|*@sha256:2496643cabd67e87fd82458383400c049324daec1fe674ba0db4c5bdaca5d25f) echo sha256:2496 ;; *) echo "sha256:of-$1" ;; esac; }
 cmd="$1"; shift
 case "$cmd" in
   info) exit 0 ;;
+  image) [ "$1" = inspect ] && [ ! -e "$W/noimage" ] || { echo "Error: No such image" >&2; exit 1; }; iid "$2" ;;
   inspect)
     name=""; fmt=""
     while [ $# -gt 0 ]; do
@@ -53,6 +56,7 @@ case "$cmd" in
       *Labels*throwaway*)    echo "$(twl "$name")" ;;
       *Labels*)              echo "$(lbl "$name")" ;;
       *Config.Image*)        cat "$d/image" ;;
+      *.Image*)              iid "$(cat "$d/image")" ;;
       *HostConfig.MemorySwap*) cat "$d/memswap" ;;
       *HostConfig.Memory*)   cat "$d/mem" ;;
       *) echo "stub docker inspect: unsupported format $fmt" >&2; exit 3 ;;
@@ -75,6 +79,9 @@ case "$cmd" in
     name="$1"; d="$W/c/$name"
     [ -d "$d" ] || { echo "Error: No such container: $name" >&2; exit 1; }
     [ "$(lbl "$name")" = 1 ] || viol "docker stop $name (unlabelled)"
+    [ -e "$d/stopfail" ] && { echo "Error: cannot stop container: $name" >&2; exit 1; }
+    # $d/writer: a client that keeps trying to write; what it wrote, or can still write, is lost by the stop
+    if [ -e "$d/writer" ] && { [ ! -e "$d/paused" ] || [ "$(cat "$d/keys")" != 0 ]; }; then viol "docker stop $name lost a graph"; fi
     echo exited >"$d/state" ;;
   rm)
     name="$1"; d="$W/c/$name"
@@ -157,7 +164,9 @@ case "$cmd" in
   SET) echo $((k+1)) >"$d/keys"; echo OK ;;
   INFO)
     case "$(echo "${2:-}" | tr A-Z a-z)" in
-      keyspace) printf '# Keyspace\r\n'; [ "$k" -gt 0 ] && printf 'db0:keys=%s,expires=0,avg_ttl=0\r\n' "$k" ;;
+      keyspace) [ -e "$d/nokeys" ] && { echo "ERR keyspace not available"; exit 0; }
+        printf '# Keyspace\r\n'; [ "$k" -gt 0 ] && printf 'db0:keys=%s,expires=0,avg_ttl=0\r\n' "$k"
+        if [ -e "$d/writer" ] && [ ! -e "$d/paused" ]; then echo 1 >"$d/keys"; fi ;;
       memory) printf '# Memory\r\nused_memory_human:1.00M\r\n' ;;
     esac ;;
   CONFIG)
@@ -173,9 +182,14 @@ case "$cmd" in
     if [ -z "$f" ]; then echo "ERR unknown config ${3:-}"; exit 0; fi
     case "$(echo "$2" | tr a-z A-Z)" in
       GET) printf '%s\n%s\n' "$3" "$(cat "$d/$f")" ;;
-      SET) if [ -e "$d/nocfg" ]; then echo "ERR config refused"; else echo "$4" >"$d/$f"; echo OK; fi ;;
+      SET) if [ -e "$d/nocfg" ]; then echo "ERR config refused"; elif [ -e "$d/deafcfg" ]; then echo OK; else echo "$4" >"$d/$f"; echo OK; fi ;;
     esac ;;
   ACL) cat "$d/acl" ;;
+  CLIENT)
+    if [ -e "$d/nopause" ]; then echo "ERR pause refused"
+    elif [ "$2" = PAUSE ] && [ "$4" = WRITE ]; then touch "$d/paused"; echo OK
+    elif [ "$2" = UNPAUSE ]; then rm -f "$d/paused"; echo OK
+    else echo "ERR syntax error"; fi ;;
   *) echo "ERR unknown command '$1'" ;;
 esac
 exit 0
@@ -330,6 +344,7 @@ check "S0c status reports QUERY_MEM_CAPACITY" 'echo "$OUT" | grep -q "QUERY_MEM_
 check "S0b status reports RESULTSET_SIZE" 'echo "$OUT" | grep -q "RESULTSET_SIZE:.*10000"'
 st_case "no password"        'echo 0 >"$W/c/ccg-falkordb/auth"'
 st_case "label missing"      ': >"$W/c/ccg-falkordb/label"'
+st_case "a container whose image cannot be compared" 'touch "$W/noimage"'
 st_case "wrong image"        'echo falkordb/falkordb:latest >"$W/c/ccg-falkordb/image"'
 st_case "wrong module ver"   'echo 41900 >"$W/c/ccg-falkordb/modver"'
 st_case "two binding lines"  'printf "6379/tcp -> 127.0.0.1:6390\n6379/tcp -> [::1]:6390\n" >"$W/c/ccg-falkordb/ports"'
@@ -429,13 +444,52 @@ check "T8c --throwaway down without a port is refused" '[ $RC != 0 ] && ! grep -
 new_world; run_s -- --throwaway up; run_s -- --throwaway list
 check "T9 --throwaway list names the throwaway only" '[ $RC = 0 ] && echo "$OUT" | grep -q "^ccg-falkordb-tw-16390" && ! echo "$OUT" | grep -q "falkordb-dev"'
 
-# ------------------------------------------------------------------ m3: lost module config, failed starts
-new_world; mkc ccg-falkordb running 1 6390 0; echo 0 >"$W/c/ccg-falkordb/tmax"; run_s -- up
-check "U3 up on a running instance whose module config was lost fails and names the remedy" '[ $RC != 0 ] && echo "$OUT" | grep -q "down --force" && [ "$(cat "$W/c/ccg-falkordb/state")" = running ]'
-new_world; mkc ccg-falkordb running 1 6390 0; echo 1000 >"$W/c/ccg-falkordb/miq"; run_s -- up
-check "U3b up fails on MAX_INFO_QUERIES lost too" '[ $RC != 0 ]'
-new_world; mkc ccg-falkordb running 1 6390 0; echo 0 >"$W/c/ccg-falkordb/qmc"; run_s -- up
-check "U3c up fails on QUERY_MEM_CAPACITY lost too (restart behind up's back)" '[ $RC != 0 ] && echo "$OUT" | grep -q "down --force"'
+# ------------------------------------------------------------------ lost module config (docs/plans/dev-environment-switch.md §3.6)
+# A running instance of ours whose limits were lost gets them back and keeps its graph. Only when that fails AND the store is empty is
+# it recreated; otherwise `up` fails with the reason and the graph stays.
+lost() { # keys file=value...
+  new_world; mkc ccg-falkordb running 1 6390 "$1"; shift
+  local kv; for kv in "$@"; do echo "${kv#*=}" >"$W/c/ccg-falkordb/${kv%%=*}"; done
+}
+limits_back() { [ "$(cat "$W/c/ccg-falkordb/tmax")" = 10000 ] && [ "$(cat "$W/c/ccg-falkordb/miq")" = 0 ] && [ "$(cat "$W/c/ccg-falkordb/qmc")" = 268435456 ]; }
+same_container() { ! grep -qE "^docker (stop|rm|run|restart|kill)" "$W/log" && [ "$(cat "$W/c/ccg-falkordb/state")" = running ]; }
+not_paused() { [ ! -e "$W/c/ccg-falkordb/paused" ]; }
+for l in "tmax=0" "miq=1000" "qmc=0" "tmax=0 miq=1000 qmc=0"; do
+  # shellcheck disable=SC2086
+  lost 7 $l; run_s -- up
+  check "U3 up gives a running instance its lost limits back and keeps its graph ($l)" '[ $RC = 0 ] && limits_back && same_container && [ "$(cat "$W/c/ccg-falkordb/keys")" = 7 ]'
+done
+check "U3a up says that it applied the limits again" 'echo "$OUT" | grep -q "applied again"'
+run_s -- status
+check "U3b status is clean after the repair" '[ $RC = 0 ]'
+for how in nocfg deafcfg; do
+  case "$how" in nocfg) why="replied .ERR config refused" ;; *) why="the values did not take" ;; esac
+  lost 7 tmax=0; touch "$W/c/ccg-falkordb/$how"; run_s -- up
+  check "U3c limits that cannot be applied ($how), graph loaded -> not ready with the reason, graph kept" \
+    '[ $RC != 0 ] && same_container && not_paused && [ "$(cat "$W/c/ccg-falkordb/keys")" = 7 ] && echo "$OUT" | grep -q "not ready.*7 key(s)" && echo "$OUT" | grep -q "$why"'
+  lost 0 tmax=0; touch "$W/c/ccg-falkordb/$how"; run_s -- up
+  check "U3d limits that cannot be applied ($how), store empty -> recreated with its limits" \
+    '[ $RC = 0 ] && limits_back && [ "$(grep -c "^docker run" "$W/log")" = 1 ] && [ "$(cat "$W/c/ccg-falkordb/label")" = 1 ] && [ ! -s "$W/violations" ]'
+done
+lost 0 tmax=0; touch "$W/c/ccg-falkordb/nocfg" "$W/c/ccg-falkordb/nokeys"; run_s -- up
+check "U3e a store whose keys cannot be counted is not taken for empty" '[ $RC != 0 ] && same_container && not_paused'
+lost 0 tmax=0; touch "$W/c/ccg-falkordb/nocfg" "$W/nocfg"; run_s -- up
+check "U3f a recreated instance that refuses its limits too fails, and is not recreated again" '[ $RC != 0 ] && [ "$(grep -c "^docker run" "$W/log")" = 1 ]'
+lost 0 tmax=0; : >"$W/c/ccg-falkordb/label"; run_s -- up
+check "U3g an instance that is not ours gets no limits and no restart" '[ $RC != 0 ] && [ ! -s "$W/violations" ] && ! grep -q "GRAPH.CONFIG SET" "$W/log" && same_container'
+new_world; mkc scratch-x running 1 6395 0; echo 0 >"$W/c/scratch-x/tmax"; touch "$W/c/scratch-x/nocfg"; run_s CCG_FALKORDB_NAME=scratch-x -- up
+check "U3h an instance is recreated on the port it was published on" '[ $RC = 0 ] && [ "$(cat "$W/c/scratch-x/hostport")" = 6395 ]'
+lost 0 tmax=0; run_s -- up
+check "U3i an empty store gets its limits back too, before anything is recreated or paused (its users and sessions stay)" \
+  '[ $RC = 0 ] && limits_back && same_container && ! grep -q "CLIENT PAUSE" "$W/log"'
+lost 0 tmax=0; touch "$W/c/ccg-falkordb/nocfg" "$W/c/ccg-falkordb/writer"; run_s -- up
+# (the pause must outlast the 10 s docker stop waits before it kills)
+check "U3j no graph can be written between the count and the stop" \
+  '[ $RC = 0 ] && limits_back && [ "$(grep -c "^docker run" "$W/log")" = 1 ] && [ ! -s "$W/violations" ] && [ "$(sed -n "s/.*CLIENT PAUSE \([0-9]*\) WRITE.*/\1/p" "$W/log")" -ge 20000 ]'
+lost 0 tmax=0; touch "$W/c/ccg-falkordb/nocfg" "$W/c/ccg-falkordb/stopfail"; run_s -- up
+check "U3k a container that cannot be stopped is not left paused" '[ $RC != 0 ] && not_paused && ! grep -qE "^docker (rm|run)" "$W/log" && echo "$OUT" | grep -q "not ready"'
+lost 0 tmax=0; touch "$W/c/ccg-falkordb/nocfg" "$W/c/ccg-falkordb/nopause"; run_s -- up
+check "U3l a store whose writes cannot be held back is not recreated" '[ $RC != 0 ] && same_container && echo "$OUT" | grep -q "not ready"'
 new_world; touch "$W/noping"; run_s -- --throwaway up
 check "T10 a throwaway that never answers PING is removed, no name printed" '[ $RC != 0 ] && [ -z "$(ls "$W/c" | grep tw)" ] && ! echo "$OUT" | grep -q "^CCG_FALKORDB_PORT="'
 new_world; touch "$W/nocfg"; run_s -- --throwaway up

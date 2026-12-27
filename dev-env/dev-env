@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -I
+"""dev-env start|status|stop: this repository's development environment (README.md)."""
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.dont_write_bytecode = True  # nothing is written into the repository
+sys.path.insert(0, HERE)
+
+from devenv import cli  # noqa: E402
+from devenv.config import Config, fixed_environment  # noqa: E402
+
+# Before anything else, whoever calls: nothing of the caller's project may reach our services.
+own = fixed_environment(os.environ)
+os.environ.clear()
+os.environ.update(own)
+
+sys.exit(cli.main(sys.argv[1:], Config.live(os.path.dirname(HERE))))

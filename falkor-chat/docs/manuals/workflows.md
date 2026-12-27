@@ -121,7 +121,8 @@ the API directly. This is the one part of this manual aimed at a more technical 
 operator, not a typical chat user.
 
 A worked example — requesting access, using the `access-request` process definition that ships as
-a demo:
+sample data. Starting the server does not load it; whoever runs the server loads it once with
+`./scripts/load_sample_data.sh <workspace>` (from `falkor-chat/`). Without it, step 1 answers `404`:
 
 ```mermaid
 flowchart TD
@@ -425,8 +426,17 @@ There is no in-place edit of an already-published version, for text or for struc
 
 **I `@mention`-ed the assistant and nothing happened.**
 Check the exact name being used for the assistant in this workspace — it must match precisely. If
-it's right and still nothing happens, the workspace may not have a conversation workflow
-configured at all; ask whoever set it up.
+it's right and still nothing happens, look at the badge at the top of the page, beside the
+`falkor-chat` title, and click it for the details:
+
+- **Ready to demo** (green) — the workflow that answers a mention is in place.
+- **Not ready** (red) — something it needs is missing or out of step; the details name it. Show
+  them to whoever set up the workspace.
+- **Workflow engine off** (grey) — this server is configured to run no workflows, so none answers
+  a mention here. This is a setting, not a fault. On such a server the assistant may still answer
+  directly. If you expected an answer and none comes, tell whoever runs the server.
+
+The badge is read when the page loads; press **Recheck** in the details to read it again.
 
 **The assistant keeps asking me questions and never answers.**
 It only moves on once it judges it has enough information — try being more specific in one

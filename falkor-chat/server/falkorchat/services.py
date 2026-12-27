@@ -809,15 +809,28 @@ def _check_models_resolvable(
 # `check_demo_readiness` is the HTTP form of `scripts/verify_workflows.sh`: same
 # expected pairs, same `diff_def_snapshot` + structure-read composition, same
 # "cold graph key / absent def" tolerance, same problem-string wording — so the
-# script and the endpoint can never disagree about what "ready" means.
+# script and the endpoint can never disagree about the defs. Only the endpoint knows
+# whether its server runs the workflow engine (`state`).
 
-# The exact pair `scripts/seed_workflows.sh` publishes/materializes, and the pair
-# `verify_workflows.sh` checks. Importing it here (rather than each declaring its
-# own list) is what keeps the two checks from drifting apart silently.
+# The defs both checks cover: the one an `@mention` starts, which `start_server.sh`
+# seeds, and the example `scripts/load_sample_data.sh` adds. `verify_workflows.sh`
+# imports this pair and `is_sample_def` rather than declaring its own, so the two
+# checks cannot drift apart silently.
 DEMO_EXPECTED_DEFS: tuple[tuple[str, str], ...] = (
     (config.TRIGGER_DEF_KEY, config.TRIGGER_DEF_VERSION),
     (proof_defs.ACCESS_REQUEST_DEF["key"], proof_defs.ACCESS_REQUEST_DEF["version"]),
 )
+
+
+def is_sample_def(key: str, version: str) -> bool:
+    """Whether this def is sample data: a workspace with no copy of it is still ready.
+
+    Not when it is the def an `@mention` starts (`FALKORCHAT_TRIGGER_DEF_KEY`).
+    """
+    example = proof_defs.ACCESS_REQUEST_DEF
+    return (key, version) == (example["key"], example["version"]) and (
+        key, version) != (config.TRIGGER_DEF_KEY, config.TRIGGER_DEF_VERSION)
+
 
 _ABSENT_DIFF: dict[str, Any] = {
     "defPresent": False, "snapshotPresent": False, "inSync": False,
@@ -2312,10 +2325,21 @@ class Services:
         Finding-3 multi-`START` tripwire (`"startKeys" in structure` — see
         K-034). Every read is wrapped in `_read_or_absent`, exactly like the
         script's `read()` helper, so a cold graph key reads as "absent", not as
-        a 500. `ready` is `True` only when every def is fully present, in sync,
-        and problem-free. `problems` reuses the script's own wording verbatim —
-        this endpoint and the script must never disagree about what "ready"
-        means.
+        a 500. The defs are in order when every one is fully present, in sync,
+        and problem-free, except that a def marked `optional` (`is_sample_def`)
+        with no snapshot in this workspace is "sample not loaded": no problem,
+        whatever `reference` holds, because `reference` is shared and another
+        workspace may have loaded the sample. `problems` reuses the script's
+        own wording verbatim — this endpoint and the script must never disagree
+        about the defs.
+
+        `state` names the case: `workflow-engine-off` when this server runs no
+        workflow engine (a setting, not a fault), else `ready` or
+        `not-ready` by the defs. `ready` is `state == "ready"`, so it is never
+        `True` with the engine off: no workflow would answer a mention. The
+        engine is this server's setting and says nothing about a def, so it
+        changes neither `defs` nor `is_sample_def`, which the script shares
+        from a shell where the engine setting is off by default.
 
         **`postSuccess` (K-039 item 3)** is a separate, purely informational
         field — a lagging, production-data signal ("of the last N triage runs,
@@ -2327,7 +2351,7 @@ class Services:
         "no data," not "0% healthy".
         """
         results: list[dict[str, Any]] = []
-        ready = True
+        defs_ok = True
         for key, version in DEMO_EXPECTED_DEFS:
             label = f"{key}@{version}"
             diff = _read_or_absent(
@@ -2337,8 +2361,21 @@ class Services:
             def_present = diff["defPresent"]
             snap_present = diff["snapshotPresent"]
             in_sync = diff["inSync"]
+            optional = is_sample_def(key, version)
+            entry = {
+                "key": key,
+                "version": version,
+                "optional": optional,
+                "defPresent": def_present,
+                "snapshotPresent": snap_present,
+                "inSync": in_sync,
+                "problems": [],
+            }
+            results.append(entry)
+            if optional and not snap_present:
+                continue
 
-            problems: list[str] = []
+            problems: list[str] = entry["problems"]
             if not def_present:
                 problems.append(
                     f"{label}: not published in `reference` at this version"
@@ -2370,16 +2407,15 @@ class Services:
                         f"({', '.join(starts)}) — see K-034"
                     )
 
-            this_ready = def_present and snap_present and in_sync and not problems
-            ready = ready and this_ready
-            results.append({
-                "key": key,
-                "version": version,
-                "defPresent": def_present,
-                "snapshotPresent": snap_present,
-                "inSync": in_sync,
-                "problems": problems,
-            })
+            defs_ok = (
+                defs_ok and def_present and snap_present and in_sync and not problems
+            )
+
+        # The wired executor, not `config.WORKFLOW_ENABLED`: that flag alone wires none.
+        if self._executor is None:
+            state = "workflow-engine-off"
+        else:
+            state = "ready" if defs_ok else "not-ready"
 
         post_success = self._repo.read_recent_post_success(
             ctx.ws, def_key=config.TRIGGER_DEF_KEY,
@@ -2388,7 +2424,8 @@ class Services:
         sample_size = post_success["sampleSize"]
         posted_count = post_success["postedCount"]
         return {
-            "ready": ready,
+            "state": state,
+            "ready": state == "ready",
             "defs": results,
             "postSuccess": {
                 "defKey": config.TRIGGER_DEF_KEY,

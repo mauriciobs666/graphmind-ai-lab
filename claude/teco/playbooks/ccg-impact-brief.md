@@ -16,12 +16,14 @@ Event: `Agent` dispatch to `architect`, `coder`, `tdd-engineer`, `frontend-engin
 
 Run with Bash:
 
-`cd cpg && .venv/bin/python -m clients.cli.main ask --request '{"useCase":"impact","anchor":{"kind":"name","name":"<symbol>"}}' --format text`
+`cd "$(readlink -f ~/.claude/agents)/../cpg" && .venv/bin/python -m clients.cli.main ask --request '{"useCase":"impact","anchor":{"kind":"name","name":"<symbol>"}}' --format text`
 
 Anchor kinds are `symbol`/`name`/`location`/`contract`/`config`, each with its own keys;
 `resolve --anchor JSON` (same shapes) lists candidates first; `--format json` gives the stamp fields.
 After a prior unit changed code you may first run one `refresh --scope <repo>` (rebuilds from local
-clones); a refresh failure is reported as the stale view it leaves, never omitted.
+clones), only if `dev-env status` shows the graph present: every stop empties it, and refreshing an
+empty one is the whole rebuild, which needs the user's yes. A refresh failure is reported as the stale
+view it leaves, never omitted.
 
 Exit 0 with a stamp: put the text in the brief **verbatim**, never re-summarised:
 
