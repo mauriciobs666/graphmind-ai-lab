@@ -32,6 +32,8 @@ The agents are installed user-level (`~/.claude/agents` symlinks to this repo's 
 - Stack-specific support beyond the stack already used in this repo; the first new project uses the same stack.
 - **Legacy / existing-code projects** — a distinct engagement strategy, deferred by the stakeholder; revisit as its own requirements doc.
 
+- **ccg in a new project** — waits for ccg's last phase, P2; tracked as `GAL-F0082`.
+
 ## Acceptance criteria
 - AC-1 (FR-1, FR-2): Given an empty repo, when I run `claude --agent tico` and describe the project, then no `AGENTS.md` or `docs/` content exists until the interview has concluded, other than the work-item setup (`git init`, `.work-items/`, `.gitattributes`) made once the project key is agreed, and the session ends with exactly: that setup; a requirements document under `docs/requirements/` carrying the status header; and an `AGENTS.md` giving what the project is and how to run it, with a test section stating that the test setup is created at first build. Other `docs/` folders are created when first used. No `REVIEW.md`, test runner or graph tooling exists yet.
 - AC-2 (FR-2a, FR-4): Given that repo and the requirements doc, when I run `teco`, then it plans, builds, reviews and documents the project through the usual specialists, establishing the test setup before the first feature, pausing only for a decision the requirements doc does not settle.
@@ -63,3 +65,4 @@ None.
 2026-11-03 — Should the new project carry its own copy of the shared machinery? → No: it uses the pool, skills and MCP tools from the team repo (FR-7, AC-7).
 2026-11-10 — Kickoff set: still exactly two files? → No: kickoff set includes `.work-items/` and `.gitattributes` — from the shipped work-item standard, GAL-F0001 (FR-2, AC-1).
 2026-12-27 — What may a learning from another project say? → Only observations about the tools and the team, never the project's content, name or instructions; labelled with the project's work-item key; the per-project opt-out stays. Overturns the content part of the 2026-11-03 entry "May project-specific or private content reach the shared pool?" (FR-5, FR-5a, AC-3).
+2026-12-27 — Should ccg be available in new projects as part of this work? → No: it waits for ccg P2; tracked as GAL-F0082 (Out of scope).
