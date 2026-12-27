@@ -437,6 +437,11 @@ The nine limits (three per language) are met together by a good check most of th
 
 **If half A fails:** the word lists and rules are changed with the development set only, then half B decides all three limits, but only in the languages that failed. A language whose lists or rules were changed as well is judged on half B too. **If half B fails:** the failing check only reports, in the language where it failed; it never changes a reply there. The other check and languages stay active.
 
+**The checks of counts and price comparisons** (plan §3.6 d) have sets of their own, with authors and second labels as in §5.1. Allowed per language: counts, 0 of 50 wrong ones missed and 3 of 80 correct ones rejected; comparisons, 4 of 24 and 1 of 40. A rejection by any check counts. Half A of the counts missed 4, 7 and 7 of 50 (en, pt-BR, es) and rejected 2, 3 and 3 of 80. One general correction and half B follow, and no third set. The consequences below were fixed after half A, but before half B and before the comparisons were scored; the limits are older.
+- *Too many correct sentences rejected:* the check that the set is for only reports in that language if it made at least half of these rejections. For comparisons, the form "the cheapest" or "the most expensive" is dropped first; if the rest is then within the limit, the check stays active. If other checks made more than half, it stays active too, and §5.4 decides about those.
+- *Too many wrong ones missed:* the check stays active, because a miss leaves the reply as it would be without it, and switching it off would let more faults through.
+- *In both cases* test plan and report say that the limit was not met, with the numbers and the check that made each rejection.
+
 ### 5.4 On real replies (U5b, no further cost)
 
 U5b takes the agent's original sentences from the recorded data (§7.3) of its 108 measured turns (36 replies per language), labels each one by hand, and reports both rates. If in one language 4 or more of the 36 replies had a correct sentence rejected (4 of 36: 4% to 25%), the lists are corrected and the stored replies are checked again offline, before U6. If it is still 4 or more, that check only reports in that language in U6. Every fault that slipped through is added to the development set.

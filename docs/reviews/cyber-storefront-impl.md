@@ -1367,6 +1367,37 @@ CPG: considered, not relevant — no graph is loaded for `salesperson/`.
 
 **Not run:** no model call, database or commit; `test_shop_checks.py` and `test_reading_chain.py`. That the readers got all eight right is the coordinator's statement; I did not see their codes.
 
+### Pass 11 — the lost-lines fix, test plan values, consequences of the count and comparison sets
+
+2026-12-27 · Reviewed: the uncommitted changes to `agent_run.py` with its tests, to the test plan, and to note §5.3, against HEAD `bccea2af`, plan §3.9 and §3.10, AC-18, and the ruling on the count set.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: approve with suggestions.** The code can go in as it is. Settle U6-59 and U6-60 before half B and the comparison set are scored, because afterwards they would again be decided with the result known.
+
+**1. The runner: right**
+- *Nothing is waved through* (read and run). The line now ignores the money stop, which has no `key`, so the runner reaches the stop for the lost turn. Before, it crashed there. A difference in the money still needs a cause for exactly that text. The set-aside conversation still counts as not played and is played again.
+- *Two causes in a row are right* (run): the first accepts the money, the second the replacement of the conversation. These are different decisions, and money can differ in a conversation that still counts. Each stop prints its reason, and `--resume` alone prints what to type.
+- *The tests can fail* (run on a copy): the old line, and a version that takes the money stop for the second one, each turn 6 red.
+- *A second attempt* asks only for the money cause; the lost turn stays visible as the reason of the set-aside conversation. Acceptable, because that attempt no longer counts.
+
+**2. Test plan values: right.** Recomputed: US$0.187373 / 108 = US$0.001735; 14.50 − 1.2 × *c* × 1,300 = US$11.79; *R* = 67 at 0 of 36. The shares 0, 1 and 3 of 36 and 0 of 36 match `measure.md`. `dry_run.py` indeed does not pass `PYTHONPATH` on, and `readers` does call a batch without planted replies missing (read).
+
+**3. The difference in §5.3 is justified, but not yet honestly labelled.** A missed sentence leaves the reply as it would be without the check, so switching the check off for misses can only let more faults through. That fits AC-18: its limit is unchanged, every reply is read by hand, and a missed fault still fails it. The older rule stays harmless, since names and amounts passed half A.
+
+**Major**
+
+- **U6-59 — The documents do not say that the rule was written after the first count set had failed** (`data-scientist`, `qa-engineer`; read). The note reads as if it had been fixed beforehand ("If the first set of counts fails …"). The ruling itself asks for it "to be reported as such". Test plan §8 says "open until their hidden sets are scored", although the first count set is scored. *Improvement:* in §5.3: "Half A of the counts missed 4, 7 and 7 of 50 (en, pt-BR, es). The consequences below were fixed after that and before half B; the limits are older." In §8, the status the ruling prepared: "Counts: *open* until half B; half A missed 4, 7, 7 of 50 (limit 0), correct ones rejected 2, 3, 3 of 80 (limit 3)".
+- **U6-60 — "The cheapest" is dropped in the wrong case** (`data-scientist`; read). The sentence stands under *too many wrong ones missed*. Dropping the form there lets every wrong "cheapest" through, against the reason given one sentence before. It helps only when too many correct sentences are rejected. *Improvement:* move it to the first bullet: "For comparisons, 'the cheapest' is dropped first; if the rest is then within the limit, it stays active." If it is meant for misses too, say why.
+
+**Minor**
+
+- **U6-61 — "By the check itself" is a new way of counting, also from after half A** (`data-scientist`; read). §5.3 counts a rejection by any check. In half A, 4 of the 8 rejections came from the amount check. By the new words such a rejection has no consequence. *Improvement:* say that the limit is still scored over all checks, that only the check that causes the excess is switched to reporting, and that rejections by other checks are reported with their number.
+- **U6-62 — The person who runs U6 learns of the causes from the runner, not from the plan** (`qa-engineer`; read and run). §5 never mentions `--cause`. §6.1 reads as if one were enough, but a lost turn stops twice. §5 also says the run ends when rows stop arriving, while the runner goes on after a cause and counts the conversation; what it cost is then missing from the budget. *Improvement:* a row in §5: "Exit code 5 | find the cause, then `--resume --cause "…"`. Each stop needs its own cause; a lost turn stops twice, first for the money, then for the turn". In §6.1: "after `--resume --cause`, twice". For missing rows: go on only when the record gains rows again, and the coordinator adds the uncounted cost by hand to *S*; otherwise the run ends.
+
+**Growth-stops check:** nothing to report; the paragraph in §5.3 is new scope, and the window paragraph is gone from the test plan.
+
+**Not run:** the whole script suite (the author reports 520 passed; I ran the resume, replacement and command tests, 48 passed), the rehearsal, any model call or database. The hidden sets were not opened; their figures come from the ruling and the ledger.
+
 ## U4 — server routes and the shop's messages
 
 > 2026-12-25, `analyst`. Reviewed: the frozen copy of U4 (`storefront.py`, `storefront_api.py`, `shop_replies.py`, their tests, `load_demo.py` with its test), against plan §3.1 to §3.6 e, §4 and §5.2, method note §7.2, graph note G2 and G5 to G8, and the notes for U4 above. The three source files are still the same in the working tree.
@@ -2174,6 +2205,38 @@ For `falkor-chat/REVIEW.md`, *Always check* (source: CC-2):
 
 - A check that corrects the model with a figure is driven through each state in which the figure's source changes (an empty cart after an order, a new cart beside an old order). The *text* of the correction is compared with that state, not only the verdict.
 
+### Pass 2 — the fixes, 2026-12-27
+
+**Reviewed:** the frozen copy `scratch/count-frozen2`, without the comparison check and `check_set.py`. **Verdict: approve with suggestions.** Points 1 to 4 of the closing condition are met, and no blocker is left. **The hidden set: not on this copy, because the fix of CC-1 brought a small new false rejection (CC-7) and the set can be used only once.** With CC-7 corrected and the commands named there repeated, it may be scored without another review. CPG: considered, not relevant — as in the first pass.
+
+**New**
+- **CC-7, minor — A true sentence that gives the total and then the price of some items is rejected** (run; not rejected before the fix). "Your total is $549.94, with 3 items at $29.99 each", "O total fica em $289.96, com 2 itens por $89.99 cada um", the same in Spanish: the count is taken for the whole cart, though it has a price of its own. In the same way "Should I leave out the speaker and place the order for 3 items?" and "Should I keep just one hub and place the order for 3 items?" are rejected. Of 109 sentences written to provoke this, 9 are newly rejected; that is no rate.
+  - *Fix, tried* (`count-review/pass2/fix3/`): in `_joined_to_a_sum`, a count followed by another amount ("at $29.99") is not joined to the total; `_asked_counts` also passes over a question with "leave", "skip", "keep", "just" and their translations. All nine pass; a tenth ("$289.96: 2 items at $89.99, one at …") was rejected before the fixes too. `grid.py` and `wrong.txt` give the same figures as without it, and the 5,668 tests of the counts and checks pass.
+  - *Then repeat:* `run_fresh.py` on `fresh.txt`, `probe.txt` and `probe2.txt` (no new count rejection beyond that tenth), `run_correct.py` on the three old files (0), `grid.py` (at most 6 missed), `run_wrong.py wrong.txt` (at most 9), all in `count-review/pass2/`.
+- **CC-8, minor, for `data-scientist` to decide — More list lines with a kind of product are rejected as wrong names** (run). Of 30 plural list lines such as "- Câmeras de ação", "- Relojes inteligentes", "- Monitores 4K" and "- Action cameras", 26 are rejected; before the new plural words it was 13. The tests want this, since such a line can be a translated product name. But it is also an ordinary answer to "what do you sell?", and after a second try the list is cut. The recorded replies used the shop's own category names, and those pass. "- Displays: a 4K monitor" is new among the rejected ones too.
+
+**Outcomes**
+- **CC-1 — fixed** (run): 6 of 110 wrong counts escape, before 71, and no right one is rejected. All six are left alone on purpose ("Quer pedir esses 3 itens?", "Pediste 3 artículos"). In `wrong.txt` 9 of 133 escape, before 31, and nothing caught before is lost. Of 37 new wrong sentences 9 escape: "O total de $289.96 cobre 3 itens", "Your order would come to $289.96 for 3 items", "Free shipping covers all 3 items", "Your order went through with 3 items" and the like. They are rarer; do not add them one by one before the set is scored.
+- **CC-2 — fixed** (run): rejected for 1 to 9 items in three languages, and the message says that the cart is empty. A wrong count of an order gets the order's own content, and the cart's beside it. The old comparison put back, and the order called "cart", each turn a test red. "Your cart still has the 4 items from your order" still escapes.
+- **CC-3 — fixed** (run): 0 count rejections of the 331.
+- **CC-4 — fixed as far as proposed** (run): "Smart Home Hub (2)" and "x3" in a list are checked. "The Smart Home Hub (x3) is in your cart" is not. The plan states the rest.
+- **CC-5 — fixed** (run through `compose`): the visitor gets the live cart, also after a click between the two attempts, and "Your cart is empty." when it is.
+- **CC-6 — partly outdated:** the two idle patterns are gone; the file has 96 patterns now, for one general rule and the order forms. The advice stands: nothing more before the set is scored.
+
+**First contact with new correct sentences** (`fresh.txt`, 40 per language on totals, amounts, orders just placed, free shipping and lists; first run, nothing corrected):
+
+| | en | pt-BR | es |
+|---|---|---|---|
+| rejected by the count check | 0 of 40 | 0 of 40 | 0 of 40 |
+| rejected by the name check | 0 | 0 | 0 |
+| rejected by the amount check | 3 | 2 | 2 |
+
+The seven amounts are older behavior: the first-pass copy rejects the same ones. Six give the sum after taking one hub out ("3 items for $199.97"), one the sum of "the other 2 items". The first-pass copy also rejected the three lists of the form "- Hubs: USB-C Hub 7-in-1"; they pass now.
+
+**Speed:** unchanged, the worst sentence 0.44 s.
+
+**Runs:** the count and check suites of the frozen copy, 5,668 passed. Not run by me: the turn suite, which needs a database; the developer's full log, on the same three source files, shows 12,363 passed. So the test of CC-5 was read, not seen to fail. Everything is in `scratch/count-review/pass2/`.
+
 ## U7c part 1 — the chat panel
 
 **Date:** 2026-12-27 · **Reviewed:** the frozen copy `scratch/u7c1-frozen/salesperson` (`9b95b01f` and what changed after it), against plan §3.3 to §3.5, §3.7, row U7c and §5.2 (AC-3, AC-9, AC-12, AC-13), the requirements, "For U7c" of U7a part 2, Y-4, Y-9 and P-1. Not reviewed: cart, order and profile pages, the reset and the old screens, which are part 2.
@@ -2349,3 +2412,146 @@ For `falkor-chat/REVIEW.md`, *Always check*:
 
 - A check that takes its scope from the visitor's message is run with questions about less than that scope (a category, a use, two named products, "besides X"), with answers true of the part only. A list of words that narrow does not close this; a closed list of plain questions does (PC-1).
 - Tests of a sentence check go through the entry that production calls, so that an argument the wiring drops turns one red (PC-2).
+
+### Pass 2 — the fixes, 2026-12-27
+
+**Reviewed:** `scratch/compare-frozen2` (same as the working tree), with the wiring, the turn tests, CC-7 and the row in plan §3.6 (d). **Verdict: approve with suggestions.** Points 1 to 5 of the closing condition are met (the turn suite from the implementer's log), and no blocker is left. **The hidden comparison set: not on this copy.** It can be used only once, the limit is 1 correct sentence of 40, and PC-10 is a correct form that is rejected in all three languages; by note §5.3 too many of these would cost the form "cheapest". PC-9 can cost several rows on the other side. After PC-9 to PC-11 and PC-13 are fixed and the commands below repeated, it may be scored without another review. CPG: considered, not relevant — as in the first pass.
+
+**New**
+
+- **PC-9, major — The fix of PC-4 lets through what was caught before** (run). `_TO_PRODUCT` allows one word between article and product. So "The cheapest item in your cart is the **27-inch 4K** monitor" (or noise cancelling headphones, 4K action camera, smart home hub, 1TB portable SSD, …) is not judged any more. Of 21 usual English names 9 escape; with the first copy it was 1. Portuguese and Spanish mostly put such words after the noun and are hardly affected. *How likely:* Haiku uses such names often (inferred); a wrong "cheapest" was never recorded. *Fix, tried:* up to three words, none of them "than, as, of, to, with, for, and, or, one, that, which, your" or the like in the other languages.
+- **PC-10, minor — A second comparison, of a part, is rejected if a comma follows the part** (run, three languages; also in the first copy, and missed by me then). "The cheapest item in your cart is the hub, and of the wearables, the cheapest is the band." "O mais barato é o hub e, entre os outros dois, a pulseira é a mais barata." `_AMONG` is looked for only at the start of the sentence and of the last clause. *How likely:* now and then, as an extra after a plain question. *Fix, tried:* look also in the clause that ends just before.
+- **PC-11, minor — PC-1 comes back in one form of sentence** (run). To "What's the cheapest peripheral in my cart?": "The cheapest is the mouse; the only item in your cart under $25 is the charging pad." By its comment, a comparison that names the cart also covers "those after it". But all "only" forms are gone through before any "cheapest", so one *before* it is covered as well. *How likely:* rare. *Fix, tried:* go through both forms by position.
+- **PC-12, minor, no change needed before scoring — Untrue ones that still pass** (run). "The hub is the cheapest **and the only item** under $150" (three languages; the most likely of these), "En tu carrito es el único …", "No seu carrinho ele é o único …", "With 1 unit in your cart, the hub is …" (this one was caught before), "The cheapest is the band, and the camera is the most expensive". Do not add them one by one.
+- **PC-13, minor — No test tells the last sentence from the first** (found by the coordinator, confirmed: run). With `before = before or s.text[…]` in `check_reply`, all 269 comparison tests pass, because every test has only one sentence before. The effect is wrong both ways: after "I like the camera. The hub is small.", the true "It is the cheapest item in your cart" is rejected, and after "I like the hub. The camera is great." the untrue one is posted. *How likely:* replies of three sentences with "it" are ordinary. *Test:* those two replies, in three languages, through `check_reply` (`_wrong` already takes a `before` of two sentences); one must pass and one must be reported. Tried: both turn over with the fault. A single one of them would be enough for this fault, but not for one that joins all earlier sentences: that leaves two products and passes both, so the untrue one is needed.
+- **CC-9, minor — The fix of CC-7 leaves wrong counts alone that were caught before** (run). `_LESS` contains "keep", "dej…" and "deix…" alone, so "¿Dejo confirmado el pedido de 3 artículos?", "Posso deixar confirmado o pedido de 3 itens?" and "Should I keep the address and place the order for 3 items?" pass with 4 items in the cart. The count set allows no miss, so this matters for half B. *Fix, tried:* these three words only together with "out, just, only, one, fora, fuera, só, solo, apenas, um, una".
+
+The fixes of PC-9 to PC-11 and CC-9 are in `compare-review/pass2-fix.diff`. With them: 0 of the 245 old and 2 of the 79 new correct sentences rejected (both of the form "then" or "next, the band is the cheapest", rare); 8 of the 9 names are caught again; `grid.py`, `replay.py` and the count scripts give the same as before; the 3,751 tests of counts and comparisons pass.
+
+**`of_cart` for every removed comparison: right, keep it.** The cart is shown only if nothing else is left to post, and it is better than "I could not answer that". It says nothing untrue, because the quantity stands beside each amount. But the amounts are those of the lines: with "5 × Gaming Mouse Pad XL: $99.95" and "1 × USB-C Hub 7-in-1: $39.99", a quick reader takes the hub for the cheapest. It takes two wrong answers and a quantity above one to get there. Showing the piece price as well would change the cart block everywhere; that is for the owner to want, not part of this check.
+
+**The plan's row** describes the present rules, is right against the code, and replaces text instead of adding history. Growth check: passed.
+
+**Outcomes**
+
+- **PC-1 — fixed** (run): closed list of words; 0 of 245 rejected. One remainder: PC-11.
+- **PC-2 — fixed** (run): the five wiring faults, and three more in the new code, each turn a test red. One more is PC-13. The six turn tests were read, not run by me.
+- **PC-3 — fixed** (run): 5 of 92 untrue sentences missed, 7 allowed.
+- **PC-4 — fixed** (run), at the price of PC-9.
+- **PC-5 — fixed** (run): "Say that instead, or leave it out" for the cheapest, "Leave this comparison out" for "only".
+- **PC-6 — fixed** (run): rejections are printed per check, and note §5.3 says what follows from them.
+- **PC-7 — fixed** (run). "That one is the cheapest in your cart, the hub", after a sentence on the camera, is still judged as the camera; rare.
+- **PC-8 — fixed** (read).
+- **CC-7 — fixed** (run): its sentences pass, and removing either half turns a test red. See CC-9.
+- **Answer 2 of the first pass** follows the ruling as changed: the form "cheapest" is dropped only if too many correct sentences are rejected, never for misses. I agree: a miss leaves the reply as it would be without the check.
+
+**First contact with new correct sentences** (this copy, first run; share rejected)
+
+| Batch | en | pt-BR | es |
+|---|---|---|---|
+| 6: mixed, mostly after a plain question, many with two comparisons | 1 of 20 | 1 of 12 | 1 of 12 |
+| 7 and 8: aimed at the fixes (no rate) | 7 of 21 | 5 of 7 | 5 of 7 |
+
+**Speed:** unchanged, at most 19 ms.
+
+**Runs:** comparison, set, check and count suites, 6,054 passed. The turn suite needs a database and was not run by me; the implementer's log (12,383 passed) belongs to the same files by checksum.
+
+**Before the set is scored,** on the final files:
+
+1. `WIRED=<copy> run.py` with `first` to `fifth` and `eighth`: no correct sentence rejected. With `sixth` only the one with "then", with `seventh` only the one with "next".
+2. `run.py seventh`: at most 4 of 25 untrue English sentences missed. `first` and `second`: at most 5 of 92.
+3. `grid.py` 0 and 0; `replay.py` only `measure-019`; `cc7.py` prints at most the line with "$15 shipping".
+4. Tests for PC-9 (names with one, two and three words before the noun), PC-10 (with and without the comma), PC-11 (both orders), PC-13, and CC-9 (each word with and without "out" or "only"); the five suites pass.
+
+## U7c part 2 — cart, order, profile
+
+**Date:** 2026-12-27 · **Reviewer:** `analyst` · **Reviewed:** the frozen copy `scratch/u7c2-frozen/salesperson` against `4f586121`: cart and checkout, order, profile with reset, removal of the old screens, and the fixes of Z-1 to Z-7. Measured against plan §3.2 to §3.5, §3.7, row U7c and §5.2 (AC-3, AC-4, AC-9, AC-12, AC-13), the requirements and `storefront_api.py`.
+
+**Verdict: approve with suggestions.** No blocker: nothing on the page can place an order, and a checkout is safe in every case I tried. ZZ-1 and ZZ-2 are to be fixed before the check by hand.
+
+CPG: considered, not relevant — no graph covers `salesperson/`.
+
+### Major
+
+- **ZZ-1 — The order page shows an address that the order was not placed with** (run on the real server; `OrderPage.tsx:32`). "Delivery address" on the order is the profile's present address. I ordered to 12 Elm Street, then gave the agent 9 Oak Avenue. The order page now said 9 Oak Avenue, while the receipt in the chat beside it said 12 Elm Street. A visitor who writes "send it to my office instead" after ordering will believe that the order was redirected. Nothing requires the address there: FR-14 and plan §3.2 add only shipping to an order, AC-9 asks for "the same information as today, plus shipping", and today's order view has no address. The receipt has the right one. *Fix, tried:* leave the address out of the order page; the profile page shows it. Only the three tests that expect it fail. The live test expects it too. The other way is to store the address with the order, which is a change on the server.
+- **ZZ-2 — On a phone, the newest messages can stay hidden when the keyboard opens** (run). The browser test that the author repaired still fails: 3 of 18 runs on a busy machine, with 280 px of the list covered for the whole 15 seconds. So the list does not follow "a moment later", as the new comment says; it does not follow at all. *Cause:* a `scroll` event from an earlier move can arrive when the list is already lower but the `ResizeObserver` has not run yet. `rememberPlace` (`Transcript.tsx:36`) then concludes that the visitor has left the end. This was already so in part 1. *Fix, tried:* ignore a `scroll` event while the height differs from the one the observer saw last. A test that moves the list and lowers it in the same step leaves a gap of 447 px today and 0 with the fix, and the author's test then passes 14 of 14.
+
+### Minor
+
+- **ZZ-3 — "Cancel order", "shipped" and "delivered" act on the newest order, not on the one shown** (run on the real server). The page showed order 1, order 2 had just been placed, and "Cancel order" cancelled order 2. Order 1 stays placed and can no longer be reached. It needs a second order and a click within one poll (2 s). *Suggestion, not tried:* the page sends the `orderId` it shows, and the server answers `409` if that is not the current order. This belongs with the `visit` for `POST /messages` from part 1.
+- **ZZ-4 — "Nothing was reset" and "Your order was not changed" can be untrue** (run). If the change was saved and the answer was a `500` or `503`, the page says so beside the status "Cancelled", or after the cart has been emptied. The new state is already there. *Fix, tried:* a new `visit` means that the reset worked, whatever the answer was; an order with the status asked for has no failure note.
+- **ZZ-5 — After a reset, the chat still speaks of a message from before it** (run). "Your message was not sent. Please send it again." and its text stay in the new conversation. *Fix, tried:* drop the note when the conversation changes. I would also empty the field after the visitor's own reset, because the page says that it clears the chat.
+- **ZZ-6 — A cart can be up to 20 s old without a word** (run). If the shop does not answer at all, instead of refusing, "this may be out of date" comes only when the request times out. The next click or checkout still works on the real cart. *Suggestion, not tried:* show the note when the last reading is older than three polls.
+- **ZZ-7 — After ordering, the cart page says "… is no longer in your cart." for every product** (run), and nothing about the order. On a PC the visitor sees this beside the receipt. *Suggestion, not tried:* if a new order is there, say instead "Your order was placed", with a link to it.
+- **ZZ-8 — 14 of my 20 planted faults stayed green** (run). Worth a test:
+  - The price of an order line, or of a cart line, is taken from today's catalogue. In the tests both are always equal.
+  - After a reset, "Reset my session" does nothing the second time.
+  - The heading takes the focus from the chat field when the agent changes the cart, or when the order changes elsewhere (two faults; the reset's focus rule is the third).
+  - Any new message takes back "was not sent" and empties the field (Z-1).
+  - The date is in English in all languages, or is the date of the last change.
+  - Not said or missing: "please check the quantity" on the cart page, "Loading…", "Try again" when the salesperson was busy, and the focus after "Try again" at a cart line.
+  - The last one, `401` on a checkout, makes no visible difference: accept.
+
+### Nits
+
+- **ZZ-9 — With large letters the cart is wider than a small phone** (run with the browser's font setting): by 2 px at 20 px, by 47 px at 24 px, both at 320 px wide; the order page by 5 px. With the normal size everything fits. *Fix, tried:* one column per line when the page is narrower than `18em`.
+- **ZZ-10 — Two sentences are out of date** (read). `README.md` ends with "See `AGENTS.md` for file ownership", which is gone. The root `AGENTS.md` still calls the shop "mobile-first".
+- **ZZ-11 — Two more tests failed once on the busy machine.** "The header fits when the browser is set to a larger font" (1 of 6) measures right after changing the size. "Say what came of a click on another page" (`CartPage.test.tsx`) may answer the click before it was sent (inferred). Both should wait for what they need.
+
+### Z-1 to Z-7
+
+- **Z-1, Z-2:** fixed. The two tests of part 1 fail on `9b95b01f` and pass here (run).
+- **Z-3:** fixed (the author's two browser tests, run).
+- **Z-4:** fixed. The text belongs to one visitor, one conversation and one tab; it is never sent again by itself, and is gone after "reset everyone" (run). A duplicated tab only checks as well (read).
+- **Z-5:** fixed (test read; the author's planted faults).
+- **Z-6:** fixed (read).
+- **Z-7:** fixed at 844x390, 667x375, 320x568 and 360x640 (run).
+
+### Answers to the questions
+
+1. **Money and orders.** All amounts are the server's; the page only works out what is missing for free shipping. A difference lasts at most one poll, apart from ZZ-6. A checkout waits for the clicks before it, is asked once for two presses, and ends with a reset, another conversation or another visitor (read, and the author's tests). If another tab has just reset, a checkout can still go into the new conversation: it then shows the new cart, and that is right (run). Only the agent places an order.
+2. **Open points.** Address: ZZ-1. Newest order: ZZ-3. **"Cancel order" without a question:** acceptable. The old screen did the same, and AC-9 keeps today's functions. A slip costs the visitor the order and its cart, so a question like the one before the reset would be kinder; that is the owner's choice.
+3. **Z-1, Z-2, Z-4:** above.
+4. **Reset.** The visitor stays on the page. Cart, order, address, chat, waiting clicks and a waiting checkout are gone, and the language is free (run on the real server). ZZ-5 is what remains.
+5. **Removal.** Nothing needed is gone: no text or style without a use, no use without a text, and the presenter page works in all three sizes (searched, run). All failure cases of the old reset test are on the profile page's test. `README.md` and `AGENTS.md` are right, apart from ZZ-10.
+6. **Layout.** At 320, 360, 390, 720, 721, 1024 and 1440 px, in three languages, with a long name and address, with and without the chat: nothing sticks out or is cut off (run). The chat button covers at most 43 % of "Checkout", never its middle, and the page can always be scrolled until it is free. The focus is never lost.
+7. **Tests:** ZZ-2, ZZ-8, ZZ-11.
+8. **Texts.** Correct and natural in all three languages (read).
+9. **Superfluous code.** None found (searched).
+
+### Closing condition
+
+1. **ZZ-1:** on the real server or the fake shop, an address given after an order does not appear on the order page as that order's address. The test fails on the frozen copy.
+2. **ZZ-2:** a browser test moves the list by 3 px and lowers it in the same step; the newest message stays in view. It fails on the frozen copy. The author's keyboard test passes 14 of 14 while other work runs.
+3. **ZZ-4, ZZ-5:** a component test each, in which the change is saved and the answer is a `503`, and in which a reset follows "was not sent".
+4. **ZZ-8:** a test turns red for each of the first four points.
+5. **The others:** done, put in the backlog, or declined with a reason.
+
+`scratch/u7c2-review` has the tried edits (`fix.diff`) and my tests (`tests/`: `zzprobe` for components, `zzkbd`, `zzlive`, `zzlayout`, `zzfont` for the browser).
+
+### Runs
+
+- Type check clean; Vitest 531 passed.
+- With the tried edits, the tests of `src/chat`, `src/pages` and `src/layout`: 192 passed, and the three that expect the address failed.
+- Browser, against the fake shop, one worker, three sizes: `purchase` and `chat` 66 passed, 9 skipped by design; the other four files 129 passed, 8 skipped, 1 failed (ZZ-11).
+- Real server, stub model, `ws:u7c2rev` on 6398: `live-shop.spec.ts` 42 passed, and my run for ZZ-1 and ZZ-3. Left there: `ws:u7c2rev`, `reference-u7c2rev`. No paid call.
+- 20 planted faults of my own.
+
+### Not checked
+
+A real phone, Safari, Firefox, a screen reader, the server's suite, Haiku.
+
+### What is solid
+
+The checkout is one small class with one rule for each way it can end, tested without a page. The click queue and the checkout end together with the conversation. The cart and order pages do not calculate anything that the server has calculated.
+
+### Open questions
+
+- For the owner: should "Cancel order" ask first?
+
+### Proposed REVIEW.md lines
+
+For `salesperson/REVIEW.md`, *Always check*:
+
+- A browser test that is repaired by waiting is run at least 15 times on a busy machine; a value that never arrives is a fault of the page, not of the test (ZZ-2).
+- A page that shows a fact of a past event (an order's price, address, date) is tested with the present value changed afterwards (ZZ-1, ZZ-8).

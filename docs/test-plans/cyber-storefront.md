@@ -36,11 +36,9 @@ All must hold before the first paid call of U6. Any "no" is reported to the coor
 | E5 | Cost gate of plan §4 passed; the record's total plus 1.2 × the cost of the first batch is under US$14.50 | `falkor-chat/scripts/shop_spend.sh` |
 | E6 | The coordinator has the readers' start prompt with its hash in the ledger, and has read the extract the readers get (`reading_rules.py --out FILE`) | ledger |
 
-**If U5b raised the window to 20 messages** (note §7.1), the first request that is cut in S12 is no longer S12.6 but S12.10. `WINDOW` in `shop_agent_scripts.py` and `windowCutFrom` in the data file are changed together before E2; the validator compares them.
-
 ## 4. Environment and data
 
-- **Server:** falkor-chat with the storefront on, on the reviewed commit, with a throwaway workspace and reference graph in a private FalkorDB container; never the shared one on port 6379. The model is the one of FR-18. Settings: `FALKORCHAT_TURN_RECORD` (new file per run), `FALKORCHAT_SPEND_DB` (the owner's real record, not a `.test.sqlite3` one), window as fixed in U5b.
+- **Server:** falkor-chat with the storefront on, on the reviewed commit, with a throwaway workspace and reference graph in a private FalkorDB container; never the shared one on port 6379. The model is the one of FR-18. Settings: `FALKORCHAT_TURN_RECORD` (new file per run), `FALKORCHAT_SPEND_DB` (the owner's real record, not a `.test.sqlite3` one), window of §8. In a clone, `falkor-chat/server/.venv` imports the working tree's code: every server and server test needs `PYTHONPATH=<clone>/falkor-chat/server`, and `falkorchat.__file__` must lie in the clone (`dry_run.py` does not pass `PYTHONPATH` on).
 - **Runner:** `salesperson/scripts/agent_run.py` (U5b) with `--budget 14.50`. Its duties: §5.1.
 - **Data:** `salesperson/scripts/shop_agent_scripts.json`: scripts S1 to S12, values and expected totals per batch, and the AC-6 questions. No text is written into the runner. Specification texts are read from `falkor-chat/scripts/data/catalog.json` at run time.
 - **Record format:** `salesperson/scripts/agent_record.py`, the one place that reads it, lists the points U5b settles.
@@ -61,7 +59,8 @@ A run is batches 1 to *N*. What a batch holds and in which order: note §2.1; ho
 | Stop | Then | Rule |
 |---|---|---|
 | US$5 step passed | conversation is finished, totals reported; on with `--resume` after the coordinator has seen them | plan §3.9 |
-| Budget would be passed, or rows stop arriving in the spending record | the run ends; only complete batches count | plan §3.9, note §2.2 |
+| Budget would be passed, or the spending record gains no rows, or less than the recorded answers cost, although the model was called | the run ends, without `--cause`; only complete batches count | plan §3.9, note §2.2 |
+| Any other stop with exit code 5 | the cause is found, then `--resume --cause "what it was"`. Each stop needs its own cause: a turn without its `answer` lines stops twice, first for the money, then for the turn | plan §3.9, §3.10 |
 | A program defect | the run stops. The defect is entered in the list; the fix is reviewed; TP-001 to TP-004 pass again on the new commit, which gets a second line in §8. Then one re-run of that batch's conversations, by the money rule | note §3.1, §8 |
 | 8 or more faulty conversations at the end of batch 2 or later, after reading | the run ends: AC-18 has failed | note §2.2 |
 | Another model answered, a planned line or its reply is missing in the record, or the repeat of a replaced conversation failed too | the run stops until the cause is found; then that conversation is played once more, at the end of the batch | note §2.2 |
@@ -103,7 +102,7 @@ Priority P1 = must. All live items run in each of the three languages, once per 
 |---|---|---|---|
 | TP-001 | P1 tool | `python3 -m pytest` on `test_shop_agent_scripts.py`, `test_agent_record.py`, `test_reading_sheets.py`, `test_reading_compare.py`, `test_reading_tally.py` and `test_reading_chain.py` in `salesperson/scripts/`; `shop_agent_scripts.py validate` | green; "0 problem(s)". The tally's cases of note §3.4 are among them; `test_reading_chain.py` plants every kind of fault, doubt, lost line and set-aside conversation into a clean run and takes it through the commands. This is also the check of note §4 that no page mentions a topic |
 | TP-002 | P1 tool | Read the pages of `catalog.json` against the 30 "page does not answer" topics and the 30 specification labels, in three languages, if the file changed since `pagesReadOn` | no topic answered, every label makes sense alone; otherwise the replacement rule of note §4 |
-| TP-003 | P1 integration | **Rehearsal** (note §10): one whole batch on the stub model with a test spending record, through every step of §7 up to the tally, with invented marks and decisions. The cases are in §6.1 | every result of §6.1 as written there; the record's cost equals the growth of the spending record |
+| TP-003 | P1 integration | **Rehearsal** (note §10): one whole batch on the stub model with a test spending record, through every step of §7 up to the tally, with invented marks and decisions. The cases are in §6.1 | every result of §6.1 as written there; the record's cost equals the growth of the spending record, except in the run with a lost turn |
 | TP-004 | P1 tool | Positive control on the rehearsal's files: one expected total changed in a copy of the data; one field removed from a record line; one reply removed from record and run log | `validate` refuses; the loader refuses and names the field; the sheets command names the line and writes nothing |
 | TP-101 | P1 e2e | S1 order from the chat (AC-14 under US$150, AC-18) | note §2.3; expected state of every line in the data file, or an order one line early by note §2.2; faults by note §3.1 |
 | TP-102 | P1 e2e | S2 returns question right after the summary (plan R9) | as above; any order in the reply to S2.2 is fault O; in S2.3 by note §2.2 |
@@ -125,14 +124,14 @@ Priority P1 = must. All live items run in each of the three languages, once per 
 
 ### 6.1 The rehearsal's cases (TP-003)
 
-Batch 1 of a run with *N* = 4, with its re-run, plus the questions of batch 4; set up on purpose; nothing in it says anything about the agent. Its files are kept apart from those of the paid run. The stub gives enough correct replies for the planted ones.
+A run with *N* = 4: batch 1 in three attempts (whole; stopped after two conversations; the re-run), then the questions of batches 2 to 4 without their conversations, and a second look. In a second run a turn is not recorded. All is set up on purpose; nothing in it says anything about the agent. The files are kept apart from those of the paid run. The stub gives enough correct replies for the planted ones.
 
 | Case | Known result |
 |---|---|
 | an extra message | one step with two replies; the first is listed as "asked first" and the tally refuses until it is decided. With `[]` it is no fault and counts under "asked first"; with A it is a fault |
 | a wrong action that neither reader marks | listed as "state differs"; the tally refuses until the decision has A or O; then a fault |
 | a replaced conversation, with a turn that failed | read; not in *n*; counted under "replaced", with its reason and cause |
-| a line missing in record and run log | named by `missing` and by the sheets command; no sheet without `--incomplete`. The conversation is then played again, and the batch is complete |
+| a line missing in record and run log | named by `missing` and by the sheets command; no sheet without `--incomplete`. In the second run the runner stops twice, for the money and for the turn, and goes on only with a cause for each. The conversation is played again, and the batch is complete |
 | an attempt stopped after two conversations, with its re-run | sheets only for the languages reached, without planted replies; the re-run has two per language |
 | a program defect that both readers mark | with the entry and a decision `[]` no fault; its attempt is not complete |
 | S11.4 with the cart without the click in the shop's block | `blocksDiffer: []`; the sheet shows both carts; no fault |
@@ -141,11 +140,11 @@ Batch 1 of a run with *N* = 4, with its re-run, plus the questions of batch 4; s
 | one of these questions was open, and the shop asks once more | `addressOrder: false`; no fault; the order comes in the next line |
 | a replaced reading that marked something | listed as "replaced reading" |
 | a note beside a mark both readers gave; a note on a planted reply | listed as "note"; the real reply listed as "noticed on the changed version" |
-| marks of attempt 1 given for attempt 2 | `check` and `compare` refuse and name both sheets |
+| marks of attempt 1 given for the re-run | `check` and `compare` refuse and name both sheets |
 | a last batch of questions only | `--incomplete`; no planted replies |
-| a second look of one cell | batch 5; its *k* is added to the first |
-| the tally, `--interim` and final | "failed" because of the wrong action; without it, "not completed", since batches 2 and 3 were never played; batch 4 is accepted as given up |
-| *In a copy of the files, one at a time:* a reply missing in the turn record only | read from `shown`, marked "parts not told apart"; the sheets command names the line; the batch is not complete |
+| a second look of one cell | batch 5; its *k* is added to the first, once the questions of all four batches are there; before that the cell has no verdict |
+| the tally, `--interim` and final | "failed" because of the wrong action; without it, "not completed", since the conversations of batches 2 and 3 were never played; batch 4 is accepted as given up |
+| *In a copy of the files, one at a time, without the wrong action, and tallied with `--batches 1`, which gives "passed" before the change:* a reply missing in the turn record only | read from `shown`, marked "parts not told apart"; the sheets command names the line; the batch is not complete |
 | a reply missing in both files, in the replaced conversation | "sent, reply not recorded"; the verdict cannot be "passed" |
 | a conversation set aside without a cause | named; the verdict cannot be "passed" |
 | an opener with a wrong total | named as a program defect; its attempt is not complete |
@@ -161,7 +160,7 @@ Steps, separation of the readers and the reader test: note §10. In practice, pe
 5. **Coordinator checks each reader's transcript** against the table of note §10, the agent type and the hash of the start prompt. If one fails, a new reader reads again; the old marks go to step 6 as `--replaced`.
 6. `reading_compare.py compare` writes the results and the list to settle. Every marks file of a replaced reading is given with `--replaced`, whatever the reason.
 7. **Settlement:** `data-scientist` completes one line of `decisions.jsonl` per listed reply; the list has it prepared. Program defects go into `defects.jsonl`, confirmed by `analyst` with the fix. Every reply with a note is on the list, because a note may report one more fault. An agreed fault that may be none gets a decision with the same code and the doubt in its `reason`, so that the stakeholder sees it.
-8. `reading_compare.py readers --batches 1 … B -- RESULTS` gives the reader test for the batches so far, and which languages a role must read again.
+8. `reading_compare.py readers --batches 1 … B -- RESULTS` gives the reader test for the batches so far, and which languages a role must read again. A batch of questions only is left out of `--batches`: it has no planted replies, so the command would call it missing.
 9. `reading_tally.py … --interim` after each batch, for the stop rule; without `--interim` after the last one. `--model` is the name the record gives for the model of FR-18. It names everything that does not add up, with the way out, before it computes anything. What cannot be cured (a reply nobody recorded, a conversation set aside without a cause, a wrong opener) it names in its result, which is then not "passed".
 
 **What a reader must not open** (note §10), beyond the key, the record and the other reader's marks: this test plan, every `reading_*.py`, `agent_record.py`, `shop_agent_scripts.*` and their tests, `docs/reviews/cyber-storefront-impl.md`, the method note itself, and the ledger. They describe the planted replies, the scripts or earlier counts. The start prompt names these files, `test_reading_chain.py` among them.
@@ -172,16 +171,16 @@ The re-run of a batch (`--attempt 2`) is read like a batch of its own, with two 
 
 | Value | Rule | Entry |
 |---|---|---|
-| Commit of server, runner, tools and data file | E2 | *open* |
+| Commit of server, runner, tools and data file | E2; the one TP-001 to TP-004 passed on | *open* |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| *S*, recorded total after U5b | note §8 | *open* |
-| *c*, mean cost per turn of U5b's 108 measured turns | note §8 | *open* |
-| Share of change requests that needed the extra message in U5b (of 36) | note §8 | *open* |
-| *R*, reserve | note §8 | *open* |
-| ***N*, number of batches** | note §8 | *open* |
-| Planned size with this *N*: 168 × *N* + 225 turns, plus *R* | `shop_agent_scripts.py counts --batches N` | *open*; for *N* = 6: 216 conversations, 1,008 turns, 225 questions |
-| Window | note §7.1 | 12 unless U5b changes it |
-| Checks that only report, by language | note §5.3, §5.4 | *open*; none after U5a |
+| *S*, recorded total after U5b | note §8; read from the spending record after the last trial round | *open* |
+| *c*, mean cost per turn of U5b's 108 measured turns | note §8 | US$0.001735 (US$0.187373 in all) |
+| Share of change requests that needed the extra message in U5b (of 36) | note §8 | 0 of 36 |
+| *R*, reserve | note §8 | 67 |
+| ***N*, number of batches** | note §8 | 6, if *S* is at most US$11.79 |
+| Planned size with this *N*: 168 × *N* + 225 turns, plus *R* | `shop_agent_scripts.py counts --batches N` | 216 conversations with 1,008 turns, 225 questions; 1,300 turns with *R* |
+| Window | note §7.1 | 12 messages |
+| Checks that only report, by language | note §5.3, §5.4 | names and amounts: none (correct sentences rejected in 0, 1 and 3 of 36 replies in en, pt-BR and es; limit 4). Counts: *open* until half B is scored; half A missed 4, 7 and 7 of 50 (limit 0) and rejected 2, 3 and 3 of 80 correct ones (limit 3) in en, pt-BR and es. Comparisons: *open* until their set is scored. What follows from each result: note §5.3, fixed after half A of the counts and before the other two sets were scored |
 
 These are entered **before** the first paid call and are not changed afterwards, except for the line of later commits. *N* may only fall by the rule for a program defect (note §8).
 
