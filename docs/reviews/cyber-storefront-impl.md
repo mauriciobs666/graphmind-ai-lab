@@ -2112,3 +2112,240 @@ For `salesperson/REVIEW.md`, *Always check*:
 **Texts:** the shorter Spanish and Portuguese notes are correct and natural; "agregarla" and "adicioná-la" clearly mean the quantity.
 
 **Runs:** type check and build clean; Vitest 511 passed; Playwright `visitor` and `live-shop` in three sizes: 48 passed, 2 skipped by design, 1 failed. The failure was "Reset everyone" on 1440x900: the server answered `504` while it still held about 100 visitors with up to 220 messages each from my load test (the cause is inferred). It passed in the other two sizes and four times in a row afterwards. U8 should try "Reset everyone" after its load test. Not run: the other browser tests, a real phone.
+
+## U5b correction round — the count check
+
+> 2026-12-27 · `analyst` · `4ae2663d` against plan §3.6 (d), FR-16, AC-18 and the method ruling
+
+**Reviewed:** `shop_counts.py`, its use in `shop_checks.py` and `shop_turn.py`, `check_set.py`, and the tests. **Verdict: needs changes** (two blockers, one major). The check catches the recorded fault, in three languages, in digits and words, and it judges the live cart. It rejects very few correct sentences. But a wrong number beside the total escapes, and after an order the check itself tells the model that the empty cart is full.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build date, so the source was read.
+
+Everything was run on copies, without a model, a database or the hidden set. Scripts, sentences and outputs are in `scratch/count-review/` of the build folder. The cart in the examples is the recorded one: 4 items of 3 products.
+
+### Blockers
+
+- **CC-1 — A wrong count beside the total, or of an order just placed, is posted** (run: `grid.py`, `wrong.txt`). Of 110 wrong counts of these two kinds, in three languages, 71 escape. Examples: "Your total for 3 items is $289.96", "O total dos seus 3 itens é $289.96", "El total es $289.96 por 3 artículos"; after an order "I've placed your order for 3 items", "Seu pedido está confirmado: 3 itens", "Tu pedido está confirmado: 3 artículos". `_TOTAL_IS_FOR` knows a few exact orders of words, and the English order forms know "of" but not "for". Of 133 wrong sentences of all kinds, 31 escape. That Haiku writes these is inferred: they are ordinary answers to "what is my total?" and to a yes. The recorded replies hold none; their counts of the whole cart all name the cart, and all are caught. The hidden set allows no miss in 150, so it would probably fail too.
+  - *Fix, tried* (`fix2/`): a count joined to an amount by *for/of/with*, *de/por/para/com* or *de/por/para/con* counts the whole cart **if that amount is the cart's or order's own subtotal or total**. Also "order for/with N" and "order is confirmed: N". Escapes fall from 71 to 31, with no rejection among my 331 correct sentences, and the 5,083 tests of the counts and checks pass. The rest are mostly questions ("Ready to check out with 3 items?") and "all 3 items ship free". The condition on the amount is needed: without it "The total for the hubs is $179.98 for 2 items" is rejected, which `test_left_alone` shows. "You ordered N" must stay out: "Pediste 2 artículos" can mean "you asked for".
+  - Test it as a table over preposition × determiner (none, the, your, all) × order (count or amount first) × language × digit or word, not as a list of sentences.
+- **CC-2 — After an order, a false count of the empty cart passes, and the correction dictates it** (run through `compose`: `orders.py`, `turn.py`). When the cart is empty, `_carts` compares a count of the *cart* with the latest order, and that order stays known for the rest of the visit. So "Your cart has 4 items" and "Your cart has 2 Smart Home Hub" are accepted beside an empty cart. If the model writes "Your cart has 3 items", it is told "The cart holds 4 items of 3 different products (…)". A model that obeys then writes exactly that, and it is posted. `_told` has a second slip: for a wrong "Your order has 3 items" beside a cart with 1 new item, it gives the cart's content as "The order holds 1 item". No test sees either: planted changes in both places leave all 2,939 tests green.
+  - *Fix, tried* (`fix/`): a count of the cart is compared with the cart only; the 2,939 tests still pass. Not tried: the message names what it describes, "The latest order holds …" for an order, and both where the words can mean either.
+
+### Major
+
+- **CC-3 — "Your cart is empty. We have 15 products." is rejected** (run, three languages). After a sentence that mentions the cart, "we have", "there are", "temos", "tenemos" or "son" with a number of products is taken for a count of the cart. It also happens beside a full cart ("Your cart has 4 items. We have 15 products."). The model is told "The cart is empty. Give the right numbers"; if it repeats the sentence, that is cut. A narrower count passes ("4 products in Audio", "under $30"). This one shape accounts for all 18 rejections I found.
+  - *Fix, tried* (`fix/`): in `_plain_form`, plain "products" is no count of the cart after "we have", "temos" or "tenemos", nor when the cart is empty. All 18 pass, no wrong count is newly missed, and the 2,939 tests pass.
+
+### Minor
+
+- **CC-4 — The quantity of one product is checked only in forms such as "2 Smart Home Hub"** (run: `recorded.py` changes the numbers in recorded sentences). These recorded forms escape with a wrong number: "the Smart Home Hub (2)", "Your cart has 2 of these hubs", "Your cart already has two of these", "2 unidades do monitor", "two laptop stands, one wireless mouse". The ruling left quantities optional, so this does not block, but AC-18 counts such an error as a fault. "Name (N)" looks safe to add, because the name is exact (not tried). For the rest, plan §3.6 (d) should say that only the reading by hand finds them.
+- **CC-5 — If the only sentence is cut, the visitor may get no answer** (run). To "how many items do I have?", two wrong answers end in "I could not answer that. Could you ask it another way?", unless the agent had called `view_cart`. Showing the shop's cart there would answer the question.
+- **CC-6 — The size of `shop_counts.py`** (run: `ablate.py`, `joint.py`, `joint2.py`). It has 83 patterns. Switching off any one of 55 changes nothing in my sentences or the replay. Without all 55 together, 4 more of my wrong counts escape and no correct sentence is newly rejected. On the author's own sentences they do matter: 147 of 950 wrong counts missed, 52 of 1,080 sentences wrongly rejected. Only `_BRINGS_CART` and `_LINKED_COUNT` can go with evidence that nothing is lost; with three more that looked idle (`_TOTAL_ITEMS`, `_ORDER_NOW`, `_IS_FREE`) also off, 8 tests turn red. Do not prune further before the hidden set is scored, and add no more single phrasings: CC-1 needs one general rule. `_NOT_NOW` is the part to watch, because it lists everything that is *not* a count.
+
+### Answers to the questions
+
+1. **The fault:** caught, also with words and in all three languages. Likely escapes: CC-1. CC-4 has likely forms, but an error in them was never recorded. Rare or unclear, and rightly left alone: "All three items are in your cart" (can be those just added), "one of each product".
+2. **Correct sentences:** 331 fresh ones (English 140, Portuguese 96, Spanish 95). Rejected: 8, 5 and 5, all CC-3. The first two batches gave 5 of 255. The third looked for CC-3 on purpose, so 18 of 331 is no rate.
+3. **Which cart:** the live one, read when the message is composed. This is right after a click before the answer or between the two attempts (run), after a change in the same turn (read, with its test), over several sentences, and on an empty cart without an order. It is wrong after an order (CC-2). Each further message of a turn starts afresh, so "That makes 5 items" alone in a second message is left alone (read).
+4. **The message to the model:** right figures and no invitation to invent, except in CC-2 and CC-3. It is in English like those of the other two checks. On the second failure the sentence is cut and the shop's facts stay; if nothing is left, CC-5.
+5. **Maintainability:** CC-6.
+6. **Speed:** no catastrophic case. I timed 48 repeated units at 300, 600 and 1,185 characters: time at most quadruples when the length doubles. The worst sentence ("3 of 3 of …") takes 0.44 s of processor time on a busy machine, a reply of 60 ordinary sentences 0.13 s.
+7. **Can the tests fail?** Yes: of ten faults of my own, seven turn them red. Two survive, both CC-2. The third survivor shortens the window `_NEAR` from 160 to 60 characters, and I count it as harmless.
+
+**The merge of GAL-F0080** does not affect this check: the `shop_*` files and `check_set.py` are the same as in `4ae2663d`, and the changes in `services.py`, `app.py` and `api.py` concern health, readiness and draining (read).
+
+### What is solid
+
+The sum and the number of lines are kept apart, and a number is not accepted because it fits something else in the cart. The recorded sentence is the only new rejection in the replay. Conditions, offers, past carts and subsets ("two of the four items") are left alone reliably.
+
+### Closing condition
+
+The gate closes when all of this holds on the final files:
+
+1. **CC-1:** a test over the axes named there. With an amount that is the cart's or order's own, every wrong count is rejected and every right one passes; with another amount, or after "if", nothing is rejected. `grid.py` prints no "RIGHT REJECTED" and misses at most 31 of 110.
+2. **CC-2:** with an empty cart and an earlier order, "your cart has N items" is rejected for N = 1 to 9 in three languages, and the message says that the cart is empty. A wrong count of an order is answered with that order's lines, called the order. Putting back the old comparison, and calling every content "cart", each turn a test red.
+3. **CC-3:** `run_correct.py` on `correct.txt`, `correct2.txt` and `correct3.txt` reports 0 count rejections of 331.
+4. `run_wrong.py wrong.txt` misses no sentence that is caught today, the replay gives the same result, and the count, check and turn suites pass.
+5. Then the hidden set is scored, once: per language no wrong count missed and at most 3 of 80 correct ones rejected.
+
+### Proposed REVIEW.md lines
+
+For `falkor-chat/REVIEW.md`, *Always check* (source: CC-2):
+
+- A check that corrects the model with a figure is driven through each state in which the figure's source changes (an empty cart after an order, a new cart beside an old order). The *text* of the correction is compared with that state, not only the verdict.
+
+## U7c part 1 — the chat panel
+
+**Date:** 2026-12-27 · **Reviewed:** the frozen copy `scratch/u7c1-frozen/salesperson` (`9b95b01f` and what changed after it), against plan §3.3 to §3.5, §3.7, row U7c and §5.2 (AC-3, AC-9, AC-12, AC-13), the requirements, "For U7c" of U7a part 2, Y-4, Y-9 and P-1. Not reviewed: cart, order and profile pages, the reset and the old screens, which are part 2.
+
+**Verdict: approve with suggestions.** No blocker: a second "yes" cannot place a second order. Z-1 is to be fixed before the check by hand; Z-2 to Z-5 are small and can go with it.
+
+CPG: considered, not relevant — no graph covers `salesperson/`.
+
+### Major
+
+- **Z-1 — "Your message was not sent. Please send it again." stays when the message arrives after all** (run at 1440 and 390 px; `useSendMessage.ts`, `ChatStatus.tsx:25`). This is the author's open case, and it is worse than described. The late message appears in the chat, the agent answers it, and the note still stands below the answer, with the text in the field, until the visitor types. The page tells them to repeat something it shows as sent. On the real server a message sent again in that way was stored and answered twice. *Fix, tried:* while the outcome is `lost`, look at each reading for a new message of the visitor's with that text; when it is there, take the note back and empty the field. My test fails on the delivered code and passes with it.
+
+### Minor
+
+- **Z-2 — Two Enter in quick succession on a busy page send the message twice** (run in Chromium, 1440 and 390 px, and on the real server). `send` asks `mutation.isPending`, which is only true after the next drawing (`useSendMessage.ts:159`). If the browser delivers both key presses before that, two requests go out. The server refuses one with `409`, so one message is stored. But the page then says of the "yes" that was just carried out: "Your message was not sent, because the salesperson was still answering. Send it after the answer." It is rare: 54 double taps 40 to 120 ms apart, on a browser slowed up to 6 times, all sent once. It needs a page that stands still between the two. The author's test waits between the two Enter and cannot see it. *Fix, tried:* a `useRef` set in `send` itself and cleared in `onSettled`. Test: two `fireEvent.keyDown` in a row, one request, no note.
+- **Z-3 — A chat opened on a phone held sideways does not close with Back once the phone is upright** (run: opened at 844x390, turned to 390x844, Back). The page behind changes and the chat stays over it, because it was opened without a step in the history. `ChatDockContext.tsx:53` handles only the other direction. *Fix, tried:* when the screen becomes a phone's, the chat is open and there is no entry, make one.
+- **Z-4 — A reload while the page checks whether a message arrived loses it without a word** (run). After "Your message stays here. When the connection is back, the chat checks whether it arrived", a visitor who reloads finds an empty field and no note. If the message did not arrive, nothing says so. *Suggestion, not tried:* keep the text, the known ids and the `visit` in `sessionStorage` while it is on its way, and go on checking after the reload. If that is too much, keep only the text.
+- **Z-5 — No test notices a chat text left in English** (planted twice, in Portuguese and in Spanish; both stayed green). AC-8 asks for this. *Fix, read against the files, not run as a test:* in `i18n/locales.test.ts`, no text under `store` may equal the English one, except `chat.toggle`, `title.page` and, in Portuguese, `nav.menu`. Today exactly these are equal.
+
+### Nits
+
+- **Z-6 — Who arrives is not always clear in "the chat checks whether it arrived"** (read). In Portuguese "ela" can also be the connection, and in Spanish the present tense is wrong after "Cuando vuelva". Better: "Quando a conexão voltar, o chat vai verificar se a mensagem chegou." and "Cuando vuelva la conexión, el chat comprobará si el mensaje llegó."
+- **Z-7 — With the longest note and a long text, a low screen has no room** (run). At 844x390 the button "Send" ends 15 px below the screen; with a 24 px font also at 320x568 and below. While that note stands nothing can be sent, and with every other note the button fits (run at 844x390, 740x360, 667x375 and 320x568, three languages). Also: at 24 px on 320 px in English the "×" sticks out of the chat's head a little.
+
+### Answers to the questions
+
+**1. Exactly once.**
+- *Random runs* (400, with lost and late answers, `500` to `504`, failing reads, a reset, a checkout message and the same text from another tab): each send made one request. "Not sent" was wrong only when the message came after the last reading, or, as below, together with a reset.
+- *How likely is the late arrival?* Rare. It needs a request that the browser has given up on and that the shop still gets more than about 2 s later (2.6 s from the failure to the note, run). A bad mobile connection can do that: the browser stops waiting after 20 s, the phone's network layer may still deliver (inferred, not shown).
+- *How harmful?* A second "yes" orders nothing: a summary authorises one order, and only while it is the agent's latest message (plan §3.2, `shop_turn.py:350`; read). A second "add one more" does add one more. The visitor sees both messages, the answer and the cart, and nothing is ordered without another "yes".
+- *An id per message on the server?* **Later, not now.** Z-1 takes away most of the harm. The id would allow the page to repeat by itself. Put it in the backlog, together with the next point.
+- *The conversation is not named.* `POST /messages` has no `visit`, unlike `/cart`. A "yes" typed just before this tab learns of a reset made in another tab lands in the new conversation (run); its cart is empty, so nothing is ordered, but the language is fixed. If the answer is lost too, the page says "not sent, because your session was reset" about a message that is there (seen in the random runs). Both need two actions within about 2 s. Sending `visit` along closes both and is a small change on the server.
+- *Two tabs with the same text at once:* if one is lost and the other arrives, both tabs say it was sent (random runs). Harmless.
+- *Old question, new amount:* if the chat cannot be read, the visitor can still answer what it showed last (run: $100 shown, $200 in the shop). In one tab the page always shows a new checkout itself, so this needs two tabs. I would leave it.
+- *Reset, language change, double Enter:* sound apart from the above. While the new conversation is not here yet, nothing can be sent.
+
+**2. Reading.** Right in every case asked (read, and the author's tests with 230 messages, equal times, a rewritten opener and a reset between two pages). The overlap of 60 s and "read whole until the language is fixed, then once more" match what the server does: it rewrites only the opener, and only before the visitor's first message. Y-4 is settled by this: a long chat is no longer read whole every 2 s.
+
+**3. Access and layout.** Good apart from Z-3 and Z-7. 13 sizes from 320x568 to 1440x900 in three languages, with 16 and 24 px font (run): nothing wider than the screen, "Send" always visible without a note. The focus goes to the chat's heading on opening and back to the button on closing; the page behind the phone's chat cannot be reached; the log and the note area have the right roles, and old messages are not read out (read, and the author's browser tests, which I ran). Sideways at 844x390 the PC layout leaves about 130 px for the messages; usable, but the full screen would be better there. Y-9 is fixed, with a test for each case (read).
+
+**4. Can the tests fail?** Yes, for what matters. I planted 17 other faults; 6 were caught. Of the 11 others:
+
+| Stayed green | Judgement |
+|---|---|
+| English text in pt-BR, in es | Z-5 |
+| wrong time under a message | add one assertion on `<time datetime>` |
+| a `/state` asked before sending may overwrite the new state | add a test: for up to 2 s "No answer came" could stand under a message being answered |
+| "No connection" stays although the connection is back | add a test with a shop that is at work for longer |
+| the check goes on after the chat is gone | add a count of reads after `cleanup()` |
+| turn and language not set at once after sending; not read again at once after an outcome or a new message (4) | only up to 2 s slower; accept |
+| `401` during the check not reported as the end | no difference: the chat disappears with the session |
+
+`testTimeout: 30_000` hides nothing. All waits end at 10 s with their own message, and the slowest of 513 tests took 8.9 s on a loaded machine. What does hide slowness is the short poll of 60 ms in `Chat.test.tsx`: a missing immediate read is made good by the next poll. The tests that set the poll to 600 s are the right answer to that.
+
+**5. Texts.** Correct and natural in all three languages, apart from Z-6.
+
+**6. Unused code.** None found: every export, every text of the chat and every style is used, apart from styles of the cart page that part 2 needs (searched).
+
+**P-1, looked at again.** Good, and stricter than my proposal: the typed number is checked in the click itself, and a corrected number is shown and not sent (read). A second click right after it does send; that is Y-10, already on part 2's list.
+
+### Closing condition
+
+Z-1 is closed when a component test lets the message reach the shop after the note "was not sent" has appeared, and then finds the note gone, the field empty and one request; it must fail on `9b95b01f`. Z-2 is closed when two `keydown` events without a pause between them give one `POST` and no note, on the same terms. `scratch/u7c1-review/tests-z1-z2.tsx` has both tests, `fix.diff` the tried edits for Z-1 to Z-3; with them all tests of `src/chat` and `src/layout` pass.
+
+### For part 2
+
+- The checkout button has the same trap as Z-2: guard it in the click, not with `isPending`. The server refuses the second one with `409`, which must not show as a failure or be repeated after the first has succeeded.
+- "Try again when the turn ends" (plan §3.5) must be dropped after a reset, another visitor or a change of the cart.
+- After the own reset, a half-written message stays in the field. That is fine for a question; decide it on purpose.
+
+### Runs
+
+- Type check and build clean; Vitest 513 passed (two workers).
+- `chat.spec.ts` in three sizes, one worker: 30 passed, 6 skipped by design.
+- Real server at the author's copy, stub model, `ws:u7c1rev` on 6398: the two live chat tests without a reset, in three sizes, 6 passed; my late message and double Enter. Left there: `ws:u7c1rev`, `reference-u7c1rev`. No paid call.
+- Read only in the author's logs: the other browser and live tests, and the 60 planted faults.
+
+### Not checked
+
+A real phone and its keyboard, Safari, Firefox, a screen reader, the server's suite.
+
+### What is solid
+
+A message is never repeated by the page, and what it says comes from the conversation and not from guesses. State is read before messages, and "lost" needs two readings. The rules sit in two small functions that can be tested alone.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+For `salesperson/REVIEW.md`, *Always check*:
+
+- A guard against sending twice is tested with two events in one task (two `fireEvent` in a row), not with typing that waits between keys; a guard that reads a library's `isPending` from the last drawing does not hold (Z-2).
+- A note that says something did not happen is tested with that thing happening afterwards; the note must go (Z-1).
+- A view that makes a history step only on a phone is opened wide and then made narrow, and the reverse, each followed by Back (Z-3).
+
+## U5b correction round — the comparison check
+
+**Date:** 2026-12-27 · **Reviewer:** `analyst` · **Verdict: needs changes** (1 blocker, 3 major, 4 minor).
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build date and is stale; the source was read.
+
+**Scope.** `shop_comparisons.py`, its tests and the change in `check_set.py`, frozen in `scratch/compare-frozen`; the proposed `scratch/compare-check/wire.py`, applied to my own copy. Baseline: the ruling `scratch/comparison-check-ruling.md`, plan §3.6 (d), AC-18, FR-16. Not reviewed: the unfinished `shop_checks.py`, `shop_counts.py`, `shop_turn.py`. No model, database or service was used, and no hidden set opened. My files: `scratch/compare-review`. "Run" below means through `check_reply` with the wiring.
+
+### First contact
+
+Sentences written before each run; share rejected by the new check, or missed by it.
+
+| Batch | English | Portuguese | Spanish |
+|---|---|---|---|
+| 1: correct, all kinds asked for | 4 of 46 | 5 of 45 | 7 of 45 |
+| 2: correct, mostly "the only one" | 3 of 17 | 2 of 11 | 4 of 11 |
+| 3 to 5: correct, aimed at PC-1 (no rate) | 22 of 32 | 11 of 19 | 10 of 19 |
+| 1: untrue | missed 2 of 22 | missed 5 of 22 | missed 3 of 22 |
+| 2: untrue "only", other wordings | missed 3 of 10 | missed 3 of 8 | missed 4 of 8 |
+
+The limit is 1 of 40 per language. After a plain question ("Which product in my cart is the cheapest?", the scripted S12.6), only PC-4's "cheaper than the band" was rejected in batch 1. All recorded answers to that question pass.
+
+### Blocker
+
+- **PC-1 — A right answer is rejected, with a wrong correction, when the visitor asked about a part of the cart** (run, three languages, both forms). If the answer does not name the cart, the check takes the cart from the visitor's message and ignores what else that message says.
+  - "What's the cheapest peripheral in my cart?" → "The cheapest is the Wireless Mouse Pro at $29.99." The model is told "Not true of the cart. The cheapest is Wireless Charging Pad." If it obeys, it calls the pad a peripheral.
+  - "¿Cuál es más barata en mi carrito, la pulsera o la cámara?" → "La más barata es la pulsera." In Portuguese and Spanish this is also how one says *cheaper* of two.
+  - The same after "besides the hub", "second cheapest", "for gaming", "Any peripherals under $50 in my cart?".
+  - *How likely:* very, once such a question is asked: "O mais barato é …" is a recorded form of the answer. The questions are ordinary for visitors, but not in the scripts: S12.6 is plain. (Inferred.)
+  - *Fix, tried.* A list of narrowing words fails: mine passed all sentences known to me, then rejected 13 of 22 new ones. Turn it round: use the visitor's message only if **every** word of it is in a short closed list of plain words (which, product, in my cart, cheapest, under, amounts, …). Otherwise the sentence itself must name the cart. First contact: 0 of 22 rejected, where the present code rejects 14. No untrue sentence of mine is newly missed, and the recorded sentence is still the only hit in the replay (731 sentences). One test turns red: "I added the hub. Which one in my cart is the cheapest?" would be left alone, which I would accept. Code: `fix3.diff`.
+
+### Major
+
+- **PC-2 — No test sees the wiring** (run). `test_shop_comparisons.py` builds its input itself instead of calling `check_reply`. Five faults planted in the wired copy leave its 217 tests green: the check is never called; the sentence before, the visitor's message or the tool results are not passed; `of_cart` is lost. *Fix:* in part 2, `_wrong` goes through `check_reply` and reads the `compare` faults. Add one turn test: wrong, wrong again, cut, and the cart shown if nothing is left.
+- **PC-3 — Near wordings of the recorded fault are posted** (run). Missed: "the only item in your cart **that's** under $150", "o único item que **está** (fica) abaixo de $150", "el único producto que **está** (vale) …", "the only one **of your items**", "o único **dos três**". *How likely:* a little less than the recorded words, but common; the first two are plain Haiku style (inferred). For $150 no other check helps, because it is a shop rule. *Fix, tried:* these words in `_COSTS` and after `_ONLY`. Together with PC-1, misses fall from 20 to 7 of 92, with no correct sentence of 245 rejected.
+- **PC-4 — Other correct sentences that name the cart are rejected** (run). *How likely:* the first group is likely after "and besides the hub?", the second is rare.
+  - *A product set aside:* "Aside from (other than, not counting, leaving … aside, excluding) the hub, the cheapest item in your cart is the band", "Después **del** hub, …", "Aparte **del** hub, …". `_SUPPOSED` has "después de", which does not match "del". Test the list as word × "de", "del", "do", "da".
+  - *A product that is only mentioned:* "The cheapest item in your cart is cheaper **than** the band", "… is compatible **with** the keyboard". The band is taken for the cheapest. Leave alone if than, with, que, com, con, for or para stands between the verb and the product.
+  - *Fix, tried:* both, in `fix3.diff`.
+
+### Minor
+
+- **PC-5 — The correction forbids the right answer** (read; the effect on Haiku is inferred). To "which is the cheapest?", the model is told "The cheapest is USB-C Hub 7-in-1. Leave this comparison out." If it obeys, the question stays open. "Say that instead, or leave it out" is safe for this form: the exact sentence passes all checks (run). For "only" keep "leave out": the natural "O hub e a pulseira custam menos de $150 cada" is rejected by the amount check in Portuguese and Spanish (run). No message invites an untrue answer, apart from PC-1.
+- **PC-6 — The score mixes in the amount check** (run). In an `ok-compare` row, a fault of *any* check counts as a rejection. Today's amount check already rejects "It's also the only item under $50" if the visitor did not write $50: 4 of the 136 in batch 1. One such row uses up a language's whole allowance. Before scoring, run the hidden set on the code *without* this check and note the counts only; or let `score` print rejections per check.
+- **PC-7 — "It" is assumed where the answer comes later** (run). "The camera costs the most. The cheapest item in your cart is this one: the hub", or "… is still, by a wide margin, the hub", is judged as the camera. Rare. If a product follows the stop, leave alone.
+- **PC-8 — `Fault`'s comments** still say that `check` is "name", "amount", "count" or "length" and `of_cart` "a wrong count" (read). Plan §3.6 (d) needs its row as well.
+
+### Answers to the questions
+
+1. **Correct sentences rejected:** PC-1 and PC-4. Negations, conditions, offers, the shop, orders, ties, whole lines and single questions were all left alone.
+2. **"Cheapest / most expensive":** keep it, but only with PC-1 fixed. The answer to a scripted question has this form in every S12 chat, and one wrong answer fails AC-18; ten true ones do not show that errors are rare. It shares nearly all its code with "only". Dropping it does not help enough: "only" alone still rejects 9 of 39 in batch 2. If the hidden set fails on rows of this form, drop it as the ruling says, instead of adding more words; the set's 12 untrue rows per language of this form then go too, and `data-scientist` sets the new limit.
+3. **Truth:** right. 6,000 random sentences over random carts, against a calculation of my own: none wrongly reported, none missed. That covers the price of one piece, ties, the limit itself and prices equal to a line. The cart is the one at posting time, as for the counts (read). A product outside the cart in a tool result makes the check step back unless the sentence names the cart; so do the figures of a query (read). "It": right except PC-7.
+4. **Message:** PC-1 and PC-5.
+5. **Not needed:** nothing I would remove now. Without `_SUPPOSED`, `_NOT_SAID`, `_AMONG` or `_ALSO_CALLED`, results change at once. Switching off `_LINE`, `_is_of_a_line`, `_AND_ANOTHER`, `_CHANGE` or `_ELSEWHERE` changes nothing in my 337 sentences, but the ruling or a test asks for each. With PC-1 fixed, `_CHANGE` is needed only for the sentence itself.
+6. **Slow input:** none. 20 repeated units at 300, 600 and 1,200 characters: at most 18 ms, growing with the length. 60 sentences: 0.15 s with the check, 0.08 s without.
+7. **Can the tests fail?** For the module, yes: 9 of 10 faults of mine turn them red; only two instead of four comparisons per sentence passes, and is harmless. For the wiring, no: PC-2.
+
+**Runs.** On the wired copy, the comparison, set and check tests: 2,519 passed. Not run: the turn suite, because it needs a database.
+
+### What is solid
+
+The judging of truth, the masking of names and amounts, and the choice to leave unclear products alone. The set format states its rules completely, and its limits are tested just past each edge.
+
+### Closing condition
+
+1. **PC-1, PC-4:** `run.py first`, `second`, `third`, `fourth`, `fifth` in `scratch/compare-review` report 0 compare faults in the 245 correct sentences (`WIRED` names the copy to test). PC-7's two sentences, in `rew.py`, are left alone. A test crosses question (plain; category; two products; "besides"; "second"; a use) × form × language, with an answer that is true of the part and untrue of the cart: only the plain question is judged.
+2. **PC-3:** the same runs miss at most 7 of the 92 untrue sentences.
+3. **PC-2:** each of the five wiring faults turns a test red.
+4. **PC-5, PC-6, PC-8:** done, or declined with a reason.
+5. `grid.py` reports 0 and 0; `replay.py` reports only `measure-019`; the comparison, set, check, count and turn suites pass.
+6. Then the hidden set is scored once: per language at most 1 of 40 correct rejected and 4 of 24 untrue missed. The sentences of this review are known to the author now, so they no longer count as evidence.
+
+### Proposed REVIEW.md lines
+
+For `falkor-chat/REVIEW.md`, *Always check*:
+
+- A check that takes its scope from the visitor's message is run with questions about less than that scope (a category, a use, two named products, "besides X"), with answers true of the part only. A list of words that narrow does not close this; a closed list of plain questions does (PC-1).
+- Tests of a sentence check go through the entry that production calls, so that an argument the wiring drops turns one red (PC-2).
