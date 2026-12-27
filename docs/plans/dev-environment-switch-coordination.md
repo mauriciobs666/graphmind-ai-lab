@@ -2,7 +2,7 @@
 
 > **Status:** active · **Owner:** `teco` · **Tracks:** `GAL-F0080` · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Item:** `GAL-F0080`
 
-Plan (units, order, tests, limits): `docs/plans/dev-environment-switch.md`. Requirements: `docs/requirements/dev-environment-switch.md`. Baseline sha: `3e6732ff`. Branch `dev-environment-switch`, worktree `$HOME/prg/graphmind-ai-lab-dev-env`. Build approved by the stakeholder on 2026-12-24 up to the live gate; the activation (U6b) approved on 2026-12-27; U9 is not begun without a further word.
+Plan (units, order, tests, limits): `docs/plans/dev-environment-switch.md`. Requirements: `docs/requirements/dev-environment-switch.md`. Baseline sha: `3e6732ff`. Branch `dev-environment-switch`, worktree `$HOME/prg/graphmind-ai-lab-dev-env`. Build approved by the stakeholder on 2026-12-24 up to the live gate; the activation (U6b) approved on 2026-12-27; U9 approved the same day.
 
 On main since `8df60b05` (2026-12-27); mirrored in the coordination graph from then on.
 
@@ -30,7 +30,7 @@ On main since `8df60b05` (2026-12-27); mirrored in the coordination graph from t
 | M Merge of `main` into the branch, all suites | `teco` | — | accepted | merges `35c5401d`, `3808550e`, `5b429067`, `5756a3a9`, last `1fb8d9b9` (main `f01f6a69`, 2026-12-27): falkor-chat 11,466 passed, dev-env 223, 330 and 29, all passed; cpg 83 of 84 on CPython 3.12, the last one loaded the main tree's `ccg`, and its call answers as expected since the merge; planted faults in `start_falkordb.sh`: control 92 passed, `--rm` back 4 failed, save rule dropped 4 failed; into main as `8df60b05` | `analyst` `aecfc2094c8f4a47d` and `aa0b2d4b1088a0caa` (last two merges): approve | — |
 | U6b Activation | `devops` | `a323346215cdd4210` | accepted | done 2026-12-27, 12:37 to 12:42, merge `8df60b05`; first `dev-env stop --yes` 3.2 s, exit 0, save confirmed; first `dev-env start` 9.0 s, exit 0, all six services up, the broker with hosted use off; copies `before.rdb` and `after-stop.rdb` in `~/.local/state/graphmind-ai-lab/backup/20261227T123724/`, kept until U9 is accepted | `teco` repeated the main checks: 8 graphs, no count lower, both checksums, six services running; stop and start of the other five services by the shipped command still belong to U9 | 287k / 18 |
 | U8 Broker | `tdd-engineer` | `a8e241513ca683dd0` | accepted | `9f737888`, broker in start, status, stop with a stand-in; the real one is never started before the owner's yes | combined review `analyst` `aecfc2094c8f4a47d` on `5b429067`: approve, no finding at the bar | 272k / 169 with U5b's M3, M4 |
-| U9 Acceptance | `qa-engineer` | — | queued | live gate: the owner's yes needed | — → — | — |
+| U9 Acceptance | `qa-engineer` | `aeed489a35947d124` | gated | `docs/test-plans/dev-environment-switch.md`, `docs/test-reports/dev-environment-switch-report.md`: 2026-12-27, stop 4.1 s, start by opening `teco` 10.0 s, no count lower, 4 sessions, 15 responses, all Haiku; open: the knowledge-base half of AC-11 (needs a fifth session, the owner's yes), the reboot and the dashboard from another device (owner) | `teco` checked copies, counts, transcripts and the six services: accepted for what was run | 201k / 45 |
 
 ## Standing limits, in every brief
 

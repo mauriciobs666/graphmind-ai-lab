@@ -24,3 +24,4 @@
 - Docker silent only at the first list of `stop`, while the main database is replaced: the run before is not told.
 - `activation.py stopped` accepts the shutdown of an earlier run of the same container.
 - A kill while `start_falkordb.sh` copies a log leaves an `.unfinished.*` file that nothing removes.
+- An agent asked for a very short first answer can leave out the offer to rebuild ccg's graph, and makes it one message later (seen once, in the live acceptance).

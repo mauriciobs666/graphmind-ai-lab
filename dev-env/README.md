@@ -12,8 +12,7 @@ dev-env/dev-env start --only dashboard   # one service
 dev-env/dev-env stop                     # lists what is open, asks, waits for unfinished work, stops it all
 ```
 
-Until the environment has been moved over to this command (`docs/plans/dev-environment-switch.md` §4.5),
-the agents' hook still starts the agents' server.
+Opening a `teco` or `tico` session, in any project, runs `start` by itself.
 
 ## Services
 
