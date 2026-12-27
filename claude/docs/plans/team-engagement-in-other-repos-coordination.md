@@ -14,3 +14,4 @@ Order: P, then P2, then the re-review.
 Rulings:
 - 2026-12-27, stakeholder: a new project gets the full feature close (FR-4).
 - 2026-12-27, stakeholder: the requirements document may be written during the kickoff interview (AC-1).
+- 2026-12-27, stakeholder: the build is handed to `teco`, with `cobb` on the units the plan gives it. `teco` runs this ledger from here.
