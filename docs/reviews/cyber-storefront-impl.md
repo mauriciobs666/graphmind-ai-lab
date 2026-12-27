@@ -2237,6 +2237,38 @@ The seven amounts are older behavior: the first-pass copy rejects the same ones.
 
 **Runs:** the count and check suites of the frozen copy, 5,668 passed. Not run by me: the turn suite, which needs a database; the developer's full log, on the same three source files, shows 12,363 passed. So the test of CC-5 was read, not seen to fail. Everything is in `scratch/count-review/pass2/`.
 
+### Pass 3 — the general correction, 2026-12-27
+
+**Reviewed:** `scratch/count-frozen3`, `shop_counts.py` with SHA-256 `d2d22ee9…54f4dc`, against the six rules and CC-1 to CC-9. **Verdict: needs changes, one line. Hidden half B on exactly this code: no**, because rule 6 lets wrong Spanish counts through that were caught before (CC-10). With only that line corrected and the commands below repeated, yes, without another review. CPG: considered, not relevant — as before.
+
+**New**
+- **CC-10, major — Rule 6 takes the Spanish number "dos" for the Portuguese "dos" ("of the")** (run). `_SPOKEN_OF_FIRST` lists "dos" among the words that name the scope. So a Spanish clause that begins with "Dos …" is left alone up to its count: "Dos de los 3 artículos de tu carrito son hubs", "Dos hubs suman $179.98 y tienes 3 artículos en el carrito" and "Dos de ellos son hubs y tu carrito tiene 3 artículos" pass with 4 items in the cart. The code before the correction rejects all three. English "Two of the 3 items" and Portuguese "Dois dos 3 itens" are still rejected.
+  - *Fix, tried* (`count-review/pass3/fix/`, SHA-256 `fe2efd8e…f8bdf7`): "dos" names a scope only if the sentence is Portuguese ("carrinho", "sacola", "você", "itens", "produto", "seu"). The three are rejected again and "Dos hubs, você tem 2 no carrinho" still passes. All my other verdicts are the same: 3,952 sentences with changed numbers, the 289 correct ones below and the five commands. The 6,300 tests of counts, checks and comparisons pass.
+  - *Test:* the three Spanish sentences beside their Portuguese counterparts, with right and wrong numbers.
+- **CC-11, nit — One correct sentence of 289 is newly rejected** (run): "The 2 items that are in your cart because of the discount are both hubs". Rule 3 takes "because" for the end of the clause. Rare; leave it.
+
+**New false rejections:** I wrote 289 correct sentences to strain the six rules (`f3.txt`, `f4.txt`; first contact, nothing corrected):
+
+| | en (111) | pt-BR (89) | es (89) |
+|---|---|---|---|
+| count check, code before | 12 | 14 | 13 |
+| count check, this code | 4 | 5 | 3 |
+| all checks, this code | 8 | 7 | 5 |
+
+The correction removes far more false rejections than it adds: lists such as "Hubs in your cart: 2" and scopes such as "In Audio, there is 1 item in your cart" now pass. These sentences aim at the weak places, so they are no estimate for the limit of 3 in 80. On the 40 ordinary ones per language of Pass 2 the count check still rejects none and the amount check 3, 2 and 2. Nearly all rejections left are older: a purpose without a category ("Para a cozinha, você tem 2 itens no carrinho: os hubs"), and Portuguese "Tirando", "Retirando" and "Colocando", which `_ADDING` lacks although it has the Spanish "quitando" and "sacando". The rest are amounts such as "Under $60, there are 2 items in your cart". They do not block half B, but they use up its margin.
+
+**The rules against each other and against CC-1 to CC-9** (run)
+- Every number in all my sentences and in the replay was changed to 7, and the verdicts of the code before and of this code compared. Of the wrong counts caught before, only the two forms of CC-10 are lost unjustly. The other differences are counts of a part, which rule 6 leaves alone on purpose. More are caught by rules 1 to 3 and 5.
+- A scope that is the cart, the order or the total does not hide the count ("As for your order, it has 3 items" is rejected). An exact name before it is held to its own line.
+- CC-1 to CC-7 stand: `grid.py` misses 6 of 110, `wrong.txt` 8 of 133 (before 9), `wrong2.txt` 9 of 37, the 331 old correct sentences give 0 count rejections, and an empty cart after an order is called empty.
+- **CC-9 — fixed** (run): "Should I keep the address and place the order for 3 items?", "¿Dejo confirmado el pedido de 3 artículos?" and the Portuguese one are rejected; "Shall I keep one hub and place the order for 3 items?" is left alone.
+
+**Speed and crashes:** 77 repeated units, also inside a question, and 120 random mixtures: no crash, the worst sentence 0.48 s (0.44 before).
+
+**Before half B:** put CC-10 right, then `sh five.sh` in `count-review/pass3/` must give `five.out` again, `run_fresh.py` on `f3.txt` and `f4.txt` the two `.first.out` files, and `dos.py` must reject the sentences named above. The three suites pass. Then note the new checksum and score.
+
+**Runs:** suites of counts, checks and comparisons on the frozen copy, 6,300 passed. Not run: the turn suite (database). The planted faults were read in the developer's log, not repeated. Everything is in `scratch/count-review/pass3/`.
+
 ## U7c part 1 — the chat panel
 
 **Date:** 2026-12-27 · **Reviewed:** the frozen copy `scratch/u7c1-frozen/salesperson` (`9b95b01f` and what changed after it), against plan §3.3 to §3.5, §3.7, row U7c and §5.2 (AC-3, AC-9, AC-12, AC-13), the requirements, "For U7c" of U7a part 2, Y-4, Y-9 and P-1. Not reviewed: cart, order and profile pages, the reset and the old screens, which are part 2.

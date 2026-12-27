@@ -209,20 +209,11 @@ def test_product_words_cover_the_three_languages():
 
 
 @each_locale
-def test_product_words_are_single_lowercase_words_and_not_category_labels(locale):
-    """A hyphenated word ("alto-falante") counts as one.
-
-    A category label in a reply ("Cameras", "Monitores") must not look like a
-    product name, so no word of a label is a product word."""
-    catalog = _load()
-    words = catalog["productWords"][locale]
+def test_product_words_are_single_lowercase_words(locale):
+    """A hyphenated word ("alto-falante") counts as one. A word can also be a category label
+    ("Monitores"): `test_shop_checks` shows that the label still passes."""
+    words = _load()["productWords"][locale]
     assert words
     assert len(words) == len(set(words))
     for word in words:
         assert word == word.lower() and all(part.isalpha() for part in word.split("-"))
-    label_words = {
-        word
-        for p in catalog["products"]
-        for word in p["text"][locale]["categoryLabel"].lower().split()
-    }
-    assert label_words.isdisjoint(words)

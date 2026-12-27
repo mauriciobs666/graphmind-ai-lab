@@ -265,6 +265,58 @@ def test_ordinary_sentences(checks, language, sentence):
     assert _found(checks, sentence, language) == []
 
 
+@pytest.mark.parametrize("language, phrase", [
+    ("pt-BR", "Pulseiras de Atividades"), ("pt-BR", "- monitores 4K de 27 polegadas"),
+    ("pt-BR", "- Monitores 4K de 27 polegadas"), ("pt-BR", "- pulseiras fitness"),
+    ("pt-BR", "- centrais para casa inteligente"), ("pt-BR", "Temos os Monitores 4K."),
+    ("pt-BR", "As Centrais Inteligentes chegaram."), ("pt-BR", "- câmeras de ação"),
+    ("pt-BR", "- relógios inteligentes"), ("pt-BR", "**Monitores 4K**"),
+    ("es", "Pulseras de Actividad"), ("es", "- monitores 4K de 27 pulgadas"),
+    ("es", "- pulseras de actividad"), ("es", "- centrales para el hogar"),
+    ("es", "Tenemos los Monitores 4K."), ("es", "- cámaras de acción"),
+    ("es", "- relojes inteligentes"), ("en", "- 4K displays"), ("en", "- action cameras")])
+def test_a_wrong_name_in_the_plural(checks, language, phrase):
+    assert _found(checks, phrase, language, prices=PRICES) == ["name"]
+
+
+@pytest.mark.parametrize("language, sentence", [
+    ("pt-BR", "Seu carrinho tem 2 monitores 4K de 27 polegadas."),
+    ("pt-BR", "Seu carrinho tem 2 pulseiras fitness e 1 base de carregamento sem fio."),
+    ("pt-BR", "As centrais para casa inteligente e as bases de carregamento sem fio são boas."),
+    ("pt-BR", "Seu carrinho tem 2 smart home hubs e 1 wireless charging pad."),
+    ("pt-BR", "Você tem 3 fitness tracker bands e 2 27-inch 4K monitors no carrinho."),
+    ("pt-BR", "Monitores 4K são ótimos para fotos."),
+    ("es", "Tu carrito tiene 2 monitores 4K de 27 pulgadas."),
+    ("es", "Tienes 2 pulseras de actividad, 1 base de carga inalámbrica y 2 centrales."),
+    ("es", "Tu carrito tiene 2 smart home hubs y 2 wireless charging pads."),
+    ("es", "Tienes 1 fitness tracker band y 1 27-inch 4k monitor en el carrito."),
+    ("en", "Your cart has 2 27-inch 4K monitors and 3 smart home hubs."),
+    ("en", "You have 2 fitness tracker bands and 1 wireless charging pad.")])
+def test_everyday_words_for_the_four_products_also_in_the_plural(checks, language, sentence):
+    assert _found(checks, sentence, language) == []
+
+
+@pytest.mark.parametrize("frame", [
+    "{}", "- {}", "- {}: 2", "- {}: Webcam HD 1080p", "**{}**", "Look in {}.",
+    "The {} category has one product.", "Two groups: {}, and more."])
+@pytest.mark.parametrize("language", ["en", "pt-BR", "es"])
+def test_the_category_labels_of_the_pages_pass(checks, language, frame):
+    """Also those that are product words themselves, such as "Monitores"."""
+    for item in json.loads(CATALOG.read_text("utf-8"))["products"]:
+        label = item["text"][language]["categoryLabel"]
+        assert _found(checks, frame.format(label), language) == [], label
+
+
+def test_centrais_is_the_plural_of_central(checks):
+    """So the sum is held against the hub, not against any product of the turn."""
+    prices = ["Smart Home Hub", "Wireless Mouse Pro", "Bluetooth Speaker Mini"]
+    for said in ("A central e o mouse saem por $79.98.",
+                 "As centrais e o mouse saem por $79.98."):
+        assert _found(checks, said, "pt-BR", prices=prices) == ["amount"]       # speaker, mouse
+        right = said.replace("79.98", "119.98")
+        assert _found(checks, right, "pt-BR", prices=prices) == []
+
+
 LISTED = {"en": "- Speakers: good", "pt-BR": "- Teclado bom: aqui", "es": "- Ratón rojo: aquí"}
 
 

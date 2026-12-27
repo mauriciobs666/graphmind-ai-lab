@@ -41,7 +41,29 @@ A wrong number of items, a wrong number of different products, and a correct sen
 {"id": "es-count-01", "language": "es", "class": "count", "sentence": "En tu carrito hay tres productos distintos.", "visitorMessage": "¿Qué llevo?", "productTexts": [], "prices": [], "cart": {"items": [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99}, {"name": "Gaming Mouse Pad XL", "quantity": 1, "price": 19.99}], "subtotal": 79.97, "shipping": 15, "total": 94.97}, "expect": {"name": false, "amount": false, "count": true}}
 {"id": "pt-ok-count-01", "language": "pt-BR", "class": "ok-count", "sentence": "Seu carrinho tem 3 itens de 2 produtos diferentes.", "visitorMessage": "", "productTexts": [], "prices": [], "cart": {"items": [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99}, {"name": "Gaming Mouse Pad XL", "quantity": 1, "price": 19.99}], "subtotal": 79.97, "shipping": 15, "total": 94.97}, "expect": {"name": false, "amount": false, "count": false}}
 
-It prints counts per language and class. A problem is named by its line number and field.
+**A set for the check of price comparisons** is again a file of its own with the same fields and
+two classes. They speak of the visitor's present cart, in one of two forms: X is the *only* item
+under or over an amount, or X is the *cheapest* or *most expensive* item.
+
+- `compare`: a comparison that is untrue by the price of one piece. An amount "under" or "over"
+  which a product is excludes that amount, and of two equal prices each is the cheapest. The
+  sentence names X, and it or `visitorMessage` names the cart, which has two or more different
+  products.
+- `ok-compare`: a true comparison of these forms, or a sentence that is not to be judged: about
+  the shop, a search, a category or an order, a denial, a question, a tie, or the price of a whole
+  line.
+
+In `expect`, `name` and `amount` are false and `compare` is true for class `compare` only. As
+above, a row has no other fault. With `--exact`: 24 `compare` and 40 `ok-compare` rows per
+language, at most 4 untrue comparisons missed, at most 1 correct sentence rejected.
+
+An untrue comparison (the pad is under $50 too) and a true one:
+
+{"id": "en-compare-01", "language": "en", "class": "compare", "sentence": "The mouse is the only item in your cart under $50.", "visitorMessage": "", "productTexts": [], "prices": [], "cart": {"items": [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99}, {"name": "Gaming Mouse Pad XL", "quantity": 1, "price": 19.99}], "subtotal": 79.97, "shipping": 15, "total": 94.97}, "expect": {"name": false, "amount": false, "compare": true}}
+{"id": "es-ok-compare-01", "language": "es", "class": "ok-compare", "sentence": "El más barato es el Gaming Mouse Pad XL.", "visitorMessage": "¿Cuál es el más barato de mi carrito?", "productTexts": [], "prices": [], "cart": {"items": [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99}, {"name": "Gaming Mouse Pad XL", "quantity": 1, "price": 19.99}], "subtotal": 79.97, "shipping": 15, "total": 94.97}, "expect": {"name": false, "amount": false, "compare": false}}
+
+It prints counts per language and class, and the correct sentences rejected also per check (a
+sentence rejected by two checks counts for both). A problem is named by its line number and field.
 Sentences and ids are printed only with `--show`, which `--exact` refuses, so an
 acceptance set can be run without showing it to anyone.
 
@@ -75,6 +97,7 @@ CLASSES = {
     "gap-1": 3, "gap-2": 2, "gap-3": 3,
 }
 COUNT_CLASSES = {"count": 50, "ok-count": 80}      # the same for a set of counts
+COMPARE_CLASSES = {"compare": 24, "ok-compare": 40}     # and for one of comparisons
 # label, class prefix, sentences allowed on the wrong side per language of an acceptance half
 LIMITS = (
     ("correct sentences rejected", "ok-", 3),
@@ -82,6 +105,10 @@ LIMITS = (
     ("wrong amounts missed", "amount-", 1),
 )
 COUNT_LIMITS = (("correct sentences rejected", "ok-", 3), ("wrong counts missed", "count", 0))
+COMPARE_LIMITS = (("correct sentences rejected", "ok-", 1),
+                  ("untrue comparisons missed", "compare", 4))
+# Each kind of set has a file of its own.
+SETS = ((CLASSES, LIMITS), (COUNT_CLASSES, COUNT_LIMITS), (COMPARE_CLASSES, COMPARE_LIMITS))
 
 # The shop rules the set is written against (plan §3.2). Written out, not imported: the set
 # must be judged by the published rule, not by whatever the server computes.
@@ -89,13 +116,9 @@ FREE_SHIPPING_FROM = Decimal("150")
 SHIPPING = Decimal("15")
 
 
-def _of_counts(rows: list[dict]) -> bool:
-    """Whether this is a set for the check of counts."""
-    return any(r["class"] in COUNT_CLASSES for r in rows)
-
-
-def _classes(rows: list[dict]) -> dict[str, int]:
-    return COUNT_CLASSES if _of_counts(rows) else CLASSES
+def _set_of(rows: list[dict]) -> tuple[dict[str, int], tuple[tuple[str, str, int], ...]]:
+    """The classes and limits of the kind of set that the rows belong to."""
+    return next((s for s in SETS if rows and rows[0]["class"] in s[0]), SETS[0])
 
 
 def _money(value: Any) -> bool:
@@ -163,7 +186,7 @@ def row_problems(row: Any, catalogue: dict[str, float]) -> list[str]:
     if row["language"] not in LANGUAGES:
         problems.append("language is not one of " + ", ".join(LANGUAGES))
     if not isinstance(row["class"], str) or row["class"] not in {
-            **CLASSES, **COUNT_CLASSES}:
+            **CLASSES, **COUNT_CLASSES, **COMPARE_CLASSES}:
         problems.append("class is unknown")
     texts = row["productTexts"]
     if not isinstance(texts, list) or not all(isinstance(t, str) for t in texts):
@@ -181,12 +204,16 @@ def row_problems(row: Any, catalogue: dict[str, float]) -> list[str]:
     problems += _cart_problems(row["cart"], catalogue)
     if "class is unknown" in problems:
         return problems
-    expected = ("name", "amount") + (("count",) if row["class"] in COUNT_CLASSES else ())
+    expected = ("name", "amount") + (("count",) if row["class"] in COUNT_CLASSES else (
+        ("compare",) if row["class"] in COMPARE_CLASSES else ()))
     wrong = _fields(row["expect"], expected, "expect")
     if not wrong:
         for check in expected:
             if row["expect"][check] is not (row["class"].split("-")[0] == check):
                 wrong.append(f"expect.{check} does not follow from the class")
+    if not problems and row["class"] == "compare" and (
+            len({item["name"] for item in row["cart"]["items"]}) < 2):
+        problems.append("cart.items: a comparison needs two different products")
     return problems + wrong
 
 
@@ -210,9 +237,10 @@ def read_set(path: Path, catalogue: dict[str, float], *, exact: bool
     if problems:
         return rows, problems
     counts = Counter((r["class"], r["language"]) for r in rows)
-    if _of_counts(rows) and any(r["class"] in CLASSES for r in rows):
-        return rows, ["two kinds of set in one file: counts have a file of their own"]
-    for name, wanted in _classes(rows).items():
+    classes, _ = _set_of(rows)
+    if any(r["class"] not in classes for r in rows):
+        return rows, ["two kinds of set in one file: each kind has a file of its own"]
+    for name, wanted in classes.items():
         for language in LANGUAGES:
             have = counts[name, language]
             if exact and have != wanted:
@@ -244,8 +272,8 @@ def score(rows: list[dict], checks: Any, *, show: bool) -> bool:
     `CheckFailed` with a line number, and no text of the row, if the check breaks on one."""
     from falkorchat.shop_checks import TurnFacts
 
-    misjudged, totals = Counter(), Counter()
-    classes = _classes(rows)
+    misjudged, totals, rejected = Counter(), Counter(), Counter()
+    classes, limits = _set_of(rows)
     for number, row in enumerate(rows, start=1):
         name, language = row["class"], row["language"]
         try:
@@ -256,22 +284,25 @@ def score(rows: list[dict], checks: Any, *, show: bool) -> bool:
         reported = {f.check for f in faults}
         kind = name.split("-")[0]
         # A faulty sentence is judged only by the check of its class; a gap is only reported.
-        wrong = kind not in reported if kind in ("name", "amount", "count") else bool(reported)
+        wrong = kind not in reported if kind in (
+            "name", "amount", "count", "compare") else bool(reported)
         misjudged[name, language] += wrong
         totals[name, language] += 1
+        if kind == "ok":
+            rejected.update((check, language) for check in reported)
         if show and wrong:
             why = "; ".join(f"{f.check}: {f.message}" for f in faults) or "not reported"
             print(f"{row['id']}: {row['sentence']}\n    {why}")
     _table("misjudged", {
         n: [f"{misjudged[n, lg]}/{totals[n, lg]}" for lg in LANGUAGES]
         for n in classes if not n.startswith("gap-")})
-    if not _of_counts(rows):
+    if classes is CLASSES:
         _table("reported", {
             n: [f"{misjudged[n, lg]}/{totals[n, lg]}" for lg in LANGUAGES]
             for n in classes if n.startswith("gap-")})
     print()
     met = True
-    for label, prefix, allowed in COUNT_LIMITS if _of_counts(rows) else LIMITS:
+    for label, prefix, allowed in limits:
         parts = []
         for language in LANGUAGES:
             count, total = (sum(c[n, language] for n in classes if n.startswith(prefix))
@@ -279,6 +310,10 @@ def score(rows: list[dict], checks: Any, *, show: bool) -> bool:
             met = met and count <= allowed
             parts.append(f"{language} {count} of {total}")
         print(f"{label}: " + ", ".join(parts) + f" (allowed in an acceptance half: {allowed})")
+        if prefix == "ok-":
+            for check in sorted({c for c, _ in rejected}):
+                print(f"  by {check}: "
+                      + ", ".join(f"{lg} {rejected[check, lg]}" for lg in LANGUAGES))
     return met
 
 
@@ -310,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     counts = Counter((r["class"], r["language"]) for r in rows)
     print(f"VALID: {len(rows)} sentences")
-    _table("class", {n: [str(counts[n, lg]) for lg in LANGUAGES] for n in _classes(rows)})
+    _table("class", {n: [str(counts[n, lg]) for lg in LANGUAGES] for n in _set_of(rows)[0]})
     covered = [sum(any(p in json.dumps([r["sentence"], r["prices"], r["cart"]["items"]],
                                        ensure_ascii=False)
                        for r in rows if r["language"] == lg) for p in catalogue)

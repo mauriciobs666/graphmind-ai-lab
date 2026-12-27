@@ -1693,6 +1693,108 @@ def test_a_count_of_the_order_just_placed_is_right(shop):
     assert [check["faults"] for check in shop.record.of("check")] == [[]]
 
 
+def test_after_an_order_the_model_is_not_told_that_the_cart_is_full(shop):
+    """The order stays known for the rest of the visit; its content is not the cart's."""
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.checkout()
+    shop.say("yes", ORDER, "Thanks!")
+    text = shop.say("what is in my cart?", "Your cart has 1 item.", "Your cart has 2 items.")
+    assert "The cart is empty." in shop.told(1) and "holds" not in shop.told(1)
+    assert "2 items" not in text
+
+
+def test_a_wrong_count_of_the_order_is_answered_with_the_order(shop):
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.checkout()
+    shop.say("yes", ORDER, "Thanks!")
+    shop.click(MOUSE)
+    right = "Your order has 2 items."
+    assert shop.say("what did I order?", "Your order has 3 items.", right).endswith(right)
+    assert "The latest order holds 2 items of 1 product (2 × Wireless Mouse Pro)." in shop.told(1)
+    assert "The cart holds 1 item of 1 product (1 × Wireless Mouse Pro)." in shop.told(1)
+
+
+def test_when_only_a_wrong_count_of_the_cart_is_left_the_shop_shows_the_cart(shop_with_four):
+    """That answers the question; "I could not answer that" does not."""
+    text = shop_with_four.say("¿Cuántos artículos tengo?", WRONG_COUNT, WRONG_COUNT)
+    assert text.startswith("Tu carrito:") and "2 × Smart Home Hub" in text
+    assert text.endswith("Total: $289.96")
+
+
+def test_when_a_wrong_count_of_the_order_is_all_there_is_the_cart_is_no_answer(shop):
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.checkout()
+    shop.say("yes", ORDER, "Thanks!")
+    bad = "Your order has 3 items."
+    assert shop.say("how many did I order?", bad, bad) == (
+        "I could not answer that. Could you ask it another way?")
+
+
+CHEAPEST = "Which item in my cart is the cheapest?"
+WRONG_COMPARISON = "The mouse is the only item under $150."
+
+
+@pytest.fixture()
+def shop_with_three(catalogue, checks):
+    """$29.99, $109.99 and $349.99."""
+    shop = Shop(catalogue, checks)
+    for product_id in (MOUSE, SSD, "27-inch-4k-monitor"):
+        shop.click(product_id)
+    return shop
+
+
+def test_a_wrong_comparison_is_written_again(shop_with_three):
+    right = "The cheapest is the mouse."
+    text = shop_with_three.say(CHEAPEST, f"{right} It is the only item under $150.", right)
+    assert text == right
+    told = shop_with_three.told(1)
+    assert ('"It is the only item under $150.": Not true of the cart. Under $150 for one piece '
+            "are: Wireless Mouse Pro, Portable SSD 1TB. Leave this comparison out.") in told
+    first, second = shop_with_three.record.of("check")
+    assert [f["check"] for f in first["faults"]] == ["compare"] and second["faults"] == []
+
+
+def test_a_comparison_that_is_wrong_twice_is_cut_out(shop_with_three):
+    again = "It is the only one under $150."
+    text = shop_with_three.say(CHEAPEST, WRONG_COMPARISON, f"The cheapest is the mouse. {again}")
+    assert text == "The cheapest is the mouse."
+    assert shop_with_three.record.of("check")[-1]["removedSentences"] == [again]
+
+
+def test_when_only_a_wrong_comparison_is_left_the_shop_shows_the_cart(shop_with_three):
+    """The cart with its prices answers a question that compares its items."""
+    text = shop_with_three.say(CHEAPEST, WRONG_COMPARISON, WRONG_COMPARISON)
+    assert text.startswith("Your cart:") and "1 × Wireless Mouse Pro: $29.99" in text
+    assert text.endswith("Total: $489.97")
+
+
+def test_a_comparison_is_held_against_the_cart_after_a_change_in_the_turn(shop_with_three):
+    """With the SSD gone, the mouse is the only one; before, it was not."""
+    shop = shop_with_three
+    assert shop.say(CHEAPEST, remove(SSD), WRONG_COMPARISON).endswith(WRONG_COMPARISON)
+    assert [c["faults"] for c in shop.record.of("check")] == [[]]
+
+
+def test_a_click_between_the_two_attempts_counts(shop_with_three):
+    shop = shop_with_three
+
+    def after_a_click():
+        shop.click(SSD, None, "remove")
+        return WRONG_COMPARISON
+    assert shop.say(CHEAPEST, WRONG_COMPARISON, after_a_click) == WRONG_COMPARISON
+    first, second = shop.record.of("check")
+    assert [f["check"] for f in first["faults"]] == ["compare"] and second["faults"] == []
+
+
+def test_a_comparison_after_an_answer_with_another_product_is_left_alone(shop_with_three):
+    """The visitor asks about the cart, but the turn also brought a product that is not in it."""
+    text = shop_with_three.say(CHEAPEST, lookup("usb-c-hub-7-in-1"), WRONG_COMPARISON)
+    assert text.endswith(WRONG_COMPARISON)
+
+
 def test_the_question_for_the_order_with_a_wrong_count_does_not_open_it(shop):
     shop.save_address()
     shop.click(MOUSE, 2)

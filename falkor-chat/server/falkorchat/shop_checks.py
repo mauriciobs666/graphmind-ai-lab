@@ -1,4 +1,4 @@
-"""Three checks on the sentences the shop's agent writes itself (pure, no I/O after loading).
+"""Four checks on the sentences the shop's agent writes itself (pure, no I/O after loading).
 
 The server writes the facts of a reply (names, prices, cart). What the agent adds in its own
 words is tested here, one sentence at a time, before it is posted:
@@ -8,7 +8,9 @@ words is tested here, one sentence at a time, before it is posted:
 - **amount**: an amount of money is not a figure of the shop at that moment, or stands beside
   the wrong product or label;
 - **count**: a number of items or products said of the visitor's cart or order is not the right
-  one, or a quantity beside an exact name is not that of its line (`shop_counts`).
+  one, or a quantity beside an exact name is not that of its line (`shop_counts`);
+- **compare**: a product is said to be the cheapest, the most expensive or the only one under or
+  over an amount in the visitor's cart, and is not (`shop_comparisons`).
 
 Design: `docs/plans/cyber-storefront.md` §3.6 (d); what counts as a fault:
 `docs/plans/cyber-storefront-ml.md` §3.1. The rules look only at spelling, position and
@@ -32,7 +34,8 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-from .shop_counts import Talk, talk_after, talk_of_visitor, wrong_counts
+from .shop_comparisons import Read, wrong_comparison
+from .shop_counts import Held, Talk, talk_after, talk_of_visitor, wrong_counts
 
 LANGUAGES = ("en", "pt-BR", "es")
 
@@ -45,6 +48,20 @@ OTHER_CATEGORY_NAMES = {
     "en": ("Displays", "Screens", "Monitors", "Screens and monitors", "Monitors and screens"),
     "pt-BR": ("Telas", "Displays", "Telas e monitores", "Monitores e telas"),
     "es": ("Pantallas", "Displays", "Pantallas y monitores", "Monitores y pantallas"),
+}
+
+# Groups of goods that may head a list line or stand alone on it: "- Teclados: Mechanical
+# Keyboard K200". One plural word each; "Teclado mecánico" is no group.
+GROUP_NAMES = {
+    "en": ("Keyboards", "Mice", "Mousepads", "Webcams", "Hubs", "Speakers", "Headphones",
+           "Chargers", "Stands", "Smartwatches", "Watches", "Trackers", "Bands", "SSDs",
+           "Drives", "Adapters"),
+    "pt-BR": ("Teclados", "Mouses", "Mousepads", "Webcams", "Hubs", "Alto-falantes", "Fones",
+              "Headphones", "Carregadores", "Suportes", "Relógios", "Smartwatches", "Pulseiras",
+              "SSDs", "Adaptadores"),
+    "es": ("Teclados", "Ratones", "Mouses", "Mousepads", "Alfombrillas", "Webcams", "Hubs",
+           "Altavoces", "Parlantes", "Bocinas", "Auriculares", "Audífonos", "Cargadores",
+           "Soportes", "Relojes", "Smartwatches", "Pulseras", "SSDs", "Discos", "Adaptadores"),
 }
 
 MAX_MULTIPLE = 20
@@ -79,9 +96,11 @@ class TurnFacts:
 
 @dataclass(frozen=True)
 class Fault:
-    check: str      # "name" | "amount" | "count" | "length" (too long or too many amounts)
+    check: str      # "name" | "amount" | "count" | "compare"
+    #                 | "length" (too long or too many amounts)
     found: str      # the words at fault, as written
     message: str    # why, in words the model can be told
+    of_cart: bool = False       # a wrong count or comparison of the cart, not of an order
 
 
 @dataclass(frozen=True)
@@ -437,7 +456,7 @@ _REMOVE = _rx(r"""\b(?:remov(?:e[rs]?|ing|er\w+|endo|a[ms]?|emos|o)|remuev\w+|wi
     |sem(?! fio)|sin(?! cable| hilos))\b""")
 _JUST = _rx(r"\b(?:just|only|single|s[óo]|apenas|somente|solo|sola|solamente|[úu]nic[oa])\b")
 _ONE = _rx(r"\b(?:one|1|uma?|un[oa]?)\b")
-_PLURALS = {"mice": "mouse"}
+_PLURALS = {"mice": "mouse", "centrais": "central"}
 _IF = _rx(r"""\b(?:if|would|you'd|it'd|se|si|\w+r[ií]a[ns]?|\w+r[ií]amos)\b""")
 # "you're at $119.98", "ficas em", "quedas en": the cart, though no word says so.
 _YOU_STAND_AT = _rx(r"""\b(?:you(?:'re|'d be|'ll be| are| would be| will be)|(?:brings?|takes?
@@ -505,6 +524,7 @@ _AS_ONE_ASIDE = _rx(rf",\s*{_TOGETHER_WORD}\s*,")       # "o mouse e o teclado, 
 _YOU_PAY = _rx(r"""\b(?:you(?:'ll|'d|'re)?(?: (?:will|would|only|just|have to|need to))*
     (?: pay(?:ing)?| owe)|pag(?:as?|ar|ar[áa]s?|ar[íi]as?))
     (?: (?:just|only|now|s[óo]|apenas|solo|agora|ahora))*\s*$""")
+_OF_A_SUM = _rx(r"\b(?:(?:sub)?total\w*|cart|order|pay|carrinho|carrito|pedido|pag\w+)\b")
 _EACH = _rx(r"\b(?:each|apiece|cada)\b")
 _PREPOSITIONS = frozenset("on for in of em no na nos nas de do da dos das por pelo pela pelos "
                           "pelas para en del".split())
@@ -546,12 +566,23 @@ class ShopChecks:
         multi = sorted(lb for lb in labels if " " in lb)
         self._labels = re.compile("|".join(rf"\b{re.escape(lb)}\b" for lb in multi) or r"(?!)")
 
-        # A list item that is only a category, perhaps with the number of its products.
-        self._category_items = {
-            lg: re.compile(rf"(?:{'|'.join(map(re.escape, sorted(own, key=len, reverse=True)))})"
-                           r"(?:\s*\(\d+(?:\s+\w+)?\))?[.;,]?", re.IGNORECASE)
-            for lg in LANGUAGES
-            for own in [{lb for lb in labels if lb} | set(OTHER_CATEGORY_NAMES[lg])]}
+        # The others that are product words too, such as "Monitores".
+        every_word = frozenset().union(*self._words.values())
+        self._word_labels = re.compile(
+            rf"\b(?:{'|'.join(sorted(lb for lb in labels if lb.casefold() in every_word))})\b"
+            if every_word & {lb.casefold() for lb in labels} else r"(?!)")
+
+        # A list item that is only a category, perhaps with the number of its products, or that
+        # begins with one and a colon.
+        self._category_items, self._category_heads = {}, {}
+        for lg in LANGUAGES:
+            own = {lb for lb in labels if lb}
+            names_of = "|".join(map(re.escape, sorted(
+                own | {*OTHER_CATEGORY_NAMES[lg], *GROUP_NAMES[lg]}, key=len, reverse=True)))
+            count = r"(?:\s*\(\d+(?:\s+\w+)?\))?"
+            self._category_items[lg] = re.compile(rf"(?:{names_of}){count}[.;,]?", re.IGNORECASE)
+            self._category_heads[lg] = re.compile(rf"({names_of}){count}\s*:\s*", re.IGNORECASE)
+        self._page_labels = frozenset(lb.casefold() for lb in labels if lb)
         every = {w for words in OTHER_CATEGORY_NAMES.values() for w in words} | labels - {""}
         self._any_category = re.compile(
             rf"\b(?:{'|'.join(map(re.escape, sorted(every, key=len, reverse=True)))})\b",
@@ -618,13 +649,14 @@ class ShopChecks:
 
     def check_reply(self, text: str, facts: TurnFacts) -> list[Sentence]:
         """Every sentence of a reply, in order, with its faults."""
-        out, talk = [], None
+        out, talk, before = [], None, ""
         for s in split_sentences(text):
-            faults = self.check(s.text, facts, talk)
+            faults = self.check(s.text, facts, talk, before)
             out.append(Sentence(s.text, s.start, s.end, tuple(faults)))
             shown = _Text(s.text[:MAX_SENTENCE])
             talk = talk_after(self._settled(shown), talk or self._talk_before(facts),
                               is_item=shown.is_item)
+            before = s.text[:MAX_SENTENCE]
         return out
 
     @staticmethod
@@ -633,9 +665,10 @@ class ShopChecks:
         asked = talk_of_visitor(facts.visitor_message)
         return asked if asked.of_cart else Talk(facts.cart_shown, True)
 
-    def check(self, sentence: str, facts: TurnFacts, talk: Talk | None = None) -> list[Fault]:
+    def check(self, sentence: str, facts: TurnFacts, talk: Talk | None = None,
+              before: str = "") -> list[Fault]:
         """The faults of one sentence, names first; empty if there are none. `talk` is what the
-        sentences before it are about."""
+        sentences before it are about, `before` the last of them."""
         if facts.language not in LANGUAGES:
             raise ValueError(f"no product words for language {facts.language!r}")
         if len(sentence) > MAX_SENTENCE:
@@ -645,7 +678,8 @@ class ShopChecks:
         if len(_amounts(text.plain)) > MAX_AMOUNTS:
             return [_too_long(sentence)]
         return (self._check_names(text, facts) + self._check_amounts(text, facts)
-                + self._check_counts(text, facts, talk or self._talk_before(facts)))
+                + self._check_counts(text, facts, talk or self._talk_before(facts))
+                + self._check_comparison(text, facts, before))
 
     # --- names ---------------------------------------------------------------------------------
 
@@ -678,10 +712,18 @@ class ShopChecks:
                                         f'"{name}".')
                 rest = _mask(rest, [m.span()], _SETTLED)
 
+        if text.is_item and (head := self._category_head(rest, facts.language)):
+            rest = _mask(rest, [head], _SETTLED)
+            shown = [span for span in shown if span[1] > head[1] + 1]
         rest = _mask(rest, [m.span() for m in _ADDRESS.finditer(rest)], _SETTLED)
         rest = _mask(rest, [m.span() for m in _BRANDED.finditer(rest)], _SETTLED)
         words = self._words[facts.language]
-        for m in self._labels.finditer(rest):
+        # "In Monitores", not "Monitores 4K", "Monitores de 27 pulgadas" or "- Monitores: …".
+        labels = [*self._labels.finditer(rest)] + [
+            m for m in self._word_labels.finditer(rest)
+            if not re.match(r"\s+(?:\w*\d|(?:de|para|for|con|com|with)\b)", rest[m.end():])
+            and not (text.is_item and m.start() == 0)]
+        for m in labels:
             near = _tokens(rest[:m.start()])[-1:] + _tokens(rest[m.end():])[:1]
             if not any(t.fold in words or (self._is_capital(t) and not t.first) for t in near):
                 rest = _mask(rest, [m.span()], _SETTLED)
@@ -704,6 +746,21 @@ class ShopChecks:
                 f'is not one of this shop. Use the exact name from the cart or from a tool '
                 f'result, or an ordinary word in lower case.')
         return [Fault("name", text.plain[s:e], why) for (s, e), why in sorted(faults.items())]
+
+    def _category_head(self, rest: str, language: str) -> tuple[int, int] | None:
+        """The category that begins a list line, "Teclados: Mechanical Keyboard K200", if an exact
+        name follows. After a label of the pages it can be anything but a price or a product."""
+        head = self._category_heads[language].match(rest)
+        if not head:
+            return None
+        after = rest[head.end():]
+        if re.match(rf"(?:\d+\s*(?:[×x]\s*)?)?(?:(?:{'|'.join(_DETERMINERS)})\s+)?{_NAME}", after,
+                    re.IGNORECASE):
+            return head.span(1)
+        if head[1].casefold() in self._page_labels and not _amounts(after) and not any(
+                self._is_product(t, language) for t in _tokens(after)):
+            return head.span(1)
+        return None
 
     @staticmethod
     def _is_ordinary(name: str, match: re.Match[str], shown: list[tuple[int, int]]) -> bool:
@@ -883,13 +940,44 @@ class ShopChecks:
         names = {m.start(): m.group() for m in self._exact.finditer(text.plain)}
         cart = [(i["name"], i["quantity"]) for i in facts.cart.get("items", ())]
         asked = set(self._exact.findall(facts.visitor_message))
+        orders = [[(name, quantity) for name, quantity, _ in _order_lines(o)]
+                  for o in facts.orders]
         found = wrong_counts(
-            self._settled(text), names, self._any_category, cart,
-            [[(name, quantity) for name, quantity, _ in _order_lines(o)] for o in facts.orders],
-            spoken_of=asked.pop() if len(asked) == 1 else None, talk=talk)
+            self._settled(text), names, self._any_category, cart, orders,
+            spoken_of=asked.pop() if len(asked) == 1 else None, talk=talk,
+            sums=self._sums(text, [(("cart", cart), facts.cart),
+                                   *((("order", o), f) for o, f in zip(orders, facts.orders))]))
         return [Fault("count", text.plain[w.start:w.end],
                       f'"{text.plain[w.start:w.end]}" is wrong. {w.right}. Give the right numbers, '
-                      f'or leave the count out.') for w in found]
+                      f'or leave the count out.', of_cart=w.of_cart) for w in found]
+
+    def _sums(self, text: _Text, carts: Iterable[tuple[Held, Mapping[str, Any]]]
+              ) -> dict[int, list[Held]]:
+        """Where an amount stands that is the subtotal or total of the cart or an order: which.
+        One that is also the price of a product counts only if the sentence speaks of a sum."""
+        rest, carts = self._without_names(text.plain), [c for c in carts if c[0][1]]
+        prices = set() if _OF_A_SUM.search(rest) else set(self._price.values())
+        out = {a.start: [held for held, figures in carts
+                         if a.cents in [_cents(figures.get(f, -1)) for f in ("subtotal", "total")]]
+               for a in _amounts(rest) if a.cents not in prices}
+        return {at: held for at, held in out.items() if held}
+
+    # --- comparisons ----------------------------------------------------------------------------
+
+    def _check_comparison(self, text: _Text, facts: TurnFacts, before: str) -> list[Fault]:
+        cart = [(i["name"], i["quantity"], _cents(i["price"])) for i in facts.cart.get("items", ())]
+        found = wrong_comparison(
+            self._read(text, facts), self._read(_Text(before), facts) if before else None,
+            cart, facts.visitor_message, [p["name"] for p in facts.prices])
+        return [Fault("compare", text.plain[found.start:found.end], found.message,
+                      of_cart=True)] if found else []
+
+    def _read(self, text: _Text, facts: TurnFacts) -> Read:
+        rest = self._without_names(text.plain)
+        amounts = _amounts(rest)
+        return Read(self._settled(text),
+                    _AmountJudge(self, text.plain, rest, amounts, facts).mentions,
+                    {a.start: a.cents for a in amounts if not a.foreign})
 
     def _rule_shipping(self, subtotal: int) -> int:
         return 0 if subtotal == 0 or subtotal >= self._free_from else self._shipping

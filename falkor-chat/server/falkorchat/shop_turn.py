@@ -646,6 +646,11 @@ class ShopTurnPolicy:
         replaced = None
         if lost_question:
             question = replaced = question or self._which_product(state)
+        if not (blocks or own or question or state.posted_ids or only_facts) and any(
+                fault.of_cart for s in sentences for fault in s.faults):
+            # The agent was wrong about the cart twice: the shop's own answers the question.
+            state.show_cart = True
+            blocks, shorts, products = self._facts(state, cart)
         if check is not None:
             self._write_check(check, rewrite=rewrite, removed=removed, replaced=replaced)
 

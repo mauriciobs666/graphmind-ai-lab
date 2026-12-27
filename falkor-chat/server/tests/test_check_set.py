@@ -407,10 +407,107 @@ def test_the_verdict_on_counts_changes_just_past_each_limit(
         assert _spanish_count(text, label) == wrong
 
 
+# --- a set for the check of comparisons ----------------------------------------------------------
+
+COMPARE_SET = {"compare": 24, "ok-compare": 40}
+
+
+def _compare_rows():
+    items = [{"name": "Wireless Mouse Pro", "quantity": 2, "price": 29.99},
+             {"name": "Gaming Mouse Pad XL", "quantity": 1, "price": 19.99}]
+    cart = {"items": items, "subtotal": 79.97, "shipping": 15, "total": 94.97}
+    return [{"id": f"{language}-{name}-{i}", "language": language, "class": name,
+             "sentence": f"sentence {language} {name} {i}", "visitorMessage": "",
+             "productTexts": [], "prices": [], "cart": copy.deepcopy(cart),
+             "expect": {"name": False, "amount": False, "compare": name == "compare"}}
+            for language in LANGUAGES for name, wanted in COMPARE_SET.items()
+            for i in range(wanted)]
+
+
+def test_a_set_of_comparisons_is_valid_and_scored_with_one_command(run, monkeypatch):
+    rows = _compare_rows()
+    found = {r["sentence"]: ["compare"] for r in rows if r["class"] == "compare"}
+    monkeypatch.setattr(check_set, "build_checks", lambda catalog: _Checks(found))
+    code, text = run(rows, "--exact", "--score")
+    assert code == 0 and "limits met" in text
+    assert "untrue comparisons missed: en 0 of 24, pt-BR 0 of 24, es 0 of 24" in text
+    assert "correct sentences rejected: en 0 of 40, pt-BR 0 of 40, es 0 of 40" in text
+    assert "sentence en" not in text and "wrong names" not in text and "counts" not in text
+
+
+@pytest.mark.parametrize("name, wanted", COMPARE_SET.items())
+def test_exact_numbers_of_a_set_of_comparisons(run, name, wanted):
+    rows = _compare_rows()
+    rows.remove(next(r for r in rows if (r["language"], r["class"]) == ("es", name)))
+    assert run(rows)[0] == 0
+    code, text = run(rows, "--exact")
+    assert code == 2 and f"{name} es: {wanted - 1} sentences, must be {wanted}" in text
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: r["expect"].pop("compare"),
+    lambda r: r["expect"].update(compare=False),
+    lambda r: r["expect"].update(name=True),
+    lambda r: r["expect"].update(count=False),
+    lambda r: r["cart"].update(items=r["cart"]["items"][:1], subtotal=59.98, total=74.98),
+])
+def test_refuses_a_malformed_row_of_comparisons(run, change):
+    rows = _compare_rows()
+    change(rows[4])
+    code, text = run(rows)
+    assert code == 2 and "line 5" in text
+
+
+def test_a_correct_comparison_may_have_any_cart(run):
+    rows = _compare_rows()
+    assert rows[24]["class"] == "ok-compare"
+    rows[24]["cart"] = {"items": [], "subtotal": 0, "shipping": 0, "total": 0}
+    assert run(rows)[0] == 0
+
+
+@pytest.mark.parametrize("others", ["names", "counts"])
+def test_rows_of_comparisons_are_not_mixed_with_others(run, rows, others):
+    code, text = run(_compare_rows() + (rows if others == "names" else _count_rows()))
+    assert code == 2 and "two kinds of set" in text
+
+
+@pytest.mark.parametrize("name, reports, allowed, label", [
+    ("compare", ["name", "count"], 4, "untrue comparisons missed"),
+    ("ok-compare", ["compare"], 1, "correct sentences rejected"),
+    ("ok-compare", ["amount"], 1, "correct sentences rejected"),
+])
+def test_the_verdict_on_comparisons_changes_just_past_each_limit(
+        run, monkeypatch, name, reports, allowed, label):
+    rows = _compare_rows()
+    for wrong, expected in ((allowed, 0), (allowed + 1, 1)):
+        found = {r["sentence"]: ["compare"] for r in rows if r["class"] == "compare"}
+        for row in [r for r in rows if (r["language"], r["class"]) == ("es", name)][:wrong]:
+            found[row["sentence"]] = reports
+        monkeypatch.setattr(check_set, "build_checks", lambda catalog, f=found: _Checks(f))
+        code, text = run(rows, "--exact", "--score")
+        assert code == expected
+        assert _spanish_count(text, label) == wrong
+
+
+def test_the_rejections_are_printed_per_check(run, monkeypatch):
+    """So that those of an older check are not taken for the new one's."""
+    rows = _compare_rows()
+    found = {"sentence en ok-compare 0": ["amount"], "sentence en ok-compare 1": ["amount"],
+             "sentence en ok-compare 2": ["compare", "amount"],
+             "sentence es ok-compare 0": ["compare"],
+             "sentence en compare 0": ["compare", "count"]}     # not a correct sentence
+    monkeypatch.setattr(check_set, "build_checks", lambda catalog: _Checks(found))
+    code, text = run(rows, "--exact", "--score")
+    assert code == 1
+    assert [ln.strip() for ln in text.splitlines() if ln.startswith("  ")] == [
+        "by amount: en 3, pt-BR 0, es 0", "by compare: en 1, pt-BR 0, es 1"]
+    assert "correct sentences rejected: en 3 of 40, pt-BR 0 of 40, es 1 of 40" in text
+
+
 def test_the_examples_in_the_header_are_valid():
     products = json.loads(check_set.CATALOG.read_text("utf-8"))["products"]
     catalogue = {p["name"]: p["price"] for p in products}
     lines = [ln.strip() for ln in check_set.__doc__.splitlines() if ln.strip().startswith("{")]
     found = [json.loads(ln) for ln in lines]
-    assert {r["class"] for r in found} == set(COUNT_SET)
+    assert {r["class"] for r in found} == {*COUNT_SET, *COMPARE_SET}
     assert [check_set.row_problems(r, catalogue) for r in found] == [[] for _ in found]
