@@ -150,6 +150,8 @@
       "remove": "Remove",
       "removeName": "Remove {{name}}",
       "removed": "{{name}} is no longer in your cart.",
+      "ordered": "Your order was placed.",
+      "seeOrder": "See your order",
       "refused": "The quantity of {{name}} was not changed. Please try again later.",
       "unconfirmed": "We could not confirm the change to {{name}}.",
       "retry": "Try again",
@@ -192,8 +194,6 @@
       "number": "Order number",
       "placedAt": "Placed",
       "statusLabel": "Status",
-      "address": "Delivery address",
-      "noAddress": "Not given",
       "status": {
         "placed": "Placed",
         "fulfilled": "Shipped",

@@ -33,9 +33,8 @@ export function ResetSession({ visit }: { visit: string }) {
 
   const { action, isPending } = reset;
   const hasAnswer = asked !== undefined && !isPending;
-  // Without an answer, a new conversation says that it worked.
-  const isDone =
-    hasAnswer && (reset.isSuccess || (action?.kind === 'reread' && asked !== visit));
+  // A new conversation says that it worked, also when the answer is an error or missing.
+  const isDone = hasAnswer && (reset.isSuccess || asked !== visit);
   const failure = hasAnswer && !isDone ? failureOf(action) : null;
   const isQuestion = isAsking && !isDone;
 
@@ -67,7 +66,7 @@ export function ResetSession({ visit }: { visit: string }) {
               onClick={() => {
                 if (isPending) return;
                 setAsked(visit);
-                reset.start();
+                reset.start(visit);
               }}
             >
               {t(isPending ? 'store.reset.confirming' : 'store.reset.confirm')}

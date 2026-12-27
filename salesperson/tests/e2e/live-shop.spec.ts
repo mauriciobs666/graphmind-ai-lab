@@ -591,7 +591,8 @@ test.describe('the chat', () => {
     const { order } = await state()
     await expect(page.getByText(order.orderId)).toBeVisible()
     await expect(page.locator('.status')).toHaveText('Placed')
-    await expect(page.getByRole('complementary').filter({ hasText: 'Order summary' })).toContainText(ADDRESS)
+    // The visitor's address may be a later one than the order's.
+    await expect(page.getByRole('main')).not.toContainText(ADDRESS)
     expect(await totals(page)).toEqual(['$59.98', '$15.00', '$74.98'])
     await page.getByRole('button', { name: 'Mark as shipped' }).click()
     await expect(page.locator('.status')).toHaveText('Shipped')

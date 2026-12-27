@@ -218,5 +218,5 @@ and its dead-turn rate depends on LM Studio keeping both resident; `start_demo.s
 loaded before serving and refuses to start while any other model is loaded (K-066, closed; measured
 rate in `falkor-chat/docs/HISTORY.md` 2026-10-22). The occasional wrong-language reply
 under concurrency (`K-065`) is closed: Mitigation D (`systemPrompt` language salience, `v8`) was
-live-verified clean (`falkor-chat/docs/HISTORY.md` 2026-10-21). See `AGENTS.md` for file ownership
-and conventions.
+live-verified clean (`falkor-chat/docs/HISTORY.md` 2026-10-21). See `AGENTS.md` for constraints and
+conventions.

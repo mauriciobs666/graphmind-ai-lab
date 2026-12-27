@@ -151,8 +151,9 @@ test('the header fits when the browser is set to a larger font', async ({ page }
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${standard}px`)
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 })
-      expect(await sidewaysOverflow(page), `${standard}px at ${width}`).toBeLessThanOrEqual(0)
-      expect(await headerCollisions(page), `${standard}px at ${width}`).toEqual([])
+      // The page hears of the new width a moment later, and moves the chat button then.
+      await expect.poll(() => sidewaysOverflow(page), `${standard}px at ${width}`).toBeLessThanOrEqual(0)
+      await expect.poll(() => headerCollisions(page), `${standard}px at ${width}`).toEqual([])
     }
   }
 })

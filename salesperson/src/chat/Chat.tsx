@@ -1,7 +1,9 @@
 // The conversation with the shop's agent, inside the dock. It stays mounted while the
 // dock is closed, so a half-written message and the place in the conversation are kept.
-import { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { wasResetHere } from '../api/hooks';
 import { useShownState } from '../api/useShownState';
 import { useCheckout } from '../checkout/useCheckout';
 import type { ParticipantSession } from '../session/types';
@@ -22,7 +24,7 @@ export interface ChatProps {
 export function Chat({ session, isOpen }: ChatProps) {
   const { t } = useTranslation();
   const { conversation, isCutOff } = useConversation(session, isOpen);
-  const turn = useShownState()?.turn;
+  const { turn, visit } = useShownState() ?? {};
   // A reload may have come before it was known what became of the last message.
   const [text, setText] = useState(() => loadUnsent(session.participantId)?.text ?? '');
   const { progress, outcome, send, forget } = useSendMessage(
@@ -36,6 +38,21 @@ export function Chat({ session, isOpen }: ChatProps) {
   const isSending = progress !== undefined;
   const isAgentBusy = turn !== undefined && turn.state !== 'idle';
   const message = text.trim();
+
+  // The visitor's own reset clears the chat, and this belongs to it. After a reset in
+  // another tab it stays, and also while the fate of a message is still open.
+  const queryClient = useQueryClient();
+  const lastVisit = useRef(visit);
+  useEffect(() => {
+    const ended = lastVisit.current;
+    if (visit === undefined || visit === ended) return;
+    lastVisit.current = visit;
+    if (ended === undefined || isSending || !wasResetHere(queryClient, ended)) return;
+    forget();
+    setText('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visit]);
+
   const canSend =
     conversation !== undefined &&
     !isSending &&

@@ -6,6 +6,7 @@
 // C1 structural rather than a discipline every hook has to remember.
 import { useEffect, useState } from 'react';
 import {
+  type QueryClient,
   type UseMutationResult,
   type UseQueryResult,
   useMutation,
@@ -204,9 +205,10 @@ export function useAdvanceOrder(): UseAdvanceOrderResult {
 
 // ── participant: reset mine ──────────────────────────────────────────────
 
-export type UseResetMineResult = UseMutationResult<ResetMineResponse, Error, void> & {
+/** `visit` is the conversation the visitor asks to end. */
+export type UseResetMineResult = UseMutationResult<ResetMineResponse, Error, string | void> & {
   /** `mutate`, unless one is on its way. */
-  start: () => void;
+  start: (visit: string) => void;
   action: ErrorAction | null;
 };
 
@@ -219,7 +221,7 @@ export function useResetMine(): UseResetMineResult {
   const queryKey = queryKeys.state(participant?.participantId);
   const [action, setAction] = useState<ErrorAction | null>(null);
 
-  const mutation = useMutation<ResetMineResponse, Error, void>({
+  const mutation = useMutation<ResetMineResponse, Error, string | void>({
     mutationKey: ['resetMine'],
     mutationFn: () => fetchResetMine(participantAuthHeader(participant as ParticipantSession)),
     retry: 0,
@@ -239,10 +241,18 @@ export function useResetMine(): UseResetMineResult {
     },
   });
 
-  const start = () => {
-    if (queryClient.isMutating({ mutationKey: ['resetMine'] }) === 0) mutation.mutate();
+  const start = (visit: string) => {
+    if (queryClient.isMutating({ mutationKey: ['resetMine'] }) === 0) mutation.mutate(visit);
   };
   return { ...mutation, start, action };
+}
+
+/** Whether this tab, and not another one, has asked to end the conversation `visit`. */
+export function wasResetHere(queryClient: QueryClient, visit: string): boolean {
+  return queryClient
+    .getMutationCache()
+    .findAll({ mutationKey: ['resetMine'] })
+    .some(({ state }) => state.variables === visit);
 }
 
 // ── join ──────────────────────────────────────────────────────────────────

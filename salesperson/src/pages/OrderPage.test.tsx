@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
 import type { FakeShop, FakeVisitor, ShopAnswer, ShopRequest } from '../testing/fakeShop';
-import { openAsVisitor } from '../testing/shop';
+import { dearerCatalogueIn, openAsVisitor } from '../testing/shop';
 
 vi.mock('../api/polling', () => ({ POLL_INTERVAL_MS: 60 }));
 
@@ -24,8 +24,9 @@ const isAdvance = ({ path }: ShopRequest) => path === '/shop/api/order/advance';
 const button = (name: string) => screen.getByRole('button', { name });
 const status = () => document.querySelector('.status')?.textContent;
 const summary = () => screen.getByRole('complementary');
+const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 200))); // some polls
 
-it('shows what was ordered, the totals, the address and the status', async () => {
+it('shows what was ordered, the totals and the status', async () => {
   const { visitor } = await openAsVisitor('/order', { before: hasOrdered });
   const lines = await screen.findByRole('list', { name: 'Items in your order' });
   await screen.findByRole('link', { name: 'The mouse' });
@@ -37,11 +38,47 @@ it('shows what was ordered, the totals, the address and the status', async () =>
     'Placed',
     visitor.order!.orderId,
     expect.stringContaining('2026'),
-    ADDRESS,
     '$108.00',
     '$15.00',
     '$123.00',
   ]);
+});
+
+it('names no address: the shop keeps none with the order, and the visitor\'s may be a later one', async () => {
+  const { visitor } = await openAsVisitor('/order', { before: hasOrdered });
+  await screen.findByText(visitor.order!.orderId);
+  expect(screen.getByRole('main')).not.toHaveTextContent('Elm Street');
+  visitor.address = '9 Oak Avenue, Springfield, IL 62704';
+  await later();
+  expect(screen.getByRole('main')).not.toHaveTextContent(/Oak Avenue|address/i);
+});
+
+it('keeps the prices of the order when the shop has raised its own', async () => {
+  await openAsVisitor('/order', {
+    before: hasOrdered,
+    intercept: () => ({ path }) =>
+      path === '/shop/api/catalog' ? { status: 200, body: dearerCatalogueIn('en') } : undefined,
+  });
+  const mouse = (await screen.findByRole('link', { name: 'The mouse' })).closest('li')!;
+  expect(mouse).toHaveTextContent('$40.25 each');
+  expect(mouse).toHaveTextContent('$80.50');
+});
+
+it.each([
+  ['en', 'Mar 5, 2026'],
+  ['pt-BR', '5 de mar. de 2026'],
+  ['es', '5 mar 2026'],
+])('says when it was placed, not when it changed, in the visitor\'s language (%s)', async (language, date) => {
+  await openAsVisitor('/order', {
+    language,
+    before: (shop, visitor) => {
+      hasOrdered(shop, visitor);
+      visitor.order!.placedAt = Date.UTC(2026, 2, 5, 12);
+      visitor.order!.updatedAt = Date.UTC(2026, 3, 17, 12);
+    },
+  });
+  await waitFor(() => expect(status()).toBeDefined());
+  expect(summary()).toHaveTextContent(date);
 });
 
 it('says that there is none yet, and offers the shop', async () => {
@@ -117,6 +154,74 @@ it.each<[string, ShopAnswer | null, string]>([
   expect(status()).toBe('Placed');
 });
 
+it.each([
+  ['Cancel order', 'placed', 'Cancelled', '503'],
+  ['Cancel order', 'placed', 'Cancelled', '500'],
+  ['Cancel order', 'placed', 'Cancelled', '504'],
+  ['Mark as shipped', 'placed', 'Shipped', '503'],
+  ['Mark as shipped', 'placed', 'Shipped', '504'],
+  ['Mark as delivered', 'fulfilled', 'Delivered', '503'],
+  ['Mark as delivered', 'fulfilled', 'Delivered', '504'],
+] as const)('"%s" on an order that is %s: once it is "%s", a %s is no failure', async (name, before, after, code) => {
+  const { user } = await openAsVisitor('/order', {
+    before: (shop, visitor) => {
+      hasOrdered(shop, visitor);
+      visitor.order!.status = before;
+    },
+    intercept: () => (request, answer) => {
+      if (!isAdvance(request)) return undefined;
+      answer();
+      return { status: Number(code), body: { error: 'graph_unavailable' } };
+    },
+  });
+  await user.click(await screen.findByRole('button', { name }));
+  await waitFor(() => expect(status()).toBe(after));
+  await later();
+  expect(within(summary()).getAllByRole('status').at(-1)).toBeEmptyDOMElement();
+});
+
+it.each([
+  ['Mark as shipped', 'placed', 'Placed'],
+  ['Mark as delivered', 'fulfilled', 'Shipped'],
+] as const)('says of "%s" too that nothing was changed', async (name, before, shown) => {
+  const { user } = await openAsVisitor('/order', {
+    before: (shop, visitor) => {
+      hasOrdered(shop, visitor);
+      visitor.order!.status = before;
+    },
+    intercept: () => (request) =>
+      isAdvance(request) ? { status: 503, body: { error: 'graph_unavailable' } } : undefined,
+  });
+  await user.click(await screen.findByRole('button', { name }));
+  expect(await screen.findByText(/Your order was not changed/)).toBeInTheDocument();
+  expect(status()).toBe(shown);
+});
+
+it('does not say "not changed" of an order that has changed meanwhile', async () => {
+  const { user } = await openAsVisitor('/order', {
+    before: hasOrdered,
+    intercept: (_, visitor) => (request) => {
+      if (!isAdvance(request)) return undefined;
+      visitor.order!.status = 'fulfilled'; // in another tab
+      return { status: 503, body: { error: 'graph_unavailable' } };
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }));
+  await waitFor(() => expect(status()).toBe('Shipped'));
+  await later();
+  expect(summary()).not.toHaveTextContent('was not changed');
+});
+
+it('leaves the focus in the chat when the order changes elsewhere', async () => {
+  const { user, visitor } = await openAsVisitor('/order', { before: hasOrdered });
+  await user.click(screen.getByRole('button', { name: 'Chat' }));
+  const field = await screen.findByRole('textbox');
+  await user.click(field);
+  visitor.order!.status = 'fulfilled';
+  await waitFor(() => expect(status()).toBe('Shipped'));
+  expect(field).toHaveFocus();
+});
+
 it('keeps the name and price of a product the shop no longer sells', async () => {
   await openAsVisitor('/order', {
     before: (shop, visitor) => {
@@ -129,9 +234,9 @@ it('keeps the name and price of a product the shop no longer sells', async () =>
 });
 
 it.each([
-  ['pt-BR', 'Enviado', 'Endereço de entrega'],
-  ['es', 'Enviado', 'Dirección de entrega'],
-])('is in the visitor\'s language (%s)', async (language, shipped, address) => {
+  ['pt-BR', 'Enviado', 'Número do pedido'],
+  ['es', 'Enviado', 'Número de pedido'],
+])('is in the visitor\'s language (%s)', async (language, shipped, number) => {
   await openAsVisitor('/order', {
     language,
     before: (shop, visitor) => {
@@ -140,6 +245,6 @@ it.each([
     },
   });
   await waitFor(() => expect(status()).toBe(shipped));
-  expect(summary()).toHaveTextContent(address);
+  expect(summary()).toHaveTextContent(number);
   expect(summary()).toHaveTextContent('$123.00');
 });

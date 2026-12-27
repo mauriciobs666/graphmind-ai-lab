@@ -9,6 +9,7 @@ import { type MessageRow, type StateResponse, getState, postMessage } from '../a
 import { useErrorEffects } from '../api/hooks';
 import { POLL_INTERVAL_MS } from '../api/polling';
 import { queryKeys } from '../api/queryKeys';
+import { useShownState } from '../api/useShownState';
 import { participantAuthHeader } from '../session/storage';
 import type { ParticipantSession } from '../session/types';
 import { type Conversation, readConversation } from './conversation';
@@ -212,9 +213,16 @@ export function useSendMessage(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasArrivedLate]);
 
+  // What became of a message says nothing about the conversation after a reset, unless
+  // the reset is what became of it.
+  const visit = useShownState()?.visit;
+  const sentIn = mutation.variables?.shown.visit;
+  const isOver =
+    mutation.data !== 'visit-reset' && Boolean(sentIn) && visit !== undefined && visit !== sentIn;
+
   return {
     progress: mutation.isPending ? progress : undefined,
-    outcome: mutation.data,
+    outcome: isOver ? undefined : mutation.data,
     send: (text, shown) => {
       start({ text, shown, knownIds: new Set(shown.rows.map(({ msgId }) => msgId)) });
     },

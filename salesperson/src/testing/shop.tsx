@@ -176,6 +176,13 @@ export function pricedCatalogueIn(language: string): Catalogue {
   };
 }
 
+/** `pricedCatalogueIn` after every price has gone up: no price in a cart or an order that
+ * the shop has worked out before is in it. */
+export function dearerCatalogueIn(language: string): Catalogue {
+  const { products, policies } = pricedCatalogueIn(language);
+  return { products: products.map((entry) => ({ ...entry, price: entry.price + 3 })), policies };
+}
+
 /** The pages for a visitor with a name, `Ada`, over a shop in memory. */
 export async function openAsVisitor(
   path: string,

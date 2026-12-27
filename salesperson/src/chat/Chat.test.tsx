@@ -581,6 +581,30 @@ describe('a message whose sending fails', () => {
     expect(field()).toHaveValue('yes');
   });
 
+  it.each([
+    ['lost', 504, null, 'Please send it again'],
+    ['busy', 409, 'turn_in_progress', 'the salesperson was still answering'],
+    ['refused', 422, 'validation_failed', 'Please change it'],
+  ])('is not spoken of after a reset in another tab, with its text kept (%s)', async (_, code, error, text) => {
+    const { shop, visitor } = await sayYesAgain(() => () => ({ status: code, body: { error, field: 'text' } }));
+    await waitFor(() => expect(status()).toHaveTextContent(text));
+    shop.reset(visitor);
+    await waitFor(() => expect(shown()).toEqual([GREETING]));
+    expect(status()).toBeEmptyDOMElement();
+    expect(field()).toHaveValue('yes');
+  });
+
+  it('is still said to be lost when another message comes', async () => {
+    const { shop, visitor } = await sayYesAgain(() => () => ({ status: 504, body: null }));
+    await waitFor(() => expect(status()).toHaveTextContent('was not sent'));
+    shop.say(visitor, 'assistant', 'yes'); // the same word, but not the visitor's
+    shop.say(visitor, 'user', 'no'); // written in another tab
+    await waitFor(() => expect(shown()).toHaveLength(5));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(status()).toHaveTextContent('Your message was not sent. Please send it again.');
+    expect(field()).toHaveValue('yes');
+  });
+
   describe('and the page is loaded again before its fate is known', () => {
     /** Loads the page again. `meanwhile` is what the shop does in between. */
     async function reload(meanwhile: (shop: FakeShop, visitor: FakeVisitor) => void) {

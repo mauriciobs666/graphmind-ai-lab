@@ -306,6 +306,67 @@ test('a phone\'s keyboard leaves the text field and the newest message in view',
   expect(send.y + send.height).toBeLessThanOrEqual(568 - 253)
 })
 
+test.describe('a list whose height changes in the same step as its place', () => {
+  test.skip(({ viewport }) => viewport!.width > 720, 'a PC has no keyboard on its screen')
+  /** Moves the list to `top`, or by `by`, and gives the dock a height, before the browser
+   * tells the page of either. */
+  const moveAndResize = (page: Page, move: { top?: number; by?: number }, height: string) =>
+    log(page).evaluate(
+      (list, { move, height }) => {
+        list.scrollTop = move.top ?? list.scrollTop + move.by!
+        list.closest<HTMLElement>('.dock')!.style.setProperty('--visible-height', height)
+      },
+      { move, height },
+    )
+  const heightOf = async (page: Page) => (await dock(page).boundingBox())!.height
+
+  test('the newest message stays in view when it gets lower, and higher again', async ({ page }) => {
+    const { shop, visitor } = await visit(page, chatter(20))
+    await page.goto('')
+    await openChat(page)
+    await expect.poll(() => isAtEnd(page)).toBe(true)
+    await moveAndResize(page, { by: -3 }, '400px')
+    await expect.poll(() => heightOf(page)).toBe(400)
+    await expect.poll(() => isAtEnd(page)).toBe(true)
+    await moveAndResize(page, { by: -3 }, '640px')
+    await expect.poll(() => heightOf(page)).toBe(640)
+    shop.say(visitor, 'assistant', 'news')
+    await expect(log(page).getByText('news', { exact: true })).toBeInViewport()
+    await expect(newButton(page)).toHaveCount(0)
+  })
+
+  test('the newest message stays in view when the keyboard is there before the list is drawn', async ({ page }) => {
+    await visit(page, chatter(20))
+    await page.goto('')
+    await page.getByRole('button', { name: 'Chat', exact: true }).evaluate(async (button: HTMLElement) => {
+      const part = document.querySelector<HTMLElement>('.dock')!
+      const isListThere = new Promise<void>((done) => {
+        new MutationObserver(() => part.querySelector('[role="log"]') && done()).observe(part, {
+          childList: true,
+          subtree: true,
+        })
+      })
+      button.click()
+      await isListThere // the browser has not drawn it yet
+      part.style.setProperty('--visible-height', '400px')
+    })
+    await expect.poll(() => heightOf(page)).toBe(400)
+    await expect.poll(() => isAtEnd(page)).toBe(true)
+  })
+
+  test('a visitor who has just gone back in the conversation is left there', async ({ page }) => {
+    await visit(page, chatter(20))
+    await page.goto('')
+    await openChat(page)
+    await expect.poll(() => isAtEnd(page)).toBe(true)
+    await moveAndResize(page, { top: 100 }, '400px')
+    await expect.poll(() => heightOf(page)).toBe(400)
+    // Two frames: the page has heard of both by then.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    expect((await placeOf(page)).top).toBe(100)
+  })
+})
+
 test('long words, long texts and big letters fit into the chat', async ({ page }) => {
   const long = `https://example.org/${'a'.repeat(200)}`
   await visit(page, [

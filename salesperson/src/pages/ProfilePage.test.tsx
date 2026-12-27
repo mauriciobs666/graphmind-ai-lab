@@ -2,12 +2,15 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
 import { loadParticipantSession } from '../session/storage';
-import { FakeShop, type FakeVisitor, type ShopAnswer, type ShopRequest } from '../testing/fakeShop';
+import { FakeShop, type FakeVisitor, type ShopAnswer, type ShopRequest, VISIT_RESET } from '../testing/fakeShop';
 import { type Intercept, catalogueIn, openAsVisitor, renderShop, serveShop } from '../testing/shop';
 
 vi.mock('../api/polling', () => ({ POLL_INTERVAL_MS: 60 }));
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
 afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
@@ -182,6 +185,147 @@ describe('the reset', () => {
     await confirm();
     expect(await screen.findByText(/Your session was reset/)).toBeInTheDocument();
     expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+  });
+
+  it.each([500, 503])('is done, not failed, when the conversation is a new one, also after a %i', async (code) => {
+    const { ask, confirm } = await open(() => (request, answer) => {
+      if (!isReset(request)) return undefined;
+      answer();
+      return { status: code, body: { error: 'graph_unavailable' } };
+    });
+    await ask();
+    await confirm();
+    expect(await screen.findByText(/Your session was reset/)).toBeInTheDocument();
+    expect(resetPart()).not.toHaveTextContent(/nothing was reset|with an error/);
+    expect(button('Reset my session')).toBeInTheDocument();
+  });
+
+  it('can be done a second time', async () => {
+    const { ask, confirm, resets, visitor } = await open();
+    await ask();
+    await confirm();
+    await screen.findByText(/Your session was reset/);
+    visitor.cart.set('mouse', 4);
+    await ask();
+    expect(screen.getByText('Reset now? This cannot be undone.')).toHaveFocus();
+    expect(resetPart()).not.toHaveTextContent('Your session was reset');
+    await confirm();
+    await screen.findByText(/Your session was reset/);
+    expect(resets()).toBe(2);
+    expect(visitor.cart.size).toBe(0);
+  });
+
+  it('leaves the focus with a visitor who has gone on to the chat', async () => {
+    let answerIt = () => {};
+    const { ask, confirm, user } = await open(() => (request, answer) =>
+      isReset(request) ? new Promise((resolve) => (answerIt = () => resolve(answer()))) : undefined,
+    );
+    await user.click(button('Chat'));
+    const field = await screen.findByRole('textbox');
+    await ask();
+    await confirm();
+    await user.click(field);
+    answerIt();
+    await screen.findByText(/Your session was reset/);
+    expect(field).toHaveFocus();
+  });
+
+  describe('and what is in the text field of the chat', () => {
+    const isPost = ({ method, path }: ShopRequest) => method === 'POST' && path === '/shop/api/messages';
+    const field = () => screen.getByRole('textbox');
+    const chatStatus = () =>
+      within(screen.getByRole('complementary', { name: 'Chat with the salesperson' })).getByRole('status');
+    async function write(text: string, intercept?: (shop: FakeShop, visitor: FakeVisitor) => Intercept) {
+      const given = await open(intercept);
+      await given.user.click(button('Chat'));
+      await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('good day'));
+      await given.user.type(field(), text);
+      return given;
+    }
+
+    it('goes with the chat, and so does the note that it was not sent', async () => {
+      const { ask, confirm } = await write('my secret{Enter}', always422());
+      await waitFor(() => expect(chatStatus()).toHaveTextContent('Please change it and send it again.'));
+      await ask();
+      await confirm();
+      await screen.findByText(/Your session was reset/);
+      await waitFor(() => expect(field()).toHaveValue(''));
+      expect(chatStatus()).toBeEmptyDOMElement();
+    });
+
+    it('goes also when the reset is only known by the new conversation', async () => {
+      const { ask, confirm } = await write('half a', () => (request, answer) => {
+        if (!isReset(request)) return undefined;
+        answer();
+        return { status: 504, body: { error: 'reset_state_unknown' } };
+      });
+      await ask();
+      await confirm();
+      await screen.findByText(/Your session was reset/);
+      await waitFor(() => expect(field()).toHaveValue(''));
+    });
+
+    it('stays when nothing was reset', async () => {
+      const { ask, confirm } = await write('half a', always({ status: 503, body: { error: 'quiesce_timeout' } }));
+      await ask();
+      await confirm();
+      await screen.findByText(/nothing was reset/);
+      expect(field()).toHaveValue('half a');
+    });
+
+    it('stays when the reset was made in another tab', async () => {
+      const { shop, visitor } = await write('half a');
+      shop.reset(visitor);
+      await waitFor(() => expect(details()[2]).toMatch(/^None yet/));
+      await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('Welcome to Synthwire'));
+      expect(field()).toHaveValue('half a');
+    });
+
+    it('stays when another tab resets the conversation after this one did', async () => {
+      const { ask, confirm, shop, visitor, user } = await write('half a');
+      await ask();
+      await confirm();
+      await waitFor(() => expect(field()).toHaveValue(''));
+      await user.type(field(), 'half b');
+      visitor.address = '9 Oak Avenue';
+      await screen.findByText('9 Oak Avenue');
+      shop.reset(visitor);
+      await waitFor(() => expect(details()[2]).toMatch(/^None yet/));
+      expect(field()).toHaveValue('half b');
+    });
+
+    it('goes with the note that an earlier reset had stopped it', async () => {
+      const { ask, confirm } = await write('hello?{Enter}', (shop, visitor) => (request) => {
+        if (!isPost(request)) return undefined;
+        shop.reset(visitor); // in another tab
+        return VISIT_RESET;
+      });
+      await waitFor(() => expect(chatStatus()).toHaveTextContent('because your session was reset'));
+      await ask();
+      await confirm();
+      await waitFor(() => expect(field()).toHaveValue(''));
+      expect(chatStatus()).toBeEmptyDOMElement();
+    });
+
+    it('stays while the message is on its way, and is said not to be sent', async () => {
+      let lose = () => {};
+      const { ask, confirm } = await write('hello?{Enter}', () => (request) =>
+        isPost(request)
+          ? new Promise((resolve) => (lose = () => resolve({ status: 504, body: null })))
+          : undefined,
+      );
+      await ask();
+      await confirm();
+      await screen.findByText(/Your session was reset/);
+      lose();
+      await waitFor(() => expect(chatStatus()).toHaveTextContent('because your session was reset'));
+      expect(field()).toHaveValue('hello?');
+    });
+
+    function always422() {
+      return () => (request: ShopRequest) =>
+        isPost(request) ? { status: 422, body: { error: 'validation_failed', field: 'text' } } : undefined;
+    }
   });
 
   it('takes the old failure away while it is tried again', async () => {

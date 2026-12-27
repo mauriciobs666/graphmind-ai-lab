@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { type Catalogue, type CatalogueProduct, useCatalogue } from '../api/catalogue';
-import type { CartItem, StateResponse } from '../api/endpoints';
+import type { CartItem, OrderBlock, StateResponse } from '../api/endpoints';
 import { useCartClicks } from '../cart/useCartClicks';
 import { useClickedProducts } from '../cart/useClickedProducts';
 import { CheckoutNote } from '../checkout/CheckoutNote';
@@ -12,7 +12,7 @@ import { Totals } from '../components/purchase/Totals';
 import { formatPrice } from '../i18n/format';
 import { useLocale } from '../i18n/useLocale';
 import { useChatDock } from '../layout/ChatDockContext';
-import { productsPath } from '../routePaths';
+import { APP_PATHS, productsPath } from '../routePaths';
 import { EmptyPage } from './EmptyPage';
 import { VisitorPage } from './VisitorPage';
 
@@ -29,10 +29,11 @@ export function CartPage() {
       headingRef={headingRef}
       empty={empty}
     >
-      {({ cart }) => (
+      {({ cart, order }) => (
         <>
           <CartNews
             items={cart.items}
+            order={order}
             onLineGone={() => headingRef.current?.focus({ preventScroll: true })}
           />
           {cart.items.length > 0 ? <FilledCart cart={cart} /> : empty}
@@ -42,30 +43,54 @@ export function CartPage() {
   );
 }
 
-/** What there is to say about products that have no line: the ones just taken out, and
- * a click made on another page. */
-function CartNews({ items, onLineGone }: { items: CartItem[]; onLineGone: () => void }) {
+interface CartNewsProps {
+  items: CartItem[];
+  /** The one placed last. */
+  order: OrderBlock | null;
+  onLineGone: () => void;
+}
+
+/** What there is to say about products that have no line: the ones just ordered or taken
+ * out, and a click made on another page. */
+function CartNews({ items, order, onLineGone }: CartNewsProps) {
   const { t } = useTranslation();
   const { locale } = useLocale();
   const catalogue = useCatalogue(locale).data;
   const clicked = useClickedProducts();
-  const [gone, setGone] = useState<string[]>([]);
-  const shown = useRef(items);
+  /** The products taken out last, by name, or the order they went into. */
+  const [news, setNews] = useState<{ gone: string[]; orderId?: string }>({ gone: [] });
+  const shown = useRef({ items, orderId: order?.orderId });
 
   useEffect(() => {
-    const ids = new Set(items.map((item) => item.productId));
-    const missing = shown.current.filter((item) => !ids.has(item.productId));
-    shown.current = items;
-    if (missing.length === 0) return;
-    setGone(missing.map((item) => item.name));
+    const left = new Map(items.map((item) => [item.productId, item.quantity]));
+    const before = shown.current;
+    const fewer = before.items.filter((item) => (left.get(item.productId) ?? 0) < item.quantity);
+    shown.current = { items, orderId: before.orderId };
+    // An order can be read one poll before the cart it was made of is empty.
+    if (fewer.length === 0) return;
+    shown.current.orderId = order?.orderId;
+    const isOrdered = order !== null && order.orderId !== before.orderId;
+    const ordered = new Set(isOrdered ? order.lines.map((line) => line.productId) : []);
+    const missing = fewer.filter((item) => !left.has(item.productId));
+    if (missing.length === 0 && !isOrdered) return;
+    setNews({
+      gone: missing.filter((item) => !ordered.has(item.productId)).map((item) => item.name),
+      orderId: isOrdered ? order.orderId : undefined,
+    });
     // The button that was pressed went with its line.
-    if (document.activeElement === document.body) onLineGone();
-  }, [items, onLineGone]);
+    if (missing.length > 0 && document.activeElement === document.body) onLineGone();
+  }, [items, order, onLineGone]);
 
   const hasLine = (productId: string) => items.some((item) => item.productId === productId);
   return (
     <div className="page__status" role="status">
-      {gone.map((name) => (
+      {/* A reset takes the order away again. */}
+      {news.orderId !== undefined && news.orderId === order?.orderId && (
+        <p>
+          {t('store.cart.ordered')} <Link to={APP_PATHS.order}>{t('store.cart.seeOrder')}</Link>
+        </p>
+      )}
+      {news.gone.map((name) => (
         <p key={name}>{t('store.cart.removed', { name })}</p>
       ))}
       {clicked

@@ -27,6 +27,8 @@ export function Transcript({ rows, greeting, isOpen }: TranscriptProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const place = useRef({ top: 0, isAtEnd: true });
+  /** How high the list was when it last came to rest. */
+  const height = useRef(0);
   const laidOut = useRef<ReadonlySet<string>>(new Set());
   const [hasNewBelow, setHasNewBelow] = useState(false);
   // What is there on opening is not read out, only what comes after it.
@@ -36,13 +38,17 @@ export function Transcript({ rows, greeting, isOpen }: TranscriptProps) {
   function rememberPlace() {
     const { scrollTop, scrollHeight, clientHeight } = scrollerRef.current!;
     if (clientHeight === 0) return; // closed
-    const isAtEnd = scrollHeight - scrollTop - clientHeight < NEAR_END_PX;
+    // The `scroll` event of an earlier move can come when the list is already lower, but
+    // before the observer below has moved it: that visitor has not left the end.
+    const isAtEnd = scrollHeight - scrollTop - Math.max(clientHeight, height.current) < NEAR_END_PX;
     place.current = { top: scrollTop, isAtEnd };
     if (isAtEnd) setHasNewBelow(false);
   }
 
   function goToEnd() {
-    scrollerRef.current!.scrollTop = scrollerRef.current!.scrollHeight;
+    const scroller = scrollerRef.current!;
+    scroller.scrollTop = scroller.scrollHeight;
+    height.current = scroller.clientHeight; // just opened, the observer has not seen it yet
     rememberPlace();
   }
 
@@ -78,6 +84,7 @@ export function Transcript({ rows, greeting, isOpen }: TranscriptProps) {
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
+      height.current = scrollerRef.current!.clientHeight;
       if (place.current.isAtEnd) goToEnd();
     });
     observer.observe(scrollerRef.current!);

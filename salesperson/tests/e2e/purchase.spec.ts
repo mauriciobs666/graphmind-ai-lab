@@ -90,6 +90,9 @@ for (const language of ['en', 'pt-BR', 'es'] as Language[]) {
     await expect(page).toHaveURL(/\/shop\/cart$/)
     await expect(page.locator('.line')).toHaveCount(0)
     await expect(page.locator('.cart-link__count')).toHaveCount(0)
+    // And says where the products went.
+    await page.getByRole('main').locator('a[href="/shop/order"]').click()
+    await expect(page.locator('.facts__code')).toHaveText(visitor.order!.orderId)
   })
 }
 
@@ -101,6 +104,7 @@ test('AC-9: shipped, delivered, and a reset without loading the page again', asy
   await page.evaluate(() => Object.assign(window, { isSamePage: true }))
   await expect(status(page)).toHaveText('Placed')
   await expect(page.locator('.line')).toHaveCount(2)
+  await expect(page.getByRole('main')).not.toContainText(ADDRESS)
   await page.getByRole('button', { name: 'Mark as shipped' }).click()
   await expect(status(page)).toHaveText('Shipped')
   await page.getByRole('button', { name: 'Mark as delivered' }).click()
@@ -123,10 +127,13 @@ test('AC-9: shipped, delivered, and a reset without loading the page again', asy
   expect(shop.unexpected).toEqual([])
 })
 
-test('AC-9: an order can be cancelled', async ({ page }) => {
+test('AC-9: an order can be cancelled, and names no address that was given after it', async ({ page }) => {
   const { shop, visitor } = await visit(page, { [MOUSE]: 1 })
   shop.placeOrder(visitor)
+  visitor.address = '9 Oak Avenue, Springfield, IL 62704' // told to the agent after the order
   await page.goto('order')
+  await expect(page.locator('.facts')).toBeVisible()
+  await expect(page.getByRole('main')).not.toContainText('Oak Avenue')
   await page.getByRole('button', { name: 'Cancel order' }).press('Enter')
   await expect(status(page)).toHaveText('Cancelled')
   await expect(page.getByRole('button', { name: 'Cancel order' })).toHaveCount(0)
@@ -206,6 +213,29 @@ for (const language of ['en', 'pt-BR', 'es'] as Language[]) {
     }
   })
 }
+
+test('cart, order and profile fit a phone whose browser is set to a larger font', async ({ page }) => {
+  test.skip(!isPhone(page), 'on a PC there is room')
+  test.slow() // many sizes
+  const { shop, visitor } = await visit(page, { [MOUSE]: 20, [HEADPHONES]: 120 }, 'pt-BR')
+  shop.placeOrder(visitor)
+  visitor.cart.set(MOUSE, 20).set(HEADPHONES, 120)
+  const browser = await page.context().newCDPSession(page)
+  for (const standard of [20, 24]) {
+    await browser.send('Page.setFontSizes', { fontSizes: { standard, fixed: standard - 3 } })
+    for (const path of ['cart', 'order', 'profile']) {
+      await page.goto(path)
+      await expect(page.locator('main .summary').first()).toBeVisible()
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${standard}px`)
+      for (const width of [320, 360, 390]) {
+        await page.setViewportSize({ width, height: 740 })
+        // A phone makes the page wider than its screen when something does not fit.
+        await expect.soft.poll(() => page.evaluate(() => innerWidth), `${path} at ${width} with ${standard}px`).toBe(width)
+        expect.soft(await misplaced(page), `${path} at ${width} with ${standard}px`).toEqual([])
+      }
+    }
+  }
+})
 
 test('the checkout button is not covered on a phone', async ({ page }) => {
   test.skip(!isPhone(page), 'only a phone has the chat button over the page')

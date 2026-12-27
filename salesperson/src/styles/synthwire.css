@@ -445,6 +445,13 @@
   }
 
   /* A phone with a much larger font: what stood side by side is stacked. */
+  @container page (max-width: 18em) {
+    .line { grid-template-columns: minmax(0, 1fr); }
+    .line__media, .line__info, .line .stepper, .line__count, .line__total { grid-area: auto; }
+    .line__info { overflow-wrap: anywhere; }
+    .sum div { flex-wrap: wrap; row-gap: 0; }
+    .sum dd { margin-left: auto; }
+  }
   @container page (max-width: 15em) {
     .tiles { grid-template-columns: minmax(0, 1fr); }
     .specs div { flex-direction: column; gap: 0; }

@@ -150,6 +150,8 @@
       "remove": "Remover",
       "removeName": "Remover {{name}}",
       "removed": "{{name}} não está mais no seu carrinho.",
+      "ordered": "O seu pedido foi feito.",
+      "seeOrder": "Ver o seu pedido",
       "refused": "A quantidade de {{name}} não foi alterada. Tente de novo mais tarde.",
       "unconfirmed": "Não conseguimos confirmar a alteração de {{name}}.",
       "retry": "Tentar de novo",
@@ -192,8 +194,6 @@
       "number": "Número do pedido",
       "placedAt": "Feito em",
       "statusLabel": "Situação",
-      "address": "Endereço de entrega",
-      "noAddress": "Não informado",
       "status": {
         "placed": "Feito",
         "fulfilled": "Enviado",

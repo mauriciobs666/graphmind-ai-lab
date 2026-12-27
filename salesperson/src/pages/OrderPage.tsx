@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCatalogue } from '../api/catalogue';
 import type { ErrorAction } from '../api/dispatch';
-import type { OrderBlock } from '../api/endpoints';
+import type { OrderBlock, OrderStatus, OrderTransition } from '../api/endpoints';
 import { useAdvanceOrder } from '../api/hooks';
 import { PurchaseLine } from '../components/purchase/PurchaseLine';
 import { Totals } from '../components/purchase/Totals';
@@ -24,12 +24,11 @@ export function OrderPage() {
       headingRef={headingRef}
       empty={empty}
     >
-      {({ order, profile }) =>
+      {({ order }) =>
         order ? (
           <PlacedOrder
             key={order.orderId}
             order={order}
-            address={profile.deliveryAddress}
             onButtonGone={() => headingRef.current?.focus({ preventScroll: true })}
           />
         ) : (
@@ -40,8 +39,16 @@ export function OrderPage() {
   );
 }
 
-/** Which text of `store.order.failure` says what went wrong. */
-function failureOf(action: ErrorAction | null) {
+const CHANGES = {
+  fulfill: { from: 'placed', to: 'fulfilled' },
+  deliver: { from: 'fulfilled', to: 'delivered' },
+  cancel: { from: 'placed', to: 'cancelled' },
+} as const satisfies Record<OrderTransition, { from: OrderStatus; to: OrderStatus }>;
+
+/** Which text of `store.order.failure` says what went wrong, if anything did: whatever
+ * the answer was, `status` is read after it. */
+function failureOf(action: ErrorAction | null, asked: OrderTransition | undefined, status: OrderStatus) {
+  if (asked && status === CHANGES[asked].to) return null;
   switch (action?.kind) {
     case undefined:
     case 'clearParticipant': // the page is about to leave
@@ -51,24 +58,22 @@ function failureOf(action: ErrorAction | null) {
     case 'reread':
       return 'unconfirmed';
     default:
-      return 'failed';
+      return asked && status === CHANGES[asked].from ? 'failed' : null;
   }
 }
 
 interface PlacedOrderProps {
   order: OrderBlock;
-  /** The visitor's; the shop keeps none with the order. */
-  address: string | null;
   onButtonGone: () => void;
 }
 
-function PlacedOrder({ order, address, onButtonGone }: PlacedOrderProps) {
+function PlacedOrder({ order, onButtonGone }: PlacedOrderProps) {
   const { t } = useTranslation();
   const { locale } = useLocale();
   const products = useCatalogue(locale).data?.products;
-  const { advance, action, isPending } = useAdvanceOrder();
+  const { advance, action, isPending, variables } = useAdvanceOrder();
   const { status } = order;
-  const failure = isPending ? null : failureOf(action);
+  const failure = isPending ? null : failureOf(action, variables, status);
 
   // "Cancel order" goes away with the status it belongs to.
   useEffect(() => {
@@ -128,10 +133,6 @@ function PlacedOrder({ order, address, onButtonGone }: PlacedOrderProps) {
           <div>
             <dt>{t('store.order.placedAt')}</dt>
             <dd>{formatDate(order.placedAt, locale)}</dd>
-          </div>
-          <div>
-            <dt>{t('store.order.address')}</dt>
-            <dd>{address ?? t('store.order.noAddress')}</dd>
           </div>
         </dl>
         <Totals totals={order} />
