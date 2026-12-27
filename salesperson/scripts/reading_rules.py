@@ -22,7 +22,7 @@ PARTS = (("### 3.1 AC-18 faults", "### 3.3 "), ("**Judging an answer**", "**Deci
 #: Left out: (from this text, up to this one); without a second text, exactly these words.
 CUTS: tuple[tuple[str, str | None], ...] = (
     (" A fault in an AC-6 answer is listed separately,", "\n\n| Code |"),               # how it is counted
-    (" and is marked as disputed (open question, §12)", None),            # no reader has such a mark
+    (" and is marked as disputed", None),                                   # no reader has such a mark
     (", by the rule of §2.2", None),
     ("**Program defects** are errors", "### 3.2 "),                                    # what follows from them
     ("`classify_language` in", "**Judging an answer**"),                               # how it is counted

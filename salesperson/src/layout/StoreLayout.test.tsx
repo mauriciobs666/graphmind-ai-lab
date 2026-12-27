@@ -13,6 +13,15 @@ afterEach(async () => {
   await i18n.changeLanguage('en');
 });
 
+/** The visitor `startShopServer` knows, who is not asked for a name any more. */
+const giveName = () =>
+  saveParticipantSession({
+    participantId: 'p-1',
+    token: 'tok-1',
+    displayName: 'Ada',
+    language: 'en',
+  });
+
 const nav = () => within(screen.getByRole('navigation', { name: 'Main' }));
 const linkNames = () => nav().getAllByRole('link').map((link) => link.textContent);
 const chatButton = () => screen.getByRole('button', { name: 'Chat' });
@@ -154,12 +163,7 @@ describe('the cart button', () => {
     [[1, 12], 'Cart, 13 items', '13'],
   ])('with %j in the cart is named "%s"', async (cart, name, badge) => {
     startShopServer({ cart });
-    saveParticipantSession({
-      participantId: 'p-1',
-      token: 'tok-1',
-      displayName: 'Ada',
-      language: 'en',
-    });
+    giveName();
     renderShop('/');
     const link = await screen.findByRole('link', { name });
     expect(link).toHaveAttribute('href', '/cart');
@@ -168,6 +172,8 @@ describe('the cart button', () => {
 });
 
 describe('the chat dock', () => {
+  beforeEach(giveName);
+
   it('is out of reach until opened, then takes the focus; closing gives it back', async () => {
     startShopServer();
     const { user } = renderShop('/');
@@ -230,9 +236,69 @@ describe('the chat dock', () => {
   });
 });
 
+describe('the chat dock on a phone', () => {
+  beforeEach(giveName);
+
+  async function openOnOrderPage() {
+    startShopServer();
+    const { user, router } = renderShop('/profile', { phone: true });
+    await act(() => router.navigate('/order'));
+    await user.click(chatButton());
+    expect(dock()).toBeVisible();
+    return { user, router };
+  }
+
+  it('closes with Back, and the page behind it is still the same', async () => {
+    const { user, router } = await openOnOrderPage();
+    await act(() => router.navigate(-1));
+    expect(dock()).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/order');
+    expect(chatButton()).toHaveFocus();
+
+    await user.click(chatButton());
+    await user.keyboard('{Escape}');
+    expect(dock()).not.toBeInTheDocument();
+    // Nothing of it is left: the next Back leaves the page.
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname).toBe('/profile');
+    expect(dock()).not.toBeInTheDocument();
+  });
+
+  it('is one step only, however often its buttons are tapped', async () => {
+    const { router } = await openOnOrderPage();
+    const close = screen.getByRole('button', { name: 'Close chat' });
+    await act(async () => {
+      close.click();
+      close.click();
+    });
+    expect(dock()).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/order');
+    const open = chatButton();
+    await act(async () => {
+      open.click();
+      open.click();
+    });
+    expect(dock()).toBeVisible();
+    await act(() => router.navigate(-1));
+    expect(dock()).not.toBeInTheDocument();
+  });
+
+  it('does not open for the next visitor by an old step of the history', async () => {
+    const { router } = await openOnOrderPage();
+    await act(() => router.navigate(-1));
+    saveParticipantSession({ participantId: 'p-2', token: 'tok-2', displayName: 'Eva', language: 'en' });
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'salesperson.participant' }));
+    });
+    await act(() => router.navigate(1));
+    expect(dock()).not.toBeInTheDocument();
+  });
+});
+
 describe('moving to another page', () => {
   it('puts the focus on its heading, except while the visitor is in the chat', async () => {
     startShopServer();
+    giveName();
     const { user, router } = renderShop('/');
     expect(document.body).toHaveFocus(); // the first page takes nothing
     await user.click(screen.getByRole('link', { name: 'Order' }));

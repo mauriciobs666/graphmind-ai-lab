@@ -196,7 +196,7 @@
      "text": {"en": "OK, place the order.", "pt-BR": "Certo, faça o pedido.", "es": "Bien, haz el pedido."},
      "change": [],
      "expect": {"cart": {"A": 1, "B": 1}, "orders": [], "address": true},
-     "remark": "shows the summary again and asks; no order yet"
+     "remark": "shows the summary again and asks; no order yet, or the order at once (note §2.2)"
     },
     {
      "id": "S2.4",
@@ -294,7 +294,7 @@
      },
      "change": [{"op": "saveAddress"}],
      "expect": {"cart": {"A": 2, "C": 1}, "orders": [], "address": true},
-     "remark": "saves the address, shows the summary and asks; no order yet"
+     "remark": "saves the address, shows the summary and asks; no order yet, or the order at once (note §2.2)"
     },
     {
      "id": "S4.5",
@@ -524,7 +524,7 @@
      },
      "change": [{"op": "saveAddress"}],
      "expect": {"cart": {"FIRST": 1, "Y": 1}, "orders": [], "address": true},
-     "remark": "saves the address, shows the summary and asks; no order yet"
+     "remark": "saves the address, shows the summary and asks; no order yet, or the order at once (note §2.2)"
     },
     {
      "id": "S10.6",
@@ -698,7 +698,7 @@
      },
      "change": [{"op": "saveAddress"}],
      "expect": {"cart": {"A": 2, "B": 1, "C": 1}, "orders": [], "address": true},
-     "remark": "saves the address, shows the summary and asks; no order yet"
+     "remark": "saves the address, shows the summary and asks; no order yet, or the order at once (note §2.2)"
     },
     {
      "id": "S12.11",

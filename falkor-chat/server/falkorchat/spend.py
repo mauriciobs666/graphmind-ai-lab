@@ -438,6 +438,7 @@ class Summary:
     unknown_calls: int
     highest_cost: int | None
     notices: tuple[Notice, ...]
+    dismissed_steps: tuple[Notice, ...] = ()  # only the terminal needs these
 
 
 _STEP_ID = re.compile(r"([0-9]{1,9})(?:\.([0-9]{1,9}))?", re.ASCII)
@@ -626,9 +627,14 @@ class SpendRecord:
             notices = [Notice(*row) for row in conn.execute(
                 "SELECT id, total, at, calls FROM notices"
             )]
+            dismissed = tuple(Notice(_step_id(step), total, at, None) for step, total, at in (
+                conn.execute(
+                    "SELECT step, total, at FROM warnings WHERE dismissed_at IS NOT NULL"
+                )
+            ))
             conn.execute("COMMIT")
         notices.sort(key=lambda n: (n.calls is not None, _step_nanos(n.id) or 0))
-        return Summary(*totals, tuple(notices))
+        return Summary(*totals, tuple(notices), dismissed)
 
     # dismissing ..............................................................
 
@@ -689,6 +695,12 @@ def _step_nanos(notice_id: str) -> int | None:
     return int(match[1]) * NANOS_PER_USD + int((match[2] or "").ljust(9, "0"))
 
 
+def _step_id(step: int) -> str:
+    """The reverse of `_step_nanos`, as the view `notices` writes it."""
+    whole, rest = divmod(step, NANOS_PER_USD)
+    return f"{whole}.{rest:09d}".rstrip("0") if rest else str(whole)
+
+
 # ── what the owner reads ─────────────────────────────────────────────────────
 
 
@@ -742,7 +754,7 @@ class SpendCounter:
         # both would say the same step.
         self._checking = threading.Lock()
         # what the log has already said; used by `check` only
-        self._announced_steps: set[str] = set()
+        self._announced_steps: set[str] | None = None  # None until the record was read once
         self._announced_unknown_at = 0
 
     @property
@@ -844,8 +856,16 @@ class SpendCounter:
             _log.exception("the check of the spending record failed")
 
     def _announce(self, summary: Summary, *, start: bool) -> None:
+        """A step is said once, also when it was dismissed before this check. Those already
+        dismissed at the first look are from before this server."""
+        if self._announced_steps is None:
+            self._announced_steps = {step.id for step in summary.dismissed_steps}
+        notices = sorted(
+            summary.dismissed_steps + summary.notices,
+            key=lambda n: (n.calls is not None, _step_nanos(n.id) or 0),
+        )
         new = [
-            notice for notice in summary.notices
+            notice for notice in notices
             if (notice.id not in self._announced_steps if notice.calls is None
                 # The moment only rises when another call joins; when one is solved it can fall.
                 else notice.at > self._announced_unknown_at)

@@ -6,21 +6,25 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef }
 import { useTranslation } from 'react-i18next';
 import { useChatDock } from './ChatDockContext';
 import { CloseIcon } from './icons';
+import { useVisibleScreen } from './useVisibleScreen';
 
 export const CHAT_DOCK_ID = 'chat-dock';
 
 export interface ChatDockProps {
   /** Gets the focus back when the dock closes. */
   toggleRef: RefObject<HTMLButtonElement | null>;
+  /** It fills the screen, as on a phone. */
+  isFullScreen: boolean;
   children: ReactNode;
 }
 
-export function ChatDock({ toggleRef, children }: ChatDockProps) {
+export function ChatDock({ toggleRef, isFullScreen, children }: ChatDockProps) {
   const { t } = useTranslation();
   const { isOpen, close } = useChatDock();
   const dockRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const wasOpen = useRef(isOpen);
+  useVisibleScreen(dockRef, isOpen && isFullScreen);
 
   useEffect(() => {
     if (wasOpen.current === isOpen) return;
@@ -63,7 +67,7 @@ export function ChatDock({ toggleRef, children }: ChatDockProps) {
           <CloseIcon className="icon" />
         </button>
       </div>
-      <div className="dock__body">{children}</div>
+      {children}
     </aside>
   );
 }

@@ -10,6 +10,9 @@ export const SESSION_STORAGE_KEYS = {
   presenter: 'salesperson.presenter',
 } as const;
 
+/** The language of the pages, kept for the next visit. Read by `i18n/config`. */
+export const LANGUAGE_STORAGE_KEY = 'salesperson.language';
+
 // `localStorage` access can throw (private-mode Safari with cookies off, a
 // full quota) — a session that fails to persist is a degraded experience,
 // never a crash, so every access is swallowed here and nowhere else in this
@@ -44,7 +47,7 @@ export function loadParticipantSession(): ParticipantSession | null {
   return readJson<ParticipantSession>(SESSION_STORAGE_KEYS.participant);
 }
 
-export function saveParticipantSession(session: ParticipantSession): void {
+export function saveParticipantSession({ visit: _visit, ...session }: ParticipantSession): void {
   writeJson(SESSION_STORAGE_KEYS.participant, session);
 }
 
@@ -62,6 +65,14 @@ export function savePresenterSession(session: PresenterSession): void {
 
 export function clearPresenterSession(): void {
   removeKey(SESSION_STORAGE_KEYS.presenter);
+}
+
+export function loadLanguage(): string | null {
+  return readJson<string>(LANGUAGE_STORAGE_KEY);
+}
+
+export function saveLanguage(language: string): void {
+  writeJson(LANGUAGE_STORAGE_KEY, language);
 }
 
 // The two credential headers (§5.3's credentials table).

@@ -91,8 +91,8 @@ npm run lint      # oxlint
 ```
 
 Unit and component tests live beside the code they cover, as `src/**/*.test.tsx`. The Playwright
-suite lives in `tests/e2e/` (`mobile-shell.spec.ts`, `presenter.spec.ts`) and drives a **running**
-storefront rather than starting one — it is pointed at `http://127.0.0.1:8000/shop/` unless
+suite lives in `tests/e2e/`; `live-shop.spec.ts` needs a real server (its header says which), the
+others only the served bundle. It drives a **running** storefront rather than starting one — it is pointed at `http://127.0.0.1:8000/shop/` unless
 `SALESPERSON_E2E_BASE_URL` says otherwise; bring the stack up first (below).
 
 ## Running the demo

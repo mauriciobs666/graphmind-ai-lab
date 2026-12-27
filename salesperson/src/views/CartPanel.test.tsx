@@ -81,8 +81,8 @@ describe('CartPanel', () => {
           200,
           stateWith({
             items: [
-              { productId: 'wireless-mouse-pro', name: 'Wireless Mouse Pro', quantity: 2, price: 29.99 },
-              { productId: 'usb-c-hub-7-in-1', name: 'USB-C Hub 7-in-1', quantity: 1, price: 39.99 },
+              { productId: 'wireless-mouse-pro', name: 'Wireless Mouse Pro', quantity: 2, price: 29.99, lineTotal: 59.98 },
+              { productId: 'usb-c-hub-7-in-1', name: 'USB-C Hub 7-in-1', quantity: 1, price: 39.99, lineTotal: 39.99 },
             ],
             total: 99.97,
           }),
@@ -114,7 +114,7 @@ describe('CartPanel', () => {
         jsonResponse(
           200,
           stateWith({
-            items: [{ productId: 'wireless-mouse-pro', name: 'Wireless Mouse Pro', quantity: 1, price: 29.99 }],
+            items: [{ productId: 'wireless-mouse-pro', name: 'Wireless Mouse Pro', quantity: 1, price: 29.99, lineTotal: 29.99 }],
             total: 29.99,
           }),
         ),

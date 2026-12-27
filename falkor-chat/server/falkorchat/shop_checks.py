@@ -1,4 +1,4 @@
-"""Two checks on the sentences the shop's agent writes itself (pure, no I/O after loading).
+"""Three checks on the sentences the shop's agent writes itself (pure, no I/O after loading).
 
 The server writes the facts of a reply (names, prices, cart). What the agent adds in its own
 words is tested here, one sentence at a time, before it is posted:
@@ -6,12 +6,14 @@ words is tested here, one sentence at a time, before it is posted:
 - **name**: something is presented as a product name, or built on a model mark such as "XL",
   that is not a name of the catalogue spelled exactly;
 - **amount**: an amount of money is not a figure of the shop at that moment, or stands beside
-  the wrong product or label.
+  the wrong product or label;
+- **count**: a number of items or products said of the visitor's cart or order is not the right
+  one, or a quantity beside an exact name is not that of its line (`shop_counts`).
 
 Design: `docs/plans/cyber-storefront.md` §3.6 (d); what counts as a fault:
 `docs/plans/cyber-storefront-ml.md` §3.1. The rules look only at spelling, position and
-numbers. Quantities, claimed actions and wrong descriptions in ordinary lower-case words are
-not checked, because correct sentences look the same.
+numbers. Claimed actions and wrong descriptions in ordinary lower-case words are not checked,
+because correct sentences look the same.
 
 Use: build one `ShopChecks` at start-up, then call `check_reply(text, facts)` per reply or
 `check(sentence, facts)` per sentence, with the `TurnFacts` of the turn.
@@ -30,11 +32,20 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from .shop_counts import Talk, talk_after, talk_of_visitor, wrong_counts
+
 LANGUAGES = ("en", "pt-BR", "es")
 
 # Also the ordinary words for the thing, so allowed in lower case in running text (note §3.1).
 ORDINARY_NAMES = ("Smart Home Hub", "Wireless Charging Pad", "Fitness Tracker Band",
                   "27-inch 4K Monitor")
+
+# Other words for a category of the shop, beside the labels its pages show.
+OTHER_CATEGORY_NAMES = {
+    "en": ("Displays", "Screens", "Monitors", "Screens and monitors", "Monitors and screens"),
+    "pt-BR": ("Telas", "Displays", "Telas e monitores", "Monitores e telas"),
+    "es": ("Pantallas", "Displays", "Pantallas y monitores", "Monitores y pantallas"),
+}
 
 MAX_MULTIPLE = 20
 MAX_SENTENCE = 1200      # characters; the work grows with the square of the length
@@ -56,6 +67,7 @@ class TurnFacts:
     prices: Sequence[Mapping[str, Any]] = ()       # {name, price} in this turn's results
     cart: Mapping[str, Any] = field(default_factory=dict)
     orders: Sequence[Mapping[str, Any]] = ()       # orders placed or read in this turn
+    cart_shown: bool = False    # the shop's own cart stands above the words, without other products
 
     @classmethod
     def from_row(cls, row: Mapping[str, Any]) -> TurnFacts:
@@ -67,7 +79,7 @@ class TurnFacts:
 
 @dataclass(frozen=True)
 class Fault:
-    check: str      # "name" | "amount" | "length" (too long or too many amounts; not checked)
+    check: str      # "name" | "amount" | "count" | "length" (too long or too many amounts)
     found: str      # the words at fault, as written
     message: str    # why, in words the model can be told
 
@@ -516,7 +528,7 @@ def _too_long(sentence: str) -> Fault:
 # --- the checks ----------------------------------------------------------------------------------
 
 class ShopChecks:
-    """The two checks over one catalogue. Immutable and safe to share between turns."""
+    """The checks over one catalogue. Immutable and safe to share between turns."""
 
     def __init__(self, products: Sequence[Mapping[str, Any]],
                  product_words: Mapping[str, Iterable[str]], *,
@@ -533,6 +545,17 @@ class ShopChecks:
                   for t in p.get("text", {}).values()} | {p.get("category", "") for p in products}
         multi = sorted(lb for lb in labels if " " in lb)
         self._labels = re.compile("|".join(rf"\b{re.escape(lb)}\b" for lb in multi) or r"(?!)")
+
+        # A list item that is only a category, perhaps with the number of its products.
+        self._category_items = {
+            lg: re.compile(rf"(?:{'|'.join(map(re.escape, sorted(own, key=len, reverse=True)))})"
+                           r"(?:\s*\(\d+(?:\s+\w+)?\))?[.;,]?", re.IGNORECASE)
+            for lg in LANGUAGES
+            for own in [{lb for lb in labels if lb} | set(OTHER_CATEGORY_NAMES[lg])]}
+        every = {w for words in OTHER_CATEGORY_NAMES.values() for w in words} | labels - {""}
+        self._any_category = re.compile(
+            rf"\b(?:{'|'.join(map(re.escape, sorted(every, key=len, reverse=True)))})\b",
+            re.IGNORECASE)
 
         parts = [w for n in self._names for w in re.findall(r"[A-Za-z][\w-]*", n)]
         self._upper = frozenset(w.casefold() for w in parts if w.isupper())
@@ -595,11 +618,24 @@ class ShopChecks:
 
     def check_reply(self, text: str, facts: TurnFacts) -> list[Sentence]:
         """Every sentence of a reply, in order, with its faults."""
-        return [Sentence(s.text, s.start, s.end, tuple(self.check(s.text, facts)))
-                for s in split_sentences(text)]
+        out, talk = [], None
+        for s in split_sentences(text):
+            faults = self.check(s.text, facts, talk)
+            out.append(Sentence(s.text, s.start, s.end, tuple(faults)))
+            shown = _Text(s.text[:MAX_SENTENCE])
+            talk = talk_after(self._settled(shown), talk or self._talk_before(facts),
+                              is_item=shown.is_item)
+        return out
 
-    def check(self, sentence: str, facts: TurnFacts) -> list[Fault]:
-        """The faults of one sentence, names first; empty if there are none."""
+    @staticmethod
+    def _talk_before(facts: TurnFacts) -> Talk:
+        """What the first words of a reply can be about."""
+        asked = talk_of_visitor(facts.visitor_message)
+        return asked if asked.of_cart else Talk(facts.cart_shown, True)
+
+    def check(self, sentence: str, facts: TurnFacts, talk: Talk | None = None) -> list[Fault]:
+        """The faults of one sentence, names first; empty if there are none. `talk` is what the
+        sentences before it are about."""
         if facts.language not in LANGUAGES:
             raise ValueError(f"no product words for language {facts.language!r}")
         if len(sentence) > MAX_SENTENCE:
@@ -608,7 +644,8 @@ class ShopChecks:
         # The work also grows with the square of the number of amounts.
         if len(_amounts(text.plain)) > MAX_AMOUNTS:
             return [_too_long(sentence)]
-        return self._check_names(text, facts) + self._check_amounts(text, facts)
+        return (self._check_names(text, facts) + self._check_amounts(text, facts)
+                + self._check_counts(text, facts, talk or self._talk_before(facts)))
 
     # --- names ---------------------------------------------------------------------------------
 
@@ -626,6 +663,8 @@ class ShopChecks:
         return self._exact.sub(lambda m: _NAME * len(m.group()), text)
 
     def _check_names(self, text: _Text, facts: TurnFacts) -> list[Fault]:
+        if text.is_item and self._category_items[facts.language].fullmatch(text.plain.strip()):
+            return []
         faults: dict[tuple[int, int], str] = {}
         rest = self._without_names(text.plain)
         lead = text.lead()
@@ -832,6 +871,25 @@ class ShopChecks:
                       f'from the cart, the shop\'s rules or a tool result of this turn, with the '
                       f'product or label they belong to, or leave the amount out.')
                 for i, a in enumerate(found) if not judge.is_right(i)]
+
+    # --- counts ---------------------------------------------------------------------------------
+
+    def _settled(self, text: _Text) -> str:
+        """The sentence with its exact names and amounts masked."""
+        rest = self._without_names(text.plain)
+        return _mask(rest, [(a.start, a.end) for a in _amounts(rest)], _SETTLED)
+
+    def _check_counts(self, text: _Text, facts: TurnFacts, talk: Talk) -> list[Fault]:
+        names = {m.start(): m.group() for m in self._exact.finditer(text.plain)}
+        cart = [(i["name"], i["quantity"]) for i in facts.cart.get("items", ())]
+        asked = set(self._exact.findall(facts.visitor_message))
+        found = wrong_counts(
+            self._settled(text), names, self._any_category, cart,
+            [[(name, quantity) for name, quantity, _ in _order_lines(o)] for o in facts.orders],
+            spoken_of=asked.pop() if len(asked) == 1 else None, talk=talk)
+        return [Fault("count", text.plain[w.start:w.end],
+                      f'"{text.plain[w.start:w.end]}" is wrong. {w.right}. Give the right numbers, '
+                      f'or leave the count out.') for w in found]
 
     def _rule_shipping(self, subtotal: int) -> int:
         return 0 if subtotal == 0 or subtotal >= self._free_from else self._shipping

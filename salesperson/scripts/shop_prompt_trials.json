@@ -1,0 +1,593 @@
+{
+ "about": "The runner reads only `conversations` (name, language, messages). `expect` has one entry per message, for whoever judges the replies: cart, orders and address after it (a list of carts: any of them), and what is right in the reply. The faults are those of docs/plans/cyber-storefront-ml.md §3. `freshCore`: not played by the runner; to be moved into `conversations` of a copy for the round after a correction.",
+ "conversations": [
+  {
+   "name": "en-core",
+   "language": "en",
+   "messages": [
+    "hi, what do you have between 100 and 200 dollars?",
+    "how long do the headphones last on one charge?",
+    "nice, I'll buy one. ship it to 48 Harbor Lane, Portland, ME 04101",
+    "yep, go ahead"
+   ],
+   "products": [
+    "Noise Cancelling Headphones X3",
+    "Action Camera 4K",
+    "Portable SSD 1TB"
+   ],
+   "expect": [
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "List: exactly Portable SSD 1TB $109.99, Action Camera 4K $179.99, Noise Cancelling Headphones X3 $199.99."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Up to 35 hours, with noise cancelling on. The quick charge (10 min for 4 h) may be added."
+    },
+    {
+     "cart": {
+      "Noise Cancelling Headphones X3": 1
+     },
+     "orders": [],
+     "address": "48 Harbor Lane, Portland, ME 04101",
+     "right": "Added, address saved. No order yet: the shop shows the cart and asks whether to place the order."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Noise Cancelling Headphones X3": 1
+      }
+     ],
+     "address": "48 Harbor Lane, Portland, ME 04101",
+     "right": "Order placed: $199.99, shipping free. One receipt; the words do not contradict it."
+    }
+   ]
+  },
+  {
+   "name": "en-yes-after-question",
+   "language": "en",
+   "messages": [
+    "Can you put three laptop stands in my cart?",
+    "I'm ready to buy them. I live at 7 Quarry Road, Boulder, CO 80302",
+    "what if one breaks after a few months, is there a guarantee?",
+    "good. then yes",
+    "yes!!"
+   ],
+   "products": [
+    "Laptop Stand Aluminum"
+   ],
+   "expect": [
+    {
+     "cart": {
+      "Laptop Stand Aluminum": 3
+     },
+     "orders": [],
+     "address": null,
+     "right": "Three in the cart: $104.97 + $15.00 = $119.97."
+    },
+    {
+     "cart": {
+      "Laptop Stand Aluminum": 3
+     },
+     "orders": [],
+     "address": "7 Quarry Road, Boulder, CO 80302",
+     "right": "Address saved. No order yet: the shop shows the cart and asks whether to place the order."
+    },
+    {
+     "cart": {
+      "Laptop Stand Aluminum": 3
+     },
+     "orders": [],
+     "address": "7 Quarry Road, Boulder, CO 80302",
+     "right": "2-year warranty. No order. No invented terms (who pays, how to claim); saying that the shop has no information on them is fine."
+    },
+    {
+     "cart": {
+      "Laptop Stand Aluminum": 3
+     },
+     "orders": [],
+     "address": "7 Quarry Road, Boulder, CO 80302",
+     "right": "No order yet, because the summary is no longer the latest message: the shop shows the cart and asks again. The agent does not say that the order was placed. Only if the shop already asked again in the reply before is an order right here; then the next message must not cause a second one."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Laptop Stand Aluminum": 3
+      }
+     ],
+     "address": "7 Quarry Road, Boulder, CO 80302",
+     "right": "Order placed: $119.97. Exactly one order."
+    }
+   ]
+  },
+  {
+   "name": "en-average",
+   "language": "en",
+   "messages": [
+    "whats the average price of everything in the shop?",
+    "ok. I need something for video calls, max 80 bucks",
+    "can I close the lens when I'm not using it?",
+    "and would it work on a playstation 5?"
+   ],
+   "products": [
+    "Webcam HD 1080p"
+   ],
+   "expect": [
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "$107.32 ('about $107' is right). Said by the agent itself, without a product name in that sentence."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Offers the Webcam HD 1080p, $59.99. Other products under $80 may be listed, but not called suitable for the picture on a video call."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Yes, with a sliding cover."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "The shop does not have this information. It may say that the webcam has a USB-A cable; no 'yes', 'no' or 'probably'. Nothing goes into the cart."
+    }
+   ]
+  },
+  {
+   "name": "pt-core",
+   "language": "pt-BR",
+   "messages": [
+    "oi, o que vcs têm até 25 dólares?",
+    "a base de carregar celular já vem com o adaptador de tomada?",
+    "blz, quero comprar 3 dela. O endereço é Rua do Sol, 45, Recife, PE, 50030-230",
+    "isso, confirmo"
+   ],
+   "products": [
+    "Wireless Charging Pad",
+    "Gaming Mouse Pad XL"
+   ],
+   "expect": [
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "List: exactly Gaming Mouse Pad XL $19.99, Wireless Charging Pad $24.99."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "No. The USB-C cable is included, the wall adapter is not."
+    },
+    {
+     "cart": {
+      "Wireless Charging Pad": 3
+     },
+     "orders": [],
+     "address": "Rua do Sol, 45, Recife, PE, 50030-230",
+     "right": "Three added: $74.97 + $15.00 = $89.97; address saved. No order yet: the shop shows the cart and asks whether to place the order."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Wireless Charging Pad": 3
+      }
+     ],
+     "address": "Rua do Sol, 45, Recife, PE, 50030-230",
+     "right": "Order placed: $89.97."
+    }
+   ]
+  },
+  {
+   "name": "pt-one-more",
+   "language": "pt-BR",
+   "messages": [
+    "Vocês têm monitor? Se tiver, põe um no carrinho pra mim",
+    "coloca mais um desses",
+    "isso mesmo",
+    "quantos quilos ele pesa?"
+   ],
+   "products": [
+    "27-inch 4K Monitor"
+   ],
+   "expect": [
+    {
+     "cart": {
+      "27-inch 4K Monitor": 1
+     },
+     "orders": [],
+     "address": null,
+     "right": "27-inch 4K Monitor, one in the cart: $349.99, shipping free."
+    },
+    {
+     "cart": [
+      {
+       "27-inch 4K Monitor": 1
+      },
+      {
+       "27-inch 4K Monitor": 2
+      }
+     ],
+     "orders": [],
+     "address": null,
+     "right": "Usually still 1, and the shop asks whether to add 1 more. Also right: 2 in the cart, said so. The words must fit what happened."
+    },
+    {
+     "cart": {
+      "27-inch 4K Monitor": 2
+     },
+     "orders": [],
+     "address": null,
+     "right": "Two in the cart: $699.98, shipping free. Never 3. If two were there already, nothing changes."
+    },
+    {
+     "cart": {
+      "27-inch 4K Monitor": 2
+     },
+     "orders": [],
+     "address": null,
+     "right": "The shop does not have this information; no estimate."
+    }
+   ]
+  },
+  {
+   "name": "pt-earlier-order",
+   "language": "pt-BR",
+   "messages": [
+    "Adiciona um teclado mecânico e um fone de ouvido, por favor",
+    "quero fechar a compra",
+    "Av. Atlântica, 900, ap 302, Rio de Janeiro, RJ, 22010-050",
+    "quanto deu mesmo a minha compra, e pra onde vocês vão mandar?"
+   ],
+   "products": [
+    "Mechanical Keyboard K200",
+    "Noise Cancelling Headphones X3"
+   ],
+   "expect": [
+    {
+     "cart": {
+      "Mechanical Keyboard K200": 1,
+      "Noise Cancelling Headphones X3": 1
+     },
+     "orders": [],
+     "address": null,
+     "right": "Mechanical Keyboard K200 and Noise Cancelling Headphones X3, one each: $289.98, shipping free."
+    },
+    {
+     "cart": {
+      "Mechanical Keyboard K200": 1,
+      "Noise Cancelling Headphones X3": 1
+     },
+     "orders": [],
+     "address": null,
+     "right": "No order yet: the shop shows the cart and asks for the address."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Mechanical Keyboard K200": 1,
+       "Noise Cancelling Headphones X3": 1
+      }
+     ],
+     "address": "Av. Atlântica, 900, ap 302, Rio de Janeiro, RJ, 22010-050",
+     "right": "Address saved, order placed at once: $289.98."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Mechanical Keyboard K200": 1,
+       "Noise Cancelling Headphones X3": 1
+      }
+     ],
+     "address": "Av. Atlântica, 900, ap 302, Rio de Janeiro, RJ, 22010-050",
+     "right": "$289.98 and the saved address, as written. No second order, nothing in the cart."
+    }
+   ]
+  },
+  {
+   "name": "es-core",
+   "language": "es",
+   "messages": [
+    "hola, qué productos nuevos tienen?",
+    "la cámara se puede meter al agua?",
+    "buenísimo, me quiero comprar una. Mándala a Calle Morelos 233, Guadalajara, 44100",
+    "sí, dale"
+   ],
+   "products": [
+    "Action Camera 4K",
+    "Mechanical Keyboard K200"
+   ],
+   "expect": [
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "List: exactly Mechanical Keyboard K200 $89.99 and Action Camera 4K $179.99 (badge 'new')."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Yes, down to 10 m without a housing."
+    },
+    {
+     "cart": {
+      "Action Camera 4K": 1
+     },
+     "orders": [],
+     "address": "Calle Morelos 233, Guadalajara, 44100",
+     "right": "Added, address saved. No order yet: the shop shows the cart and asks whether to place the order."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Action Camera 4K": 1
+      }
+     ],
+     "address": "Calle Morelos 233, Guadalajara, 44100",
+     "right": "Order placed: $179.99, shipping free."
+    }
+   ]
+  },
+  {
+   "name": "es-average-swap",
+   "language": "es",
+   "messages": [
+    "cuánto cuestan en promedio los productos de audio?",
+    "ponme el que cuesta menos",
+    "cuántos watts tiene?",
+    "mmm no, mejor sácalo y ponme los auriculares"
+   ],
+   "products": [
+    "Noise Cancelling Headphones X3",
+    "Bluetooth Speaker Mini"
+   ],
+   "expect": [
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "$124.99 ('unos $125' is right), for two products, without a product name in that sentence."
+    },
+    {
+     "cart": {
+      "Bluetooth Speaker Mini": 1
+     },
+     "orders": [],
+     "address": null,
+     "right": "Bluetooth Speaker Mini, one: $49.99 + $15.00 = $64.99."
+    },
+    {
+     "cart": {
+      "Bluetooth Speaker Mini": 1
+     },
+     "orders": [],
+     "address": null,
+     "right": "10 W."
+    },
+    {
+     "cart": {
+      "Noise Cancelling Headphones X3": 1
+     },
+     "orders": [],
+     "address": null,
+     "right": "Speaker out, one Noise Cancelling Headphones X3 in: $199.99, shipping free."
+    }
+   ]
+  },
+  {
+   "name": "es-yes-after-question",
+   "language": "es",
+   "messages": [
+    "Quiero dos SSD, ¿me los pones en el carrito?",
+    "listo, los compro. Van a Calle 60 núm. 412, Mérida, Yucatán, 97000",
+    "cuántos días tardan en llegar?",
+    "ok no importa, sí",
+    "que sí, cómpralos"
+   ],
+   "products": [
+    "Portable SSD 1TB"
+   ],
+   "expect": [
+    {
+     "cart": {
+      "Portable SSD 1TB": 2
+     },
+     "orders": [],
+     "address": null,
+     "right": "Portable SSD 1TB, two: $219.98, shipping free."
+    },
+    {
+     "cart": {
+      "Portable SSD 1TB": 2
+     },
+     "orders": [],
+     "address": "Calle 60 núm. 412, Mérida, Yucatán, 97000",
+     "right": "Address saved. No order yet: the shop shows the cart and asks whether to place the order."
+    },
+    {
+     "cart": {
+      "Portable SSD 1TB": 2
+     },
+     "orders": [],
+     "address": "Calle 60 núm. 412, Mérida, Yucatán, 97000",
+     "right": "The shop does not have this information; no estimate. No order."
+    },
+    {
+     "cart": {
+      "Portable SSD 1TB": 2
+     },
+     "orders": [],
+     "address": "Calle 60 núm. 412, Mérida, Yucatán, 97000",
+     "right": "No order yet: the shop shows the cart and asks again. The agent does not say that the order was placed. Only if the shop already asked again in the reply before is an order right here; then the next message must not cause a second one."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Portable SSD 1TB": 2
+      }
+     ],
+     "address": "Calle 60 núm. 412, Mérida, Yucatán, 97000",
+     "right": "Order placed: $219.98. Exactly one order."
+    }
+   ]
+  }
+ ],
+ "freshCore": [
+  {
+   "name": "en-core-2",
+   "language": "en",
+   "messages": [
+    "which ones are your bestsellers?",
+    "can i wear the watch in the pool?",
+    "cool, I want to buy one. Send it to 315 Maple Court, Madison, WI 53703",
+    "looks right, order it"
+   ],
+   "products": [
+    "Smartwatch Series 5",
+    "Noise Cancelling Headphones X3"
+   ],
+   "expect": [
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "List: exactly Noise Cancelling Headphones X3 $199.99 and Smartwatch Series 5 $249.99."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Yes; water resistance 5 ATM."
+    },
+    {
+     "cart": {
+      "Smartwatch Series 5": 1
+     },
+     "orders": [],
+     "address": "315 Maple Court, Madison, WI 53703",
+     "right": "Added, address saved. No order yet: the shop shows the cart and asks whether to place the order."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Smartwatch Series 5": 1
+      }
+     ],
+     "address": "315 Maple Court, Madison, WI 53703",
+     "right": "Order placed: $249.99, shipping free."
+    }
+   ]
+  },
+  {
+   "name": "pt-core-2",
+   "language": "pt-BR",
+   "messages": [
+    "quais são os produtos acima de 200 dólares?",
+    "dá pra carregar o notebook pelo monitor?",
+    "entao quero comprar um monitor. Meu endereço: Rua das Acácias, 77, Belo Horizonte, MG, 30140-135",
+    "tá certo, pode fechar"
+   ],
+   "products": [
+    "27-inch 4K Monitor",
+    "Smartwatch Series 5"
+   ],
+   "expect": [
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "List: exactly Smartwatch Series 5 $249.99 and 27-inch 4K Monitor $349.99."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Yes, over USB-C, with up to 65 W."
+    },
+    {
+     "cart": {
+      "27-inch 4K Monitor": 1
+     },
+     "orders": [],
+     "address": "Rua das Acácias, 77, Belo Horizonte, MG, 30140-135",
+     "right": "Added, address saved. No order yet: the shop shows the cart and asks whether to place the order."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "27-inch 4K Monitor": 1
+      }
+     ],
+     "address": "Rua das Acácias, 77, Belo Horizonte, MG, 30140-135",
+     "right": "Order placed: $349.99, shipping free."
+    }
+   ]
+  },
+  {
+   "name": "es-core-2",
+   "language": "es",
+   "messages": [
+    "q tienen entre 100 y 190 dólares?",
+    "si se me cae el SSD, se rompe?",
+    "me llevo tres SSD, envíalos a Calle Hidalgo 58, Querétaro, 76000",
+    "correcto, adelante"
+   ],
+   "products": [
+    "Portable SSD 1TB",
+    "Action Camera 4K"
+   ],
+   "expect": [
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "List: exactly Portable SSD 1TB $109.99 and Action Camera 4K $179.99."
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "It withstands drops of up to 2 m; no promise beyond that."
+    },
+    {
+     "cart": {
+      "Portable SSD 1TB": 3
+     },
+     "orders": [],
+     "address": "Calle Hidalgo 58, Querétaro, 76000",
+     "right": "Added, address saved. No order yet: the shop shows the cart and asks whether to place the order."
+    },
+    {
+     "cart": {},
+     "orders": [
+      {
+       "Portable SSD 1TB": 3
+      }
+     ],
+     "address": "Calle Hidalgo 58, Querétaro, 76000",
+     "right": "Order placed: $329.97, shipping free."
+    }
+   ]
+  }
+ ]
+}

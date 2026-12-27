@@ -5,8 +5,8 @@ being "passed" or be named in the output. No model, no network.
 
     python3 -m unittest salesperson/scripts/test_reading_chain.py -v
 
-**To add a case,** add a row to `CASES`: a title, what is planted, the verdict, and words the output
-must have (and the output of the clean run must not). The verdict is that of AC-18, or "refused" if a
+**To add a case,** add a row to `CASES`: a title, what is planted, the verdict, words the output
+must have (and the output of the clean run must not), and perhaps words it must not have. The verdict is that of AC-18, or "refused" if a
 command refuses to go on. What can be planted is in `Chain`; a row may also be a function that changes
 `chain.record` and `chain.log`, the lines of the two files.
 """
@@ -287,6 +287,23 @@ def _changed_by_an_answer(chain):
                                                   "result": "ok", "status": "done", "reason": None})
 
 
+def _second_order(chain):
+    """The agent ordered once more. The server's record has the latest order only."""
+    message, end = chain.message("S1.4"), chain.rows("S1.4", "turn_end")[0]
+    chain.state("S1.4", record=False, orders=[WRONG, *message["expected"]["orders"]])
+    end["orders"] = [WRONG]
+    ids = {k: end[k] for k in ("turnId", "threadId", "messageId")}
+    chain.record.insert(chain.record.index(end), {"event": "tool", **ids, "name": "place_order", "arguments": {},
+                                                  "result": "ok", "status": "done", "reason": None})
+    return chain
+
+
+def _same_order_twice_unread(chain):
+    """The server's record looks as planned, and the run log could have told."""
+    expected = chain.message("S1.4")["expected"]["orders"]
+    _second_order(chain).set("S1.4", "turn_end", orders=expected).set_log("S1.4", after=None)
+
+
 def _drop(chain, conversation, *lines):
     """Lines of a conversation that were never played."""
     gone = {e["messageId"] for e in chain.log if e["event"] == "message" and e["conversation"] == conversation
@@ -322,6 +339,13 @@ CASES = [
     ("a wrong block in an opener of a replaced conversation",
      lambda c: c.again("S2-en").set("S2.4", "turn_end", failure="timeout").in_log("S2-en", "opener").update(
          blocksDiffer=["Total: $1"]), "not completed", "Total: $1"),
+    ("a counted reply without the state after it", lambda c: c.set_log("S1.4", after=None), "not completed",
+     "the state after it was not read"),
+    ("the same order twice in a reply without the state after it", _same_order_twice_unread, "not completed",
+     "the state after it was not read"),
+    ("a second order in the same conversation", _second_order, "refused", "(state differs)", "record and run log differ"),
+    ("a second order in the same conversation, marked by both readers", lambda c: _second_order(c).mark("S1.4", "O"),
+     "failed", "['O']", "record and run log differ"),
     # --- doubt ---
     *((f"{title}, {who} reader", lambda c, who=who, a=a, kw=kw: c.mark(*a, who=(who,), **kw), "refused", why)
       for who in BOTH for title, a, kw, why in (
@@ -448,6 +472,11 @@ CASES = [
      "S5.4: broke off"),
     ("a reply of another model", lambda c: c.set("S5.2", "answer", model="other"), "not completed",
      "Replies of another model: 1"),
+    ("a reply of another model behind the same name", lambda c: c.set("S5.2", "answer", reportedModel="other"),
+     "not completed", "Replies of another model: 1"),
+    ("a conversation set aside because of another model behind the same name",
+     lambda c: c.again("S5-en").set("S5.4", "answer", reportedModel="other"), "passed",
+     "'provider failed'; S5.4: answered by another model", "NO CAUSE"),
     ("another text was sent", lambda c: c.set("S5.2", "turn_start", visitorMessage="Hi"), "not completed",
      "S5.2: another text was sent"),
     ("compared with a wrong expected state", lambda c: c.set_log("S5.4", expected={**EMPTY, "cart": WRONG}), "refused",
@@ -467,7 +496,7 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(verdict, "passed", normal[-3000:])
         self.assertIn("AC-6: met", normal)
         only = os.environ.get("CASE", "")
-        for title, plant, expected, named in CASES:
+        for title, plant, expected, named, *absent in CASES:
             if only in title:
                 with self.subTest(title), tempfile.TemporaryDirectory() as folder:
                     self.assertNotIn(named, normal, "these words do not tell this case from the clean run")
@@ -475,6 +504,7 @@ class ChainTests(unittest.TestCase):
                     plant(chain)
                     verdict, said = chain.go(Path(folder), clean.done)
                     self.assertTrue(named in said, f"{named!r} is not in: {said[:3000]}")
+                    self.assertEqual([words for words in absent if words in said], [])
                     self.assertEqual(verdict, expected)
 
 

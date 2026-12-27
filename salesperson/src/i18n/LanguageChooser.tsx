@@ -6,19 +6,10 @@
 // be) instead of a hand-rolled translation of surrounding JoinScreen markup.
 import type { ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LANGUAGE_NAMES } from './languageNames';
 import { useLocale } from './useLocale';
 
-// Each language's own name for itself — shown the same way regardless of
-// which locale is currently active, so a Portuguese speaker can find
-// "Português (Brasil)" in the list even while the chrome around it still
-// reads in English. Deliberately not part of the translation bundles: this
-// is identity data about a locale, not chrome text `t()` looks up for the
-// *current* locale.
-const NATIVE_NAMES: Record<string, string> = {
-  en: 'English',
-  'pt-BR': 'Português (Brasil)',
-  es: 'Español',
-};
+const NATIVE_NAMES: Record<string, string> = LANGUAGE_NAMES;
 
 export interface LanguageChooserProps {
   /** The value the join form will post to `POST /shop/api/session`'s

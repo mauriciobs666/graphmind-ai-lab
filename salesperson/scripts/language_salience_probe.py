@@ -41,6 +41,8 @@ Usage:
     # headline metrics (+ every reply's raw text for the mandatory hand-read)
     python3 language_salience_probe.py aggregate /path/run.jsonl --dump-replies
 
+`run` also needs the model, the budget and the records of the run: see `live_run.py`.
+
 Run the offline tests: `python3 -m unittest salesperson/scripts/test_language_salience_probe.py`
 (from the repo root; no LM Studio, no server needed).
 """
@@ -458,42 +460,61 @@ def next_trial_index(path: str) -> int:
     return (max(trials) + 1) if trials else 0
 
 
-def cmd_run(args) -> int:
+def cmd_run(args, request=None, graph=None) -> int:
     languages = [s.strip() for s in args.languages.split(",") if s.strip()]
     turns = SCRIPTED_TURNS[: args.turns]
     if os.path.exists(args.out) and os.path.getsize(args.out) > 0 and not args.resume:
         print(f"error: {args.out} exists; pass --resume to continue it", file=sys.stderr)
         return 2
+    import live_run  # here, because the runner's own modules import this one
+
+    return live_run.exit_code(lambda: _run_trials(args, languages, turns, live_run, request, graph))
+
+
+def _run_trials(args, languages, turns, live_run, request, graph) -> int:
     start = next_trial_index(args.out) if args.resume else 0
     run_id = uuid.uuid4().hex
-    writer = JsonlWriter(args.out)
-    try:
-        writer.write({
-            "type": "run_start", "run_id": run_id, "at": now_iso(),
-            "harness_version": HARNESS_VERSION, "classifier_version": CLASSIFIER_VERSION,
-            "base_url": args.base_url, "trials_requested": args.trials,
-            "first_trial": start, "languages": languages, "turns": turns,
-            "turn_wait_ceiling_s": args.turn_wait_ceiling, "resume": bool(args.resume),
-            "lmstudio_pre": lmstudio_snapshot(args.lmstudio_url),
-        })
-        for trial in range(start, args.trials):
-            started = now_iso()
-            with ThreadPoolExecutor(max_workers=len(languages)) as pool:
-                futures = [
-                    pool.submit(run_participant, args.base_url, run_id, trial, lang, turns,
-                                writer, args.turn_wait_ceiling)
-                    for lang in languages
-                ]
-                for f in futures:
-                    f.result()
-            writer.write({"type": "trial_end", "run_id": run_id, "trial": trial,
-                          "started_at": started, "ended_at": now_iso()})
-            print(f"[probe] trial {trial} done ({trial + 1}/{args.trials})", file=sys.stderr)
-        writer.write({"type": "run_end", "run_id": run_id, "at": now_iso(),
-                      "lmstudio_post": lmstudio_snapshot(args.lmstudio_url)})
-    finally:
-        writer.close()
+    with live_run.LiveRun(args, resume=args.resume, request=request, graph=graph) as live:
+        writer = JsonlWriter(args.out)
+        try:
+            return _write_trials(args, languages, turns, live, writer, run_id, start)
+        finally:
+            writer.close()
+
+
+def _write_trials(args, languages, turns, live, writer, run_id, start) -> int:
+    writer.write({
+        "type": "run_start", "run_id": run_id, "at": now_iso(),
+        "harness_version": HARNESS_VERSION, "classifier_version": CLASSIFIER_VERSION,
+        "base_url": args.base_url, "trials_requested": args.trials,
+        "first_trial": start, "languages": languages, "turns": turns,
+        "turn_wait_ceiling_s": args.turn_wait_ceiling, "resume": bool(args.resume),
+        "lmstudio_pre": lmstudio_snapshot(args.lmstudio_url),
+    })
+    for trial in range(start, args.trials):
+        play_trial(live, args, run_id, trial, languages, turns, writer)
+        print(f"[probe] trial {trial} done ({trial + 1}/{args.trials})", file=sys.stderr)
+    writer.write({"type": "run_end", "run_id": run_id, "at": now_iso(),
+                  "lmstudio_post": lmstudio_snapshot(args.lmstudio_url)})
     return 0
+
+
+def play_trial(live, args, run_id: str, trial: int, languages: list[str], turns: list[str], writer) -> None:
+    """One visitor per language at the same time: one conversation for the money rules of `live`.
+    The trial is noted as ended before they can stop the run, so `--resume` does not repeat it."""
+    def play() -> None:
+        started, watching = now_iso(), live.watch(writer)
+        with ThreadPoolExecutor(max_workers=len(languages)) as pool:
+            futures = [
+                pool.submit(run_participant, args.base_url, run_id, trial, lang, turns,
+                            watching, args.turn_wait_ceiling)
+                for lang in languages
+            ]
+            for f in futures:
+                f.result()
+        writer.write({"type": "trial_end", "run_id": run_id, "trial": trial,
+                      "started_at": started, "ended_at": now_iso()})
+    live.conversation(f"trial-{trial}", len(languages) * len(turns), play)
 
 
 # ── aggregate subcommand ─────────────────────────────────────────────────────
@@ -676,6 +697,9 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--turn-wait-ceiling", type=float, default=DEFAULT_TURN_WAIT_CEILING_S)
     p_run.add_argument("--out", required=True, help="JSONL output path (appended to with --resume)")
     p_run.add_argument("--resume", action="store_true", help="append to --out, starting at the next trial index")
+    import live_run
+
+    live_run.add_arguments(p_run)
 
     p_agg = sub.add_parser("aggregate", help="print the report's metrics from a JSONL file")
     p_agg.add_argument("path")

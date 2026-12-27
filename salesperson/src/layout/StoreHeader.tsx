@@ -1,7 +1,7 @@
-// The storefront's header: name, categories, chat, order, profile and cart.
-// On a phone the categories, order and profile move into the menu, and the chat
-// button to the corner of the screen (`StoreLayout`).
-// Pure presentation: `StoreLayout` supplies the data.
+// The storefront's header: name, categories, language, chat, order, profile and
+// cart. On a phone the categories, order and profile move into the menu, and the
+// chat button to the corner of the screen (`StoreLayout`).
+// `StoreLayout` supplies the data; only the language menu looks after itself.
 import { type FocusEvent, type KeyboardEvent, type RefObject, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -9,6 +9,7 @@ import type { CatalogueCategory } from '../api/catalogue';
 import { APP_PATHS, productsPath } from '../routePaths';
 import { SHOP_NAME } from '../shop';
 import { ChatToggle } from './ChatToggle';
+import { LanguageMenu } from './LanguageMenu';
 import { Wordmark } from './Wordmark';
 import { CartIcon, OrderIcon, ProfileIcon } from './icons';
 import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
@@ -124,6 +125,7 @@ export function StoreHeader({ categories, cartCount, chatToggleRef, inert }: Sto
         </nav>
 
         <div className="header-actions">
+          <LanguageMenu />
           {!isPhone && <ChatToggle ref={chatToggleRef} className="icon-btn" />}
           {!isPhone &&
             visitorLinks.map(({ path, label, Icon }) => (

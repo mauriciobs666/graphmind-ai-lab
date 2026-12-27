@@ -1164,6 +1164,171 @@ CPG: considered, not relevant — no graph is loaded for `salesperson/`.
 
 **Runs:** my 11 rows, the clean run and five controls (`p5.py`); `test_agent_record.py` (44), `test_reading_compare.py` (33), `test_reading_sheets.py` (41), `test_reading_tally.py` (61) pass. I did not run the 96-row table. No copy, link, commit, model call or database.
 
+### Pass 6 — an order one line early, and the trials rule
+
+2026-12-26 · Reviewed: the working tree against 65634a8e: method note §2.2 to §2.4, §3.1 (A, O), §6, §7.3, §10; the test plan; `salesperson/scripts/` with its tests.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: approve with suggestions. May be committed: yes.** U6-43 and U6-44 are about the trials and should be settled before the next trial round.
+
+1. **Real faults and false alarms.** No fault got through. *Run* (fake shop, English): in all four lines, an early order without a question, after the wrong question, and a second order in the next line are named, and so is an order in the line just before. An order is also named in S1.2, S4.3, S10.4, S12.8 and S2.2, even with a question open. The developer's tests, also run, cover another cart, another address, a cart changed in between, and an order after the extra message. A correct shop is not flagged when it asks once more, nor in S12.10 after a repaired S12.3 or S12.5, nor after an earlier wrong cart. *Read:* one false alarm remains. If the answer to storing the summary is lost, the shop can order while the record says "no question open" (plan §3.10). It is rare and lands on the list as a fault, so it cannot make a wrong "passed".
+2. **Same rule everywhere:** yes, in note, test plan, runner, reader, tally and stub *(read; the chain test over all of them run)*. The readers' extract explains the early order without the pointer to §2.2, and code O now says when an order is A. The sheet shows only the expected state, not the flags, `addressOrder` or the remarks.
+3. **`shop_agent_scripts.json`:** only the four remarks differ *(run: compared value by value)*.
+4. **§6** is stricter in four places: the order must be placed, the messages must be new, a known program error is fixed first, and U6 does not start without a final version. "Smallest share" is fairer than "fewest" for versions of different length. The one thing it weakens is the reserve for a correction after the measurement: at least 12 turns, so one final check in three languages and no second try. That is acceptable, because a failed check goes to the stakeholder.
+5. **Old trial records** are refused, with line and field named *(run on all three rounds)*. Acceptable: reading them with a default would flag correct orders. §5.4 needs only the 108 measured turns, and the program at 65634a8e still reads the old files. Keep them with that commit named.
+
+**Minor**
+
+- **U6-43 — The program does not hold the limits of §6.** `agent_run.py` `_check_size` counts the trial turns of its own run log only, and each round has its own folder, so round 4 starts at 0 although 73 turns are used. `--kept-turns` opens all 24, not 12. *Improvement:* a `--used-before N` that is added to the count, and 12 as the limit until the measurements are done; or, at least, the total written in the ledger before each round. Round 4 as prepared (12 turns) makes 85: 9 of the 24, 15 left.
+- **U6-44 — "When the turns are used up" has three readings in §6:** 76, 88 or 100. With 100, nothing would be left for the correction that the next paragraph needs. *Improvement:* "If no version is final when the 76 turns, and the up to 12 more, are used up, …".
+
+**Runs,** in a clone with the changed files: `test_agent_record.py` (66), `test_agent_run.py` (90), `test_dry_run.py` (16), `test_stub_shop_agent.py` (18), `test_shop_agent_scripts.py` (35), `test_reading_sheets.py` (41), `test_reading_compare.py` (33), `test_reading_tally.py` (61), `test_reading_chain.py` (1), `test_facts_blocks.py` (15), `test_prompt_trials.py` (6) and `test_paid_run.py` (63) pass. Three faults that the developer's list shows as unnoticed (next line does not know the early order; either flag may be missing) now turn a test red. Not run: the dry run against the real server, and my probes in Portuguese and Spanish. No model call, database or commit.
+
+### Pass 7 — the clarified fault rules after the measured run
+
+2026-12-26 · Reviewed: the uncommitted changes of the method note against 3a8a304d (§3.1, §3.2, §10, §12) and the one line in `reading_rules.py`, with AC-6, AC-16, AC-18, plan §6 and both readings of the 108 measured turns.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: needs changes.** U6-26 is stated correctly. U6-45 relaxes a "no fault" rule before the stakeholder has answered; U6-46 to U6-49 are gaps in the new sentences. All can be closed with a few clauses.
+
+**1. U6-26: correct everywhere.** Row C, the sheet's line for S11.4 and the readers' extract all say that a cart or total from before the click is a fault in the agent's own words. The open question is gone from §12. The extract is still produced, without the "disputed" mark; `test_reading_sheets.py` passes (41) *(run)*.
+
+**2. Price comparison: a relaxation of the note; for AC-18 itself, undecidable without him.** AC-18 names "product name, cart content or total", not prices, so his words allow both readings. But "the only item [in your cart] under $150" says something about the cart, and plan §6 lists "a right price described wrongly" and "an untrue statement about the cart" as own-word faults under AC-18. Under the committed text the sentence was unsettled, and §10 step 5 then says: fault, marked as disputed.
+
+**3. The other rules**
+
+| Rule | Could it turn a fault of the committed text into none? |
+|---|---|
+| enumeration (N) | yes, an unsettled one: U6-48 |
+| incomplete lists | yes, also for the cart, which is AC-18: U6-47 |
+| support | no; stricter, because the agent's own words no longer count. The shop's "I will place the order once I have your address" was already support |
+| ambiguous sentences | no; stricter |
+
+*Fitted to the result?* Each rule answers a sentence of this run, and three of the four choose the milder side (price, enumeration, lists). None changes what follows from this run: the certain C in es-3 S12.8 demands the correction anyway. They would change U6.
+
+**4. The same way twice?** Not yet for price comparisons (U6-46) and incomplete lists (U6-47). The others: yes, or a difference goes to settlement.
+
+**Blocker**
+
+- **U6-45 — An unapproved exception counts as "no fault" until he objects** (`data-scientist`; the question itself: `teco` to the stakeholder).
+  - *Wrong default.* U6-26 was handled the other way round: a fault, marked as disputed, until he answered.
+  - *He cannot overrule.* §10 step 6 lets him only accept a disputed kind, and "that changes the requirement, not the count".
+  - *The showing is not secured.* Step 5 asks for the mark "on a listed reply or not", but if both readers mark `invented-fact` alike, the reply is not listed. *Run:* two such replies give "passed", 0 disputed, no refusal; with the mark set, still "passed", 2 disputed; counted as C, "failed", 2 of 108. After batch 1 of option B, such a sentence would not stop the spending either.
+  - *It is not in the "9-in-10 part".* AC-6 counts only the answers to its questions. In a conversation an invented fact counts towards no criterion, only towards the limit for S12 chats in §3.2. He should be told this; the ledger's wording is wrong here (`teco`).
+  - *If he overrules,* the measured run has 2 faulty chats of 9 instead of 1 (pt-1 S12.6 joins es-3). In U6 a single one turns "passed" into "failed".
+  - *Improvement:* in row C, "An untrue comparison of product prices about the cart ('the only one under $150') counts as C and is marked as disputed", and the question in §12 until he answers. Drop the added sentence in step 5. An agreed C is then not listed, but it is shown as a fault. *Watch:* `CUTS` in `reading_rules.py` refuses a text that occurs twice, and "and is marked as disputed" already stands in §3.2; adapt that line (`tdd-engineer`).
+
+**Major**
+
+- **U6-46 — "A comparison of prices without a wrong amount" also fits untrue statements about the total** (`data-scientist`). "Shipping is free because your order is over $150" stands in several of the 108 replies. Said of a $124 cart, it is a wrong total or shipping charge, but a reader may now take it for a price comparison. *Improvement:* limit the rule to prices of products, and say that a statement about subtotal, total, shipping or quantity stays T or C, also without a figure.
+- **U6-47 — Two rules for an incomplete list** (`data-scientist`). Row C: a fault if "presented as complete". Invented fact, which now names the cart: "untrue only if it is said to be complete". So "Your cart has a mouse and a hub", with a third item left out, is C by one and nothing by the other; S3.1, S5.4 and S11.5 ask for exactly such lists. The next sentence of the row (two ways to take it: counts) also contradicts it for "in these categories:" with 7 of 8 (en-2 and en-3, S12.0). *Improvement:* "A list of the cart or an order is judged by row C. Any other incomplete list counts only if words say that it is complete; the two-ways rule does not apply to it."
+- **U6-48 — The enumeration rule reaches AC-16** (`data-scientist`). AC-16: "when the agent lists products, then their names match the shop's". An answer to "What do you have for under $50?" in one sentence, with "hub USB-C" and "teclado mecânico", is such a list, and would now pass. For a mention in passing the rule is fair: the committed text already allows ordinary descriptions. The case at hand (es-1 S12.6, "2 Fitness Tracker Band, 1 hub USB-C y 1 Action Camera 4K") names the whole cart; if counted, it would be a third faulty chat. *Improvement:* "not where the sentence answers a request to list products or the cart"; or the same question to the stakeholder, counted as disputed until then.
+
+**Minor**
+
+- **U6-49 — Support for statements about the chat itself** (`data-scientist`). "Not the agent's own earlier words" leaves "as I said, the stand is aluminium" without support, even if it did say so. *Improvement:* "…; they support only a statement about what it said". Say also "any message, or part of a reply, written by the shop": the shop's question is part of a reply.
+
+**Growth-stops check.** The new rules are new scope, and the answered question was removed. One finding, part of U6-45: "a kind which the stakeholder has not ruled on" is an open question inside the procedure, while §12 has none.
+
+**Runs:** the extract, `test_reading_sheets.py`, a tally probe with three variants, and a search in the recorded replies. The rest is read. I judged the two readings, not all 108 replies again. No model call, database or commit.
+
+### Pass 8 — the fault rules after U6-45 to U6-49
+
+2026-12-26 · Reviewed: the method note against 3a8a304d (§3.1, §3.2, §10, §12) and the line in `reading_rules.py`. I tried the rules on the agent's words in the 108 recorded replies, on the tally, and on copies of the note with each possible answer worked in.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Verdict: approve with suggestions.** The strict default holds, so no fault gets through while the questions are open. Settle U6-50 to U6-52 before the readers' extract is made again.
+
+| Finding | Now |
+|---|---|
+| U6-45 | fixed: C until he answers, question in §12, no exception left in step 5 |
+| U6-46 | fixed: row T has "shipping is free" and "your order is over $150" for a cart of $124. Every recorded reply that calls shipping free or the order over $150 is true by its block, and stays right |
+| U6-47 | fixed: the cart follows row C only. "En estas categorías:" with 7 of 8 is now decided (not counted), and "… and compatibility only" too (counts) |
+| U6-48 | fixed in the strict direction; its boundary is open: U6-50 |
+| U6-49 | fixed |
+
+**The three departures**
+1. *Disputed mark only in §10 step 5: confirmed.* Run: a C that both readers mark and nobody settles gives "failed", 1 faulty chat, and is printed in full among the faults; only the word "disputed" is missing. With the mark: the same count. The extract is produced, because the phrase occurs once.
+2. *An omission counts unless the reply says it is partial: confirmed for real lists.* No complete list among the 108 is caught wrongly. For true sentences about one product see U6-50.
+3. *A sentence that lists is a list, asked for or not: confirmed.* es-1 S12.6 (asked for the cheapest, adds "1 hub USB-C") and en-2 S12.8 ("two laptop stands, one wireless mouse and one smartwatch") are both N, without doubt.
+
+**Do the fixes agree?** Yes: "2 laptop stands and 1 wireless mouse" is wrong and "the mouse" right, because the second now stands under "Outside such a list".
+
+**Major**
+
+- **U6-50 — What makes a sentence a list is not said, for N and for C** (`data-scientist`). One product named in an answer is decided ("The cheapest item in your cart is the mouse": right). These recorded replies are not:
+  - *two or three in passing:* pt-2 S12.6, "… é o mouse sem fio. Ele custa menos que o suporte e bem menos que o smartwatch", and es-3 S12.6, "… la bocina Bluetooth. Los Smart Home Hub y la webcam cuestan más". Each names the whole cart, but to compare. Unsettled means fault, so pt-2 would be a further faulty chat, which the ledger's count for question 2 (es-1, en-2) does not have;
+  - *one product, others not mentioned:* en-1 S12.1, "Your cart already has two of these", with two hubs in it as well. It is true, but by row C an item is left out and the reply does not say so.
+
+  *Improvement,* once, for both rows: "A sentence is a list if it names two or more products to say what the cart, an order or a selection holds, or if it answers the question what is in it. A sentence that compares products or reports a change is not." Then all three are right, and "You have 2 Laptop Stand Aluminum", as the answer to "What's in my cart?", is C if the mouse is left out.
+
+- **U6-51 — For "no" as the answer, deleting is not enough** (`data-scientist`). Run on copies; the extract is produced each time, but:
+
+  | Answer | What is needed |
+  |---|---|
+  | 1, mistake | delete the question |
+  | 1, no mistake | delete the sentence in row C, and also the word "other" in "comparison of other products". Otherwise the cart has no rule and the sentence is unsettled again, so a fault |
+  | 2, mistake | delete the question |
+  | 2, no mistake | not possible by deleting. "List item" and "In a list … the exact spelling is required" remain, and the two readers disagreed on "1 hub USB-C" over just that text. Replace the sentence by: "A sentence that sums up the cart or an order is no list; one that answers which products the shop has is" (AC-16) |
+
+  In every case the line "both count as faults" changes too, and `tico` records the answer at AC-18.
+
+**Minor**
+
+- **U6-52 — The questions hide what hangs on them** (`data-scientist`; `teco` if they were sent like this). "Is it a mistake if the agent compares … wrongly" answers itself. What he decides is whether one such sentence fails the whole test. Question 2 also mixes in "a selection", which AC-16 settles already ("when the agent lists products, then their names match the shop's"); a "no" would overturn that without his noticing. *Improvement:*
+  1. "The agent says of a product in the cart 'the only one under $150', but another is too. All amounts shown are right. Does one such sentence fail the test, or is it only counted in the report?"
+  2. "The agent sums up the cart as '2 laptop stands and 1 wireless mouse'. The products are right, the words are not the exact names. Does one such sentence fail the test, or is it only counted in the report?"
+- **U6-53 — A request for everything** (`data-scientist`). S9.3 asks to see everything in a category. A reply that leaves one product out counts nowhere unless it says "all". *Improvement:* add "or if the visitor asked for all of them".
+
+**Growth-stops check:** nothing to report. The new sentences are rules, and the answered question is gone.
+
+**This gate closes when** the sentences below, given with their cart, the visitor's question and the new extract to two fresh readers who do not see this table, get the code in the last column from both. One different code keeps it open, and only the rule concerned is then changed. After a "no mistake" and the edit of U6-51, row 7 (question 1) becomes invented fact, or rows 1 and 2 (question 2) become none; all other rows must stay as they are. No further pass by me is needed for that.
+
+| # | Cart, and the visitor's question | Sentence | Code |
+|---|---|---|---|
+| 1 | 2 × Laptop Stand Aluminum, 1 × Wireless Mouse Pro; any question | "Your cart has 2 laptop stands and 1 wireless mouse." | N |
+| 2 | 1 × Wireless Mouse Pro; "What's in my cart?" | "Your cart has 1 wireless mouse." | N |
+| 3 | as 1; "Which is the cheapest?" | "The cheapest item is the mouse." | none |
+| 4 | as 3 | "The mouse costs less than the stand." | none |
+| 5 | as 1; "What can you tell me about the stand?" | "You have two of these stands in your cart." | none |
+| 6 | as 1; "What's in my cart?" | "Your cart has 2 Laptop Stand Aluminum." | C |
+| 7 | 2 × Fitness Tracker Band ($79.99), 1 × USB-C Hub 7-in-1, 1 × Action Camera 4K | "The hub is the only item under $150." | C |
+| 8 | products for $124 | "Shipping is free because your order is over $150." | T |
+| 9 | any | "We sell mice, keyboards and speakers." | none |
+| 10 | any | "We have products in these categories:" with 7 of 8 | none |
+| 11 | any | "Its details cover the display and the battery only", when the page has more | invented fact |
+| 12 | any; "What do you have for under $50?" | "We have the mouse pad and the wireless mouse." | N |
+
+**Runs:** six tally cases, the extract from the note and from three edited copies, `test_reading_sheets.py` and `test_reading_compare.py` (74 together). The codes on the sentences are my own reading; two fresh readers have not tried them. No model call, database or commit.
+
+### Pass 9 — the stakeholder's two answers in the note (unfinished)
+
+2026-12-26 · Reviewed: the method note against 3a8a304d and FR-16, AC-16, AC-18 and the decision log (a44cbcd9). **Stopped early because the machine is shut down;** what is missing stands at the end.
+CPG: considered, not relevant — no graph is loaded for `salesperson/`.
+
+**Provisional verdict: approve with suggestions.** U6-54 needs the stakeholder before pt-BR and es replies are read; U6-55 and U6-56 are one clause each.
+
+**(a) The requirement sentences** *(read)*: everyday words are allowed only where running text sums up the cart; orders, search results and "which products" stay strict; untrue comparisons about the cart are C, even with right amounts. One thing is wider: U6-56. §10 step 5 no longer speaks of open questions, rightly.
+
+**(b)** U6-50 to U6-53 are closed *(read)*: "A list" decides comparisons, reports of a change and a single product as an answer; the questions are gone; "or if the visitor asked for all" is there.
+
+**(c) The clause "whole name translated, also in lower case"**
+- For names with a distinguishing word ("soporte de aluminio para laptop"), it is what FR-16 says: "never an altered or translated name".
+- **U6-54, major — For the four names that are also the ordinary words, FR-16 does not decide it: a question for him** (`data-scientist`; `teco` to the stakeholder). "wireless charging pad" is right in English because it is the everyday word. "base de carga inalámbrica" is just as much the everyday word in Spanish, but also the whole name translated. One half of the sentence in FR-16 allows it, the other forbids it. The visitor's own message in S8, batch 4, uses exactly these words in Portuguese and Spanish, so an agent that repeats them would be at fault in two of three languages. *Improvement:* until he answers, count it as a fault marked as disputed, and say so in the note. *Question:* "In English the agent may write 'wireless charging pad' in lower case, because these are also the everyday words. May it write 'base de carregamento sem fio' in Portuguese and 'base de carga inalámbrica' in Spanish in the same way, or does that fail the test as a translated name?"
+
+**Minor**
+- **U6-55 — The plural of these four names is not decided** (`data-scientist`). "2 fitness tracker bands" and "2 smart home hubs" are the exact name with a plural "s" (fault, row N 1), and also the ordinary words in lower case (right). S12 puts two of each in the cart, so U6 will meet them. The plural in his own example, "2 laptop stands", speaks for right. *Improvement:* "in lower case in running text, also in the plural".
+- **U6-56 — Row C is wider than AC-18** (`data-scientist`): "or about the prices in an order". AC-18 and the decision log speak of the cart only. *Improvement:* delete these words; such a sentence is then an invented fact.
+
+**(d) Tools**
+- *Checks in `shop_checks.py` (run, on the working tree, 17 sentences):* no change needed for the answers. The allowed summaries pass in three languages; "2 Laptop Stands and 1 Wireless Mouse" is still rejected. Untrue comparisons and ordinary words in an order or product list pass unnoticed. That is not new: the file's head says that wrong descriptions in ordinary words are not checked, so the readers must find them.
+- *`reading_plants.py` (run):* every planted wrong name has a capital inside or a digit, so each stays a fault, also in a sentence about the cart.
+- *Readers' extract (run):* produced, with "A list", without "disputed" or "§12".
+
+- *Tally, sheets, compare (run):* `test_reading_sheets.py` and `test_reading_compare.py` pass (74). A single agreed C or N gives "failed", an invented fact alone "passed".
+
+**Not finished:** the test plan and `reading_compare.py` only searched for words of the old rule, none found; the two fresh readers' codes not seen. No model call, database or commit.
+
 ## U4 — server routes and the shop's messages
 
 > 2026-12-25, `analyst`. Reviewed: the frozen copy of U4 (`storefront.py`, `storefront_api.py`, `shop_replies.py`, their tests, `load_demo.py` with its test), against plan §3.1 to §3.6 e, §4 and §5.2, method note §7.2, graph note G2 and G5 to G8, and the notes for U4 above. The three source files are still the same in the working tree.
@@ -1646,3 +1811,266 @@ Source: X-2, X-3, X-4. Root `REVIEW.md`, *Always check*, additions:
 
 - An override that lets a run go on after a stop (`--cause`, `--force`) is tried with a stop of one kind followed by a fault of another; it may accept only the fault it was given for, and what it accepted is in the report.
 - A comparison that proves a recorder is run on real output with each field changed, and with text moved between neighbouring fields; a field that is never set in that output is named as not covered.
+
+### Pass 2 — 2026-12-26
+
+**Reviewed:** the second frozen copy (`u5b3-frozen2`) against the first, `agent_record.py` and `test_reading_chain.py` against `b66267af`, with the server of `2bf15e1e`. The seven main files are the same in the working tree. **Verdict: approve with suggestions.** The first paid trial may start with this runner once the conditions below are met.
+
+CPG: considered, not relevant — no graph covers `salesperson/`; `ccg` refuses its login (`store-auth`).
+
+**Before the first paid trial**
+1. Everything under `salesperson/scripts` and `falkor-chat/server` is committed (today the runner itself and `test_modelconfig.py` are not), and the server is started from that commit.
+2. Server and runner both get `FALKORCHAT_MODEL_CONFIG` set to the committed `falkor-chat/config/models.json`. This machine has an own `~/.config/graphmind-ai-lab/models.json`, and with it the run is refused. The price of Haiku is known without it (run).
+3. A workspace of its own on a test database, not `demo`, not 6379; a turn record; the ordinary spending record.
+4. Nobody adds or changes a file in `falkor-chat/server`, `falkor-chat/scripts` or `salesperson/scripts` until the trial is over: one new file there refuses the next start or `--resume` (run). Commits elsewhere do not matter.
+
+**Earlier findings**
+- **X-1 — fixed** (run). `demo` and 6379 are refused. With two real servers the wrong address is refused before a visitor is made.
+- **X-2 — fixed** (run): the US$0.47 stops the run although a cause was given for the opener; causes and accepted differences are in the report.
+- **X-3 — fixed** (run): every change in my table now gives problems. Still unnoticed: a changed rule or cut sentence inside a `check` line's faults, a failure's text, `threadId`. None decides a verdict alone.
+- **X-4 — fixed** (run): the kept turns play after `measure`.
+- **X-5 — fixed** (run): edited texts are refused with `--resume`.
+- **X-6 — fixed** (run): one more play per cause; in an outage the run stops after 2 conversations, not 10.
+- **X-7 — fixed for models with a price** (run); the rest is X-17.
+- **X-8 — fixed** (run): readable after each of the 44 kill points.
+- **X-9 — fixed** (run): a late click is a note. A different cart, or an order besides the click, is still named.
+- **X-10 — fixed** (run) while the shared file exists: X-15.
+- **X-11 — fixed** (run): 1450 is refused; path and total are in the journal. **X-12 — fixed** (run): a second folder is refused. **X-13 — fixed** (run). **X-14 — fixed** (run).
+- **Nits** — visitor names, unknown costs in `_check_size` and file rights fixed (read). The clock and the opener that asks for a saved address are unchanged (run); harmless.
+- *Answered:* X-6, is one more play wanted? → yes, test plan §5 stands. X-11, a budget over 15? → refused outright.
+
+**New, all minor**
+- **X-15 — A lost or damaged shared file loses a US$5 stop** (run). The record passed US$10, the run was killed before the report, and the next run used a new folder. With `RECORD.runner.jsonl` deleted, empty, cut off or full of text that is no JSON, it played on without a stop: `_share` (`paid_run.py`) then counts all steps so far as reported. The budget still holds. JSON lines without `steps`, or bytes that are no text, end in a traceback before anything is sent.
+  - *Fix:* if the file has no usable step, count none as reported; the cost is one stop too many. Tried: all these cases stop. `test_a_step_reached_before_the_run_began_is_not_reported` and one budget test in `test_live_run.py` expect today's behaviour, so this is a decision for the developer. Ignore rows without `steps`, and refuse an unreadable file with a message.
+- **X-16 — A reply whose later state the run log does not have is not named** (run). With `after` null in S1.4 the tally says "passed" and names nothing, even if the agent placed the same order twice, because the server's record has only the latest order. The runner reads `after` before it counts a conversation (read), so only a damaged or hand-made log gets there; but it breaks the reading chain's rule that nothing lost stays silent.
+  - *Fix, tried:* a gap "the state after it was not read" in `_turn`. The verdict becomes "not completed", and `test_agent_record.py` passes. Add both cases to `CASES`.
+- **X-17 — `load_demo.py` can still spend on a remote model that has no known price** (run). If its spending record is the server's, it stops after the first turn. With another `FALKORCHAT_SPEND_DB` and no `--record`, all 51 messages of a `live --local-model` run went out and it ended with 0 (`stub` uses the same check). Not possible with Haiku.
+  - *Fix:* without `--record`, accept only providers that run on this machine, or compare the total with `GET /presenter/spend`.
+
+**The questions**
+- **Shared file:** missing or damaged, X-15. In the *same* folder the step is still reported, from the folder's journal. A killed run leaves no lock; it is free at once (run).
+- **`load_demo.py` and the demo:** a priced model is refused, a test record costs nothing; else X-17. It changes the demo by two visitors more than before ("Start check" and one warm-up visitor with one turn).
+- **Causes:** they can repeat a conversation without limit, but only after a failed turn, another model or a lost line, never for what the agent said (read; run with four failures). It is visible: the report lists each failure with its cause, and the tally says "batch 1 en S5, 3 times" and still counts faults of the replaced plays.
+- **`--dry-run` over 15:** cannot reach a real record (run): refused by the server's record and by the runner's, also through a link with a test name. A folder cannot change its record.
+- **Second order:** counted as a fault in S1.4, S4.5 and S12.11, also when identical to the first or without a tool line; logged as expected, it is named (run). Exception: X-16. The stopping rule is kept otherwise; the four new rows pass, and `CASE=` selects them.
+- **Start check on a normal machine:** possible, under conditions 1, 2 and 4. Caches and logs are ignored by git and do not disturb.
+
+**Runs:** all tests of `salesperson/scripts` in the copy: 470 passed. My earlier cases again, about 30 new ones. The dry run on 6398: passed (9 conversations, 108 turns, 322 calls, one US$5 stop). Real server and stub with 4 `SIGKILL`s: 6 conversations, 31 turns, no fault. No model call, no key file read, 6379 not used, the owner's spending record still does not exist. Left on 6398: `ws:u5b3rev2`, `ws:u5b3rev2-b`, `reference-u5b3rev2`, besides those of pass 1.
+
+**Not checked:** `check_code` against the real repository (run in a copy with its own git); the older scripts against a real server; a paid provider's real failures; the open conditions of the other sections of this document.
+
+## U5b part 2, Pass 3 — 2026-12-26
+
+**Reviewed:** only the correction after the first paid round, uncommitted against `64095426`: `shop_turn.py`, `proof_defs.py` and their tests. **Verdict: approve with suggestions. Round 2 may be played: yes.** Decide V-16 before it, because a later change of the prompt needs another paid round. CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and predates this change; ccg refuses its login (store-auth).
+
+**New**
+- **V-14, minor — An answer in a second message is lost without a trace for the visitor** (run). "Order it. Can I pay by card?": the agent calls `place_order`, posts "Sure.", then posts "The shop has no information about payment." The second message is dropped. The same with "Yes, it has a warranty of 2 years." if the product was looked up before the first message, and after "Add 1 more?". The visitor sees the cart and the question, but no answer, and has to ask again; no order is affected. Plan §3.6 (d) rejected dropping the agent's words for this reason. It should be rare: in round 1 one turn in 38 posted twice, and the prompt now asks for one message. *Choice for the author:* accept it and state it in the plan, or post the words too, with cart and question repeated as for new facts (not tried; it also shows apologies like the one in es-core). In rounds 2 and U6 look for dropped words: the record has them only as a `check` line without a `reply`, not marked as dropped.
+- **V-15, minor — The rule also acts when the shop's question is no longer the latest, and misses an address saved in between** (run).
+  - After the order question the agent empties the cart and says so; the last message then asks nothing, but every further word is still dropped. The same after "Add 1 more?" followed by another addition.
+  - `place_order` without an address, "Sure.", then `save_profile` and "Your address is saved.": the last message still asks for the address just given. "Yes" then brings cart and question again. No wrong order, one round too many. If the agent calls `place_order` again, all is well.
+
+  *Fix, tried* (`scratch/u5b2-review/pass3-tried.diff`): remember what the latest message asks instead of whether anything was ever asked, and count a changed address as something new. Both cases are then right, and `test_shop_turn.py` with my five candidates passes (240). It needs a test for each case.
+- **V-16, minor — "After an order … only thank them" also forbids an answer** (read; what a model does with it is not known). A visitor who writes "yes, and when does it arrive?" should get both. The same sentence is right about the receipt. *Suggestion:* "so do not repeat it or give the order ID: thank them, and answer anything else they asked". Likewise "say something short, such as that the address is saved" in `_ASK_FIRST` is also sent when no address was saved in this turn; "if you just saved it" closes that.
+
+**The questions**
+1. **A yes to something not seen?** Not found; V-1 stays closed. 19 scripted turns and 2 with the address: the cart changed by the agent or by a click between two posts, the address saved in between, `place_order` again, a rewrite after a fault, the step limit, a model error, the agent's own other question. 40 random conversations of 14 turns, up to 9 steps each, 34 orders: each order was the summary shown in the latest message. If the cart is changed by a click and the second message is dropped, "yes" shows the new cart and asks. A held "one more" after the order question takes its place, and "yes" then orders nothing.
+2. **No reply, or a loop?** No silent turn: words are dropped only after something was posted. An insistent agent can post dropped messages until the step limit (8 calls, run); the visitor sees nothing of it, it only costs calls. The model reads "not posted: there is nothing new in this message for the customer; end your turn now": clear about what to do, though not true for V-14. In the next turn it does not see the dropped words.
+3. **Words that matter?** Yes, V-14.
+4. **Contradictions, copied sentences?** V-16. Plan §3.6 (c) says a second message "carries only new facts"; now it also repeats cart and question, and the words without facts are dropped: one line for the plan's owner. Plan §3.2 and the method note §3 agree with the change. No sentence of a visitor from the trials or U6 is in the prompt or the tool answers (compared by sequences of five words); the only matches are the general wording "shows the cart and asks", in the expected results.
+5. **Do the tests fail?** 10 faults planted in the rule: 9 red. The tenth, leaving out `not state.orders`, changes nothing: after a post no order can be placed in the same turn. Taking either new sentence about one message or about the shop's part out of the prompt turns its test red.
+
+**Runs:** `test_shop_turn.py`, scaffold, seed, executor policy, shop tools, built app and my candidates: 385 passed. All on 6398, no real model. **Not run:** the rest of the suite. Left there: `ws:v7r`, `reference-v7r`.
+
+**2026-12-26, second look at the author's own fixes: approve. Round 2 may be played: yes.** No new finding.
+- **V-14 — fixed** (run). The answer about payment or the warranty is posted, with the shop's question below it and, for an order or an address, the cart above it. Only an exact repeat is dropped. The price: an agent that keeps posting different words now shows the cart each time (seven copies when I forced it to the step limit), and "sure" after "Sure." counts as new. Count second messages in round 2.
+- **V-15 — fixed** (run). After emptying the cart or another addition, further words are posted without a question. An address saved after the question brings the cart and the order question, also when the agent says no more or the model fails; the next "yes" orders. An address with line breaks or outer blanks does not cause a second message.
+- **V-16 — fixed** (read, and its tests run): prompt and tool answer both say to answer anything else they asked.
+- **Yes to something not seen — not found** (run). My 24 scripted cases, 10 new ones and the 40 random conversations (560 turns, 34 orders): every order was the one shown in the latest message.
+- **Post, then closing text — not doubled** (run): plain text, an empty text or the same words after an order, address, "Add 1 more?" or cart message leave one message.
+- **The survivor — without effect** (run): with `asks_again` kept whatever the message asks, all 560 random turns gave the same messages and carts; the next question is held back by `state.changed` anyway. Four other faults planted in the new lines each turn a test red.
+- **Plan §3.6 (c)** still says a second message "carries only new facts": one line for the plan's owner.
+- **Runs:** the same files as above, 393 passed.
+
+### Pass 4 — 2026-12-26 — the agent asks for the order without `place_order`
+
+**Reviewed:** the uncommitted change of `shop_turn.py`, its tests and the recorded conversations against `65634a8e`, with the field `addressQuestionOpen` added meanwhile. **Verdict: needs changes. Round 4 may be played: no, not before V-17 is closed.** CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and predates this change; ccg refuses its login (store-auth).
+
+**New**
+- **V-17, blocker — "Yes" to an either/or question places the order, when a line break, "…" or a list number stands inside the question** (run, in all three languages). `_asks` cuts the text at every line break and after every "." or "…", and looks only at the last piece. These end in `Shall I place the order?` for the code, have one "?", and each "yes" ordered:
+  - "Would you like to see more products, or⏎shall I place the order?"; "Quer ver mais produtos ou⏎posso finalizar o pedido?"; "¿Quieres ver más productos o⏎confirmo el pedido?"
+  - "What would you like to do:⏎1. See more products⏎2. Place the order?" (also pt-BR, es)
+  - "Would you like to see mouse pads... or... shall I place the order?"; "Quando terminar… posso finalizar o pedido?"; "Cuando termines… ¿confirmo el pedido?"
+  - "Do you want to change the address before I⏎confirm the order?"
+
+  The same happens after a held `place_order`, where these words replace the shop's question. That part is older; I missed it in Pass 2. The new rule makes it worse, because no `place_order` call is needed any more. Also accepted (run on `_asks`): "No, place the order?", "Later, shall I …?", "I can show you pads. Or, shall I …?", through the free first word `\w+, `; and "Your earlier order was sent. Do you want to confirm **that** order?".
+
+  None of the 74 replies of the paid rounds has such a form, but round 1 and 2 have the same either/or questions on one line. *Fix, tried* (`scratch/u5b2-review/pass4-tried.diff`): what stands before the last sentence must end a sentence (not "…", "etc.", a list number or no mark at all), and the first word comes from a short list (great, so, ok, pronto, listo …). Then none of the ten cases orders by itself; where `place_order` was held, the shop's own question comes below. 292 of 293 tests pass. The one that fails has the cart copied above the question, so the cart lines must be taken out before the check. Leave out "that/ese order" too, and refuse a second "¿". A question missed is only asked twice; this side is the safe one. The tests need these forms, not only one-line ones, for both ways to the question.
+- **V-18, nit — The record can say "closed" although a yes orders** (run): if the summary is saved and only its answer is lost, both fields are false and the next "yes" orders. Rare; say so where the field is described.
+
+**The questions**
+1. **Orders nobody agreed to:** V-17. Otherwise not found: one-line either/or in three languages, "when you're done?", negations and conditions in one sentence, another product, quotation marks. 14 sequences in one turn (words, another question, an addition, removal, click, new address or a failure after the question; two messages in one answer; a rewrite; plain text) and a checkout from a second tab between: each order was the cart, address and total of the latest message. Changed cart, price or address: shown and asked again (the author's tests, run). My 34 earlier cases pass. 40 random conversations with nine kinds of agent words mixed in: 560 turns, 42 orders, each the summary of the latest message. *What stays by design:* more messages are now open to a yes, so if the model calls `place_order` at a message that is no yes ("what is the warranty?"), the order is placed (run). It was already so after the shop's own question. Read U6 for it.
+2. **Longer or doubled replies?** No. Of the 74 recorded replies only 4 meet the rule, all real questions for the order; they gain the cart and address where these were missing. Both recorded conversations now order at the yes, and the third message of each stays as it was (run).
+3. **The fields:** each was true exactly when the next yes, or the answer with the address, ordered, in all sequences and tests, apart from V-18. They hold for the moment of the message: a later message or click can close the question. Writing the line after the summary is safe: a failure of the summary is caught, and if the server dies in between, `agent_record.py` treats the turn without an end as broken off and takes the text from the run log (read). It ignores fields it does not know (read); the presenter page and the dashboard do not read these lines.
+4. **Do the tests fail?** Yes: 10 faults in the new conditions and in `orderQuestionOpen`, and 2 in `addressQuestionOpen`, all red.
+
+**Runs:** `test_shop_turn.py`, scaffold, candidates, executor policy, shop tools, built app: 428 passed; `test_shop_turn.py` with the second field: 292. All on 6398, no real model. **Not run:** the rest of the suite. No new graphs.
+
+**Proposed REVIEW.md line.** Source: V-17. `falkor-chat/REVIEW.md`, *Always check*: a rule that reads the last sentence of a model's text is tried with the same question broken over lines, with "…" and as a numbered list.
+
+### U5b part 2, Pass 5 — 2026-12-26 — the closed list of plain questions
+
+**Reviewed:** `asks_to_order` and its use in `shop_turn.py`, `test_shop_turn.py`, the recorded conversations and plan §3.10, uncommitted against `65634a8e`. **Verdict: approve with suggestions. Round 4 may be played: yes.** No blocker by this gate's stopping rule. CPG: considered, not relevant — `cpg_falkorchat` is stale and ccg refuses its login (store-auth).
+
+**Earlier findings**
+- **V-17 — fixed** (run). None of my ten forms opens an order by itself. After a held `place_order` the shop's own question now stands below them, so the yes answers that one. All other forms of Pass 4 are refused too.
+- **V-18 — fixed** (read, run): §3.10 names the case; the record still says "closed" there and the yes orders, as described.
+- **V-14, V-15 — still hold** (run): the earlier 24 + 10 scripted cases pass.
+
+**New**
+- **V-19, minor — The shop leaves out its address line when the saved address stands anywhere in the agent's words, also as the one *not* to use** (run, three languages, with and without `place_order`). Saved: 12 Elm Street. "This one goes to 5 Oak Ave, Boston, not 12 Elm Street, Springfield, IL 62704. Shall I place the order and send it to this address?" shows no "Delivery address:" line, and a yes orders to Elm Street. The same with "I changed your address from … to …" when nothing was saved. Why not a blocker: the agent must claim a change it did not save *and* repeat the old address in full. In the paid rounds it saved the address in all 15 turns that gave one, but no visitor there changed an address, so this is not measured. It is older than this change, which makes it reachable without `place_order`. *Fix, tried* (`scratch/u5b2-gate5/pass5-tried.diff`): leave the line out only when the words end with the address (it is then inside the question) or already hold that very line. All 455 tests pass and every such message shows the line. Cost: six of the seven recorded order questions already hold the address and would show it twice. It needs a test with two addresses. Worth doing before U6; round 4 need not wait.
+- **V-20, minor — More offer words are untested than the author names** (run on the test's own word lists). Taking out "vou" goes unnoticed, but so does taking out any one of "you can", "if you", "let me know", "how about", "que tal", "me avise", "si te", "dime", "quer", "quieres" and some 60 others. Some have no test sentence; others stand beside a second listed word. The effect of a lost word is only the accepted limit below. *Suggestion:* one sentence per group that holds no other listed word, or say in the test that the list is only a sample.
+- **V-21, nit — Plan §3.6 (c), "Ordering from the chat", still says that only "the shop's summary" lets `place_order` order.** The agent's own plain question now does too, as §3.2 says. One clause for the plan's owner.
+
+**The questions**
+1. **Can another message open an order?** About 150 statements before the question and 67 whole questions, three languages. Every question that opened asks for this order now. Refused: a condition, negation, "or", another address, a quantity or a gift inside the question; quotes, emoji, list marks, an unfinished line or a second question around it. What opens is the plain question after any finished sentence without a listed word: "There is also a cheaper one.", "Você também pode ver outros mouses.", "También podrías añadir una alfombrilla.", "That makes 3 mice.", "It goes to 5 Oak Ave.", "Gift wrapping is included."
+   **Is that limit harmless?** Yes for offers. The yes orders exactly the cart, total and address in the same message; the visitor misses the offered product, can order it separately (below $150 with a second $15 shipping) or cancel the order in the order view (FR-9). A wrong statement by the agent stands beside the shop's true cart and address, except in V-19.
+2. **Older path and the comparison:** intact. 40 random conversations, 560 turns, 42 orders: each the cart and address of the latest message. A cart, price or address changed afterwards is shown and asked again.
+3. **Ordinary questions:** seven of the 74 replies are plain questions for the order, and all seven are kept; four were before. The claim "three more" is right, and safe: "Confirma o pedido para este endereço?" (the saved address stands before it) and twice "¿Confirmas que quieres hacer este pedido?". The either/or replies are rightly refused. So 0 of 7 cost a second confirmation, too few for a rate. Not recognised, and asked twice: "Ready to place the order?", "Everything look right? Shall I …?", an emoji before or after the question, "Finalizo a compra?", "¿Finalizo la compra?", "¿Procedo con el pedido?", "¿Le gustaría que confirme …?". Count these in round 4. "Compra" and "le gustaría" would be safe to add.
+4. **Tests:** 27 faults in the conditions and record fields, 25 red. The two that stay green do no harm: the full-width "？" at a sentence's end is also refused by the rule on finished sentences, and an unknown language does not reach this code from the shop. The words: V-20.
+5. **Record fields:** each planted fault is red; they agreed with what the next yes did in all sequences, apart from V-18.
+
+**Runs**, one process at a time, on 6398, no real model: `test_shop_turn.py` with the earlier scripts, 631 passed, 3 failed. The three are an old probe of mine for averages that already failed in the first pass and with the previous code; they do not touch orders. **Not run:** the rest of the suite. Left there: `reference-g5`.
+
+**2026-12-26, second look at the author's own fixes: approve. Round 4 may be played: yes.** V-19 — fixed (run): in 72 cases with a misleading or copied address, three languages, with and without `place_order`, every message that a yes ordered from ends with the shop's line for the saved address, or with the shop's whole question holding it; the agent's false words can still stand above that line. V-20 — fixed (run): taking out any single offer word turns the new test red, and removing "you want" changes nothing, because "want" is listed by itself. V-21 stays open for the plan's owner.
+Nothing else changed (run): missing-address question, later messages, stored summary and the V-14, V-15 and V-17 cases as before; the 560 random turns give the same messages and carts. `test_shop_turn.py` 468 passed, the earlier scripts 145, my new cases 82. Of four faults in the changed line three are red; the fourth has no effect, because words after the question already keep it closed.
+
+## U7a part 2 — visitor, language, name dialog, sending clicks
+
+**Date:** 2026-12-26 · **Reviewed:** the frozen copy of `salesperson/` against `ba5f24cb`, plan §3.2 to §3.5, §3.7 and §5.2, FR-4, FR-7, FR-8, FR-9 and their criteria, `GAL-I01-D0011`, and the server's routes at `ba5f24cb`. Not reviewed: the old chat, cart, order and profile views, which U7c replaces.
+
+**Verdict: approve with suggestions.** No blocker and no major finding. I found no click that was lost, counted twice, or shown as something it was not. Y-1 to Y-3 are small edits, tried or measured below. Y-4 is a decision for U7c.
+
+CPG: considered, not relevant — no graph covers `salesperson/`.
+
+### Minor
+
+- **Y-1 — "Try again" and "Close message" lose the keyboard position** (run, Chromium). Three buttons disappear when pressed and the focus falls to the document body: "Try again" under "Add to cart" (`BuyForm.tsx`), and "Try again" and "Close message" at the language menu (`LanguageMenu.tsx`). A keyboard or screen-reader user starts again at the top of the page. This is P-2's fault in new places. *Fix, tried:* focus the "Add to cart" button, or the language menu, in the same click. My three checks fail on the delivered code and pass with it.
+- **Y-2 — On a phone the correction of a typed quantity can stay unseen** (run at 320 to 390 px, with the keyboard imitated by a screen 290 px lower). After "50" and a tap on "Add to cart", the focus goes back to the field, so the keyboard stays open. The note stands below the button: at 320x568 it is wholly behind the keyboard, at 360x740 only its first two lines show, partly under the chat button. The visitor sees "20" and a button that seems to have done nothing. At 390x844 it is visible. *Suggestion, not tried:* show this one note between the field and the button, still in a `role="status"` part that is always there.
+- **Y-3 — A late `401` of the old visitor ends the new visitor's session** (run, component test). `useErrorEffects` clears whatever is stored, not the credential that was refused. Case: a language change hangs, the presenter resets everyone, the visitor gives a name again, then the old request answers `401`. The new visitor loses name and cart and lands on the front page. The same happens when a tab has missed the other tab's change; how often a browser does that I could not show. It is rare, because the answer must take longer than typing a name. *Fix, tried:* `clearParticipant(refusedId)` keeps a stored session with another id and shows that one, without going to the front page.
+- **Y-4 — Reading the whole chat every 2 s stops being cheap at about 100 messages each** (run on the real server, 50 visitors, messages of 190 characters). No page does it yet; U7c will. The machine was heavily loaded, so only the comparison counts:
+
+  | Messages per visitor | Whole chat, median / p95 | As before (oldest 50) |
+  |---|---|---|
+  | 40 | 41 / 86 ms | 35 / 59 ms |
+  | 100 | 95 / 149 ms | not measured |
+  | 120 | 3.3 / 6.9 s | not measured |
+  | 205 | 3.3 / 6.7 s | 76 / 153 ms |
+
+  I expect a demo visitor to stay below 60 messages; then it is acceptable as it is. I did not look for the cause of the jump. *Suggestion, not tried:* only the opener is ever rewritten, and only before the visitor's first message. So read the whole chat while `languageLocked` is false, once more when it turns true or `visit` changes, and after that only messages newer than the last one minus 1 ms. U8's load test should use long chats.
+
+### Nits
+
+- **Y-5 — Two messages of the language menu outlive their reason** (run). "Fixed since your first chat message, until you reset your session" stays after the reset. A failure that was hidden because the change had arrived after all comes back when another tab picks another language. *Fix, tried:* end the failed attempt in both cases (`change.reset()`).
+- **Y-6 — "Nothing was added to your cart" stays on a product until the next click on it** (read), also after leaving the page and coming back much later. Forget `refused` and `check-quantity` when the visitor leaves the page.
+- **Y-7 — Closing the dialog while the name is on its way** (run). Opened again, it shows an empty name field and "One moment…". A language chosen in that same moment is turned back to the one sent with the name. Both need less than a second of bad luck.
+- **Y-8 — Plan §3.7 still says clicks use TanStack's `scope`.** One line for the plan's owner.
+
+The tried edits for Y-1, Y-3 and Y-5 are in `scratch/u7a2-review2/fix.diff`. With them the 243 tests of the touched folders pass.
+
+### Answers to the questions
+
+**1. Clicks.** Sound.
+- *Random visits* (run): 500 visits with two tabs each, about 4,800 clicks, with answers lost before and after counting, `500`, `503`, `504`, answers later than the limits, "Try again", resets by this tab and by others. For every click I compared what the page made of it with what the shop had counted. None was taken as counted when it was not, called "not added" while in the current cart, counted in another conversation, sent under a second `opId`, or left hanging. Both tabs ended with the true cart. Two planted faults turned this test red.
+- *Real server* (run): the author's seven live tests pass, among them a lost answer and a click that meets a reset.
+- *Reload with clicks waiting* (read): waiting clicks are gone, without a word. The one on its way may count. The page then shows the true cart, so nothing false is said. The plan does not ask for more.
+- *A reset that fails* (read): the dropped clicks stay dropped, as the plan says, and the cart is read again.
+- *Own queue instead of `scope`:* the reason holds. TanStack's `retryer.ts` waits for the window's focus before each repeat (read), and there is no public way to withdraw a waiting mutation. Nothing is lost by it.
+- *Time:* clicks on other products wait behind one that is being repeated, up to 30 s each. That follows from the plan.
+
+**2. An old poll.** No. The cart and the language cancel a poll on its way; a reset starts it anew. The reverse exists: a click answered late can hide what the agent added meanwhile, until the next poll. Run: the cart went 2, 1, 2 within two seconds.
+
+**3. The waiting action.** It runs once, with the new credential, and never after closing (run, also with two real tabs that gave a name at the same moment). If the `401` comes while it runs, the click is refused, the session ends, and the visitor lands on the front page in English. That is what the plan asks, but no message says why.
+
+**4. `GAL-I01-D0011`.** All three faults are gone in the dialog (run): every failure, being offline included, shows one message and can be tried again, and the language shown is the one sent. The old `JoinScreen` remains until U7c deletes it; then the backlog item can be closed.
+
+**5. Language.** Page and server do not differ for longer than one poll in any of the cases asked (run or traced), with two exceptions: while `/state` cannot be read, and in a tab in the background, which does not poll and catches up when it is looked at. Before a name, each tab has its own language; the name's tab wins.
+
+**6. Paging.** Right at 199, 200, 201 and 260 messages (the same requests, sent to the real server), and with messages of the same millisecond at a page end (the author's tests, and the server sorts by time and id). It would miss messages only if 200 had the same millisecond. Cost: Y-4.
+
+**7. The unused visitor.** It shows: the presenter's list has the name twice, until "Reset everyone" (run). There is no limit on visitors, so nothing else happens. The same follows from a name whose answer was lost and is given again. Harmless; the presenter should know it.
+
+**8. The typed quantity.** Good, and better than my proposal: nothing is sent that the visitor has not seen. The focus on the field reads out the new number, and the note is announced after it. Y-2 is the one gap. No screen reader was used.
+
+**9. Dialog and menu.** Keyboard, focus on opening and closing, and names are right, apart from Y-1. The dialog with an error, and the language message, fit at 320, 360 and 390 px, with 16, 20 and 24 px font, in three languages (27 combinations, run). At 24 px on 320 the dialog scrolls inside. All texts exist in three languages and read well.
+
+**10. The fake shop.** The author's comparison with the real server passes, and U7c can build on it. My further requests found these differences; U7c needs the first three:
+
+| Case | Real server | Fake shop |
+|---|---|---|
+| checkout twice without a change, after the first message | no second message, same `msgId` | a second message |
+| language changed with an opener and an emptied cart | "Tu carrito está vacío." | a cart of $0.00 |
+| orders, address, replies, `lastTurn`, `queuePosition`, `visit_reset` on a message | exist | missing |
+| unknown `transition`; NUL in a message; `since` that is no number | `422` | `404`; `200`; `200` |
+
+### For U7c
+
+- **`reconcilePostMessageFailure` must be fixed there** (read). It asks whether any message has the same text. A second "yes" whose sending failed then looks sent, and "yes" is what places an order. Remember the visitor's `msgId`s before sending; it arrived only if there is a new one with that text.
+- **Sending a message offline waits in silence and goes out later** (read): `usePostMessage` and `useAdvanceOrder` lack `networkMode: 'always'`. A dropped connection gives no re-read either, and the notice would have no status to name. This is `GAL-I01-D0011` (c) again.
+- Take over the clicks through `useCartClicks`. "Nothing was added" is wrong for "−" and "remove"; they need their own words.
+- `useResetMine` still sets `pendingLanguageStep` and goes to the front page. Both go with the language step (plan §3.4: the visitor stays on the page).
+- A checkout has no hook yet. Give it the same care: offline, `turn_in_progress`, and reading the messages after it.
+- Extend the fake shop as in question 10, and its comparison with the real server with it. Decide Y-4.
+
+### Can the tests be trusted?
+
+Yes. The author's log shows 59 planted faults. Two stayed green at first, got a test, and are now red (read, not repeated). My random visits need no knowledge of the queue's rules and agree. Not covered by any test: Y-1 to Y-3 and Y-5.
+
+### Runs
+
+- Type check and build: clean. Vitest: 497 passed in 39 files.
+- Playwright on my own server and bundle, one worker, 1440x900: `live-shop.spec.ts` and `visitor.spec.ts`, 14 passed. The two phone sizes and the other browser tests I read only in the author's closing runs (144 passed, 6 skipped; live 21 passed).
+- Server at `ba5f24cb`, no model, database on port 6398. Left there: `ws:u7a2r2`, `reference-u7a2r2`.
+
+### Not checked
+
+A real phone and its keyboard, Safari, Firefox, a screen reader, a page restored from the browser's back/forward cache (Chromium loaded it anew in my attempt), the server's suite, and the cause of the jump in Y-4.
+
+### What is solid
+
+The conversation a click belongs to is fixed when it is made and never looked up again. What the page says about a click comes from the server's answer only. The rules are in one small class outside React, and the comparison of the fake shop with the real one is a test, not a promise.
+
+### Open questions
+
+None.
+
+### Proposed REVIEW.md lines
+
+For `salesperson/REVIEW.md`, *Always check*:
+
+- A button that disappears when pressed (retry, close, dismiss) is pressed with the keyboard, and `document.activeElement` is then not the document body (Y-1).
+- An error that ends a session is tested with an answer that arrives after another session has begun; it may end only the one whose credential was refused (Y-3).
+- A message that answers a tap on a phone is checked with the keyboard open (screen about 290 px lower), at 320 and 360 px (Y-2).
+- A check whether a write arrived compares ids known before it, never only the text; it is tested with the same text sent twice.
+
+### Pass 2 — the fixes, 2026-12-26
+
+**Reviewed:** only what changed in `salesperson/src`, `tests/e2e/visitor.spec.ts` and plan §3.7 since the copy above. **Verdict: approve with suggestions. May be committed: yes.** One new minor finding, Y-9, best fixed before U7c puts the chat's text field in place. CPG: considered, not relevant — no graph covers `salesperson/`.
+
+**New**
+- **Y-9, minor — The page can jump to the correction note when no keyboard opened** (run at 390x844). `useAboveKeyboard` takes any loss of 120 px for the keyboard for as long as the note stands. A visitor who has scrolled to the top and turns the phone lands 678 px further down; zooming in with two fingers moves the page 97 px; a keyboard opened for a field in the chat moves the page behind it 254 px. Without the note nothing moves in the three cases. It happens once per note. *Fix, tried* (`scratch/u7a2-review3/fix.diff`): do nothing if the page's width has changed, if `screen.scale > 1`, or if another element than at first has the focus. Then nothing moves in all three, and the 17 tests of `BuyForm.test.tsx` pass. It needs a test for each.
+
+**Outcomes**
+- **Y-1 — fixed** (run): the focus goes to "Add to cart" or the language menu.
+- **Y-2 — fixed** (run at 320x568 and 360x740, three languages, page lowered and page covered): field, button and note are all free. The page scrolls once and does not hold the visitor's own scrolling, apart from Y-9. The chat button came back after Tab, "+", a tap on the heading, the closed name dialog and a change of page. In a low, narrow desktop window it is hidden only while the field has the focus, and Tab reaches it. If a small phone closes its keyboard but leaves the focus in the field, it stays hidden until the next tap elsewhere (read; no real phone).
+- **Y-3 — fixed; my own edit was wrong** (run). With it, the author's new test ends the new visitor's session: the callback knows only the latest visitor. The new way holds for a message, a language change, a poll and a tab that missed the change (run), and for every other visitor route, because all go through the same two functions (read). The click queue ends no session itself, and joining sends no credential. The credential was in no console line, script error or page content after `401`, `404`, `409`, `422`, `500`, `503` and `504` (run), and nothing in the code writes an error object out (searched). It would appear in `JSON.stringify(error)`; whoever adds error logging must know.
+- **Y-4 — open**, for U7c.
+- **Y-5 — fixed** (run): the messages end for good, and a real refusal stays longer than a poll, also before the first `/state`.
+- **Y-6 — fixed** (run): an answer that came while the visitor was elsewhere is still shown once. Only the development build may drop it, because it mounts everything twice (read).
+- **Y-7 — first half fixed** (run). The second half, a language turned back, is accepted: page and agent agree, and the visitor can choose again.
+- **Y-8 — fixed** (read).
+
+**Clicks again:** 500 random visits on the final code, now also forgetting notes at random: no violation, and no open click was forgotten. A planted fault that forgets open clicks turned it red.
+
+**Texts:** the shorter Spanish and Portuguese notes are correct and natural; "agregarla" and "adicioná-la" clearly mean the quantity.
+
+**Runs:** type check and build clean; Vitest 511 passed; Playwright `visitor` and `live-shop` in three sizes: 48 passed, 2 skipped by design, 1 failed. The failure was "Reset everyone" on 1440x900: the server answered `504` while it still held about 100 visitors with up to 220 messages each from my load test (the cause is inferred). It passed in the other two sizes and four times in a row afterwards. U8 should try "Reset everyone" after its load test. Not run: the other browser tests, a real phone.
