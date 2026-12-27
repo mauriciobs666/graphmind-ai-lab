@@ -1,5 +1,5 @@
 # Cyber storefront — Feature Requirements
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-26 · **Item:** `GAL-F0081`
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-27 · **Item:** `GAL-F0081`
 
 ## Intent
 The stakeholder likes the design of the cyber shop demo (`cyber-shop-demo/`, `docs/requirements/cyber-shop-demo.md`) and wants the salesperson shop to become a storefront with that design.
@@ -29,7 +29,7 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 - **FR-13** — The cart's checkout button opens the chat, where the agent speaks first about the visitor's cart, confirms the delivery address and places the order. Orders are placed only through the agent.
 - **FR-14** — The shop offers free shipping on orders whose products total $150 or more before shipping, as in the demo, a $15 shipping charge below that, 30-day returns and a 2-year warranty. The charge is part of the total, and the agent knows these rules.
 - **FR-15** — The shop is for invited demo audiences of up to about 50 people at once, with no real customer data. No visitor sees another's cart, conversation or orders.
-- **FR-16** — The agent gives product names exactly as the shop shows them. When it sums up a cart in its own sentence, it may use everyday words that fit the right product ("2 laptop stands and 1 wireless mouse"), but never an altered or translated name. It does not add again an item already in the cart unless the visitor asks for it.
+- **FR-16** — The agent gives product names exactly as the shop shows them. When it sums up a cart in its own sentence, it may use everyday words that fit the right product ("2 laptop stands and 1 wireless mouse"), in the visitor's language and in lower case: "base de carregamento sem fio" and "base de carga inalámbrica" are allowed for the wireless charging pad. It never uses an altered or translated name as the product's name. It does not add again an item already in the cart unless the visitor asks for it.
 - **FR-17** — Once the new shop is finished, `cyber-shop-demo/` is removed.
 - **FR-18** — The shop runs with Claude Haiku, the only chat model available now. Other models, including local ones, can be used later without rebuilding the shop.
 - **FR-19** — The owner is warned each time the estimated cost of the shop's paid model calls, test runs included, passes another US$5 (5, 10, 15 and so on). The warning gives the total so far and appears on the presenter page, in the server's terminal and on the project dashboard, where it is view only. Paid use by the project's other tools joins the same total later, once the spending record of `docs/requirements/simple-hosted-key.md` is finished; the shop does not wait for it. A call whose cost is unknown is reported as unknown, not as zero.
@@ -106,3 +106,4 @@ None.
 2026-12-26 — If a visitor changes the cart by clicking while the agent is answering, and its sentence gives the old cart or total, is that a mistake? → Yes (AC-18).
 2026-12-26 — Does an untrue comparison about a product in the cart fail the test when all amounts shown are right? → Yes, one such sentence fails it (AC-18).
 2026-12-26 — May the agent sum up a cart in everyday words instead of the exact product names, when products and quantities are right? → Yes, acceptable; exact names stay required when it answers which products the shop has (FR-16, AC-16, AC-18).
+2026-12-27 — May the agent write "base de carregamento sem fio" in Portuguese and "base de carga inalámbrica" in Spanish, in lower case, as everyday words for the wireless charging pad? → Yes (FR-16, AC-18).
