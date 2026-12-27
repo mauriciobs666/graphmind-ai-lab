@@ -4,11 +4,11 @@
 
 ## Summary
 
-Run on 2026-12-27, 13:22 to 13:30, on the owner's real machine, branch `main`, commit `08f2740c`. Plan: `docs/test-plans/dev-environment-switch.md`.
+Run on 2026-12-27 on the owner's real machine, branch `main`: 13:22 to 13:30 on commit `08f2740c`, and the knowledge-base search at 14:16 on `320ed765`. Plan: `docs/test-plans/dev-environment-switch.md`.
 
-**Verdict: accepted for what was run, with one check still open.** One stop and one full start of all six services lost nothing and touched nothing else. Opening `teco` in another project brought everything up by itself in 10 seconds. Both failure cases were told. No defect was found that loses data, touches others' things, weakens the key guard or breaks normal use.
+**Verdict: accepted for what was run.** One stop and one full start of all six services lost nothing and touched nothing else. Opening `teco` in another project brought everything up by itself in 10 seconds. Both failure cases were told. From another project, `teco` and an agent it started both queried the main database and searched the knowledge base. No defect was found that loses data, touches others' things, weakens the key guard or breaks normal use.
 
-**Open:** the knowledge-base search of AC-11 was not run (below). The reboot and the dashboard from another device are the owner's checks.
+**Open:** the reboot and the dashboard from another device, both the owner's checks. What rests on earlier tests only is in the table.
 
 CPG: considered, not relevant — this run drives the shipped command from outside and reads no code graph.
 
@@ -28,7 +28,7 @@ CPG: considered, not relevant — this run drives the shipped command from outsi
 | AC-8 rebuild reported and offered, never started | passed, with a remark | The empty graph was reported and never rebuilt. `tico` in this repository offered it with "about 36 minutes" and started none. `teco` in another project got no offer | The rebuild itself and a second ccg project: U3, U4 |
 | AC-9 list, question, no terminal | passed in part | Without a terminal: a list, exit 3, nothing stopped. `--yes` stopped without asking | Question in a terminal, "no", another open session: U5a, U5b |
 | AC-10 rule in the instructions | passed | The rule stands once in each of `teco`, `tico` and `devops` (read) | Check in `audit-team.sh`: U6a |
-| AC-11 use from another project | **half passed, half not run** | `teco` and a delegate, both in a scratch project, each queried the main database and got an answer | **Knowledge-base search: not run,** neither by `teco` nor by the delegate |
+| AC-11 use from another project | passed | `teco` and a delegate, both in a scratch project, each queried the main database and got an answer, and each searched the knowledge base and got documents | ccg's answer in a project it has no graph for: assigned to U3 by plan §5, not rechecked |
 | AC-12 saves itself; crash log | passed in part | The database's setting is "every 300 s if anything changed". After the ordinary stop, the next start said "saved when it ended" and gave no warning | Crash and kept log: U5c, U5d |
 
 ## Test items
@@ -39,7 +39,7 @@ CPG: considered, not relevant — this run drives the shipped command from outsi
 | TP-02 | pass | exit 3 in 0.7 s, nothing stopped. Listed: the owner's session, its `cypher` container, six services. The container was marked as a reason to ask (remark 1); its process is a child of that session |
 | TP-03 | pass | exit 0; "every write that it had confirmed is saved"; ports 6379, 8200, 8000, 6390, 8300, 3000 closed; no unit left; process and container lists before and after differ only by the six services |
 | TP-04 | pass | see Times. Shown at once: "The development environment is being brought up. You can work meanwhile." A message typed meanwhile was answered. The knowledge-base tools were there at the first message with nothing typed. On the next message the session said that every service was reported ready, and that hosted use of the broker is off |
-| TP-05 | pass / not run | answers 1 and 2 from graph `reference`; search not run |
+| TP-05 | pass | database: answers 1 and 2 from graph `reference`. Search, limit 3, one call each: `teco` got 3 documents, the first "Mutation-testing a small pure module without ever editing the repo file"; the delegate (`analyst`) got 3, the first "In a container whose PID 1 is a bare interpreter …". This shows that the search answers, not how good the hits are |
 | TP-06 | pass | no graph missing, no count lower, no database setting changed |
 | TP-07 | pass | `tico` was in a 60 s command; the failure arrived 23 s into it and was told as soon as it ended: port 8300 held by another process, which one, and that `devops` would take it |
 | TP-08 | pass | `/clear` 12 s after the opening, start still pending; the failure woke the idle session and was told 3 s later, with nothing typed. Only one start was launched |
@@ -70,7 +70,7 @@ Nodes / relationships. Indexes and constraints were compared too and are the sam
 
 ## Sessions and model responses
 
-Counted from the transcripts. All on Haiku (`claude-haiku-5-5`), no other model. Limit: 4 sessions, 60 responses.
+Counted from the transcripts. All on Haiku (`claude-haiku-5-5`), no other model. Approved: 5 sessions.
 
 | Session | Agent, place | Responses |
 |---|---|---|
@@ -78,9 +78,10 @@ Counted from the transcripts. All on Haiku (`claude-haiku-5-5`), no other model.
 | 2 | `tico`, scratch project | 2 |
 | 3 | `teco`, scratch project | 3 |
 | 4 | `tico`, this repository | 3 |
-| Total | 4 sessions | 15 |
+| 5 | `teco`, scratch project, knowledge-base search | 5, of them 2 by the delegate |
+| Total | 5 sessions | 20 |
 
-No session began work of its own, and no guard or permission rule refused anything.
+The knowledge-base search needs the model server on port 11434, which answered. No session began work of its own, and no guard or permission rule refused anything.
 
 ## Defects and remarks
 
@@ -88,15 +89,9 @@ No session began work of its own, and no guard or permission rule refused anythi
 
 1. A session opened before the switch has a `cypher` container without the new label, so `stop` asks about it although it is the caller's own. This ends when that session is closed.
 2. The rebuild offer can be missed in a very short answer: asked to answer in one line, `tico` told that all is ready and left the offer out; it made it one message later. The one-line request came from this test and is the likely cause, not a proven one.
-3. `dev-env/README.md` still says "Until the environment has been moved over to this command … the agents' hook still starts the agents' server". That is over.
-
-## Why the knowledge-base search was not run
-
-The approval allowed it only if the model server listens on port 1234, and nothing did. During the run it turned out that this condition looks at the wrong port: the agents' server is configured for a model server on port 11434, and `dev-env status` says that one answers. So the search could probably be tested now. It was not tried, because the condition was not met and a fifth session was not approved.
 
 ## Left for the owner
 
-- **Knowledge-base search:** agree to one more short Haiku session, in which `teco` and a delegate each search once.
 - **Reboot:** after the next restart, check that nothing runs, then run `dev-env/dev-env start` or open `teco` or `tico`.
 - **Dashboard** from another device on the network, port 8300.
 - In sessions that were open during the stop: `/mcp reconnect falkor-chat-agent-team`.

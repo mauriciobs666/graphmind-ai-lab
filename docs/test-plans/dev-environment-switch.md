@@ -31,7 +31,7 @@ Check the start/stop command on the owner's real machine, in real use: one stop 
 | TP-02 | Stop without a terminal | `dev-env stop`, no option | a list; exit 3 and nothing stopped if there is a reason to ask; otherwise it stops at once | AC-9 | high |
 | TP-03 | Stop | `dev-env stop --yes`, if TP-02 did not stop | exit 0, save confirmed, ports and units of the six gone, others' containers and programs untouched; second copy not lower than the first | AC-2, AC-3 | high |
 | TP-04 | Opening an agent starts everything | `teco` in a scratch project, environment down | six services ready with no further step, the broker included; the owner is told; whether the knowledge-base tools were there is noted | AC-1, AC-5, AC-6 | high |
-| TP-05 | Use from another project | `teco` and a delegate each query the main database; the knowledge-base search only if the model server on port 1234 listens | both answer | AC-11 | high |
+| TP-05 | Use from another project | `teco` and a delegate each query the main database; each searches the knowledge base once, if the model server on port 11434 answers | both answer | AC-11 | high |
 | TP-06 | Data after the start | counts against the copy made after the stop | no graph missing, no count lower | AC-2 | high |
 | TP-07 | Failure told during a turn | only the dashboard stopped, a harmless listener on its port, the start held for 30 s; `tico` busy for about a minute | the failure is told, with reason and what to do | AC-5, AC-1 | high |
 | TP-08 | Failure told after `/clear` | same, `teco`, `/clear` before the start ends | told at the latest on the next message; `/clear` launches no second start | AC-5 | high |
