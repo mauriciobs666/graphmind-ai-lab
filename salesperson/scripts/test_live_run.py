@@ -261,6 +261,17 @@ class LiveScriptTests(unittest.TestCase):
         self.assertEqual(self.run_it("routing", resume=True, cause="wrong setting"), 0, self.said)
         self.assertIn("cause given: wrong setting", self.said)
 
+    def test_each_goes_on_with_a_cause_after_its_calls_were_not_counted(self):
+        for script in self.each():
+            pay, self.shop.pay = self.shop.pay, lambda *_: None
+            self.assertEqual(self.run_it(script), 5, self.said)
+            self.shop.pay = pay
+            self.assertEqual(self.run_it(script, resume=True), 2, self.said)
+            self.assertIn("gained no rows", self.said)
+            self.assertEqual(self.run_it(script, resume=True, cause="the disk was full"), 0, self.said)
+            self.assertRegex(self.said, r"cause given: the disk was full \(for: .*gained no rows")
+            self.assertRegex(self.said, "accepted: .*its cost was not checked")
+
 
 class DemoTests(unittest.TestCase):
     """The two uses of load_demo.py against the owner's demo, by hand and on a model that is free."""

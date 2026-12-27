@@ -476,6 +476,151 @@ class ReplacedTests(Runs):
         self.assertEqual([c.counts for c in self.load()], [True])
 
 
+class ResumeTests(Runs):
+    """Every stop for a cause that the runner can write: the run is refused without a cause, and goes
+    on with one cause for each stop until it has reached its end. (A visitor who is not in the graph,
+    and the stops of repeats: `MoneyTests`, `ReplacedTests`.)"""
+
+    GREW, NO_ROWS, FREE_CALL = "but the spending record grew by", "gained no rows", "a line is lost"
+
+    def goes_on(self, item, *said, mend=lambda _n: None, counts=(True,), sent, whole=True):
+        """`said`: the stops in order. `mend(n)` is called after the n-th. `counts`: of the conversations."""
+        stops = [self.stops(item)]
+        for n, words in enumerate(said, 1):
+            self.assertEqual(stops[-1].kind, "cause", stops[-1])
+            self.assertIn(words, str(stops[-1]))
+            before = len(self.texts())
+            refused = self.stops(item, resume=True)
+            self.assertEqual(refused.kind, "refused")
+            self.assertIn(str(stops[-1]), str(refused))
+            self.assertEqual(len(self.texts()), before)
+            mend(n)
+            if n < len(said):
+                stops.append(self.stops(item, resume=True, cause=f"cause {n}"))
+        self.play(item, resume=True, cause=f"cause {len(said)}")
+        self.assertEqual([r["text"] for r in self.rows("stop", "runner.jsonl")], [str(stop) for stop in stops])
+        self.assertEqual(tuple(c.counts for c in self.load()), counts)
+        self.assertEqual(len(self.texts()), sent)
+        if whole:
+            self.assertWhole()
+
+    def differences_noted(self):
+        """What was let through, by conversation; each conversation is checked once."""
+        ends = self.rows("end", "runner.jsonl")
+        self.assertEqual(len(ends), len({r["conversation"] for r in ends}))
+        return {r["conversation"]: r["difference"] for r in ends}
+
+    def test_a_lost_turn_stops_for_the_money_and_for_the_turn_and_is_played_once_more(self):
+        for lost, words in (((), "no request line"), (("answer",), "no answer")):
+            with self.subTest(lost):
+                self.new_folder()
+                self.shop.special["S5.1"] = fake.lose(*lost)
+                self.goes_on(self.item("S5"), self.GREW, words, counts=(False, True), sent=1 + 4)
+                noted = self.differences_noted()
+                self.assertEqual(list(noted), ["b1a1-S5-en", "b1a1-S5-en-again"])
+                self.assertEqual(noted["b1a1-S5-en"], self.rows("stop", "runner.jsonl")[0]["text"])
+                self.assertIsNone(noted["b1a1-S5-en-again"])
+
+    def test_a_repeat_that_is_lost_too_needs_its_own_causes(self):
+        def lose(n=2):
+            if n == 2:
+                self.shop.special["S5.1"] = fake.lose()
+        lose()
+        self.goes_on(self.item("S5"), *(self.GREW, "no request line") * 2, mend=lose,
+                     counts=(False, False, True), sent=1 + 1 + 4)
+        self.assertEqual([bool(d) for d in self.differences_noted().values()], [True, True, False])
+
+    def test_a_first_message_that_was_refused(self):
+        self.shop.refuse[("POST", "/messages")] = [(422, False)]
+        self.goes_on(self.item("S5"), self.NO_ROWS, "did not accept the message", counts=(False, True), sent=4)
+
+    def test_an_opener_that_differs_and_a_lost_turn_in_one_conversation(self):
+        self.shop.special |= {"opener": lambda text: text.replace("$", "$1"), "S2.3": fake.lose()}
+        planned = len(self.item("S2").plan["lines"])
+        self.goes_on(self.item("S2"), "opening message", self.GREW, "no request line", counts=(False, True),
+                     sent=3 + planned)
+
+    def test_each_opener_that_differs_needs_its_own_cause(self):
+        def wrong(n=1):
+            if n == 1:
+                self.shop.special["opener"] = lambda text: text.replace("$", "$1")
+        wrong()
+        item = self.item("S12", "U5b-1", "pt-BR")
+        self.goes_on(item, "opening message", "opening message", mend=wrong, sent=len(item.plan["lines"]), whole=False)
+        self.assertEqual(len({r["key"] for r in self.rows("stop", "runner.jsonl")}), 2)
+
+    def test_what_replaces_a_conversation_although_its_money_is_right(self):
+        for special, words in ((fake.other_model, "other/model answered"), (fake.reports("x"), "'x' answered"),
+                               (fake.lose("reply"), "from the run log"), (fake.lose("turn_end"), "no turn_end"),
+                               (fake.lose("request"), "no request")):
+            with self.subTest(words):
+                self.new_folder()
+                self.shop.special["S5.1"] = special
+                self.goes_on(self.item("S5"), words, counts=(False, True), sent=1 + 4)
+
+    def test_a_lost_tool_line_stops_the_run_and_the_conversation_still_counts(self):
+        """State and words can be judged without it, so it is no cause for a replacement."""
+        self.shop.special["S5.1"] = fake.lose("tool")
+        self.goes_on(self.item("S5"), "without a recorded tool call", sent=4, whole=False)
+
+    def test_money_that_differs_in_a_whole_conversation_is_noted_and_the_conversation_counts(self):
+        for name, words in (("one more", self.GREW), ("none", self.NO_ROWS), ("a free call", self.FREE_CALL)):
+            with self.subTest(name):
+                self.new_folder()
+                pay = self.shop.pay
+                self.shop.pay = {"one more": lambda cost, tokens: pay(cost + 1, tokens), "none": lambda *_: None,
+                                 "a free call": lambda cost, tokens: (pay(cost, tokens), pay(0, tokens))}[name]
+                self.goes_on(self.item("S7"), words, sent=1)
+                self.assertIn(words, self.differences_noted()["b1a1-S7-en"])
+
+    def answers(self, path, change):
+        """The shop's answers to `path` go through `change` until the function returned is called."""
+        answer = self.shop.answer
+
+        def changed(method, asked, token, body):
+            status, given = answer(method, asked, token, body)
+            return status, change(given) if asked.partition("?")[0] == path else given
+        self.shop.answer = changed
+        return lambda _n: setattr(self.shop, "answer", answer)
+
+    def test_a_server_that_does_not_count_or_counts_elsewhere(self):
+        for change, words in (({"counting": False}, "not counting"), ({"total": 9.0}, "another spending record")):
+            with self.subTest(words):
+                self.new_folder()
+                mend = self.answers("/presenter/spend", lambda given, change=change: given | change)
+                self.goes_on(self.item("S7"), words, mend=mend, sent=1)
+
+    def test_a_message_that_is_not_in_the_chat(self):
+        mend = self.answers("/messages", lambda given: [] if isinstance(given, list) else given)
+        self.goes_on(self.item("S7"), "not in the chat any more", mend=mend, sent=1)
+
+    def test_a_request_that_the_shop_refuses(self):
+        item = self.item("S12", "U5b-1", "pt-BR")
+        for method, path, words in (
+                ("POST", "/session", "cannot join"), ("GET", "/state", "state cannot be read"),
+                ("GET", "/messages?since=0&limit=200", "chat cannot be read"), ("POST", "/cart", "click was refused"),
+                ("POST", "/reset", "reset was refused"), ("PUT", "/language", "language was refused"),
+                ("POST", "/checkout", "checkout was refused")):
+            with self.subTest(path):
+                self.new_folder()
+                self.shop.refuse[(method, path)] = [(403, False)]
+                self.goes_on(item, words, sent=len(item.plan["lines"]))
+
+    def test_a_checkout_without_a_message(self):
+        self.shop.refuse[("POST", "/checkout")] = [(200, False)]
+        self.goes_on(self.item("S2"), "gave no message", sent=len(self.item("S2").plan["lines"]))
+
+    def test_records_that_cannot_be_read(self):
+        foreign = {"turnId": "t-x", "threadId": "th-x", "messageId": "m-x"}
+        self.shop.special["S7.1"] = lambda turn: self.shop.write(
+            "turn_start", **foreign, visitorMessage="x", **self.shop.shown(turn["name"]))
+
+        def mend(_n):
+            lines = self.shop.record.read_text().splitlines(keepends=True)
+            self.shop.record.write_text("".join(line for line in lines if '"m-x"' not in line))
+        self.goes_on(self.item("S7"), "records of this run cannot be read", mend=mend, sent=1)
+
+
 class SendingTests(Runs):
     """After an answer that never came, the chat decides."""
 
@@ -882,6 +1027,25 @@ class CommandTests(Runs):
             self.assertIn("accepted: ", text)
             self.said.clear()
             self.assertEqual(self.run_it("report"), 0)
+
+    def test_a_lost_turn_in_a_batch_is_accepted_with_its_causes_and_reported(self):
+        plan = {"conversations": [SCRIPTS.conversation("S5", "1", "en")], "questions": []}
+        words = ("batch", "--batches", 1, "--batch", 1)
+        for attempt, codes in ((1, (5, 0)), (2, (0,))):         # a second attempt gives the first one up
+            with self.subTest(attempt), mock.patch.object(Scripts, "batch", lambda *_: plan):
+                self.new_folder()
+                self.shop.special["S5.1"] = fake.lose()
+                self.assertEqual(self.run_it(*words), 5)
+                for n, code in enumerate(codes, 1):
+                    self.said.clear()
+                    self.assertEqual(self.run_it(*words, "--attempt", attempt, resume=True, cause=f"cause {n}"), code,
+                                     self.said)
+                self.assertEqual([c.counts for c in self.load()], [False, True])
+                self.assertIn("\nbatch 1: 0 missing or not whole", self.said)
+                text = "\n".join(self.said)
+                self.assertIn("accepted: b1a1-S5-en: its answers cost US$0.00, but the spending record grew by", text)
+                self.assertIn("cause given: cause 1 (for: b1a1-S5-en: its answers cost", text)
+                self.assertEqual("cause given: cause 2 (for: S5.1: no request line" in text, attempt == 1)
 
     def test_a_shop_with_other_prices_is_refused(self):
         SCRIPTS_PRICE = dict(self.shop.scripts.products)

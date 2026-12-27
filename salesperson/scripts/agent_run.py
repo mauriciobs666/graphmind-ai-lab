@@ -293,8 +293,10 @@ class Runner:
                 name = f"{item.id}-again{n}"
 
     def _noted(self, event: str, conversation: str, key: str | None = None) -> dict | None:
+        """The first such line of the journal. With `key`, only one that has it: the stops of `Money.end`
+        name the conversation too, but have none."""
         return next((r for r in self.journal.rows if r["event"] == event and r.get("conversation") == conversation
-                     and (key is None or r["key"] == key)), None)
+                     and (key is None or r.get("key") == key)), None)
 
     def _conversation(self, item: Item, name: str, *, again: bool = False) -> bool:
         """Plays one conversation, or what is left of it. False: it is to be played again."""
