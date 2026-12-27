@@ -1210,3 +1210,62 @@ def test_fr4_only_modelconfig_constructs_openai_compatible_clients_directly():
         "FR-4 violation — direct client construction outside modelconfig.py:\n"
         + "\n".join(offenders)
     )
+
+
+# ── credentials that cannot be sent (cyber-storefront review W-1, W-8) ─────────────
+
+def _one_provider(**options) -> ModelGateway:
+    return ModelGateway(
+        ProviderCatalog({"hosted": {"options": {"baseURL": "http://127.0.0.1:1/v1", **options}}},
+                        path="opencode.json"),
+        Overlay({"defaults": {"step": "hosted/m", "embedding": "hosted/e"}}, path="models.json"),
+    )
+
+
+@pytest.mark.parametrize("bad", [
+    "sk-invented\r", "sk-\r\ninvented", "sk-inv\x00ented", "sk-invented\x7f", "sk-invented\u2019",
+])
+@pytest.mark.parametrize("where", ["key", "header"])
+def test_a_credential_that_cannot_be_sent_is_refused_without_showing_it(monkeypatch, bad, where):
+    # `{env:}` keeps the line end of a file written on Windows
+    if "\x00" in bad:
+        value = bad
+    else:
+        monkeypatch.setenv("INVENTED", bad)
+        value = "{env:INVENTED}"
+    options = {"apiKey": value} if where == "key" else {"headers": {"X-Team": value}}
+    gateway = _one_provider(**options)
+    for build in (lambda: gateway.llm("step"), lambda: gateway.embedder("embedding")):
+        with pytest.raises(ModelConfigError) as caught:
+            build()
+        text = repr(caught.value)
+        assert "hosted" in text and ("Authorization" if where == "key" else "X-Team") in text
+        assert "ented" not in text and "sk-" not in text
+        assert caught.value.__context__ is None        # nor in a traceback
+
+
+def test_a_usual_key_and_headers_are_accepted():
+    _one_provider(apiKey="sk-a_b.c~+/=", headers={"X-Team": "caf\xe9 \t1", "X-N": 5}).llm("step")
+
+
+@pytest.mark.parametrize("url", [
+    "http://me:hush@127.0.0.1:1/v1", "https://hush@example.com", "htp://me:hush@example.com",  # secret-scan: allow invented test address
+    "me:hush@example.com/v1", "http://me:hush@[::1/v1", "http://me:hush@exa\u2100mple.com/v1",  # secret-scan: allow invented test address
+])
+@pytest.mark.parametrize("where", ["shared", "overlay"])
+def test_an_address_with_a_password_is_refused_without_showing_it(caplog, url, where):
+    """`http.client` takes the password for a part of the host, so it never worked."""
+    caplog.set_level("DEBUG")
+    shared = {"hosted": {"options": {"baseURL": url if where == "shared" else "http://h/v1"}}}
+    overlay = {"providers": {"hosted": {"baseURL": url}}} if where == "overlay" else {}
+    with pytest.raises(ModelConfigError) as caught:
+        ModelGateway(ProviderCatalog(shared, path="opencode.json"),
+                     Overlay(overlay, path="models.json"))
+    assert "hosted" in str(caught.value) and "baseURL" in str(caught.value)
+    assert "hush" not in repr(caught.value) + caplog.text
+    assert caught.value.__context__ is None
+
+
+def test_an_at_sign_in_the_path_is_no_password():
+    gateway = _one_provider(baseURL="http://127.0.0.1:1/@me/v1")
+    assert gateway.resolve("step").primary.base_url == "http://127.0.0.1:1/@me/v1"
