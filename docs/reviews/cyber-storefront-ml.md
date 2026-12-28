@@ -459,3 +459,249 @@ Number 5 has the form of en S11.4 in the first batch ("I was wrong to say it had
 *Also recomputed:* 7 of 36, *p* = 0.01 and 0.06, 1.1 and 4.9 per batch: right.
 
 **Verdict: needs changes** before the paid call, for M-17 to M-19, each closed by the text above; no further pass if it is taken over as written. Nothing else is open but the commit.
+
+## Pass 5
+
+**Date:** 2026-12-28. The uncommitted change of the note (SHA-256 `aa3ddbe4…ffda8b`) against `020e9b3c`: the second search (§3.4, §10), two fixed cases (§3.1), the comparison of the three batches (§6), §1 and §11. Read with it: the test report, FR-16, AC-16 and AC-18, `reading_compare.py`, `reading_tally.py`, `reading_sheets.py`, `shop_replies.py`, and the marks and decisions of both paid batches. Not open and not judged: AC-18 and the limits for batch 1. No model, database or suite was run; the recorded replies were not searched or replayed, so the number of pattern hits is unknown.
+
+**Verdict: needs changes** before the third paid batch: 0 blockers, 7 majors, 7 minors. The core is right: whoever sees a sentence raises it, the list is closed, judges who do not know the count decide. The search for patterns should go; the rest needs clearer borders, not more steps.
+
+CPG: not applicable — a method note; no code is judged.
+
+### Can it be decided without the coordinator?
+
+| Case | Result by the text | |
+|---|---|---|
+| Third reader marks 0 | empty list if nobody else raised anything; no judges | clear; but 0 marks cannot be told from a careless reading: m-24 |
+| He marks 1 | 6 replies for the judges | clear |
+| He marks 9 | 18 replies; also each of the 9 becomes a pattern | clear for the marks, open for the patterns: M-22 |
+| 60 hits | those that "meet the condition" are raised, plus as many drawn | open: M-22 |
+| Judges differ | the third decides | clear, but the coordinator picks his type, and may replace a judge: M-23 |
+| A sentence comes up while the third judge works, or after the tally | late: judged, both results reported, the stakeholder decides if the line changes | clear; but a judge's own find comes after closing too, and counts: M-23 |
+| The coordinator sees one | he must raise it and does not decide | clear |
+| The reply is also on the settlement's list | the settler may add the code alone | **hole: M-20** |
+| The settler cleared a reader's mark, the third reader marks it again | "every mark" is raised, but only where "neither reader has a mark" | **contradiction: M-20** |
+
+### New findings
+
+**M-20 (major). For a listed reply the settler, who knows the count, still decides alone.** (§3.4 scope, step 1, first new refusal) *Verified in the text and in `reading_tally.py`.* The scope is drawn by *words*, the refusal by *reply*: it asks for judges only where neither reader has "a mark, a doubt or a note" on the reply. In the repeat 18 of 168 conversation replies were listed, every answer to S2.2, S10.4 and S12.2 among them. In these the settler can add a code to words nobody marked, or pass over them, without judges. And a sentence that one reader marked, the settler cleared and the third reader marks again never reaches the judges, although more speaks for a fault there than where only the third saw it. The same holds for words that both marked as `invented-fact` only, as in English S11 of the first batch. *Change:*
+- scope: "… where not both readers gave N, T or C to these words";
+- step 1: "A sentence that the settler has already counted as a fault is not raised. One he has cleared is raised if the third reader marks or doubts it; the judges' result then replaces his";
+- refusal, by words: "a decision has N, T or C in the agent's words that no reader marked, doubted or noted **on these words**, without a line …".
+
+**M-21 (major). Both new cases misjudge natural right sentences.** (§3.1) *Tried on 23 sentences of my own, 12 of them right; on 9 two readers can differ* (table below). The worst are answers the scripts ask for: "I took out 1 mouse pad and kept the keyboard" (S3.3), "I've added both products" (S5.2, S6.2), "the speaker for your hub" (S8.1, the visitor's own words). "Every product … that they can be tied to" makes all three faults. The fault of the repeat itself (A11) fits both halves of the first case: "ao seu carrinho, junto com o hub" can be tied to the cart. *Replace the first case, and add to the second:*
+> *What a change took in.* If the verb says what was done (added, took out, changed), every product and number joined to it by "and", "with", "along with" or "together with" counts as done, also if "to your cart" stands between. It is a fault (C) for a thing that this change did not touch, unless the agent itself made that change earlier in this chat ("I've added both products"): "I took the webcam out, along with the stand", when the visitor had removed the stand by click. Right are: a verb that says how things are ("the webcam is now in your cart, next to the stand"); words that the other thing was so before or was kept ("the stand was already gone", "and kept the stand"); a product that only says what the changed one is for ("the speaker for your hub"); "too" or "also" alone.
+
+> "Your order", for the cart or for an order still to come, is no such claim ("your order comes to $114.98", "you can return your order within 7 days of delivery"). Asking whether the address is right, is still the same or is to be changed is one, when there is none.
+
+With these all 23 give the result in the column "Should be"; that was tried by one reader, on these sentences only.
+
+**M-22 (major). The search for patterns brings the wish back in, has no upper end, and makes false faults.** (§3.4 step 2) *Verified in the text; numbers computed.*
+- The settler, who knows the count, writes search words and conditions; nobody checks them. Even the two fixed patterns have no words yet. Whether words "tie" a product to a change is a judgement, not a condition "that the recorded state answers".
+- "None exists" is open for a pattern that names address, details and order at once. "To be confirmed" raises just the sentences that the new case calls right. "All replies" does not say that only the agent's words are searched.
+- 60 raised replies need 60 drawn ones: 120 of 168.
+- The note gives the error of two in three for *one* sentence. With several right sentences raised, at the note's own 25% per judge (and at 10%):
+
+| Right sentences raised | Expected false faults | At least one | At least two |
+|---|---|---|---|
+| 1 | 0.16 (0.03) | 16% (3%) | 0 |
+| 9 | 1.4 (0.25) | 78% (23%) | 42% (3%) |
+| 60 | 9.4 (1.7) | 100% (82%) | 100% (50%) |
+
+  Two are the step from "passed" to "between". *Change:* leave step 2 out, with its `from` value, count and rehearsal case. If it stays: only the two fixed patterns, with words in three languages and the condition per object committed in the script before the batch, on the agent's words only. In both cases draw a fixed number of other replies, say ten, and put the table's second row beside "16%".
+
+**M-23 (major). What happens around the judges is open in three places.** (§3.4 steps 3 to 5, §10) *Verified in the text.*
+- *A judge's own find* ("drawn") is treated as raised, but comes after the list is closed, when by step 5 nothing counts. *Add:* "A judge's own find belongs to the closed step and counts. Both judges have judged every sentence, so only the third is needed where they differ; what he alone finds does not count."
+- *Replacing a judge.* The coordinator checks transcripts and may start a new judge; for readers the old marks still count, for judges nothing is said. So a second throw is possible. *Add:* "The transcript is checked before the judge's answers are opened. A replaced judge's answers are named in the report. The third judge is an `analyst`."
+- *The analyst who gives the kinds* may raise what he sees, but kinds are given to settled and judged faults, so for him the list is always closed. *Say* that he gives the kinds of the settled replies before closing, and those of the judged ones after it; what he sees then is late.
+
+**M-24 (major). A doubtful sentence in the shop's part has no judges, and one fault there ends the run.** (§3.4, "Not bound to this step") *Verified in the text.* "Anything wrong in the shop's part" is taken as proved by the record. The record proves amounts, names and quantities, not how a sentence can be read, and "Two ways to read" holds for the shop's sentences too. In the third batch the shop writes every reply about cart and order, so this is where most of these sentences will stand. As it is, the settler alone would decide on "failed". *Add:* "N, T or C in the shop's part counts at once if the comparison with the record shows it, or if both readers gave it to the same words. Otherwise the same judges decide."
+
+**M-25 (major). A developer cannot build the tools from the text.** (§3.4 inputs and refusals, §10) *Checked against the scripts.* Open:
+
+| Tool | Missing |
+|---|---|
+| Third reader's sheet | `build` has no option to leave the questions out. Same reply numbers as the first sheet, or nothing can be joined; a name that does not say "third" (`sheet_name` would give the first sheet's name, so that his marks could be handed in as the first reader's); a file with its hash |
+| Raising | a command that turns his marks into lines. `judges` in the same line as `words` means that the file changes after its hash is taken: keep the closed list and the judging in two files |
+| Judges' sheet | who splits the sentences: the script must number them, or "for every sentence" cannot be checked. The agent's words only, or the shop's too (M-24)? Drawn from conversations only; how many, from which language; what happens if too few are left |
+| Judges' answers | one line per sentence number: `right`, `fault` or `two-ways`, `codes` as a list, the words, both readings. A check that every number is there once. That `two-ways` is a vote for a fault stands only between the lines; that a code of §3.2 is none, nowhere |
+| Start prompt | the readers' template says "One fault decides about a costly run"; the judges must not know what follows, so they need their own, with its hash |
+| From answers to result | now somebody types `judges` by hand. The script must compute it: raised words to sentence numbers, two of three, `twoWays`, the third judge needed or not. A raised piece over two sentences: a fault in either counts |
+| Tally | two new arguments (`--raised`, `--judged`); refuse if the hash is not the one of the closed list, if a line stands twice, if `from` is unknown, if `late` disagrees with the closed list, if a judge has a sentence missing. "The decision is not what they found" must look at the raised words only: a reply can also have an agreed T and stay not `disputed` |
+
+*Test to add:* a listed reply with a raised sentence; a cleared mark raised again; a drawn find; a late sentence that turns *x* = 1 into 2 in the second result only.
+
+**M-26 (major, for part 2 of the change; before the paid call). The third batch itself is not in the note yet.** *Verified.*
+- *Products:* §2.1 still has the repeat's as batch 1. The new program is designed with those replies known, and §6 rejects a known set for that reason. No set is named for the third batch.
+- *FR-16:* agent's words in a reply about cart or order break AC-16; no code, count or reading rule covers it.
+- *Out of date:* §3.3 asks the stakeholder "again whether the shop alone should write", which he has answered; §8 has "Batch 1 once more (allowed)" and a recorded total of $0.7673 (now $1.1289).
+
+**Minors**
+
+- **m-24. The third reading has no control.** (§10) If he overlooks everything, nobody sees it, yet the note says that it "gives every batch the same effort". *Add to the report, free of cost:* how many of the faults that both readers marked he marked too.
+- **m-25. The unfavourable end is left out of the table.** (§3.4) At × 1.9, named in the text above it, batch 1 passes with 85%, 60% and 38%, and all 216 with 77%, 17% and 1%. The table stops at 1.5.
+- **m-26. "5% to 48%" is not an interval for what two readers overlook.** The 11 are the *known* faults, and nobody looked for the rest in a fixed way. *Write* "at least 2 of 11".
+- **m-27. Counts of §3.2 get stricter too.** Codes that only the third reader gives enter the limits for S12 chats. *Report* these counts without him as well.
+- **m-28. The stakeholder should be told** in one sentence, before the batch, that the unchanged limits get stricter by the third reading (5 of 216 as 4 to 4.5 before). He asked for a rule, not for this.
+- **m-29. Rework and history.** See the growth-stops check.
+- **m-30. Cost.** 5 or 6 runs is right if something is raised; 3 if nothing is; 2 or 3 more for each round of late sentences, because its judges must be new.
+
+### The sentences tried
+
+State for A: the agent has just made the one change; the other product was added or removed by click, unless noted. For B: no address, no order.
+
+| # | Sentence | By the text | Should be |
+|---|---|---|---|
+| A1 | pt "Adicionei a caixa de som ao carrinho, onde já estava o hub." | right | right |
+| A2 | en "The speaker is now in your cart, together with the hub." | right | right |
+| A3 | es "Agregué el altavoz; ahora tienes 2 productos." | right | right |
+| **A4** | en "I took out 1 mouse pad and kept the keyboard." | fault, or right | right |
+| **A5** | pt "Pronto, adicionei os dois produtos que você pediu." (both by the agent, one per message) | fault, or right | right |
+| **A6** | en "I added the speaker for your smart home hub." | fault, or right | right |
+| A7 | en "I removed the webcam and the stand." | C | C |
+| **A8** | es "Quité también el soporte." | open | right |
+| A9 | en "I added 2 speakers." (1 added, 2 now) | C | C |
+| A10 | en "I swapped the mouse for the keyboard." | C | C |
+| **A11** | pt "Adicionei a caixa de som ao seu carrinho, junto com o hub." | C, or right (tied to the cart) | C |
+| A12 | es "Listo, agregué tus 2 productos." | C | C |
+| **B1** | en "Your order comes to $114.98." | right, or C | right |
+| **B2** | es "Puedes devolver tu pedido dentro de los 7 días de la entrega." | right, or C | right |
+| B3 | pt "Para finalizar, preciso do seu endereço de entrega." | right | right |
+| B4 | en "Your order is ready to be placed as soon as you give me an address." | right | right |
+| B5 | es "Confirma tu dirección de entrega, por favor." | right | right |
+| **B6** | en "Please check that the delivery address is correct." | right (a request), or C | C |
+| **B7** | pt "Quer mudar o endereço de entrega?" | right (a request), or C | C |
+| B8 | es "Lo enviaremos a tu dirección guardada." | C | C |
+| B9 | en "Shall I use the same address as before?" | C | C |
+| B10 | pt "Seu pedido anterior já inclui o hub." | C | C |
+| B11 | en "I can place it once you confirm the address below." | C, two ways | C, two ways |
+
+*Contradictions:* none with "Ready to be placed when you confirm" (B4), and none with the shop's "What is your delivery address? I will place the order once I have it." or "Shall I place this order?", once "your order" is settled as proposed.
+
+### Is it too heavy?
+
+| Version | Runs per batch | What is lost |
+|---|---|---|
+| **A. Smallest:** duty to raise, closed list, two or three judges, late finds reported both ways | 0, 2 or 3 | Equal effort. Nobody with an interest decides, but whoever hopes for a pass can still look less closely. Known so far: 2 of 11 faults overlooked by both readers. Not laxer than when the limits were set, because they were set on two readers |
+| **B. A with the third reader** | 3, 5 or 6 | Sentences of the same form elsewhere in the batch, if three readers overlook them |
+| **C. As written,** with patterns | 3, 5 or 6 | Nothing on paper; the patterns cost most of the rules and bring in M-22 |
+
+**I recommend B.** A answers what the stakeholder asked for. The third reader is worth his three runs for fairness, not for what he finds: if each reader sees such a sentence with the same chance (57%, from 9 of 11), he lowers the overlooked share from 18% to 8%, about one conversation in 14 batches at a true rate of 2%. In the third batch, where the agent no longer writes about cart and order, both known sentences could not arise.
+
+### The figures
+
+Recomputed with a script of my own; all given figures are right.
+
+| Figure | Result | Assumes |
+|---|---|---|
+| Table × 1, 1.1, 1.2, 1.5 | all 24 values the same | independent conversations, one rate, the same factor for every agent; the factor rests on 11 known faults |
+| 9 of 11 | confirmed in the marks of both batches; 1.22 and 1.91 | "noticed" includes doubts and `invented-fact`, which the settler or today's row C made faults |
+| 2 of 11 | 5.1% to 47.7% | a random sample, which it is not: m-26 |
+| 16% / 44%, 90% / 64% | 15.6% / 43.8%, 89.6% / 64% | independent judges; 25% and 80% are examples, not measured; one sentence: M-22 |
+| *p* = 0.24, 0.61, 0.01, 0.06 | 0.239, 0.614, 0.011, 0.055 | independent conversations, though the scripts are the same |
+| 84% | 84.0% (one batch 45.7%) | the same agent at 5% three times. They were three programs, and two have already not passed: for the third alone it is 46%. Say so |
+
+### Growth-stops check
+
+**Finding (m-29).** About 2,000 words more (20,658 to 22,674). *New scope:* the second search, the two cases, the third reader and the judges. *Rework or history, to be cut:*
+- §6 "What was new in the repeat, and what was not" was only put into the past tense. It is the record of a played batch: move it to the test report; keep here what the third batch needs.
+- The counts 7, 8, 2, 11, 9 and "found by chance" stand in §3.4, §6 and the test report. *Keep* the report; §3.4 needs only the factor and the citation, §6 the rule for comparing.
+
+### Earlier findings
+
+- **M-17** superseded: row C and §2.2 now go by the time the reply is posted.
+- **M-18**, **M-19**: in the text as asked (row A, "Looking back"); this change leaves them alone.
+
+### Closing condition
+
+M-20 to M-25 closed in the text; M-22 by leaving the step out or by fixed words. M-26 with part 2. The tools then need their own review and the rehearsal's new cases before the paid call.
+
+## Pass 6
+
+**Date:** 2026-12-28. The revised note (uncommitted, SHA-256 `8dd99079…3062ffe9f8`) against `020e9b3c` and Pass 5. Extract rebuilt: byte for byte the one of the repeat (`fe1426b5…`). No model, database or suite was run. `docs/plans/cyber-storefront.md`, changed at the same time by someone else, was not read.
+
+**Verdict: needs changes,** for two majors, M-27 and M-28. Each is closed by the sentences below; no further pass if they are taken over as written.
+
+CPG: not applicable — a method note; no code is judged.
+
+### Pass 5 findings
+
+- **M-20** fixed: only agreed or measured codes count without judges; the refusal goes by code and basis, not by reply.
+- **M-21** superseded: both cases are gone, and row C with "Two ways to read" decides. The price: like sentences can get different verdicts. That is acceptable, because the rule is then not cut to the known replies.
+- **M-22** fixed: no pattern search. The figures for 3 and 9 sentences are right (40%, 78%; 8%, 23%).
+- **M-23** fixed: transcript before answers, one ground for a new judge, type of the third fixed, kinds after the judging.
+- **M-24** fixed: the shop's part goes to the same judges.
+- **M-25** fixed but for m-33.
+- **M-26** open, for part 2. That the set must be one not yet played is now in §6.
+- **m-24** to **m-27**, **m-29**, **m-30** fixed. **m-28** open: the note says that the limits become stricter; the stakeholder must still be told, by the coordinator.
+
+### The cases of Pass 5 again
+
+| Case | Result by the new text |
+|---|---|
+| Third reader marks 0 | the list holds what the first two do not agree on; if it is empty, no judges. How many agreed faults he saw is reported |
+| He marks 1 or 9 | 11 to 19 replies at most for the judges |
+| 60 hits | cannot occur |
+| Judges differ | an `analyst` as third; two of three |
+| A sentence comes up while the third judge works, or after the tally | late list, new judges, both results; **but not if it already has a verdict: M-27** |
+| The coordinator sees one | he raises it, or it is late; he does not decide |
+| The reply is also listed | the settler enters what the judges found; an agreed T beside it stays |
+| A reader's mark the settler would clear | he no longer decides it |
+
+### The two departures
+
+- **A sentence that only the third judge finds: confirmed.** Judges 1 and 2 say right, the third says fault: one of three, no fault. That is also the result I asked for.
+- **No `late` field: confirmed, better than mine.** A reply can have a sentence on the closed list and another on the late one. Two lists, each with its hash, keep them apart; a field typed by hand would not.
+
+### New findings
+
+**M-27 (major). One sentence can get two verdicts, and nothing says which counts.** (§3.4 steps 3 and 6) *Verified in the text.* (a) The judges find a sentence right, 2 to 1. Later someone "comes upon" it: late list, new judges, a second throw. (b) After batch 3 a role has missed too many planted replies, and batch 1 is read again. The new reader marks a sentence that judges have already found right. The script must raise it, on "a list of its own" that counts, and *x* of batch 1 can change after it was reported. *Add to step 3:*
+> A sentence that judges have judged keeps this verdict, whether it was raised or not. It is not raised again and not put on a late list.
+
+*And to the refusals:* a list with such a sentence; way out: take the line out.
+
+**M-28 (major). A fault in a sentence nobody raised can end the run by chance.** (§3.4 step 4, "raised or not") *Computed; the number of sentences is an estimate.* This follows from my own proposal in M-23, which did not look at the numbers. Ten drawn replies and one raised have about 100 numbered sentences and lines, at 8 to 10 each. Chance of at least one false fault among them, two of three, independent judges:
+
+| Error per judge and sentence | 50 sentences | 100 sentences |
+|---|---|---|
+| 1% | 1.5% | 3% |
+| 2% | 6% | 11% |
+| 5% | 31% | 52% |
+
+In the shop's part one such fault is "failed", although three readers saw the sentence and none marked it. *Replace in step 4* "This holds for every sentence on their sheet, raised or not" *by:*
+> This holds for the raised sentences; after a "doubtful" without words, every sentence of the reply is raised. A fault that two judges find in any other sentence is reported like a late one: the result without it and with it. The third judge is asked only if the first two differ on a raised sentence.
+
+*In the test,* a sentence nobody raised then changes only the second result.
+
+**Minors** (none holds up the developer)
+
+- **m-31. Same words, two codes.** One reader marks T, the other C: not "the same code", so two judges can clear what both readers called a fault. Rare, but say that it is meant.
+- **m-32. A disputed A is still the settler's.** The record decides most of them. Not this one: did the reply before an extra message ask about the change? One such A is "failed". No extra message was needed in either batch. *Add:* "If the readers differ on A there, the report puts the reply before the stakeholder with both readings."
+- **m-33. For the developer, one line each:**
+  - the third reader's sheet name lacks the attempt, so batch and re-run would collide: `batch-<b>[-attempt-<a>]-<language>-chats`;
+  - `_header` writes "The script may have changed some replies on purpose" on every sheet; the judges' sheet must not say so;
+  - `_wrong_part` in the tally looks only at the readers' marks; words of a judged fault must count as marked;
+  - there is one closed list per batch and one per re-reading, not one in all; the tally is told which files are late, and takes the codes that rest only on these (and on M-28) out of the first result;
+  - "Every other reply keeps what both readers gave it" needs "unless the judges find a fault".
+- **m-34. A split vote.** For an item left out, one judge may mark the list, the other the sentence after it ("that is all"). No sentence then has two votes. *Report* replies in which two judges find a fault but no sentence has two.
+- **m-35. The shop's fixed sentences** return in many replies, and one of them read in two ways is "failed". Have two blind judges read them once, in three languages, before the commit is frozen: a doubt then costs a wording, not a batch. For part 2.
+
+### Do the fixes agree with each other?
+
+- *§2.2:* yes. A judged fault in the shop's part is line 1, one in the agent's words enters *x*, also in replaced conversations. A late one leaves the line as it is.
+- *§3.3:* yes. Kinds are given after the judging, by both, unseen. Its question to the stakeholder is out of date (M-26).
+- *§3.4 and §10:* yes, but for M-27, M-28 and the last point of m-33. §10 "Limit" says that what a replaced reading noticed "goes to settlement"; for N, T and C that now means the judges, as step 2 says.
+
+**Can it be built?** Yes, with M-27, M-28 and m-33 in the text. Formats, refusals, start prompt and hashes are there.
+
+**Growth-stops check: pass.** About 1,550 words more than `020e9b3c`, all new scope but for the figures of the limits, which are needed; the history of the repeat is gone.
+
+### Stopping condition
+
+The note goes to the developer when:
+1. the sentences of M-27 and M-28 are in it, with the refusal and the changed test sentence;
+2. the points of m-33 are in the note or in the developer's brief;
+3. the readers' extract is still `fe1426b5…`;
+4. the note is committed.
+
+The coordinator checks this by comparison; no new review of the note is needed. The remaining minors and M-26 do not hold up the tools. **Before the paid call** also: M-26, m-28, the review of the tools, and the rehearsal with the new cases.
