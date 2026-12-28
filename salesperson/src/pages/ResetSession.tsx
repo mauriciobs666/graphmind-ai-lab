@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ErrorAction } from '../api/dispatch';
 import { useResetMine } from '../api/hooks';
+import { useQuestion } from '../layout/useQuestion';
 
 /** Which text of `store.reset.failure` says what went wrong. */
 function failureOf(action: ErrorAction | null) {
@@ -28,6 +29,7 @@ export function ResetSession({ visit }: { visit: string }) {
   const [isAsking, setIsAsking] = useState(false);
   /** The conversation the visitor asked to end. */
   const [asked, setAsked] = useState<string>();
+  const boxRef = useRef<HTMLDivElement>(null);
   const questionRef = useRef<HTMLParagraphElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
 
@@ -37,6 +39,8 @@ export function ResetSession({ visit }: { visit: string }) {
   const isDone = hasAnswer && (reset.isSuccess || asked !== visit);
   const failure = hasAnswer && !isDone ? failureOf(action) : null;
   const isQuestion = isAsking && !isDone;
+  const canAnswer = useQuestion(boxRef, isQuestion);
+  const isOff = isPending || !canAnswer;
 
   // The button pressed is replaced each time.
   const wasQuestion = useRef(isQuestion);
@@ -54,7 +58,7 @@ export function ResetSession({ visit }: { visit: string }) {
       </h2>
       <p className="body">{t('store.reset.body')}</p>
       {isQuestion ? (
-        <div className="question">
+        <div ref={boxRef} className="question">
           <p ref={questionRef} tabIndex={-1}>
             {t('store.reset.question')}
           </p>
@@ -62,9 +66,9 @@ export function ResetSession({ visit }: { visit: string }) {
             <button
               type="button"
               className="btn btn--primary"
-              aria-disabled={isPending}
+              aria-disabled={isOff}
               onClick={() => {
-                if (isPending) return;
+                if (isOff) return;
                 setAsked(visit);
                 reset.start(visit);
               }}
@@ -74,9 +78,9 @@ export function ResetSession({ visit }: { visit: string }) {
             <button
               type="button"
               className="btn btn--ghost"
-              aria-disabled={isPending}
+              aria-disabled={isOff}
               onClick={() => {
-                if (isPending) return;
+                if (isOff) return;
                 setIsAsking(false);
                 setAsked(undefined);
               }}

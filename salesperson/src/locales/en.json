@@ -214,7 +214,7 @@
         "deliver": "Mark as delivered"
       },
       "failure": {
-        "newer": "There is a newer order by now, so nothing was changed.",
+        "newer": "A newer order had already been placed, so nothing was changed.",
         "stale": "Your order had already changed. The status shown is the current one.",
         "unconfirmed": "We could not confirm this change. Please check the status before you try again.",
         "failed": "Your order was not changed. Please try again."

@@ -2680,6 +2680,13 @@ CPG: considered, not relevant — no graph covers `salesperson/`.
 
 **Closing condition:** ZZ-21 and ZZ-23 fixed with their tests, or declined by name; the restart is a step of the unit that puts the shop into use. **Runs:** type check clean, Vitest 600 passed; `purchase` and `store-pages` 106 passed, 5 skipped. Probes: `scratch/u7c5-review/probes`. Not run: the live tests, Safari, Firefox, a real phone.
 
+**Closing check, 2026-12-28** (`scratch/u7c6-frozen`): **the code meets the closing condition; the restart step is still missing from the plan** (U8 or U10, no hit in `docs/plans/cyber-storefront*.md`). It blocks no commit, only the putting into use.
+- ZZ-21: fixed (run). Held taps, busy pages and held mouse presses answer nothing at 360 and 390 px; the next press counts. The false CSS comment is gone.
+- ZZ-23: fixed; both faults turn a test red, and so do three of my own in the new code (run).
+- ZZ-24: fixed for a press on the question; a second tap just beside it still moves the focus to `main`. Accepted.
+- **The two differences are right** (run). Two fingers, a press that starts beside or before the question and ends on "Yes", and an early press dragged away or turned into a scroll: none answers, and the next press or Space counts. One harmless rest: after an early press dragged away, the first click of a screen reader that sends no press is ignored, the second counts.
+- Runs: type check clean, Vitest 602, `purchase` 69 passed and 6 skipped. Not run: a real phone, Safari, Firefox, a screen reader. Probes: `scratch/u7c6-review/probes`.
+
 ## Exact names in product lists
 
 **Date:** 2026-12-27 · **Reviewer:** `analyst` · **Reviewed:** the frozen copy `scratch/names-frozen` against its HEAD `0ae45cf3`: the prompt sentence, the name check's message, `shop_selections.py` with its wiring, two rehearsal lines. Measured against FR-16, note §3.1 and plan §3.6 (d), row Name (4).

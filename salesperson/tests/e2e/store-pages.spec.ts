@@ -264,6 +264,7 @@ for (const language of ['en', 'pt-BR', 'es'] as Language[]) {
 
 test('a filter changes the list without moving the page or the focus', async ({ page }) => {
   await fakeShop(page)
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 700 }) // four products are higher
   await page.goto('products')
   const filter = main(page).getByRole('link', { name: 'Peripherals', exact: true })
   await filter.scrollIntoViewIfNeeded()
@@ -272,7 +273,7 @@ test('a filter changes the list without moving the page or the focus', async ({ 
   await expect(cards(page)).toHaveCount(4)
   await expect(filter).toBeFocused()
   await page.waitForTimeout(200)
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => window.scrollY)).toBe(60)
 })
 
 test('a new page starts at the top, and Back returns to the old place', async ({ page }) => {

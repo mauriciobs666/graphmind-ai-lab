@@ -4,7 +4,7 @@
 // `ApiError` runs it through `useErrorEffects` (below), which is the single
 // place credential-clearing and navigation happen — the mechanism that makes
 // C1 structural rather than a discipline every hook has to remember.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   type QueryClient,
   type UseMutationResult,
@@ -166,6 +166,8 @@ export type UseAdvanceOrderResult = UseMutationResult<
    * page has drawn the first. */
   advance: (change: OrderChange) => void;
   action: ErrorAction | null;
+  /** There is nothing to say about the last change any more. */
+  forgetAction: () => void;
 };
 
 export function useAdvanceOrder(): UseAdvanceOrderResult {
@@ -200,7 +202,8 @@ export function useAdvanceOrder(): UseAdvanceOrderResult {
   const advance = (change: OrderChange) => {
     if (queryClient.isMutating({ mutationKey: ['advanceOrder'] }) === 0) mutation.mutate(change);
   };
-  return { ...mutation, advance, action };
+  const forgetAction = useCallback(() => setAction(null), []);
+  return { ...mutation, advance, action, forgetAction };
 }
 
 // ── participant: reset mine ──────────────────────────────────────────────

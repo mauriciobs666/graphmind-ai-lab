@@ -289,7 +289,7 @@
   .profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: clamp(1.5rem, 3cqi, 3rem); align-items: start; }
   .profile .summary { position: relative; top: auto; }
   /* before something that cannot be undone */
-  .question { display: grid; gap: 1rem; margin-top: 1rem; }
+  .question { display: grid; gap: 1rem; margin-top: 1rem; scroll-margin-bottom: 1rem; }
   .question p { overflow-wrap: anywhere; }
   .summary .actions .btn { margin-top: 0; }
   .empty { display: grid; justify-items: start; gap: 1rem; padding: clamp(1.5rem, 4cqi, 3rem); max-width: 40rem; --cut: 20px; }
@@ -487,6 +487,7 @@
     .nav a { padding: 0.95rem 0.25rem; font-size: 1rem; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; padding-left: 0.75rem; }
     .nav a[aria-current] { border-bottom-color: var(--line); border-left-color: var(--cyan); }
     .site-footer { padding-bottom: 4.5rem; }
+    .question { scroll-margin-bottom: 4.5rem; }
     /* as high as what the keyboard leaves free (`layout/useVisibleScreen.ts`) */
     .dock { position: fixed; inset: 0; top: var(--visible-top, 0); bottom: auto; z-index: 60; align-self: stretch; height: var(--visible-height, 100dvh); border-left: 0; }
   }

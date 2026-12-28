@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OrderBlock } from '../api/endpoints';
 import { formatPrice } from '../i18n/format';
+import { useQuestion } from '../layout/useQuestion';
 
 interface CancelOrderProps {
   /** One that can be cancelled. */
@@ -12,6 +13,8 @@ interface CancelOrderProps {
   isPending: boolean;
   /** …and it is this one, which cannot be taken back. */
   isCancelling: boolean;
+  /** The question opens. */
+  onAsk: () => void;
   onConfirm: () => void;
   /** The question went away, and the focus with it, because there is another order. */
   onFocusLost: () => void;
@@ -21,15 +24,18 @@ export function CancelOrder({
   order,
   isPending,
   isCancelling,
+  onAsk,
   onConfirm,
   onFocusLost,
 }: CancelOrderProps) {
   const { t } = useTranslation();
   /** The order the visitor is asked about. */
   const [asked, setAsked] = useState<string>();
+  const boxRef = useRef<HTMLDivElement>(null);
   const questionRef = useRef<HTMLParagraphElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const isQuestion = asked === order.orderId;
+  const canAnswer = useQuestion(boxRef, isQuestion);
 
   // The button pressed is replaced each time.
   const wasQuestion = useRef(isQuestion);
@@ -49,7 +55,11 @@ export function CancelOrder({
         type="button"
         className="btn btn--ghost btn--block"
         aria-disabled={isPending}
-        onClick={() => !isPending && setAsked(order.orderId)}
+        onClick={() => {
+          if (isPending) return;
+          setAsked(order.orderId);
+          onAsk();
+        }}
       >
         {t('store.order.cancel.cta')}
       </button>
@@ -58,7 +68,7 @@ export function CancelOrder({
 
   const keep = () => !isCancelling && setAsked(undefined);
   return (
-    <div className="question" onKeyDown={({ key }) => key === 'Escape' && keep()}>
+    <div ref={boxRef} className="question" onKeyDown={({ key }) => key === 'Escape' && keep()}>
       <p ref={questionRef} tabIndex={-1}>
         {t('store.order.cancel.question', {
           number: order.orderId,
@@ -69,16 +79,16 @@ export function CancelOrder({
         <button
           type="button"
           className="btn btn--primary"
-          aria-disabled={isCancelling}
-          onClick={keep}
+          aria-disabled={isCancelling || !canAnswer}
+          onClick={() => canAnswer && keep()}
         >
           {t('store.order.cancel.keep')}
         </button>
         <button
           type="button"
           className="btn btn--ghost"
-          aria-disabled={isPending}
-          onClick={onConfirm}
+          aria-disabled={isPending || !canAnswer}
+          onClick={() => canAnswer && onConfirm()}
         >
           {t(`store.order.cancel.${isCancelling ? 'confirming' : 'confirm'}`)}
         </button>

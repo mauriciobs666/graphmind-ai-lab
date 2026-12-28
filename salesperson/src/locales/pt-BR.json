@@ -214,7 +214,7 @@
         "deliver": "Marcar como entregue"
       },
       "failure": {
-        "newer": "Já existe um pedido mais novo, por isso nada foi alterado.",
+        "newer": "Um pedido mais novo já tinha sido feito, por isso nada foi alterado.",
         "stale": "O seu pedido já tinha mudado. A situação mostrada é a atual.",
         "unconfirmed": "Não conseguimos confirmar esta alteração. Confira a situação antes de tentar de novo.",
         "failed": "O seu pedido não foi alterado. Tente de novo."

@@ -130,6 +130,7 @@ test('AC-9: shipped, delivered, and a reset without loading the page again', asy
   await expect(page.getByText(ADDRESS)).toBeVisible()
   await page.getByRole('button', { name: 'Reset my session' }).press('Enter')
   await expect(page.getByText('Reset now? This cannot be undone.')).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Yes, reset' })).toBeEnabled()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Yes, reset' })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -169,6 +170,7 @@ test('AC-9: an order can be cancelled after a question, and names no address tha
   await expect(start).toBeFocused()
   await start.press('Enter')
   await page.keyboard.press('Tab')
+  await expect(no).toBeEnabled()
   await page.keyboard.press('Enter')
   await expect(question).toHaveCount(0)
   await expect(start).toBeFocused()
@@ -185,6 +187,7 @@ test('AC-9: an order can be cancelled after a question, and names no address tha
   expect(visitor.order!.status).toBe('placed')
 
   await start.click()
+  await expect(yes).toBeEnabled()
   await yes.press('Enter')
   await expect(status(page)).toHaveText('Cancelled')
   expect(sent).toEqual([{ orderId: visitor.order!.orderId, transition: 'cancel' }])
@@ -220,7 +223,7 @@ test('AC-9: "Cancel order" means the order on the page, not one placed a moment 
   expect(second.orderId).not.toBe(first.orderId)
   await page.getByRole('button', { name: 'Yes, cancel the order' }).click()
 
-  await expect(page.getByText('There is a newer order by now, so nothing was changed.')).toBeInViewport()
+  await expect(page.getByText('A newer order had already been placed, so nothing was changed.')).toBeInViewport()
   await expect(page.locator('.facts__code')).toHaveText(second.orderId)
   await expect(status(page)).toHaveText('Placed')
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
@@ -230,6 +233,198 @@ test('AC-9: "Cancel order" means the order on the page, not one placed a moment 
   await page.getByRole('button', { name: 'Cancel order' }).click()
   await expect(page.getByText(`Cancel order ${second.orderId} for `)).toBeFocused()
 })
+
+/** Opens the page with the button at the foot of the screen, or in its middle, and gives
+ * the point of a press on it. */
+async function openAt(
+  page: Page,
+  { path, name, isTooLow, aboveFoot = 0 }: { path: string; name: string; isTooLow: boolean; aboveFoot?: number },
+) {
+  const { shop, visitor } = await visit(page, { [MOUSE]: 1 })
+  shop.placeOrder(visitor).orderId = LONG_NUMBER
+  const sent: string[] = []
+  page.on('request', (request) => {
+    if (/advance|reset/.test(request.url())) sent.push(request.url())
+  })
+  // The profile fits a PC's screen; a lower one has a foot too.
+  if (isTooLow && !isPhone(page)) await page.setViewportSize({ width: 1440, height: path === 'order' ? 600 : 420 })
+  await page.goto(path)
+  const start = page.getByRole('button', { name })
+  await expect(start).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await start.evaluate((button, [isTooLow, aboveFoot]) => {
+    const { top, bottom } = button.getBoundingClientRect()
+    scrollBy({ top: isTooLow ? bottom - innerHeight + 4 + aboveFoot : top - innerHeight / 2, behavior: 'instant' })
+  }, [isTooLow, aboveFoot] as const)
+  const { x, y, width, height } = (await start.boundingBox())!
+  return { sent, start, press: { x: x + width * 0.3, y: y + height / 2 } }
+}
+
+const QUESTIONS = [
+  { path: 'order', name: 'Cancel order', isTooLow: true },
+  { path: 'profile', name: 'Reset my session', isTooLow: true },
+  { path: 'order', name: 'Cancel order', isTooLow: false },
+]
+for (const { path, name, isTooLow } of QUESTIONS) {
+  const place = isTooLow ? 'at the foot of the screen' : 'in the middle of the screen'
+  const open = (page: Page) => openAt(page, { path, name, isTooLow })
+  const answers = (page: Page) => page.locator('.question .btn')
+
+  test(`"${name}" ${place}: one press shows the question and both answers`, async ({ page }) => {
+    const { press } = await open(page)
+    await page.mouse.click(press.x, press.y)
+    await expect(answers(page).first()).toBeVisible()
+    const atFirst = await page.evaluate(() => scrollY)
+    await expect(page.locator('.question > p')).toBeInViewport({ ratio: 1 })
+    await expect(answers(page)).toHaveCount(2)
+    for (const answer of await answers(page).all()) {
+      await expect(answer).toBeInViewport({ ratio: 1 })
+      const isCovered = await answer.evaluate((button) => {
+        const { left, right, top, bottom } = button.getBoundingClientRect()
+        const [middle, y] = [(left + right) / 2, (top + bottom) / 2]
+        return ![left + 4, middle, right - 4].every((x) => document.elementFromPoint(x, y) === button)
+      })
+      expect(isCovered).toBe(false)
+    }
+    // It has moved at once or not at all: later, it would be under the visitor's finger.
+    await expect(answers(page).first()).toBeEnabled()
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => scrollY)).toBe(atFirst)
+  })
+
+  test(`"${name}" ${place}: the page stays where the visitor moves it`, async ({ page }) => {
+    const { press } = await open(page)
+    await page.mouse.click(press.x, press.y)
+    await expect(answers(page).first()).toBeVisible()
+    await page.evaluate(() => scrollBy({ top: -40, behavior: 'instant' }))
+    const at = await page.evaluate(() => scrollY)
+    await expect(answers(page).first()).toBeEnabled()
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => scrollY)).toBe(at)
+  })
+
+  test(`"${name}" ${place}: pressed twice, or held, answers nothing`, async ({ page }) => {
+    const { sent, start, press } = await open(page)
+    const question = page.locator('.question')
+    const isStillAsked = async (what: string) => {
+      await page.waitForTimeout(900)
+      await expect(question, what).toBeVisible()
+      expect(sent, what).toEqual([])
+      if (!isTooLow) {
+        await expect(page.locator('.question > p'), what).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(question, what).toHaveCount(0)
+      }
+      await page.reload()
+      await expect(start).toBeVisible()
+      await start.evaluate((button, y) => scrollBy({ top: button.getBoundingClientRect().top - y, behavior: 'instant' }), top)
+    }
+    const top = (await start.boundingBox())!.y
+    for (const pause of [0, 80, 300]) {
+      await page.mouse.click(press.x, press.y)
+      await page.waitForTimeout(pause)
+      await page.mouse.click(press.x, press.y)
+      await isStillAsked(`two clicks, ${pause} ms`)
+      if (!isPhone(page)) continue
+      await page.touchscreen.tap(press.x, press.y)
+      await page.waitForTimeout(pause)
+      await page.touchscreen.tap(press.x, press.y)
+      await isStillAsked(`two taps, ${pause} ms`)
+    }
+    // The second one begins early and ends late.
+    await page.mouse.click(press.x, press.y)
+    await page.mouse.down()
+    await expect(answers(page).first()).toBeEnabled()
+    await page.mouse.up()
+    await isStillAsked('a second click that is held')
+    await start.focus()
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.down('Enter') // held: it repeats
+      await page.waitForTimeout(30)
+    }
+    await page.keyboard.up('Enter')
+    await isStillAsked('Enter, held')
+    await start.press('Enter')
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press('Enter', { delay: 60 })
+    await isStillAsked('Enter, again and again')
+  })
+}
+
+/** Where "yes" lies under the finger once the question has opened: on the smaller phone
+ * the answers of the profile are one above the other. */
+const UNDER_THE_FINGER = [
+  { path: 'order', name: 'Cancel order', yes: 'Yes, cancel the order', aboveFoot: () => 60 },
+  { path: 'profile', name: 'Reset my session', yes: 'Yes, reset', aboveFoot: (width: number) => (width === 360 ? 140 : 0) },
+]
+for (const { path, name, yes, aboveFoot } of UNDER_THE_FINGER) {
+  const prepare = async (page: Page) => {
+    const { sent, press } = await openAt(page, { path, name, isTooLow: true, aboveFoot: aboveFoot(page.viewportSize()!.width) })
+    const browser = await page.context().newCDPSession(page)
+    const isUnderTheFinger = () =>
+      page.getByRole('button', { name: yes }).evaluate((button, { x, y }) => {
+        const { left, right, top, bottom } = button.getBoundingClientRect()
+        return left < x && x < right && top < y && y < bottom
+      }, press)
+    return {
+      sent,
+      isUnderTheFinger,
+      down: () => browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [press] }),
+      up: () => browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+    }
+  }
+
+  test(`"${name}": a second tap that begins early and ends late is no "yes"`, async ({ page }) => {
+    test.skip(!isPhone(page), 'needs a finger')
+    const { sent, isUnderTheFinger, down, up } = await prepare(page)
+    await down()
+    await up()
+    const answer = page.getByRole('button', { name: yes })
+    await expect(answer).toBeVisible()
+    expect(await isUnderTheFinger()).toBe(true)
+    await page.waitForTimeout(400) // held for longer than half a second, it is no tap
+    await down()
+    await expect(answer).toBeDisabled({ timeout: 1 })
+    await expect(answer).toBeEnabled()
+    await up()
+    await page.waitForTimeout(400)
+    await expect(page.locator('.question')).toBeVisible()
+    expect(sent).toEqual([])
+    // It has not taken the focus either: Escape still closes the question.
+    await expect(page.locator('.question > p')).toBeFocused()
+  })
+
+  test(`"${name}": a double tap on a page that is busy is no "yes"`, async ({ page }) => {
+    test.skip(!isPhone(page), 'needs a finger')
+    test.slow()
+    // Without the rule, the tap gets through now and then.
+    for (let round = 0; round < 3; round += 1) {
+      const { sent, isUnderTheFinger, down, up } = await prepare(page)
+      await page.evaluate(() =>
+        addEventListener('click', () => {
+          // The question is there, and then nothing happens for longer than its first moment.
+          setTimeout(() => {
+            const end = performance.now() + 1200
+            while (performance.now() < end);
+          })
+        }, { once: true }),
+      )
+      await down()
+      await up()
+      await page.waitForTimeout(150)
+      await Promise.all([down(), up()])
+      await page.waitForTimeout(600)
+      expect(sent).toEqual([])
+      await expect(page.locator('.question')).toBeVisible()
+      expect(await isUnderTheFinger()).toBe(true)
+      // A new tap counts.
+      await expect(page.getByRole('button', { name: yes })).toBeEnabled()
+      await down()
+      await up()
+      await expect.poll(() => sent).toHaveLength(1)
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+    }
+  })
+}
 
 /** Everything that sticks out sideways, of the page or of its own box, and every part of
  * a line that lies over another. */

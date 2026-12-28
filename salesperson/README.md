@@ -87,6 +87,10 @@ is the reproducible way to regenerate it. `falkor-chat/scripts/start_demo.sh` is
 one-command bring-up and calls it for you (see "Running the demo" below); running `./build.sh`
 by hand is for iterating on the SPA alone.
 
+**Restart the server with every build.** It reads the pages from `dist/` on the disk, so a new
+page is live at once, while the routes it calls change only with a restart. A new page on an old
+server can do something else than it says, for example cancel a newer order than the one shown.
+
 ### The `/shop` base path is load-bearing
 
 `vite.config.ts` sets `base: "/shop/"` because `falkor-chat`'s FastAPI app mounts this bundle at

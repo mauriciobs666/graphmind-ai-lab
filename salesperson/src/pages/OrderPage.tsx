@@ -70,7 +70,7 @@ function PlacedOrder({ order, onButtonGone }: PlacedOrderProps) {
   const { t } = useTranslation();
   const { locale } = useLocale();
   const products = useCatalogue(locale).data?.products;
-  const { advance, action, isPending, variables } = useAdvanceOrder();
+  const { advance, action, forgetAction, isPending, variables } = useAdvanceOrder();
   const { orderId, status } = order;
   const failure = isPending ? null : failureOf(action, variables, order);
 
@@ -140,6 +140,7 @@ function PlacedOrder({ order, onButtonGone }: PlacedOrderProps) {
             order={order}
             isPending={isPending}
             isCancelling={isPending && variables?.transition === 'cancel'}
+            onAsk={forgetAction}
             onConfirm={() => advance({ orderId, transition: 'cancel' })}
             onFocusLost={onButtonGone}
           />

@@ -6,12 +6,20 @@ import { FakeShop, type FakeVisitor, type ShopAnswer, type ShopRequest, VISIT_RE
 import { type Intercept, catalogueIn, openAsVisitor, renderShop, serveShop } from '../testing/shop';
 
 vi.mock('../api/polling', () => ({ POLL_INTERVAL_MS: 60 }));
+/** How long a question takes no answer here. */
+const opening = vi.hoisted(() => ({ moment: 60 }));
+vi.mock('../layout/answersAfter', () => ({
+  get ANSWERS_AFTER_MS() {
+    return opening.moment;
+  },
+}));
 
 beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
 });
 afterEach(async () => {
+  opening.moment = 60;
   cleanup();
   vi.unstubAllGlobals();
   await i18n.changeLanguage('en');
@@ -61,13 +69,18 @@ it('without a name there is nothing to show or to reset', async () => {
 });
 
 describe('the reset', () => {
+  const canAnswer = (yes: string) =>
+    waitFor(() => expect(button(yes)).toHaveAttribute('aria-disabled', 'false'));
   async function open(intercept?: (shop: FakeShop, visitor: FakeVisitor) => Intercept, language = 'en') {
     const given = await openAsVisitor('/profile', { before: busyVisitor, intercept, language });
     await screen.findByText('12 Elm Street');
     return {
       ...given,
       resets: () => given.requests.filter(isReset).length,
-      ask: () => given.user.click(button('Reset my session')),
+      ask: async () => {
+        await given.user.click(button('Reset my session'));
+        await canAnswer('Yes, reset');
+      },
       confirm: () => given.user.click(button('Yes, reset')),
     };
   }
@@ -84,6 +97,19 @@ describe('the reset', () => {
     expect(button('Reset my session')).toHaveFocus();
     expect(resets()).toBe(0);
     expect(visitor.cart.size).toBe(1);
+  });
+
+  it('takes no answer in the first moment, from a second press for example', async () => {
+    opening.moment = 500;
+    const { user, resets } = await open();
+    await user.dblClick(button('Reset my session'));
+    for (const name of ['Yes, reset', 'Cancel']) {
+      expect(button(name)).toHaveAttribute('aria-disabled', 'true');
+      act(() => button(name).click());
+      expect(screen.getByText('Reset now? This cannot be undone.')).toBeInTheDocument();
+    }
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100))); // a request leaves a little later
+    expect(resets()).toBe(0);
   });
 
   it('starts over on the same page, with the same name and session, and the language free again', async () => {
@@ -357,6 +383,7 @@ describe('the reset', () => {
   ])('is in the visitor\'s language (%s)', async (language, start, yes, text) => {
     const { user } = await open(always({ status: 503, body: { error: 'quiesce_timeout' } }), language);
     await user.click(button(start));
+    await canAnswer(yes);
     await user.click(button(yes));
     expect(await screen.findByText(new RegExp(text))).toBeInTheDocument();
   });

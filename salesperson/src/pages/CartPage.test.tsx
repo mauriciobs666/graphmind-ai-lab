@@ -262,6 +262,8 @@ describe('the buttons of a line', () => {
       expect.objectContaining({ productId: 'speaker', op: 'remove', quantity: 1 }),
     ]);
     expect(button('Decrease quantity of The speaker')).toHaveFocus();
+    expect(line('The speaker')).toBeInTheDocument();
+    expect(news()).toBeEmptyDOMElement(); // it is still in the cart
   });
 
   it.each([

@@ -707,7 +707,7 @@ test.describe('the chat', () => {
     const second = await placeOrder(AGREE, first.orderId)
     expect(second.total).not.toBe(first.total)
     await yes.click()
-    await expect(page.getByText('There is a newer order by now, so nothing was changed.')).toBeVisible()
+    await expect(page.getByText('A newer order had already been placed, so nothing was changed.')).toBeVisible()
     await expect(page.locator('.facts__code')).toHaveText(second.orderId)
     expect(await order()).toEqual(second)
 

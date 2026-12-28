@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
@@ -6,8 +6,18 @@ import type { FakeShop, FakeVisitor, ShopAnswer, ShopRequest } from '../testing/
 import { dearerCatalogueIn, openAsVisitor } from '../testing/shop';
 
 vi.mock('../api/polling', () => ({ POLL_INTERVAL_MS: 60 }));
+/** How long a question takes no answer here. */
+const opening = vi.hoisted(() => ({ moment: 60 }));
+vi.mock('../layout/answersAfter', () => ({
+  get ANSWERS_AFTER_MS() {
+    return opening.moment;
+  },
+}));
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  opening.moment = 60;
+});
 afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
@@ -29,11 +39,16 @@ const CANCEL = { name: 'Cancel order' };
 const KEEP = { name: 'No, keep the order' };
 const YES = { name: 'Yes, cancel the order' };
 const question = () => screen.queryByText(/^Cancel order order-\d+ for /);
-/** Presses "Cancel order"; the question is open then. */
+const isOff = (name: string) => button(name).getAttribute('aria-disabled') === 'true';
+const canAnswer = () => waitFor(() => expect(isOff(YES.name)).toBe(false), { timeout: 3_000 });
+/** Presses "Cancel order"; the question is open then, and can be answered. */
 async function askToCancel(user: UserEvent) {
   await user.click(await screen.findByRole('button', CANCEL));
   expect(question()).toBeInTheDocument();
+  await canAnswer();
 }
+/** What the page says about the last change. */
+const news = () => within(summary()).getAllByRole('status').at(-1);
 /** The next order: another number and another total. */
 function ordersAgain(shop: FakeShop, visitor: FakeVisitor) {
   const first = visitor.order!;
@@ -200,10 +215,13 @@ it.each([
     },
   });
   await user.click(await screen.findByRole('button', { name }));
-  if (name === 'Cancel order') await user.click(button(YES.name));
+  if (name === 'Cancel order') {
+    await canAnswer();
+    await user.click(button(YES.name));
+  }
   await waitFor(() => expect(status()).toBe(after));
   await later();
-  expect(within(summary()).getAllByRole('status').at(-1)).toBeEmptyDOMElement();
+  expect(news()).toBeEmptyDOMElement();
 });
 
 it.each([
@@ -270,6 +288,73 @@ it.each<[string, (user: UserEvent) => Promise<unknown>]>([
   expect(requests.filter(isAdvance)).toEqual([]);
   expect(visitor.order!.status).toBe('placed');
   await askToCancel(user); // and it asks again
+});
+
+it('takes no answer in the first moment, from a second press for example, but Escape', async () => {
+  opening.moment = 500;
+  const { user, requests } = await openAsVisitor('/order', { before: hasOrdered });
+  await user.dblClick(await screen.findByRole('button', CANCEL));
+  for (const { name } of [YES, KEEP]) {
+    expect(isOff(name)).toBe(true);
+    act(() => button(name).click());
+    expect(question()).toBeInTheDocument();
+  }
+  await user.keyboard('{Escape}');
+  expect(question()).not.toBeInTheDocument();
+  // The next question has a first moment too.
+  await askToCancel(user);
+  await user.click(button(KEEP.name));
+  await user.click(button('Cancel order'));
+  expect(isOff(YES.name)).toBe(true);
+  await later();
+  expect(requests.filter(isAdvance)).toEqual([]);
+});
+
+it('begins that moment anew with every question', async () => {
+  opening.moment = 500;
+  const { user } = await openAsVisitor('/order', { before: hasOrdered });
+  const wait = () => act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  await user.click(await screen.findByRole('button', CANCEL));
+  await wait();
+  await user.keyboard('{Escape}');
+  await user.click(button('Cancel order'));
+  await wait();
+  expect(isOff(YES.name)).toBe(true);
+});
+
+/** The beginning of a press, with a browser's time: jsdom's is another clock. */
+function pressDown(element: HTMLElement) {
+  const event = createEvent.pointerDown(element);
+  Object.defineProperty(event, 'timeStamp', { value: performance.now() });
+  fireEvent(element, event);
+}
+
+it('takes no answer from a press that begins in the first moment and ends after it', async () => {
+  opening.moment = 300;
+  const { user, requests } = await openAsVisitor('/order', { before: hasOrdered });
+  await user.click(await screen.findByRole('button', CANCEL));
+  for (const { name } of [YES, KEEP]) {
+    pressDown(button(name));
+    await canAnswer();
+    fireEvent.click(button(name), { detail: 1 });
+    await later();
+    expect(question()).toBeInTheDocument();
+    expect(requests.filter(isAdvance)).toEqual([]);
+    await user.keyboard('{Escape}');
+    await user.click(button('Cancel order'));
+  }
+  // Only that one. The keyboard has no press (its clicks have a `detail` of 0)…
+  pressDown(button(KEEP.name));
+  await canAnswer();
+  fireEvent.click(button(KEEP.name), { detail: 0 });
+  expect(question()).not.toBeInTheDocument();
+  await user.click(button('Cancel order'));
+  // …and some screen readers click without one.
+  pressDown(button(YES.name));
+  await canAnswer();
+  fireEvent.click(button(YES.name), { detail: 1 });
+  fireEvent.click(button(YES.name), { detail: 1 });
+  await waitFor(() => expect(status()).toBe('Cancelled'));
 });
 
 it('changes nothing when the visitor leaves the page at the question', async () => {
@@ -394,9 +479,12 @@ it.each([
   expect(screen.getByText(first.orderId)).toBeInTheDocument();
 
   await user.click(button(name));
-  if (name === 'Cancel order') await user.click(button(YES.name));
+  if (name === 'Cancel order') {
+    await canAnswer();
+    await user.click(button(YES.name));
+  }
   expect(
-    await screen.findByText('There is a newer order by now, so nothing was changed.'),
+    await screen.findByText('A newer order had already been placed, so nothing was changed.'),
   ).toBeInTheDocument();
   expect(requests.filter(isAdvance).map(({ body }) => body)).toEqual([
     { orderId: first.orderId, transition },
@@ -408,6 +496,36 @@ it.each([
   expect(status()).toBe(shown);
   expect(question()).not.toBeInTheDocument();
   expect(document.body).not.toHaveFocus();
+
+  // Pressed again, it is about the order that is shown now.
+  await user.click(button(name));
+  if (name === 'Cancel order') {
+    expect(news()).toBeEmptyDOMElement(); // it was about the question before
+    await canAnswer();
+    await user.click(button(YES.name));
+  }
+  await waitFor(() => expect(status()).not.toBe(shown));
+  expect(requests.filter(isAdvance).map(({ body }) => body).at(-1)).toEqual({
+    orderId: second.orderId,
+    transition,
+  });
+  expect(first.status).toBe(before);
+});
+
+it.each([
+  ['pt-BR', 'Marcar como enviado', 'Um pedido mais novo já tinha sido feito, por isso nada foi alterado.'],
+  ['es', 'Marcar como enviado', 'Ya se había hecho un pedido más reciente, así que no se cambió nada.'],
+])('says so in the visitor\'s language (%s)', async (language, name, text) => {
+  const { user } = await openAsVisitor('/order', {
+    language,
+    before: hasOrdered,
+    intercept: (shop, visitor) => (request) => {
+      if (isAdvance(request)) ordersAgain(shop, visitor);
+      return undefined;
+    },
+  });
+  await user.click(await screen.findByRole('button', { name }));
+  expect(await screen.findByText(text)).toBeInTheDocument();
 });
 
 it('says nothing beside a newer order of a change that failed on the one before', async () => {
@@ -422,7 +540,7 @@ it('says nothing beside a newer order of a change that failed on the one before'
   await user.click(await screen.findByRole('button', { name: 'Mark as shipped' }));
   await waitFor(() => expect(summary()).toHaveTextContent('$1,299.00'));
   await later();
-  expect(within(summary()).getAllByRole('status').at(-1)).toBeEmptyDOMElement();
+  expect(news()).toBeEmptyDOMElement();
 });
 
 it('leaves the focus in the chat when the order at the question changes elsewhere', async () => {
