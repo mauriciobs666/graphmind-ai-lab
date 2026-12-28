@@ -3,6 +3,11 @@
 > Dated log of delivered changes to the `claude/` component, most recent first. The live spec is
 > `claude/docs/SPEC.md`; per-agent change logs stay in each `claude/<agent>/kaizen/history.md`.
 
+## 2026-12-28 — GAL-F0080 delivered: opening `teco` or `tico` starts the environment, in every project
+
+- **What.** Three `SessionStart` hooks (`claude/scripts/start-dev-env.sh`) bring the services up and tell the result; both agents carry their three MCP servers into every project, and a waiting script gives a starting server time. `ensure-environment.sh` only reports CPG freshness now. K-055 is narrowed to its last point.
+- **Spec sections updated.** `claude/docs/SPEC.md` §1, §2.1, §2.2, §7, §9, §12. Check: `docs/reviews/dev-environment-switch-impl.md`, "Spec check at the close" (approve). Record: `dev-env/docs/HISTORY.md`.
+
 ## 2026-12-18 — Guard test scripts and persona drift wired into the audit; `claude/AGENTS.md` "Hook machinery" trimmed
 
 - **What.** `claude/scripts/audit-team.sh` runs both guard test scripts as checks 17 and 18 (exact case counts; `AUDIT_SKIP_GUARD_TESTS=1` skips them) and compares the `devops.md` persona span with `devops-persona.md` read-only as check 19. `claude/AGENTS.md` "Hook machinery" is now a wrapper-to-core list with pointers into the spec plus the commit policy (3,574 to 2,092 words).

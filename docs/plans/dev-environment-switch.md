@@ -1,6 +1,6 @@
 # One command to start and stop the development environment: implementation plan
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0080 · **Version:** 10 (2026-12-25, the main database saves every 5 minutes and a dead one keeps its log) · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Item:** `GAL-F0080`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** GAL-F0080 · **Version:** 10 (2026-12-25, the main database saves every 5 minutes and a dead one keeps its log) · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Item:** `GAL-F0080`
 
 ## 1. Goal and scope
 

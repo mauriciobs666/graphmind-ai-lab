@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `dashboard` component. Most recent first.
 
+## 2026-12-28 — GAL-F0080 delivered: the dashboard is started by `dev-env`, not at login
+
+**What:** the unit file is gone; `dev-env start` runs the dashboard in a unit of its own, with the settings that work on
+this machine, and the page's guidance names `dev-env` commands. Spec `docs/DESIGN.md` §3.6, §10 to §12; check
+`docs/reviews/dev-environment-switch-impl.md`, "Spec check at the close" (approve), repo root. Record: `dev-env/docs/HISTORY.md`.
+
 ## 2026-12-21 — Initiatives page: every registered feature and its status (GAL-F0057 delivered)
 
 **What:** a second page, reached from a menu on both pages (hash route `#summary` / `#initiatives`), lists every

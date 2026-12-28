@@ -1,6 +1,6 @@
 # Environment start/stop command: implementation reviews
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0080 · **Item:** `GAL-F0080`
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0080 · **Item:** `GAL-F0080`
 
 ## U0b — Pass 1
 

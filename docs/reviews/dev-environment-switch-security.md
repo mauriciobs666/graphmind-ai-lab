@@ -1,6 +1,6 @@
 # Environment start/stop command: security review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** GAL-F0080 (—)
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** GAL-F0080 (—)
 
 ## U4a — Pass 1
 

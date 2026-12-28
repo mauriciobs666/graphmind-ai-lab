@@ -1,6 +1,6 @@
 # Environment start/stop command: database and unit proofs (U0b)
 
-> **Status:** active · **Owner:** `devops` · **Tracks:** GAL-F0080 · **Item:** `GAL-F0080`
+> **Status:** archived · **Owner:** `devops` · **Tracks:** GAL-F0080 · **Item:** `GAL-F0080`
 
 Results of `docs/plans/dev-environment-switch.md` §4.2, measured on 2026-12-24 on this machine (Ubuntu, kernel 7.0.0-56, systemd 259.9, Docker 29.9.2). Raw output is in `runs/`; the first line of each JSON file has the checksum of the script that wrote it (`throwaway.py` included).
 

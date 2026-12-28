@@ -2,6 +2,19 @@
 
 > Dated log of actual changes to the `dev-env` component. Most recent first.
 
+## 2026-12-28 — GAL-F0080 delivered: one command starts, shows and stops the development environment
+
+**What:** `dev-env start`, `status` and `stop` for the six services of this repository. They are in use since 2026-12-27:
+opening `teco` or `tico` in any project runs `start`. The live activation and the acceptance lost no data: stop 4.1 s,
+start 10.0 s, all graphs with the same counts (`docs/test-reports/dev-environment-switch-report.md`). The owner accepted
+the feature on 2026-12-28.
+
+**Not yet confirmed, only the owner can:** that nothing starts by itself after a reboot, and that the dashboard opens
+from another device (`BACKLOG.md`).
+
+**Spec:** first live spec `dev-env/docs/DESIGN.md`; `falkor-chat/docs/SERVER.md` §1.3 to §1.5, §1.7, §1.10, §1.12, §2.2,
+§2.3; `dashboard/docs/DESIGN.md` §3.6, §10 to §12; `claude/docs/SPEC.md` §1, §2.1, §2.2, §7, §9, §12. Check: `docs/reviews/dev-environment-switch-impl.md`, "Spec check at the close" (approve).
+
 ## 2026-12-26 — How the main database last ended is told, and proven for exit 0 of `stop` (GAL-F0080, U5c)
 
 **What:** the main database's container stays after its end, blocks no start, and its log tells whether its last save

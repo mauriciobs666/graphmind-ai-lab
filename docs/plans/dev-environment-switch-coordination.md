@@ -1,6 +1,6 @@
 # Environment start/stop command: coordination
 
-> **Status:** active · **Owner:** `teco` · **Tracks:** `GAL-F0080` · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Item:** `GAL-F0080`
+> **Status:** archived · **Owner:** `teco` · **Tracks:** `GAL-F0080` · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Item:** `GAL-F0080`
 
 Plan (units, order, tests, limits): `docs/plans/dev-environment-switch.md`. Requirements: `docs/requirements/dev-environment-switch.md`. Baseline sha: `3e6732ff`. Branch `dev-environment-switch`, worktree `$HOME/prg/graphmind-ai-lab-dev-env`. Build approved by the stakeholder on 2026-12-24 up to the live gate; the activation (U6b) approved on 2026-12-27; U9 approved the same day.
 
@@ -9,7 +9,7 @@ On main since `8df60b05` (2026-12-27); mirrored in the coordination graph from t
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
 | U0a Claude Code probes | `cobb` | `a8dca391c8cb4ed08` | accepted | results below, plan §4.1 | `analyst` → Pass 5: approve | 202k / 53 |
-| U0c `headersHelper` measurement | `cobb` | `a8dca391c8cb4ed08` | delivered | result below; into plan §3.4 and U6a only if it clearly works | `analyst` with U6a → — | — |
+| U0c `headersHelper` measurement | `cobb` | `a8dca391c8cb4ed08` | accepted | result below; into plan §3.4 and U6a only if it clearly works | `analyst` with U6a → approve with suggestions | — |
 | U0b Database and unit proofs | `devops` | `a94439fe268f73670` | accepted | `docs/reviews/dev-environment-switch-evidence/`, plan §4.2 | `analyst` → Pass 2: approve with suggestions, all settled | 303k / 82 |
 | P Plan revision after the probes | `architect` | `a8e99c2584249d32e` | accepted | `docs/plans/dev-environment-switch.md` §3.2, §3.4, §3.5, §3.9, §5 | `analyst` → Pass 5: approve with suggestions, folded in; re-read at U6a | 171k / 25 |
 | U1 No sample data | `tdd-engineer` | `aac03046d00d2e05b` | accepted | plan §3.8, `server_venv.sh` | `analyst` → Pass 1: approve with suggestions, settled; M1 answered, built as U1b | 204k / 108 |
@@ -31,6 +31,7 @@ On main since `8df60b05` (2026-12-27); mirrored in the coordination graph from t
 | U6b Activation | `devops` | `a323346215cdd4210` | accepted | done 2026-12-27, 12:37 to 12:42, merge `8df60b05`; first `dev-env stop --yes` 3.2 s, exit 0, save confirmed; first `dev-env start` 9.0 s, exit 0, all six services up, the broker with hosted use off; copies `before.rdb` and `after-stop.rdb` in `~/.local/state/graphmind-ai-lab/backup/20261227T123724/`, kept until U9 is accepted | `teco` repeated the main checks: 8 graphs, no count lower, both checksums, six services running; stop and start of the other five services by the shipped command still belong to U9 | 287k / 18 |
 | U8 Broker | `tdd-engineer` | `a8e241513ca683dd0` | accepted | `9f737888`, broker in start, status, stop with a stand-in; the real one is never started before the owner's yes | combined review `analyst` `aecfc2094c8f4a47d` on `5b429067`: approve, no finding at the bar | 272k / 169 with U5b's M3, M4 |
 | U9 Acceptance | `qa-engineer` | `aeed489a35947d124` | accepted | `docs/test-plans/dev-environment-switch.md`, `docs/test-reports/dev-environment-switch-report.md`: 2026-12-27, stop 4.1 s, start by opening `teco` 10.0 s, no count lower; AC-11 complete with a fifth session the owner agreed to; 5 sessions, 20 responses, all Haiku; left to the owner: the reboot and the dashboard from another device | `teco` checked copies, counts, transcripts and the six services: accepted | 201k / 45 |
+| C Close | `tdd-engineer`, `cobb`, `teco` | `a8dc8b83c0dcb2f93`, `a188b0e0654be2e5a`, `a746f4a768d065705` | accepted | four live specs, `REVIEW.md` lines, history, statuses; the owner accepted the feature on 2026-12-28; worktree and branch removed (merged, last commit `7b74809f`); still open for the owner: the reboot and the dashboard from another device | `analyst` `ae2b4e12098c55294` → needs changes, then approve | 291k / 57, 263k / 41, 196k / 42, check 339k / 49 |
 
 ## Standing limits, in every brief
 

@@ -1,6 +1,6 @@
 # One command to start and stop the development environment: requirements review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0080 · **Reviews:** `docs/requirements/dev-environment-switch.md`, `docs/plans/dev-environment-switch.md` · **Last updated:** 2026-12-24
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0080 · **Reviews:** `docs/requirements/dev-environment-switch.md`, `docs/plans/dev-environment-switch.md` · **Last updated:** 2026-12-24
 
 ## Pass 1 — 2026-12-24
 

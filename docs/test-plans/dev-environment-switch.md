@@ -1,6 +1,6 @@
 # One command to start and stop the development environment: live acceptance plan
 
-> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0080 · **Item:** `GAL-F0080`
+> **Status:** archived · **Owner:** `qa-engineer` · **Tracks:** GAL-F0080 · **Item:** `GAL-F0080`
 
 ## Objective and scope
 

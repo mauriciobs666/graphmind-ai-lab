@@ -5,6 +5,14 @@
 > [`BACKLOG.md`](./BACKLOG.md) + this file; file paths in old entries have been
 > updated so they still resolve.)
 
+## 2026-12-28 — GAL-F0080 delivered: no sample data at a start, a drain before a stop, and a main database that saves every 5 minutes
+
+- **What.** Starting the server loads no sample data; `scripts/load_sample_data.sh` does it by hand. A server without the
+  workflow engine shows "workflow engine off". With a drain file both servers refuse new work, and `/health` counts what is
+  unfinished. `scripts/start_falkordb.sh` starts the main database so that it saves 5 minutes after any change and keeps the
+  log of an ended run, and names its image by digest. Both servers are normally started by `dev-env`.
+- **Spec.** `docs/SERVER.md` §1.3 to §1.5, §1.7, §1.10, §1.12, §2.2, §2.3. Check: `docs/reviews/dev-environment-switch-impl.md`, "Spec check at the close" (approve), repo root. Record: `dev-env/docs/HISTORY.md`.
+
 ## 2026-12-24 — GAL-I01-D0009 closed: a workflow agent's chat no longer fails when its history opens on an agent message
 
 - **Why.** The chat template of `mistralai/ministral-3-3b` requires the first turn after the system

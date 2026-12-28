@@ -5,6 +5,12 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-28 — GAL-F0080 delivered: ccg's database and broker are started and stopped by `dev-env`
+
+ccg's side: lost limits of the store are set again without losing the graph, "ready" means that ccg can read
+(`ccg.store.ready`), and a lookup of the caller's project decides which graph answers, or `no-graph-for-project`
+(`ccg.projects`). Use: `cpg/README.md`. Record: `dev-env/docs/HISTORY.md`.
+
 ## 2026-12-27 — C-1001: the four units that the first rebuild on CPython 3.12 could not build; a failed unit names its exception
 
 The rebuild built 1588 of 1592 units. `extract:failed` (three python units): a string with a lone surrogate has no UTF-8 bytes; `Resolver.lit` (`cpg/extractors/joern/normalize/core.py`)
