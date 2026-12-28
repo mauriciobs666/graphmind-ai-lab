@@ -175,7 +175,7 @@ The re-run of a batch (`--attempt 2`) is read like a batch of its own, with two 
 |---|---|---|
 | Commit of server, runner, tools and data file | E2; the one TP-001 to TP-004 passed on | `12d1751244b4726813673adaa6a0e6989a502024` (TP-001 to TP-004, 2026-12-28) |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| *S*, recorded total after U5b | note §8; read from the spending record after the last trial round | US$0.4222 (809 calls, 2 of them of unknown cost) |
+| *S*, recorded total after U5b | note §8; read from the spending record after the last trial round | US$0.4279 (821 calls, 2 of them of unknown cost) |
 | *c*, mean cost per turn of U5b's 108 measured turns | note §8 | US$0.001735 (US$0.187373 in all) |
 | Share of change requests that needed the extra message in U5b (of 36) | note §8 | 0 of 36 |
 | *R*, reserve | note §8 | 67 |

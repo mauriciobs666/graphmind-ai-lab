@@ -490,6 +490,8 @@ At the first "not final" the round stops, and the turns left are not used for an
 
 *What a clean check shows:* no gross failure of the new search, not a rate. With 0 denials in 5 questions where one is possible, the rate can still be 43% (95%). With 10 more clean lists, N is 0 of 31: up to 11%.
 
+*Result, 2026-12-28:* **stopped** after portion 1 (3 turns, no repeat). The Portuguese reply denies a category that the page shows ("Não encontrei uma seção específica de pulseiras"; page: "Relógios e pulseiras"). No fault N, T, C, A or O. The other portions are not played; U6 does not start, the stakeholder decides.
+
 **Measured run: S12 with three product sets (§2.1) in three languages: 9 conversations, 108 paid turns.** It has product details, a five-item cart, two checkouts and an order. It runs once, on the final prompt.
 
 | Measured | Reported | Used for |
