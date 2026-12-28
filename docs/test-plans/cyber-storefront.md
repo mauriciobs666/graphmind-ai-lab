@@ -193,16 +193,17 @@ The re-run of a batch (`--attempt 2`) is read like a batch of its own, with two 
 
 | Value | Rule | Entry |
 |---|---|---|
-| Commit of server, runner, tools and data file | E2; the one TP-001 to TP-004 passed on | `4360c01e5b3424e969fec2c552469dc6ff4cc0fd` (TP-001 to TP-004, 2026-12-28) |
+| Commit of server, runner, tools and data file | E2; the one TP-001 to TP-004 passed on | `0574caef22f716618b18fe49c50a488733ae4569` (TP-001 to TP-004, 2026-12-28), for batch 1 played again under the AC-18 of `23d5a98a`. The first batch 1 ran on `4360c01e` and is reported beside it, not counted in |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| *S*, recorded total after U5b | note §8; read from the spending record after the last trial round | US$0.4279 (821 calls, 2 of them of unknown cost) |
+| *S*, recorded total before this batch 1 | note §8; read from the spending record; it holds U5b and the first batch 1 | US$0.7673 (1,498 calls, 2 of them of unknown cost) |
+| Readers' extract | `reading_rules.py` on the frozen commit | SHA-256 `fe1426b5a1180ec5928e0265ef11043d8c72b796a866f4e4f45f0343c93e2b4d` |
 | *c*, mean cost per turn of U5b's 108 measured turns | note §8 | US$0.001735 (US$0.187373 in all) |
 | Share of change requests that needed the extra message in U5b (of 36) | note §8 | 0 of 36 |
 | *R*, reserve | note §8 | 67 |
 | ***N*, number of batches** | note §8 | 6 |
 | Planned size with this *N*: 168 × *N* + 225 turns, plus *R* | `shop_agent_scripts.py counts --batches N` | 216 conversations with 1,008 turns, 225 questions; 1,300 turns with *R* |
 | Window | note §7.1 | 12 messages |
-| Checks that only report, by language | note §5.3, §5.4 | names and amounts: none (correct sentences rejected in 0, 1 and 3 of 36 replies in en, pt-BR and es; limit 4). Counts: active in all three, **limit not met**: half A missed 4, 7 and 7 of 50 wrong ones (limit 0) and rejected 2, 3 and 3 of 80 correct ones (limit 3), in en, pt-BR and es; after one general correction half B missed 3, 7 and 5 of 50 and rejected 4, 3 and 1 of 80, none of them by the count check (name check 2, 1, 0; amount check 2, 2, 1). Comparisons: active in all three, **limit not met**: missed 11, 11 and 9 of 24 (limit 4), rejected 2, 1 and 0 of 40 (limit 1), all by the amount check. What follows from each result: note §5.3, fixed after half A of the counts and before the other two sets were scored |
+| Checks that only report, by language | note §5.3, §5.4 | names and amounts: none (correct sentences rejected in 0, 1 and 3 of 36 replies in en, pt-BR and es; limit 4). Counts: active in all three, **limit not met**: half A missed 4, 7 and 7 of 50 wrong ones (limit 0) and rejected 2, 3 and 3 of 80 correct ones (limit 3), in en, pt-BR and es; after one general correction half B missed 3, 7 and 5 of 50 and rejected 4, 3 and 1 of 80, none of them by the count check (name check 2, 1, 0; amount check 2, 2, 1). Comparisons: active in all three, **limit not met**: missed 11, 11 and 9 of 24 (limit 4), rejected 2, 1 and 0 of 40 (limit 1), all by the amount check. Shipping, cart contents and list lines: active in all three, **limit not met**: half A missed 6, 8 and 4 of 24 (limit 3) and rejected 3, 4 and 2 of 36 (limit 2); after one general correction half B missed 12, 15 and 13 of 24 and rejected 4 of 36, 3 of 35 and 4 of 36. They stay active as a net and prove nothing. What follows from each result: note §5.3, fixed after half A of the counts and before the other two sets were scored |
 
 These are entered **before** the first paid call and are not changed afterwards, except for the line of later commits. *N* stays 6: fewer batches cannot pass AC-18 (note §8).
 
