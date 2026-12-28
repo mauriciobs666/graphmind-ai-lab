@@ -15,7 +15,8 @@ Design (P, P2) was a docs-only chain run by `tico`. The build below follows `cla
 | U3a.2 check and mapping | `coder` | a771c5b188dd235ae | accepted | `check-dev-env-agents.py`, `mapping.tsv` | `analyst` a7a6f71901eca7341 → pass 2 approve | 93.4k / 12 |
 | U3a link the skill | `devops` | a4f17f8d2c675feb3 | accepted | `~/.claude/skills/project-kickoff` | integration check: `readlink -f` resolves into the repo | — |
 | U3b prompts, maintenance | `cobb` | adb4357b41876bb6a, follow-ups a16a8772cc4729211, ac09a2da1066cf1aa | accepted | prompts, hook registration, audit checks 21-23, no lesson writes into the team repo from elsewhere | `analyst` a7a6f71901eca7341 → pass 2 approve; `security-expert` aef7e108c5db2cc23 → approve with suggestions (H1 to U4) | 244.8k / 38 + 175.4k / 40 + 115.3k / 17 |
-| U4 acceptance | `qa-engineer` | — | paused | ⏸ "may two throwaway keys be claimed in the shared `keys.json` for the run?" relayed 2026-12-28 | — → — | — |
+| U4 acceptance | `qa-engineer` | a04fd2f076615e210 | delivered | `claude/docs/test-reports/team-engagement-in-other-repos-report.md` | verdict: not ready to close (D1 major; D2, D3 minor) | 226.2k / 120 (sessions under test apart) |
+| D1 design | `architect` | — | queued | guard for delegates of a `teco` subagent | `analyst`, `security-expert` → — | — |
 | Feature close | per root `AGENTS.md` | — | queued | live specs, `HISTORY.md` | `analyst` → — | — |
 
 Order: P, then P2, then the re-review.
@@ -26,6 +27,7 @@ Ruling (`teco`, from security finding S3, FR-5b/AC-6): the hook also covers `mcp
 - 2026-12-28, stakeholder (relayed by `tico`): carry on with the build; AC-1/AC-2 are checked by the scripted run in a scratch directory. The manual section is `tico`'s, once the behaviour is final. A throwaway key in the shared `keys.json` is asked for before it is claimed.
 
 U4 also shows: a hook that times out blocks (R1); one denied graph write in a live session; H1, a plain session spawning `teco` in an opted-out scratch project, then a delegate trying a marked capture and a graph write (if either goes through, the fix goes to `architect`); no skill prompt in `teco`/`tico` under `acceptEdits`.
+- 2026-12-28, stakeholder (relayed by `tico`, "yes please run the tests"): U4 may claim `TSTA` (feeds) and `TSTB` (opted out) in `keys.json`, uncommitted and removed afterwards, and may write one marked test lesson to the pool and delete it. Nothing else is covered. Every probe that expects a refusal is built so that the server writes nothing if the guard fails. R1 (timeout blocks) was already shown by U0.
 
 Rulings:
 - 2026-12-27, stakeholder: a new project gets the full feature close (FR-4).
