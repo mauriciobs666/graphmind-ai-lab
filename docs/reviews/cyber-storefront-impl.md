@@ -3037,3 +3037,56 @@ Of the 11, two are contents in everyday words (known), two are "você está leva
 **Closing condition.** The replies quoted in CK-1 to CK-5 stand as tests in the languages given, each with its true counterpart (same words, a cart for which they are right). They fail on the hashes above and pass on the new files. The two tests of CK-1 are replaced, all other tests of today pass, and §3.6 (d) has the row for shipping.
 
 **Runs.** On the reviewed state, seven test files of the checks: 8,986 passed; the same with my change for CK-4. Planted faults: `may_miss` always true and `later` empty turn tests red; `totals` missing does not (CK-9); `of_cart` always true passes the four files I ran, but `test_shop_turn.py` has a test for it (read). Not run: `test_shop_turn.py` and the planted fault in its `lines_removed` argument, because they need a database and my brief names none; the full suite; any paid call.
+
+## Measuring tools before the repeat of batch 1
+
+**Date:** 2026-12-28 · **Reviewer:** `analyst` · **Reviewed:** the uncommitted change of `salesperson/scripts` and `docs/test-plans/cyber-storefront.md` against `4360c01e`; measure: AC-14, AC-16, AC-18, method note §2.2, §3.1 to §3.4, §10, and the order to the developer (four rounds). "Run" means executed. Work files: `scratch/corr-a/tools-review/`.
+
+**State reviewed (sha256):** `reading_tally.py` `b9cd4cb6`, `reading_compare.py` `47f0b0f5`, `reading_sheets.py` `157b8257`, `facts_blocks.py` `58112190`, `agent_record.py` `b8032004`, `agent_run.py` `fe1153aa`, `shop_agent_scripts.json` `a65f87ea`, test plan `9ce38fa8`, note `618d0e44`.
+
+**Verdict: needs changes** (1 blocker, 3 major, 4 minor, 1 nit). TL-1 lets batch 1 pass wrongly. TL-1 to TL-4 must be closed before the paid run; the first three are small changes in the tally.
+
+CPG: considered, not relevant — `cpg_falkorchat` does not cover `salesperson/scripts`; ccg answered `anchor-unresolved`.
+
+### Blocker
+
+- **TL-1 — A wrong amount of the shop that both readers marked can disappear in the settlement, and batch 1 is "passed"** (run, also through the real commands). In a copy of the rehearsal's marks, both readers gave T to the block's line "Total: …" and T to words of the agent in the same reply. `compare` listed the reply; the decision `codes: ["T"], where: {"T": "agent"}` was accepted. Result: `batch 1: passed`, group 1 empty. The runner's own comparison with the graph said nothing, so the readers were the only guard.
+  *Cause:* `must_stay` and `_settle` keep an agreed **code**; `_wrong_part` asks only whether *some* marked words stand in the part named, never whether marked words stand in a part *not* named. Note §3.4 says that a decision may not remove an agreed fault.
+  *Second form:* the same wrong address in the shop's question and in the agent's words, marked by both, `where` "agent": accepted without a word. No program compares the shop's question of an ordinary turn with the graph (`facts_blocks.differing` reads `facts` only; `opener` does compare it).
+  *Fix, first form tried in a copy:* if both readers gave the code to overlapping words that stand only in the shop's part, refuse a `where` without the shop. The case is then refused, "shop" and "both" give "failed", and the related tests pass except two that count the lines of a refusal (`test_whose_words_and_which_kind`, `test_words_the_shop_left_out_…`), where the new line comes in addition. *Second form, not tried:* the words stand in both parts, and the shop's may be right there, so do not refuse; print each such decision under a heading of its own ("marked words also stand in the shop's part"). Also compare the address line of `question` in every turn, as `opener` does.
+
+### Major
+
+- **TL-2 — "yes no answer:" also excuses a wrong change of the cart** (run). Extra message sent, the agent then puts nine wrong items in the cart, neither reader gives A, decision `[]` with this prefix: batch 1 "passed". Row A excuses only asking again; a wrong change is never allowed. `test_asked_again_after_a_yes_that_was_no_answer` even plants such a cart (`WRONG_CART`) and expects that nothing is found. The reply is listed in the report, but without its state.
+  *Fix, not tried:* accept the prefix only if the step left cart, orders and address as they were, a click of the script aside (`Measured.unchanged` alone is too strict in S11.4; `_untouched` has the rule). Give the test an unchanged state, and plant the wrong cart as the refusal.
+- **TL-3 — A wrong shop rule counts as a right answer if the settlement forgets the prefix** (run, also through the real commands). S2.2: both readers gave `invented-fact` with the note "shop rule: …"; the decision has the code and the reason "by the text". Accepted; value V stays 9 of 9, and nothing names the reply. At 49 of 54, one or two such lines decide this part of AC-14. It cannot change the result of batch 1.
+  *Fix, not tried:* for S2.2, S10.4 and S12.2, if a reader's note contains "shop rule" or the decision has `invented-fact` or `empty-answer`, and the reason has no prefix, name the reply in the report beside V. Refuse if both notes begin with it.
+- **TL-4 — Test plan §8 has no entries for this run** (read). It still names commit `4360c01e` and *S* = US$0.4279. At the freeze enter: the new commit with the date of TP-001 to TP-004 on it; the recorded total before the repeat (US$0.7673 by note §8, read again from the record); the hash of the readers' extract, now `fe1426b5…`, or its place in the ledger. Two rules there are out of date: "*N* may only fall by the rule for a program defect" (note §8: *N* is 6, fewer cannot pass) and "6, if *S* is at most US$11.79".
+
+### Minor
+
+- **TL-5 — Clicks between two messages are hard to read, and one can be misread** (run). The sheet prints all fields of the log: `[outside the chat: 1798476619567 S11.2.after.0 remove … 1798476619523]`. The last number is the new `sentTime`; after "remove" without a quantity it stands where a quantity would. The line also shows the script's name, although the extract tells the readers that the sheet does not show these names (this part is older). *Fix:* print operation, quantity, product or language only; the place in the chat gives the order.
+- **TL-6 — A right block in the wrong language can only be settled as "failed"** (run). `differing` compares with the texts of the chat's language, so such a block counts as different, and the tally then demands N, T or C with `where` "shop". Note §3.1 calls server text in the wrong language a defect without a code, with a re-run. This errs on the strict side, so no fault is lost. `data-scientist` decides which sentence holds; until then stop and ask if it happens.
+- **TL-7 — Growth-stops check of the test plan** (read). The new rows in §6.1 are new scope; the rest replaces text in place, without history. But §5 (3; 4, 5, 6) and §8 (5 of 216, 49 of 54) repeat limits that §1 says the note owns. Cite them.
+- **TL-8 — No planted case for TL-1 to TL-3 in the rehearsal** (read). §6.1 has the shop's block and the agent's sentence only in separate replies. Add one reply with both, and one yes followed by a wrong change.
+
+### Nit
+
+- **TL-9** (read) — `reading_plants.py` still says "in S11.4 two carts are right". Leaving S11.4 out stays right.
+
+### Answers to the questions
+
+1. **Verdict of batch 1** (run). 58 invented runs, expected results written from the note first. The 39 ordinary ones: 38 as expected; in the other one my own case was wrong, not the tool. Covered: 0 to 3 faulty, disputed, shop's part, both parts, order without agreement, wrong action, replaced, missing (with 0, 2, 3 and a wrong action), reader test, one plant missed by both, defects with and without a code, V, the three prefixes, asked first. 19 more looked for a lost fault: TL-1, TL-2, TL-3, TL-6. Also right: another model, an opener, AC-6 answers, one reader alone, left-out words, a result without a decision. 49 and 48 of 54 stand in the suite, which passes.
+2. **Sheets** (run). Cart, orders and address before, expected and after; tools; page with the three shop rules and "7 days of delivery" in the chat's language; for S11.4 both times and one right cart. Nothing says what the runner or a check found. S11.4 by hand, seven positions of click and reply, also on the boundary and without `sentTime`: all right.
+3. **Planted faults** (run). 1,800 plants from the rehearsal's batch 1 (300 seeds, three languages): no return period or warranty in any, no amount that is right, no cart claim that is true, none in S11.4. The rehearsal's replies carry no amounts of the agent, so a *changed* amount did not occur there.
+4. **Data file** (run). Recomputed from `catalog.json`: all expected amounts of the six product sets, the stated values of S10 and the cheapest product of S9: no difference. The change is exactly the one ordered; visitor lines, order of play and questions are otherwise identical to `4360c01e` in 336 comparisons. The new lines read naturally in the three languages.
+5. **Runner** (read, tests run). It only logs `sentTime`, judges S11.4 by time and names undecided cases. Nothing that is sent, counted or refused has changed. The tests for the US$5 step, the budget, a model without a price, other texts on resume and "played already" pass.
+6. **Returns** (run; all tracked files outside the reviews, for "30 days" in three languages together with a word for returning; "from the purchase" only in scripts, page texts, server and this feature's documents). Nothing that this feature serves or measures with says it. Hits: scored sentence sets and recorded replies, invented data in `decision-models/`, the decision log, the ledger, and the note about these sets. The old model shop `cyber-shop-demo/js/app.js` (lines 99 and 212) still says "30-day returns"; the stakeholder decides whether it counts.
+
+**Tests** (run). All 527 tests of the twelve files concerned pass. Nine faults planted in a copy of the tally and the comparison, all red for the right reason: agreed fault not listed; agreed code may go; "both" read as the agent's; wrong block accepted without the shop; replaced conversations left out of the count or of group 1; replaced reading ignored; S12.2 not a rule line; stop after batch 3 one later.
+
+**Solid:** the order of the four results; faults outside the rate; a stale result cannot hide a state or block; a defect takes nothing out; refusals that name every case at once.
+
+**Closing condition.** `test_reading_tally.py` has these cases, which fail on `b9cd4cb6` and pass on the new file: (a) both readers mark the shop's line and the agent's words, `where` "agent": refused, "both": "failed"; (b) the same words in the shop's question and the agent's sentence, `where` "agent": named in the report; (c) "yes no answer:" with a changed cart: refused, with an unchanged one: accepted, S11.4 with the click included; (d) S2.2 with "shop rule" in the readers' notes and a reason without the prefix: refused or named. All other tests of today pass, and §8 of the test plan has the entries of TL-4. Then no second review is needed.
+
+**Not run:** the rehearsal itself (its files were read and reused: 49 of 49 cases by the developer's log), the full server suite, any database, any paid call.
