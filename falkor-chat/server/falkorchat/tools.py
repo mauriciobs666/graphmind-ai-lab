@@ -95,7 +95,7 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
-from . import querygen
+from . import extraction, querygen
 from .config import CallContext
 from .embedding import Embedder
 from .llm import extract_own_line_json_object
@@ -408,12 +408,30 @@ LOOKUP_COMPLETE_NOTE = "This is everything the shop knows about this product."
 #: it, so "again" would be false, and the prompt only says to pick from a list
 #: after a lookup miss, so the pick instruction rides here. The price half keeps
 #: D2's K-079 purpose: the list carries no prices.
+#: This pair is for a run without a language, one that the shop did not start.
 FILTER_CATEGORY_MISS_FINDING = "no catalog category has that name"
 FILTER_CATEGORY_MISS_HINT = (
     "that is not a catalog category, so this is every product in the catalog "
     "instead; if the customer named a product, pick it from this list and use its "
     "productId; to get a product's price or category, call lookup_product_fact "
     "with its exact catalog name from this list"
+)
+
+#: The same for a chat of the shop, beside the list of categories. "No catalog category has
+#: that name" made the agent tell a visitor that a category his pages show ("Relógios e
+#: pulseiras") does not exist, so the finding speaks of the spelling only, and the hint sends
+#: the agent to the list first. The rest does what the hint above does.
+SHOP_CATEGORY_MISS_FINDING = (
+    "the search word is not written like any category name, so nothing was searched; "
+    "this does not mean that the shop lacks it"
+)
+SHOP_CATEGORY_MISS_HINT = (
+    "these are all the shop's categories, with the names the customer sees; if one of them "
+    "fits what the customer means, call filter_products again with it, and with the same price "
+    "limits and badge as before, before you answer; if the customer named a product, pick it "
+    "from the catalog list and use its productId; if neither list has what the customer means, "
+    "the shop does not sell it; to get a product's price or category, call lookup_product_fact "
+    "with its exact name from the catalog list"
 )
 
 #: `query_graph_data`'s result when an empty `catalog` result names a category
@@ -548,8 +566,14 @@ class FilterProductsTool:
     §3.5). Every result carries an `items` key. When nothing matches (AC-3) the tool asks
     `services.has_category` — the repository's own category match, without the price
     bounds — whether the `category` exists (K-078 id2 D8):
-    - an unknown category (e.g. a translated product name sent as one) returns
-      `{"items": [], "finding": FILTER_CATEGORY_MISS_FINDING, "hint":
+    - in a chat of the shop (the run has a language) the category may also be a name that
+      the shop's pages show for it, in any of their languages, in any case and with or
+      without accents (`services.category_labels`). Anything else returns `{"items": [],
+      "finding": SHOP_CATEGORY_MISS_FINDING, "hint": SHOP_CATEGORY_MISS_HINT,
+      "categories": [{"category", "label"}], "catalog": […]}`: every category, with its
+      label in the run's language if it has one, and the `catalog` described next;
+    - in any other run an unknown category (e.g. a translated product name sent as one)
+      returns `{"items": [], "finding": FILTER_CATEGORY_MISS_FINDING, "hint":
       FILTER_CATEGORY_MISS_HINT, "catalog": […]}`, where `catalog` is
       `services.catalog_index` — `{productId, name}` only, no price (D2, K-079) — so the
       model can pick the real product's `productId`, as after a `lookup_product_fact` miss;
@@ -615,7 +639,40 @@ class FilterProductsTool:
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
         category = arguments.get("category")
-        rows = self._services.filter_products(
+        rows = self._rows(ctx, category, arguments)
+        if not rows and category is not None and not self._services.has_category(
+            ctx, category=category,
+        ):
+            language = _run_ctx_of(run).get("language")
+            if not language:
+                return json.dumps({
+                    "items": [], "finding": FILTER_CATEGORY_MISS_FINDING,
+                    "hint": FILTER_CATEGORY_MISS_HINT,
+                    "catalog": self._services.catalog_index(ctx),
+                })
+            labels = self._services.category_labels(ctx)
+            wanted = extraction.normalize_label(category)
+            shown = next((known for known, names in labels.items()
+                          if wanted in map(extraction.normalize_label, names.values())), None)
+            if shown is None:
+                return json.dumps({
+                    "items": [], "finding": SHOP_CATEGORY_MISS_FINDING,
+                    "hint": SHOP_CATEGORY_MISS_HINT,
+                    "categories": [
+                        {"category": known,
+                         **({"label": names[language]} if language in names else {})}
+                        for known, names in labels.items()
+                    ],
+                    "catalog": self._services.catalog_index(ctx),
+                }, ensure_ascii=False)
+            rows = self._rows(ctx, shown, arguments)
+        if rows:
+            return json.dumps({"items": rows})
+        return json.dumps({"items": [], "finding": "no matching products found"})
+
+    def _rows(self, ctx: CallContext, category: Any,
+              arguments: dict[str, Any]) -> list[dict[str, Any]]:
+        return self._services.filter_products(
             ctx,
             category=category,
             min_price=_coerce_price_bound(arguments.get("minPrice")),
@@ -623,17 +680,6 @@ class FilterProductsTool:
             badge=arguments.get("badge"),
             limit=DEFAULT_FILTER_LIMIT,
         )
-        if rows:
-            return json.dumps({"items": rows})
-        if category is not None and not self._services.has_category(
-            ctx, category=category,
-        ):
-            return json.dumps({
-                "items": [], "finding": FILTER_CATEGORY_MISS_FINDING,
-                "hint": FILTER_CATEGORY_MISS_HINT,
-                "catalog": self._services.catalog_index(ctx),
-            })
-        return json.dumps({"items": [], "finding": "no matching products found"})
 
 
 class ViewCartTool:

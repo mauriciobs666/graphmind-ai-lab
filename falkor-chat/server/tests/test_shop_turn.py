@@ -435,6 +435,42 @@ def test_results_that_show_nothing(shop, call):
     assert "shopFacts" not in shop.rows[-1]
 
 
+def test_a_part_of_a_label_leads_to_the_category_and_its_list(catalogue, checks):
+    """Recorded: asked for "Relógios", the agent denied a category the pages show. The first
+    result now holds the label; it is no list for the visitor, the second one is."""
+    shop = Shop(catalogue, checks, "pt-BR")
+    text = shop.say("Quais relógios vocês têm?",
+                    [("filter_products", {"category": "Relógios"})],
+                    lambda: [("filter_products", {"category": next(
+                        row["label"] for row in json.loads(shop.told())["categories"]
+                        if "Relógios" in row["label"])})],
+                    "O primeiro é o mais barato.")
+    wearables = shop.services.filter_products(
+        shop.ctx, category="Wearables", min_price=None, max_price=None)
+    assert len(wearables) == 2
+    assert text == "\n".join(
+        f"- {row['name']}: ${row['price']:.2f}" for row in wearables
+    ) + "\n\nO primeiro é o mais barato."
+
+
+def test_a_product_named_as_a_category_is_still_added(catalogue, checks):
+    shop = Shop(catalogue, checks, "pt-BR")
+    shop.say("Adicione o mouse sem fio",
+             [("filter_products", {"category": "Mouse sem fio", "maxPrice": 100})],
+             lambda: [("add_to_cart", {"productId": next(
+                 row["productId"] for row in json.loads(shop.told())["catalog"]
+                 if row["name"] == NAMES[MOUSE])})],
+             "Pronto.")
+    assert shop.cart == {MOUSE: 1}
+
+
+def test_an_unknown_category_shows_the_visitor_no_list(catalogue, checks):
+    shop = Shop(catalogue, checks, "pt-BR")
+    assert shop.say("Vocês têm música?", [("filter_products", {"category": "Música"})],
+                    "Posso ajudar com outra coisa.") == "Posso ajudar com outra coisa."
+    assert "shopFacts" not in shop.rows[-1]
+
+
 def test_a_second_message_has_only_new_facts(shop):
     first, second = shop.turn("Add a mouse, then the SSD", add(MOUSE), "First one is in.",
                               add(SSD), "And the second.")

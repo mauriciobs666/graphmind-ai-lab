@@ -2749,3 +2749,42 @@ The unit is final if, on the next frozen copy, `scratch/names-review/grid.py` pr
 **The five changes.** (1) Category noun after the number: right, no wrong rejection. "Vestíveis" changes no verdict of the older checks on 1,694 sentences; "- Vestíveis" and "Vestíveis: Smartwatch Series 5 …" pass. (2) No number in the free words: right, falls away with EN-6. (3) Plural kinds: right. (4) "They are": right before products. "I added both. They are a mouse and a webcam" is rejected only if the turn also searched; rare, leave it. (5) List lines: right after EN-6. The new gap "We have four peripherals. The first is a mouse" can stay.
 
 **To close:** apply the diff with the three tests; `cmpx.py` then prints no `REJ`, and the closing condition holds as before. No third review is needed if the author shows both outputs.
+
+## Categories by the names of the pages
+
+**Date:** 2026-12-28 · **Reviewer:** `analyst` · **Reviewed:** the frozen copy `scratch/cat-frozen` against its HEAD: `filter_products`, `category_labels`, `normalize_label` and their tests. Measured against `scratch/trial6-settlement.md` (c), plan §3.6 and note §3.
+
+**Verdict: approve with one small change** (CT-1 and CT-2, one sentence of text, before the paid turns). The program part is right; no correct call behaves differently. "Run" means executed on port 6398.
+
+CPG: considered, not relevant — `cpg_falkorchat` is stale; the source was read.
+
+### Major
+
+- **CT-1 — The new hint asks for a second call and does not say to keep the filters.** "Quais relógios vocês têm até $100?": the first call has `maxPrice`, the hint says "call filter_products again with it". A second call with the category alone puts "Smartwatch Series 5: $249.99" into the shop's list, and no check sees it (run, scripted). Whether Haiku drops the limit is not known; before, no miss asked for a second search. *Fix:* "… again with it, and with the same price limits and badge as before, before you answer".
+
+### Minor
+
+- **CT-2 — No way out when nothing fits** (read). For "drones" the finding says "this does not mean that the shop lacks it", and the hint covers a fitting category and a named product only. A true "no" can become "I could not search for drones, but we may have them"; that sentence is posted (run). *Fix, after the product clause:* "if neither list has what the customer means, the shop does not sell it". That is true: the second list holds every product, and it denies nothing that is on a list.
+- **CT-3 — `query_graph_data` still answers with the old sentence** (read): "no catalog category or product has that exact name", with English names only. Its hint does send the agent to `filter_products`, which now finds labels. Leave it; look at it in batch 1.
+- **CT-4 — Plan §3.6 does not state the new behaviour.** Add a clause to its `filter_products` bullet. The author already names the two live-spec places for the close.
+- **Nits.** On an empty catalogue "these are all the shop's categories" stands over an empty list; `query_graph_data` guards against that. The test for blanks has none inside a label. If two categories ever shared a label, the first by name would win silently; the content test forbids it within a language, not across languages.
+
+### Answers to the questions
+
+1. **Ordinary calls.** Unchanged. The stored English name is tried first and wins; labels are read only after a miss. Price and badge hold after a label (run; dropping any one turns tests red). A blank category still means none. A number or a list raises the same error as before.
+2. **Is the text true?** Yes, also with a price limit; a label emptied by a limit gives "no matching products found". In a language without labels only the English names come.
+3. **Something worse?** *Loop:* every name on the list gives products when sent back (run), and the turn ends after 8 steps in any case. Eight misses in a row post nothing, as before. *Wrong product:* "webcam" is the one word that fits a wrong category; Cameras has only the action camera, and the hint names categories first. The full product list is still there. *Talk about searching:* "the search word is not written like …" would be posted unchecked (run). *Everyday names after a miss:* unchecked as before (EN-4), but a second search now switches the check on. *Labels in replies:* 640 sentences with labels or English names, plain, bold, quoted and in lists: none rejected (run).
+4. **Cost.** A miss has about 2,000 characters instead of 1,400: some 150 tokens per later call, plus one more call, together well under US$0.001. 38 ms instead of 8. Two of the 8 steps instead of one, so an add with a rewrite still fits.
+5. **Language.** Right. Only the storefront sets it, also for older versions there, and it helps them too. Other channels get the old answer, byte for byte.
+6. **Re-seeding.** The seed is one query that changes in place, so no read sees half of it. Several reads may see old and new; the worst result is one more miss.
+7. **`normalize_label`** is in the right place, beside `normalize_name`. No stored value is compared with it.
+
+**Planted faults** (14, none from the author's list): 8 turned tests red. Of the 6 others, 5 change nothing on today's data and configuration (compatibility letters, `casefold` against `lower`, a category turned into text, first or last label of a category, fixed languages) and one is the nit on blanks.
+
+**In the paid turns, look at:** a category with a price limit (kept?); a kind of goods that the shop lacks (a plain "no"?); "webcam" and a camera for calls; whether "search word" or an English category name reaches a Portuguese or Spanish visitor; the number of calls after a miss; S7.1, S9.3, S9.4.
+
+**Closing condition.** The hint has both clauses, the test that spells it out has them too, and the three test files pass. In my copy, exactly the 12 cases of that test turned red with the new text. No further review is needed.
+
+**Runs.** `test_shop_tools`, `test_tools`, `test_shop_turn`: 783 passed. Not run: the full suite.
+
+**Proposed REVIEW.md line**, for `falkor-chat/REVIEW.md`, *Always check* (source: CT-1, CT-2): A tool result that asks the model to call a tool again says which arguments of the first call to keep, and what holds when nothing it offers fits.

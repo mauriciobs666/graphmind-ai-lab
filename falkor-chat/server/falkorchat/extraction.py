@@ -27,6 +27,7 @@ malformed top-level shape.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -76,6 +77,15 @@ def normalize_name(name: str) -> str:
     calls it for its own in-memory matching.
     """
     return _WHITESPACE_RE.sub(" ", name.strip()).casefold()
+
+
+def normalize_label(text: str) -> str:
+    """`normalize_name` without accents, to compare a word with a label that is shown to
+    people ("Relogios", "RELÓGIOS"). Both sides are normalized when they are compared; no
+    stored `…Normalized` property is made or matched with it.
+    """
+    letters = unicodedata.normalize("NFD", normalize_name(text))
+    return "".join(c for c in letters if not unicodedata.combining(c))
 
 
 def normalize_product_id(value: Any) -> str:

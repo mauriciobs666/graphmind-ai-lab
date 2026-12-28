@@ -3242,6 +3242,22 @@ class Services:
         index = [{"productId": r["productId"], "name": r["name"]} for r in rows]
         return sorted(index, key=lambda r: r["name"])
 
+    def category_labels(self, ctx: CallContext) -> dict[str, dict[str, str]]:
+        """Every category, sorted, with the name the shop's pages show for it in each
+        language: `{"Cameras": {"en": "Cameras", "pt-BR": "Câmeras", …}, …}`.
+
+        Read from the graph with the query of the pages' catalogue, once per language of the
+        shop, so the names cannot differ from what the visitor sees. In a graph seeded
+        before the texts existed, every category has `{}`.
+        """
+        found: dict[str, dict[str, str]] = {}
+        for language in config.STOREFRONT_LOCALES:
+            for row in self._repo.read_catalog(language=language):
+                labels = found.setdefault(row["category"], {})
+                if row["categoryLabel"]:
+                    labels[language] = row["categoryLabel"]
+        return dict(sorted(found.items()))
+
     def catalog_categories(self, ctx: CallContext) -> list[str]:
         """The catalog's distinct `category` values, raw as stored and sorted
         (K-086 D6, `docs/plans/salesperson-query-graph-data.md` §4.1).

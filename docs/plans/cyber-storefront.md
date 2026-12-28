@@ -206,7 +206,7 @@ U3 builds the storage and the reading (§4). U5b builds the split in `executor._
 - if CONTEXT says earlier messages are not shown, a question about them gets the answer that the agent cannot see them any more;
 - names stay exactly as in the catalogue, also when the agent says which products there are below the shop's list; shipping, returns and warranty from the constants;
 - call `place_order` when the customer wants to order or agrees to the order shown; save an address first if they give one;
-- `lookup_product_fact` returns `categoryLabel`, `badge`, tagline, description, specifications and "this is everything the shop knows about this product"; `filter_products` gains an optional `badge` argument.
+- `lookup_product_fact` returns `categoryLabel`, `badge`, tagline, description, specifications and "this is everything the shop knows about this product"; `filter_products` gains an optional `badge` argument, finds a category by any name the pages show for it, in any language, and answers an unknown one with all categories and their labels beside the product list.
 
 ### 3.7 Front end (FR-1, FR-3, FR-9, FR-10, FR-12)
 
