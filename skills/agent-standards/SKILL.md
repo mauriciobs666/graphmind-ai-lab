@@ -72,5 +72,8 @@ non-MCP fallback, or it works in exactly one of them.
 3. Bump that file's `Verified:` stamp to today + the exact URL checked.
 4. Append a dated note to `claude/cobb/kaizen/history.md` (what drifted, what changed).
 
+In another project, write no lesson into the team repository's files: use what the live doc says and
+capture the drift in the pool (`ws:agent-team`) instead of doing steps 2 to 4.
+
 This skill is the single update target for K-005 (the automated doc-drift job),
 should it be built.

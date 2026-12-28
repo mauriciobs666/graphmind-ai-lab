@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `teco` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22). `Skill` added to `tools:`, so it can run a team skill (FR-6). Registers the pool-capture guard (matcher `mcp__falkor-chat-agent-team__.*|mcp__cypher__query`, `|| exit 2`, `onFailure: "block"`); no `coordgraph` outside the team repository; later conventions of a new project go through `project-kickoff`.
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-12-25 — GAL-F0080 U6a: the environment comes from `dev-env`, in every project
 
 - **What:** three `SessionStart` hooks (`claude/scripts/start-dev-env.sh`, matcher `startup|resume`) run `dev-env start` and report it; `mcpServers` repeats `.mcp.json`, with `wait-for-mcp-server.sh` as `headersHelper`; `mcp__ccg__ask`/`mcp__ccg__resolve` in `tools:`; one guardrail on `dev-env` (stop only when the user asks). Step 1 is `dev-env status`, `dev-env start` if something is down, then `ensure-environment.sh` through `~/.claude/agents`, which lost its two launches and keeps the CPG freshness report. The rules its launch messages carried moved into the failure text of `start-dev-env.sh`; the rows of `checks/mapping.tsv` point there.

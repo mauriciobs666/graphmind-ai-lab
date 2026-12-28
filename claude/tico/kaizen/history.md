@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `tico` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22). `Skill` added to `tools:`, so it can run a team skill (FR-6). Registers the pool-capture guard (same shape as `teco`'s); follows `project-kickoff` at a new project's first session; may write its files and commit them and the `keys.json` entry, `git init` included; no `coordgraph` outside the team repository.
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-12-25 — GAL-F0080 U6a: opening tico brings the environment up
 
 - **What:** the same three `SessionStart` hooks, `mcpServers`, ccg tools and `dev-env` guardrail as `teco`. "Never do it unannounced" and "you don't touch Docker" have one exception, `dev-env start`.

@@ -41,7 +41,7 @@ account-synced Anthropic skills land in `~/.claude/skills/synced/`, and with a w
 appeared inside this repo as untracked files (`skills/synced/` is gitignored as a belt-and-braces
 guard). Recreate on a new machine with
 `mkdir -p ~/.claude/skills && for s in <repo>/skills/*/; do ln -s "$s" ~/.claude/skills/; done`
-(skip `README.md`); a **new skill here needs its own link added**. Kiro keeps the whole-dir link
+(skip `README.md`); a **new skill here needs its own link added** (`claude/scripts/audit-team.sh` check 21 fails without it). Kiro keeps the whole-dir link
 (`ln -s <repo>/skills ~/.kiro/skills`) — it only reads. Skills are progressively-disclosed (only
 the `description` is always-on), so exposing every skill costs ~nothing; unused ones never activate.
 

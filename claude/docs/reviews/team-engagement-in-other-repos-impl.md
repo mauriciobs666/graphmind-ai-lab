@@ -351,3 +351,114 @@ shebang in the core or either wrapper; a `PATH` lookup for `readlink` (core, `te
 empty-program check; a falsy or blank `agent` read as none; every graph call passed; no team-repo
 early exit; no read hint; no disagreement, boolean or opt-out check; no `^`. Not run: a live
 registration, so how the harness reads the two-part matcher is unprobed.
+
+## U3b and U3a.2: prompts, hook registration, audit checks — Pass 1 (2026-12-28)
+
+### Scope and verdict
+
+The uncommitted diff under `claude/` and `skills/` (without `claude/docs/SPEC.md`,
+`claude/cobb/kaizen/plan.md` and the ledger) against plan §3, §4 U3a item 2 and U3b. The hook wiring's
+security is a separate review. The manual and the `SPEC.md` sections are later work.
+
+**Verdict: approve with suggestions.** No blocker or major. The changed sentences agree with their
+prompts, with each other and with `project-kickoff`.
+
+CPG: considered, not relevant — prompts, shell and one check script.
+
+### Findings
+
+**R1 (minor) — two of the coordgraph lint errors are this feature's.** Verified: `docs/BACKLOG.md:331`,
+the `Depends on` line of `GAL-F0082` (commit `b946eb6a`), gives two of the 10 `lint` errors behind the
+failing audit, so not all of that failure is older than the feature. In a scratch copy,
+`- **Depends on:** C-1001` took the count from 10 to 8 with no `GAL-F0082` error. The trigger ("the P2
+plan") then goes into the item body.
+
+**R2 (minor) — the graph name for a new project is stated only in `project-kickoff`.** Read:
+`teco.md` (graph-dba handoff, CPG freshness), `cpg-analysis` §1 and the specialists still say
+`cpg_<component>`, and `joern-cpg`, which `graph-dba` loads to build, says nothing about another
+project. A build asked for outside "Adding later" (`teco` finding "no CPG") can take a team graph's
+name on the shared FalkorDB; the loader refuses a non-empty graph, which leads to a guarded `--reset`
+question about the team's graph. Suggestion, beside the new artifacts sentence in
+`skills/joern-cpg/SKILL.md`: "In another project the graph is `cpg_<key>__<component>` (key in lower
+case, two underscores), never `cpg_<component>`."
+
+**R3 (minor) — `coordination-graph` has no other-project limit, and six more agents can now load it.**
+Its description fires on writing a backlog item, so a delegate can. Read, not run (`sync` writes the
+shared graph): a relative path is taken against the team repository (`commands_store.py:_relative`),
+so `sync docs/BACKLOG.md` syncs the team's file and exits 0, and the agent reports the project's file
+mirrored; a path the team lacks prints `skipped` (`sync.py:sync_paths`); an absolute path fails.
+Mitigating: `coordgraph` is not on `PATH`, and the documented entry is a repository-relative script.
+Suggestion, under "Entry point": "The graph mirrors only the repository that `~/.claude/agents` links
+into. In another project run no `coordgraph` command; the files there are the only state."
+
+**R4 (minor) — nothing fails when an agent loses `Skill`.** Verified: with `Skill` removed from
+`analyst`'s `tools:` in a scratch copy, checks 20 to 23 pass. FR-6 and AC-4 then fail for that agent
+with no signal. Suggestion, in check 21 of `claude/scripts/audit-team.sh`: every agent whose
+frontmatter has a `tools:` line lists `Skill`. The rule holds for any new agent, so it can be added in
+its own small change; the removal above is its red case.
+
+**R5 (nit) — the sentence checks do not see an exception added after the sentence.** Verified: "A file
+name may be kept when useful." appended after the label sentence in `coder` or `teco` passes checks
+20 to 23, as does an HTML comment opened before it. Every in-sentence weakening is caught. A substring
+check cannot do more; review of prompt diffs covers it. No change asked.
+
+**R6 (nit)** — `claude/AGENTS.md`, "Maintenance rules", says the path sentence covers `claude/…` or
+`skills/…`; it also covers `cpg/…`.
+
+### Checks run
+
+- `audit-team.sh` on the tree: checks 17 to 23 pass (suite of check 23: 498 cases); it fails on the
+  home-path leak and coordgraph lint. None of the modified or untracked files contains the home path.
+- Scratch-copy mutants, each red: check 21 (missing link; link to another skill), check 22 (capture
+  sentence altered; path sentence altered), check 23 (no `onFailure`; `timeout: 100`; pool-only
+  matcher; `|| true`; an `if:`; `async: true`), check 3 (wrong wrapper path). Unmutated copy: green.
+- `check-dev-env-agents.py --mutants` (every mutant shown killed), `check-mapping.py`,
+  `check-coverage.py`, `check-teco-playbooks.py`: green.
+- Plan §3.5, "in another project the pool connection comes only from `teco`/`tico`": true on this
+  machine. Server names only were read: no user-scope or project-scope entry in `~/.claude.json`, no
+  plugin, no MCP key in the user settings, no `/etc/claude-code`, no `.mcp.json` in `~/`, `~/prg/` or
+  `~/.claude/`. It would stop being true if a project defined the server itself (AC-7 forbids).
+- N1 of U2 Pass 2: fixed. Check 23 writes the two-part matcher out and reddens without the graph half.
+
+### What's solid
+
+- The label and path sentences are byte-identical in all 13 prompts, `devops` outside its persona
+  markers.
+- "No lesson into the team repository's files" covers each instruction found that writes one from a
+  working session (`graph-dba`, `falkordb-quirks.md`, `cobb`, `agent-maintenance`, `agent-standards`).
+- `tico`'s write purposes, commit grant (e) and the kickoff steps match.
+
+### Open questions
+
+None. No new `REVIEW.md` line proposed.
+
+## U3b and U3a.2 — Pass 2 (2026-12-28): R1 to R4, R6 and security H2 revised
+
+**Verdict: approve.** No blocker, major or minor. CPG: considered, not relevant — as in Pass 1.
+
+- **R1: fixed.** `coordgraph lint` gives 8 errors, none on `GAL-F0082`; the trigger is in the item body.
+- **R2: fixed.** `skills/joern-cpg/SKILL.md` states `cpg_<key>__<component>`, matching the kickoff skill.
+- **R3: fixed.** `skills/coordination-graph/SKILL.md` forbids `coordgraph` in another project, under
+  "Entry point".
+- **R4: fixed.** Run: check 21 is red with `Skill` removed from each of the six agents, replaced by
+  `SkillX`, with an empty `tools:`, and with a `tools:` line newly given to `coder`; green with `Skill`
+  last without spaces, a YAML list and a trailing comment.
+- **R5: not changed**, as intended.
+- **R6: fixed.**
+- **Security H2: fixed.** Run: check 23 is red for each of `teco` and `tico` with the pool or graph
+  server renamed or declared a second time, and for `coder` declaring either server, by name, by
+  reference, or the same target under another name; green with an unrelated server.
+
+**Nit R7** — check 23 passes `mcpServers` written as a mapping instead of a list (run: `coder`
+declaring the pool URL that way stays green; only the keys are read). Every prompt uses the list form,
+and whether the harness accepts a mapping was not checked. A "must be a list" failure ahead of the
+loop reddened that plant in a scratch copy and left the control and the green cases green.
+
+**Nit R8** — the root `REVIEW.md` line committed in `530508ae` ("names a script by a path the project
+cannot supply") reaches `cobb.md`, which names `claude/scripts/audit-team.sh` twice relatively (grep of
+the 13 prompts; no other has one). Its path sentence says where that resolves, and check 20 enforces the
+rule for `teco` and `tico` only. Text older than this diff; `~/.claude/agents/scripts/audit-team.sh`
+would satisfy the line.
+
+On the real tree checks 20 to 23 pass; the audit still fails on the home-path leak and coordgraph
+lint. The guard suite was skipped in these runs: no file it tests changed since Pass 1.

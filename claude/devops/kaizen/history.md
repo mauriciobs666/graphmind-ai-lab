@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `devops` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22). Both stand outside the shared persona span.
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-12-25 — GAL-F0080 U6a: the `dev-env` rule
 
 - **What:** one bullet in "Claude Code specifics" (outside the shared-persona span): `dev-env stop` only when the user asks, only in their own message; `--yes` only after they agree to that list, start and stop in the background or with a 10-minute limit. Word for word the same in `teco` and `tico` (`audit-team.sh` check 20).

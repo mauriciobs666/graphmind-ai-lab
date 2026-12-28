@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `data-scientist` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22). `Skill` added to `tools:`, so it can run a team skill (FR-6).
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-12-18 — plan.md: K-004 and K-005 closed
 
 - **K-004:** the item named three sites with the "one ULP" wording. Two are fixed (commit `a26d266f`): the `model-bench/tests/test_stats.py` docstring now says "two ULPs", and `model-bench/docs/HISTORY.md` carries a dated correction line giving `(_Z_95 - inv_cdf(0.975)) / math.ulp(inv_cdf(0.975)) == 2.0`. The third, `docs/reviews/small-model-benchmarking-ml.md` (finding n-ML-3, still reads "one ULP"), is deliberately left unedited because that review is `Status: archived` and frozen; the HISTORY correction line is its pointer. The closure is complete, not partial.

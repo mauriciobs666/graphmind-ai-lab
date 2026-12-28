@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `frontend-engineer` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22).
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-11-10 — `Python/web/test gotchas` pointer (D7)
 
 - **What:** extended retrieval quote.

@@ -103,6 +103,12 @@ core → agents:
   core, and deliberately not layered on `guard-destructive-ops.sh` (different hazard class: offensive
   tools and network exploitation, not shared-state destruction). Extract a core only if a second
   exploitation-shaped agent appears (`security-expert/kaizen/plan.md` K-003).
+- **`guard-pool-capture.sh`** ← `teco`, `tico` (`guard-tico-pool-capture.sh`), matcher exactly
+  `mcp__falkor-chat-agent-team__.*|mcp__cypher__query`, registered as `<wrapper> || exit 2` with `timeout: 10`
+  and `onFailure: "block"`: a hook that cannot run blocks every pool and graph call of new `teco`/`tico`
+  sessions. In another project (another work-item key) a `feeds_pool: false` key writes nothing to the pool,
+  a capture needs the line `Project: <KEY>`, and any graph call that names an `agent` is denied (one without is
+  a read). Decision table: the script's header; `audit-team.sh` check 23 pins the registration, keeps both servers to these two prompts under these names, and runs `scripts/test-guard-pool-capture.sh`.
 - **`inject-playbook.sh`** (not a guard; §6) ← `teco/hooks/inject-playbook.sh`; triggers in
   `teco/playbooks/selectors.tsv`. `teco` also carries the `SessionStart` hook `ensure-environment.sh`
   (§7; CPG freshness only).
@@ -119,7 +125,7 @@ core → agents:
   runs `coordgraph sync <file>` itself (`skills/coordination-graph/SKILL.md`). `scripts/audit-team.sh`
   check 15 judges the registration.
 
-Tests and drift checks for all of the above: SPEC §12 (`scripts/audit-team.sh` checks 15 to 20).
+Tests and drift checks for all of the above: SPEC §12 (`scripts/audit-team.sh` checks 15 to 23).
 
 **Git-commit authority is prompt-level, not hook-enforced — except the no-footer rule below, which is a
 native settings.json deny rule, not a hook.** No `PreToolUse` hook checks a `git commit`, so the
@@ -130,7 +136,8 @@ carve-out). The grants table is SPEC §8. Two layers:
 - **Standing broad grants: `tico` and `teco` only, unconditioned on invocation mode** (interactive or
   delegated; tied to the role). `teco` commits any coordinated specialist's verified deliverable by
   explicit path (integrator role, wider than its Write/Edit guard). `tico` commits four things (SPEC
-  §8); of these, a one-off outside its doc kinds covers only files it wrote itself this session, because
+  §8), plus, under `project-kickoff`, a new project's kickoff files and its `keys.json`
+  entry; of these, a one-off outside its doc kinds covers only files it wrote itself this session, because
   the stakeholder's approval of the write is the review. `tico` also has a standing duty, not an offer,
   to verify at every session close that everything in its remit is committed and to report plainly
   anything left dirty that is not its to commit (`tico/tico.md`, "Session close is your
@@ -192,5 +199,6 @@ commit's explicit path list. Run `wi flush` only after a merge has completed, ne
   doc reaches **Ready for design** does `cobb` design the actual agent (name, prompt, tools,
   hooks) from it. Precedent: `claude/docs/requirements/security-expert.md`.
 - Adding/editing/renaming/removing an agent → update the agent source, its `kaizen/{plan,history}.md`, the full catalog entry in [`README.md`](./README.md), the name roster here, and — when team behavior or roster changes — the end-user manual `claude/docs/manuals/agent-team.md`, in the same change.
+- Every agent prompt carries, byte for byte, the two other-project sentences (what a capture may say, with its `Project:` label; where a `claude/…`, `skills/…` or `cpg/…` path resolves). A new agent gets both (`audit-team.sh` check 22).
 - Skills live in the repo-root [`skills/`](../skills/) home, not here. Their catalog is [`skills/README.md`](../skills/README.md); cobb's kaizen logs changes to `agent-maintenance`/`agent-standards`.
 - Don't paste full system prompts or duplicate the README catalog here — point to the source.

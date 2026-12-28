@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `coder` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22).
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-12-18 — plan.md: K-006 narrowed to one sub-item
 
 - **Evidence (re-checked):** `falkor-chat/docs/SERVER.md` §1.7 now carries the `FakeRepo`, `_SCHEMAS`/`KeyError`, JIT-swap and `test_queries.sh`-transcription facts (commit `a1355822`); `docs/DESIGN.md:402-418` already documents the mandatory/absent `waitsForHuman` self-loop; the fixture-teardown row is moot (`tests/test_storefront.py:1893` `catalog_repo` already wipes `reference` after the test). Only the `test_storefront_api.py` docstring sentence (capture `a1e6c1f4`) is unwritten, and K-006 is rewritten to it. Not re-derived: the `waitsForHuman` text at `DESIGN.md:402-418` is read, not run.

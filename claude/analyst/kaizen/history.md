@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `analyst` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22). `Skill` added to `tools:`, so it can run a team skill (FR-6).
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-12-18 — plan.md: K-001 closed (shakedown exercised by use)
 
 - **Evidence (re-checked):** `ls docs/reviews/*-rca.md falkor-chat/docs/reviews/*-rca.md` lists `analyst`-owned RCA documents (14 carry `Owner: analyst`; e.g. `falkor-chat/docs/reviews/` live-suite ANN flakiness RCA, `docs/reviews/connected-code-graph-p1-41-rca.md`), so the RCA mode the item waited on has run repeatedly on real defects, alongside the plan-review and code-review halves recorded 2026-07-11/12. Not re-audited: hook silence and verdict calibration on each (the item's original fine-grained checks); no defect against them is recorded.

@@ -27,6 +27,9 @@ cypher-mcp/.venv/bin/python -m coordgraph <sub>`. **Shared instance:** a store-b
 (views, `drift`, `sync`, `kb-status`); `bootstrap`, `rebuild`, `kb-reconcile` need the flag and are
 the distiller's/`graph-dba`'s, not yours. Never export `COORDGRAPH_EPHEMERAL_PORT`.
 
+**The graph mirrors only the repository that `~/.claude/agents` links into:** in another project run no
+`coordgraph` command, whatever a recipe below says; the files there are the only state.
+
 ## Status — read before trusting a recipe
 
 Every subcommand below is built and the shared mirror is loaded. **The post-edit hook is built and registered

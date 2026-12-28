@@ -18,11 +18,12 @@
 > if one becomes load-bearing.
 
 `graph-dba.md` (the always-on prompt) points here and stays lean; this file holds
-the perishable, growing fact list. When another lab project accumulates its own
-"live-verified FalkorDB facts" against this same build, **fold the generic ones in
-here** rather than letting them sit siloed in that project's docs — keep the
-project-specific corollaries in the project's own `AGENTS.md`, each pointing back
-to the general fact here.
+the perishable, growing fact list. When a component of this repository accumulates
+its own "live-verified FalkorDB facts" against this same build, **fold the generic
+ones in here** rather than letting them sit siloed in that component's docs — keep
+the component-specific corollaries in its own `AGENTS.md`, each pointing back to the
+general fact here. In another project, write no lesson into the team repository's
+files: capture it in the pool (`graph-dba.md`, Learning capture).
 
 ---
 

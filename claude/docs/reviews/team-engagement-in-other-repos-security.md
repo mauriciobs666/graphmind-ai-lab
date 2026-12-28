@@ -165,3 +165,95 @@ plan, and the suite cannot see the registration, so following it would leave S3 
 green. **Fix:** update §3.5 (matcher and graph row) before U3b, and have U3b's `audit-team.sh` check
 (c) assert the exact matcher `mcp__falkor-chat-agent-team__.*|mcp__cypher__query` in `teco` and `tico`.
 U4 should show one denied graph write from a live session.
+
+## Pass 3 (2026-12-28): U3b hook wiring
+
+**Verdict: approve with suggestions.** No blocker. One major (H1) rests on a harness behaviour nobody
+has probed; settle it in U4, before the feature closes. The registration itself is right.
+
+Scope: the uncommitted registration in `teco.md` and `tico.md`, `audit-team.sh` checks 3 and 23, and
+the sentences that keep another project's lessons out of team-repository files. Lens: code security and
+agent safety. CPG: not applicable (shell, prompts). Method: static reading, the registered command run
+through `sh -c` with hook JSON, check 23's script run on mutated copies, the suite (498 of 498). No
+live session, no server call, only this file changed. Checks 21 and 22 were read, not mutated.
+
+### Dispositions
+
+| Finding | Result | Rechecked by |
+|---|---|---|
+| S3, N1 | registered with the two-part matcher; check 23 pins it. Plan §3.5 text still shows the old one (close) | frontmatter read; mutants |
+| S4 | not fixed | plan §6 unchanged; the ledger gives it to feature close |
+| R1 | open: the timeout probe belongs to U4 | ledger |
+| R2 | fixed | `"$HOME"` is quoted; a `HOME` with a space and no wrapper exits 2 |
+
+### Can a delegate escape the hook?
+
+Under `claude --agent teco` or `tico`, no route found. Of the 13 prompts only `teco.md` and `tico.md`
+declare `mcpServers`; no other agent's hook matches a pool or graph tool, so none can answer `allow`
+against the `deny`; a delegate's `tools:` or `permissionMode` does not remove a parent's hook. U0 (per
+the ledger, not re-run here) showed the deny for a delegate and a delegate's delegate. That is not true
+of every way `teco` can run: see H1.
+
+### H1 (major, unverified): `teco` or `tico` spawned as a subagent, with delegates below it
+
+A plain `claude` session, or any session that is not `teco` or `tico`, can dispatch `teco` in another
+project (its `description` invites it). The subagent connects its own pool server and runs its own hook
+for its own calls. Whether that hook also sees the calls of agents `teco` spawns, and whether those
+agents get the pool tools at all, is not known. The hooks reference says subagent frontmatter hooks run
+"only while that subagent is running" and says nothing about nested agents. The recorded observation
+(`skills/agent-standards/claude-code.md`, "A custom main agent's frontmatter hooks") and U0's premise
+are both for a main session.
+
+If nested agents get the tools without the hook, an opted-out project reaches the pool through
+`teco` to `architect`: FR-5b, AC-6.
+
+**Fix:** add to U4, in a `--no-pool` scratch project: plain session, spawn `teco`, have it spawn a
+delegate that captures a marked fact and sends a producer-write; both must be refused or the tool
+absent. If either goes through, the fix needs a design decision (`architect`): the guard in every
+prompt with a pool tool, or in user settings, which plan §3.5 rejected. `tico` is not meant to be
+delegated, and the same probe covers its wrapper's shape.
+
+### H2 (minor, verified): check 23 pins the hook, not the premise that two files suffice
+
+Check 23 stays green when `teco.md`'s pool server is renamed (the matcher then matches nothing) or a
+second entry for the same URL is added. Check 20 compares these two agents with `.mcp.json`, so it
+covers a one-sided change (read, not run), not a rename in both places. A third prompt that gains
+`mcpServers` with the pool or graph server is judged by neither: check 23's list is fixed at two.
+
+**Fix:** in check 23, require that the prompts whose `mcpServers` name `falkor-chat-agent-team` or
+`cypher` are exactly the keys of `EXPECTED`, that each names both, and that no other entry has the pool
+URL.
+
+Check 23 does fail on a missing `|| exit 2` and a missing `onFailure`. Check 3's new parsing extracts
+both quoted commands correctly.
+
+### H3 (minor, inferred): routes the guard does not see, to add to plan §6 with S4
+
+- Captures made before `wi init` pass unlabelled, even when the answer will be "no feed"; so does a
+  checkout without `.work-items/`. `project-kickoff` could say: capture nothing before step 2.
+- The matcher goes by server name. A project `.mcp.json` that names the same server otherwise gives
+  tool names the guard never sees, at least for an agent without a `tools:` list, if it gets that
+  server.
+- `redis-cli` against `ws:agent-team` from Bash, like the hand-made HTTP call §6 already names.
+
+### H4 (minor, verified): team-repository files are protected by prompt only
+
+From another project, a `Write` to `claude/graph-dba/falkordb-quirks.md` in the team repository gets
+`ask` from `teco`'s and `tico`'s guard and `allow` from `cobb`'s doc guard. Under `teco` or `tico` the
+`ask` should win (stated by `guard-repo-writes.sh`'s header, not re-probed); `claude --agent cobb` opened
+directly in another project writes unprompted. Bash writes are unguarded everywhere. The new sentences
+sit where the write instructions are (`graph-dba.md`, `falkordb-quirks.md`, `cobb.md`, the three
+skills); a search of the other prompts found no further instruction to add to a team file. Nothing
+pins these sentences, unlike the two in check 22.
+
+**Fix:** state the limit in §6. No new hook is proposed: the doc guards allow by path in any project by
+design.
+
+### What is solid
+
+The registration has the matcher, `|| exit 2`, `timeout: 10` and `onFailure: "block"`; the reference
+confirms that `onFailure` covers timeouts and non-0, non-2 exits. The capture sentence, with its rule
+for untrusted `Project:` entries in `agent-maintenance` §5, teaches the property, not a workaround.
+
+No `REVIEW.md` line proposed: the existing harness-premise line covers H1. No document growth to report
+outside this new pass.

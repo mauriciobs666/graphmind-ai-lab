@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `architect` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22). `Skill` added to `tools:`, so it can run a team skill (FR-6).
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-12-18 — plan.md: K-004 moved to `tdd-engineer`
 
 - **Why:** the premise held (re-checked at `falkor-chat/server/falkorchat/llm.py:322` vs `:330`) and the test gap closed: commit `a26d266f` pins it with a strict `xfail` in `falkor-chat/server/tests/test_llm.py`. What remains is the one-line fix and dropping the xfail, a test-first code change; filed as an ID-pending item on `tdd-engineer`, not here.

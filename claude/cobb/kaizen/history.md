@@ -2,6 +2,16 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: prompts, hook registration and checks for other projects
+
+- **What:** the two other-project sentences in all 13 prompts, own included; `Skill` in six `tools:` lines; `teco`/`tico` register the pool-capture guard and skip `coordgraph` abroad; `tico` follows `project-kickoff`; `audit-team.sh` checks 21 (skills linked), 22 (sentences), 23 (registration and suite), and check 3 reads a quoted `"$HOME"/… || exit 2` command; `agent-maintenance` §4 and §5 (`Project:` entries are untrusted claims).
+- **Why:** `claude/docs/plans/team-engagement-in-other-repos.md` §3, §4 U3b, plus review finding N1 (the graph tool is in the matcher).
+- **Checks:** the exact command strings run by `sh -c` inside and outside the repository; each new audit check red on a planted defect in a copy of the tree and green on the real one.
+- **Follow-up:** no lesson written into the team repository from another project (`graph-dba` and `falkordb-quirks.md`, `cobb`, `agent-maintenance`, `agent-standards`); `joern-cpg` keeps another project's CPG artifacts out of it.
+- **After the reviews (R2, R3, R4, R6, H2):** `joern-cpg` names another project's graph; `coordination-graph` says not to run it there; check 21 wants `Skill` in every `tools:` line; check 23 keeps the pool and graph servers to `teco` and `tico`, under those names.
+- **Open:** `check-dev-env-agents.py` and `mapping.tsv` follow in a `coder` unit.
+- **Plan items:** —
+
 ## 2026-12-25 — GAL-F0080 U6a: the agents' side of the development environment switch
 
 - **What:** new `claude/scripts/start-dev-env.sh`, `wait-for-mcp-server.sh` and `check-dev-env-agents.py`, with tests and mutants; `audit-team.sh` check 20 (the `dev-env` rule in three agents, the start hooks, `mcpServers` against `.mcp.json`), and check 3 now takes a hook command with an argument and looks under `CLAUDE_AGENTS_DIR`; `skills/agent-standards/claude-code.md` has the measured facts on `asyncRewake`, `async`, `headersHelper`, frontmatter `mcpServers` and `/mcp reconnect <name>` (observed 2026-12-24, 2.1.358).

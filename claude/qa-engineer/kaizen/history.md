@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `qa-engineer` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 U3b: working in another project
+
+- **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22).
+- **Why:** team engagement in other repos, `claude/docs/plans/team-engagement-in-other-repos.md` §3.3, §3.4 (FR-5, FR-5a).
+- **Plan items:** —
+
 ## 2026-12-18 — plan.md: K-007 closed (three `falkor-chat` gotchas documented)
 
 - **Evidence (re-checked):** commit `a1355822` adds to `falkor-chat/docs/SERVER.md` §1.7 the nested `{"input": {...}}` body bullet, the `@mention`-run-is-untraced bullet (`app.py` builds `WorkflowTrigger(` with no `trace=`, confirmed by grep), and the `ModelGateway.from_env()` note; `falkor-chat/config/opencode.example.json` no longer carries the `openai` block (grep finds only `openai-compatible`), which moved to `opencode.cloud.example.json`.
