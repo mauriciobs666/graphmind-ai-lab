@@ -129,3 +129,116 @@ def _write(fd, entries, path):          # callers pass path.resolve()
     finally:
         tmp.unlink(missing_ok=True)
 ```
+
+## U3a part 1: `project-kickoff` skill and template — Pass 1 (2026-12-27)
+
+### Scope and verdict
+
+The untracked `skills/project-kickoff/SKILL.md` and `references/AGENTS.md.template`, and the added
+row in `skills/README.md`, against plan §3.1, §3.2, §3.4, §3.6, §3.7 and §4 U3a item 1, the
+requirements, and root `AGENTS.md`. The link and the check files (U3a items 2 and 3) were not in
+scope.
+
+**Verdict: approve with suggestions.** No blocker. K1 is a small edit worth making before the commit.
+
+CPG: considered, not relevant — Markdown only.
+
+### Findings
+
+**K1 (major) — neither kickoff commit is told to carry no session link.** Verified. The rule reaches
+the new project only through the template's "Commits" section. The step 2 commit goes to the team
+repository before any `AGENTS.md` exists, and a stopped kickoff (step 4) commits step 6 with no
+`AGENTS.md` at all. The team repository's guard for it is a project setting
+(`.claude/settings.json:49`), absent from `~/.claude/settings.json`, so it does not apply to a
+session opened in the new project. A harness attribution instruction there would add the link.
+Suggestion: one line in the skill covering both commits: "Neither commit message carries a session
+link."
+
+**K2 (minor) — the `keys.json` check misses staged changes.** Verified in a scratch team repository:
+with another edit to `keys.json` already staged, `git diff -- keys.json` showed only the new entry
+and the path-limited commit took both. Suggestion: `git diff HEAD -- keys.json`, which shows the
+staged edit (run).
+
+**K3 (minor) — `tico` cannot do step 5 as worded.** Traced. "Copy" reads as `cp`, a Bash write that
+`claude/tico/tico.md:215` rules out. Suggestion: "Read the template and `Write` it to `AGENTS.md`".
+For U3b: plan §4 U3b item 1 widens what `tico` may write and commit but names no `git init`, which
+step 2 runs and the same line does not cover.
+
+**K4 (minor) — an interruption between `claim` and `init` has no way forward.** Verified: a second
+`claim` exits 1, "already claimed", and the resume bullet covers only the case where `project.json`
+exists. Suggestion: if the key is refused as claimed and `wi key pool KEY` and the list entry show
+this repository and the agreed key, skip to `wi init`. Inferred: a `.claude/` directory the harness
+may create would also fail the "only this kickoff's own files" test.
+
+**K5 (minor) — the template drops root `AGENTS.md`'s context-file and compaction rules.** Read.
+Nothing tells an agent that the new `AGENTS.md` is always loaded, is rewritten rather than appended
+to, and holds no history, while the first build records commands in it and "Adding later" only
+appends. The Archive paragraph also loses that the close list includes status-tracking sections of
+living documents, and that an item is checked to be in `HISTORY.md` before deletion. None of these
+is cited as "root `AGENTS.md`" in the prompts, so U3a's done-condition does not catch them.
+Suggestion: under "Documents", "`AGENTS.md` is loaded into every session: keep it to what is true
+now; replace a wrong entry, do not add beside it; history goes to `docs/HISTORY.md`", and two
+clauses in the Archive paragraph. In the skill, "never rewrite or replace what kickoff wrote" should
+say it binds the additions on request (AC-5), not later updates of the run and test commands.
+
+**K6 (nit) — "Adding later" has no commit step.** Say to commit the added files by path, with no
+session link.
+
+### What's solid
+
+- The command sequence runs as written. In a scratch directory outside every repository, with
+  `WI_KEYS_FILE` on a copy of the list: `suggest`, `git init`, `claim --no-pool`, `init`, the
+  team-repository commit, `wi new F --sync`, `flush`, `check` (no output, exit 0), and both forms of
+  the step 6 commit, with and without `AGENTS.md`. The pre-existing README stayed untracked. The real
+  `keys.json` was not touched.
+- Every hit of the plan's `root `AGENTS.md`` sweep that binds work in a project has a template
+  section. The status table, owner table, roles, collision rules, growth-stops check and five close
+  steps match the source.
+- The inline readiness review is consistent with `claude/analyst/analyst.md`, and the brief carries
+  the growth-stops text the new project cannot yet supply.
+
+### Open questions
+
+None. No new `REVIEW.md` line proposed.
+
+## U3a part 1 — Pass 2 (2026-12-27): K1 to K6 revised
+
+**Verdict: approve with suggestions.** No blocker. K7 is worth fixing before the commit. CPG:
+considered, not relevant — Markdown only.
+
+- **K1: fixed.** The skill's opening covers every commit in either repository; the template's
+  "Commits" section agrees.
+- **K2: fixed.** `diff HEAD` shows a staged edit (run in Pass 1).
+- **K3: fixed** in the skill (`Read`, then `Write`). The `git init` grant stays with U3b.
+- **K4: partly fixed**, see K7. `.claude/` is now allowed in an empty repository. `git -C` on the
+  linked skill directory reaches the tracked `keys.json` (run).
+- **K5: fixed.** The template states the rule for `AGENTS.md` and both Archive points; the skill's
+  "never rewrites" now binds only additions.
+- **K6: fixed.**
+
+**K7 (major) — K4's resume path drops the pool answer, and is easy to miss.** Verified on a copy of
+the key list:
+
+- It continues "after the `claim`", so `--no-pool` is never applied. With a key already claimed as
+  feeding, `claim --no-pool` exits 1 and `wi key pool KEY` still prints `on`. A stakeholder who
+  answers "no" on resume has a project that feeds the pool (FR-5b).
+- It starts only when `claim` refuses. On resume, step 1's `suggest` skips the claimed key and
+  proposes another (`SWS`, then `SCR`), so a second key can be claimed for the same project.
+- An entry claimed under an alias does not record "this project's repository name".
+
+Suggestion: put the check before `suggest` in step 1: "If `keys.json` already lists this project's
+repository name or agreed alias, ask the stakeholder whether that claim is this project's. If so,
+reuse the key and skip `claim`; compare `wi key pool KEY` with their pool answer and, if it differs,
+set it with `wi key pool KEY on|off` and commit that change as in step 2." The `suggest`, `claim` and
+`pool` behaviour it relies on was run; the wording itself is untested.
+
+## U3a part 1 — Pass 3 (2026-12-27): K7 reworked
+
+**Verdict: approve.** The skill and template can be committed. No new finding, from the fix or from
+the original design. CPG: considered, not relevant — Markdown only.
+
+- **K7: fixed.** The claim check now precedes `suggest`, a claim under an unfound name is asked for,
+  and a kept claim gets the pool answer. Run on a copy of the key list: claim as feeding, stop, then
+  `pool KEY off`, `diff HEAD` (the entry only), the key-list commit and `init`, each succeeding and
+  leaving nothing uncommitted in the list.
+- **K4: fixed**, through K7.

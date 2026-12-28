@@ -1,0 +1,141 @@
+# {{project name}}
+
+{{What the project is, for whom, and what it does, in two to five sentences.}}
+
+## How to run it
+
+{{Stack, and how to run it. Before the first build: what the stakeholder settled, then "No run command yet. The first build records it here".}}
+
+## Tests
+
+No test setup yet. The first build creates it before the first feature and records the command here.
+
+## Documents
+
+**Layout.** `<component>/docs/<kind>/<slug>.md`; `docs/<kind>/<slug>.md` at the repository root for
+work spanning components or in a project without component folders. Kinds: `requirements`,
+`plans`, `reviews`, `test-plans`, `test-reports`, `manuals` (how to use the shipped product; Mermaid
+where a picture replaces a paragraph). Beside them: `docs/BACKLOG.md`, `docs/HISTORY.md`,
+`docs/DESIGN.md`. Create a folder or file when it is first used.
+
+**Header block.** One line immediately under the H1 (a blank line may separate them):
+
+```markdown
+# <Document title>
+
+> **Status:** <token> · **Owner:** `<agent>` · **Tracks:** <id(s)> (<M<n>>)
+```
+
+`Owner:` is the producing agent; `Tracks:` is the work-item ID(s) and milestone, or `—`. The status
+token comes first after `Status:`; free text goes after it. Optional fields follow the three:
+`Version:`, `Supersedes:`, `Superseded by:`, `Extends:`, `Extended by:`, `Last updated:`,
+`Reviews:`, `Item:` / `Aliases:` (written by `wi headers sync`).
+
+**Status tokens and who flips each.**
+
+| Token | Set by |
+|---|---|
+| `Interviewing` | `tico`, `requirements/` only |
+| `Ready for design` | `tico`, `requirements/` only: after the stakeholder's explicit confirmation and an `analyst` review, including the growth-stops check, whose latest verdict is not "needs changes" |
+| `active` | the producing agent, at creation; amend in place until approved, gated or executed against |
+| `superseded` | whoever writes the successor |
+| `archived` | `teco`, at milestone close |
+
+**Archive.** At milestone close `teco` flips every document the milestone freezes to `archived`,
+the requirements document included, and lists what should leave the living documents (delivered
+items and work-status sections); the stakeholder applies that list, checking first that each item
+is in `docs/HISTORY.md`. A frozen document does not move. A flip that is more than the one
+token, or is disputed, goes to the owner by kind, whatever the document's `Owner:` field says:
+
+| Documents | Owner |
+|---|---|
+| `plans/<slug>.md` | `architect` |
+| `plans/<slug>-coordination.md` | `teco` |
+| `plans/` and `reviews/<slug>-ml.md` | `data-scientist` |
+| `plans/<slug>-graph.md` | `graph-dba` |
+| `reviews/*` | `analyst` |
+| `requirements/*`, `manuals/*` | `tico` |
+| `test-plans/*`, `test-reports/*` | `qa-engineer` |
+
+**Filenames.** `<topic-slug>[-<role>].md`. Roles: none, `-coordination`, `-ml`, `-graph`, `-rca`,
+`-impl`, `-report`; everything else is part of the slug. A name never begins with a date,
+`m<digit>` or `k<digit>`; a milestone goes inside the slug, only when the topic has no name without it.
+
+**Collisions.**
+
+1. The key of a document is component, kind, slug and role.
+2. One topic keeps one slug across kinds: `requirements/x.md`, `plans/x.md`,
+   `plans/x-coordination.md`, `reviews/x.md`, `test-plans/x.md`, `test-reports/x-report.md`, and
+   `manuals/x.md` when the manual covers exactly that feature.
+3. A slug is never reused for another topic.
+4. Cite a document by its backticked path from the repository root. A markdown link is optional
+   and relative.
+5. A second document of the same kind, topic and role: if the first was not yet approved, gated or
+   executed against, revise it in place (one dated revision line). Otherwise leave it intact and
+   write a successor with an ordinal on the slug (`x2.md`). A review is always revised in place,
+   as a dated `## Pass N` section. A successor that replaces carries `Supersedes:`, and the old
+   document gets `Superseded by:` and `superseded`; one that adds carries `Extends:`, and the old
+   one gets `Extended by:`. Adding that pointer is allowed on an archived document.
+
+**Backlog and history.** `docs/BACKLOG.md` is forward-looking: a delivered item leaves it, not even
+as an index row, once `docs/HISTORY.md` records it. An open item is rewritten as one present-tense
+statement, never appended to. `docs/HISTORY.md` is the record: a dated entry for every delivered
+change.
+
+**This file** is loaded into every session: keep it to what is true now and what bites. Replace a
+wrong entry, do not add beside it; history goes to `docs/HISTORY.md`.
+
+**Work-item IDs** come from `wi` (the `work-items` skill); never number by hand. A commit that
+allocated or changed an ID includes `.work-items/registry.jsonl`, after `wi flush`.
+
+## Growth stops
+
+Applies to every `requirements/`, `plans/` (not `-coordination`) and `reviews/` document that is not
+yet `archived`, across revisions:
+
+- Only new scope adds words. Rework replaces the affected text in place: answered findings, folded-in
+  answers, corrections.
+- A plan or specialist note states the current design only, with reasons stated as design. Findings
+  are cited by ID at most; no finding-to-resolution table.
+- A stakeholder question stays until answered, then it is folded in and removed.
+- A review's next `## Pass N` gives the verdict and new findings in full, one disposition line per
+  earlier finding, and one line per stakeholder answer folded in since.
+- A requirements decision log is append-only: one question, one answer, the requirements affected.
+  A reversal names the entry it overturns.
+- A fact has one home; other documents cite it.
+- An existing document complies at its next revision.
+
+**The check.** Whoever reviews a revision of such a document, and whoever reviews a requirements
+document before `Ready for design`, says for any growth whether it is new scope or rework, and
+reports rework growth, restated history and restated facts as findings. There is no numeric
+threshold.
+
+## Live spec and feature close
+
+A component's live spec is `<component>/docs/DESIGN.md` (`docs/DESIGN.md` without component folders)
+and any other document this file names. It states current behavior: externally observable contracts,
+no change history, no `Version:`, never `archived`, numbering kept (an emptied section keeps its
+heading and a pointer). A plan against it states only the change, citing the affected sections and
+any open feature's plan it relies on. Build units do not edit it.
+
+A feature is one backlog item, else one requirements document, or a `HISTORY.md`-recorded
+spec-contract change. `teco` closes it:
+
+1. Every build unit is gated.
+2. A delegated writer updates the cited spec sections and any contract the diff changed.
+3. `analyst` checks the update against the shipped diff (`reviews/<slug>-impl.md`). No close on
+   "needs changes".
+4. `teco` applies the reviews' proposed `REVIEW.md` additions and prunes verbatim; they are its only
+   source. `REVIEW.md` is created when a close first has a line to add. A line that removes or
+   relaxes a check needs a gate first: `cobb`, or `analyst` if `cobb` proposed it.
+5. The `docs/HISTORY.md` entry, last, citing the updated sections and the check.
+
+A component with no spec gets a whole-component one, checked as in step 3, before its first close.
+
+## More conventions
+
+To add a review checklist, a code graph or another convention, follow the `project-kickoff` skill.
+
+## Commits
+
+Commit messages carry no session link.
