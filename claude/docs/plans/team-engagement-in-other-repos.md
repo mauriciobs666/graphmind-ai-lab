@@ -1,6 +1,6 @@
 # Team engagement in other repos (green-field) — Implementation plan
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0063 · **Item:** `GAL-F0063`
+> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0063 · **Extended by:** `claude/docs/plans/team-engagement-in-other-repos2.md` · **Item:** `GAL-F0063`
 
 ## 1. Goal and scope
 

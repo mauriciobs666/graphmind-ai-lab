@@ -16,7 +16,8 @@ Design (P, P2) was a docs-only chain run by `tico`. The build below follows `cla
 | U3a link the skill | `devops` | a4f17f8d2c675feb3 | accepted | `~/.claude/skills/project-kickoff` | integration check: `readlink -f` resolves into the repo | — |
 | U3b prompts, maintenance | `cobb` | adb4357b41876bb6a, follow-ups a16a8772cc4729211, ac09a2da1066cf1aa | accepted | prompts, hook registration, audit checks 21-23, no lesson writes into the team repo from elsewhere | `analyst` a7a6f71901eca7341 → pass 2 approve; `security-expert` aef7e108c5db2cc23 → approve with suggestions (H1 to U4) | 244.8k / 38 + 175.4k / 40 + 115.3k / 17 |
 | U4 acceptance | `qa-engineer` | a04fd2f076615e210 | delivered | `claude/docs/test-reports/team-engagement-in-other-repos-report.md` | verdict: not ready to close (D1 major; D2, D3 minor) | 226.2k / 120 (sessions under test apart) |
-| D1 design | `architect` | — | queued | guard for delegates of a `teco` subagent | `analyst`, `security-expert` → — | — |
+| D1 design | `architect` | a56c793a2680fdcf0 | paused | ⏸ "a `teco`/`tico` spawned as a subagent in another project loses delegation and non-team skills: accept (option A), or a user-level settings hook (option B)?" relayed 2026-12-28; design `claude/docs/plans/team-engagement-in-other-repos2.md` | `analyst` ab73b3d91447184d8 → pass 3 approve | — |
+| D1 build, then TP-09 and TP-07 again; D2, D3 | `tdd-engineer`, `cobb`, `qa-engineer` | — | queued | after the answer | `analyst`, `security-expert` → — | — |
 | Feature close | per root `AGENTS.md` | — | queued | live specs, `HISTORY.md` | `analyst` → — | — |
 
 Order: P, then P2, then the re-review.
