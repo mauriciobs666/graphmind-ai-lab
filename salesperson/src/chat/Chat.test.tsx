@@ -74,7 +74,7 @@ const shown = () =>
   items().map((item) => `${item.children[0].textContent} ${item.querySelector('p')!.textContent}`);
 const field = () => screen.getByRole<HTMLTextAreaElement>('textbox');
 const sendButton = () => screen.getByRole('button', { name: 'Send' });
-const status = () => within(screen.getByRole('complementary')).getByRole('status');
+const status = () => within(screen.getByRole('complementary', { name: /^Chat/ })).getByRole('status');
 const GREETING = 'Salesperson: Welcome to Synthwire, Ada. Ask me about any product.';
 const lostConnection = () => Promise.reject(new TypeError('Failed to fetch'));
 
@@ -839,6 +839,517 @@ describe('a turn without an answer', () => {
     expect(field()).toHaveValue('');
     shop.say(visitor, 'assistant', 'Your cart: …'); // a checkout
     await waitFor(() => expect(status()).toBeEmptyDOMElement());
+  });
+});
+
+/** What the server posts when its model falls silent after a change, and after an order. */
+const FACTS = {
+  en: {
+    change:
+      'Added 1 × Mouse\n\nYour cart:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99',
+    order:
+      'Order placed:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99\nDelivery address: 12 Elm Street',
+    cart: 'Your cart:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99',
+  },
+  'pt-BR': {
+    change:
+      'Adicionado: 1 × Mouse\n\nSeu carrinho:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99',
+    order:
+      'Pedido feito:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99\nEndereço de entrega: Rua das Flores, 12',
+    cart: 'Seu carrinho:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99',
+  },
+  es: {
+    change:
+      'Agregado: 1 × Mouse\n\nTu carrito:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99',
+    order:
+      'Pedido realizado:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99\nDirección de entrega: Calle Mayor 12',
+    cart: 'Tu carrito:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99',
+  },
+};
+
+describe.each([
+  {
+    language: 'en' as const,
+    noAnswer: 'No answer came to your last message. You can write again.',
+    cartChange:
+      'Your cart was changed, as shown above. The salesperson could not say more. You can write again.',
+    order:
+      'Your order was placed, as shown above. The salesperson could not say more. You can write again.',
+    facts: 'The salesperson could not say more. You can write again.',
+  },
+  {
+    language: 'pt-BR' as const,
+    noAnswer: 'A sua última mensagem ficou sem resposta. Você pode escrever de novo.',
+    cartChange:
+      'O seu carrinho foi alterado, como mostrado acima. O vendedor não conseguiu dizer mais nada. Você pode escrever de novo.',
+    order:
+      'O seu pedido foi feito, como mostrado acima. O vendedor não conseguiu dizer mais nada. Você pode escrever de novo.',
+    facts: 'O vendedor não conseguiu dizer mais nada. Você pode escrever de novo.',
+  },
+  {
+    language: 'es' as const,
+    noAnswer: 'Tu último mensaje quedó sin respuesta. Puedes escribir de nuevo.',
+    cartChange:
+      'Tu carrito se modificó, como se muestra arriba. El vendedor no pudo decir nada más. Puedes escribir de nuevo.',
+    order:
+      'Tu pedido se realizó, como se muestra arriba. El vendedor no pudo decir nada más. Puedes escribir de nuevo.',
+    facts: 'El vendedor no pudo decir nada más. Puedes escribir de nuevo.',
+  },
+])('a turn whose end fails, in $language', ({ language, noAnswer, cartChange, order, facts }) => {
+  it.each([
+    ['nothing stands there', [], noAnswer],
+    ['an answer stands there', ['Wireless Mouse Pro: $29.99\n\nThe mouse!'], ''],
+    ['the agent also spoke about the change', [`${FACTS[language].change}\n\nOK!`], ''],
+    ["only the shop's word on a change does", [FACTS[language].change], cartChange],
+    ["only the shop's word on an order does", [FACTS[language].order], order],
+    ['only the cart does', [FACTS[language].cart], facts],
+    ['only a list of products does', ['- Mouse: $29.99\n- Pad: $19.99'], facts],
+    ["the shop's word on a change follows an answer", ['Sure.', FACTS[language].change], cartChange],
+    ["an answer follows the shop's word on a change", [FACTS[language].change, 'Sure.'], ''],
+  ])('says what is true when %s, and takes the next message', async (_, posted, expected) => {
+    const { shop, visitor, user, requests } = await openChat({
+      language,
+      // An older turn, with a change of its own.
+      before: (shop, visitor) => {
+        shop.say(visitor, 'user', 'one');
+        shop.say(visitor, 'assistant', FACTS[language].change);
+      },
+    });
+    const said = new Set<string>();
+    const listen = new MutationObserver(() => said.add(status().textContent!));
+    listen.observe(status(), { childList: true, subtree: true, characterData: true });
+    await user.type(field(), 'hi{Enter}');
+    await waitFor(() => expect(visitor.turn).toBe('thinking'));
+    await waitFor(() => expect(status()).toHaveTextContent(i18n.t('store.chat.thinking')));
+    posted.forEach((text) => shop.say(visitor, 'assistant', text));
+    shop.fail(visitor);
+    await waitFor(() => expect(status().textContent).toBe(expected));
+    await waitFor(() => expect(shown()).toHaveLength(4 + posted.length));
+    await new Promise((resolve) => setTimeout(resolve, 200)); // some polls
+    expect(status().textContent).toBe(expected);
+    listen.disconnect();
+    // Nothing else in between either: a screen reader would have read it out.
+    const others = [...said].filter((text) => text !== expected && !text.startsWith(i18n.t('store.chat.thinking')));
+    expect(others.filter((text) => text !== '' && text !== i18n.t('store.chat.progress.sending'))).toEqual([]);
+
+    await user.type(field(), 'hi again{Enter}');
+    await waitFor(() => expect(requests.filter(isPost)).toHaveLength(2));
+    await waitFor(() => expect(status().textContent).toBe(i18n.t('store.chat.thinking')));
+  });
+});
+
+it('says nothing about the end of a turn before its last messages are read', async () => {
+  let isHeld = false;
+  let release: () => void = () => {};
+  const { shop, visitor, user } = await openChat({
+    intercept: () => async (request) => {
+      if (isHeld && isRead(request)) await new Promise<void>((resolve) => (release = resolve));
+      return undefined;
+    },
+  });
+  await user.type(field(), 'add a mouse{Enter}');
+  await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+  isHeld = true;
+  shop.say(visitor, 'assistant', FACTS.en.change);
+  shop.fail(visitor);
+  await waitFor(() => expect(status()).toBeEmptyDOMElement());
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(status()).toBeEmptyDOMElement();
+  isHeld = false;
+  await act(async () => release());
+  await waitFor(() => expect(status()).toHaveTextContent('Your cart was changed, as shown above.'));
+});
+
+it('goes on asking `/state` in its rhythm when a reading outside of it fails', async () => {
+  let isDown = false;
+  const { visitor, requests, queryClient } = await openChat({
+    intercept: () => (request) => (isDown && isState(request) ? lostConnection() : undefined),
+  });
+  isDown = true;
+  const before = requests.filter(isState).length;
+  // The chat is drawn last, so this reading has the settings of `useShownState`.
+  fireEvent.change(field(), { target: { value: 'h' } });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.state(visitor.participantId) });
+  // Well before the second that TanStack Query would wait.
+  await waitFor(() => expect(requests.filter(isState).length).toBeGreaterThan(before + 3), {
+    timeout: 800,
+  });
+});
+
+describe('what is said of the end of a turn is about that turn', () => {
+  /** Every text of the status, in the order in which they appear. */
+  function record() {
+    const texts = [status().textContent!];
+    const listen = new MutationObserver(() => {
+      const text = status().textContent!;
+      if (text !== texts.at(-1)) texts.push(text);
+    });
+    listen.observe(status(), { childList: true, subtree: true, characterData: true });
+    return texts;
+  }
+  const THINKING = 'The salesperson is answering';
+  const NO_ANSWER = 'No answer came to your last message. You can write again.';
+  const CHANGED =
+    'Your cart was changed, as shown above. The salesperson could not say more. You can write again.';
+  const pause = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  /** An open chat whose last turn failed after a change. While `isHeld`, the poll of
+   * `/state` waits: the page has the old one. */
+  async function afterFailure(isPostLost = false) {
+    const poll = { isHeld: false, release: [] as Array<() => void> };
+    let isCheck = false;
+    const chat = await openChat({
+      before: (shop, visitor) => {
+        shop.say(visitor, 'user', 'add a mouse');
+        shop.say(visitor, 'assistant', FACTS.en.change);
+        shop.fail(visitor);
+      },
+      intercept: () => async (request, answer) => {
+        if (isPost(request) && isPostLost) {
+          answer();
+          poll.isHeld = true;
+          isCheck = true;
+          return lostConnection();
+        }
+        // The first one after a lost post asks whether it arrived.
+        if (isState(request) && poll.isHeld && !isCheck) {
+          await new Promise<void>((resolve) => poll.release.push(resolve));
+        }
+        if (isState(request)) isCheck = false;
+        return undefined;
+      },
+    });
+    await waitFor(() => expect(status()).toHaveTextContent(CHANGED));
+    return { ...chat, poll };
+  }
+
+  it('when the answer to a post is lost, and the message has arrived', async () => {
+    const { shop, visitor, user, poll } = await afterFailure(true);
+    await user.type(field(), 'and a pad');
+    const texts = record();
+    await user.keyboard('{Enter}');
+    await screen.findByText('and a pad', { selector: '.msg__text' });
+    await pause(200);
+    poll.isHeld = false;
+    poll.release.forEach((release) => release());
+    await waitFor(() => expect(status().textContent).toBe(THINKING));
+    shop.fail(visitor);
+    await waitFor(() => expect(status().textContent).toBe(NO_ANSWER));
+    expect(texts.filter((text) => text === NO_ANSWER)).toHaveLength(1);
+    expect(texts.indexOf(NO_ANSWER)).toBeGreaterThan(texts.indexOf(THINKING));
+  });
+
+  it.each([
+    ['at once', 'thinking' as const, THINKING],
+    ['after a place in the queue', 'queued' as const, 'You are next in line.'],
+  ])('when another tab writes, `/state` is slower than the messages, and its turn begins %s', async (_, turn, busy) => {
+    const { shop, visitor, poll } = await afterFailure();
+    const texts = record();
+    poll.isHeld = true;
+    shop.say(visitor, 'user', 'and a pad');
+    visitor.hasFailed = false;
+    visitor.turn = turn;
+    await screen.findByText('and a pad');
+    await pause(200);
+    poll.isHeld = false;
+    poll.release.forEach((release) => release());
+    await waitFor(() => expect(status().textContent).toBe(busy));
+    shop.fail(visitor);
+    await waitFor(() => expect(status().textContent).toBe(NO_ANSWER));
+    expect(texts.filter((text) => text === NO_ANSWER)).toHaveLength(1);
+    expect(texts.indexOf(NO_ANSWER)).toBeGreaterThan(texts.indexOf(busy));
+  });
+
+  it("when another tab's checkout puts the shop's cart below it", async () => {
+    const { shop, visitor, poll } = await afterFailure();
+    const texts = record();
+    poll.isHeld = true;
+    shop.say(visitor, 'assistant', `${FACTS.en.cart}\n\nShall I place this order?`);
+    visitor.hasFailed = false;
+    await screen.findByText(/Shall I place this order/);
+    await pause(200);
+    poll.isHeld = false;
+    poll.release.forEach((release) => release());
+    await pause(300);
+    expect(texts).toEqual([CHANGED, '']);
+  });
+
+  it('when a checkout waits for the turn and then starts by itself', async () => {
+    const { shop, visitor, user, router } = await openChat({
+      before: (_, visitor) => visitor.cart.set('mouse', 1),
+    });
+    await user.type(field(), 'hi{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent(THINKING));
+    await act(() => router.navigate('/cart'));
+    await user.click(await screen.findByRole('button', { name: 'Checkout' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Your checkout comes right after this answer.'));
+    const texts = record();
+    shop.fail(visitor);
+    await screen.findByText(/What is your delivery address/);
+    await pause(300);
+    expect(status()).toBeEmptyDOMElement();
+    expect(texts.filter((text) => text.includes('could not say more'))).toEqual([]);
+  });
+
+  it('when a visitor whose message found no turn goes on in another tab', async () => {
+    let isClosing = true;
+    const { shop, visitor, user, poll } = await (async () => {
+      const poll = { isHeld: false, release: [] as Array<() => void> };
+      const chat = await openChat({
+        hasAgent: false,
+        intercept: () => async (request, give) => {
+          if (isState(request) && poll.isHeld) {
+            await new Promise<void>((resolve) => poll.release.push(resolve));
+          }
+          if (!isPost(request) || !isClosing) return undefined;
+          give();
+          return { status: 503, body: { error: 'turn_not_scheduled' } };
+        },
+      });
+      return { ...chat, poll };
+    })();
+    await user.type(field(), 'hi{Enter}');
+    await waitFor(() => expect(status().textContent).toBe(NO_ANSWER));
+    isClosing = false;
+    poll.isHeld = true;
+    shop.say(visitor, 'user', 'and now?');
+    visitor.turn = 'thinking';
+    await screen.findByText('and now?');
+    await waitFor(() => expect(status()).toBeEmptyDOMElement());
+    await pause(200);
+    expect(status()).toBeEmptyDOMElement();
+  });
+
+  it('and nothing is said when the turn went well, also with the facts alone', async () => {
+    const { shop, visitor, user } = await openChat();
+    await user.type(field(), 'add a mouse{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent(THINKING));
+    const texts = record();
+    shop.reply(visitor, FACTS.en.change);
+    await screen.findByText(/^Added 1/);
+    await pause(300);
+    expect(texts).toEqual([THINKING, '']);
+  });
+
+  it('and says it after the first reading that the message has met', async () => {
+    let isHeld = false;
+    const waiting: Array<() => void> = [];
+    const { shop, visitor, user } = await openChat({
+      intercept: () => async (request, answer) => {
+        if (!isRead(request) || !isHeld) return undefined;
+        const early = answer(); // as the shop was when it was asked
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        return early;
+      },
+    });
+    await user.type(field(), 'add a mouse');
+    const texts = record();
+    isHeld = true;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+    shop.say(visitor, 'assistant', FACTS.en.change);
+    shop.fail(visitor);
+    isHeld = false;
+    waiting.forEach((release) => release());
+    await waitFor(() => expect(status().textContent).toBe(CHANGED));
+    expect(texts).not.toContain(NO_ANSWER);
+  });
+
+  it('is said at once, not at the next poll, and after a reload too', async () => {
+    const { shop, visitor, user, queryClient } = await openChat();
+    await user.type(field(), 'show me the cart{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent(THINKING));
+    await waitFor(() => expect(field()).toHaveValue(''));
+    TIMES.poll = 600_000;
+    await pause(100);
+    shop.say(visitor, 'assistant', FACTS.en.cart);
+    shop.fail(visitor);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.state(visitor.participantId) });
+    const SHORT = 'The salesperson could not say more. You can write again.';
+    await waitFor(() => expect(status().textContent).toBe(SHORT), { timeout: 1000 });
+    cleanup();
+    const again = renderShop('/');
+    await again.user.click(screen.getByRole('button', { name: 'Chat' }));
+    await waitFor(() => expect(status().textContent).toBe(SHORT), { timeout: 1000 });
+  });
+});
+
+describe('a turn that takes long', () => {
+  const SLOW = 'This is taking longer than usual.';
+
+  beforeEach(() => {
+    TIMES.poll = 2000;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  /** Until `ms` after `start`. A test's own steps take a little time as well. */
+  const passUntil = (start: number, ms: number) => pass(start + ms - Date.now());
+  /** Sends `text`; the time at which the agent was seen at work on it. */
+  async function ask(user: Awaited<ReturnType<typeof openChat>>['user'], text = 'hi') {
+    await user.type(field(), `${text}{Enter}`);
+    await waitFor(() => expect(status()).toHaveTextContent(i18n.t('store.chat.thinking')));
+    return Date.now();
+  }
+  /** As a reload does: the page is gone, what the browser keeps is not. */
+  async function reload() {
+    cleanup();
+    const { user } = renderShop('/');
+    await user.click(screen.getByRole('button', { name: 'Chat' }));
+    await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+  }
+
+  it.each([
+    ['en', SLOW],
+    ['pt-BR', 'Está demorando mais do que o normal.'],
+    ['es', 'Está tardando más de lo habitual.'],
+  ])('says so after 15 seconds until the answer is there, in %s', async (language, note) => {
+    const { shop, visitor, user } = await openChat({ language });
+    const start = await ask(user);
+    await passUntil(start, 14_000);
+    expect(status().textContent).toBe(i18n.t('store.chat.thinking'));
+    await passUntil(start, 15_500);
+    expect(status().textContent).toBe(`${i18n.t('store.chat.thinking')}${note}`);
+    shop.reply(visitor, 'here I am');
+    await pass(2500);
+    expect(status()).toBeEmptyDOMElement();
+  });
+
+  it('goes over to the note of a turn that failed', async () => {
+    const { shop, visitor, user } = await openChat();
+    const start = await ask(user);
+    await passUntil(start, 44_000);
+    expect(status()).toHaveTextContent(SLOW);
+    shop.fail(visitor);
+    await pass(2500);
+    expect(status().textContent).toBe('No answer came to your last message. You can write again.');
+  });
+
+  it('is announced once, however often the shop is read again', async () => {
+    const { user } = await openChat();
+    const start = await ask(user);
+    const added: string[] = [];
+    const listen = new MutationObserver((changes) =>
+      changes.forEach(({ addedNodes, type }) =>
+        added.push(...(type === 'childList' ? [...addedNodes].map((node) => node.textContent!) : [type])),
+      ),
+    );
+    listen.observe(status(), { childList: true, subtree: true, characterData: true, attributes: true });
+    await passUntil(start, 45_000);
+    listen.disconnect();
+    expect(added).toEqual([SLOW]);
+  });
+
+  it('is not said in the queue, and counts from its end', async () => {
+    const { visitor, user } = await openChat({
+      intercept: (_, visitor) => (request, answer) => {
+        if (!isPost(request)) return undefined;
+        const given = answer();
+        Object.assign(visitor, { turn: 'queued', queuePosition: 1 });
+        return given;
+      },
+    });
+    await user.type(field(), 'hi{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent('1 person is ahead of you.'));
+    await pass(60_000);
+    expect(status().textContent).toBe('1 person is ahead of you.');
+    visitor.queuePosition = 0;
+    await pass(20_000);
+    expect(status().textContent).toBe('You are next in line.');
+    visitor.turn = 'thinking';
+    await pass(2000);
+    expect(status().textContent).toBe('The salesperson is answering');
+    await pass(12_500);
+    expect(status().textContent).toBe('The salesperson is answering');
+    await pass(3000);
+    expect(status()).toHaveTextContent(SLOW);
+  });
+
+  it('counts on over a reload', async () => {
+    const { user } = await openChat();
+    const start = await ask(user);
+    await passUntil(start, 10_000);
+    await reload();
+    await passUntil(start, 14_000);
+    expect(status()).not.toHaveTextContent(SLOW);
+    await passUntil(start, 15_500);
+    expect(status()).toHaveTextContent(SLOW);
+    await reload();
+    await pass(100);
+    expect(status()).toHaveTextContent(SLOW);
+  });
+
+  it('comes also when the browser keeps nothing', async () => {
+    const { user } = await openChat();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const start = await ask(user);
+    await passUntil(start, 15_500);
+    expect(status()).toHaveTextContent(SLOW);
+  });
+
+  it('counts from the loading of the page when it cannot know more', async () => {
+    await openChat({
+      before: (shop, visitor) => {
+        shop.say(visitor, 'user', 'hi');
+        visitor.turn = 'thinking';
+        // What another conversation has left in this tab.
+        window.sessionStorage.setItem('salesperson.turnStart', '{"at":0,"messageId":"m-other"}');
+      },
+    });
+    const start = Date.now();
+    await passUntil(start, 14_000);
+    expect(status().textContent).toBe('The salesperson is answering');
+    await passUntil(start, 15_500);
+    expect(status()).toHaveTextContent(SLOW);
+  });
+
+  it('counts on while the visitor is on another page and has closed the chat', async () => {
+    const { user, router } = await openChat();
+    const start = await ask(user);
+    await act(() => router.navigate('/cart'));
+    await user.click(screen.getByRole('button', { name: 'Close chat' }));
+    await passUntil(start, 13_000);
+    await user.click(screen.getByRole('button', { name: 'Chat' }));
+    expect(status()).not.toHaveTextContent(SLOW);
+    await passUntil(start, 15_500);
+    expect(status()).toHaveTextContent(SLOW);
+  });
+
+  it('counts each message by itself, also one that another tab sent between two readings', async () => {
+    const { shop, visitor, user } = await openChat();
+    const first = await ask(user);
+    await passUntil(first, 10_000);
+    shop.reply(visitor, 'yes?');
+    await pass(2500);
+    const second = await ask(user, 'two');
+    await passUntil(second, 10_000);
+    expect(status()).not.toHaveTextContent(SLOW);
+    shop.reply(visitor, 'yes?');
+    shop.say(visitor, 'user', 'three');
+    visitor.turn = 'thinking';
+    await pass(14_000);
+    expect(status()).toHaveTextContent('is answering');
+    expect(status()).not.toHaveTextContent(SLOW);
+    await pass(3500);
+    expect(status()).toHaveTextContent(SLOW);
+  });
+
+  it('is not said while the shop cannot be reached', async () => {
+    let isDown = false;
+    const { user } = await openChat({
+      intercept: () => () => (isDown ? lostConnection() : undefined),
+    });
+    const start = await ask(user);
+    isDown = true;
+    await passUntil(start, 20_000);
+    expect(status()).toHaveTextContent('No connection to the shop.');
+    expect(status()).not.toHaveTextContent(SLOW);
+    isDown = false;
+    await pass(3000);
+    expect(status().textContent).toBe(`The salesperson is answering${SLOW}`);
   });
 });
 

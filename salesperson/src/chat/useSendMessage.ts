@@ -220,9 +220,19 @@ export function useSendMessage(
   const isOver =
     mutation.data !== 'visit-reset' && Boolean(sentIn) && visit !== undefined && visit !== sentIn;
 
+  // Said only while that message is the last one: another tab may have written since.
+  const last = conversation?.rows.at(-1);
+  const isLast =
+    mutation.variables !== undefined &&
+    last !== undefined &&
+    isOwn(last) &&
+    last.text === mutation.variables.text &&
+    !mutation.variables.knownIds.has(last.msgId);
+  const outcome = mutation.data === 'unanswered' && !isLast ? 'sent' : mutation.data;
+
   return {
     progress: mutation.isPending ? progress : undefined,
-    outcome: isOver ? undefined : mutation.data,
+    outcome: isOver ? undefined : outcome,
     send: (text, shown) => {
       start({ text, shown, knownIds: new Set(shown.rows.map(({ msgId }) => msgId)) });
     },

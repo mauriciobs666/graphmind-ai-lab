@@ -103,6 +103,7 @@
       "placeholder": "Escribe un mensaje…",
       "send": "Enviar",
       "thinking": "El vendedor está respondiendo",
+      "slow": "Está tardando más de lo habitual.",
       "next": "Te toca enseguida.",
       "ahead_one": "Hay {{count}} persona delante de ti.",
       "ahead_other": "Hay {{count}} personas delante de ti.",
@@ -117,7 +118,12 @@
         "visit-reset": "Tu mensaje no se envió, porque tu sesión se restableció. Ya puedes enviarlo.",
         "refused": "La tienda no aceptó este mensaje. Cámbialo y envíalo de nuevo."
       },
-      "noAnswer": "Tu último mensaje quedó sin respuesta. Puedes escribir de nuevo.",
+      "end": {
+        "noAnswer": "Tu último mensaje quedó sin respuesta. Puedes escribir de nuevo.",
+        "cartChange": "Tu carrito se modificó, como se muestra arriba. El vendedor no pudo decir nada más. Puedes escribir de nuevo.",
+        "order": "Tu pedido se realizó, como se muestra arriba. El vendedor no pudo decir nada más. Puedes escribir de nuevo.",
+        "facts": "El vendedor no pudo decir nada más. Puedes escribir de nuevo."
+      },
       "cutOff": "Sin conexión con la tienda. Intentando de nuevo…",
       "full": "Un mensaje puede tener como máximo {{max}} caracteres."
     },

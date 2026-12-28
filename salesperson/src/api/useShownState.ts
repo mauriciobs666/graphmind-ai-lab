@@ -25,6 +25,9 @@ function useLastReading() {
     // Never asks by itself; TanStack Query complains in the console without it.
     queryFn: ({ signal }) => getState(participantAuthHeader(participant!), { signal }),
     enabled: false,
+    // A reading that an invalidation starts has the settings of whoever was drawn last. The
+    // next poll is its retry; one of its own would keep the poll waiting.
+    retry: 0,
   });
 }
 

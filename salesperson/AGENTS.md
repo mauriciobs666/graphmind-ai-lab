@@ -73,6 +73,9 @@ What bites:
   a checkout, a message) must end when `visit` changes, or it lands in the new cart.
 - **A message is never sent twice**, because a "yes" orders. A cart click carries an `opId` and a
   checkout is rewritten in its place, so those two are repeated after a lost answer.
+- **`chat/shopFacts.ts` repeats the sentences of `falkor-chat`'s `shop_replies.py`** and the form of
+  its messages, to tell the shop's own report from an answer of the agent. A test compares both
+  with the server's source and tests; changed only there, the note after a failed turn disappears.
 - **On a phone the open chat is an entry of the browser's history.** Do not `navigate` right after
   `open()` or `close()` of `useChatDock()`.
 - **`.sw__page` is a CSS container**: the content follows the width that the open chat leaves

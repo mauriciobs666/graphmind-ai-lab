@@ -12,6 +12,7 @@ import { ChatStatus } from './ChatStatus';
 import { Composer } from './Composer';
 import { Transcript } from './Transcript';
 import { useConversation } from './useConversation';
+import { useIsSlow } from './useIsSlow';
 import { loadUnsent } from './unsent';
 import { useSendMessage } from './useSendMessage';
 
@@ -35,9 +36,12 @@ export function Chat({ session, isOpen }: ChatProps) {
   const checkout = useCheckout();
 
   const rows = conversation?.rows;
+  const newest = rows?.at(-1);
   const isSending = progress !== undefined;
   const isAgentBusy = turn !== undefined && turn.state !== 'idle';
   const message = text.trim();
+  const ownId = rows?.findLast(({ role }) => role !== 'assistant')?.msgId;
+  const isSlow = useIsSlow(turn?.state, ownId);
 
   // The visitor's own reset clears the chat, and this belongs to it. After a reset in
   // another tab it stays, and also while the fate of a message is still open.
@@ -81,7 +85,8 @@ export function Chat({ session, isOpen }: ChatProps) {
         progress={progress}
         outcome={outcome}
         isCutOff={isCutOff}
-        isUnanswered={rows?.at(-1)?.role === 'user'}
+        isSlow={isSlow}
+        failedAt={newest && newest.msgId === conversation?.failedAt ? newest : undefined}
         text={text}
       />
       <Composer

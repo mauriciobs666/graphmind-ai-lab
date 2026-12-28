@@ -103,6 +103,7 @@
       "placeholder": "Write a message…",
       "send": "Send",
       "thinking": "The salesperson is answering",
+      "slow": "This is taking longer than usual.",
       "next": "You are next in line.",
       "ahead_one": "{{count}} person is ahead of you.",
       "ahead_other": "{{count}} people are ahead of you.",
@@ -117,7 +118,12 @@
         "visit-reset": "Your message was not sent, because your session was reset. You can send it now.",
         "refused": "The shop did not take this message. Please change it and send it again."
       },
-      "noAnswer": "No answer came to your last message. You can write again.",
+      "end": {
+        "noAnswer": "No answer came to your last message. You can write again.",
+        "cartChange": "Your cart was changed, as shown above. The salesperson could not say more. You can write again.",
+        "order": "Your order was placed, as shown above. The salesperson could not say more. You can write again.",
+        "facts": "The salesperson could not say more. You can write again."
+      },
       "cutOff": "No connection to the shop. Trying again…",
       "full": "A message can have {{max}} characters at most."
     },

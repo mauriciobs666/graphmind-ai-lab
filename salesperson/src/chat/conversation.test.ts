@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MessageRow } from '../api/endpoints';
+import type { MessageRow, StateResponse } from '../api/endpoints';
 import { FakeShop, type FakeVisitor, type ShopRequest } from '../testing/fakeShop';
 import { catalogueIn, serveShop } from '../testing/shop';
-import { type Conversation, readConversation, withMessages } from './conversation';
+import { type Conversation, readConversation, readWithFailure, withMessages } from './conversation';
 
 let shop: FakeShop;
 let visitor: FakeVisitor;
@@ -158,5 +158,54 @@ it("is the shop's conversation after any mix of messages, rewritten openers and 
     }
     last = await read(last, state());
     expect(texts(last), `seed ${seed}`).toEqual(visitor.messages.map(({ text }) => text));
+  }
+});
+
+/** All of `/state`. */
+const shownState = () =>
+  shop.answer({
+    method: 'GET', path: '/shop/api/state', query: new URLSearchParams(), authorization: auth(), body: undefined,
+  }).body as StateResponse;
+
+it('names the message of a failed turn only after what that turn still posted', async () => {
+  shop.say(visitor, 'user', 'add a mouse');
+  shop.fail(visitor); // a turn before it, as far as the page knows
+  const old = shownState();
+  const last = await read();
+  let hasPosted = false;
+  serveShop(shop, ({ path }) => {
+    // The turn ends just before `/state` answers.
+    if (path === '/shop/api/state' && !hasPosted) {
+      hasPosted = true;
+      shop.say(visitor, 'assistant', 'Added 1 × Mouse');
+    }
+    return undefined;
+  });
+  const first = await readWithFailure(auth(), last, old);
+  expect(texts(first)).toEqual(['add a mouse', 'Added 1 × Mouse']);
+  expect(first.failedAt).toBeUndefined();
+  const second = await readWithFailure(auth(), first, old);
+  expect(second.failedAt).toBe(second.rows[1].msgId);
+});
+
+it.each([
+  ['fails', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ['hangs', () => new Promise<never>(() => {})],
+])('has the messages also when the second look at `/state` %s, and names nothing', async (_, broken) => {
+  shop.say(visitor, 'user', 'add a mouse');
+  shop.fail(visitor);
+  const last = await read();
+  shop.say(visitor, 'assistant', 'from another tab');
+  serveShop(shop, ({ path }) => (path === '/shop/api/state' ? broken() : undefined));
+  vi.useFakeTimers();
+  try {
+    const reading = readWithFailure(auth(), last, shownState());
+    let conversation: Conversation | undefined;
+    void reading.then((read) => (conversation = read));
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(conversation && texts(conversation)).toEqual(['add a mouse', 'from another tab']);
+    expect(conversation!.failedAt).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
   }
 });

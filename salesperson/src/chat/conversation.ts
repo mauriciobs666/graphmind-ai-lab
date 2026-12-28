@@ -4,7 +4,8 @@
 // Only the shop's first message is ever rewritten, and only before the visitor has
 // written one. So a conversation is read whole until `/state` has said that the
 // language is fixed, and once more after that. From then on it only grows.
-import { type MessageRow, type StateResponse, getMessages } from '../api/endpoints';
+import { type MessageRow, type StateResponse, getMessages, getState } from '../api/endpoints';
+import { POLL_INTERVAL_MS } from '../api/polling';
 
 export interface Conversation {
   /** Oldest first. */
@@ -13,6 +14,9 @@ export interface Conversation {
   visit: string | null;
   /** Read whole after the visitor's first message: from here on it only grows. */
   isSettled: boolean;
+  /** The newest message, once it is certain that the turn it belongs to has failed and
+   * posted nothing after it. */
+  failedAt?: string;
 }
 
 /** How far back a read of the newest part goes. More than nothing, so that no
@@ -52,4 +56,29 @@ export async function readConversation(
   // A reset between two pages: only the conversation that goes on.
   const threadId = rows.at(-1)?.threadId;
   return { rows: rows.filter((row) => row.threadId === threadId), visit, isSettled };
+}
+
+export const hasFailed = (state: Pick<StateResponse, 'turn'> | undefined): boolean =>
+  state?.turn.state === 'idle' && state.turn.lastTurn === 'failed';
+
+/** `readConversation`, and what `failedAt` says. `/state` does not name the message that
+ * its `failed` is about, and what was read last can be older than the newest message: from
+ * a turn before it, or from before a checkout. So `/state` is asked once more when the
+ * newest message is known, and the messages after that. */
+export async function readWithFailure(
+  authHeader: string,
+  last: Conversation | undefined,
+  state: StateResponse | undefined,
+  signal?: AbortSignal,
+): Promise<Conversation> {
+  const known = last?.rows.at(-1)?.msgId;
+  let failedAt = last?.failedAt;
+  if (known && failedAt !== known && hasFailed(state)) {
+    // Not for long: the messages wait for it. Unread, it is asked again with the next reading.
+    const now = await getState(authHeader, { signal, timeoutMs: POLL_INTERVAL_MS }).catch(() => undefined);
+    if (hasFailed(now)) failedAt = known;
+  }
+  const conversation = await readConversation(authHeader, last, state, signal);
+  const isStillNewest = failedAt !== undefined && conversation.rows.at(-1)?.msgId === failedAt;
+  return isStillNewest ? { ...conversation, failedAt } : conversation;
 }

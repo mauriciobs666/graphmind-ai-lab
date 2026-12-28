@@ -9,7 +9,7 @@ import { queryKeys } from '../api/queryKeys';
 import { useShownState } from '../api/useShownState';
 import { participantAuthHeader } from '../session/storage';
 import type { ParticipantSession } from '../session/types';
-import { type Conversation, readConversation, withMessages } from './conversation';
+import { type Conversation, hasFailed, readWithFailure, withMessages } from './conversation';
 
 export interface ShownConversation {
   /** `undefined` until it has been read. */
@@ -27,7 +27,7 @@ export function useConversation(session: ParticipantSession, isOpen: boolean): S
   const { data, error, dataUpdatedAt, errorUpdatedAt } = useQuery<Conversation>({
     queryKey,
     queryFn: ({ signal }) =>
-      readConversation(
+      readWithFailure(
         participantAuthHeader(session),
         queryClient.getQueryData(queryKey),
         queryClient.getQueryData(stateKey),
@@ -59,6 +59,12 @@ export function useConversation(session: ParticipantSession, isOpen: boolean): S
       void queryClient.invalidateQueries({ queryKey: queryKeys.state(participantId) });
     }
   }, [queryClient, participantId, newestId]);
+
+  // Read at once, not at the next poll: only then is there a word about the failed turn.
+  const isUncertain = hasFailed(state) && newestId !== undefined && newestId !== data?.failedAt;
+  useEffect(() => {
+    if (isUncertain) void queryClient.invalidateQueries({ queryKey: queryKeys.messages(participantId) });
+  }, [queryClient, participantId, newestId, isUncertain]);
 
   // After a reset in another tab the old conversation is not shown until the new one is here.
   const isOver = data !== undefined && data.visit !== null && visit !== null && data.visit !== visit;

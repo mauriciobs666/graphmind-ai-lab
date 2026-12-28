@@ -410,10 +410,10 @@ test('long words, long texts and big letters fit into the chat', async ({ page }
 })
 
 test('every text of the chat has the contrast of WCAG AA', async ({ page }) => {
-  const { shop, visitor } = await visit(page, ['hi', 'hello'])
+  const { shop, visitor } = await visit(page, ['hi', 'hello', 'one more'])
   await page.goto('')
   await openChat(page)
-  await expect(log(page).getByRole('listitem')).toHaveCount(3)
+  await expect(log(page).getByRole('listitem')).toHaveCount(4)
   const low = () =>
     dock(page).evaluate((part) => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
@@ -455,3 +455,83 @@ test('every text of the chat has the contrast of WCAG AA', async ({ page }) => {
   await expect(dock(page).getByRole('status')).not.toBeEmpty()
   expect(await low()).toEqual([])
 })
+
+/** The shop's own word on a change or an order, as the server writes it. */
+const FACTS = {
+  en: 'Added 1 × Wireless Mouse Pro\n\nYour cart:\n- 1 × Wireless Mouse Pro: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99',
+  'pt-BR':
+    'Pedido feito:\n- 1 × Wireless Mouse Pro: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99\nEndereço de entrega: Rua das Flores, 12',
+  es: 'Agregado: 1 × Wireless Mouse Pro\n\nTu carrito:\n- 1 × Wireless Mouse Pro: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99',
+}
+const NOTES = {
+  en: {
+    slow: 'This is taking longer than usual.',
+    noAnswer: 'No answer came to your last message.',
+    facts: 'Your cart was changed, as shown above.',
+  },
+  'pt-BR': {
+    slow: 'Está demorando mais do que o normal.',
+    noAnswer: 'A sua última mensagem ficou sem resposta.',
+    facts: 'O seu pedido foi feito, como mostrado acima.',
+  },
+  es: {
+    slow: 'Está tardando más de lo habitual.',
+    noAnswer: 'Tu último mensaje quedó sin respuesta.',
+    facts: 'Tu carrito se modificó, como se muestra arriba.',
+  },
+}
+
+for (const language of ['en', 'pt-BR', 'es'] as Language[]) {
+  test(`AC-3: a model that does not answer, before and after a change, in ${language}`, async ({ page }) => {
+    const { shop, visitor } = await visit(page, chatter(20), language)
+    const notes = NOTES[language]
+    const status = dock(page).getByRole('status')
+    const send = page.getByRole('button', { name: WORDS[language].send, exact: true })
+    /** The note is seen whole, and with it the newest message and "Send". */
+    const seeAll = async () => {
+      const note = (await status.locator('p').last().boundingBox())!
+      const frame = (await status.boundingBox())!
+      expect(note.y).toBeGreaterThanOrEqual(frame.y)
+      expect(note.y + note.height).toBeLessThanOrEqual(frame.y + frame.height + 1)
+      await expect(send).toBeInViewport({ ratio: 1 })
+      await expect.poll(() => isAtEnd(page)).toBe(true)
+    }
+    await page.clock.install()
+    await page.goto('')
+    await openChat(page)
+    await expect.poll(() => isAtEnd(page)).toBe(true)
+
+    await field(page).fill('one')
+    await send.click()
+    await expect(status.locator('.chat__busy')).toBeVisible()
+    await page.clock.runFor(13_000)
+    await expect(status).not.toContainText(notes.slow)
+    await page.clock.runFor(3000)
+    await expect(status).toContainText(notes.slow)
+    await seeAll()
+    shop.fail(visitor)
+    await page.clock.runFor(2500)
+    await expect(status).toContainText(notes.noAnswer)
+    await expect(status).not.toContainText(notes.slow)
+    await seeAll()
+
+    await field(page).fill('two')
+    await send.click()
+    await expect(status.locator('.chat__busy')).toBeVisible()
+    shop.say(visitor, 'assistant', FACTS[language])
+    shop.fail(visitor)
+    await page.clock.runFor(4500)
+    await expect(status).toContainText(notes.facts)
+    await expect(status).not.toContainText(notes.noAnswer)
+    await seeAll()
+
+    await field(page).fill('three')
+    await send.click()
+    await expect(status.locator('.chat__busy')).toBeVisible()
+    shop.say(visitor, 'assistant', 'answer three')
+    shop.fail(visitor)
+    await page.clock.runFor(4500)
+    await expect(log(page).getByText('answer three')).toBeInViewport()
+    await expect(status).toBeEmpty()
+  })
+}
