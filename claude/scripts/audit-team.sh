@@ -129,13 +129,17 @@
 #      `skills/…` or `cpg/…` path resolves. A dropped one lets project content into
 #      the shared pool, or a project's own files be taken as instructions.
 #  23. pool-capture guard (claude/docs/plans/team-engagement-in-other-repos.md
-#      §3.5): teco's and tico's frontmatter register it once, with exactly the
-#      matcher (pool server AND the graph tool), the `"$HOME"/…/<wrapper> || exit 2`
+#      §3.5, extended by team-engagement-in-other-repos2.md §3): teco's and tico's
+#      frontmatter register it in exactly two entries, matcher (pool server AND the
+#      graph tool) and matcher `Agent|Task|Skill` (what a coordinator running as a
+#      subagent may not do elsewhere), each with the `"$HOME"/…/<wrapper> || exit 2`
 #      command, `timeout: 10` and `onFailure: "block"` written out in the check;
-#      a looser shape lets a call through when the hook cannot run. The matcher goes by
+#      a looser shape lets a call through when the hook cannot run. No skill declares
+#      `context: fork` and neither prompt has the `Workflow` tool: both would start an
+#      agent the second entry does not judge. The pool matcher goes by
 #      server name, so only those two prompts declare the pool or graph server, each
 #      declares both, and neither server appears under another name. Its suite,
-#      scripts/test-guard-pool-capture.sh (498 cases), runs with checks 17-18 and
+#      scripts/test-guard-pool-capture.sh (954 cases), runs with checks 17-18 and
 #      is skipped with them. Needs PyYAML.
 #
 # Exit 0 = all PASS; exit 1 = at least one FAIL.
@@ -556,7 +560,7 @@ else
   guard_cases=145; command -v jq >/dev/null 2>&1 && guard_cases=142   # its stand-in for jq is then not needed
   run_guard_test "check 17 doc/broad write guards (test-guard-path-writes.sh)" "$guard_cases" "$CL/scripts/test-guard-path-writes.sh"
   run_guard_test "check 18 exploitation-approval guard (test-guard-exploitation-approval.sh)" 323 "$CL/security-expert/hooks/test-guard-exploitation-approval.sh"
-  run_guard_test "check 23 pool-capture guard (test-guard-pool-capture.sh)" 498 "$CL/scripts/test-guard-pool-capture.sh"
+  run_guard_test "check 23 pool-capture guard (test-guard-pool-capture.sh)" 954 "$CL/scripts/test-guard-pool-capture.sh"
 fi
 
 # 19. shared devops persona drift. Marker logic mirrors devops/scripts/sync-persona.sh;
@@ -655,25 +659,31 @@ done
 #     prompts the same wrong way still fails.
 echo
 if pg_out="$(python3 - "$CL" "${agents[@]}" <<'PY' 2>&1
+import glob
+import os
+import re
 import sys
 from urllib.parse import urlsplit
 
 import yaml
 
-MATCHER = "mcp__falkor-chat-agent-team__.*|mcp__cypher__query"
+# Two entries, never one: a matcher of plain names is an exact list, while those names added to
+# the first, a regex, would match unanchored (`TaskCreate`), which the guard denies.
+MATCHERS = ("mcp__falkor-chat-agent-team__.*|mcp__cypher__query", "Agent|Task|Skill")
 EXPECTED = {
     "teco": '"$HOME"/.claude/agents/teco/hooks/guard-pool-capture.sh || exit 2',
     "tico": '"$HOME"/.claude/agents/tico/hooks/guard-tico-pool-capture.sh || exit 2',
 }
 bad = False
 for agent, command in EXPECTED.items():
-    want = {"matcher": MATCHER, "hooks": [
+    want = [{"matcher": matcher, "hooks": [
         {"type": "command", "command": command, "timeout": 10, "onFailure": "block"}]}
+        for matcher in MATCHERS]
     with open(f"{sys.argv[1]}/{agent}/{agent}.md", encoding="utf-8") as handle:
         head = yaml.safe_load(handle.read().split("---\n")[1])
     groups = [g for g in head.get("hooks", {}).get("PreToolUse", [])
               if any("pool-capture" in h.get("command", "") for h in g.get("hooks", []))]
-    if groups != [want]:
+    if groups != want:
         bad = True
         print(f"{agent}: PreToolUse registers {groups or 'no pool guard'}, expected {want}")
     else:
@@ -682,6 +692,30 @@ for agent, command in EXPECTED.items():
 # Some descriptions hold ": " unquoted, which Claude Code takes and PyYAML refuses.
 def plain(head):
     return "\n".join(l for l in head.splitlines() if not l.startswith("description:"))
+
+# Neither a forked skill nor a workflow goes through the second entry's Agent|Task|Skill call.
+for agent in EXPECTED:
+    with open(f"{sys.argv[1]}/{agent}/{agent}.md", encoding="utf-8") as handle:
+        tools = yaml.safe_load(plain(handle.read().split("---\n")[1])).get("tools")
+    if isinstance(tools, str):
+        tools = tools.split(",")
+    if tools is None or any(str(t).strip().split("(")[0] == "Workflow" for t in tools):
+        bad = True
+        print(f"{agent}: needs a tools: line without Workflow")
+# Parsed, not matched by line: YAML has many spellings of `fork`. A skill it cannot read fails.
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "..", "skills", "*", "SKILL.md"))):
+    skill = f"skills/{os.path.basename(os.path.dirname(path))}"
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            head = yaml.safe_load(re.match(r"---[ \t]*\n(.*?)\n---[ \t]*(\n|\Z)", handle.read(), re.S)[1])
+        context = head.get("context")
+    except Exception as error:
+        bad = True
+        print(f"{skill}: cannot read the SKILL.md frontmatter ({type(error).__name__}), so not shown free of context: fork")
+        continue
+    if str(context).strip().lower() == "fork":
+        bad = True
+        print(f"{skill}: SKILL.md declares context: fork")
 
 # The matcher names the servers, so a server under another name, or in another prompt, is unguarded.
 POOL, GRAPH = "falkor-chat-agent-team", "cypher"
@@ -709,7 +743,7 @@ for agent in sys.argv[2:]:
 sys.exit(1 if bad else 0)
 PY
 )"; then
-  pass "check 23 pool-capture guard: teco and tico register it with matcher, || exit 2, timeout 10 and onFailure block, and only they declare the pool and graph servers"
+  pass "check 23 pool-capture guard: teco and tico register it twice (pool/graph tools; Agent|Task|Skill) with || exit 2, timeout 10 and onFailure block, only they declare the pool and graph servers, neither has Workflow, no skill forks"
 else
   while IFS= read -r line; do failmsg "check 23 pool-capture guard: $line"; done < <(printf '%s\n' "$pg_out" | grep -v '^ok ')
 fi

@@ -341,6 +341,201 @@ write_keys(entry("GAL"), entry("DEV", "true"))
 expect("graph write, broken flag", "deny", CYPHER, a_write, DEV, reason=BROKEN)
 default_keys()
 
+# ---- delegation below a coordinator subagent: Agent, Task and Skill
+DELEGATION = ("guardrail: running as a subagent in another project, you cannot delegate or run a "
+              "skill outside the team's. Do not do the delegated work yourself: report back to your "
+              "caller what remains. Here only the agent a session was started as (`claude --agent "
+              "teco` or `tico`) delegates.")
+SPAWN = {"description": "d", "prompt": "p", "subagent_type": "general-purpose"}
+SKILLS = TEAM / "skills"
+HOMESKILLS = WORK / "home/.claude/skills"
+HOMESKILLS.mkdir(parents=True)
+
+
+def skill_dir(path):
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "SKILL.md").write_text("---\nname: x\n---\n")
+    return path
+
+
+def team_skill(name, linked=True):
+    skill_dir(SKILLS / name)
+    if linked:
+        (HOMESKILLS / name).symlink_to(SKILLS / name)
+
+
+OWN = object()                  # the script's own agent, as in that agent's own call
+ABSENT = object()
+
+
+def hook_input(tool, tool_input, cwd, agent, agent_id="a6ad1440e6679d703", agent_type=OWN):
+    """The keys of a real subagent PreToolUse input (Claude Code 2.1.358)."""
+    hook = {"session_id": "c847999c-d25a-46bc-9119-463fea3c8e78", "transcript_path": "/tmp/t.jsonl",
+            "cwd": str(cwd), "prompt_id": "p1", "permission_mode": "auto", "effort": "medium",
+            "model": "m", "scratchpad_dir": "/tmp/s", "context_window": {},
+            "agent_id": agent_id, "agent_type": agent if agent_type is OWN else agent_type,
+            "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
+            "tool_use_id": "toolu_01"}
+    return json.dumps({k: v for k, v in hook.items() if v is not ABSENT})
+
+
+def delegate(label, want, tool, tool_input, cwd, *, agents=("teco", "tico"), project_dir=True,
+             env=None, proc_cwd=None, **shape):
+    """A deny must carry exactly the delegation reason; `none` must print nothing at all."""
+    for agent in agents:
+        e = dict(env or {})
+        if project_dir:
+            e["CLAUDE_PROJECT_DIR"] = str(cwd if project_dir is True else project_dir)
+        got, why, rc = run(hook_input(tool, tool_input, cwd, agent, **shape), agent, e, proc_cwd)
+        ok = got == want and rc == 0
+        if want == "deny":
+            ok = ok and why.startswith(f"{agent} {DELEGATION}")
+        else:
+            ok = ok and why == ""
+        check(f"{label} ({agent})", ok, f"want {want}; got {got} rc={rc}: {why}")
+
+
+team_skill("good")
+CALLS = [("Agent", SPAWN), ("Task", SPAWN), ("Skill", {"skill": "outside"}),
+         ("Skill", {"skill": "outside", "args": "good"})]
+for tool, tool_input in CALLS:
+    for where, cwd in [("feeding", DEV), ("opted out", OUT)]:
+        label = f"{tool} {tool_input.get('skill', '')} {tool_input.get('args', '')}, {where}"
+        delegate(f"own call: {label}", "deny", tool, tool_input, cwd)
+        delegate(f"main session: {label}", "none", tool, tool_input, cwd,
+                 agent_id=ABSENT, agent_type=ABSENT)
+        delegate(f"started as this agent: {label}", "none", tool, tool_input, cwd, agent_id=ABSENT)
+        delegate(f"agent_id null: {label}", "none", tool, tool_input, cwd, agent_id=None)
+        delegate(f"agent_id empty: {label}", "deny", tool, tool_input, cwd, agent_id="")
+        for other in ["general-purpose", "coder", "fork", "teco2", "Teco"]:
+            delegate(f"a {other}'s call: {label}", "none", tool, tool_input, cwd, agent_type=other)
+        for bad_label, bad in [("absent", ABSENT), ("null", None), ("empty", ""), ("number", 1),
+                               ("list", ["coder"])]:
+            delegate(f"agent_type {bad_label}: {label}", "deny", tool, tool_input, cwd,
+                     agent_type=bad)
+    for where, cwd in [("team repo", TEAM), ("team key elsewhere", WORK / "team-keyed"),
+                       ("no project", PLAIN)]:
+        delegate(f"own call: {tool}, {where}", "none", tool, tool_input, cwd)
+        delegate(f"agent_type absent: {tool}, {where}", "none", tool, tool_input, cwd,
+                 agent_type=ABSENT)
+delegate("the other coordinator's call, teco's script", "none", "Agent", SPAWN, DEV,
+         agent_type="tico", agents=("teco",))
+delegate("the other coordinator's call, tico's script", "none", "Agent", SPAWN, DEV,
+         agent_type="teco", agents=("tico",))
+# names are exact: a tool that merely starts like one of the three keeps the old row
+expect("TaskCreate is not Task", "deny", "mcp__x__Task", {}, DEV, reason=OUTSIDE)
+for tool in ["TaskCreate", "Agents", "SendMessage"]:
+    for agent in WRAPPERS:
+        got, why, rc = run(hook_input(tool, {}, DEV, agent, agent_id=ABSENT), agent,
+                           {"CLAUDE_PROJECT_DIR": str(DEV)})
+        check(f"{tool} keeps the old row ({agent})", got == "deny" and OUTSIDE in why, f"{got} {why}")
+
+# which project: CLAUDE_PROJECT_DIR, else the input cwd
+delegate("CLAUDE_PROJECT_DIR beats cwd (project)", "deny", "Agent", SPAWN, TEAM, project_dir=DEV)
+delegate("CLAUDE_PROJECT_DIR beats cwd (team)", "none", "Agent", SPAWN, DEV, project_dir=TEAM)
+delegate("CLAUDE_PROJECT_DIR unset: input cwd", "deny", "Agent", SPAWN, sub, project_dir=False)
+
+# the key list, and so feeds_pool, is not consulted
+for label, raw in [("corrupt", "[{"), ("empty list", "[]"), ("missing", None)]:
+    if raw is None:
+        KEYS.unlink()
+    else:
+        write_keys(raw=raw)
+    delegate(f"keys.json {label}: feeding", "deny", "Agent", SPAWN, DEV)
+    delegate(f"keys.json {label}: team", "none", "Agent", SPAWN, TEAM)
+    delegate(f"keys.json {label}: team skill", "none", "Skill", {"skill": "good"}, DEV)
+default_keys(team=False)
+delegate("team flag off: team repo", "none", "Agent", SPAWN, TEAM)
+default_keys()
+delegate("unlisted key", "deny", "Agent", SPAWN, WORK / "new")
+
+# an unreadable key denies, with the same instruction
+for where in ["bad not JSON", "bad no key", "bad key not a string", "asdir"]:
+    for tool, tool_input in [("Agent", SPAWN), ("Skill", {"skill": "good"})]:
+        delegate(f"{tool}, {where}", "deny", tool, tool_input, WORK / where)
+(TEAM / ".work-items/project.json").write_text("{")
+delegate("team key unreadable", "deny", "Agent", SPAWN, DEV)
+delegate("team key unreadable, main session", "none", "Agent", SPAWN, DEV, agent_id=ABSENT)
+delegate("team key unreadable, another agent", "none", "Agent", SPAWN, DEV, agent_type="coder")
+(TEAM / ".work-items/project.json").write_text(team_pj)
+delegate("project unreadable, main session", "none", "Agent", SPAWN, WORK / "bad not JSON",
+         agent_id=ABSENT)
+delegate("project unreadable, another agent", "none", "Agent", SPAWN, WORK / "bad not JSON",
+         agent_type="coder")
+
+# ---- the skill row: a team skill that the personal skills directory links
+for where, cwd in [("feeding", DEV), ("opted out", OUT)]:
+    delegate(f"team skill, {where}", "none", "Skill", {"skill": "good"}, cwd)
+    delegate(f"team skill with args, {where}", "none", "Skill", {"skill": "good", "args": "x:/.."}, cwd)
+for tool in ["Agent", "Task"]:
+    delegate(f"{tool} carrying a team skill name", "deny", tool, {"skill": "good"}, DEV)
+for label, bad in [("no skill", {}), ("skill null", {"skill": None}), ("skill a list", {"skill": ["good"]}),
+                   ("input null", None), ("input a string", "good")]:
+    delegate(f"Skill, {label}", "deny", "Skill", bad, DEV)
+
+# each of these names passes the link check, so only the name pattern refuses it
+for name in ["plugin:good", "Upper", "under_score", "dot.ted", "good\n", "go od"]:
+    team_skill(name)
+for name in ["plugin:good", "Upper", "under_score", "dot.ted", "good\n", "go od",
+             "good/", "good/.", "good/../good", "../skills/good", "./good", str(SKILLS / "good")]:
+    delegate(f"skill name {name!r}", "deny", "Skill", {"skill": name}, DEV)
+for name in [".", "..", "", "x" * 5000, "good\0"]:
+    delegate(f"skill name {name[:12]!r}", "deny", "Skill", {"skill": name}, DEV)
+
+team_skill("unlinked", linked=False)
+delegate("team skill not linked", "deny", "Skill", {"skill": "unlinked"}, DEV)
+skill_dir(HOMESKILLS / "unlinked")
+delegate("personal copy, not a link", "deny", "Skill", {"skill": "unlinked"}, DEV)
+team_skill("elsewhere", linked=False)
+(HOMESKILLS / "elsewhere").symlink_to(skill_dir(WORK / "foreign/elsewhere"))
+delegate("link to another directory", "deny", "Skill", {"skill": "elsewhere"}, DEV)
+(HOMESKILLS / "mine").symlink_to(skill_dir(WORK / "foreign/mine"))
+delegate("a personal skill that is not the team's", "deny", "Skill", {"skill": "mine"}, DEV)
+(HOMESKILLS / "alias").symlink_to(SKILLS / "good")
+delegate("another name linked to a team skill", "deny", "Skill", {"skill": "alias"}, DEV)
+(HOMESKILLS / "ghost").symlink_to(SKILLS / "ghost")
+delegate("link to a team skill that is not there", "deny", "Skill", {"skill": "ghost"}, DEV)
+(SKILLS / "hollow").mkdir()
+(HOMESKILLS / "hollow").symlink_to(SKILLS / "hollow")
+delegate("linked directory without SKILL.md", "deny", "Skill", {"skill": "hollow"}, DEV)
+(WORK / "team-link").symlink_to(TEAM)
+team_skill("chained", linked=False)
+(HOMESKILLS / "chained").symlink_to(WORK / "team-link/skills/chained")
+delegate("link that goes through another link", "none", "Skill", {"skill": "chained"}, DEV)
+
+# CLAUDE_CONFIG_DIR moves the personal skills directory, so the link is looked up there
+config = WORK / "config dir"
+(config / "skills").mkdir(parents=True)
+team_skill("configured", linked=False)
+(config / "skills/configured").symlink_to(SKILLS / "configured")
+for label, value, name, want in [
+        ("a directory without the skill", str(config), "good", "deny"),
+        ("a directory that is not there", str(WORK / "no-config"), "good", "deny"),
+        ("a directory that links it", str(config), "configured", "none"),
+        ("trailing slash", f"{config}/", "configured", "none"),
+        ("the default directory, named", str(WORK / "home/.claude"), "good", "none")]:
+    delegate(f"CLAUDE_CONFIG_DIR, {label}", want, "Skill", {"skill": name}, DEV,
+             env={"CLAUDE_CONFIG_DIR": value})
+delegate("CLAUDE_CONFIG_DIR unset: linked only in the other directory", "deny", "Skill",
+         {"skill": "configured"}, DEV)
+# set but not absolute: what the harness reads then is unknown, so nothing is assumed. Each value
+# is run from a directory in which a plausible reading of it would reach the linked team skill
+for value, start in [("", TEAM), ("", WORK / "home/.claude"), (".claude", WORK / "home"),
+                     (".", WORK / "home/.claude"), ("~/.claude", WORK)]:
+    delegate(f"CLAUDE_CONFIG_DIR {value!r} from {start.name}", "deny", "Skill", {"skill": "good"},
+             DEV, env={"CLAUDE_CONFIG_DIR": value}, proc_cwd=start)
+
+# the whole personal directory linked to the team's: every name "resolves", existing or not
+HOMESKILLS.rename(WORK / "homeskills.away")
+HOMESKILLS.symlink_to(SKILLS)
+(TEAM / "SKILL.md").write_text("x")
+(SKILLS / "SKILL.md").write_text("x")
+delegate("directory link: team skill", "none", "Skill", {"skill": "good"}, DEV)
+for name in ["..", ".", "", "no-such-skill"]:
+    delegate(f"directory link: {name!r}", "deny", "Skill", {"skill": name}, DEV)
+HOMESKILLS.unlink()
+(WORK / "homeskills.away").rename(HOMESKILLS)
+
 # ---- nothing in the shell stage may add to stdout or replace the decision
 (WORK / "chatty.sh").write_text("echo env loaded\n")
 (WORK / "quit.sh").write_text("exit 0\n")

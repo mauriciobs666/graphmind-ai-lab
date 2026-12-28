@@ -103,12 +103,15 @@ core → agents:
   core, and deliberately not layered on `guard-destructive-ops.sh` (different hazard class: offensive
   tools and network exploitation, not shared-state destruction). Extract a core only if a second
   exploitation-shaped agent appears (`security-expert/kaizen/plan.md` K-003).
-- **`guard-pool-capture.sh`** ← `teco`, `tico` (`guard-tico-pool-capture.sh`), matcher exactly
-  `mcp__falkor-chat-agent-team__.*|mcp__cypher__query`, registered as `<wrapper> || exit 2` with `timeout: 10`
-  and `onFailure: "block"`: a hook that cannot run blocks every pool and graph call of new `teco`/`tico`
-  sessions. In another project (another work-item key) a `feeds_pool: false` key writes nothing to the pool,
-  a capture needs the line `Project: <KEY>`, and any graph call that names an `agent` is denied (one without is
-  a read). Decision table: the script's header; `audit-team.sh` check 23 pins the registration, keeps both servers to these two prompts under these names, and runs `scripts/test-guard-pool-capture.sh`.
+- **`guard-pool-capture.sh`** ← `teco`, `tico` (`guard-tico-pool-capture.sh`), two entries, matchers exactly
+  `mcp__falkor-chat-agent-team__.*|mcp__cypher__query` and `Agent|Task|Skill`, each `<wrapper> || exit 2` with `timeout: 10`
+  and `onFailure: "block"`: a hook that cannot run blocks every pool and graph call, delegation and skill of new
+  `teco`/`tico` sessions. In another project (another work-item key) a `feeds_pool: false` key writes nothing to
+  the pool, a capture needs the line `Project: <KEY>`, any graph call that names an `agent` is denied (one without
+  is a read), and a `teco`/`tico` running as a subagent cannot delegate or run a skill outside the team's (its
+  delegates would hold the tools unguarded). Decision table: the script's header; `audit-team.sh` check 23 pins
+  both entries, keeps both servers to these two prompts under these names, bars `Workflow` from them and
+  `context: fork` from skills, and runs `scripts/test-guard-pool-capture.sh`.
 - **`inject-playbook.sh`** (not a guard; §6) ← `teco/hooks/inject-playbook.sh`; triggers in
   `teco/playbooks/selectors.tsv`. `teco` also carries the `SessionStart` hook `ensure-environment.sh`
   (§7; CPG freshness only).

@@ -154,7 +154,8 @@ These agents live in this repo but run from Claude Code's config dir via symlink
     [`scripts/guard-pool-capture.sh`](./scripts/guard-pool-capture.sh), covers the shared pool and the graph
     tool there: a project marked as not feeding the pool writes nothing to it, every capture carries
     `Project: <KEY>`, and a graph call that names an `agent` is denied. Do not rely on it outside a session
-    opened in the project itself.
+    opened in the project itself. There, a `teco` or `tico` running as a subagent does not delegate and runs
+    only the team's skills: to deliver, start the session with `claude --agent teco`.
   - **tico is interactive:** launch it as the main-session agent — `claude --agent tico` — so the
     interview is a live conversation (frontmatter hooks fire in main-session mode too, so its guard
     still applies; invoking it as a subagent degrades it to one interview round per invocation).

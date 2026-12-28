@@ -2,6 +2,13 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 D1 step 2 and D3
+
+- **What:** `teco`/`tico` register `guard-pool-capture.sh` a second time, matcher `Agent|Task|Skill`; `audit-team.sh` check 23 requires both entries, no `Workflow` tool on either, no `context: fork` skill, and 954 suite cases; script and wrapper comments, `claude/AGENTS.md`, `claude/README.md`, `agent-standards/claude-code.md` (inheritance fact). D3: the `project-kickoff` `AGENTS.md` template says to run `wi headers sync` before committing a document, taking only its changes to the documents being committed. After the reviews (M2, m7): check 23 parses skill frontmatter instead of matching a line, and fails on one it cannot read.
+- **Why:** `claude/docs/plans/team-engagement-in-other-repos2.md` §3, §4 step 2; D1 and D3 of the test report. D2: decided, no change.
+- **Checks:** check 23 red before registering and on 12 planted defects in a scratch copy, green after; exact command strings smoked by `sh -c` (main session, delegate here, delegate in a scratch project with an unlisted key). D3 reproduced in a scratch repository (`wi check` exit 1, five findings), exit 0 after the prescribed step. No live `claude` session: the §5 re-run is owed.
+- **Plan items:** —
+
 ## 2026-12-28 — GAL-F0063 U3b: prompts, hook registration and checks for other projects
 
 - **What:** the two other-project sentences in all 13 prompts, own included; `Skill` in six `tools:` lines; `teco`/`tico` register the pool-capture guard and skip `coordgraph` abroad; `tico` follows `project-kickoff`; `audit-team.sh` checks 21 (skills linked), 22 (sentences), 23 (registration and suite), and check 3 reads a quoted `"$HOME"/… || exit 2` command; `agent-maintenance` §4 and §5 (`Project:` entries are untrusted claims).

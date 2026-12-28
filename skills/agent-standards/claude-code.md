@@ -855,6 +855,16 @@ the always-loaded project memory (`CLAUDE.md`).
   spawn prompt; `attachment` entries carry the injected `instructions` files and `session_context`;
   `api-request` entries carry `params.thinking` and `params.output_config.effort`; `.meta.json`
   carries `agentType`.
+- **A subagent's frontmatter `mcpServers` reach every agent it spawns; its frontmatter hooks do not.**
+  Observed live 2026-12-28, Claude Code 2.1.358: a `teco` spawned by a plain session had its own
+  pool and graph calls denied by its `PreToolUse` hook, while its delegates (spawn depth 2) had both
+  tools and reached the servers. Probes of the same day also gave delegates of every type, `fork` and
+  forked skills included, the server without the hook. So a guard on a server a subagent brings cannot
+  rely on being registered on it alone: also deny `Agent|Task|Skill` there (a separate entry: a matcher
+  of plain names is an exact list, a regex one matches unanchored). Input of a subagent's call carries
+  `agent_id` and its own `agent_type`; a main session's carries no `agent_id`. Sources:
+  `claude/docs/test-reports/team-engagement-in-other-repos-report.md` (D1),
+  `claude/docs/plans/team-engagement-in-other-repos2.md` §3.
 - **A custom main agent's frontmatter hooks also fire for its subagents' tool calls, and a subagent
   receives MCP server instructions for servers whose tools it does not have** (read from one
   transcript, 2026-11-07; not re-run live). In an `architect` subagent run under `claude --agent

@@ -257,3 +257,83 @@ for untrusted `Project:` entries in `agent-maintenance` §5, teaches the propert
 
 No `REVIEW.md` line proposed: the existing harness-premise line covers H1. No document growth to report
 outside this new pass.
+
+## Pass 4 (2026-12-28): the delegation branch (D1)
+
+**Verdict: approve with suggestions.** No blocker, no major. No call gets through the new branch in the
+ordinary configuration. **H1 is not closed yet:** it was confirmed live (D1) and this pass is static,
+so closure waits for the plan's §5 re-run.
+
+Scope: `claude/docs/plans/team-engagement-in-other-repos2.md` §3 as implemented in
+`guard-pool-capture.sh`, its test, the second registration in `teco.md` and `tico.md`, and check 23.
+Lens: code security. CPG: not applicable (shell and prompts). Method: hook JSON through `sh -c` as
+registered, the suite (932 of 932), check 23's script on mutated copies, the skills reference. No live
+session, no server call; only this file changed.
+
+### Dispositions
+
+| Finding | Result | Rechecked by |
+|---|---|---|
+| H1 | confirmed as D1; fixed in code; **open** until the live re-run | own-call `Agent` is denied; harness premises are the plan's probes, not re-run |
+| H2 | fixed | renamed server, second entry with the URL, a third prompt declaring the pool: each fails check 23 |
+| H3, H4 | open, for feature close; plan 2 §4 adds only the same-name server | plan 2 read |
+| S1 | holds for the new branch | printing and exiting `BASH_ENV` and an exported `exec` still give a clean deny |
+| S2 | holds | padded core with no writable temp exits 2 |
+
+### What was tried against the branch
+
+- **Shapes:** `agent_id` false or `""` is judged; absent or null is a main session. `agent_type` missing,
+  empty or not a string is denied. Any other name passes, a near-miss such as `teco:teco` included: that
+  is the design, and it rests on the harness sending the frontmatter name (probed, plan 2 §3).
+- **Tool names:** `Agent|Task|Skill` is an exact list. `Workflow` is in neither `tools:` line;
+  `SendMessage` rests on the plan's probe that a resumed peer gets no server.
+- **Skill names and links:** only `[a-z0-9-]+` with a `SKILL.md` and a link to the team's directory.
+  The reference confirms personal wins over project (the plan had it as documented only), and nested
+  and added-directory skills of the same name take a prefix, which the pattern refuses. No team skill
+  forks.
+- **Failing script:** both entries carry `|| exit 2` and `onFailure: "block"`; unreadable input or key
+  denies.
+- **The reason given to the denied agent** states what it may not do and hands the work back. It teaches
+  no way round.
+
+### M1 (minor; script behaviour verified, harness part inferred): `CLAUDE_CONFIG_DIR`
+
+The skill row checks `~/.claude/skills/<name>`. With `CLAUDE_CONFIG_DIR` pointing elsewhere, a team
+skill is allowed even when that directory does not have it. If Claude Code then takes its personal
+skills from there, a project skill of the same name with `context: fork` wins and starts an unguarded
+agent. It needs a setup where the coordinators load from that directory and the skills do not; the
+variable is unset here.
+
+**Fix** (run on a scratch copy: unset or `~/.claude` allows, another directory without the skill
+denies): `personal = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or
+os.path.expanduser("~/.claude"), "skills", name)`, with a suite case.
+
+### M2 (nit, verified): check 23's fork test is a line regex
+
+It fails on `context: fork` and `context: "fork"` and passes a folded scalar (`context: >-`) and a flow
+mapping, both of which YAML reads as `fork`. **Fix:** `yaml.safe_load(head).get("context")`; all nine
+team skills parse with it today.
+
+### Not covered, by design
+
+A denied coordinator still has Bash. A `claude -p` it starts inherits none of its inline servers; one
+started inside the team repository would load that repository's `.mcp.json` pool with no guard. That is
+a deliberate act, the same class as the HTTP call in §6 (inferred).
+
+### Re-check of M1, M2 and the general review's m7 (2026-12-28)
+
+**Verdict: approve with suggestions.** All three are fixed. What stays open is unchanged: H1 until the
+live re-run, H3 and H4 for feature close. Checked by execution on scratch copies; no live session.
+
+| Finding | Result | Rechecked by |
+|---|---|---|
+| M1 | fixed; the rule is better than the one I suggested | suite 954 of 954; three mutants turn it red: the old `~/.claude` line (8 failures), an empty value read as unset (4), a relative value accepted (8) |
+| M2 | fixed | `fork` as plain, quoted key, folded, flow, capitalised, CRLF, merge key and after `---` inside a value each fail check 23, as do unreadable or missing frontmatter; `context: inline` passes |
+| m7 | fixed; no security effect | in a throwaway project, `wi headers sync` rewrote both of two requirements documents and named each, which is the case the new sentence covers |
+
+On M1's difference: my `or` form read an empty value as unset. What the harness reads then is not
+known, so denying is right, and so is denying a relative or literal `~` value. The cost is a team skill
+refused to a coordinator subagent in another project under an odd setting. Against the shipped script:
+unset, `~/.claude` and a link to it allow; empty, `.`, `.claude`, `~/.claude`, a directory without the
+link and a missing one deny; a directory that links the skill allows. Which directory Claude Code reads
+under the variable stays inferred.

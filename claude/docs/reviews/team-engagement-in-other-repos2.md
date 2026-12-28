@@ -201,3 +201,52 @@ found beyond the limits the plan states.
 That A behaves as designed with the shipped files is still to be shown by §5.
 
 No `REVIEW.md` line proposed.
+
+## Implementation, pass 1, 2026-12-28
+
+**Scope.** The uncommitted diff of `claude/scripts/`, `claude/teco/`, `claude/tico/`,
+`claude/AGENTS.md`, `claude/README.md`, `claude/cobb/kaizen/history.md`, `skills/agent-standards/` and
+`skills/project-kickoff/`, against plan version 3 §3 and §4 steps 1 and 2, and D3. No live session.
+
+**Verdict: approve with suggestions.** No blocker or major. The code does what §3 says, and the
+registration does not stop delegation in this repository.
+
+### Checks run
+
+- **Live registration.** Ran the `Agent|Task|Skill` command string from `teco.md` and `tico.md` through
+  `/bin/sh` for `Agent`, `Task` and `Skill`, as a main session, the agent's own subagent call, a
+  delegate's call and a call with no `agent_type`, with `CLAUDE_PROJECT_DIR` at the root, at
+  `falkor-chat/` and unset. All 72 runs: exit 0, no output. The wrappers and the core are executable,
+  and there is no nested `.work-items/project.json` in the repository.
+- **Audit.** `audit-team.sh`: checks 17, 18 and 23 pass (the guard suite, 932 cases). The run exits 1
+  on two other checks, home-path leak and `coordgraph lint`; the files they list are not in this diff.
+- **Guard mutants** on scratch copies, each turns the suite red: falsy `agent_id` (16 failures),
+  missing `agent_type` allowed (32), no `SKILL.md` test (6), `re.match` for `fullmatch` (2), no link
+  test (6), `feeds_pool` consulted (132).
+- **Check 23 mutants**, its script run on a scratch copy, baseline green: matcher narrowed, second
+  entry removed, `Workflow` in either prompt, no `tools:` line, `context: fork` plain and quoted. All
+  red.
+- **D3.** In a scratch project with its own key list, `wi check` gave six findings over a family of
+  unmarked documents; after `wi headers sync` it exits 0.
+
+### Choices where the plan was silent
+
+- **Unreadable key with a team skill denies:** accept. It is stricter than §3, whose first-match table
+  reads the skill row first. The script header states the real order; the spec written at close must
+  follow the code.
+- **Team skill must hold `SKILL.md`:** correct. Without it a wholly linked skills directory accepts any
+  name.
+- **Empty `agent_id` counts as present:** correct, it fails closed.
+
+### m7 (minor): the template's "commit what it changed" can take in other work
+
+`skills/project-kickoff/references/AGENTS.md.template:88-89`. `wi headers sync` with no ID rewrites
+headers in every family of every item (`wilib/headers.py`, `_targets`), so in a shared tree it can
+touch another session's unfinished document, and a path-limited commit would take its whole content.
+
+**Improve:** "include the header change in your own document in that commit; leave other changed files
+to their owner".
+
+Not shown here: that the harness behaves as the tests' synthetic hook input assumes. That is §5.
+
+No `REVIEW.md` line proposed.

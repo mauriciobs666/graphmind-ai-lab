@@ -1,8 +1,9 @@
 #!/bin/bash -p
-# Shared PreToolUse core for the shared-pool capture guard (frontmatter `hooks:`, matcher
-# `mcp__falkor-chat-agent-team__.*|mcp__cypher__query`), thin-wrapped per agent: `teco`
-# (teco/hooks/guard-pool-capture.sh) and `tico` (tico/hooks/guard-tico-pool-capture.sh). An
-# orchestrator's frontmatter hooks also see its delegates' calls. It keeps a project that the
+# Shared PreToolUse core for the shared-pool capture guard (frontmatter `hooks:`, two entries:
+# matcher `mcp__falkor-chat-agent-team__.*|mcp__cypher__query` and matcher `Agent|Task|Skill`),
+# thin-wrapped per agent: `teco` (teco/hooks/guard-pool-capture.sh) and `tico`
+# (tico/hooks/guard-tico-pool-capture.sh). The hooks of the agent a session was started as also see
+# its delegates' calls. It keeps a project that the
 # stakeholder marked as not feeding the pool (skills/work-items/keys.json, `feeds_pool`) from
 # writing to it, and makes every capture from another project name that project.
 #
@@ -11,10 +12,29 @@
 # statement goes through GRAPH.RO_QUERY. So a call without `agent` is a read, and a call with one
 # is treated as a write, whatever its text says.
 #
+# It also judges `Agent`, `Task` and `Skill` (the second entry). A frontmatter `mcpServers` entry is inherited by every agent the owner spawns;
+# a subagent's frontmatter hooks are not, they run for its own calls only. So a `teco` or `tico`
+# running as a subagent would hand its delegates the tools with no guard.
+#
 # Usage: guard-pool-capture.sh <agent-name>   (hook input JSON on stdin)
 #
 # Decisions (exit 0; `deny` as stdout JSON, otherwise no output, so the normal permission flow
-# decides). The first matching row wins:
+# decides). The first matching row wins.
+#
+# `Agent`, `Task` and `Skill`, and no other row applies to them (`keys.json` and `feeds_pool` are
+# not consulted: an unguarded delegate is as unwanted in a project that feeds the pool):
+#   none  no `agent_id` in the input: a main session (nothing on disk is read)
+#   none  `agent_type` is a name other than <agent-name>: another agent's call (nothing is read)
+#   none  no .work-items/project.json, found as below
+#   deny  that key or the team repo's key is unreadable
+#   none  the key is the team repo's own
+#   none  `Skill` named [a-z0-9-]+ that has a SKILL.md and whose personal skill, <config>/skills/<name>,
+#         resolves to <team>/skills/<name> (a personal skill wins over a project's of the same name).
+#         <config> is ~/.claude, or CLAUDE_CONFIG_DIR when set; set to anything but an absolute
+#         path (empty included), no skill passes
+#   deny  everything else, a missing `agent_type` included
+#
+# Every other tool:
 #   none  a read tool of the pool server
 #   none  mcp__cypher__query without `agent` (nothing on disk is read for it)
 #   none  no .work-items/project.json from $CLAUDE_PROJECT_DIR (else the input `cwd`) upwards
@@ -51,6 +71,11 @@ READ_TOOLS = frozenset(PREFIX + name for name in (
 SINGLE = PREFIX + "ingest_document"
 BULK = PREFIX + "ingest_documents"
 GRAPH = "mcp__cypher__query"
+DELEGATING = frozenset(("Agent", "Task", "Skill"))
+NO_DELEGATION = ("running as a subagent in another project, you cannot delegate or run a skill "
+                 "outside the team's. Do not do the delegated work yourself: report back to your "
+                 "caller what remains. Here only the agent a session was started as "
+                 "(`claude --agent teco` or `tico`) delegates.")
 
 
 class Deny(Exception):
@@ -71,6 +96,10 @@ def project_file(start):
         if parent == current:
             return None
         current = parent
+
+
+def current_project(hook):
+    return project_file(os.environ.get("CLAUDE_PROJECT_DIR") or hook.get("cwd") or os.getcwd())
 
 
 def read_json(path):
@@ -106,14 +135,52 @@ def captured_texts(tool, tool_input):
     return texts
 
 
-def judge(hook, team):
+def linked_team_skill(name, team):
+    """Whether the personal skill of this name is the team's own, so no project's can run."""
+    if not isinstance(name, str) or not re.fullmatch("[a-z0-9-]+", name):
+        return False
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    if config is None:
+        config = os.path.join(os.path.expanduser("~"), ".claude")
+    elif not os.path.isabs(config):     # what the harness reads then is unknown
+        return False
+    personal = os.path.join(config, "skills", name)
+    own = os.path.join(team, "skills", name)
+    # the file test: with the whole personal directory linked, a missing name resolves alike
+    return (os.path.isfile(os.path.join(own, "SKILL.md"))
+            and os.path.realpath(personal) == os.path.realpath(own))
+
+
+def judge_delegation(hook, team, agent):
+    if hook.get("agent_id") is None:
+        return
+    caller = hook.get("agent_type")
+    if isinstance(caller, str) and caller and caller != agent:
+        return
+    try:
+        path = current_project(hook)
+        if path is None:
+            return
+        if project_key(path) == project_key(os.path.join(team, ".work-items", "project.json")):
+            return
+        if hook["tool_name"] == "Skill" and linked_team_skill(hook["tool_input"]["skill"], team):
+            return
+    except Exception as error:
+        raise Deny(f"{NO_DELEGATION} (the call could not be checked: {type(error).__name__}: "
+                   f"{error})")
+    raise Deny(NO_DELEGATION)
+
+
+def judge(hook, team, agent):
     """Return for "no decision"; raise Deny to refuse."""
     tool = hook["tool_name"]
+    if tool in DELEGATING:
+        return judge_delegation(hook, team, agent)
     if tool in READ_TOOLS:
         return
     if tool == GRAPH and hook["tool_input"].get("agent") in (None, ""):
         return
-    path = project_file(os.environ.get("CLAUDE_PROJECT_DIR") or hook.get("cwd") or os.getcwd())
+    path = current_project(hook)
     if path is None:
         return
     key = project_key(path)
@@ -144,7 +211,7 @@ def main():
     hook = None
     try:
         hook = json.load(sys.stdin)
-        judge(hook, team)
+        judge(hook, team, agent)
         return
     except Deny as refusal:
         reason = str(refusal)

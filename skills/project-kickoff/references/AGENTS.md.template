@@ -85,7 +85,9 @@ change.
 **This file** is loaded into every session: keep it to what is true now and what bites. Replace a
 wrong entry, do not add beside it; history goes to `docs/HISTORY.md`.
 
-**Work-item IDs** come from `wi` (the `work-items` skill); never number by hand. A commit that
+**Work-item IDs** come from `wi` (the `work-items` skill); never number by hand. Before committing a
+document, run `wi headers sync` (it writes `Item:`) and include its change to the documents you are
+committing; leave the other files it changed to their owner. A commit that
 allocated or changed an ID includes `.work-items/registry.jsonl`, after `wi flush`.
 
 ## Growth stops

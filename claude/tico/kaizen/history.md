@@ -2,6 +2,12 @@
 
 > Dated log of actual changes to the `tico` agent. Most recent first.
 
+## 2026-12-28 — GAL-F0063 D1: no delegation as a subagent in another project
+
+- **What:** a second `PreToolUse` entry, matcher `Agent|Task|Skill`, running the pool-capture guard. A `tico` running as a subagent elsewhere cannot delegate or run a skill outside the team's; `claude --agent tico` and this repository are unaffected.
+- **Why:** its delegates got the pool and graph servers without its hooks (`claude/docs/plans/team-engagement-in-other-repos2.md` §3).
+- **Plan items:** —
+
 ## 2026-12-28 — GAL-F0063 U3b: working in another project
 
 - **What:** `Project: <KEY>` capture sentence and the sentence on where `claude/…`, `skills/…`, `cpg/…` paths resolve (`audit-team.sh` check 22). `Skill` added to `tools:`, so it can run a team skill (FR-6). Registers the pool-capture guard (same shape as `teco`'s); follows `project-kickoff` at a new project's first session; may write its files and commit them and the `keys.json` entry, `git init` included; no `coordgraph` outside the team repository.

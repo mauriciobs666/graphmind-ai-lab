@@ -43,6 +43,12 @@ hooks:
           command: '"$HOME"/.claude/agents/tico/hooks/guard-tico-pool-capture.sh || exit 2'
           timeout: 10
           onFailure: "block"
+    - matcher: Agent|Task|Skill
+      hooks:
+        - type: command
+          command: '"$HOME"/.claude/agents/tico/hooks/guard-tico-pool-capture.sh || exit 2'
+          timeout: 10
+          onFailure: "block"
     - matcher: Write|Edit
       hooks:
         - type: command
