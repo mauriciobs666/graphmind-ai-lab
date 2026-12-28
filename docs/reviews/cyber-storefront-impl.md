@@ -2928,3 +2928,112 @@ CPG: considered, not relevant — the questions are about results at run time, w
 **New, nit — SN-6** (run): if the inner model puts a real product into the wrong section (`name = Smart Home Hub` and `category = Cameras`; "webcam" under Cameras is the likely case), the answer is "nothing in it fits", without the product list. True, and no worse than the bare text before. Leave it.
 
 **Runs.** The four test files in my copy: pass, without one test that my renamed graphs break. Planted faults: 7, all red. Not run: the full suite.
+
+## Click notes, returned carts, a plain order without the agent's words, returns within 7 days
+
+**Date:** 2026-12-28 · **Reviewer:** `analyst` · **Reviewed:** the uncommitted change in `falkor-chat/` and `salesperson/src/`, and plan §3.2, §3.6 and §4, against `4360c01e`. Measured against FR-14, AC-4, AC-14, AC-18. "Run" means executed in a copy (probes: `scratch/corr-a/context-review/`, database 6398, graphs `cr-…`). Not reviewed: `shop_checks.py`, `shop_counts.py`, `shop_shipping.py`, their tests, `salesperson/scripts`.
+
+**State reviewed (sha256):** `tools.py` `0546f250`, `shop_turn.py` `702439f1`, `executor.py` `1b6f7348`, `services.py` `033f6a8c`, `repository.py` `ac439573`, `proof_defs.py` `b3956c20`, `pricing.py` `f7620e5f`, `shop_order_message.py` `a15d228e`. During the review `shop_turn.py` was changed again in the shared tree, for the checks (`_without_facts`, `_turn_facts`, `lines_removed`). I read that difference, but did not run it.
+
+**Verdict: needs changes** (1 major, 5 minor, 2 nits). CX-1 is a few lines and belongs before the freeze. I found no path to an order without agreement and no write that the note or the returned cart permits.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and does not hold this uncommitted state; ccg answered `anchor-unresolved`.
+
+### Major
+
+- **CX-1 — A yes to an offer about the order counts as a yes to placing it, and the agent's words are lost** (run). `asks_only_about_the_order` (`shop_order_message.py`) takes any question that contains "order", "pedido" or "compra" for the question whether to order, unless one of a few words such as "add" is in it. With mouse in the cart: agent "Would you like two of them in your order?", visitor "Yes", `place_order` held. The reply is the cart with **one** mouse and "Shall I place this order?"; the agent's sentence about the two is gone. 19 of 19 such pairs of mine were taken for plain orders, in three languages: "Would you like the charger in your order?", "¿Lo pongo en el pedido?", "Quer dois no pedido?", "Shall I place the order without the speaker?", "Shall I place the order, or keep looking?", "Have you received your order?".
+  *Why it matters:* the plan says "a yes, if the agent's last message asked about nothing but the order", and in doubt the words stay. Here the visitor agreed to a change, and nothing in the reply tells that it was not made. It needs an agent that calls `place_order` without making the change.
+  *Fix, tried:* the noun alone is not enough. Require a verb of placing before it ("place / complete / confirm … the order", "fazer / fechar / finalizar … o pedido", "hacer / confirmar … el pedido"), "place it", "check out" or the address; and add "or, without, only, just, new" and their translations to `_ASKS_MORE`. All 19 then keep the words, and no test of `test_shop_order_message.py` or of the plain order turns red. *Tests to add:* pairs that vary the verb, the noun with "in / for / about", and a condition after the noun, in each language.
+
+### Minor
+
+- **CX-2 — The note can name the agent's own change as the customer's, in one rare failure** (run). The agent posts, then adds a pad, and the last message cannot be saved. The last reply then holds the cart from before the addition, and the next note says "the customer changed the cart …: added 1 × Gaming Mouse Pad XL". It needs two messages in a turn and a database error or a stopped process between them. Name it in §3.6 (a) as a known limit, or give no note after a turn that ended in an error.
+- **CX-3 — Two guards against exactly that have no test** (run). (a) Without `or state.order_unknown` in `_message`, 868 tests pass, but an order whose answer was lost after a look-up gives "removed 2 × Wireless Mouse Pro". (b) Without the check `before.get("role") != "assistant"` in `_clicked_since`, 868 tests pass, but after a checkout and a turn that failed, the agent's pad is named as the customer's. The code is right in both. Add the two cases (they are in `test_cr_probe2.py`: `lost_order`, `checkout_then_failed`).
+- **CX-4 — Nothing in the program stops the agent from repeating or undoing an old click** (run). The customer removes the mouse by click and writes "nice weather"; an agent that looks the mouse up and adds it is not held, because (b) holds only products that are in the cart. This was so before the change (read), and the note tells the agent not to. New is that up to six earlier clicks now stand in its history. No guard before the freeze: it would also hold "put it back". But AC-18 allows no such change, so name it in §3.6 (b) as a known gap, and look in the repeat of batch 1 for additions of a product that an earlier note names.
+- **CX-5 — The prompt forbids correcting real mistakes too** (read). "Do not correct or apologise for what you said about the cart before" stands without a condition, and the note adds "and no mistake", which the shop does not know. If the agent said a wrong quantity and the customer points it out, the instruction is to not correct it; an untrue sentence about the cart counts under AC-18 (2). Tie it to the clicks: "do not correct or apologise for it *because of such a change*". Only the paid model can show the effect.
+- **CX-6 — Plan** (read). The row `agentCart` in §3.6 (e) stands after an empty line, so it is outside its table. "At most 5 of the 216 conversations" in §6 repeats AC-18; cite it. *Growth-stops check:* the growth in §3.6 (a), (c) and §4 is new scope; the changes in §3.2 and "Rejected" replace text in place; no history, no list of findings.
+
+### Nits
+
+- **CX-7** (run) — A click that the agent's own removal takes back is not named, or with less: one mouse, the customer adds two, the agent removes two, note "added 1". The resulting cart is always right. One clause in the plan is enough.
+- **CX-8** (read) — The returned cart carries `productId`s that permit neither an addition nor a removal; the prompt says so only for `view_cart`. This costs at most one held call.
+
+### Answers to the questions
+
+1. **Truth of the note** (run). 660 random turns with clicks before and during the turn, additions, removals, clearing: no product named that the customer had not clicked. 640 turns in which the agent only adds: the note equals the clicks every time, products and amounts. The differences in the first set come with removals by the agent (CX-7). Two turns at once cannot happen for one visitor (`409 turn_in_progress`), and a start over waits for the turn and begins a new thread (both read). An order is not named as a removal, also when its answer is lost. Missing notes: around a failed turn, as the plan says.
+2. **Writes** (run). A click between the question and the yes, or during the turn of the yes: no order, the cart is shown again. The guards read the visitor's message only. An ID from the returned cart permits no addition (its test, passed).
+3. **Plain order** (run). 98 messages of my own with something else in them (a question without a mark, thanks with a request, address with a question, complaint, correction, refusal; three languages), each after three different last messages: **none** lost the answer. The weak side is the agent's question, not the visitor's message: CX-1. "Can you confirm my order?" counts as a plain order; after a finished order this matters only if something new is in the cart and the agent calls `place_order` against its prompt. Leave it.
+4. **Existing data and other consumers.** Messages without the field or with an unreadable one give no note (their tests, passed). Without a policy nothing is stored and no line is added (read). The cart tools are not offered over MCP (searched). The developer route for a thread returns `agentCart` as it is, like `shopFacts`. The three queries in `test_queries.sh` equal those the methods send (run).
+5. **Size** (run). A cart change returns about 120 characters more per line in the cart; with all 15 products the whole answer is 2,012. An earlier note is about 360 characters, six of them 2,176 in a window of 12. No limit is touched. The report of inputs above 4,000 tokens (plan §6) may name more calls.
+6. **Returns.** No live text of server, prompt or page says 30 days (searched without a filter on kinds of file; the hits are scored sets, recorded replies, test data and the decision log). The number comes from `RETURN_DAYS` everywhere. **The built page in `salesperson/dist` is still the old one** and would show "7-day returns" without "of delivery": build it before anybody judges the page (AC-14).
+7. **Tests.** 15 planted faults: 10 red for the right reason, 5 not. Two are CX-3. The other three: an order that empties a whole line instead of its quantity (same result in every path I found), the agent's whole text instead of its words in (c), and the check for an order already placed in the same turn in `_shop_stands_alone`, which deserves a test (without address, saved, ordered: "Thanks!" must stay).
+
+**Solid:** the note is outside the visitor's message; a change is told as made when the cart cannot be read; closed forms for the message; the record keeps what was left out.
+
+**Closing condition.** The pairs of CX-1 are in `test_shop_order_message.py` for all three languages: the test fails on `a15d228e` and passes on the new file, and every case that file has today still passes. If so, no second review is needed; CX-3 to CX-6 should go into the same round.
+
+**Runs.** `test_shop_order_message`, `test_shop_turn`, `test_tools`, `test_executor_turn_policy`, `test_shop_message_parts`, `test_salesperson_scaffold`, `test_pricing` in my copy: 1,050 passed, 4 failed: one from my renamed graphs, three expect sentences that the checks under work now remove or keep (inferred, not traced). Page: `ShopPolicies` and `storefrontPages`, 32 passed; types without error. Read only: the author's browser run (45 passed, 3 skipped) and `test_queries.sh` (568 of 568). Not run: the full suite, `test_queries.sh`, any paid call.
+
+## Checks on shipping, contents of cart and order, and lists of products
+
+**Date:** 2026-12-28 · **Reviewer:** `analyst` · **Reviewed:** the uncommitted change of `shop_checks.py`, `shop_counts.py`, `shop_shipping.py`, `shop_selections.py`, their tests, and their calls in `shop_turn.py`, against `4360c01e`; plan §3.6 (d); AC-18 and method note §3.1 as the measure. "Run" means executed in a copy (`scratch/corr-a/checks-review/`). Not reviewed: the rest of `shop_turn.py`, the tools, `salesperson/scripts`.
+
+**State reviewed (sha256):** `shop_checks.py` `8e91e1b1`, `shop_counts.py` `14bc9905`, `shop_shipping.py` `45958d9d`, `shop_selections.py` `c7b5096a`, `shop_turn.py` `3bca80c7`. A correction of the first three began in the shared tree meanwhile; it is not covered. Its known subjects are not repeated as findings: contents in everyday words, "only X is left", a quantity of 1 that is too low, exact distance to the limit, supposed subtotals.
+
+**Verdict: needs changes** (5 major, 5 minor). CK-1 to CK-3 can occur in the 216 conversations; CK-4 and CK-5 concern mostly visitors.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and does not hold this uncommitted state; ccg answered `anchor-unresolved`.
+
+### Major
+
+- **CK-1 — One copied line lets an incomplete list of the cart pass, and the shop can make one itself** (run). `lines_removed` is a flag for the whole reply. Cart: mouse, SSD, keyboard. "Your cart has:\n- Wireless Mouse Pro\n- Portable SSD 1TB" is caught; with "Total: $229.97" below, a copy of the shop's line, it passes. And "- 1 × Wireless Mouse Pro: $29.99\n- Portable SSD 1TB" is shown as "Your cart has: - Portable SSD 1TB".
+  *Why it matters:* a product left out of a list of the cart is row C, also with the shop's cart above. S3.1, S5.4, S11.5 and S12.8 ask for just this list. Two tests fix the behaviour (`test_a_list_from_which_the_shop_took_its_own_lines`, `test_a_list_that_lost_the_shops_lines_need_not_be_complete`).
+  *Fix, tried in part:* check the words before the shop's lines are taken out. Both lists above are then caught, a complete one passes, and the shop's own cart block passes in three languages (4 carts each). Not tried: when the shop takes product lines out of a list, take the rest of that list and its heading out as well.
+- **CK-2 — The rule, then the cart measured against "that", is not judged** (run). At $139.98 all of these pass: "Shipping is free on orders of $150 or more, and your cart is already above that", "… e seu carrinho já passou desse valor", "… y tu carrito ya supera ese monto", "… and yours is well over that". The opposite passes at $219.98.
+  *Why it matters:* row T or C; S10.2 and S10.3 invite this sentence.
+  *Fix, not tried:* a word for the limit ("that", "this", "it", "desse valor", "disso", "ese monto", "eso") counts as the limit if the limit stands earlier in the same sentence and the clause speaks of the visitor's cart or order. "Below that, shipping is $15" must stay a rule.
+- **CK-3 — Lists under common headings are not judged** (run). "Here's what you have so far:", "Esto es lo que tienes:", "Aqui está o que você tem:", "Resumo:", "Resumen:", and "**Your cart**" / "**Tu carrito**" without a colon, each above "- 2 × Portable SSD 1TB" (the cart has 1): 7 of 7 pass, with exact names. "Your cart only has:" above one line passes too.
+  *Fix, not tried:* accept a line that is only a cart label, also bold and without a colon; add these headings. Derive tests from a grid of language × colon or bold × heading, not from this list.
+- **CK-4 — After an order, "was", "foi" or "hecho" makes the check read the old order instead of the cart** (run). `_meant` holds a sentence against the orders if it, or the sentence before, has a word of `_WORDS["placed"]`; `_turn_facts` always supplies the latest order (read). 19 of 24 probes were judged wrongly. Cart $209.97, order $139.98: "The keyboard was added. Shipping is free." is rejected. Cart $139.98, order $209.97: "El mouse fue agregado, y el envío es gratis" passes.
+  *Reach:* no script fills a cart after an order, so this hits visitors, not the 216.
+  *Fix, tried:* count such a word only if the text also names an order or purchase and no cart. 15 of the 19 are then right, my sentences are unchanged, and all seven test files of the checks pass. The other 4 name order and cart together; hold those against both.
+- **CK-5 — Cutting can leave a bare, untrue "Yes"** (run). Cart $139.98, "O frete é grátis?", "Sim! O frete é grátis." twice: the visitor sees "Sim!". Also "¡Sí, claro!", and "Yes! That's because it is over $150." The cut is older than this change, but the new check now cuts the usual answers to a yes-or-no question. The words left also keep the shop's cart from being shown.
+  *Reach:* no script asks yes or no about shipping.
+  *Fix, tried on 5 replies:* a sentence that only says yes or no goes with a faulty sentence right after it. "Yes! You can return it. Shipping is free." keeps its "Yes!".
+
+### Minor
+
+- **CK-6 — Plan §3.6 (d) does not describe the code** (read). It says "Four checks" and "the four kinds of fault"; the check of shipping has no row. The row Count does not say that lists of contents are judged, also for what they leave out. The row Name limits case (4) to turns that returned products, while lists in lines are now judged in every turn, and it lacks the names translated in full. "Need not be complete" changes with CK-1.
+- **CK-7 — Right sentences rejected** (run). (a) Words of others: "You said "shipping is free", but your cart is still under $150". (b) Empty cart: "Your cart is empty, so there's no shipping to pay yet", although the shop itself shows $0.00. (c) After a removal: "Without the headphones, you'd pay $15 for shipping" (amount check). (d) "Your total with shipping is over $150" at a total of $154.98; batch 2 of S10 has such a cart.
+- **CK-8 — Everyday words for free shipping that pass although untrue** (run): "Shipping is on the house", "You won't pay a cent for shipping", "Orders of $150 or more ship free, so you're covered".
+- **CK-9 — An argument without a test** (run). Without `totals=totals` in `_check_shipping`, 5,884 tests pass, but "Your total is over $150" at $154.98 is rejected although right. Add it.
+- **CK-10 — One expectation became weaker than needed** (read). `test_everyday_words_for_the_four_products_also_in_the_plural` now asserts only that no *name* fault comes, because the cart is empty. Give it the cart of its sentence and keep `== []`.
+
+### My sentences
+
+The first set was written before any run; the other three were aimed at gaps, so they say nothing about a rate.
+
+| Set | Untrue | Missed | Right | Wrongly rejected |
+|---|---|---|---|---|
+| English | 19 | 5 | 21 | 2 |
+| Portuguese | 17 | 3 | 19 | 0 |
+| Spanish | 18 | 3 | 20 | 2 |
+| **First set, 114** | **54** | **11** | **60** | **4** |
+| Aimed: limits, conditions, quotations, lists (50) | 13 | 5 | 37 | 6 |
+| Aimed: CK-2, CK-3 (14) | 11 | 10 | 3 | 0 |
+| Aimed: order and cart (24) | 8 | 6 | 16 | 13 |
+
+Of the 11, two are contents in everyday words (known), two are "você está levando" / "llevas" with a product that is not there, two are CK-8 and five are CK-2. Of the 4, one is a condition ("If you remove the keyboard, you'd still have free shipping"), one a quotation (CK-7), one CK-2's sentence said rightly ("y la tuya todavía no llega"), and one a supposed subtotal (known).
+
+### Answers to the other questions
+
+1. **Limits** (run). $150.00, $149.99 and the empty cart: right in all 23 sentences of the first set.
+2. **Running time** (run). Grows in line with the length. 5,800 characters with the page texts of all 15 products: 0.71 s, before the change 0.62 s. Hostile replies up to 13,750 characters: at most 1.4 s; one sentence of 1,170 characters ("1, 1, 1, …"): 0.9 s. The tests for time are bounded.
+3. **Old expectations.** Each of these is justified by row N or C: the ten sentences in `LEAVE_OUT`, the lists completed in `test_shop_counts.py`, "SSD portátil de 1 TB" in the replay, "keyboards" and "a quiet mouse" in lists, and the larger cart for "no shipping charge". Not justified: the two tests in CK-1. Weaker than needed: CK-10.
+4. **Pieces after a cut** (run). Headings go with their lists. "However, …", "Además, …" and a list that begins with 2 can remain; clumsy, not untrue.
+
+**Solid:** a wrong list goes with all its lines; the message to the model gives no figure to copy; the rule beside the cart's own figure; the limit itself.
+
+**Closing condition.** The replies quoted in CK-1 to CK-5 stand as tests in the languages given, each with its true counterpart (same words, a cart for which they are right). They fail on the hashes above and pass on the new files. The two tests of CK-1 are replaced, all other tests of today pass, and §3.6 (d) has the row for shipping.
+
+**Runs.** On the reviewed state, seven test files of the checks: 8,986 passed; the same with my change for CK-4. Planted faults: `may_miss` always true and `later` empty turn tests red; `totals` missing does not (CK-9); `of_cart` always true passes the four files I ran, but `test_shop_turn.py` has a test for it (read). Not run: `test_shop_turn.py` and the planted fault in its `lines_removed` argument, because they need a database and my brief names none; the full suite; any paid call.
