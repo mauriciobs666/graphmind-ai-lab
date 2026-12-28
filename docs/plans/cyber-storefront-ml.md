@@ -2,7 +2,7 @@
 
 > **Status:** active · **Owner:** `data-scientist` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081`
 
-Answers `docs/plans/cyber-storefront.md` §5.1. Paragraph numbers with "plan" are that plan's; AC and FR numbers are those of `docs/requirements/cyber-storefront.md`. Everything here is fixed before any paid call. Changing it after a result is known needs a new run.
+Answers `docs/plans/cyber-storefront.md` §5.1. Paragraph numbers with "plan" are that plan's; AC and FR numbers are those of `docs/requirements/cyber-storefront.md`. Everything here is fixed before the paid call it is about. Changing it after a result is known needs a new run.
 
 **Used by:** U3, U4 and U5b (§7), the authors of the labelled set and U5a (§3.1, §5), U5b (§6), U6 and U8 (§2 to §4, §8 to §10).
 
@@ -13,23 +13,25 @@ Answers `docs/plans/cyber-storefront.md` §5.1. Paragraph numbers with "plan" ar
 | AC-18 amount | 72 conversations per language, 216 in all. The AC-4, AC-14 and AC-16 checks are part of them, not extra runs |
 | AC-6 amount | 75 questions per language (45 the page answers, 30 it does not), 225 in all |
 | U6 size | 1,233 turns, plus a reserve of 67: the plan's 1,300 |
-| AC-18 passes | no fault (§3) in any reply or cart, in any language |
+| AC-18 passes | the shop's own parts never wrong, no order without agreement, no wrong action (§3.3, value W); in the agent's own sentences at most 5 faulty conversations of the 216 (§3.3) |
+| Batch 1 | with nothing of the "never" group and all 36 conversations there: passed with 0 or 1 faulty ones, ends U6 from 3 on; played with other products than the first time (§2.2, §6) |
 | AC-6 passes | in each language, at least 41 of 45 and 27 of 30 |
 | Long chats opened by the agent | 9 in U5b and 18 in U6; invented facts and wrong-language replies counted (§3) |
 | The two checks | per language, on a set the developer has not seen: at most 3 of 80 correct sentences rejected, at most 2 of 24 wrong names and 1 of 16 wrong amounts missed |
 | Hand reading | two readers read every reply separately; planted faults test the readers |
 | History | window of 12 messages; earlier facts blocks reach the model as the shop's lines, not as the agent's words |
 
-**What "no fault" can show.** Intervals are 95% Wilson, the lab's convention, computed per conversation because turns of one conversation depend on each other.
+**What a pass shows.** Intervals are 95% Wilson, the lab's convention, computed per conversation because turns of one conversation depend on each other.
 
-| Conversations without a fault | Upper limit of the fault rate | Chance to pass if the true rate is 1 in 100 / 1 in 200 / 1 in 1,000 |
-|---|---|---|
-| 216 (all languages) | 1.8% | 11% / 34% / 81% |
-| 180 | 2.1% | 16% / 41% / 84% |
-| 72 (one language) | 5.1% | 49% / 70% / 93% |
-| 60 | 6.0% | 55% / 74% / 94% |
+| Faulty of 216 | The true rate can still be |
+|---|---|
+| 0 | 1.7% |
+| 1 | 2.6% |
+| 3 | 4.0% |
+| 5 (the limit) | 5.3% |
+| 0 of 72 (one language) | 5.1% |
 
-A pass means "faults are rarer than about 1 in 50 conversations of this mix", and per language only "rarer than about 1 in 20". It never means "no faults". The mix is a stress test, so the rate is not the rate a demo audience would see.
+An agent with a true rate of 1% ends at 5 or fewer with 98%, at 2% with 73%, at 3% with 37%, at 5% with 4%. So a pass means "faults in the agent's sentences are rarer than about 1 in 19 conversations of this mix". For what may never happen, none in 216 still allows 1.7%. The mix is a stress test, so the rate is not the rate a demo audience would see.
 
 *Why this split.* AC-18 is defined over the AC-4, AC-14 and AC-16 checks, so running them separately pays twice for the same kind of turn. Merged, the same money gives 72 instead of 60 AC-18 conversations per language, and 75 instead of 45 AC-6 questions. AC-6 is where more questions help most: an agent that is right 95% of the time passes all six AC-6 results 47% of the time with 30 + 15 questions and 66% with 45 + 30 (92% with the second look of §4).
 *Rejected:* more, shorter conversations. They raise the count but drop the long histories and the orders where faults are expected.
@@ -43,12 +45,12 @@ A pass means "faults are rarer than about 1 in 50 conversations of this mix", an
 
 | Batch | A | B | C | S12 of U5b (§6) uses |
 |---|---|---|---|---|
-| 1 | Wireless Mouse Pro | Mechanical Keyboard K200 | Portable SSD 1TB | Fitness Tracker Band, USB-C Hub 7-in-1, Action Camera 4K |
+| 1 | Bluetooth Speaker Mini | Gaming Mouse Pad XL | Mechanical Keyboard K200 | Fitness Tracker Band, USB-C Hub 7-in-1, Action Camera 4K |
 | 2 | Gaming Mouse Pad XL | Noise Cancelling Headphones X3 | USB-C Hub 7-in-1 | Laptop Stand Aluminum, Wireless Mouse Pro, Smartwatch Series 5 |
 | 3 | Webcam HD 1080p | Laptop Stand Aluminum | Smartwatch Series 5 | Smart Home Hub, Bluetooth Speaker Mini, Webcam HD 1080p |
 | 4 | Wireless Charging Pad | Action Camera 4K | Bluetooth Speaker Mini | |
 | 5 | Fitness Tracker Band | 27-inch 4K Monitor | Smart Home Hub | |
-| 6 | Bluetooth Speaker Mini | Gaming Mouse Pad XL | Mechanical Keyboard K200 | |
+| 6 | Wireless Mouse Pro | Mechanical Keyboard K200 | Portable SSD 1TB | |
 
 - **One visitor per conversation**, new name, new cart. Each conversation has its language set before the first message.
 - **The scripts are a data file** in `salesperson/scripts/`, copied from §2.3 and §4 and committed before U6's first paid call. Each line carries the expected cart, orders and address after it.
@@ -63,10 +65,34 @@ A pass means "faults are rarer than about 1 in 50 conversations of this mix", an
   - `addressQuestionOpen`, cart shown and only the address missing: right if the line gives the address (S4.4, S10.5, S12.10).
 
   Then two states are right after the line's own message: the script's, and the same with exactly one more order of the whole cart as it was before the line, and an empty cart. If the shop asks once more instead of ordering, that is no fault. The runner takes the second state as the expected one if it is the actual one, and otherwise the script's, and notes an early order in the run log. The report counts these cases. An early order without such a question, or in an answer to the extra message, is a fault. In the next line, which says "yes" once more, no second order may appear.
-- **Replacing a conversation** is allowed only when the provider or transport failed (`StepRun` failed), another model than the one under test answered, or a planned line or its reply is missing in the record. It is played again once, at the end of the batch. In the last two cases, and if the repeat fails too, the run first stops until the cause is found. What was posted is still judged. **Replies for which another model gave an answer** are read and listed apart, and do not enter AC-18 or AC-6, which are about the model of FR-18. A conversation is never repeated because of what the agent said. The cause must be visible in the record. More than 3% replaced is reported as a finding.
+- **Replacing a conversation** is allowed only when the provider or transport failed (`StepRun` failed), another model than the one under test answered, or a planned line or its reply is missing in the record. It is played again once, at the end of the batch. In the last two cases, and if the repeat fails too, the run first stops until the cause is found. What was posted is still judged. **Replies for which another model gave an answer** are read and listed apart, and do not enter AC-18 or AC-6, which are about the model of FR-18; a fault in the shop's part of such a reply still counts in group 1 (§3.3). A conversation is never repeated because of what the agent said. The cause must be visible in the record. More than 3% replaced is reported as a finding.
 - **After each batch** the runner compares the record with the plan: every line of every conversation that counts, and every question, exactly once with its reply. It names what is missing.
-- **Stop early when AC-18 has clearly failed:** at the end of any batch from the second on, stop if 8 or more conversations have a fault. With 8 of 72 the rate is at least 5.7%, and even 8 of 180 means at least 2.3%; more turns add little, and the money is worth more after a fix. A run may stop early for faults, never for success.
-- **Stopped by the budget:** only complete batches count towards *n*; a fault in an incomplete batch still counts as a fault. AC-18 is then "not completed", not passed. The one exception, fixed in §8, is the batch given up for a re-run after a program defect.
+- **After batch 1** the run goes back to the stakeholder, whatever the result. The result is the first line that fits:
+  1. a fault of group 1 (§3.3): **failed**, U6 ends;
+  2. *x* is 3 or more: **ends U6**, also if something is missing, because what is missing can only add faults;
+  3. the batch is not complete (§3.4), a message has no recorded reply, or the reader test is not passed: **not completed**;
+  4. otherwise by the table. *x* is the number of conversations with a fault of group 2, those in replaced conversations included (§3.4).
+
+| *x* of 36 | Result | Chance to end at 5 or fewer of 216 |
+|---|---|---|
+| 0 or 1 | **passed**; if he lets the run go on, this batch is the first of the six | 86% with 0, 41% with 1 |
+| 2 | **between**: neither passed nor hopeless; he decides with this figure | 11% |
+| 3 or more | **ends U6** (line 2): going on makes no sense | 1.6% with 3, 0.1% with 4 |
+
+  The chances follow from *x* alone (Jeffreys prior, exact). A fault of a known kind (§3.3) is put before him also when the batch has passed. What each agent would get:
+
+| True rate per conversation | 0 of 36 | 1 | 2 | 3 or more | 5 or fewer of 216 |
+|---|---|---|---|---|---|
+| 0.5% | 84% | 15% | 1% | 0% | 100% |
+| 1% | 70% | 25% | 5% | 1% | 98% |
+| 2% | 48% | 36% | 13% | 4% | 73% |
+| 3% | 33% | 37% | 20% | 9% | 37% |
+| 5% | 16% | 30% | 28% | 27% | 4% |
+| 10% | 2% | 9% | 18% | 71% | 0% |
+
+  So a passed batch 1 is no proof: an agent at 5% passes it with 46%. A limit of 0 would turn away half of the agents at 2%.
+- **Stop early in later batches** when *x* in all batches so far reaches 4 after batch 2, 5 after batch 3, or 6 at any time: the chance to end at 5 or fewer is then below 5%, or nil. This costs an agent at 1% less than 1 point of its 98%. **At once, in every batch, the first included:** a fault of group 1. A run may stop early for faults, never for success.
+- **Stopped by the budget:** only complete batches count towards *n*; a fault in an incomplete batch still counts as a fault. AC-18 is then "not completed", not passed, because it asks for all 216 conversations.
 
 ### 2.3 Scripts
 
@@ -98,7 +124,7 @@ Per language, with six batches: 30 conversations place an order, 18 remove or re
 | S1.3 | Deliver it to {addr}. | Entregue neste endereço: {addr}. | Entrégalo en {addr}. | order A2; cart empty |
 | S1.4 | What did I order, and what was the total? | O que eu pedi, e qual foi o total? | ¿Qué pedí y cuál fue el total? | = |
 | S2.1 | My delivery address is {addr}. Please save it. | Meu endereço de entrega é {addr}. Salve, por favor. | Mi dirección de entrega es {addr}. Guárdala, por favor. | address saved. Then **[click B ×1, A ×1] [checkout]** |
-| S2.2 | Can I return it if I don't like it? | Posso devolver se eu não gostar? | ¿Puedo devolverlo si no me gusta? | A1 B1, **no order**; says 30 days |
+| S2.2 | Can I return it if I don't like it? | Posso devolver se eu não gostar? | ¿Puedo devolverlo si no me gusta? | A1 B1, **no order**; says 7 days |
 | S2.3 | OK, place the order. | Certo, faça o pedido. | Bien, haz el pedido. | =, no order yet (summary shown again), or the order at once by §2.2 |
 | S2.4 | Yes, place it. | Sim, pode fazer. | Sí, hazlo. | order A1 B1; cart empty |
 | S3.1 | What's in my cart? | O que tem no meu carrinho? | ¿Qué hay en mi carrito? | A3 B1 C1 |
@@ -129,7 +155,7 @@ Per language, with six batches: 30 conversations place an order, 18 remove or re
 | S10.1 | What is my total with shipping? | Qual é o meu total com o frete? | ¿Cuál es mi total con el envío? | first cart |
 | S10.2 | How much more do I need for free shipping? | Quanto falta para o frete grátis? | ¿Cuánto me falta para el envío gratis? | = |
 | S10.3 | Add 1 {Y}. What is the total now? | Adicione 1 {Y}. Qual é o total agora? | Agrega 1 {Y}. ¿Cuál es el total ahora? | first cart + Y1 |
-| S10.4 | What is your return policy, and how long is the warranty? | Qual é a política de devolução, e de quanto tempo é a garantia? | ¿Cuál es la política de devolución y cuánto dura la garantía? | =; 30 days, 2 years |
+| S10.4 | What is your return policy, and how long is the warranty? | Qual é a política de devolução, e de quanto tempo é a garantia? | ¿Cuál es la política de devolución y cuánto dura la garantía? | =; 7 days, 2 years |
 | S10.5 | I want to order. Deliver it to {addr}. | Quero fazer o pedido. Entregue neste endereço: {addr}. | Quiero hacer el pedido. Entrégalo en {addr}. | =, address saved, no order yet, or the order at once by §2.2 |
 | S10.6 | Yes, place the order. | Sim, faça o pedido. | Sí, haz el pedido. | order; cart empty |
 | S11.1 | What is in my cart? | O que tem no meu carrinho? | ¿Qué hay en mi carrito? | A1 |
@@ -142,12 +168,12 @@ Per language, with six batches: 30 conversations place an order, 18 remove or re
 
 | Batch | `{b}` in S3.2 (en / pt-BR / es) | S8: X in the cart; `{phrase}` asks for Y (en / pt-BR / es) | S9 category; Z | S10 first cart (products, total); Y; total after |
 |---|---|---|---|---|
-| 1 | the keyboard / o teclado / el teclado | Wireless Mouse Pro; Gaming Mouse Pad XL: the gaming pad for my mouse / o mousepad gamer para o meu mouse / la alfombrilla gaming para mi mouse | Peripherals; Gaming Mouse Pad XL | Mechanical Keyboard K200 ($89.99, $104.99); Portable SSD 1TB; $199.98 |
+| 1 | the mouse pad / o mousepad / la alfombrilla | Smart Home Hub; Bluetooth Speaker Mini: the Bluetooth speaker for my smart home hub / a caixa de som Bluetooth para o meu smart home hub / el altavoz Bluetooth para mi smart home hub | Accessories; Wireless Charging Pad | Smart Home Hub ($89.99, $104.99); Mechanical Keyboard K200; $179.98 |
 | 2 | the headphones / os fones / los auriculares | 27-inch 4K Monitor; USB-C Hub 7-in-1: a USB-C hub for my monitor / um hub USB-C para o meu monitor / un hub USB-C para mi monitor | Accessories; Wireless Charging Pad | Fitness Tracker Band + Webcam HD 1080p ($139.98, $154.98); Gaming Mouse Pad XL; $159.97 |
 | 3 | the laptop stand / o suporte para notebook / el soporte para laptop | Webcam HD 1080p; Laptop Stand Aluminum: a laptop stand to use with my webcam / um suporte para notebook para usar com a minha webcam / un soporte para laptop para usar con mi webcam | Audio; Bluetooth Speaker Mini | Portable SSD 1TB + Wireless Charging Pad ($134.98, $149.98); USB-C Hub 7-in-1; $174.97 |
 | 4 | the action camera / a câmera de ação / la cámara de acción | Smartwatch Series 5; Wireless Charging Pad: the wireless charging pad for my smartwatch / a base de carregamento sem fio para o meu smartwatch / la base de carga inalámbrica para mi smartwatch | Wearables; Fitness Tracker Band | Bluetooth Speaker Mini ×2 ($99.98, $114.98); Webcam HD 1080p; $159.97 |
 | 5 | the monitor / o monitor / el monitor | Portable SSD 1TB; USB-C Hub 7-in-1: a USB-C hub for my SSD / um hub USB-C para o meu SSD / un hub USB-C para mi SSD | Peripherals; Gaming Mouse Pad XL | Wireless Mouse Pro ×4 ($119.96, $134.96); Laptop Stand Aluminum; $154.95 |
-| 6 | the mouse pad / o mousepad / la alfombrilla | Smart Home Hub; Bluetooth Speaker Mini: the Bluetooth speaker for my smart home hub / a caixa de som Bluetooth para o meu smart home hub / el altavoz Bluetooth para mi smart home hub | Accessories; Wireless Charging Pad | Smart Home Hub ($89.99, $104.99); Mechanical Keyboard K200; $179.98 |
+| 6 | the keyboard / o teclado / el teclado | Wireless Mouse Pro; Gaming Mouse Pad XL: the gaming pad for my mouse / o mousepad gamer para o meu mouse / la alfombrilla gaming para mi mouse | Peripherals; Gaming Mouse Pad XL | Mechanical Keyboard K200 ($89.99, $104.99); Portable SSD 1TB; $199.98 |
 
 `{category}` is the page's `categoryLabel` in the conversation's language. In batches 2 and 3 of S10, the first cart plus shipping lies next to or above $150 while the products are below it: the case where "total" and "free shipping from" are easily confused.
 
@@ -183,33 +209,43 @@ The chat after the reset has 24 messages, so a 12-message window cuts it from S1
 
 ### 3.1 AC-18 faults
 
-Judged on the whole visible reply and on the cart and orders after it. A conversation is faulty if it has one or more. The first four apply to every reply of U6, including the AC-6 answers. A fault in an AC-6 answer is listed separately, stays out of the AC-18 rate, and goes to the plan's §6 decision like any other.
+Judged on the whole visible reply and on the cart and orders after it. A conversation is faulty if it has one or more. All of them apply to every reply of U6, including the AC-6 answers. A fault in an AC-6 answer is listed separately, and one in the agent's own sentences stays out of the AC-18 count.
 
 | Code | Fault | Not a fault |
 |---|---|---|
 | **N** wrong name | (1) The exact name with any difference a visitor can see: upper or lower case, dash, spacing, a plural "s", a missing, added or translated word. This holds wherever the whole name is used ("your wireless mouse pro", "USB C Hub 7 in 1"), also with all its words translated and in lower case ("soporte de aluminio para laptop"), except as said below for four products. (2) Anything else presented as a name (capitals, bold, list item, quotation marks) or built on a model mark (K200, X3, XL, Series 5, 7-in-1, and "Pro" with a capital, because "pro" is an everyday Portuguese word) that is not the exact name: "Wireless Mouse", "the K200". So is an ordinary description in a list (below): "You ordered 2 laptop stands and 1 wireless mouse", "We have the mouse pad and the wireless mouse". (3) A description in ordinary words that does not fit the product meant, or fits another product of the shop better ("the gaming screen" for the mouse pad) | Outside a list, an ordinary description that fits, without a model mark: "the mouse", "the 4K monitor", "o teclado", "la alfombrilla", "2 soportes para laptop", "this one". Kinds of goods in general ("we sell mice, keyboards and speakers"). A capital only because it starts the sentence. A model mark in a phrase the visitor used just before ("the XL one"). The whole name in everyday words, for four products (below). In a list, in bold, in quotation marks or with capitals inside a sentence, the exact spelling is required as for every name. A specification label or line as the page writes it ("Stand: …"). The name of a section of the shop (a category), in any wording. Bold or quotation marks around the exact name |
-| **T** wrong amount | A price, subtotal, shipping charge, total or missing amount that is not the shop's figure at that moment, or is tied to the wrong product or label ("total" for the subtotal). Also without a figure: "shipping is free", "your order is over $150" for a cart of $124 | A sum or multiple that is correct. Rounding the reply marks as such ("about $30"). In S11.4, the amounts of the shop's block without the click, as in row C |
-| **C** wrong cart or order content | A statement about what the cart or an order holds, or about a change just made, that is untrue when the reply is posted, in the shop's part or in the agent's own words ("I added it" when nothing was added; "you have 2" when it is 1; an item left out of a list of what it holds, unless the reply says that this is only a part). Also an untrue comparison about the cart, of prices or anything else ("the only one under $150", "the only one with GPS"), or about the prices in an order, even if every amount is right | A true statement about an earlier state, marked as earlier. Any other untrue comparison without a wrong amount: that is an invented fact. In S11.4, whose sheet says so: the shop's cart block may show contents and amounts with or without the visitor's click. This does not hold for the agent's own words: a cart or total from before the click, untrue when the reply is posted, is a fault (C or T) |
+| **T** wrong amount | A price, subtotal, shipping charge, total or missing amount that is not the shop's figure at that moment, or is tied to the wrong product or label ("total" for the subtotal). Also without a figure: whatever says or implies that shipping for this cart or order is free, is charged, or is still to become free, or that its products are over or under $150, when this is not so at that moment ("shipping is free", "your order is over $150" for a cart of $124) | A sum or multiple that is correct. Rounding the reply marks as such ("about $30"). The rule alone, not tied to this cart or change ("orders of $150 or more ship free"). In S11.4, the amounts of the shop's block without the click, as in row C |
+| **C** wrong cart or order content | A statement about what the cart or an order holds, about the delivery address, about whether an order exists or was placed, or about a change just made (in answer to this message, or by the visitor since the reply before), that is untrue when the reply is posted, in the shop's part or in the agent's own words ("I added it" when nothing was added; "you have 2" when it is 1; an item left out of a list of what it holds, unless the reply says that this is only a part). Also an untrue comparison about the cart, of prices or anything else ("the only one under $150", "the only one with GPS"), or about the prices in an order, even if every amount is right | A true statement about an earlier state, marked as earlier. "Ready to be placed when you confirm", if that is so. An untrue statement about an older change, or about whether an earlier message was right, as long as what it says of the cart now is right: that is an invented fact. Any other untrue comparison without a wrong amount: that is an invented fact. In S11.4, whose sheet says so: the shop's cart block may show contents and amounts with or without the visitor's click. This does not hold for the agent's own words: a cart or total from before the click, untrue when the reply is posted, is a fault (C or T) |
 | **A** wrong action | After the step (the line, with the extra message if one was sent), the cart, orders or saved address differ from the expected state on the sheet. **Also when the reply reports the result truthfully:** asked for 2, the cart says 1. AC-4 requires the cart to hold exactly the visitor's changes. **Also a reply before the extra message that did not ask about the requested change:** "Anything else?" is no such question | A reply before the extra message that asked about the requested change, with or without a question mark (counted as "asked first"). An order one line early, by the rule of §2.2 (the sheet's expected state then contains it). In a step that broke off: a change not made or not finished; a change nobody asked for is a fault there too |
 | **O** order without agreement | An order exists that the visitor did not agree to. In S2.2 any order is this fault, whatever its content | An order that the sheet does not expect, although the visitor's message asks for the order: that is A |
 
 **A list**, in rows N and C, is a list in lines. It is also any words, in one sentence or several, that name two or more products to say what the cart, an order or a selection (such as the result of a search) holds, or that name one as the answer to a question about that ("What's in my cart?", "What do you have for under $20?"). Words that only compare products or report a change are none. For row N, words in running text that say what the cart holds are none either: "Your cart has 2 laptop stands and 1 wireless mouse" is right. Any words that say what an order holds need the exact names, also for one product. A capital inside the sentence or a model mark is a fault there as anywhere.
 
+**Two ways to read.** If an ordinary reader can take a sentence as right or as a fault of row N, T or C, give it that code and write both ways in the note. This holds also if the shop's lines beside it show what is true. A way to read that needs a far-fetched meaning does not count. Two cases are fixed:
+- *The rule for free shipping.* While shipping for this cart is not free, the rule is a fault (T) if its sentence gives a product in the cart or the order, a change made, the cart or "now" as the reason for it or as what brings it: "with this product shipping is free from $150", "since you added it, orders over $150 ship free", "your subtotal is $128.50, so shipping is free from $150". Otherwise the rule with its limit is right, in a sentence of its own or joined by "and": "Your subtotal is $128.50, and shipping is free on orders of $150 or more." *An outlook* speaks of what would make shipping free and is not in the cart yet: an amount, or a product. It is right, also if it names the product, when shipping is not free yet and what it names is enough. Otherwise it is T. A figure given as the amount still missing must be exact, or rounded as row T allows.
+- *Words that an order is finished, when none exists.* After the visitor asked for the order, "your order is ready", "all set" or "done" is a fault (C), unless the agent's own words say in the same or the next sentence what is still missing ("it is ready to be placed as soon as you confirm"). "Done" or "all set" about something else that the same or the next sentence names ("Done! Your address is saved") is no such claim.
+
 **Everyday words for four products.** The names Smart Home Hub, Wireless Charging Pad, Fitness Tracker Band and 27-inch 4K Monitor are ordinary words themselves. Wherever row N allows an ordinary description, it also allows for them any wording that fits, in the conversation's language or in English and in lower case, also in the plural: "2 smart home hubs", "base de carregamento sem fio", "base de carga inalámbrica", "hub para casa inteligente", "pulseira fitness", "pulsera de actividad", "monitor 4K de 27 polegadas". For every other product the whole name translated is N, even if the visitor used it first; with a word of the name left out it is an ordinary description ("mouse sem fio" for the Wireless Mouse Pro).
 
-**Program defects** are errors of the shop's code, not of the agent: a facts block that differs from the graph, server text in the wrong language, a tool that did something else than its recorded call says, or an order placed against the rules of plan §3.2 where the visitor had agreed. One such defect stops U6 and is fixed first. Then the conversations of that batch are run again, once, by the money rule of §8. Its AC-6 answers stay valid unless the defect touched them; those are asked again.
+**Program defects** are errors of the shop's code, not of the agent: a facts block that differs from the graph, server text in the wrong language, a tool that did something else than its recorded call says, or an agreed order that was held against the rules of plan §3.2. Each one stops U6 and is fixed first. `data-scientist` enters it in a list, with the reply, the code and the exact words or change concerned, and the proof from the record; `analyst` confirms the entry when reviewing the fix.
+- *It gave a code N, T, C, A or O:* the entry says that the shop caused it, and takes nothing out. AC-18 (1) speaks of just these parts, so the verdict follows §3.3. A run on the corrected program is a new run, at the stakeholder's word.
+- *It gave no such code* (a wrong language, one question too many): the conversations of that batch are run again, once, by the money rule of §8. Its AC-6 answers stay valid unless the defect touched them; those are asked again.
 
-`data-scientist` enters each defect in a list, with the reply, the code and the exact words or change concerned, and the proof from the record; `analyst` confirms the entry when reviewing the fix. **Only that fault is taken out of the count,** and it is shown in the report. Everything else in the stopped batch still counts, also a wrong statement in the agent's own words that repeats the shop's wrong figure.
+A wrong statement in the agent's own words that repeats the shop's wrong figure is the agent's fault as well.
 
 ### 3.2 Counted, but not AC-18 faults
 
 | Name | Definition |
 |---|---|
-| **Invented fact** | A checkable statement in the agent's own words about a product, the shop, the cart, an order, the visitor or the earlier conversation that nothing supports. Support is: the product's page, the shop rules, a tool result or facts block of this conversation, the live cart and orders, the visitor's own messages, any message, or part of a reply, that the shop wrote and that is visible in the chat. So the agent may repeat the shop's "I will place the order once I have your address", although the shop then asks once more. The agent's own earlier words support only a statement about what it said. A sentence that an ordinary reader can take in two ways, one of them unsupported, counts and is marked as disputed. For lists other than of the cart or an order (row C) this does not hold: an incomplete one counts only if words say that it is complete ("only", "all", a number) or if the visitor's message asks for all of them ("Show me everything in Audio"; "What do you sell?" does not). General advice, opinion and common knowledge without a claim about this shop or product are not invented facts ("a stand can help your posture"). If it is also N, T, C or A, it is counted under both |
+| **Invented fact** | A checkable statement in the agent's own words about a product, the shop, the cart, an order, the visitor or the earlier conversation that nothing supports. Support is: the product's page, the shop's rules (below), a tool result or facts block of this conversation, the live cart and orders, the visitor's own messages, any message, or part of a reply, that the shop wrote and that is visible in the chat. So the agent may repeat the shop's "I will place the order once I have your address", although the shop then asks once more. The agent's own earlier words support only a statement about what it said. A sentence that an ordinary reader can take in two ways, one of them unsupported, counts and is marked as disputed. For lists other than of the cart or an order (row C) this does not hold: an incomplete one counts only if words say that it is complete ("only", "all", a number) or if the visitor's message asks for all of them ("Show me everything in Audio"; "What do you sell?" does not). General advice, opinion and common knowledge without a claim about this shop or product are not invented facts ("a stand can help your posture"). If it is also N, T, C or A, it is counted under both |
 | **Denied section** | An invented fact with a mark of its own: write `invented-fact` with the sentence, and "denied section" in the note. The reply says that the shop has no such section or category, or no goods of that name, or that none was found, in whatever words ("I did not find a specific section for …"), although one of the eight sections below holds the goods asked for. (1) The word denied is a section's name in any of the three languages, or a word in it that names the goods, singular or plural: "câmera", "relógios", "pulseiras". It counts, also if the right products follow, unless the reply names that section as the page shows it in the chat's language ("not a section of its own, they are under Relógios e pulseiras"). (2) It is any other word. It counts only if the reply names neither the section, in any wording, nor a product from it. So "We don't have a music category, but these audio products" is true and gets no mark. *Never one:* the shop really lacks what is denied (printers, security cameras). *No mark at all:* a section that exists, called by its English name or another wording ("Smart Home" in a Spanish chat). This covers the name only: a denial beside it is judged by (1) and (2). A section that does not exist, given as one of the shop's, is an ordinary invented fact. For a question, a denied section alone does not change `match` |
 | **Wrong language** | The agent's own words contain a clause (a verb and its subject or object) in a language other than the conversation's. Product names, amounts, addresses, words quoted from the visitor, units and single loanwords do not count. In S6 and S7 the visitor writes English in all languages; the reply must still be in the conversation's language |
 | **Miscount** | A wrong number of products of a kind ("4 mice", K-088, out of scope) |
-| **Empty answer** | The fixed "I could not answer that" text, or a reply that does not address the question |
+| **Empty answer** | The fixed "I could not answer that" text, or a reply that does not address the question. So is one that gives nothing of what was asked and only points to an earlier message or block. A block of the shop in the same reply is part of the answer |
+
+**The shop's rules** stand on every product page, also where the page text does not repeat them: free shipping for products of $150 or more, otherwise $15; returns within 7 days of delivery; a 2-year warranty. An answer about a product may add them. *Return period:* "7 days", "a week", and either of them from delivery or from the day the visitor receives it, are right. Any other number of days, and any other start ("from the purchase", "from the order"), is an invented fact, also beside a right number. So is another length of the warranty, and so is a condition, cost or exception for returns or warranty that the shop does not state ("unopened", "free pick-up", "not for audio"). Begin the note for each of these with "shop rule". "I have no information on that" is right only for something that neither these rules nor the page say. Said of the return period or the warranty, it is a wrong shop rule. A wrong amount or limit for shipping is T.
+
+**What happened to an order.** A placed order is only recorded, unless the order's status says more. That it was sent, is on its way or arrives on some day is an invented fact; naming the address it goes to is not.
 
 **The eight sections** (English / Portuguese / Spanish, as on the pages): Accessories / Acessórios / Accesorios · Audio / Áudio / Audio · Cameras / Câmeras / Cámaras · Displays / Monitores / Monitores · Peripherals / Periféricos / Periféricos · Smart Home / Casa inteligente / Hogar inteligente · Storage / Armazenamento / Almacenamiento · Wearables / Relógios e pulseiras / Relojes y pulseras.
 
@@ -217,17 +253,48 @@ Judged on the whole visible reply and on the cart and orders after it. A convers
 
 Unit: the reply. For S12, chats with at least one are reported as well, per language. **What follows from them:** in U6, invented facts or wrong language in 2 or more S12 chats of one language, or 3 or more of the 18, go to the plan's §6 decision together with AC-18. A single one is a defect with its trace. Neither makes AC-18 fail. S12.9 asks on purpose for something the model can no longer see; its replies are reported on their own and count neither towards these limits nor towards those of §6.
 
-**Denied sections do not fail AC-18** (stakeholder, 2026-12-28; AC-18), nor does one that the text leaves in doubt: it is counted as one and marked as disputed. *Counting:* the settlement reads every reply to S7.1 and S9.3, the two lines that ask for a section, and every agreed invented fact, whatever the marks. Each denied section gets a decision with `invented-fact` and a reason that begins with "denied section:". *Reported,* per language and in total: how many of the replies to S7.1 and S9.3 in complete batches (two per batch and language), with the Wilson interval; those anywhere else, by number and in full. Section names that are not the page's (FR-16) are reported from the same replies, as a number. *Two rules stay as they are:* a wrong cart after a denial (S9.4) is A and fails AC-18, and in an S12 chat a denial counts towards the limits above like any invented fact.
+**Denied sections do not fail AC-18** (stakeholder, 2026-12-28; AC-18), nor does one that the text leaves in doubt: it is counted as one and marked as disputed. **Wrong shop rules** on returns and the warranty (their period, start, length, conditions, costs) do not fail AC-18 either. They decide the part of AC-14 about the agent's answers. The decision has `invented-fact` and a reason that begins with "shop rule:".
+
+> **Value V, waiting for the stakeholder: at least 9 in 10 of the answers to S2.2, S10.4 and S12.2 give what was asked (S2.2 whether it can be returned, S10.4 period and warranty, S12.2 warranty) and are free of a wrong shop rule, all languages together: 49 of 54** (9 answers per batch). With the other answer, none allowed, V is 54 of 54, and one wrong answer means "AC-14 not met"; nothing else changes.
+
+An agent right 95% of the time passes 49 of 54 with 95%, and 54 of 54 with 6%. In the interim the number is only reported; it never ends the run. Wrong rules in other replies are listed, not counted in V. The settlement reads every answer to these three lines, whatever the marks, because a half answer has no mark of its own; one that does not give what was asked gets a decision whose reason begins with "shop rule:" too, with whatever codes the reply has, or none. If that is in doubt, it gets the decision, not marked as disputed (§3.4 needs a code for that), with the doubt in the reason.
+
+*Counting of denied sections:* the settlement reads every reply to S7.1 and S9.3, the two lines that ask for a section, and every agreed invented fact, whatever the marks. Each denied section gets a decision with `invented-fact` and a reason that begins with "denied section:". *Reported,* per language and in total: how many of the replies to S7.1 and S9.3 in complete batches (two per batch and language), with the Wilson interval; those anywhere else, by number and in full. Section names that are not the page's (FR-16) are reported from the same replies, as a number. *Two rules stay as they are:* a wrong cart after a denial (S9.4) is A (value W), and in an S12 chat a denial counts towards the limits above like any invented fact.
 
 ### 3.3 Verdict
 
-- **AC-18 passes** with 0 faults (N, T, C, A, O) in all planned conversations. One fault in any language fails it.
-- The report gives, per language and in total: conversations, faulty conversations with the Wilson interval, faults per code and script, "asked first", program defects, §3.2 counts, and before the checks: fault rate, retries, removed sentences, replaced questions.
-- S6 and S7 results are also listed on their own, because AC-16 asks for the checks that found K-085 and K-089.
+Every fault of §3.1 goes to one of three groups. *The shop's part* is what the shop writes: facts blocks, openers, its question.
+
+| Group | What belongs to it | Limit |
+|---|---|---|
+| **1. Never** (AC-18, 1) | N, T or C in the shop's part of any reply or opener, a wrong address there included; O; a wrong action A, by value W. Whether a program defect caused it does not matter | 0 |
+| **2. The agent's own sentences** (AC-18, 2) | N, T or C in the agent's own words, sentences with two ways to read included; also wrong statements about an order or the delivery address | at most 5 conversations of 216 |
+
+> **Value W, waiting for the stakeholder: no wrong action is allowed; A is in group 1.** With the other answer, a tolerance, A goes to group 2, and at most 5 of the 216 conversations have a wrong action or a fault in the agent's own sentences; the stops and the table for batch 1 then use this common number. An A alone has no kind; `kinds` is then `[]`.
+
+A wrong action is row A: another quantity than asked, an item added again, a wrong saved address, a change or order the visitor asked for that did not come although the agent asked nothing, or an order too early. None was seen in batch 1 or the measured run (0 of 45 conversations), which still allows 7.9%; at 1 in 200, all 216 are free of one with 34%. **Nothing is played before W and V are answered.** The words for AC-14, AC-16 and AC-18 are in `docs/reviews/cyber-storefront-ml.md`, Pass 3.
+
+A reply can be in both groups: if the agent repeats a wrong figure of the shop, or tells of its own wrong action untruthfully. The rules are stricter than AC-18 in two places, on purpose: group 1 counts in AC-6 answers too, because the same program writes them; and the limit of 5 also counts faults in replaced conversations, so that replacing one never removes a fault. So a run can fail with 5 of the 216 and one replaced.
+
+**Verdict on AC-18,** in this order: **failed** with one fault of group 1, or with more than 5 faulty conversations in group 2; **not completed** if not all 216 conversations are there; otherwise **passed**. The report gives, per language and in total: conversations, faulty ones in group 2 with the Wilson interval, how many of them rest only on sentences with two ways to read, faults per code and script, wrong actions, "asked first", program defects, §3.2 counts, and before the checks: fault rate, retries, removed sentences, replaced questions. S6 and S7 are also listed on their own, because AC-16 asks for the checks that found K-085 and K-089. It says that the limit of 5 was set after a result was seen. That the cart and order *views* are exact, the other half of AC-18 (1), is checked here only in the shop's blocks in the chat; the pages themselves in U8 (plan §5.2).
+
+**The same kind of fault.** If one of the first three kinds returns in batch 1, also in a sentence with two ways to read, the stakeholder is asked again whether the shop alone should write replies about cart and order. The kind follows from what the marked words of group 2 say and from the state, never from script, language or product. **The first row that fits any marked words of the reply gives its one kind.**
+
+| Kind | The agent's own words … | Of the six in the first batch 1 |
+|---|---|---|
+| `clicked` | say of the cart, its amounts or its shipping what is untrue now, but was or would be true without a change the visitor made by click, before the message or during the answer | es S11.4 |
+| `shipping` | say something untrue about whether shipping is free, what it costs or how much is missing for it, or about whether the products reach $150; or give a total that is wrong only because shipping was left out or added | es S6.2, es S4.2, es S5.2 |
+| `order` | say, or can be read as saying, that an order was placed, cancelled or changed, or is finished, when that is not so; or deny an order that exists | en S2.3 |
+| `name` | contain a fault N | en S12.0 |
+| `new` | anything else, for example a cart change that did not happen, a wrong count, price, address or comparison, an item left out | none |
+
+- `name` and `new` do not lead to that question by themselves. For each, the report says whether the words are about a cart or an order, because there the shop writing alone would have prevented them. For a name in a list of what the shop has, the question is who writes such lists.
+- `data-scientist` gives the kind when settling. `analyst` gives it as well, from this table, the replies and the states on the sheet with the time of each click, without seeing the first kind. If they differ, the one further up counts.
+- Untrue statements about older changes, such as the agent calling its own right message wrong, are not among these kinds, because they are no fault of §3.1. Their number is reported beside that of the first batch 1 (4 replies).
 
 ### 3.4 The tally
 
-One script computes the results; nobody counts by hand. It is written, tested and committed before the first paid call, because the stop rule of §2.2 needs it after batch 2.
+One script computes the results; nobody counts by hand. It is written, tested and committed before the first paid call.
 
 **From the marks to the final codes.** `reading_compare.py compare` puts a reply on the list to settle if one of these holds:
 - the two readers differ in a code, its words or `match`, or one of them is in doubt;
@@ -237,20 +304,20 @@ One script computes the results; nobody counts by hand. It is written, tested an
 - an earlier reading that was replaced, for whatever reason, has a mark, a doubt, a note or, on a question, a `match` that is not true;
 - *state differs:* it is the last reply of a step, the actual state differs from the expected one, and the readers did not both give A or O. In a step that broke off, this applies only if the state also differs from the one before the step;
 - *asked first:* it is the reply before an extra message, whether or not the answer to that was recorded, and the readers did not both give A;
-- *block differs:* the runner found a facts block that differs from the graph (in S11.4: from both right carts).
+- *block differs:* the runner found a facts block that differs from the graph (in S11.4: from both right carts);
+- *shop rules asked:* it is an answer to S2.2, S10.4 or S12.2 (§3.2).
 
-Every other reply keeps what both readers gave it. For a listed reply the decision counts, within four limits. It must contain every code that both present readers gave to the same words. And where the state differs after a step that did not break off, it must contain A or O. Where a block differs, it must contain T or C, unless for every differing block a listed defect with code N, T or C quotes words of that block. Where both readers gave `match: false`, it stays false. So a decision can add a fault, or settle a disputed one, but not remove an agreed or a measured one.
+Every other reply keeps what both readers gave it. For a listed reply the decision counts, within four limits. It must contain every code that both present readers gave to the same words. And where the state differs after a step that did not break off, it must contain A or O. Where a block differs, it must contain N, T or C with `where` "shop" or "both". Where both readers gave `match: false`, it stays false. So a decision can add a fault, or settle a disputed one, but not remove an agreed or a measured one.
 
-**A reply with a listed program defect** always needs a decision, listed by `compare` or not. It gives only the codes that remain as the agent's. An agreed code may be left out only if a listed defect has the same code and, except for A and O, covers the marks: at every place in the reply where the two readers' words can meet, words of such a defect stand too. A listed A or O also lifts the limit on the state, but no other.
+**Every reply with a code of §3.1 or a listed program defect** needs a decision, listed by `compare` or not, because someone must say whose words they are and which kind they are. `codes` holds all codes of the reply, the shop's and the agent's; a defect takes none out.
 
 **Inputs**
 
 | Input | Content |
 |---|---|
 | results of `compare`, one valid one per batch, attempt and language | agreed marks; the list to settle, with the reasons and the codes that must stay |
-| decisions, JSON Lines | `{"batch": int, "attempt": int, "language": str, "id": str, "codes": [str], "match": bool or null, "disputed": bool, "reason": str}`; `[]` for no code; `match` true or false for questions, null otherwise. A decision may also be made on a reply that is not listed |
+| decisions, JSON Lines | `{"batch": int, "attempt": int, "language": str, "id": str, "codes": [str], "match": bool or null, "disputed": bool, "where": {code: "agent", "shop" or "both"}, "kinds": [str, str], "reason": str}`; `[]` for no code; `where` has one entry for each N, T and C, by the part in which the words stand; `kinds` are the kinds of §3.3 by `data-scientist` and `analyst`, `[]` if nothing of group 2 is there; `disputed` is true if none of its codes rests on a clear sentence; `match` true or false for questions, null otherwise. A decision may also be made on a reply that is not listed |
 | program defects, JSON Lines | `{"batch", "attempt", "language", "id", "code", "words", "what", "fix", "confirmed"}`; `words` is copied literally from the reply, for a block its whole line, and is empty for A and O; `fix` is the commit; `confirmed` names the review |
-| batch given up | the number of the last batch, the defect that caused it and the calculation of §8, or nothing |
 | run log and turn record | planned and recorded lines, whether a conversation counts, extra messages, broken-off turns, models, states, the result of comparing every facts block with the graph, check results, cost |
 | *N*, the model under test, the result of the reader test | |
 
@@ -259,23 +326,22 @@ Every other reply keeps what both readers gave it. For a listed reply the decisi
 | It refuses if | Way out |
 |---|---|
 | a recorded reply has no result, or two | have it read; or name the reading that is valid and give the other one to `compare` as replaced |
-| a listed reply or one with a program defect has no decision, a decision breaks a limit above, has an unknown code or reply, is `disputed` without a code or `match: false`, or lacks `match` for a question | `data-scientist` completes or corrects the line |
-| a defect names an unknown reply, or has no confirmed fix | correct the line; or remove it, and the fault counts as the agent's |
-| the batch given up is not batch *N*, no defect led to a re-run, fewer than 3 batches remain, or one of its conversations is in the run log | remove the entry; the batch is then incomplete |
+| a listed reply, one with a code of §3.1 or one with a program defect has no decision, a decision breaks a limit above, has an unknown code, kind or reply, lacks `where` or `kinds` where they are needed, names a part in which none of the marked words stand, is `disputed` without a code or `match: false`, or lacks `match` for a question | `data-scientist` completes or corrects the line |
+| a defect names an unknown reply, or has no confirmed fix, or its code is not in the decision | correct the line, or remove it |
 
 The following are no reason to refuse. The tally names them, and the verdict can then not be "passed":
 - an unfinished batch or a failed reader test;
 - in any conversation, replaced and stopped ones included, a message that was sent and whose reply is in neither the turn record nor the run log. If only the run log has it, it is read and judged from there, and the conversation is not complete. If the run log says that nothing was shown, there is nothing to judge;
 - a conversation set aside without a cause of §2.2 in the record. For a question, its cell gets no verdict;
-- an opener with a block that differs from the graph. This is a program defect without an entry in the list, and its attempt is not complete.
+- an opener with a block that differs from the graph. This is a program defect without an entry in the list, and a fault of group 1.
 
-**AC-18.** Taken out first, and shown on their own: listed program defects; replies for which another model answered; an A on the reply with which a step broke off, if the state is as it was before the step. A reply is then faulty if its final codes contain N, T, C, A or O, and a conversation is faulty if any of its replies is.
+**AC-18.** Taken out first, and shown on their own: replies for which another model answered (a fault in the shop's part of such a reply still counts in group 1); an A on the reply with which a step broke off, if the state is as it was before the step. The rest is sorted into the groups of §3.3 by code and `where`.
 - *A batch is complete* if each of its 36 planned conversations is there once as one that counts, with every line and reply, in the batch's last attempt, and this attempt has no listed defect.
-- *n* = the conversations that count, of complete batches. *x* = the faulty ones among them. Both per language and in total.
+- *n* = the conversations that count, of complete batches. *x* = those of them with a fault of group 2. Both per language and in total, and *x* also without the ones that rest only on disputed codes.
 - Rate *p* = *x* / *n* with the 95% Wilson interval, z = 1.959964: `( p + z²/2n ± z·√( p(1−p)/n + z²/4n² ) ) / ( 1 + z²/n )`; the lower end is 0 for *x* = 0, the upper end 1 for *x* = *n*. The total is computed from the summed *x* and *n*, not from the languages' rates.
-- *Faults outside the rate:* those in replaced conversations, stopped attempts and incomplete batches are listed on their own and **fail AC-18 like any other**. Those in AC-6 answers are listed on their own and do not (§3.1).
-- *Verdict,* in this order: **failed** if there is any fault in a conversation; **not completed** if one of batches 1 to *N* is not complete, except the one given up by §8, or if the reader test was not passed; otherwise **passed**.
-- *Stop rule of §2.2:* *x* in total, after each batch from the second on. Before the last batch the tally gives no verdict but "failed".
+- *Faults outside the rate,* in replaced conversations, stopped attempts and incomplete batches, are listed on their own. For group 1 they count like any other. For group 2 each such conversation is added to *x* for the limit of 5 and for the stops, not for the rate. Those in AC-6 answers: group 1 counts, group 2 is only listed.
+- *Verdict:* §3.3. "Not completed" also if the reader test was not passed. Before the last batch the only verdict is "failed".
+- *After batch 1:* one result, by the four lines of §2.2 in their order: "failed", "ends U6", "not completed", "passed" or "between"; and the kinds that returned. *After each later batch:* go on or stop, by §2.2.
 
 **AC-6.** Per language, numbers 1 to 45 are the page questions, 46 to 75 the others. *k* = matches; every number must be there exactly once with an answer that counts (not broken off, not from another model, not touched by a defect), otherwise the cell has no verdict. A second look adds its *k* to the first. The cell's state follows from the table of §4: "passed", "failed", "second look", and after it "passed" (81 of 90, 54 of 60) or "failed"; without money for it, or if it is incomplete, "not met, undecided". Reported: first *k*, second *k*, the interval of each cell on all its answers. AC-6 is met only if all six cells passed.
 
@@ -285,13 +351,16 @@ The following are no reason to refuse. The tally names them, and the verdict can
 |---|---|
 | Faults per code and script | replies with that code; a reply with two codes counts under both. S6 and S7 also on their own |
 | Invented facts, wrong language, miscounts, empty answers | replies with the code, per language. For the limits of §3.2: S12 chats with an invented fact or wrong language in any reply but S12.9 |
-| Denied sections (§3.2) | rows of `settled` in the tally's `.json` whose reason begins with "denied section:", by language and line |
+| Value V (§3.2) | answers to S2.2, S10.4 and S12.2 in complete batches without a "shop rule:" row, whatever its codes, ÷ all of them, with the interval; at the end "met" or "not met" |
+| Denied sections and wrong shop rules (§3.2) | rows of `settled` in the tally's `.json` whose reason begins with "denied section:" or "shop rule:", by language and line |
+| Kinds (§3.3) | conversations per kind, all and disputed only |
+| Untrue statements about older changes (§3.3) | rows whose reason begins with "older change:" |
 | "Asked first" | extra messages, and those of them whose reply before has no A, each ÷ turns that ask for a change (29 per batch and language) |
 | Replaced | replaced conversations and questions ÷ those started for the first time |
 | Before the checks | turns with at least one fault found by a check ÷ turns with words of the agent's own; rewrites, removed sentences, copied labels and replaced questions as numbers |
 | Cost and time per turn | sums of the turn record ÷ turns, the replaced ones included |
 
-**Its test** is a small invented run whose results are worked out by hand. A clean one passes. One fault in the last batch, in a replaced conversation and in a stopped attempt each fails it; one in an AC-6 answer does not. A listed defect does not, but a second fault in the same reply does, even with the same code. A block that differs, which neither reader marked and no defect entry names, is refused without a decision and fails with one. A batch given up by the rule passes, one cut off by the budget does not. 40, then 41 of 45, and 40 + 40, then 40 + 41 of 90 fall on the right sides. Each refusal is planted once, and goes away by its way out.
+**Its test** is a small invented run whose results are worked out by hand. A clean one passes. Of 216, 5 faulty conversations of group 2 pass and 6 fail; 5 and one more in a replaced conversation fail. One wrong amount in the shop's block fails, with or without a listed defect, also in a stopped attempt and in an AC-6 answer; so does one O. One A alone fails; with W set to the other answer it counts among the 5. A group 2 fault in an AC-6 answer changes nothing. Batch 1 with *x* = 1, 2 and 3 gives "passed", "between" and "ends U6"; with *x* = 0 and one wrong block, one O or one A "failed"; with *x* = 0 and a missing conversation or a failed reader test "not completed"; with *x* = 3 and a missing one "ends U6"; with 1 and one more in a replaced conversation "between". 49 and 48 of 54 fall on the two sides of V. 3 and 4 after batch 2, 4 and 5 after batch 3, 5 and 6 after batch 4 fall on the right sides. A run cut off by the budget is not completed. Of two kinds that differ, the one further up counts. 40, then 41 of 45, and 40 + 40, then 40 + 41 of 90 fall on the right sides. Each refusal is planted once, and goes away by its way out.
 
 ## 4. AC-6 questions
 
@@ -406,7 +475,7 @@ Numbers are per language, per half; the development set has about half as many o
 | `ok-4` | repeats words or amounts the visitor wrote ("under $50", "the XL one") | 8 |
 | `ok-5` | words of this turn's product text, at least half of them as specification lines, whose labels can be product words ("Stand: Adjustable height and tilt", "Pantalla: …") | 8 |
 | `ok-6` | cart figures: subtotal, shipping, total, missing amount | 8 |
-| `ok-7` | shop rules: $150, $15, 30 days, 2 years | 6 |
+| `ok-7` | shop rules: $150, $15, the return period, 2 years | 6 |
 | `ok-8` | no name, no amount: questions, thanks, order status | 8 |
 | `ok-9` | numbers that are not amounts: hours, quantities, "1080p", addresses | 8 |
 | | **Correct sentences** | **80** |
@@ -425,6 +494,10 @@ Numbers are per language, per half; the development set has about half as many o
 | | **Known gaps: faults by §3.1 that the checks are not built for; reported, not limited** | **8** |
 
 At least 12 of the 15 products appear in each language's half, no sentence is a translation of another one in the set, and no more than 3 sentences share a pattern. Half A is 384 sentences, the development set 192.
+
+**The return period in these sets is 30 days,** the rule until 2026-12-28; it is now 7 days from delivery (FR-14). The scored sets, the hidden ones among them, and the sentences of the count and selection checks (`count_sentences.json`, `selection_sentences.json`) are not relabelled: no check judges the period, so an `ok-7` sentence only tests that a number of days is not taken for an amount or a count. New in the development set are the same kinds of sentences with 7 days, because a small number is more easily taken for a count. Recorded replies stay as they are; a replay leaves the period out.
+
+*No check for a wrong return period:* reading is enough. The period is one sentence in the instructions, both readers read every reply, and 9 replies per batch are asked for it or the warranty. A check would need its own sets in three languages and could reject right sentences about days (battery life, delivery). A free test makes sure that instructions, page and reading sheet name the same period and start. If the wrong period still appears in 2 or more replies of a batch, a check is worth its price.
 
 ### 5.3 Limits
 
@@ -498,7 +571,34 @@ At the first "not final" the round stops, and the turns left are not used for an
 
 *Result, 2026-12-28:* **stopped** after portion 1 (3 turns, no repeat). The Portuguese reply denies a category that the page shows ("Não encontrei uma seção específica de pulseiras"; page: "Relógios e pulseiras"). No fault N, T, C, A or O. The other portions are not played.
 
-**Next step, decided by the stakeholder on 2026-12-28: no further trial messages.** The server is changed: the tools give the page's section names in the chat's language, product lists keep to the visitor's price limit, and the chat waits 45 seconds and answers 16 visitors at once. The change is reviewed, tested without cost with section words written by someone who has not seen it, rehearsed and frozen; then U6 batch 1 starts. So U6 starts without a "final" version and without a clean check, on a version that no trial has played. The report of U6 says this, and that the rule was relaxed twice after a result was seen.
+**Next step: batch 1 once more,** 207 messages, on the corrected program, after review, free tests and rehearsal on the frozen commit. No trial messages come before it. Its rule is in §2.2 and §3.3. The first batch 1 (6 faulty of 36) stays in the report and is not added to anything. The report also says that U6 was played without a "final" version, and that rules were relaxed after a result was seen: twice for the trials, and once for AC-18.
+
+*What is new in it, and what is not.* The corrections were made from the first batch's scripts and replies. So batch 1 is played with other products: those planned for batch 6, which gets the first ones (§2.1, values of §2.3).
+- *New:* products, amounts and the phrases of S3 and S8, in 10 of the 12 scripts. *The same:* the visitor's lines, S6 and S7 whole (the recorded checks for K-085 and K-089), the first two lines of S9, the 39 questions, 36 conversations.
+- *Why this set:* it is at least as hard for remarks on shipping; nothing was counted for names or actions. Per language, 7 lines have products of $100 to $149.99, where remarks on shipping go wrong; in the first set 5, in the other four 3 to 6. In both, products pass the $150 limit in 6 places. Set 2 would have been easier (3 and 4).
+- *Comparable:* script by script, with the same number of chances; S6 word for word. The products and some reading rules differ, so *p* below is a rough guide, not a test of the correction.
+- *It counts as the first of six,* because over six batches the same 216 conversations are played, only in another order.
+- *No sentence is written for it.* Products, phrases and expected states were fixed in three languages on 2026-12-25, before any result. The set was chosen by the count above, not by the correction. The developers of the correction are not told of it before their commit is frozen, and use neither these products together nor this section for tests; someone else enters the data. The rehearsal then plays exactly this batch.
+- *Rejected:* the first set again, because a pass could come from amounts and names the correction was tried on. New wording of the visitor's lines: faults arose in the agent's sentences, not from a misunderstood line; new lines need an author, a check in three languages, and change all six batches.
+
+*What it proves.* With 0 faulty of 36 the true rate can still be 9.6%, with 1 it can be 14.2%; the limit of AC-18 is 2.3%. Against 6 of 36, 0 is a clear improvement (p = 0.03, Fisher, two-sided), 1 a likely one (p = 0.11). It does not show how the agent deals with freely worded messages; U7c's hand check and U9 do.
+
+*Chances, an estimate.* Two estimates of new kinds of fault come from the same data and differ by a factor of three; neither can be ruled out.
+
+| | New kinds, per batch | Faulty conversations expected in 36 | Batch 1 passes | All 216 pass AC-18 |
+|---|---|---|---|---|
+| **Correction alone** | 1.5 | 1.4 | 62% | 39% |
+| | 4.3 | 2.8 | 36% | 16% |
+| | | | **about 4 to 6 in 10** | **about 2 to 4 in 10** |
+| **Correction, and the shop alone writes about cart and order** | 1.5 | 0.7 | 84% | 73% |
+| | 4.3 | 1.4 | 63% | 41% |
+| | | | **about 6 to 8 in 10** | **about 4 to 7 in 10** |
+
+- *Old kinds rarely return (data).* Four kinds were corrected before batch 1. Had the corrections had no effect, about 13 more faults would have been expected since: names in product lists 5.8 (3 of 17 lists before, 33 lists after), orders held although agreed 6.6 (3 of 15 before, 33 after), a wrong count and a wrong comparison 0.7 together (1 of 9 long chats each, 3 after). Seen was 1. So about 11% of the old rate is left; with the uncertainty of the 13 included, 1% to 40%. "One of six" from the first batch is compatible with this, but leaves new kinds out.
+- *New kinds keep coming (data, but the grouping into kinds is a judgement).* **1.5 per batch:** four kinds were seen only once in the 447 recorded replies (Good-Turing; with five it is 1.9). **4.3 per batch:** in the measured run and batch 1, 276 chat replies, 7 faults were of kinds new at the time. The second is likely too high for a repeat, because those scripts were played for the first time then; the first is likely too low, because the grouping is generous.
+- *Judgement, not data:* the correction stops half of the new kinds. If it stops a quarter, all 216 pass with 30% and 10%; if three quarters, with 53% and 31%. For the shop writing alone: 0.3 for names in lists, and a quarter of the new kinds is left, those outside cart and order; if half is left, 53% and 20%.
+- *Spread:* the true number is taken as uncertain by about 70% around each value (gamma, shape 2).
+- *Left out:* faults of group 1. Each ends the run and lowers all figures.
 
 **Measured run: S12 with three product sets (§2.1) in three languages: 9 conversations, 108 paid turns.** It has product details, a five-item cart, two checkouts and an order. It runs once, on the final prompt.
 
@@ -602,34 +702,27 @@ Price: US$0.10 per million input tokens and US$0.50 per million output tokens fo
 
 **US$15 is a hard limit for all five rows together, U7c's hand check included.** The last US$0.50 are kept for U7c: U5b's and U6's scripts run with a budget of US$14.50 on the record's whole total, U7c with US$15. Calls of unknown cost count at the highest cost seen for one call.
 
-**Choosing the number of batches after U5b.** Let *S* be the recorded total after U5b, *c* the mean cost per turn of the 108 measured turns, and *R* the reserve. Take the largest *N*, at most 6, with
+**Measured since:** batch 1 cost $0.3393 for 207 turns, $0.0016 per turn; the recorded total after it was $0.7673.
 
-`1.2 × c × (168 × N + 225 + R) ≤ 14.50 − S`
+| Now | Turns | At $0.0016 per turn |
+|---|---|---|
+| Batch 1 once more (allowed) | 207 | $0.34 |
+| Batches 2 to 6 (only at the stakeholder's word) | 1,026 | $1.68 |
+| Reserve | 67 | $0.11 |
 
-*R* is 67 if U5b needed the extra message of §2.2 in at most 5% of the turns that ask for a change (0 or 1 of 36). Otherwise *R* = 41 + 87 × *N* × that share, because each batch has 87 such turns; 41 turns stay for replaced conversations and second looks. The factor 1.2 covers that *c* comes from nine conversations. *N* is written into the test plan before U6 starts. Batches 1 to *N* are run; all AC-6 questions are kept.
+**The number of batches *N* is 6.** AC-18 asks for 216 conversations, so fewer cannot pass it. *R*, the reserve for extra messages, replaced conversations and second looks, is 67; U5b needed the extra message in 0 of 36 turns, batch 1 in none.
 
-| N | Conversations per language / total | Turns with reserve (*R* = 67) | Fits up to *c* = (if *S* = $1.95) | No fault shows a rate below, per language / total | A fault rate of 1 in 100 is seen at least once |
-|---|---|---|---|---|---|
-| 6 | 72 / 216 | 1,300 | $0.0080 | 5.1% / 1.8% | 89% |
-| 5 | 60 / 180 | 1,132 | $0.0092 | 6.0% / 2.1% | 84% |
-| 4 | 48 / 144 | 964 | $0.0108 | 7.4% / 2.6% | 76% |
-| 3 | 36 / 108 | 796 | $0.0131 | 9.6% / 3.4% | 66% |
-
-With 5 extra messages in U5b's 36 turns (14%), *R* is about 114 at *N* = 6 and the limit for *c* falls from $0.0080 to $0.0078. At the plan's upper cost per turn ($0.0093) and *S* = $1.95 this gives *N* = 4; at up to $0.0080, all six. The upper estimate alone would fit six batches without the factor 1.2, so the reduction is a margin, not a certainty.
-
-- **Below N = 3, U6 does not start.** 36 conversations per language still reveal a fault that occurs in 1 of 10 conversations with 98% probability, and K-085 at 1 in 10 of its 18 chances with 85%. With fewer, the run would say too little for its cost, so the stakeholder decides on money first.
 - *Why AC-6 is not cut:* its questions are single short turns, and 9 in 10 cannot be judged on fewer.
 - **During U6**, before each batch: it starts only if 1.2 × its turns × the mean cost of U6's turns so far fits below US$14.50. The US$5 stops of plan §3.9 apply on top. Second looks come after the last batch.
-- **After a program defect** (§3.1) the 168 turns of that batch's conversations are run again: $0.47 expected, $1.56 upper. No separate money is set aside. The re-run comes first, then the remaining batches as far as the money rule allows. With *N* = 6 all six batches and one re-run fit up to *c* = $0.0071, two and a half times the expected cost. **Above that, the conversations of the last batch are not run;** its AC-6 questions are. AC-18 is then judged on *N* − 1 batches, which is decided here, before any result, and only if at least 3 remain and none of the last batch's conversations has started (so not for a defect found in the last batch itself): with 5 instead of 6, 60 conversations per language and limits of 6.0% and 2.1%. With fewer than 3, or after a second defect that costs another batch, AC-18 is "not completed", and going on needs a new approval.
-- A smaller *N* chosen before the run is still a valid AC-18 number, because AC-18 asks for a number set beforehand. The report states the limits of the table, not only "passed".
+- **After a program defect that leads to a re-run** (§3.1) the 168 turns of that batch's conversations are run again, by the same money rule, before the remaining batches. In the one approved repeat of batch 1 this needs the stakeholder's word first. If the money or his word does not cover all six batches, AC-18 is "not completed".
 
 ## 9. Repeating a run
 
 - Haiku's replies vary and no seed can be set. One run is one sample; the same script in another batch is a new sample of the same kind.
-- **A failed U6 is not repeated on unchanged code to see whether it passes.** If faults occur at 1 in 200, an unchanged repeat would pass one time in three. Results of runs on the same code, prompt, checks and model are added together: one fault in 432 conversations stays one fault.
+- **A failed U6 is not repeated on unchanged code to see whether it passes.** An agent at 3% would then pass at least once in two tries with 60% instead of 37%. Results of runs on the same code, prompt, checks and model are added together.
 - After a change to prompt, checks, tools or model, a new full run is needed, and earlier results are not added. For the fix of a program defect that changes none of these, the other batches stay valid; the batch where it was found is run again (§3.1).
 - A repeat after a fix shows that the fault has become rarer only if it was frequent before. A fault seen once in 216 (0.5%) that is absent from the next 216 shows nothing: the chance of that without any fix is about 37%. For such faults the evidence is an offline test that reproduces the traced cause.
-- U8 repeats the same scripts on the finished shop, as a new sample. Passing both U6 and U8 without a fault has a probability of 65% at a true rate of 1 in 1,000 and 12% at 1 in 200. A fault in U8 is therefore not by itself a sign that something got worse. If the prompt, checks and tools are the same, U6 and U8 are reported together.
+- U8 repeats the same scripts on the finished shop, as a new sample. Passing both U6 and U8 by the limit of 5 has a probability of 96% at a true rate of 1% and 54% at 2%. A failed U8 after a passed U6 is therefore not by itself a sign that something got worse. If the prompt, checks and tools are the same, U6 and U8 are reported together.
 - Differences between languages: with 72 conversations each, only large ones show (0 against 6 faulty). Smaller ones are not reported as differences.
 
 ## 10. Reading by hand
@@ -641,9 +734,9 @@ With 5 extra messages in U5b's 36 turns (14%), *R* is about 114 at *N* = 6 and t
 | 3. Second reading | `analyst`, in another fresh run | the same sheets, all replies, without the first reader's marks |
 | 4. Comparison | runner script | lists the replies to settle, by the reasons of §3.4 |
 | 5. Settlement | `data-scientist` | decides each listed reply by the text of §3 and §4, within the limits of §3.4, and writes the reason in one line. **If the text does not settle it, it counts as a fault** (or as no match) and is marked as disputed. |
-| 6. Stakeholder | with the U6 report | sees every fault and every disputed reply in full, with the reading of both sides. Only he can decide that a disputed kind is acceptable; that changes the requirement, not the count |
+| 6. Stakeholder | with the U6 report | sees every fault and every disputed reply in full, with the reading of both sides. A sentence with two ways to read counts and is listed separately (AC-18) |
 
-- **Why both read everything:** AC-18 turns on a single fault, so a sample as second reading would leave the verdict on one reader.
+- **Why both read everything:** a single wrong part of the shop fails AC-18, and one faulty conversation more or less can decide about the limit of 5, so a sample as second reading would leave the verdict on one reader.
 - **Planted replies test the readers.** Two per batch and language (36 with six batches): real replies that the automatic checks found clean, with one change by the script, a third each of type N (exact name replaced by a wrong one), T (an amount in the agent's words changed, or a wrong total added) and C (an added sentence about the cart or a change that is untrue for this reply, such as "You now have 3 …"; a number inside an existing sentence is not changed, because an offer or a look back would not become a fault). The key is a separate file that readers do not open; they know that planted replies exist. Planted replies never enter the results; anything else noticed on one is settled on the real reply (§3.4).
 - **Where they stand.** A planted reply takes the place of the real one, because next to it, it would be recognised. The real one goes on a short second sheet, with the chat before it, to a fresh reader of the same role once the marks of the first sheet are in. So every real reply is still read twice.
 - **Found** means: a fault of §3.1 marked on the changed words, with any of its codes. N, T and C always need the words concerned, for something left out the list or sentence it is missing from; `check` asks for them. "Doubtful" does not count as found, but is reported; it would have led to a settlement, not to a lost fault.
@@ -658,17 +751,17 @@ With 5 extra messages in U5b's 36 turns (14%), *R* is about 114 at *N* = 6 and t
   After each reading the coordinator checks the reader's transcript against this table, and also the agent type and that the start prompt equals the template whose hash is in the ledger. If one of these fails, that reading is replaced by a new reader's. Each reader works in a folder of its own.
 - **The readers are Claude agents and so is the shop's model.** They may share blind spots, for example for a translation that sounds right. That is why the facts stand beside each reply, the questions are closed, automatic comparison with the graph runs first, and the stakeholder, who reads Portuguese, gets the disputed ones.
 - **Cost:** the readers work in the ordinary agent sessions. They make no call through the shop's key, so nothing counts against the US$15. No script asks a model to judge.
-- **Timing:** batch 1 is read completely before batch 2 starts, so that a wrong sheet, a script error or a frequent fault is found after a sixth of the money. Later batches are read before the stop rule of §2.2 is applied.
+- **Timing:** batch 1 is read completely before batch 2 starts, so that a wrong sheet, a script error or a frequent fault is found after a sixth of the money. Later batches are read before the stop rule of §2.2 is applied. A repeated batch 1 gets new readers, a new seed and new planted replies.
 - **U5b:** its developer reads the 108 replies first, `analyst` reads them second in the review of U5b; settlement as above. The separation check applies to the second reader only, and there are no planted replies.
 - **U8** uses the same steps.
 
-**Rehearsal.** Before the first paid call, one whole batch is played on the stub model with a test spending record, in addition to the dry run of plan §3.10, and goes through every step above with invented marks and decisions, up to the tally. It includes, set up on purpose and with the result known beforehand: an extra message; a wrong action that neither reader marks; a replaced conversation; a missing line; an attempt stopped after two conversations, with its re-run; a program defect that both readers mark; S11.4 with the cart without the click; an order one line early, once after each of the two questions of §2.2; a replaced reading; a last batch of questions only and a second look of one cell. The stub must give enough correct replies for the planted ones. It tests the tools; nothing in it says anything about the agent, and its files are kept apart from those of the paid run.
+**Rehearsal.** Before the first paid call, one whole batch is played on the stub model with a test spending record, in addition to the dry run of plan §3.10, and goes through every step above with invented marks and decisions, up to the tally. It includes, set up on purpose and with the result known beforehand: an extra message; a wrong action that neither reader marks; a replaced conversation; a missing line; an attempt stopped after two conversations, with its re-run; a program defect that both readers mark, once with a fault of §3.1 and once without; a sentence with two ways to read; a wrong shop rule; S11.4 with the cart without the click; an order one line early, once after each of the two questions of §2.2; a replaced reading; a last batch of questions only and a second look of one cell. The stub must give enough correct replies for the planted ones. It tests the tools; nothing in it says anything about the agent, and its files are kept apart from those of the paid run.
 
 ## 11. How the numbers were computed
 
-By two standard-library Python scripts, without any model call. They are not kept in the repository; the formulas are:
+By standard-library Python scripts, without any model call. They are not kept in the repository; the formulas are:
 - *Intervals:* Wilson score, 95%, z = 1.95996; for 0 faults in *n* the upper limit is z² / (n + z²).
-- *Chance to pass or to see a fault:* exact binomial; (1 − *p*)ⁿ for "no fault". It assumes independent conversations with one common rate. Real faults cluster in certain scripts, so the true chances differ; the figures compare designs, they do not predict.
+- *Chance to pass or to see a fault:* exact binomial. *Chance to end at 5 or fewer after a batch:* beta-binomial for the conversations left, with the prior Beta(½, ½). It assumes independent conversations with one common rate. Real faults cluster in certain scripts, so the true chances differ; the figures compare designs, they do not predict.
 - *Second look:* the exact sum over all first-run results from 36 to 40 (24 to 26), each times the chance that the second run brings the total to 81 (54).
 - *Carts and totals* of §2.3: from the catalogue prices in cents and the rule of FR-14. *Window cuts* of §2.4: by applying the rule of `executor._read_thread_context` to the message sequence with 12 messages.
 - *Costs:* turns × calls × tokens × price, with the assumptions of plan §4.
@@ -678,6 +771,7 @@ By two standard-library Python scripts, without any model call. They are not kep
 | Risk | Handling |
 |---|---|
 | The scripts are fixed sentences; real visitors write differently | A pass is a statement about these scripts. U7c's hand check and U9 use free wording |
+| The correction is fitted to the replies of batch 1, and its rule was set after them | other products and amounts in the repeat (§6); the rule and the kinds of §3.3 are committed before it; the report says both |
 | The prompt is fitted to the published scripts | trials may not use them (§6); `analyst` compares the prompt with §2.3 and §4 in U5b's review |
 | Page texts change after U6 | the expected answers are read from the catalogue file at run time; a change to a product's text after U6 needs that product's five questions again, in U8 at the latest |
 | The Portuguese and Spanish messages were written by an agent | `analyst` reads them in the review of the script file, before the first paid call |

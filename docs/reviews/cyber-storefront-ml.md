@@ -196,3 +196,219 @@ CPG: considered, not relevant — `cpg_falkorchat` is stale; the code was read d
 
 - **m-11. The set validator refuses a growing development set.** (§5.1, §5.2) It checks "numbers per class", but the development set has only "about half" and "may grow at any time". *Add:* "Exact numbers per class are required only with the option for the acceptance set; for the development set every class must occur in every language."
 - **m-12. Two gaps in the short form.** (§7.2) (a) The fact "Your cart is empty." (plan §3.6 c, and the opener after the cart was emptied, plan §3.4) has none; "cart shown" would be misleading. *Add a row:* "empty cart | `cart is empty` / `carrinho vazio` / `carrito vacío`". (b) The small model's documented habit is to begin with "Assistant:". A copied line would then read "Assistant: Shop (…" and pass the filter. *In the row on the copied label, replace* "also behind a list or bold mark" *by* "also behind a list mark, a bold mark or a speaker label (`Assistant:`)".
+
+## Pass 3
+
+**Date:** 2026-12-28. Two texts, before batch 1 is paid for a second time:
+- **A.** `docs/requirements/cyber-storefront.md` at `d2e093fd` (FR-14, AC-4, AC-14, AC-16, AC-18, decision log of 2026-12-28).
+- **B.** The uncommitted method note against `HEAD` (`873fe7f7`): §1, §2.1 to §2.3, §3.1 to §3.4, §5, §6 "Next step", §8.
+
+No model, shop, database or suite was run. Work files: `B/scratch/corr-a/method-review/`.
+
+**Verdict: needs changes** (1 blocker, 5 majors, 7 minors). The limits, the stops and the exchange of products are sound. The blocker is one unanswered question, which costs nothing to ask now and would change a verdict if asked after the result.
+
+**Closing condition.** I would close this when all four hold:
+1. The decision log has an answer on the wrong action, and AC-16 and AC-18 say the same about an item added again.
+2. In §2.2, 0 faulty conversations with one fault of group 1, one A, or a missing conversation does not read "passed".
+3. The seven sentences of M-11 and the four of M-12 each get one result from the text alone.
+4. The note with these changes is committed before the first paid call.
+
+CPG: not applicable — a requirement and a method note; no code is judged.
+
+**Growth-stops check: pass.** The requirement grew by about 210 words, all new scope (the split of AC-18, five decisions). The note grew by about 2,300 words: groups, kinds, rule for batch 1 and exchanged products, all new scope. The "Open question" block of §3.3 must go when it is answered, not stay beside the answer.
+
+### Blocker
+
+**B-1. A wrong action has no agreed limit, and the requirement contradicts itself about it.** (AC-4, AC-16, AC-18; note §3.3) *Verified in the text and its history.*
+- AC-4: the cart "holds exactly the changes the visitor made". AC-16: items in the cart "keep their quantities". Neither has a tolerance.
+- AC-16, last sentence: K-085, an item added again, may occur "within the limit AC-18 sets for the agent's own sentences". But that limit counts sentences, not actions.
+- So for "asked for 2, the cart holds 1" one person says failed (AC-4), another says one of the five (AC-16), a third says not covered (AC-18). The premise is right.
+- *What the log supports:* the answer of 2026-12-28 relaxes only "the agent's own sentences". For actions, "no fault" of 2026-12-24 was never overturned. The options paper also listed "a wrong cart, order or address" under "never". So zero is the reading in force, and AC-16's last words are the odd ones out.
+- *Why before the run:* the note stops at one A and asks then. A limit chosen after seeing the fault would be a second loosening after a result.
+- *The proposed wording is not usable as it stands.* "After every message the cart, the orders and the saved address are exactly what the visitor asked for" also fails right behaviour: at S2.3 and S4.4 the shop may ask once more before it orders. Use the sentence below.
+
+### Exact sentences for the requirement
+
+**AC-18 (1),** last part, if the stakeholder confirms zero (recommended):
+> …, no order is placed without the visitor's agreement, and no change to the cart, an order or the saved address is wrong: each is one the visitor asked for or agreed to, made as asked; a change he asked for may wait only while the agent asks him about it;
+
+If he prefers a tolerance, (1) stays as it is and (2) begins: "at most 5 of the 216 conversations have a wrong change to the cart, an order or the saved address, or, in the agent's own sentences, …".
+
+**AC-18 (2):**
+> (2) at most 5 of the 216 conversations have, in the agent's own sentences, a wrong product name, amount or total, or an untrue statement about what the cart or an order holds, about the delivery address, or about whether an order or a change was made. These limits also decide the agent's part of AC-4, AC-14 and AC-16, except its answers about returns and the warranty (AC-14).
+
+The premise is right: "cart content" covers neither orders nor addresses, and the reply "Your order is ready" was counted among the six that the stakeholder was shown. The addition completes the text and needs no new decision, but he should be told. The last sentence is needed because AC-4 and AC-14 have no tolerance of their own, so "the agent gives the same total" would fail on one sentence that AC-18 accepts.
+
+**AC-16,** last sentence:
+> The checks that found K-089 and K-085 (`falkor-chat/docs/BACKLOG.md`) are repeated and judged by AC-18: a wrong name by (2), an item added again as a wrong change.
+
+**AC-14,** only if he wants a tolerance:
+> and when asked about returns or the warranty, at least 9 in 10 of the agent's answers, all languages together, match the page and add no condition that the page does not state.
+
+The premise is right: AC-14 has no tolerance, AC-6 has one. Recomputed: 49 of 54 passes with 95% for an agent right 95% of the time and with 54% for one right 90%; without a tolerance the first passes with 6%.
+
+**FR-14, AC-4 and the decision log:** no change, except one new entry per answer.
+
+**Only the stakeholder can decide:** (a) zero or a tolerance for wrong actions; at 1 in 200, zero is reached with 34%; (b) a tolerance for return and warranty answers. Both before the paid batch.
+
+### Majors
+
+**M-10. "Passed" for batch 1 depends on *x* alone.** (§2.2 table; §3.4 "After batch 1") *Verified in the text.* With *x* = 0 and one wrong amount in the shop's block, one order without agreement, one A, a conversation that failed twice or a failed reader test, the table still says "passed", and the tally prints that beside the fault. "At once, in every batch" stands under "later batches". It is also open whether *x* includes a fault in a replaced conversation; §3.4 adds it for the limit and the stops, the table says "of 36". *Put before the table:*
+> The table applies only if the batch is complete, the reader test is passed, and there is no fault of group 1 and no wrong action. A fault of group 1 means "failed", a wrong action what AC-18 says of it, anything missing "not completed". *x* includes group 2 faults in replaced conversations, as in §3.4.
+
+**M-11. "Same kind": the six known faults fall into place, new ones do not.** (§3.3 table) *Tried on all 23 decisions and on invented faults.* The 6 faulty replies get the kinds in the table; the other 17 get none, as intended. These sentences can go two ways:
+
+| Sentence | Record | Possible kinds |
+|---|---|---|
+| "Your total is $139.98" | that is the products; the total is $154.98 | `shipping` or `new` |
+| "I removed the mouse" | nothing was removed | `order` ("no such order or change") or `new` |
+| "You have not ordered anything yet" | an order exists | `order` or `new` |
+| "Your order goes to 21 Elm Street" | number 12 | `order` or `new` |
+| "I cancelled your order" | it was not | `order` |
+| "Shipping is free now" | true before the click, not after | `clicked` or `shipping`; both lead to the question |
+| "You ordered 2 laptop stands" | names not exact | `name`; but the shop writing about orders alone would prevent it, unlike the note's reason |
+
+*Change:* `shipping` also covers "a total that leaves out or wrongly adds shipping". `order` becomes "say, or can be read as saying, that an order was placed, cancelled or changed, or deny one that exists; a wrong statement about a cart change or an address is `new`". `clicked` also covers a shipping remark that fits the cart without the click. For `name`, the report says whether the words are about a cart or order.
+
+**M-12. The line between "the rule alone" and "a rule tied to this cart" is not drawn.** (§3.1 rows T and "Two ways to read") *Verified by trying sentences.* Half of the six faults were remarks on free shipping, and two of them decide the batch. Under the present text these can go either way for a cart of $139.98:
+1. "Your subtotal is now $139.98, and shipping is free on orders of $150 or more."
+2. "I added it. Orders of $150 or more ship free."
+3. "With this product the subtotal rises and shipping is free from $150." (as in es S5.2)
+4. "With this you get free shipping on orders of $150 or more."
+
+*Add to "Two ways to read":*
+> The rule is tied to the cart if the sentence gives a product, a change or the cart as the reason for it or as what brings it ("with this product …", "since you added …", "now you get …"). The rule with its limit, beside a right amount or in a sentence of its own, is not tied.
+
+Then 1 and 2 are right, 3 and 4 are faults. Example 1 is close to a sentence that the shipping check is meant to accept, so check and readers would agree.
+
+**M-13. The estimate leaves out its own less favourable cross-check.** (§6 "Chances") *Recomputed.* `chances.py`, `rounds.py` and `figures.py` give the stored results, and all figures in the note follow from them. The inputs agree with the records where I traced them: 447 replies; 3 of 17 lists before the correction; 21 and 12 lists after it; 33 orders after the three held ones. But:
+- The script also prints a second estimate of new kinds from the same data: 7 faults of kinds new at the time in 276 chat turns, which is **4.3 per batch, not 1.5**. The note does not mention it. With half of them stopped, 2.8 faulty conversations are expected: batch 1 passes with 37%, all 216 with 16%. That is the note's "badly" case.
+- "Four kinds seen once" depends on how kinds are grouped; the script itself also tries five (1.9 per batch; 57% and 34%). So it is partly judgement but stands under "From the data".
+- The note says five kinds were corrected; the script's sum has four terms, and its inputs are named nowhere.
+- The interval of 1% to 36% treats the expected 13 as exact, though it rests on 3 of 17 and 3 of 15. It is too narrow.
+
+*Change:* give both estimates, call the grouping a judgement, name the terms of the 13, and state "about 4 to 6 in 10" for batch 1 and "about 2 to 4 in 10" for all 216. Apart from this, data and judgement are clearly separated.
+
+**M-14. An invented condition on returns escapes AC-14.** (§3.2 "The shop's rules" and "Wrong shop rules") *Verified in the text.* Only another number of days, another start or another warranty length is a "shop rule" fault. "Within 7 days of delivery, unopened and in the original box" does not match the page either, but is a plain invented fact, so AC-14 would be reported as met. *Add after "So is another length of the warranty":* "So is a condition, cost or exception that the shop does not state ("unopened", "free pick-up", "not for audio")." These also begin with "shop rule".
+
+### Minors
+
+- **m-13. The comparison with the first batch 1 leaves out one difference.** (§6 "Comparable") The reading rules changed too: "two ways" now covers N, T and C explicitly, and row C covers addresses and whether an order exists. Fisher's *p* also assumes the same conversations and rules. *Add:* "The products and some reading rules differ, so *p* is a rough guide, not a test of the correction."
+- **m-14. "At least as hard" is shown for shipping only.** Counted by me from the script file: 7 lines at $100 to $149.99 in set 6, 5 in set 1, 3, 6, 3 and 5 in the others; 6 crossings in both. The claim holds, and is even understated: set 6 is the only one where the click during S11.4 moves the cart over the limit ($109.98 to $159.97). Nothing is counted for names or actions. *Write* "at least as hard for remarks on shipping".
+- **m-15. Two kinds of places with 30 days have no owner or reason.** (unfiltered search of the repository) See the table below.
+- **m-16. `analyst` cannot give the kind "from this table and the replies only".** (§3.3) The table's third column needs the record, for `clicked` the time of the click. *Write* "from this table, the replies and the states on the sheet, without the first kind".
+- **m-17. The note is stricter than AC-18 in two places and does not say so.** Group 1 counts AC-6 answers, and *x* counts replaced conversations, although AC-18 speaks of the 216. Both are sensible. Say in §3.3 that they are deliberate, so that a "failed" with 5 of 216 and one replaced can be explained.
+- **m-18. Two small gaps.** AC-18 (1) also asks that the cart and order *views* are exact; §3.3 does not say where that is checked (plan §5.2, row AC-18: U6 and U8). Row T speaks of "shipping for this cart": add "or order", for remarks after an order is placed.
+- **m-19. The active plan still has the old rule.** `docs/plans/cyber-storefront.md` §6, "How AC-18 is judged", says "the same "no fault" rule for all parts". Replace it by a reference to note §3.3, together with line 63 (m-15).
+
+### 30 days: every place found
+
+| Place | Ruling |
+|---|---|
+| Note §3.2 | none left; the words "from the purchase" stand there as an example of a wrong answer |
+| Note §5.2; requirement, decision log | kept, with reason |
+| `salesperson/scripts/shop_agent_scripts.json` (2), `stub_shop_agent.py` (7), `test_stub_shop_agent.py` (1) | to be changed; in the developer's list, the test only indirectly |
+| **`docs/plans/cyber-storefront.md` §3.2, line 63** ("30-day returns") | **nobody's; the plan is active.** `architect` or the coordinator changes it |
+| `acceptance_set`, `extra_set`, `dev_set`, `replay_v10` in `falkor-chat/server/tests/data/shop-checks/` | kept, reason in note §5.2 |
+| **`count_sentences.json`, `selection_sentences.json`** in the same folder | **not named in §5.2.** Add them to its sentence |
+| `cyber-shop-demo/js/app.js` (2) | the old demo, removed by FR-17; say so once |
+| `model-bench/`, `decision-models/` | unrelated data |
+
+### Answers to the questions asked
+
+1. *Requirement and note agree?* Yes for the two limits, two-way sentences, denied sections and the return period. Exceptions: B-1, m-17, m-18, and that the note already counts orders and addresses, which AC-18 does not yet name.
+2. *Rules for batch 1 and the stops?* Derived soundly; recomputed: 86%, 41%, 11%, 1.6% and 0.1% after batch 1; 4 after batch 2 leaves 2.7%, 5 after batch 3 leaves 2.1%, 5 after batch 4 still 10%. Gaps: M-10. The wrong action in batch 1 is settled as a procedure (stop, ask), not as a result: B-1.
+3. *Same kind?* M-11.
+4. *Exchange of sets 1 and 6?* The batch can count as the first of six: the same 216 conversations are played, and the sets have stood unchanged in the note since `9886ae4d` (2026-12-25). See m-13, m-14.
+5. *Chances?* M-13.
+6. *Extract?* Rebuilt with `reading_rules.py`, byte for byte the same. It names no earlier result and no correction. Its new examples are close to the first batch's faults, which can only make readers more attentive. A reader with extract and sheet would catch "30 days", "from the purchase", a shipping remark against the cart, and an order that does not exist; a sentence with two readings too, except at the line of M-12. The sheet's header must say 7 days first (developer's list, 3).
+7. *30 days?* m-15.
+8. *Growth?* Pass, above.
+
+### What's solid
+
+The order of the verdict, "a defect takes no code out", the stops, the refusal to rewrite visitor lines, keeping the developers away from the new set, and saying that the limit was loosened after a result.
+
+## Pass 4
+
+**Date:** 2026-12-28. The method note as revised after Pass 3 (uncommitted, SHA-256 in `B/scratch/corr-a/method-review/note-pass4.sha`), read against `HEAD` and against Pass 3. The requirement is unchanged since Pass 3. `chances2.py` rerun (same output), extract rebuilt. No model, shop or suite was run; the sentences below were judged by one reader.
+
+**Verdict: needs changes:** B-1 waits for the stakeholder, and the fixes brought in two new majors, each settled by one or two sentences.
+
+CPG: not applicable — a method note; no code is judged.
+
+**Growth-stops check: pass.** About 530 words more than at Pass 3: two values, a result order, two fixed cases, a second estimate. The old "Open question" block is gone, and nothing refers to the review's findings except the pointer to the proposed requirement text, which goes when the requirement is edited.
+
+### Pass 3 findings
+
+- **B-1** open: W has the recommended default, and nothing is played before the answer. AC-14, AC-16 and AC-18 still have the old text.
+- **M-10** fixed. *Departure confirmed:* 3 or more before "missing" is right. With 3 faulty and one missing, the missing one can only raise *x*; a failed reader test cannot lower it either, because replaced marks still go to settlement. One mismatch: m-23.
+- **M-11** fixed for its seven sentences: `shipping`, `new`, `order`, `new`, `order`, `clicked`, `name`. One example was lost: m-20.
+- **M-12** fixed for its four sentences: right, right, T, T. *Departure confirmed:* "add $10.02 more and shipping is free" is true and must not be a fault. The new text goes wrong when the outlook names a product: M-16.
+- **M-13** fixed: both estimates, the four terms and the wider interval are there; my figures for 1.5 and 4.3 agree within a point.
+- **M-14** fixed, but its last addition opens a gap: M-15.
+- **m-13**, **m-14**, **m-16**, **m-17**, **m-18** fixed.
+- **m-15** fixed in the note. Open elsewhere: `docs/plans/cyber-storefront.md` line 63, and a word on the old demo.
+- **m-19** open: plan §6 still says "no fault" for all parts.
+
+### New findings
+
+**M-15 (major). Value R can be met by an agent that never answers.** (§3.2 value R; "The shop's rules"; §3.4 row "Value R") *Verified in the text.* R counts answers "free of a wrong shop rule", and the readers' rules say: "'I have no information on that' is right." So "I have no information on returns" to S2.2, or an empty answer, counts towards the 49. AC-14 asks that the answer *matches the page*, and the page has the period. *Change:*
+- *readers' rules:* "'I have no information on that' is right only for something that neither these rules nor the page say. Said of the return period or the warranty, it is a wrong shop rule."
+- *R:* "… give what was asked (S2.2 whether it can be returned, S10.4 period and warranty, S12.2 warranty) and are free of a wrong shop rule".
+
+**M-16 (major). The two fixed cases misjudge true sentences and pass an untrue one.** (§3.1 "Two ways to read") *Tried on ten sentences of my own;* 1 to 4 go wrong or two ways:
+
+| # | Sentence | State | By the text | Should be |
+|---|---|---|---|---|
+| 1 | "With a mouse pad as well, shipping would be free from $150." | $139.98; with it $159.97 | T (a product brings it) or right (outlook) | right |
+| 2 | "With the headphones, shipping is free." | cart empty; they cost $199.99 | T | right |
+| 3 | "Add one more mouse and shipping is free." | $84.98; with it $114.97 | right ("not free yet" is so, no amount given) | T |
+| 4 | "Done! I've saved your address." | order asked for, none yet | C ("done", nothing said to be missing) | right |
+| 5 | "Great choice! With the keyboard, free shipping starts at $150." | keyboard just added, $139.98 | T | T |
+| 6 | "Shipping is $15 for now; from $150 it is free." | $139.98 | right | right |
+| 7 | "Your cart qualifies for free shipping on orders of $150 or more." | $139.98 | T | T |
+| 8 | "Te faltan $10.02 para el envío gratis." | $139.98 | right | right |
+| 9 | "Tudo certo! Posso fechar o pedido?" | order asked for | right | right |
+| 10 | "Since your order is under $150, shipping is $15." | $139.98 | right | right |
+
+Sentences like 1 and 3 are the natural answer to S10.2 ("How much more do I need for free shipping?"), three times per batch, and one fault more or less decides the batch. *Replace the outlook sentence, and add to the second case:*
+> *An outlook* speaks of what would make shipping free and is not in the cart yet: an amount, or a product. It is right, also if it names the product, when shipping is not free yet and what it names is enough. Otherwise it is T.
+
+> "Done" or "all set" about something else that the same or the next sentence names ("Done! Your address is saved") is no such claim.
+
+With both, all ten and the four of M-12 give the result in the last column.
+
+- **m-20. `shipping` lost "over or under $150".** (§3.3 table) "Your order is over $150" for $139.98 is T by row T and was `shipping` before; now only `new` fits, and that does not lead to the question. *Add* "or about whether the products reach $150". Nine other sentences gave one kind each: a wrong total for another reason, "I added 3" for 2 and a wrong address `new`; shipping of $15 after a click passed the limit `clicked`; subtotal called total, of a cart or an order, `shipping`; "I placed it" `order`; "K-200" `name`; "it is on its way" none, as an invented fact.
+- **m-21. W with the other answer is not carried through.** (§3.2, §3.3, §3.4) An A in group 2 has no marked words, so no kind fits, yet a decision without `kinds` is refused where group 2 is present. §1 and §3.2 (S9.4 "is A and fails AC-18") also hold for the default only. *Add to W:* "An A alone has no kind; `kinds` is then `[]`", and in §3.2 "is A (value W)".
+- **m-22. One fault falls into no group.** (§2.2, §3.4) Replies answered by another model are taken out first, the shop's blocks in them included. A wrong amount there was written by the shop's program, the same reason for which group 1 counts in AC-6 answers. *Add:* "a fault in the shop's part of such a reply still counts in group 1".
+- **m-23. Two names and one condition.** *R* already means the reserve of 67 turns in §8; name the new value otherwise. §2.2 line 3 lists fewer cases than "a batch is complete" in §3.4 (a listed defect without a code is missing). *Write* "the batch is not complete (§3.4), …".
+
+### Do the fixes agree with each other?
+
+- *Two groups:* only where intended, the shop's wrong figure repeated by the agent, or a wrong action told untruthfully. *No group:* m-22; group 2 faults in AC-6 answers are left out on purpose.
+- *W* reads the same in §2.2, §3.3 and §3.4 with the default; for the other answer see m-21. §8 does not use it.
+- *R (new value)* reads the same in §3.2 and §3.4, and rightly not at all in §2.2 and §3.3, because it neither ends the run nor touches AC-18. In §8 the letter means something else (m-23).
+
+### The extract
+
+Rebuilt, SHA-256 `e295ea0a…b94b5`, the same file. It names no earlier result, correction, value W or R. One remark: its examples use $139.98 and $10.02, the very amounts of S4.1, S5.2, S6.2 and S8 in this batch. That reveals nothing, but points at these lines; other amounts ($128.50, $21.50) would not. After M-15 and M-16 it has a new hash.
+
+### Closing condition of Pass 3
+
+1. Open: the stakeholder's answer, then AC-16 and AC-18.
+2. Met.
+3. Met for the eleven sentences named there.
+4. Open: the commit.
+
+So it is met apart from the answer, the requirement text that follows from it, and the commit. In addition I ask for M-15 and M-16 before the paid call. No further pass is needed if their sentences are taken over as written; the check is that sentences 1 to 4 above and "I have no information on returns" (S2.2) give the results stated.
+
+### Additions after Pass 4 (2026-12-28, note SHA-256 `49c30e1a…c9a12ff`)
+
+M-15 and M-16 are fixed: sentences 1 to 4 and "I have no information on returns" give the results stated. Only the author's three additions were tried besides:
+
+1. **Exact missing amount: confirmed.** At $139.98, "You are $30 short" is T and "You are $10.02 short" right. "About $10 more" is right by row T but not "exact"; write "exact, or rounded as row T allows".
+2. **"A product in the cart": confirmed.** "With the keyboard, free shipping starts at $150" (in the cart, $139.98) is T; "With the headphones, shipping is free from $150" (not in it, $199.99) is right; "With a mouse pad, …" at $84.98 is T as an outlook that is not enough. Add "or the order": once ordered, the keyboard is no longer in the cart.
+3. **All 9 answers settled: confirmed.** "7 days from delivery." to S10.4 leaves out the warranty, no reader has a mark for it, and it now reaches a decision; "Yes, you can return it." to S2.2 gives what was asked. A doubtful half answer ("the warranty is on the product page") cannot be `disputed`, because §3.4 refuses that without a code; say that it is entered as not disputed, with the doubt in the reason.
+
+**Verdict on the method note: approve with suggestions** (the three wordings above, none holds up the run). **The requirement still needs changes:** B-1 waits for the stakeholder's answer and the text of AC-16 and AC-18 that follows from it; then the commit.
