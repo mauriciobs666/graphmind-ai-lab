@@ -1,6 +1,6 @@
 # One command to start and stop the development environment — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Last updated:** 2026-12-24 · **Item:** `GAL-F0080`
+> **Status:** archived · **Owner:** `tico` · **Tracks:** — · **Reviews:** `docs/reviews/dev-environment-switch.md` · **Last updated:** 2026-12-28 · **Item:** `GAL-F0080`
 
 ## Intent
 The stakeholder shares this machine with other projects. They want to bring the whole development environment up with one command, or simply by opening `teco` or `tico` in any project, and stop it safely with one command when the machine is needed for something else.
@@ -18,7 +18,7 @@ The stakeholder shares this machine with other projects. They want to bring the 
 
 ## Functional requirements
 - **FR-1** — One command brings the development environment up and says, per service, whether it is ready and where to reach it, or why it is not. The services: the main database, the agents' falkor-chat server, the main falkor-chat server (web UI), ccg's database, ccg's broker and the dashboard. A service of this repository already running is left as it is, also when two starts run at once. If something else, the `tank` agent's stack included, holds a service's port, the command writes nothing to it and reports it. Services started this way do not restart themselves when files change.
-- **FR-2** — One command stops the services listed in FR-1. It stops accepting new work, gives work in progress a limited time to finish, and lists what did not finish. If something is still unfinished, it asks before stopping anyway; the skip option of FR-9 answers yes. It saves the main database and confirms the save before stopping it; if the save fails, the database keeps running and the command reports failure. It says what it stopped, what it left running and why. A ccg rebuild is not waited for: it is listed and is lost with the graph, and one started inside an agent session cannot be ended by the command, which names the session. ccg's graph is not kept: every stop loses it, a rebuild took about 36 minutes when last measured, and the command says so.
+- **FR-2** — One command stops the services listed in FR-1. It stops accepting new work, gives work in progress a limited time to finish, and lists what did not finish. If something is still unfinished, it asks before stopping anyway; the skip option of FR-9 answers yes. It saves the main database and confirms the save before stopping it; if the save fails, the database keeps running and the command reports failure. It says what it stopped, what it left running and why. A ccg rebuild is not waited for: it is listed and is lost with the graph, and one running inside an agent session's ccg server cannot be ended by the command, which names the session. ccg's graph is not kept: every stop loses it, a rebuild takes from about half an hour to several hours, depending on the machine and its load, and the command says so.
 - **FR-3** — Stopping touches only services identified as this repository's, never another project's containers or processes. It also leaves alone, and lists if running, the local model server, the containers agent sessions start for themselves, the storefront demo and the `tank` agent's stack.
 - **FR-4** — Nothing starts by itself after a reboot, until the start command is run or an agent session of FR-6 is opened, including what an existing start path would bring back (the falkor-chat compose stack's restart policy, the dashboard's start-at-login unit).
 - **FR-5** — Starting falkor-chat never loads sample data, through this command or its own everyday start script (`falkor-chat/scripts/start_server.sh`): no demo channel or thread, and no example workflow. Sample data is loaded only by a separate command run by hand; the storefront demo (`falkor-chat/scripts/start_demo.sh`) still loads its own. What the server needs to work (the user, the AI agent and the workflow that answers a mention) is not sample data and is created when missing. The web UI, checks, demos and instructions that expect the sample data either work without it or say to load it first.
@@ -34,7 +34,7 @@ The stakeholder shares this machine with other projects. They want to bring the 
 - It can cost money: on this machine falkor-chat uses paid Haiku for mentions, for documents agents save and for overdue workflows it resumes, and ccg questions are paid too.
 - A stop made to free the machine lasts only until `teco` or `tico` is next opened, in any project.
 - The dashboard is visible, with no login, on whatever network the machine joins.
-- It uses memory, on a machine with about 7 GB; a ccg rebuild needs about 1.8 GB.
+- It uses memory, on a machine with about 7 GB; a ccg rebuild can need up to 3.5 GB.
 - ccg cannot answer after a stop or a reboot until its graph is rebuilt.
 
 ## Out of scope
@@ -84,3 +84,6 @@ None.
 2026-12-24 — Consult: `analyst` and `devops` on the revised plan → approve with suggestions, and changes to three units; one clarification folded in here, the rest goes to the plan. (FR-9)
 2026-12-24 — What should the agents' server page show, since its workflow engine is off on purpose? → "Workflow engine off", not "Not ready". (AC-4)
 2026-12-25 — How much may a crash of the main database cost, and is its log kept? → It saves every 5 minutes when something has changed, and the log is kept. (FR-12, AC-12)
+2026-12-28 — Is the start/stop command accepted as delivered? → Yes; two checks by the owner stay open: nothing starts by itself after a reboot, and the dashboard from another device. (AC-1)
+2026-12-28 — May `stop` go ahead without a terminal when nothing is open, as built? → No: without a terminal it always lists, stops nothing and exits with an error; the build is changed to match. (FR-9, AC-9)
+2026-12-28 — Is the feature closed? → Yes: `stop` now matches FR-9 and AC-9, the live specs are updated and the document is archived. (all)
