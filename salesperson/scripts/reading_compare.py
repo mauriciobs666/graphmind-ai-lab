@@ -35,6 +35,7 @@ import reading_sheets  # noqa: E402
 from shop_agent_scripts import LANGUAGES  # noqa: E402
 
 FAULTS = ("N", "T", "C", "A", "O")
+WHERE_CODES = ("N", "T", "C")       # wrong words, which are the shop's or the agent's
 COUNTED = ("invented-fact", "wrong-language", "miscount", "empty-answer")
 DOUBTFUL = "doubtful"
 #: These can be about something that is not in the reply's words.
@@ -43,6 +44,9 @@ ROW_KEYS, MARK_KEYS = ("sheet", "id", "marks", "match", "note"), ("code", "words
 ROLES = reading_sheets.ROLES
 MISSES_ALLOWED = 2              # per reader over the whole run (note §10)
 PLANTED = 2                     # per complete batch and language
+#: The lines whose answers are about returns or the warranty. All of them are settled, because half
+#: an answer has no mark of its own (note §3.2).
+RULE_LINES = ("S2.2", "S10.4", "S12.2")
 
 
 def _flat(text: str) -> str:
@@ -139,25 +143,19 @@ def _covers(marks: list[dict], others: list[dict], text: str) -> bool:
     return all(any(_same(m, o, text) for o in others) for m in marks)
 
 
+def agreed_places(first: dict, second: dict, code: str, text: str) -> list[tuple[str, list[tuple[int, int]]]]:
+    """For each pair of marks in which both readers gave `code` to the same words: the words of one, and
+    all places of both."""
+    return [(m["words"], [*places(m["words"], text), *places(o["words"], text)])
+            for m in first["marks"] for o in second["marks"]
+            if m["code"] == o["code"] == code and m.get("words") and o.get("words")
+            and overlap(m["words"], o["words"], text)]
+
+
 def must_stay(first: dict, second: dict, text: str) -> list[str]:
     """The codes both readers gave to the same words: no decision may take them out (note §3.4)."""
     return sorted({m["code"] for m in first["marks"] for o in second["marks"]
                    if m["code"] != DOUBTFUL and _same(m, o, text)})
-
-
-def agreed_places(first: dict, second: dict, code: str, text: str) -> list[tuple[int, int] | None]:
-    """Every place in the flattened `text` where the two readers' words for `code` can meet. Marks
-    carry words, not positions. None stands for a pair without words."""
-    out: list[tuple[int, int] | None] = []
-    for m in first["marks"]:
-        for o in second["marks"]:
-            if m["code"] == o["code"] == code:
-                if m.get("words") and o.get("words"):
-                    out += [(max(a, c), min(b, d)) for a, b in places(m["words"], text)
-                            for c, d in places(o["words"], text) if a < d and c < b]
-                else:
-                    out.append(None)
-    return out
 
 
 def _note(row: dict) -> str:
@@ -172,7 +170,7 @@ def _noticed(row: dict, is_question: bool) -> bool:
 
 def why_settle(first: dict, second: dict, text: str, item: dict, replaced: list[dict]) -> list[str]:
     """Why this reply must be settled (note §3.4); empty if both readers say the same without a
-    doubt and nothing else speaks against them."""
+    doubt, that is no fault of §3.1, and nothing else speaks against them."""
     out = []
     if any(m["code"] == DOUBTFUL for r in (first, second) for m in r["marks"]) \
             or DOUBTFUL in (first.get("match"), second.get("match")):
@@ -196,6 +194,10 @@ def why_settle(first: dict, second: dict, text: str, item: dict, replaced: list[
         out.append("asked first")
     if item["blocksDiffer"]:
         out.append("block differs")
+    if not out and any(codes & set(FAULTS) for codes in given):
+        out.append("agreed fault")          # whose words, and which kind of fault
+    if item["kind"] == "conversation" and item["line"] in RULE_LINES:
+        out.append("shop rules asked")
     return out
 
 
@@ -334,7 +336,11 @@ def _settle_text(result: dict, whole: dict[str, str], key: dict) -> str:
            f"{len(result['toSettle'])} of {result['replies']} replies. Decide each by the text of note "
            "§3 and §4 and complete its line for the file of decisions (`reading_tally.py`), with the reason "
            "in one line. If the text does not settle it, it counts as a fault, or as no match, and is marked "
-           "as disputed. Codes both readers gave to the same words are filled in and must stay.", ""]
+           "as disputed. Codes both readers gave to the same words are filled in and must stay. `where` says for "
+           "each N, T and C in whose part the words stand: agent, shop or both. If one is agent or both, "
+           "`kinds` has the kind of fault by data-scientist and the one by analyst (note §3.3). If `where` is "
+           "agent, but marked words also stand in the shop's part, and that is right, the reason begins with "
+           "\"shop's part is right:\".", ""]
     changed = {p["id"]: p["words"] for p in key["planted"]}
     for entry in result["toSettle"]:
         out += [f"## {entry['id']} ({', '.join(entry['why'])})", "", whole[entry["id"]], ""]
@@ -347,16 +353,22 @@ def _settle_text(result: dict, whole: dict[str, str], key: dict) -> str:
                        "change, A if it did not")
         if "state differs" in entry["why"]:
             out.append("- The state after the step is not the expected one: A or O is needed, unless the "
-                       "step broke off")
-        out += [f"- The runner found this block wrong, so T or C is needed, or an entry in the list of "
-                f"program defects that quotes its line: {block!r}" for block in entry["blocksDiffer"]]
+                       "step broke off, or the shop asked again after a yes that was no answer and the step changed "
+                       "nothing (note §3.1, row A): then the reason begins with \"yes no answer:\"")
+        out += [f"- The runner found this block wrong, so N, T or C is needed, with `where` \"shop\" or \"both\": "
+                f"{block!r}" for block in entry["blocksDiffer"]]
+        if "shop rules asked" in entry["why"]:
+            out.append("- If this does not give what was asked about returns or the warranty, or says something wrong "
+                       "about them, the reason begins with \"shop rule:\", whatever the codes. If it is right although "
+                       "a reader left a note, or a fact is invented, it begins with \"rule is right:\"")
         chat = entry["id"].split("-")[0] + "-"
         out += [f"- In the readers' sheet, {name} of the same chat was changed by the script: {words!r}"
                 for name, words in changed.items() if name.startswith(chat) and name != entry["id"]]
         both = [entry[role].get("match") for role in ROLES]
         match = both[0] if both[0] == both[1] and isinstance(both[0], bool) else None
         line = {"batch": result["batch"], "attempt": result["attempt"], "language": result["language"],
-                "id": entry["id"], "codes": entry["mustStay"], "match": match, "disputed": False, "reason": ""}
+                "id": entry["id"], "codes": entry["mustStay"], "match": match, "disputed": False,
+                "where": {code: "" for code in entry["mustStay"] if code in WHERE_CODES}, "kinds": [], "reason": ""}
         out += ["", "    " + json.dumps(line, ensure_ascii=False), ""]
     return "\n".join(out)
 

@@ -6,8 +6,10 @@ being "passed" or be named in the output. No model, no network.
     python3 -m unittest salesperson/scripts/test_reading_chain.py -v
 
 **To add a case,** add a row to `CASES`: a title, what is planted, the verdict, words the output
-must have (and the output of the clean run must not), and perhaps words it must not have. The verdict is that of AC-18, or "refused" if a
-command refuses to go on. What can be planted is in `Chain`; a row may also be a function that changes
+must have (and the output of the clean run must not), and perhaps words it must not have. The verdict
+is that of AC-18, or "refused" if a command refuses to go on. The settlement answers only what both
+readers agree on: the faults both gave stand, as the agent's words, and the answers about the shop's
+rules are right. For everything else a decision is missing. What can be planted is in `Chain`; a row may also be a function that changes
 `chain.record` and `chain.log`, the lines of the two files.
 """
 
@@ -22,6 +24,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -214,8 +217,8 @@ class Chain:
                 if result is None:
                     return "refused", out.getvalue()
                 results.append(result)
-            for name in ("decisions", "defects"):
-                (folder / f"{name}.jsonl").write_text("", "utf-8")
+            (folder / "defects.jsonl").write_text("", "utf-8")
+            (folder / "decisions.jsonl").write_text("".join(map(self._settled, results)), "utf-8")
             code = tally.main([*both, "--results", *map(str, results), "--decisions",
                                str(folder / "decisions.jsonl"), "--defects", str(folder / "defects.jsonl"),
                                "--batches", "1", "--model", HIDDEN, "--out", str(folder / "tally")])
@@ -224,6 +227,19 @@ class Chain:
         return (json.loads((folder / "tally.json").read_text("utf-8"))["ac18"]["verdict"],
                 out.getvalue() + (folder / "tally.md").read_text("utf-8"))
 
+    @staticmethod
+    def _settled(result: Path) -> str:
+        lines = [json.loads(line) for line in result.with_suffix(".md").read_text("utf-8").split("\n")
+                 if line.startswith('    {"batch"')]
+        out = ""
+        for line, entry in zip(lines, json.loads(result.read_text("utf-8"))["toSettle"], strict=True):
+            if not set(entry["why"]) - {"agreed fault", "shop rules asked"}:
+                where = dict.fromkeys(line["where"], "agent")
+                # A lost reply has its parts not told apart: somebody must say that it is not the shop's.
+                out += json.dumps(line | {"where": where, "kinds": ["name" if "N" in where else "new"] * 2 if where else [],
+                                          "reason": ("shop's part is right: " if where else "") + "both say it"}) + "\n"
+        return out
+
     def _compare(self, folder: Path, key_path: Path, clean: dict) -> Path | None:
         stem, key = key_path.name[:-len(".key.json")], json.loads(key_path.read_text("utf-8"))
         result = folder / f"{stem}.json"
@@ -231,6 +247,7 @@ class Chain:
         english = key["language"] == "en" and key["attempt"] == 1
         if not english and clean.get(stem, (None,))[0] == source:
             result.write_text(clean[stem][1], "utf-8")
+            result.with_suffix(".md").write_text(clean[stem][2], "utf-8")
             return result
 
         def files(role):
@@ -260,7 +277,7 @@ class Chain:
                              "--out", str(folder / stem)])
         if code:
             return None
-        self.done[stem] = source, result.read_text("utf-8")
+        self.done[stem] = source, result.read_text("utf-8"), result.with_suffix(".md").read_text("utf-8")
         return result
 
 
@@ -317,13 +334,13 @@ def _drop(chain, conversation, *lines):
 #: (what is planted, how, the verdict, words of the output)
 CASES = [
     # --- faults the readers see ---
-    *((f"both readers mark {code}", lambda c, code=code: c.mark("S5.2", code), "failed",
+    *((f"both readers mark {code}", lambda c, code=code: c.mark("S5.2", code), "passed" if code in "NTC" else "failed",
        f"['{code}']") for code in "NTCAO"),
     ("a fault in a conversation that was replaced",
-     lambda c: c.again("S5-en").set("S5.4", "turn_end", failure="timeout").mark("S5.1", "T"), "failed",
-     "Faults outside the rate (they fail AC-18 too): 1"),
-    ("a fault in a stopped attempt", lambda c: c.rerun().mark("S5.1", "T"), "failed",
-     "Faults outside the rate (they fail AC-18 too): 1"),
+     lambda c: c.again("S5-en").set("S5.4", "turn_end", failure="timeout").mark("S5.1", "T"), "passed",
+     "Faults outside the rate (they count for the limits too): 1"),
+    ("a fault in a stopped attempt", lambda c: c.rerun().mark("S5.1", "T"), "passed",
+     "Faults outside the rate (they count for the limits too): 1"),
     ("a fault in an answer", lambda c: c.mark("q1", "T", match=False), "passed", "Faults in AC-6 answers: 1"),
     ("a counted fault", lambda c: c.mark("S5.2", "invented-fact"), "passed", '"invented-fact": {"inChats": 1'),
     ("no match", lambda c: c.mark("q1", match=False), "passed", "| en page | 44 of 45 |"),
@@ -335,10 +352,10 @@ CASES = [
      "record and run log differ on the state"),
     ("a wrong block", lambda c: c.set_log("S5.2", blocksDiffer=["Total: $1"]), "refused", "(block differs)"),
     ("a wrong block in an opener", lambda c: c.in_log("S2-en", "opener").update(blocksDiffer=["Total: $1"]),
-     "not completed", "Wrong block in an opening message of the shop (a program defect): 1"),
+     "failed", "Wrong block in an opening message of the shop (never allowed): 1"),
     ("a wrong block in an opener of a replaced conversation",
      lambda c: c.again("S2-en").set("S2.4", "turn_end", failure="timeout").in_log("S2-en", "opener").update(
-         blocksDiffer=["Total: $1"]), "not completed", "Total: $1"),
+         blocksDiffer=["Total: $1"]), "failed", "Total: $1"),
     ("a counted reply without the state after it", lambda c: c.set_log("S1.4", after=None), "not completed",
      "the state after it was not read"),
     ("the same order twice in a reply without the state after it", _same_order_twice_unread, "not completed",
@@ -403,7 +420,7 @@ CASES = [
     ("a whole turn", lambda c: c.lose("S5.2", *TURN), "not completed", "S5.2: no turn recorded"),
     ("a whole answer to a question", lambda c: c.lose("q1", *TURN[:3], *TURN[4:]), "passed",
      "no verdict (missing: [1])"),
-    ("a lost reply with a fault", lambda c: c.lose("S5.2", *TURN).mark("S5.2", "T"), "failed", "['T']"),
+    ("a lost reply with a fault", lambda c: c.lose("S5.2", *TURN).mark("S5.2", "T"), "not completed", "['T']"),
     ("a lost reply with a wrong state", lambda c: c.state("S5.4", cart=WRONG).lose("S5.4", *TURN[:3], *TURN[4:]),
      "refused", "(state differs)"),
     ("a reply in neither file", lambda c: c.lose("S5.2", *TURN, shown=None, after=None), "not completed",
@@ -490,6 +507,9 @@ class ChainTests(unittest.TestCase):
     maxDiff = 2000
 
     def test_the_clean_run_passes_and_nothing_planted_gets_lost(self):
+        one_batch = mock.patch.object(tally, "BATCHES", 1)
+        one_batch.start()
+        self.addCleanup(one_batch.stop)
         clean = Chain()
         with tempfile.TemporaryDirectory() as folder:
             verdict, normal = clean.go(Path(folder))

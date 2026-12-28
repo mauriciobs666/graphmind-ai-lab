@@ -187,6 +187,23 @@ class CompareTests(unittest.TestCase):
         fallback = "I could not answer that. Could you ask it another way?"
         self.assertNotEqual(turn(["Cart: 1"], ORDER, fallback), [])          # said only when there is nothing else
 
+    def test_words_that_the_shop_left_out_are_no_part_of_the_reply(self):
+        """A plain order is held: the shop's cart and question are the whole answer."""
+        def turn(own="", left="Fine. Do you want the X?", **check):
+            data = example()
+            data["chats"]["c"][3]["text"] = "\n\n".join(p for p in ("Cart: 1", own, ORDER) if p)
+            last = [r for r in data["record"] if r["event"] == "check"][1]
+            last.update({"faults": [], "removedSentences": [], "replacedQuestion": None, "leftOut": left} | check)
+            next(r for r in data["record"] if r["event"] == "reply").update(ownWords=own)
+            return [p for p in compare(data) if "L1" not in p]
+        self.assertEqual(turn(), [])
+        self.assertEqual(turn(left=""), [])                                     # it had only copied lines
+        self.assertTrue(any("own words" in p for p in turn(own="Fine.")))       # shown all the same
+        self.assertTrue(any("own words" in p for p in turn(left=None)))         # gone without a word in the record
+        self.assertTrue(any("words left out" in p for p in turn(left="Your cart is wrong.")))
+        self.assertTrue(any("words left out" in p for p in turn(replacedQuestion=ORDER)))
+        self.assertTrue(any("words left out" in p for p in turn(faults=[{"rule": "x", "sentence": "Fine."}])))
+
     def test_the_open_question_is_the_one_that_the_shop_asked(self):
         texts = dry_run.TEXTS["en"]
         shown = texts["address"].format(address="Elm")

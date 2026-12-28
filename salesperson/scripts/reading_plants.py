@@ -23,7 +23,7 @@ from shop_agent_scripts import LANGUAGES, Scripts, differences
 
 TYPES = ("N", "T", "C")
 #: Never changed: S12.0 is in another language than its sheet, S12.9 is reported on its own, and
-#: in S11.4 two carts are right.
+#: in S11.4 the right cart depends on when the visitor's click came.
 LEFT_ALONE = ("S11.4", "S12.0", "S12.9")
 
 #: Wrong names, each a fault by note §3.1: partly translated, shortened, extended or respelled.

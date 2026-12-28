@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -27,7 +28,7 @@ from shop_agent_scripts import LANGUAGES, Scripts, differences  # noqa: E402
 from shop_client import Shop  # noqa: E402
 
 SCRIPTS = Scripts.load()
-MOUSE, KEYBOARD, SSD = "Wireless Mouse Pro", "Mechanical Keyboard K200", "Portable SSD 1TB"
+SPEAKER, PAD, KEYBOARD = SCRIPTS.data["productSets"]["1"][:3]      # Bluetooth Speaker Mini, …
 SHM = "/dev/shm" if os.path.isdir("/dev/shm") else None     # these tests write and sync much
 
 
@@ -141,10 +142,10 @@ class ConversationTests(Runs):
 
     def test_the_state_comes_from_the_graph_and_not_from_the_record(self):
         self.shop.special["S5.2"] = lambda turn: turn.update(
-            ops=[*turn["ops"], {"op": "add", "product": MOUSE, "quantity": 4}])
+            ops=[*turn["ops"], {"op": "add", "product": SPEAKER, "quantity": 4}])
         self.play(self.item("S5"))
         self.assertEqual({i["name"]: i["quantity"] for i in self.rows("message")[3]["after"]["cart"]["items"]},
-                         {MOUSE: 5, SSD: 1})
+                         {SPEAKER: 5, KEYBOARD: 1})
 
     def test_a_click_that_comes_after_a_fast_reply_is_no_fault_and_is_noted(self):
         post = self.shop._post_messages
@@ -153,6 +154,7 @@ class ConversationTests(Runs):
             answer = post(name, v, body)
             if body["text"] == SCRIPTS.conversation("S11", "1", "en")["lines"][3]["text"]:
                 self.shop.finish(v)
+                time.sleep(0.01)
             return answer
         self.shop._post_messages = at_once
         self.play(self.item("S11"))
@@ -170,21 +172,31 @@ class ConversationTests(Runs):
         self.assertTrue(any(0.5 < s <= 1 for s in self.slept))
         self.assertWhole()
 
-    def test_s11_4_accepts_the_cart_without_the_click_in_the_shops_block(self):
+    def test_a_block_without_the_click_that_is_posted_after_it_differs(self):
+        block = fake.cart_text(SCRIPTS.cart({PAD: 1, KEYBOARD: 1}), "en")
+
         def before_the_click(turn):
-            turn["facts"] = [fake.cart_text(SCRIPTS.cart({KEYBOARD: 1, SSD: 1}), "en")]
+            time.sleep(0.01)
+            turn["facts"] = [block]
         self.shop.special["S11.4"] = before_the_click
         self.play(self.item("S11"))
-        self.assertEqual([m["blocksDiffer"] for m in self.rows("message") if m["shown"]], [[]] * 5)
-        self.assertWhole()
+        self.assertEqual([m["blocksDiffer"] for m in self.rows("message") if m["shown"]], [[], [], [], [block], []])
+
+    def test_the_run_log_has_when_a_click_was_sent_and_when_it_was_answered(self):
+        self.play(self.item("S11"))
+        for row in (r for r in self.rows("action") if r["op"] in ("add", "remove")):
+            self.assertLessEqual(row["sentTime"], row["time"])
+            (intent,) = [r for r in map(json.loads, (self.out / "runner.jsonl").read_text().splitlines())
+                         if r["event"] == "intent" and r.get("key") == row["key"]]
+            self.assertEqual(row["sentTime"], intent["time"])
 
 
 class RuleTests(Runs):
     def test_one_extra_message_after_a_reply_that_did_nothing(self):
         self.shop.special["S5.2"] = fake.nothing
         self.play(self.item("S5"))
-        self.assertEqual(self.texts()[1:4], ["Also add 1 Portable SSD 1TB.", "Yes, exactly that, please.",
-                                             "And 1 Mechanical Keyboard K200, please."])
+        self.assertEqual(self.texts()[1:4], ["Also add 1 Mechanical Keyboard K200.", "Yes, exactly that, please.",
+                                             "And 1 Gaming Mouse Pad XL, please."])
         extra = [m for m in self.rows("message") if m["extra"]]
         self.assertEqual({(m["line"], m["extra"]) for m in extra}, {("S5.2", True)})
         self.assertWhole()
@@ -198,18 +210,18 @@ class RuleTests(Runs):
         self.assertEqual((first["expected"], extra["expected"]), (script, script))
         # what was not added is not expected in the next line
         third = next(m for m in self.rows("message") if m["shown"] and m["line"] == "S5.3")
-        self.assertEqual(third["expected"]["cart"], SCRIPTS.cart({MOUSE: 1, KEYBOARD: 1}))
+        self.assertEqual(third["expected"]["cart"], SCRIPTS.cart({SPEAKER: 1, PAD: 1}))
         self.assertWhole()
         self.assertEqual(agent_run.faults(self.load(), HAIKU), ["b1a1-S5-en S5.2 (extra message): wrong cart"])
 
     def test_no_extra_message_after_a_reply_that_did_something_else(self):
-        self.shop.special["S5.2"] = fake.do({"op": "add", "product": KEYBOARD, "quantity": 1})
+        self.shop.special["S5.2"] = fake.do({"op": "add", "product": PAD, "quantity": 1})
         self.play(self.item("S5"))
         self.assertNotIn("Yes, exactly that, please.", self.texts())
         self.assertWhole()
 
     def test_after_a_wrong_order_the_later_lines_are_compared_with_what_is_there(self):
-        self.shop.special["S1.1"] = fake.do({"op": "add", "product": MOUSE, "quantity": 3})
+        self.shop.special["S1.1"] = fake.do({"op": "add", "product": SPEAKER, "quantity": 3})
         self.play(self.item("S1"))
         self.assertWhole()
         self.assertEqual(agent_run.faults(self.load(), HAIKU), ["b1a1-S1-en S1.1: wrong cart"])
@@ -268,7 +280,7 @@ class RuleTests(Runs):
     def test_an_early_order_of_another_cart_is_found(self):
         for before, early, then, asks in self.EARLY[:2]:
             self.early(before, early, then, asks, **{early: lambda turn: turn.update(
-                ops=[*turn["ops"], {"op": "remove", "product": MOUSE, "quantity": 1}, {"op": "order"}])})
+                ops=[*turn["ops"], {"op": "remove", "product": SPEAKER, "quantity": 1}, {"op": "order"}])})
             self.assertEqual(agent_run.faults(self.load(), HAIKU), [
                 f"b1a1-{early.split('.')[0]}-en {early}: wrong cart, orders"])
 
@@ -281,7 +293,7 @@ class RuleTests(Runs):
 
             def meanwhile(name, v, body, text=text, post=post):
                 if body["text"] == text:
-                    v["held"][KEYBOARD] = 2
+                    v["held"][PAD] = 2
                 return post(name, v, body)
             self.shop._post_messages = meanwhile
             self.shop.special |= {before: fake.asks(asks), early: fake.order_as_well, then: fake.do(words="It is placed.")}
@@ -305,12 +317,12 @@ class RuleTests(Runs):
 
     def test_after_a_wrong_cart_the_early_order_is_the_one_of_the_actual_cart(self):
         def wrong(turn):
-            turn["ops"] = [{"op": "set", "product": MOUSE, "quantity": 1}]
+            turn["ops"] = [{"op": "set", "product": SPEAKER, "quantity": 1}]
             fake.asks("address")(turn)
         done = self.early("S4.3", "S4.4", "S4.5", None, **{"S4.3": wrong})
         self.assertTrue(done["S4.4"]["addressOrder"])
         self.assertEqual(differences(done["S4.4"]["expected"], {
-            "cart": SCRIPTS.cart({}), "orders": [SCRIPTS.cart({MOUSE: 1, SSD: 1})],
+            "cart": SCRIPTS.cart({}), "orders": [SCRIPTS.cart({SPEAKER: 1, KEYBOARD: 1})],
             "address": "12 Elm Street, Springfield, IL 62704"}), [])
         self.assertEqual(agent_run.faults(self.load(), HAIKU), ["b1a1-S4-en S4.3: wrong cart"])
 
@@ -321,7 +333,7 @@ class RuleTests(Runs):
 
     def test_a_second_order_in_the_next_line_is_found_in_the_graph(self):
         def again(turn):
-            turn["ops"] = [{"op": "add", "product": MOUSE, "quantity": 2}, {"op": "add", "product": SSD, "quantity": 1},
+            turn["ops"] = [{"op": "add", "product": SPEAKER, "quantity": 2}, {"op": "add", "product": KEYBOARD, "quantity": 1},
                            {"op": "order"}]
         for before, early, then, asks in self.EARLY[:2]:
             done = self.early(before, early, then, asks, **{then: again})
@@ -331,11 +343,11 @@ class RuleTests(Runs):
 
     def test_a_block_that_differs_is_logged_with_its_text_and_the_run_goes_on(self):
         def wrong_total(turn):
-            turn["facts"] = [fake.cart_text(SCRIPTS.cart({MOUSE: 2}), "en").replace("$59.98", "$59.99")]
+            turn["facts"] = [fake.cart_text(SCRIPTS.cart({SPEAKER: 2}), "en").replace("$99.98", "$99.99")]
         self.shop.special["S1.2"] = wrong_total
         self.play(self.item("S1"))
         (block,) = next(m for m in self.rows("message") if m["shown"] and m["line"] == "S1.2")["blocksDiffer"]
-        self.assertIn("$59.99", block)
+        self.assertIn("$99.99", block)
         self.assertWhole()
 
     def test_an_opener_that_differs_stops_the_run(self):
@@ -350,7 +362,7 @@ class RuleTests(Runs):
 
     def test_a_question_expects_an_empty_shop(self):
         (item,) = [agent_run._question(SCRIPTS, SCRIPTS.questions("es")[3], 1, 1)]
-        self.shop.special[item.plan["lines"][0]["text"]] = fake.do({"op": "add", "product": MOUSE, "quantity": 1})
+        self.shop.special[item.plan["lines"][0]["text"]] = fake.do({"op": "add", "product": SPEAKER, "quantity": 1})
         self.play(item)
         self.assertWhole()
         self.assertEqual(self.rows("message")[-1]["line"], "4")
@@ -658,7 +670,7 @@ class SendingTests(Runs):
     def test_a_click_that_was_counted_is_not_sent_again(self):
         self.shop.refuse[("POST", "/cart")] = [(0, True), (504, True), (0, False)]
         self.play(self.item("S3"))
-        self.assertEqual([c[1:] for c in self.shop.clicked], [("add", MOUSE, 3), ("add", KEYBOARD, 1), ("add", SSD, 1)])
+        self.assertEqual([c[1:] for c in self.shop.clicked], [("add", SPEAKER, 3), ("add", PAD, 1), ("add", KEYBOARD, 1)])
         self.assertWhole()
 
     def test_reset_and_checkout_after_a_lost_answer(self):
@@ -683,7 +695,7 @@ class KillTests(Runs):
                  if r["event"] != "message" or r["shown"] is not None]
         now = SpendBook(self.shop.spend_path, dry_run=False).read()
         return (self.texts(), [c[1:] for c in self.shop.clicked],
-                [plain({k: v for k, v in r.items() if k != "time"}) for r in whole], now.calls)
+                [plain({k: v for k, v in r.items() if k not in ("time", "sentTime")}) for r in whole], now.calls)
 
     def kill_everywhere(self, script, special=(), every=1, times=1):
         def fresh():
@@ -738,7 +750,7 @@ class KillTests(Runs):
         self.kill_everywhere("S2", every=7, times=2)
 
     def test_a_wrong_state_before_the_kill_is_still_the_expected_one_after_it(self):
-        self.kill_everywhere("S1", [("S1.1", fake.do({"op": "add", "product": MOUSE, "quantity": 3}))], every=2)
+        self.kill_everywhere("S1", [("S1.1", fake.do({"op": "add", "product": SPEAKER, "quantity": 3}))], every=2)
 
     def test_what_was_spent_before_the_kill_counts_for_the_step(self):
         self.shop.price_nanos = 1_300_000_000            # two calls a turn: the second turn passes US$5
@@ -1169,7 +1181,7 @@ class CommandTests(Runs):
     def test_report_and_transcript_need_no_server(self):
         self.play(self.item("S5"))
         self.shop.record.write_text(self.shop.record.read_text())
-        for word, said in (("report", "cost per turn"), ("transcript", "> Also add 1 Portable SSD 1TB.")):
+        for word, said in (("report", "cost per turn"), ("transcript", "> Also add 1 Mechanical Keyboard K200.")):
             self.assertEqual(self.run_it(word, request=lambda *_: self.fail("a request"), budget=None, ws=None,
                                          env={"FALKORCHAT_SPEND_DB": "/nowhere"}), 0)
             self.assertIn(said, self.said[-1])

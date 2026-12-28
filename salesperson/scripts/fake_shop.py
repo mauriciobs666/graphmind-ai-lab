@@ -14,6 +14,7 @@ import copy
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 import paid_run
@@ -181,6 +182,7 @@ class FakeShop:
         assert body["visit"] == "visit-" + v["thread"]
         if body["opId"] in v["ops"]:
             return 200, {"applied": False}
+        time.sleep(0.002)               # never in the same millisecond as a reply posted before it
         product = next(n for n, p in self.scripts.products.items() if p["productId"] == body["productId"])
         v["ops"].append(body["opId"])
         self.clicked.append((name, body["op"], product, body.get("quantity")))

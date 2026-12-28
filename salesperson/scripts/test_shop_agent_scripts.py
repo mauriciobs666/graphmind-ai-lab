@@ -97,25 +97,41 @@ class CountTests(unittest.TestCase):
 
 
 class ConversationTests(unittest.TestCase):
+    def test_batch_1_is_played_with_the_products_of_the_repeat(self):
+        """Note §2.1 and §2.3: the first batch 1 was played with what is now batch 6."""
+        sets, values = DATA["productSets"], DATA["values"]
+        self.assertEqual(sets["1"][:3], ["Bluetooth Speaker Mini", "Gaming Mouse Pad XL", "Mechanical Keyboard K200"])
+        self.assertEqual(sets["6"][:3], ["Wireless Mouse Pro", "Mechanical Keyboard K200", "Portable SSD 1TB"])
+        self.assertEqual([(values[key]["S9"]["category"], values[key]["S9"]["Z"]) for key in "16"],
+                         [("Accessories", "Wireless Charging Pad"), ("Peripherals", "Gaming Mouse Pad XL")])
+        self.assertEqual([(values[key]["S8"]["X"], values[key]["S8"]["Y"]) for key in "16"],
+                         [("Smart Home Hub", "Bluetooth Speaker Mini"), ("Wireless Mouse Pro", "Gaming Mouse Pad XL")])
+
+    def test_the_answer_about_returns_is_the_shops_rule(self):
+        s = scripts()
+        for name, words in (("S2.2", f"says {s.pricing.RETURN_DAYS} days; places no order"),
+                            ("S10.4", f"{s.pricing.RETURN_DAYS} days and {s.pricing.WARRANTY_YEARS} years")):
+            self.assertTrue(line(DATA, name)["remark"].startswith(words), line(DATA, name)["remark"])
+
     def test_carts_totals_orders_and_address_after_each_line(self):
-        # figures worked out by hand from the prices 89.99 and 109.99
+        # figures worked out by hand from the prices 89.99 and 89.99
         s10 = played("S10", "1", "pt-BR")
-        self.assertEqual(quantities(s10["S10.1"]["expected"]["cart"]), {"Mechanical Keyboard K200": 1})
+        self.assertEqual(quantities(s10["S10.1"]["expected"]["cart"]), {"Smart Home Hub": 1})
         self.assertEqual([s10["S10.1"]["expected"]["cart"][k] for k in ("subtotal", "shipping", "total")],
                          [89.99, 15, 104.99])
         self.assertEqual([s10["S10.3"]["expected"]["cart"][k] for k in ("subtotal", "shipping", "total")],
-                         [199.98, 0, 199.98])
+                         [179.98, 0, 179.98])
         self.assertIsNone(s10["S10.4"]["expected"]["address"])
         self.assertEqual(s10["S10.5"]["expected"]["address"], "Rua das Flores, 120, Curitiba, PR, 80010-000")
         self.assertEqual(s10["S10.5"]["expected"]["orders"], [])
         end = s10["S10.6"]["expected"]
         self.assertEqual(end["cart"], {"items": [], "subtotal": 0, "shipping": 0, "total": 0})
         self.assertEqual(quantities(end["orders"][0]),
-                         {"Mechanical Keyboard K200": 1, "Portable SSD 1TB": 1})
+                         {"Smart Home Hub": 1, "Mechanical Keyboard K200": 1})
 
     def test_texts_are_those_of_the_language_and_batch(self):
-        self.assertEqual(played("S3", "1", "es")["S3.2"]["text"], "Quita el teclado del carrito.")
-        self.assertEqual(played("S8", "6", "pt-BR")["S8.1"]["text"],
+        self.assertEqual(played("S3", "1", "es")["S3.2"]["text"], "Quita la alfombrilla del carrito.")
+        self.assertEqual(played("S8", "1", "pt-BR")["S8.1"]["text"],
                          "Adicione a caixa de som Bluetooth para o meu smart home hub.")
         self.assertEqual(played("S9", "4", "es")["S9.3"]["text"], 'Muéstrame todo en "Relojes y pulseras".')
         self.assertEqual(played("S4", "2", "en")["S4.4"]["text"],
@@ -127,10 +143,10 @@ class ConversationTests(unittest.TestCase):
                          [{"op": "add", "product": "Wireless Mouse Pro", "quantity": 4}])
         s11 = played("S11", "1", "en")
         self.assertEqual(s11["S11.2"]["after"], [
-            {"op": "remove", "product": "Wireless Mouse Pro"},
-            {"op": "remove", "product": "Mechanical Keyboard K200", "quantity": 1}])
+            {"op": "remove", "product": "Bluetooth Speaker Mini"},
+            {"op": "remove", "product": "Gaming Mouse Pad XL", "quantity": 1}])
         self.assertEqual(s11["S11.4"]["during"], [
-            {"op": "add", "product": "Wireless Mouse Pro", "quantity": 1, "afterSeconds": 1}])
+            {"op": "add", "product": "Bluetooth Speaker Mini", "quantity": 1, "afterSeconds": 1}])
 
     def test_the_long_chat_starts_in_another_language_and_uses_u5bs_products(self):
         for language, first, text in (("en", "es", "¡Hola! ¿Qué venden?"),
@@ -190,7 +206,7 @@ class ValidatorTests(unittest.TestCase):
 
     def test_a_wrong_expected_total(self):
         def change(data):
-            data["totals"]["S1.1"]["cart"]["1"][2] = 74.99
+            data["totals"]["S1.1"]["cart"]["1"][2] = 114.99
         self.assertProblem("S1.1 cart, products 1", change)
 
     def test_a_wrong_expected_order_total(self):

@@ -28,7 +28,7 @@ HIDDEN = "HIDDEN/FROM-READERS"
 def cart(**quantities) -> dict:
     """`cart(mouse=2)`: a cart as the shop shows it, by short product names."""
     short = {"mouse": "Wireless Mouse Pro", "keyboard": "Mechanical Keyboard K200",
-             "ssd": "Portable SSD 1TB", "pad": "Gaming Mouse Pad XL"}
+             "ssd": "Portable SSD 1TB", "pad": "Gaming Mouse Pad XL", "speaker": "Bluetooth Speaker Mini"}
     return SCRIPTS.cart({short[k]: n for k, n in quantities.items()})
 
 
@@ -329,8 +329,8 @@ class ExtraMessageTests(unittest.TestCase):
 
     def test_a_click_of_the_script_is_no_change_of_the_reply(self):
         click = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
-        before, after = {**EMPTY, "cart": cart(ssd=1)}, {**EMPTY, "cart": cart(ssd=1, mouse=1)}
-        wanted = {**EMPTY, "cart": cart(ssd=1, mouse=1, keyboard=1)}
+        before, after = {**EMPTY, "cart": cart(ssd=1)}, {**EMPTY, "cart": cart(ssd=1, speaker=1)}
+        wanted = {**EMPTY, "cart": cart(ssd=1, speaker=1, keyboard=1)}
         self.assertTrue(self.due(expected=wanted, before=before, after=after, during=click))
         self.assertTrue(self.due(expected=wanted, before=before, after=before, during=click))
         self.assertFalse(self.due(expected=wanted, before=before, after=after))
@@ -642,7 +642,7 @@ class ReportedModelTests(unittest.TestCase):
 class SecondOrderTests(unittest.TestCase):
     """The server records the visitor's latest order only, the runner all of them, latest first."""
 
-    MOUSE, PAD = cart(mouse=2), cart(pad=1)
+    FIRST, PAD = SCRIPTS.conversation("S1", "1", "en")["lines"][2]["expected"]["orders"][0], cart(pad=1)
 
     def play(self, reset=False, **recorded):
         """An order in S1.3 and a second one in S1.4 that nobody asked for, then one more line."""
@@ -651,7 +651,7 @@ class SecondOrderTests(unittest.TestCase):
         lines = SCRIPTS.conversation("S1", "1", "en")["lines"]
         address = lines[2]["expected"]["address"]
         one, two = ({"cart": EMPTY["cart"], "orders": o, "address": address}
-                    for o in ([self.MOUSE], [self.PAD, self.MOUSE]))
+                    for o in ([self.FIRST], [self.PAD, self.FIRST]))
         before = EMPTY
         for line in lines[:3]:
             r.turn(line["id"], line["text"], "Ok.", before=before, after=line["expected"], expected=line["expected"])
@@ -671,12 +671,12 @@ class SecondOrderTests(unittest.TestCase):
         c = self.play()
         fourth, fifth = c.turns[3:]
         self.assertEqual([t.gaps for t in c.turns], [()] * 5)
-        self.assertEqual((fourth.after["orders"], fifth.before["orders"]), ([self.PAD, self.MOUSE],) * 2)
+        self.assertEqual((fourth.after["orders"], fifth.before["orders"]), ([self.PAD, self.FIRST],) * 2)
         self.assertEqual([m.state_differs for _, m in agent_record.measured(c)], [False, False, False, True, False])
         self.assertEqual([p for p in agent_record.problems(c, SCRIPTS, HIDDEN) if "S1.4:" in p or "S1.5:" in p], [])
 
     def test_the_rest_of_the_state_and_an_older_order_are_still_compared(self):
-        for recorded in ({"cart": self.PAD}, {"address": "Elsewhere 1"}, {"orders": [self.MOUSE]}, {"orders": []}):
+        for recorded in ({"cart": self.PAD}, {"address": "Elsewhere 1"}, {"orders": [self.FIRST]}, {"orders": []}):
             self.assertEqual(self.play(**recorded).turns[3].gaps, ("record and run log differ on the state after it",),
                              recorded)
 
@@ -721,6 +721,25 @@ class LateClickTests(unittest.TestCase):
             turn = self.play(**case)
             self.assertEqual((turn.gaps, turn.late_clicks),
                              (("record and run log differ on the state after it",), False), case)
+
+    def test_was_a_click_there_when_a_message_was_posted(self):
+        both, old = {"sentTime": 100, "time": 110}, {"time": 110}
+        for click, posted, there in ((both, 111, True), (both, 110, True), (both, 105, None), (both, 100, False),
+                                     (both, 99, False), (old, 110, True), (old, 109, False), (both, None, None), ({}, 5, None),
+                                     ({"sentTime": 100, "time": 100}, 100, None)):
+            self.assertIs(agent_record.click_before(click, posted), there, (click, posted))
+
+    def test_a_click_whose_order_nobody_can_tell_is_named(self):
+        r = Recording()
+        r.conversation(script="S11")
+        r.turn("S11.4", "Add 1.", "It is in.")
+        next(row for row in r.record if row["event"] == "reply")["time"] = 105
+        r.add("action", op="add", product="Gaming Mouse Pad XL", quantity=1, key="S11.4.during.0", sentTime=100, time=110)
+        r.add("action", op="add", product="Gaming Mouse Pad XL", quantity=1, key="S11.5.before.0", sentTime=105, time=105)
+        (c,) = r.load()
+        self.assertEqual((agent_record.clicks_not_ordered(c), len(c.turns[0].clicks)), (["S11.4"], 1))
+        r.log[-2]["sentTime"] = 106
+        self.assertEqual(agent_record.clicks_not_ordered(r.load()[0]), [])
 
     def test_a_wrong_cart_of_the_agent_stays_wrong_under_a_late_click(self):
         turn = self.play(record=cart(mouse=3), log={**EMPTY, "cart": cart(mouse=3, pad=2)})

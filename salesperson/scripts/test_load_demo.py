@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import load_demo  # noqa: E402
 
 PRODUCT = {"productId": "p", "name": "P", "price": 1.0, "categoryLabel": "C", "tagline": "T"}
-POLICIES = {"freeShippingFrom": 150, "shippingCharge": 15, "returnDays": 30, "warrantyYears": 2}
+POLICIES = {"freeShippingFrom": 150, "shippingCharge": 15, "returnDays": 7, "warrantyYears": 2}
 
 
 def run(idx: int, catalogue, status: int = 200):

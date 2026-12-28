@@ -216,7 +216,8 @@ class Scripts:
         return [q for q in self.questions(language) if q["pageAnswers"] == page]
 
     def cart_without(self, cart: dict, clicks: list[dict]) -> dict:
-        """`cart` as it was without these clicks: the other right cart of S11.4 (note §2.2)."""
+        """`cart` as it would be without these clicks. Which cart is right for a message depends on
+        the times (`agent_record.click_before`)."""
         held = {i["name"]: i["quantity"] for i in cart["items"]}
         for click in clicks:
             held[click["product"]] = held.get(click["product"], 0) - click["quantity"]

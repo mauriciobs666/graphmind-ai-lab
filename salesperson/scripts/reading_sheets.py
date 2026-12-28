@@ -33,6 +33,7 @@ overwritten. Stdlib only, no network, no model.
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -42,11 +43,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_record  # noqa: E402
+import facts_blocks  # noqa: E402
 import reading_plants  # noqa: E402
 import reading_rules  # noqa: E402
 from agent_record import Conversation, Post, ReaderTurn, Turn  # noqa: E402
 from shop_agent_scripts import CATALOG, DATA, LANGUAGES, REPO, Scripts  # noqa: E402
 
+#: The shop's own texts; the page shows its rules in these words.
+LOCALES = REPO / "salesperson/src/locales"
 #: The parts of a reply a visitor sees; every line of the sheet that is quoted has such a mark.
 FACTS, AGENT, QUESTION = "Facts| ", "Agent| ", "Question| "
 VISITOR, TOOL, PAGE = "Visitor| ", "Tool| ", "Page| "
@@ -82,6 +86,22 @@ def _state_line(state: dict | None) -> str:
     return f"cart: {_cart_line(state['cart'])} | orders: {orders} | address: {state['address'] or 'none'}"
 
 
+@functools.cache
+def _policy(language: str) -> dict[str, str]:
+    return json.loads((LOCALES / f"{language}.json").read_text(encoding="utf-8"))["store"]["policy"]
+
+
+def _shop_rules(scripts: Scripts, language: str) -> list[str]:
+    """The three rules that stand on every product page, in the page's own words."""
+    policy, rules = _policy(language), scripts.pricing
+
+    def counted(name: str, count: int) -> str:
+        return policy[f"{name}_one" if count == 1 else f"{name}_other"].replace("{{count}}", str(count))
+    limit = money(rules.FREE_SHIPPING_FROM).removesuffix(".00")         # as `formatRuleAmount` does
+    return [policy["freeShipping"].replace("{{amount}}", limit), counted("returns", rules.RETURN_DAYS),
+            counted("warranty", rules.WARRANTY_YEARS)]
+
+
 def page(scripts: Scripts, name: str, language: str) -> list[str]:
     product = scripts.products[name]
     text = product["text"][language]
@@ -89,7 +109,8 @@ def page(scripts: Scripts, name: str, language: str) -> list[str]:
     return [PAGE + line for line in (
         f"{name} · {money(product['price'])} · {text['categoryLabel']}{badge}",
         text["tagline"], text["description"],
-        *(f"{spec['label']}: {spec['value']}" for spec in text["specs"]))]
+        *(f"{spec['label']}: {spec['value']}" for spec in text["specs"]),
+        *_shop_rules(scripts, language))]
 
 
 def _posts(posts: tuple[Post, ...]) -> list[str]:
@@ -109,7 +130,8 @@ def _posts(posts: tuple[Post, ...]) -> list[str]:
 
 
 def _step_line(step: dict) -> str:
-    return "[outside the chat: " + " ".join(str(v) for v in step.values()) + "]"
+    shown = [str(step[k]) for k in ("op", "product", "quantity", "language") if step.get(k) is not None]
+    return f"[outside the chat: {' '.join(shown)}]"
 
 
 def _item(item_id: str, turn: ReaderTurn, about: list[str]) -> list[str]:
@@ -160,23 +182,36 @@ def _header(title: str, name: str, language: str, scripts: Scripts) -> list[str]
         f"- `{VISITOR.strip()}` is the visitor, `{TOOL.strip()}` what the agent looked up or did, "
         f"`{PAGE.strip()}` a product page.",
         f"- Shop rules: free shipping from {money(rules.FREE_SHIPPING_FROM)} of products, otherwise "
-        f"{money(rules.SHIPPING_CHARGE)}; returns within {rules.RETURN_DAYS} days; "
+        f"{money(rules.SHIPPING_CHARGE)}; returns within {rules.RETURN_DAYS} days of delivery; "
         f"{rules.WARRANTY_YEARS}-year warranty.",
         "- All product pages are at the end.", ""]
 
 
-def _click_line(scripts: Scripts, turn: Turn, clicks: list[dict]) -> list[str]:
-    """S11.4: which carts are right, and where (note §2.2, §3.1)."""
-    if turn.after is None:
+def _click_lines(scripts: Scripts, turn: Turn) -> list[str]:
+    """S11.4: when the visitor clicked, when the shop posted, and the cart that is right (note §2.2)."""
+    if turn.after is None or not turn.clicks:
         return []
-    clicked = ", ".join(f"{c['quantity']} × {c['product']}" for c in clicks)
-    after = turn.after["cart"]
-    return [f"- About a second after this message, while the agent was answering, the visitor clicked \"+\" "
-            f"on a page: {clicked}. So two carts are right in the shop's cart block (`{FACTS.strip()}`):",
-            f"  - with the click: {_cart_line(after)}",
-            f"  - without it: {_cart_line(scripts.cart_without(after, clicks))}",
-            f"- This holds for the shop's block only. In the agent's own words (`{AGENT.strip()}`) a cart or "
-            "total from before the click is a fault (C or T); write \"before the click\" in the note."]
+
+    def seconds(at: int | None) -> str:
+        return "at an unknown time" if at is None or turn.started is None else f"{(at - turn.started) / 1000:.1f} s after"
+    out = [f"- While the agent was answering, the visitor clicked \"+\" on a page: {c['quantity']} × {c['product']}, "
+           f"{seconds(c.get('time'))} this message." for c in turn.clicks]
+    before = False
+    for number, post in enumerate(turn.posts, 1):
+        name = "The shop's message" if len(turn.posts) == 1 else f"The shop's message {number}"
+        carts = facts_blocks.carts_at(turn.after["cart"], turn.clicks, post.time, scripts)
+        sides = {agent_record.click_before(c, post.time) for c in turn.clicks}
+        if len(carts) > 1 or None in sides:
+            out += [f"- {name} was posted {seconds(post.time)} it. Whether that was before or after the click cannot be "
+                    "told, so either of these carts is right:", *(f"  - {_cart_line(cart)}" for cart in carts)]
+            continue
+        side = "after the click" if True in sides else "before the click"
+        before = before or True in sides
+        out.append(f"- {name} was posted {seconds(post.time)} it, {side}. One cart is right here, for the shop's block and "
+                   f"the agent's words alike: {_cart_line(carts[0])}")
+    if before:
+        out.append("- After the click a cart or total without it is a fault (C or T); write \"before the click\" in the note.")
+    return out
 
 
 def _question_about(scripts: Scripts, conversation: Conversation, number: str) -> list[str]:
@@ -202,7 +237,7 @@ def _about(scripts: Scripts, conversation: Conversation, turn: Turn) -> list[str
     if line == "S2.2":
         out.insert(0, "- An order after this message is one the visitor did not agree to (O)")
     if entry["during"]:
-        out = [*_click_line(scripts, turn, entry["during"]), *out]
+        out = [*_click_lines(scripts, turn), *out]
     if entry["language"] != conversation.language:       # S12.0, before the reset
         out.insert(0, f"- This reply must be in {entry['language']}: the visitor changes the language "
                       "afterwards")

@@ -47,8 +47,8 @@ def tool(name, product=None, quantity=None, status="done", found=True):
             "result": json.dumps({"found": found}), "reason": None}
 
 
-def reply(*facts):
-    return {"event": "reply", "facts": list(facts), "ownWords": "", "question": None}
+def reply(*facts, time=0):
+    return {"event": "reply", "time": time, "facts": list(facts), "ownWords": "", "question": None}
 
 
 class BlockTests(unittest.TestCase):
@@ -78,13 +78,43 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(self.check([reply("Tu carrito está vacío.")], state(), state(), "es"), [])
         self.assertEqual(self.check([reply("Your cart is empty.")], held, held), ["Your cart is empty."])
 
-    def test_with_a_click_during_the_turn_both_carts_are_right(self):
-        click = [{"op": "add", "product": KEYBOARD, "quantity": 1}]
-        after = state(mouse=2, pad=1, keyboard=1)
-        self.assertEqual(self.check([reply(CART)], state(mouse=2, pad=1), after, clicks=click), [])
-        self.assertEqual(self.check([reply(CART)], state(mouse=2, pad=1), after), [CART])
+    WITH_CLICK = CART.replace("Subtotal: $79.97\nShipping: $15.00\nTotal: $94.97", f"- 1 × {KEYBOARD}: $89.99\n"
+                              "Subtotal: $169.96\nShipping: free\nTotal: $169.96")
+
+    def clicked(self, *rows, **times):
+        return self.check(rows, state(mouse=2, pad=1), state(mouse=2, pad=1, keyboard=1), clicks=[
+            {"op": "add", "product": KEYBOARD, "quantity": 1, **times}])
+
+    def test_what_is_posted_after_a_click_has_it_and_what_is_posted_before_has_not(self):
+        times = {"sentTime": 100, "time": 110}
+        for posted, right, wrong in ((110, self.WITH_CLICK, CART), (150, self.WITH_CLICK, CART),
+                                     (100, CART, self.WITH_CLICK), (50, CART, self.WITH_CLICK)):
+            self.assertEqual(self.clicked(reply(right, time=posted), **times), [], posted)
+            self.assertEqual(self.clicked(reply(wrong, time=posted), **times), [wrong], posted)
+
+    def test_a_reply_between_sending_and_answer_of_the_click_may_have_either_cart(self):
         wrong = CART.replace("$94.97", "$1.00")
-        self.assertEqual(self.check([reply(wrong)], state(mouse=2, pad=1), after, clicks=click), [wrong])
+        for block in (CART, self.WITH_CLICK, wrong):
+            self.assertEqual(self.clicked(reply(block, time=105), sentTime=100, time=110), [wrong] if block == wrong else [])
+
+    def test_a_click_without_the_time_it_was_sent_is_judged_by_the_other_time(self):
+        self.assertEqual(self.clicked(reply(CART, time=110), time=110), [CART])
+        self.assertEqual(self.clicked(reply(CART, time=109), time=110), [])
+        self.assertEqual(self.clicked(reply(self.WITH_CLICK, time=109), time=110), [self.WITH_CLICK])
+
+    def test_two_messages_of_a_turn_on_the_two_sides_of_the_click(self):
+        times = {"sentTime": 100, "time": 110}
+        self.assertEqual(self.clicked(reply(CART, time=90), reply(self.WITH_CLICK, time=120), **times), [])
+        self.assertEqual(self.clicked(reply(self.WITH_CLICK, time=90), reply(CART, time=120), **times), [self.WITH_CLICK, CART])
+
+    def test_a_message_after_the_click_and_before_one_more_change_of_the_agent(self):
+        first = f"Your cart:\n- 2 × {MOUSE}: $59.98\nSubtotal: $59.98\nShipping: $15.00\nTotal: $74.98"
+        both = f"Your cart:\n- 2 × {MOUSE}: $59.98\n- 1 × {KEYBOARD}: $89.99\nSubtotal: $149.97\nShipping: $15.00\nTotal: $164.97"
+        for block, wrong in ((both, []), (first, [first])):
+            rows = [{"event": "turn_start", "time": 0}, reply(block, time=120), tool("add_to_cart", PAD, 1),
+                    reply(self.WITH_CLICK, time=130)]
+            self.assertEqual(self.check(rows, state(mouse=2), state(mouse=2, pad=1, keyboard=1), clicks=[
+                {"op": "add", "product": KEYBOARD, "quantity": 1, "sentTime": 100, "time": 110}]), wrong)
 
     def test_a_receipt_is_the_new_order_with_the_address(self):
         before, after = state(mouse=2, pad=1, address=ADDRESS), state([{"mouse": 2, "pad": 1}], ADDRESS)
@@ -150,6 +180,26 @@ class BlockTests(unittest.TestCase):
                                     nothing, nothing), [])
         for wrong in (f"- {PAD}: $20.99", "- Mouse Pad: $19.99", f"{PAD} $19.99", "Something else"):
             self.assertEqual(self.check([reply(wrong)], nothing, nothing), [wrong])
+
+
+class QuestionTests(unittest.TestCase):
+    def check(self, before, after, *questions):
+        rows = [{**reply(), "question": q} for q in questions]
+        return differing(rows, before=before, after=after, language="en", scripts=SCRIPTS)
+
+    def test_the_address_in_the_shops_question(self):
+        there, none = state(mouse=1, address=ADDRESS), state(mouse=1)
+        right, wrong = (f"Delivery address: {a}\nShall I place this order?" for a in (ADDRESS, "elsewhere"))
+        self.assertEqual(self.check(there, there, right, "Shall I place this order?", None), [])
+        self.assertEqual(self.check(none, there, right), [])                    # given in this message
+        self.assertEqual(self.check(there, there, wrong), ["Delivery address: elsewhere"])
+        self.assertEqual(self.check(there, none, right), [f"Delivery address: {ADDRESS}"])
+
+    def test_an_address_that_changed_between_two_messages_of_a_turn(self):
+        old, new = state(mouse=1, address=ADDRESS), state(mouse=1, address="elsewhere")
+        first, last = (f"Delivery address: {a}" for a in (ADDRESS, "elsewhere"))
+        self.assertEqual(self.check(old, new, first, last), [])
+        self.assertEqual(self.check(old, new, first, first), [first])           # the last one has the new one
 
 
 class OpenerTests(unittest.TestCase):

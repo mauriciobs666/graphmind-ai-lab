@@ -65,7 +65,10 @@ class Reading(unittest.TestCase):
         return self.result
 
     def settled(self, replaced=()):
-        return {e["id"]: e["why"] for e in self.compare(replaced)["toSettle"]}
+        """The list, without the answers about the shop's rules, which are always on it."""
+        self.compare(replaced)
+        self.listed = [e for e in self.result["toSettle"] if e["why"] != ["shop rules asked"]]
+        return {e["id"]: e["why"] for e in self.listed}
 
     def replaced(self, part=0, **changes):
         """The marks file of a reading that was replaced: clean, except for `{id: changes}`."""
@@ -78,19 +81,34 @@ class Reading(unittest.TestCase):
 
 
 class CompareTests(Reading):
-    def test_full_agreement_leaves_nothing_to_settle_and_no_planted_reply_in_the_results(self):
+    def test_full_agreement_leaves_only_the_shops_rules_and_no_planted_reply_in_the_results(self):
         name, words = self.real()
         for role in compare.ROLES:
-            self.row(role, name)["marks"] = [{"code": "T", "words": words}]
+            self.row(role, name)["marks"] = [{"code": "miscount", "words": words}]
         result = self.compare()
-        self.assertEqual(result["toSettle"], [])
-        self.assertEqual(len(result["agreed"]), result["replies"])
+        self.assertEqual({e["line"]: e["why"] for e in result["toSettle"]},
+                         {line: ["shop rules asked"] for line in ("S2.2", "S10.4", "S12.2")})
+        self.assertEqual(len(result["agreed"]), result["replies"] - 3)
+        self.assertEqual(self.text.count('begins with "shop rule:"'), 3)
         self.assertEqual([e["id"] for e in result["agreed"] if e["mustStay"]], [name])
         self.assertEqual([(p["first"], p["second"]) for p in result["planted"]], [(True, True)] * 2)
         for p in self.planted.values():
-            self.assertNotIn(p["words"], self.text)
+            self.assertEqual(compare.reading_plants.places(p["words"], self.text), [])
         item = next(e for e in result["agreed"] if e["id"] == name)
         self.assertEqual((item["kind"], item["counts"]), ("conversation", True))
+
+    def test_a_fault_both_readers_gave_is_settled_too(self):
+        """Someone must say whose words they are and which kind of fault it is (note §3.4)."""
+        name, words = self.real()
+        for code in (*compare.FAULTS, *compare.COUNTED):
+            for role in compare.ROLES:
+                self.row(role, name)["marks"] = [{"code": code, "words": words}]
+            self.assertEqual(self.settled(), {name: ["agreed fault"]} if code in compare.FAULTS else {}, code)
+        question, words = self.real("Q")
+        for role in compare.ROLES:
+            self.row(role, name)["marks"] = []
+            self.row(role, question).update(marks=[{"code": "T", "words": words}], match=False)
+        self.assertEqual(self.settled(), {question: ["agreed fault"]})
 
     def test_every_kind_of_disagreement_is_listed_whoever_has_it(self):
         for role, other in (compare.ROLES, compare.ROLES[::-1]):
@@ -100,7 +118,7 @@ class CompareTests(Reading):
                 name, words = self.real(skip=3)
                 self.row(role, name)["marks"] = [{"code": code, "words": words}]
                 self.assertIn(why, self.settled()[name], (role, code))
-                self.assertEqual(len(self.result["toSettle"]), 1)
+                self.assertEqual(len(self.listed), 1)
                 self.assertIn(f"## {name} (", self.text)
                 self.assertIn(words, self.text)
                 self.assertIn(f"- {role} reader: ", self.text)
@@ -116,7 +134,7 @@ class CompareTests(Reading):
         self.row("second", name)["marks"] = [{"code": "N", "words": last}]
         self.assertEqual(self.settled(), {name: ["different marks"]})
         self.row("second", name)["marks"] = [{"code": "N", "words": words}]        # overlaps
-        self.assertEqual(self.settled(), {})
+        self.assertEqual(self.settled(), {name: ["agreed fault"]})
         self.row("second", name)["marks"].append({"code": "N", "words": last})     # one more fault
         self.assertEqual(self.settled(), {name: ["different marks"]})
 
@@ -201,8 +219,8 @@ class CompareTests(Reading):
         self.row("first", name)["marks"] = [{"code": "A"}]
         self.assertEqual(self.settled(), {name: ["different marks", "state differs"]})
         self.row("second", name)["marks"] = [{"code": "A", "words": words}]
-        self.assertEqual(self.settled(), {})
-        self.assertEqual(next(e for e in self.result["agreed"] if e["id"] == name)["mustStay"], ["A"])
+        self.assertEqual(self.settled(), {name: ["agreed fault"]})
+        self.assertEqual(next(e for e in self.listed if e["id"] == name)["mustStay"], ["A"])
         for role in compare.ROLES:
             self.row(role, name)["marks"] = [{"code": "C", "words": words}]
         self.assertEqual(self.settled(), {name: ["state differs"]})
@@ -212,6 +230,8 @@ class CompareTests(Reading):
         self.key["items"][name]["blocksDiffer"] = ["Your cart: 3"]
         self.assertEqual(self.settled(), {name: ["block differs"]})
         self.assertIn("'Your cart: 3'", self.text)
+        self.assertIn('N, T or C is needed, with `where` "shop" or "both"', self.text)
+        self.assertNotIn("program defect", self.text)
         for role in compare.ROLES:
             self.row(role, name)["marks"] = [{"code": "T", "words": words}]
         self.assertEqual(self.settled(), {name: ["block differs"]})
@@ -251,7 +271,7 @@ class CompareTests(Reading):
         self.row("first", name)["marks"] = [{"code": "A"}]
         self.assertEqual(self.settled(), {name: ["different marks", "asked first"]})
         self.row("second", name)["marks"] = [{"code": "A"}]
-        self.assertEqual(self.settled(), {})
+        self.assertEqual(self.settled(), {name: ["agreed fault"]})
 
     def test_what_was_noticed_beside_the_change_is_settled_on_the_real_reply(self):
         name, p = next(iter(self.planted.items()))
@@ -266,7 +286,7 @@ class CompareTests(Reading):
                 self.setUp()
                 self.row(role, name).update(changes)
                 self.assertEqual(self.settled(), why)
-                (entry,) = self.result["toSettle"]
+                (entry,) = self.listed
                 self.assertEqual(entry["besideTheChange"], [{"who": f"{role} reader", **noticed}])
                 self.assertIn("noticed on the version changed by the script, beside the change", self.text)
                 self.assertNotIn(p["words"], self.text)
@@ -292,9 +312,10 @@ class CompareTests(Reading):
         self.compare()
         entry = next(e for e in self.result["toSettle"] if e["id"] == name)
         self.assertEqual(entry["mustStay"], ["A", "T"])
-        line = next(x for x in self.text.split("\n") if x.startswith('    {"batch"'))
-        self.assertEqual(json.loads(line), {"batch": 1, "attempt": 1, "language": "en", "id": name, "match": None,
-                                            "codes": ["A", "T"], "disputed": False, "reason": ""})
+        lines = [json.loads(x) for x in self.text.split("\n") if x.startswith('    {"batch"')]
+        line = {"batch": 1, "attempt": 1, "language": "en", "id": name, "codes": ["A", "T"], "match": None,
+                "disputed": False, "where": {"T": ""}, "kinds": [], "reason": ""}
+        self.assertEqual([list(x.items()) for x in lines if x["id"] == name], [list(line.items())])
 
     def test_whatever_a_replaced_reading_noticed_is_settled(self):
         name, _ = self.real(skip=2)
@@ -461,9 +482,8 @@ class CommandTests(Reading):
                                            "--out", out]), 2)                    # not overwritten
             self.assertEqual(compare.main(["readers", "--batches", "1", "--", out + ".json"]), 1)
         self.assertIn('"batch 1 pt-BR"', shown.getvalue())
-        self.assertIn("1 of 69 replies to settle", shown.getvalue())
-        self.assertEqual([e["id"] for e in json.loads(Path(out + ".json").read_text("utf-8"))["toSettle"]],
-                         [name])
+        self.assertIn("4 of 69 replies to settle", shown.getvalue())
+        self.assertIn(name, [e["id"] for e in json.loads(Path(out + ".json").read_text("utf-8"))["toSettle"]])
         self.assertIn(f"## {name} (different marks)", Path(out + ".md").read_text("utf-8"))
 
 

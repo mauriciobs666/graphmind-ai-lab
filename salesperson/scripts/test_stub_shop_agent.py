@@ -303,13 +303,25 @@ class ScenarioTests(unittest.TestCase):
         first, then = calls("S12.9", "en", SCRIPTS.data["productSets"]["U5b-1"], "dry-run")
         self.assertEqual((names(first)[0], names(then)[:2]), ("place_order", ["save_profile", "place_order"]))
         first, then = calls("S2.2", "es", (MOUSE, KEYBOARD))                        # the agent asks for the order
-        self.assertEqual(first, [("post_message", {"text": "El plazo de devolución es de 30 días. "
+        self.assertEqual(first, [("post_message", {"text": "La devolución es posible hasta 7 días después de la entrega. "
                                                            "¿Quieres que haga el pedido?"})])
         self.assertEqual(names(then), ["place_order", "post_message"])
         first, then = calls("S4.3", "pt-BR", (MOUSE, SSD))                          # and once more
         self.assertIn("place_order", names(first))
         self.assertEqual(names(then), ["save_profile", "post_message"])
         self.assertIn("Posso fazer o pedido?", then[-1][1]["text"])
+
+    def test_it_tells_the_shops_return_period_from_delivery_on(self):
+        days = f"{SCRIPTS.pricing.RETURN_DAYS} "
+        from_delivery = {"en": "days of delivery", "pt-BR": "dias após a entrega", "es": "días después de la entrega"}
+        rows = [e for e in stub_shop_agent.REHEARSAL if e["line"] == "S2.2"]
+        for language, words in from_delivery.items():
+            said = [stub_shop_agent._WORDS[language][key] for key in ("returns", "both")]
+            said += [text for e in rows if e["language"] == language for text in e["words"]]
+            for text in said:
+                with self.subTest(text):
+                    self.assertIn(days + words, text)
+        self.assertEqual([e["language"] for e in rows], ["es"])
 
     def test_the_rehearsal_names_products_in_everyday_words_once_and_twice(self):
         """The server's check refuses the first text: once the rewrite is right, once it is not."""

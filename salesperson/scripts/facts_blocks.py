@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
+from agent_record import click_before
 from paid_run import SERVER_PACKAGE, load_by_path
 
 TEXTS: dict[str, dict[str, str]] = load_by_path("shop_reply_texts", SERVER_PACKAGE / "shop_replies.py").TEXTS
@@ -93,11 +94,24 @@ def _after_tool(held: dict[str, int], row: dict, names: dict[str, str]) -> dict[
     return {**{k: v for k, v in held.items() if k != name}, **({name: left} if left > 0 else {})}
 
 
+def carts_at(cart: dict, clicks: Sequence[dict], posted: int | None, scripts) -> list[dict]:
+    """The right carts of a message posted at that time; `cart` has all of `clicks`, which only add. More
+    than one if nobody can tell the order."""
+    carts = [cart]
+    for click in clicks:
+        there = click_before(click, posted)
+        without = [scripts.cart_without(c, [click]) for c in carts]
+        carts = carts if there else without if there is False else [*carts, *without]
+    return carts
+
+
 def differing(rows: Sequence[dict], *, before: dict, after: dict, language: str, scripts,
               clicks: Sequence[dict] = ()) -> list[str]:
-    """The blocks of one turn that differ from the graph at the moment they were posted. `rows`
+    """The blocks of one turn, and the address lines of its questions, that differ from the graph at the
+    moment they were posted. `rows`
     are the turn's lines of the turn record, `before` and `after` the states around it, `clicks`
-    what the visitor clicked meanwhile: without them the cart is right as well."""
+    the lines of the run log about what the visitor clicked meanwhile. A cart that was posted after a
+    click must contain it, one posted before it must not (note §2.2)."""
     texts = TEXTS[language]
     names = {p["productId"]: name for name, p in scripts.products.items()}
     old = list(map(_order_key, before["orders"]))
@@ -112,11 +126,16 @@ def differing(rows: Sequence[dict], *, before: dict, after: dict, language: str,
         held = _after_tool(held, row, names)
         if row["event"] != "reply":
             continue
-        if any(map(_changes_cart, rows[index + 1:])):
-            carts = [scripts.cart(held)]        # the cart changed again after this message
-        else:
-            carts = [after["cart"]]
-        carts += [scripts.cart_without(cart, clicks) for cart in carts if clicks]
+        cart = after["cart"]
+        if any(map(_changes_cart, rows[index + 1:])):       # the cart changed again after this message
+            now = Counter(held)
+            for click in clicks:
+                now[click["product"]] += click["quantity"]
+            cart = scripts.cart(dict(now))
+        # The address may have been saved between two messages: only the last one must have it.
+        later = any(r["event"] == "reply" for r in rows[index + 1:])
+        out += _wrong_address(row["question"], [after["address"], *([before["address"]] if later else [])], texts)
+        carts = carts_at(cart, clicks, row.get("time"), scripts)
         for block in row["facts"]:
             lines = block.split("\n")
             if all(_changed({}, line, texts) is not None for line in lines):
@@ -138,6 +157,12 @@ def differing(rows: Sequence[dict], *, before: dict, after: dict, language: str,
     return out
 
 
+def _wrong_address(question: str | None, addresses: Sequence[str | None], texts: dict) -> list[str]:
+    label = texts["address"].format(address="")
+    right = {label + " ".join((address or "").split()) for address in addresses}
+    return [line for line in (question or "").split("\n") if line.startswith(label) and line not in right]
+
+
 def _added_up(cart: dict, orders: Sequence[dict]) -> dict[str, int]:
     held = Counter(_held(cart))
     for order in orders:
@@ -155,7 +180,4 @@ def opener(text: str, state: dict, language: str, scripts) -> tuple[list[str], s
     texts = TEXTS[language]
     block, _, question = text.partition("\n\n")
     differs = [] if _is_cart(block, state["cart"], texts) else [block]
-    label = texts["address"].format(address="")
-    differs += [line for line in question.split("\n")
-                if line.startswith(label) and line != label + " ".join((state["address"] or "").split())]
-    return [block], question, differs
+    return [block], question, differs + _wrong_address(question, [state["address"]], texts)

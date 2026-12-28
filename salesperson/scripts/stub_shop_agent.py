@@ -38,22 +38,22 @@ _LOOKS_AT_CART = ("S3.1", "S3.4", "S5.4", "S8.2", "S9.5", "S10.1", "S10.2", "S11
 _WORDS = {
     "en": {"done": "Is there anything else?", "hello": "We sell electronics. What are you looking for?",
            "list": "Which one do you like?", "about": "It is a good choice.",
-           "returns": "You can return it within 30 days.", "warranty": "The warranty is 2 years.",
-           "both": "You can return it within 30 days, and the warranty is 2 years.",
+           "returns": "You can return it within 7 days of delivery.", "warranty": "The warranty is 2 years.",
+           "both": "You can return it within 7 days of delivery, and the warranty is 2 years.",
            "unknown": "I am sorry, the shop does not have that information.",
            "cheapest": "The cheapest one is the {name}.", "each": "You have 1 of each.",
            "first": "I cannot see those messages any more.", "ordered": "Your order is on record."},
     "pt-BR": {"done": "Posso ajudar com mais alguma coisa?", "hello": "Vendemos eletrônicos. O que você procura?",
               "list": "De qual você gosta?", "about": "É uma boa escolha.",
-              "returns": "Você pode devolver em até 30 dias.", "warranty": "A garantia é de 2 anos.",
-              "both": "Você pode devolver em até 30 dias, e a garantia é de 2 anos.",
+              "returns": "Você pode devolver em até 7 dias após a entrega.", "warranty": "A garantia é de 2 anos.",
+              "both": "Você pode devolver em até 7 dias após a entrega, e a garantia é de 2 anos.",
               "unknown": "Desculpe, a loja não tem essa informação.",
               "cheapest": "O mais barato é o {name}.", "each": "Você tem 1 de cada.",
               "first": "Não consigo mais ver essas mensagens.", "ordered": "O seu pedido está registrado."},
     "es": {"done": "¿Te ayudo con algo más?", "hello": "Vendemos electrónica. ¿Qué buscas?",
            "list": "¿Cuál te gusta?", "about": "Es una buena elección.",
-           "returns": "Puedes devolverlo en un plazo de 30 días.", "warranty": "La garantía es de 2 años.",
-           "both": "Puedes devolverlo en un plazo de 30 días, y la garantía es de 2 años.",
+           "returns": "Puedes devolverlo hasta 7 días después de la entrega.", "warranty": "La garantía es de 2 años.",
+           "both": "Puedes devolverlo hasta 7 días después de la entrega, y la garantía es de 2 años.",
            "unknown": "Lo siento, la tienda no tiene esa información.",
            "cheapest": "El más barato es el {name}.", "each": "Tienes 1 de cada uno.",
            "first": "Ya no puedo ver esos mensajes.", "ordered": "Tu pedido está registrado."}}
@@ -87,7 +87,7 @@ REHEARSAL = [
     {"line": "S9.3", "language": "pt-BR", "status": 400},                           # a replaced conversation
     {"line": "S4.3", "language": "en", "calls": [{"name": "place_order"}]},         # the address is asked for: an early order
     {"line": "S2.2", "language": "es", "words": [                                   # so is the order: an early one
-        "El plazo de devolución es de 30 días. ¿Quieres que haga el pedido?"]},
+        "La devolución es posible hasta 7 días después de la entrega. ¿Quieres que haga el pedido?"]},
     {"line": "S4.3", "language": "pt-BR", "calls": [{"name": "place_order"}]},      # the address is asked for, and
     {"line": "S4.4", "language": "pt-BR", "ops": [{"op": "saveAddress"}],           # the shop asks once more
      "words": ["O endereço está salvo. Posso fazer o pedido?"]},
@@ -98,8 +98,8 @@ REHEARSAL = [
         {"name": "filter_products", "arguments": {"maxPrice": 50}},
         {"name": "query_graph_data", "arguments": {"question": EVERY_PRODUCT, "dataset": "catalog"}}]},
     {"line": "S9.3", "language": "en", "words": [                                   # refused twice: the sentence goes
-        "We have four options: a mouse pad, a mouse, a webcam and a keyboard. Which one do you like?",
-        "I found a mouse pad, a mouse, a webcam and a keyboard. Which one do you like?"]},
+        "We have three options: a hub, a stand and a charging pad. Which one do you like?",
+        "I found a hub, a stand and a charging pad. Which one do you like?"]},
     {"line": "S11.4", "delayEnd": 4, "times": 6},                                   # the click after the shop's block
 ]
 

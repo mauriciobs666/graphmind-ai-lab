@@ -525,7 +525,7 @@ class Runner:
                 expected = early
             row = self.log.write("message", talk.name, line=line["id"], extra=extra, messageId=row["messageId"],
                                  expected=after if expected is None else expected, shown=shown, after=after,
-                                 blocksDiffer=self._differing(talk, rows, after, line, extra), addressOrder=came)
+                                 blocksDiffer=self._differing(talk, rows, after, line, key), addressOrder=came)
         rows = self.record.rows(row["messageId"])
         talk.state = row["after"]
         turn = agent_record._turn(row, rows, [])        # as the reading tools will see it
@@ -533,13 +533,14 @@ class Runner:
         self._judge(talk, key, turn)
         return turn
 
-    def _differing(self, talk: Talk, rows: list[dict], after: dict, line: dict, extra: bool) -> list[str] | None:
+    def _differing(self, talk: Talk, rows: list[dict], after: dict, line: dict, key: str) -> list[str] | None:
         start = next((r for r in rows if r["event"] == "turn_start"), None)
         if start is None:
             return None
         before = {"cart": start["cart"], "orders": talk.state["orders"], "address": start["address"]}
         return facts_blocks.differing(rows, before=before, after=after, language=line["language"],
-                                      scripts=self.scripts, clicks=[] if extra else line["during"])
+                                      scripts=self.scripts, clicks=[
+                                          r for r in self.log.of(talk.name) if str(r.get("key")).startswith(f"{key}.during.")])
 
     def _judge(self, talk: Talk, key: str, turn: Turn | Lost) -> None:
         """Ends the conversation if its record cannot count. What the agent said is no reason."""
@@ -649,6 +650,8 @@ class Runner:
                 self._settle(intent)
             values = {"reset": self._reset, "chooseLanguage": self._choose, "checkout": self._checkout,
                       "add": self._click, "remove": self._click}[step["op"]](talk, key, step, intent, fresh, language)
+            if step["op"] in ("add", "remove"):
+                values["sentTime"] = intent["time"]
             done = self.log.write("opener" if opener else "action", talk.name, key=key, **values)
         if step["op"] == "reset":
             talk.state = {"cart": self.scripts.cart({}), "orders": [], "address": None}
@@ -792,6 +795,8 @@ def report(record: Path, log: Path, scripts: Scripts, model: str | None, total: 
     found = faults(conversations, model)
     out += [f"\nfaults the program sees: {len(found)}", *(f"  {fault}" for fault in found)]
     out += [f"  note: {c.id} {t.line}: the click came after the reply" for c, t in turns if t.late_clicks]
+    out += [f"  note: {c.id} {line}: nobody can tell whether the click came before the shop's message"
+            for c in conversations for line in agent_record.clicks_not_ordered(c)]
     late = {c.id: agent_record.window_not_cut(c, scripts) for c in conversations if c.script == "S12"}
     out += [f"  {name}: the window did not cut {', '.join(lines)}" for name, lines in late.items() if lines]
     return "\n".join([*out, *(f"  {note}" for note in notes)])

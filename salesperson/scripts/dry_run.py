@@ -254,6 +254,13 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
         own = "\n".join(line for line in c["original"].splitlines() if line.strip() not in c["copiedLabels"])
         for sentence in c["removedSentences"]:
             own = _flat(own).replace(_flat(sentence), "", 1)
+        left_out = c.get("leftOut")
+        if left_out is not None:                    # a plain order: the shop's part is the whole reply
+            changed = c["faults"] or c["removedSentences"] or c["replacedQuestion"]
+            if changed or any(_flat(line) not in _flat(own) for line in left_out.splitlines()) or not r["question"]:
+                problems.append(f"{where}: words left out: {left_out!r}, but the text was {own!r}, changed: {changed!r}, "
+                                f"and the shop asks {r['question']!r}")
+            own = ""
         if not own.strip() and not r["facts"] and not r["question"]:
             own = r["ownWords"] if r["ownWords"] in [texts["fallback"] for texts in TEXTS.values()] else ""
         problems.same(where, "own words", _flat(r["ownWords"]), _flat(own))

@@ -39,6 +39,8 @@ marked "open" is this module's proposal; if U5b writes something else, change it
    shop or the agent asked makes no difference.
 5. `tool.status` is `"done"`, `"held"` or `"refused"`; `result` is the full text or JSON value.
 6. One `check` line per text of the agent that was checked; `rewrite` is null or the new text.
+   `leftOut`, if there and not null, has the agent's words that the shop did not show, because its
+   own part was the whole answer; they are nobody's fault.
 7. `turn_end.failure` is null, or a short text. A failed turn may have no `reply` line.
 8. The run log is not described in the plan at all: file, events and fields are open.
    - `message` is written when the server has accepted the message, with `shown`, `after` and
@@ -51,8 +53,10 @@ marked "open" is this module's proposal; if U5b writes something else, change it
    - `addressOrder` is true if the order came one line early and was right (note §2.2, "Order one line
      early"); `expected` then has it. The first of the two lines, before the reply, always has false.
    - `blocksDiffer` of `message` and `opener` lists, as text, the facts blocks that differ from the
-     graph; in S11.4 from both right carts. `[]` means compared and equal, null not compared.
-   - Every checkout gives an `opener` line, every other step outside the chat an `action` line.
+     graph; in S11.4 by `click_before`. `[]` means compared and equal, null not compared.
+   - Every checkout gives an `opener` line, every other step outside the chat an `action` line. A click has
+     `time`, when the shop had answered it, and `sentTime`, just before it was sent; the first batch 1 has
+     no `sentTime`. The `key` of a click during a turn has `.during.` in it.
    - `conversation_end` is always written, with `reason` if `counts` is false.
    - `batch` with `attempt` tells the re-run of a batch from the first one (note §3.1). The answers
      of second looks have the batch number N + 1.
@@ -112,6 +116,8 @@ _DIFFER = "record and run log differ on the state after it"
 class RecordError(ValueError):
     """The files cannot be used; the message lists every problem."""
 
+#: Stands for the wrong blocks of an opener that the runner did not compare.
+NOT_COMPARED = "(not compared with the graph)"
 
 @dataclass(frozen=True)
 class Post:
@@ -121,6 +127,7 @@ class Post:
     question: str
     from_log: bool = False          # `own_words` is the whole text, from the run log
     blocks_differ: tuple[str, ...] = ()     # of an opener
+    time: int | None = field(default=None, compare=False)       # when it was posted
 
     @property
     def text(self) -> str:
@@ -173,6 +180,8 @@ class Turn:
     after_log: dict | None = None   # the state the runner read
     unread: bool = False            # what was shown is in neither file
     window_cut: tuple[bool, ...] = ()       # of every request
+    started: int | None = None      # when the turn began
+    clicks: tuple[dict, ...] = ()   # the visitor's clicks during the turn, with their times
     late_clicks: bool = False       # the visitor's clicks came after the turn's end: `after` has them
     order_question_open: bool = False       # by the last reply of the turn
     address_question_open: bool = False
@@ -278,6 +287,24 @@ def _with_all_orders(state: dict, orders: list[dict]) -> dict:
     return {**state, "orders": orders} if same else state
 
 
+def click_before(click: dict, posted: int | None) -> bool | None:
+    """Was this click in the cart when a message was posted at `posted` (note §2.2, "Exact cart")? None: it
+    fell between sending the click and the shop's answer, or a time is missing, so nobody can tell."""
+    done = click.get("time")
+    if posted is None or done is None:
+        return None
+    if "sentTime" not in click:
+        return done <= posted
+    before, after = done <= posted, click["sentTime"] >= posted
+    return before if before != after else None
+
+
+def clicks_not_ordered(conversation: Conversation) -> list[str]:
+    """The lines with a click of which nobody can say whether it came before a message of the shop."""
+    return [turn.line for turn in conversation.turns
+            if any(click_before(click, post.time) is None for post in turn.posts for click in turn.clicks)]
+
+
 def with_late_clicks(turn: Turn, clicks: Sequence[dict]) -> Turn:
     """In S11.4 the visitor clicks while the agent answers. If the answer was faster, `turn_end` has
     the cart without the click and the run log the later one with it: then the later one is the state
@@ -295,7 +322,7 @@ def with_late_clicks(turn: Turn, clicks: Sequence[dict]) -> Turn:
 
 
 def _post(row: dict) -> Post:
-    return Post(tuple(row["facts"]), row.get("ownWords") or "", row["question"] or "")
+    return Post(tuple(row["facts"]), row.get("ownWords") or "", row["question"] or "", time=row.get("time"))
 
 
 def _flat(text: str) -> str:
@@ -352,6 +379,7 @@ def _turn(message: dict, rows: list[dict], problems: list[str]) -> Turn | Lost:
         failure=failure, checks=tuple(by_kind.get("check", [])),
         models=tuple(sorted({a["model"] for a in answers if a["model"]})),
         costs=tuple(a["cost"] for a in answers),
+        started=start["time"] if start else None,
         milliseconds=end["time"] - start["time"] if start and end else None,
         blocks_differ=tuple(message["blocksDiffer"] or ()), address_order=bool(message["addressOrder"]),
         gaps=tuple(gaps), after_log=after_log, unread=not posts and shown is None,
@@ -416,7 +444,7 @@ def load_turns(record: Path | str, run_log: Path | str) -> list[Conversation]:
             conversation.events.append(("lost" if isinstance(turn, Lost) else "turn", turn))
         elif kind == "opener":
             conversation.events.append(("opener", replace(_post(row), blocks_differ=tuple(
-                ["(not compared with the graph)"] if row["blocksDiffer"] is None else row["blocksDiffer"]))))
+                [NOT_COMPARED] if row["blocksDiffer"] is None else row["blocksDiffer"]))))
         elif kind == "action":
             if row["op"] == "reset":
                 orders.pop(name, None)
@@ -430,7 +458,9 @@ def load_turns(record: Path | str, run_log: Path | str) -> list[Conversation]:
         for n, (kind, turn) in enumerate(events):
             if kind == "turn":
                 since = itertools.takewhile(lambda event: event[0] == "action", events[n + 1:])
-                events[n] = kind, with_late_clicks(turn, [click for _, click in since])
+                clicks = [click for _, click in since]
+                during = tuple(click for click in clicks if ".during." in str(click.get("key")))
+                events[n] = kind, with_late_clicks(replace(turn, clicks=during), clicks)
     unused = [t for t in turns if t not in used]
     if unused:
         problems.append(f"{len(unused)} recorded turn(s) belong to no message of the run log: "
@@ -496,6 +526,17 @@ def _untouched(scripts: Scripts, clicks: Sequence[dict], before: dict, after: di
     """Did the reply leave everything as it was, a click of the script aside?"""
     unclicked = {**after, "cart": scripts.cart_without(after["cart"], clicks)}
     return not differences(before, after) or not differences(before, unclicked)
+
+
+def step_untouched(scripts: Scripts, conversation: Conversation, turn: Turn) -> bool:
+    """Did the step up to this reply leave cart, orders and address as they were, clicks aside? False if
+    nobody recorded it."""
+    step = next(step for step in conversation.steps if turn in step)
+    seen = step[:step.index(turn) + 1]
+    if any(isinstance(t, Lost) for t in seen) or not seen[0].before or not turn.states:
+        return False
+    clicks = [click for t in seen for click in t.clicks]
+    return all(_untouched(scripts, clicks, seen[0].before, state) for state in turn.states)
 
 
 def extra_message_due(scripts: Scripts, line: dict, *, expected: dict, before: dict, after: dict,

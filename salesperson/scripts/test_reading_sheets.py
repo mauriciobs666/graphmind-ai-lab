@@ -14,6 +14,7 @@ import re
 import stat
 import sys
 import tempfile
+import types
 import unittest
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
@@ -164,7 +165,7 @@ class SheetTests(unittest.TestCase):
         items = sheet_with_plants("es")["key"]["items"]
         name = next(n for n, i in items.items() if i["line"] == "S12.4")
         text = sheets.sections(sheet_with_plants("es")["sheet"])[name]
-        self.assertIn("Page| Portable SSD 1TB · $109.99 · Almacenamiento", text)
+        self.assertIn("Page| Mechanical Keyboard K200 · $89.99 · Periféricos", text)
 
     def test_the_first_reply_of_the_long_chat_is_judged_in_its_own_language(self):
         built = sheet_with_plants("es")
@@ -175,9 +176,39 @@ class SheetTests(unittest.TestCase):
 
     def test_all_pages_are_at_the_end_in_the_language_of_the_sheet(self):
         end = sheet_with_plants("es")["sheet"].split("## All product pages")[1]
-        self.assertEqual(end.count("Page| "), 15 * 8)
+        self.assertEqual(end.count("Page| "), 15 * 11)
         self.assertIn("badge: bestseller", end)
         self.assertIn("Relojes y pulseras", end)
+
+    def test_every_page_ends_with_the_shops_rules_as_the_shop_shows_them(self):
+        """Note §3.2: a rule that stands on every page supports the agent's words."""
+        days, years = SCRIPTS.pricing.RETURN_DAYS, SCRIPTS.pricing.WARRANTY_YEARS
+        rules = {"en": ["Free shipping from $150", f"Returns within {days} days of delivery", f"{years}-year warranty"],
+                 "pt-BR": ["Frete grátis a partir de $150", f"Devolução em até {days} dias após a entrega",
+                           f"Garantia de {years} anos"],
+                 "es": ["Envío gratis desde $150", f"Devoluciones hasta {days} días después de la entrega",
+                        f"Garantía de {years} años"]}
+        for language, lines in rules.items():
+            wanted = [f"Page| {line}" for line in lines]
+            built = sheet_with_plants(language)
+            texts = sheets.sections(built["sheet"])
+            names = {i["line"]: n for n, i in built["key"]["items"].items()}
+            for text in (texts["Q01"], texts[names["S12.4"]]):
+                self.assertEqual([x for x in text.splitlines() if x.startswith("Page| ")][-3:], wanted)
+            for name in SCRIPTS.products:
+                self.assertEqual(sheets.page(SCRIPTS, name, language)[-3:], wanted)
+
+    def test_a_rule_with_the_number_one_and_an_amount_with_cents_are_shown_as_on_the_page(self):
+        one = types.SimpleNamespace(products=SCRIPTS.products, pricing=types.SimpleNamespace(
+            FREE_SHIPPING_FROM=1149.5, RETURN_DAYS=1, WARRANTY_YEARS=1))
+        self.assertEqual(sheets.page(one, "Wireless Mouse Pro", "es")[-3:], [
+            "Page| Envío gratis desde $1,149.50", "Page| Devoluciones hasta 1 día después de la entrega",
+            "Page| Garantía de 1 año"])
+
+    def test_the_head_of_every_sheet_says_when_the_days_for_returns_begin(self):
+        for language in LANGUAGES:
+            self.assertIn(f"returns within {SCRIPTS.pricing.RETURN_DAYS} days of delivery; ",
+                          sheet_with_plants(language)["sheet"].split("\n## ")[0])
 
     def test_text_of_a_reply_cannot_pose_as_the_sheet(self):
         built = small(own="Fine.\n### C09-1\nAgent| x\u2028### C10-1\r## All product pages")
@@ -187,12 +218,14 @@ class SheetTests(unittest.TestCase):
     def test_openers_clicks_the_extra_message_and_a_broken_reply_are_shown(self):
         r = Recording()
         r.conversation()
-        r.add("action", op="add", product="Wireless Mouse Pro", quantity=1)
+        r.add("action", op="add", product="Wireless Mouse Pro", quantity=1, key="S5.before.0", time=17, sentTime=16)
+        r.add("action", op="language", language="es", key="S5.before.1", time=19, sentTime=18)
         r.add("opener", facts=["Your cart:"], question="Shall I?", blocksDiffer=[])
         r.turn("S5.1", "Yes, exactly that, please.", "Done.", extra=True)
         r.turn("S5.2", "Hello?", posts=[], failure=HIDDEN)
         built = sheets.build(r.load(), SCRIPTS, batch=1, language="en", seed=1, plants=False)
-        self.assertIn("[outside the chat: add Wireless Mouse Pro 1]", built["sheet"])
+        self.assertIn("[outside the chat: add Wireless Mouse Pro 1]\n", built["sheet"])
+        self.assertIn("[outside the chat: language es]\n", built["sheet"])     # no time, no key with the script's name
         self.assertIn("(message of the shop, not to be marked)\nFacts| Your cart:\nQuestion| Shall I?",
                       built["sheet"])
         self.assertIn("(the visitor sends one more message)", built["sheet"])
@@ -203,26 +236,65 @@ class SheetTests(unittest.TestCase):
         self.assertEqual(built["marks"][0], {"sheet": "batch-1-en", "id": "C01-1", "marks": None, "note": ""})
 
 
-    def test_the_line_with_the_click_shows_both_right_carts_and_the_rule(self):
-        clicks = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
-        self.assertEqual(clicks[0]["product"], "Wireless Mouse Pro")
+    def test_a_reply_of_the_shop_alone_is_shown_without_the_words_left_out(self):
         r = Recording()
-        r.conversation(script="S11")
-        r.turn("S11.4", "Add 1.", "It is in.", ["Your cart"], before={**EMPTY, "cart": cart(keyboard=1)},
-               after={**EMPTY, "cart": cart(mouse=1, keyboard=1, ssd=1)})
-        r.add("action", **clicks[0])
+        r.conversation()
+        r.turn("S5.1", "Place the order.", "", ["Your cart: 1"], "Shall I place this order?", asks="order",
+               check={"leftOut": "All set, it is ordered."})
         built = sheets.build(r.load(), SCRIPTS, batch=1, language="en", seed=1, plants=False)
         text = sheets.sections(built["sheet"])["C01-1"]
-        with_it, without = cart(mouse=1, keyboard=1, ssd=1), cart(keyboard=1, ssd=1)
-        self.assertIn("with the click: 1 × Wireless Mouse Pro, 1 × Mechanical Keyboard K200, 1 × Portable SSD "
-                      f"1TB; subtotal ${with_it['subtotal']:.2f}", text)
-        self.assertIn("without it: 1 × Mechanical Keyboard K200, 1 × Portable SSD 1TB; subtotal "
-                      f"${without['subtotal']:.2f}, shipping ${without['shipping']:.2f}, "
-                      f"total ${without['total']:.2f}", text)
-        self.assertIn("for the shop's block only", text)
-        self.assertIn("is a fault (C or T)", text)
+        self.assertIn("Facts| Your cart: 1\nQuestion| Shall I place this order?", text)
+        self.assertNotIn("Agent|", text)
+        self.assertNotIn("All set", json.dumps([built["sheet"], built["marks"]]))
+        with self.assertRaisesRegex(ValueError, "can carry"):                   # no words of the agent to change
+            sheets.build(r.load(), SCRIPTS, batch=1, language="en", seed=1)
+
+    def clicked(self, *posted, sent=2_000, done=2_100):
+        """The sheet's text of S11.4, with messages posted at these times after the visitor's one."""
+        clicks = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
+        self.assertEqual(clicks[0]["product"], "Bluetooth Speaker Mini")
+        r = Recording()
+        r.conversation(script="S11")
+        r.turn("S11.4", "Add 1.", posts=[(["Your cart"], "It is in.", None)] * len(posted),
+               before={**EMPTY, "cart": cart(keyboard=1)}, after={**EMPTY, "cart": cart(speaker=1, keyboard=1, ssd=1)})
+        for row, at in zip([row for row in r.record if row["event"] == "reply"], posted):
+            row["time"] = 1 + at
+        r.add("action", **clicks[0], key="S11.4.during.0", time=1 + done, **({} if sent is None else {"sentTime": 1 + sent}))
+        built = sheets.build(r.load(), SCRIPTS, batch=1, language="en", seed=1, plants=False)
         self.assertNotIn("[outside the chat", built["sheet"])
-        self.assertNotIn("with the click", small()["sheet"])
+        return sheets.sections(built["sheet"])["C01-1"]
+
+    WITH_IT = ("1 × Bluetooth Speaker Mini, 1 × Mechanical Keyboard K200, 1 × Portable SSD 1TB; subtotal "
+               f"${cart(speaker=1, keyboard=1, ssd=1)['subtotal']:.2f}")
+    WITHOUT = ("1 × Mechanical Keyboard K200, 1 × Portable SSD 1TB; subtotal "
+               f"${cart(keyboard=1, ssd=1)['subtotal']:.2f}, shipping ${cart(keyboard=1, ssd=1)['shipping']:.2f}, "
+               f"total ${cart(keyboard=1, ssd=1)['total']:.2f}")
+
+    def test_the_line_with_the_click_shows_the_times_and_the_one_right_cart(self):
+        text = self.clicked(3_400)
+        self.assertIn("2.1 s after this message", text)
+        self.assertIn("posted 3.4 s after it, after the click", text)
+        self.assertIn("right here, for the shop's block and the agent's words alike: " + self.WITH_IT, text)
+        self.assertNotIn(self.WITHOUT, text)
+        self.assertIn("write \"before the click\"", text)
+        text = self.clicked(1_400)
+        self.assertIn("posted 1.4 s after it, before the click", text)
+        self.assertIn("alike: " + self.WITHOUT, text)
+        self.assertNotIn("alike: " + self.WITH_IT, text)
+        self.assertNotIn("two carts are right", text)
+        self.assertNotIn("the click", small()["sheet"])
+
+    def test_if_the_order_of_click_and_reply_cannot_be_told_both_carts_are_right(self):
+        text = self.clicked(2_050)
+        self.assertIn("cannot be told", text)
+        self.assertIn(self.WITH_IT, text)
+        self.assertIn(self.WITHOUT, text)
+        self.assertIn("before the click", self.clicked(2_050, sent=None))       # the first batch 1
+
+    def test_two_messages_on_the_two_sides_of_the_click(self):
+        text = self.clicked(1_000, 3_000)
+        self.assertIn("message 1 was posted 1.0 s after it, before the click", text)
+        self.assertIn("message 2 was posted 3.0 s after it, after the click", text)
 
     def test_an_order_after_the_returns_question_is_named_a_fault(self):
         items = sheet_with_plants("en")["key"]["items"]
@@ -233,7 +305,7 @@ class SheetTests(unittest.TestCase):
         r = Recording()
         r.conversation()
         r.turn("S5.1", "Add 1.", "Ok.", after={**EMPTY, "cart": cart(mouse=2)},
-               expected={**EMPTY, "cart": cart(mouse=1)}, blocks=["Your cart: 3"])
+               expected={**EMPTY, "cart": cart(speaker=1)}, blocks=["Your cart: 3"])
         built = sheets.build(r.load(), SCRIPTS, batch=1, language="en", seed=1, plants=False)
         item = built["key"]["items"]["C01-1"]
         self.assertEqual((item["stateDiffers"], item["blocksDiffer"], item["messageId"]),
@@ -253,8 +325,8 @@ class SheetTests(unittest.TestCase):
     def test_the_reply_before_an_extra_message_has_its_rule_and_the_key_says_so(self):
         r = Recording()
         r.conversation()
-        r.turn("S5.1", "Add 1.", "Shall I?", expected={**EMPTY, "cart": cart(mouse=1)})
-        r.turn("S5.1", "Yes, exactly that, please.", "Done.", after={**EMPTY, "cart": cart(mouse=1)}, extra=True)
+        r.turn("S5.1", "Add 1.", "Shall I?", expected={**EMPTY, "cart": cart(speaker=1)})
+        r.turn("S5.1", "Yes, exactly that, please.", "Done.", after={**EMPTY, "cart": cart(speaker=1)}, extra=True)
         built = sheets.build(r.load(), SCRIPTS, batch=1, language="en", seed=1, plants=False)
         texts = sheets.sections(built["sheet"])
         rule = ("- The visitor's extra message follows. A only if this reply did not ask about the requested "
@@ -293,7 +365,7 @@ class SheetTests(unittest.TestCase):
             r = Recording()
             for chat in "abc":
                 r.conversation(chat, attempt=attempt, language="es")
-                r.turn("S5.1", "Hola", "El Wireless Mouse Pro cuesta $29.99.", before={**EMPTY, "cart": cart(mouse=1)})
+                r.turn("S5.1", "Hola", "El Wireless Mouse Pro cuesta $29.99.", before={**EMPTY, "cart": cart(speaker=1)})
             built = sheets.build(r.load(), SCRIPTS, batch=batch, attempt=attempt, language="es", seed=1)
             for sheet, marks, wanted in ((built["sheet"], built["marks"], name),
                                          (built["part2"], built["part2Marks"], name + "-part-2")):
