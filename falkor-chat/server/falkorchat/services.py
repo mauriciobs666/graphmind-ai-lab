@@ -397,7 +397,7 @@ class BatchTooLargeError(ServiceError):
 
 
 class UnknownOrderTransitionError(ServiceError):
-    """Raised when `advance_order`'s `transition` isn't `fulfill`/`deliver`/`cancel`
+    """Raised when the `transition` of an order isn't `fulfill`/`deliver`/`cancel`
     (§3.4 of the owning plan's graph note — the only three guarded-CAS writes
     `repository.py` §16 implements). A caller/def-authoring mistake, not a
     runtime race — a *valid* transition attempted from the wrong prior status
@@ -3616,13 +3616,20 @@ class Services:
         return order["status"] if order is not None else None
 
     # `transition` name -> the `repository` guarded-CAS method it drives
-    # (graph note §3.4). A plain dict, not `STEP_TYPES`-style whitelisting
-    # machinery — there are exactly three lifecycle transitions and they are
+    # (graph note §3.4), and the statuses before and after it. A plain dict, not
+    # `STEP_TYPES`-style whitelisting machinery — there are exactly three lifecycle transitions and they are
     # never extended by a workflow author (unlike `config.tools`/`STEP_TYPES`,
     # which a def declares).
-    _ORDER_TRANSITIONS: dict[str, str] = {
-        "fulfill": "fulfill_order", "deliver": "deliver_order", "cancel": "cancel_order",
+    _ORDER_TRANSITIONS: dict[str, tuple[str, str, str]] = {
+        "fulfill": ("fulfill_order", "placed", "fulfilled"),
+        "deliver": ("deliver_order", "fulfilled", "delivered"),
+        "cancel": ("cancel_order", "placed", "cancelled"),
     }
+
+    def _order_transition(self, transition: str) -> tuple[str, str, str]:
+        if transition not in self._ORDER_TRANSITIONS:
+            raise UnknownOrderTransitionError(transition)
+        return self._ORDER_TRANSITIONS[transition]
 
     def advance_order(
         self, ctx: CallContext, *, order_id: str, transition: str,
@@ -3635,13 +3642,25 @@ class Services:
         `transition` string — a caller/def-authoring mistake, not a runtime
         race. No `ensure_*` call applies (operates on `Order` by `orderId`,
         never on `Customer`) — used by the order-fulfillment process def's
-        `human`-step resume path (§3.4), not by any agent-step tool.
+        `human`-step resume path (§3.4), not by any agent-step tool. It asks for no
+        owner: on behalf of a customer, call `advance_current_order`.
         """
-        method_name = self._ORDER_TRANSITIONS.get(transition)
-        if method_name is None:
-            raise UnknownOrderTransitionError(transition)
+        method_name, _expected, _status = self._order_transition(transition)
         method = getattr(self._repo, method_name)
         return method(ctx.ws, order_id=order_id, now=self._clock())
+
+    def advance_current_order(
+        self, ctx: CallContext, *, order_id: str, transition: str,
+    ) -> dict[str, Any] | None:
+        """The same transition, only if `order_id` is `ctx.actor`'s current order
+        (`get_current_order`); decided by the write itself. `{orderId, status, applied}` of
+        their current order afterwards, `None` when they have none.
+        """
+        _method, expected, status = self._order_transition(transition)
+        return self._repo.advance_current_order(
+            ctx.ws, customer_id=ctx.actor, order_id=order_id, expected=expected,
+            status=status, now=self._clock(),
+        )
 
     # ── §17 Durable customer profile (K-054 M6) ───────────────────────────────
     #
@@ -3679,14 +3698,13 @@ class Services:
         )
         return {"name": result["name"], "deliveryAddress": result["deliveryAddress"]}
 
-    # ── §18 Storefront order reads (QUERIES.md §18, salesperson-ui S4) ────────
+    # ── §18 Storefront order read (QUERIES.md §18.8, salesperson-ui S4) ───────
     #
-    # `docs/plans/salesperson-ui-graph.md` §10, the two primitives the storefront
-    # needs and §16/§17 did not provide. Both are **thin on purpose**: they exist
+    # `docs/plans/salesperson-ui-graph.md` §10.1. **Thin on purpose**: it exists
     # so `storefront.py` never holds Cypher (`falkor-chat/AGENTS.md` rule 1,
-    # `DESIGN.md` §14.2), and `ctx.actor` is `customerId` throughout — the same
+    # `DESIGN.md` §14.2), and `ctx.actor` is `customerId` — the same
     # workspace-local `Customer` anchor §16/§17 already resolve it to. No
-    # `ensure_customer` call applies: both are reads.
+    # `ensure_customer` call applies: it is a read.
 
     def get_current_order(self, ctx: CallContext) -> dict[str, Any] | None:
         """This customer's current order — the most recently *placed* one,
@@ -3700,23 +3718,6 @@ class Services:
         demonstration (graph note §10.1).
         """
         return self._repo.get_customer_current_order(ctx.ws, customer_id=ctx.actor)
-
-    def order_belongs_to_customer(
-        self, ctx: CallContext, *, order_id: str
-    ) -> dict[str, Any]:
-        """`{"owned": bool, "status": str | None}` — always both fields, never
-        `None`: an unknown order, an unknown customer and another participant's
-        order are all `{"owned": False, "status": None}` (graph note §10.2).
-
-        **The ownership gate `advance_order` does not have.** That method's
-        guarded CAS is keyed on `orderId` alone, so a caller acting on behalf of
-        a participant must check this first — otherwise anyone who learned
-        another participant's `orderId` could cancel their order. `status` comes
-        back with it so the caller can decide `404` before attempting the CAS.
-        """
-        return self._repo.order_belongs_to_customer(
-            ctx.ws, customer_id=ctx.actor, order_id=order_id,
-        )
 
     # ── Structured NL query generation (K-055 M6) — no QUERIES.md section ─────
     #    (compiler-produced Cypher, not a query 1:1-mapped to QUERIES.md)

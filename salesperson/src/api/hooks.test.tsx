@@ -194,7 +194,7 @@ describe('C4 (hook level) — orderAdvance\'s 504 actually re-reads GET /shop/ap
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1));
 
     await act(async () => {
-      mutateFn!('fulfill');
+      mutateFn!({ orderId: 'order-7', transition: 'fulfill' });
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
@@ -385,7 +385,7 @@ describe('an order that is moved on', () => {
     await waitFor(() => expect(now.state.data).toBeDefined());
     if (how === 'offline') act(() => onlineManager.setOnline(false));
     fetchMock.mockClear();
-    act(() => now.advance.mutate('cancel'));
+    act(() => now.advance.mutate({ orderId: order.orderId, transition: 'cancel' }));
     await waitFor(() => expect(now.advance.action).toEqual({ kind: 'reread', via: { endpoint: 'state' } }));
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(now.advance.isError).toBe(true));
@@ -409,7 +409,7 @@ describe('an order that is moved on', () => {
     void client.invalidateQueries({ queryKey: ['state'] });
     await waitFor(() => expect(answerPoll).toBeDefined());
     const olderPoll = answerPoll!;
-    act(() => now.advance.mutate('fulfill'));
+    act(() => now.advance.mutate({ orderId: order.orderId, transition: 'fulfill' }));
     await waitFor(() => expect(now.state.data?.order?.status).toBe('fulfilled'));
     await act(async () => {
       olderPoll(jsonResponse(200, { ...sampleStateResponse(), order }));

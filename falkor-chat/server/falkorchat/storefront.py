@@ -191,19 +191,27 @@ class ResetStateUnknownError(StorefrontError):
 
 
 class UnknownOrderError(StorefrontError):
-    """The order does not exist, or belongs to another participant — the two are
-    deliberately indistinguishable (`services.order_belongs_to_customer`, graph
-    note §10.2).
+    """The participant has placed no order, or a reset has just taken it away.
 
     Maps to **`404`**. §5.3 C10: an ordinary stale-button outcome, never an auth
     failure — the client must not clear a credential over it.
     """
 
 
+class OrderNotCurrentError(StorefrontError):
+    """The order named is not the participant's current one, and nothing was changed: a
+    newer order was placed, or it never was theirs. The two are one answer, so an order id
+    does not tell whether such an order exists.
+
+    Maps to **`409`**. Also §5.3 C10: never an auth failure.
+    """
+
+    code = "order_not_current"
+
+
 class OrderTransitionRefusedError(StorefrontError):
-    """The order is the participant's own, but its current status does not match
-    the transition's guard — a stale, duplicate or out-of-order button press
-    (`services.advance_order` returning `None`).
+    """The order is the participant's current one, but its status does not match
+    the transition's guard — a stale, duplicate or out-of-order button press.
 
     Maps to **`409`**, carrying the order's current status so the client can
     repaint. Also §5.3 C10: never an auth failure.
@@ -1853,45 +1861,36 @@ class Storefront:
             for row in self._catalog_rows(language)
         ]
 
-    # ── the order lifecycle, gated on ownership (§4.6 / §5.2) ───────────────
+    # ── the order lifecycle, on the participant's current order (§4.6 / §5.2) ─
 
     def advance_own_order(
         self, ctx: CallContext, *, order_id: str, transition: str
     ) -> dict[str, Any]:
-        """Drive one lifecycle transition on **this participant's own** order.
+        """Drive one lifecycle transition on **this participant's current** order.
 
-        `services.order_belongs_to_customer` first, always
-        (`docs/QUERIES.md` §18.9): `services.advance_order`'s guarded CAS is
-        keyed on `orderId` alone, so without this gate anyone who learned
-        another participant's `orderId` could cancel their order. No storefront
-        route puts an `orderId` in a request body (§5.2), which makes the gate
-        defence in depth — and the only thing standing between the two.
+        `order_id` is the order the page shows. `services.advance_current_order` compares
+        it with the current one inside the write, so neither a newer order nor another
+        participant's can be changed, whatever happens at the same moment.
 
-        Raises `UnknownOrderError` (`404`) when the order is unknown *or* is
-        someone else's — the two are one answer by construction, and neither may
-        be distinguishable from the other. Raises
-        `OrderTransitionRefusedError` (`409`, carrying the current status) when
-        the CAS guard does not match: a stale or duplicate button press. Both
-        are ordinary stale-button outcomes, **never** auth failures (§5.3 C10).
+        Raises `UnknownOrderError` (`404`) without any order, `OrderNotCurrentError`
+        (`409`) when it is another one, and `OrderTransitionRefusedError` (`409`, carrying
+        the current status) when the status does not allow it. All are ordinary
+        stale-button outcomes, **never** auth failures (§5.3 C10).
 
-        `services.advance_order`'s own `UnknownOrderTransitionError` is
-        deliberately **not** caught: S8's Pydantic enum answers `422` before the
-        call, so reaching it means a caller bypassed the model — a bug, not a
-        runtime race.
+        `UnknownOrderTransitionError` is deliberately **not** caught: S8's Pydantic enum
+        answers `422` before the call, so reaching it means a caller bypassed the model —
+        a bug, not a runtime race.
         """
-        ownership = self._services.order_belongs_to_customer(ctx, order_id=order_id)
-        if not ownership["owned"]:
-            raise UnknownOrderError(
-                f"order {order_id!r} is not an order of {ctx.actor!r}"
-            )
-        result = self._services.advance_order(
+        current = self._services.advance_current_order(
             ctx, order_id=order_id, transition=transition
         )
-        if result is None:
-            raise OrderTransitionRefusedError(
-                order_id, transition, ownership["status"]
-            )
-        return {"orderId": result["orderId"], "status": result["status"]}
+        if current is None:
+            raise UnknownOrderError(f"{ctx.actor!r} has no order")
+        if current["orderId"] != order_id:
+            raise OrderNotCurrentError("this is not the current order: nothing was changed")
+        if not current["applied"]:
+            raise OrderTransitionRefusedError(order_id, transition, current["status"])
+        return {"orderId": order_id, "status": current["status"]}
 
     # ── "reset mine" (§4.8, graph note §4/§7/§12) ───────────────────────────
 

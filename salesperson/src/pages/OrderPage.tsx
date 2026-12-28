@@ -1,19 +1,21 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCatalogue } from '../api/catalogue';
 import type { ErrorAction } from '../api/dispatch';
-import type { OrderBlock, OrderStatus, OrderTransition } from '../api/endpoints';
+import type { OrderBlock, OrderChange, OrderStatus, OrderTransition } from '../api/endpoints';
 import { useAdvanceOrder } from '../api/hooks';
 import { PurchaseLine } from '../components/purchase/PurchaseLine';
 import { Totals } from '../components/purchase/Totals';
 import { formatDate } from '../i18n/format';
 import { useLocale } from '../i18n/useLocale';
+import { CancelOrder } from './CancelOrder';
 import { EmptyPage } from './EmptyPage';
 import { VisitorPage } from './VisitorPage';
 
 export function OrderPage() {
   const { t } = useTranslation();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const toHeading = useCallback(() => headingRef.current?.focus({ preventScroll: true }), []);
   const empty = (
     <EmptyPage title={t('store.order.emptyTitle')} body={t('store.order.emptyBody')} />
   );
@@ -24,17 +26,7 @@ export function OrderPage() {
       headingRef={headingRef}
       empty={empty}
     >
-      {({ order }) =>
-        order ? (
-          <PlacedOrder
-            key={order.orderId}
-            order={order}
-            onButtonGone={() => headingRef.current?.focus({ preventScroll: true })}
-          />
-        ) : (
-          empty
-        )
-      }
+      {({ order }) => (order ? <PlacedOrder order={order} onButtonGone={toHeading} /> : empty)}
     </VisitorPage>
   );
 }
@@ -46,9 +38,16 @@ const CHANGES = {
 } as const satisfies Record<OrderTransition, { from: OrderStatus; to: OrderStatus }>;
 
 /** Which text of `store.order.failure` says what went wrong, if anything did: whatever
- * the answer was, `status` is read after it. */
-function failureOf(action: ErrorAction | null, asked: OrderTransition | undefined, status: OrderStatus) {
-  if (asked && status === CHANGES[asked].to) return null;
+ * the answer was, `order` is read after it, and may be a newer one than the one `asked` for. */
+function failureOf(
+  action: ErrorAction | null,
+  asked: OrderChange | undefined,
+  { orderId, status }: OrderBlock,
+) {
+  if (action?.kind === 'orderNotCurrent') return 'newer';
+  if (asked?.orderId !== orderId) return null;
+  const { from, to } = CHANGES[asked.transition];
+  if (status === to) return null;
   switch (action?.kind) {
     case undefined:
     case 'clearParticipant': // the page is about to leave
@@ -58,7 +57,7 @@ function failureOf(action: ErrorAction | null, asked: OrderTransition | undefine
     case 'reread':
       return 'unconfirmed';
     default:
-      return asked && status === CHANGES[asked].from ? 'failed' : null;
+      return status === from ? 'failed' : null;
   }
 }
 
@@ -72,8 +71,8 @@ function PlacedOrder({ order, onButtonGone }: PlacedOrderProps) {
   const { locale } = useLocale();
   const products = useCatalogue(locale).data?.products;
   const { advance, action, isPending, variables } = useAdvanceOrder();
-  const { status } = order;
-  const failure = isPending ? null : failureOf(action, variables, status);
+  const { orderId, status } = order;
+  const failure = isPending ? null : failureOf(action, variables, order);
 
   // "Cancel order" goes away with the status it belongs to.
   useEffect(() => {
@@ -87,7 +86,7 @@ function PlacedOrder({ order, onButtonGone }: PlacedOrderProps) {
         type="button"
         className="btn btn--ghost"
         aria-disabled={isOff}
-        onClick={() => !isOff && advance(transition)}
+        onClick={() => !isOff && advance({ orderId, transition })}
       >
         {t(`store.order.demo.${transition}`)}
       </button>
@@ -128,7 +127,7 @@ function PlacedOrder({ order, onButtonGone }: PlacedOrderProps) {
           </div>
           <div>
             <dt>{t('store.order.number')}</dt>
-            <dd className="facts__code">{order.orderId}</dd>
+            <dd className="facts__code">{orderId}</dd>
           </div>
           <div>
             <dt>{t('store.order.placedAt')}</dt>
@@ -137,14 +136,13 @@ function PlacedOrder({ order, onButtonGone }: PlacedOrderProps) {
         </dl>
         <Totals totals={order} />
         {status === 'placed' && (
-          <button
-            type="button"
-            className="btn btn--ghost btn--block"
-            aria-disabled={isPending}
-            onClick={() => advance('cancel')}
-          >
-            {t('store.order.cancel')}
-          </button>
+          <CancelOrder
+            order={order}
+            isPending={isPending}
+            isCancelling={isPending && variables?.transition === 'cancel'}
+            onConfirm={() => advance({ orderId, transition: 'cancel' })}
+            onFocusLost={onButtonGone}
+          />
         )}
         <div className="note" role="status">
           {failure && <p className="note--alert">{t(`store.order.failure.${failure}`)}</p>}

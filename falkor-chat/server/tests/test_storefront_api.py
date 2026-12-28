@@ -55,6 +55,7 @@ import contextlib
 import hmac
 import inspect
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -225,6 +226,7 @@ TABLE: dict[tuple[str, str], set[tuple[int, str]]] = {
         (200, "ok"),
         (401, "invalid_token"),
         (404, "no_current_order"),
+        (409, "order_not_current"),
         (409, "order_transition_refused"),
         (422, "validation_failed"),
         (503, "graph_unavailable"),          # [X]
@@ -789,7 +791,9 @@ CALLS: dict[tuple[str, str], dict] = {
     },
     ("PUT", f"{API_PREFIX}/language"): {"json": {"language": "es"}},
     ("POST", f"{API_PREFIX}/checkout"): {},
-    ("POST", f"{API_PREFIX}/order/advance"): {"json": {"transition": "cancel"}},
+    ("POST", f"{API_PREFIX}/order/advance"): {
+        "json": {"orderId": "0" * 32, "transition": "cancel"}
+    },
     ("POST", f"{API_PREFIX}/reset"): {},
     ("POST", f"{API_PREFIX}/presenter/session"): {"json": {"key": PRESENTER_KEY}},
     ("GET", f"{API_PREFIX}/presenter/participants"): {},
@@ -2009,24 +2013,143 @@ def test_a_message_whose_language_read_fails_stands_without_a_reply(seeded):
 # ── POST /shop/api/order/advance ─────────────────────────────────────────────
 
 
+def _advance(client, session, order_id, transition):
+    return client.post(f"{API_PREFIX}/order/advance", headers=_bearer(session),
+                       json={"orderId": order_id, "transition": transition})
+
+
+def _statuses(repo, *order_ids) -> list[str]:
+    return [repo.get_order(WS, order_id=order_id)["status"] for order_id in order_ids]
+
+
 def test_advancing_an_order_returns_the_new_status(client, seeded):
     session = _join(client, "Ada", "en")
     order_id = _place_order(seeded, session["participantId"])
 
-    response = client.post(f"{API_PREFIX}/order/advance", headers=_bearer(session),
-                           json={"transition": "fulfill"})
+    response = _advance(client, session, order_id, "fulfill")
 
     assert response.status_code == 200
     assert response.json() == {"orderId": order_id, "status": "fulfilled"}
+    assert _statuses(seeded, order_id) == ["fulfilled"]
+
+
+@pytest.mark.parametrize(("transition", "before"), [
+    ("cancel", "placed"), ("fulfill", "placed"), ("deliver", "fulfilled"),
+])
+def test_an_order_that_is_no_longer_the_current_one_is_409_and_changes_nothing(
+    client, seeded, transition, before
+):
+    """The page still showed the first order when the second had just been placed. The
+    button may change neither: not the first, which the shop shows nowhere any more, and
+    not the second, which the visitor has not seen."""
+    session = _join(client, "Ada", "en")
+    services = _services_on(seeded)
+    ctx = CallContext(ws=WS, actor=session["participantId"])
+    order_ids = []
+    for product_id in ("widget-001", "widget-002"):
+        services.add_cart_item(ctx, product_id=product_id, quantity=1)
+        order_ids.append(services.place_order(ctx)["order"]["orderId"])
+        if before == "fulfilled":
+            services.advance_order(ctx, order_id=order_ids[-1], transition="fulfill")
+
+    response = _advance(client, session, order_ids[0], transition)
+
+    assert (response.status_code, response.json()["error"]) == (409, "order_not_current")
+    assert _statuses(seeded, *order_ids) == [before, before]
+    # and the newest one goes on as before
+    assert _advance(client, session, order_ids[1], transition).status_code == 200
+
+
+class _OrderedMeanwhile:
+    """A connection on which `order()` runs right before the first query that writes a
+    status: the last moment at which another order can still come in between."""
+
+    def __init__(self, conn, order) -> None:  # noqa: ANN001
+        self._conn, self._order, self.has_run = conn, order, False
+
+    def select_graph(self, name):
+        graph, outer = self._conn.select_graph(name), self
+
+        class Graph:
+            def query(self, cypher, *args, **kwargs):
+                if not outer.has_run and re.search(r"SET \w+\.status", cypher):
+                    outer.has_run = True
+                    outer._order()
+                return graph.query(cypher, *args, **kwargs)
+
+            def __getattr__(self, name):
+                return getattr(graph, name)
+
+        return Graph()
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+
+def test_an_order_placed_right_before_the_write_stops_it(seeded, conn):
+    """Whether the order is the current one is decided by the write itself. A check read
+    before it would let the new order in between, and cancel the one that is gone."""
+    services = _services_on(seeded)  # one clock: two orders are never equally new
+    placed = []
+
+    def order(product_id="widget-002"):
+        ctx = CallContext(ws=WS, actor=session["participantId"])
+        services.add_cart_item(ctx, product_id=product_id, quantity=1)
+        placed.append(services.place_order(ctx)["order"]["orderId"])
+
+    meanwhile = _OrderedMeanwhile(conn, order)
+    with TestClient(_build_app(repository_module.Repository(meanwhile))) as client:
+        session = _join(client, "Ada", "en")
+        order("widget-001")
+        response = _advance(client, session, placed[0], "cancel")
+
+    assert meanwhile.has_run
+    assert (response.status_code, response.json()["error"]) == (409, "order_not_current")
+    assert _statuses(seeded, *placed) == ["placed", "placed"]
+
+
+def test_an_order_of_somebody_else_is_refused_like_one_that_does_not_exist(client, seeded):
+    """An order id says nothing about whether such an order exists."""
+    ada, bob = _join(client, "Ada", "en"), _join(client, "Bob", "es")
+    adas = _place_order(seeded, ada["participantId"])
+    bobs = _place_order(seeded, bob["participantId"], "widget-002")
+
+    theirs, nobodys = (_advance(client, bob, order_id, "cancel")
+                       for order_id in (adas, "f" * len(adas)))
+
+    assert (theirs.status_code, theirs.json()["error"]) == (409, "order_not_current")
+    assert (nobodys.status_code, nobodys.json()) == (theirs.status_code, theirs.json())
+    assert _statuses(seeded, adas, bobs) == ["placed", "placed"]
 
 
 def test_advancing_with_no_order_is_404_and_not_an_auth_failure(client):
     """§5.3 C10: an ordinary stale-button outcome. Routing this through C3
     would log a participant out for pressing a stale `cancel`."""
     session = _join(client, "Ada", "en")
-    response = client.post(f"{API_PREFIX}/order/advance", headers=_bearer(session),
-                           json={"transition": "cancel"})
+    response = _advance(client, session, "0" * 32, "cancel")
     assert response.status_code == 404
+    assert response.json()["error"] == "no_current_order"
+
+
+@pytest.mark.parametrize("reset", ["reset_participant", "reset_all"])
+def test_an_order_reset_away_after_the_credential_check_is_404(
+    client, seeded, reset, monkeypatch
+):
+    """C10 again: the order was theirs a moment ago, and a reset landed before the write."""
+    session = _join(client, "Ada", "en")
+    order_id = _place_order(seeded, session["participantId"])
+    shop = client.app.state.storefront
+    resolve = shop.resolve_token
+
+    def resolved_then_reset(bearer):
+        record = resolve(bearer)
+        shop.reset_all() if reset == "reset_all" else shop.reset_participant(record)
+        return record
+
+    monkeypatch.setattr(shop, "resolve_token", resolved_then_reset)
+    response = _advance(client, session, order_id, "fulfill")
+
+    assert response.status_code == 404, response.text
     assert response.json()["error"] == "no_current_order"
 
 
@@ -2034,25 +2157,38 @@ def test_a_stale_transition_is_409_carrying_the_current_status(client, seeded):
     """The CAS guard did not match — the order already moved on. The body
     carries the current status so the client can repaint rather than guess."""
     session = _join(client, "Ada", "en")
-    _place_order(seeded, session["participantId"])
-    headers = _bearer(session)
-    assert client.post(f"{API_PREFIX}/order/advance", headers=headers,
-                       json={"transition": "cancel"}).status_code == 200
+    order_id = _place_order(seeded, session["participantId"])
+    assert _advance(client, session, order_id, "fulfill").status_code == 200
 
-    response = client.post(f"{API_PREFIX}/order/advance", headers=headers,
-                           json={"transition": "cancel"})
+    response = _advance(client, session, order_id, "cancel")
 
     assert response.status_code == 409
     assert response.json()["error"] == "order_transition_refused"
-    assert response.json()["status"] == "cancelled"
+    assert response.json()["status"] == "fulfilled"
+    assert _statuses(seeded, order_id) == ["fulfilled"]
 
 
 def test_an_unknown_transition_is_a_422_naming_transition(client):
     session = _join(client, "Ada", "en")
-    response = client.post(f"{API_PREFIX}/order/advance", headers=_bearer(session),
-                           json={"transition": "teleport"})
+    response = _advance(client, session, "0" * 32, "teleport")
     assert response.status_code == 422
     assert response.json() == {"error": "validation_failed", "field": "transition"}
+
+
+@pytest.mark.parametrize("sent", [
+    {}, {"orderId": None}, {"orderId": ""}, {"orderId": "a b"}, {"orderId": "abc\n"},
+    {"orderId": "x" * 65}, {"orderId": 7},
+])
+def test_a_missing_or_malformed_order_id_is_a_422_and_changes_nothing(client, seeded, sent):
+    """Required: a page from before this rule would otherwise act on an order it does not
+    show."""
+    session = _join(client, "Ada", "en")
+    order_id = _place_order(seeded, session["participantId"])
+    response = client.post(f"{API_PREFIX}/order/advance", headers=_bearer(session),
+                           json={**sent, "transition": "cancel"})
+    assert response.status_code == 422
+    assert response.json() == {"error": "validation_failed", "field": "orderId"}
+    assert _statuses(seeded, order_id) == ["placed"]
 
 
 # ── POST /shop/api/reset ─────────────────────────────────────────────────────
@@ -2494,7 +2630,7 @@ def test_a_participant_token_reaches_no_other_participants_data(client, seeded):
     ada_h, bob_h = _bearer(ada), _bearer(bob)
 
     client.post(f"{API_PREFIX}/messages", headers=ada_h, json={"text": "ada speaks"})
-    _place_order(seeded, ada["participantId"])
+    ada_order = _place_order(seeded, ada["participantId"])
     services = _services_on(seeded)
     ada_ctx = CallContext(ws=WS, actor=ada["participantId"])
     services.add_cart_item(ada_ctx, product_id="widget-002", quantity=3)
@@ -2509,8 +2645,7 @@ def test_a_participant_token_reaches_no_other_participants_data(client, seeded):
     # B cannot touch A's order, and the refusal is the same `404` a participant
     # with no order at all gets — "unknown" and "someone else's" are one answer
     # by construction (§4.6), so nothing leaks by status code either.
-    advance = client.post(f"{API_PREFIX}/order/advance", headers=bob_h,
-                          json={"transition": "cancel"})
+    advance = _advance(client, bob, ada_order, "cancel")
     assert advance.status_code == 404
 
     # B's reset leaves A's transcript, cart and order untouched
@@ -3409,35 +3544,6 @@ def test_resetting_a_participant_the_graph_no_longer_has_is_404(seeded):
     assert repo.calls == 1
 
 
-def test_an_order_that_stops_being_theirs_mid_transition_is_404(seeded):
-    """P10-5 / M-V: `advance_order`'s `except UnknownOrderError` had no producer
-    either — and that escape is a `StorefrontError`, so deleting the branch
-    turned it into a **bare `500`**, P10-2's family one route over.
-
-    The state is a race the plan names: the participant held an order when
-    `get_current_order` answered, and `order_belongs_to_customer` says it is not
-    theirs by the time the CAS is attempted — a reset or a racing sweep landed
-    in between. §4.6 makes that indistinguishable from "no order of theirs", so
-    both are the same `404` (C10: an ordinary stale button, never an auth
-    failure)."""
-    repo = _PatchedMethodRepo(
-        seeded, "order_belongs_to_customer", {"owned": False, "status": None}
-    )
-    with TestClient(_build_app(repo)) as client:
-        session = _join(client, "Ada", "en")
-        _place_order(seeded, session["participantId"])
-        response = client.post(
-            f"{API_PREFIX}/order/advance",
-            headers=_bearer(session), json={"transition": "fulfill"},
-        )
-
-    assert response.status_code == 404, response.text
-    assert response.json()["error"] == "no_current_order"
-    # the branch under test is the `except`, not the `current is None` guard —
-    # so the ownership check must actually have been reached
-    assert repo.calls == 1
-
-
 def test_the_service_error_map_is_read_off_the_one_seam():
     """`service_error_response` is the seam the live handler and the gate share,
     in the same sense `cross_cutting_response` is — asserted directly because
@@ -3918,9 +4024,9 @@ def _attribute_targets(node, prefixes: set[str]) -> set[str]:
     `shop._services.<name>` is an Attribute on an Attribute
     (`docs/reviews/salesperson-ui-impl.md` `## Pass 12`, P12-1).
 
-    Parsed, not grepped, for the reason `_caught_names` is: `advance_order`'s
-    docstring names `services.order_belongs_to_customer` in prose, which a
-    substring search reports as a call and an AST walk does not see.
+    Parsed, not grepped, for the reason `_caught_names` is: docstrings name
+    `services.<method>` in prose, which a substring search reports as a call
+    and an AST walk does not see.
     """
     return {
         child.attr
@@ -4425,10 +4531,10 @@ def _raise_sites(node) -> list[tuple[str, str]]:
 
 
 # Every `Services` method a `/shop/api` route can reach **today**, spelled out
-# so that the step which adds one has to come back here. Three of them are
+# so that the step which adds one has to come back here. Two of them are
 # direct — `services.<name>` in the router — and the others arrive through
 # `shop.<method>`: `get_state` → `get_cart`/`get_current_order`/`get_profile`,
-# `advance_own_order` → `advance_order`/`order_belongs_to_customer`,
+# `advance_own_order` → `advance_current_order`,
 # `join`/`reset_participant` → `save_profile`, `list_catalog` →
 # `_catalog_rows` → `catalog`, which is two hops down, and the cart, language
 # and checkout methods.
@@ -4456,10 +4562,10 @@ def _raise_sites(node) -> list[tuple[str, str]]:
 # boundary, not anything measured here (`## Pass 15`, P15-2).
 SERVICE_LAYER_REACH_TODAY = frozenset({
     # direct, in the router body
-    "read_messages", "post_message", "get_current_order",
+    "read_messages", "post_message",
     # through `shop.<method>` → `self._services.<name>`
-    "get_cart", "get_profile", "save_profile",
-    "advance_order", "order_belongs_to_customer",
+    "get_cart", "get_current_order", "get_profile", "save_profile",
+    "advance_current_order",
     # cyber-storefront §3.3 to §3.5: the catalogue, clicks, the language, the checkout
     "catalog", "click_cart", "language_state", "set_language", "rewrite_opener",
     "post_agent_answer", "read_thread", "save_shown_summary",
@@ -4855,7 +4961,7 @@ def test_the_alias_reader_covers_every_binding_form_the_grammar_has():
 STOREFRONT_RAISES_TODAY = frozenset({
     "DemoNotSeededError", "QuiesceTimeoutError", "UnknownParticipantError",
     "UnscopedParticipantError", "ResetStateUnknownError",
-    "UnknownOrderError", "OrderTransitionRefusedError",
+    "UnknownOrderError", "OrderNotCurrentError", "OrderTransitionRefusedError",
     "TurnNotScheduledError", "BadPresenterKeyError", "ResetAllStateUnknownError",
     # cyber-storefront §3.3 to §3.5
     "TurnInProgressError", "LanguageLockedError", "CartEmptyError", "VisitResetError",
@@ -4875,7 +4981,7 @@ STOREFRONT_RAISES_TODAY = frozenset({
 # could reach five. `ThreadNotFoundError`, `UnknownActorError` and
 # `UnknownMemberError` (from `_validate_and_derive_role` / `_dispatch_write`)
 # are `SERVICE_ERROR_RESPONSES` rows — mapped, not excused.
-# `UnknownOrderTransitionError` is `services.advance_order`'s guard on an
+# `UnknownOrderTransitionError` is `services.advance_current_order`'s guard on an
 # unknown transition string, already in `SERVICE_ERRORS_UNREACHABLE` with a
 # behavioural reason (§5.3 C11: `AdvanceOrderIn.transition` is a `Literal` of
 # exactly the three it accepts, so `422 validation_failed` answers first) that

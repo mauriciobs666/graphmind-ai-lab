@@ -34,6 +34,8 @@ METHODS = {
         "test", customer_id="v", order_id="o", now=1, lines=[], shipping=0, shown=None),
     "GET_ORDER": lambda repo: repo.get_order("test", order_id="o"),
     "CURRENT_ORDER": lambda repo: repo.get_customer_current_order("test", customer_id="v"),
+    "ADVANCE_ORDER": lambda repo: repo.advance_current_order(
+        "test", customer_id="v", order_id="o", expected="placed", status="cancelled", now=1),
     "SAVE_SHOWN": lambda repo: repo.save_shown_summary("test", customer_id="v", summary=None),
     "READ_SHOWN": lambda repo: repo.read_shown_summary("test", customer_id="v"),
     "LANGUAGE_STATE": lambda repo: repo.read_language_state(

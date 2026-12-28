@@ -1,4 +1,5 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../i18n/config';
 import type { FakeShop, FakeVisitor, ShopAnswer, ShopRequest } from '../testing/fakeShop';
@@ -24,6 +25,24 @@ const isAdvance = ({ path }: ShopRequest) => path === '/shop/api/order/advance';
 const button = (name: string) => screen.getByRole('button', { name });
 const status = () => document.querySelector('.status')?.textContent;
 const summary = () => screen.getByRole('complementary');
+const CANCEL = { name: 'Cancel order' };
+const KEEP = { name: 'No, keep the order' };
+const YES = { name: 'Yes, cancel the order' };
+const question = () => screen.queryByText(/^Cancel order order-\d+ for /);
+/** Presses "Cancel order"; the question is open then. */
+async function askToCancel(user: UserEvent) {
+  await user.click(await screen.findByRole('button', CANCEL));
+  expect(question()).toBeInTheDocument();
+}
+/** The next order: another number and another total. */
+function ordersAgain(shop: FakeShop, visitor: FakeVisitor) {
+  const first = visitor.order!;
+  visitor.cart.set('camera', 1);
+  const second = shop.placeOrder(visitor);
+  expect(second.orderId).not.toBe(first.orderId);
+  expect(second.total).not.toBe(first.total);
+  return second;
+}
 const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 200))); // some polls
 
 it('shows what was ordered, the totals and the status', async () => {
@@ -96,12 +115,16 @@ it('shows an order as soon as the agent has placed it', async () => {
 
 it('can be cancelled until it is shipped, and the focus is not lost with the button', async () => {
   const { user, visitor, requests } = await openAsVisitor('/order', { before: hasOrdered });
-  await user.click(await screen.findByRole('button', { name: 'Cancel order' }));
+  await askToCancel(user);
+  await user.click(button(YES.name));
   await waitFor(() => expect(status()).toBe('Cancelled'));
+  expect(question()).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   expect(visitor.order!.status).toBe('cancelled');
-  expect(requests.filter(isAdvance).map(({ body }) => body)).toEqual([{ transition: 'cancel' }]);
+  expect(requests.filter(isAdvance).map(({ body }) => body)).toEqual([
+    { orderId: visitor.order!.orderId, transition: 'cancel' },
+  ]);
   for (const name of ['Mark as shipped', 'Mark as delivered']) {
     expect(button(name)).toHaveAttribute('aria-disabled', 'true');
     await user.click(button(name));
@@ -110,7 +133,7 @@ it('can be cancelled until it is shipped, and the focus is not lost with the but
 });
 
 it('goes to "shipped", then "delivered", with the demo controls apart from the customer\'s', async () => {
-  const { user, requests } = await openAsVisitor('/order', { before: hasOrdered });
+  const { user, visitor, requests } = await openAsVisitor('/order', { before: hasOrdered });
   await screen.findByRole('button', { name: 'Cancel order' });
   const demo = screen.getByRole('region', { name: 'Demo controls' });
   expect(within(demo).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
@@ -121,17 +144,18 @@ it('goes to "shipped", then "delivered", with the demo controls apart from the c
   await user.click(button('Mark as delivered'));
   await waitFor(() => expect(status()).toBe('Delivered'));
   expect(requests.filter(isAdvance).map(({ body }) => body)).toEqual([
-    { transition: 'fulfill' },
-    { transition: 'deliver' },
+    { orderId: visitor.order!.orderId, transition: 'fulfill' },
+    { orderId: visitor.order!.orderId, transition: 'deliver' },
   ]);
 });
 
 it('is asked once by two clicks, also before the page has drawn the first', async () => {
-  const { requests } = await openAsVisitor('/order', { before: hasOrdered });
-  const cancel = await screen.findByRole('button', { name: 'Cancel order' });
+  const { user, requests } = await openAsVisitor('/order', { before: hasOrdered });
+  await askToCancel(user);
+  const yes = button(YES.name);
   act(() => {
-    cancel.click();
-    cancel.click();
+    yes.click();
+    yes.click();
   });
   await waitFor(() => expect(status()).toBe('Cancelled'));
   expect(requests.filter(isAdvance)).toHaveLength(1);
@@ -149,7 +173,8 @@ it.each<[string, ShopAnswer | null, string]>([
     intercept: () => (request) =>
       isAdvance(request) ? (answer ?? Promise.reject(new TypeError('Failed to fetch'))) : undefined,
   });
-  await user.click(await screen.findByRole('button', { name: 'Cancel order' }));
+  await askToCancel(user);
+  await user.click(button(YES.name));
   expect(await screen.findByText(text, { exact: false })).toBeInTheDocument();
   expect(status()).toBe('Placed');
 });
@@ -175,6 +200,7 @@ it.each([
     },
   });
   await user.click(await screen.findByRole('button', { name }));
+  if (name === 'Cancel order') await user.click(button(YES.name));
   await waitFor(() => expect(status()).toBe(after));
   await later();
   expect(within(summary()).getAllByRole('status').at(-1)).toBeEmptyDOMElement();
@@ -206,10 +232,209 @@ it('does not say "not changed" of an order that has changed meanwhile', async ()
       return { status: 503, body: { error: 'graph_unavailable' } };
     },
   });
-  await user.click(await screen.findByRole('button', { name: 'Cancel order' }));
+  await askToCancel(user);
+  await user.click(button(YES.name));
   await waitFor(() => expect(status()).toBe('Shipped'));
   await later();
   expect(summary()).not.toHaveTextContent('was not changed');
+});
+
+it.each([
+  ['en', 'Cancel order', 'Cancel order # for $123.00? This cannot be undone.', 'No, keep the order', 'Yes, cancel the order'],
+  ['pt-BR', 'Cancelar pedido', 'Cancelar o pedido #, no valor de $123.00? Isso não pode ser desfeito.', 'Não, manter o pedido', 'Sim, cancelar o pedido'],
+  ['es', 'Cancelar pedido', '¿Cancelar el pedido #, por $123.00? Esto no se puede deshacer.', 'No, mantener el pedido', 'Sí, cancelar el pedido'],
+])('asks first, and names the order as the page does; "no" comes first (%s)', async (language, name, text, no, yes) => {
+  const { user, visitor, requests } = await openAsVisitor('/order', { language, before: hasOrdered });
+  await user.click(await screen.findByRole('button', { name }));
+  expect(screen.getByText(text.replace('#', visitor.order!.orderId))).toHaveFocus();
+  expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+  await user.tab();
+  expect(button(no)).toHaveFocus();
+  await user.tab();
+  expect(button(yes)).toHaveFocus();
+  expect(requests.filter(isAdvance)).toEqual([]);
+});
+
+it.each<[string, (user: UserEvent) => Promise<unknown>]>([
+  ['"no"', (user) => user.click(button(KEEP.name))],
+  ['"no" from the keyboard', (user) => user.keyboard('{Tab}{Enter}')],
+  ['Escape at once', (user) => user.keyboard('{Escape}')],
+  ['Escape at "yes"', (user) => user.keyboard('{Tab}{Tab}{Escape}')],
+])('changes nothing and asks nothing of the shop after %s', async (_, decline) => {
+  const { user, visitor, requests } = await openAsVisitor('/order', { before: hasOrdered });
+  await askToCancel(user);
+  await decline(user);
+  expect(question()).not.toBeInTheDocument();
+  expect(button('Cancel order')).toHaveFocus();
+  await later();
+  expect(requests.filter(isAdvance)).toEqual([]);
+  expect(visitor.order!.status).toBe('placed');
+  await askToCancel(user); // and it asks again
+});
+
+it('changes nothing when the visitor leaves the page at the question', async () => {
+  const { user, router, visitor, requests } = await openAsVisitor('/order', { before: hasOrdered });
+  await askToCancel(user);
+  await act(() => router.navigate('/cart'));
+  await act(() => router.navigate('/order'));
+  expect(await screen.findByRole('button', CANCEL)).toBeInTheDocument();
+  expect(question()).not.toBeInTheDocument();
+  expect(requests.filter(isAdvance)).toEqual([]);
+  expect(visitor.order!.status).toBe('placed');
+});
+
+it('says that it is cancelling, and what is on its way cannot be taken back', async () => {
+  let answerNow = () => {};
+  const { user, requests } = await openAsVisitor('/order', {
+    before: hasOrdered,
+    intercept: () => (request, answer) =>
+      isAdvance(request) ? new Promise((resolve) => (answerNow = () => resolve(answer()))) : undefined,
+  });
+  await askToCancel(user);
+  await user.click(button(YES.name));
+  expect(button('Cancelling…')).toHaveAttribute('aria-disabled', 'true');
+  expect(button(KEEP.name)).toHaveAttribute('aria-disabled', 'true');
+  await user.keyboard('{Escape}');
+  await user.click(button(KEEP.name));
+  await user.click(button('Cancelling…'));
+  expect(question()).toBeInTheDocument();
+  act(() => answerNow());
+  await waitFor(() => expect(status()).toBe('Cancelled'));
+  expect(requests.filter(isAdvance)).toHaveLength(1);
+});
+
+it('lets the visitor keep the order while the demo control ships it, and does not cancel then', async () => {
+  const { user, requests } = await openAsVisitor('/order', {
+    before: hasOrdered,
+    intercept: () => (request) => (isAdvance(request) ? new Promise(() => {}) : undefined),
+  });
+  await askToCancel(user);
+  await user.click(button('Mark as shipped'));
+  expect(button(YES.name)).toHaveAttribute('aria-disabled', 'true');
+  await user.click(button(YES.name));
+  await user.click(button(KEEP.name));
+  expect(question()).not.toBeInTheDocument();
+  expect(button('Cancel order')).toHaveAttribute('aria-disabled', 'true');
+  await user.click(button('Cancel order'));
+  expect(question()).not.toBeInTheDocument();
+  expect(requests.filter(isAdvance)).toHaveLength(1);
+});
+
+it('still asks after a try that failed, so that it can be tried again', async () => {
+  let tries = 0;
+  const { user } = await openAsVisitor('/order', {
+    before: hasOrdered,
+    intercept: () => (request) =>
+      isAdvance(request) && (tries += 1) === 1
+        ? { status: 503, body: { error: 'graph_unavailable' } }
+        : undefined,
+  });
+  await askToCancel(user);
+  await user.click(button(YES.name));
+  expect(await screen.findByText(/Your order was not changed/)).toBeInTheDocument();
+  expect(button(YES.name)).toHaveFocus();
+  await user.click(button(YES.name));
+  await waitFor(() => expect(status()).toBe('Cancelled'));
+  expect(tries).toBe(2);
+});
+
+it('takes the question back when the order is shipped meanwhile', async () => {
+  const { user, visitor, requests } = await openAsVisitor('/order', { before: hasOrdered });
+  await askToCancel(user);
+  visitor.order!.status = 'fulfilled';
+  await waitFor(() => expect(status()).toBe('Shipped'));
+  expect(question()).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', YES)).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  expect(requests.filter(isAdvance)).toEqual([]);
+});
+
+it('takes the question back when there is a newer order, and asks about that one from then on', async () => {
+  const { user, shop, visitor, requests } = await openAsVisitor('/order', { before: hasOrdered });
+  await askToCancel(user);
+  const first = visitor.order!;
+  const second = ordersAgain(shop, visitor);
+  expect(await screen.findByText(second.orderId)).toBeInTheDocument();
+  expect(question()).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  expect(requests.filter(isAdvance)).toEqual([]);
+  await askToCancel(user);
+  expect(question()).toHaveTextContent(`Cancel order ${second.orderId} for $1,299.00?`);
+  await user.click(button(YES.name));
+  await waitFor(() => expect(status()).toBe('Cancelled'));
+  expect([first.status, visitor.order!.status]).toEqual(['placed', 'cancelled']);
+});
+
+it.each([
+  ['Cancel order', 'placed', 'cancel', 'Placed'],
+  ['Mark as shipped', 'placed', 'fulfill', 'Placed'],
+  ['Mark as delivered', 'fulfilled', 'deliver', 'Shipped'],
+] as const)('"%s" means the order on the page, not a newer one', async (name, before, transition, shown) => {
+  // The page has not read of the newer order yet.
+  let isHeld = false;
+  let lastRead: ShopAnswer | undefined;
+  const { user, shop, visitor, requests } = await openAsVisitor('/order', {
+    before: (shop, visitor) => {
+      hasOrdered(shop, visitor);
+      visitor.order!.status = before;
+    },
+    intercept: () => (request, answer) => {
+      if (isAdvance(request)) isHeld = false;
+      if (request.path !== '/shop/api/state') return undefined;
+      if (!isHeld) lastRead = answer();
+      return lastRead;
+    },
+  });
+  await screen.findByRole('button', { name });
+  const first = visitor.order!;
+  isHeld = true;
+  const second = ordersAgain(shop, visitor);
+  second.status = before;
+  await later();
+  expect(screen.getByText(first.orderId)).toBeInTheDocument();
+
+  await user.click(button(name));
+  if (name === 'Cancel order') await user.click(button(YES.name));
+  expect(
+    await screen.findByText('There is a newer order by now, so nothing was changed.'),
+  ).toBeInTheDocument();
+  expect(requests.filter(isAdvance).map(({ body }) => body)).toEqual([
+    { orderId: first.orderId, transition },
+  ]);
+  expect([first.status, visitor.order!.status]).toEqual([before, before]);
+  // The present state: the newer order, and no question about the one before.
+  expect(summary()).toHaveTextContent(second.orderId);
+  expect(summary()).not.toHaveTextContent(first.orderId);
+  expect(status()).toBe(shown);
+  expect(question()).not.toBeInTheDocument();
+  expect(document.body).not.toHaveFocus();
+});
+
+it('says nothing beside a newer order of a change that failed on the one before', async () => {
+  const { user } = await openAsVisitor('/order', {
+    before: hasOrdered,
+    intercept: (shop, visitor) => (request) => {
+      if (!isAdvance(request)) return undefined;
+      ordersAgain(shop, visitor);
+      return { status: 503, body: { error: 'graph_unavailable' } };
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Mark as shipped' }));
+  await waitFor(() => expect(summary()).toHaveTextContent('$1,299.00'));
+  await later();
+  expect(within(summary()).getAllByRole('status').at(-1)).toBeEmptyDOMElement();
+});
+
+it('leaves the focus in the chat when the order at the question changes elsewhere', async () => {
+  const { user, shop, visitor } = await openAsVisitor('/order', { before: hasOrdered });
+  await askToCancel(user);
+  await user.click(screen.getByRole('button', { name: 'Chat' }));
+  const field = await screen.findByRole('textbox');
+  await user.click(field);
+  const second = ordersAgain(shop, visitor);
+  expect(await screen.findByText(second.orderId)).toBeInTheDocument();
+  expect(question()).not.toBeInTheDocument();
+  expect(field).toHaveFocus();
 });
 
 it('leaves the focus in the chat when the order changes elsewhere', async () => {

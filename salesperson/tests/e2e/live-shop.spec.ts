@@ -23,6 +23,8 @@ const MOUSE = 'wireless-mouse-pro'
 const ADDRESS = '12 Elm Street, Springfield, IL 62704'
 /** What the stub's agent takes for an address and an order (`shop_agent_scripts.json`, S1). */
 const DELIVER = `Deliver it to ${ADDRESS}.`
+/** After that, it orders what the shop has just shown (`extraMessage`). */
+const AGREE = 'Yes, exactly that, please.'
 
 interface Answer {
   status: number
@@ -152,8 +154,14 @@ test('the shop of the other tests answers like the real one', async ({ request }
   }
   await ask('GET', '/state', who)
   await ask('POST', '/checkout', who)
-  await ask('POST', '/order/advance', who, { transition: 'cancel' })
-  await ask('POST', '/order/advance', who, { transition: 'lose' })
+  for (const body of [
+    { orderId: 'order-none', transition: 'cancel' },
+    { orderId: 'order-none', transition: 'lose' },
+    { transition: 'cancel' },
+    { orderId: 'a b', transition: 'lose' },
+  ]) {
+    await ask('POST', '/order/advance', who, body)
+  }
 
   const add = { opId: 'op-1', productId: HUB, op: 'add', quantity: 2 }
   await click(add)
@@ -253,8 +261,22 @@ test('the shop of the other tests answers like the real one', async ({ request }
   await ask('POST', '/checkout', who)
   await click({ opId: 'op-9', productId: HUB, op: 'add' })
   await ask('POST', '/checkout', who) // now with the address
+  /** One change, each server with its own number of the order. */
+  const advance = async (transition: string) => {
+    const orderId = (await send(request, 'GET', '/state', who.real)).body.order.orderId
+    const real = await send(request, 'POST', '/order/advance', who.real, { orderId, transition })
+    const faked = fake.answer({
+      method: 'POST',
+      path: '/shop/api/order/advance',
+      query: new URLSearchParams(),
+      authorization: who.fake,
+      body: { orderId: visitor.order!.orderId, transition },
+    })
+    expect.soft(comparable(faked), transition).toEqual(comparable(real))
+  }
+  await ask('POST', '/order/advance', who, { orderId: 'order-none', transition: 'cancel' })
   for (const transition of ['deliver', 'fulfill', 'fulfill', 'cancel', 'deliver', 'deliver']) {
-    await ask('POST', '/order/advance', who, { transition })
+    await advance(transition)
     await ask('GET', '/state', who)
   }
   await ask('POST', '/reset', who)
@@ -628,6 +650,7 @@ test.describe('the chat', () => {
     await expect.poll(async () => (await send(request, 'GET', '/state', who)).body.order?.status).toBe('placed')
     await page.goto('order')
     await page.getByRole('button', { name: 'Cancel order' }).click()
+    await page.getByRole('button', { name: 'Yes, cancel the order' }).click()
     await expect(page.locator('.status')).toHaveText('Cancelled')
     expect((await send(request, 'GET', '/state', who)).body.order.status).toBe('cancelled')
   })
@@ -644,5 +667,54 @@ test.describe('the chat', () => {
     await expect(messages(page).last()).toContainText('2 × Wireless Mouse Pro')
     await expect(messages(page)).toHaveCount(4) // greeting, question, answer, checkout
     await expect(note(page)).toBeEmpty()
+  })
+
+  test('AC-9: "Cancel order" asks first, and means the order on the page', async ({ page, request }) => {
+    const who = await fillCart(page)
+    const order = async () => (await send(request, 'GET', '/state', who)).body.order
+    /** The cart becomes an order, as in the chat. */
+    const placeOrder = async (text: string, before?: string) => {
+      const checkout = async () => (await send(request, 'POST', '/checkout', who)).status
+      await expect.poll(checkout).toBe(200) // not before the turn of the last order is over
+      await send(request, 'POST', '/messages', who, { text })
+      await expect.poll(async () => (await order())?.orderId ?? before).not.toBe(before)
+      return order()
+    }
+    const first = await placeOrder(DELIVER)
+    await page.locator('a[href="/shop/order"]').first().evaluate((link: HTMLElement) => link.click())
+    await expect(page.getByText(first.orderId)).toBeVisible()
+    const start = page.getByRole('button', { name: 'Cancel order' })
+    const yes = page.getByRole('button', { name: 'Yes, cancel the order' })
+    await start.click()
+    await expect(page.getByText(`Cancel order ${first.orderId} for $74.98? This cannot be undone.`)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(start).toBeFocused()
+    expect(await order()).toEqual(first)
+    await start.click()
+
+    // A second order, of which the page does not read before the click.
+    let isHeld = true
+    await page.route('**/shop/api/state', async (route) => {
+      while (isHeld) await new Promise((resolve) => setTimeout(resolve, 100))
+      await route.continue().catch(() => {}) // the page may have given up on it
+    })
+    await page.route('**/shop/api/order/advance', async (route) => {
+      isHeld = false
+      await route.continue()
+    })
+    const { visit } = (await send(request, 'GET', '/state', who)).body
+    await send(request, 'POST', '/cart', who, { visit, opId: 'op-2', productId: HUB, op: 'add', quantity: 1 })
+    const second = await placeOrder(AGREE, first.orderId)
+    expect(second.total).not.toBe(first.total)
+    await yes.click()
+    await expect(page.getByText('There is a newer order by now, so nothing was changed.')).toBeVisible()
+    await expect(page.locator('.facts__code')).toHaveText(second.orderId)
+    expect(await order()).toEqual(second)
+
+    await start.click()
+    await expect(page.getByText(`Cancel order ${second.orderId} for `)).toBeFocused()
+    await yes.click()
+    await expect(page.locator('.status')).toHaveText('Cancelled')
+    expect(await order()).toMatchObject({ orderId: second.orderId, status: 'cancelled' })
   })
 })

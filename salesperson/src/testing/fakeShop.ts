@@ -308,10 +308,12 @@ export class FakeShop {
         return ok(this.posted(who, opener ?? said ?? this.say(who, 'assistant', text)));
       },
       'POST /order/advance': (who) => {
+        if (!/^[A-Za-z0-9-]{1,64}$/.test(String(body.orderId ?? ''))) return invalid('orderId');
         const change = TRANSITIONS[body.transition as keyof typeof TRANSITIONS];
         if (!change) return invalid('transition');
         const { order } = who;
         if (!order) return refused(404, 'no_current_order', { detail: '' });
+        if (order.orderId !== body.orderId) return refused(409, 'order_not_current', { detail: '' });
         if (order.status !== change.from) {
           return refused(409, 'order_transition_refused', { detail: '', status: order.status });
         }

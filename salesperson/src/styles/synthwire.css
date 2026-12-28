@@ -288,7 +288,9 @@
   .demo-box { display: grid; gap: 0.75rem; padding: 1.25rem; border: 1px dashed var(--magenta); }
   .profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: clamp(1.5rem, 3cqi, 3rem); align-items: start; }
   .profile .summary { position: relative; top: auto; }
-  .reset__question { display: grid; gap: 1rem; margin-top: 1rem; }
+  /* before something that cannot be undone */
+  .question { display: grid; gap: 1rem; margin-top: 1rem; }
+  .question p { overflow-wrap: anywhere; }
   .summary .actions .btn { margin-top: 0; }
   .empty { display: grid; justify-items: start; gap: 1rem; padding: clamp(1.5rem, 4cqi, 3rem); max-width: 40rem; --cut: 20px; }
 

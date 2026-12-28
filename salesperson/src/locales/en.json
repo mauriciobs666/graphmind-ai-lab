@@ -200,7 +200,13 @@
         "delivered": "Delivered",
         "cancelled": "Cancelled"
       },
-      "cancel": "Cancel order",
+      "cancel": {
+        "cta": "Cancel order",
+        "question": "Cancel order {{number}} for {{total}}? This cannot be undone.",
+        "keep": "No, keep the order",
+        "confirm": "Yes, cancel the order",
+        "confirming": "Cancelling…"
+      },
       "demo": {
         "title": "Demo controls",
         "body": "They stand in for the warehouse, so that a demo can show the whole way of an order. A real customer would not have them.",
@@ -208,6 +214,7 @@
         "deliver": "Mark as delivered"
       },
       "failure": {
+        "newer": "There is a newer order by now, so nothing was changed.",
         "stale": "Your order had already changed. The status shown is the current one.",
         "unconfirmed": "We could not confirm this change. Please check the status before you try again.",
         "failed": "Your order was not changed. Please try again."

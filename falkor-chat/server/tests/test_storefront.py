@@ -50,6 +50,7 @@ from falkorchat.storefront import (
     TURN_QUEUED,
     TURN_THINKING,
     DemoNotSeededError,
+    OrderNotCurrentError,
     OrderTransitionRefusedError,
     ParticipantRecord,
     QuiesceTimeoutError,
@@ -2347,71 +2348,34 @@ def test_advance_own_order_walks_the_lifecycle(stocked, conn):
     assert stocked.get_state(ctx)["order"]["status"] == "delivered"
 
 
-def test_advancing_another_participants_order_is_refused_and_changes_nothing(
+def test_an_order_that_is_not_the_visitors_current_one_is_refused_and_changes_nothing(
     stocked, conn
 ):
-    """The gate `services.advance_order` does not have: its CAS is keyed on
-    `orderId` alone (graph note §10.2).
-
-    The refusal is asserted **twice over** — the raise, and the victim's order
-    still `placed` afterwards — because a wrapper that advanced first and
-    checked second would raise here too, and only the second assertion can tell
-    the two apart.
-    """
+    """Somebody else's, unknown, or their own before the last: one answer for all three."""
     _seed_catalog(conn, _catalog_rows(2))
     _ada, ada_ctx, ada_order = _with_order(stocked, "Ada")
-    _bob, bob_ctx, _bob_order = _with_order(stocked, "Bob")
+    _bob, bob_ctx, bob_first = _with_order(stocked, "Bob")
+    stocked._services.add_cart_item(bob_ctx, product_id="widget-002", quantity=1)
+    bob_second = stocked._services.place_order(bob_ctx)["order"]["orderId"]
+
+    for order_id in (ada_order, "no-such-order", bob_first):
+        with pytest.raises(OrderNotCurrentError):
+            stocked.advance_own_order(bob_ctx, order_id=order_id, transition="cancel")
+
+    assert [stocked._services.get_order_status(ctx, order_id=order_id) for ctx, order_id in (
+        (ada_ctx, ada_order), (bob_ctx, bob_first), (bob_ctx, bob_second),
+    )] == ["placed", "placed", "placed"]
+
+
+def test_a_visitor_without_an_order_has_none_to_advance(stocked, conn):
+    _seed_catalog(conn, _catalog_rows(2))
+    _ada, ada_ctx, ada_order = _with_order(stocked, "Ada")
+    bob_ctx = stocked.context_for(stocked.join("Bob", "en").participant_id)
 
     with pytest.raises(UnknownOrderError):
         stocked.advance_own_order(bob_ctx, order_id=ada_order, transition="cancel")
 
     assert stocked.get_state(ada_ctx)["order"]["status"] == "placed"
-
-
-def test_the_ownership_gate_runs_before_the_cas(stocked, conn, monkeypatch):
-    """Order of operations, pinned as a call sequence.
-
-    The assertion above proves the *outcome*; this proves the *mechanism* —
-    `services.advance_order` is never reached at all for someone else's order.
-    Without it, an implementation that advanced and then rolled back would look
-    identical from outside, and would still be a window in which another
-    participant's order was cancelled.
-    """
-    _seed_catalog(conn, _catalog_rows(2))
-    _ada, _ada_ctx, ada_order = _with_order(stocked, "Ada")
-    _bob, bob_ctx, _bob_order = _with_order(stocked, "Bob")
-    calls: list[str] = []
-    services = stocked._services
-    real_gate = services.order_belongs_to_customer
-    real_advance = services.advance_order
-
-    def gate(*args, **kwargs):
-        calls.append("gate")
-        return real_gate(*args, **kwargs)
-
-    def advance(*args, **kwargs):
-        calls.append("advance")
-        return real_advance(*args, **kwargs)
-
-    monkeypatch.setattr(services, "order_belongs_to_customer", gate)
-    monkeypatch.setattr(services, "advance_order", advance)
-
-    with pytest.raises(UnknownOrderError):
-        stocked.advance_own_order(bob_ctx, order_id=ada_order, transition="cancel")
-    assert calls == ["gate"]
-
-    stocked.advance_own_order(bob_ctx, order_id=_bob_order, transition="fulfill")
-    assert calls == ["gate", "gate", "advance"]
-
-
-def test_an_unknown_order_is_refused_exactly_like_someone_elses(stocked, conn):
-    """§5.3 C10: both are `404`, and the client cannot tell them apart — an
-    order id is not an oracle for whether an order exists."""
-    _seed_catalog(conn, _catalog_rows(2))
-    _record, ctx, _order_id = _with_order(stocked)
-
-    with pytest.raises(UnknownOrderError):
-        stocked.advance_own_order(ctx, order_id="no-such-order", transition="fulfill")
 
 
 def test_a_stale_transition_is_refused_with_the_orders_current_status(stocked, conn):

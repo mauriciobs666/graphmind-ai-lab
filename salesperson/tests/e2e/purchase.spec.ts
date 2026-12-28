@@ -17,10 +17,26 @@ const TEXTS = {
   es: { checkout: 'Finalizar compra', cart: 'Tu carrito:', ask: '¿Confirmo este pedido?', close: 'Cerrar chat' },
 }
 
+const LONG_NUMBER = '0c4f6d1e8b2a4d7f9e3b5a6c7d8e9f01'
 const isPhone = (page: Page) => page.viewportSize()!.width <= 720
 const log = (page: Page) => page.getByRole('log')
 const dock = (page: Page) => page.locator('#chat-dock')
 const status = (page: Page) => page.locator('.status')
+
+/** What the page asks the shop to do with an order, from now on. */
+function changesOf(page: Page) {
+  const sent: unknown[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/order/advance')) sent.push(request.postDataJSON())
+  })
+  return sent
+}
+
+/** Opens the question of "Cancel order", for an order with a number as long as a real one. */
+async function askToCancel(page: Page) {
+  await page.locator('main .summary .btn').click()
+  await expect(page.locator('.question')).toContainText(LONG_NUMBER)
+}
 
 /** A visitor with an address and `cart`. */
 async function visit(page: Page, cart: Record<string, number>, language: Language = 'en') {
@@ -127,17 +143,92 @@ test('AC-9: shipped, delivered, and a reset without loading the page again', asy
   expect(shop.unexpected).toEqual([])
 })
 
-test('AC-9: an order can be cancelled, and names no address that was given after it', async ({ page }) => {
+test('AC-9: an order can be cancelled after a question, and names no address that was given after it', async ({ page }) => {
   const { shop, visitor } = await visit(page, { [MOUSE]: 1 })
   shop.placeOrder(visitor)
   visitor.address = '9 Oak Avenue, Springfield, IL 62704' // told to the agent after the order
   await page.goto('order')
   await expect(page.locator('.facts')).toBeVisible()
   await expect(page.getByRole('main')).not.toContainText('Oak Avenue')
-  await page.getByRole('button', { name: 'Cancel order' }).press('Enter')
+  const sent = changesOf(page)
+  const start = page.getByRole('button', { name: 'Cancel order' })
+  const total = await page.locator('.sum__total dd').textContent()
+  const question = page.getByText(`Cancel order ${visitor.order!.orderId} for ${total}? This cannot be undone.`)
+  const no = page.getByRole('button', { name: 'No, keep the order' })
+  const yes = page.getByRole('button', { name: 'Yes, cancel the order' })
+
+  // The keyboard: into the question, to "no" first, and back to where it began.
+  await start.press('Enter')
+  await expect(question).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(no).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(yes).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(question).toHaveCount(0)
+  await expect(start).toBeFocused()
+  await start.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(question).toHaveCount(0)
+  await expect(start).toBeFocused()
+  // A double click answers nothing.
+  await start.dblclick()
+  await expect(question).toBeVisible()
+  // Leaving is no answer either.
+  await page.locator('a[href="/shop/cart"]').first().evaluate((link: HTMLElement) => link.click())
+  await expect(page.getByRole('heading', { level: 1, name: 'Your cart' })).toBeVisible()
+  await page.goBack()
+  await expect(start).toBeVisible()
+  await expect(question).toHaveCount(0)
+  expect(sent).toEqual([])
+  expect(visitor.order!.status).toBe('placed')
+
+  await start.click()
+  await yes.press('Enter')
   await expect(status(page)).toHaveText('Cancelled')
+  expect(sent).toEqual([{ orderId: visitor.order!.orderId, transition: 'cancel' }])
   await expect(page.getByRole('button', { name: 'Cancel order' })).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+})
+
+test('AC-9: "Cancel order" means the order on the page, not one placed a moment ago', async ({ page }) => {
+  const { shop, visitor } = await visit(page, { [MOUSE]: 1 })
+  const first = shop.placeOrder(visitor)
+  const sent = changesOf(page)
+  // The page does not read of the second order before the click.
+  let lastRead: string | undefined
+  let isHeld = false
+  await page.route('**/shop/api/order/advance', (route) => {
+    isHeld = false
+    return route.fallback()
+  })
+  await page.route('**/shop/api/state', (route) => {
+    if (!isHeld) return route.fallback()
+    return route.fulfill({ status: 200, contentType: 'application/json', body: lastRead })
+  })
+  page.on('response', async (response) => {
+    if (!isHeld && response.url().endsWith('/state')) lastRead = await response.text()
+  })
+  await page.goto('order')
+  await expect(page.locator('.facts__code')).toHaveText(first.orderId)
+  await expect.poll(() => lastRead).toContain(first.orderId)
+  await page.getByRole('button', { name: 'Cancel order' }).click()
+  isHeld = true
+  visitor.cart.set(HEADPHONES, 3)
+  const second = shop.placeOrder(visitor)
+  expect(second.orderId).not.toBe(first.orderId)
+  await page.getByRole('button', { name: 'Yes, cancel the order' }).click()
+
+  await expect(page.getByText('There is a newer order by now, so nothing was changed.')).toBeInViewport()
+  await expect(page.locator('.facts__code')).toHaveText(second.orderId)
+  await expect(status(page)).toHaveText('Placed')
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  expect(sent).toEqual([{ orderId: first.orderId, transition: 'cancel' }])
+  expect([first.status, visitor.order!.status]).toEqual(['placed', 'placed'])
+  // From now on the button is about the order that is shown.
+  await page.getByRole('button', { name: 'Cancel order' }).click()
+  await expect(page.getByText(`Cancel order ${second.orderId} for `)).toBeFocused()
 })
 
 /** Everything that sticks out sideways, of the page or of its own box, and every part of
@@ -186,13 +277,14 @@ for (const language of ['en', 'pt-BR', 'es'] as Language[]) {
   test(`cart, order and profile fit every width, with and without the chat, in ${language}`, async ({ page }) => {
     test.slow()
     const { shop, visitor } = await visit(page, { [MOUSE]: 20, [HEADPHONES]: 120 }, language)
-    shop.placeOrder(visitor)
+    shop.placeOrder(visitor).orderId = LONG_NUMBER
     visitor.cart.set(MOUSE, 20).set(HEADPHONES, 120)
     const height = page.viewportSize()!.height
     const widths = isPhone(page) ? [320, 360, 390] : [721, 1024, 1440]
     for (const path of ['cart', 'order', 'profile']) {
       await page.goto(path)
       await expect(page.locator('main .summary').first()).toBeVisible()
+      if (path === 'order') await askToCancel(page)
       if (path === 'cart') {
         // With a note at a line, the longest there is.
         await page.route('**/shop/api/cart', (route) =>
@@ -218,7 +310,7 @@ test('cart, order and profile fit a phone whose browser is set to a larger font'
   test.skip(!isPhone(page), 'on a PC there is room')
   test.slow() // many sizes
   const { shop, visitor } = await visit(page, { [MOUSE]: 20, [HEADPHONES]: 120 }, 'pt-BR')
-  shop.placeOrder(visitor)
+  shop.placeOrder(visitor).orderId = LONG_NUMBER
   visitor.cart.set(MOUSE, 20).set(HEADPHONES, 120)
   const browser = await page.context().newCDPSession(page)
   for (const standard of [20, 24]) {
@@ -227,6 +319,7 @@ test('cart, order and profile fit a phone whose browser is set to a larger font'
       await page.goto(path)
       await expect(page.locator('main .summary').first()).toBeVisible()
       expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${standard}px`)
+      if (path === 'order') await askToCancel(page)
       for (const width of [320, 360, 390]) {
         await page.setViewportSize({ width, height: 740 })
         // A phone makes the page wider than its screen when something does not fit.

@@ -1715,6 +1715,7 @@ assert_index_scan "G3 anchors on Cart.customerId index" "$prof"
 # Orders with the summary the visitor agreed to, language and opener (cyber-storefront G4 to
 # G7). vis1 has an empty cart and an empty thread vt1.
 CURRENT_ORDER='MATCH (cust:Customer {customerId: $customerId})-[:PLACED]->(o:Order) WITH o ORDER BY o.placedAt DESC, o.orderId DESC LIMIT 1 OPTIONAL MATCH (o)-[:HAS_LINE]->(l:OrderLine) RETURN o.orderId AS orderId, o.status AS status, o.placedAt AS placedAt, o.updatedAt AS updatedAt, collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice, quantity: l.quantity, lineTotal: l.lineTotal}) AS lines, coalesce(o.shipping, 0) AS shipping'
+ADVANCE_ORDER='MATCH (cust:Customer {customerId: $customerId})-[:PLACED]->(o:Order) WITH o ORDER BY o.placedAt DESC, o.orderId DESC LIMIT 1 WITH o, (o.orderId = $orderId AND o.status = $expected) AS ok FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END | SET o.status = $status, o.updatedAt = $now) RETURN o.orderId AS orderId, o.status AS status, ok AS applied'
 SAVE_SHOWN='MATCH (cart:Cart {customerId: $customerId}) SET cart.shownSummary = $summary RETURN cart.customerId AS customerId'
 READ_SHOWN='MATCH (cart:Cart {customerId: $customerId}) RETURN cart.shownSummary AS summary'
 LANGUAGE_STATE='MATCH (u:User {userId: $participantId}) WHERE u.tokenHash IS NOT NULL OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message) OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent) OPTIONAL MATCH (h)-[:NEXT]->(n:Message) RETURN u.language AS language, (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked, CASE WHEN a IS NOT NULL AND n IS NULL THEN h.msgId END AS openerMsgId, coalesce(u.threadId = $threadId, false) AS sameVisit'
@@ -1747,6 +1748,20 @@ prof=$(gp "$WS" "CYPHER customerId=\"vis1\" orderId=\"so1\" now=3150 shipping=15
 assert_index_scan "G4 place_order anchors on Customer and Order indexes" "$prof"
 prof=$(gp "$WS" "CYPHER customerId=\"vis1\" $CURRENT_ORDER")
 assert_index_scan "G4 the current order anchors on Customer.customerId index" "$prof"
+
+# A newer order so3 beside so1: the id decides, and then the status.
+gq "$WS" "MATCH (c:Customer {customerId:'vis1'}) CREATE (c)-[:PLACED]->(:Order {orderId:'so3', status:'placed', placedAt:3160, updatedAt:3160})" > /dev/null
+CANCEL='customerId="vis1" expected="placed" status="cancelled"'
+out=$(gq "$WS" "CYPHER $CANCEL orderId=\"so1\" now=3170 $ADVANCE_ORDER")
+assert_contains "an order that is not the current one: refused, with the current one" "orderId status applied so3 placed false " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER $CANCEL orderId=\"so3\" now=3180 $ADVANCE_ORDER")
+assert_contains "the current order: cancelled" "orderId status applied so3 cancelled true " "$(one_line "$out")"
+out=$(gq "$WS" "CYPHER $CANCEL orderId=\"so3\" now=3190 $ADVANCE_ORDER")
+assert_contains "from another status: refused" "orderId status applied so3 cancelled false " "$(one_line "$out")"
+out=$(gq "$WS" "MATCH (c:Customer {customerId:'vis1'})-[:PLACED]->(o:Order) WITH o ORDER BY o.orderId RETURN collect(o.orderId+'='+o.status+'@'+toString(o.updatedAt)) AS s")
+assert_contains "only the current order was written, once" "so1=placed@3120, so3=cancelled@3180" "$out"
+prof=$(gp "$WS" "CYPHER $CANCEL orderId=\"so3\" now=3200 $ADVANCE_ORDER")
+assert_index_scan "advancing the current order anchors on Customer.customerId index" "$prof"
 
 OPENER='openerText="hola" shopFacts="hechos" agentText="" summary="s3"'
 NO_OPENER='openerText=null shopFacts=null agentText=null summary=null'

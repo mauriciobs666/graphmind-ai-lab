@@ -228,6 +228,12 @@ describe('C10 — /order/advance 404/409 are ordinary order outcomes, not auth f
     ).toEqual({ kind: 'staleOrderRefresh' });
   });
 
+  it('409 order_not_current -> orderNotCurrent: nothing was changed', () => {
+    expect(resolveErrorAction('orderAdvance', err(409, { error: 'order_not_current' }), 'user')).toEqual({
+      kind: 'orderNotCurrent',
+    });
+  });
+
   it('routes neither through C3 (a stale button must not log the participant out)', () => {
     const outcome = resolveErrorAction('orderAdvance', err(404, { error: 'no_current_order' }), 'user');
     expect(outcome).not.toEqual({ kind: 'clearParticipant' });

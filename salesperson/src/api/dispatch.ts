@@ -80,6 +80,8 @@ export type ErrorAction =
   | { kind: 'cartEmpty' }
   // C10 — /order/advance's 404/409 are ordinary stale-button outcomes.
   | { kind: 'staleOrderRefresh' }
+  // …and there is a newer order than the one it was asked for: nothing was changed.
+  | { kind: 'orderNotCurrent' }
   // C11 — 422 dispatches on the field, not the route.
   | { kind: 'fieldError'; field: string; audience: 'user' | 'dev' }
   // C14 — the message posted, no reply is coming, and there is nothing to
@@ -242,6 +244,9 @@ export function resolveErrorAction(
   }
 
   // ── C10 — /order/advance's 404/409 are ordinary stale-button outcomes ──
+  if (route === 'orderAdvance' && status === 409 && token === 'order_not_current') {
+    return { kind: 'orderNotCurrent' };
+  }
   if (route === 'orderAdvance' && (status === 404 || status === 409)) {
     return { kind: 'staleOrderRefresh' };
   }

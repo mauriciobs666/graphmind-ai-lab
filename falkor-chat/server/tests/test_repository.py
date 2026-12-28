@@ -6021,7 +6021,7 @@ def test_off_chain_message_survives_both_resets(repo, conn):
     assert _one(conn, "MATCH (m:Message {msgId: 'orphan-1'}) RETURN count(m)") == 1
 
 
-# ── §18.6 the two order reads ────────────────────────────────────────────────
+# ── §18.6 the current order ────────────────────────────────────────────────
 
 
 def test_get_customer_current_order_is_the_latest_placed_whatever_its_status(repo, conn):
@@ -6063,26 +6063,57 @@ def test_get_customer_current_order_is_none_without_an_order(repo, conn):
     assert repo.get_customer_current_order("test", customer_id="no-such") is None
 
 
-def test_order_belongs_to_customer_gates_the_lifecycle_action(repo, conn):
-    """The gate `advance_order` does not have: its CAS is keyed on `orderId`
-    alone, so without this any participant who learned another's `orderId` could
-    cancel their order."""
+def _cancel_current(repo, customer_id, order_id, *, now=900):
+    return repo.advance_current_order(
+        "test", customer_id=customer_id, order_id=order_id,
+        expected="placed", status="cancelled", now=now)
+
+
+def _order_rows(conn):
+    return dict(map(tuple, db.workspace_graph(conn, "test").ro_query(
+        "MATCH (o:Order) RETURN o.orderId, [o.status, o.updatedAt]").result_set))
+
+
+def test_advance_current_order_writes_only_the_newest_order(repo, conn):
+    _seed_survivors(repo, conn)
+    _seed_participant(repo, conn, "p-aaa", at=200, orders=2)
+    _seed_participant(repo, conn, "p-bbb", at=300)
+    before = _order_rows(conn)
+
+    # an older one of theirs, another participant's, a non-participant's, an unknown one:
+    # each is answered with the order that is the current one
+    for order_id in ("p-aaa-o1", "p-bbb-o1", "u1-o1", "no-such"):
+        assert _cancel_current(repo, "p-aaa", order_id) == {
+            "orderId": "p-aaa-o2", "status": "placed", "applied": False}
+    assert _cancel_current(repo, "no-such", "p-aaa-o2") is None
+    assert _order_rows(conn) == before
+
+    assert _cancel_current(repo, "p-aaa", "p-aaa-o2") == {
+        "orderId": "p-aaa-o2", "status": "cancelled", "applied": True}
+    assert _order_rows(conn) == {**before, "p-aaa-o2": ["cancelled", 900]}
+
+
+def test_advance_current_order_leaves_another_status_alone(repo, conn):
     _seed_survivors(repo, conn)
     _seed_participant(repo, conn, "p-aaa", at=200)
-    _seed_participant(repo, conn, "p-bbb", at=300)
+    repo.fulfill_order("test", order_id="p-aaa-o1", now=500)
 
-    assert repo.order_belongs_to_customer(
-        "test", customer_id="p-aaa", order_id="p-aaa-o1"
-    ) == {"owned": True, "status": "placed"}
-    # another participant's order, the non-participant's order, an unknown
-    # order and an unknown customer are all indistinguishable to the caller
-    for customer_id, order_id in (
-        ("p-aaa", "p-bbb-o1"), ("p-aaa", "u1-o1"), ("p-aaa", "no-such"),
-        ("no-such", "p-aaa-o1"),
-    ):
-        assert repo.order_belongs_to_customer(
-            "test", customer_id=customer_id, order_id=order_id
-        ) == {"owned": False, "status": None}
+    assert _cancel_current(repo, "p-aaa", "p-aaa-o1") == {
+        "orderId": "p-aaa-o1", "status": "fulfilled", "applied": False}
+    assert _order_rows(conn)["p-aaa-o1"] == ["fulfilled", 500]
+
+
+def test_advance_current_order_takes_the_order_that_the_page_is_given(repo, conn):
+    """Two orders in one millisecond: the same one is the current one for both queries."""
+    _seed_survivors(repo, conn)
+    for order_id in ("p-aaa-o3", "p-aaa-o2"):
+        _place_test_order(
+            repo, customer_id="p-aaa", order_id=order_id, now=300, lines=_ONE_WIDGET)
+
+    assert repo.get_customer_current_order(
+        "test", customer_id="p-aaa")["orderId"] == "p-aaa-o3"
+    assert _cancel_current(repo, "p-aaa", "p-aaa-o2")["applied"] is False
+    assert _cancel_current(repo, "p-aaa", "p-aaa-o3")["applied"] is True
 
 
 # ── K-102: list_unembedded_chunks (feeds scripts/reembed_unembedded_chunks.py) ──

@@ -232,9 +232,15 @@ export interface AdvanceOrderResponse {
   status: OrderStatus;
 }
 
+export interface OrderChange {
+  /** The order the visitor sees. The server refuses if there is a newer one. */
+  orderId: string;
+  transition: OrderTransition;
+}
+
 export function advanceOrder(
   authHeader: string,
-  transition: OrderTransition,
+  { orderId, transition }: OrderChange,
   signal?: AbortSignal,
 ): Promise<AdvanceOrderResponse> {
   return apiFetch<AdvanceOrderResponse>({
@@ -242,7 +248,7 @@ export function advanceOrder(
     path: `${API_PREFIX}/order/advance`,
     credential: 'participant',
     authHeader,
-    body: { transition },
+    body: { orderId, transition },
     signal,
   });
 }

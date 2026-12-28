@@ -200,7 +200,13 @@
         "delivered": "Entregue",
         "cancelled": "Cancelado"
       },
-      "cancel": "Cancelar pedido",
+      "cancel": {
+        "cta": "Cancelar pedido",
+        "question": "Cancelar o pedido {{number}}, no valor de {{total}}? Isso não pode ser desfeito.",
+        "keep": "Não, manter o pedido",
+        "confirm": "Sim, cancelar o pedido",
+        "confirming": "Cancelando…"
+      },
       "demo": {
         "title": "Controles de demonstração",
         "body": "Eles fazem o papel do depósito, para que uma demonstração mostre todo o caminho de um pedido. Um cliente real não os teria.",
@@ -208,6 +214,7 @@
         "deliver": "Marcar como entregue"
       },
       "failure": {
+        "newer": "Já existe um pedido mais novo, por isso nada foi alterado.",
         "stale": "O seu pedido já tinha mudado. A situação mostrada é a atual.",
         "unconfirmed": "Não conseguimos confirmar esta alteração. Confira a situação antes de tentar de novo.",
         "failed": "O seu pedido não foi alterado. Tente de novo."

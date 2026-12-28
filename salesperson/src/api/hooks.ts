@@ -30,7 +30,7 @@ import {
   type JoinRequest,
   type JoinResponse,
   type LanguageResponse,
-  type OrderTransition,
+  type OrderChange,
   type PresenterParticipantRow,
   type PresenterResetAllResponse,
   type PresenterSessionResponse,
@@ -160,11 +160,11 @@ export function usePutLanguage(): UseMutationResult<LanguageResponse, Error, str
 export type UseAdvanceOrderResult = UseMutationResult<
   AdvanceOrderResponse,
   Error,
-  OrderTransition
+  OrderChange
 > & {
   /** `mutate`, unless one is on its way: also for a second click that comes before the
    * page has drawn the first. */
-  advance: (transition: OrderTransition) => void;
+  advance: (change: OrderChange) => void;
   action: ErrorAction | null;
 };
 
@@ -175,10 +175,10 @@ export function useAdvanceOrder(): UseAdvanceOrderResult {
   const queryKey = queryKeys.state(participant?.participantId);
   const [action, setAction] = useState<ErrorAction | null>(null);
 
-  const mutation = useMutation<AdvanceOrderResponse, Error, OrderTransition>({
+  const mutation = useMutation<AdvanceOrderResponse, Error, OrderChange>({
     mutationKey: ['advanceOrder'],
-    mutationFn: (transition) =>
-      advanceOrder(participantAuthHeader(participant as ParticipantSession), transition),
+    mutationFn: (change) =>
+      advanceOrder(participantAuthHeader(participant as ParticipantSession), change),
     retry: 0,
     networkMode: 'always', // C12 — fail fast rather than queue while offline
     onMutate: () => setAction(null),
@@ -197,8 +197,8 @@ export function useAdvanceOrder(): UseAdvanceOrderResult {
     },
   });
 
-  const advance = (transition: OrderTransition) => {
-    if (queryClient.isMutating({ mutationKey: ['advanceOrder'] }) === 0) mutation.mutate(transition);
+  const advance = (change: OrderChange) => {
+    if (queryClient.isMutating({ mutationKey: ['advanceOrder'] }) === 0) mutation.mutate(change);
   };
   return { ...mutation, advance, action };
 }

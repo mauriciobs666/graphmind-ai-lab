@@ -761,12 +761,10 @@ class FakeRepo:
         # "current" = most recently placed, ties broken by orderId DESC
         return self._order_view(max(mine)[1]) if mine else None
 
-    def order_belongs_to_customer(self, ws, *, customer_id, order_id):
-        self.calls.append(("order_belongs_to_customer", customer_id, order_id))
-        order = self.orders.get(order_id)
-        if order is None or order["customerId"] != customer_id:
-            return {"owned": False, "status": None}
-        return {"owned": True, "status": order["status"]}
+    def advance_current_order(self, ws, *, customer_id, order_id, expected, status, now):
+        self.calls.append(
+            ("advance_current_order", ws, customer_id, order_id, expected, status, now))
+        return {"orderId": order_id, "status": status, "applied": True}
 
     def _order_cas(self, order_id, expected, new_status, now):
         self.calls.append(("order_cas", order_id, expected, new_status, now))
@@ -5408,26 +5406,28 @@ def test_get_current_order_follows_the_latest_placed_order():
     assert svc.get_current_order(CTX)["status"] == "delivered"
 
 
-def test_order_belongs_to_customer_refuses_another_actors_order():
-    """The gate `advance_order` does not have: its CAS is keyed on `orderId`
-    alone, so a participant who learned another's `orderId` could otherwise
-    cancel their order."""
+@pytest.mark.parametrize(("transition", "expected", "status"), [
+    ("fulfill", "placed", "fulfilled"),
+    ("deliver", "fulfilled", "delivered"),
+    ("cancel", "placed", "cancelled"),
+])
+def test_advance_current_order_asks_for_the_actors_order_and_the_right_statuses(
+    transition, expected, status
+):
     repo = FakeRepo()
-    svc = make_service(repo)
-    repo.customers.update({"u1", "u2"})
-    _seed_order(repo, "u1", "o-mine", now=100)
-    _seed_order(repo, "u2", "o-theirs", now=100)
+    answer = make_service(repo, now=1000).advance_current_order(
+        CTX, order_id="o1", transition=transition)
 
-    assert svc.order_belongs_to_customer(CTX, order_id="o-mine") == {
-        "owned": True, "status": "placed",
-    }
-    assert svc.order_belongs_to_customer(CTX, order_id="o-theirs") == {
-        "owned": False, "status": None,
-    }
-    assert svc.order_belongs_to_customer(CTX, order_id="no-such") == {
-        "owned": False, "status": None,
-    }
-    assert ("order_belongs_to_customer", "u1", "o-theirs") in repo.calls
+    assert repo.calls == [
+        ("advance_current_order", CTX.ws, "u1", "o1", expected, status, 1000)]
+    assert answer == {"orderId": "o1", "status": status, "applied": True}
+
+
+def test_advance_current_order_unknown_transition_raises():
+    repo = FakeRepo()
+    with pytest.raises(UnknownOrderTransitionError):
+        make_service(repo).advance_current_order(CTX, order_id="o1", transition="frobnicate")
+    assert repo.calls == []
 
 
 # ── K-101: stored-value input bounds in the service (every front door) ──────────

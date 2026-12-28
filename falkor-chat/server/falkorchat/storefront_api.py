@@ -122,6 +122,7 @@ from .storefront import (
     CartEmptyError,
     DemoNotSeededError,
     LanguageLockedError,
+    OrderNotCurrentError,
     OrderTransitionRefusedError,
     ParticipantRecord,
     QuiesceTimeoutError,
@@ -251,11 +252,13 @@ MAX_CLICK_QUANTITY = 20
 MAX_SINCE = 2**53 - 1
 
 # What a browser may send as an id. `opId` is stored on the cart, `productId` is looked up at
-# a unique property, and `visit` is only compared. An id with outer blanks, control characters
-# or more than 4,096 bytes can crash the graph engine at such a property, so each is refused
-# here, before any query. A pattern's `$` is the very end: a trailing line break is refused.
+# a unique property, and `visit` and `orderId` are only compared. An id with outer blanks,
+# control characters or more than 4,096 bytes can crash the graph engine at such a property,
+# so each is refused here, before any query. A pattern's `$` is the very end: a trailing line
+# break is refused.
 OP_ID_PATTERN = r"^[A-Za-z0-9-]{1,64}$"
 VISIT_PATTERN = r"^[A-Za-z0-9]{1,64}$"
+ORDER_ID_PATTERN = r"^[A-Za-z0-9-]{1,64}$"
 PRODUCT_ID_PATTERN = r"^[A-Za-z0-9_-]{1,100}$"
 
 
@@ -343,12 +346,13 @@ class LanguageIn(BaseModel):
 class AdvanceOrderIn(BaseModel):
     """`POST /shop/api/order/advance` (§5.2).
 
-    No `orderId`: §5.2's invariant is that no route accepts `ws`, `threadId`,
-    `customerId` or `orderId` from the client, and §4.6 takes the order id from
-    server-side state — which is what makes `404`/`409` mean *stale*, never
-    *someone else's* (§5.3 C10).
+    `orderId` is the order the page shows. It only narrows what may be changed: the write
+    acts on the participant's current order, found from the credential, and only if it is
+    this one. Required, or a page that does not send it could change an order that its
+    visitor has not seen. No route accepts `ws`, `threadId` or `customerId`.
     """
 
+    orderId: str = Field(pattern=ORDER_ID_PATTERN)
     transition: Literal["fulfill", "deliver", "cancel"]
 
 
@@ -805,7 +809,7 @@ SERVICE_ERRORS_UNREACHABLE: dict[type[ServiceError], str] = {
         "unreachable from any client"
     ),
     UnknownOrderTransitionError: (
-        "`services.advance_order`'s guard on an unknown transition string — "
+        "`services.advance_current_order`'s guard on an unknown transition string — "
         "`AdvanceOrderIn.transition` is a `Literal` of exactly the three it "
         "accepts, so `422 validation_failed` answers first and this is "
         "unreachable from any client (§5.3 C11)"
@@ -1514,17 +1518,19 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
                 "x-storefront-tokens": ["invalid_token"],
             },
             404: {
-                "description": "no current order of theirs — an ordinary stale "
+                "description": "they have no order — an ordinary stale "
                                "button, never an auth failure (C10)",
                 "x-storefront-tokens": ["no_current_order"],
             },
             409: {
-                "description": "the CAS guard did not match — the order already "
-                               "moved on (C10)",
-                "x-storefront-tokens": ["order_transition_refused"],
+                "description": "nothing changed (C10): `orderId` is not their current "
+                               "order, or its status, which is in the answer, does not "
+                               "allow the transition",
+                "x-storefront-tokens": ["order_not_current", "order_transition_refused"],
             },
             422: {
-                "description": "unknown `transition` (C11, UI-supplied)",
+                "description": "missing or malformed `orderId`, or unknown "
+                               "`transition` (C11, UI-supplied)",
                 "x-storefront-tokens": ["validation_failed"],
             },
         },
@@ -1532,31 +1538,17 @@ def build_storefront_router(shop: Storefront, spend: SpendCounter) -> APIRouter:
     def advance_order(
         body: AdvanceOrderIn, who: ParticipantRecord = Depends(get_participant)
     ) -> dict[str, Any]:
-        """Drive one lifecycle transition on the participant's **own** order.
-
-        The order id comes from server-side state (§4.6), never from the body —
-        which is what makes both refusals below mean *stale*, never *someone
-        else's*. `advance_own_order` re-checks ownership anyway
-        (`services.order_belongs_to_customer` before the CAS), so the guarantee
-        is structural at two layers rather than by this route's discipline.
-        """
-        ctx = shop.context_for(who.participant_id)
-        current = services.get_current_order(ctx)
-        if current is None:
-            raise StorefrontHTTPError(
-                404, "no_current_order", "no current order for this participant"
-            )
+        """Drive one lifecycle transition on the participant's **current** order, if it is
+        the one the page shows (`advance_own_order`)."""
         try:
             return shop.advance_own_order(
-                ctx, order_id=current["orderId"], transition=body.transition
+                shop.context_for(who.participant_id),
+                order_id=body.orderId, transition=body.transition,
             )
         except UnknownOrderError as exc:
-            # The order was theirs a moment ago and is not now — a reset or a
-            # racing sweep. Same answer as "no order of theirs": §4.6 makes the
-            # two indistinguishable by construction.
-            raise StorefrontHTTPError(
-                404, "no_current_order", str(exc)
-            ) from exc
+            raise StorefrontHTTPError(404, "no_current_order", str(exc)) from exc
+        except OrderNotCurrentError as exc:
+            raise StorefrontHTTPError(409, OrderNotCurrentError.code, str(exc)) from exc
         except OrderTransitionRefusedError as exc:
             raise StorefrontHTTPError(
                 409, "order_transition_refused", str(exc), status=exc.status

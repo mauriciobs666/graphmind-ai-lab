@@ -4540,10 +4540,14 @@ RETURN o.orderId AS orderId, o.status AS status,
        coalesce(o.shipping, 0) AS shipping
 """
 
-    _ORDER_OWNERSHIP_CYPHER = """\
-// $customerId, $orderId
-OPTIONAL MATCH (cust:Customer {customerId: $customerId})-[:PLACED]->(o:Order {orderId: $orderId})
-RETURN o IS NOT NULL AS owned, o.status AS status
+    _ADVANCE_CURRENT_ORDER_CYPHER = """\
+// $customerId, $orderId, $expected, $status, $now
+MATCH (cust:Customer {customerId: $customerId})-[:PLACED]->(o:Order)
+WITH o ORDER BY o.placedAt DESC, o.orderId DESC LIMIT 1
+WITH o, (o.orderId = $orderId AND o.status = $expected) AS ok
+FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END |
+  SET o.status = $status, o.updatedAt = $now)
+RETURN o.orderId AS orderId, o.status AS status, ok AS applied
 """
 
     def ensure_participant(
@@ -5064,29 +5068,32 @@ RETURN CASE WHEN NOT sameVisit THEN 'other_visit'
         )
         return self._order_row(res.result_set[0]) if res.result_set else None
 
-    def order_belongs_to_customer(
-        self, ws: str, *, customer_id: str, order_id: str
-    ) -> dict[str, Any]:
-        """Ownership gate for an order-lifecycle action. Note §10.2.
+    def advance_current_order(
+        self, ws: str, *, customer_id: str, order_id: str, expected: str, status: str,
+        now: int,
+    ) -> dict[str, Any] | None:
+        """Give the customer's **current** order (`get_customer_current_order`) the status
+        `status`, if it is `order_id` and its status is `expected`.
 
-        Always exactly one row, so `owned` is never `None` and the caller never
-        has to tell "no row" from "not owned": an unknown order, an unknown
-        customer and another participant's order all return
-        `{"owned": False, "status": None}`. `status` rides along free, letting
-        the caller decide `404` before the CAS without a second round trip.
+        Answers `{orderId, status, applied}` of the current order as it is afterwards, so a
+        refusal says which of the two did not hold; `None` when they have placed no order.
 
-        **Not optional.** `services.advance_order`'s CAS is keyed on `orderId`
-        alone, so without this gate any participant who learned another's
-        `orderId` could cancel their order. The storefront never puts an
-        `orderId` in a request body, which makes this defence in depth — but it
-        is the only thing standing between the two.
+        Everything is decided in this one query on purpose: a check made in a read before
+        it would let another order, a transition or a reset in between. It is also the
+        ownership check that `fulfill_order`, `deliver_order` and `cancel_order`, which
+        find an order by its id alone, do not have.
         """
-        res = self._graph(ws).ro_query(
-            self._ORDER_OWNERSHIP_CYPHER,
-            {"customerId": customer_id, "orderId": order_id},
+        res = self._graph(ws).query(
+            self._ADVANCE_CURRENT_ORDER_CYPHER,
+            {
+                "customerId": customer_id, "orderId": order_id, "expected": expected,
+                "status": status, "now": now,
+            },
         )
+        if not res.result_set:
+            return None
         row = res.result_set[0]
-        return {"owned": bool(row[0]), "status": row[1]}
+        return {"orderId": row[0], "status": row[1], "applied": row[2]}
 
     # ── Structured NL query generation (K-055 M6) — no QUERIES.md section ─────
     #    (compiler-produced Cypher, not a query 1:1-mapped to QUERIES.md)

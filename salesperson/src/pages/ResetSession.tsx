@@ -54,7 +54,7 @@ export function ResetSession({ visit }: { visit: string }) {
       </h2>
       <p className="body">{t('store.reset.body')}</p>
       {isQuestion ? (
-        <div className="reset__question">
+        <div className="question">
           <p ref={questionRef} tabIndex={-1}>
             {t('store.reset.question')}
           </p>
