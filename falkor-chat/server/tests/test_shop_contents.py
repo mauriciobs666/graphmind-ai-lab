@@ -258,3 +258,116 @@ def test_no_reply_takes_long(checks, text):
     begin = time.process_time()
     checks.check_reply(text, TurnFacts("en", cart=THREE))
     assert time.process_time() - begin < 1.5
+
+
+SPEAKER = "Bluetooth Speaker Mini"
+SPEAKERS = cart_of((SPEAKER, 2, 59.99), KEYBOARD)       # two of three are left
+
+
+@pytest.mark.parametrize("language, text", [
+    ("en", "Done, I removed the extra speaker. You now have 2."),
+    ("en", "The extra speaker has been removed."),
+    ("en", "The third Bluetooth Speaker Mini has been removed."),
+    ("en", "I've removed the additional Bluetooth Speaker Mini from your cart."),
+    ("en", "I removed the extra unit of Bluetooth Speaker Mini."),
+    ("pt-BR", "Pronto, tirei a caixa de som que estava sobrando."),
+    ("pt-BR", "Pronto, removi a caixa de som extra."),
+    ("pt-BR", "Sem problema! Tirei a Bluetooth Speaker Mini a mais."),
+    ("pt-BR", "A caixa de som extra foi removida do carrinho."),
+    ("es", "Listo, quité el altavoz extra."), ("es", "Listo, quité el altavoz de más."),
+    ("es", "Sin problema, quité el Bluetooth Speaker Mini adicional."),
+    ("es", "El altavoz adicional fue eliminado del carrito."),
+    ("es", "Listo, quité el altavoz que sobraba."), ("es", "Quité el tercer altavoz."),
+])
+def test_one_too_many_was_removed_and_the_others_stay(checks, language, text):
+    asked = "Sorry, only 2 Bluetooth Speaker Mini in total."
+    assert faults(checks, text, SPEAKERS, language, visitor_message=asked) == []
+
+
+@pytest.mark.parametrize("language, text", [
+    ("en", "The speaker has been removed."), ("en", "I removed the speaker from your cart."),
+    ("en", "I removed the speaker, so there is no extra charge."),
+    ("en", "Extra good news: I removed the speaker."),
+    ("en", "I removed the speaker and the extra mouse."),
+    ("en", "The last speaker has been removed."),
+    ("es", "Quité el altavoz."), ("es", "Quité el altavoz, no te sobra nada."),
+])
+def test_what_is_said_to_be_gone_while_two_are_left(checks, language, text):
+    found = faults(checks, text, SPEAKERS, language, visitor_message="Only 2 in total.")
+    assert "count" in {f.check for f in found}
+
+
+def test_what_is_said_to_be_gone_in_portuguese(checks):
+    def found(text):
+        return {f.check for f in faults(checks, text, MICE, "pt-BR", visitor_message="Só 2.")}
+    for right in ("O mouse extra foi removido.", "Tirei o mouse que estava sobrando.",
+                  "Tirei o mouse a mais."):
+        assert found(right) == set(), right
+    for wrong in ("O mouse foi removido.", "Tirei o mouse, não sobrou nada."):
+        assert "count" in found(wrong), wrong
+
+
+ONE_MOUSE, WATCH = cart_of(MOUSE), cart_of(("Smartwatch Series 5", 1, 249.99))
+
+
+@pytest.mark.parametrize("language, text, cart", [
+    ("en", "The Gaming Mouse Pad XL goes great with the mouse in your cart. Want me to add it?",
+     ONE_MOUSE),
+    ("en", "The Gaming Mouse Pad XL is a great match for the Wireless Mouse Pro in your cart.",
+     ONE_MOUSE),
+    ("en", "The pad goes really well with the mouse that is already in your cart.", ONE_MOUSE),
+    ("en", "The pad goes well with the mouse that's already in your cart.", ONE_MOUSE),
+    ("en", "The pad goes well with the mouse, which is in your cart.", ONE_MOUSE),
+    ("en", "The pad goes well with the mouse you have in your cart.", ONE_MOUSE),
+    ("en", "The pad goes with the mouse in your cart.", ONE_MOUSE),
+    ("en", "Yes, the Fitness Tracker Band is cheaper than the smartwatch in your cart.", WATCH),
+    ("en", "The band is less expensive than the smartwatch in your cart.", WATCH),
+    ("en", "The Laptop Stand Aluminum is placed on your desk and raises the screen.", ONE_MOUSE),
+    ("pt-BR", "O Gaming Mouse Pad XL fica ótimo com o mouse no seu carrinho.", ONE_MOUSE),
+    ("pt-BR", "A Fitness Tracker Band é mais barata que o relógio no seu carrinho.", WATCH),
+    ("es", "La Gaming Mouse Pad XL va muy bien con el mouse en tu carrito.", ONE_MOUSE),
+    ("es", "La Fitness Tracker Band es más barata que el reloj en tu carrito.", WATCH),
+])
+def test_a_product_compared_with_one_in_the_cart_is_not_said_to_be_there(
+        checks, language, text, cart):
+    assert faults(checks, text, cart, language) == []
+
+
+@pytest.mark.parametrize("text", [
+    "The keyboard is now with the mouse in your cart.",
+    "The keyboard is in your cart with the mouse.",
+    "The keyboard joined the mouse in your cart.",
+    "The keyboard is together with the mouse in your cart.",
+    "The keyboard sits with the mouse in your cart.",
+    "The keyboard is a great pick and now sits with the mouse in your cart.",
+    "The pad is cheaper than the mouse and in your cart.",
+    "The keyboard is great for gaming and already in your cart.",
+    "The mouse goes great with the keyboard in your cart.",     # the keyboard is not there
+    "The pad goes great with the mouse and the keyboard in your cart.",
+    "The keyboard was placed next to the mouse in your cart.",
+    "The keyboard was placed on your order.",
+    "The keyboard has been placed.",
+])
+def test_a_product_said_to_be_beside_one_in_the_cart(checks, text):
+    assert "count" in {f.check for f in faults(checks, text, ONE_MOUSE)}
+
+
+@pytest.mark.parametrize("said", [
+    "goes great with", "goes well with", "goes nicely with", "goes perfectly with",
+    "goes ideally with", "is good with", "is nice with", "is perfect for", "is ideal for",
+    "is a match for", "is a good fit for", "is the companion to", "is a partner for",
+    "is a popular pick with", "is great to use with", "is my choice for", "is a useful addition to",
+])
+def test_words_that_match_one_product_with_another(checks, said):
+    assert faults(checks, f"The pad {said} the mouse in your cart.", ONE_MOUSE) == []
+
+
+@pytest.mark.parametrize("language, text", [
+    *[("en", f"The {word} speaker has been removed.")
+      for word in ("extra", "additional", "surplus", "spare", "second", "third")],
+    *[("es", f"El {word} altavoz fue eliminado.") for word in ("segundo", "tercer")],
+    *[("es", f"Quité el altavoz {word}.") for word in (
+        "sobrante", "adicional", "que está sobrando", "que estaba sobrando")],
+])
+def test_words_for_one_too_many(checks, language, text):
+    assert faults(checks, text, SPEAKERS, language, visitor_message="Only 2.") == []

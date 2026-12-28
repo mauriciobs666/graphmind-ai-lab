@@ -1073,3 +1073,30 @@ def test_a_huge_number_from_the_visitor_is_no_crash(checks):
 def test_private_use_characters_are_no_crash(checks):
     assert _found(checks, "\ue000 for $5") == ["amount"]
     assert _found(checks, "\ue001 is nice.") == []
+
+
+@pytest.mark.parametrize(("language", "text"), [
+    ("en", "_Yes_, within 7 days of delivery."), ("en", "_Note:_ shipping is free from $150."),
+    ("en", "_Shipping is free from $150._"), ("pt-BR", "_Sim_, em até 7 dias da entrega."),
+    ("pt-BR", "_O frete é grátis a partir de $150._"), ("es", "_Sí_, dentro de 7 días."),
+    ("es", "_Nota:_ el envío es gratis desde $150."), ("en", "The _Wireless Mouse Pro_ is quiet."),
+    ("en", "It is called my_wireless mouse."), ("en", "Use _a_b_ or _ alone."),
+    ("en", "___Yes___ and _"), ("en", "_ _ __x _1"),
+])
+def test_italics_with_underscores_are_no_fault(checks, language, text):
+    facts = TurnFacts(language, prices=({"name": "Wireless Mouse Pro", "price": 29.99},))
+    assert [s.faults for s in checks.check_reply(text, facts) if s.faults] == []
+
+
+@pytest.mark.parametrize(("text", "kind"), [
+    ("Yes, {}shipping is free{} on your order.", "shipping"),
+    ("I like the {}Super Mouse{}.", "name"),
+    ("The {}Gaming mousepad XL{} is large.", "name"), ("{}Your cart has 3 items.{}", "count"),
+    ("{}The keyboard is in your cart.{}", "count"),
+])
+def test_italics_hide_no_fault(checks, text, kind):
+    cart = {"items": [{"name": "Wireless Mouse Pro", "quantity": 1, "price": 29.99}],
+            "subtotal": 29.99, "shipping": 15, "total": 44.99}
+    for mark in ("", "*", "_"):
+        found = checks.check_reply(text.format(mark, mark), TurnFacts("en", cart=cart))
+        assert kind in {f.check for s in found for f in s.faults}, mark

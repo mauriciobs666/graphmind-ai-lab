@@ -125,12 +125,19 @@ _REWRITE = (
 _COPIED_LABEL = re.compile(SHOP_LINE_START, re.IGNORECASE)
 _MARKS = re.compile(r"[*_`~]+")
 _LIST_MARK = re.compile(r"^\s*(?:[-+•‣–—>]|\d{1,2}[.)])\s+")
-# A sentence that only says yes or no, on text without accents and capitals. The kinds of fault that
-# make the statement after it untrue; a wrongly spelled name does not.
+# A sentence that only says yes, no or nothing, on text without accents and capitals: the short
+# answers to "is it …?", "do I have …?", "how much more …?" and "how many …?". The kinds of fault
+# that make the statement after it untrue; a wrongly spelled name does not.
 _MERE_ANSWER = re.compile(
     r"[\W_]*(?:(?:yes|yeah|yep|sure|no|nope|of course|absolutely|exactly|correct|definitely"
-    r"|that'?s (?:right|correct)|sim|claro|isso(?: mesmo)?|exato|exatamente|com certeza|nao"
-    r"|si|por supuesto|exacto|exactamente|correcto|asi es|efectivamente|que si)[\W_]*)+")
+    r"|that['’]?s (?:right|correct)|you bet|no problem|not (?:yet|at all)"
+    r"|(?:it|they|you) (?:is|are|does|do|has|have)(?: not|n['’]t)?"
+    r"|(?:nothing|none)(?: at all| more)?|zero"
+    r"|sim|claro|isso(?: mesmo)?|exato|exatamente|com certeza|nao|ainda nao"
+    r"|(?:voce )?(?:ja )?(?:e|esta|tem)|nada(?: mais)?|nenhum|nenhuma"
+    r"|si|por supuesto|exacto|exactamente|correcto|asi es|efectivamente|que si"
+    r"|(?:todavia|aun) no|(?:ya )?(?:lo|la|los|las) (?:es|son|esta|estan|tienes)"
+    r"|nada mas|ningun[oa]|cero)(?![^\W_])[\W_]*)+")
 _UNTRUE = frozenset({"amount", "count", "compare", "shipping"})
 _LEANS_BACK = re.compile(
     r"[\W_]*(?:(?:that|this|it)(?:'s| is) (?:because|why)|(?:that|this) means"
@@ -395,6 +402,8 @@ class _Check:
     copied: list[str]
     #: The agent's words, when the shop's question stands alone (`_shop_stands_alone`).
     left_out: str | None = None
+    #: What was raised, when the check itself failed; then none of the words are shown.
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -818,10 +827,10 @@ class ShopTurnPolicy:
             left_out = self._without_lines(own, self._shown(state, cart))
             return self._message(state, cart, "", [], _Check(original, [], copied, left_out),
                                  rewrite=None)
-        sentences = self._check_words(state, own, cart)
+        sentences, error = self._check_words(state, own, cart)
         check = _Check(original, [
             {"sentence": s.text, "check": f.check, "found": f.found, "message": f.message}
-            for s in sentences for f in s.faults], copied)
+            for s in sentences for f in s.faults], copied, error=error)
         if check.faults and can_retry and not state.rewrite_used:
             state.rewrite_used, state.rewriting = True, check
             faults = [f"- \"{f['sentence'][:_MAX_QUOTED]}\": {f['message']}" for f in check.faults]
@@ -850,8 +859,12 @@ class ShopTurnPolicy:
         shop's question. `None` when the turn has nothing new to say."""
         cut = self._to_cut(sentences)
         removed = [s.text for s, goes in zip(sentences, cut, strict=True) if goes]
-        lost_question = any(_QUESTION_END.search(text) for text in removed)
-        own = self._cut(own, sentences, cut) if removed else own
+        unchecked = check is not None and check.error is not None
+        if unchecked:
+            # Nobody knows whether the words are right. A message posted before is an answer.
+            removed, own = [own], "" if state.posted_ids else texts_of(state.language)["fallback"]
+        lost_question = not unchecked and any(_QUESTION_END.search(text) for text in removed)
+        own = self._cut(own, sentences, cut) if removed and not unchecked else own
         own = self._without_lines(own, self._shown(state, cart))
         if own in state.said:
             own = ""
@@ -1040,19 +1053,26 @@ class ShopTurnPolicy:
 
     def _check_words(
         self, state: _State, own: str, cart: dict[str, Any],
-    ) -> list[Sentence]:
+    ) -> tuple[list[Sentence], str | None]:
         """The sentences of `own` with their faults. The lines that only repeat the shop's are
         read with the rest, so that a list is judged as a whole; they are not posted, so a fault
-        of their own does not count."""
+        of their own does not count. If the check itself fails: no sentences, and what was
+        raised. A broken check must not cost the visitor the answer."""
         gone = self._repeats(own, self._shown(state, cart))
         starts = list(accumulate((len(line) for line in own.splitlines(keepends=True)), initial=0))
+        facts = self._turn_facts(state, cart)
+        try:
+            checked = self._checks.check_reply(own, facts)
+        except Exception as exc:  # noqa: BLE001 — whatever it is, the words stay unchecked
+            _log.exception("the check of the agent's words failed; they are not shown")
+            return [], f"{type(exc).__name__}: {exc}"
         sentences = []
-        for s in self._checks.check_reply(own, self._turn_facts(state, cart)):
+        for s in checked:
             whole = own[s.start:s.end]
             first = s.start + len(whole) - len(whole.lstrip())
             in_shops = bisect_right(starts, first) - 1 in gone
             sentences.append(replace(s, faults=()) if in_shops else s)
-        return sentences
+        return sentences, None
 
     @staticmethod
     def _repeats(own: str, facts: set[str]) -> set[int]:
@@ -1094,13 +1114,15 @@ class ShopTurnPolicy:
     @staticmethod
     def _to_cut(sentences: list[Sentence]) -> list[bool]:
         """Which sentences go: the faulty ones, and those beside them that say nothing without
-        them: a mere yes or no before an untrue statement, which would repeat it, and a
-        "That's because …" after any."""
+        them: a mere yes, no or nothing before an untrue statement, which would repeat it, and
+        a "That's because …" after any."""
         cut = [bool(s.faults) for s in sentences]
         for n, sentence in enumerate(sentences):
-            if cut[n] and n and _MERE_ANSWER.fullmatch(_fold(sentences[n - 1].text)) and any(
-                    fault.check in _UNTRUE for fault in sentence.faults):
-                cut[n - 1] = True
+            if any(fault.check in _UNTRUE for fault in sentence.faults):
+                for before in range(n - 1, -1, -1):         # "Yes! It is!"
+                    if not _MERE_ANSWER.fullmatch(_fold(sentences[before].text)):
+                        break
+                    cut[before] = True
             if n and cut[n - 1] and _LEANS_BACK.match(_fold(sentence.text)):
                 cut[n] = True
         return cut
@@ -1209,7 +1231,7 @@ class ShopTurnPolicy:
             if self._shop_stands_alone(state):
                 check.left_out, own = self._without_lines(own, self._shown(state, cart)), ""
             else:
-                sentences = self._check_words(state, own, cart)
+                sentences, check.error = self._check_words(state, own, cart)
         return self._message(state, cart, own, sentences, check, rewrite="",
                              only_facts=failed)
 
@@ -1239,7 +1261,7 @@ class ShopTurnPolicy:
             self._record.write(
                 "check", original=check.original, faults=check.faults, rewrite=rewrite,
                 removedSentences=list(removed), copiedLabels=check.copied,
-                replacedQuestion=replaced, leftOut=check.left_out)
+                replacedQuestion=replaced, leftOut=check.left_out, error=check.error)
 
     # ── small reads ──
 

@@ -267,7 +267,8 @@ class _Text:
         text = text[marker.end():] if marker else text
         plain, spans, opened = "", [], None
         position = 0
-        for mark in re.finditer(r"\*{1,3}|__|`", text):
+        # A single "_" is a mark only at the edge of a word, not in "snake_case".
+        for mark in re.finditer(r"\*{1,3}|__|`|(?<!\w)_(?=\w)|(?<=\w)_(?!\w)", text):
             plain += text[position:mark.start()]
             position = mark.end()
             around = text[mark.start() - 1:mark.start()] + text[mark.end():mark.end() + 1]
@@ -306,7 +307,7 @@ def _tokens(text: str) -> list[_Token]:
         out.append(_Token(word, m.start(), m.end(), first))
         if letter:
             first = False
-        elif word in _OPENING or word in ".!?…" or unicodedata.category(word)[0] == "S":
+        elif word in _OPENING or word in ".!?…" or unicodedata.category(word[0])[0] == "S":
             first = True
     return out
 

@@ -2812,6 +2812,68 @@ def test_what_says_something_of_its_own_stays(shop, own, left):
     assert shop.say("?", own, own) == left
 
 
+FREE_NOW = {"en": "Your order already ships free.", "pt-BR": "Você já tem frete grátis.",
+            "es": "Ya tienes envío gratis."}
+PAID_NOW = {"en": "Your order does not have free shipping yet.",
+            "pt-BR": "Seu pedido ainda não tem frete grátis.",
+            "es": "Tu pedido todavía no tiene envío gratis."}
+NOTHING_THERE = {"en": "Your cart is empty.", "pt-BR": "Seu carrinho está vazio.",
+                 "es": "Tu carrito está vacío."}
+# Short answers to "is it …?", "do I have …?", "how much more …?" and "how many …?", each with a
+# statement that is right for one cart and wrong for the other.
+CHEAP, DEAR, NO_CART = {MOUSE: 1}, {SSD: 2}, {}
+SHORT_ANSWERS = [(language, question, answer, statement[language], right, wrong)
+                 for question, statement, right, wrong, answers in (
+    ("is it", FREE_NOW, DEAR, CHEAP, {
+        "en": ["Yes, it is!", "It is.", "It does!", "You bet!", "No problem!", "Yes! It is!"],
+        "pt-BR": ["É sim!", "Sim, é!", "É!", "Está sim!"],
+        "es": ["Sí, lo es.", "¡Claro que sí!", "Así es.", "Sí, lo está."]}),
+    ("is it not", PAID_NOW, CHEAP, DEAR, {
+        "en": ["No, it isn't.", "No, it isn’t.", "It is not.", "Not yet!", "Not at all."],
+        "pt-BR": ["Não é.", "Não, não é.", "Ainda não!"],
+        "es": ["No lo es.", "No, no lo es.", "¡Todavía no!", "¡Aún no!"]}),
+    ("do I have", FREE_NOW, DEAR, CHEAP, {
+        "en": ["Yes, you do!", "You do!", "You have!"],
+        "pt-BR": ["Tem sim!", "Tem!", "Sim, você tem!"],
+        "es": ["Sí, lo tienes.", "¡Lo tienes!", "Sí, ya lo tienes."]}),
+    ("how much", FREE_NOW, DEAR, CHEAP, {
+        "en": ["Nothing!", "Nothing at all.", "None.", "Nothing more!", "Zero!"],
+        "pt-BR": ["Nada!", "Nada mais!", "**Nada.**", "Zero!"],
+        "es": ["¡Nada!", "Nada más.", "¡Cero!"]}),
+    ("how many", NOTHING_THERE, NO_CART, CHEAP, {
+        "en": ["None!", "None at all."], "pt-BR": ["Nenhum!", "Nenhuma."],
+        "es": ["¡Ninguno!", "Ninguna."]}),
+) for language in LANGUAGES for answer in answers[language]]
+
+
+@pytest.mark.parametrize(("language", "answer", "statement", "right", "wrong"), [
+    (language, answer, *rest) for language, _question, answer, *rest in SHORT_ANSWERS],
+    ids=[f"{r[0]}-{r[1]}-{r[2]}" for r in SHORT_ANSWERS])
+def test_a_short_answer_goes_with_the_untrue_statement_after_it(
+        catalogue, checks, language, answer, statement, right, wrong):
+    own = f"{answer} {statement}"
+    shop = Shop(catalogue, checks, language)
+    for product_id, quantity in wrong.items():
+        shop.click(product_id, quantity)
+    assert shop.say("?", own, own) == shop_replies.cart_block(
+        shop.services.get_cart(shop.ctx), language)
+    assert " ".join(shop.record.of("check")[-1]["removedSentences"]) == own
+
+    shop = Shop(catalogue, checks, language, visitor="bob")
+    for product_id, quantity in right.items():
+        shop.click(product_id, quantity)
+    assert shop.say("?", own) == own
+
+
+@pytest.mark.parametrize("own", [
+    "It is quiet.", "You have a mouse.", "Nothing beats it!", "None of them is loud.",
+    "It does fit.", "Zero noise!",
+])
+def test_a_short_sentence_that_says_something_stays_beside_an_untrue_one(shop, own):
+    shop.click(MOUSE)
+    assert shop.say("?", f"{own} {FREE}", f"{own} {FREE}") == own
+
+
 def test_a_right_remark_on_shipping_stays(shop):
     shop.click(SSD, 2)
     assert shop.say("is shipping free?", FREE) == FREE
@@ -3490,3 +3552,83 @@ def test_the_policy_module_names_no_product():
     """Nothing in the shop's rules may depend on one product of today's catalogue."""
     source = Path(shop_turn.__file__).read_text("utf-8")
     assert not [name for name in NAMES.values() if name in source]
+
+
+# ── a check that fails ───────────────────────────────────────────────────────
+
+FALLBACKS = {language: shop_replies.TEXTS[language]["fallback"] for language in LANGUAGES}
+
+
+@pytest.fixture()
+def broken(checks, monkeypatch):
+    """Breaks the check for a text that holds the word "boom"."""
+    check_reply = checks.check_reply
+
+    def breaks(text, facts):
+        if "boom" in text:
+            raise TypeError("planted")
+        return check_reply(text, facts)
+    monkeypatch.setattr(checks, "check_reply", breaks)
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_when_a_check_fails_the_visitor_reads_the_fixed_sentence(
+        catalogue, checks, broken, caplog, language):
+    shop = Shop(catalogue, checks, language)
+    assert shop.say("hi", "boom") == FALLBACKS[language]
+    (check,) = shop.record.of("check")
+    assert check["error"] == "TypeError: planted"
+    assert (check["original"], check["removedSentences"], check["faults"]) == ("boom", ["boom"], [])
+    assert shop.record.of("reply")[0]["ownWords"] == FALLBACKS[language]
+    (logged,) = [r for r in caplog.records if r.name == "falkorchat.shop_turn"]
+    assert logged.levelname == "ERROR" and logged.exc_info[0] is TypeError
+
+
+def test_when_a_check_fails_the_facts_are_shown_above_the_fixed_sentence(shop, broken):
+    text = shop.say("Add the mouse", add(MOUSE), "boom: it costs $1.")
+    assert text == f"Added 1 × Wireless Mouse Pro\n\n{CART_MOUSE}\n\n{FALLBACKS['en']}"
+    assert shop.cart == {MOUSE: 1}
+    assert shop.say("thanks", "You are welcome.") == "You are welcome."
+
+
+def test_when_the_check_of_the_rewrite_fails_the_first_text_is_not_shown_either(shop, broken):
+    shop.click(MOUSE)
+    assert shop.say("is shipping free?", FREE, "boom") == FALLBACKS["en"]
+    first, second = shop.record.of("check")
+    assert first["error"] is None and first["rewrite"] == "boom"
+    assert second["error"] == "TypeError: planted"
+
+
+def test_when_the_check_fails_at_the_end_of_the_turn(shop, checks, monkeypatch):
+    """The rewrite never came, so the first text is checked again."""
+    shop.click(MOUSE)
+    check_reply, calls = checks.check_reply, []
+
+    def breaks_the_second_time(text, facts):
+        calls.append(text)
+        if len(calls) > 1:
+            raise RuntimeError("planted")
+        return check_reply(text, facts)
+    monkeypatch.setattr(checks, "check_reply", breaks_the_second_time)
+    assert shop.say("is it quiet?", f"It is quiet. {FREE}", Plain("")) == FALLBACKS["en"]
+    (check,) = shop.record.of("check")
+    assert check["error"] == "RuntimeError: planted" and check["rewrite"] == ""
+
+
+def test_a_check_that_fails_after_an_answer_adds_no_fixed_sentence(shop, broken):
+    assert shop.turn("hi", [("post_message", {"text": "Hello!"}),
+                            ("post_message", {"text": "boom"})], Plain("")) == ["Hello!"]
+    assert shop.record.of("check")[-1]["error"] == "TypeError: planted"
+
+
+def test_the_shops_question_stays_when_a_check_fails(shop, broken):
+    shop.save_address()
+    shop.click(MOUSE)
+    text = shop.say("What is the total? I'd like to order", ORDER, "boom")
+    assert text == f"{CART_MOUSE}\n\n{FALLBACKS['en']}\n\n{ASK_ORDER}"
+    assert shop.record.of("reply")[-1]["orderQuestionOpen"] is True
+
+
+def test_a_question_that_was_not_checked_is_not_replaced_by_one_of_the_shop(shop, broken):
+    text = shop.say("tell me about the pad", lookup(PAD), "boom, shall I add it?")
+    assert text == f"Gaming Mouse Pad XL: $19.99\n\n{FALLBACKS['en']}"

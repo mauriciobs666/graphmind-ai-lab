@@ -472,6 +472,22 @@ _AFTER_HERE = _rx(rf"""{_ADVERBS}(?<!\w)(?:{_PRESENT}{_ADVERBS}|{_JOINS}
     |se for)\b)[^.;:!?]){{0,80}}?)\s+)
     (?P<cart>{_IN_CART}|{_THERE_IN}|(?:into|to|para|a|al|ao)\s+{_DET}?{_CART})""")
 _AFTER_PUT = _rx(rf"""{_ADVERBS}(?<!\w)(?:{_BEEN}){_ADVERBS}{_PLACED_THERE}(?!\w)""")
+# "is placed on your desk": what the words after it say must not be about the cart.
+_ELSEWHERE = _rx(rf"""{_ADVERBS}(?:{_BEEN}){_ADVERBS}(?:placed|put)\s+(?:on|under|over)\b
+    (?!.*(?:{_CART}|{_ORDER}))""")
+# "goes great with the mouse", "is cheaper than the watch", up to that product; then "(that is) in
+# your cart" is said of it alone. Without such a word, "is now with the mouse" is said of both.
+_COMPARED = _rx(r"""(?:\bgoes\s+|\b(?:great|good|nice(?:ly)?|perfect(?:ly)?|well|ideal(?:ly)?
+    |match|fit|companion|partner|pick|choice|addition)
+    (?:\s+(?!(?:and|but|now)\b)\w+){0,2}\s+)(?:with|for|to)\s+(?:\w+\s+)?$
+    |\bthan\s+(?:\w+\s+)?$""")
+_THAT_IS_THERE = _rx(rf"""{_ADVERBS}(?:(?:that|which)(?:'s|\s+(?:is|are))
+    |(?:(?:that|which)\s+)?you(?:'ve{_NOW} got|{_NOW} have))?{_ADVERBS}""")
+# "the extra speaker", "el altavoz de más": one too many, so the others stay.
+_SPARE = r"(?:extra|additional|adiciona(?:l|is)|surplus|spare)"
+_SPARE_BEFORE = _rx(rf"\b(?:{_SPARE}|second|third|segund[oa]|tercer[oa]?|terceir[oa])\s+$")
+_SPARE_AFTER = _rx(rf"""\s+(?:{_SPARE}|de m[áa]s|a mais|sobrante
+    |que\s+(?:(?:estava|est[áa]|estaba)\s+)?sobr\w+)\b""")
 _AFTER_NOT = _rx(rf"""{_ADVERBS}(?<!\w)(?:{_NO_LONGER}(?:{_ADVERBS}|\s+(?:anymore|yet|mais)\s+)
     (?P<cart>{_IN_CART}|{_THERE_IN})|(?:{_PRESENT}{_ADVERBS})?(?:out of|gone from)\s+{_DET}?{_CART}
     |(?:sali(?:ó|eron)|sai(?:u|ram)|sa[íi]ram)\s+(?:del?|d[oa]|de tu)\s+(?:{_DET})?{_CART}
@@ -1392,7 +1408,7 @@ class _CountJudge:
             for e in entries:
                 one = _ONE_WORD.match(self.text, e.start) and not absent     # the other one stays
                 if e.number is None and not one and e.means and len(e.means) == 1 and any(
-                        n in e.means for n, _ in cart):
+                        n in e.means for n, _ in cart) and not self._is_spare(e):
                     yield self._statement(e)
             return
         if (m := _AFTER_LEFT.match(after)) or _BEFORE_LEFT.search(before):
@@ -1413,9 +1429,12 @@ class _CountJudge:
         m = _AFTER_HERE.match(after)
         if m and m["mid"]:
             low, high = stop + m.start("mid"), stop + m.end("mid")
-            entries = entries + [_Entry(s, e, means) for s, e, means in self.seen.mentions
-                                 if low <= s < high]
-        if m or _AFTER_PUT.match(after) or _TAKING.search(before) or (
+            others = [_Entry(s, e, means) for s, e, means in self.seen.mentions if low <= s < high]
+            compared = others and _COMPARED.search(self.text[stop:others[0].start]) and (
+                _THAT_IS_THERE.fullmatch(self.text[others[-1].end:high]))
+            entries = others if compared else entries + others
+        if m or _TAKING.search(before) or (
+                _AFTER_PUT.match(after) and not _ELSEWHERE.match(after)) or (
                 _JUST_ADDED.match(after) and not re.search(r"\w[^,;:.!?]*$", before)) or (
                 _FIND_IN.search(before) and re.match(
                     rf"\s+{_IN_CART}", after, re.IGNORECASE | re.VERBOSE)) or (
@@ -1424,6 +1443,13 @@ class _CountJudge:
                 held = [q for n, q in cart if e.means and n in e.means]
                 if e.means and (not held or (put and (e.number or 0) > sum(held))):
                     yield self._statement(e)
+
+    def _is_spare(self, entry: _Entry) -> bool:
+        """Whether the words beside a removed product say that it was one too many."""
+        start, end = next(((s, e) for s, e, _ in self.seen.mentions
+                           if entry.start <= s < entry.end), (entry.start, entry.end))
+        return bool(_SPARE_BEFORE.search(self.text[max(0, start - 30):start])
+                    or _SPARE_AFTER.match(self.text, end))
 
     def _statement(self, entry: _Entry) -> WrongCount:
         return WrongCount(entry.start, entry.end, self._told([self.cart]), True)
