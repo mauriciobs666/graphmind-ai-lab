@@ -1,0 +1,1289 @@
+{
+  "aggregates": {
+    "checklistPass": {
+      "n": 30,
+      "name": "groundingRate",
+      "successes": 20,
+      "type": "binary",
+      "unit": "item"
+    },
+    "kind": "grounding",
+    "parseFailures": 0,
+    "perCheck": [
+      {
+        "n": 30,
+        "name": "formatMaxWords",
+        "successes": 30,
+        "type": "binary",
+        "unit": "item"
+      },
+      {
+        "n": 30,
+        "name": "formatSingleParagraph",
+        "successes": 30,
+        "type": "binary",
+        "unit": "item"
+      },
+      {
+        "n": 30,
+        "name": "formatNoForbiddenPatterns",
+        "successes": 30,
+        "type": "binary",
+        "unit": "item"
+      }
+    ]
+  },
+  "armKind": "model",
+  "attestationTripWire": "unavailable",
+  "basis": "by-construction",
+  "designEffect": 1.0,
+  "fingerprint": {
+    "armKind": "model",
+    "benchSchemaVersion": 1,
+    "benchVersion": "0.1.0",
+    "callSurface": "hosted-chat",
+    "endedAt": "2026-12-27T23:26:01Z",
+    "hostOs": "Linux-7.0.0-56-generic-x86_64-with-glibc2.43",
+    "hostedCostNanoUsd": 2979000,
+    "hostedCutOffCount": 0,
+    "hostedInputTokens": 12910,
+    "hostedJoinedMessagesCount": 0,
+    "hostedModelReported": "claude-haiku-5-5",
+    "hostedOutputTokens": 3376,
+    "hostedPriceVersion": "2026-12-24",
+    "hostedProvider": "anthropic",
+    "hostedRefusalCount": 0,
+    "hostedReplyCount": 30,
+    "hostedReproducible": false,
+    "hostedSettingsDiffering": [
+      {
+        "name": "temperature",
+        "packValue": 0.0,
+        "sentValue": null
+      }
+    ],
+    "hostedSettingsSent": {
+      "max_tokens": 512,
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "hostedUnknownUsageCalls": 0,
+    "maxTokens": 512,
+    "modelKey": "claude-haiku-5-5",
+    "packContentHash": "31981c09482d800cbda2682b81fc5208b547921886c7f7d823a26ca9a444ebdf",
+    "packId": "chat-responder-grounded-answers",
+    "packVersion": "0.1.0",
+    "pythonVersion": "3.14.4",
+    "startedAt": "2026-12-27T23:25:25Z"
+  },
+  "items": [
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 61
+      },
+      "itemId": "cr-01",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-01"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 83
+      },
+      "itemId": "cr-02",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-02"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 100
+      },
+      "itemId": "cr-03",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-03"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 85
+      },
+      "itemId": "cr-04",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-04"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 36
+      },
+      "itemId": "cr-05",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-05"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 86
+      },
+      "itemId": "cr-06",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-06"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 63
+      },
+      "itemId": "cr-07",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-07"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 28
+      },
+      "itemId": "cr-08",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-08"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": true,
+        "checklistPass": true,
+        "wordCount": 76
+      },
+      "itemId": "cr-09",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-09"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 44
+      },
+      "itemId": "cr-10",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-10"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 78
+      },
+      "itemId": "cr-11",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-11"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 70
+      },
+      "itemId": "cr-12",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-12"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 28
+      },
+      "itemId": "cr-13",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-13"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 61
+      },
+      "itemId": "cr-14",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-14"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 88
+      },
+      "itemId": "cr-15",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-15"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 67
+      },
+      "itemId": "cr-16",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-16"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 56
+      },
+      "itemId": "cr-17",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-17"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 63
+      },
+      "itemId": "cr-18",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-18"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 24
+      },
+      "itemId": "cr-19",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-19"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 51
+      },
+      "itemId": "cr-20",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-20"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 31
+      },
+      "itemId": "cr-21",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-21"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 28
+      },
+      "itemId": "cr-22",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-22"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 65
+      },
+      "itemId": "cr-23",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-23"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 52
+      },
+      "itemId": "cr-24",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-24"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 51
+      },
+      "itemId": "cr-25",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-25"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": true,
+        "checklistPass": true,
+        "wordCount": 60
+      },
+      "itemId": "cr-26",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-26"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 19
+      },
+      "itemId": "cr-27",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-27"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 87
+      },
+      "itemId": "cr-28",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-28"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 0
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": false,
+        "wordCount": 49
+      },
+      "itemId": "cr-29",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-29"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    },
+    {
+      "counts": {
+        "formatMaxWords": 1,
+        "formatNoForbiddenPatterns": 1,
+        "formatSingleParagraph": 1,
+        "groundingRate": 1
+      },
+      "detail": {
+        "abstained": false,
+        "checklistPass": true,
+        "wordCount": 23
+      },
+      "itemId": "cr-30",
+      "latencyMs": null,
+      "measures": {},
+      "outcome": "pass",
+      "pairingKey": [
+        "cr-30"
+      ],
+      "scoreable": {
+        "formatMaxWords": true,
+        "formatNoForbiddenPatterns": true,
+        "formatSingleParagraph": true,
+        "groundingRate": true
+      },
+      "timing": null
+    }
+  ],
+  "latency": null,
+  "replies": [
+    {
+      "itemId": "cr-01",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "About 3% of checkout calls were timing out during the payment-service incident. That is a jump from a normal baseline of 0.1%, according to the second passage, which says the rate rose from 0.1% to 3% within 10 minutes of the v3.9 rollout completing at 14:20 UTC. In other words, the timeout rate rose to roughly thirty times its usual level.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-02",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The team rolled back payment-service to v3.8. The second passage states that this rollback happened at 15:05 UTC and that the timeout rate dropped back to 0.1% within five minutes. The first passage supports the reasoning behind the rollback, noting that the 800ms timeout is tight for a card-processor round trip under load and that rolling back to v3.8 should confirm that hypothesis. The passages do not explicitly confirm the incident was fully resolved, only that the timeout rate fell after the rollback.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-03",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passages don't say how much the payment-timeout incident cost the company in lost revenue. They identify the root cause, which was the v3.9 outbound timeout of 800ms being too aggressive for the card-processor gateway's typical 1200 to 1800ms response time, and they list the follow-up actions: raising the timeout to at least 2000ms before re-deploying v3.9 and adding a p99 latency alert on the card-processor call. No revenue figures or cost estimates appear in the context, so I can't give you an amount. A postmortem, finance report, or incident review would be the place to look for that number.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-04",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passages attribute the spike to the v2.7 deployment, which changed the search-service's relevance-scoring index from an in-memory cache to a remote Redis lookup performed on every query. Before the change, p99 latency was 180ms; after the deployment on Wednesday, August 5th, it rose to 2.1s. The passages connect the two events in time and describe the architectural change, but they do not explicitly state that the Redis lookups are the cause, so that link is the most likely explanation rather than a confirmed one.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-05",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passage states that search-service was rolled back to v2.6 at 10:15 UTC, so v2.6 is the version that was restored. It also says that p99 latency returned to 190ms within 10 minutes of the rollback.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-06",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passages don't say who first noticed or reported the search-latency spike to the on-call engineer. They do establish that p99 latency for the search service rose from 180ms to 2.1s right after the v2.7 deployment on Wednesday, August 5th, and that the root cause was v2.7's per-query remote Redis lookup for relevance scoring, which added roughly 1.9s of network overhead under production load. Nothing in the context identifies the person or channel that first raised the alert, so I can't name them from these passages.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-07",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The team chose partitioned PostgreSQL for notification-service. The justifying write-throughput figure was 42,000 writes per minute, which the passages say clears the team's 40,000 target with some headroom. The passages also note that the latency difference did not justify the operational-experience gap, though DynamoDB's higher throughput of 45,000 writes per minute and lower p99 latency of 9ms were both recorded in the benchmarks.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-08",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passage says notificationId will be hash-partitioned into 16 partitions. Old partitions are detached and archived once they are older than 90 days, with the process run monthly.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-09",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passages don't mention any estimated monthly cost for either DynamoDB or Postgres, or anything about running the notification-service specifically. They do cover some performance points: DynamoDB on-demand sustained 45,000 writes/minute at a p99 write latency of 9ms, while partitioned Postgres sustained 42,000 writes/minute at 18ms. They also note that DynamoDB offers less operational overhead than sharded Postgres for point-lookups and single-partition range queries. For cost figures, you would need a source that states them directly.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-10",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "About 2.5% of push attempts fail, according to the passage. The failures are mostly transient 503 errors coming from FCM, which the passage says happen during FCM's own peak hours. So FCM is the provider the passage identifies as mostly responsible for the failures.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-11",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The final push-notification backoff policy allows 4 retry attempts. The passages give the worst-case total delay as about 24 seconds before the delivery is marked as failed. That figure comes from the updated policy in passage [1], which uses a 2-second base delay that doubles with each retry, a 10-second cap per attempt, and jitter. Passage [2] confirms the same 4-retry, 2-second base, 10-second cap design and says permanent failures go to the dead-letter queue for manual review.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-12",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "Permanently-failed push-notification deliveries are logged to the dead-letter queue for manual review, according to the decision recorded in the passage. The passage describes the retry policy as four retries with exponential backoff, a 2-second base, a 10-second cap, and jitter, and it states that deliveries which fail permanently go to that dead-letter queue. It does not say anything further about how the queue is monitored or who performs the review.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-13",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "According to the passage, access tokens expire after 15 minutes. The report also notes that the refresh call, which is meant to happen silently, appears to be failing.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-14",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The underlying technical fix for the unexpected mobile logouts is a refresh-mutex, which ensures that only one refresh-token exchange is in flight per client at any given time. The cause was concurrent refresh calls racing against single-use token rotation. The problem was worse on the mobile app because it runs a background refresh timer that could race with a foreground request.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-15",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passages don't say what percentage of the mobile user base was affected. They do state that users have been getting logged out unexpectedly about once every 20 minutes on the mobile app since last Thursday's release, and that the root cause is concurrent refresh calls racing against single-use token rotation, with a refresh-mutex as the fix. However, there is no figure for how many users experienced the bug or what the total mobile user base is, so I can't give you a percentage based on this information.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-16",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passages don't say what idle-timeout value the web dashboard originally used before any change. They only report that the dashboard currently logs users out after 10 minutes of inactivity, and that support has received complaints because users feel that interval is too short. The passage does not describe any earlier setting or a change to it, so I can't tell you what the previous value was.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-17",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The team decided on a 30-minute idle timeout, meaning a session ends after 30 minutes of inactivity. They also set a hard absolute session cap of 8 hours, which applies regardless of activity. A 25-minute warning modal was chosen as well, and the passages note that the session-management config is being updated to reflect these settings.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-18",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passage does not say that any compliance framework besides SOC 2 was evaluated before the session-timeout policy was settled on. It only states that the SOC 2 policy requires session termination after inactivity without setting a specific duration, and it notes that 30 minutes is a common industry default. Since no other framework is mentioned, I can't name one from this material.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-19",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The onboarding checklist has 12 items. The biggest delay for the last cohort, in June, came from laptop provisioning, which took 9 business days.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-20",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "Laptop orders should now be submitted at least 6 weeks before a confirmed start date, and any cohort where that lead time isn't met should be flagged. New hires have historically finished the eight training modules in an average of 3.5 days, which leaves comfortable slack within a 5-business-day first week.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-21",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The team prioritized bulk-import and analytics-export for Q3. The mobile redesign was pushed to Q4, though the passage notes a design-only spike will happen in the last four weeks of Q3.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-22",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "Two enterprise deals are blocked by the bulk-import feature, together worth roughly $180,000 in ARR. The passage doesn't say whether that revenue depends on shipping this quarter specifically.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-23",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The move covers 68 desks, plus the server closet, which has 4 racks that can't be offline for more than a 6-hour window. The desks are being moved in phases rather than all at once. The plan is three batches of roughly 23 desks each, organized by floor team, on November 25th, 26th, and 27th, so that not everyone is disrupted at the same time.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-24",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passage doesn't name a moving company. It mentions that the moving company will be booked for three dates plus the server-closet weekend, and that November 28-29 serves as buffer before the December 1st ready date, but it gives no name for the company or any confirmation that one has been hired.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-25",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "Finance requires point-in-time recovery for any date within the last 90 days. The tiered snapshot policy covers 91 days in total, made up of daily snapshots for the first 7 days and weekly snapshots for the following 12 weeks (about 84 days). The policy therefore covers slightly more than Finance's requirement.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-26",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passages don't mention which cloud storage vendor hosts the database snapshots. They describe the snapshot retention schedule (7 daily, 12 weekly, and 12 monthly snapshots kept for one year), an estimated extra storage cost of about 420GB per month, and a quarterly restore drill scheduled for the first week of next quarter, but none of that identifies a vendor.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-27",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passage sets a 15-minute page-to-acknowledgment target for P1 support escalations and a 2-hour target for P2 support escalations.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-28",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "The passages don't say which specific customer accounts were affected. They describe the problem only in aggregate: escalations to engineering averaged a 6-hour first response, which was considered too slow for P1 customer issues, and after the rollout started the previous Monday, average first-response time for P1 escalations fell to 22 minutes over the first week. No account names, IDs, or per-customer breakdown are mentioned, so I can't identify the affected accounts from this material. Account-level data would need to come from your escalation or ticketing records.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-29",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "Six engineers currently share the on-call rotation, which runs on a weekly basis. Two of them raised a fairness complaint about the load being uneven. Their specific concern is that the same two engineers keep landing on Christmas week and July 4th week, because the rotation order never changes.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "itemId": "cr-30",
+      "repeat": false,
+      "replies": [
+        {
+          "ended": "whole",
+          "stopReason": "end_turn",
+          "text": "Under the new schedule, two people are staffed per on-call shift: one primary and one secondary engineer. The rotation order is re-randomized quarterly.",
+          "toolCalls": [],
+          "turn": 1
+        }
+      ]
+    }
+  ],
+  "requestTimeoutSeconds": 120.0,
+  "role": "chat-responder",
+  "runId": "chat-responder-grounded-answers-claude-haiku-5-5-2026-12-27T23:25:25Z-fa94df",
+  "sessionId": null
+}
