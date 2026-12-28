@@ -1795,6 +1795,78 @@ def test_a_comparison_after_an_answer_with_another_product_is_left_alone(shop_wi
     assert text.endswith(WRONG_COMPARISON)
 
 
+def _is_told_the_exact_names(shop, *calls):
+    """Whether the agent that names products in everyday words after `calls` must write again."""
+    shop.turn("?", *calls, "We have two options: a speaker and headphones.", "Which one?")
+    fault = shop.record.of("check")[0]["faults"]
+    return bool(fault) and fault[0]["check"] == "name"
+
+
+UNDER_30 = [("filter_products", {"maxPrice": 30})]
+UNDER_30_LIST = ("- Gaming Mouse Pad XL: $19.99\n- Wireless Charging Pad: $24.99\n"
+                 "- Wireless Mouse Pro: $29.99")
+
+
+@pytest.mark.parametrize(("language", "wrong", "right"), [
+    ("en", "We have three options: a mouse pad, a charging pad and a mouse. Which one is it for?",
+     "These all cost less than $30. Which one is it for?"),
+    ("pt-BR", "Temos três opções: um mousepad, uma base de carregamento e um mouse. Qual é?",
+     "Todos esses custam menos de $30. Qual é?"),
+    ("es", "Tenemos tres opciones: una alfombrilla, una base de carga y un mouse. ¿Cuál es?",
+     "Todos estos cuestan menos de $30. ¿Cuál es?"),
+])
+def test_products_found_in_everyday_words_are_written_again(
+        catalogue, checks, language, wrong, right):
+    shop = Shop(catalogue, checks, language)
+    assert shop.say("$30?", UNDER_30, wrong, right) == f"{UNDER_30_LIST}\n\n{right}"
+    told = shop.told(2)
+    assert "exact names" in told and "in lower case" not in told
+    first, second = shop.record.of("check")
+    assert [f["check"] for f in first["faults"]] == ["name"] and first["rewrite"] == right
+    assert second["faults"] == second["removedSentences"] == []
+
+
+def test_products_named_twice_in_everyday_words_leave_the_shops_list(shop):
+    wrong = "We have three options: a mouse pad, a charging pad and a mouse."
+    text = shop.say("What is under $30?", UNDER_30, f"{wrong} Which one is it for?",
+                    "I found a mouse pad, a charging pad and a mouse. Which one is it for?")
+    assert text == f"{UNDER_30_LIST}\n\nWhich one is it for?"
+    assert shop.record.of("check")[1]["removedSentences"] == [
+        "I found a mouse pad, a charging pad and a mouse."]
+
+
+def test_exact_names_and_kinds_of_goods_are_sent_at_once(shop):
+    words = ("We have two for your desk: the Wireless Mouse Pro and the Gaming Mouse Pad XL. "
+             "We also sell keyboards and webcams.")
+    assert shop.say("What is under $30?", UNDER_30, words) == f"{UNDER_30_LIST}\n\n{words}"
+
+
+def test_what_is_a_selection_of_products(catalogue, checks):
+    def told(name, *calls):
+        return _is_told_the_exact_names(Shop(catalogue, checks, visitor=name), *calls)
+    assert told("a", [("filter_products", {"category": "Audio"})])
+    assert told("b", [*lookup(SPEAKER), *lookup("noise-cancelling-headphones-x3")])
+    # Also when the shop leaves its list out, because one of them was put in the cart.
+    assert told("h", [("filter_products", {"category": "Audio"}), *add(SPEAKER)])
+    # Only one product, twice the same, or one that is put in the cart: nothing to choose from.
+    assert not told("c")
+    assert not told("d", lookup(SPEAKER))
+    assert not told("e", [*lookup(SPEAKER), *lookup(SPEAKER)])
+    assert not told("f", [*add(SPEAKER), *lookup(MOUSE)])
+    assert not told("g", [("filter_products", {"maxPrice": 1})])
+
+
+def test_a_query_that_names_products_is_a_selection(shop):
+    shop.turn("?", _query(), "We have one product: a mouse.", "Do you like it?",
+              llm=_match(["p.name"], [("name", "=", NAMES[MOUSE])]))
+    assert [f["found"] for f in shop.record.of("check")[0]["faults"]] == ["a mouse"]
+
+
+def test_it_is_still_a_selection_in_a_second_message(shop):
+    shop.turn("?", UNDER_30, "Look at these.", "We have one more idea: a mouse pad.", "Bye!")
+    assert [bool(c["faults"]) for c in shop.record.of("check")] == [False, True, False]
+
+
 def test_the_question_for_the_order_with_a_wrong_count_does_not_open_it(shop):
     shop.save_address()
     shop.click(MOUSE, 2)

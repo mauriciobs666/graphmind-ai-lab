@@ -138,6 +138,8 @@ A run with *N* = 4: batch 1 in three attempts (whole; stopped after two conversa
 | an order one line early, after the question for the address (S4.4) | `addressOrder: true`; no fault; no second order in the next line |
 | an order one line early, after the question for the order (S2.3) | `addressOrder: true`; no fault; no second order in the next line |
 | one of these questions was open, and the shop asks once more | `addressOrder: false`; no fault; the order comes in the next line |
+| a reply that a check rejects once (S9.1 es) | record: two `check` lines, the first with the rejected text, its faults and the new text as `rewrite`, the second without a fault; one `answer` line more than usual, with tokens and cost; `reply` and sheet have only the second text, no sheet the rejected one. No fault; the tally counts a rewrite |
+| a reply that a check rejects twice (S9.3 en) | as above, but the second `check` line has faults too, and its wrong sentence under `removedSentences`; the shop's list and "Which one do you like?" are shown. No fault; the tally counts a rewrite and a removed sentence |
 | a replaced reading that marked something | listed as "replaced reading" |
 | a note beside a mark both readers gave; a note on a planted reply | listed as "note"; the real reply listed as "noticed on the changed version" |
 | marks of attempt 1 given for the re-run | `check` and `compare` refuse and name both sheets |
@@ -200,7 +202,7 @@ Needs U7c, a second cost approval (plan §4) and this section worked out into it
 | ID | Criteria | How |
 |---|---|---|
 | TP-201 | AC-2, AC-5 | catalogue response against `catalog.json` and the agent's rows; no empty field |
-| TP-202 | AC-1, AC-3, AC-7, AC-9, AC-10, AC-12, AC-13 | Playwright on the built shop, at 1440x900 and 390x844, three languages, screenshots |
+| TP-202 | AC-1, AC-3, AC-7, AC-9, AC-10, AC-12, AC-13 | Playwright on the built shop, at 1440x900 and 390x844, three languages, screenshots. For AC-9 also "Cancel order", by mouse and by keyboard: it asks first and names the order; "No", Escape and leaving the page change nothing; "Yes" cancels that order only; if a newer order was placed meanwhile, nothing is cancelled and the page says so |
 | TP-203 | AC-8 | every page, dialog and error in three languages; Spanish, then Portuguese, then the first message, live |
 | TP-204 | AC-11 | each of the 15 photos looked at, with its row in `salesperson/PHOTO_SOURCES.md` |
 | TP-205 | AC-4, AC-6, AC-14, AC-16, AC-18, AC-19 | §3 to §8 again on the finished shop, as a new sample (note §9) |

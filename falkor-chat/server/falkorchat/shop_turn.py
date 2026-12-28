@@ -301,6 +301,8 @@ class _State:
     taken_out: set[str] = field(default_factory=set)
     cleared: set[str] = field(default_factory=set)      # what the cart held before a clear
     results: dict[str, dict[str, Any]] = field(default_factory=dict)
+    selected: bool = False              # a tool returned a list of products
+    looked_at: set[str] = field(default_factory=set)    # products looked up one by one
     product_texts: list[str] = field(default_factory=list)
     figures: set[float] = field(default_factory=set)    # averages, highest and lowest prices
     orders: list[dict[str, Any]] = field(default_factory=list)
@@ -541,6 +543,7 @@ class ShopTurnPolicy:
             return
         self._keep_products(state, [answer])
         state.looked_up.append(answer)
+        state.looked_at.add(answer["productId"])
         state.product_texts += [
             str(answer[key]) for key in ("categoryLabel", "tagline", "description")
             if answer.get(key)
@@ -553,6 +556,7 @@ class ShopTurnPolicy:
         if answer.get("items"):
             self._keep_products(state, answer["items"])
             state.lists.append(answer["items"])
+            state.selected = True
 
     def _queried(self, state: _State, _arguments: Any, answer: dict[str, Any],
                  _result: str) -> None:
@@ -573,6 +577,7 @@ class ShopTurnPolicy:
         if products:
             self._keep_products(state, products)
             state.lists.append(products)
+            state.selected = True
 
     @staticmethod
     def _keep_products(state: _State, products: Iterable[dict[str, Any]]) -> None:
@@ -845,6 +850,8 @@ class ShopTurnPolicy:
                             for n, value in enumerate(sorted(state.figures))]),
             cart=cart, orders=tuple(orders),
             cart_shown=state.show_cart and not (state.lists or state.looked_up),
+            # What was only looked up to change the cart is no answer about the shop.
+            selection=state.selected or len(state.looked_at - state.changed) > 1,
         )
 
     # ── after a message, and at the end (§3.6 c) ──

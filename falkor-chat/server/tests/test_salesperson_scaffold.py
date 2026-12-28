@@ -376,7 +376,11 @@ def test_the_prompt_says_what_the_shop_already_shows():
     shown = _sentence("The shop itself shows", "above your words")
     for part in ("names", "prices", "cart", "total"):
         assert part in shown
-    assert "\"it\"" in _sentence("do not repeat")
+    said = _sentence("do not repeat")
+    assert "\"it\"" in said and "\"these\"" in said
+    # Only where the agent says what there is, everyday words are wrong (FR-16).
+    assert said.endswith(
+        "unless you say which products there are or were found: then use their exact names.")
 
 
 def test_the_prompt_says_what_the_shop_does_not_show():

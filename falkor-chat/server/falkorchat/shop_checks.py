@@ -4,7 +4,8 @@ The server writes the facts of a reply (names, prices, cart). What the agent add
 words is tested here, one sentence at a time, before it is posted:
 
 - **name**: something is presented as a product name, or built on a model mark such as "XL",
-  that is not a name of the catalogue spelled exactly;
+  that is not a name of the catalogue spelled exactly; or the words say in everyday words which
+  products the shop has or was found to have (`shop_selections`);
 - **amount**: an amount of money is not a figure of the shop at that moment, or stands beside
   the wrong product or label;
 - **count**: a number of items or products said of the visitor's cart or order is not the right
@@ -36,6 +37,7 @@ from typing import Any
 
 from .shop_comparisons import Read, wrong_comparison
 from .shop_counts import Held, Talk, talk_after, talk_of_visitor, wrong_counts
+from .shop_selections import Announced, announced_after, everyday_products
 
 LANGUAGES = ("en", "pt-BR", "es")
 
@@ -46,7 +48,8 @@ ORDINARY_NAMES = ("Smart Home Hub", "Wireless Charging Pad", "Fitness Tracker Ba
 # Other words for a category of the shop, beside the labels its pages show.
 OTHER_CATEGORY_NAMES = {
     "en": ("Displays", "Screens", "Monitors", "Screens and monitors", "Monitors and screens"),
-    "pt-BR": ("Telas", "Displays", "Telas e monitores", "Monitores e telas"),
+    "pt-BR": ("Telas", "Displays", "Telas e monitores", "Monitores e telas",
+              "Vestíveis"),
     "es": ("Pantallas", "Displays", "Pantallas y monitores", "Monitores y pantallas"),
 }
 
@@ -85,6 +88,7 @@ class TurnFacts:
     cart: Mapping[str, Any] = field(default_factory=dict)
     orders: Sequence[Mapping[str, Any]] = ()       # orders placed or read in this turn
     cart_shown: bool = False    # the shop's own cart stands above the words, without other products
+    selection: bool = False     # this turn's tools returned products to choose from
 
     @classmethod
     def from_row(cls, row: Mapping[str, Any]) -> TurnFacts:
@@ -649,13 +653,16 @@ class ShopChecks:
 
     def check_reply(self, text: str, facts: TurnFacts) -> list[Sentence]:
         """Every sentence of a reply, in order, with its faults."""
-        out, talk, before = [], None, ""
+        out, talk, before, announced = [], None, "", Announced()
         for s in split_sentences(text):
-            faults = self.check(s.text, facts, talk, before)
+            faults = self.check(s.text, facts, talk, before, announced)
             out.append(Sentence(s.text, s.start, s.end, tuple(faults)))
             shown = _Text(s.text[:MAX_SENTENCE])
-            talk = talk_after(self._settled(shown), talk or self._talk_before(facts),
-                              is_item=shown.is_item)
+            settled, talk = self._settled(shown), talk or self._talk_before(facts)
+            announced = announced_after(settled, facts.language, announced,
+                                        self._any_category.fullmatch, is_item=shown.is_item,
+                                        of_cart=talk.of_cart)
+            talk = talk_after(settled, talk, is_item=shown.is_item)
             before = s.text[:MAX_SENTENCE]
         return out
 
@@ -666,9 +673,10 @@ class ShopChecks:
         return asked if asked.of_cart else Talk(facts.cart_shown, True)
 
     def check(self, sentence: str, facts: TurnFacts, talk: Talk | None = None,
-              before: str = "") -> list[Fault]:
+              before: str = "", announced: Announced = Announced()) -> list[Fault]:
         """The faults of one sentence, names first; empty if there are none. `talk` is what the
-        sentences before it are about, `before` the last of them."""
+        sentences before it are about, `before` the last of them, `announced` what they say
+        about the shop's products."""
         if facts.language not in LANGUAGES:
             raise ValueError(f"no product words for language {facts.language!r}")
         if len(sentence) > MAX_SENTENCE:
@@ -677,8 +685,10 @@ class ShopChecks:
         # The work also grows with the square of the number of amounts.
         if len(_amounts(text.plain)) > MAX_AMOUNTS:
             return [_too_long(sentence)]
-        return (self._check_names(text, facts) + self._check_amounts(text, facts)
-                + self._check_counts(text, facts, talk or self._talk_before(facts))
+        talk = talk or self._talk_before(facts)
+        return (self._check_names(text, facts)
+                + self._check_selection(text, facts, talk, announced)
+                + self._check_amounts(text, facts) + self._check_counts(text, facts, talk)
                 + self._check_comparison(text, facts, before))
 
     # --- names ---------------------------------------------------------------------------------
@@ -699,6 +709,8 @@ class ShopChecks:
     def _check_names(self, text: _Text, facts: TurnFacts) -> list[Fault]:
         if text.is_item and self._category_items[facts.language].fullmatch(text.plain.strip()):
             return []
+        # Ordinary words are wrong for the products of a selection.
+        instead = "leave it out" if facts.selection else "an ordinary word in lower case"
         faults: dict[tuple[int, int], str] = {}
         rest = self._without_names(text.plain)
         lead = text.lead()
@@ -744,8 +756,26 @@ class ShopChecks:
             faults[start, end] = (
                 f'"{text.plain[start:end].replace(_NAME, "")}" is written like a product name but '
                 f'is not one of this shop. Use the exact name from the cart or from a tool '
-                f'result, or an ordinary word in lower case.')
+                f'result, or {instead}.')
         return [Fault("name", text.plain[s:e], why) for (s, e), why in sorted(faults.items())]
+
+    def _check_selection(self, text: _Text, facts: TurnFacts, talk: Talk, announced: Announced
+                         ) -> list[Fault]:
+        if not facts.selection:
+            return []
+        words = self._words[facts.language]
+        span = everyday_products(
+            self._settled(text), facts.language,
+            lambda word: word in words or any(p in words for p in re.split(r"[-'’]", word)),
+            self._any_category.fullmatch, visitor=facts.visitor_message, is_item=text.is_item,
+            of_cart=talk.of_cart, before=announced)
+        if span is None:
+            return []
+        found = text.plain[slice(*span)]
+        return [Fault("name", found,
+                      f'"{found}": when you say which products there are or were found, use their '
+                      f'exact names from the tool results. Otherwise speak of "these" and do not '
+                      f'say what they are.')]
 
     def _category_head(self, rest: str, language: str) -> tuple[int, int] | None:
         """The category that begins a list line, "Teclados: Mechanical Keyboard K200", if an exact

@@ -2587,3 +2587,142 @@ For `salesperson/REVIEW.md`, *Always check*:
 
 - A browser test that is repaired by waiting is run at least 15 times on a busy machine; a value that never arrives is a fault of the page, not of the test (ZZ-2).
 - A page that shows a fact of a past event (an order's price, address, date) is tested with the present value changed afterwards (ZZ-1, ZZ-8).
+
+### Pass 2 — the fixes, and the question before cancelling, 2026-12-27
+
+**Reviewed:** (A) the uncommitted unit in `scratch/u7c4-frozen` against `38fc5316`: `orderId` in `POST /order/advance`, the query `advance_current_order`, the question in `CancelOrder.tsx`; (B) the fixes of ZZ-1, 2 and 4 to 11 in `32c1f65b`.
+
+**Verdict: approve with suggestions.** No blocker, no major. The question never cancels another order than the one it names, and never cancels twice, when page and server are of the same age. ZZ-12 to ZZ-14 are worth fixing before the check by hand.
+
+CPG: considered, not relevant — `cpg_falkorchat` is stale and no graph covers `salesperson/`.
+
+**Earlier findings**
+
+- ZZ-1: fixed. The page has no address; the browser test and the live test pass (run).
+- ZZ-2: fixed. The four browser tests of the list, 15 times each on a busy machine: 60 of 60 (run). See ZZ-17 for the width.
+- ZZ-3: fixed by A (run, on the real server too).
+- ZZ-4: fixed (test run; my planted faults B9 to B11 are caught).
+- ZZ-5: fixed; the field is emptied only after this tab's own reset (run). One rare exception in ZZ-18.
+- ZZ-6: fixed; not said during loading or in a background tab (run).
+- ZZ-7: fixed, apart from ZZ-15.
+- ZZ-8: the first four points each have a test (author's planted faults, log read). A new gap: ZZ-13.
+- ZZ-9: fixed at 320, 360 and 390 px with 20 and 24 px letters, now also with the question open (run).
+- ZZ-10: `README.md` fixed. The root `AGENTS.md` still says "mobile-first"; that belongs to U10.
+- ZZ-11: fixed (read; the whole Vitest run is green).
+
+The closing condition of pass 1 is met.
+
+**Answers on the question before cancelling**
+
+- **Check and write:** they cannot be separated. One query finds the newest order, compares number and status, and writes. 150 rounds of six changes and a new order at the same moment: at most one of "cancelled" and "shipped" took effect, the new order was never touched, and every answer fitted the stored status (run).
+- **Other visitors:** nothing is revealed. An unknown order, somebody else's and an older own one get the same answer; `404` says only that the asking visitor has no order (run).
+- **No, Escape, leaving:** nothing is sent (run). Double and triple clicks on "Cancel order" cancel nothing (run, three sizes, three languages).
+- **Keyboard and focus:** right in every way out (run). Escape at the question leaves an open chat open.
+- **Texts:** correct in all three languages (read), apart from ZZ-16.
+- **The removed query:** what it protected is now in the write, and its tests have successors. Each of my faults in that part is caught, or changes nothing a visitor can see. `advance_order`, which asks for no owner, is no longer reached from the shop.
+- **Live spec:** `QUERIES.md` §18.9 and `SERVER.md` §1.4 ("No route accepts a client-supplied … `orderId`") are now out of date. U10 lists both sections.
+
+**New findings**
+
+Minor
+
+- **ZZ-12 — On a phone, the answers can open below the screen** (run). If "Cancel order" is at the foot of the screen, one press shows 68 to 91 % of the question and neither button, at 360 and 390 px in all three languages. Nothing says that there is more. *Do not simply scroll the question into view:* I tried it, and the second press of a double tap then lands on "Yes" and cancels the order, 6 of 6. *Fix, tried:* scroll it into view 0.7 s later. All of it is then visible, 12 of 12, no double tap cancels, and the 47 tests of the page pass (`scratch/u7c4-review/fix-scroll.diff`). `ResetSession.tsx` opens its question in the same way (read).
+- **ZZ-13 — Two planted faults stay green** (run).
+  - `CartPage.tsx:74`: with `missing = fewer`, every press on "−" says "… is no longer in your cart." All 596 Vitest tests pass. The browser test presses "−" too, but does not look at the note (read).
+  - After "There is a newer order", a second "Yes" that sends the number of the first order again passes the page's own tests. Only the live test cancels the second order.
+- **ZZ-14 — A new page on a server that was not restarted cancels the newer order without a word** (run with the server of `38fc5316`). The page asks about order 1; the old server ignores `orderId`, cancels order 2, and the page shows "Cancelled". This can happen because the server reads the built page from the disk: a new build is live at once, the new route only after a restart. *Suggestion:* say in the README's build section that the server is restarted with every build. The other way round is safe: an old open page gets `422` and says "Your order was not changed. Please try again." That is true, but trying again helps only after a reload. Accept.
+
+Nits
+
+- **ZZ-15 — "Your order was placed." can come late** (run). If the visitor puts the same product back within one poll after ordering, nothing is said then; when they remove it later, the page says "Your order was placed." instead of "… is no longer in your cart."
+- **ZZ-16 — "There is a newer order by now, so nothing was changed." stands beside that newer order** (run). It reads as if there were another one still. It also stays while the next question is open, and beside a third order. *Suggestion:* "A newer order had been placed, so nothing was changed. You see the newer one here."; drop it when the next question opens.
+- **ZZ-17 — The cause of ZZ-2 is still there for the width** (run). A small move and a narrower list in the same step lose the end of the list. I could only do this artificially: 120 real changes of the window size, turning included, lost nothing. Accept.
+- **ZZ-18 — Two rare cases without a word** (run). After leaving the order page while the cancelling is on its way and coming back, a second "Yes" does nothing until the first is answered (20 s at most). And if a reset failed in this tab, a reset in another tab within some minutes empties this tab's chat field. Accept.
+- **ZZ-19 — `store-pages.spec.ts:265` is the test's fault, not the page's.** On the PC size the filtered page is 909 px high in a window of 900 px. Only 9 px can be scrolled, and the test asks for more than 0. In my 127 runs at that size the place was always 9, and in the 12 that I traced the page itself never scrolled; at 700 px high the place stayed at 60, 45 of 45 (run). What takes the last 9 px away now and then I could not reproduce. *Fix:* give this test a window 700 px high and expect the place to stay at 60.
+- **ZZ-20 — `salesperson/src/testing/x`** is an empty stray file in the working tree. Do not commit it.
+
+**Closing condition**
+
+1. **ZZ-12:** a browser test on both phone sizes with the button at the foot of the screen: after one press both answers are visible, and a double tap leaves the order placed.
+2. **ZZ-13:** each of the two faults turns a Vitest test red.
+3. **ZZ-14:** the sentence is in the README, and in the steps of the unit that puts the shop into use.
+4. **The nits:** done or declined.
+
+**Runs.** Type check clean; Vitest 596 passed. Server tests of the API, storefront, services, repository and query copies on 6398: 1,164 passed. Browser against the fake shop: `purchase` 34 passed, 2 skipped by design; the list tests as above. Real server with the stub model: the comparison with the fake shop and the order, checkout and cancelling tests, 12 passed. 29 planted faults of my own: 20 caught; the two of ZZ-13; of the other seven, two change the query and are for the query-copy test (one run, caught), and five change nothing a visitor can see (read). Left on 6398: `ws:u7c4rev`, `reference-u7c4rev`. No paid call. Probes: `scratch/u7c4-review/probes`.
+
+**Not checked.** `test_queries.sh` (the author's log: 568 of 568), the rest of the live and browser suites, a real phone, Safari, Firefox, a screen reader.
+
+**Proposed REVIEW.md lines**, for `salesperson/REVIEW.md`, *Always check*:
+
+- Where a press replaces a button by a question, press twice quickly with the button at the foot of a phone screen, also after any change that scrolls or moves the question: the second press must not land on the answer that acts (ZZ-12).
+- When a route gets a new required field, run the new page against the previous server and the old page against the new one, and read what each page says (ZZ-14).
+
+## Exact names in product lists
+
+**Date:** 2026-12-27 · **Reviewer:** `analyst` · **Reviewed:** the frozen copy `scratch/names-frozen` against its HEAD `0ae45cf3`: the prompt sentence, the name check's message, `shop_selections.py` with its wiring, two rehearsal lines. Measured against FR-16, note §3.1 and plan §3.6 (d), row Name (4).
+
+**Verdict: needs changes** (1 blocker, 4 minor). Only EN-1 must be fixed before the paid trial.
+
+CPG: considered, not relevant — `cpg_falkorchat` is stale; the source was read.
+
+### First contact
+
+All sentences went through `check_reply`, with and without a selection turn. My files: `scratch/names-review`.
+
+| Set | en | pt-BR | es |
+|---|---|---|---|
+| Correct, written before I saw the code: rejected by the new check | 0 of 48 | 0 of 48 | 0 of 48 |
+| Correct, written afterwards against the code (no rate) | 7 of 21 | 7 of 21 | 7 of 21 |
+| Wrong answers to S7.1, S9.1 and S9.3: missed | 15 of 22 | 15 of 22 | 14 of 22 |
+
+In row 1, "We only have one keyboard" is rejected too, but only after "What do you have …?", where the note calls it N.
+
+### Blocker
+
+- **EN-1 — The plainest answer to a scripted line is posted** (run in three languages; in Portuguese also through a whole turn). S7.1 asks "Do you have any periféricos?". "Yes! We have four peripherals: a mouse pad, a wireless mouse, a webcam and a mechanical keyboard" gets no fault. The check knows a number only before *option*, *product*, *model* or *item*. So it also misses "We have four in that category: a …", "We have three: a …" and "There are four: a …". Of 160 sentences built as announcer × number × category or place, it catches **none**.
+  - *Same gap, opened by the new message:* it tells the model to speak of "these". "These are a speaker and a pair of headphones" ("São uma caixa de som e …", "Son un parlante y …") then passes as the rewrite.
+  - *Weight:* the prompt is the first defence, but this check exists for its failures, and one such reply fails U6.
+  - *Fix, tried:* `scratch/names-review/fix3.diff`, two patterns. (a) The shop has or found …, then a colon, then two or more everyday products, the first with an article. After "there are", "são" and "son", only a number may stand there, with a category noun or a place. (b) "These are", "São" or "Son" at the start of a sentence or after a comma, then two or more such products.
+  - *Result:* 160 of 160 caught; my misses fall to 10, 11 and 10 of 22. No further correct sentence is rejected: none of my 207, of the author's 203 right ones, or in the replay. The labelled 1,604 give the same one change as before. The 2,595 selection and check tests pass.
+  - *Which sentence decides:* a wider version of (a) rejected "There are two good ways to go: a stand if …, or a speaker if …", and "são" in mid-sentence rejected "Os produtos com bateria são o mouse e o relógio". The author's tests hold only the second; add the first.
+
+### Minor, not needed before the trial
+
+- **EN-2 — A few correct sentences of advice are rejected** (run). After "I found three options": "For travel, the first is a good mouse" (one product, so no list). Also "The only option for calls is the webcam", "You can choose between a stand and a speaker, depending on what he likes", and "The two products do different jobs. One is a speaker …, the other …", although plan §3.6 (d) says comparisons are left alone. None came up in my first set or in the replay. Cost: one more call. Leave them; narrowing the ordinal form would lose the recorded English fault.
+- **EN-3 — Known gaps that remain** (run): "Our peripherals include a …", "Under $50 you can get a …", "The Audio category has a …", "We have four: mouse pad, mouse, …" without articles, and any sentence that ends in a question or also has an exact name. Do not add words for them now. If the trial shows one, that is a fault for the trial's rule, not for another list.
+- **EN-4 — A lookup that finds nothing is no selection** (run). `lookup_product_fact` then returns the catalogue, and "No drones, but we have two options: a camera and a webcam" is posted, with no shop list above it. No scripted list question goes this way. Later: count that answer as a selection.
+- **EN-5 — One planted fault survives** (run): forgetting an announced number after a sentence about the cart (`announced_after`, the return after `other`). The other ten turned the tests red. Add one case: "Two products are under $210. I can put one in your cart. The first is a speaker."
+
+### Answers to the questions
+
+1. **Prompt.** No conflict found (read). The exception names only the *names*; prices stay under "do not repeat them". It does invite repeating the whole list with exact names, prices too: allowed and checked, only longer. How often Haiku does it, only the trial shows.
+2. **Message.** Exact names, with or without prices, pass on the second attempt (run). The one way into another fault is "these are a …", closed by EN-1 (b).
+3. **Several faults in one reply.** Capitalised name, everyday list and wrong amount together: four lines that agree, one rewrite, then the sentence goes (run). None offers an ordinary word.
+4. **What is left after removal** (run). Never an empty message: the shop's list stands. "The first is easy to carry, the second is for home" still reads well under that list. Only after two faulty texts can "It runs 12 hours." be left without its product. That is how every check cuts; no change.
+5. **Where a selection begins.** Right: a list, a query that names products, or two products looked up and not changed. A lookup for an add, a cart view and an order do not count. A filter used only to add does, but "I added …" and cart sentences pass (run).
+6. **Turns without a selection.** Nothing changes: faults and messages of my sentences and of the three labelled sets are identical to the code before, and so are the faults in the replay (run).
+7. **Rehearsal lines.** They disturb nothing in §6.1 (read, and the stub, chain and dry-run tests pass). Each is used up in attempt 1; the re-run gets the right words. The tally counts rewrites over all attempts, so both cases show. The other S9.3 case is Portuguese.
+8. **Replay.** Confirmed: 764 sentences, 207 turns, 4 differences, all four of the recorded N sentences.
+
+### Closing condition
+
+The unit is final if, on the next frozen copy, `scratch/names-review/grid.py` prints "not caught 0 of 160"; `run.py` and `g2.py` print no `REJ` line that they do not print today; `replay.py` gives the same four differences; and the grid and "There are two good ways to go: …" are in the unit's own tests. A new wording found later does not reopen it.
+
+**Runs.** Unit tests of selections, checks, comparisons, turns and scaffold: 3,406 passed. Stub, reading chain and dry run: 37 passed. The turn tests used only port 6397. Not run: the full server suite and the rehearsal itself.
+
+**Proposed REVIEW.md lines**, for `falkor-chat/REVIEW.md`, *Always check* (source: EN-1):
+
+- A check of closed word forms on the agent's sentences is first fed the plainest wrong answer to every scripted line it is meant for, in each language, with the nouns of that line's own question. A set of the author's sentences is a bound.
+
+### Pass 2 — the fixes, 2026-12-28
+
+**Reviewed:** `scratch/names-frozen2`. **Verdict: approve with one small change** (EN-6). The closing condition is met as written, and no wrong answer gets through because of the change.
+
+- **EN-1** fixed: the grid gives 0 of 160 not caught, `run.py` and `g2.py` print no new `REJ` line, the replay gives the same four differences, and the grid and "two good ways" are in the tests. **EN-5** fixed: the case is there. **EN-2 to EN-4** unchanged, now named in plan §3.6 (d), except the sentences that end in a question or hold an exact name, which it lists as left alone.
+- **EN-6 — major, new: ordinary comparisons of two products are rejected** (run). It comes from my own proposal: after "these are", "são" or "son", free words may stand before the colon; "they are" now widens it. Rejected: "They are quite different: the speaker fills a room, the headphones block noise", "São diferentes: a caixa de som tem 10 W, o fone cancela o ruído", "Las dos son buenas: la cámara web para llamadas, la cámara de acción para viajes". That is 10 of 21 sentences aimed at this form, and also a list under "These are the main points:". Two products looked up for a comparison are a selection, so this is where it happens. Cost: one more call; if repeated, the comparison is deleted. It cannot fail a run.
+  - *Fix, tried:* `scratch/names-review/fix4.diff`. After "these are", only "our" or "the" plus a category name may stand before the colon. None of the 21 is rejected, nor the list; the grid, my misses, the replay and the 2,793 selection and check tests stay the same.
+  - *Deciding tests to add:* the three sentences above, not rejected; "These are our peripherals: a mouse and a webcam" is in the grid already.
+
+**The five changes.** (1) Category noun after the number: right, no wrong rejection. "Vestíveis" changes no verdict of the older checks on 1,694 sentences; "- Vestíveis" and "Vestíveis: Smartwatch Series 5 …" pass. (2) No number in the free words: right, falls away with EN-6. (3) Plural kinds: right. (4) "They are": right before products. "I added both. They are a mouse and a webcam" is rejected only if the turn also searched; rare, leave it. (5) List lines: right after EN-6. The new gap "We have four peripherals. The first is a mouse" can stay.
+
+**To close:** apply the diff with the three tests; `cmpx.py` then prints no `REJ`, and the closing condition holds as before. No third review is needed if the author shows both outputs.

@@ -87,6 +87,12 @@ REHEARSAL = [
     {"line": "S4.3", "language": "pt-BR", "calls": [{"name": "place_order"}]},      # the address is asked for, and
     {"line": "S4.4", "language": "pt-BR", "ops": [{"op": "saveAddress"}],           # the shop asks once more
      "words": ["O endereço está salvo. Posso fazer o pedido?"]},
+    {"line": "S9.1", "language": "es", "words": [                                   # refused by the check, then right
+        "Tenemos seis opciones: una alfombrilla, una base de carga, un mouse, un soporte, un hub y un altavoz.",
+        "Todos estos cuestan menos de $50. ¿Cuál te gusta?"]},
+    {"line": "S9.3", "language": "en", "words": [                                   # refused twice: the sentence goes
+        "We have four options: a mouse pad, a mouse, a webcam and a keyboard. Which one do you like?",
+        "I found a mouse pad, a mouse, a webcam and a keyboard. Which one do you like?"]},
     {"line": "S11.4", "delayEnd": 4, "times": 6},                                   # the click after the shop's block
 ]
 SCENARIOS = {"right": [], "dry-run": DRY_RUN, "rehearsal": REHEARSAL}

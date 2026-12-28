@@ -256,6 +256,38 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(names(then), ["save_profile", "post_message"])
         self.assertIn("Posso fazer o pedido?", then[-1][1]["text"])
 
+    def test_the_rehearsal_names_products_in_everyday_words_once_and_twice(self):
+        """The server's check refuses the first text: once the rewrite is right, once it is not."""
+        refusals = {"S9.1": ("es", ["S9.1"]), "S9.3": ("en", ["S9.1", "S9.2", "S9.3"])}
+        for name, (language, before) in refusals.items():
+            plan = SCRIPTS.conversation("S9", "1", language)
+            entry, = (e for e in stub_shop_agent.REHEARSAL if (e["line"], e.get("language")) == (name, language))
+            agent = ShopAgent(SCRIPTS, stub_shop_agent.REHEARSAL)
+            texts = {line["id"]: line["text"] for line in plan["lines"]}
+            for attempt in (1, 2):                                  # the attempt after it is right again
+                talk = Dialogue(agent, language)
+                talk.thread = [("user", f"Customer: {texts[line]}") for line in before[:-1]]
+                refused = iter(["Not sent. This is the shop's automatic check.", '{"msgId": "m"}'])
+                calls = talk.say(texts[name], answers=lambda n, a: next(refused)
+                                 if n == "post_message" and attempt == 1 else talk.tool(n, a))
+                said = [a["text"] for n, a in calls if n == "post_message"]
+                self.assertEqual(calls[0][0], "filter_products")
+                self.assertEqual(said, entry["words"] if attempt == 1 else [
+                    "¿Cuál te gusta?" if language == "es" else "Which one do you like?"])
+
+    def test_the_servers_check_refuses_the_rehearsals_everyday_words_and_nothing_after_them(self):
+        sys.path.append(str(paid_run.SERVER_PACKAGE.parent))
+        from falkorchat.shop_checks import ShopChecks, TurnFacts        # standard library only
+        checks = ShopChecks.from_catalog(paid_run.REPO / "falkor-chat/scripts/data/catalog.json",
+                                         free_shipping_from=150, shipping=15)
+        for name, language, verdicts in (("S9.1", "es", [1, 0]), ("S9.3", "en", [1, 1])):
+            entry, = (e for e in stub_shop_agent.REHEARSAL if (e["line"], e.get("language")) == (name, language))
+            line, = (x for x in SCRIPTS.conversation("S9", "1", language)["lines"] if x["id"] == name)
+            facts = TurnFacts(language, line["text"], selection=True)
+            replies = [checks.check_reply(text, facts) for text in entry["words"]]
+            self.assertEqual([sum(bool(s.faults) for s in reply) for reply in replies], verdicts)
+            self.assertFalse(replies[-1][-1].faults)                    # something is left to say
+
     def test_tokens_are_never_zero_nor_equal_and_everything_sent_is_in_the_log(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "sent.jsonl"
