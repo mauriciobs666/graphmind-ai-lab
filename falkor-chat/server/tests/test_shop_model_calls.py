@@ -11,6 +11,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -21,9 +22,11 @@ from test_spend_wiring import MESSAGES, ONE_ANSWER, PRICE, REF, FakeProvider, _a
 from falkorchat import app as app_mod
 from falkorchat import config, storefront_api
 from falkorchat.app import create_app
+from falkorchat.config import CallContext
 from falkorchat.modelconfig import ModelGateway, Overlay, ProviderCatalog
 from falkorchat.retry import SHOP_TURN_RETRY, RetryingClient, RetryPolicy
 from falkorchat.spend import SpendCounter, SpendRecord
+from falkorchat.tools import QueryGraphDataTool
 from falkorchat.transport import ProviderCallError
 from falkorchat.turn_record import TurnRecorder
 
@@ -163,6 +166,58 @@ def test_without_a_policy_nothing_is_retried(provider):
     provider.replies = [(500, b"{}"), _answer()]
     with pytest.raises(ProviderCallError):
         _gateway(provider, turn_retry=None).llm("step").complete(MESSAGES)
+    assert len(provider.requests) == 1
+
+
+HAIKU = "anthropic/claude-haiku-5-5"
+SHIPPED_OVERLAY = Path(__file__).resolve().parents[2] / "config" / "models.json"
+
+
+@pytest.mark.parametrize("ref, limits", [
+    (HAIKU, {"step": 45, "guard": 45}),
+    # A local model may need minutes to load.
+    ("lmstudio/qwen/qwen3-4b-2507", {"step": 180, "guard": 180}),
+    ("lmstudio/any-other", {"step": 180, "guard": 180})])
+def test_the_shipped_settings_give_the_hosted_model_up_after_45_seconds(ref, limits):
+    """However it is chosen: for the workspace, or by the step itself."""
+    providers = {name: {"options": {"baseURL": "http://127.0.0.1:1/v1"}}
+                 for name in ("anthropic", "lmstudio")}
+    gateway = ModelGateway(ProviderCatalog(providers, path="opencode.json"),
+                           Overlay(json.loads(SHIPPED_OVERLAY.read_text()), path="models.json"))
+    chosen = {"agentModel": ref, "guardModel": ref}
+    for kind, seconds in limits.items():
+        for choice in ({"overrides": chosen}, {"requested": ref}):
+            [model] = gateway.resolve(kind, **choice).chain
+            assert (model.ref, model.timeout) == (ref, seconds)
+            assert "timeout" not in model.params        # ours, not the provider's
+
+
+class _NoCatalogue:
+    def catalog_categories(self, _ctx):
+        return []
+
+
+@pytest.mark.parametrize("call", ["the agent's", "the one inside query_graph_data"])
+def test_silence_ends_after_the_limit_of_the_chosen_model_and_is_not_repeated(provider, call):
+    """The chosen model has its own limit; the one for all others is a minute."""
+    provider.replies = ["hang"] * 3
+    gateway = ModelGateway(
+        ProviderCatalog({"hosted": {"options": {
+            "baseURL": f"http://127.0.0.1:{provider.port}/v1"}}}, path="opencode.json"),
+        Overlay({"defaults": {"step": OTHER}, "timeouts": {"step": 60},
+                 "models": {REF: {"timeout": 0.5, "price": PRICE}}}, path="models.json"),
+        turn_retry=SHOP_TURN_RETRY)
+    overrides = {**NO_OVERRIDES, "agentModel": REF}
+    started = time.monotonic()
+    with pytest.raises(ProviderCallError) as caught:
+        if call == "the agent's":
+            gateway.llm("step", overrides=overrides).chat(MESSAGES, [])
+        else:
+            QueryGraphDataTool(_NoCatalogue(), models=gateway).run(
+                {"question": "q", "dataset": "catalog"}, ctx=CallContext(ws="w", actor="a"),
+                run={"modelOverrides": overrides})
+    assert caught.value.kind == "timeout"
+    assert 0.5 <= time.monotonic() - started < 10
     assert len(provider.requests) == 1
 
 

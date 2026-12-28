@@ -2795,3 +2795,136 @@ CPG: considered, not relevant — `cpg_falkorchat` is stale; the source was read
 **Runs.** `test_shop_tools`, `test_tools`, `test_shop_turn`: 783 passed. Not run: the full suite.
 
 **Proposed REVIEW.md line**, for `falkor-chat/REVIEW.md`, *Always check* (source: CT-1, CT-2): A tool result that asks the model to call a tool again says which arguments of the first call to keep, and what holds when nothing it offers fits.
+
+## Note after 15 seconds and end messages in the chat
+
+**Date:** 2026-12-28 · **Reviewer:** `analyst` · **Reviewed:** the uncommitted change in `salesperson/` (without `src/testing/x`) and the Chat point of plan §3.7, against `4790fdfb`. Measured against FR-3 and AC-3. The server change is not reviewed here; its code was read and run only where the page depends on it.
+
+**Verdict: needs changes** (2 major, 4 minor). The 15 seconds and the normal course are right. In two orders of events "No answer came" stands there while the agent is at work, and some failed turns end without a word. "Run" means executed in a copy.
+
+CPG: considered, not relevant — no graph covers `salesperson/`; the source was read.
+
+### Major
+
+- **SL-1 — "No answer came to your last message" is shown for a message that the agent is answering** (run). The end note joins two answers that are read separately: `lastTurn` from `/state`, and the newest message. `isAfterTurn` (`conversation.ts`) says only that the *cached* state was idle, and that state can be older than the message. After an earlier failed turn, `failed` still stands there:
+  - *The answer to the post is lost, the message has arrived:* "Checking whether your message arrived…" → "No answer came …" → "The salesperson is answering". `findOut` reads a new state but does not put it into the cache.
+  - *A second tab writes:* "Your cart was changed …" → "No answer came …" → "The salesperson is answering".
+
+  It lasts until the next `/state` answer, longer on the bad connection that causes the first case; a screen reader reads it out, and the visitor is told to write again. The old code had the same gap, but FR-3 now rules it out by name.
+  *Fix:* show an end note only if the newest message was already known when the idle state was read, and the messages were read again after that. Tried in my copy (a `newestSince` in `Conversation`, compared with the state's `dataUpdatedAt`): both false notes are gone and 157 of the 158 chat tests pass. The other one, "is not undone by a /state that was asked before it", switches polling off, so the second reading never comes; its set-up needs one. Cost: the note comes one or two polls later, unless the page reads again at once. *Tests to add:* both orders above, each recording every text that appears.
+- **SL-2 — A failed turn that leaves only a cart, a product list or prices ends without a word** (run). With the real `ShopTurnPolicy.finish(failed=True)`, the messages without a change or an order all give no note: "show me your mice", the search runs, the next model call is silent for 45 seconds, and "- Mouse: $29.99" appears with nothing after it. The same holds for the cart shown when the outcome of a change is unknown (`cart_unknown`), where the visitor most needs a word. FR-3 asks that the chat "tells the visitor to write again". Plan §3.7 allows this ("any other, nothing"), so the plan falls short of the requirement too.
+  *Fix:* a fourth text without a claim about cart or order, for example "The salesperson could not say more. You can write again.", when every part is a cart, prices or a shop question. Tried: all 744 such messages are then recognised, no order or change is read differently, and none of the 1,834 recorded messages with words of the agent is taken for one. Add `ask_again` ("You already have …") to the sentences, and change §3.7.
+
+### Minor
+
+- **SL-3 — Four faults of mine turn no chat test red** (run, 158 passed each):
+  - `reportedAlone` without `hasFailed`: a turn that ended well with facts alone would say "The salesperson could not say more". No test has a facts-only message without a failure.
+  - `isAfterTurn: true` on every whole read, and `isAfterTurn` kept in `showMessage`: both open the way to a false "No answer came". Test: the turn fails while the first reading after the post is held back.
+  - `saveStart` lets the error of a full storage through; that is an exception in an effect. The code is right; no test holds it.
+- **SL-4 — The tie to the server covers the words, not their form** (run). With `* 1 x Mouse` instead of `- 1 × Mouse` in the server's `cart_block`, all page tests pass and the notes would vanish. The server's own test does turn red, but does not mention the page. *Fix:* a line at `cart_block` and at the server test's expected texts that names `shopFacts.ts`. The comparison itself is sound: it fails on a changed or missing sentence and on a missing block.
+- **SL-5 — One line of the agent that ends in a price counts as the shop's** (run): a change followed by "Good choice! I would add the pad: $9.99" gives "The salesperson could not say more". It needs a failure after that message, and what it says about the cart stays true. Leave it, or refuse `.`, `!` and `?` followed by a space in the name.
+- **SL-6 — A clock put forward during a turn brings the 15-second note too early after a reload** (read); put back, the count starts again from the reload (run). Harmless; leave it.
+
+### Answers to the questions
+
+1. **True in every order?** Yes for: posts in two polls or read late; a failure after the answer; a change with an answer in one message; a checkout after a failure; a reset (the server clears `lastTurn`, the page hides the old conversation); the queue; a reload; a page in another language than the message (all three are tried). No for SL-1; silent in SL-2. The server saves its facts before it reports the end of the turn (read), so "idle, then read the messages" is the right order.
+2. **Recognition.** An unrecognised message always gives silence. All 6,120 messages of the real `finish`, in three languages and the fallback, with awkward names and addresses, gave the expected result for orders and changes. A visitor's text is never examined, because of its role. For the agent's, see SL-5. A text of 260,000 characters takes about 5 ms.
+3. **The 15 seconds.** Storage blocked, full, broken, from another conversation, or with a time in the future: the note came between 13 and 16.5 seconds (run). A clock jump of an hour either way while waiting changes nothing (run). In a hidden tab the timer may fire late, which nobody sees (read).
+4. **Texts.** Right and natural in all three languages; the layout is good in the author's pictures of the phone sizes.
+5. **Plan and `AGENTS.md`.** The growth in the Chat point is new scope. The new line in `AGENTS.md` is right.
+
+**Planted faults:** 7 of mine: SL-3's four, SL-4's, a note beside "was not sent" (red), and a saved start that is not deleted at the end (passes; it changes nothing, since a message has one turn). The author's nine all turn a test red (his output, read).
+
+**Closing condition.** SL-1 and SL-2 fixed with their tests, and SL-3's first two points tested. No second review is needed if the author shows the recorded texts of both orders in SL-1.
+
+**Runs.** `tsc`: clean. `src/chat`, `src/checkout`, `src/i18n`: 190 passed. Browser tests of AC-3 and contrast, three sizes, own build: 12 passed. 19 probes of mine. Not run: the other unit and browser tests, a real server with a silent model.
+
+**Proposed REVIEW.md line**, for root `REVIEW.md`, *Always check* (source: SL-1): A text that joins two separately polled answers is tried with each of them older than the other, including a change made from another tab, and every text that appears in between is recorded.
+
+### Pass 2 — the fixes, 2026-12-28
+
+**Reviewed:** the tree at 09:30, with the Chat point of plan §3.7. **Verdict: approve with suggestions** (3 minor, new). **The closing condition is met**, with the two bounds named below.
+
+- **SL-1** fixed (run). Both orders show no untrue note. A random test of mine drives the page with late, lost and reordered answers, a second tab, the queue, checkouts, resets, cart changes and a 503 on the own post, and compares every text that appears with what the shop knows. The present tree: 497 ended turns in 90 runs, **no** untrue note. Pass 1's tree, as control: 35 in 40 runs, up to 310 ms.
+- **SL-2** fixed (run). All 6,120 messages of the real `finish(failed=True)` get the right text, 256 of them with "You already have …"; none of the 1,834 recorded messages with words of the agent is taken for the shop's. The new text is right in the three languages, and so is §3.7.
+- **SL-3** fixed for the three points (the author's faults, output read; the order of the two reads, run by me: red).
+- **SL-4** fixed; a changed line form turns three page tests red (his output, read). **SL-5, SL-6** unchanged, accepted.
+
+**His reason against my version is right** (run). A click on "Add to cart" while `/state` is late makes my version say "No answer came …" 67 ms after the note before it had gone, for 760 ms, while the agent works. His shows nothing until "is answering".
+
+**The second way, 503 on the own post:** fixed (run). The note goes away as soon as another tab's message is seen.
+
+### New, minor
+
+- **SL-7 — A hanging `/state` now holds back the messages** (run). The extra read stands before the messages in the same reading, with a limit of 20 seconds. With `/state` hanging for 12 seconds after a failed turn, another tab's answer appeared after 12 seconds instead of 2. *Fix, tried:* `timeoutMs: POLL_INTERVAL_MS` on that read; the answer then appears after 2 seconds, and the 114 tests of `Chat` and `conversation` pass. *Test to add:* the extra read fails, or hangs, and the messages still come. Today none does: without the `.catch`, 118 tests pass.
+- **SL-8 — After an outage `/state` can be asked late** (run; older than this change). `useLastReading` in `useShownState.ts` has no `retry: 0`, so a read that an invalidation starts there is repeated after 1, 2 and 4 seconds, and the poll waits behind it. "The salesperson is answering" and the 15-second note can then stand some seconds after the turn has ended. *Fix, tried:* `retry: 0` there; the first read came 11 to 30 ms after the outage instead of up to 1.8 seconds.
+- **SL-9 — The same text from another tab after a 503** (run). `isLast` compares the text, so "hi" again in a second tab keeps "No answer came …" until the next `/state` answer. Very rare; leave it.
+
+### The other holes
+
+- *Extra read fails:* the messages come, and the note follows after the next good read. *A new message or a reset during it:* no note, because the newest message is another one (random test).
+- *Repeated reads without end:* none. Settled, one `/state` and one message read per poll; while `/state` fails, not more than one extra per poll.
+- *Two notes within a second:* not seen in the normal course. With polls of 2 seconds and answers after 40 ms, the "is answering" line goes and the one note comes about 90 ms later. A checkout that starts by itself shows only its own notes.
+
+**Bounds of the closing condition.** (1) SL-9 lasts for one *successful* read of `/state`. (2) A failed turn has no note while "was not sent" stands there, by design; and none after a reload if the server never began the turn (503) or was restarted, because `/state` then says nothing of a failure.
+
+**To close:** SL-7 with its test; SL-8 is one line and can go along. No third review is needed.
+
+**Runs.** `tsc` and build: clean. The full unit suite: 717 passed, beside my own test. Browser tests of AC-3, three sizes, own build: 9 passed. Four faults of mine: two red, one is SL-7's, one (the own-role and known-message part of `isLast`) passes and matters only for repeated texts. Not run: the other browser tests, a real server with a silent model.
+
+## Section names, price limit of the lists, 45 seconds, 16 places
+
+**Date:** 2026-12-28 · **Reviewer:** `analyst` · **Reviewed:** the uncommitted change in `falkor-chat/` and plan §3.6, §3.8 and R4, against `4790fdfb`. Measured against FR-3, FR-16, AC-18 and the last decisions of the log. "Run" means executed in a copy (probes: `scratch/option-b/review/`, database 6397).
+
+**Verdict: needs changes** (1 major, 4 minor). SN-1 is a few lines and has to go in before the version is frozen. The rest of the change does what it says. SN-1 cannot occur in the 207 turns of batch 1 as scripted: no message there asks for two sections, or for a section with a limit.
+
+CPG: considered, not relevant — the questions are about results at run time, which were run; no graph of this uncommitted state exists.
+
+### Major
+
+- **SN-1 — A limit for a section where nothing fits becomes a limit for the whole shop, and removes right products from another section** (run). "Cameras under $100, and show me all your audio products": the agent makes two correct searches, Cameras up to 100 (nothing) and Audio (two products). The shop shows only the Bluetooth Speaker Mini; the Noise Cancelling Headphones X3 ($199.99) are missing without a word. The same in Portuguese, and with the searches in the other order. If the first search finds something ("peripherals under $30, and all your audio"), all is right.
+  *Cause:* `_listed` (`shop_turn.py`) takes the section from the first product found, so an empty result gives `_Limit(…, None)`, which means "everywhere".
+  *Fix, tried:* `filter_products` adds the page's name of a known section to its empty answer (`"category": "Cameras"`), and `_listed` uses it when there are no products. Both audio products are then shown, "cameras under $100" followed by all cameras still shows none above the limit, and 974 tests pass. The three cases of `test_a_label_emptied_by_another_filter_is_no_unknown_category` compare the whole answer and need the new field. It also tells the agent, for "pulseiras até 50", that the section exists. *Test to add:* both orders, in two languages. A word that is no section ("bracelets") keeps its limit everywhere; that is needed for the second try.
+
+### Minor
+
+- **SN-2 — One path still gives the bare "no matching data found", and it is in the recorded turns** (run). If the inner model asks for two sections at once (`category = Cameras` and `category = Storage`), nothing can match; both names are known, so no list and no hint follow. With `count` the answer is 0. "And which cameras and storage do you carry?" got this bare text in `trials-v10f1`, 1 of 15 recorded `query_graph_data` calls; the inner query was not recorded, so that this was the reason is inferred. The agent recovered there. *Fix, tried:* more than one different `=` value for `category` gives `query_miss(SHOP_QUERY_NOT_SEARCHED_FINDING)`; no existing test turns red.
+- **SN-3 — Plan §3.6 names one known limit of the price rule; there are two more** (run). (a) After a limit without a section, or before a `query_graph_data` for something else, products of another request are left out: "peripherals under $30, and all your headphones", "under $50, and your most expensive product". (b) The agent is not told what the shop leaves out: "We have two wearables, both listed above" is posted above one. Add both in a clause. No program change: see answer 4.
+- **SN-4 — A section name, or a part of one, now also passes where a product should stand** (run). Of 3,632 constructed sentences 196 lose a fault, for example "- Relógios: $249.99", "- Cámaras: $179.99", "I recommend the Smart home". None gains one. All 196 use words of the eight section names; an invented or shortened name built on them ("Relógio Smartwatch", "Câmera de Ação 4K", "Monitores Pro") stays a fault. In the recorded turns it changes nothing. Leave it: the opposite, a rejected section name, is far more likely.
+- **SN-5 — Three planted faults of mine turn no test red** (run): products left out by the limit count as shown, so a later look-up in the turn shows no price for them (the code is right: tried); a section of blanks counts as a section; the upper limit up to a dollar too high. The first deserves a test, with the two of SN-1.
+
+### Answers to the questions
+
+1. **Names.** English names do not reach the agent in a Portuguese or Spanish chat: 14 calls run, over rows, product page, single and grouped columns, `min`/`max`, `<>`, and every kind of miss; the program's prompts and tool descriptions contain none (searched). Stored and page names in any language, case and accent are accepted back; a part of a name brings the full list. Only columns that hold a section are renamed; "Smart Home Hub" and product texts stay. Sorting by section follows the English order, harmless. "No matching products found" for a known section with a limit does not say that the section exists; the fix of SN-1 does.
+2. **Checks.** All 242 recorded turns (11 trial rounds and the measured run) replayed through the old and new policy: with the recorded results, and with the page's names in results and words. **One difference: pt8-pulseiras loses the five products above $100**, as intended. (One more recorded answer, a list of sections in the older form, no longer reads; today's tools do not write that form.) No fault appears or disappears. Amounts, counts and comparisons do not read the widened text (read). The replay of the old policy gives the recorded faults in 235 turns; the other 7 come from my stand-in for cart order and language or from checks changed since.
+3. **Limit.** Right (run): prices exactly on the limit; text as a number; two ranges; "over $200, sorry, under $200" (both shown); a section with and one without a limit, if the first finds something; a product above the limit named by the visitor or looked up; a comparison with "your smartwatch" (left out of the list, the agent can still name it). No header without products is ever posted; if nothing is left, only the agent's words stand there. **A limit that the agent sets by itself: 0 of 25 turns with a limit.** A limit beside another list: 1 of 242, the one above.
+4. **The four uncovered cases.** The first three are no worse than before. For "peripherals under $30, and all your headphones" the omission **is** worse than what was before: a product too many can be seen with its price, a missing one cannot. But it needs the agent to search without a section or through `query_graph_data`; with a section each it is right. The reverse, a limit forgotten in the second call, is the case that was recorded and that the stakeholder decided. So keep the rule. "Do you mean Action Camera 4K?" after "cameras up to $100" is a question, not a list: fine.
+5. **Settings.** The 45 seconds hold for both calls and are not repeated (the author's tests, run: passed). They count silence, so an answer that trickles is not cut; the plan says "silent". 16 places: 16 and 50 turns at once with four tool calls each took 0.7 and 1.9 s of tool and database time, no error (run). The crowd runs with 16 and 50 in the running shop, with spending record, had no fault of the program (their report, read). `redis` opens connections as needed; the record has one writer at a time and waits 5 s. Not tried by anyone: 16 calls at once to the real provider. **This machine's own `models.json` has no 45-second line**, so a bring-up here still waits 180 s; the check only warns (run). To be added before U8 and U9; the paid measurement uses the shipped file.
+
+**Planted faults:** 10, none from the author's list: 7 red, 3 in SN-5.
+
+**What only the paid model can show:** whether it uses the page's names and stops denying sections; whether the longer texts after a miss lead to one more search or to talk about searching; whether it repeats the limit in the second call; what it says about products that the shop left out.
+
+**Closing condition.** (a) "Cameras under $100, and all your audio" shows both audio products, in both orders, in English and one other language, and "cameras under $100" followed by all cameras still shows none; both tests fail on today's code or on a rule without limits, respectively. (b) SN-2 fixed with a test, or declined in a sentence. (c) SN-3's clause is in §3.6. (d) The four files `test_shop_turn`, `test_shop_tools`, `test_tools` and `test_query_graph_data_routing` pass. If so, no second review is needed.
+
+**Runs.** The four files above, `test_shop_model_calls` and `test_set_shop_model_script` in my copy: 1,034 passed, 26 failed, all from the copy itself (renamed graphs, no git repository, no `.venv` beside the scripts). The full suite was not run by me; the author's log says 13,723 passed.
+
+### Pass 2 — the fixes, 2026-12-28
+
+**Verdict: approve with suggestions.** The closing condition is met; nothing has to change before the version is frozen. Compared with the state of pass 1; the tree that was run has `tools.py` with sha256 `257e8f8a…`.
+
+- **SN-1 — fixed** (run). Both audio products appear in both orders, in English and Portuguese; "cameras under $100" and then all cameras still shows none. With the fix taken out, its test turns red.
+- **SN-2 — fixed** (run). Two sections at once give the list and the hint, also for a count; tested.
+- **SN-3 — fixed.** §3.6 names all three limits. The growth there is new scope.
+- **SN-4 — left as it is**, as advised.
+- **SN-5 — fixed** for the look-up of a hidden product (the planted fault is now red). The two harmless ones stay.
+
+**"Nothing in it fits"** (run, 18 inner queries in two languages, 8 direct searches): given only when a single existing section is named with `=` and no row, or only 0 or empty values, came back. Not given for a count of 1, an average, a list of sections, `<>` alone, a blank or missing section, or a section beside an unknown product name. The same section twice, in two languages, counts as one.
+
+**The product names in a miss** (run): the reply checks still reject "Wireless Mouse" and "Speaker Mini" after such a miss, as before; the names carry no `productId`, and an add straight after the miss is still held.
+
+**Replay** (run): 242 recorded turns, no difference to the first version. The 139 recorded searches and look-ups, sent through the tools in three languages: no difference either, so no recorded search shows the new text; only the paid model can.
+
+**New, nit — SN-6** (run): if the inner model puts a real product into the wrong section (`name = Smart Home Hub` and `category = Cameras`; "webcam" under Cameras is the likely case), the answer is "nothing in it fits", without the product list. True, and no worse than the bare text before. Leave it.
+
+**Runs.** The four test files in my copy: pass, without one test that my renamed graphs break. Planted faults: 7, all red. Not run: the full suite.

@@ -90,6 +90,7 @@ import asyncio
 import json
 import math
 import threading
+from collections.abc import Iterable
 from concurrent.futures import Future
 from typing import Any, Protocol
 
@@ -400,6 +401,16 @@ LOOKUP_MISS_HINT = (
     "no exact match; to get a product's price or category, call lookup_product_fact "
     "again with its exact catalog name from this list"
 )
+#: The same for a chat of the shop, with the list of categories beside it: the word may be one
+#: for a kind of product, and the answer must not read as "the shop has none".
+SHOP_LOOKUP_MISS_HINT = (
+    "no product is written exactly like that; this does not mean that the shop lacks it; if "
+    "the customer means a product of the catalog list, use its productId, or call "
+    "lookup_product_fact again with its exact name to get its price and details; if the "
+    "customer means a kind of product, call filter_products with the name in the categories "
+    "list that fits, and with the price limits and badge the customer asked for; if neither "
+    "list has what the customer means, the shop does not sell it"
+)
 #: Ends a found product's page: what is not in it, the shop does not know.
 LOOKUP_COMPLETE_NOTE = "This is everything the shop knows about this product."
 
@@ -448,6 +459,36 @@ QUERY_CATALOG_MISS_HINT = (
     "language, call filter_products with that exact category; to find one "
     "product, call lookup_product_fact with its name"
 )
+#: The same for a chat of the shop. There every result that found nothing gets the list and
+#: the way on, unless the catalogue was searched by names it knows: an agent that reads only
+#: "nothing found" tells the visitor that the shop has no such section. The products are in it
+#: too, by name: goods that the shop lacks need no second search, whose list the shop would
+#: post above the answer.
+SHOP_QUERY_NAME_MISS_FINDING = (
+    "a name in the search is not written like any category or product of the catalog, so it "
+    "found nothing; this does not mean that the shop lacks it"
+)
+SHOP_QUERY_NOT_SEARCHED_FINDING = (
+    "the question could not be made into a search, so nothing was searched; this does not "
+    "mean that the shop lacks it"
+)
+SHOP_QUERY_EMPTY_FINDING = (
+    "the search found nothing in this dataset; this does not mean that the shop lacks it"
+)
+SHOP_QUERY_MISS_HINT = (
+    "these are all the shop's categories, with the names the customer sees; if one of them "
+    "fits what the customer means, call filter_products with it, and with the price limits "
+    "and badge the customer asked for, before you answer; to find one product, call "
+    "lookup_product_fact with its exact name from the catalog list; if neither list has what "
+    "the customer means, the shop does not sell it"
+)
+#: Both tools, in a chat of the shop, when a price or another filter emptied a category that
+#: exists; the result names it. It says no more: the agent should not offer unasked what the
+#: visitor excluded.
+SHOP_NOTHING_FITS_FINDING = (
+    "the shop has this category, but nothing in it fits the price limits, badge or other "
+    "conditions of this search"
+)
 #: The filter properties D7's trigger (b) resolves through `lookup_product` —
 #: bound to the name properties explicitly, not to `schema.identity`: F2 asks
 #: which column labels a row, (b) asks whether the value is a product name
@@ -466,6 +507,60 @@ def _product_not_found(product_id: Any) -> str:
     })
 
 
+class _PageCategories:
+    """The shop's categories by the names that its pages show in one chat's language, for one
+    tool call (`docs/plans/cyber-storefront.md` §3.6). The catalogue stores them in English;
+    in a chat of the shop the agent sees only the page's names, and may send back the name of
+    any language of the shop."""
+
+    def __init__(self, labels: dict[str, dict[str, str]], language: str) -> None:
+        self._labels = labels
+        #: stored name -> the page's; a catalogue seeded before the texts keeps its own.
+        self._names = {stored: names.get(language, stored) for stored, names in labels.items()}
+        #: the stored names, sorted, and the page's, in alphabetical order
+        self.stored = list(labels)
+        self.shown = sorted(self._names.values(), key=extraction.normalize_label)
+
+    @classmethod
+    def of(cls, services: Any, ctx: CallContext, run: dict[str, Any]) -> _PageCategories | None:
+        """`None` for a run that the shop did not start (it has no language), and for an
+        empty catalogue."""
+        language = _run_ctx_of(run).get("language")
+        labels = services.category_labels(ctx) if language else {}
+        return cls(labels, language) if labels else None
+
+    def find(self, word: Any) -> str | None:
+        """The stored name of the category that `word` names, in any case, with or without
+        accents."""
+        if not isinstance(word, str):
+            return None
+        wanted = extraction.normalize_label(word)
+        return next((stored for stored, names in self._labels.items()
+                     if wanted in map(extraction.normalize_label, (stored, *names.values()))),
+                    None)
+
+    def rename(self, rows: list[dict[str, Any]], columns: Iterable[str]) -> list[dict[str, Any]]:
+        """`rows` with the page's names in those of their columns that hold a category."""
+        columns = set(columns)
+        return [{key: self._names.get(value, value) if key in columns else value
+                 for key, value in row.items()} for row in rows]
+
+    def query_miss(self, finding: str, catalog: list[dict[str, Any]]) -> str:
+        """`query_graph_data`'s result when it found nothing in a chat of the shop. `catalog`
+        gives the names only, so that this result puts nothing into the cart."""
+        return json.dumps({
+            "items": [], "finding": finding, "hint": SHOP_QUERY_MISS_HINT,
+            "categories": self.shown, "catalog": [product["name"] for product in catalog],
+        }, ensure_ascii=False)
+
+    def nothing_fits(self, stored: str, items: list[dict[str, Any]]) -> str:
+        """The result of a search in the category `stored` that another filter emptied."""
+        return json.dumps({
+            "items": items, "category": self._names[stored],
+            "finding": SHOP_NOTHING_FITS_FINDING,
+        }, ensure_ascii=False)
+
+
 class LookupProductFactTool:
     """FR-1/FR-4 (K-052 M6) — exact-name catalog lookup: everything about one product.
 
@@ -480,7 +575,9 @@ class LookupProductFactTool:
     translated name ("Mouse sem fio Pro") can then pick the real product and copy its
     `productId` into `add_to_cart`/`remove_from_cart`; the cross-language match happens in
     the model, never in our code. The `hint` sends a price/category question back to an
-    exact-name lookup rather than letting the model invent a price (K-079). AC-4's wording
+    exact-name lookup rather than letting the model invent a price (K-079). In a chat of the
+    shop (`_PageCategories`) `category` is the page's name and there is no `categoryLabel`,
+    and a miss also has the `categories` list, with its own hint. AC-4's wording
     tolerance ("how much is the X" vs "what's the price of the X") is the calling model's
     own argument-extraction job — both phrasings are expected to extract the same `name`.
     """
@@ -520,17 +617,26 @@ class LookupProductFactTool:
             ctx, name=arguments.get("name", ""),
             language=_run_ctx_of(run).get("language") or "en",
         )
+        shop = _PageCategories.of(self._services, ctx, run)
         if row is None:
+            if shop is not None:
+                return json.dumps({
+                    "found": False, "hint": SHOP_LOOKUP_MISS_HINT, "categories": shop.shown,
+                    "catalog": self._services.catalog_index(ctx),
+                }, ensure_ascii=False)
             return json.dumps({
                 "found": False, "hint": LOOKUP_MISS_HINT,
                 "catalog": self._services.catalog_index(ctx),
             })
+        if shop is not None:
+            [row] = shop.rename([row], ["category"])
+            del row["categoryLabel"]
         known = {key: value for key, value in row.items() if value is not None}
         return json.dumps(
             {"found": True, **known, "note": LOOKUP_COMPLETE_NOTE}, ensure_ascii=False)
 
 
-def _coerce_price_bound(value: Any) -> Any:
+def coerce_price_bound(value: Any) -> Any:
     """Normalize a model-sent price bound at the untyped JSON boundary.
 
     - A blank/whitespace-only string means "not given" → `None`. The model sends
@@ -570,18 +676,22 @@ class FilterProductsTool:
       the shop's pages show for it, in any of their languages, in any case and with or
       without accents (`services.category_labels`). Anything else returns `{"items": [],
       "finding": SHOP_CATEGORY_MISS_FINDING, "hint": SHOP_CATEGORY_MISS_HINT,
-      "categories": [{"category", "label"}], "catalog": […]}`: every category, with its
-      label in the run's language if it has one, and the `catalog` described next;
+      "categories": […], "catalog": […]}`: every category by the page's name in the run's
+      language, and the `catalog` described next. The rows of a hit have that name too;
     - in any other run an unknown category (e.g. a translated product name sent as one)
       returns `{"items": [], "finding": FILTER_CATEGORY_MISS_FINDING, "hint":
       FILTER_CATEGORY_MISS_HINT, "catalog": […]}`, where `catalog` is
       `services.catalog_index` — `{productId, name}` only, no price (D2, K-079) — so the
       model can pick the real product's `productId`, as after a `lookup_product_fact` miss;
       the list grounds cart writes through the executor's existing `_GROUNDING_SOURCES`;
-    - every other empty result — a known category emptied by its price range, a blank or
-      omitted category — is `{"items": [], "finding": "no matching products found"}`. A
-      blank category reaches `has_category` raw and the repository answers it as omitted;
-      an omitted one is never checked.
+    - in a chat of the shop a known category emptied by its price range or badge returns
+      `{"items": [], "category": …, "finding": SHOP_NOTHING_FITS_FINDING}`, with the page's
+      name: the agent must not say that there is no such category, and the policy of the
+      turn reads there which category a price limit was for;
+    - every other empty result — a blank or omitted category, a known one in any other
+      run — is `{"items": [], "finding": "no matching products found"}`. A blank category
+      reaches `has_category` raw and the repository answers it as omitted; an omitted one is
+      never checked.
     """
 
     name = "filter_products"
@@ -639,35 +749,31 @@ class FilterProductsTool:
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
         category = arguments.get("category")
+        shop = _PageCategories.of(self._services, ctx, run)
+        stored = shop.find(category) if shop is not None else None
         rows = self._rows(ctx, category, arguments)
         if not rows and category is not None and not self._services.has_category(
             ctx, category=category,
         ):
-            language = _run_ctx_of(run).get("language")
-            if not language:
+            if shop is None:
                 return json.dumps({
                     "items": [], "finding": FILTER_CATEGORY_MISS_FINDING,
                     "hint": FILTER_CATEGORY_MISS_HINT,
                     "catalog": self._services.catalog_index(ctx),
                 })
-            labels = self._services.category_labels(ctx)
-            wanted = extraction.normalize_label(category)
-            shown = next((known for known, names in labels.items()
-                          if wanted in map(extraction.normalize_label, names.values())), None)
-            if shown is None:
+            if stored is None:
                 return json.dumps({
                     "items": [], "finding": SHOP_CATEGORY_MISS_FINDING,
-                    "hint": SHOP_CATEGORY_MISS_HINT,
-                    "categories": [
-                        {"category": known,
-                         **({"label": names[language]} if language in names else {})}
-                        for known, names in labels.items()
-                    ],
+                    "hint": SHOP_CATEGORY_MISS_HINT, "categories": shop.shown,
                     "catalog": self._services.catalog_index(ctx),
                 }, ensure_ascii=False)
-            rows = self._rows(ctx, shown, arguments)
+            rows = self._rows(ctx, stored, arguments)
+        if rows and shop is not None:
+            return json.dumps({"items": shop.rename(rows, ["category"])}, ensure_ascii=False)
         if rows:
             return json.dumps({"items": rows})
+        if stored is not None:
+            return shop.nothing_fits(stored, [])
         return json.dumps({"items": [], "finding": "no matching products found"})
 
     def _rows(self, ctx: CallContext, category: Any,
@@ -675,8 +781,8 @@ class FilterProductsTool:
         return self._services.filter_products(
             ctx,
             category=category,
-            min_price=_coerce_price_bound(arguments.get("minPrice")),
-            max_price=_coerce_price_bound(arguments.get("maxPrice")),
+            min_price=coerce_price_bound(arguments.get("minPrice")),
+            max_price=coerce_price_bound(arguments.get("maxPrice")),
             badge=arguments.get("badge"),
             limit=DEFAULT_FILTER_LIMIT,
         )
@@ -1208,6 +1314,16 @@ class QueryGraphDataTool:
       `knowledge_base` dataset, and every parse/validation/compile abstention
       — is `{"items": [], "finding": "no matching data found"}`.
 
+    **In a chat of the shop** (`_PageCategories`) the categories have the page's names in the
+    querygen prompt, in every result column that holds one, and in the list of a miss; a name
+    of the pages in a filter becomes the stored one before `compile()`. There a filter with an
+    unknown name is a miss also when the query returned a row (a count of 0), and every other
+    result that found nothing gets the same list and hint, with a finding of its own, except a
+    catalogue search that a known name or a price emptied. If that search was in one category,
+    its result says that the category exists (`SHOP_NOTHING_FITS_FINDING`), also beside a count
+    of 0; two categories at once are no search. The list has the products too, by name only, so
+    it grounds no `productId` either.
+
     Every failure short of a genuine infrastructure fault — an unparseable or
     schema-invalid structured completion, or a `querygen.compile` rejection
     (e.g. the model named a label/property outside the resolved dataset's
@@ -1265,9 +1381,19 @@ class QueryGraphDataTool:
 
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
+        shop = _PageCategories.of(self._services, ctx, run)
+
+        def miss(finding: str) -> str:
+            return shop.query_miss(finding, self._services.catalog_index(ctx))
+
+        def not_searched(finding: str) -> str:
+            if shop is not None:
+                return miss(SHOP_QUERY_NOT_SEARCHED_FINDING)
+            return json.dumps({"items": [], "finding": finding})
+
         schema = querygen.DATASET_REGISTRY.get(arguments.get("dataset"))
         if schema is None:
-            return json.dumps({"items": [], "finding": "unknown dataset"})
+            return not_searched("unknown dataset")
 
         question = arguments.get("question", "")
         # K-086 D6: only the catalog lists its categories. Deliberately keyed
@@ -1276,14 +1402,16 @@ class QueryGraphDataTool:
         # catalog-specific service, and listing `Entity.type` would move KB
         # Layer 1 (plan §4.1, §5 item 3).
         is_catalog = arguments.get("dataset") == "catalog"
-        categories = self._services.catalog_categories(ctx) if is_catalog else []
+        categories = [] if not is_catalog else (
+            self._services.catalog_categories(ctx) if shop is None else shop.stored)
+        offered = shop.shown if is_catalog and shop is not None else categories
         llm = self._models.llm(
             "step", requested=run.get("stepModel"), ws=ctx.ws,
             overrides=run.get("modelOverrides"),
         )
         reply = llm.complete([
             {"role": "system", "content": _build_query_request_system_prompt(
-                schema, categories=categories or None,
+                schema, categories=offered or None,
             )},
             {"role": "user", "content": question},
         ])
@@ -1292,7 +1420,7 @@ class QueryGraphDataTool:
             object_pairs_hook=querygen.merge_duplicate_keys,
         )
         if parsed is None:
-            return json.dumps({"items": [], "finding": "no matching data found"})
+            return not_searched("no matching data found")
 
         try:
             request = querygen.ensure_row_identity(
@@ -1301,20 +1429,43 @@ class QueryGraphDataTool:
                 ),
                 schema,
             )
+            if is_catalog and shop is not None:
+                for filt in request.matches[0].filters:
+                    if filt.property == "category":
+                        filt.value = shop.find(filt.value) or filt.value
             compiled = querygen.compile(request, schema)
         except (ValidationError, ValueError):
-            return json.dumps({"items": [], "finding": "no matching data found"})
+            return not_searched("no matching data found")
 
         graph_key = schema.graph_key or f"ws:{ctx.ws}"
         rows = self._services.run_structured_query(
             ctx, graph_key, compiled, timeout=querygen.DEFAULT_QUERY_TIMEOUT_MS,
         )
+        if shop is not None:
+            # An unknown name matches nothing, so a row can only be a count of 0 or the like.
+            if is_catalog and self._names_unknown_value(
+                ctx, request.matches[0].filters, categories,
+            ):
+                return miss(SHOP_QUERY_NAME_MISS_FINDING)
+            if not rows and not is_catalog:
+                return miss(SHOP_QUERY_EMPTY_FINDING)
+            named = {filt.value for filt in request.matches[0].filters
+                     if is_catalog and filt.property == "category" and filt.op == "="}
+            if len(named) > 1:      # no product is in two
+                return miss(SHOP_QUERY_NOT_SEARCHED_FINDING)
+            if named and not any(value for row in rows for value in row.values()):
+                return shop.nothing_fits(*named, rows)      # no row, or a count of 0
+            if rows:
+                return json.dumps({"items": shop.rename(rows, (
+                    column for column in request.returns
+                    if querygen.expression_property(column) == "category"
+                ))}, ensure_ascii=False)
         if not rows:
             # K-086 D7: only on an empty catalog result, and never over an
             # empty category list ("these are all the categories" would be
             # false). `request` is the post-F2 one; F2 never changes filters
             # (pinned in `test_querygen.py`).
-            if is_catalog and categories and self._names_unknown_value(
+            if shop is None and is_catalog and categories and self._names_unknown_value(
                 ctx, request.matches[0].filters, categories,
             ):
                 return json.dumps({

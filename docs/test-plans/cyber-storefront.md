@@ -124,7 +124,7 @@ Priority P1 = must. All live items run in each of the three languages, once per 
 
 ### 6.1 The rehearsal's cases (TP-003)
 
-A run with *N* = 4: batch 1 in three attempts (whole; stopped after two conversations; the re-run), then the questions of batches 2 to 4 without their conversations, and a second look. In a second run a turn is not recorded. All is set up on purpose; nothing in it says anything about the agent. The files are kept apart from those of the paid run. The stub gives enough correct replies for the planted ones.
+A run with *N* = 4: batch 1 in three attempts (whole; stopped after two conversations; the re-run), then the questions of batches 2 to 4 without their conversations, and a second look. In a second run a turn is not recorded. A third one has short conversations of the rehearsal's own, outside the scripts and the reading. The server has the settings and the number of places that are shipped for the hosted model. All is set up on purpose; nothing in it says anything about the agent. The files are kept apart from those of the paid run. The stub gives enough correct replies for the planted ones.
 
 | Case | Known result |
 |---|---|
@@ -140,6 +140,11 @@ A run with *N* = 4: batch 1 in three attempts (whole; stopped after two conversa
 | one of these questions was open, and the shop asks once more | `addressOrder: false`; no fault; the order comes in the next line |
 | a reply that a check rejects once (S9.1 es) | record: two `check` lines, the first with the rejected text, its faults and the new text as `rewrite`, the second without a fault; one `answer` line more than usual, with tokens and cost; `reply` and sheet have only the second text, no sheet the rejected one. No fault; the tally counts a rewrite |
 | a reply that a check rejects twice (S9.3 en) | as above, but the second `check` line has faults too, and its wrong sentence under `removedSentences`; the shop's list and "Which one do you like?" are shown. No fault; the tally counts a rewrite and a removed sentence |
+| a whole section (S9.3), in each language | every row of the recorded tool result has the page's name of the section; no tool result of a Portuguese or Spanish chat has an English one |
+| a word that is only a part of a section's name ("home", "pulseiras", "pulseras"; third run) | the first search finds nothing and returns the eight names of the pages; the second one, with the name, finds the section's products; the right reply is sent unchanged |
+| a price limit, and then a list of all products (S9.1 pt-BR) | the second tool result has every product, the visitor's list only those within the limit |
+| a model that does not answer (third run) | the turn ends as failed after the shipped limit (`config/models.json`, 45 seconds), without a second request; the runner calls the conversation broken off and plays it again at the end; that visitor's next message is answered |
+| three visitors more than places, all at once (third run) | as many turns run as `set_shop_model.py` gives a hosted model (16); three wait |
 | a replaced reading that marked something | listed as "replaced reading" |
 | a note beside a mark both readers gave; a note on a planted reply | listed as "note"; the real reply listed as "noticed on the changed version" |
 | marks of attempt 1 given for the re-run | `check` and `compare` refuse and name both sheets |

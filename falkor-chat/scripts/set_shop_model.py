@@ -40,9 +40,10 @@ from falkorchat.spend import is_local_address  # noqa: E402
 
 # How many turns run at once. A local model is taken for one in LM Studio, whose 8,192 tokens
 # of context are shared by all calls (salesperson-cart-product-id-rca.md DEF-1); a hosted one
-# has no such pool, and 4 stays inside the provider's rate limits (plan R4).
+# has no such pool. 16 turns keep the wait of 50 visitors short; what they send to the provider
+# in a minute depends on how often they write, not on this number (plan R4).
 LOCAL_TURN_WORKERS = 2
-HOSTED_TURN_WORKERS = 4
+HOSTED_TURN_WORKERS = 16
 
 
 class Refusal(Exception):

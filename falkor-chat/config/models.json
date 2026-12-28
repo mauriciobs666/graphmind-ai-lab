@@ -22,6 +22,9 @@
     },
     "lmstudio/mistralai/ministral-3-3b": {
       "temperature": 0
+    },
+    "anthropic/claude-haiku-5-5": {
+      "timeout": 45
     }
   }
 }

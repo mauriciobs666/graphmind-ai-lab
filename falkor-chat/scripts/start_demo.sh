@@ -69,7 +69,7 @@ set -euo pipefail
 #                          directory with no `index.html` is a loud failure below,
 #                          not a silent 404 once uvicorn is up.
 #   FALKORCHAT_STOREFRONT_TURN_WORKERS (default: 2 for a model on this machine or
-#                          network, 4 for a hosted one)
+#                          network, 16 for a hosted one)
 #                          — how many storefront turns run at once. Capped at 2 for
 #                          a local model because LM Studio's 8,192-token KV pool is shared
 #                          by every in-flight call: 3-way concurrent turns overflow it

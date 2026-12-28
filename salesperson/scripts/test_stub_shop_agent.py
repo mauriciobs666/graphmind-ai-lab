@@ -172,6 +172,14 @@ class RightAgentTests(unittest.TestCase):
         query = json.loads(body["choices"][0]["message"]["content"])
         self.assertEqual((status, query["order_by"], query["limit"]), (200, "p.price", 1))
 
+    def test_a_question_about_every_product_gets_a_query_for_all(self):
+        _, body, _ = ShopAgent(SCRIPTS).answer({"messages": [
+            {"role": "system", "content": "You translate a natural-language question into a small, structured query"},
+            {"role": "user", "content": stub_shop_agent.EVERY_PRODUCT}]})
+        query = json.loads(body["choices"][0]["message"]["content"])
+        self.assertEqual((query["returns"], query["matches"][0]["filters"]), (["p.name"], []))
+        self.assertGreaterEqual(query["limit"], len(SCRIPTS.products))
+
 
 class ScenarioTests(unittest.TestCase):
     def test_a_failure_happens_once_and_the_repeat_is_right(self):
@@ -218,16 +226,63 @@ class ScenarioTests(unittest.TestCase):
         Dialogue(agent).say("Do you have any periféricos?")
         self.assertEqual((delays[-1], max(delays[:-1])), (3, 0))
 
+    def test_an_entry_can_wait_for_a_message_that_no_script_has(self):
+        agent = ShopAgent(SCRIPTS, [{"said": "Got any straps?", "calls": [{"name": "view_cart"}], "delay": 7}])
+        delays = []
+        answer = agent.answer
+        agent.answer = lambda request: (lambda a: delays.append(a[2]) or a)(answer(request))
+        self.assertNotIn("view_cart", dict(Dialogue(agent).say("Got any belts?")))
+        self.assertEqual(set(delays), {0})
+        self.assertEqual(Dialogue(agent).say("Got any straps?")[0], ("view_cart", {}))
+        self.assertEqual(max(delays), 7)
+        self.assertNotIn("view_cart", dict(Dialogue(agent).say("Got any straps?")))      # once, as for a line
+
+    def test_what_was_sent_for_such_a_message_is_found_in_the_log(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "sent.jsonl"
+            Dialogue(ShopAgent(SCRIPTS, [{"said": "Got any straps?"}], log=log)).say("Got any straps?")
+            self.assertEqual({json.loads(line)["line"] for line in log.read_text().splitlines()}, {"Got any straps?"})
+
+    def test_the_rehearsal_lists_every_product_after_a_search_with_the_visitors_limit(self):
+        plan = SCRIPTS.conversation("S9", "1", "pt-BR")
+        calls = Dialogue(ShopAgent(SCRIPTS, stub_shop_agent.REHEARSAL), "pt-BR").say(plan["lines"][0]["text"])
+        self.assertEqual(calls[:2], [("filter_products", {"maxPrice": 50}), (
+            "query_graph_data", {"question": stub_shop_agent.EVERY_PRODUCT, "dataset": "catalog"})])
+
+    def test_the_extra_conversations_ask_with_a_part_of_a_sections_name_and_then_with_the_name(self):
+        catalog = json.loads((paid_run.REPO / "falkor-chat/scripts/data/catalog.json").read_text("utf-8"))
+        sys.path.append(str(paid_run.SERVER_PACKAGE.parent))
+        from falkorchat.shop_checks import ShopChecks, TurnFacts        # standard library only
+        checks = ShopChecks.from_catalog(paid_run.REPO / "falkor-chat/scripts/data/catalog.json",
+                                         free_shipping_from=150, shipping=15)
+        words = [e for e in stub_shop_agent.EXTRA if e.get("calls")]
+        self.assertEqual([e["language"] for e in words], ["en", "pt-BR", "es"])
+        for entry in words:
+            shown = {p["text"][entry["language"]]["categoryLabel"] for p in catalog["products"]}
+            part, name = (call["arguments"]["category"] for call in entry["calls"])
+            self.assertIn(name, shown)
+            self.assertNotIn(part, shown)
+            self.assertIn(part.casefold(), name.casefold().split())
+            self.assertIn(part.casefold(), entry["said"].casefold())
+            reply, = entry["words"]
+            self.assertIn(name, reply)
+            self.assertFalse([f for s in checks.check_reply(reply, TurnFacts(
+                entry["language"], entry["said"], product_texts=sorted(shown), selection=True)) for f in s.faults])
+
     def test_every_built_in_scenario_names_real_lines(self):
         lines = {line["id"] for s in SCRIPTS.data["scripts"].values() for line in s["lines"]}
         for name, scenario in stub_shop_agent.SCENARIOS.items():
             for entry in scenario:
-                self.assertIn(entry["line"], lines, name)
+                self.assertTrue("said" in entry or entry["line"] in lines, (name, entry))
                 self.assertLessEqual(set(entry), stub_shop_agent.KEYS)
         with self.assertRaises(ValueError):
             ShopAgent(SCRIPTS, [{"line": "S99.1"}])
         with self.assertRaises(ValueError):
             ShopAgent(SCRIPTS, [{"line": "S5.1", "oops": []}])
+        with self.assertRaises(ValueError):
+            ShopAgent(SCRIPTS, [{"line": "S5.1", "said": "Got any straps?"}])
+        with self.assertRaises(ValueError):
+            ShopAgent(SCRIPTS, [{"words": ["Hello."]}])
 
     def test_the_rehearsal_leaves_each_question_open_once_and_once_asks_again(self):
         def calls(name, language, held, scenario="rehearsal"):

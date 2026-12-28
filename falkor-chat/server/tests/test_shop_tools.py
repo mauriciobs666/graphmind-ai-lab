@@ -15,9 +15,13 @@ from falkorchat.repository import Repository
 from falkorchat.services import Services
 from falkorchat.tools import (
     FILTER_CATEGORY_MISS_HINT,
+    LOOKUP_MISS_HINT,
+    QUERY_CATALOG_MISS_FINDING,
+    QUERY_CATALOG_MISS_HINT,
     FilterProductsTool,
     LookupProductFactTool,
     PlaceOrderTool,
+    QueryGraphDataTool,
 )
 
 catalogue = shop_turn_tests.catalogue
@@ -42,9 +46,11 @@ def test_a_lookup_returns_the_whole_product_page_in_the_visitors_language(
     out = _run(LookupProductFactTool(services), {"name": NAMES[MOUSE]}, language)
     page = services.product_details(CTX, name=NAMES[MOUSE], language=language or "en")
     assert page["categoryLabel"] == label and len(page["specs"]) == 5 and page["description"]
-    assert out == {"found": True, **{k: v for k, v in page.items() if v is not None},
-                   "note": EVERYTHING}
-    assert out["productId"] == MOUSE and out["price"] == 29.99
+    told = {k: v for k, v in page.items() if v is not None}
+    if language is not None:        # in the shop the category has one name, the page's
+        told["category"] = told.pop("categoryLabel")
+    assert out == {"found": True, **told, "note": EVERYTHING}
+    assert out["productId"] == MOUSE and out["price"] == 29.99 and out["category"] == label
 
 
 def test_a_badge_is_told_and_a_missing_one_is_left_out(services):
@@ -54,8 +60,9 @@ def test_a_badge_is_told_and_a_missing_one_is_left_out(services):
 
 
 def test_a_miss_stays_short(services):
-    out = _run(LookupProductFactTool(services), {"name": "Mouse sem fio Pro"}, "pt-BR")
-    assert set(out) == {"found", "hint", "catalog"}
+    out = _run(LookupProductFactTool(services), {"name": "Mouse sem fio Pro"})
+    assert out == {"found": False, "hint": LOOKUP_MISS_HINT,
+                   "catalog": services.catalog_index(CTX)}
 
 
 @pytest.mark.parametrize(("badge", "names"), [
@@ -87,6 +94,15 @@ LABELS = {
     "Wearables": ("Wearables", "Relógios e pulseiras", "Relojes y pulseras"),
 }
 ALL_LABELS = [(category, label) for category, labels in LABELS.items() for label in labels]
+#: What the agent is told, in the order of the visitor's alphabet.
+PAGE_NAMES = {
+    "en": ["Accessories", "Audio", "Cameras", "Displays", "Peripherals", "Smart Home", "Storage",
+           "Wearables"],
+    "pt-BR": ["Acessórios", "Armazenamento", "Áudio", "Câmeras", "Casa inteligente", "Monitores",
+              "Periféricos", "Relógios e pulseiras"],
+    "es": ["Accesorios", "Almacenamiento", "Audio", "Cámaras", "Hogar inteligente", "Monitores",
+           "Periféricos", "Relojes y pulseras"],
+}
 
 
 def _filter(services, language="pt-BR", **arguments):
@@ -108,12 +124,13 @@ def test_every_label_of_the_pages_finds_its_category(services, category, label, 
     """In a chat of any language: a Portuguese label is found in an English chat too."""
     expected = services.filter_products(CTX, category=category, min_price=None, max_price=None)
     assert expected and {row["category"] for row in expected} == {category}
-    for language in LANGUAGES:
-        assert _filter(services, language, category=spelled(label)) == {"items": expected}
+    for number, language in enumerate(LANGUAGES):
+        shown = [{**row, "category": LABELS[category][number]} for row in expected]
+        assert _filter(services, language, category=spelled(label)) == {"items": shown}
 
 
 def test_a_label_in_decomposed_letters_is_found(services):
-    assert _filter(services, category="Ca\u0302meras")["items"][0]["category"] == "Cameras"
+    assert _filter(services, category="Ca\u0302meras")["items"][0]["category"] == "Câmeras"
 
 
 def test_a_label_works_together_with_the_other_filters(services):
@@ -124,13 +141,23 @@ def test_a_label_works_together_with_the_other_filters(services):
         CTX, category="Peripherals", min_price=None, max_price=None)
     prices = [row["price"] for row in everything]
     found = _filter(services, category="Periféricos", minPrice=prices[1], maxPrice=prices[-2])
-    assert found["items"] == everything[1:-1] != []
+    assert [row["name"] for row in found["items"]] == [
+        row["name"] for row in everything[1:-1]] != []
+
+
+#: Beside the section's name: "nothing found" alone reads like "the shop has no such section".
+NOTHING_FITS = ("the shop has this category, but nothing in it fits the price limits, badge or "
+                "other conditions of this search")
 
 
 @pytest.mark.parametrize("arguments", [{"maxPrice": 1}, {"minPrice": 100000}, {"badge": "x"}])
-def test_a_label_emptied_by_another_filter_is_no_unknown_category(services, arguments):
-    assert _filter(services, category="Câmeras", **arguments) == {
-        "items": [], "finding": "no matching products found"}
+@pytest.mark.parametrize(("language", "word", "name"), [
+    ("en", "cameras", "Cameras"), ("en", "Câmeras", "Cameras"), ("pt-BR", "Cameras", "Câmeras"),
+    ("pt-BR", "CÂMERAS", "Câmeras"), ("es", "Câmeras", "Cámaras")])
+def test_a_category_that_another_filter_emptied_is_still_there(
+        services, language, word, name, arguments):
+    assert _filter(services, language, category=word, **arguments) == {
+        "items": [], "category": name, "finding": NOTHING_FITS}
 
 
 @pytest.mark.parametrize("word", ["Relógios", "Camera", "monitors", "Mouse sem fio Pro"])
@@ -148,8 +175,7 @@ def test_a_word_that_is_no_category_name_gets_the_categories_and_the_products(
                 "if neither list has what the customer means, the shop does not sell it; to get a "
                 "product's price or category, call "
                 "lookup_product_fact with its exact name from the catalog list",
-        "categories": [{"category": category, "label": labels[LANGUAGES.index(language)]}
-                       for category, labels in LABELS.items()],
+        "categories": PAGE_NAMES[language],
         "catalog": services.catalog_index(CTX),
     }
 
@@ -175,8 +201,8 @@ def test_a_run_outside_the_shop_keeps_the_answer_it_had(services):
 
 def test_a_catalogue_seeded_without_labels_names_its_categories_in_english(catalogue, services):
     db.reference_graph(catalogue).query("MATCH (t:ProductText) DETACH DELETE t")
-    out = _filter(services, category="Câmeras")
-    assert out["categories"] == [{"category": category} for category in LABELS]
+    out = _filter(services, category="Relógios")
+    assert out["categories"] == list(LABELS)
     assert len(out["catalog"]) == len(NAMES)
     assert _filter(services, category="cameras")["items"][0]["category"] == "Cameras"
 
@@ -185,16 +211,322 @@ def test_the_labels_are_read_where_the_pages_read_them(catalogue, services):
     db.reference_graph(catalogue).query(
         "MATCH (t:ProductText {locale: 'es'}) WHERE t.categoryLabel = 'Cámaras' "
         "SET t.categoryLabel = 'Fotografía'")
-    assert _filter(services, "es", category="fotografia")["items"][0]["category"] == "Cameras"
+    assert _filter(services, "es", category="fotografia")["items"][0]["category"] == (
+        "Fotografía")
     assert "categories" in _filter(services, "es", category="Cámaras")
 
 
-def test_an_ordinary_hit_reads_no_labels(services, monkeypatch):
+def test_a_run_outside_the_shop_reads_no_labels(services, monkeypatch):
     monkeypatch.setattr(services, "category_labels", None)
-    assert _filter(services, category="Cameras")["items"]
-    assert _filter(services, category="Cameras", maxPrice=1)["items"] == []
-    assert _filter(services, category=" ", maxPrice=1)["items"] == []
-    assert _filter(services, maxPrice=1)["items"] == []
+    assert _filter(services, None, category="Cameras")["items"][0]["category"] == "Cameras"
+    assert _filter(services, None, category="Câmeras")["items"] == []
+    assert _run(LookupProductFactTool(services), {"name": "x"})["found"] is False
+
+
+@pytest.mark.parametrize("arguments", [{"category": " "}, {}])
+def test_no_category_finds_nothing_without_a_word_about_categories(services, arguments):
+    assert _filter(services, maxPrice=1, **arguments) == {
+        "items": [], "finding": "no matching products found"}
+
+
+# ── the agent hears the names that the pages show, whatever it asks ──────────
+
+MISS_HINT = (
+    "these are all the shop's categories, with the names the customer sees; if one of them fits "
+    "what the customer means, call filter_products with it, and with the price limits and badge "
+    "the customer asked for, before you answer; to find one product, call lookup_product_fact "
+    "with its exact name from the catalog list; if neither list has what the customer means, the "
+    "shop does not sell it")
+#: The products of the catalogue, by name only.
+CATALOG_NAMES = sorted(NAMES.values())
+NOT_WRITTEN_LIKE = (
+    "a name in the search is not written like any category or product of the catalog, so it found "
+    "nothing; this does not mean that the shop lacks it")
+NOT_SEARCHED = ("the question could not be made into a search, so nothing was searched; this does "
+                "not mean that the shop lacks it")
+NOT_THERE = ("the search found nothing in this dataset; this does not mean that the shop lacks it")
+
+
+class _Inner:
+    """The gateway of `query_graph_data`: the inner model answers with `reply`."""
+
+    def __init__(self, reply):
+        self.reply, self.asked = reply, []
+
+    def llm(self, *_a, **_k):
+        return self
+
+    def complete(self, messages):
+        self.asked.append(messages)
+        return self.reply
+
+
+def _match(returns, *filters, label="Product", **more):
+    return json.dumps({"matches": [{"var": "p", "label": label, "filters": [
+        {"property": p, "op": op, "value": v} for p, op, v in filters]}],
+        "returns": returns, **more})
+
+
+def _query(services, language, reply, dataset="catalog"):
+    inner = _Inner(reply)
+    out = _run(QueryGraphDataTool(services, models=inner),
+               {"question": "q", "dataset": dataset}, language)
+    return out, inner
+
+
+def _english_left(out, language):
+    """The English names that are not also the page's, as values anywhere in `out`."""
+    foreign = set(LABELS) - set(PAGE_NAMES[language])
+    found = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            for part in value.values():
+                walk(part)
+        elif isinstance(value, list):
+            for part in value:
+                walk(part)
+        elif value in foreign:
+            found.append(value)
+    walk(out)
+    return found
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_every_row_of_a_search_has_the_name_of_the_page(services, language):
+    rows = _filter(services, language)["items"]
+    stored = services.filter_products(CTX, category=None, min_price=None, max_price=None)
+    assert len(rows) == len(NAMES)
+    assert rows == [{**row, "category": LABELS[row["category"]][LANGUAGES.index(language)]}
+                    for row in stored]
+
+
+def test_the_names_of_the_page_arrive_as_letters(services):
+    run = {"ctx": json.dumps({"language": "pt-BR"})}
+    assert "Câmeras" in FilterProductsTool(services).run({}, ctx=CTX, run=run)
+    assert "Câmeras" in LookupProductFactTool(services).run({"name": "x"}, ctx=CTX, run=run)
+    assert "Câmeras" in FilterProductsTool(services).run(
+        {"category": "Cameras", "maxPrice": 1}, ctx=CTX, run=run)
+    for reply in (_match(["p.category"]), "no json", _match(["p.name"], *CHEAP_CAMERAS)):
+        assert "Câmeras" in QueryGraphDataTool(services, models=_Inner(reply)).run(
+            {"question": "q", "dataset": "catalog"}, ctx=CTX, run=run)
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize(("returns", "more"), [
+    (["p.category"], {}), (["p.name", "p.category"], {}), (["p.category", "p.price"], {}),
+    (["p.category", "count(p)"], {}), (["count(p)", "p.category", "avg(p.price)"], {}),
+    (["p.category"], {"order_by": "p.price"}), (["p.category", "p.name"], {"order_by": "p.price"})],
+    ids=lambda value: "+".join(value) or "-")
+def test_a_query_gives_the_names_of_the_page_whatever_it_returns(
+        services, language, returns, more):
+    out, _ = _query(services, language, _match(returns, limit=50, **more))
+    english, _ = _query(services, None, _match(returns, limit=50, **more))
+    assert {row["p.category"] for row in out["items"]} == set(PAGE_NAMES[language])
+    assert {row["p.category"] for row in english["items"]} == set(LABELS)
+    assert _english_left(out, language) == []
+    name = dict(zip(LABELS, (labels[LANGUAGES.index(language)] for labels in LABELS.values()),
+                    strict=True))
+    key = json.dumps
+    assert sorted(out["items"], key=key) == sorted(     # nothing else is touched
+        ({**row, "p.category": name[row["p.category"]]} for row in english["items"]), key=key)
+
+
+@pytest.mark.parametrize(("language", "first", "last"), [
+    ("en", "Accessories", "Wearables"), ("pt-BR", "Acessórios", "Relógios e pulseiras"),
+    ("es", "Accesorios", "Relojes y pulseras")])
+def test_a_category_inside_a_figure_has_the_name_of_the_page(services, language, first, last):
+    out, _ = _query(services, language, _match(["min(p.category)", "max(p.category)"]))
+    assert out == {"items": [{"min(p.category)": first, "max(p.category)": last}]}
+
+
+def test_a_product_that_is_called_like_a_category_keeps_its_name(catalogue, services):
+    db.reference_graph(catalogue).query(
+        "MATCH (p:Product {productId: $id}) SET p.name = 'Cameras'", {"id": MOUSE})
+    out, _ = _query(services, "pt-BR", _match(["p.name", "p.category"], ("price", "=", 29.99)))
+    assert out == {"items": [{"p.name": "Cameras", "p.category": "Periféricos"}]}
+
+
+def test_a_product_is_searched_by_its_own_name_also_if_a_page_calls_a_category_so(
+        catalogue, services):
+    db.reference_graph(catalogue).query(
+        "MATCH (p:Product {productId: $id}) SET p.name = 'Câmeras', "
+        "p.nameNormalized = 'câmeras'", {"id": MOUSE})
+    out, _ = _query(services, "pt-BR", _match(["p.price"], ("name", "=", "Câmeras")))
+    assert out == {"items": [{"p.price": 29.99}]}
+
+
+def test_an_unknown_category_that_is_left_out_leaves_everything_in(services):
+    out, _ = _query(services, "pt-BR", _match(["count(p)"], ("category", "<>", "pulseiras")))
+    assert out == {"items": [{"count(p)": len(NAMES)}]}
+
+
+def test_an_empty_catalogue_is_not_given_as_the_list_of_all_categories(conn, wf_repo):
+    services = Services(Repository(conn))
+    out, inner = _query(services, "pt-BR", _match(["p.name"], ("category", "=", "Câmeras")))
+    assert out == {"items": [], "finding": "no matching data found"}
+    assert "Product.category is exactly" not in inner.asked[0][0]["content"]
+    assert "categories" not in _filter(services, category="Câmeras")
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_inner_model_is_offered_the_names_of_the_page(services, language):
+    _, inner = _query(services, language, "no json")
+    [[system, _user]] = inner.asked
+    assert (f"Product.category is exactly one of: {', '.join(PAGE_NAMES[language])}. "
+            in system["content"])
+
+
+@pytest.mark.parametrize("spelled", [str, str.upper, lambda label: f" {label}  "],
+                         ids=["as shown", "upper", "blanks"])
+@pytest.mark.parametrize(("category", "label"), ALL_LABELS)
+def test_the_inner_model_can_filter_by_every_name_of_the_pages(
+        services, category, label, spelled):
+    expected = {row["name"] for row in services.filter_products(
+        CTX, category=category, min_price=None, max_price=None)}
+    for number, language in enumerate(LANGUAGES):
+        out, _ = _query(services, language, _match(
+            ["p.name", "p.category"], ("category", "=", spelled(label))))
+        assert {row["p.name"] for row in out["items"]} == expected
+        assert {row["p.category"] for row in out["items"]} == {LABELS[category][number]}
+
+
+@pytest.mark.parametrize(("language", "label"), [
+    ("en", "Cameras"), ("pt-BR", "Câmeras"), ("es", "Cámaras")])
+def test_a_category_can_be_left_out_and_counted_by_the_name_of_the_page(
+        services, language, label):
+    others, _ = _query(services, language, _match(["p.category"], ("category", "<>", label)))
+    assert {row["p.category"] for row in others["items"]} == set(PAGE_NAMES[language]) - {label}
+    count, _ = _query(services, language, _match(["count(p)"], ("category", "=", label)))
+    assert count["items"][0]["count(p)"] == len(services.filter_products(
+        CTX, category="Cameras", min_price=None, max_price=None)) > 0
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("reply", [
+    _match(["p.name"], ("category", "=", "pulseiras")),
+    _match(["p.name"], ("name", "=", "pulseiras")),
+    _match(["p.name"], ("nameNormalized", "=", "pulseiras"), ("price", "<=", 100)),
+    # A count is a row, and "0" reads like "the shop has none".
+    _match(["count(p)"], ("category", "=", "pulseiras")),
+    _match(["avg(p.price)"], ("name", "=", "pulseiras")),
+    _match(["p.name"], ("category", "=", 7))],
+    ids=["category", "name", "normalized name", "count", "average", "number"])
+def test_a_word_of_a_query_that_did_not_match_denies_nothing(services, language, reply):
+    out, _ = _query(services, language, reply)
+    assert out == {"items": [], "finding": NOT_WRITTEN_LIKE, "hint": MISS_HINT,
+                   "categories": PAGE_NAMES[language], "catalog": CATALOG_NAMES}
+
+
+@pytest.mark.parametrize("reply", ["no json", _match(["p.colour"]), _match([])],
+                         ids=["no json", "unknown property", "no returns"])
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_question_that_became_no_search_denies_nothing(services, language, reply):
+    out, _ = _query(services, language, reply)
+    assert out == {"items": [], "finding": NOT_SEARCHED, "hint": MISS_HINT,
+                   "categories": PAGE_NAMES[language], "catalog": CATALOG_NAMES}
+
+
+def test_an_empty_result_of_another_dataset_denies_nothing(services):
+    out, _ = _query(services, "pt-BR", _match(
+        ["p.name"], ("name", "=", "pulseiras"), label="Entity"), dataset="knowledge_base")
+    assert out == {"items": [], "finding": NOT_THERE, "hint": MISS_HINT,
+                   "categories": PAGE_NAMES["pt-BR"], "catalog": CATALOG_NAMES}
+    assert _query(services, "pt-BR", "", dataset="shop")[0] == {
+        "items": [], "finding": NOT_SEARCHED, "hint": MISS_HINT,
+        "categories": PAGE_NAMES["pt-BR"], "catalog": CATALOG_NAMES}
+
+
+@pytest.mark.parametrize("filters", [
+    [("price", "<", 1)], [("category", "<>", "Câmeras"), ("price", "<", 1)],
+    [("name", "=", "Wireless Mouse Pro"), ("price", "<", 1)]])
+def test_a_query_emptied_by_its_price_says_so(services, filters):
+    out, _ = _query(services, "pt-BR", _match(["p.name"], *filters))
+    assert out == {"items": [], "finding": "no matching data found"}
+
+
+CHEAP_CAMERAS = [("category", "=", "Cámaras"), ("price", "<", 1)]
+
+
+@pytest.mark.parametrize(("returns", "items"), [
+    (["p.name"], []), (["p.category", "count(p)"], []), (["count(p)"], [{"count(p)": 0}]),
+    (["min(p.price)"], [{"min(p.price)": None}])])
+@pytest.mark.parametrize(("language", "name"), [
+    ("en", "Cameras"), ("pt-BR", "Câmeras"), ("es", "Cámaras")])
+def test_a_category_that_a_price_emptied_in_a_query_is_still_there(
+        services, language, name, returns, items):
+    for filters in (CHEAP_CAMERAS, CHEAP_CAMERAS[::-1]):
+        out, _ = _query(services, language, _match(returns, *filters))
+        assert out == {"items": items, "category": name, "finding": NOTHING_FITS}
+
+
+def test_a_count_of_nothing_without_a_category_stays_a_count(services):
+    out, _ = _query(services, "pt-BR", _match(["count(p)"], ("price", "<", 1)))
+    assert out == {"items": [{"count(p)": 0}]}
+
+
+@pytest.mark.parametrize("returns", [["p.name"], ["count(p)"]])
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_two_categories_in_one_query_deny_nothing(services, language, returns):
+    """No product is in both, so the inner model asked for something that cannot be."""
+    out, _ = _query(services, language, _match(
+        returns, ("category", "=", "Câmeras"), ("category", "=", "Storage")))
+    assert out == {"items": [], "finding": NOT_SEARCHED, "hint": MISS_HINT,
+                   "categories": PAGE_NAMES[language], "catalog": CATALOG_NAMES}
+
+
+def test_one_category_by_two_of_its_names_is_one(services):
+    out, _ = _query(services, "pt-BR", _match(
+        ["p.category"], ("category", "=", "Câmeras"), ("category", "=", "Cameras")))
+    assert out == {"items": [{"p.category": "Câmeras"}]}
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_product_that_is_not_found_brings_the_names_of_the_page(services, language):
+    out = _run(LookupProductFactTool(services), {"name": "pulseiras"}, language)
+    assert out == {
+        "found": False,
+        "hint": "no product is written exactly like that; this does not mean that the shop lacks "
+                "it; if the customer means a product of the catalog list, use its productId, or "
+                "call lookup_product_fact again with its exact name to get its price and "
+                "details; if the customer means a kind of product, call filter_products with the "
+                "name in the categories list that fits, and with the price limits and badge the "
+                "customer asked for; if neither list has what the customer means, the shop does "
+                "not sell it",
+        "categories": PAGE_NAMES[language], "catalog": services.catalog_index(CTX)}
+
+
+def test_queries_outside_the_shop_keep_the_answers_they_had(services):
+    miss = {"items": [], "finding": QUERY_CATALOG_MISS_FINDING, "hint": QUERY_CATALOG_MISS_HINT,
+            "categories": list(LABELS)}
+    for word in ("pulseiras", "Câmeras", "cameras"):
+        assert _query(services, None, _match(["p.name"], ("category", "=", word)))[0] == miss
+    assert _query(services, None, _match(["count(p)"], ("category", "=", "Câmeras")))[0] == {
+        "items": [{"count(p)": 0}]}
+    nothing = {"items": [], "finding": "no matching data found"}
+    cheap = [("category", "=", "Cameras"), ("price", "<", 1)]
+    two = [("category", "=", "Cameras"), ("category", "=", "Storage")]
+    for filters in (cheap, two):
+        assert _query(services, None, _match(["p.name"], *filters))[0] == nothing
+        assert _query(services, None, _match(["count(p)"], *filters))[0] == {
+            "items": [{"count(p)": 0}]}
+    assert _filter(services, None, category="Cameras", maxPrice=1) == {
+        "items": [], "finding": "no matching products found"}
+    assert _query(services, None, "no json")[0] == nothing
+    assert _query(services, None, _match(["p.colour"]))[0] == nothing
+    assert _query(services, None, _match(["p.name"], ("name", "=", "x"), label="Entity"),
+                  dataset="knowledge_base")[0] == nothing
+    assert _query(services, None, "", dataset="shop")[0] == {
+        "items": [], "finding": "unknown dataset"}
+
+
+def test_a_catalogue_without_labels_keeps_its_own_names_in_a_query(catalogue, services):
+    db.reference_graph(catalogue).query("MATCH (t:ProductText) DETACH DELETE t")
+    out, inner = _query(services, "pt-BR", _match(["p.category"], ("category", "=", "CAMERAS")))
+    assert out == {"items": [{"p.category": "Cameras"}]}
+    assert ", ".join(LABELS) in inner.asked[0][0]["content"]
+    page = _run(LookupProductFactTool(services), {"name": NAMES[MOUSE]}, "pt-BR")
+    assert page["category"] == "Peripherals" and "categoryLabel" not in page
 
 
 def test_the_badges_are_offered_to_the_model(services):

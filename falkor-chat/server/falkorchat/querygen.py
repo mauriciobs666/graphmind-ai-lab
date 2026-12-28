@@ -422,6 +422,15 @@ def _require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
+def expression_property(expr: str) -> str | None:
+    """The property that a `returns` entry gives, plain or inside an aggregate:
+    `"category"` for `p.category` and `min(p.category)`, `None` for `count(p)`."""
+    if projection := _PROJECTION_RE.fullmatch(expr):
+        return projection.group(2)
+    aggregate = _AGGREGATE_RE.fullmatch(expr)
+    return aggregate and aggregate.group(3)
+
+
 def _resolve_expr(
     expr: str,
     *,

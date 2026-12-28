@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -26,6 +27,7 @@ from typing import Any
 from .config import CallContext
 from .executor import SHOP_LINE_START, Hold, Post, Retry
 from .llm import ToolCall
+from .querygen import expression_property
 from .services import CATALOG_INDEX_LIMIT
 from .shop_checks import LANGUAGES, Sentence, ShopChecks, TurnFacts
 from .shop_replies import (
@@ -36,7 +38,7 @@ from .shop_replies import (
     shown_summary,
     texts_of,
 )
-from .tools import ORDER_CART_CHANGED, ORDER_CART_EMPTY
+from .tools import ORDER_CART_CHANGED, ORDER_CART_EMPTY, coerce_price_bound
 
 _log = logging.getLogger(__name__)
 
@@ -226,6 +228,28 @@ def _contains(text: str, part: str) -> bool:
     )
 
 
+def _categories(answer: dict[str, Any]) -> list[str]:
+    """The categories that a tool's answer names: the agent may say them, or a part of one
+    ("the Relógios section"), like any words of the answer."""
+    rows = [row for row in (answer, *(answer.get("items") or [])) if isinstance(row, dict)]
+    return [*(answer.get("categories") or []), *dict.fromkeys(
+        value for row in rows for key, value in row.items()
+        if isinstance(value, str)
+        and "category" in (key, expression_property(key)))]
+
+
+def _price_limit(arguments: dict[str, Any]) -> tuple[float, float] | None:
+    """The lowest and highest price that the arguments of `filter_products` ask for. `None`
+    without a limit: a bound of 0, one that is no number, or a range that holds no price."""
+    low, high = (
+        bound if type(bound) in (int, float) and bound > 0 else None
+        for bound in (coerce_price_bound(arguments.get(key)) for key in ("minPrice", "maxPrice")))
+    if low is None and high is None:
+        return None
+    low, high = low or 0, math.inf if high is None else high
+    return (low, high) if low <= high else None
+
+
 def _one_line(text: str | None) -> str:
     return " ".join((text or "").split())
 
@@ -274,6 +298,24 @@ class _Check:
     copied: list[str]
 
 
+@dataclass(frozen=True)
+class _Limit:
+    """A price limit of the visitor, as the agent gave it to `filter_products`: for the
+    products of one category if that search was in one that exists, else for all."""
+
+    low: float
+    high: float
+    category: str | None
+
+
+@dataclass(frozen=True)
+class _List:
+    """Products a tool returned; `category` as in `_Limit`."""
+
+    products: list[dict[str, Any]]
+    category: str | None = None
+
+
 @dataclass
 class _State:
     ctx: CallContext
@@ -290,7 +332,7 @@ class _State:
     # what the tools did, and is not posted yet
     changes: list[str] = field(default_factory=list)
     receipts: list[tuple[dict[str, Any], str | None]] = field(default_factory=list)
-    lists: list[list[dict[str, Any]]] = field(default_factory=list)
+    lists: list[_List] = field(default_factory=list)
     looked_up: list[dict[str, Any]] = field(default_factory=list)
     show_cart: bool = False
     ask_order: bool = False
@@ -301,6 +343,7 @@ class _State:
     taken_out: set[str] = field(default_factory=set)
     cleared: set[str] = field(default_factory=set)      # what the cart held before a clear
     results: dict[str, dict[str, Any]] = field(default_factory=dict)
+    limits: list[_Limit] = field(default_factory=list)
     selected: bool = False              # a tool returned a list of products
     looked_at: set[str] = field(default_factory=set)    # products looked up one by one
     product_texts: list[str] = field(default_factory=list)
@@ -488,6 +531,7 @@ class ShopTurnPolicy:
         }.get(call.name)
         if handler is not None:
             handler(state, call.arguments, answer, result)
+        state.product_texts += _categories(answer)
 
     def _added(self, state: _State, arguments: dict[str, Any], answer: dict[str, Any],
                _result: str) -> None:
@@ -545,17 +589,24 @@ class ShopTurnPolicy:
         state.looked_up.append(answer)
         state.looked_at.add(answer["productId"])
         state.product_texts += [
-            str(answer[key]) for key in ("categoryLabel", "tagline", "description")
+            str(answer[key]) for key in ("tagline", "description")
             if answer.get(key)
         ]
         state.product_texts += [f"{spec['label']}: {spec['value']}"
                                 for spec in answer.get("specs") or []]
 
-    def _listed(self, state: _State, _arguments: Any, answer: dict[str, Any],
+    def _listed(self, state: _State, arguments: dict[str, Any], answer: dict[str, Any],
                 _result: str) -> None:
-        if answer.get("items"):
-            self._keep_products(state, answer["items"])
-            state.lists.append(answer["items"])
+        products = answer.get("items") or []
+        # The answer names the category itself when it exists and nothing in it fits.
+        by_category = products and str(arguments.get("category") or "").strip()
+        category = products[0]["category"] if by_category else answer.get("category")
+        prices = _price_limit(arguments)
+        if prices is not None:
+            state.limits.append(_Limit(*prices, category))
+        if products:
+            self._keep_products(state, products)
+            state.lists.append(_List(products, category))
             state.selected = True
 
     def _queried(self, state: _State, _arguments: Any, answer: dict[str, Any],
@@ -576,13 +627,26 @@ class ShopTurnPolicy:
         ]
         if products:
             self._keep_products(state, products)
-            state.lists.append(products)
+            state.lists.append(_List(products))
             state.selected = True
 
     @staticmethod
     def _keep_products(state: _State, products: Iterable[dict[str, Any]]) -> None:
         for product in products:
             state.results.setdefault(product["productId"], product)
+
+    @staticmethod
+    def _within_limits(state: _State, listed: _List) -> list[dict[str, Any]]:
+        """The products of `listed` that the visitor's price limit allows (FR-16), and those
+        he calls by their full name. A list keeps to the limits of the whole turn, except
+        those for another category. Several limits add up: "under $25 or over $300"."""
+        limits = [limit for limit in state.limits
+                  if None in (limit.category, listed.category)
+                  or limit.category == listed.category]
+        return [product for product in listed.products
+                if not limits
+                or any(limit.low <= product["price"] <= limit.high for limit in limits)
+                or _contains(state.message, product["name"])]
 
     # ── writing a message (§3.6 c, d) ──
 
@@ -709,8 +773,9 @@ class ShopTurnPolicy:
             return fresh
 
         for listed in state.lists:
-            if state.changed.isdisjoint(product["productId"] for product in listed):
-                self._add_products(new(listed), "- ", blocks, shorts)
+            if state.changed.isdisjoint(product["productId"] for product in listed.products):
+                self._add_products(
+                    new(self._within_limits(state, listed)), "- ", blocks, shorts)
         self._add_products(
             new([p for p in state.looked_up if p["productId"] not in state.changed]),
             "", blocks, shorts)

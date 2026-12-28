@@ -203,7 +203,7 @@ def test_the_default_workspace_is_the_demos(run):
 
 
 @pytest.mark.parametrize("ref, workers", [
-    (HAIKU, 4), ("hosted/priced", 4), ("lmstudio/x", 2),
+    (HAIKU, 16), ("hosted/priced", 16), ("lmstudio/x", 2),
 ])
 def test_check_prints_the_model_and_its_turn_workers(run, repo, ref, workers):
     _write(repo, agent=ref)

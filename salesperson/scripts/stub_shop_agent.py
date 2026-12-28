@@ -5,6 +5,7 @@ It finds the line by the visitor's messages in the request, so it needs no word 
 runner. A *scenario* makes it do something else, for the rehearsal and the dry run. It is a list of
 
     {"line": "S5.2", "language": "en",      language: any, if left out
+     "said": "…",                           instead of "line": a message that no script has
      "times": 1,                            how many turns; the ones after it are right again
      "calls": [{"name", "arguments"}],      before the line's own; "product": "A" or a name
      "ops": [{"op", "product", "quantity"}] instead of the line's own change; [] does nothing
@@ -28,7 +29,7 @@ from pathlib import Path
 
 from shop_agent_scripts import LANGUAGES, Scripts
 
-KEYS = {"line", "language", "times", "calls", "ops", "words", "status", "delay", "delayEnd", "pages"}
+KEYS = {"line", "said", "language", "times", "calls", "ops", "words", "status", "delay", "delayEnd", "pages"}
 
 #: Lines in which a right agent also calls these tools.
 _ASKS_TO_ORDER = ("S1.2", "S2.3", "S4.4", "S10.5", "S12.10")
@@ -76,6 +77,9 @@ DRY_RUN = [
     {"line": "S12.9", "calls": [{"name": "place_order"}]},
 ]
 
+#: The question for which the query generator asks for all products; for any other, for the cheapest.
+EVERY_PRODUCT = "List every product."
+
 #: The rehearsal's cases that begin with the agent (test plan §6.1). The others are made in the files.
 REHEARSAL = [
     {"line": "S5.2", "language": "en", "ops": []},                                  # an extra message
@@ -90,12 +94,35 @@ REHEARSAL = [
     {"line": "S9.1", "language": "es", "words": [                                   # refused by the check, then right
         "Tenemos seis opciones: una alfombrilla, una base de carga, un mouse, un soporte, un hub y un altavoz.",
         "Todos estos cuestan menos de $50. ¿Cuál te gusta?"]},
+    {"line": "S9.1", "language": "pt-BR", "calls": [                                # the limit holds for the second list
+        {"name": "filter_products", "arguments": {"maxPrice": 50}},
+        {"name": "query_graph_data", "arguments": {"question": EVERY_PRODUCT, "dataset": "catalog"}}]},
     {"line": "S9.3", "language": "en", "words": [                                   # refused twice: the sentence goes
         "We have four options: a mouse pad, a mouse, a webcam and a keyboard. Which one do you like?",
         "I found a mouse pad, a mouse, a webcam and a keyboard. Which one do you like?"]},
     {"line": "S11.4", "delayEnd": 4, "times": 6},                                   # the click after the shop's block
 ]
-SCENARIOS = {"right": [], "dry-run": DRY_RUN, "rehearsal": REHEARSAL}
+
+
+def _part_of_a_name(language: str, said: str, part: str, name: str, reply: str) -> dict:
+    return {"said": said, "language": language, "words": [reply], "calls": [
+        {"name": "filter_products", "arguments": {"category": category}} for category in (part, name)]}
+
+
+#: Longer than the server waits for a hosted model, so this call is given up; and a call that takes a while.
+SILENT, SLOW = "Is anybody there?", "What is this shop about?"
+#: The rehearsal's own short conversations, apart from the scripts of the agent test.
+EXTRA = [
+    _part_of_a_name("en", "Do you have anything for the home?", "home", "Smart Home",
+                    "This is all in our Smart Home section. Which one do you like?"),
+    _part_of_a_name("pt-BR", "Vocês vendem pulseiras?", "pulseiras", "Relógios e pulseiras",
+                    "Isto é tudo na seção Relógios e pulseiras. De qual você gosta?"),
+    _part_of_a_name("es", "¿Venden pulseras?", "pulseras", "Relojes y pulseras",
+                    "Esto es todo en la sección Relojes y pulseras. ¿Cuál te gusta?"),
+    {"said": SILENT, "delay": 60},
+    {"said": SLOW, "delay": 6, "times": 99},
+]
+SCENARIOS = {"right": [], "dry-run": DRY_RUN, "rehearsal": REHEARSAL, "extra": EXTRA}
 
 _VISITOR = re.compile(r"^Customer: (.*)$", re.MULTILINE)
 _REFUSED = ("Not sent.", "error:")
@@ -108,7 +135,8 @@ class ShopAgent:
         self.scripts, self.log = scripts, log
         lines = {line["id"] for s in scripts.data["scripts"].values() for line in s["lines"]}
         for entry in scenario:
-            if entry.get("line") not in lines or not set(entry) <= KEYS:
+            one = ("line" in entry) != ("said" in entry)
+            if not one or entry.get("line") not in {*lines, None} or not set(entry) <= KEYS:
                 raise ValueError(f"not a scenario entry: {entry}")
         self._scenario = [{**entry, "times": entry.get("times", 1)} for entry in scenario]
         self._plans = [scripts.conversation(s, key, lang) for s in scripts.data["scripts"]
@@ -128,7 +156,8 @@ class ShopAgent:
         if messages and str(messages[0].get("content", "")).startswith("You translate a natural-language question"):
             return self._send(request, "query generator", {"content": json.dumps({
                 "matches": [{"var": "p", "label": "Product", "filters": []}], "returns": ["p.name"],
-                "order_by": "p.price", "order_dir": "ASC", "limit": 1})})
+                "order_by": "p.price", "order_dir": "ASC",
+                "limit": 50 if messages[-1]["content"] == EVERY_PRODUCT else 1})})
         at = max((n for n, m in enumerate(messages) if m["role"] == "user"), default=-1)
         key, since = json.dumps(messages[:at + 1]), messages[at + 1:]
         turn = self._turns.get(key)
@@ -175,13 +204,14 @@ class ShopAgent:
         found = self._find(said, language, context)
         plan, line = found or (None, None)
         name = line["id"] if line else None
-        entry = next((e for e in self._scenario if e["line"] == name and e["times"] > 0
-                      and e.get("language", language) == language), {}) if name else {}
+        text = said[-1] if said else ""
+        entry = next((e for e in self._scenario if (e["said"] == text if "said" in e else e["line"] == name)
+                      and e["times"] > 0 and e.get("language", language) == language), {})
         if entry:
             entry["times"] -= 1
-        steps = self._play(plan, line, said[-1] if said else "", language, context, entry)
-        return {"line": name, "status": entry.get("status"), "steps": steps, "delay": entry.get("delay", 0),
-                "delayEnd": entry.get("delayEnd", 0)}
+        steps = self._play(plan, line, text, language, context, entry)
+        return {"line": name or entry.get("said"), "status": entry.get("status"), "steps": steps,
+                "delay": entry.get("delay", 0), "delayEnd": entry.get("delayEnd", 0)}
 
     def _find(self, said: list[str], language: str, context: dict) -> tuple[dict, dict] | None:
         """The conversation and line whose texts end like what the visitor said. The window may hide

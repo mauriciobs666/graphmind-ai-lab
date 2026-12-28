@@ -442,8 +442,8 @@ def test_a_part_of_a_label_leads_to_the_category_and_its_list(catalogue, checks)
     text = shop.say("Quais relógios vocês têm?",
                     [("filter_products", {"category": "Relógios"})],
                     lambda: [("filter_products", {"category": next(
-                        row["label"] for row in json.loads(shop.told())["categories"]
-                        if "Relógios" in row["label"])})],
+                        name for name in json.loads(shop.told())["categories"]
+                        if "Relógios" in name)})],
                     "O primeiro é o mais barato.")
     wearables = shop.services.filter_products(
         shop.ctx, category="Wearables", min_price=None, max_price=None)
@@ -469,6 +469,289 @@ def test_an_unknown_category_shows_the_visitor_no_list(catalogue, checks):
     assert shop.say("Vocês têm música?", [("filter_products", {"category": "Música"})],
                     "Posso ajudar com outra coisa.") == "Posso ajudar com outra coisa."
     assert "shopFacts" not in shop.rows[-1]
+
+
+# ── the sections by the names of the page: the recorded turns again ──────────
+
+PULSEIRAS = "em que seção ficam as pulseiras? quero gastar no máximo 100 dólares"
+UNDER_100 = [("filter_products", {"maxPrice": 100})]
+UNDER_100_LIST = """- Gaming Mouse Pad XL: $19.99
+- Wireless Charging Pad: $24.99
+- Wireless Mouse Pro: $29.99
+- Laptop Stand Aluminum: $34.99
+- USB-C Hub 7-in-1: $39.99
+- Bluetooth Speaker Mini: $49.99
+- Webcam HD 1080p: $59.99
+- Fitness Tracker Band: $79.99
+- Mechanical Keyboard K200: $89.99
+- Smart Home Hub: $89.99"""
+
+
+def _all_rows():
+    """The inner model's answer that gave the recorded result: every product, no filter."""
+    return _match(["p.name", "p.category"])
+
+
+def test_the_recorded_question_about_bracelets(catalogue, checks):
+    """pt8 of trial round 6's check: the results named "Wearables", so the agent said that
+    the shop has no section for them; and the shop's list went on with five products above
+    the visitor's limit."""
+    shop = Shop(catalogue, checks, "pt-BR")
+    words = ('As pulseiras ficam na seção "Relógios e pulseiras". Dentro do seu limite de $100 '
+             "há a Fitness Tracker Band. Quer saber mais sobre ela?")
+    text = shop.say(PULSEIRAS, UNDER_100, [("query_graph_data", {
+        "dataset": "catalog", "question": "Which products are bracelets or wristbands "
+        "(pulseiras), and what category are they in?"})], words, llm=_all_rows())
+    assert text == f"{UNDER_100_LIST}\n\n{words}"
+    first, second = (json.loads(m["content"]) for m in shop.model.requests[-1]
+                     if m["role"] == "tool" and m["content"].startswith('{"items"'))
+    names = {"Periféricos", "Acessórios", "Áudio", "Relógios e pulseiras", "Casa inteligente"}
+    assert {row["category"] for row in first["items"]} == names
+    assert {row["p.category"] for row in second["items"]} == names | {
+        "Armazenamento", "Câmeras", "Monitores"}
+    assert shop.record.of("check")[0]["faults"] == []
+
+
+def test_the_recorded_question_about_home_automation(catalogue, checks):
+    """es8: the agent could only say "Smart Home", a name that the Spanish pages do not have."""
+    shop = Shop(catalogue, checks, "es")
+    words = 'Los productos de domótica están en la sección "Hogar inteligente".'
+    assert shop.say(
+        "busco cosas de domótica, en qué sección están?",
+        [("query_graph_data", {"dataset": "catalog", "question": "What distinct product "
+          "categories exist in the catalog? List each category name, and any category that "
+          "relates to home automation or smart home products."})],
+        words, llm=_match(["p.category"])) == words
+    assert sorted(row["p.category"] for row in json.loads(shop.told(1))["items"]) == [
+        "Accesorios", "Almacenamiento", "Audio", "Cámaras", "Hogar inteligente", "Monitores",
+        "Periféricos", "Relojes y pulseras"]
+
+
+def _page_names(language):
+    products = json.loads(CATALOG.read_text("utf-8"))["products"]
+    return sorted({(p["text"][language]["categoryLabel"], p["name"]) for p in products})
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_no_check_rejects_a_section_by_its_name(catalogue, checks, language):
+    shown = {"en": 'It is in the "{0}" section.\n\nThe {0} section has it.\n\n- {0}\n\n'
+                   "- **{0}**: {1}\n\n- {1} ({0})",
+             "pt-BR": 'Fica na seção "{0}".\n\nA seção {0} tem.\n\n- {0}\n\n'
+                      "- **{0}**: {1}\n\n- {1} ({0})",
+             "es": 'Está en la sección "{0}".\n\nLa sección {0} lo tiene.\n\n- {0}\n\n'
+                   "- **{0}**: {1}\n\n- {1} ({0})"}[language]
+    for number, (label, name) in enumerate(_page_names(language)):
+        shop = Shop(catalogue, checks, language, visitor=f"v{number}")
+        words = shown.format(label, name)
+        shop.say("?", _query(), words, llm=_all_rows())
+        assert [c["faults"] for c in shop.record.of("check")] == [[]], label
+
+
+WEARABLES = _match(["p.category"], [("category", "=", "Relógios e pulseiras")])
+
+
+@pytest.mark.parametrize(("call", "inner"), [
+    (("filter_products", {"category": "Wearables"}), None),
+    (("filter_products", {"category": "relógio"}), None),
+    (("filter_products", {"category": "Wearables", "maxPrice": 1}), None),
+    (("lookup_product_fact", {"name": "Smartwatch Series 5"}), None),
+    (("lookup_product_fact", {"name": "relógio"}), None),
+    (*_query(), WEARABLES), (*_query(), _match(["max(p.category)"])), (*_query(), "no json"),
+    (*_query(), _match(["p.name"], [("category", "=", "Wearables"), ("price", "<", 1)]))],
+    ids=["search", "no category", "nothing cheap", "lookup", "no product", "query", "figure",
+         "no query", "query of nothing cheap"])
+def test_a_part_of_a_section_name_that_a_tool_gave_is_no_fault(catalogue, checks, call, inner):
+    """The visitor asks for a part of the name, and the agent says it: "A seção Relógios"."""
+    shop = Shop(catalogue, checks, "pt-BR")
+    words = "A seção Relógios tem **pulseiras** também."
+    assert words in shop.say("?", [call], words, llm=inner)
+    assert shop.record.of("check")[0]["faults"] == []
+
+
+@pytest.mark.parametrize(("calls", "inner"), [
+    ([], None), ([("filter_products", {"category": "Áudio"})], None),
+    ([("filter_products", {"maxPrice": 1})], None),
+    (_query(), _match(["p.name"], [("category", "=", "Wearables")]))])
+def test_the_same_words_out_of_nowhere_stay_a_fault(catalogue, checks, calls, inner):
+    shop = Shop(catalogue, checks, "pt-BR")
+    words = "A seção Relógios tem **pulseiras** também."
+    shop.turn("?", *([calls] if calls else []), words, "Certo.", llm=inner)
+    assert shop.record.of("check")[0]["faults"] != []
+
+
+def test_a_name_in_a_result_allows_no_shortened_name(shop):
+    """Only categories become text of the turn: a shortened product name stays a fault."""
+    graph.raw(shop.conn, "CREATE (:Entity {entityId: 'e1', name: 'Wireless Mouse'})")
+    shop.turn("?", _query(dataset="knowledge_base"), "The Wireless Mouse is quiet.",
+              "It is quiet.", llm=json.dumps({"matches": [
+                  {"var": "e", "label": "Entity", "filters": []}], "returns": ["e.name"]}))
+    assert "Wireless Mouse" in shop.model.requests[1][-1]["content"]
+    assert [f["check"] for f in shop.record.of("check")[0]["faults"]] == ["name"]
+
+
+# ── a list keeps to the visitor's price limit (FR-16) ────────────────────────
+
+ABOVE_100 = ["Portable SSD 1TB", "Action Camera 4K", "Noise Cancelling Headphones X3",
+             "Smartwatch Series 5", "27-inch 4K Monitor"]
+
+
+def _listed(text):
+    return {line[2:].rsplit(": $", 1)[0] for line in text.splitlines() if line.startswith("- ")}
+
+
+def _shown(shop, message, *calls, llm=None):
+    """The products that the shop lists above the words of a turn with these calls."""
+    return _listed(shop.say(message, *([call] for call in calls), "Here.", llm=llm))
+
+
+def _search(**arguments):
+    return "filter_products", arguments
+
+
+def _priced(low=0, high=10_000):
+    products = json.loads(CATALOG.read_text("utf-8"))["products"]
+    return {p["name"] for p in products if low <= p["price"] <= high}
+
+
+@pytest.mark.parametrize("query_first", [False, True])
+@pytest.mark.parametrize(("bounds", "low", "high"), [
+    ({"maxPrice": 100}, 0, 100), ({"minPrice": 100}, 100, 10_000),
+    ({"minPrice": 49.99, "maxPrice": 199.99}, 49.99, 199.99),       # the limits themselves fit
+    ({"maxPrice": "100", "minPrice": ""}, 0, 100)])
+def test_every_list_of_the_turn_keeps_to_the_limit(shop, bounds, low, high, query_first):
+    calls = [_search(**bounds), *_query()]
+    assert _shown(shop, "x", *(reversed(calls) if query_first else calls), llm=_all_rows()) == (
+        _priced(low, high))
+
+
+def test_a_second_search_that_forgets_the_limit_keeps_to_it(catalogue, checks):
+    """The limit went with a word that is no section, and the next search lost it (CT-1)."""
+    for number, first in enumerate(["Relógios", "Wearables"]):
+        shop = Shop(catalogue, checks, "pt-BR", visitor=f"v{number}")
+        assert _shown(shop, "Quais relógios vocês têm até $100?",
+                      _search(category=first, maxPrice=100),
+                      _search(category="Relógios e pulseiras")) == {"Fitness Tracker Band"}
+
+
+def test_a_limit_without_a_section_holds_for_each_section(shop):
+    assert _shown(shop, "Up to $100, and which wearables?", _search(maxPrice=100),
+                  _search(category="Wearables")) == _priced(high=100)
+
+
+def test_a_limit_with_a_section_holds_for_a_query_over_the_whole_shop(shop):
+    """A query says no section, so nothing tells that it is about something else."""
+    assert _shown(shop, "A mouse up to $30?", _search(category="Peripherals", maxPrice=30),
+                  *_query(), llm=_all_rows()) == _priced(high=30)
+
+
+def test_a_limit_that_leaves_nothing_shows_no_list(shop):
+    assert shop.say("Cameras under $100?", [_search(category="Cameras", maxPrice=100)],
+                    [_search(category="Cameras")], "The one we have costs more.") == (
+        "The one we have costs more.")
+
+
+def test_a_limit_for_one_section_leaves_another_alone(shop):
+    assert _shown(shop, "Peripherals under $30, and all your audio",
+                  _search(category="Peripherals", maxPrice=30), _search(category="Audio")) == {
+        "Gaming Mouse Pad XL", "Wireless Mouse Pro", "Bluetooth Speaker Mini",
+        "Noise Cancelling Headphones X3"}
+
+
+@pytest.mark.parametrize("audio_first", [False, True])
+@pytest.mark.parametrize(("language", "cameras", "audio"), [
+    ("en", "Cameras", "Audio"), ("pt-BR", "Câmeras", "Áudio"), ("pt-BR", "Cameras", "audio")])
+def test_a_limit_that_emptied_one_section_leaves_another_alone(
+        catalogue, checks, language, cameras, audio, audio_first):
+    """"Cameras under $100, and all your audio": without cameras the limit held everywhere."""
+    calls = [_search(category=cameras, maxPrice=100), _search(category=audio)]
+    shop = Shop(catalogue, checks, language)
+    assert _shown(shop, "x", *(reversed(calls) if audio_first else calls)) == {
+        "Bluetooth Speaker Mini", "Noise Cancelling Headphones X3"}
+
+
+@pytest.mark.parametrize("word", ["Câmeras", "Cameras", "cámaras"])
+def test_a_limit_that_emptied_a_section_still_holds_for_it(catalogue, checks, word):
+    """In whichever language the agent names the section."""
+    for number, calls in enumerate([(word, "Câmeras"), ("Câmeras", word)]):
+        shop = Shop(catalogue, checks, "pt-BR", visitor=f"v{number}")
+        assert _shown(shop, "x", _search(category=calls[0], maxPrice=100),
+                      _search(category=calls[1])) == set()
+
+
+def test_two_ranges_in_one_message_both_count(shop):
+    assert _shown(shop, "Anything under $25 or over $300?", _search(maxPrice=25),
+                  _search(minPrice=300), *_query(), llm=_all_rows()) == (
+        _priced(high=25) | _priced(low=300))
+
+
+def test_two_ranges_of_searches_that_found_nothing_both_count(shop):
+    assert _shown(shop, "Gadgets under $25 or over $300?",
+                  _search(category="gadgets", maxPrice=25),
+                  _search(category="gadgets", minPrice=300), *_query(), llm=_all_rows()) == (
+        _priced(high=25) | _priced(low=300))
+
+
+def test_a_corrected_search_shows_what_it_found(shop):
+    """The agent asked for 10 where the visitor said 100: the second limit counts too."""
+    assert _shown(shop, "under $100", _search(maxPrice=10), _search(maxPrice=100), *_query(),
+                  llm=_all_rows()) == _priced(high=100)
+
+
+@pytest.mark.parametrize(("message", "also"), [
+    ("Up to $100, and what about the Smartwatch Series 5?", {"Smartwatch Series 5"}),
+    ("up to $100, and the smartwatch  series 5?", {"Smartwatch Series 5"}),
+    # A kind of product is no name: this visitor wants a smartwatch for at most $100.
+    ("A smartwatch for at most $100", set())])
+def test_a_product_that_the_visitor_names_is_shown_above_the_limit(shop, message, also):
+    assert _shown(shop, message, _search(maxPrice=100), *_query(), llm=_all_rows()) == (
+        _priced(high=100) | also)
+
+
+def test_a_product_that_the_agent_looked_up_is_shown_above_the_limit(shop):
+    text = shop.say("Up to $100. How is the Series 5?", UNDER_100, lookup("smartwatch-series-5"),
+                    "It is a good one.")
+    assert text == f"{UNDER_100_LIST}\n\nSmartwatch Series 5: $249.99\n\nIt is a good one."
+
+
+def test_a_product_that_the_limit_hid_is_shown_with_its_price_once_it_is_looked_up(shop):
+    first, second = shop.turn("Up to $100, please", [_search(maxPrice=100), *_query()], "Here.",
+                              lookup("smartwatch-series-5"), "It is a good one.",
+                              llm=_all_rows())
+    assert "Smartwatch" not in first
+    assert second == "Smartwatch Series 5: $249.99\n\nIt is a good one."
+
+
+@pytest.mark.parametrize("bounds", [
+    {}, {"minPrice": 0}, {"maxPrice": 0}, {"minPrice": "", "maxPrice": None},
+    {"minPrice": 500, "maxPrice": 100}, {"maxPrice": "cheap"}, {"maxPrice": True}])
+def test_what_is_no_limit_hides_nothing(shop, bounds):
+    assert _shown(shop, "x", _search(**bounds), *_query(), llm=_all_rows()) == _priced()
+
+
+def test_the_limit_holds_for_the_whole_turn_and_not_for_the_next(shop):
+    first, second = shop.turn("under $30", [_search(maxPrice=30)], "First.", _query(), "Second.",
+                              llm=_all_rows())
+    assert _listed(first) == _priced(high=30)
+    assert second == "Second."
+    assert _shown(shop, "And everything?", *_query(), llm=_all_rows()) == _priced()
+
+
+def test_the_agent_may_still_say_what_the_list_leaves_out(shop):
+    """Its results are not cut: an average or the dearest product is about the whole shop."""
+    words = "The next one up costs $109.99."
+    text = shop.say("under $100?", UNDER_100, _query(), words, llm=_all_rows())
+    assert text == f"{UNDER_100_LIST}\n\n{words}"
+    assert len(json.loads(shop.told(2))["items"]) == 15
+    assert shop.record.of("check")[0]["faults"] == []
+
+
+@pytest.mark.parametrize(("returns", "words"), [
+    (["count(p)"], "We have 15 products."), (["avg(p.price)"], "The average is $107.32.")])
+def test_a_limit_leaves_counts_and_averages_alone(shop, returns, words):
+    text = shop.say("under $100? and in all?", UNDER_100, _query(), words, llm=_match(returns))
+    assert text == f"{UNDER_100_LIST}\n\n{words}"
+    [[value]] = [row.values() for row in json.loads(shop.told(2))["items"]]
+    assert value == 15 or round(value, 2) == 107.32
 
 
 def test_a_second_message_has_only_new_facts(shop):
@@ -2361,14 +2644,15 @@ def test_the_state_for_the_record(shop):
 
 #: kind -> (steps, words that show the fact, whether it asks for the order)
 def _kinds():
-    listed = [("filter_products", {"minPrice": 39, "maxPrice": 40})]
+    # Without a price: a limit would also hold for the list of "query".
+    listed = [("filter_products", {"category": "Displays"})]
     return {
         "add": (add(SSD), ["1 × Portable SSD 1TB"], False),
         "remove": (remove(SPEAKER, 1), ["1 × Bluetooth Speaker Mini"], False),
         "clear": (CLEAR, [], False),
         "view": (VIEW, [], False),
         "order": (ORDER, [], True),
-        "list": (listed, ["- USB-C Hub 7-in-1: $39.99"], False),
+        "list": (listed, ["- 27-inch 4K Monitor: $349.99"], False),
         "lookup": (lookup(KEYBOARD), ["Mechanical Keyboard K200: $89.99"], False),
         "query": (_query(), ["- Smart Home Hub: $89.99"], False),
         "nothing": ([("get_profile", {})], [], False),

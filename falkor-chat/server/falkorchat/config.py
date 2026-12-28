@@ -225,7 +225,8 @@ STOREFRONT_PRESENTER_KEY: str = os.environ.get("FALKORCHAT_STOREFRONT_PRESENTER_
 # running turns `4` while it was first in line
 # (`docs/reviews/salesperson-ui-impl.md` `## Pass 17`, P17-2). Sized to LM
 # Studio's configured parallelism: that is the reason for the default, which
-# tracks the model server, not anything about the web tier.
+# tracks the model server, not anything about the web tier. `start_demo.sh` sets 16
+# for a hosted model and 2 for a local one (`scripts/set_shop_model.py`).
 STOREFRONT_TURN_WORKERS: int = int(os.environ.get("FALKORCHAT_STOREFRONT_TURN_WORKERS", "4"))
 
 # §4.8/§7 of the graph note: how long either reset waits for in-flight turns to
@@ -239,7 +240,8 @@ STOREFRONT_TURN_WORKERS: int = int(os.environ.get("FALKORCHAT_STOREFRONT_TURN_WO
 # answers `409 turn_in_progress` and is not written, and `GET /shop/api/state`
 # reports the turn as `thinking`, not idle.
 # The **stop-intake** designed to precede the wait is still S10's. The value is
-# chosen comfortably under the 180 s agent timeout, so a stuck turn cannot hold
+# chosen comfortably under the model call's own limit (45 s for the hosted shop
+# model, 180 s for a local one), so a stuck turn cannot hold
 # the reset past the point where the presenter gives up on it.
 STOREFRONT_QUIESCE_S: float = float(os.environ.get("FALKORCHAT_STOREFRONT_QUIESCE_S", "30"))
 
