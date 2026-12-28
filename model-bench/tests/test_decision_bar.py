@@ -754,6 +754,27 @@ def test_an_input_edit_between_the_incumbent_and_the_replicates_blocks_every_bar
     _assert_every_bar(_report(root), _content_reason(inc, *reps, pack_hash=pack_hash), 2)
 
 
+def test_a_version_bump_since_the_runs_is_said_once(tmp_path):
+    """With candidates, every bar says it (the version is in the hashed content). A chat arm alone
+    has no bar, so there the version banner says it."""
+    root = _root(tmp_path)
+    inc = _incumbent(root)
+    reps = [_candidate(root, minutes=10), _candidate(root, minutes=20)]
+    _store_all(root, inc, *reps)
+    assert "PACK VERSION" not in _report(root, models=QWEN)
+    manifest = root / "packs" / base._PACK_ID / "pack.json"
+    data = json.loads(manifest.read_text())
+    ran_on, data["packVersion"] = data["packVersion"], "99"
+    manifest.write_text(json.dumps(data))
+    pack_hash = load_pack(manifest.parent).contentHash
+
+    text = _report(root)
+    _assert_every_bar(text, _content_reason(inc, *reps, pack_hash=pack_hash), 2)
+    assert "PACK VERSION" not in text
+    alone = _report(root, models=QWEN)
+    assert f"these runs are of pack version {ran_on}; the pack is now 99. " in alone
+
+
 def test_a_replicate_on_other_content_blocks_every_bar_though_the_incumbent_matches_the_pack(
     tmp_path,
 ):

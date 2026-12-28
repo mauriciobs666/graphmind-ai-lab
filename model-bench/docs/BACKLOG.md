@@ -75,21 +75,6 @@ sweep every `match`/`if` chain over `Outcome` (at least `report.py` and `results
 helpers) for one that silently assumes four members.
 
 
-### GAL-F0018 — `checklist_pass` substring matching fails ordinary morphological paraphrase
-
-- **Status:** 🔵 proposed — defaulted; owner confirms status
-
-(`mustContain`/`mustNotContain` are plain, canonicalized (case/whitespace) substring checks) (`scoring/grounding.py`;
-DESIGN §6.5). Live on `cr-11`/`cr-17` of `packs/chat-responder-grounded-answers/items.jsonl`:
-`"4 retries" in "4 retry attempts"` and `"30 minutes" in "30-minute"` are both `False` (different
-stems; a hyphen splitting one token). Word-boundary tokenization alone fixes neither; a real fix
-needs stemming or hand-rolled normalization, with its own held-out fixture set to bound the new
-false positives (as the `_ABSTENTION_MARKERS` widening needed its hedge-then-answer guard). A
-`data-scientist`-scoped design task, not a one-line change, and scope creep for a
-zero-runtime-dependency component if folded into a smaller fix
-(`docs/test-reports/small-model-benchmarking-s7-report.md`, mechanism 2).
-
-
 ### GAL-F0019 — `report.py` prints no per-script breakdown for `tool-caller`
 
 - **Status:** 🔵 proposed — defaulted; owner confirms status
@@ -276,3 +261,81 @@ From `docs/reviews/simple-hosted-key-impl.md` (repo root) Passes 13 and 15. Stor
    file as they arrive, and name it when the run fails.
 7. In a local run, a number of more than 4300 digits or extreme nesting in a tool argument ends the run:
    `_parse_tool_arguments` in `convo.py` catches only `JSONDecodeError`.
+
+### GAL-I02-K0105 — Item `cr-19` of the `chat-responder` pack asks for one thing and requires another
+
+- **Status:** 🔵 proposed — the owner decides, best before new runs are made on 0.2.0
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** file:model-bench/packs/chat-responder-grounded-answers/items.jsonl
+
+The question asks which task caused the delay, but `mustContain` requires "9 business days", so the full
+answer "12 items; laptop provisioning" fails. Recommended: `["12", "laptop provisioning"]`. Any change is
+a new pack version, so after new runs it makes them old again.
+
+### GAL-I01-D0014 — `compare` prints a paired verdict after it says that the runs are unpaired
+
+- **Status:** 🔵 proposed
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py
+
+With runs of two pack versions, `## Verdicts` opens with "unpaired (different pack version)" and then
+gives the paired test all the same: "McNemar exact p", "paired n: 40 of 40 items", and "conditional on the
+40 items in <pack>@<current version>", which is wrong for the older run. `rank --reference` does the same
+under its version banner. Remains: decide whether such a pair gets no verdict or an unpaired one, in both.
+
+### GAL-I02-K0106 — The consolidated sweep document does not carry the content-hash banner
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/scripts/consolidate_sweep_reports.py; file:model-bench/tests/test_consolidate_sweep_reports.py
+
+`scripts/consolidate_sweep_reports.py` passes on a `rank` report's version banner but not its
+`PACK CONTENT HASH MISMATCH` one, so rows of different pack bytes under one version stand side by side
+without a warning.
+
+### GAL-I02-K0107 — Replies that the grounding scorer is known to misjudge
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/scoring/wording.py; file:model-bench/modelbench/scoring/abstention.py; file:model-bench/tests/fixtures/grounding-wordings.jsonl
+
+23 cases with `knownMiss` in `tests/fixtures/grounding-wordings.jsonl`, each with its reason: 11 wrong
+answers that pass and 12 right ones that fail. Of 50 replies that the reviewer wrote unseen
+(`docs/reviews/grounding-scorer-wordings-impl.md`), 17 of 30 wrong ones pass (old rule: 23) and 3 of 20
+right ones fail (old rule: 18). The kinds:
+
+1. Wrong, passes: two values swapped, or a wrong conclusion beside the right value (8 of the 17). The check
+   is by occurrence, and no text rule sees the relation.
+2. Wrong, passes: a wrong or rejected option, "more than", a plain invented sentence after a gap (9).
+3. Right, fails: "The name of the company is not given.", without "in the passages" (common wording).
+4. Right, fails: `$180K` and `42k` for `$180,000` and `42,000`.
+
+1 and 2 are accepted: they need a reader, not a text rule (`GAL-F0013`). 3 and 4 can be fixed; do it with
+the next change of the rule, as each is a new pack version (`docs/DESIGN.md` §6.5).
+
+### GAL-I02-K0108 — The content-hash banner claims one declared version when the versions differ
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py; file:model-bench/docs/DESIGN.md
+
+`PACK CONTENT HASH MISMATCH` says "same declared version, different bytes" also when the versions differ,
+and `docs/DESIGN.md` §9.2 says that it needs a shared version. Print it only for runs that share a version,
+or drop those words in both places.
+
+### GAL-I02-K0109 — The live spec says that no stored record holds reply texts, but hosted ones do
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/docs/DESIGN.md; file:model-bench/docs/FORMATS.md
+
+A hosted run stores the model's replies under `replies`, and `side-by-side --missed` reads them. Three
+places say otherwise: `docs/DESIGN.md` §3.8 ("never contains a model's reply text") and §10 ("Stored records
+hold no reply text"), and `docs/FORMATS.md` §2.2, which is right for `detail` but does not name `replies`.
+Remains: state what hosted and local records hold, and describe `replies` in `FORMATS.md` §2.

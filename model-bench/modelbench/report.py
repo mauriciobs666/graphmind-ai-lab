@@ -830,6 +830,37 @@ def _arm_names(runs: Sequence[RunResult]) -> dict[str, str]:
     return names
 
 
+def _version_banner(
+    runs: Sequence[RunResult], pack: PackRef, *, names: Mapping[str, str], rendered: str
+) -> list[str]:
+    """Empty when every run is of the pack's own version. The title shows that version, so runs of
+    another one are named here, also when they agree with each other. `rendered` says what follows
+    although the versions are mixed."""
+    by_version: dict[str, list[str]] = {}
+    for run in runs:
+        by_version.setdefault(_fp(run, "packVersion"), []).append(f"`{names[run.runId]}`")
+    versions = sorted(by_version)
+    if not versions or versions == [pack.packVersion]:
+        return []
+    if len(versions) == 1:
+        text = (
+            f"these runs are of pack version {versions[0]}; the pack is now {pack.packVersion}. "
+            f"Their scores are of {versions[0]} and are not comparable with a run of the current "
+            "version."
+        )
+    else:
+        listed = " ".join(
+            f"Version {version}: {', '.join(dict.fromkeys(by_version[version]))}."
+            for version in versions
+        )
+        text = (
+            f"these runs span pack versions {', '.join(versions)}. They are not measuring the "
+            f"same thing; {rendered} {listed} The pack is now {pack.packVersion}; a score of "
+            "another version is not comparable with a run of the current one."
+        )
+    return [f"> **PACK VERSION MISMATCH** — {text}", ""]
+
+
 def _arm_label(run: RunResult, name: str) -> str:
     if run.armKind == "deterministic":
         return f"{name} — reference arm (deterministic given pack version)"
@@ -1967,15 +1998,10 @@ def rank_report(
     excluded = [(r, m) for r, m in inconsistent if m]
     runs = [r for r, m in inconsistent if not m]
 
-    versions = {_fp(r, "packVersion") for r in runs}
     hashes = {_fp(r, "packContentHash") for r in runs}
-    if len(versions) > 1:
-        lines += [
-            "> **PACK VERSION MISMATCH** — these runs span pack versions "
-            + ", ".join(sorted(versions))
-            + ". They are not measuring the same thing; the ranking below is rendered anyway.",
-            "",
-        ]
+    lines += _version_banner(
+        runs, pack, names=_arm_names(runs), rendered="the ranking below is rendered anyway."
+    )
     if len(hashes) > 1:
         lines += [
             "> **PACK CONTENT HASH MISMATCH** — same declared version, different bytes: "
@@ -2991,17 +3017,16 @@ def compare_report(
         ]
 
     # --- banners: never silent, and never a reason to drop a record -----------------------------
-    versions = {_fp(r, "packVersion") for r in runs}
     hashes = {_fp(r, "packContentHash") for r in runs}
-    if len(versions) > 1:
-        lines += [
-            "> **PACK VERSION MISMATCH** — these runs span pack versions "
-            + ", ".join(sorted(versions))
-            + ". "
-            "They are not measuring the same thing; the comparison below is rendered anyway and is "
-            "labelled unpaired (AC-3).",
-            "",
-        ]
+    # With candidates, every bar above already says that the pack content differs
+    # (`_pack_content_reason`, whose hash covers the version).
+    if not replicates:
+        lines += _version_banner(
+            runs,
+            pack,
+            names=arm_names,
+            rendered="the comparison below is rendered anyway and is labelled unpaired (AC-3).",
+        )
     if len(hashes) > 1:
         lines += [
             "> **PACK CONTENT HASH MISMATCH** — same declared version, different bytes: "

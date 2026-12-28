@@ -76,6 +76,16 @@ _MARKER_RE = re.compile(
 )
 
 
+#: Where a `rank` report states the pack version of its runs: the title, unless it has the banner
+#: that names other versions (`modelbench.report._version_banner`). The marker line has none.
+_TITLE_RE = re.compile(r"^# Ranked comparison — (?P<pack>\S+)@(?P<version>\S+) \(", re.MULTILINE)
+_MISMATCH = "**PACK VERSION MISMATCH**"
+_MISMATCH_RE = re.compile(
+    rf"^> {re.escape(_MISMATCH)} .*? (?:span pack versions|are of pack version) "
+    r"(?P<versions>.+?)[.;] ",
+    re.MULTILINE,
+)
+
 #: How a `rank` report marks a hosted model in its table (`modelbench.report.HOSTED_LABEL`; not
 #: imported, see above). The marker line has the bare key, and this document is for people.
 _HOSTED_LABEL = "[hosted, not locally reproducible]"
@@ -100,6 +110,16 @@ class RankMarker:
     ci_high: str
     source: Path
     top_label: str = ""  # `_HOSTED_LABEL` when the report's own table has it on `top`
+    versions: tuple[str, ...] = ()  # of the pack, as the report states them; none: unknown
+    warned: bool = False  # the report has the version banner
+
+
+def _versions_of(pack: str, text: str) -> tuple[str, ...]:
+    if _MISMATCH in text:
+        spanned = _MISMATCH_RE.search(text)
+        return tuple(spanned["versions"].split(", ")) if spanned else ()
+    title = _TITLE_RE.search(text)
+    return (title["version"],) if title and title["pack"] == pack else ()
 
 
 def parse_markers(text: str, *, source: Path) -> list[RankMarker]:
@@ -116,6 +136,8 @@ def parse_markers(text: str, *, source: Path) -> list[RankMarker]:
             ci_high=match["ci_high"],
             source=source,
             top_label=_HOSTED_LABEL if f"| {match['top']} {_HOSTED_LABEL} |" in text else "",
+            versions=_versions_of(match["pack"], text),
+            warned=_MISMATCH in text,
         )
         for match in _MARKER_RE.finditer(text)
     ]
@@ -158,15 +180,51 @@ def _distinct_roles_in_order(markers: Sequence[RankMarker]) -> list[str]:
     return roles
 
 
+def _version_warnings(markers: Sequence[RankMarker]) -> dict[str, list[str]]:
+    """By pack, the banners for rows whose scores may not be comparable: the pack's versions
+    differ, or a report does not state one. A pack without either has no entry."""
+    warnings: dict[str, list[str]] = {}
+    for pack in dict.fromkeys(marker.pack for marker in markers):
+        rows = [marker for marker in markers if marker.pack == pack]
+        versions = sorted({version for row in rows for version in row.versions})
+        unread = dict.fromkeys(row.source.name for row in rows if not row.versions)
+        warned = dict.fromkeys(row.source.name for row in rows if row.warned)
+        banners = []
+        if len(versions) > 1:
+            banners.append(
+                f"> {_MISMATCH} — the rows of `{pack}` span pack versions {', '.join(versions)}. "
+                "They are not measuring the same thing; the table below is rendered anyway."
+            )
+        elif versions and warned:
+            banners.append(
+                f"> {_MISMATCH} — the rows of `{pack}` are of pack version {versions[0]}, and the "
+                f"pack had another when {', '.join(warned)} was written. Their scores are not "
+                "comparable with a run of that version."
+            )
+        if unread:
+            banners.append(
+                f"> **PACK VERSION UNKNOWN** — `{pack}`: not found in {', '.join(unread)}. Its "
+                "scores may not be comparable with those of another report."
+            )
+        if banners:
+            warnings[pack] = banners
+    return warnings
+
+
 def _index_table(markers: Sequence[RankMarker], *, out_dir: Path) -> str:
-    lines = [
+    warnings = _version_warnings(markers)
+    lines = [line for banners in warnings.values() for banner in banners for line in (banner, "")]
+    lines += [
         "| Pack | Metric | Top model | Value | 95% CI | Report |",
         "|---|---|---|---|---|---|",
     ]
     for marker in markers:
         relative_report = os.path.relpath(marker.source.resolve(), start=out_dir.resolve())
+        version = ""
+        if marker.pack in warnings:
+            version = f" (version {', '.join(marker.versions) or 'unknown'})"
         lines.append(
-            f"| `{marker.pack}` | `{marker.metric}` | `{marker.top}`"
+            f"| `{marker.pack}`{version} | `{marker.metric}` | `{marker.top}`"
             f"{marker.top_label and f' {marker.top_label}'} | {marker.value} | "
             f"[{marker.ci_low}, {marker.ci_high}] | [{marker.source.name}]({relative_report}) |"
         )

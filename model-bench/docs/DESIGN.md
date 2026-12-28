@@ -234,7 +234,7 @@ printed. A `tool-caller` run that censored any conversation by a dispatch failur
 | `run-sweep.sh <plan-file> <session-id> <log-file>` | Reads `model|pack` lines, runs `./run.sh run --pack <pack> --model <model> --session <session>` for each, never stopping on a failed run, appending one `START` and one `OK`/`FAIL` line per attempt to the log as it goes (a failure's output follows, indented). Exit `3` from a run triggers an independent `curl` of `/api/v0/models` at `http://localhost:1234`; two consecutive confirmed outages halt the sweep with exit `42`. Ends with a `SWEEP DONE` line. |
 | `scripts/refresh_golden.py --pack <dir>` | One-way importer of the `embedder`, `guard-judge-understanding` and `nlq-structured-query` packs' golden data from falkor-chat (any other pack id is refused, naming the known ones). Modes: default re-import (refused under an unchanged `packVersion`, rewrites `PROVENANCE.md`); `--check-origins` (read-only drift report, exit `0` iff nothing drifted); `--embed-corpus --model <key>` (the one live mode: embeds `corpus.jsonl` and writes `corpus.embeddings.json`, same version gate); `--check-tables-shape --source-git-sha <sha>`; `--stamp-answerability`. Also `--repo-root` (the monorepo root; default: the script's own ancestor) and, for `--embed-corpus` only, `--api-base-url` and `--timeout` (seconds for each of the warm-up and the batched embed call; default `300`). Exit `1` refusal, `2` bad arguments. Never imported by a run path. |
 | `scripts/import_decision_pack.py` | `--role <r> --dataset <dir> --pack-version <v>` copies a decision-models dataset's eval split into `packs/<r>-synthetic/` (`FORMATS.md` §1.6); `--candidate <file>` copies a candidate and its fit manifest into `candidates/` (`FORMATS.md` §5). `--root` names the `model-bench` directory (default: the script's own). Exit `0` imported, `1` refused, `2` bad arguments. |
-| `scripts/consolidate_sweep_reports.py --reports <files...> --out <path>` | Stitches already-rendered `rank` reports into one index-plus-placeholders document by reading each report's `rank-report` marker (`FORMATS.md` §8.2). Zero arithmetic; exit `2` for a missing report file, `1` when no marker is found. |
+| `scripts/consolidate_sweep_reports.py --reports <files...> --out <path>` | Stitches already-rendered `rank` reports into one index-plus-placeholders document by reading each report's `rank-report` marker (`FORMATS.md` §8.2). It opens with a warning when the rows of a pack are of several pack versions, of an unknown one, or of another one than the pack had when a report was written; the rows of that pack then name their version. Zero arithmetic; exit `2` for a missing report file, `1` when no marker is found. |
 | `scripts/s6_walkthrough.py [--pack <dir>] [--script <id>]` | Read-only review aid: prints each `tool-caller` script's turns, its `expect` block, and for a `toolRequired` turn the real dispatch result from the pack's simulated environment. Writes nothing and never fills a `verifiedBy` field. |
 
 ## 3. Run lifecycle
@@ -658,14 +658,58 @@ format compliance. **It never measures reply quality**; the report states this i
 the scorer builds the prompt from the pack's system prompt, one deterministic sentence naming the
 item's resolved format constraints, the numbered context passages and the question, and never
 reads `mustContain`, `mustNotContain`, `mustAbstain` or `provenance`. It declares four metrics on
-every item: `groundingRate` (the verdict and headline metric: all `mustContain` strings present,
-no `mustNotContain` present, and the reply abstains iff `mustAbstain`, by canonicalized substring
-match) and the independent `formatMaxWords`, `formatSingleParagraph`,
-`formatNoForbiddenPatterns` (pack-level `format`, overridable per item key by key). Abstention is
-recognized by fixed phrasings and the "don't mention" idiom, which a same-sentence contrastive
-clause containing a digit turns back into an answer; sentence scoping uses one boundary rule
-(`.`, `!`, `?`, except a `.` between two digits) that any new same-sentence heuristic must reuse.
-`parseFailures` is always `0`.
+every item: `groundingRate` (the verdict and headline metric: every `mustContain` text is stated, no
+`mustNotContain` text occurs, and the reply abstains iff `mustAbstain`) and the independent
+`formatMaxWords`, `formatSingleParagraph`, `formatNoForbiddenPatterns` (pack-level `format`,
+overridable per item key by key). `parseFailures` is always `0`.
+
+Passing a wrong answer is worse than failing a right one, so where the text leaves a doubt the item
+fails. The check is by occurrence: it does not see a value given to the wrong thing, or a wrong
+conclusion beside the right value, so a pass does not mean "answered correctly". Accepted misjudgements
+are the `knownMiss` cases of `tests/fixtures/grounding-wordings.jsonl`.
+
+**Wording (`scoring/wording.py`).** Text and reply become tokens, and a text occurs where its tokens
+stand in the reply in one run; words between them or in another order do not match. Equal are: upper
+and lower case, quote and dash styles, markup, a possessive `'s`, singular and plural, a hyphen and a
+space ("2-hour"), number words to ninety-nine and digits, `1,250` and `1250`, `3.80` and `3.8`,
+`version 3.8` and `v3.8`, time unit abbreviations, `%` and "percent", `$5` and "5 dollars". Numbers and
+versions are whole: `3%` is not in `13%`. For `mustNotContain` an occurrence is enough. For
+`mustContain` one must count, and it does not when:
+
+- "not" or "never" (also with "exactly") stands directly before it;
+- it is a part of a larger number, or its number has a unit or scale that the text lacks (key `16`,
+  reply "16 days");
+- its number is one end of a range that reaches outside it ("1-2 hours", "3% to 5%", "4 or 5",
+  "between 1 and 2"). "from 1 to 2" is read as a change, and both numbers count.
+
+**Abstention (`scoring/abstention.py`).** A reply abstains when it says that the given text lacks the
+answer (a **gap clause**) and gives none itself. Gap clauses are: the source does not say, mention or
+contain; it is silent, or has "no information about"; something is not stated in it; "I cannot tell",
+"I do not know"; it cannot be determined; it is not clear who, what or whether. The gap clause must be
+in the first sentence, or follow only sentences without digits that describe the source; courtesy is
+skipped. "I cannot answer that" counts in any sentence, and "I do not know" until a sentence has
+answered. The reply does not abstain when it also has:
+
+1. an answer before the gap in that sentence ("It is 42, but the passages don't say why");
+2. an answer behind the gap in that sentence, after a contrast word, a semicolon or a colon;
+3. a **late answer** (only where the item has `mustAbstain`, see below): an answer in any later sentence
+   that opens with a signal, or behind "this means" in any sentence. Signals are a contrast ("However,",
+   "But", "That said,", "Still,", "In practice,", "In fact,", "Overall,"), "Yes" or "No,", or "Although …,"
+   with the answer as main clause. "However, they do mention …", "However, no name is given", "Still, it is unknown" and "That
+   said, you could ask …" answer nothing;
+4. a guess or a conclusion, in any sentence ("probably", "the answer is", "which means");
+5. a number, version or capitalized name that is neither in the item's context nor its question.
+
+A late answer never undoes a refusal on an item that expects an answer. So "The passages don't say.
+However, <a fact of the text>" fails both kinds of item: as an answer where the reply should abstain, as a
+refusal where it should not. `detail.abstained` is stored by the same reading as the checklist. A later
+sentence without a signal is let through, as it may be a related fact.
+
+A sentence ends at `.`, `!`, `?` or a line break, except at a `.` between two digits; any new
+same-sentence rule must reuse that boundary.
+
+**A change of these rules bumps the pack's `packVersion`**, with or without a change of its data: a
+stored score carries no other sign of the rule that gave it. Stored scores are not recomputed.
 
 ### 6.6 `tool-caller` — `scoring/toolcalls.py`
 
@@ -1041,7 +1085,8 @@ section; every other block is shared.
 
 ### 9.1 `compare` blocks, in order
 
-1. `# Comparison — <packId>@<packVersion> (<role>)`; on a decision-point pack, the **labels
+1. `# Comparison — <packId>@<packVersion> (<role>)`, the pack's current version, which is not
+   always that of the runs (§9.2); on a decision-point pack, the **labels
    caveat** (labeler and generator, "unreviewed", "agreement with this labeler on synthetic
    inputs, not verified correctness") and then the `## Requirement bar` section (§9.4).
 2. `chat-responder` only: the blockquote stating reply quality is not measured.
@@ -1065,9 +1110,12 @@ section; every other block is shared.
 
 ### 9.2 Banners and exclusions
 
-- `PACK VERSION MISMATCH` (the runs span versions), `PACK CONTENT HASH MISMATCH` (same version,
-  different bytes) and `SCHEMA VERSIONS IN THIS COMPARISON` are printed and **never** drop a
-  record.
+- `PACK VERSION MISMATCH` (a run's version is not the pack's current one, or the runs span
+  versions), `PACK CONTENT HASH MISMATCH` (the runs share a version but not the bytes) and
+  `SCHEMA VERSIONS IN THIS COMPARISON` are printed and **never** drop a record.
+- The version banner stands above the first score and names the runs' version(s) and the pack's; when
+  the runs span versions it also lists the runs of each. A decision-point `compare` with candidates
+  does not print it: there every bar already reads `not assessable` (§9.4). One of a chat arm alone does.
 - `INVALID RESULTS EXCLUDED` names every record that did not enter: an unreadable record, one
   with fingerprint field problems, and any run whose stored aggregates disagree with its own
   items for a verdict-family metric. An unreadable record has no field list and prints its reason
@@ -1077,7 +1125,7 @@ section; every other block is shared.
 
 ### 9.3 `rank`
 
-One ranked table per pack for the headline metric (one per `verdictMetrics` member when the pack
+The title and the version banner are those of `compare` (§9.1, §9.2). One ranked table per pack for the headline metric (one per `verdictMetrics` member when the pack
 has no headline): rank, model, `k/n` or `n`, rate or mean, 95% interval (Wilson for binary,
 percentile bootstrap of the arm's own mean for continuous), latency p95, footprint. Order is
 best-first honouring polarity (§6.1); a run with no aggregate for the metric is absent, never
@@ -1174,7 +1222,7 @@ that adds it.
 | `modelbench/decision_stats.py` | §7.5, §8.5 |
 | `modelbench/stats.py` | §8 |
 | `modelbench/report.py` | §9 |
-| `modelbench/scoring/__init__.py` (the package marker) and `scoring/retrieval.py`, `classification.py`, `extraction.py`, `grounding.py`, `toolcalls.py`, `agreement.py` | §6.2 to §6.7 |
+| `modelbench/scoring/__init__.py` (the package marker) and `scoring/retrieval.py`, `classification.py`, `extraction.py`, `grounding.py` (with `wording.py` and `abstention.py`), `toolcalls.py`, `agreement.py` | §6.2 to §6.7 |
 | `packs/<pack-id>/` (eight shipped packs) | `FORMATS.md` §1 |
 | `candidates/*.json`, `candidates/*.fit.txt` | `FORMATS.md` §5 |
 | `host.json` (gitignored) | `FORMATS.md` §6 |

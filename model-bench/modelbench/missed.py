@@ -19,7 +19,7 @@ from modelbench.lmstudio import ChatResult, LMStudioCallFailed
 from modelbench.packs import Pack
 from modelbench.report import HOSTED_LABEL, is_hosted
 from modelbench.results import ItemReplies, ItemResult, Reply, RunResult
-from modelbench.scoring import grounding, toolcalls
+from modelbench.scoring import grounding, toolcalls, wording
 
 _WIDTH = 100
 _INDENT = "    "
@@ -114,27 +114,29 @@ def _expected(role: str, row: Mapping[str, Any]) -> str:
 
 
 def _why_not_grounded(item: ItemResult, row: Mapping[str, Any], reply: Reply | None) -> list[str]:
-    """Clause by clause, by the scorer's own check when the reply was kept."""
+    """Clause by clause, by the scorer's own checks when the reply was kept."""
     abstained = item.detail.get("abstained")
     why = []
     if abstained is not None and abstained != row["mustAbstain"]:
         why.append(
             "the scorer reads it as saying that the answer is not there"
             if abstained
-            else "the scorer does not read it as saying that the answer is not there"
+            else "the scorer does not read it as saying that the answer is not there, or finds an "
+            "answer, a guess or a value that is not in the given text beside that"
         )
     if reply is None:
         return why or ["it lacks an expected text or has one that must not be there"]
 
-    def holds(**clause: Sequence[str]) -> bool:
-        clauses = {"must_contain": (), "must_not_contain": (), **clause}
-        abstains = grounding.looks_like_abstention(reply.text)
-        return grounding.checklist_pass(reply.text, must_abstain=abstains, **clauses)
-
-    lacks = [text for text in row["mustContain"] if not holds(must_contain=[text])]
-    has = [text for text in row["mustNotContain"] if not holds(must_not_contain=[text])]
-    if lacks:
-        why.append(f"it lacks {_quoted(lacks)}")
+    lacks = grounding.missing_texts(reply.text, row["mustContain"])
+    has = grounding.forbidden_texts(reply.text, row["mustNotContain"])
+    uncounted = [text for text in lacks if wording.mentions(text, reply.text)]
+    if absent := [text for text in lacks if text not in uncounted]:
+        why.append(f"it lacks {_quoted(absent)}")
+    if uncounted:
+        why.append(
+            f"it has {_quoted(uncounted)} only where it does not count: denied, in a range or as "
+            "another quantity"
+        )
     if has:
         why.append(f"it has {_quoted(has)}")
     return why

@@ -137,7 +137,7 @@ def test_a_missed_answer_is_shown_with_question_expectation_and_reply(root, miss
     said = "They went back\nto the earlier release, v2.6."
     a_run(root, CHAT, {"cr-02": whole(said)})
     assert missed(CHAT) == (
-        "Missed items: chat-responder-grounded-answers 0.1.0\n"
+        "Missed items: chat-responder-grounded-answers 0.2.0\n"
         "Model: claude-haiku-5-5 [hosted, not locally reproducible]\n"
         "Run: r1\n"
         "Missed: 1 of 30 items.\n"
@@ -180,8 +180,60 @@ def test_the_scorers_reading_of_an_answer_as_not_there_is_named(root, missed):
     assert "does not read it as saying that the answer is not there" in shown["cr-03"]
     assert "the reply says that the given text does not hold the answer" in shown["cr-03"]
     assert "reads it as saying that the answer is not there; it lacks" in shown["cr-05"]
+    assert "beside that" in shown["cr-03"] and "beside that" not in shown["cr-05"]
     assert "it has too many words; it is more than one paragraph" in shown["cr-04"]
     assert "lacks" not in shown["cr-04"]
+
+
+def test_a_text_that_is_there_and_does_not_count_is_not_called_missing(root, missed):
+    replies = {
+        "cr-13": whole("They expire after 15 to 20 minutes."),  # not the key's own text
+        "cr-17": whole("It is not 30 minutes; the cap is 8 hours."),
+        "cr-20": whole("Order them 5-6 weeks ahead; the modules take 3.5 days."),
+        "cr-27": whole("P1 has 15 minutes."),
+    }
+    a_run(root, CHAT, replies)
+    shown = {name: " ".join(part.split()) for name, part in entries(missed(CHAT)).items()}
+    uncounted = "only where it does not count: denied, in a range or as another quantity"
+    assert list(shown) == ["cr-13", "cr-17", "cr-20", "cr-27"]
+    assert 'listed: it lacks "15 minutes" Question' in shown["cr-13"]
+    assert f'listed: it has "30 minutes" {uncounted} Question' in shown["cr-17"]
+    assert f'listed: it has "6 weeks" {uncounted} Question' in shown["cr-20"]
+    assert 'listed: it lacks "2 hours" Question' in shown["cr-27"]
+
+
+def test_an_answer_behind_a_refusal_has_a_true_reason_whatever_the_item_expects(root, missed):
+    late = "However, partitioned PostgreSQL sustained 42,000 writes/minute."
+    replies = {
+        "cr-07": whole(f"I can't tell which database the team chose. {late}"),
+        "cr-09": whole("The passages don't state a cost. However, DynamoDB is cheaper."),
+    }
+    a_run(root, CHAT, replies)
+    shown = {name: " ".join(part.split()) for name, part in entries(missed(CHAT)).items()}
+    assert list(shown) == ["cr-07", "cr-09"]
+    # this alone: both texts of cr-07 are there
+    assert "listed: the scorer reads it as saying that the answer is not there Q" in shown["cr-07"]
+    assert "or finds an answer, a guess or a value that is not in the given text beside that Q" in (
+        shown["cr-09"]
+    )
+
+
+def test_an_invented_figure_does_not_hide_which_text_is_missing(root, missed):
+    """cr-05 expects an answer; the reply declines, has one text of two and an invented figure."""
+    a_run(root, CHAT, {"cr-05": whole("The passages don't say. They mention v2.6 and 777ms.")})
+    shown = " ".join(entries(missed(CHAT))["cr-05"].split())
+    row = {r["itemId"]: r for r in load_pack(root / "packs" / CHAT).iter_items()}["cr-05"]
+    [absent] = [text for text in row["mustContain"] if text != "v2.6"]
+    assert f'listed: it lacks "{absent}"' in shown
+
+
+def test_a_value_of_the_given_text_is_not_held_against_an_abstention(root, missed):
+    """The reasons come from the scorer's own check, with the context and the question."""
+    declines = "The passages don't say. They mention v3.9 and "
+    a_run(root, CHAT, {"cr-03": whole(f"{declines}$180,000."), "cr-06": whole(f"{declines}v9.9.")})
+    shown = {name: " ".join(part.split()) for name, part in entries(missed(CHAT)).items()}
+    assert list(shown) == ["cr-03", "cr-06"]
+    assert 'it has "$180,000" Question' in shown["cr-03"] and "beside that" in shown["cr-06"]
 
 
 def test_cut_off_empty_and_refused_replies_read_differently(root, missed):
@@ -811,7 +863,12 @@ def test_a_result_stored_before_replies_were_kept_says_so(root, missed):
 
 
 def test_the_first_hosted_result_can_be_read(root, missed):
-    """Its misses are in the file: `groundingRate` 0 on these ten."""
+    """Its misses are in the file: `groundingRate` 0 on these ten. Read with the pack that it ran
+    on, which differs from the one of today in the version only."""
+    (root / "packs").unlink()
+    shutil.copytree(ROOT / "packs" / CHAT, root / "packs" / CHAT)
+    manifest = root / "packs" / CHAT / "pack.json"
+    manifest.write_text(manifest.read_text().replace('"0.2.0"', '"0.1.0"'))
     runs = root / "results" / "runs"
     runs.mkdir(parents=True)
     source = ROOT / "results" / "runs" / f"{FIRST_HOSTED}.json"

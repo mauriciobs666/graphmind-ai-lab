@@ -126,6 +126,82 @@ def test_a_pack_version_mismatch_is_bannered_and_the_comparison_still_renders() 
     assert METRIC in md
 
 
+def _versioned_arms(*versions: str) -> list[RunResult]:
+    """`arm-0`, `arm-1`, ... with one of `versions` each. The pack of the tests is at 1.0.0."""
+    return [
+        _arm(
+            f"arm-{n}",
+            30 - n,
+            fingerprint_fields=model_fields(
+                modelKey=f"arm-{n}", packId=PACK_ID, packVersion=version
+            ),
+        )
+        for n, version in enumerate(versions)
+    ]
+
+
+def _version_banner(render, runs) -> str | None:
+    """The one line of the banner, which stands above the first score."""
+    md = render(runs, pack=guard_pack(headline=METRIC, verdicts=(METRIC,)))
+    banners = [line for line in md.splitlines() if "PACK VERSION" in line]
+    assert len(banners) <= 1
+    if banners:
+        assert md.index(banners[0]) < md.index("| arm-0 |")
+    return banners[0] if banners else None
+
+
+@pytest.mark.parametrize("render", [compare_report, rank_report])
+def test_runs_that_are_all_of_an_older_version_than_the_pack_are_bannered(render) -> None:
+    """The title shows the pack's version, so without this old scores pass for new ones."""
+    assert _version_banner(render, _versioned_arms("0.9.0", "0.9.0")) == (
+        "> **PACK VERSION MISMATCH** — these runs are of pack version 0.9.0; the pack is now "
+        "1.0.0. Their scores are of 0.9.0 and are not comparable with a run of the current "
+        "version."
+    )
+
+
+@pytest.mark.parametrize(
+    "render, rest",
+    [
+        (compare_report, "comparison below is rendered anyway and is labelled unpaired (AC-3)."),
+        (rank_report, "ranking below is rendered anyway."),
+    ],
+)
+@pytest.mark.parametrize(
+    "versions, listed",
+    [
+        (("0.9.0", "1.0.0"), "Version 0.9.0: `arm-0`. Version 1.0.0: `arm-1`."),
+        (("1.0.0", "0.9.0", "1.0.0"),
+         "Version 0.9.0: `arm-1`. Version 1.0.0: `arm-0`, `arm-2`."),
+        (("0.9.0", "0.8.0"), "Version 0.8.0: `arm-1`. Version 0.9.0: `arm-0`."),
+    ],
+)  # fmt: skip
+def test_mixed_versions_have_one_banner_that_names_the_version_of_each_run(
+    render, rest, versions, listed
+) -> None:
+    span = ", ".join(sorted(set(versions)))
+    assert _version_banner(render, _versioned_arms(*versions)) == (
+        f"> **PACK VERSION MISMATCH** — these runs span pack versions {span}. They are not "
+        f"measuring the same thing; the {rest} {listed} The pack is now 1.0.0; a score of "
+        "another version is not comparable with a run of the current one."
+    )
+
+
+@pytest.mark.parametrize("render", [compare_report, rank_report])
+def test_runs_of_the_packs_own_version_have_no_version_banner(render) -> None:
+    assert _version_banner(render, _versioned_arms("1.0.0", "1.0.0")) is None
+
+
+def test_two_sessions_of_one_model_are_told_apart_in_the_version_banner() -> None:
+    old, new = (
+        _arm(name, 30, session_id=name,
+             fingerprint_fields=model_fields(modelKey="m", packId=PACK_ID, packVersion=version))
+        for name, version in (("s-old", "0.9.0"), ("s-new", "1.0.0"))
+    )  # fmt: skip
+    md = compare_report([old, new], pack=guard_pack(headline=METRIC, verdicts=(METRIC,)))
+    assert "Version 0.9.0: `m (session s-old)`. Version 1.0.0: `m (session s-new)`." in md
+
+
 def test_an_identical_version_with_a_different_content_hash_is_also_bannered() -> None:
     """AC-3's nastier case: same declared version, different bytes. A hash cannot be forgotten."""
     a, b = _nested_arms()

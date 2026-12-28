@@ -1117,7 +1117,7 @@ _CHAT_RESPONDER_PACK_JSON = (
 def test_pack_ref_from_manifest_accepts_the_real_chat_responder_manifest() -> None:
     ref = pack_ref_from_manifest(_CHAT_RESPONDER_PACK_JSON)
     assert ref.packId == "chat-responder-grounded-answers"
-    assert ref.packVersion == "0.1.0"
+    assert ref.packVersion == "0.2.0"
     assert ref.contentHash is None  # manifest-only read — never loaded, per PackRef's own contract
     assert ref.role == "chat-responder"
     assert ref.pairingKey == ("itemId",)

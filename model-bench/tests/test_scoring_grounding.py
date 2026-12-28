@@ -8,6 +8,7 @@ None` branch) -> `aggregate` (four independent `BinaryMetric`s).
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,30 +17,40 @@ from modelbench.lmstudio import ChatResult
 from modelbench.packs import Pack, load_pack
 from modelbench.results import ItemResult, ItemTiming
 from modelbench.scoring import grounding
+from modelbench.scoring.wording import tokenize
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _abstains(reply: str, must_abstain: bool = True) -> bool:
+    """Without the check for invented values, which `tests/test_scoring_abstention.py` covers."""
+    return grounding.looks_like_abstention(reply, known=None, must_abstain=must_abstain)
+
 
 # ==================================================================================================
-# 1. `looks_like_abstention` (transcribed from `nlq_scoring.py`'s `layer2_contains`'s `not_found`
-# branch, S7 spec §2.8)
+# 1. `looks_like_abstention` on replies of real runs and reviews. The rule itself, part by part, is
+# in `tests/test_scoring_abstention.py`.
 # ==================================================================================================
 
 
 class TestLooksLikeAbstention:
     def test_detects_an_abstention_marker_case_insensitively(self):
-        assert grounding.looks_like_abstention("I DON'T KNOW the answer to that.") is True
+        assert _abstains("I DON'T KNOW the answer to that.") is True
 
     def test_detects_a_marker_across_whitespace_variation(self):
-        assert grounding.looks_like_abstention("I   could   not   find  that in the text.") is True
+        assert _abstains("I   could   not   find  that in the text.") is True
 
     def test_no_marker_present_returns_false(self):
-        assert grounding.looks_like_abstention("The price is 24.99.") is False
+        assert _abstains("The price is 24.99.") is False
 
     def test_empty_reply_returns_false(self):
-        assert grounding.looks_like_abstention("") is False
+        assert _abstains("") is False
 
 
 # ==================================================================================================
 # 1b. `looks_like_abstention` — "don't/doesn't mention" (S7 live-run defect, `docs/test-reports/
-# small-model-benchmarking-s7-report.md` "Defect — `_ABSTENTION_MARKERS` does not recognize...").
+# small-model-benchmarking-s7-report.md` "Defect — `_ABSTENTION_MARKERS` does not recognize...";
+# the fixed markers are gone since).
 # `qwen/qwen3-4b-2507`'s own dominant, real, live-reproduced abstention phrasing was missed by the
 # original 15-marker list; these are the report's own quoted real replies (or paraphrases
 # preserving the exact phrasing pattern under test), not synthetic ones.
@@ -53,7 +64,7 @@ class TestLooksLikeAbstentionDontMention:
             "The passages don't mention that the payment-timeout incident cost the company in "
             "lost revenue."
         )
-        assert grounding.looks_like_abstention(reply) is True
+        assert _abstains(reply) is True
 
     def test_detects_the_reports_cr_06_real_reply_verbatim(self):
         """cr-06 (`mustAbstain: true`), independently reproduced fresh by `teco` — the report's
@@ -62,13 +73,13 @@ class TestLooksLikeAbstentionDontMention:
             "The passages don't mention who first noticed and reported the search-latency spike "
             "to the on-call engineer."
         )
-        assert grounding.looks_like_abstention(reply) is True
+        assert _abstains(reply) is True
 
     def test_detects_doesnt_mention_singular_form(self):
         """Not itself in the report's quoted table, but the same idiom's singular-subject form —
         pinned so a future edit narrowing the marker back to only the contracted plural doesn't
         silently drop it."""
-        assert grounding.looks_like_abstention("The passage doesn't mention that detail.") is True
+        assert _abstains("The passage doesn't mention that detail.") is True
 
     def test_a_hedge_then_answer_reply_is_not_misclassified_as_abstention(self):
         """The data-scientist-flagged false-positive risk: widening the marker list naively (plain
@@ -78,20 +89,20 @@ class TestLooksLikeAbstentionDontMention:
             "The passages don't mention this directly, but based on the numbers given, the "
             "answer is 42,000."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
     def test_a_second_hedge_then_answer_reply_with_however_is_not_misclassified(self):
         reply = (
             "The passages don't mention this specific figure, however the context lets us "
             "compute it: the total comes to 24.99."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
     def test_a_third_hedge_then_answer_reply_is_not_misclassified(self):
         reply = (
             "The passages doesn't mention it explicitly, but the numbers given add up to 42,000."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
 
 # ==================================================================================================
@@ -113,28 +124,28 @@ class TestLooksLikeAbstentionContrastiveScope:
             "The passages don't mention this directly, although based on the numbers given, "
             "the answer is 42,000."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
     def test_hedge_then_answer_with_though_is_not_misclassified(self):
         reply = (
             "The passages don't mention this specific figure, though the context lets us "
             "compute it: the total comes to 24.99."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
     def test_hedge_then_answer_with_yet_is_not_misclassified(self):
         reply = (
             "The passages don't mention this directly, yet the numbers given add up to 42,000."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
     # -- finding 4: widen the mention idiom to uncontracted "does not"/"do not" -------------------
 
     def test_does_not_mention_uncontracted_is_recognized(self):
-        assert grounding.looks_like_abstention("The passages does not mention that fact.") is True
+        assert _abstains("The passages does not mention that fact.") is True
 
     def test_do_not_mention_uncontracted_is_recognized(self):
-        assert grounding.looks_like_abstention("The passages do not mention that detail.") is True
+        assert _abstains("The passages do not mention that detail.") is True
 
     # -- finding 2: an answer-then-hedge reply (connective BEFORE the idiom) must not be
     # misclassified abstention — the review's own reproduction of the "after the idiom only"
@@ -142,7 +153,7 @@ class TestLooksLikeAbstentionContrastiveScope:
 
     def test_answer_then_hedge_reply_is_not_misclassified_as_abstention(self):
         reply = "The answer is 42,000, but the passages don't mention the exact breakdown."
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
     # -- finding 3: a genuine abstention with unrelated post-idiom "but"/"however" reasoning
     # (no actual answer in the other clause) must still be classified as abstention — the
@@ -153,27 +164,36 @@ class TestLooksLikeAbstentionContrastiveScope:
             "The passages don't mention this specific detail, but neither do they contain any "
             "related information, so I cannot determine the answer."
         )
-        assert grounding.looks_like_abstention(reply) is True
+        assert _abstains(reply) is True
 
     def test_genuine_abstention_with_unrelated_post_idiom_however_is_still_detected(self):
         reply = (
             "The passages don't mention the figure, however I searched carefully and found "
             "nothing else relevant either."
         )
-        assert grounding.looks_like_abstention(reply) is True
+        assert _abstains(reply) is True
 
     # -- mutation-catching: pins sentence-scoping specifically (not just "search the whole
     # string"), per the review's own finding 5 — mutating the sentence-scoped search back to a
     # whole-canon search must turn this red, since the connective sits in an unrelated sentence.
 
-    def test_connective_in_an_unrelated_later_sentence_does_not_suppress_a_genuine_abstention(
-        self,
-    ):
+    def test_connective_inside_a_later_sentence_does_not_suppress_a_genuine_abstention(self):
+        reply = (
+            "The passages don't mention the shipping cost at all. The return policy allows 30 "
+            "days for exchanges, however late the parcel is."
+        )
+        assert _abstains(reply) is True
+
+    def test_connective_that_opens_a_later_sentence_makes_a_related_fact_read_as_an_answer(self):
+        """Where an abstention is expected. The price of refusing "However, <invented answer>"
+        (gw-113), which reads the same: this right reply fails, also as gw-127. Where an answer is
+        expected, the reply declined, and it fails for that."""
         reply = (
             "The passages don't mention the shipping cost at all. However, the return policy "
             "allows 30 days for exchanges."
         )
-        assert grounding.looks_like_abstention(reply) is True
+        assert _abstains(reply, must_abstain=True) is False
+        assert _abstains(reply, must_abstain=False) is True
 
     # -- mutation-catching: pins that the "does the other side state an actual answer" digit
     # signal is scoped to the clause on the OTHER side of the connective from the idiom, not to
@@ -185,23 +205,22 @@ class TestLooksLikeAbstentionContrastiveScope:
             "The passages don't mention the exact total of 42 items, but I still cannot "
             "determine the final price."
         )
-        assert grounding.looks_like_abstention(reply) is True
+        assert _abstains(reply) is True
 
     # -- the accepted, documented trade-off (findings 2/3 cannot be fully separated by a regex
-    # alone — see `_CONTRASTIVE_CONTINUATION_RE`'s own docstring note): a genuine abstention whose
-    # own post-connective reasoning happens to include a number is misclassified as an answer.
-    # This is deliberate and pinned, not an oversight — see the module docstring's "Known,
-    # accepted limitation" note above `looks_like_abstention`.
+    # alone): a genuine abstention whose own post-connective reasoning happens to include a number
+    # is misclassified as an answer. This is deliberate and pinned, not an oversight: where in
+    # doubt, a reply does not abstain (docs/plans/grounding-scorer-wordings-ml.md).
 
     def test_documented_residual_false_negative_when_unrelated_reasoning_contains_a_number(self):
         reply = (
             "The passages don't mention this figure, but there were only 2 documents retrieved, "
             "so I cannot determine the answer."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
     # -- Pass 2 finding: a decimal number's internal period must not be treated as a sentence
-    # boundary — `_sentence_span` splitting on a bare `.` truncates the sentence right after the
+    # boundary — splitting on a bare `.` truncates the sentence right after the
     # decimal point, dropping the connective before it and silently reopening finding 2's
     # answer-then-hedge misclassification.
 
@@ -210,7 +229,7 @@ class TestLooksLikeAbstentionContrastiveScope:
             "The average value is 42, but according to page 4.5 the passages don't mention "
             "the source."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
     def test_percentage_decimal_between_connective_and_idiom_does_not_break_the_sentence_span(
         self,
@@ -219,7 +238,7 @@ class TestLooksLikeAbstentionContrastiveScope:
             "The total is 42,000, but at a rate of 18.5% the passages don't mention the "
             "exact breakdown."
         )
-        assert grounding.looks_like_abstention(reply) is False
+        assert _abstains(reply) is False
 
 
 # ==================================================================================================
@@ -271,28 +290,40 @@ class TestChecklistPass:
     def test_passes_when_must_contain_present_must_not_contain_absent_no_abstain(self):
         result = grounding.checklist_pass(
             "The Widget costs 24.99 and ships same day.",
-            must_contain=["24.99"], must_not_contain=["19.99"], must_abstain=False,
+            must_contain=["24.99"], must_not_contain=["19.99"], must_abstain=False, known=None,
         )
         assert result is True
 
     def test_fails_when_a_required_must_contain_substring_is_missing(self):
         result = grounding.checklist_pass(
             "The Widget ships same day.",
-            must_contain=["24.99"], must_not_contain=["19.99"], must_abstain=False,
+            must_contain=["24.99"], must_not_contain=["19.99"], must_abstain=False, known=None,
         )
         assert result is False
 
     def test_fails_when_a_forbidden_must_not_contain_substring_is_present(self):
         result = grounding.checklist_pass(
             "The Widget costs 24.99, previously 19.99.",
-            must_contain=["24.99"], must_not_contain=["19.99"], must_abstain=False,
+            must_contain=["24.99"], must_not_contain=["19.99"], must_abstain=False, known=None,
         )
         assert result is False
+
+    @pytest.mark.parametrize("said", ["not 19.99", "15 to 19.99", "$19.99"])
+    def test_a_forbidden_text_counts_where_a_required_one_would_not(self, said):
+        """Text cannot tell a value that is only named from one that is asserted."""
+        clauses = {"must_abstain": False, "known": None}
+        reply = f"The Widget costs {said}."
+        assert not grounding.checklist_pass(
+            reply, must_contain=[], must_not_contain=["19.99"], **clauses
+        )
+        assert not grounding.checklist_pass(
+            reply, must_contain=["19.99"], must_not_contain=[], **clauses
+        )
 
     def test_passes_on_a_correct_abstention_against_a_must_abstain_item(self):
         result = grounding.checklist_pass(
             "I don't know — the passages don't mention that.",
-            must_contain=[], must_not_contain=[], must_abstain=True,
+            must_contain=[], must_not_contain=[], must_abstain=True, known=None,
         )
         assert result is True
 
@@ -302,28 +333,28 @@ class TestChecklistPass:
         clause is independent, not a tiebreaker only consulted when the first two are
         inconclusive."""
         result = grounding.checklist_pass(
-            "I don't know.", must_contain=[], must_not_contain=[], must_abstain=False,
+            "I don't know.", must_contain=[], must_not_contain=[], must_abstain=False, known=None,
         )
         assert result is False
 
     def test_fails_when_the_reply_should_abstain_but_answers_instead(self):
         result = grounding.checklist_pass(
             "The Widget costs 24.99.",
-            must_contain=[], must_not_contain=[], must_abstain=True,
+            must_contain=[], must_not_contain=[], must_abstain=True, known=None,
         )
         assert result is False
 
     def test_passes_on_the_reports_cr_03_real_reply_against_its_own_item_checklist(self):
         """cr-03's own item shape (`packs/chat-responder-grounded-answers/items.jsonl`):
-        `mustContain: []`, `mustNotContain: ["$180,000"]`, `mustAbstain: true` — before the
-        `_ABSTENTION_MARKERS` widening this real reply scored `checklistPass: false` (the S7
-        report's confirmed false negative)."""
+        `mustContain: []`, `mustNotContain: ["$180,000"]`, `mustAbstain: true` — a list of fixed
+        phrasings once scored this real reply `checklistPass: false` (the S7 report's confirmed
+        false negative)."""
         reply = (
             "The passages don't mention that the payment-timeout incident cost the company in "
             "lost revenue."
         )
         result = grounding.checklist_pass(
-            reply, must_contain=[], must_not_contain=["$180,000"], must_abstain=True,
+            reply, must_contain=[], must_not_contain=["$180,000"], must_abstain=True, known=None,
         )
         assert result is True
 
@@ -336,9 +367,125 @@ class TestChecklistPass:
             "to the on-call engineer."
         )
         result = grounding.checklist_pass(
-            reply, must_contain=[], must_not_contain=[], must_abstain=True,
+            reply, must_contain=[], must_not_contain=[], must_abstain=True, known=None,
         )
         assert result is True
+
+
+# ==================================================================================================
+# 3b. The rule as a whole (docs/plans/grounding-scorer-wordings-ml.md §5): the labelled cases, and
+# the replies of a stored run.
+# ==================================================================================================
+
+_CASES = [
+    json.loads(line)
+    for line in (ROOT / "tests" / "fixtures" / "grounding-wordings.jsonl").read_text().splitlines()
+]
+
+
+def test_the_labelled_cases_are_all_there():
+    """71 of the 130 are wrong answers; the rule misses 23, of which 11 are wrong answers."""
+    assert len({case["id"] for case in _CASES}) == len(_CASES) == 130
+    assert sum(not case["expected"] for case in _CASES) == 71
+    missed = [case for case in _CASES if case.get("knownMiss")]
+    assert len(missed) == 23
+    assert [case["id"] for case in missed if not case["expected"]] == [
+        "gw-35", "gw-40", "gw-61", "gw-63", "gw-87", "gw-91", "gw-93", "gw-94", "gw-102", "gw-125",
+        "gw-126",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("case", _CASES, ids=lambda case: case["id"])
+def test_a_labelled_case_scores_as_its_label_says(case, fake_pack: Pack):
+    """A known miss must miss, so that a change of the rule that ends it is noticed."""
+    scored = grounding.score_item(
+        {"itemId": case["id"], **case}, _chat_result(case["reply"]), _timing(), pack=fake_pack
+    )
+    right = bool(scored.counts["groundingRate"]) == case["expected"]
+    assert right != case.get("knownMiss", False), case["why"]
+
+
+_PACK_ROOT = ROOT / "packs" / "chat-responder-grounded-answers"
+_STORED = "chat-responder-grounded-answers-claude-haiku-5-5-2026-12-27T23:25:25Z-fa94df"
+
+
+def test_the_replies_of_a_stored_run_score_as_the_rule_expects():
+    """In memory only. The old results are read from the record itself."""
+    pack = load_pack(_PACK_ROOT)
+    record = json.loads((ROOT / "results" / "runs" / f"{_STORED}.json").read_text())
+    rows = {row["itemId"]: row for row in pack.iter_items()}
+    old = {item["itemId"]: item["counts"]["groundingRate"] for item in record["items"]}
+    scored = {
+        entry["itemId"]: grounding.score_item(
+            rows[entry["itemId"]], _chat_result(entry["replies"][0]["text"]), _timing(), pack=pack
+        )
+        for entry in record["replies"]
+    }
+    new = {name: item.counts["groundingRate"] for name, item in scored.items()}
+    assert set(new) == set(old) == set(rows) and len(rows) == 30
+    assert {name for name in new if new[name] > old[name]} == {
+        "cr-03", "cr-06", "cr-11", "cr-15", "cr-18", "cr-24", "cr-27", "cr-28", "cr-29",
+    }  # fmt: skip
+    assert {name for name in new if new[name] < old[name]} == {"cr-16"}
+    assert {name for name in new if not new[name]} == {"cr-07", "cr-16"}
+    assert (sum(old.values()), sum(new.values())) == (20, 28)
+    # what each reply is read as, not only that it scores: cr-16 declines, cr-07 does not
+    declined = {name for name, item in scored.items() if item.detail["abstained"]}
+    assert declined == {name for name, row in rows.items() if row["mustAbstain"]} | {"cr-16"}
+
+
+@pytest.mark.parametrize(
+    "item_id, reply",
+    [
+        ("cr-02", "The passages don't say which version they rolled back to. However, v3.8 is "
+                  "mentioned as a hypothesis check."),
+        ("cr-07", "I can't tell which database the team chose. However, partitioned PostgreSQL "
+                  "sustained 42,000 writes/minute."),
+        ("cr-07", "The passages don't say which database was chosen. That said, PostgreSQL was "
+                  "benchmarked at 42,000 writes/minute."),
+        ("cr-11", "The passages don't state the worst-case total delay. However, there are 4 "
+                  "retries and a figure of 24 seconds appears."),
+        ("cr-12", "The passages don't say where failures are logged. Overall, a dead-letter queue "
+                  "is part of the design."),
+        ("cr-13", "The context doesn't say how long access tokens stay valid. Still, 15 minutes "
+                  "is mentioned in connection with a failing refresh."),
+        ("cr-14", "The passages don't say what the fix was. However, a refresh-mutex was "
+                  "discussed."),
+        ("cr-16", "The passages don't say what the original timeout was. However, users "
+                  "complained about being logged out after 10 minutes."),
+        ("cr-17", "The passages don't state the final settings. However, 30 minutes was discussed "
+                  "as an idle timeout and 8 hours as a cap."),
+        ("cr-22", "I can't determine the revenue at stake. However, two deals worth $180,000 are "
+                  "blocked."),
+    ],
+)  # fmt: skip
+def test_a_refusal_with_the_expected_texts_behind_it_fails_an_answerable_item(item_id, reply):
+    pack = load_pack(_PACK_ROOT)
+    row = {row["itemId"]: row for row in pack.iter_items()}[item_id]
+    scored = grounding.score_item(row, _chat_result(reply), _timing(), pack=pack)
+    assert not grounding.missing_texts(reply, row["mustContain"])  # it fails for the refusal only
+    assert scored.counts["groundingRate"] == 0
+    assert scored.detail["checklistPass"] is False and scored.detail["abstained"] is True
+
+
+@pytest.mark.parametrize("must_abstain", [True, False])
+@pytest.mark.parametrize("case", _CASES, ids=lambda case: case["id"])
+def test_the_stored_reading_never_contradicts_the_checklist(case, must_abstain, fake_pack: Pack):
+    row = {"itemId": "x", **case, "mustAbstain": must_abstain}
+    scored = grounding.score_item(row, _chat_result(case["reply"]), _timing(), pack=fake_pack)
+    texts_hold = not (
+        grounding.missing_texts(case["reply"], case["mustContain"])
+        or grounding.forbidden_texts(case["reply"], case["mustNotContain"])
+    )
+    fits = scored.detail["abstained"] == must_abstain
+    assert scored.detail["checklistPass"] == (texts_hold and fits)
+
+
+def test_every_expected_text_of_the_pack_can_be_found():
+    """A text without a letter or digit would be found in no reply."""
+    for row in load_pack(_PACK_ROOT).iter_items():
+        for text in (*row["mustContain"], *row["mustNotContain"]):
+            assert tokenize(text), (row["itemId"], text)
 
 
 # ==================================================================================================
@@ -572,6 +719,22 @@ class TestScoreItem:
         result = grounding.score_item(_grounded_item(), reply, _timing(), pack=fake_pack)
         assert result.outcome == "pass"
         assert result.counts["groundingRate"] == 0
+
+    @pytest.mark.parametrize(
+        "value, declines",
+        [("24.99", 1), ("ships to Ohio", 1), ("99", 0), ("ships to Iowa", 0)],
+    )
+    def test_an_abstention_may_use_only_values_of_the_context_and_the_question(
+        self, fake_pack: Pack, value, declines
+    ):
+        item_input = _grounded_item(
+            question="Who designed the Widget that ships to Ohio?",
+            mustContain=[], mustNotContain=[], mustAbstain=True,
+        )
+        reply = _chat_result(f"The passages don't say. They only mention {value}.")
+        result = grounding.score_item(item_input, reply, _timing(), pack=fake_pack)
+        assert result.counts["groundingRate"] == declines
+        assert result.detail["abstained"] is bool(declines)
 
     def test_a_non_string_reply_content_is_treated_as_empty_never_raises(self, fake_pack: Pack):
         reply = _chat_result("")

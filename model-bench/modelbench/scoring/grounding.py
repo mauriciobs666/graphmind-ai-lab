@@ -3,11 +3,10 @@ containment against retrieved context, plus format compliance. No judge, no repl
 (S7 spec §1/§3.4). One chat call per item; `ItemScorer`-Protocol-shaped, structural, no base class
 (`classification.py`'s/`extraction.py`'s own precedent, S7 spec §2.2).
 
-Design: `docs/plans/small-model-benchmarking-s7-spec.md` §3.4 (the exact functions this module
-builds), §2.7/§2.8 (why `_canon_str` is imported from `extraction.py` rather than reimplemented,
-and why `_ABSTENTION_MARKERS` is transcribed as DATA + CODE — D1, `classification.py`'s own module
-docstring precedent — rather than imported from `falkor-chat/server/tests/eval/nlq_scoring.py`),
-§5 Step 0 (this module's own red-then-green test order, `tests/test_scoring_grounding.py`).
+The two halves of the checklist are in modules of their own: which wordings of an expected text
+count (`scoring/wording.py`) and when a reply abstains (`scoring/abstention.py`). Their rule is
+docs/DESIGN.md §6.5; a change to it changes what a score means, so it needs a new `packVersion` of
+every pack that this module scores.
 """
 
 from __future__ import annotations
@@ -20,114 +19,8 @@ from modelbench.lmstudio import ChatResult
 from modelbench.packs import Pack
 from modelbench.results import BinaryMetric, GroundingAggregates, ItemResult, ItemTiming
 from modelbench.runner import ChatMessage
-from modelbench.scoring.extraction import _canon_str
-
-# Transcribed from falkor-chat/server/tests/eval/nlq_scoring.py:68-84 (D1: data + code, never an
-# import, per classification.py's own module docstring precedent) — Layer 2's abstention
-# phrasings, adapted to this pack's own mustContain/mustNotContain/mustAbstain checklist shape
-# rather than nlq_scoring's own scalar/set/not_found shape (S7 spec §2.8).
-_ABSTENTION_MARKERS: tuple[str, ...] = (
-    "not found", "no matching", "couldn't find", "could not find", "don't have", "do not have",
-    "no data", "unable to find", "no information", "not available", "no record",
-    "i'm not sure", "i don't know", "cannot find", "can't find",
-)
-
-#: `qwen/qwen3-4b-2507`'s own dominant, live-confirmed abstention idiom ("The passages don't
-#: mention X" / "...doesn't mention X") was missing from `_ABSTENTION_MARKERS` above (S7 live-run
-#: defect, `docs/test-reports/small-model-benchmarking-s7-report.md` "Defect —
-#: `_ABSTENTION_MARKERS` does not recognize..."; fix scoped by `data-scientist` consult). Checked
-#: separately from the fixed-marker list, not folded into it, because a plain substring match on
-#: "don't mention" also matches a reply that *hedges but still answers* ("The passages don't
-#: mention this directly, but based on the numbers given, the answer is 42,000") — a real,
-#: grounded, non-abstaining reply. Widened to the uncontracted "does not"/"do not" spelling too
-#: (independent code-gate finding, U174, `docs/reviews/small-model-benchmarking-s7-
-#: abstention-fix.md` finding 4) — same idiom, same risk of a false-positive hedge-then-answer
-#: match, so it shares the guard below rather than being checked separately.
-_MENTION_ABSTENTION_RE = re.compile(r"\b(?:don't|doesn't|do not|does not) mention\b")
-
-#: The connectives that can introduce a "but the reply actually answers" (or "but the reply is
-#: still reasoning about an absence") continuation. Widened from "but"/"however" to also cover
-#: "although"/"though"/"yet" (U174 finding 1) — "even though" needs no separate alternative
-#: since "though" alone already matches it at a word boundary.
-_CONTRASTIVE_CONTINUATION_RE = re.compile(r"\b(?:but|however|although|though|yet)\b")
-
-#: A crude "this clause states an actual, concrete answer" proxy: does it contain a digit? Used
-#: only to pick between the two directions the connective's own clause can point (see the
-#: docstring below) — never a substitute for real language understanding.
-_DIGIT_RE = re.compile(r"\d")
-
-#: The sentence-boundary punctuation `_sentence_span` splits on — `.`/`!`/`?`, except a `.`
-#: flanked by digits on both sides (`4.5`, `18.5%`'s `18.5`), which is a decimal point, not a
-#: sentence end (Pass 2 finding: this pack's domain is decimal-heavy — dollar amounts,
-#: percentages, page/section references — and a bare-character split on `.` was treating a
-#: decimal's internal period as a boundary, truncating the sentence right after it and silently
-#: reopening finding 2's answer-then-hedge misclassification whenever a connective sat before a
-#: decimal number that came before the idiom). `!`/`?` need no such guard — no realistic reply
-#: shape produces `4!5` or `4?5` as a non-boundary.
-_SENTENCE_BOUNDARY_RE = re.compile(r"(?<!\d)\.(?!\d)|[!?]")
-
-
-def _sentence_span(canon: str, start: int, end: int) -> tuple[int, int]:
-    """The `[start, end)` span, within `canon`, of the sentence containing `canon[start:end]` —
-    split on `.`/`!`/`?` (a `.` between two digits is a decimal point, not a boundary — see
-    `_SENTENCE_BOUNDARY_RE`), the same minimal boundary this module already leans on elsewhere
-    (`format_checks`'s blank-line paragraph check). Scopes the contrastive-connective search
-    below to the idiom's own sentence (U174 finding 5 / mutation probe: an unrelated connective
-    in a *later* sentence must not suppress a genuine abstention — see
-    `TestLooksLikeAbstentionContrastiveScope.
-    test_connective_in_an_unrelated_later_sentence_does_not_suppress_a_genuine_abstention`)."""
-    sentence_start = 0
-    for boundary in _SENTENCE_BOUNDARY_RE.finditer(canon, 0, start):
-        sentence_start = boundary.end()
-    boundary_after = _SENTENCE_BOUNDARY_RE.search(canon, end)
-    sentence_end = boundary_after.start() if boundary_after else len(canon)
-    return sentence_start, sentence_end
-
-
-def looks_like_abstention(reply: str) -> bool:
-    """`layer2_contains`'s own `not_found` branch, adapted (S7 spec §2.8): true iff any of the
-    fixed abstention phrasings appears, as a canonicalized substring, in `reply` — or the reply
-    uses the "don't/doesn't/do not/does not mention" idiom without a same-sentence contrastive
-    continuation that signals the reply goes on to actually answer.
-
-    The continuation check is direction-*insensitive* within the idiom's own sentence (U174
-    finding 2: "The answer is 42,000, but the passages don't mention the exact breakdown." must
-    not be misclassified abstention just because the connective precedes the idiom instead of
-    following it) — but a same-sentence connective alone is not enough to conclude the reply
-    answers (U174 finding 3: "..., but neither do they contain any related information, so I
-    cannot determine the answer." is a genuine abstention despite the "but"). So the clause on
-    the *other* side of the connective from the idiom (whichever side that is) is checked for a
-    digit, a crude proxy for "this clause states a concrete answer" versus "this clause is more
-    reasoning about the absence."
-
-    Known, accepted limitation (documented deliberately, not an oversight — U174 finding 3's own
-    residual tension): this digit proxy is purely syntactic. A genuine abstention whose own
-    unrelated reasoning happens to mention a number ("...but there were only 2 documents
-    retrieved, so I cannot determine the answer.") is misclassified as answering, and a genuine
-    answer stated without any digit ("...but the price is unchanged from before.") is
-    misclassified as abstention. No regex-only heuristic can fully separate "this clause states
-    an answer" from "this clause reasons about an absence" — that is a semantic judgment, not a
-    syntactic one — so this trade-off is accepted rather than chased further; pinned by
-    `TestLooksLikeAbstentionContrastiveScope.
-    test_documented_residual_false_negative_when_unrelated_reasoning_contains_a_number`."""
-    canon = _canon_str(reply)
-    if any(marker in canon for marker in _ABSTENTION_MARKERS):
-        return True
-    match = _MENTION_ABSTENTION_RE.search(canon)
-    if match is None:
-        return False
-    sent_start, sent_end = _sentence_span(canon, match.start(), match.end())
-    sentence = canon[sent_start:sent_end]
-    idiom_end_in_sentence = match.end() - sent_start
-    connective = _CONTRASTIVE_CONTINUATION_RE.search(sentence)
-    if connective is None:
-        return True
-    if connective.start() >= idiom_end_in_sentence:
-        other_clause = sentence[connective.end():]
-    else:
-        other_clause = sentence[:connective.start()]
-    return _DIGIT_RE.search(other_clause) is None
-
+from modelbench.scoring.abstention import looks_like_abstention
+from modelbench.scoring.wording import mentions, states
 
 #: The three format keys every pack/item `format` block may declare, and their trivially-passing
 #: defaults (S7 spec §3.4) — `maxWords: None`/`forbiddenPatterns: ()` never refuse anything on
@@ -146,18 +39,36 @@ def resolve_format(pack_format: Mapping[str, Any], item_format: Mapping[str, Any
     return {**_DEFAULT_FORMAT, **pack_format, **(item_format or {})}
 
 
+def known_text(item_input: Mapping[str, Any]) -> str:
+    """All that the model was given to answer the item from: a reply that declines to answer may
+    not bring in a value from anywhere else."""
+    return "\n".join([*(item_input.get("context") or ()), item_input["question"]])
+
+
+def missing_texts(reply: str, must_contain: Sequence[str]) -> list[str]:
+    return [text for text in must_contain if not states(text, reply)]
+
+
+def forbidden_texts(reply: str, must_not_contain: Sequence[str]) -> list[str]:
+    return [text for text in must_not_contain if mentions(text, reply)]
+
+
 def checklist_pass(
-    reply: str, *, must_contain: Sequence[str], must_not_contain: Sequence[str], must_abstain: bool
+    reply: str,
+    *,
+    must_contain: Sequence[str],
+    must_not_contain: Sequence[str],
+    must_abstain: bool,
+    known: str | None,
 ) -> bool:
-    """The verdict metric's own predicate — the plan's own three-clause definition verbatim
-    (`-ml` §6.2): all `mustContain` present, no `mustNotContain` present, and abstention matches
-    `mustAbstain`. All three clauses are independent; a reply that gets the containment right but
-    abstains when it should not (or vice versa) still fails the checklist."""
-    canon_reply = _canon_str(reply)
+    """The verdict metric's own predicate — the plan's own three-clause definition (`-ml` §6.2):
+    all `mustContain` stated, no `mustNotContain` mentioned, and abstention matches `mustAbstain`.
+    All three clauses are independent; a reply that gets the containment right but abstains when it
+    should not (or vice versa) still fails the checklist. `known` is the item's `known_text`."""
     return (
-        all(_canon_str(c) in canon_reply for c in must_contain)
-        and not any(_canon_str(c) in canon_reply for c in must_not_contain)
-        and looks_like_abstention(reply) == must_abstain
+        not missing_texts(reply, must_contain)
+        and not forbidden_texts(reply, must_not_contain)
+        and looks_like_abstention(reply, known=known, must_abstain=must_abstain) == must_abstain
     )
 
 
@@ -239,11 +150,13 @@ def score_item(
     reply = result.message.get("content")
     reply = reply if isinstance(reply, str) else ""
 
+    known = known_text(item_input)
     checklist_ok = checklist_pass(
         reply,
         must_contain=item_input["mustContain"],
         must_not_contain=item_input["mustNotContain"],
         must_abstain=item_input["mustAbstain"],
+        known=known,
     )
     fmt = resolve_format(pack.manifest.get("format") or {}, item_input.get("format"))
     checks = format_checks(reply, fmt)
@@ -261,7 +174,10 @@ def score_item(
         },
         timing=timing,
         detail={
-            "checklistPass": checklist_ok, "abstained": looks_like_abstention(reply),
+            "checklistPass": checklist_ok,
+            "abstained": looks_like_abstention(
+                reply, known=known, must_abstain=item_input["mustAbstain"]
+            ),
             "wordCount": len(reply.split()),
         },
     )

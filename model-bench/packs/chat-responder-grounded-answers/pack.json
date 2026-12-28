@@ -1,6 +1,6 @@
 {
   "packId": "chat-responder-grounded-answers",
-  "packVersion": "0.1.0",
+  "packVersion": "0.2.0",
   "role": "chat-responder",
   "schemaVersion": 1,
   "description": "Deterministic layer only (FR-21a): grounded-reply containment against retrieved context, plus format compliance and latency. No judge, no reply-quality score.",

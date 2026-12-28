@@ -73,8 +73,10 @@ Rules a future change can silently break; each cites the spec section that state
   `benchVersion`.
 - **A public name starting with `test` is collected by pytest** in every module that imports it
   (hence `models_with_stored_results`).
-- **Sentence scoping in `scoring/` is `grounding._SENTENCE_BOUNDARY_RE`** (a `.` between digits is
+- **Sentence scoping in `scoring/` is `abstention._SENTENCE_BOUNDARY_RE`** (a `.` between digits is
   not a boundary); a new same-sentence heuristic reuses it.
+- **A change to a scoring rule bumps the `packVersion` of every pack it scores**, content unchanged
+  or not: nothing else tells an old score from a new one (`tests/test_grounding_pack_version.py`).
 - **`compare --negative-control` duplicates one stored record** as both arms (a wiring check,
   refused on a decision-point pack); `--models` keeps each key's newest run.
 

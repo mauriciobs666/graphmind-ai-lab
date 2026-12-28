@@ -324,6 +324,120 @@ def test_build_consolidated_document_raises_on_unknown_pack(tmp_path: Path) -> N
 
 
 # --------------------------------------------------------------------------------------------
+# Pack versions: scores of different versions of a pack are not comparable
+# --------------------------------------------------------------------------------------------
+
+_CHAT = "chat-responder-grounded-answers"
+_REPORTS = Path(__file__).resolve().parents[1] / "reports"
+
+
+def _real_report(tmp_path: Path, name: str, *versions: str, title: str = "0.2.0") -> Path:
+    """By the real `rank`, with one model for each of `versions`, the first one best. `title` is
+    the pack's version when the report was written."""
+    from conftest import guard_pack, item, model_fields, run
+
+    from modelbench.report import rank_report
+
+    runs = [
+        run(
+            f"r{n}",
+            fingerprint_fields=model_fields(modelKey=f"model-{n}", packVersion=version),
+            items=[item(f"i{i}", correct=i < n + 1) for i in range(10)],
+        )
+        for n, version in enumerate(versions)
+    ]
+    text = rank_report(runs, pack=guard_pack()._replace(packId=_CHAT, packVersion=title))
+    return _write(tmp_path, name, text)
+
+
+def _index(tmp_path: Path, *reports: Path) -> tuple[str, list[str]]:
+    """What stands between the heading and the table, and the table's rows."""
+    document = csr.build_consolidated_document(
+        csr.load_markers(reports), out_path=tmp_path / "out.md"
+    )
+    above, table = document.split("## Index\n")[1].split("## Insights")[0].split("| Pack |")
+    return above, table.strip().splitlines()[2:]
+
+
+def test_two_versions_of_a_pack_in_one_table_get_a_banner_and_name_each_row(tmp_path: Path):
+    old = _real_report(tmp_path, "old.md", "0.1.0", title="0.1.0")
+    new = _real_report(tmp_path, "new.md", "0.2.0")
+    other = _write(tmp_path, "nlq.md", "# Ranked comparison — nlq-structured-query@1.2.0 (nlq)\n"
+                   + _NLQ_REPORT)  # fmt: skip
+    above, rows = _index(tmp_path, new, other, old)
+    assert (
+        f"> **PACK VERSION MISMATCH** — the rows of `{_CHAT}` span pack versions 0.1.0, 0.2.0. "
+        "They are not measuring the same thing"
+    ) in above
+    assert above.count("PACK VERSION") == 1 and "nlq" not in above
+    assert [row.split(" | ")[0] for row in rows] == [
+        f"| `{_CHAT}` (version 0.2.0)", "| `nlq-structured-query`", f"| `{_CHAT}` (version 0.1.0)",
+    ]  # fmt: skip
+
+
+def test_one_version_of_a_pack_gets_no_banner(tmp_path: Path):
+    reports = [_real_report(tmp_path, name, "0.2.0", "0.2.0") for name in ("a.md", "b.md")]
+    above, rows = _index(tmp_path, *reports)
+    assert above.strip() == ""
+    assert len(rows) == 2 and "version" not in "".join(rows)
+
+
+def test_a_report_that_itself_spans_versions_passes_its_warning_on(tmp_path: Path):
+    above, [row] = _index(tmp_path, _real_report(tmp_path, "both.md", "0.1.0", "0.2.0"))
+    assert f"the rows of `{_CHAT}` span pack versions 0.1.0, 0.2.0. " in above
+    assert row.startswith(f"| `{_CHAT}` (version 0.1.0, 0.2.0) |")
+
+
+def test_a_report_of_runs_older_than_the_pack_counts_as_their_version(tmp_path: Path):
+    """Its title has the pack's version, 0.2.0. Its scores are of 0.1.0."""
+    old = _real_report(tmp_path, "old.md", "0.1.0", "0.1.0", title="0.2.0")
+    new = _real_report(tmp_path, "new.md", "0.2.0")
+    above, rows = _index(tmp_path, old, new)
+    assert f"the rows of `{_CHAT}` span pack versions 0.1.0, 0.2.0. " in above
+    assert "(version 0.1.0)" in rows[0] and "(version 0.2.0)" in rows[1]
+
+    alone, [row] = _index(tmp_path, old)  # its own warning is passed on
+    assert (
+        f"> **PACK VERSION MISMATCH** — the rows of `{_CHAT}` are of pack version 0.1.0, and the "
+        "pack had another when old.md was written. "
+    ) in alone
+    assert "(version 0.1.0)" in row
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["", "# Ranked comparison — chat-responder\n", "# Ranked comparison — other@0.2.0 (x)\n"],
+)
+def test_a_version_that_cannot_be_read_is_unknown_and_not_taken_as_equal(tmp_path: Path, title):
+    known = _real_report(tmp_path, "known.md", "0.2.0")
+    unread = _write(tmp_path, "unread.md", title + known.read_text().split("\n", 1)[1])
+    above, rows = _index(tmp_path, known, unread)
+    assert f"> **PACK VERSION UNKNOWN** — `{_CHAT}`: not found in unread.md. " in above
+    assert "MISMATCH" not in above
+    assert "(version 0.2.0)" in rows[0] and "(version unknown)" in rows[1]
+    alone, [row] = _index(tmp_path, unread)
+    assert "PACK VERSION UNKNOWN" in alone and "(version unknown)" in row
+
+
+def test_a_mismatch_banner_that_names_no_version_is_unknown(tmp_path: Path):
+    report = _real_report(tmp_path, "both.md", "0.1.0", "0.2.0")
+    report.write_text(report.read_text().replace("these runs span pack versions", "see"))
+    above, [row] = _index(tmp_path, report)
+    assert "PACK VERSION UNKNOWN" in above and "(version unknown)" in row
+
+
+def test_the_index_of_the_stored_sweep_stays_as_it_is(tmp_path: Path):
+    """From the five reports that the stored document links to; its prose is by hand."""
+    stored = (_REPORTS / "catalog-sweep-2026-09-19-consolidated.md").read_text(encoding="utf-8")
+    index = stored.split("## Index\n")[1].split("\n## ")[0].strip()
+    names = list(dict.fromkeys(re.findall(r"\]\(([^)]+)\) \|", index)))
+    assert len(names) == 5
+    markers = csr.load_markers([_REPORTS / name for name in names])
+    document = csr.build_consolidated_document(markers, out_path=_REPORTS / "not-written.md")
+    assert document.split("## Index\n")[1].split("\n## ")[0].strip() == index
+
+
+# --------------------------------------------------------------------------------------------
 # The no-cross-pack-arithmetic invariant — this one IS worth a mutation test.
 #
 # Method: two markers from two DIFFERENT packs carry deliberately distinctive numeric values

@@ -126,8 +126,8 @@ no file.
   You still see the questions and expected answers. To read replies, run the pack again.
 - **"THE STORED REPLIES ARE DAMAGED"**: the result file was changed or broken after the run. The line
   below names the items. The scores do not depend on them.
-- **"has changed since run ..."**: the pack was edited after the run. The questions come from the pack,
-  so they may no longer fit the replies, and nothing is shown.
+- **"has changed since run ..."**: the pack or its scoring rule was changed after the run. The questions
+  and the reasons come from the pack as it is now, so they may not fit the run, and nothing is shown.
 
 The replies are stored in the result file, which is meant to be committed. If a reply contains your
 key, `[redacted]` stands in its place.

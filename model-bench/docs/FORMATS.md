@@ -404,7 +404,9 @@ No run reads it implicitly.
 
 with `value` and the interval bounds at four decimals. A pack with no headline metric prints one
 per `verdictMetrics` member. `scripts/consolidate_sweep_reports.py` reads these markers and copies
-their fields verbatim, never parsing them to numbers.
+their fields verbatim, never parsing them to numbers. The marker has no pack version: the script takes
+it from the report's `PACK VERSION MISMATCH` banner, else from its title (`DESIGN.md` §9.2), so the
+wording of both is part of this contract.
 
 ### 8.3 Report and sweep files
 

@@ -2,6 +2,40 @@
 
 > Dated log of actual changes to the `model-bench` component. Most recent first.
 
+## 2026-12-27 — The grounding scorer accepts ordinary wordings, and reports name old pack versions (GAL-F0018 delivered)
+
+**What:** `chat-responder-grounded-answers` marked right replies as wrong for their wording ("4 retry
+attempts" for "4 retries", "2-hour", "Six engineers", "the passages don't say"), and passed some wrong ones.
+`mustContain` and `mustNotContain` now compare whole words and numbers instead of characters, and an
+abstention is recognized by a clause that says that the text lacks the answer, with no answer, guess or
+invented value beside it (`docs/DESIGN.md` §6.5). The pack is 0.2.0: same questions, texts, prompt and
+format, new rule.
+
+`compare` and `rank` now say when runs are of another version than the pack's current one. Before, a report
+over 0.1.0 runs alone had `@0.2.0` in its title and no warning. The consolidated sweep document passes the
+warning on.
+
+**Effect:** the stored Haiku replies (run `…23:25:25Z-fa94df`) score 20/30 by the old rule and 28/30 by the
+new. Fail to pass: cr-03, 06, 11, 15, 18, 24, 27, 28, 29. Pass to fail: cr-16, which declines to give the
+value asked for. cr-07 still fails (accepted). This says nothing about the model, only about the rule.
+Stored scores stay as they are, 0.1.0, and are not comparable with 0.2.0. The 22 stored runs of the pack
+hold 17 models, and each needs a new run before a comparison, Haiku included.
+
+**Tests:** 130 labelled replies (`tests/fixtures/grounding-wordings.jsonl`), 71 of them wrong. The rule
+misjudges 23, all marked: 11 wrong ones pass (the old rule passed 36) and 12 right ones fail. On 50 replies
+that the reviewer wrote unseen, 17 of 30 wrong ones pass (old rule: 23) and 3 of 20 right ones fail (old
+rule: 18). One older test is reversed: "The passages don't mention the shipping cost at all. However, the
+return policy allows 30 days" is no abstention any more where one is expected, because an invented answer
+behind "However" reads the same. Where an answer is expected it still reads as a refusal. New:
+`tests/test_scoring_wording.py`, `test_scoring_abstention.py`, `test_grounding_pack_version.py`. Reports of
+the packs that were not bumped are byte-identical over the stored records. Suite: 5093 passed, 5 deselected, 2 xfailed.
+
+**Open:** `GAL-I02-K0105` (cr-19, best decided before new runs), `GAL-I01-D0014`, `GAL-I02-K0106`,
+`GAL-I02-K0107`, `GAL-I02-K0108`, `GAL-I02-K0109`.
+
+**Review:** `analyst`, `docs/reviews/grounding-scorer-wordings-impl.md`: approve with suggestions (Pass 3). Its three
+blocking findings are fixed in this change.
+
 ## 2026-12-25 — An unusual reply no longer ends the scoring with an exception (GAL-I01-D0013 delivered)
 
 **What:** a list or an object as a tool argument raised `TypeError` after the last conversation, so a paid
