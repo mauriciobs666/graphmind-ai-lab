@@ -27,7 +27,7 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 - **FR-11** — Every product has a photo that shows that kind of product, replacing today's pictures. Photos are free to reuse, with their sources listed.
 - **FR-12** — The storefront is designed for PC screens and stays usable on a phone, and images are not stretched or badly cropped on either.
 - **FR-13** — The cart's checkout button opens the chat, where the agent speaks first about the visitor's cart, confirms the delivery address and places the order. Orders are placed only through the agent.
-- **FR-14** — The shop offers free shipping on orders whose products total $150 or more before shipping, as in the demo, a $15 shipping charge below that, 30-day returns and a 2-year warranty. The charge is part of the total, and the agent knows these rules.
+- **FR-14** — The shop offers free shipping on orders whose products total $150 or more before shipping, as in the demo, a $15 shipping charge below that, returns within 30 days of delivery and a 2-year warranty. The charge is part of the total, and the agent knows these rules.
 - **FR-15** — The shop is for invited demo audiences of up to about 50 people at once, with no real customer data. No visitor sees another's cart, conversation or orders.
 - **FR-16** — The agent gives product names exactly as the shop shows them. When it sums up a cart or talks about a product in its own sentence, it may use everyday words that fit the right product ("2 laptop stands and 1 wireless mouse"), in the visitor's language and in lower case. This includes the Portuguese and Spanish words for the four products whose names are ordinary words: Wireless Charging Pad ("base de carregamento sem fio", "base de carga inalámbrica"), Smart Home Hub, Fitness Tracker Band and 27-inch 4K Monitor. These four may also be written in lower-case English in a Portuguese or Spanish chat ("Seu carrinho tem 2 smart home hubs"). In orders, and when it says which products the shop has, it uses the exact names. It never uses an altered or translated name as the product's name. It does not add again an item already in the cart unless the visitor asks for it. It calls the shop's sections by the names the page shows in the chat's language, and a product list in the chat keeps to the price limit the visitor gave.
 - **FR-17** — Once the new shop is finished, `cyber-shop-demo/` is removed.
@@ -65,7 +65,7 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 - **AC-17** (FR-17) — Given the finished shop, when the repository is checked, then `cyber-shop-demo/` is gone and nothing in use refers to it.
 
 ## Open questions
-- Do the 30 days for returns start on the day of purchase? The shop's rule does not say; the agent has said so (FR-14).
+None.
 
 ## Decision log
 2026-12-24 — Which products does it show? → The current ones; only the look changes (FR-2).
@@ -116,3 +116,4 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 2026-12-28 — Should the chat's product list be corrected when it shows products above the visitor's price limit, and the agent use the page's section names in the chat's language? → Yes, both before the first batch of the final agent test (FR-16).
 2026-12-28 — After 6 of 36 conversations of the first batch had a fault: does "no fault" stay the target for the agent's own sentences? → No. The shop's own carts, orders, addresses and totals are never wrong; in the agent's own sentences at most 5 faulty conversations of 216 are accepted (AC-18; overturns "no fault in the repeated tests" of 2026-12-24, after a result was seen, which the test report must say).
 2026-12-28 — Do sentences that can be read as right or wrong count as faults? → Yes, listed separately (AC-18).
+2026-12-28 — When do the 30 days for returns start? → On the day of delivery (FR-14).
