@@ -1,6 +1,6 @@
 # Simple hosted key for experiments: requirements review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/simple-hosted-key.md` (Pass 1 to 3), `docs/plans/simple-hosted-key.md` (Pass 4) · **Last updated:** 2026-12-24
+> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/simple-hosted-key.md` (Pass 1 to 3, 6), `docs/plans/simple-hosted-key.md` (Pass 4, 5) · **Last updated:** 2026-12-28
 
 ## Pass 1 — 2026-12-23
 
@@ -396,6 +396,64 @@ Fix, with no owner step:
 - **Ordinary work seldom triggers the pause:** six commits to those files since late November, none in the last days.
 - **The owner's steps are each needed.** Steps 1, 2, 4, 5 and 7 change something only the owner may change, step 3 is the go-ahead before a real key, and step 6 is the use itself. Afterwards only a changed pack or changed ccg settings bring the owner back, once S1 is folded in.
 - **Requirements against plan:** the changed FR-14, FR-15 and AC-15 each have a design and a test.
+
+### Questions for the stakeholder
+
+None.
+
+No additions or prunes to any `REVIEW.md` are proposed.
+
+## Pass 6 — 2026-12-28 (reviews the third step in the requirements)
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 1 major, 3 minors). **Ready for design** once T1 to T4, all wording, are folded in; that needs no further pass. No question has to go back to the stakeholder.
+
+Narrow pass: the uncommitted change of 2026-12-28 to `docs/requirements/simple-hosted-key.md` (FR-13, FR-14, AC-16), against the rest of the document, the plan, and the code of the gateway's simple mode, the hosted run, ccg's broker and the guard. Findings come from reading; no suite was run (no code changed) and no hosted call was made.
+
+CPG: considered, not relevant — no loaded graph covers `llm-gateway/`, `model-bench/` or `cpg/`.
+
+### Major
+
+**T1. FR-14 forbids what it now allows, and FR-2 still says only the owner starts a run.** A model-bench run reads the key inside its own process (`simplekey.py:SimpleKeyTransport.exchange`, `hosted.py:_KeyFilter`). Started by an agent, that process is the agent's, while FR-14 says "An agent never reads or uses the key". Taken literally, it needs a separate service, which FR-1 rules out. The code refuses today in three places: the guard's `HOSTED_RUN`, `hosted.py:_refuse_unless_allowed` and `simplekey.py:read_key`.
+
+Suggested wording:
+- FR-14: "An agent never reads the key or calls the provider with it itself; in a run it starts, the model-bench program reads the key and never shows it."
+- FR-2: "only when the owner, or an agent at the owner's request (FR-14), names a hosted model in the run command".
+- Risk: a run started by an agent reads the key under the agent's session, so one of the two layers that stop an agent's own script is loosened for this path. The limits stop accidents too: an agent that sets out to can edit the spending record or the limit's code.
+
+This follows from what the stakeholder accepted (agents start runs; the guard stops ordinary attempts only). Tell him; it need not be asked.
+
+### Minors
+
+- **T2. AC-16 leaves out two cases that FR-13 states.** It tests only the run's own limit in mid-run: write "reaches its limit or the month's". It does not test a run and ccg counting together: write "Given the month's total, both components together, at its limit".
+- **T3. "For one run or for good" does not fit the monthly limit.** Write: "the run limit for one run or for good, the monthly limit for good". A raised monthly limit then stays until the owner lowers it. Also add the limits to FR-14's list of settings kept outside the repository, since the agent-refusal in AC-16 depends on it.
+- **T4. Decision log.** "Overturns in part the rule that only the owner starts them" should name its entry, 2026-12-24 "Who may start a hosted model-bench run?". The last entry asks two questions in one; the readback is a separate line.
+
+### Cases the architect can settle
+
+| Case | Suggested rule |
+|---|---|
+| Call of unknown cost | Counts toward both limits at the most it could have cost (request size plus reply cap), never as zero; `spend` still shows it as unknown. A call the provider refused counts zero. |
+| When a limit is "reached" | Checked before every call, retries included. The last call may pass it, by about a cent at most at a normal prompt size. |
+| Two runs at once, or a run and ccg | Each run has its own limit. The month's check and the new row share one write transaction, which `SpendLog` already opens. |
+| Month boundary | Calendar month in the machine's local time, by when the call was sent; a run across midnight counts in both months. The clock is a test input. |
+| Limit reached between a ccg question and its summary | The answer is given without the summary. Today a failed summary loses the whole answer (`front/__init__.py:answer`, `summary.py:summarize`). |
+| Spending record missing or unreadable | Unreadable: refuse. Missing: counts as zero, so the guard should refuse agents changing or deleting it; today it does not cover `~/.local/state/llmgateway/`. |
+
+### Feasible, with three costs that do not show
+
+- **A stopped run keeps nothing today.** `hosted.py` holds the replies in memory and drops them when the run stops. They need a file of their own, which `compare`, `rank` and `side-by-side` never read as a result.
+- **The limit is written twice**, because the broker cannot import the gateway. The shared case table `llm-gateway/tests/simple_key_cases.json` is the place to hold the two equal.
+- **One owner step:** the guard must allow an agent's hosted run and still refuse `confirm-content` and any limit option, so the owner reinstalls it once with `llm-gateway/bin/simple-key guard`. Ship it after the limits work, as FR-14 says. `read_key` should keep refusing agent sessions by default and open only for model-bench's hosted run.
+
+**The amounts fit.** Every pack is estimated below US$0.25 on Haiku with thinking off: the largest, tool-caller, at about US$0.15 (Pass 1 appendix; an estimate, not measured). The two stored runs of the 30-item pack cost US$0.003 each, and all 62 calls recorded so far US$0.006.
+
+### Checked
+
+- **No contradiction** with FR-5, FR-7, FR-9, AC-3, AC-5 or Out of scope. AC-15 conflicts only where AC-16 says it replaces it. FR-1's "later" and Risk's "Until FR-13" still read correctly.
+- **Testable:** FR-13, FR-14 and AC-16 can be tested with a stand-in endpoint, a test clock and a planted key. "The owner asked for it" is rightly stated as an instruction, not a check.
+- **Growth-stops check:** all growth is new scope with log entries; FR-13 and the user story are replaced in place. No rework growth.
 
 ### Questions for the stakeholder
 
