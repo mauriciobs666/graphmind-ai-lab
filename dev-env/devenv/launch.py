@@ -129,7 +129,7 @@ def ccg_toolchain(cfg: Config, environ: Mapping[str, str]) -> Launch:
 
 def ccg_rebuild(cfg: Config, environ: Mapping[str, str], system: str, manifest: str, root: str,
                 now: float) -> Launch:
-    """ccg's own refresh of one system, in a unit of its own; it takes about half an hour."""
+    """ccg's own refresh of one system, in a unit of its own; it takes from half an hour to several hours."""
     base = _ccg(cfg, environ, f"{cfg.repo}/cpg/.venv/bin/python", "-I", "-m", "clients.cli.main",
                 "--system", system, "--manifest", manifest, "--repo-root", root, "refresh")
     name = f"ccg-rebuild-{system}"

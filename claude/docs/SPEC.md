@@ -17,6 +17,7 @@ Paths below are from the repository root unless they start with `$HOME`.
 | Agent definitions (13) | `claude/<name>/<name>.md` | §2 |
 | Per-agent hook wrappers | `claude/<name>/hooks/*.sh` | §3 to §7 |
 | Shared hook cores | `claude/scripts/guard-*.sh`, `claude/scripts/inject-playbook.sh` | §3 to §6 |
+| Environment start and server wait | `claude/scripts/start-dev-env.sh`, `claude/scripts/wait-for-mcp-server.sh` | §7, §2.1 |
 | Teco playbooks and triggers | `claude/teco/playbooks/` | §6 |
 | Knowledge bases | the files registered in `coordination-graph/kb-files.txt` (beside each definition), `claude/knowledge/` | §11 |
 | Knowledge-base tooling | `claude/cobb/scripts/` | §11, §12 |
@@ -32,7 +33,7 @@ Paths below are from the repository root unless they start with `$HOME`.
 
 One folder per agent. The folder name, the file name and the frontmatter `name` are the same. The file
 is a Claude Code subagent: YAML frontmatter plus a Markdown system prompt. The frontmatter keys in use
-are `name`, `description`, `permissionMode`, and optionally `tools` and `hooks`.
+are `name`, `description`, `permissionMode`, and optionally `tools`, `hooks` and `mcpServers`.
 
 - `description` is the routing signal. Where two specialists' scopes border, each names the other
   (the pairs are `BOUNDARY_PAIRS` in `claude/scripts/audit-team.sh`).
@@ -44,8 +45,8 @@ The roster is the catalog table in `claude/README.md`. Per agent, the harness-le
 
 | Agent | `tools:` line | `Write`/`Edit` guard | `Bash` guard | Other hooks |
 |---|---|---|---|---|
-| `teco` | yes | repository-bounded | none | dispatch, playbooks, environment |
-| `tico` | yes | repository-bounded | none | dispatch |
+| `teco` | yes | repository-bounded | none | dispatch, playbooks, environment start, CPG freshness |
+| `tico` | yes | repository-bounded | none | dispatch, environment start |
 | `architect` | yes | `docs/plans/` | none | |
 | `analyst` | yes | `docs/reviews/` | none | |
 | `data-scientist` | yes | `docs/plans/`, `docs/reviews/` | none | |
@@ -60,17 +61,42 @@ The roster is the catalog table in `claude/README.md`. Per agent, the harness-le
 
 `tico` is meant to run as the main session (`claude --agent tico`). `teco` runs either way (§9).
 
+**MCP servers.** `teco` and `tico`, and no other agent, define `mcpServers`, so a session of either has
+these servers in every project: `cypher`, `falkor-chat-agent-team` and `ccg`. They are the servers of the
+root `.mcp.json`, which stays the source for the other agents' sessions in this repository. The
+definitions differ from it only in this, and in writing `http` for `streamable-http` (audit check 20):
+
+- the commands find the repository by resolving `$HOME/.claude/agents`, not from the project directory, and
+  their shells read no `BASH_ENV`;
+- `ccg` has no `CCG_SYSTEM`, so it answers for the system that the session's project belongs to. Its command
+  drops the project's `CCG_*` variables (except `CCG_FALKORDB_*`) and `LLMGATEWAY_*`, and runs Python with
+  `-I`;
+- `falkor-chat-agent-team` has a `headersHelper`, `claude/scripts/wait-for-mcp-server.sh`. It adds no header.
+  It asks the server's `/health` until that answers with success, starts no request later than 8 s after
+  its own start, then prints `{}` and exits 0 in every case, so the connection is always tried. A server
+  that is still starting thereby gets about 23 s (`skills/agent-standards/claude-code.md`); one that needs
+  longer has to be connected by the user with `/mcp reconnect falkor-chat-agent-team`.
+
+In both `tools:` lines, `ccg` is limited to `ask` and `resolve`. A delegate without a `tools:` line gets
+every tool of these servers.
+
 ### 2.2 Deployment
 
-Each agent folder is symlinked by hand into `$HOME/.claude/agents/<name>` (`claude/README.md`,
-"Deployment"; audit check 2). There is no install script, and edits in the repository are live.
-Deployment is user-scoped, so the agents are available in every project. Hook commands are written as
-`$HOME/.claude/agents/<name>/hooks/<script>.sh`; each wrapper resolves the symlink to find its shared
-core in `claude/scripts/`. In another repository:
+`$HOME/.claude/agents` is one symlink, made by hand, to the repository's `claude/` folder. There is no
+install script, and edits in the repository are live. A link per agent folder satisfies audit check 2 but
+is not enough for `teco` and `tico`: they also use `$HOME/.claude/agents/scripts/`, and their `cypher` and
+`ccg` commands take the folder above the resolved `$HOME/.claude/agents` for the repository.
+
+Deployment is user-scoped, so the agents are available in every project. An agent's own hook commands are
+written as `$HOME/.claude/agents/<name>/hooks/<script>.sh`; each wrapper resolves the symlink to find its
+shared core in `claude/scripts/`. Two shared scripts are named directly, without a wrapper:
+`$HOME/.claude/agents/scripts/start-dev-env.sh` (§7) and `…/wait-for-mcp-server.sh` (§2.1). In another
+repository:
 
 - the repository-bounded guard uses that repository as its boundary;
 - the path-pattern guards apply the same patterns, because they match text, not this repository;
-- teco's environment hook does nothing (§7).
+- opening `teco` or `tico` starts the environment as it does here (§7.1);
+- teco's CPG freshness hook does nothing (§7.2).
 
 The doc-fetch allowlist for `cobb` is personal user-scope settings, described in `claude/README.md`.
 
@@ -325,27 +351,49 @@ playbook re-arms after 40 matching calls since its last delivery (`TECO_PLAYBOOK
 and runs the core as a child, and both scripts exit 0. A missing `python3`, a runtime
 error or a bad row delivers nothing and blocks nothing. The fault is visible only to the check in §12.
 
-## 7. Teco's environment hook
+## 7. Environment hooks
+
+### 7.1 Environment start, `teco` and `tico`
+
+Opening a session of either agent, in any project, runs `dev-env start`, and the agent tells the user how
+it went. What the command does is `dev-env/docs/DESIGN.md`. Both definitions carry the same three
+`SessionStart` hooks, matcher `startup|resume`, so `clear`, `compact` and `fork` start nothing. A delegate
+gets no `SessionStart`; a delegated `teco` runs `dev-env` itself (§9). All three run
+`claude/scripts/start-dev-env.sh`:
+
+| Argument | Hook type | Does | Speaks |
+|---|---|---|---|
+| `notice` | ordinary, 10 s | nothing else | at once, to the user and the agent: the environment is being brought up |
+| `run` | `asyncRewake`, 900 s | the only one that launches: `dev-env start --json`, detached, so that neither the hook's limit nor a closed session ends it; waits for the result | unless the start ended with exit 0: exits 2 with a report, which wakes an idle agent. After 14 minutes without a result it reports "not finished" |
+| `success` | `async` | launches nothing; waits up to 17 minutes for the same result | on exit 0, and on any other outcome that `run` has not told, through `additionalContext`, which the agent has from the user's next message |
+
+- Each opening has its own result file, and both waiting hooks decide from it. So normally one of them
+  speaks; both do when a result follows "not finished".
+- `success` finds that file by a ticket that `run` leaves under the session id. Without one after 30 s, it
+  tells the agent to run `dev-env start`.
+- A report gives each service's address or the reason why it is not ready, when the result can be read, and
+  always the step `/mcp reconnect falkor-chat-agent-team`. Text from other programs is quoted behind `|`,
+  as evidence and not instructions.
+- A rebuild of ccg's graph is offered, never started: when ccg's own lookup finds a system for the project
+  and that system's graph is empty.
+- Files are under `$HOME/.local/state/graphmind-ai-lab/openings/`; each opening removes those older than a
+  day.
+
+### 7.2 CPG freshness, `teco` only
 
 `claude/teco/hooks/ensure-environment.sh` runs at teco's `SessionStart` (`startup|resume|clear|fork`,
-main session) and by hand as teco's first step for every goal. It exits silently when the project
-directory is outside the repository that holds the script. It always exits 0.
+main session) and by hand in teco's first step for every goal. It exits silently when the project
+directory is outside the repository that holds the script. It always exits 0. It starts no service and
+rebuilds no graph.
 
-It may **start** a service that is down, detached and under a `flock` lock so one launch runs at a
-time. It never stops or restarts one, and never rebuilds a graph.
+It checks the freshness marker of every `cpg_*` graph, except those named for another project's claimed key
+(`cpg_<key>__<component>`), and reports stale ones and those it cannot assess (rules:
+`skills/cpg-analysis/references/freshness.md`). When FalkorDB does not answer, which is normal beside a
+cold start, or `redis-cli` is not installed, it tells teco that nothing was checked.
 
-| Observed | Action |
-|---|---|
-| `ws:agent-team` server (`:8200`) refuses `/health` | start `falkor-chat/scripts/start_agent_team.sh` with a minimal environment (it brings FalkorDB up first) |
-| FalkorDB (`:6379`) refuses the connection, with no server launch made or under way | start `falkor-chat/scripts/start_falkordb.sh -d` |
-| `/health` non-200 or another probe error; FalkorDB loading, hanging or `redis-cli` absent | report, leave it |
-| a launch already holds the lock | report, launch nothing |
-| FalkorDB up | check every `cpg_*` graph's freshness marker: report stale ones and those it cannot assess (rules: `skills/cpg-analysis/references/freshness.md`) |
-
-Output is a `SessionStart` JSON message (`systemMessage` for the user, `additionalContext` for teco),
-or nothing when all services are up and no graph needs flagging. Ports and the CPG time budget are
-overridable (`FALKORDB_PORT`, `AGENT_TEAM_PORT`, `CPG_BUDGET_SECS`). Logs and locks are under
-`${XDG_STATE_HOME:-$HOME/.local/state}/graphmind-ai-lab/`.
+Output is a `SessionStart` JSON message (`additionalContext` for teco, and `systemMessage` for the user
+when it has a finding on the graphs), or nothing when FalkorDB answers and no graph needs flagging. The port
+and the time budget are overridable (`FALKORDB_PORT`, `CPG_BUDGET_SECS`).
 
 ## 8. Commit authority
 
@@ -392,6 +440,10 @@ All prompt-held. The text in each agent's definition is authoritative.
   approve with suggestions, or needs changes. `analyst`, `cobb`, `data-scientist`, `graph-dba`,
   `qa-engineer`, `security-expert`, `teco` and `tico` are told to read the root and component
   `REVIEW.md` before a review or verdict.
+- **Shared environment.** `teco`, `tico` and `devops` carry one identical rule (audit check 20):
+  `dev-env stop`, its `--yes` and the rebuild of a whole ccg graph each need the user's own word. `teco`,
+  delegated or not, runs `dev-env status` once per goal, and `dev-env start` if something is down and no
+  stop is running or was asked for (after a stop that was asked for, only if the goal needs a service).
 - **Live specs.** Build units do not edit them; `teco` runs the feature close in root `AGENTS.md`.
 - **Handoff by path.** A deliverable is passed as a file path under `<component>/docs/<kind>/`, not
   paraphrased; the paths per producer are in `teco.md`, "Handoff contracts".
@@ -500,9 +552,10 @@ Nothing here runs in CI; each is run by hand.
 | 14 | a registered knowledge-base path is missing, or the mirror is out of step with it |
 | 15 | the post-edit hook is not registered for both events (`claude/scripts/coordgraph-hook-registered.py`) |
 | 16 | a teco playbook cannot be delivered (`claude/scripts/check-teco-playbooks.py`: bad row, missing or unregistered file, no `##` section, over budget) |
-| 17 | `claude/scripts/test-guard-path-writes.sh` exits non-zero, reports a failure, or does not report exactly 145 passes |
+| 17 | `claude/scripts/test-guard-path-writes.sh` exits non-zero, reports a failure, or does not report exactly 145 passes (142 where `jq` is installed) |
 | 18 | `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (run without `OLD_GUARD`) exits non-zero, reports a failure, or does not report exactly 323 passes |
 | 19 | the span between the `SHARED-PERSONA` markers in `claude/devops/devops.md` differs from `claude/devops/devops-persona.md`, or a marker is absent, duplicated or out of order, or either file is missing (§2.4; read-only, never runs `sync-persona.sh`) |
+| 20 | `claude/scripts/check-dev-env-agents.py` finds the `dev-env` rule missing or different in `teco`, `tico` or `devops`; or, in `teco` or `tico`: start hooks other than the three of §7.1, an `mcpServers` difference from `.mcp.json` beyond those of §2.1, a server with no tool in `tools:`, a missing sentence on other projects' files or captures, or a script named by a path that a project could supply (teco's playbooks included). Also when PyYAML is not installed |
 
 Checks 17 and 18 run the guard test scripts of §12.2 and take about 70 seconds together; `AUDIT_SKIP_GUARD_TESTS=1` skips both with a `NOTE`. Check 14 reads the shared coordination graph; check 13 reads files and the work-item registry only. Checks 7 and 13 cover the whole repository, so
 the audit can fail for a reason outside `claude/`. Checks 4, 5 and 8 are text presence, not accuracy.
@@ -515,7 +568,10 @@ The judgment half of a certification is `skills/agent-maintenance/SKILL.md` §4.
 | `claude/scripts/test-guard-path-writes.sh` | §3.1 and §3.2, through every doc-write and broad-write wrapper: `..`, symlinks, relative paths with `cwd`, JSON escaping, long-path timing, `realpath` missing; run by audit check 17 | `python3` |
 | `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (`OLD_GUARD=<script>` adds a differential run; the audit leaves it unset) | §4.3; run by audit check 18 | `bash`, `awk`, `jq` or `python3` |
 | `claude/teco/hooks/test-inject-playbook.sh [--mutants]` | §6, on sandbox copies | `python3` |
-| `claude/teco/hooks/test-ensure-environment.sh [--mutants]` | §7, against a throwaway FalkorDB and stubs | Docker |
+| `claude/scripts/test-start-dev-env.py [--mutants] [<case> …]` | §7.1, by the hooks as they stand in both definitions, with a stub `dev-env`; also that a planted `BASH_ENV` does not run in the `cypher` and `ccg` commands of §2.1, and that `ccg` gets none of the variables it drops | `python3`, PyYAML, the imports of `cpg/ccg/projects.py` |
+| `claude/scripts/test-wait-for-mcp-server.py [--mutants]` | the waiting script of §2.1, against throwaway local servers | `python3`, `curl` |
+| `claude/teco/hooks/test-ensure-environment.sh [--mutants]` | §7.2, against a throwaway FalkorDB and stubs | Docker, `redis-cli`, `git`, `python3` |
+| `claude/scripts/check-dev-env-agents.py --mutants` | check 20 | `python3`, PyYAML |
 | `claude/scripts/coordgraph-hook-registered-selftest.sh` | check 15 | `python3` |
 | `claude/scripts/check-teco-playbooks.py --mutants` | check 16 | `python3` |
 | `claude/teco/checks/check-coverage.py [--mutants]` | every playbook section's events appear on a `teco.md` pointer and, for hook classes, in the selectors | `python3` |

@@ -46,7 +46,7 @@ starts.
   drops the rest, proxy and `DOCKER_*` variables included. A Docker that is not on this machine is
   refused before anything is looked at.
 - Nothing starts by itself after a reboot, and no server restarts because a file changed. The
-  dashboard alone is started again after a crash, up to 5 times in 5 minutes.
+  dashboard alone is started again after a crash, for at most 5 runs in 5 minutes, the first one included.
 - **ccg's broker** is started through its own command, `cpg/infra/ccg-broker.sh`, with no step of yours. It is
   ready as soon as it answers: hosted use that is off is told, with the reason, and is no failure. What the
   broker says is to be done is quoted under its line, for you; setting up or changing the key
@@ -79,7 +79,7 @@ happened since:
 | `not available yet` | only for the broker: this checkout has no `cpg/infra/ccg-broker.sh`. It is no failure |
 
 A note about a leftover drain file means that an interrupted stop left both servers refusing new
-work; `start` clears it. `--json` gives either result as one JSON object (`AGENTS.md`).
+work; `start` clears it. `--json` gives either result as one JSON object (`docs/DESIGN.md` §8).
 
 Logs are in `~/.local/state/graphmind-ai-lab/`, one per service, readable only by you. Lines quoted
 from them are other programs' output: what looks like a password or a key is masked there, as a help
@@ -99,15 +99,16 @@ against accidents and not as a guarantee.
    for themselves.
 2. **It asks,** if there is a reason. Only `y` or `yes` goes on; 2 minutes without an answer mean no.
    `--yes` answers this question and the next one.
-3. **It lets the servers finish.** Both falkor-chat servers refuse new work with an error, for at most 90 s,
-   until each has said itself that nothing is unfinished; the broker's open calls are waited for as well, but
+3. **It lets the servers finish.** Both falkor-chat servers refuse new work with an error from now on. It
+   waits at most 90 s until each has said itself that nothing is unfinished; the broker's open calls are waited for as well, but
    it goes on taking new ones. Then it looks at everything once more. What is
    not confirmed by then, and every reason to ask that has begun since the list, is shown, and it asks
    again. After a "no", or Ctrl-C, both accept work again. A program that called one meanwhile
    may have to connect again; in an agent session, `/mcp reconnect falkor-chat-agent-team`.
-4. **It stops** the dashboard, both servers and ccg's broker, a running ccg rebuild, ccg's database and at last the main
-   database, which saves its data first: every write that it had confirmed is saved. Each gets a line that
-   says what became of it; a server that was ended by force and work that was cut off are named.
+4. **It stops** the dashboard, both servers and ccg's broker, a running ccg rebuild (one inside an
+   agent session's own server is left and named), ccg's database and at last the main database, which saves its
+   data first: every write that it had confirmed is saved. Each gets a line that says what became of it; a server
+   that was ended by force and work that was cut off are named.
 5. **It reports** which ports are free and what still runs and was not touched: other projects' programs, a
    storefront demo, `cypher` containers, sandboxes of ccg, the local model server, a download of the databases'
    image.
@@ -125,7 +126,7 @@ and was started again while `stop` ran is saved and stopped too, with exit 1 for
 **What a stop costs:** ccg's graph is gone (see below for the time a rebuild takes), and open agent sessions
 lose their connections; after the next start, `/mcp reconnect falkor-chat-agent-team` in each.
 
-**The main database is left running,** with exit 1, when its save fails or a server still needs it: one that
+**The main database is left running,** with exit 1, when its save fails or a server or the dashboard still needs it: one that
 did not end, one that somebody is starting by hand, or any falkor-chat server of this repository, a storefront
 demo included, that was started after the list; also when a file cannot be written, as on a full disk, or
 Docker did not pass the shutdown on. "Its last save is not confirmed" means that it has ended and nothing
@@ -141,8 +142,9 @@ limit, that would add up to about 20 minutes with `--yes`, and up to 10 more if 
 running. An agent runs it in the background, or with the longest limit its tool has, and reads `dev-env
 status` if it was cut off.
 
-**With no terminal** it lists, stops nothing and ends with exit 3. An agent shows the owner that list, and
-runs `stop --yes` only after the owner has agreed.
+**With no terminal,** when there is a reason to ask, it lists, stops nothing and ends with exit 3; with none, it goes on
+without asking: it waits for unfinished work, looks once more, and ends with exit 3 only if there is a reason to ask by
+then. An agent shows the owner that list, and runs `stop --yes` only after the owner has agreed.
 
 ## Rebuilding ccg's graph
 

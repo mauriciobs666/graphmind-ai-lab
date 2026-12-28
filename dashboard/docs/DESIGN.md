@@ -189,7 +189,7 @@ IP test is `ipaddress.ip_address`, never a prefix match.
 
 `server.Watchdog` checks every 5 s. The age of a source is `now - observed_at`, or `now - process start` while it has no
 result yet (start is taken before the scheduler starts). When the oldest age exceeds 120 s (`EXIT_AFTER_S`) it logs critical
-and ends the process with `os._exit(1)`, so the service manager restarts it. A check that times out is re-stamped fresh each
+and ends the process with `os._exit(1)`, so its unit restarts it (section 11; run by hand, nothing does). A check that times out is re-stamped fresh each
 cycle (section 4.1), so a hung dependency never trips it; only a dead poller does.
 
 ## 4. Check model
@@ -535,17 +535,27 @@ scheduler, watchdog and server. A refusal prints `dashboard: refusing to start: 
 | 1 | the port cannot be bound (`dashboard: cannot listen on ...`), or the watchdog exit (section 3.6) |
 | 2 | refused configuration, argument, registry, or a check that cannot be built |
 
-Logs go to stderr as `LEVEL logger: message`, so journald stamps the time.
+Logs go to stderr as `LEVEL logger: message`, with no time. Started by `dev-env`, stderr and stdout are appended to
+`~/.local/state/graphmind-ai-lab/dashboard.log`, a startup refusal included, and not to the journal.
 
 ## 11. Deployment
 
 - `run.sh` resolves everything from its own location, requires `dashboard/.venv` (else exits 1 pointing at `setup.sh`),
   unsets every `COORDGRAPH_*` variable, and runs `.venv/bin/python -I -m dashboard "$@"` (isolated mode: no `PYTHON*`
   variables, no user site, no working directory on `sys.path`).
-- `deploy/dashboard.service` is a systemd **user** unit template, never installed by code: configuration only through
-  `Environment=` lines (no `EnvironmentFile`; `DASHBOARD_TEST_SEAMS` never appears there or in `run.sh`), `Restart=always`,
-  `RestartSec=5`, `RestartPreventExitStatus=2` (a refused configuration is not restarted), the sandbox and resource directives listed in the unit file (`deploy/dashboard.service` is their one home;
-  `KillMode=control-group` reaps a leaked `docker run`). Systemd does not poll `/healthz`; recovery of a dead poller is the watchdog exit.
+- `dev-env/dev-env start` runs `run.sh` in the transient systemd **user** unit `graphmind-dashboard`, and `dev-env/dev-env stop`
+  ends it with the other services (`dev-env/docs/DESIGN.md`). No unit file is installed and nothing starts the dashboard at boot or
+  login. `run.sh` by hand runs it in the foreground, with no unit around it.
+- The unit's environment is built from scratch and holds six `DASHBOARD_*` keys: `DASHBOARD_BIND`, `DASHBOARD_PORT`,
+  `DASHBOARD_FALKORDB_DEV_PORT`, `DASHBOARD_COORD_PORT`, `DASHBOARD_CCG_PORT` and `DASHBOARD_FALKOR_CHAT_URL`. Every other key keeps
+  its default, whatever the caller's shell sets. `DASHBOARD_TEST_SEAMS` is not among them and does not appear in `run.sh`.
+- After a failed end, a watchdog exit or a taken port included, the unit starts the process again after 5 s, at most 5 starts in
+  300 s. A refused configuration (exit 2) and a clean end (exit 0) are not restarted. Systemd does not poll `/healthz`; recovery of
+  a dead poller is the watchdog exit.
+- The unit's sandbox and resource settings have one home, `DASHBOARD_PROPERTIES` in `dev-env/devenv/launch.py`. `PrivateTmp`,
+  `ProtectKernelTunables` and `ProtectControlGroups` are set but protect nothing on this system, so the process sees the shared
+  `/tmp`. `ProtectKernelModules` and `CapabilityBoundingSet` are left out: the user manager refuses them and the unit would not
+  start. `KillMode=control-group` ends every process of the unit at a stop, a leaked `docker run` included.
 - The process runs repo code unattended each cycle (`coordgraph`, `wilib`, `cypher-mcp/docker-run.sh`, and `git` over the
   repo with its filter drivers neutralised); the trust domain is
   the one agents already hold. Binding `0.0.0.0` without login is a stakeholder decision; exposure is in `dashboard/README.md`.
@@ -643,10 +653,11 @@ document (`web/index.html`, `app.js`, `guidance.js`, `initiatives.js`, `style.cs
   - **Commands.** A command is selectable text only: a `<code class="cmd">` (`display: block`, `user-select: all`, monospace)
     inside the block, never run by the page. Inside a row, notice or banner, and in a guidance block, there is no control and
     no link (no button, form, link or input); the only controls on the page are the static menu and the Initiatives controls
-    below, outside every expandable row. Fixed commands are seven: the repo scripts `cpg/infra/ccg-falkordb.sh up` and `status`,
-    `falkor-chat/scripts/start_falkordb.sh -d`, `falkor-chat/scripts/start_server.sh` and `cypher-mcp/build.sh` (which builds
-    an image), and `docker ps` (twice, one filtered to `falkordb-dev`). The scripts exist and are executable; none wipes
-    a store or rebuilds the coordination graph. A `syncPaths` item shows its `lead` and one command per whole path in `paths` (at most 20), and shows its
+    below, outside every expandable row. Fixed commands are nine: the repo scripts `cpg/infra/ccg-falkordb.sh up` and `status`,
+    `falkor-chat/scripts/start_falkordb.sh -d`, `falkor-chat/scripts/shop_spend.sh`, `cypher-mcp/build.sh` (which builds an image)
+    and `dev-env/dev-env start` (the fix for the agents' chat server); `systemctl --user stop graphmind-agents-server`, only for
+    that server when it is stuck, whose text says that it cuts off what the server is still doing; and `docker ps` (twice, one
+    filtered to `falkordb-dev`). The scripts exist and are executable; none wipes a store or rebuilds the coordination graph. A `syncPaths` item shows its `lead` and one command per whole path in `paths` (at most 20), and shows its
     `else` words, which describe `sync --changed`, whenever the finding's `detail.count` is not a number, exceeds the commands
     shown, or no command was built.
   - **`syncCommand(path)`** returns `coordination-graph/coordgraph.sh sync --confirm coordination '<path>'`, the path

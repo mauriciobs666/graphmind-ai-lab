@@ -7,6 +7,15 @@
 
 ## Open items
 
+### Two checks that only the owner can do (GAL-F0080, AC-1 and the dashboard's AC-7)
+
+- **Status:** 🔵 proposed
+- **Priority:** medium
+- **Touches:** none (checks only)
+
+- After a restart of the computer, no service of this repository runs until `teco` or `tico` is opened or `dev-env start` is run.
+- The dashboard (port 8300) opens from another device on the local network.
+
 ### Follow-ups of the start and stop command (GAL-F0080; own ID when work on it is opened)
 
 - **Status:** 🔵 proposed

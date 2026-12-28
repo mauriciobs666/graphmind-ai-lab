@@ -170,7 +170,7 @@ substitutions inside the model-config files (§1.8). A boolean flag is on for `1
 | `FALKORCHAT_AGENT_ID` | `assistant` | The workspace `Agent` the responder, the workflow trigger and the storefront post as and listen for; must match the `agentId` the seed scripts register. |
 | `FALKORCHAT_ENABLE_AGENT` | off | **On:** `_build_default_app` builds one `ModelGateway` and wires the embedding worker (every posted message and ingested chunk is embedded), the `IngestionPipeline` (per-chunk entity extraction) and the `AgentResponder` (§1.12). **Off:** the app is network-free and nothing out-of-band runs. |
 | `FALKORCHAT_WORKFLOW_ENABLED` | off | Read **only when `ENABLE_AGENT` is on**: also wires the workflow executor, the built-in tool registry (§1.11), the LLM guard judge, the `WorkflowTrigger` (§1.12) and the periodic due-run sweep. With `ENABLE_AGENT` off it changes nothing. Which routes answer `503` with the engine unwired: §1.4's run error map. |
-| `FALKORCHAT_TRIGGER_DEF_KEY` / `FALKORCHAT_TRIGGER_DEF_VERSION` | `triage` / `v1` | The materialized def an `@mention` starts (§1.12); also the def `GET /workspaces/{ws}/readiness` checks and samples `postSuccess` from. Must match a seeded def or `@mention`-to-start never fires. |
+| `FALKORCHAT_TRIGGER_DEF_KEY` / `FALKORCHAT_TRIGGER_DEF_VERSION` | `triage` / `v1` | The materialized def an `@mention` starts (§1.12); also a def `GET /workspaces/{ws}/readiness` checks, and the one it samples `postSuccess` from. Must name a def materialized into the workspace, or `@mention`-to-start never fires: `start_server.sh` seeds `triage@v1`, and another def has to be loaded first (§1.5). |
 | `FALKORCHAT_TRIGGER_RESPONDER_FALLTHROUGH` | **on** | Read only where the workflow engine is wired. **Cleared (`0`)** builds `WorkflowTrigger(responder=None)`: a message matching no workflow reaches nothing instead of the responder, whose retrieval is workspace-**wide** (`hybrid_search` with `channel_id=None`) and would otherwise surface another participant's messages. With the engine unwired, the responder is wired directly and this flag changes nothing. |
 | `FALKORCHAT_WORKFLOW_SWEEP_INTERVAL_S` | `30` | Seconds between ticks of the in-process due-run sweep (`Services.sweep_due_workflow_runs`), which runs only where the workflow engine is wired. A failing tick is logged and the loop continues. `POST /workflow-runs/due` is unaffected. |
 | `FALKORCHAT_STOREFRONT_ENABLED` | off | **On:** `_build_default_app` builds the storefront deployment — `storefront=True` (the `/shop/api` router, its error map, the startup preflight, and the `/shop` SPA mount **only when `FALKORCHAT_STOREFRONT_DIR` names an existing directory**) with `mount_mcp=False`, `dev_surface=False`. With the workflow engine wired, the executor is built with `human_speaker_label=storefront.CUSTOMER_SPEAKER_LABEL`, so customer lines reach the model's transcript as `Customer: …`, never under the participant's display name; assistant lines keep their name. Independent of `ENABLE_AGENT`: without it the storefront serves with no agent behind it. |
@@ -182,6 +182,7 @@ substitutions inside the model-config files (§1.8). A boolean flag is on for `1
 | `FALKORCHAT_STOREFRONT_LOCALES` | `en,pt-BR,es` | The languages a participant may join in, in the UI's offer order: the set `POST /shop/api/session` validates `language` against (anything else is `422 validation_failed`) and the list `GET /shop/api/health` reports for the SPA's chooser. A blank or all-separator value falls back to the default. |
 | `FALKORCHAT_STOREFRONT_THREAD_WINDOW` | `12` | How many of the conversation's latest messages the shop's agent is sent in a turn, the new one included. If older ones are left out, the agent is told so, so that it does not guess at them. A whole number of 1 or more; anything else stops the start. |
 | `FALKORCHAT_THREAD_LIMIT` | `100` | The size of anyio's default thread limiter — how many sync endpoints FastAPI offloads concurrently (anyio's own default is 40). Assigned in `_lifespan` before `yield`, the only place it can be (the limiter is event-loop scoped). Applies to every deployment, including the dev one. Headroom for the poll path, not load-bearing. |
+| `FALKORCHAT_DRAIN_FILE` | unset; empty counts as unset | Path of the drain file. Set, it turns on the counts in `GET /health` and, while the file exists, the refusal of new work (§1.12). `start_server.sh` and `start_agent_team.sh` default it to `$HOME/.local/state/graphmind-ai-lab/drain`. A storefront ignores it, with a warning. |
 
 The four legacy model env vars are refused at startup: §1.8.
 
@@ -259,7 +260,7 @@ lives.
 
 | Endpoint | Service method | `QUERIES.md` |
 |---|---|---|
-| `GET /health` | `ping` | liveness probe (trivial `RO_QUERY RETURN 1`) → `{"status":"ok"}`, or `503` when FalkorDB does not answer. Under `dev_surface=False` the same contract is re-registered bare by `create_app` (§1.3) |
+| `GET /health` | `ping` | liveness probe (trivial `RO_QUERY RETURN 1`) → `{"status":"ok"}`, or `503 {"detail": "FalkorDB unreachable"}` when FalkorDB does not answer. With a drain file configured, both replies also carry `inFlight` and `draining` (§1.12); a `503` here never means draining. Under `dev_surface=False` the same contract is re-registered bare by `create_app` (§1.3) |
 | `POST /channels` | `create_channel` | §3 create a channel → **201** |
 | `GET /channels[?limit=]` | `list_channels` | §3 list channels in a workspace |
 | `POST /channels/{cid}/threads` | `create_thread` | §3 create a thread → **201** |
@@ -318,9 +319,16 @@ Static paths (`/documents/search`, `/documents/batch`) are registered before
 
 **`GET /workspaces/{ws}/readiness`** is the HTTP form of `scripts/verify_workflows.sh`, checking
 the same two defs (`FALKORCHAT_TRIGGER_DEF_KEY`@`_VERSION` and `access-request@v1`) with the
-script's own problem wording. It answers `{ready, defs: [{key, version, defPresent,
+script's own problem wording. It answers `{state, ready, defs: [{key, version, optional, defPresent,
 snapshotPresent, inSync, problems}], postSuccess}`, always `200` — a cold graph reads as absent,
-never as an error. `ready` is a configuration-only signal. `postSuccess` is a separate,
+never as an error. `state` is `workflow-engine-off` when this process has no workflow executor wired
+(a setting, not a fault: no workflow would answer a mention), else `ready` or `not-ready` by the
+defs; `ready` is `state == "ready"`. `defs` is reported the same with the engine off. The script
+does not know the server's engine setting, so it judges the defs only. `access-request@v1` is
+sample data, `optional: true` unless it is the trigger def: with no snapshot in this workspace it has
+no problems and does not count against `ready`, whatever `reference` holds; with one, it is checked
+like any other. The web UI's badge reads `Ready to demo`, `Not ready` or `Workflow engine off`.
+`ready` is a configuration-only signal. `postSuccess` is a separate,
 informational sample of the trigger def's last 20 runs — `{defKey, defVersion, sampleSize,
 postedCount, rate, status}`, `rate` `null` and `status` `no-data` when there are none, `ok` when
 every sampled run posted, else `degraded` — never folded into `ready`.
@@ -333,7 +341,9 @@ every sampled run posted, else `degraded` — never folded into `ready`.
 `WorkflowDefSpecError` → `400`, `WorkflowDefNotFoundError` → `404`, `WorkflowDefConflictError` →
 `409`, `SearchNotAvailableError` → `503`, and the run errors below use the same envelope. A plain
 `HTTPException` 404 (the "… not found" rows above) answers FastAPI's `{"detail": …}`; a request
-failing Pydantic validation answers FastAPI's `422`.
+failing Pydantic validation answers FastAPI's `422`. While the server is draining, every request that
+is not a `GET`, `HEAD` or `OPTIONS` answers `503 {"error": "ServerDraining", "detail": …}` instead
+(§1.12).
 
 **Bounds.** Each upper bound shared by more than one layer is declared once, as a `schemas.py`
 constant, and read by every layer that enforces it: REST's Pydantic models and `Query()`/`Path()`
@@ -386,9 +396,10 @@ O(def). (3) **The snapshot is what the executor drives** (`executor._drive_loop`
 so `snapshot` is the operational truth and `def` (`reference`) is the intended truth. (4) The diff
 is **version-qualified** — it answers "same version, different content", never "wrong version"; to
 detect a stale *version*, compare `GET /workflow-defs` against `GET /workspaces/{ws}/snapshots`
-first, or run `./scripts/verify_workflows.sh <wsId>`, which checks both seeded defs at their
-expected versions in one command. There is no `latest` alias on the structure route: an operator
-investigating a version mismatch must name the version.
+first, or run `./scripts/verify_workflows.sh <wsId>`, which checks the trigger def and,
+where the workspace has a copy, the example `access-request`, at their expected versions in one
+command. There is no `latest` alias on the structure route: an operator investigating a version
+mismatch must name the version.
 
 > The publish/materialize receipt counts what was **submitted**; the structure read counts what is
 > **stored**. **A divergence between the two is a signal, not an endpoint bug.**
@@ -593,7 +604,7 @@ falkor-chat/
 │   ├── tests/                 # pytest suite; tests/data/ holds the model-config fixtures,
 │   │                          #   tests/eval/ the NLQ evaluation harness
 │   └── pyproject.toml         # fastapi, uvicorn, falkordb, mcp; dev: pytest, httpx, ruff
-├── web/{index.html, app.js, run-select.js}   # dev web UI; web/tests/ holds bare-node unit tests
+├── web/{index.html, app.js, run-select.js, readiness-text.js}   # dev web UI; web/tests/ holds bare-node unit tests
 ├── config/{models.json, opencode.example.json, opencode.cloud.example.json, logging.json, falkordb.env}
 ├── scripts/                   # bring-up, schema, seed and verify scripts (`falkor-chat/AGENTS.md`)
 ├── Dockerfile · compose.yaml
@@ -609,6 +620,7 @@ salesperson/dist/              # the storefront SPA build served at /shop (repo-
 | `services.py` · `storefront.py` | domain logic; the storefront's participants, turn executor and resets |
 | `repository.py` · `db.py` | every Cypher query; the FalkorDB connection |
 | `background.py` | out-of-band job wrappers both transports schedule (§1.12) |
+| `inflight.py` | the counts of unfinished work and the drain (§1.12) |
 | `trigger.py` · `responder.py` | the post-message handlers (§1.12) |
 | `executor.py` · `guards.py` · `proof_defs.py` | the workflow engine, transition guards, the shipped workflow defs |
 | `tools.py` · `querygen.py` · `pricing.py` | the agent tool surface (§1.11), the constrained query DSL, cart arithmetic |
@@ -624,6 +636,33 @@ calls the dev REST routes for channels, threads, messages, search, participants,
 (inline run cue and input form), the def list and def structure, snapshot structure and workspace
 readiness, and its readiness
 and snapshot calls name workspace `acme` in the path, which the server ignores (§1.4).
+
+**Start scripts and sample data.** The everyday services, both servers included, are started and
+stopped together by `dev-env` (`dev-env/docs/DESIGN.md`); the scripts below also run by hand.
+`start_server.sh` starts FalkorDB if none answers, prepares `server/.venv`, bootstraps the
+workspace, seeds the user and the agent and, with `FALKORCHAT_WORKFLOW_ENABLED` on (its default),
+`triage@v1`. `start_agent_team.sh` serves `ws:agent-team` on `:8200` with the workflow engine off and
+seeds only that workspace's agents. Neither loads sample data (the channel `demo-general`, its thread
+`demo-welcome`, the example `access-request@v1`): `scripts/load_sample_data.sh [<workspaceId>]` does,
+by hand, after the server's first start on that workspace. It can be repeated, and what is deleted
+afterwards does not come back with a server start.
+
+**The main database.** `scripts/start_falkordb.sh` names its default image by digest. How it keeps
+data and logs depends on `FALKORDB_LOG_DIR`, which defaults to `~/.local/state/graphmind-ai-lab/db-logs`
+for the container `falkordb-dev` on the volume `falkordb-data` only. Unset for any other name or
+volume, or set but empty, the container is disposable (`docker run --rm`) and no log is kept. With a
+folder:
+
+- The database saves itself after 300 s with at least 1 change, or after 60 s with 10000. A crash can
+  lose the writes since the last save.
+- An ended container stays until the next start, which copies its log to
+  `<end, no colons>-<12-character id>-<exit code>.log` (mode 0600), prints the path and removes the
+  container. The 5 newest logs of failed ends and the newest with exit code 0 are kept. A log that
+  cannot be copied is reported and lost, and the start goes on. Docker itself keeps at most 10 MB of
+  the log.
+- The start is refused (exit 125) while a container runs, or is paused, on the volume, or when Docker
+  cannot say. A container of that name that never ran may be another start in progress, so it is
+  removed only after 15 s.
 
 ### 1.6 TDD build order
 
@@ -709,7 +748,12 @@ count with no FalkorDB connection and no writes — the correct way to check a p
   from an earlier test item in the same pass will confound this check.
 - **MCP-scheduled jobs do not survive a restart** (schedulers: §1.12). A black-box check that
   restarts the server mid-pass can lose MCP-scheduled replies, embeddings or extractions with
-  nothing in any response saying so.
+  nothing in any response saying so. Drain the server first (§1.12): a plain Ctrl+C or SIGTERM does
+  not wait for them.
+- **A newly started workspace has no channel, no thread and no `access-request` def.** A pass that
+  needs them creates its own, or runs `scripts/load_sample_data.sh` first (§1.5).
+- **Every write answers `503 ServerDraining`: a drain file exists** (§1.12). It is a stop in progress
+  or a leftover, not a defect of the route under test.
 - **A long-running server serves the code it was started with.** `start_agent_team.sh` (`:8200`)
   runs without `--reload`, so a merged `services.py` change reaches live `ws:agent-team` searches
   only after a restart, and an offline suite cannot show the live process is stale. Compare the
@@ -727,7 +771,8 @@ count with no FalkorDB connection and no writes — the correct way to check a p
   `ModelGateway.from_env()` and its `{env:}`/`{file:}` references substituted whether or not anything
   routes to it, so a provider block with an unset variable fails startup by name; this is why the hosted
   `openai` block lives apart in `config/opencode.cloud.example.json`.
-- **`start_server.sh` runs uvicorn with `--reload` by default, watching the whole `falkor-chat/`
+- **`start_server.sh`, run by hand, starts uvicorn with `--reload` by default (`dev-env start` passes
+  its own `UVICORN_ARGS`, without it), watching the whole `falkor-chat/`
   tree — writing or editing ANY file there during a live acceptance pass (including your own
   `docs/test-plans/`/`docs/test-reports/` files) restarts the worker process and silently kills
   every in-flight background job** (the ingestion pipeline's extraction/embedding work, `mcp.py`'s
@@ -977,11 +1022,11 @@ Stated in `DESIGN.md` §6.1, agent node loop, "Prompt" bullet.
   them only to a dict config), so colour follows whether stdout is a terminal. `--log-level`
   still reaches the `uvicorn.*` loggers but never `falkorchat`. Change either by editing the file
   or by pointing `UVICORN_LOG_CONFIG` at another one.
-- **The shared `:8200` server's log (`~/.local/state/graphmind-ai-lab/agent-team-8200.log`) holds
-  only the current launch** (observed 2026-10-15: it began with that launch's header). A past
-  background-job traceback is gone after a restart; the graph keeps the outcome (`Document.status`,
-  `pendingJobs`, a missing `Chunk.embedding`), never the exception. Capture the log before restarting
-  when a failure must be diagnosed.
+- **Started by `dev-env`, the two servers log to `agents-server.log` (`:8200`) and `main-server.log`
+  (`:8000`) in `~/.local/state/graphmind-ai-lab/`.** Each launch is appended after a header line, so a
+  past background-job traceback is still there after a restart. The graph keeps only the outcome
+  (`Document.status`, `pendingJobs`, a missing `Chunk.embedding`), never the exception. Started by
+  hand, a server logs to its terminal only.
 - **Configuring logging in app code was rejected.** It would also run under pytest, where
   `falkorchat.propagate: false` would blind every `caplog` test, and inside every embedding of
   the app.
@@ -1109,8 +1154,38 @@ scheduled: the document stays `processing` and no update detection runs.
 the response on anyio's thread limiter (`FALKORCHAT_THREAD_LIMIT`). MCP spawns one daemon thread
 per job, unbounded, inside the tool call before it returns — a max-size batch ingest can spawn
 about 23,500 (20 documents × ⌈500,000 / 850⌉ chunks, `DESIGN.md` §9 × 2 jobs) — and a failure to start a thread is logged and that one job skipped. MCP threads are
-not tracked by `_lifespan` and die silently with the process. A storefront post schedules none of
+not waited for at shutdown and die silently with the process; the drain below is how a stop waits
+for them. A storefront post schedules none of
 this: its turn runs on the storefront's turn executor (§1.4) and its message is not embedded.
+
+**Unfinished work and the drain.** With `FALKORCHAT_DRAIN_FILE` set, `GET /health` also carries, on
+its `200` and its `503`, `"inFlight": {"requests": n, "mcpJobs": n, "sweep": n}` and `"draining"`:
+
+- `requests`: every request that is not a `GET`, `HEAD` or `OPTIONS`, until its background work has
+  ended, also when its client has gone. A request whose body has not fully arrived counts until it
+  completes or its connection closes. An MCP client's open event stream is a `GET` and is not counted.
+- `mcpJobs`: each MCP background thread, from before it starts until it ends.
+- `sweep`: a tick of the due-run sweep while it runs.
+
+While the file exists, `draining` is `true`, the sweep pauses, and every request that is not a `GET`,
+`HEAD` or `OPTIONS` is refused before any of it runs: `503 {"error": "ServerDraining", "detail": …}`.
+That includes every MCP call, whatever its tool does, and the opening of an MCP session. `detail` names
+the file, says that nothing was done, and asks the reader not to run `dev-env start` unasked: it
+clears a leftover file, but during a stop it waits and then starts everything again. Reads are still
+served, and work already started runs to its end. When the file is gone, normal service resumes
+without a restart. The file is made and removed by `dev-env` (`dev-env/docs/DESIGN.md`); neither the
+server nor the start scripts create or remove it. The server logs one warning at the first refusal
+for each file, and both everyday start scripts warn when the file already exists.
+
+`draining: true` with all counts at zero in the same reply means that nothing counted is running and
+nothing more will start. A refused request and a paused sweep tick are counted for a moment, so poll
+until zero. Two limits:
+
+- **One worker per server.** The counts live in one process's memory. With several uvicorn workers
+  (`--workers`, `WEB_CONCURRENCY`) `/health` answers for only one of them and may say idle while
+  another works. `dev-env start` passes `--workers 1`; the start scripts do not enforce it.
+- **A storefront has neither the fields nor the drain,** because its turns run on an executor that is
+  not counted.
 
 ---
 
@@ -1153,7 +1228,8 @@ app.mount("/mcp", mcp_app)           # agents connect at /mcp
 
 Every tool resolves `ctx` through `get_context` (§1.3). A failed call — a service error or an
 argument-bound violation — is an `isError` result whose text is `Error executing tool <tool>:
-<message>`; the error class name is not included. Each *declared* argument bound (below) is
+<message>`; the error class name is not included. A draining server refuses the call before MCP sees
+it, with an HTTP `503` (§1.12). Each *declared* argument bound (below) is
 advertised in the tool's `inputSchema`; the service-only ones are stated in its description.
 
 | MCP tool | Service method | `QUERIES.md` |
@@ -1220,6 +1296,14 @@ Streamable-HTTP; a consuming agent points at the URL (no subprocess):
 ```json
 { "mcpServers": { "falkor-chat": { "type": "streamable-http", "url": "http://localhost:8000/mcp" } } }
 ```
+
+The team's knowledge server (`ws:agent-team`) is `falkor-chat-agent-team` at
+`http://localhost:8200/mcp`, declared for this repository's sessions in the root `.mcp.json`. The
+agents `teco` and `tico` declare the same server in their own definitions, with a `headersHelper`,
+`claude/scripts/wait-for-mcp-server.sh`. It adds no header: it polls the server's `/health` (the URL
+with `/mcp` replaced) until it answers `200`, for about 9 s at most, then prints `{}` in either case.
+Claude Code runs it before each connection attempt, which gives a server that is still starting more
+time. A session that has given up does not try again by itself: `/mcp` → Reconnect.
 
 Unauthenticated — bind to localhost or a trusted network only. Run:
 `cd server && .venv/bin/uvicorn falkorchat.app:app` (bootstrap `ws:{FALKORCHAT_WS_ID}` first, by

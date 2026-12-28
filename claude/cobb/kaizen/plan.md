@@ -352,16 +352,14 @@ them, and rewriting a routing `description` has a behavioural surface for no ben
 - **Decision:** either add the one holding-cost clause (about 25 words) to the `AGENTS.md` atomicity paragraph and cite it from `teco.md`, or accept the split because only the integrator holds files across units. Headroom is no longer the objection: `claude/AGENTS.md` measures 1,990 words.
 
 
-### K-055 — Follow-ups left open by K-054 (environment auto-bring-up)
+### K-055 — `freshness.md` names one consumer of its rules, and there are two
 
 - **Added:** 2026-10-14
 - **Status:** 🔵 proposed
 - **Priority:** low
 - **Origin:** K-054 delivery and its analyst review (`claude/docs/reviews/teco-env-autostart.md`).
-- **Where it stands:**
-  - **(a) Cold start still misses the MCP connect window, narrowly.** Claude Code connects MCP servers in parallel with `SessionStart`, retries a refused HTTP connect 3 times (1s/2s/4s, ~7s) and then gives up until `/mcp` Reconnect. `start_agent_team.sh` now skips `pip install -e` when its install stamp is current (`4587e4de`; `a4bd818b` degrades to a reinstall when the manifest, venv python or `sha256sum` is missing): a warm start saves ~2s of ~3.5s. A truly cold venv still installs for ~16s and so still misses the window. Fixing that needs prebuilt wheels or a different launch design, not attempted; a stdio MCP shim that waits stays rejected because it changes the transport for every agent. A delegated `teco` is covered, since step 1 runs the same script by hand.
-  - **(b) Only `teco` brings the environment up.** `.claude/settings.json` has no `SessionStart` entry for `claude/teco/hooks/ensure-environment.sh` (checked 2026-12-18); the hook runs from `teco`'s frontmatter only. If a main session of another agent hits `ECONNREFUSED` on `ws:agent-team`, register it there (its input carries `agent_type` under `--agent`, so it can filter). Registering it is the stakeholder's edit.
-  - **(c) `freshness.md` names one consumer.** The `Consumer:` line of `skills/cpg-analysis/references/freshness.md` (line 5) names only `teco` at dispatch, while the start-time report in `ensure-environment.sh` now reads it too; one clause, if that skill's owner wants it.
+- **Fact:** The `Consumer:` line of `skills/cpg-analysis/references/freshness.md` (line 5) names only `teco` at dispatch time. `claude/teco/hooks/ensure-environment.sh` implements the same rules, at session start and in teco's first step, so a change to the recipe can leave the script behind.
+- **Decision:** add one clause to that line that names the script, if the skill's owner wants it.
 
-> Summary: K-054 follow-ups: (a) a cold venv still installs ~16s and misses the MCP retry window (warm start fixed); (b) the environment hook is not registered in `settings.json`; (c) `freshness.md`'s `Consumer:` line omits the start-time report
+> Summary: `freshness.md`'s `Consumer:` line omits `ensure-environment.sh`, which implements its rules
 

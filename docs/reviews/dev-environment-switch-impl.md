@@ -897,3 +897,63 @@ CPG: considered, not relevant — none covers `dev-env/`, and the changed module
 ### Not checked
 
 The real broker, `--live`, a reboot, a Claude Code session, Ctrl-C (read only), the full suites (the coordinator's run), and the growth of the plan (not in scope).
+
+## Spec check at the close
+
+**Scope (2026-12-28).** The uncommitted `dev-env/docs/DESIGN.md` (whole component, every file of `dev-env/devenv/`, `libexec/` and the entry read), `dev-env/AGENTS.md` and `README.md`, `falkor-chat/docs/SERVER.md`, `dashboard/docs/DESIGN.md`, `claude/docs/SPEC.md`, K-055, and the `dev-env` sentence in root `AGENTS.md`, against the shipped code; for `claude/` the committed one.
+
+CPG: considered, not relevant — none covers `dev-env/`, and the check is of sentences against code that was read directly.
+
+**Verdict: needs changes.** Four statements about `stop`, all in `dev-env/`, each repaired by the wording below. The other four documents have no untrue statement and no omitted contract that I found.
+
+### Findings
+
+**S1 (blocker, verified). `dev-env/docs/DESIGN.md` §6, "Exit 0" and "Exit 1": a stop that leaves something of another checkout exits 1, and the text says 0.** §3 says that a unit or broker of another checkout "is not ours"; §6 says that exit 0 means "no service of ours is left" and that other programs "do not change that". Code: `ending.py` `end_broker` and `_is_elsewhere` set `left` (the second also `failed`), and `shutdown.py` `run`, `whole = not any(e.left …)`, makes that exit 1. Run with the real functions: nothing left 0, broker of another checkout 1, its rebuild 1. `README.md` has it right. A container that is paused or under another name, with the main database's data, or ccg's own, gives 1 too.
+*Wording, for the last sentence:* "Exit 1 follows when something of ours runs or may run; when a server, a dashboard, a broker or a rebuild of another checkout, or a container that has the main database's data or is ccg's, was left alone; when sandboxes of an ended rebuild are not known to be gone; or when another run had replaced the main database of the first list."
+
+**S2 (major, verified). `DESIGN.md` §6 step 3 and `README.md`, "What `stop` does", 3: the 90 s limit the wait, not the refusal.** Both say that the servers refuse new work "for at most 90 s". Code: `stop.py` `run` creates the drain file before the wait and removes it only at the end or after a no, so the servers go on refusing through the second look, its question (up to 120 s) and the ending. Run: the file is there while the second question is asked.
+*Wording, DESIGN:* "**Drain:** from here until the end, or a no, the drain file makes both servers refuse new work. `stop` waits at most 90 s until each has said in one answer that it does and that nothing is unfinished." *README:* "Both falkor-chat servers refuse new work with an error from now on. It waits at most 90 s until each has said itself that nothing is unfinished;"
+
+**S3 (major, verified). `README.md`, "With no terminal": "with none, it stops everything at once" is not always so.** The drain and the second look still come, and what they find is asked about by the same rules. Run without a terminal, with a clean first list and a reason at the second look: exit 3, nothing stopped. `DESIGN.md` §6 steps 2 and 4 are right.
+*Wording:* "with none, it goes on without asking: it waits for unfinished work, looks once more, and ends with exit 3 only if there is a reason to ask by then."
+
+**S4 (major, read). `DESIGN.md` §6, "Main database": the list of when it is left running lacks cases.** It reads as complete, and names only "a server". Code: `shutdown.py` `SERVERS` includes the dashboard, so one that did not end keeps the database too; `database_end.py` `look` leaves it when the first list could not tell which container it was, or another container has taken its place; `_shut_down` and `_changed` leave it when the mark cannot be written or its restart policy cannot be taken off, and `_in_use` when ccg's log cannot be written. All give exit 1.
+*Wording:* "It is left running when the save fails, the shutdown cannot be sent or is refused, a file that `stop` needs cannot be written, its restart policy cannot be taken off, it is not known to be the container of the list, or somebody needs it: a server or the dashboard that did not end or comes up again, or a falkor-chat server that was not in the list." In `README.md`, "a server still needs it" becomes "a server or the dashboard still needs it".
+
+### One-liners (no second pass for these)
+
+- `DESIGN.md` §9, "a name that others chose stands in ‹ ›": not the container that holds the web console's port (`services.py`, `_holder`). Its name can hold no blank, so nothing can be faked with it.
+- `DESIGN.md` §1, "or cannot be told": without a `docker` command nothing is refused, and the databases are `unknown` (`identity.py`, `docker_refusal`).
+- `DESIGN.md` §8: the values of `rebuild.outcome` are missing: `launched now`, `already running` or null.
+- One fact in two specs, all copies true today: the waiting script (`SERVER.md` §2, `SPEC.md` §2.1) and the dashboard's 5 starts (`dashboard/docs/DESIGN.md` §11, `dev-env/docs/DESIGN.md` §4). One should cite the other.
+
+### What the writers reported
+
+- **`stop` without a terminal goes on when there is no reason to ask:** true (`stop.py`, `run`: `found.asks and not _agreed`). What was left untrue is S3.
+- **`start --help`, "about half an hour":** true, in `cli.py` `parser`; the docstring of `launch.py` `ccg_rebuild` says it too. Code text; the specs say about 36 minutes.
+- **FR-2, a rebuild started in an agent session cannot be ended:** true premise. `ending.py` `is_refresh` accepts this checkout's own refresh command whoever started it; only one inside the session's MCP server is left. The spec says it right; the requirement needs the narrower words.
+- **`dashboard/dashboard/__main__.py`:** true, "Journal-friendly … journald stamps the time". Code text; `dashboard/docs/DESIGN.md` §10 is right.
+
+### What is solid
+
+Nothing that `dev-env/AGENTS.md` gave up is lost: every state file, JSON field, note kind and the warning on foreign text is in §7 to §9, and the live `status --json` has the documented fields. `SERVER.md` matches the code on the counts, the refusal, both `/health` replies, `readiness`, the sample data and the log and save rules of the main database. The dashboard's nine commands, six keys and unit settings, and `SPEC.md` §2.1, §7, §9 and check 20 match. K-055's fact is true. The root `AGENTS.md` sentence is true. Section numbers are kept, and no change history is told.
+
+### Not checked
+
+No suite was run. Measured times (about 23 s for a starting server, the dashboard settings without effect) and Claude Code's own behaviour are taken from the cited records.
+
+### Proposed REVIEW.md lines
+
+Root `REVIEW.md`, *Always check* (source: S1, S4):
+
+- A spec's sentence on when a command exits 0 or not, or leaves something running, is checked term by term against the expression that decides it: for each term, set it alone and compare what the sentence predicts with what the code returns.
+
+### Recheck of the corrections (2026-12-28)
+
+- **S1:** fixed. `DESIGN.md` §6 gives exit 1 for each kind that `shutdown.py` `run` counts, and agrees with `README.md`.
+- **S2:** fixed in both files. The refusal lasts until the end or a no, and the 90 s are the wait; the paragraph on a no or a signal fits it.
+- **S3:** fixed. `README.md` now says the same as `DESIGN.md` §6, steps 2 and 4.
+- **S4:** fixed in both files. Every reason in `database_end.py` and `_in_use` is covered.
+- **One-liners:** §1, §8 and §9 are fixed and true. The facts told in two specs stay, by the coordinator's choice. The three code texts are true now.
+
+**Final verdict: approve.** No new untrue statement. Read against the code; nothing was run again.

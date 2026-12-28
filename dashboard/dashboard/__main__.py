@@ -1,8 +1,8 @@
 """`python -m dashboard`: wires config, checks, scheduler, server and watchdog (plan 3.6).
 
-Journal-friendly: every line goes to stderr as `LEVEL logger: message` (journald stamps the
-time); a startup refusal prints one `dashboard: refusing to start: <why>` line and exits non-zero
-(2 for a refused configuration or registry, 1 when the port cannot be bound).
+Every line goes to stderr as `LEVEL logger: message`, without a time; a startup
+refusal prints one `dashboard: refusing to start: <why>` line and exits
+non-zero (2 for a refused configuration or registry, 1 when the port cannot be bound).
 
 Wiring facts the reviews pinned: one `Scheduler` per process; the scheduler, the server and the
 watchdog all read one clock (`time.monotonic`); the watchdog's `start` is taken before the

@@ -34,7 +34,7 @@ def parser() -> Parser:
     start.add_argument("--only", choices=list(BY_NAME), metavar="SERVICE",
                        help="one service: " + ", ".join(BY_NAME))
     start.add_argument("--rebuild-ccg", nargs="?", const="", metavar="SYSTEM",
-                       help="also rebuild ccg's graph, in the background (about half an hour)")
+                       help="also rebuild ccg's graph, in the background (about 36 minutes, several hours on a busy machine)")
     start.add_argument("--json", action="store_true", help="the result as one JSON object")
     status = commands.add_parser("status", help="what runs and what does not; changes nothing",
                                  allow_abbrev=False)

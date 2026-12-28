@@ -62,8 +62,8 @@ engineering** (Claude Code and OpenCode artifacts).
 - `dev-env/` — `dev-env start` brings up this repository's own services (main database, both falkor-chat servers, ccg's
   database and broker, dashboard) and says per service whether it is ready; `status` only reads; `stop` lists what is open, asks,
   and stops everything (it costs ccg's graph). Standard-library Python, one systemd
-  user unit per server, nothing starts by itself. **The shipped entry acts on the live environment; tests go through
-  `dev-env/tests/run-dev-env`.** Not yet in everyday use (`docs/plans/dev-environment-switch.md`).
+  user unit per server; opening `teco` or `tico` in any project runs `start`, nothing starts after a reboot by itself. **The
+  shipped entry acts on the live environment; tests go through `dev-env/tests/run-dev-env`.**
 - `kiro/` — A checked-in Kiro CLI agent (`falkor-chat-demo`) connecting to `falkor-chat`'s MCP
   server as a client, restricted to `send_message`/`read_messages`, demoing that
   connectivity; plus a broader, still-Draft multi-agent vision in `kiro/DESIGN.md`.
@@ -99,7 +99,7 @@ engineering** (Claude Code and OpenCode artifacts).
 | `claude/` | `claude/README.md` · `claude/AGENTS.md` |
 | `coordination-graph/` | `coordination-graph/README.md` · `coordination-graph/AGENTS.md` · `skills/coordination-graph/SKILL.md` |
 | `dashboard/` | `dashboard/README.md` · `dashboard/AGENTS.md` · live spec: `dashboard/docs/DESIGN.md` · `docs/requirements/dashboard.md` · `docs/plans/dashboard.md` · `docs/requirements/dashboard-initiatives.md` · `docs/plans/dashboard4.md` |
-| `dev-env/` | `dev-env/README.md` · `dev-env/AGENTS.md` · `docs/requirements/dev-environment-switch.md` · `docs/plans/dev-environment-switch.md` |
+| `dev-env/` | `dev-env/README.md` · `dev-env/AGENTS.md` · live spec: `dev-env/docs/DESIGN.md` · `docs/requirements/dev-environment-switch.md` |
 | `kiro/` | `kiro/README.md` · `kiro/docs/requirements/kiro-demo-agent.md` · `kiro/DESIGN.md` |
 | `mcp-monitor/` | `mcp-monitor/README.md` · `mcp-monitor/AGENTS.md` |
 | `model-bench/` | `model-bench/README.md` · `model-bench/AGENTS.md` · live spec: `model-bench/docs/DESIGN.md` (design), `model-bench/docs/FORMATS.md` (formats) · `docs/requirements/small-model-benchmarking.md` · `docs/plans/small-model-benchmarking.md` |
