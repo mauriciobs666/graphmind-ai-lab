@@ -38,3 +38,4 @@ Rulings:
 - 2026-12-27, stakeholder: a new project gets the full feature close (FR-4).
 - 2026-12-27, stakeholder: the requirements document may be written during the kickoff interview (AC-1).
 - 2026-12-27, stakeholder: the build is handed to `teco`, with `cobb` on the units the plan gives it. `teco` runs this ledger from here.
+- 2026-12-28, stakeholder (to `tico`, on running the D1 re-test now or later): later, after the weekly usage limit resets. Nothing is scheduled; the stakeholder starts it. Still unanswered: whether the re-test may claim `TSTA` and `TSTB` again.
