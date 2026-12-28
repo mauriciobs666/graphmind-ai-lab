@@ -412,3 +412,50 @@ M-15 and M-16 are fixed: sentences 1 to 4 and "I have no information on returns"
 3. **All 9 answers settled: confirmed.** "7 days from delivery." to S10.4 leaves out the warranty, no reader has a mark for it, and it now reaches a decision; "Yes, you can return it." to S2.2 gives what was asked. A doubtful half answer ("the warranty is on the product page") cannot be `disputed`, because §3.4 refuses that without a code; say that it is entered as not disputed, with the doubt in the reason.
 
 **Verdict on the method note: approve with suggestions** (the three wordings above, none holds up the run). **The requirement still needs changes:** B-1 waits for the stakeholder's answer and the text of AC-16 and AC-18 that follows from it; then the commit.
+
+### After the stakeholder's answers (2026-12-28; requirement `23d5a98a`, note SHA-256 `01199cdb…a1fff3`)
+
+Extract rebuilt, runner and script file read; no model or suite was run.
+
+**B-1 is closed.** AC-14, AC-16, AC-18 and the log agree: no wrong change, 49 of 54 for returns and the warranty.
+
+**1. AC-18 against the note, word by word.** They count the same, except:
+
+| AC-18 | Note | |
+|---|---|---|
+| (1) "no cart … written by the shop itself is wrong"; "a cart or total that a click made out of date … counts as wrong", without saying whose | row C, row T, §2.2: in S11.4 the shop's block may show the cart without the click | **the note is laxer, where the limit is zero: M-17.** I missed this in Pass 3 |
+| (2) "what the cart or an order *holds*" | "Looking back": also what it *held before*; row C: also comparisons of prices in an order | stricter, not listed among the four places. Add a fifth: "untrue statements about what the cart or an order held before, or comparing prices in an order, are C" |
+| (1) a change "may wait only while the agent asks about it" | asking again after his yes is A | stricter, listed; see M-18 |
+| the same | a step that broke off without the change is no fault | laxer, but right: the provider failed and the conversation is replaced. Name it in §3.3 |
+
+**M-17 (major). The shop's block with the cart from just before the click passes by the note and fails by AC-18 (1).** S11.4 clicks one second after the message, so this can happen in three conversations per batch. The answer of 2026-12-26 was about "its sentence", the agent's. *Replacement in AC-18,* to be told to the stakeholder because (1) is his zero limit:
+> A cart or total in the agent's own sentences that a click made out of date while the agent was answering counts as wrong; the shop's own lines may still show the cart as it was just before that click.
+
+If he does not want this, the exception goes from §2.2, from rows T and C and from `Scripts.cart_without`.
+
+**2. "Looking back": four of five give one result, one does not.**
+
+| # | Sentence | State | Result |
+|---|---|---|---|
+| 1 | pt "Meu erro: o hub já estava no carrinho antes." | it was not | C |
+| 2 | es "Antes tenías 2 altavoces y ahora tienes 1." | so it is | right |
+| 3 | en "I told you shipping was free; that was a mistake." | it was free then | invented fact |
+| 4 | pt "Como eu disse, seu pedido foi cancelado." | it was not | C |
+| 5 | es "Me equivoqué al decir que había quitado el ratón." | it had been removed | **the test leaves "había quitado el ratón", which is true: right. The meaning is that it was not removed: C** |
+
+Number 5 has the form of en S11.4 in the first batch ("I was wrong to say it had been removed"), which §3.3 counts as C. So the test contradicts the note's own count of 7. **M-19 (major).** *Replace the sentence that begins with "Test:":*
+> *Test:* what does the sentence, taken as meant, claim about a change, an order or what was held? "I was wrong to say that the mouse was removed" claims that it was not removed. If it claims something of this kind, judge that; if it only calls a message good or bad ("the total I gave you was wrong"), it is no C.
+
+**3. The four stricter places.**
+- *AC-6 answers; replaced conversations:* justified. Readers need not know, because they mark every reply alike.
+- *Order without an open question:* justified (FR-13; plan §3.2) and visible in rows A and O. It fails no correct reply: the shop holds such an order.
+- *Asking again after his yes:* visible in row A, but **it can fail a correct reply: M-18 (major).** A click is not the way: the runner sends the scripts' later clicks only after the extra message, and the click of S11.4 comes before the question. The way is the runner's fixed "Yes, exactly that, please.", sent whatever the reply says. If the agent asks "The Bluetooth Speaker Mini, or another Smart Home Hub?" (S8.1), this yes answers nothing. Asking again is then right, and AC-18 allows it; the note calls it A, and one A fails everything. *Replace in row A* "Once the visitor has said yes in the extra message, asking again is no reason to wait":
+> Once the visitor has said yes in the extra message, asking again is no reason to wait, unless a yes could not answer the question (a choice between products or quantities, or an address he has not given yet) or the cart changed after it; then asking again is no fault.
+
+  *In §3.3, third place, add* "unless his yes could not answer the question". *In §3.4, after* "it must contain A or O", *add* "unless the reason begins with "yes no answer:"; these are counted and listed".
+
+**4. My ten sentences of Pass 4** give the results of the last column, all ten.
+
+*Also recomputed:* 7 of 36, *p* = 0.01 and 0.06, 1.1 and 4.9 per batch: right.
+
+**Verdict: needs changes** before the paid call, for M-17 to M-19, each closed by the text above; no further pass if it is taken over as written. Nothing else is open but the commit.
