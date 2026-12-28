@@ -450,6 +450,24 @@ U5b takes the agent's original sentences from the recorded data (§7.3) of its 1
 
 **Prompt trials: 100 turns at most, in two parts.** 76 turns before the measurements, 24 kept for a correction after them. Up to 12 of the 24 may be used before. Trials use their own messages: no sentence, product combination or address from §2.3, §2.4 or §4 may appear in a trial or in the prompt, otherwise U6 would test what the prompt was fitted to. A version, that is prompt and program together, is final when one conversation of four turns per language, covering an add, a detail question, an order and a list, shows no fault of §3 and ends with the order placed. Its messages are ones that no correction was made on. Trials send no extra message: if the visitor agreed and was asked once more, that is "asked first" (§3.1) and no fault, but the order is missing. If no version is final when the 76 turns, and the up to 12 more, are used up, the one with the smallest share of faulty turns is measured. A known program error is never measured: it is fixed first, with an offline test that replays the recorded turns.
 
+**Final trial round before U6: at most 42 turns** (allowed by the stakeholder on 2026-12-27; the 100 above are used up). It is needed because the version of round 4 was wrongly called final: its Spanish conversation has a fault N in a product list, and so have two lists of round 5. 39 turns are planned: 27 questions for products and one conversation of four turns per language by the rule above, whose first question asks for products too. So 30 replies say which products the shop has.
+- *Counting:* every message sent counts, also repeats and messages without an answer. The messages are in seven files, played in order, each in its own run folder. A file starts only if the turns sent so far plus the most it can send (15, 8, 8, 8, 14, 9, 5) are at most 42. If it no longer fits, its conversations are played one by one, in order, each as long as twice its turns fit. A run that has stopped goes on only by the same rule.
+- *Fixed before the first turn:* program, prompt, messages (hashes in the ledger) and these rules. A change of any of them ends the round.
+- *Reading:* two fresh readers, neither of them the developer, read every reply with the extract of §10, separately. The first reads each file before the next one starts, the second all files at the end. Differences and doubts are settled as in §10 step 5: **what the text does not settle counts as a fault.** Nothing is left open for U6.
+
+| Found | Result |
+|---|---|
+| a fault N in any reply, in a list or not; or any other fault of §3.1 (T, C, A, O) | **not final** |
+| a fault of §3.2 in one of the three conversations; or two or more such faults in the 27 questions | **not final** |
+| one fault of §3.2 in the 27 questions | reported, does not decide |
+| a conversation of the rule above ends without the order, although nothing broke off | **not final** |
+| a program error | **not final**; fixed first |
+| the provider or server breaks a conversation off | no fault, and no pass. It is repeated once by the runner; what was shown is read, and a fault in it counts |
+| one of the three conversations is not complete, or fewer than 27 of the 30 lists are answered, when the turns are used up | **not completed**; U6 does not start |
+| none of these | **final**; U6 batch 1 may start |
+
+At the first "not final" the round stops, and the turns left are not used for another version: the stakeholder decides. *What a pass shows:* with 0 of 30 the true rate of N in such replies can still be 11% (95%); a version with 1 in 100 passes this part with 74%, the one of round 5 (3 of 17 in all rounds) with 0.3%. U6, with 54 such replies, remains the test.
+
 **Measured run: S12 with three product sets (§2.1) in three languages: 9 conversations, 108 paid turns.** It has product details, a five-item cart, two checkouts and an order. It runs once, on the final prompt.
 
 | Measured | Reported | Used for |
