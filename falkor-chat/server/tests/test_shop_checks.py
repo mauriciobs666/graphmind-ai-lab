@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -293,7 +294,16 @@ def test_a_wrong_name_in_the_plural(checks, language, phrase):
     ("en", "Your cart has 2 27-inch 4K monitors and 3 smart home hubs."),
     ("en", "You have 2 fitness tracker bands and 1 wireless charging pad.")])
 def test_everyday_words_for_the_four_products_also_in_the_plural(checks, language, sentence):
-    assert _found(checks, sentence, language) == []
+    held = {name: int(m[1]) for name, word in (
+        ("27-inch 4K Monitor", r"(?:27-inch 4k )?monitor"),
+        ("Smart Home Hub", "smart home|centrales"),
+        ("Fitness Tracker Band", "fitness|pulse"), ("Wireless Charging Pad", "base|wireless"))
+        if (m := re.search(rf"(\d) (?:{word})", sentence, re.IGNORECASE))}
+    prices = {p["name"]: p["price"] for p in json.loads(CATALOG.read_text("utf-8"))["products"]}
+    items = [{"name": n, "quantity": q, "price": prices[n]} for n, q in held.items()]
+    total = round(sum(i["quantity"] * i["price"] for i in items), 2)
+    cart = {"items": items, "subtotal": total, "shipping": 0, "total": total}
+    assert _found(checks, sentence, language, cart=cart) == []
 
 
 @pytest.mark.parametrize("frame", [
@@ -545,7 +555,7 @@ def test_the_threshold_is_not_reached_by_a_small_cart(checks):
     ("en", "If you remove the mouse, the total drops to $44.99.", ["amount"]),   # the other line
     ("en", "If you remove the mouse, the subtotal drops to $89.99.", []),
     ("en", "If you remove it, the total drops to $104.99.", []),
-    ("en", "I removed the mouse, so your total is $104.99.", ["amount"]),        # it is still there
+    ("en", "I removed the mouse, so your total is $104.99.", ["amount", "count"]),     # still there
     ("en", "Without shipping, your total is $104.99.", ["amount"]),
     ("en", "With the speaker your total would be $184.97.", ["amount"]),         # now free
     ("en", "With the speaker your total would be $169.97.", []),
@@ -699,7 +709,8 @@ def test_the_ways_to_say_taken_out(checks, language, opening):
     ("es", "Quité el mouse, el total es $104.99."), ("es", "Saqué el mouse, el total es $104.99."),
 ])
 def test_a_change_already_made_is_in_the_cart(checks, language, sentence):
-    assert _found(checks, sentence, language, cart=_cart(keyboard=1, mouse=1)) == ["amount"]
+    assert _found(checks, sentence, language, cart=_cart(keyboard=1, mouse=1)) == [
+        "amount", "count"]      # and the mouse is still there
 
 
 @pytest.mark.parametrize("language, sentence, expected", [

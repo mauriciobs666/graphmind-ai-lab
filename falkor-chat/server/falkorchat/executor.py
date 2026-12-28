@@ -203,11 +203,13 @@ class _TransitionDecision:
 @dataclass(frozen=True)
 class Post:
     """A message ready to be posted: the whole visible `text` and, for a reply with facts, the
-    two parts in which it goes back to the model later. Both parts, or neither."""
+    two parts in which it goes back to the model later. Both parts, or neither. `agent_cart` is
+    stored with it for the policy's next turn; the model never gets it."""
 
     text: str
     shop_facts: str | None
     agent_text: str | None
+    agent_cart: str | None = None
 
 
 @dataclass(frozen=True)
@@ -238,6 +240,9 @@ class TurnPolicy(Protocol):
 
     def context(self, state: Any) -> dict[str, Any]:
         """Added to the CONTEXT block of this turn; never stored in the run."""
+
+    def notes(self, state: Any) -> dict[str, str]:
+        """Lines for the model alone, by the id of the thread message each stands before."""
 
     def before_call(self, state: Any, call: ToolCall) -> Hold | dict[str, Any] | None:
         """Hold the call, or hand the tool arguments the model has no part in, or neither."""
@@ -1102,11 +1107,13 @@ class WorkflowExecutor:
         self, ctx: CallContext, run: dict[str, Any], turn: _Turn, post: Post,
         arguments: dict[str, Any], emissions: list[str],
     ) -> str:
-        """Post `post` with the `post_message` tool. The two parts go through `run`, which
-        the model cannot write to."""
-        parts = {} if post.shop_facts is None else {
-            "postParts": {"shop_facts": post.shop_facts, "agent_text": post.agent_text},
-        }
+        """Post `post` with the `post_message` tool. What is stored beside the text goes
+        through `run`, which the model cannot write to."""
+        stored = {} if post.shop_facts is None else {
+            "shop_facts": post.shop_facts, "agent_text": post.agent_text}
+        if post.agent_cart is not None:
+            stored["agent_cart"] = post.agent_cart
+        parts = {"postParts": stored} if stored else {}
         content = self._tools.dispatch(
             "post_message", {**arguments, "text": post.text}, ctx=ctx, run={**run, **parts},
         )
@@ -1214,12 +1221,13 @@ class WorkflowExecutor:
         # raised or falsely flagged as a violation (plan §3.2).
         required = set(_str_list(config.get("requiredTools", []))) & granted_set
 
-        shown_ctx, own_shop_lines = run_ctx, False
+        shown_ctx, own_shop_lines, notes = run_ctx, False, {}
         if turn.policy is not None:
             shown_ctx, own_shop_lines = {**run_ctx, **turn.policy.context(turn.state)}, True
+            notes = turn.policy.notes(turn.state)
         messages = self._assemble_messages(
             config, shown_ctx, thread_msgs, human_speaker_label=self._human_speaker_label,
-            own_shop_lines=own_shop_lines,
+            own_shop_lines=own_shop_lines, notes=notes,
         )
         opening = next(m for m in messages if m["role"] != "system")
         request = {
@@ -1719,7 +1727,7 @@ class WorkflowExecutor:
     def _assemble_messages(
         config: dict[str, Any], run_ctx: dict[str, Any],
         thread_msgs: list[dict[str, Any]], *, human_speaker_label: str | None = None,
-        own_shop_lines: bool = False,
+        own_shop_lines: bool = False, notes: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Build the node's opening message list (§2.2): the node `systemPrompt`, then the
         recent thread turns as conversation messages (role-mapped, each `"{speaker}:
@@ -1750,6 +1758,7 @@ class WorkflowExecutor:
         empty part sends nothing. A model continues what its own turns look like, so it must
         not find the shop's facts in them. With `own_shop_lines` a visitor's line that
         begins like the shop's gets the visitor's label, so nobody can write in its name.
+        `notes` (`TurnPolicy.notes`) are such lines too, each before the message of its id.
 
         K-056 (`docs/reviews/salesperson-tool-reliability-ml.md` §4.1/§4.3) originally folded
         a `[verified via <tool>]` breadcrumb into a replayed `assistant` turn here, sourced
@@ -1771,6 +1780,8 @@ class WorkflowExecutor:
             else:
                 speaker = m.get("displayName") or m.get("authorId") or "member"
             text = m.get("text", "")
+            if notes and m.get("msgId") in notes:
+                _append_turn(messages, "user", notes[m["msgId"]])
             if role == "assistant" and m.get("shopFacts") is not None:
                 if m["shopFacts"]:
                     _append_turn(messages, "user", f"{SHOP_LABEL}{m['shopFacts']}")

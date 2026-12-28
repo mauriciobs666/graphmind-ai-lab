@@ -61,6 +61,12 @@ WORDS = {
 }
 
 
+def _after_removal(text):
+    """A cart of as many items, without the speaker if the text says that it was taken out."""
+    gone = re.search(r"(?:removed|Tirei|Retirei|Removi|Quité) \w+ (?:speaker|caixa|parlante)", text)
+    return [(HUB, 2), (MOUSE, 1), (WEBCAM, 1)] if gone else FOUR_OF_THREE
+
+
 def _written(sentence, items, products):
     return sentence.replace("#", str(items)).replace("%", str(products))
 
@@ -71,9 +77,9 @@ TEMPLATES = [(lg, s) for lg, sentences in SENTENCES["aboutTheCart"].items()
 
 @pytest.mark.parametrize("language, sentence", TEMPLATES)
 def test_the_right_count_passes_and_any_other_does_not(checks, language, sentence):
-    words = WORDS[language]
-    assert _faults(checks, _written(sentence, 4, 3), language=language) == []
-    assert _faults(checks, _written(sentence, words[4], words[3]), language=language) == []
+    words, lines = WORDS[language], _after_removal(sentence)
+    assert _faults(checks, _written(sentence, 4, 3), lines, language=language) == []
+    assert _faults(checks, _written(sentence, words[4], words[3]), lines, language=language) == []
     for wrong in range(8):
         for items, products in ((wrong, 3), (4, wrong)):
             # Plain "products" can be either; the two marks are the same only when both are right.
@@ -85,7 +91,7 @@ def test_the_right_count_passes_and_any_other_does_not(checks, language, sentenc
                 continue
             for text in (_written(sentence, items, products),
                          _written(sentence, words[items], words[products])):
-                assert _faults(checks, text, language=language), text
+                assert _faults(checks, text, lines, language=language), text
 
 
 @pytest.mark.parametrize("row", SENTENCES["wrong"], ids=lambda r: r["sentence"])
@@ -140,8 +146,8 @@ def test_the_message_for_one_piece(checks):
 @pytest.mark.parametrize("language, sentence", [
     (lg, s) for lg, sentences in SENTENCES["empty"].items() for s in sentences])
 def test_a_cart_with_items_is_not_empty(checks, language, sentence):
-    [fault] = _faults(checks, sentence, language=language)
-    assert "4 items of 3 different products" in fault.message
+    faults = _faults(checks, sentence, language=language)
+    assert faults and all("4 items of 3 different products" in f.message for f in faults)
     assert _faults(checks, sentence, [], language=language) == []
 
 
@@ -158,7 +164,8 @@ def test_the_message_for_an_empty_cart(checks):
 
 @pytest.mark.parametrize("language, sentence", [
     ("en", "Your cart has 2 Smart Home Hub, 1 Bluetooth Speaker Mini and 1 Webcam HD 1080p."),
-    ("en", "Your cart has 4 items: 2 × Smart Home Hub, 1 × Bluetooth Speaker Mini."),
+    ("en", "Your cart has 4 items: 2 × Smart Home Hub, 1 × Bluetooth Speaker Mini, "
+           "1 × Webcam HD 1080p."),
     ("pt-BR", "Seu carrinho tem 4 itens: 2 Smart Home Hub, 1 Bluetooth Speaker Mini e "
               "1 Webcam HD 1080p."),
     ("pt-BR", "No seu carrinho agora há 2 unidades do Smart Home Hub, 1 Bluetooth Speaker Mini e "
@@ -178,14 +185,19 @@ def test_a_quantity_beside_an_exact_name(checks, language, sentence):
 @pytest.mark.parametrize("language, sentence", [
     ("en", "Your cart has the Smart Home Hub (#), the Bluetooth Speaker Mini and the "
            "Webcam HD 1080p."),
-    ("en", "Your cart has the Bluetooth Speaker Mini and the Smart Home Hub (x#)."),
-    ("en", "Your cart has Smart Home Hub x# and Webcam HD 1080p."),
-    ("en", "You have 4 items in your cart: Webcam HD 1080p, Smart Home Hub (#)."),
-    ("en", "In your cart you have the Smart Home Hub (# units) and the Webcam HD 1080p."),
+    ("en", "Your cart has the Webcam HD 1080p, the Bluetooth Speaker Mini and the Smart Home "
+           "Hub (x#)."),
+    ("en", "Your cart has Smart Home Hub x#, Bluetooth Speaker Mini and Webcam HD 1080p."),
+    ("en", "You have 4 items in your cart: Webcam HD 1080p, Smart Home Hub (#), Bluetooth "
+           "Speaker Mini."),
+    ("en", "In your cart you have the Smart Home Hub (# units), the Webcam HD 1080p and the "
+           "Bluetooth Speaker Mini."),
     ("pt-BR", "Seu carrinho tem o Bluetooth Speaker Mini (1), o Smart Home Hub (#) e a "
               "Webcam HD 1080p."),
-    ("es", "Tu carrito tiene el Smart Home Hub (# unidades) y la Webcam HD 1080p."),
-    ("es", "En tu carrito hay 4 artículos: Smart Home Hub (×#), Webcam HD 1080p.")])
+    ("es", "Tu carrito tiene el Smart Home Hub (# unidades), la Webcam HD 1080p y el "
+           "Bluetooth Speaker Mini."),
+    ("es", "En tu carrito hay 4 artículos: Smart Home Hub (×#), Webcam HD 1080p, Bluetooth "
+           "Speaker Mini.")])
 def test_a_quantity_after_an_exact_name(checks, language, sentence):
     for number in range(1, 9):
         assert bool(_faults(checks, sentence.replace("#", str(number)), language=language)) == (
@@ -193,9 +205,9 @@ def test_a_quantity_after_an_exact_name(checks, language, sentence):
 
 
 @pytest.mark.parametrize("sentence", [
-    "Your cart has the Smart Home Hub ($179.98) and the Webcam HD 1080p.",
-    "Your cart has the Smart Home Hub (3 rooms at most) and the Webcam HD 1080p.",
-    "Your cart has the Smart Home Hub (4K ready) and the Webcam HD 1080p (30 fps).",
+    "Your cart has the Smart Home Hub ($179.98), the speaker and the Webcam HD 1080p.",
+    "Your cart has the Smart Home Hub (3 rooms at most), the speaker and the Webcam HD 1080p.",
+    "Your cart has the Smart Home Hub (4K ready), the speaker and the Webcam HD 1080p (30 fps).",
     "The Smart Home Hub (5) is new.",
     "If your cart has the Smart Home Hub (3), shipping is free.",
     "The best three are the Webcam HD 1080p (1), the Wireless Mouse Pro (2) and the hub."])
@@ -238,9 +250,33 @@ def test_a_bare_number_can_be_of_any_of_the_products_the_visitor_named(checks):
 
 # --- left alone ---------------------------------------------------------------------------------
 
+# Written when only counts were checked: the quantities are right, but a product of the cart is
+# missing (`test_shop_contents.py`).
+LEAVE_OUT = [
+    ("en", "Your cart has one webcam and one speaker."),
+    ("en", "You have one of each in your cart: a speaker and a webcam."),
+    ("en", "Your cart has the webcam and 2 hubs."),
+    ("en", "Your cart shows 2 hubs and one speaker."),
+    ("en", "You have 1 speaker and 2 hubs, 3 products from two makers."),
+    ("pt-BR", "Seu carrinho tem uma webcam e uma caixa de som."),
+    ("pt-BR", "Seu carrinho tem uma Webcam HD 1080p e um Smart Home Hub."),
+    ("pt-BR", "Seu carrinho tem a webcam e 2 hubs."),
+    ("es", "Tu carrito tiene una webcam y un parlante."),
+    ("es", "Tu carrito tiene la webcam y 2 hubs."),
+]
+
+
+@pytest.mark.parametrize("language, sentence", LEAVE_OUT)
+def test_a_list_that_leaves_a_product_out(checks, language, sentence):
+    assert "leaves out" in _faults(checks, sentence, language=language)[0].message
+    there = [line for line, word in zip(FOUR_OF_THREE, (r"[Hh]ub", "speaker|caixa|parlante",
+                                                        "[Ww]ebcam")) if re.search(word, sentence)]
+    assert len(there) == 2 and _faults(checks, sentence, there, language=language) == []
+
+
 @pytest.mark.parametrize("language, sentence",
                          [(lg, s) for lg, sentences in SENTENCES["leftAlone"].items()
-                          for s in sentences])
+                          for s in sentences if (lg, s) not in LEAVE_OUT])
 def test_left_alone(checks, language, sentence):
     assert _faults(checks, sentence, language=language) == []
     assert _in_reply(checks, sentence, language=language) == []
@@ -637,7 +673,8 @@ def test_a_question_that_leaves_the_cart_as_it_is(checks, language, question):
     ("The 2 items ship free.", "en"),           # perhaps those it has just spoken of
 ])
 def test_an_order_or_free_shipping_of_another_cart(checks, reply, language):
-    assert _in_reply(checks, reply, language=language) == []
+    lines = [(HUB, 1), (SPEAKER, 2), (WEBCAM, 1)] if "two speakers" in reply else FOUR_OF_THREE
+    assert _in_reply(checks, reply, lines, language=language) == []
 
 
 # --- general forms --------------------------------------------------------------------------------
@@ -1019,14 +1056,17 @@ REPLIES = [(lg, s) for lg, s in TEMPLATES if re.search(r"[.!?…]\s", s)] + [
 @pytest.mark.parametrize("language, reply", REPLIES)
 def test_the_sentence_before_tells_what_is_counted(checks, language, reply):
     """Split into sentences, a reply says the same as in one piece."""
-    assert _in_reply(checks, _written(reply, 4, 3), language=language) == []
-    assert _in_reply(checks, _written(reply, 5, 5), language=language)
+    lines = _after_removal(reply)
+    assert _in_reply(checks, _written(reply, 4, 3), lines, language=language) == []
+    assert _in_reply(checks, _written(reply, 5, 5), lines, language=language)
 
 
 @pytest.mark.parametrize("reply, language", [
-    ("Here is your cart.\n\n- 2 Smart Home Hub\n- 1 Webcam HD 1080p\n\nThat makes # items.", "en"),
+    ("Here is your cart.\n\n- 2 Smart Home Hub\n- 1 Webcam HD 1080p\n"
+     "- 1 Bluetooth Speaker Mini\n\nThat makes # items.", "en"),
     ("Here is your cart. Done! That makes # items.", "en"),
-    ("Aquí está tu carrito:\n- 2 Smart Home Hub\n\nEn total son # artículos.", "es"),
+    ("Aquí está tu carrito:\n- 2 Smart Home Hub\n- 1 Webcam HD 1080p\n"
+     "- 1 Bluetooth Speaker Mini\n\nEn total son # artículos.", "es"),
     ("Aqui está seu carrinho. Pronto! No total são # itens.", "pt-BR"),
 ])
 def test_a_list_or_a_short_word_between_does_not_change_the_subject(checks, reply, language):
@@ -1126,8 +1166,11 @@ def test_the_replay_rejects_the_recorded_fault_and_nothing_new(checks):
         (chat, 0, count, "count", "2 productos distintos")]
     assert [f[3:] for f in found if f[3] == "compare"] == [
         ("compare", "o único item abaixo de $150")]         # of `shop_comparisons`
-    assert [f for f in found if f[3] not in ("count", "compare")] == [
+    translated = ("v10a-034", 0, "Listo, agregué 2 unidades del SSD portátil de 1 TB a tu carrito.",
+                  "name", "SSD portátil de 1 TB")     # the whole name in Spanish
+    assert [f for f in found if f[3] not in ("count", "compare") and f != translated] == [
         f for f in older if f not in categories]
+    assert translated in found
 
 
 # Every recorded correct count, with the numbers that count something in the cart.

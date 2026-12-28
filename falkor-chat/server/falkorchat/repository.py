@@ -604,6 +604,7 @@ class Repository:
         mentions: list[str] | None = None,
         seeds: list[tuple[str, float]] | None = None,
         shop_facts: str | None = None, agent_text: str | None = None,
+        agent_cart: str | None = None,
     ) -> MessageWriteStatus | None:
         """Agent answer with EMITTED provenance (subsequent path). QUERIES.md §10.1.
 
@@ -615,6 +616,7 @@ class Repository:
 
         `shop_facts` and `agent_text` are the reply's two parts (graph note
         `docs/plans/cyber-storefront-graph.md` G8), both or neither (`services` checks).
+        `agent_cart` is the cart without the visitor's clicks of that turn, a JSON string.
         `None` creates no property, so other messages stay as they were.
         """
         _require_safe(msg_id=msg_id)
@@ -639,7 +641,8 @@ class Repository:
             "FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END | "
             "  CREATE (m:Message {msgId: $msgId, text: $text, role: $role, "
             "                     createdAt: $createdAt, threadId: $threadId, "
-            "                     shopFacts: $shopFacts, agentText: $agentText}) "
+            "                     shopFacts: $shopFacts, agentText: $agentText, "
+            "                     agentCart: $agentCart}) "
             "  CREATE (prev)-[:NEXT]->(m) "
             "  DELETE tailRel "
             "  CREATE (t)-[:TAIL]->(m) "
@@ -659,7 +662,7 @@ class Repository:
                 "text": text, "role": role, "createdAt": created_at,
                 "mentions": list(mentions or []),
                 "seedIds": seed_ids, "scoreBy": score_by, "rankBy": rank_by,
-                "shopFacts": shop_facts, "agentText": agent_text,
+                "shopFacts": shop_facts, "agentText": agent_text, "agentCart": agent_cart,
             },
         )
         return self._write_status(res)
@@ -670,6 +673,7 @@ class Repository:
         mentions: list[str] | None = None,
         seeds: list[tuple[str, float]] | None = None,
         shop_facts: str | None = None, agent_text: str | None = None,
+        agent_cart: str | None = None,
     ) -> MessageWriteStatus | None:
         """First-path agent answer with EMITTED provenance. QUERIES.md §10.1 note.
 
@@ -700,7 +704,8 @@ class Repository:
             "FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END | "
             "  CREATE (m:Message {msgId: $msgId, text: $text, role: $role, "
             "                     createdAt: $createdAt, threadId: $threadId, "
-            "                     shopFacts: $shopFacts, agentText: $agentText}) "
+            "                     shopFacts: $shopFacts, agentText: $agentText, "
+            "                     agentCart: $agentCart}) "
             "  CREATE (t)-[:HEAD]->(m) "
             "  CREATE (t)-[:TAIL]->(m) "
             "  CREATE (m)-[:POSTED_BY]->(author) "
@@ -719,7 +724,7 @@ class Repository:
                 "text": text, "role": role, "createdAt": created_at,
                 "mentions": list(mentions or []),
                 "seedIds": seed_ids, "scoreBy": score_by, "rankBy": rank_by,
-                "shopFacts": shop_facts, "agentText": agent_text,
+                "shopFacts": shop_facts, "agentText": agent_text, "agentCart": agent_cart,
             },
         )
         return self._write_status(res)
@@ -812,8 +817,8 @@ class Repository:
         can tag a tool-backed assistant turn when this thread is replayed into a later
         prompt.
 
-        `shopFacts` and `agentText` (graph note `docs/plans/cyber-storefront-graph.md` G8)
-        are keys of a row only when its message has them, so all other rows, and the
+        `shopFacts` and `agentText` (graph note `docs/plans/cyber-storefront-graph.md` G8),
+        and `agentCart`, are keys of a row only when its message has them, so all other rows, and the
         developer route that returns them as they are, have no new keys.
         """
         res = self._graph(ws).ro_query(
@@ -825,7 +830,7 @@ class Repository:
             "coalesce(author.userId, author.agentId) AS authorId, "
             "author.displayName AS displayName, labels(author) AS authorType, "
             "coalesce(m.toolsUsed, []) AS toolsUsed, "
-            "m.shopFacts AS shopFacts, m.agentText AS agentText "
+            "m.shopFacts AS shopFacts, m.agentText AS agentText, m.agentCart AS agentCart "
             "ORDER BY m.createdAt",
             {"threadId": thread_id},
         )
@@ -835,6 +840,7 @@ class Repository:
                 "authorId": row[4], "displayName": row[5], "authorType": row[6],
                 "toolsUsed": row[7],
                 **({} if row[8] is None else {"shopFacts": row[8], "agentText": row[9]}),
+                **({} if row[10] is None else {"agentCart": row[10]}),
             }
             for row in res.result_set
         ]

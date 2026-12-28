@@ -22,7 +22,11 @@ of the cart is never held against an order. Right is:
 - a bare number, or units "now" or "left": also the quantity of one line, because it can be said
   of the product just spoken of. If the visitor named one product of the cart, only of that one;
 - "the 2 items are in your cart", which can be about those just added: no more than all items;
-- a number beside an exact product name: the quantity of its line.
+- a number beside an exact product name: the quantity of its line;
+- a list of what the cart or an order holds, in a sentence or in lines (`_List`): products it holds,
+  in their quantities, and all of them, unless the words mark it as a part ("also", "including",
+  "among others") or it names one product only. An everyday word stands for any product it can
+  mean, and one that is not known for any product.
 
 All three languages share the patterns, because the agent answers in the visitor's language
 whatever the shop is set to.
@@ -32,7 +36,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 NAME, SETTLED = "\ue000", "\ue001"      # a product name, an amount of money (masked)
 _THERE = "\ue002"                         # "in there", said of the cart
@@ -47,6 +51,7 @@ class WrongCount:
     end: int
     right: str      # what the model should know
     of_cart: bool   # it can only be a count of the cart
+    leaves_out: bool = False    # a list without a product that is there
 
 
 def _rx(pattern: str) -> re.Pattern[str]:
@@ -117,6 +122,7 @@ _ORDER = r"\b(?:order|pedido|orden|compra|purchase|encomenda)\b"
 _IN = r"\b(?:in|inside|within|on|en|dentro de|dentro del|em|no|na|dentro do|dentro da)\b"
 _OF = r"\b(?:of|de|del|do|da)\b"
 _IN_CART = rf"(?:{_IN}\s+{_DET}?{_CART}|{_THERE}+)"
+_TO_THE_CART = rf"\b(?:to|in|into|a|al|ao|[àa]|en|em|no|na)\s+{_DET}?{_CART}"
 _OF_CART = rf"(?:(?:{_IN}|{_OF})\s+{_DET}?{_CART})"
 _OF_ORDER = rf"(?:(?:{_IN}|{_OF})\s+{_DET}?{_ORDER})"
 
@@ -311,7 +317,8 @@ _LABEL = _rx(rf"""(?P<different>\b{_DIFFERENT}\s+)?\b(?:(?P<kinds>{_KINDS_OF})
 _HOW_MUCH = r"(?:total|number|count|quantity|n[úu]mero|cantidad|quantidade)"
 # What may stand before a label. Another word would narrow it: "wireless items in your cart: 1".
 _BEFORE_LABEL = _rx(rf"""(?:^[^\w{NAME}]*|\b(?:the|your|el|la|los|las|o|os|as|tus|sus|seus|suas
-    |{_HOW_MUCH})\b\s*)(?:(?:{_ADVERB}|the|your|of|de|d[oa]s|los|las|tus|sus|seus|suas|remaining|current|{_HOW_MUCH})\b\s*)*$""")
+    |{_HOW_MUCH})\b\s*)(?:(?:{_ADVERB}|the|your|of|de|d[oa]s|los|las|tus|sus|seus|suas|remaining
+    |current|{_HOW_MUCH})\b\s*)*$""")
 _AT_MOST = _rx(r"\b(?:m[áa]x\w*|m[íi]n\w*|limit\w*|l[íi]mite)\b")
 # "Items in your cart: 4, different products: 3"
 _BESIDE_LABEL = _rx(r"[\s,;(—–-]+(?:(?:and|y|e)\s+)?")
@@ -367,7 +374,8 @@ _STARTS_ASKING = _rx(rf"[\W_]*{_ASKS}")
 _QUESTION = _rx(rf"(?:[,;:—–(]|\s-|\b(?:and|so|e|y|ent[ãa]o)\b)\s*{_ASKS}[^,;:—–(]*$")
 
 # "2 Smart Home Hub, 1 …"
-_UNITS_OF = r"(?:\s+(?:units? of(?: the)?|unidad(?:es)? del?|unidades? d[eoa]))?"
+_UNITS_OF = (r"(?:\s+(?:units? of(?: the)?|unidad(?:es)? del?|unidades? d[eoa]|of the"
+             r"|d[eoa]s?|del))?")
 _BESIDE_NAME = _rx(rf"""(?P<number>{_NUMBER})\s*(?:[×x]\s*)?(?:{_UNITS_OF}\s+)?
     (?P<name>{NAME}+)""")
 # "Smart Home Hub (2)", "Smart Home Hub x2", or the name alone, in a list.
@@ -378,6 +386,184 @@ _BESIDE_WORDS = _rx(rf"""{_NUMBER}(?:\s+(?!(?:and|y|e)\b)[\w-]+){{1,4}}
     (?=\s*[,;]|\s+(?:and|y|e)\s)""")
 _LIST_COMMA = _rx(r"\s*(?:[,;]\s*(?:(?:and|y|e)\s+)?|(?:and|y|e)\s+)")
 _LIST_START = _rx(rf"(?:{_MORE_OF_IT}(?:\s*{_OF_CART})?{_MORE_OF_IT})\s*[:(–—-]\s*")
+
+# What a list of the cart's contents is made of, and what makes it one of a part.
+_A = (r"(?:(?:an? pair of|un par de|um par de|the|your|an?|el|la|los|las|una?|unos|unas|tu|tus|o|a"
+      r"|os|as|uma?|uns|umas|seus?|suas?|este|esta|this)\s+)")
+_QUANTITY_AFTER = _rx(rf"""\s*[:,(–—-]*\s*(?:(?:qty|quantity|cantidad|quantidade)\W{{0,3}})?[×x]?\s*
+    (?P<number>{_NUMBER})(?:\s*[×x](?!\w)|\s+(?:units?|unidad(?:es)?|unidades?)\b)?
+    (?=\s*(?:$|[.,;)(–—-]))""")
+_AMOUNT_ASIDE = _rx(rf"""\s*(?:\([^()]{{0,60}}\)|(?:(?:at|for|por|a|de|–|—|-|:)\s*)?{SETTLED}+
+    (?:\s+(?:each|apiece|cada un[oa]|c/u|cada))?)""")
+_AND_NEXT = _rx(r"""\s*(?:[,;]\s*)?(?:(?:and|y|e|plus|m[áa]s|mais|as well as|along with
+    |together with
+    |alongside|junto (?:con|com|al?o?)|adem[áa]s del?|al[ée]m d[eoa])\s+
+    (?:(?:also|then|now|tamb[ée]m|tambi[ée]n)\s+)?)?""")
+_ITEM_HEAD = _rx(rf"(?:(?P<number>{_NUMBER})\s*(?:[×x]\s*)?(?:{_UNITS_OF}\s+)?)?{_A}?")
+_ENDS_ITEM = (r"(?:and|y|e|or|o|ou|for|por|to|a|al|ao|in|en|em|no|na|with|con|com|plus|m[áa]s|mais"
+              r"|from|out|off|of|de|del|d[oa]|next|beside|now|ya|j[áa]|ahora|agora|only|only|also"
+              r"|too|still|yet|here|there|left"
+              r"|is|are|was|were|has|have|isn|aren|joins?|sits?|sit|stays?|remains?|goes|go"
+              r"|will|would"
+              r"|added|adicionad\w+|agregad\w+|a[ñn]adid\w+|inclu[íi]d\w+|joined|made|got|went"
+              r"|into|entr(?:ou|aram|[óo]|aron)|can|could|est[áa]n?|est[ãa]o|es|son|s[ãa]o|[ée]"
+              r"|foi|foram|fue|fueron|ha|han|se|sigue[n]?"
+              r"|segue[m]?|qued\w+|fic\w+|rest\w+|sobr\w+|acompa\w+|sali\w+|sa[íi]\w+|ainda"
+              r"|todav[íi]a|a[úu]n|tamb[ée]m|tambi[ée]n|junto|n[ãa]o|so|as[íi]|ent[ãa]o|because"
+              r"|que|that|which)")
+_ITEM_TAIL = _rx(rf"(?:\s+(?!{_ENDS_ITEM}\b)[\w-]+){{0,4}}")
+_ITEM_ENDS = _rx(rf"\s*(?:$|[.,;:!?'()–—-])|\s+{_ENDS_ITEM}\b")
+_IS_PART = _rx(r"""\b(?:also|too|as well|besides|among|includ(?:es|ing)|such as|like|for example
+    |at least|both
+    |these|those|the (?:two|three|\d+)|still|ainda|todav[íi]a|a[úu]n|tambi[ée]n|tamb[ée]m
+    |adem[áa]s|al[ée]m|entre (?!\ue001)|incluid[oa]s?
+    |incluindo|incluyendo|inclusive|por e(?:jemplo|xemplo)|como|al menos|pelo menos|ambos|ambas
+    |est[oea]s|ess[ea]s
+    |l[oa]s dos|[oa]s (?:dois|duas))\b""")
+_AND_OTHERS = _rx(r"""\b(?:among|others?|more|the rest|everything else|etc|also|too|as well
+    |besides|entre|otr[oa]s?
+    |outr[oa]s?|el resto|o resto|dem[áa]s|demais|tambi[ée]n|tamb[ée]m|adem[áa]s|(?:algo|un[oa]?
+    |uma?) m[áa]s
+    |mais (?:alg\w+|uma?))\b|…|\.\.\.""")
+_ONLY = _rx(r"\b(?:only|just|solo|s[óo]lo|s[óo]|solamente|[úu]nicamente|apenas|somente)\b")
+_IS_THINGS = _rx(rf"\b(?:{'|'.join(_THING.values())})\b")
+_SUPPOSED_WITH = _rx(r"with|con|com")
+_IS_LEFT = _rx(r"\b(?:left|remain\w*|qued\w+|rest\w+|sobr\w+|fic\w+)\b")
+_NOW_IS = _rx(r"\b(?:of each|de cada|now|currently|ahora|actualmente|ya|agora|atualmente|j[áa])\b")
+_SEVERAL_ARE = _rx(r"""\b(?:both|two|three|all|\d+|ambos|ambas|dos|tres|dois|duas|tr[êe]s|these
+    |the|los|las|os|as|est[oea]s
+    |ess[ea]s)\s+(?:\w+\s+){0,2}?(?:are|est[áa]n|est[ãa]o)\b""")
+_SAYS_HOLDS = _rx(rf"""(?:(?<!\w)(?:{_HOLDS}|{_YOU_HAVE}|{_THERE_ARE}|are|est[áa]n|est[ãa]o)
+    |\w's)(?!\w)""")
+_YOU_HOLD = _rx(rf"(?<!\w){_YOU_HAVE}(?!\w)")
+_LABEL_ONLY = _rx(rf"""[\s¡*]*(?:(?:in|en|em|no|na)\s+)?(?:(?:summary|contents|resumen|resumo
+|contenido|conte[úu]do)
+    \s+(?:of|del?|d[oa])\s+)?(?:{_DET})?(?:{_CART}|{_ORDER})(?:\s+summary)?{_ADVERBS}[\s*]*""")
+_OFFERS_ELSE = _rx(r"""\b(?:options?|choices?|opci(?:[óo]n|ones)|opç(?:[ãa]o|[õo]es)
+    |alternativ\w+|choose|elegir|escolher
+    |there|ah[íi]|a[íi]|al[íi]|ideas?|ideias?|need|necesit\w+|precis\w+|suggest\w*|sug[ei]r\w*
+    |recom\w+|(?:for|para) (?:your|tu|seu|o|el)
+    |before|antes|previously)\b""")
+_ASKS_WHAT = _rx(rf"""\b(?:what|whats|which|show|see|view|qu[ée]|cu[áa]les|muestra\w*
+    |mu[ée]stra\w*|ver|o que|quais|mostr\w+)
+    \b.*(?:{_CART})""")
+_ASKS_HOW_MANY = _rx(r"\b(?:how many|cu[áa]nt[oa]s|quant[oa]s)\b")
+
+# What a sentence states of products it names, in words around them: that they are in the cart,
+# that they are not, or that nothing else is. Each is one closed form; a wish, a condition or a
+# denial between the words ends it.
+_PRESENT = r"(?:is|are|'s|est[áa]n?|est[ãa]o)"
+_BEEN = (r"(?:(?:has|have|had)(?: \w+)? been|was|were|is|are|foi|foram|fue|fueron|ha[ns]? sido"
+         r"|qued[óo]|quedaron|ficou|se)")
+_PLACED_THERE = (r"(?:added|put|placed|adicionad[oa]s?|colocad[oa]s?"
+                 rf"|inclu(?:ded|[íi]d[oa]s?)(?=\s*{_TO_THE_CART})"
+                 r"|agregad[oa]s?|a[ñn]adid[oa]s?|puest[oa]s?|agreg(?:ó|aron)"
+                 r"|a[ñn]adi(?:ó|eron)|sum(?:ó|aron))")
+_TAKEN = (r"(?:removed|taken out|taken off|removid[oa]s?|retirad[oa]s?|tirad[oa]s?|eliminad[oa]s?"
+          r"|quitad[oa]s?|sacad[oa]s?|quit(?:ó|aron)|elimin(?:ó|aron)|sac(?:ó|aron))")
+_JOINS = (r"(?:is|are|joined|made it|got|went|foi|foram|fue|fueron|entr(?:ou|aram|[óo]|aron)"
+          r"|sits?|stays?|joins?|goes|waits?|rests?|est[áa]n?|est[ãa]o|se (?:junta[mn]?"
+          r"|suma[n]?|une[mn]?)|acompa[ñn]\w+|fica[m]?|segue[m]?|sigue[n]?|continua[m]?)")
+_THERE_IN = r"\b(?:in there|(?:ah[íi]|a[íi]) dentro|l[áa] dentro|all[íi] dentro)\b"
+_NO_LONGER = (r"(?:(?:is|are)(?: not|n't)|(?:is|are) no longer|(?:ya )?no est[áa]n?"
+              r"|(?:j[áa] )?n[ãa]o est(?:[áa]|[ãa]o))")
+_AFTER_HERE = _rx(rf"""{_ADVERBS}(?<!\w)(?:{_PRESENT}{_ADVERBS}|{_JOINS}
+    (?P<mid>(?:(?!\b(?:not|no longer|never|would|could|if|n[ãa]o|nunca
+    |se for)\b)[^.;:!?]){{0,80}}?)\s+)
+    (?P<cart>{_IN_CART}|{_THERE_IN}|(?:into|to|para|a|al|ao)\s+{_DET}?{_CART})""")
+_AFTER_PUT = _rx(rf"""{_ADVERBS}(?<!\w)(?:{_BEEN}){_ADVERBS}{_PLACED_THERE}(?!\w)""")
+_AFTER_NOT = _rx(rf"""{_ADVERBS}(?<!\w)(?:{_NO_LONGER}(?:{_ADVERBS}|\s+(?:anymore|yet|mais)\s+)
+    (?P<cart>{_IN_CART}|{_THERE_IN})|(?:{_PRESENT}{_ADVERBS})?(?:out of|gone from)\s+{_DET}?{_CART}
+    |(?:sali(?:ó|eron)|sai(?:u|ram)|sa[íi]ram)\s+(?:del?|d[oa]|de tu)\s+(?:{_DET})?{_CART}
+    |(?:{_BEEN}){_ADVERBS}{_TAKEN}(?!\w)(?!\s+(?:from|do|del|de)\s+(?!{_DET}?{_CART})))""")
+_AFTER_LEFT = _rx(rf"""{_ADVERBS}(?<!\w)(?:(?:is
+    |are)\s+(?:now\s+)?(?P<only>the only \w+(?: that(?:'s| is|
+     are))?\s+)?(?:all that(?:'s| is)\s+)?left|remains?|(?:es|[ée])\s+(?P<unico>(?:lo|o|el|la|a)
+    \s+[úu]nic[oa]) (?:\w+ )?que\s+(?:qued\w+|rest\w+|sobr\w+|ficou)|qued(?:a|an|[óo]|aron)
+    |rest(?:a|am|an|ou|aram)|sobr(?:a|am|an|ou|aram)|fic(?:a|am|ou|aram))(?!\w)""")
+_NOTHING_ELSE = _rx(r"\b(?:nothing (?:else|more)|nada (?:m[áa]s|mais))\b")
+_BEFORE_PUT = _rx(rf"""(?:\b(?:i|we)(?:'ve| have)?(?:{_ADVERBS}|\s+)(?:added|put|placed|included
+    |popped|slipped|dropped
+    |tossed|thrown|threw)
+    |\b(?:coloquei|adicionei|pus|inclu[íi]|agregu[ée]|a[ñn]ad[íi]|puse|(?:he|hemos)\s+(?:puesto
+    |agregado|a[ñn]adido|incluido)))\s+(?:for you\s+|also\s+|now\s+|tamb[ée]m\s+
+    |tambi[ée]n\s+)?(?:(?:that|this|those|these|ess[ea]s?|aquel[ea]s?|es[ea]|est[ea])\s+)?$
+    |^\W*(?:\w+[!,]\s+)?added(?::|\s)\s*$""")
+# "Keyboard added!"
+_TAKING = _rx(r"""(?:^|[.,;:!]\s)\W*(?:(?:so|now|ent[ãa]o|agora|as[íi] que|ahora|hasta ahora)\s+)?
+    (?:voc[êe] (?:j[áa] )?est[áa] levando|(?:ya )?(?:est[áa]s llevando|llevas)
+    |you(?:'re| are) (?:already )?(?:taking|buying|getting))\s+$""")
+_JUST_ADDED = _rx(rf"""\s+(?:added|adicionad[oa]s?|agregad[oa]s?|a[ñn]adid[oa]s?)
+    (?:\s*{_TO_THE_CART}|\s*(?:$|[.,;!)]))""")
+_FIND_IN = _rx(r"""\b(?:find|see|encontra\w*|encuentra\w*|ver[áa]?s?|vai ver)\s+$""")
+_IS_PUT = _rx(rf"""{_ADVERBS}(?:(?:for you|para voc[êe]|para ti|por "
+                  "ti)\b{_ADVERBS})?(?:\s*{_TO_THE_CART}|\s*(?:$|[.,;!)]))""")
+_BEFORE_TOOK = _rx(r"""\b(?:(?P<took>took)|removed|(?:i|we)(?:'ve| have) taken|saqu[ée]|quit[ée]
+    |elimin[ée]|retir[ée]|tirei|removi|retirei|eliminei)\s+$""")
+_IS_OUT = _rx(r"\s+(?:back )?(?:out|off|away|from)\b")
+_BEFORE_NOT = _rx(rf"""(?:{_CART}|{_ORDER}){_ADVERBS}(?:no longer (?:has|holds|contains)
+    |(?:does not|doesn't) (?:have|hold|contain)|(?:ya )?no (?:tiene|contiene|lleva)
+    |(?:j[áa] )?n[ãa]o (?:tem|cont[ée]m)(?: mais)?)\s+$""")
+_THERE_IS_NO = _rx(r"""\b(?:there(?:'s| is| are)\s+(?:no|not an?y?)|no\s+hay(?:\s+ning[úu]n\w*)?
+    |n[ãa]o\s+(?:h[áa]|tem)(?:\s+nenhum\w*)?)\s+$""")
+_ONLY_WORD = r"(?:only|just|solo|s[óo]lo|s[óo]|solamente|[úu]nicamente|apenas|somente)"
+_BEFORE_LEFT = _rx(rf"""\b(?:(?:that|this|which|eso|esto|isso|isto)\s+)?(?:leaves|deja|deixa
+    |(?:te\s+)?qued(?:a|an|[óo]|aron)|(?:te\s+)?rest(?:a|am|an|ou|aram)|sobr(?:a|am|an|ou|aram)
+    |fic(?:a|am|ou|aram)|(?P<all>(?:what|all)(?: that)?(?:'s| is) left is|(?:todo )?lo que queda es
+    |(?:tudo )?o que (?:resta|sobrou|ficou) [ée])
+    |(?:agora|ahora)\s+(?:es|[ée])(?=\s+(?:s[óo](?:lo)?|apenas))|what remains is
+    |(?:it's|it is|that's)
+    (?=\s+(?:now\s+)?(?:just|only)))
+    (?:\s+(?:you|you with|voc[êe]|com|con|with|now))*(?:\s+(?P<only>{_ONLY_WORD}))?{_ADVERBS}$""")
+_ONLY_NOW = _rx(rf"\b{_ONLY_WORD}\b\W*(?:\w+\W+){{0,2}}$")
+_NO_FACT = _rx(r"""\b(?:would|could|can|can't|cannot|couldn't|may|might|want|like|let me|shall
+|should
+    |did not|didn't|haven't|have not|puedo|puedes|pued[ea]|pud[eo]\w*|podr\w+|quier\w+|desea\w*
+    |posso
+    |pode\w*|consegui\w*|quer|queria|vou|voy|will|tried|said|told|when|cuando|quando|once
+    |earlier|before
+    |previously|antes|anteriormente|without|sin|sem|one of|un[oa]? de l[oa]s|uma? d[oa]s
+    |in stock|en stock|em estoque)\b|n't\b|\bpara (?:\w+ )?(?:quitar|sacar|remover|tirar)""")
+# "Remove the mouse and only the SSD is left."
+_TELLS_TO = _rx(r"""^\W*(?:remove|take|drop|add|put|quita|saca|elimina|agrega|a[ñn]ade|pon|tir[ea]
+    |remov[ea]|adicione|coloque|deix[ea])\b""")
+_DENIES = _rx(r"\b(?:not|never|no|n[ãa]o|nunca|nem|ni|tampoco)\s+(?:\w+\s+)?$")
+_ONE_WORD = _rx(r"\b(?:one|1|an?|un[oa]?|uma?)\b")
+# "One of each", "uno de cada uno".
+_OF_EACH = _rx(r"""\b(?:one|1|un[oa]?|uma?)(?:\s+(?:units?|unidade?|item|pieza))?\s+(?:of each
+    |each|de cada(?: (?:un[oa]?|uma?|produto|producto|item|art[íi]culo))?)\b""")
+# In a list that answers the question, Portuguese and Spanish "um", "un" is the number one.
+_ONE_THING = _rx(r"(?:um|uma|un|una|one)\s")
+_ARE_THERE = _rx(r"""\s+(?:are|is|est[áa]n?|est[ãa]o)(?:\s+(?:all|both|todos|ambos))?
+    \s+(?:in there|there|in|ah[íi]|a[íi]|l[áa])\b""")
+_YOU_HAVE_IT = _rx(r"(?:you(?:'ve got| have)|voc[êe] tem|tem|(?:t[úu] )?tienes|hay|h[áa])\s+")
+_ASKS_IN = _rx(r"""\b(?:what(?:'s| is| do i have| have i got)? in (?:there|it)|(?:qu[ée]
+    |o que) (?:hay|tem|h[áa]|tengo
+    |tenho) (?:ah[íi]|a[íi]|l[áa]|en [ée]l|nele))\b""")
+_ASKS_ALL = _rx(r"""\b(?:everything|all (?:there|in|of it|set)|is that all|anything missing|tudo
+    |todo|falta (?:algo|alguma coisa))\b""")
+_IS_ALL = _rx(r"""\b(?:everything(?:'s| is)|(?:it's|it is|they're|they are)? ?all (?:there|in)
+    |(?:est[áa]|esta)\s+(?:todo|tudo)|(?:todo|tudo)\s+(?:est[áa]|ah[íi]|a[íi]|l[áa]|certo))\b""")
+_YES = _rx(r"[\W_]*(?:(?:yes|yep|sure|right now|both|ambos|os dois|los dos|s[íi]|sim|claro|isso"
+           r"|exato)\b[\W_]*){0,3}")
+# A heading that leaves open what follows.
+_NEUTRAL = _rx(r"""[\W_]*(?:here(?:'s| is| are)?|aqu[íi]|a[íi]|this is|est[ea] [ée]s?|segue)?\W*
+    (?:(?:the|your|you|a|el|la|tu|o|seu|est[áa]|tienes|vai|um|un)\s+)*
+    (?:summary|resum(?:en|o)|so far|at[ée] agora|hasta ahora|for now|por ahora|por enquanto|done
+    |listo|pronto|now|ahora|agora|total|in total)[\W_]*""")
+
+_CART_HEADING = _rx(r"""[\W_]*(?:(?:here(?:'s| is| are)|this is|these are|est[oa]s? (?:es|son
+    |[ée])|isto [ée]
+    |aqu[íi] (?:est[áa]|tienes)|aqui est[áa]o?|a[íi] est[áa]o?|eis)\s+)?
+    (?:(?:what|everything|all) (?:you have|you've got|is|'s)|(?:o
+    |tudo o) que (?:voc[êe] )?(?:tem|est[áa])
+    |(?:todo )?lo que (?:tienes|llevas|hay)
+    |(?:your|the|my|seu|o|o seu|tu|el)\s+(?:current |complete |updated )?(?:cart|basket|carrinho
+    |sacola
+    |carrito)(?: (?:actual|atual|actualizado|atualizado|completo))?)
+    (?:\s+(?:in|en|no|n[oa]) (?:(?:your|the|tu|el|seu) )?(?:cart|basket|carrinho|carrito))?
+    (?:\s+(?:now|so far|right now|at the moment|only has|has only|agora|at[ée] agora|no momento
+    |s[óo] tem|ahora|hasta ahora|por ahora|solo tiene|s[óo]lo tiene|contents|summary))?[\W_]*""")
 
 # Small ones for the judge.
 _WE_SELL = _rx(r"\b(?:we|temos|tenemos)\b")
@@ -455,7 +641,8 @@ _EMPTY = _rx(rf"""(?:{_DET}{_CART}{_ADVERBS}(?:'s|is|(?:seems|appears|looks)(?: 
     |{_CART}\s+(?:vac[íi][oa]|vazi[oa])))
     |{_DET}{_CART}{_ADVERBS}(?:(?:has|contains|holds)\s+(?:no\s+(?:{"|".join(_THING.values())})
     |nothing)|(?:doesn't|does not)\s+(?:have|contain|hold)\s+(?:any\s+
-    (?:{"|".join(_THING.values())})|anything)|(?:no|n[ãa]o)\s+(?:tiene|contiene|tem|cont[ée]m|possui)
+    (?:{"|".join(_THING.values())})|anything)|(?:no|n[ãa]o)\s+(?:tiene|contiene|tem|cont[ée]m
+    |possui)
     \s+{_NOTHING})(?:\s+(?:in it|a?dentro|{_THERE}+))?
     |(?:you haven't|you have not)\s+(?:added|put)\s+(?:anything
     |any\s+(?:{"|".join(_THING.values())}))\s+(?:to|in)\s+{_DET}{_CART}
@@ -502,7 +689,6 @@ _YOU_ADDED = _rx(rf"""(?:\byou(?:'ve| have)?{_ADVERBS}(?:added|put|placed|chosen
     |a[ñn]adido|puesto|elegido)|\b(?:agregaste|a[ñn]adiste|pusiste
     |elegiste)|\bllevas (?:agregad|a[ñn]adid)[oa]s
     |\bvoc[êe]{_ADVERBS}(?:adicionou|colocou|escolheu|p[ôo]s)){_ADVERBS}$""")
-_TO_THE_CART = rf"\b(?:to|in|into|a|al|ao|[àa]|en|em|no|na)\s+{_DET}?{_CART}"
 _SO_FAR = (rf"(?:{_TOTAL}|so far|until now|up to now|hasta (?:ahora|el momento)|at[ée] "
            r"(?:agora|o momento))")
 _ALL_THERE = (rf"[\s,]*(?:(?:and|y|e)\s+(?:they(?:'re| are)|est[áa]n|est[ãa]o)\b{_ADVERBS})?"
@@ -552,6 +738,12 @@ _IN_THERE = _rx(r"""\b(?:in there|inside it|in it|ah[íi] dentro|all[íi] dentro
 
 _PIECE_END = re.compile(r"[.!?…]+[\"'”’»)]*\s+")
 
+_LAST = re.compile(r"$")
+# "The hub is in your cart": after the products, so they are not all that is there.
+_ARE_IN_CART = _rx(rf"""{_ADVERBS}(?<!\w)(?:is|are|est[áa]n?|est[ãa]o|sigue[n]?|continuam?
+    |quedan?){_ADVERBS}
+    \s*(?P<cart>{_IN_CART})""")
+_LONGEST_LIST = 40      # products read in one list; the shop has 15
 _CLOSE = 30      # characters before a count in which "in total" belongs to it
 _NEAR = 160      # characters before and after a count that can say what it counts
 
@@ -656,6 +848,40 @@ def _spoken_part(text: str) -> str:
     return text[:asks.start() + 1]
 
 
+Mention = tuple[int, int, "frozenset[str] | None"]     # a product word and what it can mean
+
+
+@dataclass(frozen=True)
+class _Entry:
+    """One product of a list: what it can be (`None`: anything), and how many are said."""
+
+    start: int
+    end: int
+    means: frozenset[str] | None
+    number: int | None = None
+
+
+@dataclass(frozen=True)
+class _List:
+    """What a sentence, or lines below it, say the cart or an order holds."""
+
+    entries: tuple[_Entry, ...]
+    of: str
+    whole: bool         # it names everything that is there
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What the judge knows beside the sentence: the product words in it, the exact names in the
+    text that follows, and the visitor's message."""
+
+    mentions: Sequence[Mention] = ()
+    later: frozenset[str] = field(default_factory=frozenset)
+    visitor: str = ""
+    cart_known: bool = True      # what the cart holds was given, be it nothing
+    is_line: bool = False        # the sentence is a line of a list
+
+
 class _CountJudge:
     """Judges the counts of one sentence, `text`, in which names and amounts are masked.
 
@@ -665,8 +891,9 @@ class _CountJudge:
 
     def __init__(self, text: str, names: dict[int, str], categories: re.Pattern[str], cart: Lines,
                  orders: Sequence[Lines], spoken_of: str | None, talk: Talk,
-                 sums: Mapping[int, Sequence[Held]]):
-        self.talk, self.sums = talk, sums
+                 sums: Mapping[int, Sequence[Held]], seen: Seen = Seen()):
+        self.talk, self.sums, self.seen = talk, sums, seen
+        self.read: dict[int, _Entry | None] = {}        # what `_entry` found at a place
         if talk.of_cart and not talk.in_total or _THEIRS.search(text):
             text = _IN_THERE.sub(lambda m: _THERE * len(m.group()), text)
         self.whole_text, self.text = text, _spoken_part(text)
@@ -682,10 +909,10 @@ class _CountJudge:
             if carts and not any(self._fits(count, lines) for _, lines in carts):
                 told = self._told(carts, and_cart=count.of == "either" and not count.held)
                 out.append(WrongCount(count.start, count.end, told, carts == [self.cart]))
-        for start, end, name, value, of in self._beside_names(found):
-            carts = self._carts(of)
-            if carts and all(sum(q for n, q in lines if n == name) != value for _, lines in carts):
-                out.append(WrongCount(start, end, self._told(carts), carts == [self.cart]))
+        for listed in (*self._lists(found), *filter(None, [self._answer()])):
+            out += self.wrong_in(listed)
+        out += [w for w in self._statements() if not any(
+            w.start < o.end and o.start < w.end for o in out)]
         if self.cart[1] and (m := _EMPTY.search(self.text)) and not self._is_of_another_cart(
                 m.start(), m.start(), ""):
             out.append(WrongCount(m.start(), m.end(), self._told([self.cart]), True))
@@ -1099,55 +1326,313 @@ class _CountJudge:
 
     # quantities beside names
 
-    def _beside_names(self, counts: list[_Found]) -> Iterable[tuple[int, int, str, int, str]]:
-        """The products listed as what the cart holds, after "your cart has" or after a count of
-        it. An ordinary word for a product is passed over."""
-        starts: dict[int, str] = {}
+    def _lists(self, counts: list[_Found]) -> Iterable[_List]:
+        """The lists of what the cart or an order holds, after "your cart has", "you now have" or a
+        count of it."""
+        starts: dict[int, tuple[str, bool]] = {}       # of what, and whether it can be whole
         for count in counts:
             if m := _LIST_START.match(self.text, count.end, count.end + _NEAR):
-                starts[m.end()] = count.of
+                starts[m.end()] = count.of, not count.at_most
             elif m := _LINK_TO_LIST.match(self.text, count.end):
-                starts[m.end()] = count.of
-        for match in [*_BESIDE_NAME.finditer(self.text), *_NAME_FIRST.finditer(self.text)]:
-            before = self.text[max(0, match.start() - _NEAR):match.start()]
-            after = self.text[match.end():match.end() + _NEAR]
-            if _MORE_THAN.match(after) or _JUST_PUT.search(before):
+                starts[m.end()] = count.of, False
+        firsts = [m.start() for p in (_BESIDE_NAME, _NAME_FIRST) for m in p.finditer(self.text)]
+        firsts += [self._item_start(start) for start, _, _ in self.seen.mentions
+                   if start < len(self.text)]
+        firsts += [m.start() for m in _BESIDE_WORDS.finditer(self.text)]
+        end = -1
+        for start in sorted({*firsts, *starts}):
+            if start < end and start not in starts:
+                continue        # inside the list before
+            entries, stop = self._entries(start)
+            said = starts.get(start) or self._list_form(start, stop, entries)
+            if not said or not any(e.means for e in entries):
                 continue
-            m = _CART_HAS.search(before)
-            if m and m["within"] and not _ONLY_ADVERBS.fullmatch(_last_part(before[:m.start()])):
+            end = max(end, stop)
+            of, whole = said
+            yield _List(tuple(entries), of, whole and self._is_whole(start, stop, entries))
+
+    def _statements(self) -> Iterable[WrongCount]:
+        """The wrong statements that products are in the cart, are not, or are all that is left."""
+        if not self.seen.cart_known:
+            return
+        end = -1
+        starts = sorted({self._item_start(m[0]) for m in self.seen.mentions
+                         if m[0] < len(self.text)})
+        for start in starts:
+            if start < end:
+                continue
+            entries, stop = self._entries(start)
+            if not any(e.means for e in entries):
+                continue
+            end = stop
+            hard = max((m.end() for m in _HARD.finditer(self.text[:start])), default=0)
+            before = self.text[max(hard, start - _NEAR):start]
+            after = self.text[stop:stop + _NEAR]
+            yield from self._stated(before, after, entries, stop)
+
+    def _stated(self, before: str, after: str, entries: list[_Entry], stop: int
+                ) -> Iterable[WrongCount]:
+        whole = self.text
+        if _NO_FACT.search(before) or _IF.search(before) or _TELLS_TO.search(whole) or (
+                _AT_FIRST.search(before)):
+            return
+        near = re.split(r"[;:.!?]", after)[0]
+        own = self.talk.of_cart or bool(
+            re.search(rf"{_CART}|{_THERE_IN}", before + near, re.IGNORECASE))
+        cart = self.cart[1]
+        if not own and not cart and self.orders:
+            return          # perhaps an order
+        absent = _BEFORE_NOT.search(before) or _THERE_IS_NO.search(before) and (
+            re.match(rf"\s+{_IN_CART}", after, re.IGNORECASE | re.VERBOSE))
+        if (m := _AFTER_NOT.match(after)) or absent or (
+                (took := _BEFORE_TOOK.search(before)) and not _DENIES.search(before[:took.start()])
+                and (_IS_OUT.match(after) or not took["took"])):
+            if not m and not absent and _ONE_WORD.search(self.seen.visitor):
+                return      # "Remove one mouse"
+            for e in entries:
+                one = _ONE_WORD.match(self.text, e.start) and not absent     # the other one stays
+                if e.number is None and not one and e.means and len(e.means) == 1 and any(
+                        n in e.means for n, _ in cart):
+                    yield self._statement(e)
+            return
+        if (m := _AFTER_LEFT.match(after)) or _BEFORE_LEFT.search(before):
+            # "Of the two the keyboard remains cheaper": only what is said to be all.
+            only = _ONLY_NOW.search(before) or (m and (m["only"] or m["unico"])) or (
+                _NOTHING_ELSE.search(after)) or (left := _BEFORE_LEFT.search(before)) and (
+                left["only"] or left["all"] or len(entries) > 1)
+            alone = len(entries) == 1 and (     # "only one speaker is left": of the speakers
+                entries[0].number or _ONE_WORD.match(self.text, entries[0].start))
+            if only and not alone and not _STOCKED.search(after) and not (
+                    _IS_PART.search(before) or _AND_OTHERS.search(near)):
+                listed = _List(tuple(entries), "cart", True)
+                yield from self.wrong_in(listed)
+            return
+        put = _BEFORE_PUT.search(before)
+        if put and _DENIES.search(before[:put.start()]):
+            return
+        m = _AFTER_HERE.match(after)
+        if m and m["mid"]:
+            low, high = stop + m.start("mid"), stop + m.end("mid")
+            entries = entries + [_Entry(s, e, means) for s, e, means in self.seen.mentions
+                                 if low <= s < high]
+        if m or _AFTER_PUT.match(after) or _TAKING.search(before) or (
+                _JUST_ADDED.match(after) and not re.search(r"\w[^,;:.!?]*$", before)) or (
+                _FIND_IN.search(before) and re.match(
+                    rf"\s+{_IN_CART}", after, re.IGNORECASE | re.VERBOSE)) or (
+                put and _IS_PUT.match(after)):
+            for e in entries:
+                held = [q for n, q in cart if e.means and n in e.means]
+                if e.means and (not held or (put and (e.number or 0) > sum(held))):
+                    yield self._statement(e)
+
+    def _statement(self, entry: _Entry) -> WrongCount:
+        return WrongCount(entry.start, entry.end, self._told([self.cart]), True)
+
+    def _answer(self) -> _List | None:
+        """A sentence that is only a list, after the question what or whether everything is in
+        the cart: "Yes: the keyboard and the SSD." """
+        if self.seen.is_line:
+            return None         # judged with the other lines
+        visitor, start = self.seen.visitor, _YES.match(self.text).end()
+        what = _ASKS_WHAT.search(visitor) or _ASKS_IN.search(visitor)
+        asks = what or _ASKS_ALL.search(visitor)
+        if all_there := _IS_ALL.match(self.text, start):
+            start = all_there.end() + len(re.match(rf"\W*(?:(?:there|in|here|ah[íi]"
+                                                   rf"|a[íi])\b)?(?: (?:in|en"
+                                                   rf"|no) (?:\w+ )?{_CART})?[\s:,–—-]*",
+                                                   self.text[all_there.end():]).group())
+        elif not asks:
+            return None
+        elif has := _YOU_HAVE_IT.match(self.text, start):
+            start = has.end()
+        entries, stop = self._entries(start)
+        if not entries or not any(e.means for e in entries) or (
+                not what and len(entries) < 2):
+            return None
+        rest = _ARE_THERE.sub("", self.text[stop:], count=1)
+        entries = [replace(e, number=e.number or 1) if _ONE_THING.match(self.text, e.start) else e
+                   for e in entries]
+        if m := _AMOUNT_ASIDE.match(rest):
+            rest = rest[m.end():]
+        if re.search(r"\w", rest) and not _OF_EACH.fullmatch(rest.strip(" ,.;!")):
+            return None
+        return _List(tuple(entries), "cart", True)
+
+    def _item_start(self, at: int) -> int:
+        """Where the item begins whose product word is at `at`: "2 " or "a " before it."""
+        for m in _ITEM_HEAD.finditer(self.text, max(0, at - 30), at):
+            if m.end() == at and m.group():
+                return m.start()
+        return at
+
+    def _list_form(self, start: int, stop: int, entries: list[_Entry]) -> tuple[str, bool] | None:
+        """Of what the list at `start` is, if the words before it say so."""
+        before = self.text[max(0, start - _NEAR):start]
+        after = self.text[stop:stop + _NEAR]
+        if not entries or _MORE_THAN.match(self.text, entries[0].end) or (
+                _JUST_PUT.search(before) or _THERE_IS_NO.search(before)):
+            return None
+        m, whole = _CART_HAS.search(before), True
+        if m and m["within"] and not _ONLY_ADVERBS.fullmatch(_last_part(before[:m.start()])):
+            m = None
+        if not m and (m := _CART_LABEL.search(before) or _IN_CART_ARE.search(before)):
+            # "Both are in your cart: …" is about those two.
+            whole = not _SEVERAL_ARE.search(before[:m.end("cart")])
+        of = "order" if m and re.search(_ORDER, m["cart"], re.IGNORECASE) else "cart"
+        if not m and (m := _HAVE.search(before)):
+            place = _REST_IN_CART.match(self.text, entries[0].end) or _REST_IN_CART.match(after)
+            you = m["you"] and not _FINDS.search(m["you"])
+            numbers = [e.number is not None for e in entries]
+            # "You now have 1 …": nothing but the cart is counted so.
+            if place and entries[0].number is None and _SUPPOSED_WITH.fullmatch(m["has"] or ""):
+                m = None        # "With the mouse in your cart, …"
+            elif place:
+                of = "order" if place["order"] else "cart"
+            elif you and (all(numbers) or _IS_LEFT.search(m["you"])) and (
+                    len(numbers) > 1 or _NOW_IS.search(before[-40:]) or self.talk.of_cart) and not (
+                    self.talk.offered):
+                of = "order" if re.search(_ORDER, self.text, re.IGNORECASE) else "either"
+            else:
                 m = None
-            m = m or _CART_LABEL.search(before) or _IN_CART_ARE.search(before)
-            of = "order" if m and re.search(_ORDER, m["cart"], re.IGNORECASE) else "cart"
-            if not m and _REST_IN_CART.match(after):
-                m = _HAVE.search(before)
-            if m and not self._is_of_another_cart(
-                    match.start() - len(before) + m.start(), match.start(), after):
-                starts.setdefault(match.start(), of)
-        for position, of in sorted(starts.items()):
-            while True:
-                if m := _BESIDE_NAME.match(self.text, position):
-                    if m["number"].casefold() not in _ARTICLES:
-                        yield (m.start(), m.end(), self.names[m.start("name")],
-                               _value(m["number"]), of)
-                elif m := _NAME_FIRST.match(self.text, position):
-                    if number := m["number"] or m["times"]:
-                        yield m.start(), m.end(), self.names[m.start("name")], int(number), of
-                elif not (m := _next_in_list(self.text, position)):
-                    break
-                comma = _LIST_COMMA.match(self.text, m.end())
-                if not comma:
-                    break
-                position = comma.end()
+        if not m and _ARE_IN_CART.match(self.text, entries[-1].end) and not _JUST_PUT.search(
+                before):
+            other = _IF.search(before) or self._is_of_another_cart(0, start, after)
+            return None if other else ("cart", False)
+        begin = m.start() if m else 0
+        if not m and re.search(r":\s*$", before) and NAME not in before:
+            lead = re.split(r"[.;!?]\s", before)[-1]
+            if found := self.intro(lead):
+                of, whole = found
+                m, begin = _LAST.search(before), len(before) - len(lead)
+        if m and not self._is_of_another_cart(start - len(before) + begin, start, after):
+            return of, whole
+        return None
+
+    def intro(self, lead: str) -> tuple[str, bool] | None:
+        """Of what a list is that `lead`, the words before a colon, announces, and whether it can
+        be whole: "Your cart has the following:", "Ahora tienes:"."""
+        lead = lead.rstrip(" :*\n")
+        if _LABEL_ONLY.fullmatch(lead):
+            return "cart" if _THEIRS.search(lead) else "order", True
+        if (_PUT_IN.search(lead) or _OFFERS_ELSE.search(lead) or _IF.search(lead)
+                or self.categories.search(lead) or _WE_SELL.search(lead) or not
+                _SAYS_HOLDS.search(lead)):
+            return None
+        whole = not _SEVERAL_ARE.search(lead) and not _IS_PART.search(lead)
+        if _THEIRS.search(lead):
+            return "cart", whole
+        if re.search(_DET + _ORDER, lead, re.IGNORECASE):
+            return "order", whole
+        you = _YOU_HOLD.search(lead)
+        if you and not _FINDS.search(you.group()) and (
+                _NOW_IS.search(lead) or self.talk.of_cart) and not self.talk.offered:
+            return "either", whole
+        return None
+
+    def _entries(self, position: int) -> tuple[list[_Entry], int]:
+        """The products listed from `position` on, and where the list ends."""
+        out: list[_Entry] = []
+        end = position
+        while len(out) < _LONGEST_LIST and position < len(self.text):
+            if position not in self.read:
+                self.read[position] = self._entry(position)
+            if not (entry := self.read[position]):
+                break
+            out.append(entry)
+            end = entry.end
+            if m := _AMOUNT_ASIDE.match(self.text, end):
+                end = m.end()
+            joined = _AND_NEXT.match(self.text, end)
+            if m := _REST_IN_CART.match(self.text, end):       # "2 … in your cart, plus your …"
+                place = m.end("cart") if m["cart"] else m.end("order")
+                joined = _AND_NEXT.match(self.text, place)
+            if not joined or joined.end() == joined.start() or not joined.group().strip():
+                break
+            position = joined.end()
+        return out, end
+
+    def _entry(self, position: int) -> _Entry | None:
+        if m := _BESIDE_NAME.match(self.text, position):
+            number = None if m["number"].casefold() in _ARTICLES else _value(m["number"])
+            return _Entry(m.start(), m.end(), frozenset([self.names[m.start("name")]]), number)
+        if m := _NAME_FIRST.match(self.text, position):
+            number = m["number"] or m["times"]
+            return _Entry(m.start(), m.end(), frozenset([self.names[m.start("name")]]),
+                          int(number) if number else None)
+        head = _ITEM_HEAD.match(self.text, position)
+        first = head.end() if head else position
+        word = next((x for x in self.seen.mentions if x[0] == first), None)
+        if word is None:
+            m = _BESIDE_WORDS.match(self.text, position)
+            if not m or _IS_THINGS.search(m.group()):
+                return None
+            word = next((x for x in self.seen.mentions if m.start() <= x[0] < m.end()), None)
+            return _Entry(m.start(), m.end(), word[2] if word else None,
+                          _value(m.group().split()[0]) if word and (
+                              m.group().split()[0].casefold() in _WORDS or
+                              m.group().split()[0].isdigit()) else None)
+        tail = _ITEM_TAIL.match(self.text, word[1])
+        end = tail.end() if tail and _ITEM_ENDS.match(self.text, tail.end()) else word[1]
+        number = head["number"] if head else None
+        return _Entry(position, end, word[2],
+                      _value(number) if number and number.casefold() not in _ARTICLES else None)
+
+    def _is_whole(self, start: int, stop: int, entries: Sequence[_Entry], in_lines: bool = False
+                  ) -> bool:
+        """Whether a list says that nothing else is there. One product alone does only with
+        "only", as the answer to what is in the cart, or as a list in lines."""
+        before = re.split(r"[.;!?]\s", self.text[max(0, start - _NEAR):start])[-1]
+        after = re.split(r"[.;!?](?:\s|$)", self.text[stop:])[0]
+        if _IS_PART.search(before) or _AND_OTHERS.search(after) or _BUT_FOR.search(before):
+            return False
+        visitor = self.seen.visitor
+        if _ASKS_HOW_MANY.search(visitor) and not talk_of_visitor(visitor).how_many:
+            return False        # "How many mice do I have?"
+        # "There is only one speaker left": of the speakers.
+        only = _ONLY.search(before[-40:]) and not _IS_LEFT.search(
+            self.text[start - len(before):stop + len(after)])
+        return in_lines or len(entries) > 1 or bool(only or _ASKS_WHAT.search(visitor))
+
+    def wrong_in(self, listed: _List) -> list[WrongCount]:
+        """What is wrong with a list; nothing if it fits one of the carts it can be about."""
+        if _OF_EACH.search(self.text):
+            listed = replace(listed, entries=tuple(
+                replace(e, number=e.number or 1) for e in listed.entries))
+        carts = self._carts(listed.of) or [self.cart]
+        found = [self._wrong_with(listed, lines) for _, lines in carts]
+        if not found or not all(found):
+            return []
+        told, of_cart = self._told(carts), carts == [self.cart]
+        return [WrongCount(e.start, e.end, told, of_cart, leaves_out) for e, leaves_out in found[0]]
+
+    def _wrong_with(self, listed: _List, lines: Lines) -> list[tuple[_Entry, bool]]:
+        out, left = [], dict(lines)
+        for entry in listed.entries:
+            if entry.means is None:
+                continue
+            here = [q for n, q in lines if n in entry.means]
+            if not here or (entry.number is not None and len(here) == 1
+                            and here[0] != entry.number):
+                out.append((entry, False))
+        if out or not listed.whole:
+            return out
+        exact = [e for e in listed.entries if e.means and len(e.means) == 1]
+        for entry in exact:
+            left.pop(next(iter(entry.means)), None)
+        for name in self.seen.later:
+            left.pop(name, None)
+        for entry in listed.entries:
+            if entry not in exact and left:
+                left.pop(next((n for n in left if not entry.means or n in entry.means), ""), None)
+        if not left:
+            return []
+        first, last = listed.entries[0], listed.entries[-1]
+        return [(replace(first, end=last.end), True)]
 
 
 def _last_part(text: str) -> str:
     """The clause that `text` ends in."""
     return text[max((m.end() for m in _SOFT.finditer(text)), default=0):]
-
-
-def _next_in_list(text: str, position: int) -> re.Match[str] | None:
-    """ "1 hub USB-C" in a list: a number and up to four words, up to the next separator."""
-    return _BESIDE_WORDS.match(text, position)
 
 
 def _content(lines: Lines) -> str:
@@ -1159,15 +1644,70 @@ def _content(lines: Lines) -> str:
 
 def wrong_counts(text: str, names: dict[int, str], categories: re.Pattern[str], cart: Lines,
                  orders: Sequence[Lines], spoken_of: str | None,
-                 talk: Talk = Talk(), sums: Mapping[int, Sequence[Held]] | None = None
-                 ) -> list[WrongCount]:
+                 talk: Talk = Talk(), sums: Mapping[int, Sequence[Held]] | None = None,
+                 seen: Seen = Seen()) -> list[WrongCount]:
     """The wrong counts of one sentence, in which names and amounts are masked. `talk` is what
-    the words before it are about, `sums` the amounts that are the sum of the cart or an order."""
+    the words before it are about, `sums` the amounts that are the sum of the cart or an order,
+    `seen` what else the judge needs to know."""
     out = []
     for start, piece in _pieces(_without_quotes(text)):
         here = {at - start: name for at, name in names.items() if at >= start}
         judge = _CountJudge(piece, here, categories, cart, orders, spoken_of, talk,
-                            {at - start: held for at, held in (sums or {}).items()})
+                            {at - start: held for at, held in (sums or {}).items()},
+                            replace(seen, mentions=[(s - start, e - start, m) for s, e, m in
+                                                    seen.mentions if s >= start]))
         out += [replace(w, start=w.start + start, end=w.end + start) for w in judge.wrong()]
         talk = _talk_after(piece, talk)
     return out
+
+
+@dataclass(frozen=True)
+class ListLine:
+    """A line of a list: its text with masked names and amounts, the names, the product words."""
+
+    text: str
+    names: Mapping[int, str]
+    mentions: Sequence[Mention]
+
+
+def is_cart_heading(text: str) -> bool:
+    """A line above a list that says no more than that this is the cart: "**Your cart**"."""
+    return bool(_CART_HEADING.fullmatch(text))
+
+
+def wrong_list(intro: str, lines: Sequence[ListLine], categories: re.Pattern[str], cart: Lines,
+               orders: Sequence[Lines], talk: Talk, later: frozenset[str], visitor: str
+               ) -> WrongCount | None:
+    """What is wrong with a list in lines below `intro`, "Your cart has:", if that says what the
+    cart or an order holds."""
+    piece = ([p for _, p in _pieces(_without_quotes(intro))] or [""])[-1]
+    judge = _CountJudge(piece, {}, categories, cart, orders, None, talk, {},
+                        Seen(later=later, visitor=visitor))
+    # Without words that say what it is, a list of quantities is the cart's.
+    neutral = not piece or bool(_NEUTRAL.fullmatch(piece))
+    heading = is_cart_heading(intro)
+    of_cart = bool(cart) or re.search(_CART, intro, re.IGNORECASE)
+    said = ("cart" if of_cart else "either", True) if heading else (
+        "either", True) if neutral else judge.intro(piece)
+    if not said or judge._is_of_another_cart(0, len(piece), ""):
+        return None
+    of, whole = said
+    entries = []
+    for line in lines:
+        reader = _CountJudge(line.text, dict(line.names), categories, cart, orders, None, talk, {},
+                             Seen(line.mentions))
+        entry = reader._entry(len(line.text) - len(line.text.lstrip()))
+        if entry is None:
+            if _AND_OTHERS.search(line.text):
+                whole = False
+            continue
+        if entry.number is None and (m := _QUANTITY_AFTER.match(line.text, entry.end)):
+            entry = replace(entry, number=_value(m["number"]))
+        entries.append(entry)
+    if not entries or neutral and not heading and (
+            not piece and len(entries) < 2 or any(e.number is None for e in entries)):
+        return None
+    whole = whole and not any(_IS_PART.search(line.text) for line in lines) and (
+        heading or judge._is_whole(0, len(piece), entries, in_lines=said[0] == "cart"))
+    wrong = judge.wrong_in(_List(tuple(entries), of, whole))
+    return wrong[0] if wrong else None

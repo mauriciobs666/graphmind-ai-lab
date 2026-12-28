@@ -94,7 +94,9 @@ class Tool:
 class FakePolicy:
     """Does what its attributes say and keeps a diary of the calls."""
 
-    def __init__(self, *, context=None, before=None, compose=None, finish=None):
+    def __init__(self, *, context=None, notes=None, before=None, compose=None,
+                 finish=None):
+        self._notes = notes or {}
         self._context = context or {}
         self._before = before or {}
         self._compose = list(compose or [])
@@ -114,6 +116,9 @@ class FakePolicy:
     def context(self, state):
         self._say(state, "context")
         return self._context
+
+    def notes(self, state):
+        return self._notes
 
     def before_call(self, state, call):
         self._say(state, "before", call.name)
@@ -219,6 +224,19 @@ def test_the_window_stays_twenty_without_a_setting():
 
 
 # ── CONTEXT ──────────────────────────────────────────────────────────────────
+
+def test_a_note_stands_before_its_message_and_only_the_model_gets_it():
+    rows = [_user("hi", 1), _agent("Hello.", 2), _user("what now?", 3), _agent("This.", 4),
+            _user("ok", 5)]
+    policy = FakePolicy(notes={"u3": "Shop (note): x", "a4": "Shop (note): y", "gone": "z"})
+    model = Model(ChatResult(text="ok"))
+    _run(model, Thread(rows), policy=policy)
+    turns = [m["content"] for m in model.requests[0] if m["role"] != "system"]
+    assert turns[:2] == ["Customer: hi", "Assistant: Hello."]
+    assert turns[2] == "Shop (note): x\n\nCustomer: what now?\n\nShop (note): y"
+    assert not any("z" == part for turn in turns for part in turn.split("\n\n"))
+    assert "note" not in json.dumps(rows)
+
 
 def test_the_policy_adds_to_the_context_and_the_run_keeps_its_own():
     policy = FakePolicy(context={"cart": {"total": "$44.99"}, "earlierMessagesNotShown": True})
@@ -418,6 +436,16 @@ def test_a_post_without_parts_is_stored_as_today():
     thread = Thread([_user("hi")])
     _run(Model(_say("Hello"), ChatResult(text="done")), thread, policy=FakePolicy())
     assert thread.posts == [("assistant", {"thread_id": "t1", "text": "Hello", "mentions": None})]
+
+
+@pytest.mark.parametrize("parts", [(None, None), ("cart shown", "Hello!")])
+def test_the_agents_cart_is_stored_with_any_post(parts):
+    seen = '[{"name": "Mouse"}]'
+    thread, post = Thread([_user("hi")]), Post("Hello!", *parts, agent_cart=seen)
+    _run(Model(_say("Hello"), ChatResult(text="done")), thread, policy=FakePolicy(compose=[post]))
+    [(_, sent)] = thread.posts
+    assert sent["agent_cart"] == seen
+    assert (sent.get("shop_facts"), sent.get("agent_text")) == parts
 
 
 def test_the_model_cannot_write_the_parts_itself():

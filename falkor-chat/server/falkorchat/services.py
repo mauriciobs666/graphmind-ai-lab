@@ -1144,6 +1144,7 @@ class Services:
         mentions: list[str] | None = None,
         seeds: list[tuple[str, float]] | None = None,
         shop_facts: str | None = None, agent_text: str | None = None,
+        agent_cart: str | None = None,
     ) -> dict[str, Any]:
         """Post an agent-authored answer with §10 `EMITTED` provenance (K-013).
 
@@ -1158,7 +1159,9 @@ class Services:
         `shop_facts` and `agent_text` are the two parts in which the storefront's reply goes
         back to the model later (`docs/plans/cyber-storefront.md` §3.6 e); `text` stays the
         whole visible reply. Both or neither, else `ValueError`: facts without own words
-        have `agent_text=""`. They are stored, and returned by `read_thread` alone.
+        have `agent_text=""`. `agent_cart` is the cart without the clicks of that turn, a JSON
+        string that only the turn policy reads (§3.6 a). All are stored, and returned by
+        `read_thread` alone.
         """
         if (shop_facts is None) != (agent_text is None):
             raise ValueError("shop_facts and agent_text belong together: give both or neither")
@@ -1175,6 +1178,7 @@ class Services:
                 "author_id": ctx.actor, "text": text, "role": role,
                 "created_at": now, "mentions": wanted, "seeds": ordered_seeds,
                 "shop_facts": shop_facts, "agent_text": agent_text,
+                "agent_cart": agent_cart,
             },
         )
         return {

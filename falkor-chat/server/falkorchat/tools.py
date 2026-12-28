@@ -88,6 +88,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import threading
 from collections.abc import Iterable
@@ -102,6 +103,8 @@ from .embedding import Embedder
 from .llm import extract_own_line_json_object
 from .modelconfig import StaticModelGateway
 from .services import UnknownMemberError
+
+_log = logging.getLogger(__name__)
 
 # ── DS-note Q2 retrieval-to-context policy (calibration starting points, configurable) ──
 # `score` from `hybrid_search` is **cosine distance** (0 = identical, ASC). τ keeps seeds
@@ -227,9 +230,9 @@ class PostMessageTool:
     envelope and the **executor** buffers it and links after `_record` (`executor._link_
     emissions`). This keeps the tool decoupled — audit linking is the executor's concern.
 
-    `run["postParts"]`, set by the executor for a reply with facts (`executor.Post`), holds the
-    `shop_facts` and `agent_text` to store beside the text. They are never read from the
-    model's `arguments`.
+    `run["postParts"]`, set by the executor from an `executor.Post`, holds what to store beside
+    the text: `shop_facts` and `agent_text` of a reply with facts, and `agent_cart`. It is never
+    read from the model's `arguments`.
     """
 
     name = "post_message"
@@ -823,6 +826,30 @@ class ViewCartTool:
         return json.dumps(self._services.get_cart(ctx))
 
 
+#: Told with a cart change whose cart could not be read. The change itself is saved.
+CART_NOT_READ = ("The cart could not be read. Call `view_cart` before you say anything about "
+                 "what it holds or costs.")
+_RETURNS_CART = (" Returns the cart as it is afterwards, with subtotal, shipping and total. It "
+                 "includes what the customer changed on the page meanwhile.")
+
+
+def _with_cart(
+    services: Any, ctx: CallContext, answer: dict[str, Any], *, changed: bool = True,
+) -> str:
+    """`answer` of a call that changed the cart, with the cart as `view_cart` gives it, read
+    after the change, so a click of the visitor in between is in it.
+
+    A read that fails is told in `cartNotRead` and raises nothing: the change is saved, and a
+    failed call would be made again."""
+    try:
+        return json.dumps({**answer, "cart": services.get_cart(ctx)})
+    except Exception:  # noqa: BLE001 — whatever kept the cart from being read, the change stands
+        _log.exception("the cart after a change could not be read")
+        return json.dumps({
+            **answer, "cartNotRead": f"The change was made. {CART_NOT_READ}" if changed
+            else CART_NOT_READ})
+
+
 class AddToCartTool:
     """FR-1 (K-053 M6) — add a quantity of a product to the cart.
 
@@ -834,7 +861,8 @@ class AddToCartTool:
     writes the line (plan §3.3, the MAJOR-finding fix). An ID that doesn't
     resolve → `{"found": false, "reason": …}` (D6), never a written line. The
     executor's K-058 guard holds an ID no grounding tool returned this turn
-    before it ever reaches `run()`. `quantity` defaults to `1` when omitted.
+    before it ever reaches `run()`. `quantity` defaults to `1` when omitted. The answer
+    also holds the cart after the change (`_with_cart`), like those of the next two tools.
     """
 
     name = "add_to_cart"
@@ -851,7 +879,7 @@ class AddToCartTool:
                 "description": (
                     "Add a quantity of a product to the customer's cart. "
                     "Calling this again for the same product adds more of it "
-                    "(quantities accumulate, they don't replace)."
+                    "(quantities accumulate, they don't replace)." + _RETURNS_CART
                 ),
                 "parameters": {
                     "type": "object",
@@ -884,7 +912,7 @@ class AddToCartTool:
         )
         if row is None:
             return _product_not_found(product_id)
-        return json.dumps({"found": True, **row})
+        return _with_cart(self._services, ctx, {"found": True, **row})
 
 
 class RemoveFromCartTool:
@@ -916,7 +944,7 @@ class RemoveFromCartTool:
                 "description": (
                     "Remove a quantity of a product from the customer's "
                     "cart. Omit quantity to remove the entire line for that "
-                    "product, however many are in the cart."
+                    "product, however many are in the cart." + _RETURNS_CART
                 ),
                 "parameters": {
                     "type": "object",
@@ -951,7 +979,9 @@ class RemoveFromCartTool:
         )
         if row is None:
             return _product_not_found(product_id)
-        return json.dumps({"found": True, **row})
+        # without a "quantity" nothing of it was in the cart
+        return _with_cart(self._services, ctx, {"found": True, **row},
+                          changed="quantity" in row)
 
 
 class ClearCartTool:
@@ -974,7 +1004,8 @@ class ClearCartTool:
             "type": "function",
             "function": {
                 "name": self.name,
-                "description": "Remove every item from the customer's cart.",
+                "description": (
+                    "Remove every item from the customer's cart." + _RETURNS_CART),
                 "parameters": {"type": "object", "properties": {}, "required": []},
             },
         }
@@ -982,7 +1013,7 @@ class ClearCartTool:
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
         self._services.clear_cart(ctx)
-        return json.dumps({"cleared": True})
+        return _with_cart(self._services, ctx, {"cleared": True})
 
 
 #: What `place_order` answers when it ordered nothing.

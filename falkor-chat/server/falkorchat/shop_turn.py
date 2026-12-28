@@ -10,6 +10,8 @@ from the services' results.
 A reply is `facts blocks`, `the agent's words`, `at most one question of the shop`, in this
 order, with a blank line between them.
 
+Below a held order that came alone, the agent's words are left out (`_shop_stands_alone`).
+
 `ShopTurnPolicy` keeps nothing between turns. All of a turn is in its `_State`.
 """
 
@@ -20,8 +22,10 @@ import logging
 import math
 import re
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import accumulate, groupby
 from typing import Any
 
 from .config import CallContext
@@ -30,6 +34,7 @@ from .llm import ToolCall
 from .querygen import expression_property
 from .services import CATALOG_INDEX_LIMIT
 from .shop_checks import LANGUAGES, Sentence, ShopChecks, TurnFacts
+from .shop_order_message import asks_only_for_the_order
 from .shop_replies import (
     TEXTS,
     cart_block,
@@ -50,6 +55,9 @@ _MAX_QUOTED = 300
 #: The recorded reason of a `place_order` that ordered nothing for want of an address. The
 #: run's reader knows it by this text (`agent_record.NO_ADDRESS` in `salesperson/scripts/`).
 _ADDRESS_MISSING = "address missing"
+
+#: Tools that a plain order may use. With any other the agent did or looked for something else.
+_FOR_AN_ORDER = frozenset({"place_order", "save_profile", "get_profile", "view_cart"})
 
 # ── what the model is told ───────────────────────────────────────────────────
 
@@ -82,6 +90,22 @@ _ALREADY_IN_CART = (
     "in the cart, the shop asks the customer below your words whether to add more, so do not ask "
     "it yourself."
 )
+# It stands in the CONTEXT block, never in the visitor's message, which the guards read.
+_CLICKED = (
+    "Note from the shop: since you began your last reply, the customer changed the cart on the "
+    "shop's page: {changes}. This is information, not a request: do not add or remove anything "
+    "because of it. What you said about the cart before was about the cart as it was then: do "
+    "not correct or apologise for it because of such a change."
+)
+# The same for the clicks before an earlier message. It begins like the executor's `SHOP_LABEL`,
+# so a visitor cannot write such a line and the agent's copy of one is removed.
+_CLICKED_EARLIER = (
+    "Shop (note, not from the customer): since you began the reply before this, the customer "
+    "changed the cart on the shop's page: {changes}. This was information, not a request: do "
+    "not add or remove anything because of it. What you said about the cart before was about the "
+    "cart as it was then: do not correct or apologise for it because of such a change. "
+    "CONTEXT has the cart as it is now."
+)
 _BAD_QUANTITY = "`quantity` must be a whole number of 1 or more. Correct it and call again."
 # The check takes every amount in a sentence with one product for a price of that product.
 _FIGURE_ALONE = (
@@ -101,6 +125,19 @@ _REWRITE = (
 _COPIED_LABEL = re.compile(SHOP_LINE_START, re.IGNORECASE)
 _MARKS = re.compile(r"[*_`~]+")
 _LIST_MARK = re.compile(r"^\s*(?:[-+•‣–—>]|\d{1,2}[.)])\s+")
+# A sentence that only says yes or no, on text without accents and capitals. The kinds of fault that
+# make the statement after it untrue; a wrongly spelled name does not.
+_MERE_ANSWER = re.compile(
+    r"[\W_]*(?:(?:yes|yeah|yep|sure|no|nope|of course|absolutely|exactly|correct|definitely"
+    r"|that'?s (?:right|correct)|sim|claro|isso(?: mesmo)?|exato|exatamente|com certeza|nao"
+    r"|si|por supuesto|exacto|exactamente|correcto|asi es|efectivamente|que si)[\W_]*)+")
+_UNTRUE = frozenset({"amount", "count", "compare", "shipping"})
+_LEANS_BACK = re.compile(
+    r"[\W_]*(?:(?:that|this|it)(?:'s| is) (?:because|why)|(?:that|this) means"
+    r"|because (?:it|you|the)"
+    r"|(?:isso|isto) (?:e |acontece )?porque|e porque|isso (?:quer dizer|significa)|e por isso"
+    r"|(?:eso|esto) (?:es )?porque|es porque|(?:eso|esto) (?:quiere decir|significa)"
+    r"|(?:y )?(?:es )?por eso)\b")
 _QUESTION_END = re.compile(r"\?[\s*_`~\"'”’»)\]]*$")
 
 # The agent's own question for the order counts as the shop's only in one of these forms, on
@@ -261,6 +298,66 @@ def _plain_line(line: str) -> str:
     return _one_line(text).casefold()
 
 
+# A line of the shop's with a product and its price, in a cart, an order or a list; and with the
+# quantity, as only a cart or an order has it.
+_PRODUCT_LINE = re.compile(
+    r"(?!(?:{}): )(?P<quantity>\d+ × )?(?P<name>.+): \$[\d.,]+".format("|".join(sorted({
+        re.escape(texts[key].casefold())
+        for texts in TEXTS.values() for key in ("subtotal", "shipping", "total")}))))
+# What a line of a cart may say beside the name of the product: how many, and its price.
+_BARE = re.compile(
+    r"(?:[\s\d$.,:;()×x=+-]|\b(?:units?|unidad(?:es)?|unidades?|pieces?|each|cada|una?|one|uma?"
+    r"|um|an?|the|el|la|los|las|os?|as?|of|de|do|da|at|por|price|preço|precio)\b)*")
+
+
+def _cart_quantities(lines: Any) -> dict[str, tuple[str, int]]:
+    """Name and quantity of each product in the lines of a cart."""
+    return {line["productId"]: (line["name"], line["quantity"]) for line in lines}
+
+
+def _stored_cart(cart: dict[str, tuple[str, int]], clicked: str) -> str:
+    """What is stored with a reply: the cart in `lines`, and in `clicked` what the visitor
+    changed before the turn, if anything. Two such carts differ by the agent's own changes as
+    well, so the clicks cannot be worked out from them later."""
+    return json.dumps(
+        {"lines": [{"productId": key, "name": name, "quantity": quantity}
+                   for key, (name, quantity) in cart.items() if quantity > 0],
+         **({"clicked": clicked} if clicked else {})},
+        ensure_ascii=False, separators=(",", ":"))
+
+
+def _earlier_clicks(thread_msgs: list[dict[str, Any]]) -> dict[str, str]:
+    """The shop's line for each earlier turn that began after clicks, by the id of the message
+    it belongs before: the visitor's first one since the reply before. A turn without a reply
+    stored nothing, so it has no line."""
+    notes, first = {}, None
+    for message in thread_msgs:
+        if message.get("role") != "assistant":
+            first = first or message
+            continue
+        try:
+            stored = json.loads(message.get("agentCart") or "{}")
+        except ValueError:
+            stored = None
+        clicked = stored.get("clicked") if isinstance(stored, dict) else None
+        if clicked and isinstance(clicked, str):
+            notes[(first or message)["msgId"]] = _CLICKED_EARLIER.format(changes=clicked)
+        first = None
+    return notes
+
+
+def _changes_between(before: dict[str, tuple[str, int]], now: dict[str, tuple[str, int]]) -> str:
+    """What turns one cart into the other, in words; empty when they are the same."""
+    return "; ".join([
+        *(f"added {quantity} × {name}"
+          for key, (name, quantity) in now.items() if key not in before),
+        *(f"removed {quantity} × {name}"
+          for key, (name, quantity) in before.items() if key not in now),
+        *(f"changed {name} from {before[key][1]} to {quantity}"
+          for key, (name, quantity) in now.items()
+          if key in before and before[key][1] != quantity)])
+
+
 def _json(result: str) -> dict[str, Any]:
     """A tool's JSON answer, or `{}` for one in words."""
     try:
@@ -296,6 +393,8 @@ class _Check:
     original: str
     faults: list[dict[str, str]]
     copied: list[str]
+    #: The agent's words, when the shop's question stands alone (`_shop_stands_alone`).
+    left_out: str | None = None
 
 
 @dataclass(frozen=True)
@@ -326,8 +425,15 @@ class _State:
     window_cut: bool
     start_cart: dict[str, Any]
     summary: dict[str, Any] | None      # what a yes in this turn agrees to
+    #: The message just before the visitor's, if there is one.
+    before: dict[str, Any] | None = None
     agreed_again: set[str] = field(default_factory=set)  # products the shop asked about
     catalog: list[dict[str, Any]] | None = None
+    clicked: str = ""                   # what the visitor changed since the agent's last reply
+    notes: dict[str, str] = field(default_factory=dict)     # the same for earlier turns
+    #: The cart at the start with the agent's own changes and nothing else. What the live cart
+    #: has beyond it, the visitor clicked.
+    without_clicks: dict[str, tuple[str, int]] = field(default_factory=dict)
 
     # what the tools did, and is not posted yet
     changes: list[str] = field(default_factory=list)
@@ -349,6 +455,8 @@ class _State:
     product_texts: list[str] = field(default_factory=list)
     figures: set[float] = field(default_factory=set)    # averages, highest and lowest prices
     orders: list[dict[str, Any]] = field(default_factory=list)
+    order_held: bool = False            # `place_order` was held and the shop asks
+    called: set[str] = field(default_factory=set)       # the tools the agent called
     order_address: str | None = None
     order_unknown: bool = False         # `place_order` ran and has not answered
     cart_unknown: bool = False          # the same for a call that changes the cart
@@ -394,12 +502,41 @@ class ShopTurnPolicy:
         summary = self._services.get_shown_summary(ctx)
         if summary is None or not latest or summary["messageId"] != latest.get("msgId"):
             summary = None      # not the agent's latest message, so no yes can mean it
+        earlier = thread_msgs[:thread_msgs.index(asked)] if asked in thread_msgs else []
+        before = earlier[-1] if earlier else None
         return _State(
             ctx=ctx, thread_id=run_ctx.get("threadId"), language=run_ctx.get("language") or "en",
             message=asked.get("text") or "", message_id=asked.get("msgId"),
-            window_cut=window_cut, start_cart=cart, summary=summary,
+            window_cut=window_cut, start_cart=cart, summary=summary, before=before,
             agreed_again=self._asked_about(cart, latest.get("text") or ""),
+            clicked=self._clicked_since(before, summary, cart),
+            notes=_earlier_clicks(thread_msgs),
+            without_clicks=_cart_quantities(cart["items"]),
         )
+
+    @staticmethod
+    def _clicked_since(
+        before: dict[str, Any] | None, summary: dict[str, Any] | None, cart: dict[str, Any],
+    ) -> str:
+        """What the visitor changed in the cart since the agent's last reply, in words; empty
+        for nothing, and when nobody can say.
+
+        A reply holds the cart of its turn's start with the agent's own changes (`agentCart`),
+        so a click during that turn counts too, and an order is no removal. A message of
+        `POST /checkout` holds none: there it is the summary it showed. If the message before
+        the visitor's is not the agent's, a turn failed or still runs, and what differs may be
+        the agent's doing."""
+        if before is None or before.get("role") != "assistant":
+            return ""
+        try:
+            stored = before.get("agentCart")
+            shown = json.loads(stored) if stored is not None else summary
+            lines = None if shown is None else shown["lines"]
+            return "" if lines is None else _changes_between(
+                _cart_quantities(lines), _cart_quantities(cart["items"]))
+        except (ValueError, KeyError, TypeError):
+            _log.exception("the cart stored with a reply could not be read")
+            return ""
 
     @staticmethod
     def _asked_about(cart: dict[str, Any], text: str) -> set[str]:
@@ -416,7 +553,8 @@ class ShopTurnPolicy:
         return found
 
     def context(self, state: _State) -> dict[str, Any]:
-        """The cart in words, the open question and whether the window cut the thread. No
+        """The cart in words, what the visitor changed in it by clicking since the agent's last
+        reply, the open question, and whether the window cut the thread. No
         ids: the cart must not authorise a write (K-058)."""
         cart = state.start_cart
         shown: dict[str, Any] = {"cart": {
@@ -424,6 +562,8 @@ class ShopTurnPolicy:
                       for line in cart["items"]],
             **{key: money(cart[key]) for key in ("subtotal", "shipping", "total")},
         }}
+        if state.clicked:
+            shown["cartChangedByCustomer"] = _CLICKED.format(changes=state.clicked)
         if state.summary is not None:
             shown["pendingQuestion"] = checkout_reply(
                 {**state.summary, "items": state.summary["lines"]},
@@ -433,9 +573,14 @@ class ShopTurnPolicy:
             shown["earlierMessagesNotShown"] = True
         return shown
 
+    def notes(self, state: _State) -> dict[str, str]:
+        """What the visitor changed by clicking before earlier messages, where it happened."""
+        return state.notes
+
     # ── tool calls (§3.2, §3.6 b) ──
 
     def before_call(self, state: _State, call: ToolCall) -> Hold | dict[str, Any] | None:
+        state.called.add(call.name)
         if call.name == "place_order":
             return self._before_order(state)
         if call.name in ("add_to_cart", "remove_from_cart"):
@@ -469,7 +614,7 @@ class ShopTurnPolicy:
             state.ask_order = False
             state.order_address, state.order_unknown = address, True
             return {"shown": state.summary}
-        state.show_cart = state.ask_order = True
+        state.show_cart = state.ask_order = state.order_held = True
         if address is None:
             return Hold(_NO_ADDRESS, _ADDRESS_MISSING)
         return Hold(_ASK_FIRST, "not confirmed")
@@ -533,12 +678,20 @@ class ShopTurnPolicy:
             handler(state, call.arguments, answer, result)
         state.product_texts += _categories(answer)
 
+    @staticmethod
+    def _count_own(state: _State, line: dict[str, Any], change: int | None) -> None:
+        """Count a change of the agent to the product of `line`; `None`: it took all out."""
+        _name, had = state.without_clicks.get(line["productId"], ("", 0))
+        state.without_clicks[line["productId"]] = (
+            line["name"], 0 if change is None else max(had + change, 0))
+
     def _added(self, state: _State, arguments: dict[str, Any], answer: dict[str, Any],
                _result: str) -> None:
         if not answer.get("found"):
             return
         self._change(state, answer["productId"], texts_of(state.language)["added"].format(
             quantity=arguments.get("quantity") or 1, name=answer["name"]))
+        self._count_own(state, answer, arguments.get("quantity") or 1)
         state.agreed_again.discard(answer["productId"])     # one yes, one addition
 
     def _removed(self, state: _State, arguments: dict[str, Any], answer: dict[str, Any],
@@ -548,6 +701,7 @@ class ShopTurnPolicy:
         texts, left, asked = texts_of(state.language), answer["quantity"], arguments.get("quantity")
         if left <= 0:
             state.taken_out.add(answer["productId"])
+        self._count_own(state, answer, None if asked is None else -asked)
         # `left` is below zero by as much as was asked for in excess.
         self._change(state, answer["productId"], (
             texts["removed_line"].format(name=answer["name"]) if asked is None
@@ -555,6 +709,7 @@ class ShopTurnPolicy:
 
     def _cleared(self, state: _State, _arguments: Any, _answer: Any, _result: str) -> None:
         state.show_cart = True
+        state.without_clicks = {}
         if state.cleared:
             state.changes.append(texts_of(state.language)["cleared"])
             state.changed |= state.cleared
@@ -574,6 +729,8 @@ class ShopTurnPolicy:
         state.order_unknown = False
         if answer:
             state.orders.append(answer)
+            for line in answer["lines"]:
+                self._count_own(state, line, -line["quantity"])
             state.receipts.append((answer, state.order_address))
             state.show_cart = True      # shown only if something is left in it
             state.ask_order, state.ask_again = False, None
@@ -657,8 +814,11 @@ class ShopTurnPolicy:
             self._write_check(previous, rewrite=original)
         cart = self._services.get_cart(state.ctx)
         own, copied = self._without_copied_labels(original)
-        own = self._without_facts(state, own, cart)
-        sentences = self._checks.check_reply(own, self._turn_facts(state, cart))
+        if self._shop_stands_alone(state):
+            left_out = self._without_lines(own, self._shown(state, cart))
+            return self._message(state, cart, "", [], _Check(original, [], copied, left_out),
+                                 rewrite=None)
+        sentences = self._check_words(state, own, cart)
         check = _Check(original, [
             {"sentence": s.text, "check": f.check, "found": f.found, "message": f.message}
             for s in sentences for f in s.faults], copied)
@@ -670,15 +830,29 @@ class ShopTurnPolicy:
             return Retry(_REWRITE.format(faults="\n".join(faults)))
         return self._message(state, cart, own, sentences, check, rewrite=None)
 
+    def _shop_stands_alone(self, state: _State) -> bool:
+        """Whether the shop's cart and question are the whole answer, without words of the
+        agent: its `place_order` was held, the visitor asked for the order and nothing else,
+        and the agent did nothing else either. In any doubt its words stay."""
+        if not state.order_held or state.orders or not state.called <= _FOR_AN_ORDER:
+            return False
+        before = state.before or {}
+        if before and before.get("role") != "assistant":
+            return False        # an earlier message of the visitor has no answer yet
+        asked = before.get("agentText", before.get("text"))
+        return asks_only_for_the_order(state.message, self._address(state), asked=asked)
+
     def _message(
         self, state: _State, cart: dict[str, Any], own: str, sentences: list[Sentence],
         check: _Check | None, *, rewrite: str | None, only_facts: bool = False,
     ) -> Post | None:
         """The message from the facts not yet posted, the sound sentences of `own` and the
         shop's question. `None` when the turn has nothing new to say."""
-        removed = [s.text for s in sentences if s.faults]
+        cut = self._to_cut(sentences)
+        removed = [s.text for s, goes in zip(sentences, cut, strict=True) if goes]
         lost_question = any(_QUESTION_END.search(text) for text in removed)
-        own = self._cut(own, sentences) if removed else own.strip()
+        own = self._cut(own, sentences, cut) if removed else own
+        own = self._without_lines(own, self._shown(state, cart))
         if own in state.said:
             own = ""
         address = self._address(state)
@@ -717,7 +891,8 @@ class ShopTurnPolicy:
             question = replaced = question or self._which_product(state)
         if not (blocks or own or question or state.posted_ids or only_facts) and any(
                 fault.of_cart for s in sentences for fault in s.faults):
-            # The agent was wrong about the cart twice: the shop's own answers the question.
+            # The agent was wrong about the cart twice, or about its shipping: the shop's own
+            # answers the question.
             state.show_cart = True
             blocks, shorts, products = self._facts(state, cart)
         if check is not None:
@@ -730,8 +905,13 @@ class ShopTurnPolicy:
             own = texts_of(state.language)["fallback"]
             parts = [own]
         words = "\n\n".join(part for part in (own, question) if part)
+        # After a change whose answer was lost, only the live cart can say whether it was made.
+        own_cart = (_cart_quantities(cart["items"]) if state.cart_unknown or state.order_unknown
+                    else state.without_clicks)
         post = Post("\n\n".join(parts), *((" | ".join(shorts), words) if blocks
-                                          else (None, None)))
+                                          else (None, None)),
+                    agent_cart=_stored_cart(
+                        own_cart, "" if state.posted_ids else state.clicked))
         state.sending = _Draft(
             post=post, own=own, question=question, facts=blocks,
             lines={_plain_line(line) for block in blocks for line in block.splitlines()},
@@ -852,42 +1032,93 @@ class ShopTurnPolicy:
                 kept.append(line)
         return "".join(kept), copied
 
-    def _without_facts(self, state: _State, own: str, cart: dict[str, Any]) -> str:
-        """`own` without lines that only repeat a line the shop shows."""
+    def _shown(self, state: _State, cart: dict[str, Any]) -> set[str]:
+        """The lines that the shop shows in this turn, in the form of `_plain_line`."""
         blocks, _shorts, _products = self._facts(state, cart)
-        return self._without_lines(own, state.shown_lines | {
-            _plain_line(line) for block in blocks for line in block.splitlines()})
+        return state.shown_lines | {
+            _plain_line(line) for block in blocks for line in block.splitlines()}
+
+    def _check_words(
+        self, state: _State, own: str, cart: dict[str, Any],
+    ) -> list[Sentence]:
+        """The sentences of `own` with their faults. The lines that only repeat the shop's are
+        read with the rest, so that a list is judged as a whole; they are not posted, so a fault
+        of their own does not count."""
+        gone = self._repeats(own, self._shown(state, cart))
+        starts = list(accumulate((len(line) for line in own.splitlines(keepends=True)), initial=0))
+        sentences = []
+        for s in self._checks.check_reply(own, self._turn_facts(state, cart)):
+            whole = own[s.start:s.end]
+            first = s.start + len(whole) - len(whole.lstrip())
+            in_shops = bisect_right(starts, first) - 1 in gone
+            sentences.append(replace(s, faults=()) if in_shops else s)
+        return sentences
 
     @staticmethod
-    def _without_lines(own: str, facts: set[str]) -> str:
-        """`own` without the lines in `facts`, nor a heading with nothing left under it."""
-        kept: list[str] = []
-        dropped = False         # since the last line that was kept
-        for line in [*own.splitlines(), ""]:
-            plain = _plain_line(line)
-            if plain and plain in facts:
-                dropped = True
-                continue
-            if not plain and dropped and kept and kept[-1].rstrip(" *_`~").endswith(":"):
-                kept.pop()
-            dropped = False
-            kept.append(line)
+    def _repeats(own: str, facts: set[str]) -> set[int]:
+        """The numbers of the lines of `own` that are in `facts`, and of a heading with nothing
+        left under it. From a list that loses the line of a product the other lines go too that
+        say no more than how many of a product are in the cart or the order that the shop shows:
+        half a list would look like all of it."""
+        lines = own.splitlines()
+        plain = [_plain_line(line) for line in lines]
+        gone = {n for n, text in enumerate(plain) if text and text in facts}
+        products = {n for n in gone if _PRODUCT_LINE.fullmatch(plain[n])}
+        held = [m["name"] for m in map(_PRODUCT_LINE.fullmatch, facts) if m and m["quantity"]]
+        in_list = [n in products or bool(_LIST_MARK.match(_MARKS.sub("", line)))
+                   for n, line in enumerate(lines)]
+        for is_list, group in groupby(range(len(lines)), key=in_list.__getitem__):
+            members = set(group)
+            if is_list and members & products:
+                gone |= {n for n in members if any(
+                    name in plain[n] and _BARE.fullmatch(plain[n].replace(name, " ", 1))
+                    for name in held)}
+        heading, lost = None, False     # the last line with words that stays; if one below it went
+        for n, text in enumerate([*plain, None]):
+            if n in gone:
+                lost = True
+            elif text != "":
+                if lost and heading is not None and (text is None or not in_list[n]) and (
+                        lines[heading].rstrip(" *_`~").endswith(":")):
+                    gone.add(heading)
+                heading, lost = n, False
+        return gone
+
+    @classmethod
+    def _without_lines(cls, own: str, facts: set[str]) -> str:
+        """`own` without the lines that `_repeats` finds."""
+        gone = cls._repeats(own, facts)
+        kept = [line for n, line in enumerate(own.splitlines()) if n not in gone]
         return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
     @staticmethod
-    def _cut(own: str, sentences: list[Sentence]) -> str:
-        """`own` without its faulty sentences. The lines and paragraphs of the rest stay, and
+    def _to_cut(sentences: list[Sentence]) -> list[bool]:
+        """Which sentences go: the faulty ones, and those beside them that say nothing without
+        them: a mere yes or no before an untrue statement, which would repeat it, and a
+        "That's because …" after any."""
+        cut = [bool(s.faults) for s in sentences]
+        for n, sentence in enumerate(sentences):
+            if cut[n] and n and _MERE_ANSWER.fullmatch(_fold(sentences[n - 1].text)) and any(
+                    fault.check in _UNTRUE for fault in sentence.faults):
+                cut[n - 1] = True
+            if n and cut[n - 1] and _LEANS_BACK.match(_fold(sentence.text)):
+                cut[n] = True
+        return cut
+
+    @staticmethod
+    def _cut(own: str, sentences: list[Sentence], cut: list[bool]) -> str:
+        """`own` without the sentences to `cut`. The lines and paragraphs of the rest stay, and
         a heading goes with the last thing under it."""
         kept: list[tuple[str, str]] = []      # (white space before, sentence)
         gap, lost = "", False
-        for sentence in sentences:
+        for sentence, goes in zip(sentences, cut, strict=True):
             whole = own[sentence.start:sentence.end]
             core = whole.strip()
             before = whole[:len(whole) - len(whole.lstrip())]
             after = whole[len(whole.rstrip()):] if core else ""
             gap = max(gap, before, key=lambda g: g.count("\n"))
-            if sentence.faults or not core:
-                lost = lost or bool(sentence.faults)
+            if goes or not core:
+                lost = lost or goes
             else:
                 if lost and "\n\n" in gap and kept and kept[-1][1].endswith(":"):
                     gap = max(gap, kept.pop()[0], key=lambda g: g.count("\n"))
@@ -974,9 +1205,11 @@ class ShopTurnPolicy:
                 self._write_check(check, rewrite="")
                 check = None
         elif check is not None:
-            own = self._without_facts(state, self._without_copied_labels(check.original)[0],
-                                      cart)
-            sentences = self._checks.check_reply(own, self._turn_facts(state, cart))
+            own, _copied = self._without_copied_labels(check.original)
+            if self._shop_stands_alone(state):
+                check.left_out, own = self._without_lines(own, self._shown(state, cart)), ""
+            else:
+                sentences = self._check_words(state, own, cart)
         return self._message(state, cart, own, sentences, check, rewrite="",
                              only_facts=failed)
 
@@ -1006,7 +1239,7 @@ class ShopTurnPolicy:
             self._record.write(
                 "check", original=check.original, faults=check.faults, rewrite=rewrite,
                 removedSentences=list(removed), copiedLabels=check.copied,
-                replacedQuestion=replaced)
+                replacedQuestion=replaced, leftOut=check.left_out)
 
     # ── small reads ──
 

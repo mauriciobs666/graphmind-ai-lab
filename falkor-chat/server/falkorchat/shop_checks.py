@@ -28,7 +28,7 @@ import json
 import re
 import unicodedata
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import combinations
@@ -36,8 +36,30 @@ from pathlib import Path
 from typing import Any
 
 from .shop_comparisons import Read, wrong_comparison
-from .shop_counts import Held, Talk, talk_after, talk_of_visitor, wrong_counts
-from .shop_selections import Announced, announced_after, everyday_products
+from .shop_counts import (
+    Held,
+    ListLine,
+    Seen,
+    Talk,
+    WrongCount,
+    is_cart_heading,
+    talk_after,
+    talk_of_visitor,
+    wrong_counts,
+    wrong_list,
+)
+from .shop_kinds import kinds_in, with_kinds
+from .shop_selections import Announced, announced_after, everyday_products, listed_product
+from .shop_shipping import (
+    FEE,
+    LIMIT,
+    ZERO,
+    is_placed,
+    names_cart,
+    settled_limits,
+    speaks_of_shipping,
+    wrong_shipping,
+)
 
 LANGUAGES = ("en", "pt-BR", "es")
 
@@ -100,7 +122,7 @@ class TurnFacts:
 
 @dataclass(frozen=True)
 class Fault:
-    check: str      # "name" | "amount" | "count" | "compare"
+    check: str      # "name" | "amount" | "count" | "compare" | "shipping"
     #                 | "length" (too long or too many amounts)
     found: str      # the words at fault, as written
     message: str    # why, in words the model can be told
@@ -309,12 +331,14 @@ def _loose(text: str) -> str:
 
 _UNIT = (
     r"%|°|[\"”]\s*(?:monitor|screen)|[x×]\s*\d|(?:[kmg]?hz|k?w|v|a|mah|[mck]?m|k?g|lb|oz|[gmtk]b|"
-    r"h|hs|min|mins|s|ms|in|inch(?:es)?|pulgadas?|polegadas?|atm|fps|dpi|am|pm|metros?|met(?:er|re)s?|"
+    r"h|hs|min|mins|s|ms|in|inch(?:es)?|pulgadas?|polegadas?|atm|fps|dpi|am|pm|metros?|met(?:er"
+    r"|re)s?|"
     r"stars?|estrel(?:as?|las?))\b")
 _NUMBER = r"\d++(?:[.,]\d++)*+"
 _AMOUNT = re.compile(
     rf"(?P<before>US\$|U\$S?|R\$|\$|€|£|\bUSD)\s*(?P<n1>{_NUMBER})"
-    rf"|(?<!\d)(?<!\d[.,])(?P<n2>{_NUMBER})\s*(?P<after>US\$|USD\b|\$(?!\s*\d)|€|£|(?i:dollars?|bucks|d[óo]lar(?:es)?"
+    rf"|(?<!\d)(?<!\d[.,])(?P<n2>{_NUMBER})\s*(?P<after>US\$|USD\b|\$(?!\s*\d)|€|£|(?i:dollars?"
+    rf"|bucks|d[óo]lar(?:es)?"
     rf"|reais|euros?|pesos)\b)"
     rf"|(?<![\w.,:/$-])(?P<n3>\d+[.,]\d\d)(?![\d\w]|[.,:/-]\d|\s*(?i:{_UNIT}))")
 _VERSION = re.compile(
@@ -420,13 +444,30 @@ _MISSING_BEFORE = _rx(r"""\b(?:another|missing|short|faltam?|faltan|restam?|falt
 _MORE_BEFORE = _rx(r"""\b(?:mais|m[áa]s|otros|outros|extra)\s*$""")
 _MISSING_AFTER = _rx(r"""\s*(?:more|away|short|missing|left|to go|remaining|(?:a )?mais
     |(?:de )?m[áa]s|extra)\b""")
+# How far the cart is from free shipping, whatever the order of the words.
+_FREE_OR_LIMIT = _rx(rf"""\b(?:free[ -](?:\w+ )?{_SHIPPING_WORD}
+    |{_SHIPPING_WORD} (?:\w+ ){{0,3}}?(?:free
+    |gr[áa]tis|gratuit[oa])|gr[áa]tis|minimum|threshold|limit|m[íi]nimo|limite|l[íi]mite|umbral
+    |ship(?:s|ped)? (?:\w+ )?free)\b""")
+_IS_ABOVE = _rx(r"""\b(?:spare|above|over|past|beyond|beat|exceed\w*|surpass\w*|clear(?:s|ed)
+    |more than
+    |margin|extra|folga|acima|al[ée]m|pass(?:ou|a|aram)|superad[oa]|super(?:a|ou|aste|[óo])
+    |ultrapass\w+
+    |a mais|margen|por encima|pas(?:a|as|aste|[óo])|sobrepas\w+|exced\w+|m[áa]s de|sobr(?:a|am|an)
+    |de sobra)\b""")
+_IS_SHORT = _rx(r"""\b(?:est[áa]s? (?:s[óo] |solo |apenas )?a|differ\w+|diferen\w+
+    |gap|away|off|short|shy|below|under|needs?|needed|more|missing|left|to go
+    |lack\w*|distance|dist[âa]ncia|distancia|falt\w+|abaixo|(?:por )?debajo|mais|m[áa]s|precis\w+
+    |necesit\w+|resta\w*|separa[mn]?|menos)\b""")
 _AWAY_AFTER = _rx(r"""\s*(?:away|short|missing|to go)\b""")
 _UPPER = _rx(r"""\b(?:(?:not?|n[ãa]o|doesn't|don't|won't) (?:go over|exceed|top
     |pas[ae]n?(?: d[eo]s?)?|passam?(?: d[eo]s?)?|super[ae]n?(?: los)?|excede)|under|below
-    |less than|within|up to|at most|cheaper than|menos de|menos que|abaixo d[eo]s?|at[ée]|hasta
+    |less than|within|up to|at most|cheaper than|menos de|menos que|menor(?:es)? (?:do que|que
+    |d[eo]s?|a)|(?:lower|smaller) than|abaixo d[eo]s?|at[ée]|hasta
     |(?:por )?debajo de(?: los)?|inferior a|in|dentro d[eo]s?(?: los)?|max(?:imum)?)(?: (?:your
     |the|os|seus|tus|los|uns))?\s*$""")
 _LOWER = _rx(r"""\b(?:over|above|more than|from|at least|acima d[eo]s?|mais de|m[áa]s de
+    |(?:higher|greater) than|ma[iy]or(?:es)? (?:do que|que|d[eo]s?|a)
     |(?:por )?encima de(?: los)?|desde|a partir d[eo]s?|passa(?: d[eo]s?)?|supera(?: los)?
     |superior a|reach(?:es)?|hit|llega(?:r|s)? a|cheg\w+ a)(?: (?:your|the|os|seus|tus|los
     |uns))?\s*$""")
@@ -446,7 +487,9 @@ _IN_GENERAL = _rx(r"""\b(?:orders|pedidos|compras|purchases|otherwise|normally|u
     |sav\w+|econom\w+|ahorr\w+|would|always|normal|regular|usual|sempre|siempre|\w*mente
     |padr[ãa]o|est[áa]ndar|if|si|se (?:o|a|seu|voc[êe])|(?:em|en) vez|fix[ao]|fij[ao])\b""")
 _WHAT_IF = _rx(r"""\b(?:would|if|adding|add|si|se|ficaria|ficar[áa]|iria|seria|ser[íi]a
-    |quedar[íi]a|quedar[áa]|agreg\w+|adicion\w+|suma\w*|a[ñn]ad\w+|with|com|con)\b""")
+    |quedar[íi]a|quedar[áa]|agreg\w+|adicion\w+|suma\w*|a[ñn]ad\w+|with|com|con|then|becomes?
+    |rises?|goes (?:up )?to|takes?|brings?|makes?|a[íi]|ent[ãa]o|entonces|coloque|leva(?:ria)?|vira
+    |sobe|lleva(?:r[íi]a)?|sube|pasa(?:r[íi]a)? a|passa(?:ria)? a)\b""")
 _ANY_SHIPPING = _rx(_SHIPPING_WORD)
 _YOUR_TOTAL = _rx(r"\b(?:your|seu|tu)\s+(?:sub-?)?total")
 # The cart after a change that is being talked about; not one already made ("I removed it").
@@ -464,8 +507,12 @@ _PLURALS = {"mice": "mouse", "centrais": "central"}
 _IF = _rx(r"""\b(?:if|would|you'd|it'd|se|si|\w+r[ií]a[ns]?|\w+r[ií]amos)\b""")
 # "you're at $119.98", "ficas em", "quedas en": the cart, though no word says so.
 _YOU_STAND_AT = _rx(r"""\b(?:you(?:'re|'d be|'ll be| are| would be| will be)|(?:brings?|takes?
-    |gets?|puts?)(?: \w+)?|voc[êe] (?:fica|vai|chega|est[áa]|ficaria)|fica\w*|qued[ae]\w*
-    |quedar[íi]\w*|llegas|est[áa]s|vas) (?:at|to|a|em|en|para|por)\s*$""")
+    |gets?|puts?)(?: \w+)?|voc[êe] (?:fica|vai|chega|chegaria|iria|est[áa]|ficaria)|fica\w*
+    |qued[ae]\w*
+    |quedar[íi]\w*|llegas|llegar[íi]as|ir[íi]as|est[áa]s|vas) (?:at|to|a|em|en|para|por)\s*$
+    |\b(?:goods|products|produtos|itens|productos|art[íi]culos) (?:(?:would|will) )?(?:come to
+    |add up to
+    |total|somam|somariam|suman|sumar[íi]an|quedan en|ficam em)\s*$""")
 # Free shipping from $150: "goes over", "reach", "the $150 minimum".
 _REACH = _rx(r"""\b(?:over|above|past|beyond|pass(?:es|ing)?|reach(?:es|ing)?|hits?|cross(?:es
     |ing)?|clears?|top|tops|meets?|satisf(?:y|ies)|covers?|exceeds?
@@ -473,9 +520,12 @@ _REACH = _rx(r"""\b(?:over|above|past|beyond|pass(?:es|ing)?|reach(?:es|ing)?|hi
     |passa\w*(?: d[eo]s?)?|super\w+(?: os| los)?|ultrapass\w+(?: os)?|cheg\w+ (?:a|aos)
     |lleg\w+ a(?: los)?|alcan[çcz]\w+(?: os| los)?|ating\w+(?: os)?|bat\w+(?: os)?
     |(?:por )?encima de(?: los)?|acima d[eo]s?|m[áa]s de|mais d[eo]s?|complet\w+(?: os| los)?
+    |(?:higher|greater) than|ma[iy]or(?:es)? (?:do que|que|d[eo]s?|a)(?: los)?|superior a
+    |menor(?:es)? (?:do que|que|d[eo]s?|a)(?: los)?|inferior a|(?:lower|smaller) than
     |under|below|less than|short of|abaixo d[eo]s?|(?:por )?debajo de(?: los)?
     |menos d[eo]s?)(?: (?:the|os|los))?\s*$""")
-_SHORT_OF = _rx(r"\b(?:under|below|less|short|abaixo|debajo|menos)\b[^$]*$")
+_SHORT_OF = _rx(r"\b(?:under|below|less|short|lower|smaller|menor(?:es)?|inferior|abaixo|debajo"
+                r"|menos)\b[^$]*$")
 _THE_MARK = _rx(r"""\s*(?:minimum|threshold|mark|limit|line|cut-?off|m[íi]nimo|marca|limite
     |l[íi]mite|barreira|barrera)\b""")
 _PRICED = _rx(r"""\b(?:cost\w*|pric\w+|goes for|sells for|cust\w+|cuest\w+|costar\w*|val[eg]\w*
@@ -542,11 +592,63 @@ _FOR = _rx(r"\s*(?:(?:de|of|for|in|em|en|as)\s+(?:the\s+)?)?")
 _IS_SHIPPING_PRICE = _rx(rf"""\b{_SHIPPING_WORD}(?: \w+){{0,2}}? ?(?::|costs?|is|are|fees?|[ée]
     |es|son|s[ãa]o|custa|cuesta|sale|sai|fica|queda|vale)(?: \w+)?\s*$""")
 _NOT = _rx(r"""\b(?:not|no|n[ãa]o|nem|ni)\b|n't\b""")
+# Another one of what is in the cart, not one just added.
+_ONE_MORE = _rx(r"""^(?!.*\b(?:added|agregu[ée]|a[ñn]ad[íi]|adicionei|coloquei|puse)\b).*
+    \b(?:another|one more|un[oa]? m[áa]s|otr[oa]|mais uma?|outr[oa])\b""")
+_IS_IN = _rx(r"""(?!\W*(?:com|con|with|colo(?:ca|que)|pon|agrega|a[ñn]ade|adiciona|put|add)\b
+    (?!.*\b(?:now|agora|ahora|ya|j[áa]|passou|pas[óo]|pasa a|passa a)\b))^.*
+    \b(?:added|agregu[ée]|agregad[oa]|a[ñn]ad[íi]|adicionei|adicionad[oa]|coloquei|puse
+    |(?:since|as|because) you(?:'re| are)(?: already)? (?:taking|buying|getting|ordering)
+    |(?:como|j[áa] que|porque|pois) voc[êe] (?:(?:j[áa] )?est[áa] )?(?:levando|leva|comprando)
+    |(?:como|ya que|porque|pues) (?:ya )?(?:est[áa]s )?(?:llevas|llevando|compras|comprando)
+    |thanks to|gracias al?|gra[çc]as ao?|in (?:your|the) cart|en (?:tu|el) carrito
+    |n[oa] (?:seu )?(?:carrinho|sacola))\b""")
+# "It ships free", "como cuesta más de $150": a product, though no word names it.
+_OF_IT = _rx(r"\b(?:it|this one|that one|cost\w*|ele|ela|cust\w+|[ée]ste?|[ée]se|cuest\w+)\b")
+
+
+def _is_line_of_list(text: str) -> bool:
+    """A line with a list marker, or one that begins with a quantity: "1 × Portable SSD 1TB"."""
+    return _Text(text[:MAX_SENTENCE]).is_item or bool(re.match(r"\s*\**\d{1,3}\s*[×x]\s", text))
 
 
 def _too_long(sentence: str) -> Fault:
     return Fault("length", sentence[:40] + "…",
                  "This sentence is far too long. Write short sentences.")
+
+
+# The parts of a product name in English, Portuguese and Spanish. All of them next to each other are
+# the name, in any order and case; without one of them ("ratón inalámbrico") the words are ordinary.
+# The four of `ORDINARY_NAMES` are missing: any wording of theirs is.
+_NAME_PARTS = {
+    "Wireless Mouse Pro": (r"wireless|inal[áa]mbric[oa]|sem fio", r"mouse|rat[óo]n", r"pro"),
+    "Mechanical Keyboard K200": (r"mechanical|mec[áâa]nic[oa]", r"keyboard|teclado",
+                                 r"k[\s-]?200"),
+    "Gaming Mouse Pad XL": (r"gaming|gamer|(?:para|de) (?:juegos|jogos)",
+                            r"mouse\s?pad|(?:alfombrilla|tapete)(?: (?:de|para) (?:mouse"
+                            r"|rat[óo]n))?",
+                            r"xl"),
+    "Webcam HD 1080p": (r"web\s?cam|c[áâa]m[ae]ra web", r"(?:full )?hd", r"1080p"),
+    "USB-C Hub 7-in-1": (r"usb[\s-]?c", r"hub|concentrador|adaptador|adapter",
+                         r"7[\s-]?(?:in|en|em)[\s-]?1"),
+    "Laptop Stand Aluminum": (r"stand|soporte|suporte|atril", r"alumini?um|alum[íi]nio",
+                              r"laptop|notebook|port[áa]til"),
+    "Noise Cancelling Headphones X3": (
+        r"noise[\s-]cancell?ing|cancelaci[óo]n de ruido|cancelamento de ru[íi]do",
+        r"headphones|auriculares|aud[íi]fonos|fones(?: de ouvido)?", r"x3"),
+    "Bluetooth Speaker Mini": (
+        r"speaker|altavoz|parlante|bocina|caix(?:a|inha)(?: de som)?|alto-falante", r"bluetooth",
+        r"mini"),
+    "Portable SSD 1TB": (r"ssd", r"port[áa]til|portable", r"1\s?tb|1 terabyte"),
+    "Smartwatch Series 5": (r"(?:smart\s?)?watch|rel(?:oj|[óo]gio)(?: inteligente)?",
+                            r"(?:series?|s[ée]rie) 5"),
+    "Action Camera 4K": (r"c[áâa]m[ae]ra", r"action|acci[óo]n|a[çc][ãa]o", r"4k"),
+}
+_TRANSLATED = {
+    name: ([_rx(rf"(?<!\w)(?:{part})(?!\w)") for part in parts],
+           _rx(rf"(?<!\w)(?:{'|'.join(parts)})(?!\w)(?:(?:\s+(?:de|com|con|para|for|with)\s+"
+               rf"|\s+|-)(?:{'|'.join(parts)})(?!\w)){{1,8}}"))
+    for name, parts in _NAME_PARTS.items()}
 
 
 # --- the checks ----------------------------------------------------------------------------------
@@ -591,6 +693,11 @@ class ShopChecks:
         self._any_category = re.compile(
             rf"\b(?:{'|'.join(map(re.escape, sorted(every, key=len, reverse=True)))})\b",
             re.IGNORECASE)
+
+        # Also a part of a label: "Relojes" of "Relojes y pulseras".
+        pieces = every | {w for lb in every for w in re.split(r" (?:and|y|e) ", lb)}
+        self._is_section = re.compile("|".join(map(re.escape, sorted(pieces, key=len,
+                                                                     reverse=True))), re.I)
 
         parts = [w for n in self._names for w in re.findall(r"[A-Za-z][\w-]*", n)]
         self._upper = frozenset(w.casefold() for w in parts if w.isupper())
@@ -654,8 +761,11 @@ class ShopChecks:
     def check_reply(self, text: str, facts: TurnFacts) -> list[Sentence]:
         """Every sentence of a reply, in order, with its faults."""
         out, talk, before, announced = [], None, "", Announced()
-        for s in split_sentences(text):
-            faults = self.check(s.text, facts, talk, before, announced)
+        sentences, talks = split_sentences(text), []
+        for s in sentences:
+            talks.append(talk or self._talk_before(facts))
+            later = text[s.end:]
+            faults = self.check(s.text, facts, talk, before, announced, later)
             out.append(Sentence(s.text, s.start, s.end, tuple(faults)))
             shown = _Text(s.text[:MAX_SENTENCE])
             settled, talk = self._settled(shown), talk or self._talk_before(facts)
@@ -664,6 +774,39 @@ class ShopChecks:
                                         of_cart=talk.of_cart)
             talk = talk_after(settled, talk, is_item=shown.is_item)
             before = s.text[:MAX_SENTENCE]
+        return self._with_lists(out, talks, facts, text)
+
+    def _with_lists(self, sentences: list[Sentence], talks: list[Talk], facts: TurnFacts,
+                    reply: str) -> list[Sentence]:
+        """The same with the lists in lines that say what the cart holds. A wrong one goes with
+        all its lines and its heading, because the lines left would be wrong again."""
+        out, at = list(sentences), 0
+        cart, orders = self._held(facts)
+        while at < len(out):
+            head, first = out[at], at + 1
+            if _is_line_of_list(head.text):
+                head, first = Sentence("", head.start, head.start), at      # nothing announces it
+            at = first
+            if head.text and not (head.text.rstrip("*_ ").endswith(":")
+                                  or is_cart_heading(head.text)) or (
+                    len(head.text) > MAX_SENTENCE):
+                continue
+            while at < len(out) and _is_line_of_list(out[at].text):
+                at += 1
+            if at == first:
+                continue
+            lines = [_Text(s.text[:MAX_SENTENCE]) for s in out[first:at]]
+            found = wrong_list(
+                self._settled(_Text(head.text)),
+                [ListLine(self._settled(t), self._names_in(t), self._mentions(t, facts))
+                 for t in lines[:MAX_AMOUNTS]],
+                self._any_category, cart, orders, talks[max(first - 1, 0)],
+                frozenset(self._exact.findall(reply[out[at - 1].end:])), facts.visitor_message)
+            if found:
+                why = self._count_fault((head.text or out[first].text).strip(), found)
+                begin = first - bool(head.text)
+                out[begin:at] = [Sentence(s.text, s.start, s.end, (*s.faults, why))
+                                 for s in out[begin:at]]
         return out
 
     @staticmethod
@@ -673,10 +816,11 @@ class ShopChecks:
         return asked if asked.of_cart else Talk(facts.cart_shown, True)
 
     def check(self, sentence: str, facts: TurnFacts, talk: Talk | None = None,
-              before: str = "", announced: Announced = Announced()) -> list[Fault]:
+              before: str = "", announced: Announced = Announced(), later: str = ""
+              ) -> list[Fault]:
         """The faults of one sentence, names first; empty if there are none. `talk` is what the
         sentences before it are about, `before` the last of them, `announced` what they say
-        about the shop's products."""
+        about the shop's products, `later` the text after it."""
         if facts.language not in LANGUAGES:
             raise ValueError(f"no product words for language {facts.language!r}")
         if len(sentence) > MAX_SENTENCE:
@@ -686,9 +830,16 @@ class ShopChecks:
         if len(_amounts(text.plain)) > MAX_AMOUNTS:
             return [_too_long(sentence)]
         talk = talk or self._talk_before(facts)
-        return (self._check_names(text, facts)
-                + self._check_selection(text, facts, talk, announced)
-                + self._check_amounts(text, facts) + self._check_counts(text, facts, talk)
+        amounts = self._check_amounts(text, facts, before)
+        names, listed = self._check_names(text, facts), (
+            self._check_selection(text, facts, talk, announced))
+        if listed and text.is_item and announced.goods:
+            # One reason is enough, and in such a list no ordinary word is right.
+            names = []
+        return (names + listed
+                # A wrong amount says enough about a sentence on shipping.
+                + (amounts or self._check_shipping(text, facts, before))
+                + self._check_counts(text, facts, talk, later)
                 + self._check_comparison(text, facts, before))
 
     # --- names ---------------------------------------------------------------------------------
@@ -724,6 +875,16 @@ class ShopChecks:
                                         f'"{name}".')
                 rest = _mask(rest, [m.span()], _SETTLED)
 
+        # The same translated, even if the visitor said it first; not in the words of a page.
+        sources = [self._without_names(t) for t in facts.product_texts]
+        for name, (parts, run) in _TRANSLATED.items():
+            for m in run.finditer(rest):
+                if all(p.search(m.group()) for p in parts) and not any(
+                        _loose(m.group()) in _loose(t) for t in sources):
+                    faults[m.span()] = (f'"{m.group()}" is not the exact name. It is written '
+                                        f'"{name}".')
+            rest = _mask(rest, faults, _SETTLED)
+
         if text.is_item and (head := self._category_head(rest, facts.language)):
             rest = _mask(rest, [head], _SETTLED)
             shown = [span for span in shown if span[1] > head[1] + 1]
@@ -741,7 +902,6 @@ class ShopChecks:
                 rest = _mask(rest, [m.span()], _SETTLED)
 
         visitor = self._without_names(facts.visitor_message)
-        sources = [self._without_names(t) for t in facts.product_texts]
         said = {form: [form(t) for t in (visitor, *sources)] for form in (_words, _loose)}
         phrases = [(s, e, mark, self._is_excused(rest[s:e], mark, said))
                    for s, e, mark in self._phrases(rest, facts.language, shown)]
@@ -761,21 +921,42 @@ class ShopChecks:
 
     def _check_selection(self, text: _Text, facts: TurnFacts, talk: Talk, announced: Announced
                          ) -> list[Fault]:
-        if not facts.selection:
-            return []
-        words = self._words[facts.language]
-        span = everyday_products(
-            self._settled(text), facts.language,
-            lambda word: word in words or any(p in words for p in re.split(r"[-'’]", word)),
-            self._any_category.fullmatch, visitor=facts.visitor_message, is_item=text.is_item,
-            of_cart=talk.of_cart, before=announced)
+        words, span = self._words[facts.language], None
+
+        def is_product(word: str) -> bool:
+            return word in words or any(p in words for p in re.split(r"[-'’]", word))
+
+        if text.is_item and announced.goods:
+            span = self._listed(text, facts, announced.goods, is_product)
+        if span is None and facts.selection:
+            span = everyday_products(
+                self._settled(text), facts.language, is_product,
+                self._any_category.fullmatch, visitor=facts.visitor_message,
+                is_item=text.is_item, of_cart=talk.of_cart, before=announced)
         if span is None:
             return []
         found = text.plain[slice(*span)]
+        if text.is_item and announced.goods:
+            return [Fault("name", found,
+                          f'"{found}" is not an exact name. In a list of the shop\'s products '
+                          f'write their exact names from the tool results, or only the names of '
+                          f'the sections.')]
         return [Fault("name", found,
                       f'"{found}": when you say which products there are or were found, use their '
                       f'exact names from the tool results. Otherwise speak of "these" and do not '
                       f'say what they are.')]
+
+    def _listed(self, text: _Text, facts: TurnFacts, goods: str,
+                is_product: Callable[[str], bool]) -> tuple[int, int] | None:
+        """The product in other words in a line of a list of the shop's products."""
+        named = set(self._exact.findall(text.plain))
+
+        def is_of_named(start: int, end: int) -> bool:
+            return any(m is None or m & named for s, e, m in self._mentions(text, facts)
+                       if s < end and start < e)
+
+        return listed_product(self._settled(text), facts.language, is_product,
+                              self._is_section.fullmatch, is_of_named, goods)
 
     def _category_head(self, rest: str, language: str) -> tuple[int, int] | None:
         """The category that begins a list line, "Teclados: Mechanical Keyboard K200", if an exact
@@ -945,19 +1126,25 @@ class ShopChecks:
 
     # --- amounts --------------------------------------------------------------------------------
 
-    def _check_amounts(self, text: _Text, facts: TurnFacts) -> list[Fault]:
+    def _check_amounts(self, text: _Text, facts: TurnFacts, before: str) -> list[Fault]:
         rest = self._without_names(text.plain)
         found = _amounts(rest)
         if not found:
             return []
         judge = _AmountJudge(self, text.plain, rest, found, facts)
+        wrong = [a for i, a in enumerate(found) if not judge.is_right(i)]
+        if any(a.cents == self._free_from for a in wrong):
+            # "The subtotal has not reached $150": a figure of the rule, not the subtotal.
+            settled = settled_limits(*self._shipping_view(rest, found, facts, before)[:4],
+                                     products=[(s, e) for s, e, _ in judge.mentions])
+            wrong = [a for a in wrong if a.start not in settled]
         named = [f'"{n}"' for n in dict.fromkeys(judge.named)]
         beside = f" for {' or '.join(named)}" if named else ""
         return [Fault("amount", a.text,
                       f'"{a.text}" does not match the shop\'s figures{beside}. Use only amounts '
                       f'from the cart, the shop\'s rules or a tool result of this turn, with the '
                       f'product or label they belong to, or leave the amount out.')
-                for i, a in enumerate(found) if not judge.is_right(i)]
+                for a in wrong]
 
     # --- counts ---------------------------------------------------------------------------------
 
@@ -966,20 +1153,41 @@ class ShopChecks:
         rest = self._without_names(text.plain)
         return _mask(rest, [(a.start, a.end) for a in _amounts(rest)], _SETTLED)
 
-    def _check_counts(self, text: _Text, facts: TurnFacts, talk: Talk) -> list[Fault]:
-        names = {m.start(): m.group() for m in self._exact.finditer(text.plain)}
-        cart = [(i["name"], i["quantity"]) for i in facts.cart.get("items", ())]
+    def _names_in(self, text: _Text) -> dict[int, str]:
+        return {m.start(): m.group() for m in self._exact.finditer(text.plain)}
+
+    def _mentions(self, text: _Text, facts: TurnFacts
+                  ) -> list[tuple[int, int, frozenset[str] | None]]:
+        rest = self._without_names(text.plain)
+        return _AmountJudge(self, text.plain, rest, _amounts(rest), facts).mentions
+
+    @staticmethod
+    def _held(facts: TurnFacts) -> tuple[list[tuple[str, int]], list[list[tuple[str, int]]]]:
+        """Names and quantities of the cart and of each order."""
+        return ([(i["name"], i["quantity"]) for i in facts.cart.get("items", ())],
+                [[(name, quantity) for name, quantity, _ in _order_lines(o)]
+                 for o in facts.orders])
+
+    def _check_counts(self, text: _Text, facts: TurnFacts, talk: Talk, later: str) -> list[Fault]:
+        cart, orders = self._held(facts)
         asked = set(self._exact.findall(facts.visitor_message))
-        orders = [[(name, quantity) for name, quantity, _ in _order_lines(o)]
-                  for o in facts.orders]
         found = wrong_counts(
-            self._settled(text), names, self._any_category, cart, orders,
+            self._settled(text), self._names_in(text), self._any_category, cart, orders,
             spoken_of=asked.pop() if len(asked) == 1 else None, talk=talk,
             sums=self._sums(text, [(("cart", cart), facts.cart),
-                                   *((("order", o), f) for o, f in zip(orders, facts.orders))]))
-        return [Fault("count", text.plain[w.start:w.end],
-                      f'"{text.plain[w.start:w.end]}" is wrong. {w.right}. Give the right numbers, '
-                      f'or leave the count out.', of_cart=w.of_cart) for w in found]
+                                   *((("order", o), f) for o, f in zip(orders, facts.orders))]),
+            seen=Seen(self._mentions(text, facts), frozenset(self._exact.findall(later)),
+                      facts.visitor_message, "items" in facts.cart,
+                      text.is_item or _is_line_of_list(text.plain)))
+        return [self._count_fault(text.plain[w.start:w.end], w) for w in found]
+
+    @staticmethod
+    def _count_fault(words: str, wrong: WrongCount) -> Fault:
+        why = (f'"{words}" leaves out part of what is there. {wrong.right}. Name all of it with '
+               f'these numbers, or say only what you changed.' if wrong.leaves_out else
+               f'"{words}" is wrong. {wrong.right}. Give the right numbers, or leave the '
+               f'count out.')
+        return Fault("count", words, why, of_cart=wrong.of_cart)
 
     def _sums(self, text: _Text, carts: Iterable[tuple[Held, Mapping[str, Any]]]
               ) -> dict[int, list[Held]]:
@@ -1001,6 +1209,78 @@ class ShopChecks:
             cart, facts.visitor_message, [p["name"] for p in facts.prices])
         return [Fault("compare", text.plain[found.start:found.end], found.message,
                       of_cart=True)] if found else []
+
+    # --- shipping -------------------------------------------------------------------------------
+
+    def _check_shipping(self, text: _Text, facts: TurnFacts, before: str) -> list[Fault]:
+        rest = self._without_names(text.plain)
+        amounts = [a for a in _amounts(rest) if not a.foreign]
+        after_rule = any(a.cents == self._free_from and not a.foreign for a in _amounts(before))
+        if not (speaks_of_shipping(rest) or after_rule
+                or any(a.cents == self._free_from for a in amounts)):
+            return []
+        masked, subtotals, limit, totals, noun = self._shipping_view(rest, amounts, facts, before)
+        mentions = _AmountJudge(self, text.plain, rest, _amounts(rest), facts).mentions
+        held = {i["name"] for i in facts.cart.get("items", ())}
+        found = wrong_shipping(
+            masked, subtotals, limit, totals=totals,
+            supposed=self._supposed(rest, facts, subtotals, mentions, held),
+            shows_sum=bool({a.cents for a in amounts} & {*subtotals, *totals}),
+            products=[(s, e) for s, e, _ in mentions], after_rule=after_rule)
+        if found is None:
+            return []
+        words = text.plain[slice(*found)]
+        return [Fault("shipping", words,
+                      f'"{words}" does not fit the {noun} as it is now. Write the sentence again '
+                      f'without any remark on shipping or on the amount from which it is free.',
+                      of_cart=noun == "cart")]
+
+    def _shipping_view(self, rest: str, amounts: Iterable[_Amount], facts: TurnFacts, before: str
+                       ) -> tuple[str, list[int], int, list[int], str]:
+        """What `shop_shipping` reads: the text with the shop's three figures marked, and the
+        subtotals and totals the sentence is held against; then what they are of."""
+        sign = {self._free_from: LIMIT, self._shipping: FEE, 0: ZERO}
+        amounts = [a for a in amounts if not a.foreign]
+        for a in amounts:
+            rest = _mask(rest, [(a.start, a.end)], sign.get(a.cents, _SETTLED))
+        carts, noun = self._meant(rest, facts, before, {a.cents for a in amounts})
+        return (rest, [_cents(c.get("subtotal", 0)) for c in carts] or [0], self._free_from,
+                [_cents(c.get("total", 0)) for c in carts], noun)
+
+    @staticmethod
+    def _meant(text: str, facts: TurnFacts, before: str, cents: set[int]
+               ) -> tuple[list[Mapping[str, Any]], str]:
+        """The cart, or the orders if the cart is empty or the words speak of an order already
+        placed; and which of the two it is. Both, where a sentence speaks of both."""
+        cart = [facts.cart] if facts.cart.get("items") else []
+        if not facts.orders:
+            return cart, "cart"
+        its_own = {_cents(o.get(f, -1)) for o in facts.orders for f in ("subtotal", "total")}
+        its_own -= {_cents(c.get(f, -1)) for c in cart for f in ("subtotal", "total")}
+        if cart and not (is_placed(text) or cents & its_own or (
+                is_placed(before) and not names_cart(text))):
+            return cart, "cart"
+        if cart and names_cart(text):
+            return [*cart, *facts.orders], "cart"
+        return list(facts.orders), "order"
+
+    def _supposed(self, text: str, facts: TurnFacts, subtotals: list[int],
+                  mentions: Sequence[tuple[int, int, frozenset[str] | None]], held: set[str]
+                  ) -> list[int]:
+        """Subtotals with a product the sentence speaks of that is not in the cart; also one that
+        is, if the sentence speaks of adding another."""
+        named = {n for _, _, m in mentions if m and len(m) == 1 for n in m}
+        prices = {p["name"]: _cents(p["price"]) for p in facts.prices}
+        if not mentions and _OF_IT.search(text):
+            named = set(prices)
+        if not (_ONE_MORE.search(text) or (_IF.search(text) and _ADDED.search(text))):
+            named -= held
+        if _IS_IN.search(text) and not _IF.search(text):
+            named = set()       # it is said to be in the cart
+        quantities = {1} | _quantities(text, facts.language)
+        return [base + price * q for n in named
+                if (price := prices.get(n) or self._price.get(n)) for q in quantities
+                for base in {0, *subtotals}]
 
     def _read(self, text: _Text, facts: TurnFacts) -> Read:
         rest = self._without_names(text.plain)
@@ -1111,7 +1391,7 @@ class _AmountJudge:
             last = (token.start, token.end)
             if key in heads:
                 alone[token.start] = heads[key]
-        out = [(s, e, alone.get(s, m)) for s, e, m in out]
+        out = with_kinds([(s, e, alone.get(s, m)) for s, e, m in out], self.rest, self.shop._names)
         # "The hub" is the one this turn is about, if only one of them is.
         return sorted(((s, e, m and (m & self.results.keys() or m)) for s, e, m in out),
                       key=lambda m: m[0])
@@ -1121,6 +1401,14 @@ class _AmountJudge:
         if any(m[2] is None for m in self.mentions):
             return set()
         return {n for m in self.mentions for n in m[2] or ()}
+
+    @cached_property
+    def _asked_about(self) -> set[str]:
+        """The one product the visitor just spoke of, by exact name or by its kind."""
+        said = self.facts.visitor_message
+        means = {n for m in kinds_in(self.shop._without_names(said), self.shop._names)
+                 for n in m[2] or ()} | set(self.shop._exact.findall(said))
+        return means if len(means) == 1 else set()
 
     def _segment(self, amount: _Amount) -> tuple[int, int]:
         start, end = 0, len(self.rest)
@@ -1268,6 +1556,8 @@ class _AmountJudge:
         if not self.carts or not self.facts.cart:
             return set()
         now, about, out = self.carts[0]["subtotal"], self._spoken_of(), set()
+        if change == "add" and not self.mentions:
+            about = self._asked_about      # "Then your subtotal would be …"
         if change == "remove":
             if not any(m for m in _REMOVE.finditer(self.rest) if not any(
                     s < m.end() and m.start() < e for _, s, e in self.labels)):
@@ -1293,6 +1583,17 @@ class _AmountJudge:
                     continue        # "with the mouse, your total is …": it is counted already
                 out |= {now + self._price(name) * q for q in {1} | self.quantities}
         return out
+
+    def _is_gap(self, amount: _Amount) -> bool:
+        """Exactly what the cart lacks to free shipping, or has above it, where the sentence says
+        the one or the other."""
+        if not self.facts.cart.get("items") or not (
+                self._says(_FREE_OR_LIMIT)
+                or any(a.cents == self.shop._free_from for a in self.amounts if a is not amount)):
+            return False
+        above = self.carts[0]["subtotal"] - self.shop._free_from
+        return amount.cents > 0 and (amount.cents == above and self._says(_IS_ABOVE)
+                                     or amount.cents == -above and self._says(_IS_SHORT))
 
     def _is_threshold(self, amount: _Amount, before: str, after: str) -> bool:
         """The amount from which shipping is free, said of the cart and true of it. Said of a
@@ -1355,6 +1656,8 @@ class _AmountJudge:
         general = bool(self._says(_IN_GENERAL)) or any(
             a.cents == self.shop._free_from for a in self.amounts if a is not amount)
 
+        if self._is_gap(amount):
+            return True
         # "$30.02 more" on the way to free shipping: exactly what is missing.
         says_free = any(lb == "free" for lb, _, _ in self.labels)
         if _MISSING_BEFORE.search(before) or _AWAY_AFTER.match(after) or (
@@ -1428,12 +1731,15 @@ class _AmountJudge:
         fields = _cart_fields(labels)
         limit = bool(_LOWER.search(before) or _UPPER.search(before))
         if "free" in labels:
-            out |= {shop._free_from, self.missing, 0}
+            out |= {shop._free_from, 0}
             out |= {c[f] for c in self.carts for f in ("subtotal", "total")}
-            if general and not limit:
+            # Without free shipping one pays it: "no free shipping yet, so it is $15".
+            now = bool(self.facts.cart.get("items")) and self.carts[0]["shipping"] > 0
+            if (general or now) and not limit:
                 out.add(shop._shipping)
         if "shipping" in labels:
             out |= {c["shipping"] for c in self.carts}
+            out |= {shop._rule_shipping(s) for s in self._after("remove")}
             if general or not any(c["subtotal"] for c in self.carts):
                 out |= {shop._shipping, 0}
             # "Shipping costs $150" and "$150 for shipping" name the wrong rule.

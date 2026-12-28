@@ -46,7 +46,8 @@ def test_my_sentences(checks, row):
     told = [row["reply"], row["language"], row["visitor"]]
     without = _found(checks, *told, selection=False)
     if row["kind"] == "wrong":
-        assert without == []            # nothing is rejected in any other turn
+        if "\n- " not in row["reply"]:         # lists in lines: `test_shop_lists.py`
+            assert without == []        # nothing is rejected in any other turn
         assert _named(checks, *told)
     elif row["kind"] == "right":
         assert _found(checks, *told) == without
@@ -195,7 +196,8 @@ def test_what_makes_it_an_announcement(checks, reply, visitor, found):
     ("Two products fit. The first is the lighter speaker.", []),
     ("Two products fit. The first is a good match for the webcam.", []),
     # A list in lines.
-    ("These are your options:\n- a mouse\n- a webcam\n- keyboards", ["a mouse", "a webcam"]),
+    ("These are your options:\n- a mouse\n- a webcam\n- keyboards",
+     ["a mouse", "a webcam", "keyboards"]),
     ("These are your options:\n- a mouse\n\nThe webcam is new:\n- a webcam", ["a mouse"]),
     ("Your cart now has these products:\n- a mouse", []),
     ("We have two options.\n- a mouse\n- a webcam", ["a mouse", "a webcam"]),

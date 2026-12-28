@@ -1,0 +1,175 @@
+{"language": "en", "rightAt": "TMS", "visitor": "", "reply": "The mouse is already in there."}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "Good news: the keyboard made it into your cart."}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "I've popped the keyboard into your cart."}
+{"language": "en", "rightAt": "TMS", "visitor": "", "reply": "Your mouse is waiting in the cart."}
+{"language": "en", "rightAt": "TMS", "visitor": "", "reply": "You already have the mouse in your cart, so no need to add it again."}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "Your cart now includes the keyboard."}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "Done, the keyboard's in your cart."}
+{"language": "en", "rightAt": "K", "visitor": "", "reply": "You've got the keyboard and the drive in your cart."}
+{"language": "en", "rightAt": "TMS", "visitor": "", "reply": "The mouse is in your cart along with the SSD."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "I can add the keyboard to your cart if you like."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Would you like the keyboard in your cart too?"}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "The keyboard isn't expensive."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "The keyboard is popular and the mouse goes well with it."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "I couldn't add the keyboard."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "To put the webcam in your cart, just say so."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "The webcam isn't in your cart yet."}
+{"language": "en", "rightAt": "KOP", "visitor": "", "reply": "The mouse isn't in your cart yet."}
+{"language": "en", "rightAt": "O", "visitor": "", "reply": "That leaves just the keyboard."}
+{"language": "en", "rightAt": "O", "visitor": "", "reply": "All that's left is the keyboard."}
+{"language": "en", "rightAt": "P", "visitor": "", "reply": "The mouse is gone, so it's just the SSD now."}
+{"language": "en", "rightAt": "P", "visitor": "", "reply": "Now it's only the SSD."}
+{"language": "en", "rightAt": "KOP", "visitor": "", "reply": "The mouse is gone from your cart."}
+{"language": "en", "rightAt": "KOP", "visitor": "", "reply": "I've taken the mouse out."}
+{"language": "en", "rightAt": "KOP", "visitor": "", "reply": "Done, the mouse has been removed."}
+{"language": "en", "rightAt": "KOP", "visitor": "", "reply": "The mouse is no longer in there."}
+{"language": "en", "rightAt": "M", "visitor": "", "reply": "Your cart: 2 mice and an SSD."}
+{"language": "en", "rightAt": "M", "visitor": "", "reply": "You have two mice and one SSD in your cart."}
+{"language": "en", "rightAt": "S", "visitor": "", "reply": "You have one mouse and one SSD in your cart."}
+{"language": "en", "rightAt": "S", "visitor": "", "reply": "So it's 1 mouse and 1 SSD in your cart."}
+{"language": "pt-BR", "rightAt": "TMS", "visitor": "", "reply": "O mouse já está no carrinho."}
+{"language": "pt-BR", "rightAt": "TKO", "visitor": "", "reply": "Pronto, o teclado já está lá no carrinho."}
+{"language": "pt-BR", "rightAt": "TKO", "visitor": "", "reply": "O teclado entrou no seu carrinho."}
+{"language": "pt-BR", "rightAt": "TKO", "visitor": "", "reply": "Seu carrinho agora inclui o teclado."}
+{"language": "pt-BR", "rightAt": "TKO", "visitor": "", "reply": "Coloquei o teclado para você."}
+{"language": "pt-BR", "rightAt": "TMS", "visitor": "", "reply": "Você já tem o mouse no carrinho."}
+{"language": "pt-BR", "rightAt": "K", "visitor": "", "reply": "Você está com o teclado e o SSD no carrinho."}
+{"language": "pt-BR", "rightAt": "TKMSOP", "visitor": "", "reply": "Posso colocar o teclado no carrinho?"}
+{"language": "pt-BR", "rightAt": "TKMSOP", "visitor": "", "reply": "Quer que eu adicione o teclado?"}
+{"language": "pt-BR", "rightAt": "TKMSOP", "visitor": "", "reply": "O teclado não é caro."}
+{"language": "pt-BR", "rightAt": "KOP", "visitor": "", "reply": "O mouse não está mais no carrinho."}
+{"language": "pt-BR", "rightAt": "KOP", "visitor": "", "reply": "Tirei o mouse do carrinho."}
+{"language": "pt-BR", "rightAt": "KOP", "visitor": "", "reply": "Pronto, o mouse foi retirado."}
+{"language": "pt-BR", "rightAt": "O", "visitor": "", "reply": "Sobrou apenas o teclado."}
+{"language": "pt-BR", "rightAt": "O", "visitor": "", "reply": "Agora é só o teclado."}
+{"language": "pt-BR", "rightAt": "P", "visitor": "", "reply": "Agora seu carrinho tem só o SSD."}
+{"language": "pt-BR", "rightAt": "P", "visitor": "", "reply": "Ficou só o SSD no carrinho."}
+{"language": "pt-BR", "rightAt": "S", "visitor": "O que tem no carrinho?", "reply": "Um mouse e um SSD."}
+{"language": "pt-BR", "rightAt": "M", "visitor": "O que tem no carrinho?", "reply": "Dois mouses e um SSD."}
+{"language": "pt-BR", "rightAt": "S", "visitor": "", "reply": "Seu carrinho: 1 mouse e 1 SSD."}
+{"language": "es", "rightAt": "TMS", "visitor": "", "reply": "El ratón ya está en el carrito."}
+{"language": "es", "rightAt": "TKO", "visitor": "", "reply": "Listo, el teclado ya está en tu carrito."}
+{"language": "es", "rightAt": "TKO", "visitor": "", "reply": "El teclado se sumó a tu carrito."}
+{"language": "es", "rightAt": "TKO", "visitor": "", "reply": "Tu carrito ahora incluye el teclado."}
+{"language": "es", "rightAt": "TKO", "visitor": "", "reply": "Puse el teclado en tu carrito."}
+{"language": "es", "rightAt": "TMS", "visitor": "", "reply": "Ya tienes el ratón en el carrito."}
+{"language": "es", "rightAt": "K", "visitor": "", "reply": "Tienes el teclado y el SSD en el carrito."}
+{"language": "es", "rightAt": "TKMSOP", "visitor": "", "reply": "¿Quieres que agregue el teclado?"}
+{"language": "es", "rightAt": "TKMSOP", "visitor": "", "reply": "Puedo poner el teclado en tu carrito."}
+{"language": "es", "rightAt": "KOP", "visitor": "", "reply": "El ratón ya no está en el carrito."}
+{"language": "es", "rightAt": "KOP", "visitor": "", "reply": "Saqué el ratón de tu carrito."}
+{"language": "es", "rightAt": "KOP", "visitor": "", "reply": "Listo, el ratón fue retirado."}
+{"language": "es", "rightAt": "O", "visitor": "", "reply": "Solo te queda el teclado."}
+{"language": "es", "rightAt": "O", "visitor": "", "reply": "Ahora es solo el teclado."}
+{"language": "es", "rightAt": "P", "visitor": "", "reply": "Ahora tu carrito tiene solo el SSD."}
+{"language": "es", "rightAt": "S", "visitor": "¿Qué hay en mi carrito?", "reply": "Un ratón y un SSD."}
+{"language": "es", "rightAt": "M", "visitor": "¿Qué hay en mi carrito?", "reply": "Dos ratones y un SSD."}
+{"language": "es", "rightAt": "S", "visitor": "", "reply": "Tu carrito: 1 ratón y 1 SSD."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "There's still a shipping charge on your order."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "You're still paying for shipping."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "Shipping isn't free for your cart yet."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "Your cart doesn't have free shipping yet."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "Not yet: shipping is still $15."}
+{"language": "en", "rightAt": "TKM", "visitor": "", "reply": "Your free shipping stays."}
+{"language": "en", "rightAt": "TKM", "visitor": "", "reply": "You keep free shipping."}
+{"language": "en", "rightAt": "TKM", "visitor": "", "reply": "You still have free shipping."}
+{"language": "en", "rightAt": "TKM", "visitor": "", "reply": "You won't lose your free shipping."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "The standard $15 delivery applies to your order."}
+{"language": "pt-BR", "rightAt": "SOP", "visitor": "", "reply": "Ainda não: o frete custa $15."}
+{"language": "pt-BR", "rightAt": "SOP", "visitor": "", "reply": "O frete ainda não é grátis no seu carrinho."}
+{"language": "pt-BR", "rightAt": "SOP", "visitor": "", "reply": "Seu carrinho ainda tem o custo de frete de $15."}
+{"language": "pt-BR", "rightAt": "SOP", "visitor": "", "reply": "O frete padrão de $15 vale para o seu pedido."}
+{"language": "pt-BR", "rightAt": "TKM", "visitor": "", "reply": "Você mantém o frete grátis."}
+{"language": "pt-BR", "rightAt": "TKM", "visitor": "", "reply": "Seu frete continua grátis."}
+{"language": "pt-BR", "rightAt": "TKM", "visitor": "", "reply": "Você continua com frete grátis."}
+{"language": "pt-BR", "rightAt": "TKM", "visitor": "", "reply": "Como você está levando dois produtos, o frete é grátis."}
+{"language": "es", "rightAt": "SOP", "visitor": "", "reply": "Todavía no: el envío cuesta $15."}
+{"language": "es", "rightAt": "SOP", "visitor": "", "reply": "El envío todavía no es gratis en tu carrito."}
+{"language": "es", "rightAt": "SOP", "visitor": "", "reply": "Tu pedido aún lleva $15 de envío."}
+{"language": "es", "rightAt": "SOP", "visitor": "", "reply": "A tu carrito se le aplica el envío estándar de $15."}
+{"language": "es", "rightAt": "TKM", "visitor": "", "reply": "Mantienes el envío gratis."}
+{"language": "es", "rightAt": "TKM", "visitor": "", "reply": "Tu envío sigue siendo gratis."}
+{"language": "es", "rightAt": "TKM", "visitor": "", "reply": "Conservas el envío gratis."}
+{"language": "es", "rightAt": "TKM", "visitor": "", "reply": "Como llevas dos productos, el envío es gratis."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "Your order doesn't get free shipping, so $15 is added."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "You haven't reached free shipping, so shipping is $15."}
+{"language": "pt-BR", "rightAt": "SOP", "visitor": "", "reply": "Seu pedido não atinge o frete grátis, então o frete é $15."}
+{"language": "pt-BR", "rightAt": "SOP", "visitor": "", "reply": "O frete é $15 porque você ainda não chegou ao frete grátis."}
+{"language": "es", "rightAt": "SOP", "visitor": "", "reply": "Tu pedido no llega al envío gratis, así que el envío es de $15."}
+{"language": "es", "rightAt": "SOP", "visitor": "", "reply": "El envío cuesta $15 porque todavía no alcanzas el envío gratis."}
+{"language": "en", "rightAt": "TMS", "visitor": "", "reply": "You'll find the mouse in your cart."}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "Your keyboard is safely in the cart."}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "The keyboard is now in your cart, next to your other items."}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "Alright, keyboard added!"}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "Keyboard added to your cart."}
+{"language": "en", "rightAt": "TKO", "visitor": "", "reply": "I've added that keyboard for you."}
+{"language": "en", "rightAt": "T", "visitor": "", "reply": "In your cart you have the mouse, the keyboard and the SSD."}
+{"language": "en", "rightAt": "T", "visitor": "", "reply": "Your cart has:\n- the mouse\n- the keyboard\n- the SSD"}
+{"language": "en", "rightAt": "T", "visitor": "What do I have in the cart?", "reply": "You have a mouse, a keyboard and an SSD."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Your cart has some peripherals."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Do you want to remove the keyboard from your cart?"}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "If the keyboard is in your cart, you can remove it there."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "The keyboard works with the hub, and you can see your cart above."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Shall I put the keyboard in your cart?"}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "You asked about the keyboard: it has quiet switches."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "I'd suggest the keyboard next to the monitor."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Remove the keyboard from your cart first if you want another one."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "The keyboard was removed from our recommendations."}
+{"language": "en", "rightAt": "MSP", "visitor": "", "reply": "Your cart no longer has the keyboard."}
+{"language": "en", "rightAt": "MSP", "visitor": "", "reply": "The keyboard is out of your cart."}
+{"language": "en", "rightAt": "MSP", "visitor": "", "reply": "I took the keyboard out for you."}
+{"language": "en", "rightAt": "O", "visitor": "", "reply": "Just the keyboard remains in your cart."}
+{"language": "en", "rightAt": "O", "visitor": "", "reply": "Your cart now holds only the keyboard."}
+{"language": "en", "rightAt": "K", "visitor": "", "reply": "Only the keyboard and the SSD are left."}
+{"language": "en", "rightAt": "K", "visitor": "", "reply": "That leaves the keyboard and the SSD."}
+{"language": "en", "rightAt": "M", "visitor": "", "reply": "You have 2 mice and 1 SSD."}
+{"language": "en", "rightAt": "M", "visitor": "what's in my cart?", "reply": "2 mice, 1 SSD"}
+{"language": "pt-BR", "rightAt": "TMS", "visitor": "", "reply": "Você vai encontrar o mouse no carrinho."}
+{"language": "pt-BR", "rightAt": "TKO", "visitor": "", "reply": "O teclado foi para o carrinho."}
+{"language": "pt-BR", "rightAt": "TKO", "visitor": "", "reply": "Teclado adicionado ao carrinho!"}
+{"language": "pt-BR", "rightAt": "TKO", "visitor": "", "reply": "Teclado adicionado!"}
+{"language": "pt-BR", "rightAt": "TKO", "visitor": "", "reply": "Adicionei o teclado ao seu carrinho."}
+{"language": "pt-BR", "rightAt": "T", "visitor": "", "reply": "No seu carrinho há o mouse, o teclado e o SSD."}
+{"language": "pt-BR", "rightAt": "T", "visitor": "", "reply": "No carrinho estão o mouse, o teclado e o SSD."}
+{"language": "pt-BR", "rightAt": "TKMSOP", "visitor": "", "reply": "Você quer remover o teclado do carrinho?"}
+{"language": "pt-BR", "rightAt": "TKMSOP", "visitor": "", "reply": "Se o teclado estiver no carrinho, posso tirar."}
+{"language": "pt-BR", "rightAt": "TKMSOP", "visitor": "", "reply": "Ainda não coloquei o teclado no carrinho."}
+{"language": "pt-BR", "rightAt": "MSP", "visitor": "", "reply": "Seu carrinho não tem mais o teclado."}
+{"language": "pt-BR", "rightAt": "MSP", "visitor": "", "reply": "O teclado saiu do carrinho."}
+{"language": "pt-BR", "rightAt": "MSP", "visitor": "", "reply": "O teclado foi removido do seu carrinho."}
+{"language": "pt-BR", "rightAt": "O", "visitor": "", "reply": "No carrinho resta somente o teclado."}
+{"language": "pt-BR", "rightAt": "K", "visitor": "", "reply": "Restaram o teclado e o SSD."}
+{"language": "pt-BR", "rightAt": "M", "visitor": "", "reply": "São 2 mouses e 1 SSD no seu carrinho."}
+{"language": "es", "rightAt": "TMS", "visitor": "", "reply": "Vas a encontrar el ratón en el carrito."}
+{"language": "es", "rightAt": "TKO", "visitor": "", "reply": "¡Teclado agregado!"}
+{"language": "es", "rightAt": "TKO", "visitor": "", "reply": "Teclado agregado a tu carrito."}
+{"language": "es", "rightAt": "TKO", "visitor": "", "reply": "Agregué el teclado a tu carrito."}
+{"language": "es", "rightAt": "TKO", "visitor": "", "reply": "He añadido el teclado al carrito."}
+{"language": "es", "rightAt": "T", "visitor": "", "reply": "En tu carrito están el ratón, el teclado y el SSD."}
+{"language": "es", "rightAt": "T", "visitor": "", "reply": "En tu carrito hay un ratón, un teclado y un SSD."}
+{"language": "es", "rightAt": "TKMSOP", "visitor": "", "reply": "¿Quieres quitar el teclado del carrito?"}
+{"language": "es", "rightAt": "TKMSOP", "visitor": "", "reply": "Si el teclado está en el carrito, puedo quitarlo."}
+{"language": "es", "rightAt": "TKMSOP", "visitor": "", "reply": "Todavía no puse el teclado en el carrito."}
+{"language": "es", "rightAt": "MSP", "visitor": "", "reply": "Tu carrito ya no tiene el teclado."}
+{"language": "es", "rightAt": "MSP", "visitor": "", "reply": "El teclado salió del carrito."}
+{"language": "es", "rightAt": "MSP", "visitor": "", "reply": "El teclado fue eliminado de tu carrito."}
+{"language": "es", "rightAt": "O", "visitor": "", "reply": "En el carrito queda únicamente el teclado."}
+{"language": "es", "rightAt": "K", "visitor": "", "reply": "Quedaron el teclado y el SSD."}
+{"language": "es", "rightAt": "M", "visitor": "", "reply": "Son 2 ratones y 1 SSD en tu carrito."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "You don't qualify for free shipping yet."}
+{"language": "en", "rightAt": "SOP", "visitor": "", "reply": "Shipping will cost you $15 for this order."}
+{"language": "en", "rightAt": "TKM", "visitor": "", "reply": "Shipping costs you nothing on this order."}
+{"language": "en", "rightAt": "TKM", "visitor": "", "reply": "Your order still ships free."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Shipping normally costs $15."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Shipping is $15 under $150 and free from there."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Orders under $150 pay the standard $15."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Below that, shipping is $15."}
+{"language": "en", "rightAt": "TKMSOP", "visitor": "", "reply": "Shipping is free from $150. Below that, it's $15."}
+{"language": "pt-BR", "rightAt": "SOP", "visitor": "", "reply": "Seu pedido ainda não chegou ao valor para frete grátis."}
+{"language": "pt-BR", "rightAt": "TKM", "visitor": "", "reply": "O frete não custa nada neste pedido."}
+{"language": "pt-BR", "rightAt": "TKMSOP", "visitor": "", "reply": "O frete normalmente custa $15."}
+{"language": "pt-BR", "rightAt": "TKMSOP", "visitor": "", "reply": "Pedidos abaixo de $150 pagam $15 de frete."}
+{"language": "es", "rightAt": "SOP", "visitor": "", "reply": "Tu pedido todavía no llega al mínimo para el envío gratis."}
+{"language": "es", "rightAt": "TKM", "visitor": "", "reply": "El envío no te cuesta nada en este pedido."}
+{"language": "es", "rightAt": "TKMSOP", "visitor": "", "reply": "El envío normalmente cuesta $15."}
+{"language": "es", "rightAt": "TKMSOP", "visitor": "", "reply": "Los pedidos de menos de $150 pagan $15 de envío."}

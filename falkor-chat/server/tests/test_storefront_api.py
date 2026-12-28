@@ -1606,7 +1606,7 @@ def test_the_catalog_lists_every_product_and_the_shop_rules(client):
     body = _catalog(client).json()
     assert set(body) == {"products", "policies"}
     assert body["policies"] == {
-        "freeShippingFrom": 150, "shippingCharge": 15, "returnDays": 30, "warrantyYears": 2,
+        "freeShippingFrom": 150, "shippingCharge": 15, "returnDays": 7, "warrantyYears": 2,
     }
     assert [row["productId"] for row in body["products"]] == [
         "widget-001", "widget-002", "widget-003",

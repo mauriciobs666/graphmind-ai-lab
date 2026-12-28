@@ -603,14 +603,14 @@ At the first "not final" the round stops, and the turns left are not used for an
 |---|---|---|---|---|
 | **Correction alone** | 1.1 | 1.4 | 64% | 41% |
 | | 4.9 | 3.2 | 32% | 13% |
-| | | | **about 3 to 6 in 10** | **about 1 to 4 in 10** |
+| | | | **about 2 to 6 in 10** | **about 1 to 4 in 10** |
 | **Correction, and the shop alone writes about cart and order** | 1.1 | 0.6 | 87% | 79% |
 | | 4.9 | 1.5 | 60% | 37% |
 | | | | **about 6 to 9 in 10** | **about 4 to 8 in 10** |
 
 - *Old kinds rarely return (data).* Four kinds were corrected before batch 1. Had the corrections had no effect, about 13 more faults would have been expected since: names in product lists 5.8 (3 of 17 lists before, 33 lists after), orders held although agreed 6.6 (3 of 15 before, 33 after), a wrong count and a wrong comparison 0.7 together (1 of 9 long chats each, 3 after). Seen was 1. So about 11% of the old rate is left; with the uncertainty of the 13 included, 1% to 40%. "One of six" from the first batch is compatible with this, but leaves new kinds out.
 - *New kinds keep coming (data, but the grouping into kinds is a judgement).* **1.1 per batch:** three kinds were seen only once in the 447 recorded replies (Good-Turing; with four it is 1.5). **4.9 per batch:** in the measured run and batch 1, 276 chat replies, 8 conversations had a fault of a kind new at the time. The second is likely too high for a repeat, because those scripts were played for the first time then; the first is likely too low, because the grouping is generous. Batch 1 is counted by today's row C (7 conversations); the earlier rounds were not read again for it, so their figures may be too low.
-- *Judgement, not data:* the correction stops half of the new kinds. If it stops a quarter, all 216 pass with 33% and 8%; if three quarters, with 52% and 26%. For the shop writing alone: 0.3 for names in lists, and a quarter of the new kinds is left, those outside cart and order; if half is left, 62% and 17%.
+- *Judgement, not data:* the correction stops half of the new kinds. The checks alone do not carry this: on the hidden set they caught 44% of the untrue sentences (32 of 72), so the cart in the tool result must do the rest. That is plausible, not shown: in the first batch 1 four of 46 replies after a cart change without reading the cart were faulty, and none of 14 after reading it (p = 0.33, Fisher, one-sided). The range for the correction alone therefore reaches down to a quarter: then batch 1 passes with 57% and 22%, and all 216 with 33% and 8%; if three quarters, with 52% and 26%. For the shop writing alone: 0.3 for names in lists, and a quarter of the new kinds is left, those outside cart and order; if half is left, 62% and 17%.
 - *Spread:* the true number is taken as uncertain by about 70% around each value (gamma, shape 2).
 - *Left out:* faults of group 1. Each ends the run and lowers all figures.
 

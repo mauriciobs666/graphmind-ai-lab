@@ -18,7 +18,8 @@ from typing import Any
 #: Free shipping from this subtotal on, in dollars; below it, `SHIPPING_CHARGE`.
 FREE_SHIPPING_FROM = 150
 SHIPPING_CHARGE = 15
-RETURN_DAYS = 30
+#: A product can be returned within this many days of its delivery.
+RETURN_DAYS = 7
 WARRANTY_YEARS = 2
 
 

@@ -73,6 +73,17 @@ def test_the_parts_are_stored_and_read_back_exactly(conn, shop, ada, thread, fac
     assert (stored["shopFacts"], stored["agentText"]) == (facts, words)
 
 
+@pytest.mark.parametrize("parts", [{}, {"shop_facts": "f", "agent_text": "w"}])
+def test_the_agents_cart_is_stored_and_read_back_with_or_without_the_parts(
+        conn, shop, ada, thread, parts):
+    msg_id = answer(shop, agent_cart="[]", **parts)
+
+    row = shop.read_thread(ada, thread_id=THREAD)[-1]
+    assert (row["msgId"], row["agentCart"]) == (msg_id, "[]")
+    assert ("shopFacts" in row) is bool(parts)
+    assert properties(conn, msg_id)["agentCart"] == "[]"
+
+
 @pytest.mark.parametrize("parts", [{"shop_facts": "f"}, {"agent_text": "w"},
                                    {"shop_facts": "", "agent_text": None}])
 def test_one_part_without_the_other_raises_and_writes_nothing(conn, shop, ada, thread, parts):

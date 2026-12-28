@@ -7,10 +7,15 @@ speaker" is wrong there, because the visitor asked which products the shop has. 
 `docs/plans/cyber-storefront.md` §3.6 (d); the rule: `docs/plans/cyber-storefront-ml.md` §3.1
 ("A list").
 
-Only closed forms are judged: words that announce products, then at least one of them with an
-article or a number of one ("a mouse"). So kinds of goods ("we sell mice and keyboards") pass,
-and so does a sentence that has an exact name, asks, or speaks of the cart, of an order or of a
-change just made. The known limits stand in the design.
+`listed_product` reads a line of a list that a sentence such as "We sell, among others:" announces,
+in any turn. Such a line holds exact names, sections of the shop and facts of the named product;
+any other product word, also in the plural, stands where a name belongs. A list of the
+specifications of a product, of steps or of rules is none of these.
+
+In a sentence only closed forms are judged: words that announce products, then at least one of
+them with an article or a number of one ("a mouse"). So kinds of goods ("we sell mice and
+keyboards") pass, and so does a sentence that has an exact name, asks, or speaks of the cart, of an
+order or of a change just made. The known limits stand in the design.
 """
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-NAME = "\ue000"      # stands for each character of an exact name (`shop_checks`)
+NAME, _SETTLED = "\ue000", "\ue001"     # stand for each character of an exact name, an amount
 
 
 @dataclass(frozen=True)
@@ -29,6 +34,7 @@ class Announced:
     counted: bool = False       # how many there are: "Two products are under $210."
     listing: bool = False       # the list they announce follows, line by line
     named: bool = False         # an exact name
+    goods: str = ""             # the lines of a list are "products" or "sections" of the shop
 
 
 @dataclass(frozen=True)
@@ -60,6 +66,9 @@ class _Words:
     comma: str          # between two products
     stop: str           # ends a description before its product word
     verb: str           # after the product word: a statement about it, not an item of a list
+    about: str          # words for a list of anything but products
+    sections: str       # the list is of the shop's sections, in any words
+    shop: str           # "our shop", "you will find": what follows is what the shop has
     other: str          # the sentence is about a cart, an order or a change just made
     open: str           # the visitor asks what there is
 
@@ -94,6 +103,10 @@ _WORDS = {
         stop="for with that which to in on at of from by under over is are has have and or but who"
              " if as than more less cheaper better worse per your my not no it",
         verb="is are has have was costs cost comes works weighs lasts can will would lets",
+        about=r"specifications?|specs|features?|details|steps?|rules|policy|policies|benefits"
+              r"|reasons|differences|comes with|includes",
+        sections="categor(?:y|ies)|sections?|departments?",
+        shop="shop|store|catalog(?:ue)?|you(?: will|'ll)? find|we (?:have|sell|carry|offer)|found",
         other="cart|basket|order|ordered|added|removed|took|changed|replaced",
         open=r"what|whats|what's|which|anything|something|show|any|ideas?|got"),
     "pt-BR": _Words(
@@ -128,6 +141,10 @@ _WORDS = {
              " mas se mais menos melhor pior seu sua meu minha não ele ela",
         verb="é são tem têm custa custam vem dura duram funciona funcionam serve pesa sai fica pode"
              " deixa",
+        about="especificaç(?:ão|ões)|características?|recursos|detalhes|passos?|regras?|política"
+              "|vantagens|motivos|diferenças|vem com|inclui",
+        sections="categorias?|seç(?:ão|ões)|departamentos?",
+        shop="loja|catálogo|encontra|encontrei|achei|temos|vendemos|oferecemos",
         other=r"carrinho|sacola|pedido|compra|adicionei|coloquei|incluí|pus|removi|tirei|troquei",
         open="o que|oq|q|qual|quais|algo|alguma coisa|mostr[ae]|ideias?|tem"),
     "es": _Words(
@@ -160,6 +177,11 @@ _WORDS = {
              " mejor peor tu su mi no él ella",
         verb="es son tiene tienen cuesta cuestan viene vienen dura duran funciona funcionan sirve"
              " pesa sale queda está puede deja",
+        about="especificaci(?:ón|ones)|características?|detalles|pasos?|reglas?|política|ventajas"
+              "|motivos|diferencias|viene con|incluye",
+        sections="categorías?|secci(?:ón|ones)|departamentos?",
+        shop="tienda|catálogo|encuentras|encontrarás|encontré|hallé|tenemos|vendemos|ofrecemos"
+             "|manejamos",
         other=r"carrito|pedido|orden|compra|agregué|añadí|puse|quité|saqué|cambié",
         open="qué|que|q|cuál|cuáles|cual|cuales|algo|muéstrame|muestra|ideas?"),
 }
@@ -220,6 +242,9 @@ class _Reader:
         self.verb = frozenset(words.verb.split())
         self.other = rx(rf"\b(?:{words.other})\b")
         self.open = rx(rf"\b(?:{words.open})\b")
+        self.about = rx(rf"\b(?:{words.about})\b")
+        self.sections = rx(rf"\b(?:{words.sections})\b")
+        self.shop = rx(rf"\b(?:{words.shop}|{words.option}|{words.product})\b")
 
 
 _READERS = {language: _Reader(words) for language, words in _WORDS.items()}
@@ -367,6 +392,97 @@ def everyday_products(text: str, language: str, is_product: Callable[[str], bool
     return None
 
 
+_HEAD_ENDS = re.compile(r"\s*:\s*|\s+[–—-]\s+|\s*(?=\()")
+_ASIDE = re.compile(r"\([^()]*\)")
+_HOW_MANY = re.compile(r"\s*\d{1,3}\s*(?:[×x]\s*)?")
+_NAME_AND_PRICE = re.compile(rf"{NAME}*(?:\s*:?\s*{_SETTLED}+)?")
+_ENTRY_END = re.compile(r"\s*(?:[,;:()]|\s[–—-]\s|[.]?\s*$)")
+
+
+def listed_product(text: str, language: str, is_product: Callable[[str], bool],
+                   is_section: Callable[[str], object], means: Callable[[int, int], bool],
+                   goods: str) -> tuple[int, int] | None:
+    """Where a line of a list of the shop's products (`goods`) says one in other words than its
+    name. `is_section`: the words are one of the shop's sections. `means`: the words between two
+    places are said of a product that the line names."""
+    reader = _READERS[language]
+    head = _HEAD_ENDS.search(text)
+    first = text[:head.start()] if head else text.rstrip(" .;,")
+    if not goods or NAME in first:
+        return _beside_name(text, 0, reader, is_product, means) if goods else None
+    if head and NAME in text[head.end():]:
+        return _beside_name(text, text.index(NAME), reader, is_product, means)
+    lead = _HOW_MANY.match(text)
+    begin = lead.end() if lead else 0
+    is_heading = any(is_section(part.strip()) for part in re.split(
+        r",|&|/|\b(?:and|y|e)\b", first)) or (goods == "sections" and not _is_one(
+            text, begin, reader, is_product))
+    if not is_heading:
+        return _entry(text, begin, reader, is_product)
+    if head is None:
+        return None
+    # What the section holds; its name in other words may stand in brackets.
+    start = head.end() + (text[head.end():head.end() + 1] == "(")
+    if is_section(text[start:].split(")")[0].strip()):
+        return None
+    for at in (start, *(m.end() for m in reader.next.finditer(text, start))):
+        if found := _entry(text, at, reader, is_product):
+            return found
+    return None
+
+
+def _is_one(text: str, start: int, reader: _Reader, is_product: Callable[[str], bool]) -> bool:
+    item = _item_at(text, start, reader, is_product)
+    return item is not None and item.kind != "kind"
+
+
+def _entry(text: str, start: int, reader: _Reader, is_product: Callable[[str], bool]
+           ) -> tuple[int, int] | None:
+    item = _item_at(text, start, reader, is_product)
+    if item is None:
+        return None
+    end = _ENTRY_END.search(text, item.end)
+    joined = reader.next.search(text, item.end)
+    return start, min([m.start() for m in (end, joined) if m], default=len(text))
+
+
+def _beside_name(text: str, start: int, reader: _Reader, is_product: Callable[[str], bool],
+                 means: Callable[[int, int], bool]) -> tuple[int, int] | None:
+    """The product in a chain that begins with an exact name: "Wireless Mouse Pro, keyboard and
+    webcam". What describes a named product is no item of its own."""
+    text = _ASIDE.sub(lambda m: " " * len(m.group()), text)
+    at = start
+    while True:
+        at = _NAME_AND_PRICE.match(text, at).end()
+        joined = reader.next.match(text, at)
+        if not joined:
+            return None
+        at = joined.end()
+        if text.startswith(NAME, at):
+            continue
+        found = _entry(text, at, reader, is_product)
+        if not found:
+            return None
+        if not means(*found):
+            return found
+        at = found[1]
+
+
+def _goods(text: str, reader: _Reader, of_cart: bool, before: str,
+           is_section: Callable[[str], object]) -> str:
+    """What the list is of that follows `text`."""
+    plain = text.strip(" *_")
+    if not plain.endswith(":"):
+        return before if is_section(plain) else ""
+    if is_section(plain[:-1]):
+        return before or "products"
+    if of_cart or NAME in text or reader.other.search(text) or reader.about.search(text):
+        return ""
+    if reader.sections.search(text):
+        return "sections"
+    return "products" if reader.shop.search(text) else ""
+
+
 def _number(text: str, reader: _Reader) -> int:
     if text.isdigit():
         return int(text)
@@ -380,9 +496,10 @@ def announced_after(text: str, language: str, before: Announced,
     reader = _READERS[language]
     named = before.named or NAME in text
     if is_item:
-        return Announced(before.counted, before.listing, named)
+        return Announced(before.counted, before.listing, named, before.goods)
+    goods = _goods(text, reader, of_cart, before.goods, is_category)
     if reader.other.search(text):
-        return Announced(before.counted, False, named)
+        return Announced(before.counted, False, named, goods)
     counts = bool(_counts(text, reader, of_cart) or reader.number_alone.search(text)
                   or _announcements(text, reader, of_cart, is_category))
-    return Announced(before.counted or counts, counts, named)
+    return Announced(before.counted or counts, counts, named, goods)

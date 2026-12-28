@@ -296,7 +296,7 @@ def test_the_context_says_what_was_asked_about_the_order(shop, address, question
         shop.save_address()
     shop.click(MOUSE)
     shop.checkout()
-    shop.say("Can I return it?", "Yes, within 30 days.")
+    shop.say("Can I return it?", "Yes, within 7 days.")
     assert shop.context["pendingQuestion"] == question
     shop.say("ok", "Fine.")
     assert "pendingQuestion" not in shop.context      # another message of the agent came since
@@ -309,6 +309,454 @@ def test_the_context_says_when_earlier_messages_are_not_shown(catalogue, checks,
         shop.say(f"question {number}", "Sure.")
     assert ("earlierMessagesNotShown" in shop.context) is cut
     assert shop.context.get("earlierMessagesNotShown", True) is True
+
+
+# ── what a cart change returns ───────────────────────────────────────────────
+
+@pytest.mark.parametrize(("step", "head", "left"), [
+    (add(PAD, 2), {"found": True, "productId": PAD, "name": NAMES[PAD], "price": 19.99,
+                   "quantity": 2}, {MOUSE: 2, KEYBOARD: 1, PAD: 2}),
+    (remove(MOUSE, 1), {"found": True, "removed": False, "productId": MOUSE,
+                        "name": NAMES[MOUSE], "quantity": 1}, {MOUSE: 1, KEYBOARD: 1}),
+    (remove(MOUSE), {"found": True, "removed": True, "productId": MOUSE,
+                     "name": NAMES[MOUSE], "quantity": 0}, {KEYBOARD: 1}),
+    (remove(PAD), {"found": True, "removed": False, "productId": PAD,
+                   "name": NAMES[PAD]}, {MOUSE: 2, KEYBOARD: 1}),
+    ([("clear_cart", {})], {"cleared": True}, {}),
+], ids=["add", "less", "line", "not there", "clear"])
+def test_a_cart_change_returns_the_cart_after_it_as_view_cart_does(shop, step, head, left):
+    shop.click(MOUSE, 2)
+    shop.click(KEYBOARD)
+    shop.say("the mouse and the pad please", step, [("view_cart", {})], "Done.")
+    changed, viewed = json.loads(shop.told(1)), json.loads(shop.told(2))
+    assert {key: value for key, value in changed.items() if key != "cart"} == head
+    assert changed["cart"] == viewed
+    assert {line["productId"]: line["quantity"] for line in changed["cart"]["items"]} == left
+
+
+@pytest.mark.parametrize("step", [add(PAD), remove(MOUSE)], ids=["add", "remove"])
+def test_a_click_just_before_a_cart_change_is_in_the_cart_it_returns(shop, step):
+    shop.click(MOUSE)
+
+    def click_then(step):
+        shop.click(SSD)
+        return step
+    shop.say("the mouse and the pad please", lambda: click_then(step), "Done.")
+    names = [line["name"] for line in json.loads(shop.told(1))["cart"]["items"]]
+    assert "Portable SSD 1TB" in names
+
+
+def test_a_product_in_the_returned_cart_cannot_be_added_without_being_looked_up(shop):
+    """The cart of an addition is no search result (K-058): an ID from it grounds nothing."""
+    shop.click(MOUSE)
+    shop.say("a pad", add(PAD), [("add_to_cart", {"productId": MOUSE})], "Done.")
+    assert json.loads(shop.told(2))["held"] and shop.cart == {MOUSE: 1, PAD: 1}
+
+
+# ── (a) what the visitor clicked since the agent's last reply ────────────────
+
+def _note(shop):
+    return shop.context.get("cartChangedByCustomer")
+
+
+def _changes(shop):
+    """What the note names, or `None` without a note."""
+    note = _note(shop)
+    return note and note.split("on the shop's page: ")[1].split(". ")[0]
+
+
+def test_the_note_names_what_the_visitor_clicked_since_the_last_reply(shop):
+    shop.click(MOUSE, 2)
+    shop.click(KEYBOARD)
+    shop.click(HUB, 3)
+    shop.say("hi", "Hello!")
+    assert _note(shop) is None                  # nothing was said before it
+    shop.click(MOUSE, 1, "remove")
+    shop.click(KEYBOARD, None, "remove")
+    shop.click(HUB)
+    shop.click(SSD, 2)
+    shop.say("and now?", "You have it.")
+    assert _changes(shop) == (
+        "added 2 × Portable SSD 1TB; removed 1 × Mechanical Keyboard K200; "
+        "changed Wireless Mouse Pro from 2 to 1; changed USB-C Hub 7-in-1 from 3 to 4")
+    shop.say("thanks", "You're welcome.")
+    assert _note(shop) is None                  # told once
+
+
+def test_a_first_click_after_the_first_reply_is_named(shop):
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE)
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Wireless Mouse Pro"
+
+
+def test_the_note_is_information_and_no_request(shop):
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE)
+    shop.say("thanks", "You're welcome.")
+    note = _note(shop)
+    assert note.startswith("Note from the shop: ")
+    assert "not a request" in note and "do not add or remove anything because of it" in note
+    assert note.endswith("do not correct or apologise for it because of such a change.")
+    assert "mistake" not in note                # the shop does not know whether it was right
+    # beside the visitor's message, not in it
+    assert shop.model.requests[0][-1]["content"].split("CONTEXT:")[0].strip() == (
+        "Customer: thanks")
+
+
+def test_clicks_that_cancel_each_other_give_no_note(shop):
+    shop.click(MOUSE)
+    shop.say("hi", "Hello!")
+    shop.click(SSD)
+    shop.click(SSD, 1, "remove")
+    shop.say("thanks", "You're welcome.")
+    assert _note(shop) is None
+
+
+@pytest.mark.parametrize("step", [
+    add(PAD, 2), remove(MOUSE, 1), remove(MOUSE), [("clear_cart", {})]],
+    ids=["add", "less", "line", "clear"])
+def test_the_agents_own_change_is_not_the_visitors(shop, step):
+    shop.click(MOUSE, 2)
+    shop.say("the mouse and the pad please", step, "Done.")
+    shop.say("thanks", "You're welcome.")
+    assert _note(shop) is None
+    shop.click(SSD)
+    shop.say("thanks", "You're welcome.")       # the passing control
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+def test_the_agents_change_and_a_click_after_it_are_told_apart(shop):
+    shop.click(MOUSE)
+    shop.say("a pad please", add(PAD, 2), "Done.")
+    shop.click(PAD)
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "changed Gaming Mouse Pad XL from 2 to 3"
+
+
+def test_an_order_is_no_removal_by_the_visitor(shop):
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.checkout()
+    assert "Order placed" in shop.say("yes", ORDER, "Thanks!")
+    shop.say("thanks", "You're welcome.")
+    assert _note(shop) is None
+    shop.click(SSD)
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+def _click(shop, *click):
+    def step():
+        shop.click(*click)
+        return "You have a mouse."
+    return step
+
+
+def test_a_click_during_an_answer_that_never_saw_it_is_named_next_time(shop):
+    """The agent's words are from before the click, so the next turn says so."""
+    shop.click(MOUSE)
+    shop.say("what do I have?", _click(shop, SSD))
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+def test_a_click_during_an_answer_is_named_next_time_also_when_a_tool_showed_it(shop):
+    """A tool shows the cart, not who changed it, and earlier words may disagree with it."""
+    shop.click(MOUSE)
+
+    def click_and_look():
+        shop.click(SSD)
+        return [("view_cart", {})]
+    shop.say("what do I have?", click_and_look, "A mouse and an SSD.")
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+@pytest.mark.parametrize(("click", "step", "named"), [
+    ((MOUSE, 1), add(MOUSE), "changed Wireless Mouse Pro from 3 to 4"),
+    ((MOUSE, 1, "remove"), add(MOUSE), "changed Wireless Mouse Pro from 3 to 2"),
+    ((MOUSE, None, "remove"), remove(MOUSE), "removed 2 × Wireless Mouse Pro"),
+    ((MOUSE, 1, "remove"), remove(MOUSE, 1), "removed 1 × Wireless Mouse Pro"),
+    ((MOUSE, 1), remove(MOUSE), None),                      # the agent took that one out too
+    ((SSD, 1), [("clear_cart", {})], None),
+    ((SSD, 1), remove(MOUSE, 5), "added 1 × Portable SSD 1TB"),
+    # a removal takes no more than there is, so the one put back afterwards is the agent's
+    ((SSD, 1), [*remove(MOUSE, 5), *add(MOUSE)], "added 1 × Portable SSD 1TB"),
+])
+def test_a_click_and_a_change_of_the_agent_in_one_turn_are_told_apart(shop, click, step, named):
+    shop.click(MOUSE, 2)
+
+    def click_then():
+        shop.click(*click)
+        return step
+    shop.say("about the mouse", click_then, "Done.")
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == named
+
+
+def test_a_click_while_an_order_is_placed_is_named_and_the_order_is_not(shop):
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.checkout()
+
+    def click_after_the_order():
+        shop.click(SSD)
+        return "Thanks!"
+    shop.say("yes", ORDER, click_after_the_order)
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+def test_after_a_checkout_the_shops_own_message_is_the_last_reply(shop):
+    shop.click(MOUSE)
+    shop.say("hi", "Hello!")
+    shop.click(SSD)
+    shop.checkout()                             # shows both
+    shop.click(KEYBOARD)
+    shop.say("wait", "Sure.")
+    assert _changes(shop) == "added 1 × Mechanical Keyboard K200"
+
+
+def test_messages_from_before_the_field_existed_give_no_note(shop, conn):
+    shop.say("hi", "Hello!")
+    graph.raw(conn, "MATCH (m:Message) SET m.agentCart = null RETURN 1", {})
+    shop.click(MOUSE)
+    shop.say("thanks", "You're welcome.")
+    assert _note(shop) is None
+    shop.click(SSD)
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+@pytest.mark.parametrize("stored", [
+    "", "{", "[1]", '{"a": 1}', '{"lines": [{"name": "x"}]}'])
+def test_a_stored_cart_that_cannot_be_read_gives_no_note(shop, conn, stored):
+    shop.say("hi", "Hello!")
+    graph.raw(conn, "MATCH (m:Message) WHERE m.role = 'assistant' SET m.agentCart = $s RETURN 1",
+              {"s": stored})
+    shop.click(MOUSE)
+    assert shop.say("thanks", "You're welcome.") == "You're welcome."
+    assert _note(shop) is None
+
+
+def _told(shop):
+    """The conversation as the last turn's model got it, without the prompt and CONTEXT."""
+    turns = [m["content"] for m in shop.model.requests[0][1:]]
+    return "\n\n".join(turns).split("\n\nCONTEXT:")[0].split("\n\n")
+
+
+def _earlier(shop):
+    """What each of the shop's lines on earlier clicks names, and the line below it."""
+    told = _told(shop)
+    return [(line.split("on the shop's page: ")[1].split(". ")[0], told[n + 1])
+            for n, line in enumerate(told) if line.startswith("Shop (note, not from the customer)")]
+
+
+def test_a_click_stays_known_where_it_happened(shop):
+    shop.click(MOUSE, 2)
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE, 1, "remove")
+    shop.say("what now?", "One mouse.")
+    assert _changes(shop) == "changed Wireless Mouse Pro from 2 to 1" and _earlier(shop) == []
+    shop.say("a pad please", add(PAD), "Done.")
+    assert _note(shop) is None
+    assert _earlier(shop) == [
+        ("changed Wireless Mouse Pro from 2 to 1", "Customer: what now?")]
+    shop.click(SSD)
+    shop.say("and now?", "More.")
+    shop.say("thanks", "You're welcome.")
+    assert _earlier(shop) == [
+        ("changed Wireless Mouse Pro from 2 to 1", "Customer: what now?"),
+        ("added 1 × Portable SSD 1TB", "Customer: and now?")]
+    line = next(line for line in _told(shop) if line.startswith("Shop (note"))
+    assert "This was information, not a request" in line and "mistake" not in line
+    assert "do not correct or apologise for it because of such a change" in line
+    assert "CONTEXT has the cart as it is now" in line
+
+
+def test_only_clicks_are_named_later(shop):
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.checkout()
+    shop.say("yes", ORDER, "Thanks!")
+    shop.say("a pad please", add(PAD), "Done.")
+    shop.say("no pad", remove(PAD), "Done.")
+    shop.say("thanks", "You're welcome.")
+    assert _earlier(shop) == []
+    shop.click(SSD)                             # the passing control
+    shop.say("ok", "Fine.")
+    shop.say("thanks again", "You're welcome!")
+    assert _earlier(shop) == [("added 1 × Portable SSD 1TB", "Customer: ok")]
+
+
+def test_a_click_is_named_once_for_a_turn_with_two_messages(shop):
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE)
+    assert len(shop.turn("a pad", [("post_message", {"text": "One moment."}), *add(PAD)],
+                         "Done.")) == 2
+    shop.say("thanks", "You're welcome.")
+    assert _earlier(shop) == [("added 1 × Wireless Mouse Pro", "Customer: a pad")]
+
+
+def test_an_earlier_failed_turn_has_no_line(shop):
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE)
+    with pytest.raises(RuntimeError):
+        shop.turn("a pad please", RuntimeError("down"))
+    shop.say("hello?", "Yes?")
+    assert _note(shop) is None
+    shop.say("thanks", "You're welcome.")
+    assert _earlier(shop) == []
+
+
+def test_a_later_message_of_the_visitor_does_not_move_the_line(shop):
+    """The click was before the message that the reply answers."""
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE)
+
+    def another_message():
+        shop.services.post_message(shop.ctx, thread_id=shop.thread, text="and quick")
+        return "Yes?"
+    shop.turn("a question", another_message)
+    shop.say("thanks", "You're welcome.")
+    assert _earlier(shop) == [("added 1 × Wireless Mouse Pro", "Customer: a question")]
+
+
+def test_messages_without_the_clicks_give_no_earlier_line(shop, conn):
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE)
+    shop.say("and now?", "A mouse.")
+    shop.say("thanks", "You're welcome.")
+    assert len(_earlier(shop)) == 1             # the passing control
+    for stored in (None, "", "{", "[1]", '"x"', '{"clicked": 1}', '{"lines": []}',
+                   '{"lines": [], "clicked": ["x"]}'):
+        graph.raw(conn, "MATCH (m:Message) WHERE m.role = 'assistant' "
+                        "SET m.agentCart = $s RETURN 1", {"s": stored})
+        shop.say("thanks", "You're welcome.")
+        assert _earlier(shop) == []
+
+
+def test_the_lines_do_not_count_as_messages_and_leave_with_theirs(catalogue, checks):
+    shop = Shop(catalogue, checks, window=4)
+    shop.say("one", "First.")
+    shop.click(MOUSE)
+    shop.say("two", "Second.")
+    shop.say("three", "Third.")
+    shop.say("four", "Fourth.")
+    # three, Third., four and the one before them, so that Second. keeps its question
+    assert [line for line in _told(shop) if line.startswith("Customer")] == [
+        "Customer: two", "Customer: three", "Customer: four"]
+    assert _earlier(shop) == [("added 1 × Wireless Mouse Pro", "Customer: two")]
+    shop.say("five", "Fifth.")
+    assert _told(shop)[0] == "Customer: three" and _earlier(shop) == []
+
+
+def test_an_earlier_click_neither_names_a_product_nor_agrees_for_the_visitor(shop):
+    shop.click(MOUSE)
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE)
+    shop.say("and now?", "Two of them.")
+    shop.say("is it good?", add(MOUSE), "Yes.")
+    assert _earlier(shop) and shop.cart == {MOUSE: 2}
+
+
+def test_a_message_that_was_never_answered_leaves_no_note(shop):
+    """That turn may have changed the cart, or still be at it: nobody can say who did what."""
+    shop.say("hi", "Hello!")
+    shop.click(MOUSE)
+    shop.services.post_message(shop.ctx, thread_id=shop.thread, text="a pad please")
+    shop.services.add_cart_item(shop.ctx, product_id=PAD, quantity=1)      # its turn, then lost
+    shop.say("hello?", "Yes?")
+    assert _note(shop) is None
+    shop.click(SSD)
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+def test_the_agents_change_is_not_the_visitors_when_its_cart_was_not_read(shop, monkeypatch):
+    real, broken = shop.services.get_cart, []
+
+    def get_cart(ctx):
+        if broken:
+            broken.pop()
+            raise RuntimeError("gone")
+        return real(ctx)
+    monkeypatch.setattr(shop.services, "get_cart", get_cart)
+
+    def break_and_add():
+        broken.append(1)
+        return [("add_to_cart", {"productId": PAD})]
+    text = shop.say("a pad please", lookup(PAD), break_and_add, "Done.")
+    assert "cartNotRead" in shop.told(2) and "Added 1 × Gaming Mouse Pad XL" in text
+    shop.say("thanks", "You're welcome.")
+    assert _note(shop) is None
+
+
+def test_an_addition_whose_answer_was_lost_is_not_the_visitors(shop, monkeypatch):
+    real = shop.services.add_cart_item
+
+    def add_and_lose(ctx, **kwargs):
+        real(ctx, **kwargs)
+        raise RedisConnectionError("lost")
+    with monkeypatch.context() as patched, pytest.raises(RedisConnectionError):
+        patched.setattr(shop.services, "add_cart_item", add_and_lose)
+        shop.say("a pad please", add(PAD))
+    assert shop.cart == {PAD: 1}
+    shop.say("thanks", "You're welcome.")
+    assert _note(shop) is None
+
+
+def test_a_turn_that_fails_after_a_change_does_not_make_it_the_visitors(shop):
+    with pytest.raises(RuntimeError):
+        shop.say("a pad please", add(PAD), RuntimeError("model down"))
+    shop.click(SSD)
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+def test_an_order_whose_answer_was_lost_is_not_the_visitors(shop, monkeypatch):
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.checkout()
+    real = shop.services.place_order
+
+    def place_and_lose(ctx, **kwargs):
+        real(ctx, **kwargs)
+        raise RedisConnectionError("lost")
+    with monkeypatch.context() as patched, pytest.raises(RedisConnectionError):
+        patched.setattr(shop.services, "place_order", place_and_lose)
+        shop.turn("yes", lookup(PAD), ORDER)
+    assert shop.cart == {} and len(shop.orders) == 1
+    assert shop.rows[-1]["role"] == "assistant"         # the looked-up product was posted
+    shop.say("thanks", "You're welcome.")
+    assert _note(shop) is None
+    shop.click(SSD)                             # the passing control
+    shop.say("thanks", "You're welcome.")
+    assert _changes(shop) == "added 1 × Portable SSD 1TB"
+
+
+def test_a_failed_turn_after_a_checkout_is_not_the_visitors(shop):
+    shop.click(MOUSE)
+    shop.checkout()
+    with pytest.raises(RuntimeError):
+        shop.turn("a pad please", RuntimeError("down"))
+    shop.services.add_cart_item(shop.ctx, product_id=PAD, quantity=1)      # that turn's, lost
+    shop.say("hello?", "Yes?")
+    assert _note(shop) is None
+
+
+def test_the_note_neither_names_a_product_nor_agrees_for_the_visitor(shop):
+    """The guards read the visitor's words only: a click named in the note must not let the
+    agent add more of that product, and a changed cart is shown again before an order."""
+    shop.save_address()
+    shop.click(PAD)
+    shop.checkout()
+    shop.click(MOUSE)
+    text = shop.say("thanks", add(MOUSE), ORDER, "Ok.")
+    assert _changes(shop) == "added 1 × Wireless Mouse Pro"
+    assert shop.cart == {PAD: 1, MOUSE: 1} and shop.orders == []
+    assert text.endswith(ASK_ORDER)
 
 
 # ── (c) facts, then the agent's words, then one question ─────────────────────
@@ -791,7 +1239,7 @@ def test_words_after_the_shops_question_repeat_it(shop, address, words):
 def test_the_same_words_after_the_shops_question_are_not_posted(shop):
     shop.save_address()
     shop.click(MOUSE)
-    assert shop.say("I want to order", ORDER, "Sure.", "Sure.").endswith(ASK_ORDER)
+    assert shop.say("I want to order. Is it quiet?", ORDER, "Sure.", "Sure.").endswith(ASK_ORDER)
     assert "nothing new" in shop.told()
 
 
@@ -844,7 +1292,8 @@ def test_new_facts_after_the_shops_question_repeat_it(shop):
     """The message a yes answers shows the cart as it is, and asks."""
     shop.save_address()
     shop.click(MOUSE)
-    _first, second = shop.turn("I want to order", ORDER, "Sure.", lookup(PAD), "This one fits.")
+    _first, second = shop.turn(
+        "I want to order. Is it quiet?", ORDER, "Sure.", lookup(PAD), "This one fits.")
     assert "Gaming Mouse Pad XL: $19.99" in second and CART_MOUSE in second
     assert second.endswith(ASK_ORDER)
     shop.say("yes", ORDER, "Thanks!")
@@ -905,10 +1354,10 @@ def test_a_repeated_message_is_not_posted_twice(shop):
 def test_a_first_request_shows_the_cart_and_asks(shop):
     shop.save_address()
     shop.click(MOUSE)
-    assert shop.say("I want to order", ORDER, "Almost there.") == (
-        f"{CART_MOUSE}\n\nAlmost there.\n\n{ASK_ORDER}")
+    assert shop.say("I want to order. Is it quiet?", ORDER, "It is.") == (
+        f"{CART_MOUSE}\n\nIt is.\n\n{ASK_ORDER}")
     row = shop.rows[-1]
-    assert (row["shopFacts"], row["agentText"]) == ("cart shown", f"Almost there.\n\n{ASK_ORDER}")
+    assert (row["shopFacts"], row["agentText"]) == ("cart shown", f"It is.\n\n{ASK_ORDER}")
     assert shop.orders == [] and shop.cart == {MOUSE: 1}
     assert shop.summary["messageId"] == row["msgId"]
     assert (shop.summary["total"], shop.summary["address"]) == (44.99, ADDRESS)
@@ -917,9 +1366,133 @@ def test_a_first_request_shows_the_cart_and_asks(shop):
 
 def test_a_first_request_without_an_address_asks_for_it(shop):
     shop.click(MOUSE)
-    assert shop.say("I want to order", ORDER, "Sure.") == (
-        f"{CART_MOUSE}\n\nSure.\n\n{ASK_ADDRESS}")
+    assert shop.say("I want to order. Is it quiet?", ORDER, "It is.") == (
+        f"{CART_MOUSE}\n\nIt is.\n\n{ASK_ADDRESS}")
     assert shop.summary["address"] is None
+
+
+@pytest.mark.parametrize(("language", "message", "question"), [
+    ("en", f"I want to order. Deliver it to {ADDRESS}.", ASK_ORDER),
+    ("pt-BR", "Quero fazer o pedido.", "Qual é o seu endereço de entrega? "
+                                       "Faço o pedido assim que você me informar."),
+    ("es", "Quiero hacer el pedido.", "¿Cuál es tu dirección de entrega? "
+                                      "Haré el pedido en cuanto la tenga."),
+])
+@pytest.mark.parametrize("answer", ["called", "plain", "with a wrong name"])
+def test_the_shops_question_stands_alone_below_a_plain_order(
+        catalogue, checks, language, message, question, answer):
+    shop = Shop(catalogue, checks, language)
+    shop.click(MOUSE)
+    save = [[("save_profile", {"deliveryAddress": ADDRESS})]] if ADDRESS in message else []
+    words = {"called": "Your order is ready.", "plain": Plain("Your order is ready."),
+             "with a wrong name": "The Wireless MOUSE Pro is ready."}[answer]
+    text = shop.say(message, *save, ORDER, words)
+    block = shop_replies.cart_block(shop.services.get_cart(shop.ctx), language)
+    assert text == f"{block}\n\n{question}"
+    assert (shop.rows[-1]["shopFacts"], shop.rows[-1]["agentText"]) == (
+        shop_replies.TEXTS[language]["facts_cart"], question)
+    assert not any("Not sent" in str(m["content"]) for m in shop.model.requests[-1])
+    assert shop.summary["messageId"] == shop.rows[-1]["msgId"]
+
+
+def test_a_plain_order_after_the_agents_plain_answer_stands_alone_and_can_be_agreed_to(shop):
+    """S2.3 of the paid reading: "Your order is ready" was said of an order nobody had placed."""
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.checkout()
+    shop.say("Can I return it?", "Yes. Would you like me to place the order now?")
+    shop.click(SSD)
+    text = shop.say("OK, place the order.", ORDER, "Thank you. Your order is ready.")
+    assert "ready" not in text and text.endswith(ASK_ORDER)
+    assert "Order placed" in shop.say("Yes, place it.", ORDER, "Thanks!")
+
+
+@pytest.mark.parametrize("message", [
+    "What is the total with shipping? I'd like to place my order.",
+    "Can I return it? Then order it.", "I want to order a mouse.",
+    "Place the order. My other question was about the warranty.",
+])
+def test_an_answer_beside_an_order_stays(shop, message):
+    shop.save_address()
+    shop.click(MOUSE)
+    assert "\n\nHere is my answer.\n\n" in shop.say(message, ORDER, "Here is my answer.")
+
+
+@pytest.mark.parametrize("step", [
+    add(PAD), lookup(PAD), remove(MOUSE, 1), [("filter_products", {"category": "Audio"})],
+    [("query_graph_data", {"question": "q", "dataset": "catalog"})]])
+def test_the_words_of_a_turn_that_did_something_else_stay(shop, step):
+    """Even below a plain order: the agent found another request in it, or made a mistake that
+    only its words tell."""
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    text = shop.say("Place the order.", step, ORDER, "Here is my answer.", llm="{}")
+    assert "\n\nHere is my answer.\n\n" in text and text.endswith(ASK_ORDER)
+
+
+def test_the_words_stay_when_an_earlier_question_is_still_unanswered(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.say("hi", "Hello!")
+    shop.services.post_message(shop.ctx, thread_id=shop.thread, text="Is it waterproof?")
+    text = shop.say("Place the order.", ORDER, "It is not waterproof.")
+    assert "It is not waterproof." in text and text.endswith(ASK_ORDER)
+
+
+def test_the_words_stay_when_no_order_was_held(shop):
+    assert "Which product?" in shop.say("Place the order.", ORDER, "Which product?")  # empty cart
+    shop.click(MOUSE)
+    assert shop.say("Place the order.", "Do you need anything else?") == (
+        "Do you need anything else?")                                           # not called
+
+
+def test_the_words_below_an_order_placed_after_a_held_one_stay(shop):
+    shop.click(MOUSE)
+    shop.checkout()                             # it asks for the address
+    text = shop.say(f"Place the order. My address is {ADDRESS}", ORDER,
+                    [("save_profile", {"deliveryAddress": ADDRESS})], ORDER, "Thanks!")
+    assert len(shop.orders) == 1 and text.endswith("Thanks!")
+
+
+def test_a_yes_to_a_change_of_the_order_keeps_the_words(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.say("is it good?", "Yes. Would you like two of them in your order?")
+    text = shop.say("Yes", ORDER, "I have not added the second one yet.")
+    assert "I have not added the second one yet." in text
+
+
+def test_a_yes_to_another_offer_keeps_the_words(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.say("hi", "Shall I look for a mouse pad too?")
+    assert "I found none." in shop.say("Yes, place the order.", ORDER, "I found none.")
+
+
+def test_a_second_message_below_a_plain_order_is_not_posted(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    assert shop.say("Place the order.", ORDER, "One.", "Two.").endswith(ASK_ORDER)
+    assert "nothing new" in shop.told()
+
+
+def test_a_rewrite_that_never_came_is_left_out_too(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    text = shop.say("Place the order.", "It is ready. The Wireless MOUSE Pro too.", ORDER)
+    assert text == f"{CART_MOUSE}\n\n{ASK_ORDER}"
+
+
+def test_the_record_keeps_the_words_that_were_left_out(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.say("Place the order.", ORDER, "Almost there.")
+    shop.say("Is it good? Place the order.", ORDER, "It is.")
+    first, second = shop.record.of("check")
+    assert (first["original"], first["leftOut"]) == ("Almost there.", "Almost there.")
+    assert (first["faults"], first["removedSentences"]) == ([], [])
+    assert (second["original"], second["leftOut"]) == ("It is.", None)
+    assert [reply["ownWords"] for reply in shop.record.of("reply")] == ["", "It is."]
 
 
 def test_without_a_stored_summary_place_order_is_never_called(shop, monkeypatch):
@@ -970,7 +1543,7 @@ def test_a_question_in_between_asks_again(shop):
     shop.save_address()
     shop.click(MOUSE)
     shop.checkout()
-    shop.say("Can I return it?", "Yes, within 30 days.")
+    shop.say("Can I return it?", "Yes, within 7 days.")
     assert shop.say("OK, place the order", ORDER, "Sure.").endswith(ASK_ORDER)
     assert shop.orders == []
     shop.say("yes", ORDER, "Thanks!")
@@ -1151,7 +1724,7 @@ def test_an_addition_after_the_order(shop):
 def test_the_agents_own_question_replaces_the_shops_but_not_the_address(shop, own):
     shop.save_address()
     shop.click(MOUSE)
-    text = shop.say("I want to order", ORDER, own)
+    text = shop.say("I want to order. Is it quiet?", ORDER, own)
     assert text == f"{CART_MOUSE}\n\n{own}\n\nDelivery address: {ADDRESS}"
     assert shop.summary["messageId"] == shop.rows[-1]["msgId"]
 
@@ -1175,7 +1748,7 @@ def test_the_agents_own_question_with_the_address_still_shows_the_shops_address_
     shop.save_address()
     shop.click(MOUSE)
     own = f"Shall I place the order and send it to {ADDRESS}?"
-    assert shop.say("I want to order", ORDER, own) == (
+    assert shop.say("I want to order. Is it quiet?", ORDER, own) == (
         f"{CART_MOUSE}\n\n{own}\n\nDelivery address: {ADDRESS}")
 
 
@@ -1332,7 +1905,7 @@ def test_the_agents_own_question_can_be_agreed_to(shop, address, own, below, ans
     else:
         steps = [save(ADDRESS), ORDER]
     shop.click(MOUSE)
-    assert shop.say("I want to order", ORDER, own).endswith(own + below)
+    assert shop.say("I want to order. Is it quiet?", ORDER, own).endswith(own + below)
     assert shop.summary["messageId"] == shop.rows[-1]["msgId"]
     shop.say(answer, *steps, "Done.")
     assert shop.orders == [{MOUSE: 1}]
@@ -1565,7 +2138,8 @@ def test_a_plain_question_after_finished_sentences_is_the_shops(
 ):
     shop = Shop(catalogue, checks, language)
     shop.save_address()
-    shop.click(MOUSE)
+    # The remark on shipping is about the cart, so it needs one that ships free.
+    shop.click(*(SSD, 2) if "no shipping charge" in own else (MOUSE, 1))
     assert _own_question_opens(shop, own, held=held)
 
 
@@ -2052,6 +2626,197 @@ def test_when_a_wrong_count_of_the_order_is_all_there_is_the_cart_is_no_answer(s
         "I could not answer that. Could you ask it another way?")
 
 
+FREE = "Your order ships free."
+REST = ("- Portable SSD 1TB: fits in a pocket\n- Gaming Mouse Pad XL: covers half a desk\n\n"
+        "Anything else?")
+
+
+@pytest.fixture()
+def shop_with_the_rest(shop):
+    for product_id in (MOUSE, SSD, PAD):
+        shop.click(product_id)
+    return shop
+
+
+def test_a_list_is_judged_with_the_lines_that_only_the_shop_shows(shop_with_the_rest):
+    text = shop_with_the_rest.say(
+        "what do I have?", VIEW, f"Your cart has:\n- 1 × Wireless Mouse Pro: $29.99\n{REST}")
+    assert text.endswith(f"\n\nYour cart has:\n{REST}")
+    assert [c["faults"] for c in shop_with_the_rest.record.of("check")] == [[]]
+
+
+def test_a_list_that_lacks_a_product_beside_a_copied_line_is_wrong(shop_with_the_rest):
+    pad = "- Gaming Mouse Pad XL: covers half a desk\n"
+    own = f"Your cart has:\n- 1 × Wireless Mouse Pro: $29.99\n{REST}".replace(pad, "")
+    text = shop_with_the_rest.say("what do I have?", VIEW, own, "Three things.")
+    assert text.endswith("\n\nThree things.")
+    assert "Your cart has:" in shop_with_the_rest.told(2)
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_copy_of_all_that_the_shop_shows_asks_for_no_rewrite(
+    catalogue, checks, language, monkeypatch,
+):
+    """The cart, a change, a list of products, a receipt; none of it is the agent's to be judged."""
+    states, start = [], ShopTurnPolicy.start
+
+    def start_and_keep(*args, **kwargs):
+        states.append(start(*args, **kwargs))
+        return states[-1]
+    monkeypatch.setattr(ShopTurnPolicy, "start", start_and_keep)
+    shop = Shop(catalogue, checks, language)
+    shop.save_address()
+    shop.click(MOUSE, 2)
+    shop.click(SSD)
+
+    def copied(*, below="Ok."):
+        texts = []
+
+        def take():
+            blocks, _shorts, _products = shop.policy._facts(
+                states[-1], shop.services.get_cart(shop.ctx))
+            texts.append("\n\n".join(blocks))
+            return f"{texts[0]}\n\n{below}"
+        return take, texts
+    for steps in ([VIEW], [add(PAD)], [remove(PAD)], [[("filter_products", {"maxPrice": 50})]],
+                  [lookup(HUB)], [ORDER]):
+        take, texts = copied()
+        said = shop.say("?", *steps, take)
+        assert texts[0] and said.count(texts[0]) == 1 and "Ok." in said
+        assert shop.record.of("check")[-1]["faults"] == []
+    take, texts = copied()
+    said = shop.say("ok", ORDER, take)
+    assert len(shop.orders) == 1 and texts[0] and said == f"{texts[0]}\n\nOk."
+
+
+@pytest.mark.parametrize("own", [
+    "- 1 × Wireless Mouse Pro: $29.99\nTotal: $44.99\n\nAdded it.",
+    "\n\nTotal: $44.99\n\nAdded it.",
+])
+def test_a_stale_line_that_the_shop_showed_before_asks_for_no_rewrite(shop, own):
+    """It was right in the first message; the second does not show it, so it is not judged."""
+    shop.click(MOUSE)
+    _first, second = shop.turn("a pad", VIEW, "One moment.", add(PAD), own)
+    assert second.count("Total:") == 1 and second.endswith("\n\nAdded it.")
+    assert [c["faults"] for c in shop.record.of("check")] == [[], []]
+
+
+def test_a_list_that_lost_nothing_must_be_complete(shop_with_the_rest):
+    text = shop_with_the_rest.say(
+        "what do I have?", VIEW, f"Your cart has:\n{REST}", "Three things.")
+    assert text.endswith("\n\nThree things.")
+    assert "Your cart has:" in shop_with_the_rest.told(2)
+
+
+def test_a_shortened_list_is_kept_when_the_rewrite_never_came(shop_with_the_rest):
+    text = shop_with_the_rest.say(
+        "what do I have?", VIEW,
+        f"Your cart has:\n- 1 × Wireless Mouse Pro: $29.99\n{REST}\n{BAD_NAME}", Plain(""))
+    assert text.endswith(f"\n\nYour cart has:\n{REST}")
+
+
+@pytest.mark.parametrize("own", [
+    "Your cart has:\n- 1 × Wireless Mouse Pro: $29.99\n- Portable SSD 1TB\n- Gaming Mouse Pad XL",
+    "Your cart has:\n\n- 1 × Wireless Mouse Pro: $29.99\n- **Portable SSD 1TB** (1 unit)\n"
+    "- 1 x Gaming Mouse Pad XL\nTotal: $159.97",
+    "Your cart has:\n1. 1 × Wireless Mouse Pro: $29.99\n2. Portable SSD 1TB: $109.99\n"
+    "3. Gaming Mouse Pad XL, $19.99 each",
+    "- Portable SSD 1TB\n- 1 × Wireless Mouse Pro: $29.99",
+    "Your cart has:\n- 1 × Wireless Mouse Pro: $29.99\n- 3 × Portable SSD 1TB",
+])
+def test_no_half_of_a_list_of_the_cart_is_left(shop_with_the_rest, own):
+    text = shop_with_the_rest.say("what do I have?", VIEW, f"{own}\n\nIt is quiet.")
+    assert text.count("Portable SSD 1TB") == 1 and "Your cart has" not in text
+    assert text.endswith("\n\nIt is quiet.") and len(shop_with_the_rest.model.requests) == 3
+
+
+def test_a_heading_goes_with_its_list_also_right_above_other_words(shop_with_the_rest):
+    text = shop_with_the_rest.say(
+        "what do I have?", VIEW,
+        "Your cart has:\n- 1 × Wireless Mouse Pro: $29.99\nThe mouse is quiet.")
+    assert text.endswith("\n\nThe mouse is quiet.") and "Your cart has" not in text
+
+
+def test_a_copied_total_does_not_excuse_a_missing_product(shop_with_the_rest):
+    own = "Your cart has:\n- Wireless Mouse Pro\n- Portable SSD 1TB\nTotal: $159.97"
+    text = shop_with_the_rest.say("what do I have?", VIEW, own, "Three things.")
+    assert text.endswith("\n\nThree things.") and "Your cart has" not in text
+    assert "Your cart has" in shop_with_the_rest.told(2)
+
+
+def test_a_wrong_remark_on_shipping_is_written_again(shop):
+    shop.click(MOUSE)
+    text = shop.say("what do I have?", VIEW, f"One mouse. {FREE}", "One mouse.")
+    assert text.endswith("\n\nOne mouse.") and FREE not in text
+    note = shop.told(2)
+    assert FREE in note and "without any remark on shipping" in note
+    first, second = shop.record.of("check")
+    assert [(f["check"], f["sentence"]) for f in first["faults"]] == [("shipping", FREE)]
+    assert first["rewrite"] == "One mouse." and second["faults"] == []
+
+
+def test_a_remark_on_shipping_that_is_wrong_twice_is_cut_out(shop):
+    shop.click(MOUSE)
+    text = shop.say("what do I have?", VIEW, FREE, f"One mouse. {FREE}")
+    assert text.endswith("\n\nOne mouse.")
+    assert shop.record.of("check")[-1]["removedSentences"] == [FREE]
+
+
+def test_when_only_a_wrong_remark_on_shipping_is_left_the_shop_shows_the_cart(shop):
+    shop.click(MOUSE)
+    assert shop.say("is shipping free?", FREE, FREE) == CART_MOUSE
+
+
+def test_a_wrong_remark_on_the_shipping_of_an_order_is_not_answered_with_the_cart(shop):
+    shop.save_address()
+    shop.click(MOUSE)
+    shop.checkout()
+    shop.say("yes", ORDER, "Thanks!")
+    bad = "Your order shipped free."
+    assert shop.say("what did shipping cost?", bad, bad) == FALLBACK
+    assert shop.record.of("check")[-1]["faults"][0]["check"] == "shipping"
+
+
+@pytest.mark.parametrize(("language", "own"), [
+    ("en", "Yes! {}"), ("en", "Yes, of course. {}"), ("en", "Sure!\n\n{}"),
+    ("en", "{} That's because it is over $150."), ("en", "Yes! {} That means you save money."),
+    ("en", "{} That's because you ordered enough. That's why it costs nothing."),
+    ("pt-BR", "Sim! {}"), ("pt-BR", "Claro! {} Isso porque passa de $150."),
+    ("es", "¡Sí, claro! {}"), ("es", "**Sí.** {} Eso es porque supera los $150."),
+])
+def test_what_only_leans_on_a_cut_statement_goes_with_it(catalogue, checks, language, own):
+    free = {"en": FREE, "pt-BR": "O frete é grátis.",
+            "es": "Tu pedido tiene envío gratis."}[language]
+    shop = Shop(catalogue, checks, language)
+    shop.click(MOUSE)
+    own = own.format(free)
+    text = shop.say("?", own, own)
+    assert text == shop_replies.cart_block(shop.services.get_cart(shop.ctx), language)
+    removed = shop.record.of("check")[-1]["removedSentences"]
+    assert " ".join(removed) == " ".join(own.split())       # the record names them all
+
+
+@pytest.mark.parametrize(("own", "left"), [
+    (f"Yes, it is in stock. {FREE}", "Yes, it is in stock."),
+    (f"Yes! It is quiet. {FREE}", "Yes! It is quiet."),
+    (f"Done! {FREE} It is quiet.", "Done! It is quiet."),
+    (f"{FREE} Because of its size it fits in a bag.", "Because of its size it fits in a bag."),
+    (f"{FREE} It is quiet. That's because of its switches.",
+     "It is quiet. That's because of its switches."),
+    (f"Yes! {BAD_NAME}", "Yes!"),               # what it says is right, only the name is not
+    ("Yes! It is quiet. That's because of its switches.",
+     "Yes! It is quiet. That's because of its switches."),
+])
+def test_what_says_something_of_its_own_stays(shop, own, left):
+    shop.click(MOUSE)
+    assert shop.say("?", own, own) == left
+
+
+def test_a_right_remark_on_shipping_stays(shop):
+    shop.click(SSD, 2)
+    assert shop.say("is shipping free?", FREE) == FREE
+
+
 CHEAPEST = "Which item in my cart is the cheapest?"
 WRONG_COMPARISON = "The mouse is the only item under $150."
 
@@ -2303,10 +3068,10 @@ def test_a_faulty_question_does_not_ask_about_what_was_just_ordered(shop):
 
 
 def test_cutting_keeps_the_lines_of_a_list(shop):
-    own = ("Some ideas:\n- a quiet mouse\n- the Wireless mouse pro\n- a stand\n\n"
+    own = ("Some ideas:\n- something quiet\n- the Wireless mouse pro\n- something small\n\n"
            "The Portable SSD is fast. Tell me more.")
     assert shop.say("ideas?", own, own) == (
-        "Some ideas:\n- a quiet mouse\n- a stand\n\nTell me more.")
+        "Some ideas:\n- something quiet\n- something small\n\nTell me more.")
 
 
 def test_an_introduction_to_nothing_goes_too(shop):
@@ -2497,7 +3262,7 @@ def test_a_message_saved_with_its_answer_lost_is_not_posted_again(shop, monkeypa
     shop.save_address()
     shop.click(MOUSE)
     with pytest.raises(RedisConnectionError):
-        shop.turn("order", ORDER, "Sure.")
+        shop.turn("Is it quiet? Then order", ORDER, "Sure.")
     assert shop.posted == [f"{CART_MOUSE}\n\nSure.\n\n{ASK_ORDER}"]
     assert shop.summary["messageId"] == shop.rows[-1]["msgId"]
 
@@ -2571,7 +3336,7 @@ def test_the_model_gets_earlier_facts_as_the_shops_line(shop):
 def test_the_policy_records_checks_and_replies(shop):
     shop.click(MOUSE)
     shop.save_address()
-    shop.say("order", ORDER, f"Sure. {BAD_NAME}", f"Ok. {BAD_NAME}")
+    shop.say("Is it quiet? Then order", ORDER, f"Sure. {BAD_NAME}", f"Ok. {BAD_NAME}")
     first, second = shop.record.of("check")
     assert first["original"] == f"Sure. {BAD_NAME}" and first["rewrite"] == f"Ok. {BAD_NAME}"
     assert first["removedSentences"] == [] and first["replacedQuestion"] is None
@@ -2617,7 +3382,7 @@ def test_the_record_calls_a_question_closed_when_its_summary_was_not_stored(
         shop.save_address()
     shop.click(MOUSE)
     monkeypatch.setattr(shop.services, "save_shown_summary", lambda *_a, **_k: False)
-    shop.say("I want to order", ORDER, "Sure.")
+    shop.say("I want to order. Is it quiet?", ORDER, "Sure.")
     [reply] = shop.record.of("reply")
     assert (reply["orderQuestionOpen"], reply["addressQuestionOpen"]) == (False, False)
 

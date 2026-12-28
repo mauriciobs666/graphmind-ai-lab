@@ -768,7 +768,7 @@ def test_add_to_cart_returns_found_row():
 
     assert out == {
         "found": True, "productId": "prod2", "name": "Bluetooth Speaker",
-        "price": 89.99, "quantity": 2,
+        "price": 89.99, "quantity": 2, "cart": svc.get_cart(CTX),
     }
     assert svc.added == [{"product_id": "prod2", "quantity": 2}]
 
@@ -822,7 +822,7 @@ def test_remove_from_cart_partial_quantity():
 
     assert out == {
         "found": True, "removed": False, "productId": "prod2",
-        "name": "Bluetooth Speaker", "quantity": 3,
+        "name": "Bluetooth Speaker", "quantity": 3, "cart": svc.get_cart(CTX),
     }
     assert svc.removed == [{"product_id": "prod2", "quantity": 2}]
 
@@ -887,8 +887,51 @@ def test_clear_cart_calls_services_and_confirms():
 
     out = json.loads(tool.run({}, ctx=CTX, run={}))
 
-    assert out == {"cleared": True}
+    assert out == {"cleared": True, "cart": svc.get_cart(CTX)}
     assert svc.cleared == 1
+
+
+def _cart_changes(services):
+    """The tools that change the cart, with the arguments of one call."""
+    return [(AddToCartTool(services), {"productId": "prod2"}),
+            (RemoveFromCartTool(services), {"productId": "prod2"}),
+            (ClearCartTool(services), {})]
+
+
+@pytest.mark.parametrize("which", [0, 1, 2], ids=["add", "remove", "clear"])
+def test_a_change_whose_cart_cannot_be_read_is_still_told_as_made(which, monkeypatch, caplog):
+    """The write is saved by then: an error would have the model repeat it."""
+    line = {"productId": "prod2", "name": "Bluetooth Speaker", "price": 89.99, "quantity": 1}
+    svc = StubServices(add_result=line, remove_result={**line, "removed": True, "quantity": 0})
+    monkeypatch.setattr(svc, "get_cart", _raise(RuntimeError("gone")))
+    tool, arguments = _cart_changes(svc)[which]
+
+    out = json.loads(tool.run(arguments, ctx=CTX, run={}))
+
+    assert out.get("found", out.get("cleared")) is True
+    assert "cart" not in out
+    assert "change was made" in out["cartNotRead"] and "view_cart" in out["cartNotRead"]
+    assert "could not be read" in caplog.text
+
+
+def test_a_removal_that_found_nothing_claims_no_change_when_the_cart_cannot_be_read(monkeypatch):
+    svc = StubServices(remove_result={"removed": False, "productId": "p", "name": "X"})
+    monkeypatch.setattr(svc, "get_cart", _raise(RuntimeError("gone")))
+    out = json.loads(RemoveFromCartTool(svc).run({"productId": "p"}, ctx=CTX, run={}))
+    assert "view_cart" in out["cartNotRead"] and "change was made" not in out["cartNotRead"]
+
+
+def _raise(error):
+    def call(*_args, **_kwargs):
+        raise error
+    return call
+
+
+@pytest.mark.parametrize("which", [0, 1, 2], ids=["add", "remove", "clear"])
+def test_the_description_of_a_cart_change_says_that_it_returns_the_cart(which):
+    tool, _ = _cart_changes(StubServices())[which]
+    text = tool.schema["function"]["description"]
+    assert "Returns the cart as it is afterwards" in text and "total" in text
 
 
 def test_place_order_returns_the_order_as_json_on_success():

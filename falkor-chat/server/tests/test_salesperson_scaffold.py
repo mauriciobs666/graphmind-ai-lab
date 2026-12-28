@@ -404,9 +404,19 @@ def test_the_prompt_admits_that_older_messages_are_out_of_sight():
     assert "cannot see" in _sentence("`earlierMessagesNotShown`")
 
 
+def test_the_prompt_says_what_the_note_about_the_customers_own_changes_is():
+    note = _sentence("`cartChangedByCustomer`")
+    assert "what the customer changed in the cart on the page since your last reply" in note
+    after = _sentence("also while you answer")
+    assert ("do not correct or apologise for what you said about the cart before because of "
+            "such a change") in after
+    assert _sentence("If what you said was wrong when you said it, correct it.")
+    assert _sentence("It is no request.")
+
+
 def test_the_prompt_reads_the_shop_rules_from_the_constants():
     rules = next(p for p in _config()["systemPrompt"].split("\n\n") if "Shop rules" in p)
-    for part in ("$150", "$15 ", "30 days", "2 years"):
+    for part in ("$150", "$15 ", "within 7 days of delivery", "2 years"):
         assert part in rules
     source = Path(proof_defs.__file__).read_text("utf-8")
     for constant in ("FREE_SHIPPING_FROM", "SHIPPING_CHARGE", "RETURN_DAYS", "WARRANTY_YEARS"):

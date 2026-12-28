@@ -182,5 +182,5 @@ def test_order_totals_over_the_free_shipping_limit_keeps_a_stored_charge():
 def test_the_shop_rules():
     assert pricing.FREE_SHIPPING_FROM == 150
     assert pricing.SHIPPING_CHARGE == 15
-    assert pricing.RETURN_DAYS == 30
+    assert pricing.RETURN_DAYS == 7
     assert pricing.WARRANTY_YEARS == 2
