@@ -1,6 +1,6 @@
 # Simple hosted key for experiments: requirements review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/simple-hosted-key.md` (Pass 1 to 3, 6), `docs/plans/simple-hosted-key.md` (Pass 4, 5) · **Last updated:** 2026-12-28
+> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/simple-hosted-key.md` (Pass 1 to 3, 6), `docs/plans/simple-hosted-key.md` (Pass 4, 5), `docs/plans/simple-hosted-key2.md` (Pass 7) · **Last updated:** 2026-12-28
 
 ## Pass 1 — 2026-12-23
 
@@ -458,5 +458,55 @@ This follows from what the stakeholder accepted (agents start runs; the guard st
 ### Questions for the stakeholder
 
 None.
+
+No additions or prunes to any `REVIEW.md` are proposed.
+
+## Pass 7 — 2026-12-28 (reviews the plan of the third step, `docs/plans/simple-hosted-key2.md`)
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 2 majors, 5 minors). Fold M1 and M2 in before L1 starts; neither needs a further pass.
+
+Reviewed: the uncommitted plan against FR-2, FR-13, FR-14, AC-16 and Risk as committed in `7c6127ef`, and against the simple mode, `spend.py`, the hosted run, ccg's broker and front, and the guard. Static reading and searches only: no suite, no hosted call, no `ccg` question.
+
+CPG: considered, not relevant — no loaded graph covers `llm-gateway/`, `model-bench/` or `cpg/`.
+
+### Majors
+
+**M1. The run limit has no way from the command to the check** (§3.1, §3.2, §4, §7; read).
+- The check is in the gateway, but `--limit-usd` is parsed in `model-bench/modelbench/cli.py`. `hosted.py:_run_confirmed` builds `SimpleKeyClient(COMPONENT, run_id=..., **options)`, and neither `RunConfig` nor `SpendLog.begin` carries a limit. §7 counts "one client argument", which is `agent_may_run`.
+- §3.1 also leaves open how the gateway tells a model-bench call from another call with a `run_id` (ccg's rows can have one).
+- L1 (gateway) and L3 (model-bench) are separate units, so each would invent half of the contract.
+- Fix, in §3.1: name the argument (for example `SimpleKeyClient(..., run_limit_nanousd=None)`, `None` meaning the owner's value or the default), say that the run limit applies to component `model-bench` only, and give it to L1 with a test that another component with a `run_id` has none.
+
+**M2. Two ways to spend past a limit by accident are not ruled out** (§3.1; read).
+- *Writing one value can drop the other.* `_write_private` replaces the whole file. A `simple-key limit --run 0.50` that writes only `run_nanousd` puts a lowered month limit, `--month 0` included, back to US$10 without a word.
+- *Values are not defined.* Python's `json` accepts `NaN` and `Infinity`, `float("nan")` parses from the command line, and `spent >= nan` is never true: no limit at all.
+- Fix, in §3.1: a value is a whole number of billionths, 0 or more (not `true`); the command takes a finite decimal, 0 or more, and keeps the value it was not given. Add both to L1's done-when and the bad values to the shared limits-file cases.
+
+### Minors
+
+- **m1. Default constants and FR-14** (§3.1; question below). FR-13 gives the two amounts, so constants satisfy it. FR-14 lists "the limits" among the configuration "kept outside the repository", where "a change to a tracked copy takes effect only when the owner applies it", and fixes in code only the model, prices and address. A default in code is a tracked copy that applies at the next run. Risk ("the limit's code") makes the plan's reading defensible, not certain. If the stakeholder agrees, FR-14 adds the default limits to what is fixed in code.
+- **m2. Cut: the summary catch** (§3.3 second paragraph, the two summary cases of L2, `front/__init__.py` in L2). The plan says no ccg client asks for a summary, and a search of `cpg/clients/` agrees. A parsed question without one opens no model run, so it already answers at the limit, which is all AC-16 asks. This drops the rule that Pass 6 suggested for this case; record it as a backlog line for the day a client asks.
+- **m3. Possible cut: `bound_nanousd` and record version 2** (§3.2). Count every row of unknown cost at the flat 11,000,000 that the plan already uses for old rows. It is a true ceiling up to 100,000 prompt tokens (100,000 × 100 + 1,024 × 500 = 10,512,000), far above any ccg or model-bench request. It removes the column, the upgrade, the two-version reader, the L1/L2 coupling and the rollback step. Cost: a run stops after about 23 unknown calls in place of many more, and a broker not restarted keeps spending without the month check, so L2's restart carries that. The architect's choice.
+- **m4. Tests AC-16 still lacks** (§4, §5).
+  - L2: at the month limit a hosted ccg question is refused with zero connections and no new row, and works after a raise and in the next month. "Rows reach the limit together" does not say this.
+  - L4: a stand-in run with the session variable set stops at its limit; the planted key is also absent from the `results/stopped/` file.
+  - §5: `confirm-content` and `--limit-usd` are refused by the code too, so the agent's probe passes with a broken guard. Require the words `Refused by the hosted-key guard`.
+- **m5. The results folder does not reach `hosted.py`** (§3.4; read). `cli.py:_cmd_run_hosted` calls `run_hosted_pack(pack, cfg, client_options=options)` without `root`. Say that L3 passes the resolved `--root`.
+
+### Checked
+
+- **§2** holds as written: the two records and their version refusal, the three refusals of an agent's run, `_KeyFilter`, the lost summary answer and the guard's gap.
+- **Key and guard:** no finding. No model-bench option other than the new one starts `--l` (search). `simple-key limit` is refused by the installed guard (`simple_key` allows `check` and `--help`). The install's test calls only read, so L4 does not break them.
+- **L4 ordering:** agents get a direct command only after the owner installs the new guard, which also protects the record. The code layer opens at L4's commit, after the limits have passed review.
+- **Limit logic:** the check inside the row's transaction covers concurrent runs, ccg and retries; `len(body) + 1024` with `max_tokens` bounds a call.
+- **Test isolation:** the gateway's, model-bench's and ccg's test homes and subprocess launchers redirect the password database, so no test reads the owner's `limits.json`.
+- **Amounts:** nothing new against Pass 6's estimate; the two stored hosted runs cost about US$0.003 each.
+- **Growth-stops check:** a new successor document, all new scope; no restated requirements or rework growth.
+
+### Question for the stakeholder
+
+- May the two default amounts (US$0.25 and US$10) be written in the program code, which an agent can edit, with your own changes kept in a file outside it? Recommended: yes. The other choice is one more step of yours before any hosted call.
 
 No additions or prunes to any `REVIEW.md` are proposed.
