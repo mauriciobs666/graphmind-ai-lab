@@ -1,5 +1,5 @@
 # Cyber storefront — Feature Requirements
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-27 · **Item:** `GAL-F0081`
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-28 · **Item:** `GAL-F0081`
 
 ## Intent
 The stakeholder likes the design of the cyber shop demo (`cyber-shop-demo/`, `docs/requirements/cyber-shop-demo.md`) and wants the salesperson shop to become a storefront with that design.
@@ -16,7 +16,7 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 ## Functional requirements
 - **FR-1** — The shop has a front page, a product list and a page for each product, with the visual design of the cyber shop demo. It includes the demo's category filters, sorting, featured products, related products and badges such as "Best seller" and "New", which are invented sample content. Text about products the shop does not sell is adapted.
 - **FR-2** — The storefront shows the products the salesperson agent sells, with the same names, categories and prices the agent uses; category names may be translated (FR-8).
-- **FR-3** — The chat with the salesperson agent is available alongside the storefront, and the conversation continues when the visitor moves between pages.
+- **FR-3** — The chat with the salesperson agent is available alongside the storefront, and the conversation continues when the visitor moves between pages. When the agent's model does not answer, the chat says after 15 seconds that this takes longer than usual, gives up after 45 seconds and tells the visitor to write again; it says that no answer came only when that is true.
 - **FR-4** — A visitor can add a product to the cart, change its quantity and remove it by clicking, as well as by asking the agent. Both act on the same cart, and no change is lost or applied twice when both are used. The cart, the order view and the agent show the same total.
 - **FR-5** — Every product has a written tagline, description and specifications, shown on its page. The text is invented sample content that fits the product.
 - **FR-6** — The agent knows each product's tagline, description, specifications and badge, and its answers agree with the product's page. When asked for a detail the page does not give, it says it does not know.
@@ -45,7 +45,7 @@ The agent sells 15 electronics products, each with a name, a category and a pric
 ## Acceptance criteria
 - **AC-1** (FR-1) — Given a visitor in the shop, when they go from the front page to the product list and on to a product, then the filters, sorting, featured products, related products and badges are there, and the stakeholder, looking at it on a PC, says the design matches the demo.
 - **AC-2** (FR-2) — Given the running shop, when the product list is compared with the agent's catalogue, then products, names and prices match, and categories match or are their translation.
-- **AC-3** (FR-3) — Given a visitor on any storefront page, when they want to talk to the agent, then they can open the chat and send a message from there; and when they move to another page, then the conversation is still there.
+- **AC-3** (FR-3) — Given a visitor on any storefront page, when they want to talk to the agent, then they can open the chat and send a message from there; and when they move to another page, then the conversation is still there. Given a model that does not answer, when a visitor writes, then the two messages appear at 15 and 45 seconds, nothing done before is lost, and the visitor's next message is accepted.
 - **AC-4** (FR-4) — Given a product added by clicking, when the visitor asks the agent what is in the cart, then the agent's answer includes it; and given a product added through the chat, when the visitor looks at the cart, then it is there and can be changed or removed by clicking; and given a click made while the agent is still replying, or a click followed by a chat request about another product, then the cart holds exactly the changes the visitor made.
 - **AC-5** (FR-5) — Given any of the 15 products, when a visitor opens its page, then it shows a tagline, a description and specifications.
 - **AC-6** (FR-6) — Given a question about the description or specifications of each of the 15 products, asked in each of the three languages, when the agent's answers are compared with the pages, then at least 9 in 10 match in each language; and when asked for details the pages do not give, then in at least 9 in 10 answers in each language the agent says it does not know.
@@ -111,3 +111,4 @@ None.
 2026-12-27 — In a Portuguese or Spanish chat, may the agent also write the names of those four products in lower-case English ("Seu carrinho tem 2 smart home hubs") when it sums up the cart or talks about the product? → Yes; exact names stay required in orders and when it says which products the shop has (FR-16, AC-18).
 2026-12-27 — Should the "Cancel order" button ask "Are you sure?" before it cancels? → Yes (FR-9, AC-9).
 2026-12-27 — When the shop's exact product list stands directly above, may the agent call those products by everyday words in its own sentence below it? → No, exact names there too (FR-16, AC-16, AC-18; the rule is unchanged).
+2026-12-28 — How long does the chat wait for a model that does not answer, and how many visitors are answered at the same time? → 45 seconds instead of 3 minutes, with a note after 15 seconds and a true message at the end; 16 visitors instead of 4 (FR-3, FR-15, AC-3, AC-15).
