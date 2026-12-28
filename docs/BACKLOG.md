@@ -328,12 +328,12 @@ Passes 9 to 11.
 ### GAL-F0082 — ccg available in new projects
 
 - **Status:** ⚪ deferred
-- **Depends on:** ccg P2, generality (`C-1001`); trigger: the P2 plan
+- **Depends on:** C-1001
 
 ccg answers for this repository only, so a project started elsewhere gets no ccg answers. The stakeholder
 chose to wait for P2 rather than add it to the engagement of new projects (`GAL-F0063`,
-`claude/docs/requirements/team-engagement-in-other-repos.md`, decision log 2026-12-27). Still to settle when
-P2 is planned: how a new project is set up for ccg, on demand and with no copy of the team's tooling.
+`claude/docs/requirements/team-engagement-in-other-repos.md`, decision log 2026-12-27). The trigger is the P2
+(generality) plan of `C-1001`. Still to settle then: how a new project is set up for ccg, on demand and with no copy of the team's tooling.
 
 ### C-323 — Bulk repath of the remaining module-anchored references to full root-anchoring (S5)
 
