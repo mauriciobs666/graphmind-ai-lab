@@ -96,7 +96,7 @@
         '<p class="lead">Keyboards, headphones, watches and drones — picked for people who build, play and fly after dark.</p>' +
         '<div class="actions"><a class="btn btn--primary" href="#/products">Shop all gear</a>' +
         '<a class="btn btn--ghost" href="#/products?cat=drones">Explore drones</a></div>' +
-        '<ul class="perks" role="list"><li>Free shipping over $150</li><li>30-day returns</li><li>2-year warranty</li></ul>' +
+        '<ul class="perks" role="list"><li>Free shipping over $150</li><li>Returns within 7 days of delivery</li><li>2-year warranty</li></ul>' +
         "</div>" +
         '<div class="hero__art">' + figure(hero, "frame--hero", true) +
         '<a class="chip" href="#/product/' + hero.id + '"><span class="chip__label">Featured</span>' +
@@ -209,7 +209,7 @@
         '<button type="button" class="stepper__btn" data-step="1" aria-label="Increase quantity">+</button></div></div>' +
         '<button class="btn btn--primary btn--block" type="submit">Add to cart</button></form>' +
         '<p class="note" data-incart>' + (inCart ? inCart.qty + " in your cart · <a href=\"#/cart\">View cart</a>" : "") + "</p>" +
-        '<ul class="perks perks--col" role="list"><li>Free shipping over $150</li><li>30-day returns</li><li>2-year warranty</li></ul>' +
+        '<ul class="perks perks--col" role="list"><li>Free shipping over $150</li><li>Returns within 7 days of delivery</li><li>2-year warranty</li></ul>' +
         "</div></div>" +
         '<div class="detail__more"><section aria-labelledby="about-title"><h2 id="about-title" class="h3">About this product</h2><p class="body">' + esc(p.description) + "</p></section>" +
         '<section aria-labelledby="specs-title"><h2 id="specs-title" class="h3">Specifications</h2><dl class="specs">' +
