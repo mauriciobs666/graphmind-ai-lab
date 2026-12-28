@@ -65,6 +65,8 @@ A defect's feature, story or task is a link (`wi link`), not a parent.
 - **Project key (new repo):** propose with `wi key suggest "<name>"`; run `wi key claim KEY
   --repo NAME` and `wi init --key KEY --components a,b,c` **only after the stakeholder agrees**.
   Commit the `keys.json` change in the team repo.
+- **Pool opt-out:** `wi key pool KEY [on|off]` shows or sets whether a project feeds the shared
+  learnings pool; run it **only on the stakeholder's word**, then commit `keys.json` in the team repo.
 
 ## Flush rule (binds every committing role)
 

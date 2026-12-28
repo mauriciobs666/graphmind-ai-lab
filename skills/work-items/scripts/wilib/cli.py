@@ -85,6 +85,10 @@ def build_parser():
     kc.add_argument("key")
     kc.add_argument("--repo", required=True)
     kc.add_argument("--no-pool", action="store_true", help="project does not feed the shared pool")
+    kp = ksub.add_parser("pool", help="show or set whether a project feeds the shared pool; "
+                                      "set only on the stakeholder's word")
+    kp.add_argument("key")
+    kp.add_argument("value", nargs="?", choices=["on", "off"])
     i = sub.add_parser("init", help="create .work-items/ in the current directory")
     i.add_argument("--key", required=True)
     i.add_argument("--components", nargs="*", default=[], help="space- or comma-separated")
@@ -102,6 +106,12 @@ def main(argv=None, cwd=None):
         if args.cmd == "key":
             if args.key_cmd == "suggest":
                 print(keys.suggest(args.name))
+            elif args.key_cmd == "pool":
+                if args.value is None:
+                    print("on" if keys.pool(args.key) else "off")
+                else:
+                    path = keys.set_pool(args.key, args.value == "on")
+                    print(f"{args.key}: pool {args.value}; commit {path} in the team repo")
             else:
                 path = keys.claim(args.key, args.repo, feeds_pool=not args.no_pool)
                 print(f"claimed {args.key}; commit {path} in the team repo")
