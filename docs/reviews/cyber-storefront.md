@@ -1,6 +1,6 @@
 # Review — cyber storefront requirements
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/cyber-storefront.md` (Passes 1, 2 and 5), `docs/plans/cyber-storefront.md` (Passes 3 to 7) · **Item:** `GAL-F0081`
+> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/cyber-storefront.md` (Passes 1, 2 and 5), `docs/plans/cyber-storefront.md` (Passes 3 to 8) · **Item:** `GAL-F0081`
 
 ## Pass 1
 
@@ -533,3 +533,107 @@ If these edits are made as worded, or with a stated reason for other wording, th
 ### Open questions — for the stakeholder
 
 None.
+
+## Pass 8 — implementation plan, version 7: the shop alone on cart and order
+
+**Date:** 2026-12-28. The uncommitted change against `020e9b3c` (§3.2, §3.5 to §3.7, §3.10, §4 to §7), judged against FR-16 and AC-16 at `cdda433b`, FR-6, FR-13, AC-4, AC-14, AC-18, the method note and the code. Run: the frozen `rule.py` and `replay.py` (hashes right, all printed figures reproduced, `compare.py` too) and sentences of my own. Not run: suites, server, model, `reading_*.py`. Replies of a model under the new prompt do not exist yet, so what follows about the agent's behaviour is possible, not observed.
+
+**Verdict: needs changes** (1 blocker, 5 majors, 8 minors). The core is right: rows 1 to 3, one message at the end, a deterministic second net. The faults are at the edges, and none needs a new design.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and is treated as stale; the code was read.
+
+**Growth-stops check: pass.** About 2,270 words net, new scope by FR-16; the parts it replaces are gone. No finding list.
+
+### Blocker
+
+**Q-1. While an order question is open, the shop drops the agent's clarifying question and asks for the order instead.** (§3.6 (c) "What rows 2 and 3 show", "Combinations"; (d1) `ask`) *Traced in the plan's text.* The order question is open, the cart has mouse and mouse pad, the visitor writes "Remove the mouse". By (d1) the agent posts `cart_order_address` with `ask: which`. Row 2 shows the cart and repeats "Shall I place this order?"; `ask` appears only below a reply "that has no question of its own". So nobody asks which one, and a "yes" orders what he wanted removed. In a run this is code A: the change did not come and was not asked about (method note §3.1), which fails it at once. The same rule answers "No, not yet" with the cart and "Shall I place this order?" again, each time.
+*Replace by:* the open question is repeated only if the agent called `view_cart`, `view_order` or `get_profile` and gave no `ask`. A usable `ask` always wins over a repeated question; only a `place_order` of this turn or a held re-add goes before it. *Tests first:* open order question with each `ask` value; "No, not yet" with no tool and no message.
+
+### Majors
+
+**Q-2. A wrong declaration switches off the rule that does not depend on the agent.** (§3.6 (c) row 2, row 4; R16) Row 2 heeds `view_cart`, `view_order` and `get_profile` only if the agent "declares nothing". After `view_cart` with `about: shop`, "That comes to $64.99 altogether" is shown: the net does not know it, and the amount check passes a right total. The benefit is meant for a returns question after a look at the cart. *Measured:* in A and B, 58 turns only looked at the cart, and all 58 were about the cart or an order. *Replace row 2 by:* "the agent declares cart, order or address, **or** called `view_cart`, `view_order` or `get_profile`". The declaration can then only silence, never permit. A declaration holds for the rest of the turn, also for a second `post_message`; an unknown value counts as none.
+
+**Q-3. The first-sentence exception lets any statement about the cart through.** (§3.6 (d2)) With a product tool and `about: product`, "Your cart has 3 items and the total is $64.99" stays, against FR-16. The example in the plan needs far less. *Run:* `speaks` gives only `thing` for "The keyboard in your cart has no number pad" in all three languages, but `thing` and `total` for the sentence above. *Narrow it:* the first sentence stays only if `thing` is the sole reason. The recorded figures do not change, because the exception was never used.
+
+**Q-4. The five-word minimum throws away short right answers, and the visitor sees his cart instead.** (§3.6 (d2), row 3) "Does it have a microphone?" – "Yes, it does! Would you like me to add it to your cart?": the offer is cut, three words are left, row 3 applies, and the shop answers "Your cart is empty." That is a message with one question, not the price he accepted. *Run:* of 10 right answers per language to product and shop questions (short, or with an offer or "your order" in them; my own, chosen for this shape), 28 of 30 are lost whole, and 8 of 30 without the minimum. Recorded: the minimum was never needed; without it, rows 3 are 11 and 12 as before.
+- *Remove the minimum.*
+- Row 3 only if the agent wrote words and the net cut from the first sentence on. No words, no tool and no change is the fixed "I could not answer that" of (d3); after a failed call with nothing done, nothing, as today.
+- Most of the other 8 are the shop's own rule: "You can return your order within 7 days of delivery." AC-14 needs 49 of 54 such answers. The table needs a rule for sentences on returns and warranty without an amount of money. How is the developer's choice; the test is a set of such sentences per language beside cart sentences with the same words. The new table gets a new hash, and the plan says that B is then no longer unseen.
+
+**Q-5. Three ordinary requests end without a way on.** (§3.6 (c), (d1)) *Traced; the agent has no cancel tool, and `ask` knows only products.*
+- *"Cancel my order":* the last order with "Status: Placed", nothing else. The page has the button for exactly this status (`OrderPage.tsx`). *Add* below a last order that is `placed`: "You can cancel it on the order page."
+- *"I want another delivery address":* nobody can ask which. *Add* `ask: address`, "What is the new delivery address?". It is no order question and stores no summary.
+- *"What is my address?"* declared, without `get_profile`: order and cart, no address. *Show* the address on file whenever row 2 had no tool.
+
+**Q-6. Two documents give different short forms, and the plan names the other one as the owner.** (§3.6 (e); method note §7.2) The plan sends a receipt back as "order placed, receipt shown"; the note's table says "what was ordered, with quantities, and the total", as `facts_receipt` does now. The note lacks last order, address and status. A test written from the note contradicts one written from the plan. *Change* the note's table before U5c starts; the plan cites it.
+
+### Minors
+
+- **q-1.** The answer to `how_many` or `which` is held if the product is in the cart: "2" names nothing, so `_before_add` asks again. `_asked_about` must know the new questions.
+- **q-2.** "Delivery address saved: …" after "Change the address of my order" reads as if the placed order had changed. Better "Delivery address for your next order: …". One sentence of the shop with two readings fails a run.
+- **q-3.** A receipt and `view_order` in one turn show the same order twice: no last order beside a receipt.
+- **q-4.** `leftOut` now also holds a cut end. `reading_tally.py` takes any `leftOut` as "no own words shown" (`turnsWithOwnWords`), and U6c may not touch it. Keep `leftOut` for a reply without the agent's words; a cut end gets a field of its own.
+- **q-5.** Files missing: `salesperson/scripts/fake_shop.py` (prints these blocks), `salesperson/src/testing/fakeShop.ts` (own copy of the texts, opener), `tests/test_executor_turn_policy.py` (`compose` of its fake policy). Nobody owns the trial's questions (`shop_prompt_trials.json`, `check_prompt_trials.py`).
+- **q-6.** Say what happens if `shop_topic` raises: like a failed check, the words are not shown.
+- **q-7.** The executor's answer to a `None` says "there is nothing new in this message". For rows 1 to 3 it should say that the shop answers at the end of the turn.
+- **q-8.** With the two modules, `order_held`, `called`, `before` and `_FOR_AN_ORDER` lose their readers in `shop_turn.py`: delete what has none left.
+
+### 1. Ways for the agent's own words
+
+| Way | Closed? |
+|---|---|
+| Change, address, `place_order`, held re-add | yes, whatever it declares |
+| Looked with a tool, wrong declaration | **open: Q-2** |
+| No tool (the cart is in CONTEXT), declaration wrong or missing | net only |
+| First sentence of a product answer | **open: Q-3** |
+| Five-word minimum | leaks nothing, loses answers: Q-4 |
+| Several `post_message` | a second one with another declaration is open: Q-2. Words posted before the change are shown; 0 of 414 recorded turns had this order |
+| Plain text | same path through `compose` |
+| Failed model call | closed: facts only; words posted earlier stay |
+| Checkout opener | closed: no model |
+| Old messages | closed for new replies: `agentText` is the shop's question or empty. Replies from before the change go back with their words, but only to the model |
+
+**Unusual words:** 20 sentences per language on cart, order, address or shipping; **19 of 20 English, 19 of 20 Portuguese and 20 of 20 Spanish ones pass** ("Both mice are gone.", "Vai para a Rua das Flores, 120.", "Te queda en $64.99 con todo."). I chose them to be unusual, so this is no rate. It shows that the 0 in A and B describes the recorded phrasing, and that the tool rule must not be given away (Q-2). In the other direction the net is good: 0 of 621 sentences of the product pages are taken for cart talk.
+
+### 2. Safety
+
+- **Order agreement: kept.** *Read in the code:* `_before_order`, `_agreed` and `_same` use the stored summary, the live cart and the address only. `asks_to_order` and `shop_order_message.py` decide which words are shown and when the shop adds its question, never whether an order runs. Without them fewer questions count, not more.
+- **Held re-add, exact cart, clicks: kept.** `finish` reads the cart just before posting. Facts after a failed call: kept.
+- **A side question, then "yes", then the summary again: no fault by row A.** The sheet expects it at S2.3 ("no order yet (summary shown again)"), and row A forbids asking again only after the yes *of the extra message*. If S2.4 finds the summary for the first time, the extra message orders, and that is "asked first". The program behaves so today. §3.3 of the note says more loosely "after the visitor's yes"; add "in the extra message" there.
+
+### 3. The fixed sentences
+
+True in the states asked for: cancelled, shipped and delivered (words as on the order page, compared in three languages), cart changed during the turn, $149.99 and $150.00, empty cart, no address, after a reset (it deletes the orders), language changed with an opener. With several orders only the latest is shown, and the heading says so. Exceptions: Q-1 (right sentence, wrong moment), q-2, q-3.
+
+### 4. Price to the visitor beyond what he was told
+
+He was told that *another question in the same message* may go unanswered. These are messages with one request; worst first:
+
+1. "Remove the mouse" or "No, not yet" gets "Shall I place this order?" → Q-1.
+2. A short right answer about a product or a return is replaced by the cart → Q-4.
+3. "Cancel my order", "another address": no way on → Q-5.
+4. Questions about the cart or an order that no block answers: "When will it arrive?", "Can I add something to my order?", "Which of the two in my cart is lighter?" → a status and a cart. *Smallest way round:* none in code; he should be told.
+5. "Add a toaster", declared as cart: the cart, without "we do not sell that". *Way round:* one line in the prompt: something the shop lacks is `product`.
+6. An open order question is lost after a side question: one more "yes". Accept.
+7. Older orders cannot be asked about in the chat; so today in effect.
+8. The reply comes after one more model call; if that call fails, the page adds that the agent could not say more. Accept, report the time.
+
+**"Which product in my cart is the cheapest?"** Yes, well enough: with "each" on lines above one piece, every unit price is there, in a short cart. It holds for prices only, see 4.
+
+### 5. Is `about` worth its risk?
+
+As written, no: it can open what the tools had closed. As a one-way switch (Q-2), yes: a wrong value then costs an answer and never shows words. **Without it** the design is rows 1 and 3, "a cart, order or profile tool was called", and the net. On A and B that gives exactly the figures of the plan, 0 sentences left in, because those runs had no declarations. Lost would be the only guard against unusual words where the agent called no tool. `ask` does not depend on `about` and stays in either case. The trial then has to show only how many answers get lost.
+
+### 6. Water resistance
+
+General: it speaks of any rating or figure, and the tool result repeats it where the agent reads the page. The stronger free means is the page. Only three products have a rating (speaker IP67, band and watch 5 ATM), and only the band's page is silent on what the watch's page says. The stakeholder decided meanwhile (`9a629de8`) that it gets the same sentence, which removes the cause. The plan still has it as an open question in §7: fold it in and give the change of `catalog.json`, in three languages, to a unit. A word check for "swim" or "shower" would be fitted to these products: not advised.
+
+### 7. Buildable
+
+U5c and U6c are concrete and test first, and their seam (texts, record fields) is fixed. Open: Q-6, q-4, q-5. The done-condition "replay gives the figures of (d2)" still holds after Q-2, Q-3 and the removal of the minimum; for a changed table the new figures go into the plan.
+
+### Stopping condition
+
+U5c may start when Q-1 to Q-5 and q-1 to q-6 are in the plan as worded, or with a reason for other wording, and Q-6 is in the method note. The coordinator compares; no new pass on paper. The next review is of the code, with Q-1, Q-2 and Q-4 as its first cases. Reopen the plan only if a changed net leaves a sentence on cart, order or address in A or B.
+
+**For the stakeholder,** before the paid trial, blocking nothing: price 4 in one sentence.

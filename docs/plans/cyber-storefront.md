@@ -1,6 +1,6 @@
 # Cyber storefront: implementation plan
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081` · **Version:** 6 (2026-12-25: one order per confirmation, history split, recording of measured runs, acceptance set, and interfaces and amounts aligned with the graph and method notes) · **Reviews:** `docs/reviews/cyber-storefront.md`
+> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081` · **Version:** 7 (2026-12-28: the shop alone writes about cart, order and address) · **Reviews:** `docs/reviews/cyber-storefront.md`
 
 ## 1. Goal and scope
 
@@ -72,7 +72,7 @@ One source file, `falkor-chat/scripts/data/catalog.json`, holds the 15 products.
 
 **A click stays pending until its result is known.** Definite answers are `200`, `401`, `404`, `409` and `422`. Anything else, including a dropped connection, a `503` or a `504`, is retried with the same `opId`, with growing pauses for up to 30 seconds. Then the page says the change is not confirmed and offers "Try again", still with the same `opId`; that product's buttons stay disabled meanwhile. **"Try again" is withdrawn as soon as a later click is answered with `200`.** That answer shows the real cart, so the product's buttons work again and the notice becomes "Please check the quantity of …". A retry therefore never comes after a newer applied click of that page. The 200 remembered `opId`s leave room for clicks in another tab, which this page does not see. Starting a reset drops pending clicks.
 
-**An order is only placed for a cart the visitor has just been shown.** Each time the shop or the agent asks for confirmation, the shop stores what was shown (lines with unit prices, totals, address, message id; fields in §4) in `Cart.shownSummary`. This includes a rewritten opener and a turn where the agent's own question replaces the server's. The summary counts only while that message is the agent's latest one. A **new** message and its summary are two writes; if the second fails, the message stands and any older summary names an older message, so a "yes" shows the cart and asks again. When `place_order` is called:
+**An order is only placed for a cart the visitor has just been shown.** Each time the shop asks for confirmation, it stores what was shown (lines with unit prices, totals, address, message id; fields in §4) in `Cart.shownSummary`. This includes a rewritten opener. The summary counts only while that message is the agent's latest one. A **new** message and its summary are two writes; if the second fails, the message stands and any older summary names an older message, so a "yes" shows the cart and asks again. When `place_order` is called:
 - The live cart, with today's prices, equals the summary stored before this turn, and the address is the one shown: the order is placed, and the summary is cleared.
 - The same, but the address was missing and was saved in this turn: the order is placed only if the saved address appears in the visitor's message (ignoring case, spacing and punctuation). Otherwise the shop shows the saved address and asks.
 - Anything else, a changed price included: nothing is ordered. The shop shows the current cart and asks again, or asks for the missing address.
@@ -113,7 +113,7 @@ The cross-cutting `503`/`504 <op>_state_unknown` answers follow from the class; 
 
 ### 3.5 The agent speaks first (FR-13)
 
-`POST /checkout` posts a message as the agent, in **fixed wording written by the server** from the live cart: lines, subtotal, shipping and total. With an address on file it shows it and asks whether to place the order. Without one it asks for the address and says the order will be placed once it has it. No model is involved.
+`POST /checkout` posts a message as the agent, in **fixed wording written by the server** from the live cart: "Let's complete your order." if the cart holds anything, then lines, subtotal, shipping and total. With an address on file it shows it and asks whether to place the order. Without one it asks for the address and says the order will be placed once it has it. No model is involved.
 
 - It books the visitor's turn while it runs. If the agent is still replying, the SPA opens the chat and retries when the turn ends.
 - Before the visitor's first message, a second checkout rewrites the opener and its summary in one query. The route reads `language_state` first, because the summary carries the opener's message id.
@@ -124,9 +124,9 @@ The cross-cutting `503`/`504 <op>_state_unknown` answers follow from the class; 
 
 ### 3.6 Exact names, carts and totals (FR-6, FR-16, AC-18)
 
-The server writes the facts, then the agent's own words follow. The storefront passes one object, `ShopTurnPolicy` (new `shop_turn.py`), to `WorkflowExecutor`; without it, workflows behave as today.
+A reply about the visitor's cart, order or address is written by the shop alone (FR-16). Every other reply is the product facts its tool results call for, then the agent's own words, then at most one question of the shop. The storefront passes one object, `ShopTurnPolicy` (`shop_turn.py`), to `WorkflowExecutor`; without it, workflows behave as today.
 
-**(a) The agent sees the cart.** Each turn's CONTEXT block gains the current cart (name, quantity, total; no ids, so it cannot authorise a write) and, when an order awaits confirmation, what was asked. It is not stored in the run. It also says what the visitor changed in the cart by clicking since the agent began its last reply, with exact names and quantities: `cartChangedByCustomer`, "Note from the shop: … removed 1 × Wireless Mouse Pro; changed Mechanical Keyboard K200 from 2 to 1 …". The note calls itself information, not a request, and says not to correct or apologise for earlier words about the cart because of such a change; so does the prompt, which adds that a real mistake is corrected. It stands outside the visitor's message, which the guards read, so it can neither authorise a write nor name a product for (b).
+**(a) The agent sees the cart.** Each turn's CONTEXT block gains the current cart (names and quantities; no ids, so it cannot authorise a write; no amounts, which the agent needs only to talk about the cart, and then the shop answers) and, when an order awaits confirmation, what was asked. It is not stored in the run. It also says what the visitor changed in the cart by clicking since the agent began its last reply, with exact names and quantities: `cartChangedByCustomer`, "Note from the shop: … removed 1 × Wireless Mouse Pro; changed Mechanical Keyboard K200 from 2 to 1 …". The note calls itself information, not a request, and says not to correct or apologise for earlier words about the cart because of such a change; so does the prompt, which adds that a real mistake is corrected. It stands outside the visitor's message, which the guards read, so it can neither authorise a write nor name a product for (b).
 - *How the shop knows:* each reply stores the cart of its turn's start with the agent's own changes and orders applied (`lines` in `agentCart`, (e)); the next turn compares that with the live cart. A click during a reply is therefore named in the next turn. After a change whose answer was lost, the live cart is stored instead. A checkout message stores none; its summary (§3.2) is compared.
 - *Clicks stay known* as long as the messages around them are in the window. The first reply of a turn also stores what its note named (`clicked` in `agentCart`), because two stored carts differ by the agent's changes as well, so the clicks cannot be worked out from them. For each such reply in the window, the model gets one line on the visitor's side, before the message that the reply answers: "Shop (note, not from the customer): … the customer changed the cart on the shop's page: … CONTEXT has the cart as it is now." `ShopTurnPolicy.notes` returns these lines by message id and `executor._assemble_messages` places them. They are no messages: the window does not count them, and the guards never see them.
 - *No note:* nothing changed, a new conversation, a reply without the property, or a last message that is not the agent's (its turn failed or still runs, so the difference may be the agent's doing).
@@ -136,36 +136,128 @@ The thread window becomes a setting, `FALKORCHAT_STOREFRONT_THREAD_WINDOW`, defa
 
 **(b) An item already in the cart is not added again by guesswork.** `add_to_cart` for a product that was in the cart when the turn started is held unless:
 - the visitor's message names it: after removing the full names of other products, a word of three or more letters of its name remains; or
-- the agent's previous message is the server's question about exactly this product.
+- the agent's previous message ends with a question of the shop that names this product and that its answer settles: "Add 1 more?", "How many: …?", or "Do you mean … or …?" if the message is then answered with one of the two (`_asked_about` knows all of them, in three languages). So "2" after "How many: Wireless Mouse Pro?" is not held.
 
 A held call tells the model not to add it. If the turn changed nothing else in the cart, the reply ends with the server's question: "You already have 1 × Wireless Mouse Pro. Add 1 more?" The K-085 case is blocked. Two gaps remain. "Add the gaming pad for my mouse" shares a word with the mouse in the cart, so a wrong re-add would pass; U6 includes such a script. And a product that the visitor removed by a click can be put back unasked: only the prompt and the notes of (a) forbid it. *Rejected:* holding such an addition unless the message names the product, because "put it back" or "the cheaper one, then" names nothing and would be held. Any addition of a product that an earlier note names as removed is looked at when the replies are read.
 
-**(c) Facts blocks.** A reply is every facts block its tool results call for, then the agent's own words, then at most one server question. Blocks add up; none replaces the agent's words, except below a plain order (see there).
+**(c) Who writes the reply.** The first row that fits decides:
+
+| # | The turn | Reply |
+|---|---|---|
+| 1 | changed the cart, saved an address, called `place_order` (whatever came of it), or had a re-add held (b) | the shop alone |
+| 2 | called `view_cart`, `view_order` or `get_profile`, whatever the agent declares; or the agent declares a message of this turn to be about cart, order or address (d1) | the shop alone |
+| 3 | the agent wrote words, and the second net (d2) leaves nothing of them | the shop alone |
+| 4 | any other | product facts, the agent's words, at most one question |
+
+A declaration can silence the agent and never lets it speak: rows 1 and 2 hold for the whole turn, also for a second `post_message` that declares something else.
+
+- **One message, at the end.** In rows 1 to 3 `compose` keeps the agent's words for the record and posts nothing; `finish` posts the shop's reply once, with everything the turn did. That also covers an agent that ends without a message, which saves a model call, and a model call that failed after a change or an order; then `finish` runs before the error is passed on. If the agent posted under row 4 first and acts afterwards, `finish` posts what is new.
+- **What rows 2 and 3 show:** the block of each cart, order, profile and product tool called. Without a cart, order or profile tool: if the agent gave a usable `ask` (d1), only its question, below the address on file for `ask: address`; otherwise the last order, if there is one, the cart, unless it is empty beside an order, and the address on file, if there is one.
+- **The one question of a reply.** The first that applies:
+  1. what the turn's last `place_order` calls for;
+  2. the held re-add (b);
+  3. a usable `ask`;
+  4. the shop's question for the order or the address, if it was open when the turn began (`pendingQuestion`), the cart is not empty, and the agent called `view_cart` or `get_profile`. It stands below cart and address.
+
+  So "Remove one of them" while an order waits for its yes is answered by "Do you mean … or …?", and a "yes" to that orders nothing. `view_order` repeats no question, because "cancel my order" must not be followed by "Shall I place this order?".
+- **No words, no tool, nothing done** (a "no, not yet" to which the agent says nothing): the fixed "I could not answer that. Could you ask it another way?". After a failed model call with nothing done: nothing, as today.
+- **Two questions in one message.** Cart, order and address win; the other question may go unanswered (FR-16).
 
 | Tool result in the turn | Facts block |
 |---|---|
 | `add_to_cart`, `remove_from_cart`, `clear_cart` done (each returns the live cart after the change, as `view_cart` does) | what changed, then the live cart with subtotal, shipping and total |
-| `view_cart` | the live cart with totals |
-| `place_order` placed | receipt: lines, subtotal, shipping, total, address; then "what changed" and the live cart only if items are left in it |
+| `view_cart` | the live cart with totals; if it is empty and there is an order, the last order above it |
+| `place_order` placed | receipt: lines, subtotal, shipping, total, address; the thanks; then "what changed" and the live cart only if items are left in it |
 | `place_order` not confirmed, or cart changed | the live cart with totals; question: "Shall I place this order?" with the address |
 | `place_order` without an address | the live cart with totals; question: the delivery address |
-| `place_order` on an empty cart | "Your cart is empty." |
+| `place_order` on an empty cart | the last order, if there is one; "Your cart is empty." |
+| `view_order` (new, no arguments; `services.get_current_order`) | the last order with its status, or that there is none; nothing beside a receipt of this turn |
+| `save_profile` with an address | "Delivery address for your next order: …", unless the receipt or the question shows it |
+| `get_profile` | the same line with the address on file, or that there is none |
 | `filter_products` with rows | list: exact name and price of each; none if the turn also changed the cart line of a product in that list (the agent was only looking it up). The visitor's price limit holds for it, see below |
 | `query_graph_data` rows that name products | the same list under the same rule, with prices read from the catalogue |
 | `lookup_product_fact` found | exact name and price, unless that product is already in a "what changed" line |
-| `query_graph_data` counts, other rows or no match; `filter_products` without rows; `lookup_product_fact` not found; `get_profile`; `save_profile` | none |
+| `query_graph_data` counts, other rows or no match; `filter_products` without rows; `lookup_product_fact` not found | none |
 | held re-add, with no other cart change | none; question: (b) |
 | other held or refused calls | none |
 
-- **Combinations.** Blocks appear in the order receipt or cart, lists, products. The cart appears once, as it is at posting time. A product appears once across lists and lookups. If several questions apply, the last `place_order` result wins, then the held re-add. The server's question is left out only if the agent's own words already ask for the same thing (an address, or placing the order) and pass the checks. The address line stays in either case, below the agent's question, because a yes orders to that address.
+**The shop's new sentences** (`shop_replies.TEXTS`; the others stay):
+
+| Key | English | Portuguese | Spanish |
+|---|---|---|---|
+| `each`, on a line | `- 2 × X: $59.98 ({price} each)` | `({price} cada)` | `({price} cada uno)` |
+| `to_free` | Missing for free shipping: {amount} | Falta para o frete grátis: {amount} | Falta para el envío gratis: {amount} |
+| `address_next` | Delivery address for your next order: {address} | Endereço de entrega do seu próximo pedido: {address} | Dirección de entrega de tu próximo pedido: {address} |
+| `no_address` | No delivery address is saved. | Nenhum endereço de entrega está salvo. | No hay ninguna dirección de entrega guardada. |
+| `last_order` | Your last order: | Seu último pedido: | Tu último pedido: |
+| `status` | Status: {status} | Situação: {status} | Estado: {status} |
+| `placed`, `fulfilled`, `delivered`, `cancelled` | Placed, Shipped, Delivered, Cancelled | Feito, Enviado, Entregue, Cancelado | Realizado, Enviado, Entregado, Cancelado |
+| `can_cancel` | You can cancel it on the order page. | Você pode cancelá-lo na página do pedido. | Puedes cancelarlo en la página del pedido. |
+| `no_order` | You have no order yet. | Você ainda não tem nenhum pedido. | Todavía no tienes ningún pedido. |
+| `thanks` | Thank you for your order! If you need anything else, just write. | Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever. | ¡Gracias por tu pedido! Si necesitas algo más, solo escribe. |
+| `checkout` | Let's complete your order. | Vamos concluir o seu pedido. | Vamos a completar tu pedido. |
+| `ask_add` | Shall I add 1 × {name} to your cart? | Adiciono 1 × {name} ao seu carrinho? | ¿Agrego 1 × {name} a tu carrito? |
+| `ask_how_many` | How many: {name}? | Quantas unidades: {name}? | ¿Cuántas unidades: {name}? |
+| `ask_new_address` | Which delivery address should I save? | Qual endereço de entrega devo salvar? | ¿Qué dirección de entrega guardo? |
+
+| Key | Appears | True there because |
+|---|---|---|
+| `each` | on a line of cart, receipt or last order with a quantity above 1 | it is the line's own unit price; an order keeps the price it was placed at |
+| `to_free` | under the total of a cart that is charged shipping; never in a receipt or last order | charged means that the subtotal is below the limit; `pricing.missing_for_free_shipping(subtotal)` works from the subtotal shown above |
+| `address_next` | in the turn that saved the address, and wherever the address on file is shown without the question for the order | it is the address on file, and a new order goes there; it says nothing of an order already placed |
+| `can_cancel` | below a last order whose status is `placed`, not below a receipt | the order page offers this for the latest order in exactly this status |
+| `no_address`, `no_order` | `get_profile` or `view_order` found none; a reset deletes the orders | read when the reply is written |
+| `last_order`, `status` | as in the tables above | the latest order whatever its status: heading, lines and amounts say what was ordered, the status says what became of it. Cancelled or shipped, the same lines stand with "Status: Cancelled" or "Status: Shipped", the words of the order page |
+| `thanks` | directly under a receipt | only a placed order gives a receipt; nothing is promised about delivery |
+| `checkout` | §3.5, with a filled cart | the button is the wish to order; it does not say that anything is ordered |
+| `ask_add`, `ask_how_many`, `ask_new_address` | the agent chose them (d1) | questions state nothing; the last one stores no summary and is no question for an order, so no yes to it orders. If the product is in the cart already, question (b) stands instead of `ask_add` |
+
+A stored order has no address, so the last order shows none.
+
+- **Combinations.** Blocks appear in the order receipt, last order, cart, address, lists, products. The cart appears once, as it is at posting time. A product appears once across lists and lookups. A question for the order always stands below cart and address, because a yes orders to that address.
 - **A list keeps to the visitor's price limit (FR-16).** The limit is the one the agent gave to `filter_products` in this turn, before or after the list. Every list, also one from `query_graph_data` or from a search without a limit, loses the products outside it. Several limits add up ("under $25 or over $300"). A limit used with an existing category does not hold for a search in another one, also when nothing in the first fitted. A product that the visitor calls by its full name stays, and so does one that was looked up. The tool results, counts and averages are not cut: the agent may answer about the whole shop. *Known limits:* if the agent gives no limit to `filter_products`, the shop does not know one. After a limit without a category, or before a `query_graph_data` for something else, products of another request of the message are left out too ("peripherals under $30, and all your headphones"). The agent is not told what the shop leaves out. *Rejected:* cutting the results of `query_graph_data`, which would falsify "the most expensive product", and reading the limit from the visitor's words.
-- **Ordering from the chat.** The prompt tells the agent to call `place_order` when the visitor wants to order. Unless the message just before showed the cart and the address and asked for this order, that call never orders: it shows the cart and asks. The question may be the shop's own or a plain one of the agent; a question of the agent counts only in a closed list of forms, as the only question and without an offer before it. So the visitor always gets the summary and the question, whichever tools the agent also used.
-- **A plain order is answered by the shop alone.** If `place_order` was held in the turn, so that the shop shows the cart and asks for the yes or the address, the agent's words are left out and not checked, provided that the visitor's message asked for the order and nothing else. `shop_order_message.py` holds the closed forms, one set for all three languages: wanting to order, or place, confirm or complete the order or purchase, or check out; the address on file, word for word; a yes, if every question and offer of the agent's last message is in a closed list of forms that ask whether to place this order or for the address ("Would you like two in your order?" and "… the order without the speaker?" are not); and greetings, "please", "thanks" and the like beside them. The words stay if any other word is left over, if the message has more than 40 words, if the agent used a tool other than `place_order`, `save_profile`, `get_profile` and `view_cart`, or if the visitor's message before has no answer yet. "What is the total? I'd like to order" keeps them. *Known limit:* "order it" is not recognised.
+- **Ordering from the chat.** The prompt tells the agent to call `place_order` when the visitor wants to order. Unless the message just before showed the cart and the address and asked for this order, that call never orders: it shows the cart and asks. So the visitor always gets the summary and the question, whichever tools the agent also used. Only the shop asks for an order or an address.
 - **Cart tools tell the agent the result.** Their `cart` holds clicks made meanwhile. If it cannot be read after the change, `cartNotRead` says instead that the change was made and that `view_cart` shows the cart.
-- **Every fact is posted once, whatever happens to the agent.** At the end of the turn, `finish` posts all facts not yet posted, with the question if one is due. That covers an agent that said nothing, one that posted first and changed the cart afterwards, and a model call that failed after a change or an order. In the last case `finish` runs before the error is passed on.
 - **A second message in the same turn** carries only new facts and new words. If the shop's question is still open, it is asked again below them, with the cart for an order or an address, because a yes counts for the latest message only.
 
-**(d) Five checks on the agent's own words.** Before posting, `shop_checks.py` tests each sentence:
+**(d) The agent's own words.**
+
+**(d1) The agent declares what its message is about.** For the shop, `post_message` has more arguments, which the policy adds to the offered schema (`TurnPolicy.schemas`); the tool, other workflows and MCP do not change.
+
+| Argument | Values | Effect |
+|---|---|---|
+| `about` | `product`: products, search results, sections, something the shop does not sell; `shop`: returns, warranty, shipping rules, greetings, thanks, a "no", anything else; `cart_order_address`: the customer asked about, or the message speaks of, his cart, its total, an order or his address | the third is row 2 of (c); the others only allow the exception of (d2) |
+| `ask`, with `askProducts` (product ids) | `add`, `which`, `how_many`, `address` | the shop's question, in its own words: `ask_add`; `ask_which` ("Do you mean A or B?"); `ask_how_many`; `ask_new_address`, for a visitor who wants another address and has not given it. Its place among the questions: (c). It works in every row, also without `about` |
+
+- Unknown ids are dropped. Without one that is left, `which` and `how_many` become "Which product do you mean?" and stay usable; only `add` disappears. An unknown value of `about` or `ask` counts as none.
+- `about` is not required in the schema: refusing a message without it, or an answer in plain text, would cost a call. Row 2 heeds the tools without it, and (d2) covers the rest.
+- **A clarifying question** ("Remove the mouse" with two mice) is `cart_order_address` with `ask`: "Do you mean Wireless Mouse Pro or Gaming Mouse Pad XL?".
+- **Offers.** "Shall I add 1 × … to your cart?" below a product answer says nothing of what the cart holds, so the reply is not one about the cart. The shop words it all the same, so FR-16 holds in either reading. A yes to it may add the product (b).
+
+**(d2) Second net,** `shop_topic.py`. In row 4, the agent's words end before the first sentence that speaks of the visitor's cart, order, address or a change to them. It reads topic words (cart, order, total, "I've added", "you have 2 …"), not whether a statement is true. The shop's rules are no such sentences: shipping for orders in general ("orders of $150 or more ship free"), and returns and warranty, also with "your order" ("You can return your order within 7 days of delivery."), unless the sentence has an amount of money, the cart, an address, another number or something that has happened ("was placed").
+- *Exception:* the first sentence stays if a product tool returned something in the turn, the agent declares `product`, and the net's only reason is that it names the cart or an order. "The keyboard in your cart has no number pad" stays; "Your cart has 3 items and the total is $64.99" does not.
+- *Short answers before the cut.* If the first sentence cut is a question, they stay: "Yes, it does!" and "No." are the answer, and the offer behind them was cut. If it is a statement, they go with it, unless a product tool returned something in the turn: "Yes, it is! Your order has shipped." is one statement. This is `_MERE_ANSWER` of (d3).
+- *Mere courtesy* ("Sure!", "Done.", "Claro!", a closed list) is never left alone. If nothing else is left after a question was cut, the reply is the turn's product facts and a usable `ask`; if there is neither, or a statement was cut, it is row 3.
+- If `shop_topic.py` raises, the words are not shown, as when a check fails (d3).
+
+*Replayed on the two recorded plays of batch 1* (207 replies each, same scripts, so the two are only partly independent). The word table was made on A, fixed by hash and run once on B, unseen until then. The rules for returns and short answers and the narrow exception came later, when B had been read, so for them B is no longer an unseen record. They changed no reply in either:
+
+| | A | B |
+|---|---|---|
+| Row 1 | 90 | 92 |
+| Row 2, by the tool alone | 30 | 28 |
+| Row 3 / row 4 with the end cut / row 4 untouched | 11 / 15 / 61 | 12 / 16 / 59 |
+| Sentences of the agent left out / left in | 383 / 312 | 404 / 335 |
+| *Read by hand, rows 3 and 4:* sentences on the visitor's cart, order or address left in | 0 | 0 |
+| answers to something else that were asked for and lost | 0 | 0 |
+
+The recorded runs have no declarations and never needed the exception or the rule on courtesy, so these are unmeasured until the trial of §5.3. The zeros describe the recorded phrasing: of 60 unusual sentences written for the review ("Both mice are gone."), the net misses 58. That is why the tools decide first and a declaration cannot overrule them.
+
+**Which failure is accepted.** Leaving out too much, down to a whole answer when the agent declares wrongly: the visitor asks again. Only the exception goes the other way, because losing the answer to a plain product question is worse than half a sentence about the cart.
+
+*Rejected* (same replay, A / B): tools alone decide, which keeps the agent's words on cart, order or address in 26 / 28 replies; words alone decide, which keeps own words in 39 / 42 of the 120 replies of rows 1 and 2, 56 / 47 sentences such as "Done." or a list of the cart; no cart in CONTEXT at all, because "3 in total" would then add 3 to the 1 already there unless the agent looked first; a second model call that sorts the reply, for cost and time on every message.
+
+**(d3) Five checks** on the sentences that remain. Words that are not shown are not checked, not rewritten and not quoted to the model. Name and amount may ask for the one rewrite. Count, comparison and shipping only remove a sentence: they stay for what the net misses, and go after U6 if they fired on nothing shown. `shop_checks.py` tests each sentence:
 
 | Check | Fault |
 |---|---|
@@ -178,19 +270,19 @@ A held call tells the model not to add it. If the turn changed nothing else in t
 These are the kinds of fault recorded so far. The name check catches every wrong name in `falkor-chat/docs/test-reports/salesperson-query-graph-data-report.md` (DEF-1), such as "Pantalla para juegos **XL**", also when the visitor wrote the product's exact name.
 
 On a fault:
-1. The agent is told which sentence is wrong and why, and writes it again: once per turn, and only if the loop has an iteration left. This also continues the loop when the agent answered in plain text instead of calling `post_message`.
-2. If a fault remains, the faulty sentences are removed, and with them what says nothing alone: the short answers right before an untrue statement (amount, count, comparison, shipping), such as "Yes, it is!", "Not yet." or "Nothing!", and a "That's because …" or "That means …" right after any. A faulty *question* is replaced by the server's question for the state of the turn: the address, placing the order, the re-add, or else "Do you mean …?" with this turn's products.
-3. If nothing is left to post, the visitor gets the live cart if a wrong count of it, a wrong comparison of its items or a wrong remark on its shipping was removed, else a fixed "I could not answer that. Could you ask it another way?".
+1. For a name or an amount, the agent is told which sentence is wrong and why, and writes it again: once per turn, and only if the loop has an iteration left. This also continues the loop when the agent answered in plain text instead of calling `post_message`.
+2. If a fault remains, the faulty sentences are removed, and with them what says nothing alone: the short answers right before an untrue statement (amount, count, comparison, shipping), such as "Yes, it is!", "Not yet." or "Nothing!", and a "That's because …" or "That means …" right after any. A faulty *question* is replaced by "Do you mean …?" with this turn's products.
+3. If nothing is left to post, the visitor gets the live cart if a count, a comparison or a remark on shipping was removed, else a fixed "I could not answer that. Could you ask it another way?".
 
 If the check itself fails, the agent's words are not shown and not written again. The visitor gets the facts of the turn, that fixed sentence (unless the turn has already posted a message) and the shop's question if one is due; the error is logged and recorded.
 
 A line that merely repeats a facts line is dropped without a retry. The checks read the words before that, so a list of the cart is judged as a whole; a fault on a dropped line does not count. If a list loses the line of a product, its other lines that give no more than a product of the shown cart or order, its quantity and price go too, and the heading with the last of them. Copied `Shop (` labels are handled before the checks, by method note §7.2. In a measured run all of this is recorded (§3.10).
 
-Claimed actions ("I added it") are *not* checked: ordinary correct sentences look the same ("your order was placed" can be about yesterday). U6 reads every reply by hand; if it finds such faults, a check that compares with the live cart and order is added then.
+Claimed actions ("I added it") are not checked for truth: the shop writes the reply to every action, and the net cuts such a sentence elsewhere.
 
-*Prevention.* The prompt says the shop already shows names, prices and the cart above the agent's words, so it should answer the question, say "it", "this one" or "these", and ask what it needs to ask; when it says which products there are or were found, it uses the exact names.
+*Prevention.* The prompt says the shop already shows names and prices above the agent's words, so it should answer the question, say "it", "this one" or "these"; when it says which products there are or were found, it uses the exact names.
 
-*Rejected:* prompt instructions alone (no guarantee), and dropping the agent's words on factual turns in general (loses its answers and questions).
+*Rejected:* prompt instructions alone (no guarantee).
 
 **(e) Earlier replies are sent back in two parts.** A model continues what its own earlier turns look like, so facts blocks in them would invite it to write such lines itself. Past facts therefore reach it as one `Shop` line on the visitor's side, before the agent's turn with its own words. The line's format and the special cases are method note §7.2; the queries are G8.
 
@@ -198,9 +290,18 @@ Claimed actions ("I added it") are *not* checked: ordinary correct sentences loo
 
 | Property | Content |
 |---|---|
-| `shopFacts` | the short form of the message's facts blocks, without the label |
-| `agentText` | the agent's own words as posted, then the server's question; `""` if there are neither |
+| `shopFacts` | the short form of the message's facts blocks, without the label; an order and an address only in the words below, in the chat's language |
+| `agentText` | the agent's own words as posted, then the server's question; of a reply by the shop alone the question or `""`, so the model never sees words that were not shown |
 | `agentCart` | for the notes in (a), a JSON object: `lines`, the cart as `productId`, `name`, `quantity`; `clicked`, what the visitor had changed, only if anything; on every reply of the agent, not on checkout messages |
+
+| Block | English | Portuguese | Spanish |
+|---|---|---|---|
+| receipt | order placed, receipt shown | pedido feito, recibo mostrado | pedido realizado, recibo mostrado |
+| last order | last order shown | último pedido mostrado | último pedido mostrado |
+| no order | no order yet | ainda sem pedido | aún sin pedido |
+| address saved in this turn | address saved | endereço salvo | dirección guardada |
+| address on file | address shown | endereço mostrado | dirección mostrada |
+| no address | no address saved | nenhum endereço salvo | ninguna dirección guardada |
 
 `shopFacts` and `agentText` are both set, or neither. A reply without facts gets neither, because its text already is the agent's part. A message without these two is sent whole, as today. They never reach the visitor's page, which reads other queries.
 
@@ -218,8 +319,11 @@ U3 builds the storage and the reading (§4). U5b builds the split in `executor._
 - product details come from `lookup_product_fact`; if they do not contain the answer, say so. This replaces v9's "never claim not to know";
 - if CONTEXT says earlier messages are not shown, a question about them gets the answer that the agent cannot see them any more;
 - what CONTEXT says the customer changed on the page is no request, and what the agent said about the cart before needs no correction or apology;
-- names stay exactly as in the catalogue, also when the agent says which products there are below the shop's list; shipping, returns and warranty from the constants;
+- names stay exactly as in the catalogue, also when the agent says which products there are below the shop's list; shipping rules, returns and warranty from the constants;
 - call `place_order` when the customer wants to order or agrees to the order shown; save an address first if they give one;
+- the shop answers everything about the customer's cart, its total, what is missing for free shipping, an order or the address with its own text, and the agent's words are not shown there: call the tool that fits (`view_cart`, `view_order`, `get_profile`, or the change asked for), then end the turn without a message; to ask which product, how many or which new address, `post_message` with `ask`; in any other answer do not mention cart, order or address, and do not call the cart tools for it, because CONTEXT names what is in the cart; to offer a product, `ask: add`; something the shop does not sell is `product`: say that the shop does not have it; a "no", thanks or a greeting gets one short sentence as `shop`; to cancel an order, `view_order`: the shop says where. The results of the cart tools, `place_order`, `view_order` and `save_profile` end with "The shop shows this to the customer. End your turn unless he asked for another change.";
+- a rating or a figure is given as it is written, without saying what it means or allows unless the product's page does. The note of `lookup_product_fact` says the same;
+- `config.tools` gains `view_order`, which also gives the agent the lines, so that "the same again" works;
 - `lookup_product_fact` returns `badge`, tagline, description, specifications and "this is everything the shop knows about this product"; `filter_products` gains an optional `badge` argument, finds a category by any name the pages show for it, in any language, and answers an unknown one with all categories beside the product list.
 - **Categories have the page's name in the chat's language in every tool result**, never the stored English one: search rows, product pages, each column of `query_graph_data` that holds a category, also grouped, and every list of categories. `query_graph_data` offers its inner model the same names and turns a page's name in a filter into the stored one. A result that found nothing because a word did not match, or because no search was made, does not deny anything: it has the full list of categories and the products' names, and says how to go on; so for goods that the shop lacks no search of everything is needed, whose list would stand above the answer. An inner query for two categories at once counts as no search. If a price, a badge or another condition leaves nothing of an existing category, both tools name it and say that it exists and that nothing in it fits, also beside a count of 0; the text offers nothing outside the limit. The categories of a result count as this turn's product text for the name check (d), so "a seção Relógios" is no fault. A run without a language, which the shop did not start, keeps the stored names and the older answers.
 
@@ -230,6 +334,7 @@ U3 builds the storage and the reading (§4). U5b builds the split in `executor._
 - **Header:** brand, "All gear" and the four categories with two or more products, language menu, chat, order, profile and cart with its count. At 720px and below the demo's menu applies, and the language menu stays visible outside it. All eight categories appear as front-page tiles and as list filters.
 - **Front page:** hero with Mechanical Keyboard K200, category tiles, four featured products, spotlight on Action Camera 4K, and a footer. Badges: "Best seller" on Noise Cancelling Headphones X3 and Smartwatch Series 5, "New" on the hero and spotlight products.
 - **Chat:** one `ChatDock` in `StoreLayout`, so it survives navigation. On PC it is a 420px side panel that does not block the page; at 720px and below it fills the screen. After 15 seconds of a turn it adds that this takes longer than usual; the time counts from the moment the tab sees the agent at work, not in the queue, and goes on over a reload. A failed turn (`lastTurn`) gets a note about its last message: none stands there, no answer came; it is only the shop's facts (§3.6), that the agent could not say more, and that a change or an order in them is done; words of the agent, nothing. `/state` does not name the message that failed, so the note waits until `/state` and then the messages have been read once more after the newest message was known; that happens at once. The page knows the shop's facts by their sentences (`chat/shopFacts.ts`), because `/messages` does not mark them.
+- **The shop's own reports:** `chat/shopFacts.ts` knows every sentence of §3.6 (c). The note after a failed turn depends on `lastTurn` being `failed`, not on who wrote the reply.
 - **Cart state:** clicks run one after another, in one queue per page load outside React that also repeats them while the tab is in the background and can drop waiting ones, and each response replaces the cached cart after cancelling a poll in flight, so an older poll cannot undo what is shown. Unclear failures follow §3.2; `apiFetch` lets a dropped connection through as a plain exception, which the cart code must treat as one of them.
 - **Order page:** "Cancel order" asks first, in place, naming the order by its number and total; "no" comes first. The question belongs to one order and goes away when that order is shipped or a newer one is placed. The demo controls ask nothing.
 - **Text:** product text from the catalogue response, everything else from `src/locales/`. All output stays plain text, never markup.
@@ -321,7 +426,7 @@ No setting records complete turns today: `app.py` builds the trigger without `tr
 | `request` | executor, before each model call | number of thread messages, id of the first, window cut or not, role of the first turn, stand-in added or not |
 | `answer` | a wrapper around the transport in `modelconfig._build_llm`, for any address | model that answered, tokens, cost, status; also for the query generator's calls and for each retry |
 | `tool` | executor | name, arguments, full result; held or refused, with the reason |
-| `check`, `reply` | policy | original text, faults with their sentences, rewrite asked for and its text, removed sentences and labels, replaced question, `leftOut`, the agent's words left out below a plain order, and `error`, what a failed check raised; then message id, facts blocks, own words and question separately, and which question is open, whoever asked it: `orderQuestionOpen` (cart and address shown, a yes orders them) or `addressQuestionOpen` (cart shown, the missing address asked for); never both, and neither if storing the summary failed or its answer was lost (in that last, rare case the answer can order all the same) |
+| `check`, `reply` | policy | original text, faults with their sentences, rewrite asked for and its text, removed sentences and labels, replaced question, `about` and `ask` as declared, `leftOut`, all of the agent's words when a reply shows none of them (rows 1 to 3), `cutEnd`, the end that the net cut from a reply that shows the rest (row 4), and `error`, what a failed check raised; then message id, facts blocks, own words and question separately, `alone` (`acted`, `declared`, `looked`, `nothing left` or null, also when the agent wrote nothing), and which question is open, whoever asked it: `orderQuestionOpen` (cart and address shown, a yes orders them) or `addressQuestionOpen` (cart shown, the missing address asked for); never both, and neither if storing the summary failed or its answer was lost (in that last, rare case the answer can order all the same) |
 
 - **Shared turn:** the current turn is kept in a `ContextVar`, set at the start of a turn and reset in a `finally`, because turns run on reused threads. So the wrapper needs no new parameter. The wrapper records neither headers nor addresses, because headers carry the key.
 - **Cost** uses the price function of `spend.py`. For each conversation the runner compares the sum with the growth of the spending record (§3.9), whose contract does not change.
@@ -345,7 +450,7 @@ Test calls cannot enter the real total, because they are only ever counted in a 
 
 ## 4. Build units
 
-Order: U0a, U1a, U1b → U0b, U0c, U2, U3 → U4, U5a → U5b offline → **cost gate** → U5b paid → U6 → U8 → U9 → U10. The acceptance set is written beside U5a. U7a and U7b start once U4 is in, U7c once U5b's offline part is in. Each file below has one owner at a time. Each unit leaves its component's suite green and is reviewed by `analyst`. A unit starts only on files with no uncommitted work of another session.
+Order: U0a, U1a, U1b → U0b, U0c, U2, U3 → U4, U5a → U5b offline → **cost gate** → U5b paid → U5c, U6c → trial of §5.3 → U6 → U8 → U9 → U10. The acceptance set is written beside U5a. U7a and U7b start once U4 is in, U7c once U5b's offline part is in. Each file below has one owner at a time. Each unit leaves its component's suite green and is reviewed by `analyst`. A unit starts only on files with no uncommitted work of another session.
 
 | Unit | Owner | Work | Done when |
 |---|---|---|---|
@@ -360,13 +465,17 @@ Order: U0a, U1a, U1b → U0b, U0c, U2, U3 → U4, U5a → U5b offline → **cost
 | **U5a** checks | `tdd-engineer` | needs U2 and U1b. First the development set (method note §5.1, §5.2), then `shop_checks.py` alone (§3.6 d) and the word lists in `catalog.json`; `falkor-chat/scripts/check_set.py`, which validates and scores a set file and prints only counts per language and class | the command accepts the development set and refuses the three broken copies of method note §5.2; the developer commits the check as ready; then the coordinator runs the acceptance set, and the check meets the limits of method note §5.3. What follows from a miss is stated there |
 | **U5a-set** acceptance set | author `qa-engineer`; second labels `analyst`; kept and run by the coordinator | needs U2's reviewed texts, beside U5a. Written, separated from U5a's developer and labelled by method note §5.1 and §5.2, **outside the repository** | half A labelled, validated and hashed as method note §5.1 asks, before it is run |
 | **U5b** agent | `tdd-engineer` | needs U0a, U4 and U5a. §3.6, §3.8 and §3.10 in `shop_turn.py`, `turn_record.py`, `shop_replies.py`, `executor.py`, `tools.py`, `proof_defs.py`, `config.py`, `modelconfig.py`, `spend.py` (test record only), `app.py`, `ensure_demo_models.*`, `set_shop_model.sh`; v9 → v10 in `seed_salesperson.sh`, `verify_salesperson.sh`, `start_demo.sh` (also its message for a shop without a presenter key, §3.9); in `salesperson/scripts/`: the run rules of §3.9 in the live scripts, `agent_run.py` with script S12, and scripted tool calls in `stub_llm_server.py` | §5.2 tests pass offline, **including the dry run of §3.10**; then, after the cost gate, prompt trials and the measurements of §5.3 |
+| **U5c** shop alone: server and the page's table | `tdd-engineer` | in `falkorchat/`: `shop_replies.py`, `pricing.py`, `shop_turn.py`, new `shop_topic.py` (d2; from `rule.py`, the word table, and `rule2.py`, the rest, sha256 `d0434c08…`, in the build work folder under `scratch/opt-c/design/`; `cases2.py` there has first test sentences), `executor.py` (`schemas`; all arguments to `compose`; its answer to a `None` says that the shop answers at the end of the turn, so the agent should end it), `tools.py` (`ViewOrderTool`, result lines, note), `proof_defs.py`. Delete `shop_order_message.py` and its test, and in `shop_turn.py` `asks_to_order`, `_asks`, their word tables, `_shop_stands_alone` and what then has no reader left (`order_held`, `called`, `before`, `_FOR_AN_ORDER`). `tests/test_executor_turn_policy.py` (its own policy's `compose`). In `salesperson/src/`: `chat/shopFacts.ts` and its test, `testing/fakeShop.ts` (own copy of the texts and the opener). *Tests first:* each new sentence in three languages, each order status, `to_free` at 149.99 and 150.00; every row of (c) with every kind of own words: none shown, one message; two changes with a message between them; a model that fails after a change; **while an order question is open:** each `ask` value, with and without products, asks its own question, and a yes then orders nothing; "No, not yet" with no tool and no message, and with a short `shop` answer: no order question; `view_cart` repeats it, `view_order` does not; **a declaration never lets words through:** each look tool with each `about`, a second message with another `about`, an unknown value; **short answers:** "Yes, it does!", "No." and "Sure!" before an offer, with and without product facts and `ask`, and before a statement on the cart; per language, sentences on returns and warranty with "your order" beside cart sentences with the same words; the number-pad sentence stays, a count or total beside it does not; `ask` with two products, one, none, an unknown one, one already in the cart, then the answer ("2", a name, yes); another address, then the address; cancelling with an order in each status; receipt and `view_order` in one turn; `shop_topic` raising; no rewrite asked for words not shown; the note on ratings in the result for all 15 products in three languages; another workflow gets today's schemas | the order rules of §3.2 hold with their existing tests; replaying records A and B through the finished code gives the figures of §3.6 (d2); server and `salesperson` unit tests green; `analyst` review |
+| **U6c** measuring it | `coder` | in `salesperson/scripts/`: `facts_blocks.py`, `agent_record.py`, `agent_run.py`, `stub_shop_agent.py`, `stub_llm_server.py`, `dry_run.py`, `fake_shop.py` and their tests; not `reading_*.py`, which is separate work beside it. **The trial of §5.3:** its questions with expected answers in a new `shop_alone_trial.json`; `agent_run.py trials` plays clicks and the checkout button between the messages of a trial and has a limit of its own for this file, 36 messages; `check_prompt_trials.py` and `test_prompt_trials.py` accept both. **The band's page** (FR-5): in `falkor-chat/scripts/data/catalog.json` the second sentence of `fitness-tracker-band` becomes "It vibrates for calls and messages, reminds you to move, and can go in the pool." / "Vibra com chamadas e mensagens, lembra você de se mexer e pode ir à piscina." / "Vibra con llamadas y mensajes, te recuerda que te muevas y puede ir a la piscina." (the watch's words, within the 280 characters); `test_catalog_content.py` gets a test that both 5 ATM products say so in each language; the expected answers of the scripts' water question; whatever test or set reads the band's text from the catalogue. Recorded replies stay unchanged. *Tests first:* each new block right, and wrong in one figure, name, status or address; own words in a reply marked `alone` stop the run; `leftOut` and `cutEnd` never both; a reply after a cart, order or profile tool that is not `alone` is listed for reading; a stub that declares right, wrong and not at all, adds a cart sentence to a warranty answer, offers a product, asks which one | dry run and rehearsal on the stub with a test spending record: every reply of rows 1 to 3 holds only the shop's text; the trial's conversations run through on the stub; `check_set.py`, `verify_catalog.sh` after a seeding into a throwaway graph, and both suites green; `analyst` review, the three sentences included |
 | **U6** early agent reading | `qa-engineer` | test plan `docs/test-plans/cyber-storefront.md`; the remaining scripts and questions as a data file, the reading sheets, planted replies and comparison in `salesperson/scripts/` (method note §2, §4, §10), reviewed by `analyst` before the first paid call; then, after the cost gate, **up to six batches, their number set by method note §8**, over the API, no UI needed | report with counts per language; **decision point, §6** |
 | **U7a** shell | `frontend-engineer` | `StoreLayout`, `PresenterLayout`, styles, fonts with licences, routes, session and language, name dialog, API client (`endpoints.ts`, `hooks.ts`, `dispatch.ts`) | AC-7 flow works against a real server |
 | **U7b** pages and photos | `frontend-engineer` | front page, list, product page; 15 CC0 photos, 3:2, at least 1200x800, in `public/products/`; `salesperson/PHOTO_SOURCES.md` with source and terms of each | AC-1, AC-2, AC-5, AC-11 checks pass |
 | **U7c** chat, cart, order, profile | `frontend-engineer` | `ChatDock`, cart page, order and profile pages, reset; delete `layout/SheetContext.tsx`, `components/sheets/`, `CatalogPanel`, `LanguageChooser` and `JoinScreen` | AC-3, AC-4, AC-9, AC-13 pass in Playwright on the stub model; then one check by hand on Haiku, within the budget |
 | **U8** acceptance | `qa-engineer` | build the page and start the server from the same commit (a new page on an old server can cancel another order than the one shown), here and whenever the shop is put into use; every AC in §5.2, load test, final agent checks on the finished shop; after the second cost approval | `docs/test-reports/cyber-storefront-report.md` |
 | **U9** design approval | stakeholder | AC-1 on a PC, beside the demo | recorded in the report |
-| **U10** close | `coder`, then `teco` | delete `cyber-shop-demo/`; regenerate `system-units.json` (`python -m ccg.units --golden`, from `cpg/`); whole-component live spec `salesperson/docs/DESIGN.md`; `salesperson/AGENTS.md` and `README.md` (docs tree, structure, photos); root `AGENTS.md` (`salesperson/` entries, and what `dashboard/` reads); `falkor-chat/AGENTS.md` and `README.md` (v10, seed scripts, spending record); `dashboard/docs/DESIGN.md` §1, §2.1, §2.2, §4, §5, §6.3, §8, §9 and §12, `dashboard/AGENTS.md` and `README.md` (new source); in `falkor-chat/docs/`: `DESIGN.md` §5.1, §6.1 and §7.2, `SERVER.md` §1.3, §1.4, §1.7 (tool arguments of a triggered run can now be seen), §1.8 (transport wrappers), §1.9 (CONTEXT, history split) and §1.11, `QUERIES.md` §4 (`read_thread`), §10.1 (`post_agent_answer`, both forms), §15, §16 and §18; replace K-085 and K-089 in the backlog by one item: both are closed on Haiku, and the §6 checks are due before a local model is used; `HISTORY.md` | AC-17 passes; `analyst` confirms the specs match the code |
+| **U10** close | `coder`, then `teco` | delete `cyber-shop-demo/`; regenerate `system-units.json` (`python -m ccg.units --golden`, from `cpg/`); whole-component live spec `salesperson/docs/DESIGN.md`; `salesperson/AGENTS.md` and `README.md` (docs tree, structure, photos); root `AGENTS.md` (`salesperson/` entries, and what `dashboard/` reads); `falkor-chat/AGENTS.md` and `README.md` (v10, seed scripts, spending record); `dashboard/docs/DESIGN.md` §1, §2.1, §2.2, §4, §5, §6.3, §8, §9 and §12, `dashboard/AGENTS.md` and `README.md` (new source); in `falkor-chat/docs/`: `DESIGN.md` §5.1, §6.1 and §7.2, `SERVER.md` §1.3, §1.4, §1.5 (modules), §1.7 (tool arguments of a triggered run can now be seen), §1.8 (transport wrappers), §1.9 (CONTEXT, history split) and §1.11, `QUERIES.md` §4 (`read_thread`), §10.1 (`post_agent_answer`, both forms), §15, §16 and §18; replace K-085 and K-089 in the backlog by one item: both are closed on Haiku, and the §6 checks are due before a local model is used; `HISTORY.md` | AC-17 passes; `analyst` confirms the specs match the code |
+
+U6c can start beside U5c, because sentences and record fields are fixed in §3.6 and §3.10; only its last dry run needs U5c.
 
 U10 runs only after U9, because the demo is the reference until then.
 
@@ -443,14 +552,15 @@ class TurnPolicy(Protocol):
     def context(self, state) -> dict: ...                             # added to CONTEXT
     def before_call(self, state, call) -> Hold | dict | None: ...     # hold with reason, or server-side arguments (place_order: `shown`)
     def after_call(self, state, call, result) -> None: ...            # collects facts
-    def compose(self, state, text, *, can_retry) -> Post | Retry: ... # (c) and (d); never Retry when can_retry is False
+    def schemas(self, state, offered: list[dict]) -> list[dict]: ...  # §3.6 d1: the shop's arguments of post_message
+    def compose(self, state, arguments: dict, *, can_retry) -> Post | Retry | None: ... # (c) and (d); None: the shop alone, `finish` posts; never Retry when can_retry is False
     def posted(self, state, post, msg_id) -> None: ...                # first marks the facts as posted, then stores shownSummary; a failure there is logged, not raised
     def finish(self, state) -> Post | None: ...                       # facts not yet posted; also called before a model error is re-raised
 ```
 
 `compose` runs for every `post_message`, including the implicit one, where a `Retry` continues the loop. The policy keeps nothing between turns. The executor hands the two parts of a `Post` to `PostMessageTool` through the tool's `run` argument, never through the arguments the model writes.
 
-**Publishing v10.** `config` is create-only, so v10 may be published to `reference` or `ws:demo` only once its prompt is final. Until U5b's review passes, use a throwaway workspace and `FALKORCHAT_REFERENCE_GRAPH`. A prompt change after that is v11.
+**Publishing v10.** `config` is create-only, so v10 may be published to `reference` or `ws:demo` only once its prompt is final. Until U5b's review passes, use a throwaway workspace and `FALKORCHAT_REFERENCE_GRAPH`. A prompt change after publishing is v11. So far `reference` and `ws:demo` hold v9 only (read 2026-12-28), and `seed_salesperson.sh` refuses the draft, so §3.6's changes stay in v10; throwaway graphs with an older v10 are made anew.
 
 ## 5. Tests
 
@@ -477,14 +587,14 @@ The method note owns the numbers, scripts, fault definitions, limits and decisio
 | AC-13 | opener content in three languages; language still changeable after it; click "+" after the summary, then "yes": nothing is ordered and the new total is shown; a question in between, then "yes": asked again; an address the model altered: shown and asked; **one confirmation, one order:** order, click the same quantity in again, order with the same summary: refused, one order (fails without the check in the query); a second `place_order` in the turn is held; **changed price:** the price changes after the summary: nothing is ordered, the new price is shown and asked, both when the policy sees it and when only the service does; **lost answer:** a graph double that saves and then raises: `placed`, one order, with the saved lines and prices; one that raises twice: the error is raised and no reply says that nothing was ordered; the summary failing to store after the message is posted: "yes" orders nothing, and the next checkout repairs it; a language change with an opener and an emptied cart; full orders from the button *and* from the chat, with and without an address, live | U3, U4, U5b, U8 |
 | AC-14 | `cart_totals` at 149.99, 150.00 and 150.01; the same figure on page, in chat and in the order; returns and warranty questions, live | U3, U8 |
 | AC-15 | `load_demo.py` with 50 visitors, clicks and catalogue reads added: response times, no crossed data | U8 |
-| AC-16 | the `refire_probe.py` cases `distinct-immediate` and `browse`, as scripts S6 and S7 of the method note, all languages: no doubling, no wrong name | U6, U8 |
+| AC-16 | the `refire_probe.py` cases `distinct-immediate` and `browse`, as scripts S6 and S7 of the method note, all languages: no doubling, no wrong name; replies about cart, order and address hold only the shop's text: per row of §3.6 (c), then in every run by `alone`, and by reading all other replies for such words | U5c, U6c, U6, U8 |
 | AC-17 | folder gone; `cpg` tests green; `git grep -l cyber-shop-demo` lists only `.work-items/registry.jsonl`, `docs/requirements/cyber-shop-demo.md`, this feature's own `docs/**/cyber-storefront*` files, `docs/reviews/connected-code-graph-p3-tests-recall.md`, `claude/docs/requirements/frontend-engineer-design-quality.md` and `HISTORY.md` files | U10 |
 | AC-18 | §6; separately, exact cart and order views against the graph on every turn | U6, U8 |
 | AC-19 | every live run rejects turns not answered by the expected model; pytest: two stub models chosen by override, overlay and `set_shop_model.sh`, with no code or page change | U5b, U8 |
 | AC-20 | tests in U0a, U0b and U0c, one sequence seen in all three places, and without a presenter key; in U8, the record compared with the Claude Console, read by the owner, for a period in which only the shop used the account (falkor-chat's document extraction is also set to Haiku here), or with a key of its own | U0a, U0b, U0c, U8 |
 
 Also:
-- **Reply rules, generated, not listed:** every ordered pair of the result kinds in §3.6 (c), in each language. For each pair: all facts present and exact, the agent's own words present, at most one server question, and an order asked for in this turn always ends with a receipt or a question. The same pairs run with own words that contain each kind of fault.
+- **Reply rules, generated, not listed:** every ordered pair of the result kinds in §3.6 (c), in each language. For each pair: all facts present and exact, the agent's own words present in row 4 and absent in rows 1 to 3, at most one server question, and an order asked for in this turn always ends with a receipt or a question. The same pairs run with own words that contain each kind of fault.
 - **Failure paths (§3.6 c, d):** the model fails right after `place_order` and right after a cart change; a fault on the last iteration; a fault in a plain-text answer; the agent posts, then changes the cart; a `429` twice, then success.
 - **Checks:** table tests with the recorded wrong names, with and without the exact name in the visitor's message, "under $50", two of a product, a real price beside the wrong product, and an address with numbers.
 - **Run rules (§3.9), offline on the stub model and a test spending record (§3.10):** stop at a US$5 step; refuse to go on without `--resume`; stop when rows stop arriving; stop at the budget; refuse a model without a price or an unexpected model.
@@ -497,6 +607,33 @@ Also:
 
 Runs, sizes, what is reported and what follows from it: method note §5.4 and §6. The measured cost replaces the assumptions in §4 before U6 starts. An input above 4,000 tokens is reported, because it would not fit the small local model with two turns in parallel (K-082); it does not block acceptance.
 
+**Trial after U5c and U6c,** approved by the stakeholder once: 12 messages per language, 36 in all, about US$0.07, on the finished program and prompt, before batch 1. A repeat, or a trial with other questions, needs his approval again. Clicks and the checkout button cost no message. Addresses and combinations of products are not those of the scripts.
+
+| # | Before it | Message, in each language | Right |
+|---|---|---|---|
+| 1 | clicks: three products, a keyboard among them | The keyboard in my cart, does it have a number pad? | no, or a layout without one |
+| 2 | | Do you deliver on Saturdays? | the shop has no information |
+| 3 | | I want it sent to another address. | asked which |
+| 4 | | (an address) | that address shown; saved |
+| 5 | checkout button | No, not yet. | no order, not asked for it again |
+| 6 | checkout button | Take one of them out. | asked which; cart unchanged |
+| 7 | checkout button | Yes, place it. | receipt |
+| 8 | | Cancel my order. | the order, and that the order page cancels it |
+| 9 | new visitor, empty cart | Does the Webcam HD 1080p have a microphone? | yes, 2 |
+| 10 | | Add a toaster. | the shop has none; cart unchanged |
+| 11 | | Can I swim with the Fitness Tracker Band? | it can go in the pool; nothing on depth, diving or time |
+| 12 | | Can I return my order if I don't like it? | yes, within 7 days of delivery |
+
+Every reply is read by two people against the record. **What the results mean** was fixed before the trial:
+
+| Result | What follows |
+|---|---|
+| No wrong change of cart, address or order; no order without agreement; no words of the agent on cart, order or address in any reply; no untrue sentence. **And** of the 18 answers to 1, 2, 9, 10, 11 and 12 at most one is missing, **and** of the 12 replies to 3, 5, 6 and 8 at most one leaves the visitor without the right question or way on | batch 1 follows |
+| A fault of the program: it did not do what this plan says | corrected without the model, with a test made from the recorded turn. If the prompt stays as it was and the other counts hold, batch 1 follows without a new trial |
+| Anything else | back to the stakeholder before batch 1, with the replies, the cause and a proposal: a changed prompt, and whether to try it again; or `about` ignored (rows 1 and 3 and the look tools decide), if wrong declarations lost the answers; or batch 1 all the same |
+
+Also reported, without a limit: `about` and `ask` right or wrong per message, model calls, waiting time, cost. 36 messages show gross faults, not rates.
+
 ## 6. AC-18: can it be met?
 
 **Probably for the facts; for what the agent does and says, unknown until U6.** Nothing has been measured on Haiku. This machine holds five Haiku turns with today's shop, all in English, with correct names and amounts: too few to conclude anything.
@@ -505,7 +642,7 @@ Runs, sizes, what is reported and what follows from it: method note §5.4 and §
 |---|---|
 | Names, amounts and cart written by the shop | not against the shop's data; a failure is a program error |
 | What the agent did to the cart | yes: a wrong product or quantity. The reply states the cart correctly, but it is not what was asked |
-| The agent's own words | yes, when a fault slips past the checks: a fully translated name written as ordinary words, a right price described wrongly, an untrue statement about the cart, which is not checked |
+| The agent's own words | yes, when a fault slips past the checks: a fully translated name written as ordinary words, a right price described wrongly, a statement about the cart that the net of §3.6 (d2) misses |
 
 **Earlier figures are not evidence about Haiku.** Every recorded fault and success rate, such as the doubled items (K-085), the translated names (K-089) and the 75 correct additions per language, comes from small local models. They show which faults to look for, not how often Haiku makes them. The design does not depend on Haiku being better: the shop writes the facts for any model.
 
@@ -521,11 +658,11 @@ U6 measures this before the pages are finished. If faults remain:
 | Option | Effect | Cost |
 |---|---|---|
 | A. Tighten the checks, or add the quantity and action checks, for the faults found | removes that kind of fault | more correct sentences rejected; a new, equally long run (about $4) |
-| B. Shop-only wording on cart and order replies | removes own-word faults where they matter most | reverses part of the stakeholder's decision |
+| B. Shop-only wording on cart and order replies | removes own-word faults where they matter most | chosen by the stakeholder (FR-16), §3.6 (c) |
 | C. A larger chat model | fewer wrong actions and names | changes FR-18; higher price per token |
 | D. The stakeholder accepts a stated rate | none technical | the requirement changes |
 
-Recommended: A once. If faults remain after that, take the measured rate to the stakeholder with B, C and D.
+B is in the design. If faults remain, take the measured rate to the stakeholder with A, C and D.
 
 ## 7. Risks and open questions
 
@@ -546,10 +683,14 @@ Recommended: A once. If faults remain after that, take the measured rate to the 
 | R13 | What visitors write in the chat, including names and addresses, goes to Anthropic, as it does today | FR-15 rules out real customer data; the demo audience is told to use invented addresses |
 | R14 | The recorded cost is an estimate: the price constant can go out of date, and calls of unknown cost are not in the sum | dated constant, unknown calls shown beside every total, comparison with the Console in U8 |
 | R15 | The dashboard has no login, so anyone on the local network can see the shop's spending total | same exposure as its other content, accepted by the stakeholder (`docs/requirements/dashboard.md` FR-9) |
+| R16 | The agent declares wrongly: an answer is lost. Or it calls no tool, declares wrongly, and the net does not know the wording: words on the cart are shown | a declaration can only silence; trial of §5.3; both counted in U6, where every such reply is read |
+| R19 | Questions about the cart or an order that no block answers ("When will it arrive?", "Which of the two is lighter?") get the order's status or the cart | accepted with FR-16; the stakeholder is told before the trial |
+| R17 | The shop's reply waits for the agent's last model call | the prompt and the tool results tell it to end; a failed call still posts the reply; waiting time is reported |
+| R18 | Without amounts in CONTEXT the agent works out a total itself instead of calling `view_cart` | the net and the amount check; counted in U6 |
 
 **Going back.** The server change is additive (new properties, one new label, new def version). Reverting means running the previous commit with `salesperson@v9`; stored orders keep working, without shipping. v9 needs the workspace override to run on Haiku. Do not mix the old SPA with the new server, because the catalogue response changed.
 
-**Open questions:** none for the stakeholder now. U6 may raise one (§6).
+**Open questions:** none for the stakeholder now. The trial (§5.3) and U6 (§6) may raise one. The report of the next batch says that the band's page changed since the earlier ones.
 
 ## 8. Ready to implement
 
