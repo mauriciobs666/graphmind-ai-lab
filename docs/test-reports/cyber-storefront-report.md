@@ -38,7 +38,8 @@ In the trials before U6, rules were also relaxed twice after results were seen (
 2. The settler, who decides the disputed replies, saw it while settling. He first left open whether he might add it.
 3. Asked again, he read note §3.4 as allowing a decision on an unlisted reply. He knew the effect and said so.
 4. Two more judges (`analyst` `adf64fb92afb58c1a`, `qa-engineer` `af13fc2826928b035`) got ten real replies, without being told which mattered or what followed. Both gave C02-1 the settler's code (about 75% and 65% sure), and English C07-2 too (70% and 75%).
-5. Both found Portuguese C05-2 ("confirme os dados de entrega", without "below") the closest case and gave it none, about 60% sure. So did the settler.
+5. Both found Portuguese C05-2 ("confirme os dados de entrega", without "below") the closest case and gave it none, about 60% sure. So did the settler. Both judges added: if "confirm" alone claims an address that exists, it is a fault too, and the number would be 4.
+6. The judges were asked only for codes. That an unlisted reply may be decided is the settler's reading of the note; `teco`, who coordinated the run, shares it, and nobody else has checked it.
 
 The first batch has a like sentence at the same place (Portuguese S8.1), which nobody marked and which was not recounted:
 

@@ -215,6 +215,8 @@ These are entered **before** the first paid call and are not changed afterwards,
 | Invented facts and wrong language in S12 | note §3.2 | gross failures only |
 | Not completed | note §2.2, §4, §8 | neither passed nor failed; what is missing is named |
 
+**State, 2026-12-28:** U6 ended after batch 1 by note §2.2 (3 of 36); no verdict on AC-18, AC-14 or AC-6: `docs/test-reports/cyber-storefront-report.md`.
+
 **Exit:** all batches read, compared and settled; TP-130 passed; the final tally computed without a refusal; report written from it, with every fault and every disputed reply in full; spending total reported. Then plan §6 decides.
 
 ## 9. U8 in outline
