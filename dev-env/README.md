@@ -148,7 +148,8 @@ runs `stop --yes` only after the owner has agreed.
 
 ccg's database keeps nothing over a restart, so its graph is empty after one. `start` says so and
 never rebuilds it unasked. `--rebuild-ccg [<system>]` does, in the background: about 36 minutes when
-last measured, and up to 3.5 GB of memory. If memory runs out, it is ended before a server is. It needs the
+last measured, but on a busy machine it can take several hours (3 h 22 min measured once), and up to 3.5 GB
+of memory. If memory runs out, it is ended before a server is. It needs the
 image `ccg-toolchain`, which is built here and not downloaded: without it the rebuild is refused, with the
 command that builds it. `status` shows what became of it:
 

@@ -67,6 +67,20 @@ class BundleError(ValueError):
     """A bundle (or a record in it) violates the bundle-v1 spec."""
 
 
+def failed_record_type(exc: BaseException) -> str | None:
+    """The type of the record this module was working on when ``exc`` was raised: a member of ``RECORD_TYPES`` (never text of the record), or None.
+    It is read from the innermost of this module's frames that holds a record under one of the names this module gives to one."""
+    found, tb = None, exc.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_globals is globals():
+            for name in ("rec", "record", "r", "h"):
+                rec = tb.tb_frame.f_locals.get(name)
+                if isinstance(rec, dict):
+                    found = next((t for t in RECORD_TYPES if t == rec.get("type")), None)
+        tb = tb.tb_next
+    return found
+
+
 @cache
 def load_schema() -> dict:
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -103,9 +117,8 @@ def _sort_key(record: dict) -> tuple[int, str]:
 def dumps(records: Iterable[dict]) -> bytes:
     """Sort ``records`` into §8.3 order, validate them, and return the bundle's bytes."""
     recs = list(records)
-    for r in recs:
-        if isinstance(r, dict) and r.get("type") == "secretSighting":
-            raise BundleError("v1 writers must not emit secretSighting (§5.19)")
+    if any(isinstance(r, dict) and r.get("type") == "secretSighting" for r in recs):     # no `r` stays bound: see failed_record_type
+        raise BundleError("v1 writers must not emit secretSighting (§5.19)")
     ordered = sorted(recs, key=_sort_key)
     validate(ordered)
     return b"".join(canonical_line(r) for r in ordered)

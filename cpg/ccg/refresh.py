@@ -38,7 +38,7 @@ adds no tools, as a failed code build adds none in a full refresh.
 ``override`` (``"local"``/``"hosted"``), only when given, opens a broker ``refresh`` run first and fails with the broker's own error if there
 is no broker: there is no fallback, and the run's ``policy`` record id is in the report (the token never is).
 
-Report fields are counts, codes and ids: no source text, no exception text, no key; the few strings a repository controls (a unit's path) are
+Report fields are counts, codes, ids and a failed unit's exception class and record type: no source text, no exception text, no key; the few strings a repository controls (a unit's path) are
 escaped to printable ASCII and capped in :meth:`RefreshReport.lines`. Memory is **measured** per stage two ways: ``Stage.peak_rss_kb`` is this
 Python process's own high-water mark (reset at the stage's start where ``/proc/self/clear_refs`` allows, else the lifetime maximum), and
 ``Stage.mem_available_min_kb``/``mem_available_drop_kb`` are the **host's** low-water mark of ``MemAvailable`` (``/proc/meminfo``, sampled at
@@ -185,14 +185,14 @@ class RefreshReport:
         return self.of(NOT_MAPPED)
 
     def lines(self) -> list[str]:
-        """The report as text: counts, codes and ids only; every string that comes from a repository is escaped (:func:`safe_text`)."""
+        """The report as text: counts, codes, ids, exception classes and record types only; every string that comes from a repository is escaped (:func:`safe_text`)."""
         t = safe_text
         out = [f"refresh {t(self.system)}: {len(self.fresh)} fresh, {len(self.stale_kept)} stale-kept, {len(self.not_mapped)} not-mapped "
                f"({t(self.head_note)})",
                f"swept {self.swept} stale temp file(s); unknownKind {self.unknown_kind}; skippedDocs {self.skipped_docs}; undecodablePaths {self.undecodable_paths}; pruned {self.pruned}; "
                f"prune errors {self.prune_errors}; state errors {self.state_errors}"]
         out.insert(1, f"trigger {t(self.trigger)}")
-        out += [f"{t(u.status)} {t(u.unit_id)} {t(u.language)} {t(u.root_path)} {t(u.fail_reason or '')}".rstrip()
+        out += [f"{t(u.status)} {t(u.unit_id)} {t(u.language)} {t(u.root_path)} {t(u.fail_reason or '')} {t(u.fail_detail or '')}".rstrip()
                 for u in self.units if u.status != FRESH]
         out += [f"unattested {len(self.unattested_units)}: {', '.join(t(i) for i in self.unattested_units)}" if self.unattested_units
                 else "unattested 0"]

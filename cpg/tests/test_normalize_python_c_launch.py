@@ -11,6 +11,7 @@ import textwrap
 
 import pytest
 
+from ccg import bundle
 from extractors.joern import run as joern_run
 from extractors.joern.normalize import assemble_bundle
 from extractors.joern.normalize.launched import python_c_launches
@@ -189,3 +190,9 @@ def test_a_name_bound_once_inside_the_text_is_folded(tmp_path):
     head = 'Q = "MATCH (n:Chunk) RETURN n"\nSNIP = "g.query(\'" + Q + "\')"\n'
     sites = query_sites(build(tmp_path, src('return subprocess.run([py, "-c", SNIP])', head)))
     assert [v for *_, v, _r in sites] == [[{"const": "MATCH (n:Chunk) RETURN n"}]]
+
+
+def test_a_snippet_query_with_a_lone_surrogate_keeps_its_site_with_an_unknown_text(tmp_path):
+    records = build(tmp_path, src('subprocess.run([sys.executable, "-c", SNIP])', "SNIP = 'g.query(\"PRIVATE \\\\ud83d\")'\n"))
+    bundle.dumps(records)
+    assert [(name, values) for _, name, _, _, values, _ in query_sites(records)] == [("query", [{"unknown": "runtime-built"}])]

@@ -156,7 +156,8 @@ class Servers(ShutdownCase):
             self.assertTrue(self.line(text, title).endswith(": stopped"), text)
         self.assertEqual(self.line(text, "Main database"), "Main database: stopped; every write that it had confirmed is saved")
         self.assertEqual((self.box.units(), self.names()), ([], []))
-        self.assertIn("ccg's graph of sandbox-system is gone; a rebuild takes about 36 minutes: "
+        self.assertIn("ccg's graph of sandbox-system is gone; a rebuild takes about 36 minutes; "
+                      "on a busy machine it can take several hours (3 h 22 min measured once): "
                       "dev-env start --rebuild-ccg sandbox-system", text)
         for port in (self.cfg.db_port, self.cfg.main_port, self.cfg.agents_port):
             self.assertIn(f"  {port}: free\n", text)

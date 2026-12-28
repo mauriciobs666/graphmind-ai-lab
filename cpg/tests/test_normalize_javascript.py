@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from ccg import bundle
+from ccg import bundle, ids
 from extractors.joern import run as joern_run
 from extractors.joern.normalize import assemble_bundle, core, javascript
 from normalize_assembly_helpers import git_repo
@@ -245,6 +245,41 @@ def test_a_type_decl_named_as_a_joern_artifact_is_not_a_symbol_even_when_no_meth
     B = builder(tmp_path, {"a.ts": CLASS_SRC}, facts)
     scopes, _, _ = javascript.build_scopes(B)
     assert not [s for s in scopes.values() if s.node.get("id") == "t77"]
+
+
+PICK = "Pick<\n  CatalogueProduct,\n  'categoryLabel' | 'tagline' | 'description' | 'specs' | 'imageAlt'\n>"
+
+
+def type_symbols(tmp_path, names):
+    """The bundle's type symbols, in line order, of one file whose TYPE_DECLs (one on each line) have ``names``; the bundle is valid."""
+    repo = tmp_path / "repo"
+    commit = git_repo(repo, {"a.ts": "x\n" * len(names)})
+    facts = facts_of(f=[{"k": "f", "name": "a.ts"}], m=[m("0", ":program", "a.ts::program", 1, "TYPE_DECL", "t0", le=len(names))],
+                     t=[t("t0", ":program", "a.ts::program", 1, "NAMESPACE_BLOCK"),
+                        *(t(f"t{i}", n, f"a.ts::program:{n}", i) for i, n in enumerate(names, start=1))])
+    records, _ = assemble_bundle.assemble(lang="javascript", unit_root=".", repo_id="r", facts=facts, stage=repo, astgen_dir=None,
+                                          repo=repo, commit=commit, audit_ids=[UUID], extract_script=joern_run.EXTRACT_SC)
+    bundle.loads(bundle.dumps(records))
+    return sorted((r for r in records if r["type"] == "symbol" and r["kind"] == "type"), key=lambda r: r["lineStart"])
+
+
+def test_a_multi_line_type_name_is_written_on_one_line(tmp_path):
+    [s] = type_symbols(tmp_path, [PICK])
+    assert s["name"] == "Pick< CatalogueProduct, 'categoryLabel' | 'tagline' | 'description' | 'specs' | 'imageAlt' >"
+    assert s["qname"] == "a.ts::" + s["name"]
+
+
+def test_different_multi_line_types_stay_distinct_symbols_also_when_they_differ_only_late(tmp_path):
+    long = "Pick<\n  CatalogueProduct,\n  " + "'categoryLabel' | " * 20
+    got = type_symbols(tmp_path, [PICK, PICK.replace("tagline", "price"), long + "'specs'\n>", long + "'imageAlt'\n>"])
+    assert len({s["id"] for s in got}) == 4 and len({s["name"] for s in got}) == 4
+
+
+@pytest.mark.parametrize("name", ["Pick<CatalogueProduct,  'specs'>", "Pick<CatalogueProduct, " + "'categoryLabel' | " * 20 + "'specs'>"],
+                         ids=["double-space", "over-200"])
+def test_a_type_name_without_a_line_break_keeps_its_name_and_id_as_written(tmp_path, name):
+    [s] = type_symbols(tmp_path, [name])
+    assert (s["name"], s["qname"], s["id"]) == (name, "a.ts::" + name, ids.symbol_id("javascript", "r", "a.ts::" + name))
 
 
 # --- imports ---------------------------------------------------------------------------------------------------------

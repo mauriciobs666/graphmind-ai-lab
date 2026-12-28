@@ -258,7 +258,8 @@ systemctl --user stop graphmind-dashboard # stops only the dashboard
 ```
 
 - **A full stop** asks first when work is unfinished or other agent sessions are open. It loses ccg's graph (about 36 minutes to
-  rebuild) and the connections of open agent sessions; for the dashboard alone, use the last command.
+  rebuild, several hours on a busy machine: 3 h 22 min measured once) and the connections of open agent sessions;
+  for the dashboard alone, use the last command.
 - **A transient unit.** `dev-env start` runs `run.sh` in the systemd user unit `graphmind-dashboard`. No unit file is installed;
   after a stop, a logout or a reboot nothing of the unit remains.
 - **Its log** is `~/.local/state/graphmind-ai-lab/dashboard.log`, a startup refusal included. The journal has only systemd's own

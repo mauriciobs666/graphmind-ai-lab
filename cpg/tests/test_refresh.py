@@ -310,6 +310,29 @@ def test_the_failure_code_is_the_builds_never_text_it_carries(world):
     assert "secret" not in "\n".join(rep.lines()) and "token" not in "\n".join(rep.lines())
 
 
+def test_the_report_names_the_exception_class_of_a_failed_unit_and_never_a_planted_text_also_of_a_chained_one(world, monkeypatch, spies):
+    from ccg import build as B
+    planted = "PLANTED-7c1e"
+
+    def boom(*a, **k):
+        try:
+            raise KeyError(planted)
+        except KeyError as exc:
+            raise ValueError(f"{planted} \ud83d") from exc
+
+    RF.refresh(SYSTEM, **world.kw(make_target()[0]))
+    monkeypatch.setattr(B, "extract_shell", boom)
+    commit(world.repo(), {"new.sh": "#!/bin/sh\n"})
+    rep = RF.refresh(SYSTEM, **world.kw(make_target()[0]))
+    kept, new = uid("bin/run.sh", "shell"), uid("new.sh", "shell")
+    failed = [ln for ln in rep.lines() if ln.startswith(("stale-kept ", "not-mapped "))]
+    assert sorted(failed) == [f"not-mapped {new} shell new.sh extract:failed ValueError",
+                              f"stale-kept {kept} shell bin/run.sh extract:failed ValueError"]
+    assert planted not in "\n".join(rep.lines()) + repr(rep)
+    assert unit_rows(spies.rows)[kept]["failReason"] == "extract:failed" and "ValueError" not in repr(spies.rows)
+    assert atrest.read_unit_state(SYSTEM, kept, world.work)["failReason"] == "extract:failed"
+
+
 def test_a_unit_with_no_last_good_bundle_is_not_mapped_with_the_builds_code_and_the_others_still_load(world, spies):
     victim = uid("bin/run.sh", "shell")
     rep = RF.refresh(SYSTEM, **world.kw(make_target()[0], build=failing((victim, "extract:timeout"))))

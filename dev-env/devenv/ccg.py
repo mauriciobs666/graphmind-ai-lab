@@ -24,6 +24,7 @@ LIMIT_S = 60
 LAUNCH_S = 60              # for systemd-run to take a rebuild
 EXIT_ALREADY_RUNNING = 75  # of ccg's refresh: another one holds the system's lock
 USUAL_MINUTES = 36         # measured before this command existed; used until it has measured one
+WHEN_BUSY = "on a busy machine it can take several hours (3 h 22 min measured once)"  # said beside every estimate
 REPORTS_LIMIT = 8 << 20    # read of the log, from its end; one report has about 150 bytes for each part
 
 LAUNCHED = "launched now"

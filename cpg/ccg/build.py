@@ -6,8 +6,8 @@ Plan: ``docs/plans/connected-code-graph-p1-linking.md`` § P1-44; failure codes 
 (P1-05; the P1-15 SCIP merge is not adopted, nothing here calls the indexer); shell -> P1-10; config -> P1-11;
 markdown -> P1-12. Every bundle is written by ``ccg.atrest.write_bundle`` and every key is read by ``ccg.atrest.hmac_key``.
 
-A unit that fails fails alone: ``build_unit`` returns a ``BundleResult`` carrying one code of ``FAIL_CODES`` and nothing
-else about the failure (no exception text, no source bytes). An unknown kind is the exception: ``UnknownUnitKind`` is raised,
+A unit that fails fails alone: ``build_unit`` returns a ``BundleResult`` carrying one code of ``FAIL_CODES`` and, for the refresh report
+only, the exception's class and the type of the record in hand (no exception text, no source bytes). An unknown kind is the exception: ``UnknownUnitKind`` is raised,
 never a silent skip, since only a caller bug produces one. **P1-20 (the refresh loop) catches ``UnknownUnitKind`` per unit, records
 ``extract:failed`` for that unit with a separate ``unknownKind`` count in the refresh report, and never aborts the refresh**
 (owner ruling; ``build_unit`` keeps raising it). A ``commit`` that is not a full 40/64-hex object id raises ``InvalidCommit``
@@ -93,7 +93,8 @@ class InvalidCommit(ValueError):
 
 @dataclass(frozen=True)
 class BundleResult:
-    """The outcome of one unit. ``fail_reason`` is one code of ``FAIL_CODES`` (``ok`` False) or None; ``report`` holds counts only."""
+    """The outcome of one unit. ``fail_reason`` is one code of ``FAIL_CODES`` (``ok`` False) or None;
+    ``fail_detail`` says more for the refresh report, never for the graph or the stored state (:func:`_fail_detail`); ``report`` holds counts only."""
     unit: Unit
     commit: str
     ok: bool
@@ -101,6 +102,7 @@ class BundleResult:
     bundle_schema_version: str | None = None
     fail_reason: str | None = None
     report: Mapping[str, int] = field(default_factory=dict)
+    fail_detail: str | None = None
 
 
 @dataclass
@@ -141,6 +143,12 @@ def fail_code(exc: BaseException) -> str:
     if isinstance(exc, bundle.BundleError):
         return BUNDLE_INVALID
     return EXTRACT_FAILED          # ExtractError, SourceRefused, RuntimeRefused, BuildError, HistoryError and anything unlisted
+
+
+def _fail_detail(exc: BaseException) -> str:
+    """The exception's class and, when a record was being processed, its type. Never the message: it can quote private source."""
+    rtype = bundle.failed_record_type(exc)
+    return type(exc).__name__ + (f" in {rtype}" if rtype else "")
 
 
 # --- the commit's tree ------------------------------------------------------------------------------------------
@@ -430,14 +438,14 @@ def build_unit(unit: Unit, repo: str | Path, commit: str, system: str, ctx: Buil
     try:
         try:
             blame.require_full_history(repo)                            # before extraction: a shallow clone fails here
-        except blame.HistoryError:
-            return BundleResult(unit, commit, False, fail_reason=SHALLOW_CLONE)
+        except blame.HistoryError as exc:
+            return BundleResult(unit, commit, False, fail_reason=SHALLOW_CLONE, fail_detail=_fail_detail(exc))
         if unit.language in HOST_KINDS:
             path, version = _build_host(ctx, unit, repo, commit, system, report)
         else:
             path, version = _build_code(ctx, unit, repo, commit, system, report)
     except Exception as exc:                                            # noqa: BLE001 - every failure fails this unit alone
-        return BundleResult(unit, commit, False, fail_reason=fail_code(exc), report=_counts(report))
+        return BundleResult(unit, commit, False, fail_reason=fail_code(exc), report=_counts(report), fail_detail=_fail_detail(exc))
     return BundleResult(unit, commit, True, path=path, bundle_schema_version=version, report=_counts(report))
 
 

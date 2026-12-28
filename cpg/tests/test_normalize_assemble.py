@@ -776,6 +776,19 @@ def test_module_and_type_level_names_bound_once_to_a_known_value_are_constants(t
                    "r.py::K.ATTR2": (15, [{"ref": "pkg.py::other"}])}
 
 
+def test_a_lone_surrogate_is_no_constant_and_no_argument_value_and_the_bundle_is_valid(tmp_path):
+    src = 'LONE = "PRIVATE \\ud83d"\n\n\ndef f():\n    g("broken \\ud800 text", "ok")\n'
+
+    def edit(facts, f):
+        mod = next(m for m in facts["m"] if m["name"] == "<module>")
+        facts["const"].append({"k": "const", "m": mod["id"], "name": "LONE", "l": 1, "e": LIT(r'"PRIVATE \ud83d"')})
+        facts["cs"].append({**cs_fact(f, 700, "g", 5), "args": [arg(1, LIT(r'"broken \ud800 text"')), arg(2, LIT('"ok"'))]})
+    records, _ = assemble_py(tmp_path, src, edit)
+    bundle.loads(bundle.dumps(records))
+    assert of(records, "constant") == []
+    assert [(r["arg"], r["values"]) for r in of(records, "valueSet")] == [("a1", [{"const": "ok"}])]
+
+
 def test_a_constant_names_a_sibling_constant_an_imported_name_or_a_submodule(tmp_path):
     from normalize_helpers import py_facts
     src = "from pkg import sub\nfrom pkg import thing\nSUB = sub\nTH = thing\nPFX = 'a'\nCP = PFX\nATT = sub.v\n"

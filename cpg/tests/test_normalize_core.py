@@ -342,6 +342,15 @@ def test_resolver_names(R, name, want):
     assert R.element({"o": "name", "n": name}, "a.py") == want
 
 
+@pytest.mark.parametrize("code", [r'"PRIVATE \ud83d"', r'"é\ud800"', r'"broken \ud800 text"'])
+def test_resolver_a_string_that_utf8_cannot_encode_is_runtime_built(R, code):
+    assert R.element({"o": "lit", "c": code}, "a.py") == {"unknown": "runtime-built"}
+
+
+def test_resolver_an_encodable_astral_string_stays_a_constant(R):
+    assert R.element({"o": "lit", "c": r'"\U0001F600"'}, "a.py") == {"const": "\U0001F600"}
+
+
 def test_resolver_a_star_import_binds_no_name(R):
     assert R.element({"o": "name", "n": "*"}, "a.py") == {"unknown": "point-derived"}
 

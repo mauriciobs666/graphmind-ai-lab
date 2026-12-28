@@ -263,12 +263,55 @@ def test_a_bundle_the_validator_refuses_is_bundle_invalid(monkeypatch, tmp_path,
     assert (res.ok, res.fail_reason) == (False, "bundle:invalid")
 
 
+def _shell_records(path, u):
+    return build.extract_shell(path, [u.rootPath], repo_id=u.repoId, unit_id=u.unitId,
+                               history=lambda p, r: ("2026-01-02T03:04:05Z", "a" * 40))
+
+
+def _plant_unencodable(recs):
+    next(r for r in recs if r["type"] == "valueSet")["values"] = [{"const": SECRET + "\ud83d"}]
+
+
+def _plant_schema(recs):
+    next(r for r in recs if r["type"] == "callsite")["callKind"] = SECRET
+
+
+def _plant_type(recs):
+    recs.append({"type": SECRET, "id": "0" * 32})
+
+
+def _plant_duplicate(recs):
+    recs.append(dict(next(r for r in recs if r["type"] == "file")))
+
+
+@pytest.mark.parametrize("plant, code, detail", [
+    (_plant_unencodable, "extract:failed", "UnicodeEncodeError in valueSet"), (_plant_schema, "bundle:invalid", "BundleError in callsite"),
+    (_plant_type, "bundle:invalid", "BundleError"), (_plant_duplicate, "bundle:invalid", "BundleError in file")])
+def test_a_failure_names_the_exception_class_and_the_record_type_and_nothing_of_the_record(monkeypatch, tmp_path, ctx_for, plant, code, detail):
+    path, sha = make_repo(tmp_path / "x", {"s.sh": "echo hi\n"})
+    u = unit("shell", "s.sh")
+    recs = _shell_records(path, u)
+    plant(recs)
+    Recorder(monkeypatch, "extract_shell", result=recs)
+    res = build.build_unit(u, path, sha, SYSTEM, ctx_for([u]))
+    assert (res.ok, res.fail_reason, res.fail_detail) == (False, code, detail) and SECRET not in repr(res)
+
+
+def test_a_header_failure_names_the_header(monkeypatch, tmp_path, ctx_for):
+    path, sha = make_repo(tmp_path / "x", {"s.sh": "echo hi\n"})
+    u = unit("shell", "s.sh")
+    real = build._header
+    monkeypatch.setattr(build, "_header", lambda *a: {**real(*a), "unitId": "0" * 32})
+    assert build.build_unit(u, path, sha, SYSTEM, ctx_for([u])).fail_detail == "BundleError in header"
+
+
 def test_the_failure_is_value_free_a_message_with_a_secret_never_reaches_the_result(monkeypatch, tmp_path, py_repo, ctx_for):
     joern_stub(monkeypatch, tmp_path, raises=ValueError(f"token={SECRET}"))
     path, sha = py_repo
     u = unit("python", ".")
     res = build.build_unit(u, path, sha, SYSTEM, ctx_for([u]))
     assert res.fail_reason == "extract:failed" and SECRET not in repr(res) and res.report == {}
+    assert res.fail_detail == "ValueError"                             # no record was being processed
 
 
 def test_the_fail_codes_are_members_of_the_graph_constant_when_it_exists():

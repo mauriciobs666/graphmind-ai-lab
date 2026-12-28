@@ -245,7 +245,7 @@ def show_seen(s: status_.Seen) -> None:
 
 
 def show_rebuild_asked(r: dict) -> None:
-    text = r["reason"] or f"about {r['minutes']} minutes"
+    text = r["reason"] or f"about {r['minutes']} minutes; {ccg.WHEN_BUSY}"
     if r["outcome"]:
         text = f"{r['outcome']}, {text}" + (f"; log: {r['log']}" if r["log"] else "")
     else:

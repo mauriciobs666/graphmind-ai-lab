@@ -34,7 +34,8 @@ flowchart LR
 2. Open `http://localhost:8300` in a browser on the same computer.
    The Initiatives page is `http://localhost:8300/#initiatives`.
 3. To stop only the dashboard: `systemctl --user stop graphmind-dashboard`. To stop everything: `dev-env/dev-env stop`. That
-   also loses the code graph (`ccg-falkordb`, about 36 minutes to rebuild) and cuts the connections of open agent sessions; it
+   also loses the code graph (`ccg-falkordb`, about 36 minutes to rebuild, several hours on a busy
+   computer: 3 h 22 min measured once) and cuts the connections of open agent sessions; it
    asks first when work is unfinished or other sessions are open.
 
 Opening it from your phone or another computer is not confirmed to work yet. The steps to check it are in

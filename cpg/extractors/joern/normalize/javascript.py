@@ -61,7 +61,9 @@ def build_scopes(B: Builder):
             continue
         if t["name"] == ":program" or t["name"].startswith("<anon-class>"):
             continue
-        s = Scope(key=("t", tid), kind="type", name=t["name"], base=t["name"], line=t["l"], col=t["c"],
+        # a type written over several lines is named with its line breaks, which no qname holds; any other name stays as written
+        name = collapse(t["name"], len(t["name"])) if "\n" in t["name"] else t["name"]
+        s = Scope(key=("t", tid), kind="type", name=name, base=name, line=t["l"], col=t["c"],
                   lineEnd=t["l"], parent=None, file=t["file"], jname=t["name"], is_type=True, node=t)
         scopes[s.key] = s
 

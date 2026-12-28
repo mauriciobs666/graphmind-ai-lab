@@ -202,7 +202,7 @@ class _ShutDown:
             for system in now.found.systems or [""]:
                 minutes = ccg.minutes(self.cfg, system) if system else ccg.USUAL_MINUTES
                 self._line(f"ccg's graph{f' of {system}' if system else ''} is gone; a rebuild takes about {minutes} "
-                           f"minutes: dev-env start --rebuild-ccg{f' {system}' if system else ''}")
+                           f"minutes; {ccg.WHEN_BUSY}: dev-env start --rebuild-ccg{f' {system}' if system else ''}")
         put("Ports:")
         containers = self._containers()
         for port in (self.cfg.db_port, self.cfg.main_port, self.cfg.agents_port):

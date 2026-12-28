@@ -26,7 +26,7 @@ def graphs(cfg: Config, found: Mapping[str, str] | None) -> list[dict]:
             text = f"ccg's graph of {system} is present"
         elif graph == "empty":
             text = (f"ccg's graph of {system} is empty; `dev-env start --rebuild-ccg {system}` rebuilds it, "
-                    f"which takes about {ccg.minutes(cfg, system)} minutes")
+                    f"which takes about {ccg.minutes(cfg, system)} minutes; {ccg.WHEN_BUSY}")
         else:
             continue
         notes.append({"kind": "ccg-graph", "system": system, "graph": graph,

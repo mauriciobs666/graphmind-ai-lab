@@ -52,7 +52,7 @@ flowchart TD
 ```
 
 1. **Start the store** from the repo root: `cpg/infra/ccg-falkordb.sh up`. It is safe to repeat. `status` shows whether it is healthy.
-2. **Build the graph** with `refresh`. It extracts every repository in the system manifest (`cpg/ccg/system.yaml`), links them and swaps the new view in. It takes as long as a full build. On this repository that is **tens of minutes** (about 36 in the last measured run; a test run on a throwaway store was still going after 25) and about 1.8 GB of memory. A later refresh of one repository can be fast, because unchanged parts are reused. Only **one refresh per system runs at a time**. A second one stops at once with `refresh-running` (CLI exit code 75) and changes nothing.
+2. **Build the graph** with `refresh`. It extracts every repository in the system manifest (`cpg/ccg/system.yaml`), links them and swaps the new view in. It takes as long as a full build. On this repository that is **tens of minutes** (about 36 in one measured run) or, on a busy machine, **several hours** (3 h 22 min measured once), and about 1.8 GB of memory. A later refresh of one repository can be fast, because unchanged parts are reused. Only **one refresh per system runs at a time**. A second one stops at once with `refresh-running` (CLI exit code 75) and changes nothing.
 3. **Ask.**
 
 In Claude Code the `ccg` tool is already wired in the repo's `.mcp.json`. The terminal form needs the Python environment in `cpg/.venv` (set up once: `cpg/README.md`, "Setup"). **Every terminal example in this manual assumes you ran the block below in `cpg/`, so that `ccg` means the command-line client.** Options that apply to every command, such as `--system` and `--manifest`, go **before** the subcommand: `ccg --system S ask ...`.
@@ -152,7 +152,7 @@ sequenceDiagram
     participant S as ccg-falkordb
     You->>ccg: preview create --repo R --base main --head my-branch
     ccg->>S: build both sides, load the head side into its own graph
-    Note over ccg,S: Takes as long as a full refresh: tens of minutes here
+    Note over ccg,S: Takes as long as a full refresh: tens of minutes here, hours on a busy machine
     ccg-->>You: { overlay: ID }
     You->>ccg: ask --overlay ID  {useCase: review, anchor: change}
     ccg->>S: walk the head graph, compare with the base

@@ -166,8 +166,8 @@ gives the servers up to 90 s to finish, stops them, then saves this database and
 stays in the `falkordb-data` volume.
 
 **What a full stop costs:** ccg's graph is gone and takes about 36 minutes to rebuild
-(`dev-env/dev-env start --rebuild-ccg`), and open agent sessions lose their connection to the servers
-and may have to reconnect.
+(`dev-env/dev-env start --rebuild-ccg`), several hours on a busy machine (3 h 22 min
+measured once), and open agent sessions lose their connection to the servers and may have to reconnect.
 
 Do not use `docker stop falkordb-dev` instead: it ends the database after a time limit even when its
 last save has failed.

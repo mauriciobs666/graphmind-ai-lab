@@ -48,7 +48,7 @@ class Asked(RebuildCase):
         note = self.note(result, "ccg-graph")
         self.assertEqual((note["system"], note["graph"], note["minutes"]), (self.system, "empty", 36))
         self.assertIn(f"dev-env start --rebuild-ccg {self.system}", note["text"])
-        self.assertIn("36 minutes", note["text"])
+        self.assertIn("about 36 minutes; on a busy machine it can take several hours (3 h 22 min measured once)", note["text"])
         self.assertIsNone(result["rebuild"])
         self.assertEqual(self.refreshes(), [])
         self.assertEqual(self.shown()["state"], "never")
@@ -394,7 +394,8 @@ class Notes(RebuildCase):
     def test_as_text(self):
         done = self.box.dev_env("start", "--rebuild-ccg")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertRegex(done.stdout, rf"(?m)^ccg rebuild +{self.system}: launched now, about 36 minutes; log: ")
+        self.assertRegex(done.stdout, rf"(?m)^ccg rebuild +{self.system}: launched now, about 36 minutes; "
+                         r"on a busy machine it can take several hours \(3 h 22 min measured once\); log: ")
         self.assertRegex(done.stdout, r"(?m)^note: .*knowledge-base search will not work")
         self.assertRegex(done.stdout, r"(?m)^note: .* GB of memory available")
 

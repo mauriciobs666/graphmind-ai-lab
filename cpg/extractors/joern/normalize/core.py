@@ -18,6 +18,7 @@ from pathlib import Path
 
 from ccg import ids
 from extractors.common.errors import SourceRefused  # noqa: F401  (re-exported: the one class, identity not a copy)
+from extractors.common.writer_rules import encodable
 
 IDENT = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*\Z")
 FIELD_CAP = 3
@@ -289,7 +290,7 @@ class Resolver:
             return {"const": v}
         if isinstance(v, int):
             return {"const": v}
-        if isinstance(v, str):
+        if encodable(v):                    # a lone surrogate has no UTF-8 bytes, so no record can hold it
             return {"const": unicodedata.normalize("NFC", v)}
         return None
 

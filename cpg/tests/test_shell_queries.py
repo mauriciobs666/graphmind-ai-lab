@@ -137,6 +137,10 @@ def test_a_python_heredoc_query_call_is_a_query_site(tmp_path, body, expected):
     assert got(tmp_path, heredoc(body)) == expected
 
 
+def test_a_heredoc_query_with_a_lone_surrogate_is_unresolved(tmp_path):
+    assert got(tmp_path, heredoc(r'g.query("PRIVATE \ud83d")')) == BOTH
+
+
 def test_two_heredocs_in_one_function_keep_their_lines(tmp_path):
     text = 'f() {\n' + heredoc('g.query("CREATE (:Crank)")') + heredoc('x = 1\ng.query("CREATE (:Sprocket)")') + '}\n'
     assert sorted((f["key"], f["qname"].split("::")[-1], f["line"]) for f in facts(tmp_path, text)) == [

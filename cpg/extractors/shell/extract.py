@@ -61,6 +61,7 @@ from tree_sitter import Language, Node, Parser
 
 from ccg import bundle, ids
 from extractors.common.errors import SourceRefused     # the one class P1-44 maps to `extract:failed`
+from extractors.common.writer_rules import encodable
 
 LANG = "shell"
 MAX_FILE_BYTES = 2 * 1024 * 1024    # the largest real script is 171 kB; over the cap the unit fails (SourceRefused)
@@ -975,7 +976,7 @@ def _element(pieces: list) -> dict:
     """One value element for ``pieces``: adjacent literals are joined."""
     out: list[dict] = []
     for p in pieces:
-        if p is None:
+        if p is None or not encodable(p):                 # a lone surrogate has no UTF-8 bytes
             out.append(_UNKNOWN)
         elif out and "const" in out[-1]:
             out[-1] = {"const": out[-1]["const"] + _nfc(p)}

@@ -65,6 +65,7 @@ class UnitReport:
     failed_at: str | None = None
     fail_reason: str | None = None
     staleness: Staleness | None = None
+    fail_detail: str | None = None          # the build's exception class and record type: for the report only
 
 
 def coverage_path(root: Path, rel: str, repo_id: str, report: "RefreshReport | None" = None) -> Path:
@@ -139,7 +140,7 @@ def assemble(report: "RefreshReport", mf: Manifest, units: Sequence[Unit], check
             return real(unit, repo, commit, sys_name, bctx)
         except UnknownUnitKind:                                    # a caller bug, recorded per unit (owner ruling): never aborts the refresh
             unknown[0] += 1
-            return BundleResult(unit, commit, False, fail_reason="extract:failed")
+            return BundleResult(unit, commit, False, fail_reason="extract:failed", fail_detail="UnknownUnitKind")
 
     with stage("build"):
         carried = carried_code() if carried_code is not None else []
@@ -154,8 +155,10 @@ def assemble(report: "RefreshReport", mf: Manifest, units: Sequence[Unit], check
     stale: dict[str, tuple[str, str]] = {}
     with stage("resolve"):
         for u in units:
-            status, records, commit, when, reason = resolve(u, results.get(u.unitId))
-            unit_reports[u.unitId] = UnitReport(u.unitId, u.repoId, u.rootPath, u.language, status, commit, when, reason)
+            result = results.get(u.unitId)
+            status, records, commit, when, reason = resolve(u, result)
+            unit_reports[u.unitId] = UnitReport(u.unitId, u.repoId, u.rootPath, u.language, status, commit, when, reason,
+                                                fail_detail=result.fail_detail if result is not None else None)
             if records is None:
                 not_mapped.append(NotMappedUnit(u.unitId, u.repoId, u.rootPath, u.language, reason))
                 continue
