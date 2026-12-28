@@ -22,6 +22,7 @@
 #     its time budget remain: about 12s worst case, inside the 30s hook timeout.
 #   - SCOPED TO THIS REPO. teco is deployed user-wide via ~/.claude/agents/teco ->
 #     claude/teco; in any other project this is a no-op.
+#     Graphs named for another claimed project key (`cpg_<key>__<component>`) are skipped.
 #   - FAIL-OPEN. Exit status is always 0; failures degrade to a message.
 #   - DEPENDENCIES: bash, redis-cli, git, timeout, date. No python3.
 #
@@ -70,6 +71,9 @@ graph_list_ok() {  # <exit status> <output>
   [ "$1" -eq 0 ] || return 1
   ! printf '%s\n' "$2" | head -n1 | grep -qE '^([A-Z][A-Z_]+ |Could not connect|Error)'
 }
+json_keys() {  # <file>: every "key" value of the shape wi claims; nothing when unreadable
+  grep -oE '"key"[[:space:]]*:[[:space:]]*"[A-Z]{2,6}"' "$1" 2>/dev/null | grep -oE '[A-Z]{2,6}"$' | tr -d '"'
+}
 cpg_check() {
   local graphs g out lrc first rows n bt prov mo origin commit tree dirty cur cnt deadline
   local -a stale=() unassessed=()
@@ -80,6 +84,19 @@ cpg_check() {
     out=""
   fi
   graphs="$(printf '%s\n' "$out" | grep '^cpg_' || true)"
+  # Another project's graph, `cpg_<key>__<component>` with a claimed key that is not this
+  # repo's, is not checked: it was not built from this HEAD. No graph of this repo has `__`.
+  # A missing or unmatched team key or key list skips nothing.
+  local team others skip
+  team="$(json_keys "$REPO_DIR/.work-items/project.json" | head -n1)"
+  if [ -n "$team" ]; then
+    others="$(json_keys "$REPO_DIR/skills/work-items/keys.json" | grep -vx "$team" | tr '\n' '|')"
+    others="${others%|}"
+    if [ -n "$others" ]; then
+      skip="^cpg_(${others,,})__.+$"
+      graphs="$(printf '%s\n' "$graphs" | grep -vE "$skip" || true)"
+    fi
+  fi
   deadline=$(( SECONDS + CPG_BUDGET_SECS ))
   local q="MATCH (b:CpgBuildInfo) RETURN '#M#' + coalesce(toString(b.BUILT_AT),'<null>') + '|' + coalesce(toString(b.PROVENANCE),'<null>') + '|' + coalesce(toString(b.MARKER_ORIGIN),'<null>') + '|' + coalesce(toString(b.SOURCE_ORIGIN),'<null>') + '|' + coalesce(toString(b.SOURCE_COMMIT),'<null>') + '|' + coalesce(toString(b.SOURCE_TREE),'<null>') + '|' + coalesce(toString(b.SOURCE_DIRTY),'<null>') AS m"
   while IFS= read -r g; do

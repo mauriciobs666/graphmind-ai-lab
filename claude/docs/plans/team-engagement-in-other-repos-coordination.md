@@ -9,11 +9,11 @@ Design (P, P2) was a docs-only chain run by `tico`. The build below follows `cla
 | P design plan | `architect` | aa5f46e66659000f4 | accepted | `claude/docs/plans/team-engagement-in-other-repos.md` | `analyst` a164f47b7e9d2a344 → pass 2 needs changes | — |
 | P2 plan revision for review pass 2 | `architect` | aa5f46e66659000f4 | accepted | same plan | `analyst` a164f47b7e9d2a344 → pass 3 approve with suggestions; P11-P13 folded in | — |
 | U0 harness probe | `cobb` | a310a253eb0ce0930 | accepted | all 3 premises pass in `auto` mode; premise 3 prompts for some skills in `default`/`acceptEdits` | — → — | 149.6k / 44 |
-| U1 `wi key pool` | `tdd-engineer` | a004ecbc791b5190e | delivered | `skills/work-items/` | `analyst` a027155374b20feff → pass 1 approve with suggestions; F1-F3 being fixed | 93.7k / 11 |
-| U2 pool hook, graph skip | `tdd-engineer` | a72b7a67d0f1cef6c | in-flight | plan §4 U2 (after U0) | `analyst`, `security-expert` → — | — |
-| U3a kickoff skill | `coder` | a4bd3fc53f0d68886 | in-flight | plan §4 U3a.1 | `analyst` → — | — |
+| U1 `wi key pool` | `tdd-engineer` | a004ecbc791b5190e | accepted | `skills/work-items/`, commit `a3200782` | `analyst` a027155374b20feff → pass 2 approve | 125.6k / — |
+| U2 pool hook, graph skip | `tdd-engineer` | a72b7a67d0f1cef6c | accepted | `claude/scripts/guard-pool-capture.sh`, wrappers, `ensure-environment.sh` | `analyst` ad42836d8249d2b87 → pass 2 approve (N1 to U3b); `security-expert` a7c8235fddb516029 → pass 2 approve with suggestions | 222.4k / — |
+| U3a kickoff skill | `coder` | a4bd3fc53f0d68886 | accepted | `skills/project-kickoff/`, commit `0ae45cf3` | `analyst` adbe3480481dbfe72 → pass 3 approve | 169.5k / — |
 | U3a.2 check and mapping | `coder` | — | queued | plan §4 U3a.2, with U3b's text | `analyst` → — | — |
-| U3a link the skill | `devops` | — | queued | plan §4 U3a.3 | — → — | — |
+| U3a link the skill | `devops` | a4f17f8d2c675feb3 | accepted | `~/.claude/skills/project-kickoff` | integration check: `readlink -f` resolves into the repo | — |
 | U3b prompts, maintenance | `cobb` | — | queued | plan §4 U3b (after U2, U3a) | `analyst`, `security-expert` (hook wiring) → — | — |
 | U4 acceptance | `qa-engineer` | — | queued | plan §5 | — → — | — |
 | Feature close | per root `AGENTS.md` | — | queued | live specs, `HISTORY.md` | `analyst` → — | — |
@@ -21,6 +21,9 @@ Design (P, P2) was a docs-only chain run by `tico`. The build below follows `cla
 Order: P, then P2, then the re-review.
 
 U2 carries F1 of `claude/docs/reviews/team-engagement-in-other-repos-impl.md`: the hook allows only when every entry for the key has `feeds_pool` true (tighter than plan §3.5).
+
+Ruling (`teco`, from security finding S3, FR-5b/AC-6): the hook also covers `mcp__cypher__query`; a call that can write is denied outside the team repository. U3b registers the widened matcher; feature close records it and the S4 limits.
+- 2026-12-28, stakeholder (relayed by `tico`): carry on with the build; AC-1/AC-2 are checked by the scripted run in a scratch directory. The manual section is `tico`'s, once the behaviour is final. A throwaway key in the shared `keys.json` is asked for before it is claimed.
 
 Rulings:
 - 2026-12-27, stakeholder: a new project gets the full feature close (FR-4).

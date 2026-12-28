@@ -242,3 +242,112 @@ the original design. CPG: considered, not relevant — Markdown only.
   `pool KEY off`, `diff HEAD` (the entry only), the key-list commit and `init`, each succeeding and
   leaving nothing uncommitted in the list.
 - **K4: fixed**, through K7.
+
+## U2: pool-capture guard and graph skip — Pass 1 (2026-12-27)
+
+### Scope and verdict
+
+The untracked `claude/scripts/guard-pool-capture.sh`, its test and the two wrappers, and the diff of
+`claude/teco/hooks/ensure-environment.sh` and its test, against plan §3.5, §3.7, §4 U2, §5 U2 and
+FR-5a, FR-5b, with the stricter rule that every entry for the key must have `feeds_pool` true. The
+hooks are not registered yet (U3b). The security review of the same diff is separate.
+
+**Verdict: approve with suggestions.** No blocker or major. Every row of §3.5 is implemented, in
+order.
+
+CPG: considered, not relevant — no CPG covers these shell files.
+
+### Findings
+
+**G1 (minor) — a broken flag is reported as the stakeholder's opt-out.** Verified:
+`guard-pool-capture.sh`, `judge`. A `"true"`, `1`, `null`, missing or disagreeing flag denies with
+"this project does not feed the pool; do not retry". The agent is told a decision was taken when
+the list is damaged, and the parenthetical does not say how to repair it (root `REVIEW.md`,
+fail-closed line). Suggestion, ahead of the existing `all` test:
+
+```python
+if any(type(e.get("feeds_pool")) is not bool for e in entries):
+    raise Deny(f"keys.json has no true/false feeds_pool for {key}; "
+               f"the stakeholder sets it with `wi key pool {key} on|off`")
+```
+
+Run on a scratch copy: 28 cells of the shipped test fail, all on the reason text only (each still
+denies), so their expected reason changes with it. A true/false duplicate keeps the opt-out message
+under this snippet. `wi key pool` refuses it too, so extending the condition to disagreement is
+reasonable.
+
+**G2 (minor) — the worst-case run plants one input axis.** Verified:
+`test-guard-pool-capture.sh`, "largest bulk", holds many short lines only. Root `REVIEW.md` asks for
+a planted run per axis. Run today on the shipped guard, 20 documents of one 500,000-character line:
+spaces then the label, allowed in 0.5 s; the label, spaces, then `x`, denied in 0.6 s. Add both as
+cells. What they would catch: the label pattern without its `^` anchor did not finish one such line
+in 15 s (run), which under the hook timeout lets the call through.
+
+**G3 (nit) — the two wrappers have no header comment.** Verified: every other
+`claude/*/hooks/guard-*.sh` states its agent, matcher and core. Add the same few lines.
+
+**G4 (nit) — "An unreadable team key or key list skips nothing" holds for a missing file, not a
+damaged one.** Verified on the `json_keys` function: a truncated list still yields `DEV`, so its
+graphs are still skipped. The result is harmless. A key split from `"key":` by a newline or written
+with a `\u` escape is not read (graph reported, the safe side); `wi` writes neither. Say "missing or
+unmatched" in the comment and the test header.
+
+### What's solid
+
+- `test-guard-pool-capture.sh`: 236 passed, 0 failed. `test-ensure-environment.sh`: pass; with
+  `--mutants`, shipped green and every mutant red.
+- The tests can fail. In scratch copies of the guard these reddened it: no `-I`, `== True`, `any` for
+  `all`, no `^`, no `$`, no `re.MULTILINE`, only the first document checked, empty bulk allowed, the
+  team key passed before the list is read, no `cwd` fallback, `OSError` read as "no project",
+  `WI_KEYS_FILE` honoured.
+- Five mutants survived and are behaviour-equivalent for any list `wi` writes: no `re.escape`,
+  `Exception` for `BaseException`, and no type check on the key, the entries or the texts (each
+  still denies through the catch-all, or a crash that `|| exit 2` blocks).
+- The tool classification is read from `mcp.py`, so a new server tool fails the test.
+- Core in `claude/scripts/`, one wrapper per agent, names matching the existing pattern. A missing
+  core makes each wrapper exit non-zero (tested).
+
+### Carried to later units
+
+- Nothing runs `test-guard-pool-capture.sh` yet; U3b item 4 adds the audit check.
+- The registration, `claude/AGENTS.md` "Hook machinery" (U3b) and the `SPEC.md` sections (feature
+  close) are not in this unit.
+
+### Open questions
+
+None. No new `REVIEW.md` line proposed.
+
+## U2 — Pass 2 (2026-12-28): G1 to G4 and security S1 to S3 revised
+
+**Verdict: approve.** No blocker or major; one minor carried to U3b (N1). CPG: considered, not
+relevant — as in Pass 1.
+
+- **G1: fixed.** A non-boolean, missing or disagreeing flag has its own message, naming
+  `wi key pool DEV on|off`; `false` keeps the opt-out message.
+- **G2: fixed.** Both long-line cells are in; the unanchored pattern times one out.
+- **G3: fixed.** Both wrappers have the header.
+- **G4: fixed.** The comment and the test say "missing".
+- **S1: fixed.** `bash -p` and absolute paths; each reversion tried reddens the suite.
+- **S2: fixed.** Removing the empty-program check reddens "program not loaded blocks".
+- **S3: fixed**, and it agrees with `cypher-mcp/server.py`. Run through the server's MCP tool call
+  against a throwaway FalkorDB: 17 statements, 15 `agent` values (absent included), seeded and
+  empty, 510 cases. The guard gave no decision exactly when `agent` was absent, `null` or `""`, and
+  no such case changed the store. Positive controls: the producer write and the curator clear
+  changed it in the matrix, the author write in a separate call. The string `"null"` reaches the
+  server as no agent and is denied by the guard, the stricter side.
+
+**N1 (minor) — the widened matcher is carried only by the ledger.** Read: the coordination ledger's
+ruling names it; plan §3.5 and §4 U3b still give `mcp__falkor-chat-agent-team__.*` alone. A
+registration written from the plan drops the `cypher` rule silently, since this suite drives the
+wrappers and never reads a matcher. Suggestion: put the matcher in U3b's brief, and have the audit
+check that asserts it (U3b item 4 (c), expected string written out) land in a small round before the
+registration, red until U3b registers it. The guard section of `claude/docs/SPEC.md` should state
+the rule at close.
+
+Checks: `test-guard-pool-capture.sh` gave 498 passed, 0 failed, and the same in eight parallel runs
+on 4 CPUs (load 12); `test-ensure-environment.sh` passed (its mutants not rerun: only comments and
+cell names changed since Pass 1). In scratch copies, each of these reddened the suite: the old
+shebang in the core or either wrapper; a `PATH` lookup for `readlink` (core, `teco` wrapper), `dirname` (`teco` wrapper) or `python3`; no
+empty-program check; a falsy or blank `agent` read as none; every graph call passed; no team-repo
+early exit; no read hint; no disagreement, boolean or opt-out check; no `^`. Not run: a live
+registration, so how the harness reads the two-part matcher is unprobed.

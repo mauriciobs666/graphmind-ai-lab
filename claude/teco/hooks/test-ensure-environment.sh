@@ -27,6 +27,8 @@
 #      skills/cpg-analysis/references/freshness.md, incl. the two shapes that alone
 #      catch a mistyped MARKER_ORIGIN and a loosened SOURCE_DIRTY test, and an empty
 #      BUILT_AT on a pipeline marker. The stale report's next-step wording is pinned.
+#      Another claimed key's `cpg_<key>__<component>` graph is not reported; every near miss
+#      of that shape is, and so is everything when keys.json or the team key is missing.
 #   3. A GRAPH.LIST error reply is reported "could not list graphs", never silence.
 #   4. stdin left open costs at most ~2s (the drain is a bash builtin, no `timeout`).
 # Every non-silent output must parse as the hook's JSON shape.
@@ -98,6 +100,20 @@ done
 mkdir -p "$SB/dev-env"; cp "$SB/falkor-chat/scripts/start_server.sh" "$SB/dev-env/dev-env"
 chmod +x "$SB/falkor-chat/scripts/"*.sh "$SB/dev-env/dev-env"
 HOOK_SB="$SB/claude/teco/hooks/ensure-environment.sh"
+# the team key and the claimed keys: GAL is the sandbox repo's own, DEV and AB are other projects
+mkdir -p "$SB/.work-items" "$SB/skills/work-items"
+TEAM_JSON='{"key": "GAL", "components": ["repo"]}'
+KEYS_JSON='[
+  {"key": "GAL", "repo": "team", "feeds_pool": true},
+  {
+    "key": "DEV",
+    "repo": "dev",
+    "feeds_pool": true
+  },
+  {"key":"AB","repo":"ab","feeds_pool":false}
+]'
+printf '%s\n' "$TEAM_JSON" >"$SB/.work-items/project.json"
+printf '%s\n' "$KEYS_JSON" >"$SB/skills/work-items/keys.json"
 
 # ── throwaway FalkorDB + CPG fixtures ────────────────────────────────────────
 if (exec 3<>"/dev/tcp/127.0.0.1/$TEST_FALKORDB_PORT") 2>/dev/null; then
@@ -134,6 +150,17 @@ fixture cpg_legacy          unassessed "CREATE (:CpgBuildInfo {BUILT_AT:$TS, SOU
 fixture cpg_backfilled      unassessed "CREATE (:CpgBuildInfo {BUILT_AT:$TS, PROVENANCE:'hand-backfilled', SOURCE_ORIGIN:'src', SOURCE_COMMIT:'$C_B', SOURCE_TREE:'$T_B', SOURCE_DIRTY:false})"
 fixture cpg_two_markers     unassessed "CREATE (:CpgBuildInfo {BUILT_AT:$TS}), (:CpgBuildInfo {BUILT_AT:$TS})"
 fixture cpg_bad_origin      unassessed "CREATE (:CpgBuildInfo {BUILT_AT:$TS, PROVENANCE:'source-origin', SOURCE_ORIGIN:'nope', SOURCE_COMMIT:'$C_B', SOURCE_TREE:'$T_B', SOURCE_DIRTY:false})"
+# no marker, so each is "unassessed" unless the hook skips it
+NOMARK="CREATE (:METHOD {NAME:'x'})"
+fixture cpg_dev__x          ignored    "$NOMARK"
+fixture cpg_ab__front-end   ignored    "$NOMARK"
+fixture cpg_dev_env         unassessed "$NOMARK"   # single underscore: this repo's dev-env
+fixture cpg_gal__x          unassessed "$NOMARK"   # the team's own key
+fixture cpg_zz__x           unassessed "$NOMARK"   # not claimed
+fixture cpg_devx__x         unassessed "$NOMARK"   # not claimed, a claimed key as prefix
+fixture cpg_dev__           unassessed "$NOMARK"   # no component
+fixture cpg_DEV__y          unassessed "$NOMARK"   # the key is lower case in a graph name
+fixture cpg_x_dev__y        unassessed "$NOMARK"   # the key comes right after cpg_
 fixture other_graph         ignored    "CREATE (:CpgBuildInfo {BUILT_AT:'', SOURCE_DIRTY:true})"
 
 # ── running one cell ─────────────────────────────────────────────────────────
@@ -218,6 +245,17 @@ run_suite() {
   has 'ask graph-dba to rebuild it (the `ccg-impact-brief` playbook).'
   hasnt "teco step 3"
 
+  # a missing key list or team key skips nothing
+  local f
+  for f in skills/work-items/keys.json .work-items/project.json; do
+    CELL="missing $f"
+    mv "$SB/$f" "$SB/$f.away"
+    run_hook "$REALREDIS" FALKORDB_PORT="$TEST_FALKORDB_PORT" CPG_BUDGET_SECS=60
+    has "cpg_dev__x:"
+    has "cpg_gal__x:"
+    mv "$SB/$f.away" "$SB/$f"
+  done
+
   CELL="CPG budget spent"
   run_hook "$REALREDIS" FALKORDB_PORT="$TEST_FALKORDB_PORT" CPG_BUDGET_SECS=0
   has "time budget spent"
@@ -250,6 +288,9 @@ mutant list-error    's/if ! graph_list_ok "\$lrc" "\$out"; then/if false \&\& !
 mutant cpg-playbook  's/ (the \\`ccg-impact-brief\\` playbook)//' || ok=1
 mutant silent-down   's/^  tell "CPG freshness was not checked: the main.*/  :/' || ok=1
 mutant other-project 's/^  \*) exit 0 ;;/  *) ;;/' || ok=1
+mutant single-underscore 's/__\.+\$/_.+$/' || ok=1
+mutant no-skip       's/grep -vE "\$skip"/cat/' || ok=1
+mutant skips-team    's/grep -vx "\$team"/cat/' || ok=1
 mutant planted-path 's|Run ~/.claude/agents/teco/|Run claude/teco/|' || ok=1
 mutant launches      's|^  tell "CPG freshness was not checked: the main|  "$REPO_DIR/falkor-chat/scripts/start_falkordb.sh" -d; &|' || ok=1
 [ "$ok" -eq 0 ] && echo "PASS (shipped green, all mutants red)" || echo "FAIL"
