@@ -58,7 +58,7 @@ describe('the front page', () => {
       'src',
       '/shop/products/mechanical-keyboard-k200.jpg',
     );
-    for (const rule of ['Free shipping from $200', '14-day returns', '1-year warranty']) {
+    for (const rule of ['Free shipping from $200', 'Returns within 14 days of delivery', '1-year warranty']) {
       expect(within(hero).getByText(rule)).toBeVisible();
     }
     expect(within(hero).getByRole('link', { name: 'Shop all gear' })).toHaveAttribute('href', '/products');
@@ -110,7 +110,7 @@ describe('the front page', () => {
 
   it('leaves out what the catalogue does not have', async () => {
     open('/', { catalogue: without((c) => (c.products = [])) });
-    await main().findByText('30-day returns');
+    await main().findByText('Returns within 7 days of delivery');
     expect(main().getAllByRole('heading')).toHaveLength(1);
     expect(main().queryByRole('img')).toBeNull();
   });
@@ -268,7 +268,7 @@ describe('the product page', () => {
     const detail = document.querySelector('.detail')!;
     expect(detail).toHaveTextContent('Best seller');
     expect(detail).toHaveTextContent('$249.99');
-    for (const rule of ['Free shipping from $150', '30-day returns', '2-year warranty']) {
+    for (const rule of ['Free shipping from $150', 'Returns within 7 days of delivery', '2-year warranty']) {
       expect(detail).toHaveTextContent(rule);
     }
     const photo = main().getByRole('img', { name: 'A smartwatch' });

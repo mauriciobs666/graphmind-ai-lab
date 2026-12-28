@@ -61,7 +61,7 @@ export function catalogueIn(language: string): Catalogue {
       product('monitor-cable', 'Peripherals', language),
       product('headphones', 'Audio', language),
     ],
-    policies: { freeShippingFrom: 150, shippingCharge: 15, returnDays: 30, warrantyYears: 2 },
+    policies: { freeShippingFrom: 150, shippingCharge: 15, returnDays: 7, warrantyYears: 2 },
   };
 }
 

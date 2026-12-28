@@ -282,8 +282,8 @@
     },
     "policy": {
       "freeShipping": "Frete grátis a partir de {{amount}}",
-      "returns_one": "Devolução em até {{count}} dia",
-      "returns_other": "Devolução em até {{count}} dias",
+      "returns_one": "Devolução em até {{count}} dia após a entrega",
+      "returns_other": "Devolução em até {{count}} dias após a entrega",
       "warranty_one": "Garantia de {{count}} ano",
       "warranty_other": "Garantia de {{count}} anos"
     },

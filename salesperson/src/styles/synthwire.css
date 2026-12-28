@@ -113,8 +113,9 @@
   .link-btn:hover { color: var(--magenta); }
   .badge { position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2; padding: 0.2rem 0.6rem; background: var(--magenta-fill); color: #fff; font: 700 0.72rem/1.5 var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); padding-right: 1rem; }
   .badge--lg { top: 1rem; left: 1rem; font-size: 0.8rem; }
-  .perks { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; color: var(--muted); font-size: 0.9rem; margin-top: 2rem; min-height: 1.6em; }
-  .perks li::before { content: "◆"; color: var(--cyan); margin-right: 0.5rem; font-size: 0.7em; vertical-align: 0.12em; }
+  .perks { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; color: var(--muted); font-size: 0.9rem; margin-top: 2rem; }
+  .perks li { display: flex; align-items: baseline; gap: 0.5rem; }
+  .perks li::before { content: "◆"; color: var(--cyan); font-size: 0.7em; transform: translateY(-0.12em); }
   .perks--col { flex-direction: column; gap: 0.4rem; margin-top: 1.75rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
   .note { color: var(--muted); font-size: 0.9rem; min-height: 1.4em; margin-top: 0.75rem; }
   .note a { text-decoration: underline; }
@@ -178,6 +179,8 @@
   .hero { padding-block: clamp(2.5rem, 6cqi, 5.5rem) clamp(1.5rem, 3cqi, 3rem); }
   .hero__inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: clamp(2rem, 5cqi, 5rem); align-items: center; }
   .hero__copy { display: flex; flex-direction: column; align-items: flex-start; gap: 1.5rem; }
+  /* Room for the rules while they load: two rows, three on a phone. */
+  .hero__copy .perks { align-content: flex-start; min-height: calc(3.2em + 0.5rem); }
   .hero__art { position: relative; filter: drop-shadow(0 0 40px rgba(255, 47, 208, 0.28)) drop-shadow(0 0 16px rgba(25, 227, 255, 0.2)); }
   .frame--hero { --edge: var(--line-strong); padding: 0; border: 0; }
   .hero__art .frame { --cut: 28px; border: 1px solid var(--cyan); }
@@ -447,6 +450,9 @@
   }
 
   /* A phone with a much larger font: what stood side by side is stacked. */
+  @container page (max-width: 30em) {
+    .hero__copy .perks { min-height: calc(4.8em + 1rem); }
+  }
   @container page (max-width: 18em) {
     .line { grid-template-columns: minmax(0, 1fr); }
     .line__media, .line__info, .line .stepper, .line__count, .line__total { grid-area: auto; }

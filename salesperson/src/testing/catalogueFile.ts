@@ -30,6 +30,6 @@ export function catalogueFrom(file: CatalogueFile, language: Language): Catalogu
       }))
       // Cheapest first, equal prices by id: the server's order.
       .sort((a, b) => a.price - b.price || (a.productId < b.productId ? -1 : 1)),
-    policies: { freeShippingFrom: 150, shippingCharge: 15, returnDays: 30, warrantyYears: 2 },
+    policies: { freeShippingFrom: 150, shippingCharge: 15, returnDays: 7, warrantyYears: 2 },
   };
 }

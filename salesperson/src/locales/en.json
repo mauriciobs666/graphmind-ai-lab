@@ -282,8 +282,8 @@
     },
     "policy": {
       "freeShipping": "Free shipping from {{amount}}",
-      "returns_one": "{{count}}-day returns",
-      "returns_other": "{{count}}-day returns",
+      "returns_one": "Returns within {{count}} day of delivery",
+      "returns_other": "Returns within {{count}} days of delivery",
       "warranty_one": "{{count}}-year warranty",
       "warranty_other": "{{count}}-year warranty"
     },

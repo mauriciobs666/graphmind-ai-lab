@@ -282,8 +282,8 @@
     },
     "policy": {
       "freeShipping": "Envío gratis desde {{amount}}",
-      "returns_one": "{{count}} día para devoluciones",
-      "returns_other": "{{count}} días para devoluciones",
+      "returns_one": "Devoluciones hasta {{count}} día después de la entrega",
+      "returns_other": "Devoluciones hasta {{count}} días después de la entrega",
       "warranty_one": "Garantía de {{count}} año",
       "warranty_other": "Garantía de {{count}} años"
     },
