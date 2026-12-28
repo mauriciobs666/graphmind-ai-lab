@@ -262,17 +262,6 @@ From `docs/reviews/simple-hosted-key-impl.md` (repo root) Passes 13 and 15. Stor
 7. In a local run, a number of more than 4300 digits or extreme nesting in a tool argument ends the run:
    `_parse_tool_arguments` in `convo.py` catches only `JSONDecodeError`.
 
-### GAL-I02-K0105 — Item `cr-19` of the `chat-responder` pack asks for one thing and requires another
-
-- **Status:** 🔵 proposed — the owner decides, best before new runs are made on 0.2.0
-- **Priority:** medium
-- **Depends on:** none
-- **Touches:** file:model-bench/packs/chat-responder-grounded-answers/items.jsonl
-
-The question asks which task caused the delay, but `mustContain` requires "9 business days", so the full
-answer "12 items; laptop provisioning" fails. Recommended: `["12", "laptop provisioning"]`. Any change is
-a new pack version, so after new runs it makes them old again.
-
 ### GAL-I01-D0014 — `compare` prints a paired verdict after it says that the runs are unpaired
 
 - **Status:** 🔵 proposed

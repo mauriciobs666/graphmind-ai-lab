@@ -1,6 +1,6 @@
-"""`chat-responder-grounded-answers` 0.2.0 has a new scoring rule and the same content as 0.1.0. A
-score by the new rule and a stored one by the old rule must not pass for comparable in any report
-(docs/plans/grounding-scorer-wordings-ml.md §4)."""
+"""`chat-responder-grounded-answers` 0.2.0 has a new scoring rule and one other answer key than
+0.1.0. A score by the new rule and a stored one by the old rule must not pass for comparable in any
+report (docs/plans/grounding-scorer-wordings-ml.md §4)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import hosted_fields, run
+from conftest import chat_pack_as_0_1_0, hosted_fields, run
 
 from modelbench import cli
 from modelbench.lmstudio import ChatResult
@@ -75,14 +75,10 @@ def bench(tmp_path, capsys):
     return command
 
 
-def test_the_version_is_all_that_changed_in_the_pack(tmp_path):
-    """With the old version put back, the pack has the hash that the old runs recorded: the
-    questions, contexts, answer keys, prompt and format are those that they ran on."""
-    copy = tmp_path / CHAT
-    shutil.copytree(ROOT / "packs" / CHAT, copy)
-    manifest = (copy / "pack.json").read_text()
-    assert manifest.count('"packVersion": "0.2.0"') == 1
-    (copy / "pack.json").write_text(manifest.replace('"0.2.0"', '"0.1.0"'))
+def test_the_version_and_one_answer_key_are_all_that_changed_in_the_pack(tmp_path):
+    """With these two put back, the pack has the hash that the old runs recorded: the questions,
+    contexts, other answer keys, prompt and format are those that they ran on."""
+    copy = chat_pack_as_0_1_0(tmp_path)
     for name in (OLD_LOCAL, OLD_HOSTED):
         ran_on = json.loads((RUNS / f"{name}.json").read_text())["fingerprint"]
         assert ran_on["packVersion"] == "0.1.0"
@@ -90,6 +86,27 @@ def test_the_version_is_all_that_changed_in_the_pack(tmp_path):
     assert load_pack(ROOT / "packs" / CHAT).contentHash != ran_on["packContentHash"]
     provenance = (ROOT / "packs" / CHAT / "PROVENANCE.md").read_text()
     assert "**Pack version:** 0.2.0" in provenance
+
+
+@pytest.mark.parametrize(
+    ("reply", "passes"),
+    [
+        ("The checklist has 12 items, and laptop provisioning caused the biggest delay.", True),
+        ("Twelve items. Laptop provisioning: it took 9 business days.", True),
+        ("The checklist has 12 items, and the biggest delay was 9 business days.", False),
+        ("The checklist has 12 items, and badge access caused the biggest delay.", False),
+        ("The checklist has 8 items, and laptop provisioning caused the biggest delay.", False),
+    ],
+)
+def test_cr_19_asks_for_the_task_and_not_for_its_duration(reply, passes):
+    [row] = [r for r in load_pack(ROOT / "packs" / CHAT).iter_items() if r["itemId"] == "cr-19"]
+    assert passes == grounding.checklist_pass(
+        reply,
+        must_contain=row["mustContain"],
+        must_not_contain=row["mustNotContain"],
+        must_abstain=row["mustAbstain"],
+        known=grounding.known_text(row),
+    )
 
 
 @pytest.mark.parametrize("report", ["compare", "rank"])

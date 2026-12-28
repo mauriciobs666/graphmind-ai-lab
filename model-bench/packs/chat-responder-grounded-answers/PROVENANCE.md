@@ -2,9 +2,10 @@
 
 > **Pack version:** 0.2.0 · **Generated:** 2026-09-17T17:34:53Z
 
-**0.2.0 has the content of 0.1.0**: the same questions, contexts, answer keys, prompt and format. The
-scoring rule changed (`docs/plans/grounding-scorer-wordings-ml.md`), so a score of one version is not
-comparable with a score of the other.
+**0.2.0 has the questions, contexts, prompt and format of 0.1.0**, and one other answer key: `cr-19` asks
+which task caused the delay, and now requires "laptop provisioning" in place of "9 business days" (approved
+by the owner on 2026-12-28, `GAL-I02-K0105`). The scoring rule changed too (`docs/DESIGN.md` §6.5), so a
+score of one version is not comparable with a score of the other.
 
 `items.jsonl`'s 30 items are **authored content, not copied**: each `question` is a hand-written
 paraphrase (never a verbatim corpus message, FR-19) drawn from one or more threads of the

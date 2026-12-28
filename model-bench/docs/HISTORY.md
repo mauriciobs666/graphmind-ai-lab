@@ -2,6 +2,19 @@
 
 > Dated log of actual changes to the `model-bench` component. Most recent first.
 
+## 2026-12-28 — `cr-19` requires the task that it asks for (GAL-I02-K0105 delivered)
+
+**What:** `cr-19` of `chat-responder-grounded-answers` asks which task caused the biggest delay, but its answer key
+required how long it took, so "12 items; laptop provisioning" failed. `mustContain` is now
+`["12", "laptop provisioning"]` in place of `["12", "9 business days"]`. The owner approved it on 2026-12-28.
+The pack stays 0.2.0, as no 0.2.0 run was stored: all 22 stored runs of the pack are 0.1.0.
+
+**Effect:** the stored Haiku replies (run `…23:25:25Z-fa94df`) still score 28/30, and cr-19 still passes. An
+answer that gives the nine days without naming the task now fails.
+
+**Tests:** `tests/test_grounding_pack_version.py` pins both sides of the new key, and that with the version and
+this key put back the pack has the hash of the 0.1.0 runs. Suite: 5098 passed, 5 deselected, 2 xfailed.
+
 ## 2026-12-27 — The grounding scorer accepts ordinary wordings, and reports name old pack versions (GAL-F0018 delivered)
 
 **What:** `chat-responder-grounded-answers` marked right replies as wrong for their wording ("4 retry

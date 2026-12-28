@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import hosted_fields, model_fields, run
+from conftest import chat_pack_as_0_1_0, hosted_fields, model_fields, run
 from test_hosted_standalone import in_a_child
 
 from modelbench import cli
@@ -864,11 +864,9 @@ def test_a_result_stored_before_replies_were_kept_says_so(root, missed):
 
 def test_the_first_hosted_result_can_be_read(root, missed):
     """Its misses are in the file: `groundingRate` 0 on these ten. Read with the pack that it ran
-    on, which differs from the one of today in the version only."""
+    on."""
     (root / "packs").unlink()
-    shutil.copytree(ROOT / "packs" / CHAT, root / "packs" / CHAT)
-    manifest = root / "packs" / CHAT / "pack.json"
-    manifest.write_text(manifest.read_text().replace('"0.2.0"', '"0.1.0"'))
+    chat_pack_as_0_1_0(root / "packs")
     runs = root / "results" / "runs"
     runs.mkdir(parents=True)
     source = ROOT / "results" / "runs" / f"{FIRST_HOSTED}.json"

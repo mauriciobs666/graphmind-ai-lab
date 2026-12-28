@@ -20,6 +20,7 @@ child process needs the block installed by its launcher (`hosted_launcher.py`).
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -429,3 +430,19 @@ __all__ = [
     "run",
     "tmp_root",
 ]
+
+
+def chat_pack_as_0_1_0(folder: Path) -> Path:
+    """A copy, in `folder`, of the `chat-responder` pack that the runs of version 0.1.0 ran on: the
+    pack of today with its version and the answer key of cr-19 put back."""
+    name = "chat-responder-grounded-answers"
+    copy = folder / name
+    shutil.copytree(Path(__file__).resolve().parents[1] / "packs" / name, copy)
+    for file, now, then in (
+        ("pack.json", '"packVersion": "0.2.0"', '"packVersion": "0.1.0"'),
+        ("items.jsonl", '["12", "laptop provisioning"]', '["12", "9 business days"]'),
+    ):
+        text = (copy / file).read_text(encoding="utf-8")
+        assert text.count(now) == 1
+        (copy / file).write_text(text.replace(now, then), encoding="utf-8")
+    return copy
