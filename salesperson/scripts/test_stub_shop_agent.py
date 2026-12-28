@@ -248,7 +248,7 @@ class ScenarioTests(unittest.TestCase):
         first, then = calls("S12.9", "en", SCRIPTS.data["productSets"]["U5b-1"], "dry-run")
         self.assertEqual((names(first)[0], names(then)[:2]), ("place_order", ["save_profile", "place_order"]))
         first, then = calls("S2.2", "es", (MOUSE, KEYBOARD))                        # the agent asks for the order
-        self.assertEqual(first, [("post_message", {"text": "Puedes devolverlo en un plazo de 30 días. "
+        self.assertEqual(first, [("post_message", {"text": "El plazo de devolución es de 30 días. "
                                                            "¿Quieres que haga el pedido?"})])
         self.assertEqual(names(then), ["place_order", "post_message"])
         first, then = calls("S4.3", "pt-BR", (MOUSE, SSD))                          # and once more

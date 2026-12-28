@@ -83,7 +83,7 @@ REHEARSAL = [
     {"line": "S9.3", "language": "pt-BR", "status": 400},                           # a replaced conversation
     {"line": "S4.3", "language": "en", "calls": [{"name": "place_order"}]},         # the address is asked for: an early order
     {"line": "S2.2", "language": "es", "words": [                                   # so is the order: an early one
-        "Puedes devolverlo en un plazo de 30 días. ¿Quieres que haga el pedido?"]},
+        "El plazo de devolución es de 30 días. ¿Quieres que haga el pedido?"]},
     {"line": "S4.3", "language": "pt-BR", "calls": [{"name": "place_order"}]},      # the address is asked for, and
     {"line": "S4.4", "language": "pt-BR", "ops": [{"op": "saveAddress"}],           # the shop asks once more
      "words": ["O endereço está salvo. Posso fazer o pedido?"]},
