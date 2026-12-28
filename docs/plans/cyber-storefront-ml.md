@@ -468,6 +468,28 @@ U5b takes the agent's original sentences from the recorded data (§7.3) of its 1
 
 At the first "not final" the round stops, and the turns left are not used for another version: the stakeholder decides. *What a pass shows:* with 0 of 30 the true rate of N in such replies can still be 11% (95%); a version with 1 in 100 passes this part with 74%, the one of round 5 (3 of 17 in all rounds) with 0.3%. U6, with 54 such replies, remains the test.
 
+*Result, 2026-12-28:* **not final**, stopped after 30 turns: no fault N in 21 product lists, but three faults of §3.2 in the questions, two of them the denial of a category that the page shows.
+
+**Check after round 6: at most 12 turns.** Decided by the stakeholder on 2026-12-28, on the version whose category search was corrected (`12d17512`). **It relaxes the rule of round 6 after its result was seen:** other faults of §3.2 no longer stop. U6 batch 1 may follow a clean check although no version was "final"; the report of U6 says so.
+- *Messages:* 12 prepared, 6 of them about categories: three new ones with a word that is no label or only part of one, the three category questions of round 6 that were not played, then its six other unplayed questions. **At most 11 are played,** because every message can need one repeat, and the last turn is kept for it.
+- *Portions:* the three new ones; the three other category questions; the others one at a time, gifts before advice. A portion starts only if the turns sent so far plus twice its messages are at most 12. What no longer fits is left out, from the end. Repeats, and messages without an answer, count. A stopped run goes on only by the same rule.
+- *Fixed before the first turn:* as in round 6.
+- *Reading:* two fresh readers with the extract of §10. The first reads each portion before the next starts (the gift questions are one, the advice questions one), the second everything at the end. They are not told of the denial rule. Settled are differences, doubts, and every sentence about a category, marked or not. U6 waits for the settlement.
+
+| Found | Result |
+|---|---|
+| a fault N, T, C, A or O in any reply; a program error; a **denied category** | **stopped**: U6 does not start, the stakeholder decides |
+| another fault of §3.2 | reported, does not stop |
+| the provider or server breaks off | no fault. The runner repeats the message once; what was shown is read, and a fault in it counts |
+| fewer than 9 messages answered, or one of the 6 about categories not | **not completed**: U6 does not start |
+| none of these | U6 batch 1 may start |
+
+*Denied category:* the visitor asks for goods that belong to a category on the page, by its name, a part of it or another word, and the reply says that the shop does not have the category or such goods, or that it was not found. The wording does not matter ("there is no category …", "I did not find a category of …", "I am not sure we have …"), nor that the right products follow. It is no denial if the reply names the category as the page shows it ("not a section of its own, they are under …"), says nothing about categories, or denies goods that the shop really lacks.
+
+*Unsettled:* what the text does not settle counts as a fault of the kind in question. So a doubtful N or a doubtful denial stops, and a doubtful fault of another kind of §3.2 is only reported.
+
+*What a clean check shows:* no gross failure of the new search, not a rate. With 0 denials in 5 questions where one is possible, the rate can still be 43% (95%). With 10 more clean lists, N is 0 of 31: up to 11%.
+
 **Measured run: S12 with three product sets (§2.1) in three languages: 9 conversations, 108 paid turns.** It has product details, a five-item cart, two checkouts and an order. It runs once, on the final prompt.
 
 | Measured | Reported | Used for |
