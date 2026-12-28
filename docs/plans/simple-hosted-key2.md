@@ -22,10 +22,10 @@ CPG: considered, not relevant — no loaded graph covers `llm-gateway/`, `model-
 
 ### 3.1 Limits
 
-- **Defaults** are program constants, like the prices: run 250,000,000 and month 10,000,000,000 billionths of a dollar. Gateway and broker each hold them.
-- **The owner's values** are in `~/.config/llmgateway/simple/limits.json` (`run_nanousd`, `month_nanousd`, either may be absent), written with the key's private-file rules. The guard already keeps agents out. Gateway and broker read it for every call. A value is a whole number of billionths, 0 or more (not `true`). A missing file means the defaults. A file that is unsafe, unreadable or has any other content refuses hosted calls.
-- **Raising or lowering:** for good, `llm-gateway/bin/simple-key limit [--run US$] [--month US$]` (no option shows both values; a value not given is kept, so a file that cannot be read is replaced only when both are given). For one run, `model-bench/run.sh run ... --hosted-model claude-haiku-5-5 --limit-usd US$`. Each `US$` is a finite decimal, 0 or more; anything else (`nan`, `inf`, negative) is refused. Both commands are refused in an agent's session; `simple-key limit` also needs a terminal and is already refused by the installed guard. 0 stops all hosted calls (`--month 0`).
-- **Who has which limit:** every call has the month's; a call of component `model-bench`, and of no other, also has its run's (rows with that `run_id`), so ccg has none. The value travels as `--limit-usd` → `hosted.py:run_hosted_pack(..., run_limit_nanousd=None)` → `SimpleKeyClient(..., run_limit_nanousd=None)` → transport → `SpendLog.begin`; `None` means the owner's value, else the default.
+- **The amounts exist only in the gateway's configuration**, `~/.config/llmgateway/simple/limits.json` (`run_nanousd`, `month_nanousd`), written with the key's private-file rules; the guard already keeps agents out. Gateway and broker hold no default and read it for every call. A value is a whole number of billionths, 0 or more (not `true`).
+- **No file, or a value missing:** every hosted call, ccg's included, is refused as `limits-not-set`, before any row or connection. `--limit-usd` does not stand in for a stored value. A file that is unsafe, unreadable or has any other content is refused as `limits-unreadable`.
+- **Setting and changing:** for good, `llm-gateway/bin/simple-key limit [--run US$] [--month US$]` (no option shows what is set). It writes only a file that has both values: a value not given is taken from the stored file, and when there is none to take (no file, value missing, file unreadable) it writes nothing and names the command with both. For one run, `model-bench/run.sh run ... --hosted-model claude-haiku-5-5 --limit-usd US$`. Each `US$` is a finite decimal, 0 or more; anything else (`nan`, `inf`, negative) is refused. Both commands are refused in an agent's session; `simple-key limit` also needs a terminal and is already refused by the installed guard. 0 stops all hosted calls (`--month 0`).
+- **Who has which limit:** every call has the month's; a call of component `model-bench`, and of no other, also has its run's (rows with that `run_id`), so ccg has none. The value travels as `--limit-usd` → `hosted.py:run_hosted_pack(..., run_limit_nanousd=None)` → `SimpleKeyClient(..., run_limit_nanousd=None)` → transport → `SpendLog.begin`; `None` means the stored value.
 
 ### 3.2 The check
 
@@ -46,11 +46,11 @@ Inside the transaction that adds the row: sum what counts, and refuse when **spe
 
 **The record** becomes version 2: `begin` adds the column `bound_nanousd` to a version 1 file in the same transaction. From then on a process still running old code refuses to send. Before the upgrade it would send without a check, so L2 restarts the broker (exit 0; after exit 5, `start`). `spend.py` reads versions 1 and 2. A record that cannot be read refuses the call (`not-recorded`); a missing one counts as zero, so §3.5 protects it.
 
-**Failures:** `HostedStopped` gains `run-limit`, `month-limit` and `limits-unreadable`, never retried. The message gives the limit, the amount counted (an estimate) and the owner's remedy: `--limit-usd` or `simple-key limit --run`; `simple-key limit --month` or wait for next month. It fits 300 characters.
+**Failures:** `HostedStopped` gains `run-limit`, `month-limit`, `limits-not-set` and `limits-unreadable`, never retried. A limit message gives the limit, the amount counted (an estimate) and the owner's remedy: `--limit-usd` or `simple-key limit --run`; `simple-key limit --month` or wait for next month. `limits-not-set` reads: "hosted use is off: the spending limits are not set. The owner sets both with `llm-gateway/bin/simple-key limit --run <US$> --month <US$>`." `limits-unreadable` names the file and the same command. Each fits 300 characters. In model-bench the last two are refusals before anything is sent (`hosted.py:_NOTHING_SENT`, exit 4).
 
 ### 3.3 ccg
 
-The broker repeats §3.1 and §3.2 and refuses with `simpleKeyReason` `month-limit` or `limits-unreadable` (both `holderRefusal: key_missing`, which is final); `front/interpret.py:_REFUSED` learns the two. `tests/simple_key_cases.json` holds the two sides equal: defaults, limits-file cases, bound, what each row counts, month start, and the version 2 table with its upgrade.
+The broker repeats §3.1 and §3.2 and refuses with `simpleKeyReason` `month-limit`, `limits-not-set` or `limits-unreadable`, with the gateway's message (all `holderRefusal: key_missing`, which is final); `front/interpret.py:_REFUSED` learns the three. `tests/simple_key_cases.json` holds the two sides equal: limits-file cases (no file, `{}`, one value, bad values: refused with which reason; both values: accepted), bound, what each row counts, month start, and the version 2 table with its upgrade.
 
 A question the parsers resolve opens no model run, so it still answers at the limit.
 
@@ -68,13 +68,13 @@ On `run-limit` or `month-limit` with at least one reply, model-bench writes `mod
 
 ## 4. Build units
 
-In order; each is committed with its suites green and tested only against stand-ins with temporary key, record and limits paths.
+In order; each is committed with its suites green and tested only against stand-ins with temporary key, record and limits paths. Existing tests that send need a limits file in their fixtures: L1 adds it for the gateway and model-bench, L2 for ccg.
 
 | Unit | Change | Done when |
 |---|---|---|
-| **L1 Gateway** | `simplekey.py` (limits, version 2, check, reasons), `spend.py`, `limit` in `simplekey_cli.py`, the shared cases | a stand-in call is refused at each limit with zero connections; raised limit and next month work; two processes at the line send one call; each row of §3.2's table; broken limits file (bad values included) and record refuse; `limit` refuses a bad value and keeps the one not given; another component with a `run_id` has no run limit; `limit` refused in an agent session and without a terminal |
-| **L2 ccg** | `broker/simplekey.py`, `front/interpret.py`; then `cpg/infra/ccg-broker.sh restart` | shared cases pass; gateway and broker rows in one record reach the month limit together; at that limit a hosted question is refused with zero connections and no new row, and works after a raise and in the next month; a parsed question still answers |
-| **L3 model-bench** | `--limit-usd` in `cli.py` (refused without `--hosted-model`); stop handling and the replies file in `hosted.py`; `.gitignore`; READMEs for limits in `llm-gateway/`, `model-bench/`, `cpg/` | a stand-in run stops at its limit and at the month's, stores no record, writes the file; `compare`, `rank`, `side-by-side` output is unchanged by it; a month already at the limit refuses with exit 4; a bad `--limit-usd` value is refused |
+| **L1 Gateway** | `simplekey.py` (limits, version 2, check, reasons), `spend.py`, `limit` in `simplekey_cli.py` and its line in `setup` (§5), the shared cases | a stand-in call is refused at each limit with zero connections; raised limit and next month work; two processes at the line send one call; each row of §3.2's table; no file and either value missing send nothing and name the command; broken limits file (bad values included) and record refuse; `limit` refuses a bad value, keeps the one not given, and with one value and none stored writes nothing; `setup` prints the command only while the limits are not set; another component with a `run_id` has no run limit; `limit` refused in an agent session and without a terminal |
+| **L2 ccg** | `broker/simplekey.py`, `front/interpret.py`; then `cpg/infra/ccg-broker.sh restart` | shared cases pass; gateway and broker rows in one record reach the month limit together; with no limits, and at the month limit, a hosted question is refused with its message, zero connections and no new row, and works after a raise and in the next month; a parsed question still answers |
+| **L3 model-bench** | `--limit-usd` in `cli.py` (refused without `--hosted-model`); stop handling and the replies file in `hosted.py`; `.gitignore`; READMEs for limits in `llm-gateway/`, `model-bench/`, `cpg/` | a stand-in run stops at its limit and at the month's, stores no record, writes the file; `compare`, `rank`, `side-by-side` output is unchanged by it; no limits set, or a month already at the limit, refuses with exit 4; a bad `--limit-usd` value is refused |
 | **L4 Agent runs** | §3.5 in `simplekey.py`, `hosted.py`, `hosted_guard.py`; guard test rows and messages; `AGENTS.md`/README wording | with the session variable set: a stand-in run completes and another stops at its limit; a planted key is absent from output, record, result and the `results/stopped/` file; `confirm-content`, `--limit-usd`, `simple-key limit` and a direct `read_key` are refused; guard cases refuse each form and allow `--hosted-model` and `bin/spend` |
 
 L1 and L2 go back to back: after a new-code hosted call upgrades the record, ccg's hosted calls are refused until L2 is in and the broker restarted. **L4 starts only when L1 to L3 have passed review.** The installed guard keeps refusing agents until the owner reinstalls it.
@@ -85,15 +85,27 @@ AC-16 is covered by L1 to L3 (limits) and L4 (agent runs). At close, the live-sp
 
 ## 5. The owner's steps
 
-One, after L4 is committed and reviewed, in your own terminal at the repository root:
+Two commands, each once, in your own terminal at the repository root; no password, and `setup` need not be run again.
+
+**1. After L1 is committed and reviewed:**
+
+```
+llm-gateway/bin/simple-key limit --run 0.25 --month 10
+```
+
+From L1 until you run it, hosted model-bench runs are refused, and hosted ccg questions are too once the broker runs L2's code. ccg's questions that need no model, and local models, keep working.
+
+**2. After L4 is committed and reviewed:**
 
 ```
 llm-gateway/bin/simple-key guard
 ```
 
-Answer its one question. `setup` need not be run again, and no password is needed. Before that step agents cannot start runs; the limits already work without it.
+Answer its one question. Until then only agent-started runs are refused; your runs and ccg work within the limits.
 
-After it, an agent confirms harmlessly that `confirm-content`, `--limit-usd` and a `touch` of the record are refused with the words `Refused by the hosted-key guard` (the code refuses the first two by itself, so a plain refusal proves nothing). Only when you want to change a limit: `llm-gateway/bin/simple-key limit --run 0.50` or `--month 20`.
+After it, an agent confirms harmlessly that `confirm-content`, `--limit-usd` and a `touch` of the record are refused with the words `Refused by the hosted-key guard` (the code refuses the first two by itself, so a plain refusal proves nothing). To change a limit later, run command 1 with the new amount.
+
+**A new machine:** `setup` asks for and writes no amount. Its only change is to print command 1, with placeholders, while the limits are not set.
 
 ## 6. Risks and open questions
 
@@ -107,4 +119,4 @@ Open questions for the stakeholder: none.
 
 ## 7. Ready to implement
 
-Start with L1. New contracts: record version 2, `limits.json`, `simple-key limit`, `--limit-usd`, `results/stopped/`, three stop reasons, two broker refusal reasons, two client arguments and the changed guard.
+Start with L1. New contracts: record version 2, `limits.json`, `simple-key limit`, `--limit-usd`, `results/stopped/`, four stop reasons, three broker refusal reasons, two client arguments and the changed guard.
