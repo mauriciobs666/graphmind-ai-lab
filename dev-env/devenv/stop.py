@@ -522,18 +522,25 @@ class NoTerminal(Exception):
     pass
 
 
+def has_terminal() -> bool:
+    try:  # the last: in the background, where reading would suspend it with the lock
+        return os.isatty(0) and os.isatty(1) and os.tcgetpgrp(0) == os.getpgrp()
+    except OSError:  # not our terminal, or it has gone
+        return False
+
+
 def ask(question: str, limit_s: float) -> str | None:
     """None: yes. Otherwise why it counts as a no. NoTerminal when nobody can be asked."""
+    if not has_terminal():
+        raise NoTerminal
     try:
-        if not os.isatty(0) or not os.isatty(1) or os.tcgetpgrp(0) != os.getpgrp():
-            raise NoTerminal  # the last: in the background, where reading would suspend it with the lock
         termios.tcflush(0, termios.TCIFLUSH)  # nothing typed before the question answers it
         print(question, end=" ", flush=True)
         if not select.select([0], [], [], limit_s)[0]:
             print(flush=True)
             return f"no answer within {limit_s:.0f} s"
         answer = os.read(0, 1000)
-    except (OSError, termios.error):  # not our terminal, or it has gone
+    except (OSError, termios.error):  # it has gone
         raise NoTerminal from None
     if not answer.endswith(b"\n"):
         print(flush=True)
@@ -610,8 +617,8 @@ def run(cfg: Config, environ: Mapping[str, str], yes: bool, put: Callable[[str],
         try:
             found = look(cfg, environ)
             put(found.text())
-            if found.asks and not _agreed(cfg, yes, "Stop all the same? What is marked with ! is cut off or "
-                                          "loses the environment.", say):
+            if (found.asks or not has_terminal()) and not _agreed(
+                    cfg, yes, "Stop all the same? What is marked with ! is cut off or loses the environment.", say):
                 return EXIT_NOT_CONFIRMED
             now = Stopping(cfg, environ, found, found, _cannot_say(found), put, say,
                            lambda: _Look(cfg, environ).clients_now(now.found))

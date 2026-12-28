@@ -74,22 +74,22 @@ class LastEnd(ShutdownCase):
                 ((0, []), 1, f"was not running; {MISSING} (exit code 0")):
             with self.subTest(words):
                 old = self.box.ended_database(*args)
-                code, text = self.stop()
+                code, text = self.stop("--yes")
                 self.assertIn(words, self.line(text, "Main database"))
                 self.assertEqual(code, code_wanted, text)
                 self.assertEqual(f"docker logs {old['Id'][:12]}" in text, code_wanted == 1)
         self.box.set_containers([])
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertIn("not running; how it last ended is not known", self.line(text, "Main database"))
         self.assertEqual(code, 1, text)
 
     def test_a_stop_and_the_next_one(self):
         """Its container stays, and proves the end a second time."""
         self.database()
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual((code, self.the_one()["State"]["Status"]), (0, "exited"), text)
         self.assertIn("stopped; every write that it had confirmed is saved", self.line(text, "Main database"))
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 0, text)
         self.assertIn("was not running; saved when it ended", self.line(text, "Main database"))
         self.assertNotIn("missing", " ".join(self.start()["notes"]))
@@ -127,7 +127,7 @@ class LastEnd(ShutdownCase):
         self.box.set_containers([db])
         self.assertIn("restart policy ‹always›", " ".join(self.box.status()[1]["services"]["database"]["notes"]))
         self.box.docker_says("fail", "update")
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertRegex(self.line(text, "Main database"), "saved at .* and left running, because its restart policy "
                                                            "‹always› could not be taken off")
@@ -137,7 +137,7 @@ class LastEnd(ShutdownCase):
         self.assertEqual(self.the_one()["HostConfig"]["RestartPolicy"]["Name"], "no")
         db["HostConfig"]["RestartPolicy"]["Name"] = "always"
         self.box.set_containers([db])
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual((code, self.the_one()["HostConfig"]["RestartPolicy"]["Name"]), (0, "no"), text)
 
     def test_started_again_between_the_save_and_the_shutdown(self):
@@ -147,7 +147,7 @@ class LastEnd(ShutdownCase):
         self.stub("docker", "false", docker, first=f"""
 if [ "$1" = wait ]; then /usr/bin/sed -i 's/"StartedAt": "[^"]*"/"StartedAt": "2026-12-25T23:00:00Z"/' \
   "{self.box.tree}/bin/containers.json"; fi""")
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertIn("left running, because it was started again since", self.line(text, "Main database"))
         self.database_stays(text)
@@ -159,7 +159,7 @@ if [ "$1" = wait ]; then /usr/bin/sed -i 's/"StartedAt": "[^"]*"/"StartedAt": "2
         self.stub("docker", "false", docker, first=f"""
 if [ "$1" = wait ]; then /usr/bin/sed -i 's/"Status": "running"/"Status": "exited"/' "{self.box.tree}/bin/containers.json"
   {{ echo 0; exit; }}; fi""")
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertRegex(self.line(text, "Main database"), "it ended by itself, so its last save is not confirmed.*; its "
                                                            "log: docker logs ")

@@ -2,6 +2,13 @@
 
 > Dated log of actual changes to the `dev-env` component. Most recent first.
 
+## 2026-12-28 — `stop` without a terminal never goes ahead by itself (corrects GAL-F0080)
+
+**What:** without a terminal and without `--yes`, `stop` lists, stops nothing and ends with exit 3, also when there is no
+reason to ask or nothing runs; before, it then went on without asking. In a terminal and with `--yes` nothing changed.
+
+**Spec:** `dev-env/docs/DESIGN.md` §1, §6. Check: `dev-env/docs/reviews/stop-without-terminal-impl.md`.
+
 ## 2026-12-28 — GAL-F0080 delivered: one command starts, shows and stops the development environment
 
 **What:** `dev-env start`, `status` and `stop` for the six services of this repository. They are in use since 2026-12-27:

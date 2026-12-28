@@ -150,7 +150,7 @@ class Servers(ShutdownCase):
         code, result = self.box.start()
         self.assertEqual(code, 0, result)
         self.assertEqual(len(self.box.units()), 3)
-        code, text = self.stop()
+        code, text = self.unasked()
         self.assertEqual(code, 0, text)
         for title in ("Dashboard", "Main server", "Agents' server", "ccg's database"):
             self.assertTrue(self.line(text, title).endswith(": stopped"), text)
@@ -198,7 +198,7 @@ class Servers(ShutdownCase):
                             venv / "python3", venv / "uvicorn", "falkorchat.app:app", "--port", self.cfg.agents_port],
                            env=CLEAN | {"FALKORCHAT_WS_ID": "agent-team", "FALKORCHAT_DRAIN_FILE": str(self.drain)})
         self.box.who(self.cfg.agents_port)
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 0, text)
         self.assertIn("stopped; ended by force", self.line(text, "Main server"))
         self.assertIn("stopped; ended by force", self.line(text, "Agents' server"))
@@ -215,7 +215,7 @@ server.serve_forever()"""))
             p.kill()
             p.wait()
         self.up(database=False)
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 0, text)
         self.assertNotIn("by force", text)
         self.assertEqual([p.wait(1) for p in self.servers], [0, 0])
@@ -248,7 +248,7 @@ server.serve_forever()"""))
                                 "exit $code\n")
                 stub.chmod(0o755)
                 self.change(systemctl=str(stub))
-                code, text = self.stop()
+                code, text = self.stop("--yes")
                 self.change(systemctl="/usr/bin/systemctl")
                 self.assertEqual(code, 0, text)
                 said = self.line(text, "Main server")
@@ -261,7 +261,7 @@ server.serve_forever()"""))
         stub.write_text('#!/bin/bash\ncase " $* " in *" stop "*) exec sleep 60 ;; esac\nexec /usr/bin/systemctl "$@"\n')
         stub.chmod(0o755)
         self.change(systemctl=str(stub), unit_stop_wait_s=2)
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertIn("not stopped: it has not ended", self.line(text, "Main server"))
         self.assertRegex(self.line(text, "Main database"),
@@ -501,7 +501,7 @@ server.serve_forever()"""))
                         venv / "python3", venv / "uvicorn", "falkorchat.app:app", "--port", str(self.cfg.main_port)],
                        check=True, timeout=30)
         who = self.box.who(self.cfg.main_port)
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertIn(f"process {who['pid']} runs in the unit {unit}, which is not its own",
                       self.line(text, "Main server"))
@@ -526,7 +526,7 @@ open(f"{tree}/child", "w").write(str(child.pid))"""))
         self.assertTrue(until(lambda: born.exists() and born.read_text()))  # the port listens before that
         child = int(born.read_text())
         time.sleep(1)
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 0, text)
         self.assertIn("stopped; ended by force", self.line(text, "Main server"))
         self.assertTrue(until(lambda: not os.path.exists(f"/proc/{child}") or
@@ -689,7 +689,7 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], close_f
         (venv / "python3").symlink_to("/usr/bin/python3")
         (venv / "uvicorn").write_text((self.box.tree / "falkor-chat/server/.venv/bin/uvicorn").read_text())
         p = self.box.server(self.cfg.main_port, "acme", venv=venv.parent)
-        code, text = self.stop()
+        code, text = self.unasked()
         self.assertEqual(code, 0, text)
         self.assertIsNone(p.poll())
         self.assertIn("was not running; process", self.line(text, "Main server"))
@@ -821,7 +821,7 @@ class Ccg(ShutdownCase):
         log = self.cfg.log_file("ccg-database")
         log.unlink()
         log.mkdir()
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertRegex(self.line(text, "ccg's database"), "stopped; its log .* cannot be written: Is a directory")
         self.assertRegex(self.line(text, "Main database"), "saved at .* and left running, because .*cannot be written")
@@ -833,8 +833,7 @@ class Ccg(ShutdownCase):
         (ccg,) = [c for c in found if c["Name"] == f"/{self.cfg.ccg_container}"]
         ccg["State"]["Status"] = "paused"
         self.box.set_containers(found)
-        code, text = self.stop()
-        self.assertEqual(code, 3, text)
+        self.asks_for("is paused")
         code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertIn("is paused", self.line(text, "ccg's database"))
@@ -886,7 +885,7 @@ class Ccg(ShutdownCase):
     def test_a_down_that_fails_does_not_hold_back_the_database(self):
         self.box.start()
         self.box.behave("ccg-falkordb.sh", "exit 4")
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertIn("not stopped: its script failed (exit status 4)", self.line(text, "ccg's database"))
         self.assertEqual(self.line(text, "Main database"), "Main database: stopped; every write that it had confirmed is saved")
@@ -916,7 +915,7 @@ class Database(ShutdownCase):
                 (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
                 self.change(save_wait_s=20 if saves is None else 2)
                 self.redis(**replies)
-                code, text = self.stop()
+                code, text = self.stop("--yes")
                 self.assertEqual(code, 1, text)
                 self.assertRegex(re.sub(r"\s+", " ", text), re.escape("Main database: left running, because ") + ".*"
                                  + re.escape(why))
@@ -929,14 +928,14 @@ class Database(ShutdownCase):
 
     def test_a_background_save_is_waited_for(self):
         self.redis(SAVE=["ERR Background save already in progress"] * 2 + ["OK"])
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual((code, self.execs().count("redis-cli SAVE")), (0, 3), text)
 
     def test_refused(self):
         self.redis(SHUTDOWN=["ERR Errors trying to SHUTDOWN. Check logs."])
         began = time.monotonic()
         self.change(shutdown_wait_s=60)
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertLess(time.monotonic() - began, 55)  # not at the limit
         self.assertEqual(code, 1, text)
         self.assertIn("left running, because it refused to shut down: ERR Errors trying",
@@ -953,7 +952,7 @@ class Database(ShutdownCase):
                 if not self.names():
                     self.box.our_database()
                 self.redis(SHUTDOWN=[how])
-                code, text = self.stop()
+                code, text = self.stop("--yes")
                 self.assertEqual(code, 1, text)
                 self.assertRegex(self.line(text, "Main database"), rf"{words}\. It was last saved at 20\d\d-")
                 self.assertFalse(self.cfg.shutdown_mark_file.exists())
@@ -965,7 +964,7 @@ class Database(ShutdownCase):
                 self.redis(SHUTDOWN=[how])
                 self.change(shutdown_wait_s=3)
                 began = time.monotonic()
-                code, text = self.stop()
+                code, text = self.stop("--yes")
                 self.assertLess(time.monotonic() - began, 200)
                 self.assertEqual(code, 1, text)
                 said = self.line(text, "Main database")
@@ -1066,7 +1065,7 @@ class Database(ShutdownCase):
     def test_the_mark_cannot_be_written(self):
         self.cfg.shutdown_mark_file.parent.mkdir(exist_ok=True)
         self.cfg.shutdown_mark_file.mkdir()
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertRegex(self.line(text, "Main database"),
                          "saved at .* and left running, because .*db-shutdown-sent.* cannot be written")
@@ -1077,7 +1076,7 @@ class Database(ShutdownCase):
         """Nothing was sent, so nothing "may still stop"."""
         self.redis(SHUTDOWN=[{"refused": "Error response from daemon: Container x is paused, unpause it first"}])
         self.change(shutdown_wait_s=60)
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertRegex(self.line(text, "Main database"), "saved at .* and left running, because Docker did not send it "
                                                            "the shutdown: Error response from daemon")
@@ -1124,7 +1123,7 @@ class Database(ShutdownCase):
                     self.box.our_database()
                 (self.box.tree / "bin/docker.calls").unlink(missing_ok=True)
                 self.redis(**replies)
-                code, text = self.stop()
+                code, text = self.stop("--yes")
                 self.assertEqual(code, 1, text)
                 self.assertRegex(self.line(text, "Main database"), words)
                 self.assertNotIn("left running", text)
@@ -1139,7 +1138,7 @@ class Database(ShutdownCase):
         text = fake.read_text()
         fake.write_text(text.replace("        print(reply)\n", "        print(reply)\n        if reply == 'ERR':\n"
                                      "            open(f'{here}/docker.down', 'w').close()\n"))
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertIn("left running, because its save failed: ERR", self.line(text, "Main database"))
 
@@ -1151,7 +1150,7 @@ class Database(ShutdownCase):
         stub.chmod(0o755)
         self.change(systemctl=str(stub), unit_stop_wait_s=2)
         self.redis(SAVE=[{"crash": "OK"}])
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertRegex(self.line(text, "Main database"),
                          r"it ended by itself, so its last save is not confirmed\. It was last saved at 20")
@@ -1162,7 +1161,7 @@ class Database(ShutdownCase):
         os.makedirs(self.cfg.state_dir, mode=0o700, exist_ok=True)
         launch.open_log(what.log, "a test downloads")
         self.assertEqual(launch.in_unit(self.cfg, what).returncode, 0)
-        code, text = self.stop()
+        code, text = self.unasked()
         self.assertEqual(code, 0, text)
         still = text[text.index("Still running, and not touched:"):]
         self.assertIn(f"  the download of the databases' image, in {what.unit}\n", still)
@@ -1171,7 +1170,7 @@ class Database(ShutdownCase):
         self.assertNotIn(what.unit, before)
 
     def test_docker_stop_and_kill_are_never_used(self):
-        self.assertEqual(self.stop()[0], 0)
+        self.assertEqual(self.stop("--yes")[0], 0)
         self.assertEqual({c.split()[0] for c in self.box.docker_calls()} & {"stop", "kill", "rm"}, set())
 
 
@@ -1243,7 +1242,7 @@ class StartAfter(ShutdownCase):
         """SIGKILL leaves the drain file and the mark; `start` clears both, once the database is sound."""
         self.redis(SHUTDOWN=["stays"])
         self.change(shutdown_wait_s=60)
-        stop = self.box.dev_env(STOP, env=self.env(), wait=False)
+        stop = self.box.dev_env(STOP, "--yes", env=self.env(), wait=False)
         self.assertTrue(until(lambda: "redis-cli SHUTDOWN SAVE" in self.execs(), 60))
         self.assertEqual(self.cfg.shutdown_mark_file.read_text(), self.db["Id"])
         stop.kill()

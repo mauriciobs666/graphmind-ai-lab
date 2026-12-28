@@ -8,7 +8,7 @@ Use: `dev-env/README.md`; code: `dev-env/AGENTS.md`.
 
 - `start [--only SERVICE] [--rebuild-ccg [SYSTEM]] [--json]`
 - `status [--json]`
-- `stop [--yes]`: `--yes` answers both questions of section 6
+- `stop [--yes]`: `--yes` answers both questions of section 6, with or without a terminal
 
 `--rebuild-ccg` goes with no `--only`, or with `--only ccg-database`. Without a system it takes the only one that ccg
 serves; with several, or an unknown name, it is wrong use. Results go to standard output, messages about the command
@@ -20,7 +20,7 @@ Exit codes:
 - 1: a service is not ready, the rebuild asked for was not launched, `stop` has not proven everything, or the command
   was refused or could not use its files
 - 2: another `start` or `stop` still held the lock after 10 minutes; nothing was done
-- 3: `stop` needed a yes and got none; nothing was stopped
+- 3: `stop` needed a yes and got none, as always without a terminal and `--yes`; nothing was stopped
 - 64: wrong use; nothing was done, and no JSON is printed
 - 129, 130, 131, 143: ended by SIGHUP, SIGINT, SIGQUIT, SIGTERM
 
@@ -138,12 +138,15 @@ its end; shown as "cut off"), `not run` (another one was running) or `unknown`.
 
 1. **List:** the agent sessions that Claude Code lists, work in progress, who is connected to the main database now,
    and the services. A line with `!` is a reason to ask.
-2. **Question,** only if there is a reason. `y` or `yes` goes on; anything else, 120 s of silence or no terminal is a
-   no. With no reason it goes on, even without a terminal.
+2. **Question,** in a terminal only if there is a reason; with none it goes on. `y` or `yes` goes on; anything else or
+   120 s of silence is a no. Without a terminal it is always a no, also when there is no reason or nothing of ours
+   runs: nothing is drained or stopped. No terminal means that standard input or output is none, or that the command
+   runs in the background of one.
 3. **Drain:** from here until the end, or a no, the drain file makes both servers refuse new work. `stop` waits at
    most 90 s until each has said in one answer that it does and that nothing is unfinished. The broker's open calls are waited for too, but it goes on taking new
    ones.
-4. **Second look:** what is not confirmed, and each new reason, is shown and asked about by the same rules.
+4. **Second look:** what is not confirmed, and each new reason, is shown and asked about; with neither it goes on. A
+   terminal that has gone by then is a no to that question.
 5. **Ending:** the dashboard, both servers and the broker at once; then ccg's rebuilds, ccg's database, and last the
    main database. Each is looked at again first.
 6. **Report:** what was cut off, that ccg's graph is gone, who holds ports 6379, 8000 and 8200, and what still runs.

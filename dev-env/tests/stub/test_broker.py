@@ -256,7 +256,7 @@ class Stop(ShutdownCase):
     def test_it_is_stopped_by_its_own_verb(self):
         self.up()
         pid = self.box.broker_by_hand().pid
-        code, text = self.stop()
+        code, text = self.unasked()
         self.assertEqual(code, 0, text)
         self.assertIn("would be stopped: Main server, Agents' server, ccg's broker, Main database", text)
         self.assertEqual(self.broker(text), "ccg's broker: stopped")
@@ -265,7 +265,7 @@ class Stop(ShutdownCase):
 
     def test_what_start_launched_goes_with_everything(self):
         self.assertEqual(self.box.start()[0], 0)
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 0, text)
         self.assertEqual((self.broker(text), self.box.broker_pid()), ("ccg's broker: stopped", 0))
 
@@ -329,7 +329,7 @@ class Stop(ShutdownCase):
     def test_whether_calls_were_cut_off_is_not_known(self):
         self.box.broker_by_hand()
         self.box.broker_says(stop=[{"fields": {"cut": "unknown"}}])
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 0, text)
         self.assertIn("whether open calls were cut off is not known", self.broker(text))
 
@@ -352,7 +352,7 @@ class Stop(ShutdownCase):
         self.box.broker_by_hand()
         self.box.broker_says(stop=[{"code": 5, "fields": {"state": "still-stopping"} | UNKNOWN,
                                     "second": "still stopping, 10 s waited: run `cpg/infra/ccg-broker.sh stop` again."}])
-        code, text = self.stop()
+        code, text = self.stop("--yes")
         self.assertEqual(code, 1, text)
         self.assertIn("not stopped: it is still stopping", self.broker(text))
         self.assertIn("‹still stopping, 10 s waited: run `cpg/infra/ccg-broker.sh stop` again.›", self.broker(text))
@@ -373,7 +373,7 @@ class Stop(ShutdownCase):
                 self.db = self.box.our_database()
                 pid = self.box.broker_by_hand().pid
                 self.box.broker_says(stop=[reply])
-                code, text = self.stop()
+                code, text = self.stop("--yes")
                 self.assertEqual(code, 1, text)
                 self.assertIn("not stopped: ", self.broker(text))
                 self.assertIn("Main database: stopped", text)
@@ -446,7 +446,7 @@ class Stop(ShutdownCase):
         entry = self.box.tree / ENTRY
         text = entry.read_text()
         entry.unlink()
-        code, said = self.stop()
+        code, said = self.unasked()
         self.assertEqual(code, 0, said)
         self.assertEqual(self.broker(said), "ccg's broker: was not running; its entry point is not there")
         entry.write_text(text)
@@ -467,7 +467,7 @@ class Stop(ShutdownCase):
     def test_nothing_else_was_drained(self):
         """The line on refused work is about the servers only."""
         self.box.broker_by_hand()
-        _, text = self.stop()
+        _, text = self.stop("--yes")
         self.assertNotIn("The servers refuse", text)
         self.assertRegex(text, r"Waiting until nothing is unfinished, at most 6 s\.")
 
