@@ -121,3 +121,4 @@ None.
 2026-12-28 — May the agent change the cart wrongly, for example the wrong quantity or an item added twice? → Never; one such change fails the test, as with orders (AC-18, AC-16).
 2026-12-28 — Must every answer about returns and the warranty be right? → At least 9 in 10, all languages together (AC-14).
 2026-12-28 — After 3 of 36 conversations of the repeated first batch had a fault: who writes replies about the cart and orders? → The shop alone, and another question in the same message may go unanswered (FR-16, AC-16; overturns the agent adding its own words to cart and order replies, 2026-12-24).
+2026-12-28 — Should the Fitness Tracker Band's page say that it can go in the pool, like the watch with the same 5 ATM rating? → Yes (FR-5, FR-6).
