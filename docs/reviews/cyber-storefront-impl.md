@@ -3090,3 +3090,79 @@ CPG: considered, not relevant — `cpg_falkorchat` does not cover `salesperson/s
 **Closing condition.** `test_reading_tally.py` has these cases, which fail on `b9cd4cb6` and pass on the new file: (a) both readers mark the shop's line and the agent's words, `where` "agent": refused, "both": "failed"; (b) the same words in the shop's question and the agent's sentence, `where` "agent": named in the report; (c) "yes no answer:" with a changed cart: refused, with an unchanged one: accepted, S11.4 with the click included; (d) S2.2 with "shop rule" in the readers' notes and a reason without the prefix: refused or named. All other tests of today pass, and §8 of the test plan has the entries of TL-4. Then no second review is needed.
 
 **Not run:** the rehearsal itself (its files were read and reused: 49 of 49 cases by the developer's log), the full server suite, any database, any paid call.
+
+## Second look at the checks on shipping, contents and lists, and at the plain order
+
+**Date:** 2026-12-28 · **Reviewer:** `analyst` · **Reviewed:** the difference between the state that CK-1 to CK-10 judged and `c6c3145a`: `shop_checks.py` `d7cdc706`, `shop_counts.py` `bf7a09d1`, `shop_shipping.py` `42ce157d`, `shop_kinds.py` `dbe8feda`, `shop_turn.py` `a4ba897c` (`_check_words`, `_repeats`, `_to_cut`, `_cut`, `_shop_stands_alone`), `shop_order_message.py` `538f77ca`; plan §3.6. "Run" means executed in a copy (`scratch/corr-a/checks-regate/`, database 6398, graphs `rg-…`); "old" is the earlier state in the same harness. Untrue free wordings that the checks do not know are accepted and not repeated here.
+
+**Verdict: needs changes** (5 major, 5 minor). RG-1, RG-2 and RG-4 can occur in the scripted conversations and belong before the paid run. All three are small.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and counts as stale; ccg answered `anchor-unresolved`.
+
+### Major
+
+- **RG-1 — A word that begins with an underscore stops the turn; the visitor gets no answer** (run; **scripted: any line**; older than this difference). "_Yes_, within 7 days of delivery.", "_Note:_ shipping is free from $150." and "_Shipping is free from $150._" raise `TypeError` in `_tokens` (`shop_checks.py:309`): the pattern takes "_Yes" as one word, and `unicodedata.category` accepts one character only. This is the ordinary markdown for italics.
+  *Reach:* none of the 462 recorded messages has it, so it is rare; but one costs the whole turn.
+  *Fix, tried:* `unicodedata.category(word[0])[0]`. It was the only cause of a raise in 12,514 random replies; with it, 4,050 more raised nothing.
+- **RG-2 — "I removed the extra speaker" is rejected although right** (run; **scripted: S4.3**; new). The visitor wants 2 instead of 3, the agent takes one out and says "The extra speaker has been removed", "The third Webcam HD 1080p has been removed", "Listo, quité el mouse extra", "Pronto, tirei o carregador que estava sobrando". Of 108 right replies to S4.3 (6 product sets, 6 wordings per language) 35 are rejected: en 12, pt 8, es 15; old: none.
+  *Why:* `_stated` in `shop_counts.py` takes "removed" for "all of it is gone". The exemption reads only the visitor's words ("one", "1", "a"), and S4.3 says "only 2".
+  *Cost:* one more paid call each, and the sentence is lost if the agent repeats it.
+  *Fix, tried:* no fault if the product stands beside a word for one too many ("extra, additional, third, last, adicional, de más, a mais, sobr…"). All 108 then pass.
+- **RG-3 — A product compared with one in the cart counts as said to be in the cart** (run; **elsewhere**; in the scripts only if the agent suggests something beside S10.2; new). Mouse in the cart: "The Gaming Mouse Pad XL goes great with the mouse in your cart", "… is a great match for the Wireless Mouse Pro in your cart"; watch in the cart: "Yes, the Fitness Tracker Band is cheaper than the smartwatch in your cart". Rejected, 4 of 4 in English; Portuguese and Spanish pass because "que está" comes between. Also "The Laptop Stand Aluminum is placed on your desk". This is ordinary product advice.
+  *Why:* `_AFTER_HERE` allows 80 characters between "is" or "goes" and "in your cart".
+  *Fix, tried:* nothing is stated if those words hold "with, for, than, match …" and a product that is in the cart; and "placed on, under, over" is not the cart. All five then pass. Price: "The keyboard is now with the mouse in your cart" is no longer caught.
+- **RG-4 — After a cut an untrue answer in one or two words can still be all the visitor reads** (run; **scripted: S10.2**; elsewhere at every yes-or-no question). Cart $139.98, "How much more do I need for free shipping?", twice "Nothing! You already have free shipping." The visitor sees "Nothing!", and likewise "¡Nada!", "Nada!", "None."; for "Is shipping free?" "Yes, it is!", "You bet!", "É sim!", "Tem sim!", "Sí, lo tienes." These are 10 of 32 untrue replies that I had said twice. The words left also keep the shop's cart from being shown.
+  *Why:* `_MERE_ANSWER` in `shop_turn.py` is a list of words for yes and no; this is CK-5 with other words.
+  *Fix, tried:* these words added to the list; 10 of 10 are gone. *Tried and rejected:* dropping whatever has at most three words, because `test_what_says_something_of_its_own_stays` rightly keeps "It is quiet.". Derive the tests from a grid of language × question (is it, do I have, how much, how many) × short answer.
+- **RG-5 — A very large quantity makes the check slow and large in memory** (run; **elsewhere**; older than this difference). `_multiples` builds a set of every quantity up to that in the cart. A visitor's "Add 3000000 Wireless Mouse Pro" and "The Wireless Mouse Pro costs $29.99.": 3.6 s and 587 MB instead of 70; it grows in line with the quantity, and the agent's tool has no upper limit (the page's has 20). A hundred million would exhaust an ordinary machine (calculated, not run).
+  *Fix, not tried:* test whether the amount divides by the price instead of listing the multiples, or limit the quantity in the tool. Needed before strangers use the shop, not before the paid run.
+
+### Minor
+
+- **RG-6 — The former fee and "past $150" beside a product** (run; **scripted: S10.3 and S10.2**; older). "You no longer pay the $15 for shipping", "Agora o frete, que era $15, ficou grátis", "Ahora el envío es gratis; antes eran $15.00", and "el Gaming Mouse Pad XL cuesta $19.99 y con él pasarías de $150" (all six sets) are rejected by the amount check.
+- **RG-7 — Two lists that are not the cart** (run; **elsewhere**; new). Lines with a quantity and no heading, as a suggestion ("- 1 × Mechanical Keyboard K200 / - 1 × Laptop Stand Aluminum. That would make a nice desk set. Shall I add them?"), count as the cart. "Resumo:" above the right lines of the latest order does so too when something is in the cart and the question was "O que eu pedi?". With "Your order:" or "Here's your order summary:" they pass.
+- **RG-8 — A kind that fits two products, with a number, beside another product** (run; **elsewhere**: no scripted cart holds two hubs or two cameras; older). "Your cart has two cameras and the mouse", "Tu carrito tiene 2 cámaras y un mouse", "2 hubs e um mouse": rejected. Alone, "two cameras" and "2 hubs" now pass; the old state rejected "two cameras".
+- **RG-9 — Clumsy or untrue remains** (run; **S12.6** for the first). "The SSD is the cheapest one in your cart. It costs less than the mouse." leaves "It costs less than the mouse." Also "Great news! You don't pay anything extra.", "Two of each!", "First, the mouse. Third, the SSD." All need an agent that is wrong twice. A sentence that begins with "It" after a cut comparison could go with it.
+- **RG-10 — What is left of CK-7 and CK-8** (run). Still rejected: a quotation, and "Your total with shipping is over $150" at $154.98 (**scripted: S10 with set 2**; without "with shipping" it passes). Still passing although untrue: the three wordings of CK-8, which fall under the accepted limit.
+
+### Answers to the questions
+
+1. **Harm** (run). 60 ordinary right replies, written before the first run and played through the whole turn: **0 rejected** (en 0 of 20, pt 0 of 20, es 0 of 20), 0 cut; one lost its cart lines because the shop shows them itself.
+
+   | Set | Right replies | Rejected new | Rejected old |
+   |---|---|---|---|
+   | **First set** | **60** | **0** | **0** |
+   | Scripted S3.2, S5.4, S8.1, S10.2, S10.3 over all six sets | 300 | 6 (RG-6, one wording) | 11 |
+   | S4.3, aimed at "removed" | 108 | 35 (RG-2) | 0 |
+   | Aimed at the new forms | 67 | 12 | 5 |
+
+   The last two sets were written after reading the code and say nothing about a rate. The 462 messages of the recorded paid runs get exactly the same faults from both states (30 sentences each).
+2. **Crash** (run). 12,514 random replies (sentences of the tests, names, odd characters), carts of 0 to 5 products with up to 1,000 of each, 0 to 2 orders with other products, and catalogue prices for none to five: the only raise is RG-1, the slowest 0.2 s. Hostile text of 1,190 characters: at most 0.3 s; 6,000: 2.2 s; 20,000: 8 s; only RG-5 can take longer. *If a check raises:* cart and order stay as changed. What the shop has to show is posted once, the agent's words are lost, and the turn counts as failed. If there is nothing to show, no message comes at all.
+3. **Contradictions** (run, 31 sentences on kinds and on parts of the cart). None between the fixes, apart from RG-7 and RG-8. "Suporte a HDR", "monitors your heart rate", "watch your clips", "as it stands", "peripherals: a mouse and a keyboard" do no harm. Dropping the shop's copied lines and the rest of the list with them works, also with a wrong quantity in one.
+4. **After cutting:** RG-4 and RG-9.
+5. **Closing conditions of CX and CK:**
+
+   | Finding | State |
+   |---|---|
+   | CX-1 | closed: 14 of 14 questions about something else keep the words, 10 of 10 plain ones are recognised (run); tests in three languages |
+   | CX-2 | closed: known limit in §3.6 (a) (read) |
+   | CX-3 | closed: both tests exist and pass (run) |
+   | CX-4 | closed: known gap in §3.6 (b) (read) |
+   | CX-5 | closed: tied to such a change in prompt, note and plan (read); the effect needs the paid model |
+   | CX-6 | closed: table whole, figure gone (read) |
+   | CK-1 | closed: both lists caught, the complete one passes, the two tests replaced (run) |
+   | CK-2 | closed: 9 of 9 (run) |
+   | CK-3 | closed: 15 of 15 (run) |
+   | CK-4 | closed: 3 of 3 of those tried, and its tests (run) |
+   | CK-5 | closed for the replies quoted; the same fault remains with other words, RG-4 |
+   | CK-6 | closed: five checks, rows for shipping, contents and lists (read) |
+   | CK-7 | half: empty cart and removal right, two remain, RG-10 |
+   | CK-8 | not done; accepted limit |
+   | CK-9 | closed (run) |
+   | CK-10 | closed: the cart of the sentence, `== []` (read) |
+
+**Solid:** the cart's own figures and the rule before "that"; the closed forms of the plain order; lists judged before the shop's lines go; everyday words as kinds, which now catch "the webcam is in your cart" beside an action camera.
+
+**Closing condition.** The replies quoted in RG-1, RG-2 and RG-4 stand as tests in the languages given, RG-2 and RG-4 each with its counterpart ("The speaker has been removed" with two left stays a fault; the same short answer before a true statement stays). They fail on the hashes above and pass on the new files, and all tests of today pass. If so, no third look is needed before the paid run. RG-3 should go into the same round, because it is new and hits product advice; RG-5 to RG-10 may wait.
+
+**Runs.** On the reviewed state, ten test files (corrections, contents, order message, checks, counts, shipping, selections, comparisons, lists, turn): 10,275 passed. With my changes for RG-1 to RG-4 (`tried-fix.diff` in the work folder), seven of them: 9,185 passed, the 60 replies unchanged, "The mouse has been removed" with one left still caught. Not run: the full server suite, `salesperson/scripts`, any paid call; the page after a failed turn (read only). The hidden sets were not opened. The uncommitted change under `salesperson/` was not looked at.
