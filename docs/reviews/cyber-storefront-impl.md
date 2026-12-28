@@ -2657,6 +2657,29 @@ Nits
 - Where a press replaces a button by a question, press twice quickly with the button at the foot of a phone screen, also after any change that scrolls or moves the question: the second press must not land on the answer that acts (ZZ-12).
 - When a route gets a new required field, run the new page against the previous server and the old page against the new one, and read what each page says (ZZ-14).
 
+### Pass 3 — the fixes of the question, 2026-12-28
+
+**Reviewed:** the uncommitted diff in `scratch/u7c5-frozen`; `src/` and `tests/` are identical in the working tree. **Verdict: approve with suggestions.** No blocker, no major. An ordinary double press, a held mouse button and a held Enter change nothing. ZZ-21 is worth fixing before the check by hand.
+
+CPG: considered, not relevant — no graph covers `salesperson/`.
+
+- ZZ-12: fixed as its closing condition asks (run). At 1440, 360, 390 and 320 px, upright and sideways, also with 24 px letters, one press shows the question and both answers, except on screens 420 px high with 20 px letters. ZZ-21 and ZZ-22 are what is left.
+- ZZ-13: fixed; both faults turn a Vitest test red (run).
+- ZZ-14: the README sentence is there and true (read). The step for the unit that puts the shop into use is **still missing**: the plan names no restart with the new build.
+- ZZ-16: fixed; the texts are true in all three languages, and the message goes when the next question opens (run).
+- ZZ-19: fixed (the test run once per size). ZZ-15, 17, 18: unchanged, as accepted or optional. ZZ-20: not in the frozen copy; still not to be committed.
+
+**New findings**
+
+- **ZZ-21 (minor) — On a phone, a second tap that begins too early can still cancel or reset** (run at 360 and 390 px). It happens if the finger lifts after the 0.7 s (down at 0.6 s, up at 0.85 s), or if the page was busy for 0.9 s after the first tap, even with a quick double tap. "Yes" must lie under the finger: "Cancel order" 30 to 80 px or more above the foot, "Reset my session" at the foot at 390 px. The mouse is safe; the CSS comment "not even the end of a press that began too early is an answer" is false for touch, and the test holds only the mouse. *Fix, tried:* `scratch/u7c5-review/fix-press.diff`, in `useQuestion.ts` only: a press counts from its beginning, by the event's own time. All these cases then change nothing; later presses and Enter still count; 600 Vitest and 61 `purchase` tests pass. Those tests do not cover it: add the held tap and the busy page, with the button 60 px above the foot.
+- **ZZ-22 (nit) — A slow second press, from about 0.75 s on, does answer "Yes"** where "Yes" lies under the finger (run). Both answers are on the screen by then, and any waiting time has such an end. Accept. "Start over" could put "Cancel" first, as the order page does with "No".
+- **ZZ-23 (minor) — Two planted faults stay green** (run; the other 11 are caught). (a) Without `clearTimeout`, a question closed and opened again takes answers too early. (b) "Yes, reset" without its own check: the test counts the resets before the request is out. *Fix, tried:* open, wait 300 of 500 ms, Escape, open, wait 300 ms, still off; and wait 100 ms before counting. Both then turn red.
+- **ZZ-24 (nit) — After a double press the focus can be on `main`** (run). Escape then no longer closes the question, and Tab starts at the top of the page. Before, only a press beside the answers did this; now one on them does too. Accept or keep the focus on the question.
+
+**Answers.** The answers never stay off: the timer starts with each question, also after a new order. An early Enter on an answer does nothing, but keeps the focus, and the button is grey and `aria-disabled` (run). A real screen reader was not tried.
+
+**Closing condition:** ZZ-21 and ZZ-23 fixed with their tests, or declined by name; the restart is a step of the unit that puts the shop into use. **Runs:** type check clean, Vitest 600 passed; `purchase` and `store-pages` 106 passed, 5 skipped. Probes: `scratch/u7c5-review/probes`. Not run: the live tests, Safari, Firefox, a real phone.
+
 ## Exact names in product lists
 
 **Date:** 2026-12-27 · **Reviewer:** `analyst` · **Reviewed:** the frozen copy `scratch/names-frozen` against its HEAD `0ae45cf3`: the prompt sentence, the name check's message, `shop_selections.py` with its wiring, two rehearsal lines. Measured against FR-16, note §3.1 and plan §3.6 (d), row Name (4).
