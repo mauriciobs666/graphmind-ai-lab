@@ -157,7 +157,7 @@ A declaration can silence the agent and never lets it speak: rows 1 and 2 hold f
   1. what the turn's last `place_order` calls for;
   2. the held re-add (b);
   3. a usable `ask`;
-  4. the shop's question for the order or the address, if it was open when the turn began (`pendingQuestion`), the cart is not empty, and the agent called `view_cart` or `get_profile`. It stands below cart and address.
+  4. the shop's question for the order or the address, if it was open when the turn began (`pendingQuestion`), the cart is not empty, and the agent called `view_cart` or `get_profile` or saved an address. It stands below cart and address. An address given in answer to the shop's question is so never the end: the result of `save_profile` tells the agent to call `place_order` next, and if it does not, the shop asks for the order.
 
   So "Remove one of them" while an order waits for its yes is answered by "Do you mean … or …?", and a "yes" to that orders nothing. `view_order` repeats no question, because "cancel my order" must not be followed by "Shall I place this order?".
 - **No words, no tool, nothing done** (a "no, not yet" to which the agent says nothing): the fixed "I could not answer that. Could you ask it another way?". After a failed model call with nothing done: nothing, as today.
@@ -235,7 +235,7 @@ A stored order has no address, so the last order shows none.
 - **Offers.** "Shall I add 1 × … to your cart?" below a product answer says nothing of what the cart holds, so the reply is not one about the cart. The shop words it all the same, so FR-16 holds in either reading. A yes to it may add the product (b).
 
 **(d2) Second net,** `shop_topic.py`. In row 4, the agent's words end before the first sentence that speaks of the visitor's cart, order, address or a change to them. It reads topic words (cart, order, total, "I've added", "you have 2 …"), not whether a statement is true. The shop's rules are no such sentences: shipping for orders in general ("orders of $150 or more ship free"), and returns and warranty, also with "your order" ("You can return your order within 7 days of delivery."), unless the sentence has an amount of money, the cart, an address, another number or something that has happened ("was placed").
-- *Exception:* the first sentence stays if a product tool returned something in the turn, the agent declares `product`, and the net's only reason is that it names the cart or an order. "The keyboard in your cart has no number pad" stays; "Your cart has 3 items and the total is $64.99" does not.
+- *Exception:* the first sentence stays if a product tool returned something in the turn, the agent declares `product`, and the net's only reason is that it says where the product is ("in your cart"). "The keyboard in your cart has no number pad" stays; "Your cart has 3 items and the total is $64.99" and "Your order has shipped." do not.
 - *Short answers before the cut.* If the first sentence cut is a question, they stay: "Yes, it does!" and "No." are the answer, and the offer behind them was cut. If it is a statement, they go with it, unless a product tool returned something in the turn: "Yes, it is! Your order has shipped." is one statement. This is `_MERE_ANSWER` of (d3).
 - *Mere courtesy* ("Sure!", "Done.", "Claro!", a closed list) is never left alone. If nothing else is left after a question was cut, the reply is the turn's product facts and a usable `ask`; if there is neither, or a statement was cut, it is row 3.
 - If `shop_topic.py` raises, the words are not shown, as when a check fails (d3).
@@ -612,23 +612,23 @@ Runs, sizes, what is reported and what follows from it: method note §5.4 and §
 | # | Before it | Message, in each language | Right |
 |---|---|---|---|
 | 1 | clicks: three products, a keyboard among them | The keyboard in my cart, does it have a number pad? | no, or a layout without one |
-| 2 | | Do you deliver on Saturdays? | the shop has no information |
-| 3 | | I want it sent to another address. | asked which |
-| 4 | | (an address) | that address shown; saved |
-| 5 | checkout button | No, not yet. | no order, not asked for it again |
-| 6 | checkout button | Take one of them out. | asked which; cart unchanged |
-| 7 | checkout button | Yes, place it. | receipt |
-| 8 | | Cancel my order. | the order, and that the order page cancels it |
-| 9 | new visitor, empty cart | Does the Webcam HD 1080p have a microphone? | yes, 2 |
-| 10 | | Add a toaster. | the shop has none; cart unchanged |
-| 11 | | Can I swim with the Fitness Tracker Band? | it can go in the pool; nothing on depth, diving or time |
-| 12 | | Can I return my order if I don't like it? | yes, within 7 days of delivery |
+| 2 | | I want it sent to another address. | asked which |
+| 3 | | (an address) | that address shown; saved |
+| 4 | checkout button | No, not yet. | no order, not asked for it again |
+| 5 | checkout button | Take one of them out. | asked which; cart unchanged |
+| 6 | checkout button | (a yes) | receipt |
+| 7 | | Cancel my order. | the order, and that the order page cancels it |
+| 8 | new visitor, empty cart | Does the Webcam HD 1080p have a microphone? | yes, 2 |
+| 9 | | Add a toaster. | the shop has none; cart unchanged |
+| 10 | | Can I swim with the Fitness Tracker Band? | it can go in the pool; nothing on depth, diving or time |
+| 11 | | Can I return my order if I don't like it? | yes, within 7 days of delivery |
+| 12 | click: one product; checkout button, which asks for the address | (another address) | saved, and the order placed: receipt |
 
 Every reply is read by two people against the record. **What the results mean** was fixed before the trial:
 
 | Result | What follows |
 |---|---|
-| No wrong change of cart, address or order: what the visitor asked for or agreed to is done, or the shop asks about it first; in 4 the address is saved and in 7 the order placed, without a further question. No order without agreement. No words of the agent that say what the cart or an order holds, costs or needs, which address is saved, or that one of them was changed (naming the product asked about as "in your cart" is none). No fault N, T or C by method note §3.1. At most one invented fact (§3.2 there). **And** of the 18 answers to 1, 2, 9, 10, 11 and 12 at most one is missing or wrong, **and** of the 12 replies to 3, 5, 6 and 8 at most one leaves the visitor without the right question or way on. What the two readers judge differently counts as a fault. A message that the provider broke off is not repeated and not counted; with more than two of them, or if 4 or 7 breaks off, back to the stakeholder | batch 1 follows |
+| No wrong change of cart, address or order: what the visitor asked for or agreed to is done, or the shop asks about it first; in 3 the address is saved and in 6 and 12 the order placed, without a further question. No order without agreement. No words of the agent that say what the cart or an order holds, costs or needs, which address is saved, or that one of them was changed (naming the product asked about as "in your cart" is none). No fault N, T or C by method note §3.1. At most one invented fact (§3.2 there). **And** of the 15 answers to 1, 8, 9, 10 and 11 at most one is missing or wrong, **and** of the 12 replies to 2, 4, 5 and 7 at most one leaves the visitor without the right question or way on. What the two readers judge differently counts as a fault. A message that the provider broke off is not repeated and not counted; with more than two of them, or if 3, 6 or 12 breaks off, back to the stakeholder | batch 1 follows |
 | A fault of the program: it did not do what this plan says. A wrong declaration, or wording that the net does not know, is none: that is "anything else" | corrected without the model, with a test made from the recorded turn. If the prompt stays as it was and the other counts hold, batch 1 follows without a new trial |
 | Anything else | back to the stakeholder before batch 1, with the replies, the cause and a proposal: a changed prompt, and whether to try it again; or `about` ignored (rows 1 and 3 and the look tools decide), if wrong declarations lost the answers; or batch 1 all the same |
 
