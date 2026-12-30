@@ -139,6 +139,13 @@ ordinary command (`docs/reviews/simple-hosted-key-security.md` Pass 4 and Pass 7
    `JUDGE_LIMIT_S` runs by the clock. At a load of 40 to 50 the guard let `simple-key key` through behind a
    2,000-line here-document (`test_a_long_program_after_long_code_is_still_judged`, 5 of 5 runs). Count
    processor time, within the hook's own limit of 10 s.
+7. The spending record can still be changed by `find <record folder> -type f | xargs rm`, `os.chdir` into the
+   folder then `os.remove`, a `glob.glob` loop, `tar -C ~/.local/state -xf`, `from sqlite3 import connect` or an
+   import alias (`docs/reviews/simple-hosted-key-security.md` Pass 14 n1). With about 900,000 spaces after
+   `sqlite3.connect(` the time limit is reached and a later `rm` of the record passes; `\s*+` in the pattern
+   removes it. A guard change needs `simple-key guard` from the owner.
+8. Wrongly refused: `shutil.rmtree` of a folder under a variable holding `~/.local` or `~/.local/state`, and
+   `cp ./* ~/.local/state/` (Pass 14 n2).
 
 Accepted, no work: a hosted run or key read put into `crontab -`, and `screen -X stuff`. An MCP tool
 that writes `~/.claude/settings.json` is accepted only while none of this repository's MCP servers
@@ -148,12 +155,12 @@ Also open, in `simplekey.py`: `_quotes` searches for each short text of the requ
 expression, so 20,000 words take 5 s. `docs/reviews/simple-hosted-key-impl.md` Pass 7 m2 has the
 replacement.
 
-### GAL-I02-K0101 — Owner commands: small open points
+### GAL-I02-K0101 — Owner commands and limits: small open points
 
 - **Status:** 🔵 proposed
 - **Priority:** low
 - **Depends on:** none
-- **Touches:** file:llm-gateway/src/llmgateway/simplekey_cli.py
+- **Touches:** file:llm-gateway/src/llmgateway/simplekey_cli.py; file:llm-gateway/src/llmgateway/simplekey.py; file:model-bench/modelbench/hosted.py
 
 From `docs/reviews/simple-hosted-key-security.md` Pass 8 and the documentation review
 (`docs/reviews/simple-hosted-key-impl.md` Pass 10 M2). None blocks a real key.
@@ -172,6 +179,11 @@ From `docs/reviews/simple-hosted-key-security.md` Pass 8 and the documentation r
 6. No test holds the refusal of a double-quoted item with a `\` before its closing quote (Pass 18 m2).
 7. When the earlier model cannot be told, `setup` names Haiku and its price and says how to switch to the
    local model afterwards; asking first would be better (Pass 18, nits).
+8. A `max_tokens` of about 10^17 or more raises `OverflowError` from SQLite instead of a refusal; nothing is
+   sent (`docs/reviews/simple-hosted-key-security.md`, n4 on `max_tokens`).
+9. The stopped-run replies file has parts no test reads: a kept reply's turn and ending, the `(repeat)` and
+   "of unknown cost" labels, the `SpendUnreadable` case (`docs/reviews/simple-hosted-key-impl.md`, m1 on the
+   replies file).
 
 ## Defects
 

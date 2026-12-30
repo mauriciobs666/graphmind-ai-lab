@@ -153,6 +153,14 @@ until P2 is built, and AC-8 closes at P2 exit. The whole-component `cpg/` live s
 
 **Product and close-document items (trigger: stated per line).**
 
+- **An HTTP address put together from parts is not matched** (`architect`; trigger: the P2 pack and linking
+  work): the impact answer for `GET /health` misses the dashboard's health probe
+  (`dashboard/dashboard/checks/probe_http.py`), `dev-env`'s `probe.http_get` calls and
+  `claude/scripts/wait-for-mcp-server.sh`, with all 1,616 parts built. The cause is inferred from how the three
+  build the address.
+- **The "no-anchor" answer does not say what to add** (`coder`; trigger: the next change to the plain-language
+  front): name the accepted forms (path:line, path::symbol, `VERB /route`, `A.b`).
+
 - **AC-25 control half** (`architect`; trigger: python flow flips by an accepted re-measurement record): V-both ships; the guarded-code rows are not listed
   (`docs/plans/connected-code-graph-p1-flow-fallback-result-ml.md`).
 - **Rule-pack spec rows** (`architect`; trigger: the feature close after P2): `docs/plans/connected-code-graph-p1.md` §11
@@ -322,6 +330,8 @@ Passes 9 to 11.
 8. A wrong compiled file that cannot be deleted keeps hosted use paused after every `restart`, and only
    `broker.log` names the file.
 9. Some tests of `test_broker_startup.py` and `test_broker_entry_code.py` fail with umask 0002.
+10. `status` says `hosted=on` when the spending limits are unset or reached, although every hosted question is
+    then refused.
 
 ### Deferred ⚪
 
