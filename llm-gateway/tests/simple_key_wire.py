@@ -9,7 +9,7 @@ import ssl
 import pytest
 from gwstandin import StandIn, anthropic
 from holder_harness import make_cert
-from simple_key_env import CASES, random_key, save_key
+from simple_key_env import CASES, random_key, save_key, save_limits
 
 from llmgateway.simplekey import MODEL
 
@@ -39,6 +39,7 @@ class Provider:
         self.home = home
         self.key = random_key()
         self.key_file = save_key(home, self.key)
+        save_limits(home)
         self.standin = StandIn(*replies, tls=cert)
         self.options = {
             "key_path": str(self.key_file),  # never by default beside another address

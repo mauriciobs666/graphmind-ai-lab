@@ -12,7 +12,15 @@ import traceback
 
 import pytest
 from gwstandin import StandIn, anthropic, anthropic_error
-from simple_key_env import CASES, cases, chain, home, random_key, save_key  # noqa: F401
+from simple_key_env import (  # noqa: F401
+    CASES,
+    cases,
+    chain,
+    home,
+    random_key,
+    save_key,
+    save_limits,
+)
 from simple_key_wire import answer_with, cert, network, provider, wire_body  # noqa: F401
 
 from llmgateway import simplekey
@@ -123,10 +131,17 @@ def test_the_row_at_each_stage(provider, case):
     if answer is not None:
         assert begun == [
             other,
-            {**CASES["rows"]["cases"][0]["row"], "id": row["id"], "ts": row["ts"]},
+            {
+                **CASES["rows"]["cases"][0]["row"],
+                "id": row["id"],
+                "ts": row["ts"],
+                "bound_nanousd": row["bound_nanousd"],
+            },
         ]
     assert len({other["id"], row.pop("id")}) == 2
     assert before <= other["ts"] <= row.pop("ts") <= time.time()
+    bound = (len(body) + 1024) * 100 + asked["max_tokens"] * 500
+    assert row.pop("bound_nanousd") == bound
     assert row == case["row"]
 
 
@@ -199,6 +214,7 @@ def test_in_an_agent_session_nothing_is_sent(provider, monkeypatch):
 
 @pytest.mark.parametrize("case", CASES["test_key"]["cases"])
 def test_the_test_key_never_goes_to_the_real_address(home, network, case):
+    save_limits(home)
     path = save_key(home, case["key"])
     transport = SimpleKeyTransport(key_path=path, endpoint=case["endpoint"], environ={})
     record = home / CASES["paths"]["record"]
@@ -222,6 +238,7 @@ def test_another_spelling_of_the_real_address_does_not_let_the_test_key_through(
 
 
 def test_the_defaults_are_the_real_address_and_a_verifying_context(home, network, monkeypatch):
+    save_limits(home)
     key, made = random_key(), []
     save_key(home, key)
     monkeypatch.delenv("CLAUDE_CODE_CHILD_SESSION", raising=False)

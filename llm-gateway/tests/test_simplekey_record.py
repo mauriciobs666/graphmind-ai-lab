@@ -12,13 +12,16 @@ import time
 from pathlib import Path
 
 import pytest
-from simple_key_env import CASES, build_place, cases, home  # noqa: F401
+from simple_key_env import CASES, build_place, cases, home, limited, save_limits  # noqa: F401
 
 from llmgateway.simplekey import NotRecorded, SpendLog, read_figures
 
 TABLE = CASES["table"]
 SENT = {"max_tokens": 64, "thinking": {"type": "disabled"}}
 MODEL = CASES["model"]
+BODY = 1000
+
+pytestmark = pytest.mark.usefixtures("limited")
 
 
 @pytest.fixture
@@ -27,7 +30,7 @@ def path(tmp_path):
 
 
 def begin(log, component="model-bench", run_id="r1", settings=SENT):
-    return log.begin(component, run_id=run_id, settings=settings)
+    return log.begin(component, run_id=run_id, settings=settings, body_bytes=BODY)
 
 
 def rows(path):
@@ -75,6 +78,7 @@ def test_the_file_is_private_before_anything_is_written(path, monkeypatch):
 
 
 def test_the_default_place_is_the_accounts_state_folder(home):  # noqa: F811
+    save_limits(home)
     begin(SpendLog())
     assert len(rows(home / CASES["paths"]["record"])) == 1
 
@@ -99,6 +103,7 @@ def test_a_row_begins_unknown(path):
         "price_version": CASES["price_version"],
         "http_status": None,
         "stop_reason": None,
+        "bound_nanousd": (BODY + 1024) * 100 + 64 * 500,
     }
 
 
@@ -207,6 +212,11 @@ def test_where_a_record_may_be(tmp_path, case):
         path.mkdir()
     elif existing == "fifo":
         os.mkfifo(path, 0o600)
+    elif existing == "version-1":
+        with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as db:
+            for statement in CASES["upgrade"]["version_1"]:
+                db.execute(statement)
+        path.chmod(0o600)
     elif existing != "none":
         begin(SpendLog(path))
         with contextlib.closing(sqlite3.connect(path)) as db:
@@ -214,7 +224,7 @@ def test_where_a_record_may_be(tmp_path, case):
     before = state_of(tmp_path)
     if case["outcome"] == "ok":
         begin(SpendLog(path))
-        assert len(rows(path)) == (2 if existing == 1 else 1)
+        assert len(rows(path)) == (2 if existing in (2, "version-1") else 1)
         return
     with pytest.raises(NotRecorded):
         begin(SpendLog(path))
@@ -346,7 +356,7 @@ def test_a_file_that_is_not_the_record_is_refused_and_left_as_it_is(path):
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("version", [2, 99])
+@pytest.mark.parametrize("version", [3, 99])
 def test_a_record_of_another_version_is_refused(path, version):
     begin(SpendLog(path))
     with contextlib.closing(sqlite3.connect(path)) as db:
@@ -428,9 +438,13 @@ def test_the_wait_for_a_lock_ends_after_five_seconds(path):
 
 WRITER = """
 import sys
-sys.path[:0] = sys.argv[2:]
+sys.path[:0] = sys.argv[3:]
 import private_dir_block
 private_dir_block.install_in_child()
+import os, pwd
+real = pwd.getpwuid(os.getuid())
+entry = pwd.struct_passwd((*real[:5], sys.argv[2], real[6]))
+pwd.getpwuid = lambda uid: entry
 from llmgateway.simplekey import SpendLog, read_figures
 usage = {"input_tokens": 1, "output_tokens": 1}
 reply = {"model": "claude-haiku-5-5", "stop_reason": "end_turn", "usage": usage}
@@ -438,14 +452,23 @@ log = SpendLog(sys.argv[1])
 print("ready", flush=True)
 sys.stdin.readline()
 for _ in range(40):
-    call = log.begin("c", run_id=None, settings={"max_tokens": 1, "thinking": {"type": "disabled"}})
+    sent = {"max_tokens": 1, "thinking": {"type": "disabled"}}
+    call = log.begin("c", run_id=None, settings=sent, body_bytes=9)
     log.finish(call, 200, read_figures(reply))
 """
 
 
-def test_two_processes_write_at_once_from_a_record_that_does_not_exist_yet(path):
+def test_two_processes_write_at_once_from_a_record_that_does_not_exist_yet(path, limited):  # noqa: F811
     here = Path(__file__).resolve().parent
-    command = [sys.executable, "-c", WRITER, str(path), str(here.parent / "src"), str(here)]
+    command = [
+        sys.executable,
+        "-c",
+        WRITER,
+        str(path),
+        str(limited),
+        str(here.parent / "src"),
+        str(here),
+    ]
     pipe = subprocess.PIPE
     both = [subprocess.Popen(command, stdin=pipe, stdout=pipe, text=True) for _ in range(2)]
     for process in both:

@@ -4,6 +4,7 @@ part runs the real commands in a real pseudo-terminal."""
 
 import contextlib
 import functools
+import json
 import os
 import select
 import shutil
@@ -12,7 +13,7 @@ import stat
 import termios
 
 import pytest
-from simple_key_env import OWNER, chain, home, random_key  # noqa: F401
+from simple_key_env import OWNER, chain, home, random_key, save_limits  # noqa: F401
 from simplekey_harness import (
     CCG_FILES,
     CPG,
@@ -446,6 +447,123 @@ def test_setup_leaves_a_key_file_it_cannot_use_and_says_what_to_do(desk):
     assert "test key" not in out
 
 
+# --- limit -------------------------------------------------------------------------------------
+
+BOTH = "llm-gateway/bin/simple-key limit --run <US$> --month <US$>"
+
+
+def limits_file(desk):
+    return desk.folder / "limits.json"
+
+
+def stored(desk) -> dict:
+    return json.loads(limits_file(desk).read_text())
+
+
+def test_limit_writes_both_amounts_in_a_private_file(desk):
+    status, out = desk.run("limit", "--run", "0.5", "--month", "12")
+    assert status == 0, out
+    assert stored(desk) == {"run_nanousd": 500_000_000, "month_nanousd": 12 * 10**9}
+    assert mode(limits_file(desk)) == 0o600 and mode(desk.folder) == 0o700
+    assert simplekey.read_limits() == simplekey.Limits(500_000_000, 12 * 10**9)
+    assert "US$0.5" in out and "US$12" in out
+
+
+@pytest.mark.parametrize(
+    "option, wanted", [("--run", (3 * 10**9, 2000)), ("--month", (1000, 3 * 10**9))]
+)
+def test_limit_keeps_the_amount_not_given(desk, option, wanted):
+    save_limits(desk.home, run=1000, month=2000)
+    assert desk.run("limit", option, "3")[0] == 0
+    assert stored(desk) == {"run_nanousd": wanted[0], "month_nanousd": wanted[1]}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [None, "{}", '{"run_nanousd": 5}', "not JSON", '{"run_nanousd": -1, "month_nanousd": 5}'],
+)
+def test_limit_with_one_amount_and_none_to_take_writes_nothing(desk, content):
+    if content is not None:
+        save_limits(desk.home).write_text(content)
+    before = tree(desk.home)
+    status, out = desk.run("limit", "--run", "3")
+    assert status == 1 and tree(desk.home) == before, out
+    assert BOTH in out and "nothing was written" in out
+
+
+@pytest.mark.parametrize("content, kept", [("not JSON", 0o600), ("{}", 0o644)])
+def test_limit_with_both_amounts_replaces_a_file_it_cannot_use(desk, content, kept):
+    path = save_limits(desk.home, mode=kept)
+    path.write_text(content)
+    status, out = desk.run("limit", "--run", "1", "--month", "0")
+    assert status == 0, out
+    assert stored(desk) == {"run_nanousd": 10**9, "month_nanousd": 0} and mode(path) == 0o600
+
+
+def test_limit_writes_nothing_inside_a_git_tree(desk):
+    (desk.home / ".git").mkdir()
+    before = tree(desk.home)
+    status, out = desk.run("limit", "--run", "1", "--month", "2")
+    assert status == 1 and tree(desk.home) == before and "git work tree" in out
+
+
+def test_limit_says_when_the_file_cannot_be_written(desk):
+    limits_file(desk).mkdir(parents=True)
+    status, out = desk.run("limit", "--run", "1", "--month", "2")
+    assert status == 1 and "could not be saved" in out
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-1", "-0.5", "true", "1e3", "", "secret-key"])
+@pytest.mark.parametrize("option", ["--run", "--month"])
+def test_limit_refuses_a_value_that_is_no_amount(desk, option, value):
+    save_limits(desk.home, run=1000, month=2000)
+    before = tree(desk.home)
+    other = "--month" if option == "--run" else "--run"
+    status, out = desk.run("limit", f"{option}={value}", other, "1")
+    assert status == 1 and tree(desk.home) == before, out
+    assert option in out and "nothing was written" in out and "secret" not in out
+
+
+def test_limit_without_an_option_shows_what_is_set_and_writes_nothing(desk):
+    status, out = desk.run("limit")
+    assert status == 0 and "not set" in out and BOTH in out and tree(desk.home) == {}
+    save_limits(desk.home, run=250_000_000, month=7 * 10**9)
+    before = tree(desk.home)
+    status, out = desk.run("limit")
+    assert status == 0 and tree(desk.home) == before
+    assert "US$0.25" in out and "US$7" in out and "not set" not in out
+    limits_file(desk).write_text('{"month_nanousd": 0}')
+    out = desk.run("limit")[1]
+    assert "not set" in out and "US$0" in out and BOTH in out
+    limits_file(desk).write_text("not JSON")
+    status, out = desk.run("limit")
+    assert status == 1 and str(limits_file(desk)) in out
+
+
+@pytest.mark.parametrize("content", [None, "{}", '{"month_nanousd": 5}'])
+def test_setup_prints_the_limit_command_while_the_limits_are_not_set(desk, content):
+    if content is not None:
+        save_limits(desk.home).write_text(content)
+    for typed in ([b"y\n"], []):  # the first time, and with nothing left to do
+        status, out = desk.run("setup", typed=typed)
+        assert status == 0 and BOTH in out, out
+
+
+def test_setup_names_the_limits_file_it_cannot_read_and_the_limit_command(desk):
+    save_limits(desk.home).write_text("not JSON")
+    status, out = desk.run("setup", typed=[b"y\n"])
+    assert status == 0 and str(limits_file(desk)) in out and BOTH in out, out
+
+
+def test_setup_says_nothing_of_the_limits_once_they_are_set_and_writes_none(desk):
+    out = desk.run("setup", typed=[b"y\n"])[1]
+    assert not limits_file(desk).exists() and BOTH in out
+    save_limits(desk.home)
+    before = tree(desk.home)
+    status, out = desk.run("setup")
+    assert status == 0 and "simple-key limit" not in out and tree(desk.home) == before
+
+
 # --- the real commands ----------------------------------------------------------------------------
 
 
@@ -512,7 +630,8 @@ def test_the_commands_refuse_an_agent_a_missing_terminal_and_a_failing_check(box
     key = random_key()
     box.planted()
     before = tree(box.home)
-    for args in (("key",), ("key", "--remove"), ("setup",)):
+    limit = ("limit", "--run", "1", "--month", "2")
+    for args in (("key",), ("key", "--remove"), ("setup",), limit, ("limit",)):
         agent = box.terminal(*args, answer=None, env={"CLAUDE_CODE_CHILD_SESSION": "1"})
         assert agent.status == 1 and "agent" in agent.out, agent.out
         piped = box.run(*args, stdin=f"{key}\n")
@@ -528,6 +647,7 @@ def test_a_script_of_an_agent_that_calls_the_functions_is_refused_too(desk, monk
     path = desk.home / "file"
     calls = {
         "remove_key": lambda: simplekey_cli.remove_key(),
+        "set_limits": lambda: simplekey_cli.set_limits("1", "2"),
         "_save_key": lambda: simplekey_cli._save_key(b"new", simplekey_cli._content(desk.key)),
         "confirm_and_apply": lambda: simplekey_cli.confirm_and_apply(
             [simplekey_cli.Change(path, None, b"new")], [], "?"

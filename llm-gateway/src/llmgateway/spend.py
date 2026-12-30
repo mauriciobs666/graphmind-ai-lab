@@ -10,8 +10,7 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from dataclasses import astuple, dataclass
 
-from llmgateway.keyholder import UNRELEASED_STATUSES
-from llmgateway.simplekey import BUSY_WAIT_S, RECORD_VERSION, spend_path
+from llmgateway.simplekey import BUSY_WAIT_S, READABLE_VERSIONS, REFUSED, spend_path
 
 
 class SpendUnreadable(Exception):
@@ -38,13 +37,11 @@ class SpendTotals:
     components: Mapping[str, Figures]
 
 
-_REFUSED = f"""cost_nanousd IS NULL AND http_status >= 400
-    AND http_status NOT IN ({", ".join(map(str, sorted(UNRELEASED_STATUSES)))})"""
 _SUMS = f"""SELECT component, COUNT(*),
     COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
     COALESCE(SUM(cost_nanousd), 0),
-    COALESCE(SUM({_REFUSED}), 0),
-    COALESCE(SUM(cost_nanousd IS NULL), 0) - COALESCE(SUM({_REFUSED}), 0)
+    COALESCE(SUM({REFUSED}), 0),
+    COALESCE(SUM(cost_nanousd IS NULL), 0) - COALESCE(SUM({REFUSED}), 0)
     FROM simple_key_calls {{where}} GROUP BY component ORDER BY component"""
 
 
@@ -56,7 +53,7 @@ def _read(path: str, where: str, values: Sequence[str]) -> list[tuple]:
         (version,) = db.execute("PRAGMA user_version").fetchone()
         if version == 0 and not db.execute("SELECT 1 FROM sqlite_master").fetchone():
             return []  # created, but its first call was never written
-        if version != RECORD_VERSION:
+        if version not in READABLE_VERSIONS:
             raise SpendUnreadable(f"{path} has the unknown version {version}")
         return db.execute(_SUMS.format(where=where), values).fetchall()
 

@@ -29,7 +29,7 @@ from typing import Any
 from llmgateway.config import GatewayConfig
 from llmgateway.engine import AttemptsFailed, Gateway
 from llmgateway.failures import Condition, error_object
-from llmgateway.keyholder import scrub
+from llmgateway.keyholder import UNRELEASED_STATUSES, scrub
 from llmgateway.providers.anthropic import PATH
 from llmgateway.records import UNRECORDABLE_MODEL, Attempt
 from llmgateway.transport import (
@@ -223,9 +223,116 @@ def cost_nanousd(input_tokens: int | None, output_tokens: int | None) -> int | N
     return input_tokens * per_input + output_tokens * per_output
 
 
+# --- spending limits (FR-13; docs/plans/simple-hosted-key2.md §3.1) ---
+
+_AMOUNTS = ("run_nanousd", "month_nanousd")
+_LONGEST_LIMITS_FILE = 4096
+_DOLLARS = re.compile(r"[0-9]{1,12}(\.[0-9]{0,9})?|\.[0-9]{1,9}")
+_BILLION = 10**9
+# The only component whose runs have a limit of their own.
+_RUN_LIMITED = "model-bench"
+SET_BOTH = "`llm-gateway/bin/simple-key limit --run <US$> --month <US$>`"
+_NOT_SET = (
+    f"hosted use is off: the spending limits are not set. The owner sets both with {SET_BOTH}."
+)
+_UNREADABLE = (
+    "hosted use is off: {path} cannot be read as the spending limits. The owner sets both with "
+    f"{SET_BOTH}."
+)
+_REACHED = {
+    "month-limit": (
+        "this month's spending limit of US${limit} is reached (US${counted} counted, an "
+        "estimate): the call was not sent. The owner raises it with "
+        "`llm-gateway/bin/simple-key limit --month <US$>`, or waits for next month."
+    ),
+    "run-limit": (
+        "the run's spending limit of US${limit} is reached (US${counted} counted, an estimate): "
+        "the call was not sent. The owner allows more with `--limit-usd <US$>`, or with "
+        "`llm-gateway/bin/simple-key limit --run <US$>`."
+    ),
+}
+
+
+class LimitRefused(Exception):
+    """A spending limit stops the call. `reason` is the `HostedStopped` one."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    """In billionths of a dollar. There is no default: the amounts are only in the owner's file."""
+
+    run_nanousd: int
+    month_nanousd: int
+
+
+def limits_path() -> Path:
+    return simple_dir() / "limits.json"
+
+
+def _once(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("a member is there twice")
+    return found
+
+
+def read_stored_limits(path: str | os.PathLike[str] | None = None) -> dict[str, int]:
+    """The amounts the file holds, by member name: none, one or both."""
+    path = limits_path() if path is None else Path(path)
+    try:
+        raw = _read_private(path, _LONGEST_LIMITS_FILE)
+        if len(raw) > _LONGEST_LIMITS_FILE or _in_git_tree(path.parent):
+            raise ValueError("too long, or inside a git work tree")
+        found = json.loads(raw.decode("utf-8"), object_pairs_hook=_once)
+        if not isinstance(found, dict) or not set(found) <= set(_AMOUNTS):
+            raise ValueError("not the two amounts")
+        if not all(type(value) is int and value >= 0 for value in found.values()):
+            raise ValueError("not an amount")
+    except KeyMissing:
+        return {}
+    except (KeyUnsafe, OSError, ValueError, RecursionError):
+        raise LimitRefused("limits-unreadable", _UNREADABLE.replace("{path}", str(path))) from None
+    return found
+
+
+def read_limits(path: str | os.PathLike[str] | None = None) -> Limits:
+    """Read for every call, so a changed amount counts at once."""
+    found = read_stored_limits(path)
+    if len(found) != len(_AMOUNTS):
+        raise LimitRefused("limits-not-set", _NOT_SET)
+    return Limits(**found)
+
+
+def parse_usd(text: str) -> int:
+    """An amount typed in dollars, 0 or more, as billionths. `ValueError` for anything else."""
+    if not _DOLLARS.fullmatch(text):
+        raise ValueError("not an amount in US dollars")
+    whole, _, fraction = text.partition(".")
+    return int(whole or "0") * _BILLION + int(fraction.ljust(9, "0"))
+
+
+def format_usd(nanousd: int) -> str:
+    whole, fraction = divmod(nanousd, _BILLION)
+    return f"{whole}.{fraction:09d}".rstrip("0").rstrip(".")
+
+
 # --- the spending record (FR-7, FR-15) ---
 
-RECORD_VERSION = 1
+RECORD_VERSION = 2
+READABLE_VERSIONS = (1, RECORD_VERSION)
+BOUND_MARGIN_TOKENS = 1024  # covers the text the provider adds for tools
+UNBOUNDED_NANOUSD = 11_000_000  # what a row without a cost and without a bound counts
+# A call without a cost that the provider refused, which is never billed.
+REFUSED = f"""cost_nanousd IS NULL AND http_status >= 400
+    AND http_status NOT IN ({", ".join(map(str, sorted(UNRELEASED_STATUSES)))})"""
+_COUNTED = f"""SELECT COALESCE(SUM(CASE
+    WHEN cost_nanousd IS NOT NULL THEN cost_nanousd
+    WHEN {REFUSED} THEN 0
+    ELSE COALESCE(bound_nanousd, {UNBOUNDED_NANOUSD}) END), 0) FROM simple_key_calls"""
 BUSY_WAIT_S = 5.0
 THINKING_OFF = {"type": "disabled"}
 _TABLE = """CREATE TABLE IF NOT EXISTS simple_key_calls (
@@ -240,7 +347,8 @@ _TABLE = """CREATE TABLE IF NOT EXISTS simple_key_calls (
     cost_nanousd  INTEGER,
     price_version TEXT    NOT NULL,
     http_status   INTEGER,
-    stop_reason   TEXT
+    stop_reason   TEXT,
+    bound_nanousd INTEGER
 )"""
 _SAME_MODEL = re.compile(re.escape(MODEL) + r"(-\d{8})?")  # the dated form names a snapshot of it
 _STOP_REASON = re.compile(r"[a-z_]{1,64}")
@@ -249,6 +357,26 @@ _MOST_TOKENS = 10**9  # far above any request; a larger count is malformed
 
 def spend_path() -> Path:
     return _home() / ".local" / "state" / "llmgateway" / "simple-key.sqlite3"
+
+
+def bound_nanousd(body_bytes: int, max_tokens: int) -> int:
+    """What a call can cost at most: a token is at least one byte of the body."""
+    return cost_nanousd(body_bytes + BOUND_MARGIN_TOKENS, max_tokens)
+
+
+def _month(now: float) -> tuple[float, float]:
+    """The first second of the calendar month of `now` in local time, and of the next one."""
+    year, month = time.localtime(now)[:2]
+    return tuple(time.mktime((year, m, 1, 0, 0, 0, 0, 0, -1)) for m in (month, month + 1))
+
+
+def _check_limit(
+    db: sqlite3.Connection, reason: str, limit: int, where: str, values: Sequence[object]
+) -> None:
+    (counted,) = db.execute(f"{_COUNTED} WHERE {where}", values).fetchone()
+    if counted >= limit:
+        message = _REACHED[reason].replace("{limit}", format_usd(limit))
+        raise LimitRefused(reason, message.replace("{counted}", format_usd(counted)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,10 +444,15 @@ class SpendLog:
     `NotRecorded` says that nothing was written."""
 
     def __init__(
-        self, path: str | os.PathLike[str] | None = None, *, busy_wait_s: float = BUSY_WAIT_S
+        self,
+        path: str | os.PathLike[str] | None = None,
+        *,
+        busy_wait_s: float = BUSY_WAIT_S,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self._path = spend_path() if path is None else Path(path)
         self._busy_wait_s = busy_wait_s
+        self._clock = clock
 
     def _check_place(self) -> None:
         """Before anything is created: a link or a git tree would take the record elsewhere."""
@@ -357,6 +490,9 @@ class SpendLog:
                 if version == 0 and create:
                     db.execute(_TABLE)
                     db.execute(f"PRAGMA user_version={RECORD_VERSION}")
+                elif version == 1 and create:
+                    db.execute("ALTER TABLE simple_key_calls ADD COLUMN bound_nanousd INTEGER")
+                    db.execute(f"PRAGMA user_version={RECORD_VERSION}")
                 elif version != RECORD_VERSION:
                     raise NotRecorded(f"{self._path} has the unknown version {version}")
                 yield db
@@ -364,19 +500,40 @@ class SpendLog:
         except (OSError, sqlite3.Error) as exc:
             raise NotRecorded(f"{self._path}: {type(exc).__name__}: {exc}") from None
 
-    def begin(self, component: str, *, run_id: str | None, settings: Mapping[str, Any]) -> str:
-        """The row of a call about to be sent, its usage unknown. Returns its id."""
+    def begin(
+        self,
+        component: str,
+        *,
+        run_id: str | None,
+        settings: Mapping[str, Any],
+        body_bytes: int,
+        run_limit_nanousd: int | None = None,
+    ) -> str:
+        """The row of a call about to be sent, its usage unknown. Returns its id.
+
+        `LimitRefused`, with no row, when the limits are not usable or one is reached. The sum and
+        the row are one transaction, so a call in flight counts for every other one.
+        `run_limit_nanousd` stands for the stored limit of the run, never for a missing file."""
         text = _settings_text(settings)
         for name in (component, run_id):
             if name is not None and not IDENT.fullmatch(name):
                 raise NotRecorded("component and run id must be plain identifiers")
+        limits = read_limits()
+        run_limit = None
+        if component == _RUN_LIMITED and run_id is not None:
+            run_limit = limits.run_nanousd if run_limit_nanousd is None else run_limit_nanousd
+        bound = bound_nanousd(body_bytes, settings["max_tokens"])
         call_id = uuid.uuid4().hex
-        row = (call_id, time.time(), component, run_id, MODEL, text, PRICE_VERSION)
         with self._writing(create=True) as db:
+            now = self._clock()
+            month = "ts >= ? AND ts < ?"
+            _check_limit(db, "month-limit", limits.month_nanousd, month, _month(now))
+            if run_limit is not None:
+                _check_limit(db, "run-limit", run_limit, "run_id = ?", (run_id,))
             db.execute(
                 "INSERT INTO simple_key_calls (id, ts, component, run_id, model, settings,"
-                " price_version) VALUES (?,?,?,?,?,?,?)",
-                row,
+                " price_version, bound_nanousd) VALUES (?,?,?,?,?,?,?,?)",
+                (call_id, now, component, run_id, MODEL, text, PRICE_VERSION, bound),
             )
         return call_id
 
@@ -545,9 +702,9 @@ class SimpleKeyTransport:
     """Sends one model's Messages calls to one address with the saved key, and records each.
 
     The order of an exchange: address, model and body; the key, and that it is not the test key;
-    the row; then the connection. Whatever stops it before the row leaves no trace, and from the
-    row on there is exactly one row, unknown until the reply completes it. A reply is returned
-    even when its row cannot be completed.
+    the limits and the row; then the connection. Whatever stops it before the row leaves no
+    trace, and from the row on there is exactly one row, unknown until the reply completes it. A
+    reply is returned even when its row cannot be completed.
 
     `endpoint`, `tls`, `environ` and the paths are for tests and a test launcher only. The first
     three need `key_path`: the saved key goes to no other address, and to nobody from an agent's
@@ -564,7 +721,11 @@ class SimpleKeyTransport:
         tls: ssl.SSLContext | None = None,
         environ: Mapping[str, str] | None = None,
         max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+        run_limit_nanousd: int | None = None,
     ) -> None:
+        if run_limit_nanousd is not None:
+            if type(run_limit_nanousd) is not int or run_limit_nanousd < 0:
+                raise ValueError("run_limit_nanousd must be a whole number, 0 or more")
         if key_path is None and (endpoint, tls, environ) != (ENDPOINT, None, None):
             raise ValueError("endpoint, tls and environ are for tests: give key_path with them")
         self._key_path = key_path
@@ -573,6 +734,7 @@ class SimpleKeyTransport:
         self._given_tls = tls
         self._environ = environ
         self._max_bytes = max_response_bytes
+        self._run_limit = run_limit_nanousd
         # Of the last exchange:
         self.settings: dict[str, Any] = {}
         self.figures: ReplyFigures | None = None
@@ -615,8 +777,14 @@ class SimpleKeyTransport:
         self.settings = {k: body[k] for k in ("max_tokens", "thinking") if k in body}
         try:
             call_id = self._record.begin(
-                request.component, run_id=request.run_id, settings=self.settings
+                request.component,
+                run_id=request.run_id,
+                settings=self.settings,
+                body_bytes=len(request.body),
+                run_limit_nanousd=self._run_limit,
             )
+        except LimitRefused as exc:
+            raise _stop(exc.reason, str(exc)) from None
         except NotRecorded as exc:
             raise _stop(
                 "not-recorded", f"the call could not be recorded and was not sent: {exc}"
@@ -660,6 +828,10 @@ REASONS = frozenset(
         "temporary",
         "rejected",
         "not-recorded",
+        "run-limit",
+        "month-limit",
+        "limits-not-set",
+        "limits-unreadable",
     }
 )
 # For a failure that does not name its own reason. Without a default: a new class must be placed.

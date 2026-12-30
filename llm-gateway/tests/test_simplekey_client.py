@@ -297,6 +297,7 @@ def test_the_reasons_are_the_plans_closed_set():
     assert REASONS == {
         "key-missing", "test-key", "key-unsafe", "key-rejected",
         "no-credit", "temporary", "rejected", "not-recorded",
+        "run-limit", "month-limit", "limits-not-set", "limits-unreadable",
     }  # fmt: skip
     with pytest.raises(ValueError):
         HostedStopped("another", "m")
@@ -378,14 +379,18 @@ def test_the_client_needs_no_configuration_of_the_installation(provider, monkeyp
     env = provider()
     Chat(env)()
     found = {p.name for p in env.home.rglob("*") if p.is_file()}
-    assert found == {"simple-mode.key", "simple-key.sqlite3"}
+    assert found == {"simple-mode.key", "limits.json", "simple-key.sqlite3"}
 
 
 CRASH = """
 import os, sys
-sys.path[:0] = sys.argv[4:]
+sys.path[:0] = sys.argv[5:]
 import private_dir_block
 private_dir_block.install_in_child()
+import pwd
+real = pwd.getpwuid(os.getuid())
+entry = pwd.struct_passwd((*real[:5], sys.argv[4], real[6]))
+pwd.getpwuid = lambda uid: entry
 import ssl
 from llmgateway.simplekey import SimpleKeyClient
 client = SimpleKeyClient("crash", key_path=sys.argv[1], record_path=sys.argv[2],
@@ -403,7 +408,7 @@ def test_a_process_killed_while_it_waits_leaves_an_unknown_row(provider):
     here = Path(__file__).resolve().parent
     child = subprocess.Popen(
         [sys.executable, "-c", CRASH, str(env.key_file), str(env.record), env.standin.url,
-         str(here.parent / "src"), str(here)]
+         str(env.home), str(here.parent / "src"), str(here)]
     )  # fmt: skip
     assert child.wait(timeout=30) == -9
     (row,) = env.rows()

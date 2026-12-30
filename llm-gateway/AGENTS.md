@@ -17,8 +17,11 @@ close).
   "Simple key mode". `simplekey.py` (key rules, transport, client, spending record), `spend.py`,
   `simplekey_cli.py` (owner commands), `bin/simple-key`, `bin/spend`, `guard/hosted_guard.py`.
   What bites:
-  - **An agent runs only `simple-key check` and `bin/spend`.** `setup`, `key`, `guard` and `apply-ccg`
-    are the owner's, with every option; never run them on the real home.
+  - **An agent runs only `simple-key check` and `bin/spend`.** `setup`, `key`, `guard`, `limit` and
+    `apply-ccg` are the owner's, with every option; never run them on the real home.
+  - **No hosted call is sent without `limits.json`** (`docs/plans/simple-hosted-key2.md` §3.1,
+    §3.2). A test that sends needs one in its home (`save_limits`, `limited` in
+    `tests/simple_key_env.py`); a child process must also patch `pwd.getpwuid` to that home.
   - **`setup` and `apply-ccg` read `cpg/ccg/system.yaml` and `cpg/ccg/gateway/gateway.simple.toml` in
     this checkout.** With one missing, or a manifest not in the plain form (its head comment), `apply-ccg`
     refuses; `setup` still does the guard and the test key, leaves ccg's settings as they are, gives

@@ -3,7 +3,7 @@
 `setup` does everything the owner needs before a real key; `key` saves that key, `key --remove`
 deletes it. `guard` installs the guard of the last commit and its settings entries, `guard --remove`
 takes them out, `check` only reads and says what is wrong. `apply-ccg` writes ccg's settings, which
-`setup` does too. The guard's commands work from whatever
+`setup` does too. `limit` sets or shows the spending limits. The guard's commands work from whatever
 `guard_settings_entries` returns, and the broken-guard proof (`tests/proof/broken_guard_proof.py`)
 runs sessions on the same entries with another script path, so what is proven is what is installed.
 """
@@ -42,13 +42,20 @@ from .simplekey import (
     _KEY,
     ENDPOINT,
     MODEL,
+    SET_BOTH,
     TEST_KEY_PREFIX,
     AgentSessionRefused,
     KeyMissing,
     KeyUnsafe,
+    LimitRefused,
     _in_git_tree,
     _read_private,
+    format_usd,
+    limits_path,
+    parse_usd,
     read_key,
+    read_limits,
+    read_stored_limits,
     refuse_in_agent_session,
     simple_dir,
 )
@@ -1020,6 +1027,81 @@ def remove_key() -> int:
     return 0
 
 
+# --- the spending limits ----------------------------------------------------------------------
+
+_LIMIT_OPTIONS = (("--run", "run_nanousd", "each model-bench run"),
+                  ("--month", "month_nanousd", "each calendar month"))  # fmt: skip
+
+
+def _show_limits(found: Mapping[str, int]) -> None:
+    for option, name, of in _LIMIT_OPTIONS:
+        amount = f"US${format_usd(found[name])}" if name in found else "not set"
+        print(f"The limit for {of} ({option}): {amount}")
+
+
+def set_limits(run: str | None, month: str | None) -> int:
+    """With no amount, shows what is set. A file is only written whole: an amount not given is
+    taken from the stored one."""
+    refuse_in_agent_session(os.environ)
+    given = {}
+    for (option, name, _), text in zip(_LIMIT_OPTIONS, (run, month), strict=True):
+        if text is None:
+            continue
+        try:
+            given[name] = parse_usd(text)
+        except ValueError:
+            raise SimpleKeyError(  # without the text: it may be a key
+                f"{option} takes an amount in US dollars, 0 or more, with at most 9 decimals, such "
+                "as 2.50; nothing was written."
+            ) from None
+    stored: dict[str, int] = {}
+    if len(given) < len(_LIMIT_OPTIONS):
+        try:
+            stored = read_stored_limits()
+        except LimitRefused as exc:
+            what = f"{exc} So nothing was written." if given else str(exc)
+            raise SimpleKeyError(what) from None
+    both = stored | given
+    if given and len(both) < len(_LIMIT_OPTIONS):
+        raise SimpleKeyError(
+            f"there is no other limit to keep, so nothing was written. Set both with {SET_BOTH}."
+        )
+    if given:
+        _save_limits(both)
+    _show_limits(both)
+    if len(both) < len(_LIMIT_OPTIONS):
+        print(f"Every hosted call is refused until both are set, with {SET_BOTH}.")
+    return 0
+
+
+def _save_limits(amounts: Mapping[str, int]) -> None:
+    path = limits_path()
+    if _in_git_tree(path.parent):
+        raise SimpleKeyError(f"{path.parent} is inside a git work tree; nothing was written.")
+    try:
+        _write(path, _content(path), json.dumps(amounts).encode() + b"\n", 0o600, close=0o077)
+    except _Changed:
+        raise SimpleKeyError(
+            f"another program changed {path} at this moment, so it was left as it is. Run the "
+            "same command again."
+        ) from None
+    except OSError as exc:
+        raise SimpleKeyError(f"the limits could not be saved in {path}: {exc.strerror}.") from exc
+
+
+def _say_if_limits_not_set() -> None:
+    try:
+        read_limits()
+    except LimitRefused as exc:
+        if exc.reason == "limits-not-set":
+            print(
+                "The spending limits are not set, so every hosted call is refused. Set both, in "
+                f"your own terminal: {SET_BOTH.strip('`')}"
+            )
+        elif exc.reason == "limits-unreadable":
+            print(exc)
+
+
 # --- ccg's settings ---------------------------------------------------------------------------
 
 _CPG = _COMPONENT.parent / "cpg"
@@ -1557,6 +1639,7 @@ def _finish_setup(
         print(unchanged)
     if model:
         _show_ccg(model)
+    _say_if_limits_not_set()
     if saved and not saved.startswith(TEST_KEY_PREFIX.encode()):
         print(f"A key is saved. {_after_the_key()}")
     else:
@@ -1909,6 +1992,13 @@ def main(
         help="haiku: Claude Haiku, which costs money; local: LM Studio, with no key",
     )  # fmt: skip
     commands.add_parser("check", allow_abbrev=False, help="say whether the guard is in order")
+    limit = commands.add_parser(
+        "limit", allow_abbrev=False, help="set or show the spending limits of hosted calls"
+    )
+    limit.add_argument("--run", metavar="US$", help="the most one model-bench run may spend")
+    limit.add_argument(
+        "--month", metavar="US$", help="the most all hosted calls of a calendar month may spend"
+    )
     args = parser.parse_args(argv)
     environ = os.environ if environ is None else environ
     for stream in (sys.stdout, sys.stderr):
@@ -1930,6 +2020,8 @@ def main(
             return remove_key() if args.remove else save_key(environ, interpreter)
         if args.command == "apply-ccg":
             return apply_ccg(args.model)
+        if args.command == "limit":
+            return set_limits(args.run, args.month)
         return remove_guard() if args.remove else install_guard(environ, interpreter)
     except (SimpleKeyError, AgentSessionRefused) as exc:
         print(f"simple-key: {_escaped(str(exc))}", file=sys.stderr)

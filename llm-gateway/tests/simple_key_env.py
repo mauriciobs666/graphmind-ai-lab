@@ -36,9 +36,7 @@ def home(tmp_path, monkeypatch):
     """The account's home, by the password database, is a private folder."""
     folder = tmp_path / "home"
     folder.mkdir()
-    real = pwd.getpwuid(os.getuid())
-    entry = pwd.struct_passwd((*real[:5], str(folder), real[6]))
-    monkeypatch.setattr(pwd, "getpwuid", lambda uid: entry)
+    use_home(monkeypatch, folder)
     return folder
 
 
@@ -48,6 +46,34 @@ def save_key(home, key, *, mode=0o600):
     path.write_text(key + "\n")
     path.chmod(mode)
     return path
+
+
+ROOMY = 10**15  # a limit no test of something else comes near
+
+
+def save_limits(home, *, run=ROOMY, month=ROOMY, mode=0o600):
+    """The limits file of a home, without which no hosted call is sent."""
+    path = home / CASES["paths"]["limits"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"run_nanousd": run, "month_nanousd": month}))
+    path.chmod(mode)
+    return path
+
+
+def use_home(monkeypatch, folder):
+    """The password database gives `folder` as the account's home."""
+    real = pwd.getpwuid(os.getuid())
+    entry = pwd.struct_passwd((*real[:5], str(folder), real[6]))
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: entry)
+
+
+@pytest.fixture
+def limited(tmp_path_factory, monkeypatch):
+    """A home of its own, outside `tmp_path`, whose limits let a call through."""
+    folder = tmp_path_factory.mktemp("account")
+    save_limits(folder)
+    use_home(monkeypatch, folder)
+    return folder
 
 
 def chain(error):

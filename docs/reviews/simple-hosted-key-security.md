@@ -848,3 +848,50 @@ This pass only adds its own section. The README's new part is new scope.
 
 Root `REVIEW.md`, under "Always check" (sources: M1, M2):
 - A summary that tells the owner what a change does is tested with an entry removed and an entry renamed, not only changed, and with every other key by which the consuming program can reach the same effect (an override, a fallback).
+
+## Pass 13 — L1, the gateway's spending limits — 2026-12-29
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, no major, 3 minors, 1 nit). Nothing must close before L1 is committed.
+
+Code-security review of `git diff 8ccbefa0 -- llm-gateway` and `llm-gateway/tests/test_simplekey_limits.py` (uncommitted) against `docs/plans/simple-hosted-key2.md` §3.1, §3.2, §6 and FR-13, FR-14 and the Risk. The diff under `cpg/` and `model-bench/` was not reviewed. No hosted call, real key or real record was used.
+
+CPG: considered, not relevant — no loaded graph covers `llm-gateway/`.
+
+Run: the gateway's limits, record, key, spend, client and transport tests, 802 passed; and a probe under a temporary home. No mutation testing.
+
+### New findings
+
+- **n1, minor, verified by reading and `git status`.** `llm-gateway/AGENTS.md` says "No hosted call is sent without `limits.json`". With L1 alone that is false for ccg: the broker's committed code (`cpg/ccg/broker/simplekey.py`) reads no limit and writes version 1. A refused gateway call also rolls the record's upgrade back (verified: the record stays at version 1), so with `--month 0` or a month already spent the old broker keeps sending. L2 closes this and was in the working tree, not reviewed. Do: commit L1 and L2 back to back, restart the broker (`cpg/infra/ccg-broker.sh restart`), and do not treat the month limit as covering ccg before that.
+- **n2, minor, for L3, read in `hosted.py`.** `limits-not-set` and `limits-unreadable` are not in `model-bench/modelbench/hosted.py:_NOTHING_SENT`, so such a run ends with exit 3 and "stopped after 0 replies", not exit 4 as §3.2 says. Nothing is sent.
+- **n3, minor, for L3.** The `run-limit` message names `--limit-usd`, which no command takes until L3.
+- **n4, nit, verified.** A `max_tokens` around 10^17 or more gives an uncaught `OverflowError` from SQLite instead of a refusal. No row, nothing sent; only the calling program chooses the value.
+
+### What holds
+
+- The sum and the row are in one `BEGIN IMMEDIATE` transaction, each attempt goes through it, and a refusal or a busy record sends nothing. The only sender in `llm-gateway/` is this transport.
+- Limits unset by accident: a missing file, either amount missing, a duplicate or unknown member, a non-integer, a link, open permissions or a git tree all refuse; `--limit-usd`'s argument does not stand in for a missing file (verified: no row added).
+- An unknown cost never counts as zero except for the provider's refusals; a malformed or negative token count counts the bound.
+- `simple-key limit` is refused in an agent's session and without a terminal, and the installed guard refuses every `simple-key` command but `check` and `--help`. The limits file is under the folder the guard keeps agents out of.
+- The amount refusals and the argument parser do not repeat what was typed, so a key pasted there is not echoed. The new messages hold amounts, the limits file's path and command names; no key or request text.
+
+### Accepted or planned, not findings
+
+Moving or deleting the record restarts the month at zero, and the guard does not yet cover `~/.local/state/llmgateway/`; L4 adds that, and agents cannot start runs before it. Editing the record or the code is the requirements' accepted Risk.
+
+### Backlog
+
+n2 and n3 belong to L3. n4, if anyone touches that line. `setup` prints the limit command only for "not set": a limits file that cannot be read is not mentioned there.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass only adds its own section (new scope).
+
+### Proposed REVIEW.md lines
+
+None.

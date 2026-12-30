@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import pytest
-from simple_key_env import CASES, home  # noqa: F401
+from simple_key_env import CASES, home, limited, save_limits  # noqa: F401
 
 from llmgateway import spend
 from llmgateway.simplekey import SpendLog, read_figures
@@ -25,6 +25,8 @@ from llmgateway.spend import SpendUnreadable, run_figures, totals
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = {"max_tokens": 64, "thinking": {"type": "disabled"}}
 
+pytestmark = pytest.mark.usefixtures("limited")
+
 
 @pytest.fixture
 def path(tmp_path):
@@ -33,7 +35,7 @@ def path(tmp_path):
 
 def record(path, component, status=None, tokens=None, model="claude-haiku-5-5", run_id=None):
     log = SpendLog(path)
-    call_id = log.begin(component, run_id=run_id, settings=SETTINGS)
+    call_id = log.begin(component, run_id=run_id, settings=SETTINGS, body_bytes=100)
     if status is not None:
         figures = None
         if tokens is not None:
@@ -143,13 +145,13 @@ def test_it_does_not_keep_a_writer_waiting(path, monkeypatch):
     fill(path)
     monkeypatch.setattr("llmgateway.simplekey.BUSY_WAIT_S", 0)
     totals(path)
-    SpendLog(path, busy_wait_s=0).begin("c", run_id=None, settings=SETTINGS)
+    SpendLog(path, busy_wait_s=0).begin("c", run_id=None, settings=SETTINGS, body_bytes=100)
     with contextlib.closing(sqlite3.connect(path)) as db:
-        db.execute("PRAGMA user_version=2")
+        db.execute("PRAGMA user_version=3")
     with pytest.raises(SpendUnreadable) as error:
         totals(path)
     with contextlib.closing(sqlite3.connect(path, timeout=0)) as db:
-        db.execute("PRAGMA user_version=1")
+        db.execute("PRAGMA user_version=2")
     assert error.value
 
 
@@ -167,8 +169,8 @@ def test_a_record_that_was_begun_but_never_written_means_no_calls(path):
 def test_an_unreadable_record_is_an_error_and_not_zero(path):
     record(path, "c", 200, (1, 1))
     with contextlib.closing(sqlite3.connect(path)) as db:
-        db.execute("PRAGMA user_version=2")
-    with pytest.raises(SpendUnreadable, match="version 2"):
+        db.execute("PRAGMA user_version=3")
+    with pytest.raises(SpendUnreadable, match="version 3"):
         totals(path)
     path.write_bytes(b"not a database, and longer than a header " * 40)
     with pytest.raises(SpendUnreadable):
@@ -238,6 +240,7 @@ def test_a_run_without_a_record_has_no_calls_and_an_unreadable_record_is_an_erro
 
 
 def test_the_command_shows_each_component_and_the_total(home, capsys):
+    save_limits(home)
     fill(home / CASES["paths"]["record"])
     assert spend.main([]) == 0
     lines = capsys.readouterr().out.splitlines()
@@ -249,6 +252,7 @@ def test_the_command_shows_each_component_and_the_total(home, capsys):
 
 
 def test_without_unknown_calls_the_command_does_not_mention_them(home, capsys):
+    save_limits(home)
     record(home / CASES["paths"]["record"], "c", 200, (1, 1))
     assert spend.main([]) == 0
     assert "The cost of" not in capsys.readouterr().out
@@ -256,6 +260,7 @@ def test_without_unknown_calls_the_command_does_not_mention_them(home, capsys):
 
 @pytest.mark.parametrize("status", [None, 504, 200])
 def test_a_record_with_only_calls_of_unknown_cost_is_shown(home, capsys, status):
+    save_limits(home)
     record(home / CASES["paths"]["record"], "c", status)
     assert spend.main([]) == 0
     out = capsys.readouterr().out
@@ -283,6 +288,7 @@ def test_the_command_takes_no_arguments(home):
 
 
 def test_the_script_runs_that_command_from_its_own_checkout(home, monkeypatch, capsys):
+    save_limits(home)
     record(home / CASES["paths"]["record"], "c", 200, (1, 1))
     monkeypatch.setattr(sys, "argv", ["spend"])
     monkeypatch.setattr(sys, "path", list(sys.path))
@@ -301,3 +307,11 @@ def test_the_script_finds_its_own_source_from_any_folder_with_any_python(tmp_pat
             [*command, "--help"], cwd=tmp_path, env={"PATH": "/usr/bin:/bin"}, capture_output=True
         )
         assert done.returncode == 0 and b"usage: spend" in done.stdout
+
+
+def test_a_record_of_version_1_is_still_summed(path):
+    path.parent.mkdir()
+    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as db:
+        for statement in CASES["upgrade"]["version_1"]:
+            db.execute(statement)
+    assert figures(totals(path).overall) == (1, 0, 0, 0, 0, 1)
