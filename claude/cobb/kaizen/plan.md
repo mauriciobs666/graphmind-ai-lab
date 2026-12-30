@@ -6,6 +6,24 @@
 
 ## Active
 
+### GAL-I02-K0110 — The team audit fails; stale per-agent-link wordings; README hook list
+
+- **Status:** 🔵 proposed — filed 2026-12-30
+- **Priority:** medium
+- **Depends on:** none
+
+Seen 2026-12-30 while correcting `claude/README.md` § Deployment; causes not investigated.
+
+1. `claude/scripts/audit-team.sh` exits 1: check 7 finds a home path in 26 files (32 lines), and
+   `coordgraph lint` reports 9 errors and 16 warnings. Errors: the `dashboard` backlog (one on
+   GAL-F0083) and the `falkor-chat` backlog (GAL-I01-D0003). Warnings include the `dashboard` and
+   `dev-env` backlogs and `claude/tdd-engineer/kaizen/plan.md`.
+2. These still describe one link per agent, where `~/.claude/agents` is one link to `claude/`
+   (`claude/docs/SPEC.md` §2.2): `claude/analyst/review-techniques.md` ("deploy via symlink"),
+   `skills/agent-standards/claude-code.md` (the symlinks-out-to sentence), and the comment on
+   user-scoped deployment in `claude/scripts/guard-repo-writes.sh`.
+3. The list of agents with hooks in `claude/README.md` § Deployment omits `security-expert`.
+
 ### K-014 — Skills outside cobb's two have no kaizen home
 
 - **Status:** 🔵 proposed
