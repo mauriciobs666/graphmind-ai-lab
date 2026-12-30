@@ -2,30 +2,17 @@
 
 > **Status:** active · **Owner:** `coder` · **Tracks:** GAL-F0046
 
-Forward-looking only. Delivery record: `llm-gateway/docs/HISTORY.md` (written at feature close).
+Forward-looking only. Delivery record: `llm-gateway/docs/HISTORY.md`.
 Design: `docs/plans/llm-gateway.md`; requirements: `docs/requirements/llm-gateway.md`; ledger:
 `docs/plans/llm-gateway-coordination.md`. Usage and statistics reports are their own feature,
 `GAL-F0047` (`docs/requirements/llm-gateway-usage-stats.md`, parked), not listed here.
 Priority: P1 next, P2 when touched, P3 opportunistic.
 
-**Only the simple key mode is active** (`GAL-F0079`). The stakeholder parked the rest: no other item
-below is started until they reopen it, nor are the root-owned install and its tier-2 run (ledger D14),
-that install's live proof and the feature close.
+**Only the simple key mode is built for use** (`llm-gateway/docs/DESIGN.md`). The stakeholder parked
+the rest: no item below is started until they reopen it, nor are the root-owned install and its tier-2
+run (ledger D14), that install's live proof and the gateway feature's close.
 
 ## Features
-
-### GAL-F0079 — Simple key mode
-
-- **Status:** 🟡 in-progress
-- **Priority:** high
-- **Depends on:** none
-- **Touches:** file:llm-gateway/**; file:model-bench/**; file:cpg/**; file:dashboard/**
-
-Hosted calls with only a saved key and no root-owned install. Hosted model-bench runs work. ccg's
-plain-language questions are built; remains, each with the owner's yes: `simple-key setup` again, the
-broker's first real start, the first real question (`docs/plans/simple-hosted-key.md` §5). Then the
-feature close, and the optional dashboard page (U11). Unit status:
-`docs/plans/simple-hosted-key-coordination.md`.
 
 ### GAL-F0048 — Anthropic tool-call translation
 
@@ -56,8 +43,8 @@ FR-14 follow-on. Must keep per-workspace resolution and fallback. Unblocks
 GAL-F0049. Not started; needs its own requirements and plan.
 
 ### GAL-F0051 model-bench adopts the gateway
-Depends on: GAL-F0079 · Priority: P3 · Touches: `model-bench/`
-FR-14 follow-on. Hosted runs come with `GAL-F0079`. Remains: whether local runs move onto the gateway
+Depends on: none · Priority: P3 · Touches: `model-bench/`
+FR-14 follow-on. Hosted runs use the simple key mode. Remains: whether local runs move onto the gateway
 too, keeping LM Studio run handling, load behaviour and fingerprints.
 
 ### GAL-F0052 decision-models adopts the gateway

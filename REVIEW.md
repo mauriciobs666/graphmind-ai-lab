@@ -99,6 +99,22 @@
 - An MCP server or hook that an agent carries into every project is started once with a foreign DOCKER_HOST (stub docker), PYTHONPATH and the server's own override variables set; none may change what it runs or which store it reaches.
 - A prompt used outside its repository names a script by a path the project cannot supply (through ~/.claude/agents), never relative to the current repository.
 - A spec's sentence on when a command exits 0 or not, or leaves something running, is checked term by term against the expression that decides it: for each term, set it alone and compare what the sentence predicts with what the code returns.
+- A guard that tracks shell state (`cd`, variables) is checked with a state change inside each construct that runs in a subshell (`&`, a pipe, `( )`, `$( )`), once where the leak would refuse and once where it would allow.
+- A fixture that collects violations is planted with one swallowed violation at import, in a module-scoped setup and in its teardown, not only inside a test function.
+- A case table that holds two implementations equal is checked by writing a second implementation that is wrong on purpose and passes it. Each difference found becomes a case. The table also states where shared files are and what a record holds at each stage.
+- A text that says what happens when a guard breaks is checked against each way it can break: missing, crashing, empty, and switched off or dropped by its host's settings. It names the silent ones, and its repair command is tried on each.
+- A guard that blocks when its own file is missing is checked against every documented or obvious cleanup (key removal, rollback, deleting its folder); none may delete the guard while its registration remains.
+- A guard that recognises programs behind wrappers is run with every launcher the repository's own plans and scripts use (`systemd-run`, `setsid`, `screen`). A second layer that relies on an inherited environment variable is checked under each launcher that does not pass the environment on.
+- A guard whose silence means "allowed" is run as an empty and a truncated file, not only missing, crashing and hanging.
+- A guard that looks through a wrapper program is tested with each wrapper option that changes the folder, the user or the environment, and with the wrapper's own default folder.
+- A program that predicts what a shell will do is compared with the real shell on random scripts over planted data; hand-written cases alone are a bound.
+- A "for tests only" parameter that changes where a secret goes, or skips a check on it, is called without the test fixtures: it must not reach the real secret by default.
+- Code that sends a secret over `http.client` is run once with the class-wide `debuglevel` on, and the output is searched for the secret.
+- A prompt that hides a secret is run in a real shell in a pseudo-terminal: typed before the prompt appears, stopped with Ctrl-Z and resumed, killed with text waiting, and after an empty line; screen and history are searched for the secret.
+- A long-running service is run once with its error output closed (the reader of the pipe gone): each request must get the same answer and leave the same records as in a control run.
+- A check that a running program equals its committed source is tested with a compiled file that is out of date (same size, same second) and with an edit undone between loading and checking.
+- A summary that tells the owner what a change does is tested with an entry removed and an entry renamed, not only changed, and with every other key by which the consuming program can reach the same effect (an override, a fallback).
+- A guard over a data file is tried with the library that writes that file's format (`sqlite3.connect` for a database), not only with shell verbs and `open()`.
 
 ## Do not report
 

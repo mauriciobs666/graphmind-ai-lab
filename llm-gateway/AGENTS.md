@@ -2,8 +2,8 @@
 
 Common LLM gateway: library core, key-holding process, service and client. Design:
 `docs/plans/llm-gateway.md` (repo root); requirements: `docs/requirements/llm-gateway.md`;
-delivery ledger: `docs/plans/llm-gateway-coordination.md`. No live spec yet (it lands at feature
-close).
+delivery ledger: `docs/plans/llm-gateway-coordination.md`. Live spec, of the simple key mode only:
+`docs/DESIGN.md` (here).
 
 - **Built (D1-D13, in `src/llmgateway/`):** types; ownercheck, config, failures; records, policy;
   engine, transport, providers (lmstudio, ollama, openai_compat, anthropic); load; key holder,
@@ -47,7 +47,7 @@ close).
     compares the guard with real bash: run it after a change to how the guard reads commands.
 - **Parked by the stakeholder; start none of it:** the root-owned install and its tier-2 run (D14,
   needs a human `sudo`), that install's live hosted proof, the falkor-chat and decision-models
-  adoptions, the usage reports, and the feature close.
+  adoptions, the usage reports, and the gateway feature's close.
 - **Not supported:** embeddings (refused at first delivery), `tools` on an Anthropic provider without
   `wire_profile = "haiku-5-5"` (the call fails naming them), grammar passthrough
   (`Request.response_format` is JSON-schema or `json_object` only; FR-18 names a grammar field).

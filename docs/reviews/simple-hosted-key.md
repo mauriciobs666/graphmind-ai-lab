@@ -1,6 +1,6 @@
 # Simple hosted key for experiments: requirements review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/simple-hosted-key.md` (Pass 1 to 3, 6), `docs/plans/simple-hosted-key.md` (Pass 4, 5), `docs/plans/simple-hosted-key2.md` (Pass 7) · **Last updated:** 2026-12-28
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** — · **Reviews:** `docs/requirements/simple-hosted-key.md` (Pass 1 to 3, 6), `docs/plans/simple-hosted-key.md` (Pass 4, 5), `docs/plans/simple-hosted-key2.md` (Pass 7) · **Last updated:** 2026-12-28
 
 ## Pass 1 — 2026-12-23
 

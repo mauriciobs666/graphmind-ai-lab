@@ -208,3 +208,4 @@
 {"evid":"1041df2b091948f9","ts":1798422251456038961,"ev":"new","id":"GAL-I02-K0107","type":"K","parent":"GAL-I02","home":"model-bench","title":"Wrong and right replies that the grounding scorer is known to misjudge"}
 {"evid":"81f6d33061d049a5","ts":1798423383729779101,"ev":"new","id":"GAL-I02-K0108","type":"K","parent":"GAL-I02","home":"model-bench","title":"The content-hash banner claims one declared version, and missed.py passes with known=None"}
 {"evid":"52013db7ce1d43c0","ts":1798423384102775591,"ev":"new","id":"GAL-I02-K0109","type":"K","parent":"GAL-I02","home":"model-bench","title":"The live spec says that no stored record holds reply texts, but hosted ones do"}
+{"evid":"3da320e065254d77","ts":1798617134054573079,"ev":"new","id":"GAL-F0083","type":"F","parent":null,"home":"dashboard","slug":"hosted-spend-page","title":"Hosted spending page"}

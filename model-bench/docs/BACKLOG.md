@@ -317,14 +317,3 @@ the next change of the rule, as each is a new pack version (`docs/DESIGN.md` §6
 and `docs/DESIGN.md` §9.2 says that it needs a shared version. Print it only for runs that share a version,
 or drop those words in both places.
 
-### GAL-I02-K0109 — The live spec says that no stored record holds reply texts, but hosted ones do
-
-- **Status:** 🔵 proposed
-- **Priority:** low
-- **Depends on:** none
-- **Touches:** file:model-bench/docs/DESIGN.md; file:model-bench/docs/FORMATS.md
-
-A hosted run stores the model's replies under `replies`, and `side-by-side --missed` reads them. Three
-places say otherwise: `docs/DESIGN.md` §3.8 ("never contains a model's reply text") and §10 ("Stored records
-hold no reply text"), and `docs/FORMATS.md` §2.2, which is right for `detail` but does not name `replies`.
-Remains: state what hosted and local records hold, and describe `replies` in `FORMATS.md` §2.

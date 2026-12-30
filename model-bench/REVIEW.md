@@ -21,3 +21,6 @@
   its docstring claims (key order, non-ASCII, which fields enter the hash).
 - A test of a measured duration (an item clock, a call clock) uses a fake clock that the stubbed calls advance by their own durations, and asserts the exact sum, so a mutant that starts or stops the clock at the wrong point changes the asserted value.
 - A change that routes runs around `compare_report`'s `runs` (as `replicates`, or as any new argument) shows that every guard the `runs` path applies still reaches them: the pack-version and content-hash banners, aggregate consistency, and the schema banner. Each one is pinned by a test on the rerouted runs.
+- A new way to run a pack is compared with the local one by sending the same scripted replies (empty, wrong, parallel and unknown tool calls included) through both and requiring equal requests, items and aggregates.
+- A claim that a pack's hash covers what is sent is checked with a planted file for each way a manifest can name one (`..`, an absolute path, a linked folder, each name the hash leaves out), and with an edit during the run.
+- A sum over calls or items of which some are unknown is printed as "at least" with the number missing, in every place that shows it, and as "unknown" when all are; probe with all, some and none unknown.

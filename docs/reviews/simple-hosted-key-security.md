@@ -1,6 +1,6 @@
 # Simple hosted key plan: security review
 
-> **Status:** active · **Owner:** `security-expert` · **Tracks:** GAL-F0079 · **Item:** `GAL-F0079`
+> **Status:** archived · **Owner:** `security-expert` · **Tracks:** GAL-F0079 · **Item:** `GAL-F0079`
 
 ## Scope and verdict
 

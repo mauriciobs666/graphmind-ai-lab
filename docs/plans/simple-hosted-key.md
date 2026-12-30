@@ -1,6 +1,6 @@
 # Simple hosted key: implementation plan
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0079 · **Extends:** `docs/plans/llm-gateway.md` · **Supersedes:** `docs/plans/llm-gateway-local-install.md` · **Extended by:** `docs/plans/simple-hosted-key2.md` · **Item:** `GAL-F0079`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** GAL-F0079 · **Extends:** `docs/plans/llm-gateway.md` · **Supersedes:** `docs/plans/llm-gateway-local-install.md` · **Extended by:** `docs/plans/simple-hosted-key2.md` · **Item:** `GAL-F0079`
 
 ## 1. Goal and scope
 

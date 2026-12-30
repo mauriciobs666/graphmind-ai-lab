@@ -1,6 +1,6 @@
 # Simple hosted key: coordination
 
-> **Status:** active · **Owner:** `teco` · **Tracks:** `GAL-F0079` · **Reviews:** `docs/reviews/simple-hosted-key.md`, `docs/reviews/simple-hosted-key-security.md` · **Extended by:** `docs/plans/simple-hosted-key2-coordination.md`
+> **Status:** archived · **Owner:** `teco` · **Tracks:** `GAL-F0079` · **Reviews:** `docs/reviews/simple-hosted-key.md`, `docs/reviews/simple-hosted-key-security.md` · **Extended by:** `docs/plans/simple-hosted-key2-coordination.md`
 
 Plan (units, order, tests, owner steps): `docs/plans/simple-hosted-key.md`. Requirements: `docs/requirements/simple-hosted-key.md`. Handed over by the stakeholder on 2026-12-24. Baseline sha: `9eaebe87`.
 

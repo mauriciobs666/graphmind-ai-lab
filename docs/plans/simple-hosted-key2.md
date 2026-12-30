@@ -1,6 +1,6 @@
 # Simple hosted key: spending limits and agent-started runs
 
-> **Status:** active · **Owner:** `architect` · **Tracks:** GAL-F0079 · **Extends:** `docs/plans/simple-hosted-key.md` · **Item:** `GAL-F0079`
+> **Status:** archived · **Owner:** `architect` · **Tracks:** GAL-F0079 · **Extends:** `docs/plans/simple-hosted-key.md` · **Item:** `GAL-F0079`
 
 ## 1. Goal and scope
 

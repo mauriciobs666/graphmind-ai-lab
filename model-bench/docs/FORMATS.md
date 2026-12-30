@@ -150,9 +150,10 @@ trailing newline.
 | `aggregates` | one aggregate object (§2.4), discriminated by `kind` |
 | `designEffect` | float, at least 1.0; `1.0` on every run the harness produces (`DESIGN.md` §3.3, §3.4, §7.3) |
 | `basis` | `by-construction`, `measured` or `assumed` |
-| `attestationTripWire` | `compared`, `first-observation`, `unavailable`, or `null` **iff** `armKind` is `deterministic` (a mismatch is refused at construction) |
+| `attestationTripWire` | `compared`, `first-observation`, `unavailable` (always on a hosted run), or `null` **iff** `armKind` is `deterministic` (a mismatch is refused at construction) |
 | `latency` | `LatencyBlock` or `null` |
 | `requestTimeoutSeconds` | the chat-call budget the run used, or `null` on a record written before it existed |
+| `replies` | §2.6; the key is present only on a hosted record that keeps its replies |
 
 Derived, not stored: `modelKey` (the model id, or the deterministic `armId`) and `armKey` (the
 `candidateId` when the fingerprint has one, else `modelKey`).
@@ -169,7 +170,7 @@ never a reply text). `counts` and `measures` are disjoint.
 `DESIGN.md` §7.3), `calls` (one `CallTiming` per completed call), `withheldFor` (`load`, `timeout`,
 `no_response` or `null`). `CallTiming`: `wallClockMs`, `ttftMs`, `generationMs`, `promptTokens`,
 `tokensPerSecond`, each `null` when absent, never `0`. A deterministic arm's items have
-`timing: null`.
+`timing: null`, and so do a hosted run's.
 
 ### 2.3 `LatencyBlock`
 
@@ -207,6 +208,16 @@ Inside an aggregate, a metric is one of three objects, discriminated by `type`:
 - `continuous`: `name`, `mean`, `n`, `support` (`[lo, hi]` or `null`);
 - `distribution`: `name`, `median`, `p10`, `n`, `unit`, `support`.
 
+### 2.6 Replies (hosted runs)
+
+`replies` is a list of `{itemId, repeat, replies}`, the item's or conversation's replies in the
+order they came; `repeat` marks a conversation run again for the determinism probe. A reply is
+`{turn, ended, stopReason, text, toolCalls}`: `turn` counts a conversation's customer messages from
+1 (`1` on a single-call item); `ended` is `whole`, `cut-off` or `refused`; `toolCalls` is a list of
+`{name, arguments}`, `arguments` the JSON text the harness read. The saved key is redacted from
+`text` and the calls. Damaged replies do not invalidate the record: the damaged entry is read with
+none, and `side-by-side --missed` names it. A record without the key reads as `null`.
+
 ## 3. The fingerprint
 
 A fingerprint is `{armKind, callSurface?, ...fields}`: two **discriminators** and the remaining
@@ -214,12 +225,13 @@ fields held in a plain mapping, so that a missing key stays distinct from a key 
 `null`.
 
 - `armKind`: `model` or `deterministic` (two-valued).
-- `callSurface`: `chat`, `embeddings`, `decisions` or `handoff` on a model arm; **required with no
+- `callSurface`: `chat`, `embeddings`, `decisions`, `handoff` or `hosted-chat` on a model arm; **required with no
   default**; `null` and **omitted from the record** exactly when the arm is deterministic (a
   deterministic arm carrying one is forbidden). On read, a model record missing it is `""` and a
   deterministic one `null`; the two must not be conflated.
 - The derived **`armProfile`** is `<armKind>:<callSurface>` or `deterministic`: `model:chat`,
-  `model:embeddings`, `model:decisions`, `model:handoff`, `deterministic`. Both discriminators are
+  `model:embeddings`, `model:decisions`, `model:handoff`, `model:hosted-chat`, `deterministic`.
+  Both discriminators are
   checked **before any mapping is consulted**, and they belong to no required set.
 
 ### 3.1 Field tiers and forbidden fields
@@ -258,6 +270,16 @@ is a problem.
 `handoffMaxTokens`): its runtime comes from its own chat warm-up and its sampling settings are the
 pack's, which only the hand-off call obeys.
 
+**`model:hosted-chat`** (25): `modelKey` (the model asked for), `maxTokens`, `packId`,
+`packVersion`, `packContentHash`, `benchVersion`, `benchSchemaVersion`, `pythonVersion`, `hostOs`,
+`startedAt`, `endedAt`, `hostedProvider`, `hostedModelReported` (the versions that answered),
+`hostedSettingsSent`, `hostedSettingsDiffering` (present; `[{name, packValue, sentValue}]` by the
+pack's names, `sentValue` `null` when not sent), `hostedInputTokens`, `hostedOutputTokens`,
+`hostedCostNanoUsd`, `hostedUnknownUsageCalls` (all four present: numbers, or all four
+`"unknown"`), `hostedPriceVersion`, `hostedReplyCount`, `hostedCutOffCount`, `hostedRefusalCount`,
+`hostedJoinedMessagesCount` and `hostedReproducible` (always `false`) (the last four present).
+Counts cover the whole run, the determinism probe included.
+
 **`deterministic`** (11): `armId`, `armParametersHash` (the arm's own knobs; for BM25 `k1`, `b`,
 tokenization, IDF variant and the stopwords file's SHA-256), `packId`, `packVersion`,
 `packContentHash`, `benchVersion`, `benchSchemaVersion`, `pythonVersion`, `hostOs`, `startedAt`,
@@ -281,7 +303,7 @@ An integer, `1`, kept separate from `benchVersion` (the installed `modelbench` r
 increments **only** when the required-field set or the on-disk record shape changes in a way a
 reader must branch on, and never as a side effect of adding a field. A bump is a deliberate act:
 a new `REQUIRED_BY_SCHEMA` entry and an explicit decision about migrating stored records. The two
-decision profiles are additive to schema 1. An older-schema record is validated against the
+decision profiles and the hosted one are additive to schema 1. An older-schema record is validated against the
 contract it was written under and is never excluded on that basis alone; a comparison spanning more
 than one schema prints the `SCHEMA VERSIONS IN THIS COMPARISON` banner (`DESIGN.md` §9.2).
 
@@ -308,7 +330,8 @@ Columns, in order: `runId`, `date` (the first 10 characters of `startedAt`), `ro
 and the 95th percentile of the items' admitted wall clocks, **not** gated by either coverage floor
 and never renamed to a maximum, so they can differ from the run's `LatencyBlock`, §2.3), `valid` (`yes`
 or `no`), `candidateId`, `handoffModelKey` (empty when not applicable). On a candidate record
-`modelKey` is the decision model and `candidateId` the arm.
+`modelKey` is the decision model and `candidateId` the arm. On a hosted record `quantization` and
+both latency cells are empty.
 
 ## 5. The candidate and the fit manifest
 
@@ -411,7 +434,10 @@ wording of both is part of this contract.
 ### 8.3 Report and sweep files
 
 - `compare` reports: `reports/<packId>-<YYYYMMDD>-<NN>.md`; `rank` reports:
-  `reports/<packId>-rank-<YYYYMMDD>-<NN>.md` (`DESIGN.md` §2.3, §2.4).
+  `reports/<packId>-rank-<YYYYMMDD>-<NN>.md` (`DESIGN.md` §2.3, §2.4); `side-by-side` reports:
+  `reports/<packId>-side-by-side-<YYYYMMDD>-<NN>.md`.
+- `results/stopped/<runId>.txt`: the replies of a hosted run that a spending limit stopped, plain
+  text for the owner, read by no command (`DESIGN.md` §3.10).
 - The sweep plan file read by `run-sweep.sh`: one `model|pack` per line, blank lines skipped. The
   log it appends: per attempt a `START model=… pack=…` line and an `OK` or `FAIL … rc=<code>`
   line, a failure's captured output indented under it, and a final `==== SWEEP DONE: <ok> ok,

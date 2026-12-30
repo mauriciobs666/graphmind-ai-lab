@@ -33,14 +33,14 @@
 ### 1.1 What it measures
 
 model-bench is a human-started harness that measures **one local model (or one decision-model
-candidate) at a time** against **one versioned task pack**, stores the result with a full
+candidate, or the hosted `claude-haiku-5-5`) at a time** against **one versioned task pack**, stores the result with a full
 environment fingerprint, and compares stored results **within one pack**. A result taken today
 lines up against one taken months ago on the same pack, with confidence intervals and a visible
 banner whenever the comparison is not like for like.
 
 ### 1.2 Three non-features
 
-- **No CI hook, scheduler or timer.** A run exists only because a person typed a command; no other
+- **No CI hook, scheduler or timer.** A run exists only because someone typed a command; no other
   component's suite invokes it.
 - **No pass/fail gate.** There is no threshold of its own. A decision-point report states the
   requirement's bar and the exit code never reflects it; the only non-zero exits are operational
@@ -51,7 +51,11 @@ banner whenever the comparison is not like for like.
 
 ### 1.3 Standalone, zero runtime dependencies
 
-No runtime code path reads a path outside `model-bench/`. Data that originates elsewhere
+No runtime code path reads a path outside `model-bench/`, with one exception:
+`modelbench/hosted.py`, and no other module, imports `llmgateway` from the sibling `llm-gateway/`
+checkout (installed by `setup.sh --with-gateway`), and `cli` loads that module only for
+`run --hosted-model` and `confirm-content`. What the gateway reads and writes outside
+`model-bench/` (key, limits, confirmations, spending record) is `llm-gateway/docs/DESIGN.md`. Data that originates elsewhere
 (falkor-chat's golden sets, decision-models' datasets and candidates) is **copied in**, versioned
 and given provenance by the one-way, human-invoked `scripts/refresh_golden.py` and
 `scripts/import_decision_pack.py` (§2.10); a run never reaches those sources. The runtime is the
@@ -82,13 +86,15 @@ A role outside the set raises `UnknownRole`; there is no default. The last two r
 ## 2. CLI
 
 The CLI is `python -m modelbench` (`modelbench/__main__.py` → `cli.main`), launched by
-`./run.sh <command>`. It has **seven commands**: `compare`, `rank`, `index rebuild`,
-`models --tested`, `attest`, `validate`, `run`.
+`./run.sh <command>`. It has **nine commands**: `compare`, `rank`, `side-by-side`,
+`index rebuild`, `models --tested`, `attest`, `validate`, `run`, `confirm-content`.
 
 ### 2.1 Global rules
 
 - Every command except `validate` takes `--root` (default `.`): the directory holding `packs/`,
   `candidates/`, `results/`, `reports/` and `host.json`. `validate` takes a pack **path**.
+  For `run --hosted-model`, `confirm-content` and `side-by-side`, a `--root` of `.` in a directory
+  with no `packs/` means the `model-bench/` folder itself.
 - `main` returns the exit code (§2.2). An argparse usage error exits `2`; `--help` exits `0`.
 - Run with `model-bench/` as the working directory or pass `--root`; `./run.sh` resolves the venv
   from its own location.
@@ -98,9 +104,9 @@ The CLI is `python -m modelbench` (`modelbench/__main__.py` → `cli.main`), lau
 | Code | Meaning |
 |---|---|
 | `0` | The tool ran and reported, **whatever the scores**. A `compare` that finds every stored record invalid prints `INVALID RESULTS EXCLUDED` and still exits `0`. |
-| `2` | Bad arguments or usage (§2.3–§2.9 name each case). |
-| `3` | LM Studio unreachable; reachable without its native `/api/v0` catalog; the warm-up failing or not answering within `--first-call-timeout`; the embedder's corpus embed failed before any item; a failed between-item residency probe that the re-probe confirms is an outage; on a decision-point pack also a failed explicit load, a model of the arm not resident after the warm-ups, or the decision model's instance config unreadable; `run`'s start-of-run `residency()`/`catalog()` reads, the item-1 baseline `residency()` and the `loadedContextLength` `catalog()` read failing (unreachable, timeout, a non-200 or malformed body). |
-| `4` | Invalid pack: a `validate` failure, a pack load error, an unmet `environment.requires`, a `callSurface` the catalog `type` contradicts, a tool-calling ineligible model, a candidate refusal (§7), an off-pin `--request-timeout` on a decision-point pack; or, **after the record is already stored**, a `tool-caller` conversation censored by a tool-dispatch failure. |
+| `2` | Bad arguments or usage (§2.3–§2.9 and §2.11 name each case). |
+| `3` | LM Studio unreachable; reachable without its native `/api/v0` catalog; the warm-up failing or not answering within `--first-call-timeout`; the embedder's corpus embed failed before any item; a failed between-item residency probe that the re-probe confirms is an outage; on a decision-point pack also a failed explicit load, a model of the arm not resident after the warm-ups, or the decision model's instance config unreadable; `run`'s start-of-run `residency()`/`catalog()` reads, the item-1 baseline `residency()` and the `loadedContextLength` `catalog()` read failing (unreachable, timeout, a non-200 or malformed body); a hosted run that stopped on the way (§3.10). |
+| `4` | Invalid pack: a `validate` failure, a pack load error, an unmet `environment.requires`, a `callSurface` the catalog `type` contradicts, a tool-calling ineligible model, a candidate refusal (§7), an off-pin `--request-timeout` on a decision-point pack; a hosted run or `confirm-content` refused before anything was sent (§3.10, §2.12); or, **after the record is already stored**, a `tool-caller` conversation censored by a tool-dispatch failure. |
 | `5` | Fingerprint incomplete, or `host.json` absent, invalid or stale; or `residentModelsAtEnd` not capturable after three retries. |
 
 There is no score-driven exit code. An LM Studio failure on any of `run`'s reads between the
@@ -124,7 +130,8 @@ history (`load_history`, keyed on the manifest's `packId`), renders the markdown
   key with no stored run is a usage error (exit `2`, nothing written). The verdict compares the
   **first two** arms and the arms table lists all of them, so `--models a,b,c` tables three and
   pairs `a` with `b`. Without `--models`, the valid runs of the pack collapse to one arm per
-  `armKey`, its newest run (the `--models` rule), ordered by each key's first appearance in
+  `armKey`, its newest run (the `--models` rule; a hosted model's arm key is its model name, and on
+  a non-decision-point pack its arm is compared like any other), ordered by each key's first appearance in
   file-name order.
   More than two distinct arms is a usage error (exit `2`, one stderr line naming `--models`,
   nothing written); with zero or one arm the report still prints its "fewer than two arms"
@@ -137,7 +144,8 @@ history (`load_history`, keyed on the manifest's `packId`), renders the markdown
   construction. It is a wiring smoke check, the report opens with a banner saying so, and it is
   refused (exit `2`) on a decision-point pack.
 - **Decision-point pack** (the manifest has a `decisionPoint` key): the whole pack is loaded, and
-  `--session` **and** `--models` are required. `--models` names at most one chat arm plus
+  `--session` **and** `--models` are required. A hosted arm is refused (exit `2`; use
+  `side-by-side`, §2.11). `--models` names at most one chat arm plus
   candidate ids; every run of each candidate in the session is a **replicate**, oldest
   `startedAt` first, and none is picked last-wins (§7.5, §9.4). Exit `2` with nothing written
   for: a missing `--session` or `--models`; a key with no run in the session; a key named twice;
@@ -175,7 +183,8 @@ models --tested [--pack <pack-id>] [--role <role>]
 
 Prints one **arm key** per line for every model arm with a stored record (`armKind == "model"`,
 so a deterministic reference arm is never listed): the candidate id on a candidate run, else the
-model key. Filtered by pack id and role when given.
+model key. Filtered by pack id and role when given. A key with a stored hosted run is followed by
+`[hosted, not locally reproducible]`.
 
 ### 2.7 `attest`
 
@@ -204,12 +213,16 @@ with one stderr line, "not implemented", and no traceback, rather than silently 
 ### 2.9 `run`
 
 ```
-run --pack <id> (--model <key> | --candidate <id>) [--session <id>]
-    [--warmup <n>] [--first-call-timeout <s>] [--request-timeout <s>]
+run --pack <id> (--model <key> | --candidate <id> | --hosted-model <name>) [--session <id>]
+    [--warmup <n>] [--first-call-timeout <s>] [--request-timeout <s>] [--limit-usd <US$>]
 ```
 
-One arm × one pack against a live LM Studio. `--model` and `--candidate` are mutually exclusive
-and one is required. The command loads and validates the pack (`validate_pack`; failure exit
+One arm × one pack. `--model`, `--candidate` and `--hosted-model` are mutually exclusive and one is
+required. `--model` and `--candidate` run against a live LM Studio; `--hosted-model` sends the pack
+to Anthropic, costs money and follows §3.10. It refuses `--warmup` and `--first-call-timeout`, a
+`--request-timeout` that is not a positive number and a `--limit-usd` that is not an amount of 0 or
+more (all exit `2`); `--limit-usd` without `--hosted-model` is exit `2` too. The rest of this
+section is the local run. The command loads and validates the pack (`validate_pack`; failure exit
 `4`), reads `host.json` (exit `5`), builds the client from `host.json`'s `apiBaseUrl` (`run`
 has no URL flag), runs `run_pack` (§3), stores the record, prints `stored: <path>`, and maps a
 `RunRefused` to its exit code. `--warmup <n>` adds `n` untimed warm-up calls after the mandatory
@@ -229,17 +242,46 @@ printed. A `tool-caller` run that censored any conversation by a dispatch failur
 
 | File | Contract |
 |---|---|
-| `setup.sh` | Creates or refreshes `model-bench/.venv` (Python 3.12 or newer, `PYTHON` overrides the interpreter), installs the package editable with the `dev` extra, and import-smokes it. Idempotent; `--recreate` rebuilds; unknown option exits `2`. |
+| `setup.sh` | Creates or refreshes `model-bench/.venv` (Python 3.12 or newer, `PYTHON` overrides the interpreter), installs the package editable with the `dev` extra, and import-smokes it. Idempotent; `--recreate` rebuilds; `--with-gateway` also installs `../llm-gateway`, for hosted runs (exit `1` when that checkout is missing); unknown option exits `2`. |
 | `run.sh` | `exec`s `python -m modelbench "$@"` from the component venv, resolved from the script's own location; exits `1` with a message when the venv is missing. |
 | `run-sweep.sh <plan-file> <session-id> <log-file>` | Reads `model|pack` lines, runs `./run.sh run --pack <pack> --model <model> --session <session>` for each, never stopping on a failed run, appending one `START` and one `OK`/`FAIL` line per attempt to the log as it goes (a failure's output follows, indented). Exit `3` from a run triggers an independent `curl` of `/api/v0/models` at `http://localhost:1234`; two consecutive confirmed outages halt the sweep with exit `42`. Ends with a `SWEEP DONE` line. |
 | `scripts/refresh_golden.py --pack <dir>` | One-way importer of the `embedder`, `guard-judge-understanding` and `nlq-structured-query` packs' golden data from falkor-chat (any other pack id is refused, naming the known ones). Modes: default re-import (refused under an unchanged `packVersion`, rewrites `PROVENANCE.md`); `--check-origins` (read-only drift report, exit `0` iff nothing drifted); `--embed-corpus --model <key>` (the one live mode: embeds `corpus.jsonl` and writes `corpus.embeddings.json`, same version gate); `--check-tables-shape --source-git-sha <sha>`; `--stamp-answerability`. Also `--repo-root` (the monorepo root; default: the script's own ancestor) and, for `--embed-corpus` only, `--api-base-url` and `--timeout` (seconds for each of the warm-up and the batched embed call; default `300`). Exit `1` refusal, `2` bad arguments. Never imported by a run path. |
 | `scripts/import_decision_pack.py` | `--role <r> --dataset <dir> --pack-version <v>` copies a decision-models dataset's eval split into `packs/<r>-synthetic/` (`FORMATS.md` §1.6); `--candidate <file>` copies a candidate and its fit manifest into `candidates/` (`FORMATS.md` §5). `--root` names the `model-bench` directory (default: the script's own). Exit `0` imported, `1` refused, `2` bad arguments. |
-| `scripts/consolidate_sweep_reports.py --reports <files...> --out <path>` | Stitches already-rendered `rank` reports into one index-plus-placeholders document by reading each report's `rank-report` marker (`FORMATS.md` §8.2). It opens with a warning when the rows of a pack are of several pack versions, of an unknown one, or of another one than the pack had when a report was written; the rows of that pack then name their version. Zero arithmetic; exit `2` for a missing report file, `1` when no marker is found. |
+| `scripts/consolidate_sweep_reports.py --reports <files...> --out <path>` | Stitches already-rendered `rank` reports into one index-plus-placeholders document by reading each report's `rank-report` marker (`FORMATS.md` §8.2). A hosted model's row carries the hosted label of its report's table. It opens with a warning when the rows of a pack are of several pack versions, of an unknown one, or of another one than the pack had when a report was written; the rows of that pack then name their version. Zero arithmetic; exit `2` for a missing report file, `1` when no marker is found. |
 | `scripts/s6_walkthrough.py [--pack <dir>] [--script <id>]` | Read-only review aid: prints each `tool-caller` script's turns, its `expect` block, and for a `toolRequired` turn the real dispatch result from the pack's simulated environment. Writes nothing and never fills a `verifiedBy` field. |
+
+### 2.11 `side-by-side`
+
+```
+side-by-side --pack <pack-id> [--models a,b] [--missed [<run-id>]]
+```
+
+Reads stored results and the pack; no model is called. It takes no `--session`.
+
+- **Without `--missed`**, decision-point packs only: the view of §9.5 over the latest run of each
+  chat model, hosted or local, on the pack as it is now (same `packVersion` and content hash).
+  Candidates are not chat models. `--models` names model keys, in order. The report is written to
+  `reports/<packId>-side-by-side-<YYYYMMDD>-<NN>.md` and stdout.
+- **With `--missed`**, any pack: the missed items of one chat-model run (§9.5), the newest hosted
+  run unless a run id is given. Printed to stdout only.
+- Exit `2`: a pack that is no decision point without `--missed`; a `--models` key named twice or
+  with no chat-model run on the pack as it is now; `--missed` with `--models`, with no such run, or
+  on a pack whose version or content differs from the run's. Exit `4`: an unreadable pack.
+
+### 2.12 `confirm-content`
+
+A hosted run sends only a pack whose content the owner has confirmed as synthetic, demo or
+benchmark content. The command lists every valid chat pack under `packs/` that is new or changed
+since its confirmation, names on stderr each pack left out as invalid, asks once about all of them,
+and records `packId` with the content hash (§5.1) through the gateway. An answer other than `y` or
+`yes` confirms nothing and exits `0`, as does a run with nothing to confirm. It is the owner's: it
+refuses (exit `4`) an agent's session and anything but a terminal, and exits `4` when no pack
+qualifies or a confirmation cannot be written.
 
 ## 3. Run lifecycle
 
-`runner.run_pack` is the one entry point of `run`. It raises `RunRefused` (carrying the exit code,
+§3.1 to §3.9 are the local run; a hosted run is §3.10. `runner.run_pack` is the one entry point of
+a local `run`. It raises `RunRefused` (carrying the exit code,
 §2.2) for every refusal and writes nothing in that case; otherwise it returns the assembled
 `RunResult` and any dispatch-failure disclosures.
 
@@ -258,6 +300,7 @@ The **call surface** says which LM Studio route scores an item:
 | `embeddings` | `--model`, pack requires `lmstudio-embeddings` | `POST /api/v0/embeddings` | `model:embeddings` |
 | `decisions` | `--candidate` without a hand-off model | `POST /v1/decisions` | `model:decisions` |
 | `handoff` | `--candidate` with a hand-off model | `/v1/decisions`, then chat | `model:handoff` |
+| `hosted-chat` | `--hosted-model`, pack requires `lmstudio-chat` | Anthropic, through `llm-gateway` (§3.10) | `model:hosted-chat` |
 
 A chat or embeddings arm takes its surface from the pack's `environment.requires`: exactly one of
 `lmstudio-chat` / `lmstudio-embeddings` must be declared, else exit `4`. The surface must agree
@@ -412,9 +455,10 @@ items in one pass (§10).
 ### 3.8 Storage
 
 A record is written to `results/runs/<runId>.json` (`FORMATS.md` §2), UTF-8 JSON with sorted keys.
-`results/runs/` is committed; `results/transcripts/` is gitignored and no run writes raw model
-replies there or anywhere. A stored record never contains a model's reply text, so auditing a
-scorer against a real reply needs a fresh live call.
+`results/runs/` is committed; `results/transcripts/` and `results/stopped/` are gitignored. A local
+run writes no raw model reply anywhere and its record holds no reply text, so auditing a scorer
+against a local reply needs a fresh live call. A hosted record keeps every reply (`FORMATS.md`
+§2.6).
 
 ### 3.9 Attestation trip-wire
 
@@ -433,11 +477,49 @@ compares what the chat warm-up observed against `host.json`'s `observedAtAttesta
   app version and KV-cache setting, then re-run `attest`.
 
 The outcome is stored on the run (`attestationTripWire`); it is `None` exactly on a
-deterministic arm.
+deterministic arm. A hosted run stores `unavailable`.
+
+### 3.10 The hosted run
+
+`hosted.run_hosted_pack` drives the drivers and scorers of §3.3 and §3.4 against
+`claude-haiku-5-5`, with none of the LM Studio steps of §3.2: no `host.json`, warm-up, load or
+residency probe. Key, spending limits, spending record and retries are the gateway's
+(`llm-gateway/docs/DESIGN.md`).
+
+**Refused before anything is sent (exit `4`)**, after the pack validates: the gateway is not
+installed (`setup.sh --with-gateway`); any other model name; `--limit-usd` in an agent's session;
+a pack that is not a chat pack (an agent may otherwise start a run, when the owner asked for it); a
+manifest file that the pack's content hash does not cover, or a linked folder in the pack; a pack
+not confirmed as it is now (§2.12); a decision-point pack with a `--request-timeout` other than 180.
+The run reads a private temporary copy of the files the hash covers, and the confirmation is looked
+up for that copy.
+
+**Calls.** The pack's `maxTokens` is sent; `temperature` is not (the model accepts none) and
+thinking is off. `--request-timeout` (§3.6) bounds one attempt. The saved key is taken out of every
+reply before a scorer reads it. A reply is **cut off** when its stop reason is not `end_turn`,
+`tool_use`, `stop_sequence` or `refusal`: its item or turn is treated as a call that gave no
+response, outside every denominator, never as a wrong answer. A refusal is scored as the model's
+reply. Progress goes to stderr, in at most 20 lines.
+
+**The record.** `runId` is the local form with six hex digits appended; `timing` and `latency` are
+`null`; a `tool-caller` run's `basis` is `assumed`; every reply is kept (`FORMATS.md` §2.6). Tokens,
+cost and calls of unknown usage are the spending record's sums for the run; when they cannot be
+read, the result is stored with `"unknown"` in their place. A dispatch failure exits `4` after
+storing, as in §2.9.
+
+**A stopped run stores no result and uses no other model.** A missing or unsafe key, the test key,
+a call that cannot be recorded, or a limit found before anything was sent is exit `4`; every other
+stop is exit `3`: a rejected key, no credit, a temporary failure that outlasts the retries, a
+refused or unreadable reply, an unreadable pack file, Ctrl-C, or one of those first reasons after a
+call was sent. A run that a spending limit stops after it received replies writes them to
+`results/stopped/<runId>.txt`, marked `STOPPED RUN - NOT A RESULT`, which no report reads; the
+message names the file, or says that it could not be written. Running again starts from the first
+item.
 
 ## 4. LM Studio contract
 
-`modelbench/lmstudio.py` is the only code that talks to the network.
+`modelbench/lmstudio.py` is the only model-bench code that talks to the network itself; a hosted
+run reaches Anthropic through `llm-gateway` (§3.10).
 `LMStudio(base_url, opener=urllib.request.urlopen)`; an injected `opener` is how offline tests
 replace the transport.
 
@@ -563,7 +645,8 @@ declares and reports; the record shapes are in `FORMATS.md` §2.
 - **Outcome vocabulary.** An item's `outcome` is one of `pass`, `fail`, `parse_failure`,
   `unrunnable`. A call that returned no result is scored `fail` when it timed out and
   `unrunnable` when it produced no response, with `scoreable = {}`: such an item leaves every
-  metric's denominator and is counted, never charged to the model. A `pass` outcome means "the
+  metric's denominator and is counted, never charged to the model. A cut-off hosted reply (§3.10)
+  is scored as a call with no response. A `pass` outcome means "the
   call happened and was readable", never "the answer was right"; correctness lives in `counts`.
 - **Declared, never inferred.** For each metric an item makes one of three statements: absent from
   `scoreable` (no statement, no outcome), `scoreable[m] = false` (a declared precondition
@@ -638,6 +721,8 @@ through the pack's own `tools/exec.py` (no FalkorDB). Three gates, each with its
 failure class: no parseable JSON object with a `matches` key (`parse_failure`, `no_json`), a spec
 that fails structural validation (`malformed_spec`), a spec that fails schema validation
 (`schema_violation`); the last two are `fail`. None of them declares any metric scoreable.
+A spec that the pack's structural check cannot check at all is `malformed_spec`, and a valid spec
+that averages a text property and fails on it is `schema_violation`.
 A spec whose `order_by` property is null on a row being sorted raises an uncaught `TypeError`
 past all three gates and out of the scorer, which ends the run; no shipped item reaches it
 (open: `docs/BACKLOG.md`). A spec that executes is compared to `expected` by `score_pair` (scalar, set, `not_found`; the
@@ -1079,7 +1164,7 @@ Every argument that shapes a decision is required, with no default.
 
 ## 9. Reports
 
-A report is markdown; `compare` and `rank` write it to `reports/` and stdout (§2.3, §2.4). A
+A report is markdown; `compare`, `rank` and `side-by-side` write it to `reports/` and stdout (§2.3, §2.4, §2.11). A
 decision-point `compare` and a plain `compare` differ in what they open with and in the bar
 section; every other block is shared.
 
@@ -1097,7 +1182,8 @@ section; every other block is shared.
 6. `## Arms`: per arm and metric `k/n`, rate and Wilson interval (a pooled count prints
    without an interval and says why; a zero denominator prints `0/0`, never dropped),
    `DistributionSummary` as median and p10, `ContinuousMetric` as mean; then the descriptive
-   note, the lucky-pass markers for `nlq-generator`, and `## Scorer counts`.
+   note, the lucky-pass markers for `nlq-generator`, `## Scorer counts` and, with a hosted arm,
+   `## Hosted arms` (§9.5).
 7. `## Speed` (`latencyMsP50`, the tail figure, timed/n, withheld counts, medians; descriptive
    only), then, for `tool-caller`, the per-turn-position table and the hazard curve.
 8. `## Verdicts`: `Comparison kind: paired, same session | paired, cross-session | unpaired
@@ -1132,7 +1218,8 @@ best-first honouring polarity (§6.1); a run with no aggregate for the metric is
 ranked last, and a run whose aggregate has `n = 0` is named in an exclusion banner. The table is
 followed by a descriptive note stating the intervals are not a comparison, and a
 `<!-- rank-report: ... -->` marker (`FORMATS.md` §8.2). Pack-specific ceiling caveats are
-blockquoted above the table. With **`--reference <key>`** the report also renders a
+blockquoted above the table. After the tables come the scorer counts and, with a hosted arm,
+`## Hosted arms` (§9.5). With **`--reference <key>`** the report also renders a
 pre-registered Holm–Bonferroni family of verdicts of every other arm against that one stored model
 (binary metrics) or the continuous family's interval correction, with the same refusals as §8.3
 and a banner when an arm disagrees about a metric's kind; without it, no p-value appears anywhere.
@@ -1174,6 +1261,34 @@ They never change the exit code, except that differing timeouts across the arms 
 decision-point `compare` are refused before any report (§2.3). The generic tables of §9.1 cover
 the chat arm alone.
 
+### 9.5 Hosted arms, side by side, missed items
+
+**Hosted arms.** Where a `compare`, `rank` or `side-by-side` report names a hosted model as an arm,
+in a table, verdict or heading, it appends `[hosted, not locally reproducible]`; `index.csv` and the
+`rank-report` marker carry the bare key. `## Hosted arms` states per run: provider and exact model
+version reported; settings sent and each pack setting that differs; tokens, estimated cost with its
+price date, and calls of unknown usage (a sum with unknown calls is a lower bound, and `unknown`
+when nothing is in it); refusals; cut-off replies of all replies, with a statement that the reply
+cap limits the result above 2%; requests in which two customer messages reached the model as one;
+and, on `compare` and `rank`, other stored runs of the model on the same pack version and content
+that the report leaves out. It says that one hosted run is one draw, and, on `compare` and `rank`,
+that a cut-off reply is in no rate of a hosted model but is scored as it stands for a local one. No
+speed figure is reported for a hosted arm.
+
+**Side by side** (§2.11) describes and does not judge: no bar, no test between models, no pass or
+fail. It opens with the notice that Claude models generated and labelled the pack's data (generator
+and labeler named), then: excluded records; a table of the runs shown (items, replies not parsed,
+cut off, not scored, estimated cost); how the role scores an unreadable reply, with the statement
+above on cut-off replies; older runs not shown
+and runs on other content left out; per metric and model `k/n`, rate and Wilson interval, with what
+each metric means; and `## Hosted arms`.
+
+**Missed items** (`side-by-side --missed`) shows each item the run got wrong, then the items not
+scored: why it is listed, the question, the expected answer and, when the record keeps replies, the
+reply; on `tool-caller`, every turn of the conversation, with the turns the scorer counted as
+wrong. A local record, or a hosted one without replies, is shown without them and says so; damaged
+replies are named. Text from the pack or the model is indented and its control characters escaped.
+
 ## 10. Honesty rules the code enforces
 
 Each is a property a change must preserve; the test suite pins them.
@@ -1199,7 +1314,9 @@ Each is a property a change must preserve; the test suite pins them.
   stored-results query is `models_with_stored_results`.
 - **One sentence boundary** for scoring heuristics (§6.5).
 - **`sessionId` is a top-level field** of a stored record, never inside the fingerprint.
-- **Stored records hold no reply text.**
+- **A local record holds no reply text; a hosted one keeps every reply.**
+- **A report's arms show whether they are hosted** (§9.5), a hosted arm takes no requirement bar,
+  and a stopped hosted run is never a result.
 
 ## 11. Surface index
 
@@ -1211,6 +1328,8 @@ that adds it.
 | `modelbench/__init__.py` | `__version__` is stamped as `benchVersion` (`FORMATS.md` §3) |
 | `modelbench/__main__.py`, `modelbench/cli.py` | §2 |
 | `modelbench/runner.py` | §3, §7.3, §7.4, §7.6 |
+| `modelbench/hosted.py` | §3.10, §2.12; the only importer of `llmgateway` |
+| `modelbench/missed.py` | §9.5 |
 | `modelbench/convo.py`, `modelbench/tooling.py` | §3.4; `ToolEnvironment` and `DispatchRecord` are the pack-module seam (`FORMATS.md` §1.4) |
 | `modelbench/lmstudio.py` | §4 |
 | `modelbench/hostinfo.py` | §2.7, §3.9; `FORMATS.md` §6 |
@@ -1228,12 +1347,13 @@ that adds it.
 | `host.json` (gitignored) | `FORMATS.md` §6 |
 | `footprints.json` | `FORMATS.md` §8.1 |
 | `results/runs/`, `results/index.csv` | `FORMATS.md` §2, §4; §2.3, §2.4 |
+| `results/stopped/` (gitignored) | §3.10; `FORMATS.md` §8.3 |
 | `setup.sh`, `run.sh`, `run-sweep.sh`, `scripts/*.py`, `pyproject.toml` | §2.10; §1.3 |
 | `tests/fixtures/decision-contract/*.jsonl` | `FORMATS.md` §7 |
 | `tests/` (suite, `tests/fixtures/{classification,lmstudio,packs}`, `tests/fixtures/metrics_agreement.json`) | test inputs, not a contract; the suite pins §10 |
 | `reports/*.md` | generated comparison, rank and consolidated reports (§9; `FORMATS.md` §8.3) |
 | `sweep-log-*.log` | a local `run-sweep.sh` log (`FORMATS.md` §8.3), not tracked |
-| `.gitignore` | ignores `.venv/`, `host.json`, `results/transcripts/` |
+| `.gitignore` | ignores `.venv/`, `host.json`, `results/transcripts/`, `results/stopped/` |
 | `REVIEW.md` | the component's review standing instructions, read by reviewers, not a contract |
 | `README.md`, `AGENTS.md` | entry and always-loaded context files: pointers and invariants, not a contract (root `AGENTS.md`, context-file convention) |
 | `docs/DESIGN.md`, `docs/FORMATS.md` | this specification |

@@ -1,6 +1,6 @@
 # Simple hosted key: implementation review
 
-> **Status:** active · **Owner:** `analyst` · **Tracks:** GAL-F0079 · **Reviews:** `docs/plans/simple-hosted-key.md` (one pass per build unit) · **Item:** `GAL-F0079`
+> **Status:** archived · **Owner:** `analyst` · **Tracks:** GAL-F0079 · **Reviews:** `docs/plans/simple-hosted-key.md` (one pass per build unit) · **Item:** `GAL-F0079`
 
 ## Pass 1 — U1a, the guard — 2026-12-24
 
@@ -1393,3 +1393,33 @@ From this agent session (`CLAUDE_CODE_CHILD_SESSION` set), stand-ins only:
 ### Open questions
 
 None.
+
+## Pass 24 — spec update at the feature's close — 2026-12-30
+
+**Verdict: approve with suggestions.** No blocker, 1 major, 1 minor, 1 nit. Correct M1 and m1 before the commit (one sentence each); no new pass is needed. None of the three reported differences blocks the close.
+
+Reviewed: the uncommitted change to `llm-gateway/docs/DESIGN.md` (new), `llm-gateway/AGENTS.md`, `model-bench/docs/DESIGN.md`, `model-bench/docs/FORMATS.md`, `model-bench/AGENTS.md`, `cpg/README.md`, read against the shipped code. Scope as the owner set it (simple key mode only; no ccg spec; no dashboard page). Growth-stops: no `requirements/`, `plans/` or `reviews/` document is revised by this change.
+
+CPG: considered, not relevant — no loaded graph was consulted; the check is prose against a few known files.
+
+**M1. The guard sentence claims more than the code does (run).** `llm-gateway/docs/DESIGN.md` §5: "A call it fails to judge is refused; a shell command it cannot parse is refused only when its text names the key folder." A shell command that the guard cannot judge **in time or within its size bounds** is also let through unless it names the folder: `judge_command` turns `Unclear`, `TooLong` (the 2 s limit) and `RecursionError` into the text-only check (`llm-gateway/guard/hosted_guard.py:2322-2332`). With the limit set tiny, `claude --bare -p hi ; …`, refused when judged, was allowed; so the refusals for the settings, the record and the owner's commands do not apply to such a call. *Improve:* "A shell command it cannot parse, or cannot judge within its limits of time and size, is refused only when its text names the key folder; any other failure to judge a call refuses it."
+
+**m1. `--limit-usd` needs no terminal (read).** §1 says `confirm-content` and `--limit-usd` are the owner's "in the same way" as the `simple-key` commands, which need a terminal. `confirm_packs` checks for one; `--limit-usd` only refuses an agent's session (`model-bench/modelbench/hosted.py:468-472`, `cli.py` `_cmd_run_hosted`). *Improve:* "`confirm-content` is the owner's in the same way; `--limit-usd` is refused to an agent's session and by the guard."
+
+**Nit.** `model-bench/docs/DESIGN.md` §9.5 gives the statement about cut-off replies to `compare` and `rank` only; `side_by_side_report` prints it too, under "Runs".
+
+### The three reported differences
+
+- **(a) FR-14, "refuses when it fails itself": partly true, does not block.** Confirmed: an unparsable command is refused only if it names the folder (run), and M1 adds the time and size bounds. The silent cases (empty file, hooks off) are stated in the spec and in `llm-gateway/README.md`, and `check` reports them. The requirements accept a guard against accidents only. But FR-14 and AC-15 ("also when the guard itself fails") still promise more: tell the owner, and have `tico` log the limit they accept.
+- **(b) FR-8, "unknown" tokens and cost: does not block.** `_spending` (`hosted.py:347-379`) keeps a paid result, says so on stderr, and never shows zero; `model-bench` §3.10 and `FORMATS.md` §3.2 state it. It is the rule FR-15 sets for unknown usage.
+- **(c) FR-16 not built: does not block.** It is marked nice to have, and the owner decided not to build the page.
+
+### `REVIEW.md` additions
+
+16 lines in `REVIEW.md` and 3 in `model-bench/REVIEW.md`, nothing removed. Each is found word for word in the two review documents of the feature (compared by script). All add checks; none narrows one. Proposals left out were not checked.
+
+### What was run
+
+A probe of the tracked guard's `judge_command` with stand-in folders, the verbatim comparison above, and a count of the hosted profile's required fields (25, as `FORMATS.md` §3.2 says). No test suite (no code changes in this diff), no hosted call. The rest was read.
+
+**For the close.** `GAL-I02-K0109` (the spec says no stored record holds reply texts) is answered by this change.

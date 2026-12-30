@@ -367,7 +367,7 @@ A question ccg reads by itself, and the local model, still answer. A damaged spe
 moves it aside, which starts the month's count again at zero.
 
 ccg and the broker use the owner's applied copy of `ccg/system.yaml`. A change of its `egress` or of a repository's policy counts only
-after the owner's next `setup`; until then refusals and the broker's `status` say that the settings are not applied. `simple-key`
+after the owner's next `setup` or `apply-ccg`; until then refusals and the broker's `status` say that the settings are not applied. `simple-key`
 reads only a plain form of that file, which its head comment describes: keep to it, or `setup` leaves ccg's settings as they are.
 
 ## Egress broker

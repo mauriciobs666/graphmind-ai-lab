@@ -1,6 +1,6 @@
 # Simple hosted key for experiments — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Extends:** `docs/requirements/llm-gateway.md` · **Last updated:** 2026-12-30 · **Item:** `GAL-F0079`
+> **Status:** archived · **Owner:** `tico` · **Tracks:** — · **Extends:** `docs/requirements/llm-gateway.md` · **Last updated:** 2026-12-30 · **Item:** `GAL-F0079`
 
 ## Intent
 The stakeholder is experimenting alone and wants a practical way to use an Anthropic API key: save it once and run. The full key-holder installation costs more than it protects at this stage. This is an official mode of the LLM gateway, not a model-bench feature: key handling, cost limits and call records are done once, in the gateway, for every component that uses the mode. First use: score Anthropic models in model-bench next to the local ones (FR-1 to FR-11). Second, once that works: ccg (FR-12). Third: spending limits, and paid runs started by an agent when the owner asks (FR-13, FR-14). FR-14 and FR-15 apply from the first step on.

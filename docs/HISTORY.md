@@ -5,6 +5,11 @@
 > [`requirements/joern-cpg-pipeline.md`](./requirements/joern-cpg-pipeline.md) and, for the read
 > path, [`requirements/cpg-query-access.md`](./requirements/cpg-query-access.md).
 
+## 2026-12-30 — GAL-F0079, ccg's part: plain-language questions use the saved key
+
+ccg's broker asks Claude Haiku 5.5 with the owner's saved key and holds the month's spending limit. Use:
+`cpg/README.md`. No live spec for ccg yet. Delivery record: `llm-gateway/docs/HISTORY.md`.
+
 ## 2026-12-28 — GAL-F0080 delivered: ccg's database and broker are started and stopped by `dev-env`
 
 ccg's side: lost limits of the store are set again without losing the graph, "ready" means that ccg can read

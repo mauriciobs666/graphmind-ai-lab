@@ -81,3 +81,13 @@ for v1. A debounce would require the drift to persist across cycles before it sh
 - **Touches:** `dashboard/dashboard/config.py`, `dashboard/dashboard/compose.py`, `dashboard/dashboard/web/app.js`
 
 Let the owner mark a service as expected down so it renders as a muted row, not a Health finding.
+
+### GAL-F0083 — Hosted spending page
+
+- **Status:** 🔵 proposed
+- **Depends on:** the owner's approval to build it
+- **Priority:** low
+- **Touches:** `dashboard/dashboard/checks/`, `dashboard/dashboard/web/`, `llm-gateway/src/llmgateway/spend.py`
+
+A view-only page beside Initiatives with the same hosted-spending figures as `llm-gateway/bin/spend`; an unreadable record
+shows a notice, not zero (`docs/requirements/simple-hosted-key.md` FR-16, AC-14; `docs/plans/simple-hosted-key.md` §4, U11).

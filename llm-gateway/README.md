@@ -10,7 +10,7 @@ There are two ways to use a hosted model (Claude, paid):
 - **Key holder:** a separate account holds the key. Built, but not installed: it needs an
   administrator password, and the stakeholder has parked it.
 
-Design: `docs/plans/llm-gateway.md` and, for the simple key mode, `docs/plans/simple-hosted-key.md`
+Simple key mode, live spec: `docs/DESIGN.md`. Design of the rest: `docs/plans/llm-gateway.md`
 (repo root). Requirements: `docs/requirements/llm-gateway.md`,
 `docs/requirements/simple-hosted-key.md`. Delivery records: `docs/plans/llm-gateway-coordination.md`,
 `docs/plans/simple-hosted-key-coordination.md`.

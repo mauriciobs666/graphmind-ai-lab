@@ -2,6 +2,17 @@
 
 > Dated log of actual changes to the `model-bench` component. Most recent first.
 
+## 2026-12-30 — Hosted runs on Claude Haiku 5.5, with spending limits (GAL-F0079; GAL-I02-K0109 delivered)
+
+**What:** `run --hosted-model` runs a chat pack on Claude Haiku 5.5 through `llm-gateway/`'s simple key mode,
+`confirm-content` records what the owner allows to be sent, and `side-by-side` shows hosted and local runs
+next to each other. A spending limit stops a run and keeps the replies it received. Local runs need no key.
+Delivery: `llm-gateway/docs/HISTORY.md`.
+
+**Spec:** `docs/DESIGN.md` and `FORMATS.md` now describe it, including what hosted and local records hold
+(`GAL-I02-K0109`); the sections are listed in the `llm-gateway` entry. Check:
+`docs/reviews/simple-hosted-key-impl.md` Pass 24 (repo root).
+
 ## 2026-12-28 — `cr-19` requires the task that it asks for (GAL-I02-K0105 delivered)
 
 **What:** `cr-19` of `chat-responder-grounded-answers` asks which task caused the biggest delay, but its answer key

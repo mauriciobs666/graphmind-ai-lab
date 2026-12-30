@@ -15,8 +15,8 @@ index of every shipped file), and `docs/FORMATS.md`, read by lookup (pack, store
 fingerprint, candidate, `host.json`, vectors). They state current behavior only; cite them as
 `DESIGN.md §n` / `FORMATS.md §n`, and never renumber. A contract change updates them at the
 feature's close, and a new shipped file gets a `DESIGN.md` §11 row. History is `docs/HISTORY.md`,
-open work `docs/BACKLOG.md`. **The spec does not cover hosted runs yet:** until that feature
-(`GAL-F0079`) closes, `docs/plans/simple-hosted-key.md` §3.4 (repo root) describes them.
+open work `docs/BACKLOG.md`. Hosted runs are `DESIGN.md` §2.11, §2.12, §3.10 and §9.5, `FORMATS.md`
+§2.6 and §3.2; the key, limits and spending record are `llm-gateway/docs/DESIGN.md`.
 
 ## Current state
 
