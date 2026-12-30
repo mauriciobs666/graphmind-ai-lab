@@ -941,3 +941,10 @@ This pass adds its own section (new scope). The diff's `AGENTS.md` and README li
 
 `llm-gateway/REVIEW.md` does not exist; root `REVIEW.md`, "Always check" (source: M1):
 - A guard over a data file is tried with the library that writes that file's format (`sqlite3.connect` for a database), not only with shell verbs and `open()`.
+
+### Dispositions, 2026-12-30 re-check
+
+- **M1: fixed** (`CodeText._record_opened`). Repository guard as a process: six write forms refused (plain, `Path.home()`, a variable, `str(p)`, a path on the next line, a write followed by a `mode=ro` open on the same line), a `mode=ro` open and another database let through; the two guard suites 1248 passed. It can be committed.
+- **M1's pattern, cost: no stall; backlog nit.** The 2 s limit holds. 90,000 spaces after `sqlite3.connect(` take 1.6 s (0.15 s without the pattern); at 900,000 the limit is reached and a `rm` of the record later in that command is let through, as after any timeout. No ordinary command has that shape. Making the two `\s*` after `\(` possessive (`\s*+`, run on a copy: same eight verdicts) brings both cases back to the time without the pattern.
+- **n3: fixed** (the escape is tried first). The 4000 cases, run with the new order, leave nothing.
+- **n1, n2, n4: unchanged.**
