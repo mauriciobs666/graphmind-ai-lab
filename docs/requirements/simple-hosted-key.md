@@ -1,6 +1,6 @@
 # Simple hosted key for experiments — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Extends:** `docs/requirements/llm-gateway.md` · **Last updated:** 2026-12-28 · **Item:** `GAL-F0079`
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Extends:** `docs/requirements/llm-gateway.md` · **Last updated:** 2026-12-30 · **Item:** `GAL-F0079`
 
 ## Intent
 The stakeholder is experimenting alone and wants a practical way to use an Anthropic API key: save it once and run. The full key-holder installation costs more than it protects at this stage. This is an official mode of the LLM gateway, not a model-bench feature: key handling, cost limits and call records are done once, in the gateway, for every component that uses the mode. First use: score Anthropic models in model-bench next to the local ones (FR-1 to FR-11). Second, once that works: ccg (FR-12). Third: spending limits, and paid runs started by an agent when the owner asks (FR-13, FR-14). FR-14 and FR-15 apply from the first step on.
@@ -109,3 +109,4 @@ None.
 2026-12-28 — Is the readback of the third step right? → Yes. (FR-13, FR-14, AC-16)
 2026-12-28 — Consult: `analyst` on readiness for design of the third step → approve with suggestions (1 major, 3 minors, all wording), folded in. (FR-2, FR-13, FR-14, AC-16)
 2026-12-28 — Where do the two limit amounts live? → Only in the gateway's configuration, set by the owner with one command; hosted use is refused until then. (FR-13, FR-14, AC-16)
+2026-12-30 — Which description of `llm-gateway` does this feature close with? → Only the simple key mode, pointing to the plan for the parked parts; a departure, for this feature, from the root rule that a spec-less component gets a whole-component spec before its first close. (Status)
