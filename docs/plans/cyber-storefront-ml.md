@@ -687,7 +687,7 @@ user       Customer: No, I'd like to order.
 | Facts block | Short form |
 |---|---|
 | what changed | its lines, as shown |
-| receipt | what was ordered, with quantities, and the total; no address |
+| receipt, last order, address, or that there is none | fixed words without products, amounts or the address: "order placed, receipt shown", "last order shown", "address saved" and so on; plan §3.6 (e) has all of them in three languages |
 | list, single product | exact names and prices, separated by commas, in the order shown |
 | live cart | `cart shown` only, because the live cart is in CONTEXT and an old copy would contradict it |
 | empty cart | `cart is empty` / `carrinho vazio` / `carrito vacío` |
