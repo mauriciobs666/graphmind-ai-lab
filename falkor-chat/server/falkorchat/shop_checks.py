@@ -109,7 +109,6 @@ class TurnFacts:
     prices: Sequence[Mapping[str, Any]] = ()       # {name, price} in this turn's results
     cart: Mapping[str, Any] = field(default_factory=dict)
     orders: Sequence[Mapping[str, Any]] = ()       # orders placed or read in this turn
-    cart_shown: bool = False    # the shop's own cart stands above the words, without other products
     selection: bool = False     # this turn's tools returned products to choose from
 
     @classmethod
@@ -816,7 +815,7 @@ class ShopChecks:
     def _talk_before(facts: TurnFacts) -> Talk:
         """What the first words of a reply can be about."""
         asked = talk_of_visitor(facts.visitor_message)
-        return asked if asked.of_cart else Talk(facts.cart_shown, True)
+        return asked if asked.of_cart else Talk(in_total=True)
 
     def check(self, sentence: str, facts: TurnFacts, talk: Talk | None = None,
               before: str = "", announced: Announced = Announced(), later: str = ""

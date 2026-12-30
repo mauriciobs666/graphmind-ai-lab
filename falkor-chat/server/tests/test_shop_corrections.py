@@ -339,7 +339,7 @@ def test_no_reply_raises(checks):
             pick.choice(["en", "pt-BR", "es"]),
             pick.choice(["", "What's in my cart?", "O que tem no carrinho?", "¿Está todo?", "1"]),
             cart=pick.choice([cart, cart, cart, {}]), orders=orders,
-            cart_shown=pick.random() < 0.3, selection=pick.random() < 0.3)
+            selection=pick.random() < 0.3)
         reply = pick.choice(["\n", "\n\n", " "]).join(parts)
         try:
             checks.check_reply(reply, facts)

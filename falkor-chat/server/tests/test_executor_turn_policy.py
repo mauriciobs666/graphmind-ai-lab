@@ -503,10 +503,13 @@ def test_what_the_policy_keeps_back_is_not_sent_and_the_agent_is_told_who_answer
 
 
 def test_what_the_agent_mutters_after_a_message_kept_back_is_no_message():
-    """The policy answers at the end; "Done." after that is to nobody."""
+    """The policy answers at the end; "Done." after that is to nobody. The policy gets it for the
+    record, and what it makes of it is not posted."""
     policy, thread = FakePolicy(compose=[None], finish=LEFT), Thread([_user("hi")])
     _run(Model(_say("Your cart has 2 items."), ChatResult(text="Done.")), thread, policy=policy)
-    assert policy.said("compose") == [("compose", {"text": "Your cart has 2 items."}, True)]
+    assert policy.said("compose", "finish") == [
+        ("compose", {"text": "Your cart has 2 items."}, True),
+        ("compose", {"text": "Done."}, False), ("finish", False)]
     assert [post["text"] for _, post in thread.posts] == [LEFT.text]
 
 
@@ -584,11 +587,15 @@ def test_a_failing_finish_does_not_hide_the_first_error(caplog):
     assert "second" in caplog.text
 
 
-def test_finish_runs_once_when_it_fails_at_a_normal_end():
+@pytest.mark.parametrize(("model", "tries"), [
+    (ChatResult(text="ok"), [False, True, True, True]),
+    (RuntimeError("model down"), [True, True, True])],
+    ids=["normal end", "after a failure"])
+def test_a_finish_that_keeps_failing_is_given_up_after_three_tries(model, tries):
     policy = FakePolicy(finish=ValueError("finish"))
-    with pytest.raises(ValueError, match="finish"):
-        _run(Model(ChatResult(text="ok")), Thread([_user("hi")]), policy=policy)
-    assert len(policy.said("finish")) == 1
+    with pytest.raises(type(model) if isinstance(model, Exception) else ValueError):
+        _run(Model(model), Thread([_user("hi")]), policy=policy)
+    assert [failed for _name, failed in policy.said("finish")] == tries
 
 
 def test_a_turn_that_fails_after_its_last_message_gets_no_second_one(monkeypatch):

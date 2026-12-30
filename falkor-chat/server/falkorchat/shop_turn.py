@@ -72,7 +72,7 @@ _DECLARATIONS = {
             "What the message is about. `product`: products, search results, sections, or "
             "something the shop does not sell. `shop`: returns, warranty, shipping rules, a "
             "greeting, thanks, a \"no\", anything else. `cart_order_address`: the customer asked "
-            "about his cart, its total, an order or his address, or the message speaks of one "
+            "about their cart, its total, an order or their address, or the message speaks of one "
             "of them; then the shop writes the whole answer and `text` is not shown."),
     },
     "ask": {
@@ -82,7 +82,7 @@ _DECLARATIONS = {
             "in `text`. `add`: whether to add the product in `askProducts` to the cart. "
             "`which`: which of the products in `askProducts` the customer means. `how_many`: "
             "how many of the product in `askProducts`. `address`: which new delivery address "
-            "to save."),
+            "to save. When there is nothing else to say, `text` is `\"\"`."),
     },
     "askProducts": {
         "type": "array", "items": {"type": "string"},
@@ -385,7 +385,8 @@ class _State:
     lists: list[_List] = field(default_factory=list)
     looked_up: list[dict[str, Any]] = field(default_factory=list)
     show_cart: bool = False
-    order_if_empty: bool = False        # beside an empty cart, show the latest order if any
+    #: Beside an empty cart, show the latest order if any, but not if this turn emptied it.
+    order_if_empty: bool = False
     show_order: bool = False            # the latest order, or that there is none
     show_address: bool = False          # the address on file, or that there is none
     address_saved: bool = False
@@ -958,7 +959,8 @@ class ShopTurnPolicy:
             blocks.append(receipt_block(order, sent_to, state.language))
             shorts.append(texts["facts_receipt"])
         if not state.orders and (
-                state.show_order or state.order_if_empty and not cart["items"]):
+                state.show_order or state.order_if_empty and not cart["items"]
+                and not state.changed and "clear_cart" not in state.called):
             latest = self._services.get_current_order(state.ctx)
             if latest is not None or state.show_order:
                 blocks.append(last_order_block(latest, state.language))
@@ -1008,7 +1010,7 @@ class ShopTurnPolicy:
         """What the shop has to ask, and its kind. The first that applies: what the last
         `place_order` calls for; a held addition, if nothing else happened to the cart; the
         agent's question; and the question for the order that was open when the turn began, if
-        the visitor has looked at his cart or address."""
+        the agent looked at the cart or the address, or saved one: often the one asked for."""
         if state.order_unknown:
             return None, None
         order = "address" if address is None else "order", order_question(address, state.language)
@@ -1023,7 +1025,7 @@ class ShopTurnPolicy:
         if asked:
             return "ask", asked
         if (state.summary is not None and cart["items"] and not state.orders
-                and state.called & {"view_cart", "get_profile"}):
+                and (state.address_saved or state.called & {"view_cart", "get_profile"})):
             return order
         return None, None
 
@@ -1226,12 +1228,13 @@ class ShopTurnPolicy:
 
     def finish(self, state: _State, *, failed: bool) -> Post | None:
         """The shop's own reply, if this turn's is the shop's alone; else the facts not posted
-        yet, with the question if one is due. A turn that did not fail also says something when
+        yet, with the question if one is due. It can run again after it, or its post, failed. A
+        turn that did not fail also says something when
         it has not: the sound part of a message whose rewrite never came, else the fixed
         sentence."""
-        if state.sending is not None:
-            self._find_lost_post(state, state.sending)
-        check, state.rewriting = state.rewriting, None
+        if state.sending is not None and self._find_lost_post(state, state.sending):
+            return None         # its error ended the turn, so nothing came after it
+        check = state.rewriting         # dropped once it is recorded: this can start over
         own, sentences = "", []
         cart, alone = self._services.get_cart(state.ctx), self._alone(state)
         if failed:
@@ -1247,8 +1250,9 @@ class ShopTurnPolicy:
                 sentences, check.error = self._check_words(state, own, cart)
         if alone in ("declared", "nothing left") and not state.called & _LOOKS:
             self._answer_unasked(state, cart)
-        return self._message(state, cart, own, sentences, check, rewrite="",
-                             only_facts=failed)
+        post = self._message(state, cart, own, sentences, check, rewrite="", only_facts=failed)
+        state.rewriting = None
+        return post
 
     def _answer_unasked(self, state: _State, cart: dict[str, Any]) -> None:
         """The reply is the shop's, and the agent looked at nothing the shop could show: its
@@ -1262,9 +1266,9 @@ class ShopTurnPolicy:
         state.show_cart = bool(cart["items"]) or not state.show_order
         state.show_address = on_file
 
-    def _find_lost_post(self, state: _State, draft: _Draft) -> None:
-        """A message can be saved although its answer was lost. Then it is in the thread after
-        the visitor's, and must not be posted again."""
+    def _find_lost_post(self, state: _State, draft: _Draft) -> bool:
+        """Whether `draft` was saved although its answer was lost. Then it is in the thread
+        after the visitor's, and must not be posted again."""
         rows = self._services.read_thread(state.ctx, thread_id=state.thread_id)
         ids = [row["msgId"] for row in rows]
         since = ids.index(state.message_id) + 1 if state.message_id in ids else 0
@@ -1272,7 +1276,8 @@ class ShopTurnPolicy:
             if (row.get("role") == "assistant" and row["text"] == draft.post.text
                     and row["msgId"] not in state.posted_ids):
                 self.posted(state, draft.post, row["msgId"])
-                return
+                return True
+        return False
 
     # ── recording (§3.10) ──
 

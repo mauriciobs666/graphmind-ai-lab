@@ -456,6 +456,20 @@ def test_the_prompt_says_what_the_note_about_the_customers_own_changes_is():
     assert _sentence("It is no request.")
 
 
+def test_the_prompt_does_not_add_with_an_id_of_the_cart_or_an_order():
+    """`executor._ADD_GROUNDING` holds such a call, and it costs one of the eight."""
+    rule = _sentence("is not enough for an add")
+    assert "`view_cart`" in rule and "`view_order`" in rule
+
+
+def test_the_prompt_reads_the_profile_for_the_address_only():
+    """The shop answers `get_profile` with the address, so it is no answer to "What is my
+    name?"."""
+    assert "address" in _sentence("Call `get_profile`")
+    name = _sentence("If they ask for their name")
+    assert "do not call `get_profile`" in name and "cannot see" in name
+
+
 def test_the_prompt_reads_the_shop_rules_from_the_constants():
     rules = next(p for p in _config()["systemPrompt"].split("\n\n") if "Shop rules" in p)
     for part in ("$150", "$15 ", "within 7 days of delivery", "2 years"):

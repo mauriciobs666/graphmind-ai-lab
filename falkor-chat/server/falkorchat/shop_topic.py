@@ -35,13 +35,49 @@ def _any(*patterns: str) -> re.Pattern[str]:
 
 # Shipping: said of orders in general, or of the limit.
 _SHIPPING_RULE = _any(
+    r"\bif_order\b|\bflat\b|\btaxa fixa\b|\btarifa fija\b|\b(?:once|when) an order\b",
     r"\b(?:orders|purchases) "
     r"(?:of|over|above|under|below|from|that|with|total?l?ing|at)\b",
     r"\b(?:per|any|each|every|an) order\b|\bpor (?:pedido|compra)\b|\bcada pedido\b",
     r"\$ ?150 (?:or more|and (?:up|over)|o mas|ou mais)\b"
-    r"|\b(?:desde|a partir de|from|under|below|abaixo de|debajo de)(?: los)? \$ ?150\b",
+    r"|\b(?:desde|a partir de|from|under|below|over|above|abaixo de|acima de|debajo de"
+    r"|(?:por )?encima de)(?: los)? \$ ?150\b",
     r"\b(?:pedidos|compras|ordenes) (?:de|desde|por|acima|a partir|abaixo|com|con|que|menores"
     r"|maiores|mayores|inferiores|superiores|iguais|iguales)\b")
+# A condition is a rule too: "if your order is $150 or more". It is read as `if_order`.
+_IF_ORDER = re.compile(
+    r"\b(?:if|when|once|se|quando|si|cuando)"
+    r" (?:your|the|an|o seu|a sua|seu|sua|o|um|tu|su|el|un|la)"
+    r" (?:order|purchase|pedido|compra|orden)\b[^.,;:$\d]{0,40}\$ ?150\b"
+    r"(?: or more| and up| ou mais| o mas)?")
+# Not to know about shipping, if no amount is said with it.
+_UNKNOWN = _any(
+    r"\b(?:i|we|the shop) (?:don't|do not|doesn't|does not) (?:have (?!to\b)|know\b)",
+    r"\bnao (?:tenho|temos|sei|sabemos)\b",
+    r"\bno (?:tengo|tenemos|sabemos|se (?:si|quien|cuanto|cuando|como|donde|a que)\b)")
+_FREE_OR_AMOUNT = re.compile(r"\$|\b(?:free|gratis|gratuit[oa])\b")
+# "It" is the shipping where it has a price, unless that follows from what was said before.
+_IT_IS_SHIPPING = re.compile(
+    r"(?<!so )(?<!entao )(?<!portanto )(?<!therefore )\b(?:it|ele)"
+    r"(?:'s| is| costs?| will be|'ll be| still costs| e| custa| fica| sai| continua)"
+    r"(?: (?:always|only|just|also|then|a flat|sempre|so|apenas|por|de))*"
+    r" (?:free\b|\$ ?15\b(?!\.\d)|gratis\b|gratuito\b|o mesmo\b|the same\b)"
+    r"|\bit ships free (?:on|for|with|from) (?:all )?(?:orders|\$ ?150)\b"
+    r"|\bships it to\b|\bits (?:price|cost)\b")
+# What makes a rule one about these goods: the goods, a reason, something that happened, a place
+# above or below the limit, another amount. In doubt it is no rule: that costs an answer of the
+# shop, and a false word on the visitor's shipping is a fault.
+_THESE = _any(
+    r"\b(?:both|items|products|package|parcel|together|everything|these|those|they|them"
+    r"|you are|you have|because|since|here|became|reached|passed|was|were|tracking)\b",
+    r"\bso (?:shipping|it|the|there|you)\b",
+    r"\b(?:itens|produtos|pacote|os dois|as duas|juntos|juntas|tudo|estes|estas|esses|essas|eles"
+    r"|elas|voce esta|porque|pois|por isso|entao|aqui|foi|foram|rastre\w+)\b",
+    r"\b(?:articulos|(?<!agrega )productos|paquete|los dos|las dos|estos|esos|esas|ellos"
+    r"|ellas|asi que|fue|fueron|seguimiento)\b",
+    r"\b(?:is|are|esta|estao|estan)(?: (?:already|now|ja|agora|ya|ahora))?"
+    r" (?:over|above|under|below|acima de|abaixo de|(?:por )?(?:encima|debajo) de) \$ ?150\b",
+    r"\$ ?(?!150?(?:\.00)?(?![\d.,]*\d))\d")
 # Returns and warranty, also with "your order": what may be done, or the words with the period …
 _MAY_RETURN = _any(
     r"\b(?:can|may|could|able to)(?:n't|not| not)? (?:(?:also|still|always|only|it|them|be) )*"
@@ -64,6 +100,24 @@ _NO_RULE = _any(
 
 # ── what a sentence can say of the visitor's ─────────────────────────────────
 
+# Phrases with a word of the cart that say nothing of one.
+_OTHER_SENSE = _any(
+    r"\bin order to\b|\bminimum order\b|\b(?:valor )?minimo de (?:pedido|compra)\b"
+    r"|\b(?:pedido|compra|valor de pedido) minim[oa]\b",
+    r"\btotal (?:weight|width|height|length|thickness|power|capacity)\b"
+    r"|\b(?:peso|largura|altura|comprimento|espessura|ancho|alto|largo|grosor|potencia"
+    r"|capacidade|capacidad) total\b")
+# Where a product is. The exception for the first sentence is for these words only …
+_IN_CART = re.compile(
+    r"\b(?:in|from) (?:your|the) (?:cart|basket)\b"
+    r"|\b(?:no|na|do|da) (?:seu |sua )?(?:carrinho|sacola|cesta)\b"
+    r"|\b(?:en|de) (?:tu|su|el|la) (?:carrito|cesta)\b|\bdel carrito\b")
+# … and not where being there, or not, is all that the sentence says.
+_IS_IN_CART = re.compile(
+    r"\bthere(?: is| are|'s)\b[^.,;]*<in_cart>"
+    r"|(?<!\bthat )(?<!\bwhich )(?<!\bque )(?:\b(?:is|are|isn't|aren't|esta|estao|estan)|'s)"
+    r"(?: \w+)?(?: \w+)? <in_cart>[\W_]*$")
+
 _THING = _any(
     r"\b(?:cart|basket|checkout|check(?:ing)? out|receipt|sub-?total|grand total)\b",
     r"\b(?:carrinho|sacola|cesta|carrito|recibo)\b",
@@ -79,7 +133,7 @@ _TOTAL = _any(
 _SHIPPING = re.compile(r"\b(?:shipping|ships?|frete|envio)\b")
 _OWN = re.compile(
     r"\b(?:your|yours|you're|seu|sua|tu|su|tuyo|this|este|esta|esse|essa|now|agora|ahora|it"
-    r"|it's|its|that's|ele|ela|current\w*|atual\w*|actual\w*|still|continua|segue|sigue)\b")
+    r"|it's|its|that's|ele|ela|already|ja|ya|current\w*|atual\w*|actual\w*|still|continua|segue|sigue)\b")
 
 _MAKE = (r"add|remove|take|place|save|update|change|clear|empty|put|delete|swap|replace|reduce"
          r"|increase|cancel|submit|finali[sz]e|complete")
@@ -91,6 +145,9 @@ _CHANGE = _any(
     rf" (?:{_MAKE}|{_MADE}|adding|removing|placing|saving)\b",
     rf"\b(?:me|us) to (?:{_MAKE})\b|\b(?:shall|should|may|can) (?:i|we) (?:{_MAKE})\b"
     rf"|\b(?:been|is now|are now|was|were|got) (?:{_MADE})\b|\blike to (?:{_MAKE})\b",
+    r"\b(?:it|they)(?:'ll| will) be (?:sent|shipped|delivered)\b"
+    r"|\b(?:vai|vao) ser (?:entregue|enviad)|\bsera[on]? (?:entreg|enviad)"
+    r"|\bse (?:entregara|enviara)n?\b|\bte l[oa]s? (?:agrego|anado|pongo|quito|saco|sumo)\b",
     r"\b(?:adicionei|acrescentei|coloquei|inclui|removi|tirei|retirei|esvaziei|salvei|guardei"
     r"|atualizei|alterei|troquei|mudei|cancelei|registrei|finalizei|confirmei|reduzi"
     r"|aumentei)\b",
@@ -133,17 +190,32 @@ _HAS = _any(
 def speaks(sentence: str) -> frozenset[str]:
     """Why `sentence` counts as speaking of the visitor's cart, order or address: `thing` (it
     names one), `total`, `ship`, `change` (one made or offered), `has`. Empty if it does not."""
-    text = _plain(sentence)
+    text = _OTHER_SENSE.sub(" ", _IF_ORDER.sub("if_order", _plain(sentence)))
     found = {
         "thing": _THING.search(_SHIPPING_RULE.sub(" ", text)),
         "total": _TOTAL.search(text),
-        "ship": _SHIPPING.search(text) and (
-            not _SHIPPING_RULE.search(text) or _OWN.search(text)),
+        "ship": _SHIPPING.search(text) and not _is_rule_on_shipping(text),
         "change": _CHANGE.search(text),
         "has": _HAS.search(text),
     }
     reasons = frozenset(reason for reason, match in found.items() if match)
     return frozenset() if reasons == {"thing"} and _is_rule_on_returns(text) else reasons
+
+
+def _is_rule_on_shipping(text: str) -> bool:
+    if _THESE.search(text):
+        return False
+    if _UNKNOWN.search(text) and not _FREE_OR_AMOUNT.search(text):
+        return not _OWN.search(re.sub(r"\bit\b", " ", text))
+    return bool(_SHIPPING_RULE.search(text)) and not _OWN.search(_IT_IS_SHIPPING.sub(" ", text))
+
+
+def _only_says_where(sentence: str) -> bool:
+    """Whether `sentence` names the cart only to say where a product is: "the keyboard in your
+    cart"."""
+    text = _IN_CART.sub("<in_cart>", _OTHER_SENSE.sub(" ", _plain(sentence)))
+    return "<in_cart>" in text and not _IS_IN_CART.search(text) and not _THING.search(
+        text.replace("<in_cart>", " "))
 
 
 def _is_rule_on_returns(text: str) -> bool:
@@ -185,13 +257,14 @@ def before_the_cart(sentences: Sequence[str], *, product_result: bool, declared_
     `"statement"` or a `"question"`.
 
     They end before the first one that speaks of the visitor's cart, order or address. The very
-    first may name the cart or an order, and no more, if a product tool returned something in
-    the turn (`product_result`) and the agent declares its message to be about a product.
+    first may say that a product is in the cart, and no more, if a product tool returned
+    something in the turn (`product_result`) and the agent declares its message to be about a
+    product.
     A short answer before a cut statement belongs to it, unless a product tool returned
     something; mere courtesy is never left alone."""
     first = next((n for n, sentence in enumerate(sentences) if (reasons := speaks(sentence))
                   and not (n == 0 and product_result and declared_product
-                           and reasons == {"thing"})), None)
+                           and reasons == {"thing"} and _only_says_where(sentence))), None)
     if first is None:
         return len(sentences), None
     asked = sentences[first].rstrip(" *_\"'").endswith("?")

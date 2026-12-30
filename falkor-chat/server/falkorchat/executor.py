@@ -257,13 +257,16 @@ class TurnPolicy(Protocol):
                 can_retry: bool) -> Post | Retry | None:
         """What to post for the agent's `post_message` with these `arguments`; `None`: nothing,
         and what the visitor is owed comes from `finish`. Never a `Retry` when `can_retry` is
-        false."""
+        false. Plain text that ends the turn after a `None` comes here too, for the record:
+        it is not posted."""
 
     def posted(self, state: Any, post: Post, msg_id: str) -> None: ...
 
     def finish(self, state: Any, *, failed: bool) -> Post | None:
         """What the turn still owes the visitor. Runs at the end of every turn, and when it
-        `failed` before the error is passed on; so also after a post of its own that failed."""
+        `failed` before the error is passed on. Then it is tried again if it raises, or its
+        post does (`_FINISH_TRIES`), so it must be able to start over, and must not give again
+        what was posted."""
 
     def snapshot(self, state: Any) -> dict[str, Any]:
         """`{"cart", "orders", "address"}` as they are now, for a recorded run."""
@@ -289,6 +292,11 @@ class _NoRecord:
 
 
 _NO_RECORD = _NoRecord()
+
+
+#: How often a failed turn tries to tell the visitor what it did (`TurnPolicy.finish`): one
+#: failed read must not cost them that.
+_FINISH_TRIES = 3
 
 
 @dataclass
@@ -1078,11 +1086,14 @@ class WorkflowExecutor:
                 failure = _failure_text(exc)
                 if not started:
                     self._record_state(None, "turn_start", visitorMessage=asked.get("text"))
-                elif turn.policy is not None and not turn.finished:
-                    try:
-                        self._finish_turn(ctx, run, turn, [], failed=True)
-                    except Exception:  # noqa: BLE001 — the first error is the one to pass on
-                        _log.exception("the end of a failed turn failed too")
+                elif turn.policy is not None:
+                    for _ in range(_FINISH_TRIES):
+                        if turn.finished:
+                            break
+                        try:
+                            self._finish_turn(ctx, run, turn, [], failed=True)
+                        except Exception:  # noqa: BLE001 — the first error is the one to pass on
+                            _log.exception("the end of a failed turn failed too")
                 raise
             finally:
                 self._record_state(turn if started else None, "turn_end", failure=failure)
@@ -1107,12 +1118,10 @@ class WorkflowExecutor:
         """Post what the policy says the turn still owes the visitor, if the step may post."""
         if turn.policy is None or not turn.may_post:
             return
-        turn.finished = True
         post = turn.policy.finish(turn.state, failed=failed)
         if post is not None:
-            turn.finished = failed      # so a post that raises is made up for, once
             self._send_post(ctx, run, turn, post, {}, emissions)
-            turn.finished = True
+        turn.finished = True        # not before: what raised above is made up for
 
     def _send_post(
         self, ctx: CallContext, run: dict[str, Any], turn: _Turn, post: Post,
@@ -1327,6 +1336,9 @@ class WorkflowExecutor:
                         ]
                         turn.rewrite = None
                         continue
+                if result.text and turn.kept_back:
+                    # These words are not shown either, and the policy records them.
+                    turn.policy.compose(turn.state, {"text": result.text}, can_retry=False)
                 self._finish_turn(ctx, tool_run, turn, emissions)
                 missing = _missing_required_tools(required, satisfied, emissions)
                 if missing:

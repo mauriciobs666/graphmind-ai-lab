@@ -35,8 +35,11 @@ CTX = CallContext(ws="test", actor="ada")
 EVERYTHING = "This is everything the shop knows about this product."
 AS_WRITTEN = ("Give a rating or a figure as it is written there, without saying what it means or "
               "allows, unless the page itself says so.")
-SHOWN = ("The shop shows this to the customer. End your turn unless he asked for another "
+SHOWN = ("The shop shows this to the customer. End your turn unless they asked for another "
          "change.")
+SAVED = ("The shop shows this to the customer. If they want to order, or gave the address because "
+         "the shop asked for it to place an order, call `place_order` now. Otherwise end your "
+         "turn unless they asked for another change.")
 
 
 @pytest.fixture()
@@ -623,7 +626,7 @@ def _raw(tool, arguments, language):
 SHOWN_CALLS = [
     (ViewCartTool, {}), (AddToCartTool, {"productId": MOUSE}),
     (RemoveFromCartTool, {"productId": MOUSE}), (ClearCartTool, {}), (PlaceOrderTool, {}),
-    (ViewOrderTool, {}), (SaveProfileTool, {"deliveryAddress": "Elm 1"}),
+    (ViewOrderTool, {}),
 ]
 
 
@@ -633,6 +636,13 @@ def test_the_agent_of_the_shop_is_told_that_the_shop_shows_the_result(tool, argu
     elsewhere = json.loads(_raw(tool(Outcomes()), arguments, None))
     assert list(in_shop.items())[-1] == ("note", SHOWN)
     assert in_shop == {**elsewhere, "note": SHOWN} and "note" not in elsewhere
+
+
+def test_after_an_address_the_next_step_can_be_the_order():
+    """The shop asks for the address to place the order, so the agent must not stop there."""
+    arguments, tool = {"deliveryAddress": "Elm 1"}, SaveProfileTool(Outcomes())
+    in_shop, elsewhere = (json.loads(_raw(tool, arguments, language)) for language in ("en", None))
+    assert in_shop == {**elsewhere, "note": SAVED} and "note" not in elsewhere
 
 
 @pytest.mark.parametrize("outcome", ["empty", "cart_changed"])

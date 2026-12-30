@@ -280,9 +280,6 @@ def test_a_list_that_leaves_a_product_out(checks, language, sentence):
 def test_left_alone(checks, language, sentence):
     assert _faults(checks, sentence, language=language) == []
     assert _in_reply(checks, sentence, language=language) == []
-    # Below the shop's cart, "You have two products: …" speaks of that.
-    if not re.match(r"You have two products:|Tienes dos productos:", sentence):
-        assert _in_reply(checks, sentence, language=language, cart_shown=True) == []
 
 
 # --- orders ---------------------------------------------------------------------------------------
@@ -888,8 +885,7 @@ def test_an_adverb_of_the_present_changes_nothing(checks, language, sentence):
     ("es", "Aquí está tu carrito. Quedaron 5 artículos, y luego quité uno."),
 ])
 def test_what_only_looks_like_one_of_these_forms(checks, language, sentence):
-    for shown in (False, True):
-        assert _in_reply(checks, sentence, language=language, cart_shown=shown) == []
+    assert _in_reply(checks, sentence, language=language) == []
 
 
 @pytest.mark.parametrize("language, sentence", [
@@ -941,8 +937,7 @@ def test_the_number_two_does_not_narrow_a_count(checks, language, sentence):
     "Dos hubs, a sua compra leva 2 unidades no total.",
     "Dos hubs, 2 produtos no total."])
 def test_portuguese_dos_says_what_is_counted(checks, sentence):
-    for shown in (False, True):
-        assert _in_reply(checks, sentence, language="pt-BR", cart_shown=shown) == []
+    assert _in_reply(checks, sentence, language="pt-BR") == []
 
 
 @pytest.mark.parametrize("language, reply", [
@@ -1072,27 +1067,6 @@ def test_the_sentence_before_tells_what_is_counted(checks, language, reply):
 def test_a_list_or_a_short_word_between_does_not_change_the_subject(checks, reply, language):
     assert _in_reply(checks, reply.replace("#", "4"), language=language) == []
     assert _in_reply(checks, reply.replace("#", "5"), language=language)
-
-
-@pytest.mark.parametrize("sentence, language", [
-    ("En total son # artículos.", "es"), ("Son # artículos en total.", "es"),
-    ("That's # items in total.", "en"), ("You have # units in total.", "en"),
-    ("In total, there are # items.", "en"),
-    ("Listo. En total son # artículos.", "es"), ("No total são # itens.", "pt-BR"),
-])
-def test_a_total_beside_the_cart_that_the_shop_shows(checks, sentence, language):
-    right, wrong = sentence.replace("#", "4"), sentence.replace("#", "3")
-    assert _in_reply(checks, right, language=language, cart_shown=True) == []
-    assert _in_reply(checks, wrong, language=language, cart_shown=True)
-    assert "You" in wrong or _in_reply(checks, wrong, language=language) == []
-
-
-@pytest.mark.parametrize("sentence", [
-    "That's 2 items.", "There are 2 units.",
-    "I found 5 products in Audio. That's 5 items in total.",
-    "If you add one more, that's 5 items in total."])
-def test_another_count_beside_the_cart_that_the_shop_shows(checks, sentence):
-    assert _in_reply(checks, sentence, cart_shown=True) == []
 
 
 @pytest.mark.parametrize("visitor, answer, language", [
@@ -1250,7 +1224,7 @@ def test_the_slowest_sentence(checks, unit):
     line = "your cart has " + (unit * MAX_SENTENCE)[:MAX_SENTENCE - 14]
     started = time.process_time()
     _faults(checks, line)
-    _in_reply(checks, f"Your cart. You have 5 items {line}"[:MAX_SENTENCE], cart_shown=True)
+    _in_reply(checks, f"Your cart. You have 5 items {line}"[:MAX_SENTENCE])
     more = unit * (MAX_SENTENCE // len(unit) - 5)
     _in_reply(checks, f"Your cart. You have added 5 items {more}"[:MAX_SENTENCE])
     assert time.process_time() - started < 2

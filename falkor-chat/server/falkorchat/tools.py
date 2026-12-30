@@ -217,9 +217,9 @@ def _in_shop(run: dict[str, Any]) -> bool:
     return bool(_run_ctx_of(run).get("language"))
 
 
-def _shown_by_shop(answer: dict[str, Any], run: dict[str, Any]) -> str:
+def _shown_by_shop(answer: dict[str, Any], run: dict[str, Any], note: str | None = None) -> str:
     """`answer` as JSON, in a chat of the shop with the note that the shop shows it."""
-    return json.dumps({**answer, "note": SHOP_SHOWS} if _in_shop(run) else answer)
+    return json.dumps({**answer, "note": note or SHOP_SHOWS} if _in_shop(run) else answer)
 
 
 def _thread_id_of(run: dict[str, Any]) -> str | None:
@@ -427,7 +427,7 @@ SHOP_LOOKUP_MISS_HINT = (
 )
 #: Ends a found product's page: what is not in it, the shop does not know.
 LOOKUP_COMPLETE_NOTE = "This is everything the shop knows about this product."
-#: The same for a chat of the shop: "IP68" once became "you can swim with it".
+#: The same for a chat of the shop: "IP68" does not say "you can swim with it".
 SHOP_LOOKUP_NOTE = (
     f"{LOOKUP_COMPLETE_NOTE} Give a rating or a figure as it is written there, without saying "
     "what it means or allows, unless the page itself says so."
@@ -435,7 +435,13 @@ SHOP_LOOKUP_NOTE = (
 #: Ends the result of a call whose outcome the shop itself shows to the customer
 #: (`shop_turn`, `docs/plans/cyber-storefront.md` §3.6 c).
 SHOP_SHOWS = (
-    "The shop shows this to the customer. End your turn unless he asked for another change."
+    "The shop shows this to the customer. End your turn unless they asked for another change."
+)
+#: The same after a saved address. The shop asks for one to place an order, which the agent does.
+SHOP_SHOWS_ADDRESS = (
+    "The shop shows this to the customer. If they want to order, or gave the address because "
+    "the shop asked for it to place an order, call `place_order` now. Otherwise end your turn "
+    "unless they asked for another change."
 )
 
 #: `filter_products`' result when its `category` names no catalog category
@@ -1217,7 +1223,7 @@ class SaveProfileTool:
             delivery_address=arguments.get("deliveryAddress"),
         )
         if str(arguments.get("deliveryAddress") or "").strip():     # a name is shown nowhere
-            return _shown_by_shop(result, run)
+            return _shown_by_shop(result, run, SHOP_SHOWS_ADDRESS)
         return json.dumps(result)
 
 

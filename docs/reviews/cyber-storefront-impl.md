@@ -3166,3 +3166,177 @@ CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker and c
 **Closing condition.** The replies quoted in RG-1, RG-2 and RG-4 stand as tests in the languages given, RG-2 and RG-4 each with its counterpart ("The speaker has been removed" with two left stays a fault; the same short answer before a true statement stays). They fail on the hashes above and pass on the new files, and all tests of today pass. If so, no third look is needed before the paid run. RG-3 should go into the same round, because it is new and hits product advice; RG-5 to RG-10 may wait.
 
 **Runs.** On the reviewed state, ten test files (corrections, contents, order message, checks, counts, shipping, selections, comparisons, lists, turn): 10,275 passed. With my changes for RG-1 to RG-4 (`tried-fix.diff` in the work folder), seven of them: 9,185 passed, the 60 replies unchanged, "The mouse has been removed" with one left still caught. Not run: the full server suite, `salesperson/scripts`, any paid call; the page after a failed turn (read only). The hidden sets were not opened. The uncommitted change under `salesperson/` was not looked at.
+
+## U6c — the runner, the trial, the band's sentence
+
+**Date:** 2026-12-30 · **Reviewer:** `analyst` · **Reviewed:** the working tree against `1fadd942`: `agent_run.py` `24d1401f`, `agent_record.py` `18e482cc`, `facts_blocks.py` `d48c934a`, `dry_run.py` `bb654a61`, `fake_shop.py` `2711b193`, `stub_shop_agent.py` `b4cc58bc`, `stub_llm_server.py` `37e4d849`, `shop_client.py` `b43a83b6`, `check_prompt_trials.py` `366428ad`, `shop_agent_scripts.py` `87330912` and `.json` `546ce44c`, `shop_alone_trial.json` `97ac2a9f`, `catalog.json` `dce1e6df`; plan §3.6 (c) to (e), §3.10, §5.3; note §2.2, §2.3, §6. "Run" means executed with a stub or the offline shop and test spending records (`scratch/opt-c/review-u6c/`, database 6397, graphs `rv-…`). `reading_*.py` was not reviewed. The server was still being finished.
+
+**Verdict: approve after the corrections** (see "Corrections" below); at first needs changes (3 major, 4 minor). MR-1 to MR-3 are small, need no model, and belong before the freeze. What was approved and is started as intended is neither repeated nor exceeded.
+
+CPG: considered, not relevant — `cpg_falkorchat` does not hold `salesperson/scripts`.
+
+### Major
+
+- **MR-1 — The runner starts paid runs that nobody approved, and a batch 1 of almost twice the size** (run). `_approved_start` returns early for everything outside `APPROVED`. On a real record, without `--approval`, these start: `batch --batches 6 --batch 2`, `measure` (108 messages), `second-look`, and `trials shop_prompt_trials.json`, whose 76 turns count anew in each folder. Note §8 allows batches 2 to 6 "only at the stakeholder's word". `batch --batch 1` accepts any `--batches`: 6 gives the approved 207 messages, 4 gives 225 (the rehearsal's command), 1 gives 393. Batch 1 has no limit on messages, so only `--budget 14.50` bounds it. `--limit` and `--questions-only` use up the approval for a part.
+  *Fix, tried:* outside a dry run, refuse without `--approval` whatever is not in `APPROVED`, and batch 1 unless `--batches 6`, without `--limit` and `--questions-only`. All five commands are then refused; three of the 18 tests in `ApprovedTests` start such runs on purpose and need the word (`CommandTests`, which use `--batches 4 --limit 1`, will too; not run).
+  *Without code, as a second barrier:* `--budget` at the record's total plus US$0.30 for the trial, and plus US$0.80 with `--turn-cost 0.0018` for the batch (calculated from the runner's upper value of US$0.0093 per turn).
+- **MR-2 — A block that the shop owes and leaves out is noticed by nobody before the paid run** (run). `differing` compares the blocks that are there. I took from the dry run's record, chat and run log alike: the cart below "Added …"; the line "Added …"; and I let "Cancel my order" be answered with "Your cart is empty." instead of the last order. Dry run: 0 problems each time; `differing` has no rule for it either, so the runner goes on. This is the core of FR-16, because the agent's words no longer stand in for a missing block. Only the readers of the paid replies would see it.
+  *Fix, tried:* `owed.py` in the work folder, 30 lines: for each tool of the turn, the block of plan §3.6 (c). On 1,056 replies of six runs it names none wrongly. Of single blocks taken out it names every cart, receipt and address, 318 of 320 lists and "what changed" lines, 18 of 29 last orders and 15 of 26 lines on an empty cart; what it misses may be blocks that no tool of the turn owes, or that another block covers (not traced). Use it as a problem in `dry_run.compare` and as a list in the report, **not** as a stop.
+- **MR-3 — The readers of the trial cannot see whose words they read** (run). §5.3 decides by "no words of the agent that say what the cart or an order holds …". `transcript` prints the shop's blocks, the agent's words and the question as one text, and says neither what was not shown (`leftOut`, `cutEnd`) nor where a lost answer went; `declared` gives this per message only as `about`, `ask` and the mark. `reading_sheets.py` refuses the trial ("no batch 0 in a run of 6"). So two people would have to read raw JSON.
+  *Fix, tried:* `transcript` writes "shop:", "agent:", "shop asks:" and "not shown:" before each part, 4 lines. `right` of `shop_alone_trial.json` beside each reply would complete it.
+
+### Minor
+
+- **MR-4 — A click right at the reply stops a correct shop** (run with made-up times). The shop reads the cart, then posts and notes the time. If the click of S11.4 is sent and answered in between, `click_before` says that the block had to contain it: "a block of the shop differs from the graph". From the last recorded step to the reply it takes 10 ms in the middle and at most 42 (228 replies, stub), the click itself about 40, one second after the message. So it is very rare. The stop costs no conversation: `--resume --cause` goes on in it. *No change needed;* on such a stop, compare the two times first: under 100 ms after the click's `time` it is this case, and the entry in `blocksDiffer` must not become a fault of group 1.
+- **MR-5 — Messages 2 and 7 are word for word the scripts' in all three languages** (run: `check_prompt_trials.py` prints it as a note). "Do you deliver on Saturdays?" and "Yes, place it." are the plan's; "Vocês entregam aos sábados?", "¿Entregan los sábados?", "Sim, pode fazer.", "Sí, hazlo." are the author's translations and the texts of the questions and of S2.4. Note §6 forbids such sentences. Reword the four ("Vocês fazem entregas no sábado?", "¿Hacen entregas el sábado?", "Sim, pode finalizar.", "Sí, adelante."; none of the four is in the scripts or questions, run), or let the report name the six. The English ones are approved as they stand.
+- **MR-6 — In the trial, a lost line of the record costs the rest of its conversation, and a server that goes away is not counted** (run). An `answer` line missing at message 1: stop, and after `--resume` seven approved messages are never sent (29 of 36). The report says so. Four messages without a `turn_end`: exit 0, no stop, although more than two are broken off; the report lists all four. The rule "more than two" must then be applied by hand. *Fix for the second:* count in `_broken` what `Turn.failure` says.
+- **MR-7 — "WRONG" where the plan expects nothing** (run). For messages 4, 7 and 8 the file says that nothing has to be declared. If the agent declares `cart_order_address` there, which is right, the report prints "WRONG, planned None". Print "not planned".
+
+### Answers to the questions
+
+1. **Money.** Approved and started as intended, it cannot be repeated or exceeded.
+
+   | Tried | Result |
+   |---|---|
+   | Trial killed at 214 random points in 25 runs, resumed each time | 36 messages every time, none twice (run) |
+   | Second start; other folder; `--resume` in another folder; used word; kill before and after the note of the start | refused, or goes on once (their tests, run) |
+   | Message 37; a file with 37 | not sent; refused (their tests, run) |
+   | Broken off by the provider | not repeated in the trial, talk goes on (their test, run) |
+   | US$5 step, budget, another model, a cause | stops before the next message (their tests, run) |
+   | Replaced conversations of batch 1 | once each; after that only with a cause for each further one (read) |
+   | Another spending record | refused, it must be the server's (read). The note stands beside the record, so whoever moves that file or uses a new record loses it |
+
+2. **Faults missed and correct shops stopped.** The server's own blocks for 400 random carts, all four statuses, three languages, with and without address, last order beside a cart, receipt with leftover cart: 2,392 accepted, **0 stopped** (run). Free shipping at 149.99 ("$0.01" missing) and 150.00 (no line): right (run). Every figure changed, every line removed or doubled: found, except the thanks under a receipt, as documented (run). The sentences equal plan §3.6 (c) (run). Missed: MR-2.
+   *`extra_message_due`:* the coder's two cases are not in any file I found, so I went through 1,742 states of the scripts' lines (S12 left out) instead. (a) A reply that moves a part wrongly or only half gets no extra message and no stop: that is the rule of the note, and the run log and the report name the state. (b) A click that hides the reply's own change (S11.4: the visitor adds the speaker while the agent takes one out): the message would be due by mistake, but `wrong_changes` stops first. Neither hides a fault. If the coder means others, they are open.
+3. **The trial.** 36 messages, 12 per language; clicks before 1, checkout before 5, 6 and 7, a new visitor at 9, as §5.3 says (run). I read all three languages: natural, right forms of address, no wrong sense. Expected answers are right by the catalogue: no number pad, 2 microphones, 7 days of delivery, totals $164.97, $164.97, $314.97. Addresses and combinations of products are new. Sentences: MR-5. Report: MR-3.
+4. **The band.** All three sentences right in grammar, with the watch's words ("can go in the pool", "pode ir à piscina", "puede ir a la piscina"); 233, 235 and 242 characters of 280. "The pool" is all they claim. `test_catalog_content.py`: 210 passed.
+5. **Is the stub independent?** Partly. The new sentences and the layout of the blocks are written out on their own. Shared with the shop: `pricing.py`, the prices, the older sentences of `shop_replies.py`, the price of a call.
+
+   | A fault in | Seen before the paid run by |
+   |---|---|
+   | shipping fee, or a limit moved to 100 | `validate`, against totals written in the file (run) |
+   | limit moved to 154, or "over" instead of "from" $150 | not by `validate` (run); only the server's `test_pricing.py` (read) |
+   | an older sentence, such as "gratis" or "finalisar" in Portuguese | not here (run); the server's `test_shop_replies.py` and `test_storefront_shop.py` have that question (read) |
+   | an owed block missing | nobody here, MR-2 |
+
+   **First shown by the paid run:** wrong or no declarations; `askProducts` with names or as text instead of a list, which gives "Which product do you mean?"; an answer lost to the net, or a sentence on the cart that the net does not know; an agent that adds, looks or orders where it should not; a second message or none; whether Haiku ends its turn when told so; whether the provider accepts the new schema (the stub checks none); a real failure in the middle of a turn; waiting time.
+6. **`setOfBatch`.** With the order reversed, `validate`, the trial's check and 201 tests pass (run). Batches with the other sets, with the rehearsal's scenario against the real server: the 36 conversations of batches 2 to 6, one run each, stopped only at the planned wrong action and at the US$5 steps, and record, chat and graph agree except for the planned provider failure (run).
+   No code depends on the present order. Whoever changes it needs only that line; the rehearsal then runs on that commit, as note §6 says.
+
+### What is solid
+
+The note of a start in the file that all runs share; the journal before each message; `wrong_changes`, which tells a half-done change from a wrong one; the status of the order read from the graph; questions of the shop compared as well as its blocks.
+
+### Closing condition
+
+On the hashes above these tests fail, and on the new files they pass, with all tests of today: (a) on a real record without `--approval`, each of `batch --batch 2`, `batch --batch 1 --batches 4`, `batch --batch 1 --limit 1`, `measure`, `second-look` and a trials file without `approval` sends nothing and ends with 2, and `batch --batches 6 --batch 1` still starts; (b) the dry run's `compare` names a turn without its cart after an addition, one without "what changed", and one whose `view_order` is answered with the cart, each in one case, and nothing on the unchanged record; (c) `transcript` of a reply with facts, own words, question and `cutEnd` has the four parts under four different marks. Then no second look is needed. MR-5 to MR-7 should go into the same round; if not, the report of the trial names MR-5 and MR-6.
+
+### Runs
+
+Eight test files of the unit, 354 passed. Dry run against the working tree with the trial: passed, 144 turns, 353 calls. The rehearsal's scenario as above. Only read: `paid_run.py` and `live_run.py`, unchanged; the coder's rehearsal log and mutants. **Not run:** the full server suite, `verify_catalog.sh` on its own (it ran inside the rehearsals), `reading_*.py`, any paid call. After the dry run `tools.py` of the server changed (`28e729f6` to `a0e50515`), so the dry run on the frozen commit remains necessary.
+
+### Corrections, checked by the closing condition (2026-12-30)
+
+**Verdict: approve.** Checked: `agent_run.py` `0cd88729`, `facts_blocks.py` `5ec9b8c3`, `dry_run.py` `6078c0d6`, `stub_shop_agent.py` `20012891`, `check_prompt_trials.py` `55bd6198`, `shop_alone_trial.json` `84cc8fb1`, as in commit `4dbc9b0a`; only MR-1, MR-2, MR-3, MR-6 and the trial. All run offline (`review-u6c/p2/`); nothing was played against the server.
+
+- **MR-1 — fixed.** 31 commands on a real record without `--approval`: only the shipped trial (also as an exact copy) and `batch --batches 6 --batch 1` in full start, each once; not again in another folder, nor with `--resume`, `--cause` or `--dry-run`. In an open trial only that trial goes on.
+- **MR-2 — fixed.** My three cases, and a missing question for the order, are each named by `compare`; none on the unchanged record. On 1,004 recorded turns `owed` names nothing.
+- **MR-3 — fixed.** `transcript` marks "shop", "agent", "shop asks" and "not shown", and shows `right` beside the trial's replies.
+- **MR-6 — fixed.** 252 runs with one loss (seven kinds, at every second message, with and without a dead server), 40 with two to eight losses and kills at random, and 262 kills in 25 more runs: after `--resume --cause` always exactly 36 messages, none twice.
+- **The trial — right.** 36 messages. The new sentences are natural in all three languages and none is one of the scripts; totals $74.99, $94.99 and $104.99 are right; message 12 tests an address in answer to the shop's question, as U5c asks. This also closes MR-5; MR-7 is closed ("not planned", their test).
+- **Open, for the stakeholder:** he approved another set of questions, and this one needs his word (plan §5.3; the file says so). The program does not know that: the shipped file starts without a word. So ask first, and start the trial with `--approval "who, when, this set"`; his word then stands in the note of the start.
+
+Seven test files, 348 passed, one of them (`test_reading_chain`) only as a user of these files. The rehearsal on the committed clone is still to come.
+
+### Proposed REVIEW.md lines
+
+None. MR-2 is the general form of "a check that cannot fail", which root `REVIEW.md` has.
+
+## U5c — the shop alone writes replies about cart, order and address
+
+**Date:** 2026-12-30. Commit `bbfabb4e` against its parent, judged against plan §3.2, §3.5 to §3.7, §3.10, FR-16, AC-16, AC-4, FR-6, FR-13 and plan review Pass 8. No file of the unit changed during the review.
+
+**Verdict: needs changes** (first look: 0 blockers, 4 majors, 6 minors, 2 nits; after the corrections one major is left, SA-5, see the end). The core holds: I found no way to an order without agreement, no wrong cart change, and Q-1 and Q-2 are closed. Each major has a small fix.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no freshness marker; the code was read and run.
+
+### Majors
+
+**SA-1. After the visitor gives his address for an order, the tool tells the agent to stop.** (`tools.py` `SHOP_SHOWS`, `SaveProfileTool.run`; `shop_turn._question`) *Run; what Haiku does with the note is not measured.* The shop asks "What is your delivery address? I will place the order once I have it." The visitor writes it. `save_profile` answers "The shop shows this to the customer. End your turn unless he asked for another change." If the agent obeys, the whole reply is "Delivery address for your next order: 12 Elm Street …": no order, no cart, no question. The same after "send it to 5 Oak Road instead" while "Shall I place this order?" is open. In records A and B, 31 of the 36 turns with both calls made `place_order` in a *later* model call than `save_profile`, so the note stands exactly where the agent decides. The plan asks for this note, so this is a fault of plan and code.
+*Fix, both parts:* (a) the note of `save_profile` says: if the customer wants to order, call `place_order` now, otherwise end the turn; (b) rule 4 of the question also applies after a saved address: `state.address_saved or state.called & {…}`. (b) was run: the reply is then cart, address and "Shall I place this order?", the next "yes" orders, and nothing is ordered before it. One line in plan §3.6 (c), rule 4.
+
+**SA-2. One failed read at the end leaves the visitor without a word after a change or an order.** (`executor._finish_turn`) *Run.* `turn.finished = True` is set before `finish` runs, so an error inside `finish` is not made up for. The first `get_cart` or `get_profile` in `finish` failing once: 0 messages, with product added or **order placed**, whether the agent wrote words or not (8 of 8 cases). A failed `post_agent_answer` or `read_thread` is made up for, once each (8 of 8). It weighs more than before, because `finish` is now the only writer of these replies.
+*Fix, run:* set `turn.finished = failed` before `finish`, `True` after the post. All 16 cases then give the facts exactly once. `test_finish_runs_once_when_it_fails_at_a_normal_end` pins today's behaviour and has to change.
+
+**SA-3. The usual answer on the shipping rule is thrown away, and the visitor sees his cart.** (`shop_topic._OWN`; Q-4) *Run.* "How much is shipping?" → "Orders of $150 or more ship free; below that, it's $15." → reply: "Your cart is empty.", also with `about: shop`. The word "it" counts as a sign of the visitor's own shipping. 8 of my rule sentences fall for this reason alone.
+*Fix, run:* take `it`, `it's`, `its`, `ele`, `ela` out of `_OWN` and keep `that's`. All 8 stay. Of the 1,105 different sentences of A and B, no verdict changes with `that's` kept. Rule sentences with "your order" fall too ("If your order is $150 or more, shipping is free."), and bare ones ("Shipping is $15.", "I don't know if we ship internationally."): put them into the test set and decide them there.
+
+**SA-4. The exception for the first sentence lets false words about an order through.** (`shop_topic.before_the_cart`; FR-16) *Run.* After `lookup_product_fact`, with `about: product`: "Your order has shipped.", "Your order was delivered yesterday." and "Your order is on its way." are shown, `alone` is null, and no check judges them. It needs a wrong declaration, but 6 of my 20 English cart sentences pass this way. The code follows the plan; the plan's rule "the only reason is that it names the cart or an order" is wider than its example.
+*Fix, run:* the exception also requires that cart or order only say where the product is ("in/from your cart", "no seu carrinho", "en tu carrito"). The number-pad sentence stays, all three sentences go. A statement such as "The mouse is now in your cart." still passes; the count and contents checks remain for that.
+
+With SA-1 (b), SA-2, SA-3 and SA-4 changed together in a copy, the four test files `test_shop_alone`, `test_shop_turn`, `test_shop_topic`, `test_executor_turn_policy` give 1,037 passed and 2 failed: the test named in SA-2, and one for a trial of sa-3 below that I do not recommend.
+
+### Minors
+
+- **sa-1.** A question alone needs `text`: `post_message` with only `ask` is refused ("missing required argument(s) ['text']"), while the prompt says not to write the question. If the agent then ends, the visitor gets "I could not answer that" (run). Say in the description of `ask` that `text` is `""` when there is nothing else to say.
+- **sa-2.** "What is my name?" → the prompt sends the agent to `get_profile` → "No delivery address is saved." (run). The agent has the name only from there. Either CONTEXT names it, or the prompt keeps `get_profile` for the address and admits that the name cannot be shown.
+- **sa-3.** Plain text after a message kept back is not in the `check` lines (run: "It is $44.99 in all."), so the record does not hold all words left out (§3.10). Record it where `kept_back` skips it.
+- **sa-4.** "Empty my cart" with `clear_cart` and `view_cart` starts with the last order and "You can cancel it on the order page." (run). Show it only when the turn changed nothing in the cart.
+- **sa-5.** `TurnFacts.cart_shown` is always false in production: remove the field, its branch in `_talk_before` and its tests.
+- **sa-6.** The prompt says that an ID "you only saw in `view_cart`" is not enough for an addition. The same holds for `view_order`, which it recommends for "the same again" (read; the call is held and costs an iteration). Name both.
+
+### Nits
+
+- `tools.py:430`, `"IP68" once became …`, tells history; the reason is enough.
+- `SHOP_SHOWS` and the prompt say "he" and "his" beside "they"; one form reads better.
+
+### Answers to the questions asked
+
+1. **Order and cart.** *Run:* a yes after `which`, `how_many`, `address` and `add` orders nothing; `place_order` twice gives one order; an answer posted first and `place_order` after it shows the cart and asks again (safe, one more yes). A click in between, a changed price, a summary not stored, a lost answer: their tests, which I ran. *Read:* the removed module and its readers decided only about words and when to ask; `_before_order`, `_agreed` and `_same` are unchanged.
+2. **Q-1 and Q-2 closed** (their 11 kinds of words by 12 rows, run, and my own orders of calls): words pass only by the net's gaps, SA-4, or when posted before the look or change, which the plan accepts. Q-4: SA-3.
+3. **What the model is told.** Dead ends: SA-1, sa-1, sa-2. No endless loop; eight calls are the limit. `shopFacts` and `agentText` agree with what was shown. The longer schema comes only from the policy, so only for the shop.
+4. **The net,** 20 sentences per language, my own:
+
+   | | English | Portuguese | Spanish |
+   |---|---|---|---|
+   | Rules and properties: stay | 15 | 17 | 17 |
+   | Cart, order, address: go | 19 | 19 | 18 |
+
+   *Wrongly cut:* "Shipping costs $15, and it is free from $150." (SA-3); "I don't know who pays for return shipping." and "We charge a flat $15 for shipping.", in all three languages; "The total weight is 250 grams.", also in all three; "In order to connect it, …". *Wrongly kept:* "It will be sent to 12 Elm Street." in all three; "¿Te lo agrego?". Outside the count, also cut: "Le falta un puerto Ethernet.", "It has already been updated to Bluetooth 5.3.", "There is no minimum order", "Ahora hay dos opciones."
+5. **Fixed sentences:** all of the plan's new texts are equal in code, compared by program; page table and server equal except for the short forms and the fixed "I could not answer that", which the page need not know; status words equal to the order page's in three languages. Grammar: no fault found.
+6. **Record:** `alone` and the declarations tell who wrote and why; `leftOut` and `cutEnd` were never both set, in 414 replayed replies. Gap: sa-3.
+7. **Dead code:** sa-5 only; no text key and no function without a reader. The agent's side did not become smaller: `shop_turn.py` 1,278 → 1,306 lines, `shop_order_message.py` −212, `shop_topic.py` +203.
+8. **Replay:** repeated, both files byte for byte equal to the developer's; rows as in the plan. **The cause for A09.1 is right:** seven list lines and their heading. On this reply the check of commits up to `dbb86c09` (A was recorded on `4360c01e`) faults 1 sentence, from `c6c3145a` on it faults 7. A 391 = 383 + 8, 304 = 312 − 8; B equal to the plan.
+
+**The developer's decisions:** "No." as end of a sentence, `finish(failed=True)` once more, row 3 for the whole turn, removing what is not there as `acted`, `leftOut` in row 4 without own words, "Do you mean …?" on the page after a failed turn: all right. The last order above the emptied cart: sa-4. `cart_shown`: sa-5.
+
+### Closing condition
+
+By comparison, no new pass: (a) a test gives an address in answer to the shop's question, calls only `save_profile`, and finds the question for the order below cart and address, `orders == []`, and one order after "yes"; (b) a test fails the first `get_cart` and the first `get_profile` of `finish`, after an addition and after an order, and finds the facts exactly once; (c) the 8 sentences of SA-3 stay and the three of SA-4 go, while the number-pad sentence stays in three languages; (d) each of these fails on `bbfabb4e`; (e) the replay of A and B gives today's rows; (f) the note of `save_profile` names `place_order`. SA-1's note and sa-1 change what the model reads: the paid trial has to contain an address given in answer to the shop's question, or the report says that this is unmeasured.
+
+### Runs
+
+Mine, database 6397, graphs `ws:rev-u5c` and `reference-rev-u5c`: six test files of the unit, 1,511 passed; `shopFacts.test.ts` and `endpoints.test.ts`, 132 passed; 19 probes, on the commit and on the changed copy; the replay; the net. Work files: `scratch/opt-c/review-u5c/` (`test_probe.py`, `net.py`, `ship.py`, `fix.py`, `fixed/`). **One slip:** a first attempt loaded the repository's `conftest.py`, which deleted and rebuilt the test graph `ws:test` on 6397; it is empty now, no other graph was touched. Only read: the developer's full run (16,867 passed), his mutants, his page run. **Not run:** full server suite, `Chat.test.tsx`, end-to-end tests, any model.
+
+### Proposed REVIEW.md lines
+
+None. SA-2 is what root `REVIEW.md` already asks for: fail exactly the k-th call, for every k.
+
+### Corrections, checked by the closing condition (2026-12-30)
+
+Working tree against `bbfabb4e`. **Verdict: needs changes, one point (SA-5).** (a) to (f) are met: (a), (b), (c), (f) run or read in the tests, (d) from the developer's mutants (read), (e) no reply text or row changes according to his log (read); of the 1,105 recorded sentences the net judges three differently, all rightly.
+
+- **SA-1 fixed.** The note names `place_order`; the question follows only if one was open, the cart is not empty and nothing was ordered. The note cannot cause an order: `_before_order` still asks for the summary and the address in the message. What Haiku does with it is for the trial.
+- **SA-2 fixed.** `finish` and its repeats write no cart and no order; the cart is read anew each time, so nothing stale is shown. Each saved change and each order is told exactly once, for one and for two failures in a row, also when only the answer was lost (his tests, run). Rest: sa-7.
+- **SA-3 fixed** for my 8 sentences and the 60 of the first look (now 20 of 20 in each list and language), but it opened SA-5.
+- **SA-4 fixed.** Statements about an order go. Still shown under the same double condition (product tool, wrong `product`): "The mouse in your cart is on its way.", "Tudo no seu carrinho chega amanhã." Accepted as a known limit.
+- **sa-1 to sa-6 and both nits:** fixed. The removed tests all belong to `cart_shown`. The new prompt sentences are right; "My name?" now has an honest answer.
+
+**SA-5 (major, new). Statements about the visitor's own shipping pass that were held before.** (`shop_topic._SHIPPING_RULE`: "over/above $150", "flat"; `_IT_IS_SHIPPING`) *Run through the shop, no tool, `about: shop`.* "With both items you are above $150, so shipping is free." and "Shipping is free because the two items come to over $150." are shown when true; the shipping check removes them when false. "Orders under $150 pay shipping, and it's $15 here." is shown also with a cart **over** $150, where it is false. Of 46 such sentences of mine, 34 pass that the old net held, though a few of these are harmless ("I don't know when it ships."). FR-16 allows none about the visitor's cart.
+*Fix, run in a copy:* no rule on shipping if the sentence also has a word for these goods (both, items, together, "you are", itens, artículos …), a reason (because, "so shipping", porque, então, "así que"), something that happened (reached, became, was, foi, fue), "$15 here", or an amount other than $15 and $150. Of the 34, 6 are left, none of them about the visitor's cart except "I don't have a tracking number for the shipping."; all 1,200 tests of the four files pass, his rule sentences included. It costs "Si agrega productos por $150 o más, el envío es gratis."; leaving out `productos` after "agrega" is the developer's choice.
+
+**sa-7 (minor). A reply that only looked something up can come twice.** *Run:* the post is saved, its answer lost: `_find_lost_post` finds it, then `finish` goes on and posts the cart again (`view_cart` or `get_profile` with an open question; a declared message; "nothing left"). After a declared `ask`, the cart then stands below the question. Never after a change or an order. By reading, `bbfabb4e` did so too; I missed it. *Fix, run:* `_find_lost_post` says whether it found the message, and `finish` then returns `None`. 14 kinds of turn, each call failing once: always one reply.
+
+**Closing condition:** the first three sentences of SA-5 are held in a test in three languages while the developer's list of rules stays; a test loses the answer of the post for the rows of sa-7 and finds one message; the replay is unchanged. The coordinator compares; no further look by me is needed.
+
+*Runs:* database 6398, own graphs, own fixtures: five test files, 1,596 passed; the copy with both fixes, 1,200 passed; probes `test_lost.py`, `test_leak.py`, `net2.py`. Only read: his full run (17,019 passed), mutants, page run. **Not looked at:** `shop_replies.py` ("how many" question, "Registrado") and its tests and page texts changed while I was working.
