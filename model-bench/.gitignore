@@ -10,3 +10,7 @@ host.json
 # Raw model output per run: useful for a post-hoc "why did it fail", not needed for any comparison,
 # and large (plan §3.5). The run records under results/runs/ ARE committed.
 results/transcripts/
+
+# The replies of a hosted run that a spending limit stopped: not a result, for the owner to read
+# (docs/plans/simple-hosted-key2.md §3.4, repo root).
+results/stopped/

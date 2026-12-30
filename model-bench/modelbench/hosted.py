@@ -31,7 +31,9 @@ from llmgateway.simplekey import (
     KeyUnsafe,
     SimpleKeyClient,
     confirm_content,
+    format_usd,
     is_confirmed,
+    parse_usd,  # noqa: F401  (`cli.py`, which may not import the gateway, reads `--limit-usd` by it)
     read_key,
     refuse_in_agent_session,
     spend_path,
@@ -74,7 +76,12 @@ WHOLE_REPLY: frozenset[str] = frozenset({"end_turn", "tool_use", "stop_sequence"
 #: The `HostedStopped` reasons found before an attempt is sent. With no call of the run in the
 #: spending record they are a refusal (exit 4); otherwise, and for every other reason, a failure
 #: during the run (exit 3). The gateway writes a call's row before it sends the call.
-_NOTHING_SENT: frozenset[str] = frozenset({"key-missing", "test-key", "key-unsafe", "not-recorded"})
+_NOTHING_SENT: frozenset[str] = frozenset(
+    {"key-missing", "test-key", "key-unsafe", "not-recorded"}
+    | {"run-limit", "month-limit", "limits-not-set", "limits-unreadable"}
+)
+#: The stop reasons after which the replies already paid for are written down for the owner.
+_REPLIES_KEPT: frozenset[str] = frozenset({"run-limit", "month-limit"})
 
 #: What the owner does, for the reasons whose own message does not say it.
 _REMEDY: Mapping[str, str] = {
@@ -375,7 +382,64 @@ def _nothing_was_sent(reason: str) -> RunRefused:
     return RunRefused(f"nothing was sent: {reason}", exitCode=4)
 
 
-def _stopped(exc: HostedStopped, replies: int, run_id: str, record: Path) -> RunRefused:
+def _stopped_text(
+    exc: HostedStopped,
+    pack: Pack,
+    run_id: str,
+    record: Path,
+    kept: Sequence[ItemReplies],
+) -> str:
+    """The replies of a run that a limit stopped, as plain text. Every line that comes from a reply
+    is indented, and its control characters are escaped, so a reply can neither forge a line of the
+    file nor write to the terminal that shows it."""
+
+    def block(text: str) -> list[str]:
+        return [f"    {printable(line)}" for line in text.split("\n")]
+
+    try:
+        figures = run_figures(record, COMPONENT, run_id)
+        cost = f"US${format_usd(figures.cost_nanousd)} (an estimate)"
+        if figures.unknown:
+            cost += f", without {figures.unknown} of unknown cost"
+    except SpendUnreadable:
+        cost = HOSTED_UNKNOWN
+    lines = [
+        "STOPPED RUN - NOT A RESULT",
+        f"reason: {exc.reason}: {printable(exc.message)}",
+        f"pack: {printable(pack.packId)} {printable(pack.packVersion)}",
+        f"model: {MODEL}",
+        f"cost of this run: {cost}",
+    ]
+    for item in kept:
+        again = " (repeat)" if item.repeat else ""
+        for reply in item.replies:
+            lines += [
+                "",
+                f"item {printable(item.itemId)}{again}, turn {reply.turn}: {reply.ended} "
+                f"({printable(reply.stopReason)})",
+                "  text:",
+                *block(reply.text),
+            ]
+            for call in reply.toolCalls:
+                lines += [f"  tool call: {printable(call['name'])}", *block(call["arguments"])]
+    return "\n".join(lines) + "\n"
+
+
+def _keep_replies(root: Path, run_id: str, text: str) -> str:
+    """Writes them outside `results/runs/`, where no report reads. Returns what the stop message
+    says about it: a failure here must not hide why the run stopped."""
+    path = root / "results" / "stopped" / f"{run_id}.txt"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        return f"The replies received could not be written to {path} ({exc.strerror})."
+    return f"The replies received are in {path}."
+
+
+def _stopped(
+    exc: HostedStopped, replies: int, run_id: str, record: Path, kept_note: str = ""
+) -> RunRefused:
     message = exc.message.rstrip(".") + "."
     if exc.reason in _REMEDY:
         message += f" {_REMEDY[exc.reason]}"
@@ -391,7 +455,7 @@ def _stopped(exc: HostedStopped, replies: int, run_id: str, record: Path) -> Run
             )
     return RunRefused(
         f"the hosted run stopped after {replies} replies: {message} No result was stored, and no "
-        "other model was used.",
+        f"other model was used.{kept_note}",
         exitCode=3,
     )
 
@@ -481,6 +545,8 @@ def run_hosted_pack(
     pack: Pack,
     cfg: RunConfig,
     *,
+    root: Path,
+    run_limit_nanousd: int | None = None,
     client_options: Mapping[str, Any] | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> tuple[RunResult, tuple[DispatchFailureDisclosure, ...]]:
@@ -488,13 +554,16 @@ def run_hosted_pack(
     of its LM Studio steps, `host.json` included. Raises `RunRefused`; nothing is then stored.
 
     The spending record knows the run's calls by its run id, in a run that stopped too.
+    `run_limit_nanousd` stands for the owner's stored limit of one run. A run that a limit stops
+    leaves its replies under `root/results/stopped/`.
     `client_options` go to the gateway's client, for tests and a test launcher only."""
     # The key passes through this process's memory: a crash must not write it to a core file.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     _refuse_unless_allowed(pack, cfg.modelKey)
     try:
         with _confirmed_copy(pack) as copy:
-            return _run_confirmed(copy, cfg, dict(client_options or {}), now)
+            options = dict(client_options or {})
+            return _run_confirmed(copy, cfg, options, now, root, run_limit_nanousd)
     except KeyboardInterrupt:
         raise RunRefused(
             "you stopped the hosted run; no result was stored, and any calls already made were "
@@ -504,7 +573,12 @@ def run_hosted_pack(
 
 
 def _run_confirmed(
-    pack: Pack, cfg: RunConfig, options: dict[str, Any], now: Callable[[], datetime]
+    pack: Pack,
+    cfg: RunConfig,
+    options: dict[str, Any],
+    now: Callable[[], datetime],
+    root: Path,
+    run_limit_nanousd: int | None,
 ) -> tuple[RunResult, tuple[DispatchFailureDisclosure, ...]]:
     cfg = replace(cfg, requestTimeoutSeconds=_resolve_request_timeout(pack, cfg))
     started_at = now()
@@ -515,7 +589,9 @@ def _run_confirmed(
     conversations = pack.role == "tool-caller"
     kept = _Replies()
     chat = HostedChat(
-        SimpleKeyClient(COMPONENT, run_id=run_id, **options),
+        SimpleKeyClient(
+            COMPONENT, run_id=run_id, run_limit_nanousd=run_limit_nanousd, **options
+        ),
         _progress(pack),
         conversations=conversations,
         key_filter=_KeyFilter(key_path=options.get("key_path"), environ=options.get("environ")),
@@ -542,7 +618,11 @@ def _run_confirmed(
             )
             aggregates = _load_item_scorer(pack).aggregate(items, pack=pack)
     except HostedStopped as exc:
-        raise _stopped(exc, chat.replies, run_id, record) from None
+        note = ""
+        if exc.reason in _REPLIES_KEPT and chat.replies:
+            text = _stopped_text(exc, pack, run_id, record, kept.kept())
+            note = " " + _keep_replies(root, run_id, text)
+        raise _stopped(exc, chat.replies, run_id, record, note) from None
     except (OSError, PackConfigError) as exc:  # such as code that opens a file left out of the copy
         raise RunRefused(
             f"the hosted run stopped after {chat.replies} replies: a file could not be read "

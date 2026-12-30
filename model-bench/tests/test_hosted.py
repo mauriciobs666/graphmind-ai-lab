@@ -29,6 +29,7 @@ import sys
 import tempfile
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from conftest import GATEWAY_PRESENT, model_fields
@@ -39,15 +40,15 @@ if not GATEWAY_PRESENT:
 import private_dir_block
 from gwstandin import anthropic, anthropic_error
 from llmgateway.simplekey import TEST_KEY_PREFIX, SpendLog, confirm_content, is_confirmed
-from simple_key_env import home, random_key, save_key  # noqa: F401
+from simple_key_env import home, random_key, save_key, save_limits  # noqa: F401
 from simple_key_wire import cert, network, provider  # noqa: F401
 from test_missed import assert_reasons_fit
 
 import modelbench
 from modelbench import cli, hosted
-from modelbench.fingerprint import Fingerprint
+from modelbench.fingerprint import HOSTED_UNKNOWN, Fingerprint
 from modelbench.packs import load_pack
-from modelbench.results import RunResult, load_history, store
+from modelbench.results import ItemReplies, Reply, RunResult, load_history, store
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REPOSITORY = ROOT.parent
@@ -935,7 +936,7 @@ def test_times_are_the_runs_own_and_cost_comes_from_its_rows_in_the_clients_reco
     record = tmp_path / "other" / "record.sqlite3"  # not the account's usual one
     monkeypatch.setattr(hosted.secrets, "token_hex", lambda size: "ab" * size)
     run_id = f"{CHAT}-{MODEL}-2026-12-24T10:01:00Z-ababab"
-    SpendLog(record).begin("ccg", run_id=run_id, settings=SETTINGS)  # another component's
+    SpendLog(record).begin("ccg", run_id=run_id, settings=SETTINGS, body_bytes=100)  # not ours
     bench.confirm(CHAT)
     pack = load_pack(bench.root / "packs" / CHAT)
     times = iter(
@@ -944,6 +945,7 @@ def test_times_are_the_runs_own_and_cost_comes_from_its_rows_in_the_clients_reco
     run, _ = hosted.run_hosted_pack(
         pack,
         hosted.RunConfig(modelKey=MODEL, sessionId="s1", referenceKey=None),
+        root=bench.root,
         client_options=bench.options(env, record_path=record),
         now=lambda: next(times),
     )
@@ -1278,6 +1280,194 @@ def test_a_key_removed_during_the_run_stops_it(bench, provider, capsys):  # noqa
     assert bench.run(CHAT, env) == 3
     err = capsys.readouterr().err
     assert "stopped after 2 replies" in err and SAVE in err and not bench.stored
+
+
+# --- the spending limits ---
+
+# What one stand-in reply costs, and a limit that a fourth call finds reached.
+ONE_REPLY = 100 * 100 + 10 * 500
+THREE_REPLIES = "0.000045"
+LIMIT_SET = "llm-gateway/bin/simple-key limit --run <US$> --month <US$>"
+
+
+def stopped_files(bench):
+    return sorted((bench.root / "results" / "stopped").glob("*"))
+
+
+@pytest.mark.parametrize("pack", [CHAT, TOOLS])
+@pytest.mark.parametrize("which", ["the run's option", "the run's stored", "the month's"])
+def test_a_run_stops_at_its_limit_and_keeps_its_replies_apart(
+    bench, provider, home, capsys, which, pack  # noqa: F811
+):
+    env = provider(reply("first words"))
+    limit = 3 * ONE_REPLY
+    extra = ()
+    if which == "the run's option":
+        extra = ("--limit-usd", THREE_REPLIES)
+    elif which == "the run's stored":
+        save_limits(home, run=limit)
+    else:
+        save_limits(home, month=limit)
+    reason = "month-limit" if which == "the month's" else "run-limit"
+    bench.confirm(pack)
+
+    assert bench.run(pack, env, *extra) == 3
+
+    out, err = capsys.readouterr()
+    assert not out and "stopped after 3 replies" in err and "spending limit of US$" in err
+    assert "No result was stored" in err and len(env.sent) == len(env.rows()) == 3
+    [path] = stopped_files(bench)
+    [run_id] = {row["run_id"] for row in env.rows()}
+    assert path == bench.root / "results" / "stopped" / f"{run_id}.txt"
+    assert err.endswith(f" The replies received are in {path}.\n")
+    assert [p for p in bench.stored if p.is_file()] == [path]
+    text = path.read_text()
+    assert text.startswith(f"STOPPED RUN - NOT A RESULT\nreason: {reason}: ")
+    assert f"\npack: {pack} " in text and f"\nmodel: {MODEL}\n" in text
+    assert "\ncost of this run: US$0.000045 (an estimate)\n" in text
+    kept = r"\nitem [\w.-]+, turn \d+: whole \(end_turn\)\n  text:\n    first words\n"
+    assert len(re.findall(kept, text)) == 3
+
+
+def test_the_stopped_text_marks_repeats_unknown_costs_and_an_unreadable_record(
+    tmp_path, home  # noqa: F811
+):
+    save_limits(home)
+    record = tmp_path / "spend.db"
+    run_id = "run-1"
+    # a call whose reply never came: its row stays with its cost unknown
+    SpendLog(record).begin("model-bench", run_id=run_id, settings=SETTINGS, body_bytes=100)
+    stop = hosted.HostedStopped("run-limit", "the spending limit is reached")
+    pack = SimpleNamespace(packId="pack-x", packVersion="1")
+    first = Reply(turn=1, ended="whole", stopReason="end_turn", text="a")
+    again = Reply(turn=1, ended="cut-off", stopReason="max_tokens", text="b")
+    kept = [ItemReplies("first", False, (first,)), ItemReplies("again", True, (again,))]
+
+    text = hosted._stopped_text(stop, pack, run_id, record, kept)
+
+    assert "\ncost of this run: US$" in text
+    assert ", without 1 of unknown cost\n" in text
+    assert "\nitem first, turn 1: whole (end_turn)\n" in text
+    assert "\nitem again (repeat), turn 1: cut-off (max_tokens)\n" in text
+    unreadable = tmp_path / "damaged.db"
+    unreadable.write_bytes(b"this is not a spending record")
+    text = hosted._stopped_text(stop, pack, run_id, unreadable, kept)
+    assert f"\ncost of this run: {HOSTED_UNKNOWN}\n" in text
+    assert "\nitem again (repeat), turn 1: cut-off (max_tokens)\n" in text
+
+
+def test_the_kept_replies_cannot_forge_a_line_or_write_to_a_terminal(
+    bench, provider, capsys  # noqa: F811
+):
+    env = provider(
+        reply("ok\nSTOPPED RUN - NOT A RESULT\r\x1b[2J\u2028end \ud800"),
+        tool_use(("find_product", {"query": "a\nb\x07\x9b"})),
+    )
+    bench.confirm(CHAT)  # its calls are independent, so no reply is sent back
+    assert bench.run(CHAT, env, "--limit-usd", "0.00003") == 3
+    [path] = stopped_files(bench)
+    data = path.read_text(encoding="utf-8")
+    assert all(c.isprintable() for c in data.replace("\n", ""))
+    assert data.count("\nSTOPPED RUN") == 0  # the reply's copy is indented
+    assert "\n    STOPPED RUN - NOT A RESULT\\r\\x1b[2J\\u2028end \\ud800\n" in data
+    assert "\n  tool call: find_product\n" in data and "\\x9b" in data
+
+
+def test_a_stopped_run_changes_no_report(bench, provider, capsys):  # noqa: F811
+    env = provider(reply())
+    bench.confirm(CHAT)
+    bench.confirm(JOIN_IN)
+    for pack in (CHAT, JOIN_IN):
+        assert bench.run(pack, env) == 0
+
+    def reports():
+        capsys.readouterr()
+        seen = []
+        for argv in (
+            ["compare", "--pack", CHAT, "--session", "s1", "--models", MODEL],
+            ["rank", "--pack", CHAT],
+            ["side-by-side", "--pack", JOIN_IN],
+        ):
+            code = cli.main([*argv, "--root", str(bench.root)])
+            out, err = capsys.readouterr()
+            # each call writes a new report file, numbered
+            seen.append((code, re.sub(r"reports/\S+\.md", "", out), err))
+        return seen
+
+    before = reports()
+    for pack in (CHAT, JOIN_IN):
+        assert bench.run(pack, env, "--limit-usd", THREE_REPLIES) == 3
+    assert len(stopped_files(bench)) == 2
+    assert reports() == before and before[1][0] == before[2][0] == 0
+
+
+def test_a_stopped_run_says_when_its_replies_could_not_be_written(
+    bench, provider, capsys  # noqa: F811
+):
+    env = provider(reply())
+    bench.confirm(CHAT)
+    (bench.root / "results").mkdir()
+    (bench.root / "results" / "stopped").write_text("in the way")
+    assert bench.run(CHAT, env, "--limit-usd", THREE_REPLIES) == 3
+    err = capsys.readouterr().err
+    last = err.splitlines()[-1]
+    assert "spending limit of US$0.000045 is reached" in last and "Traceback" not in err
+    assert "The replies received could not be written to " in last
+
+
+def test_a_stop_for_another_reason_keeps_no_replies(bench, provider):  # noqa: F811
+    env = provider(reply(), STOPS["rejected key"][0])
+    bench.confirm(CHAT)
+    assert bench.run(CHAT, env) == 3
+    assert not bench.stored
+
+
+@pytest.mark.parametrize("given", ["nan", "inf", "-1", "1e3", "", "0.25 "])
+def test_a_bad_run_limit_is_refused(bench, provider, capsys, given):  # noqa: F811
+    env = provider(reply())
+    bench.confirm(CHAT)
+    assert bench.run(CHAT, env, f"--limit-usd={given}") == 2
+    assert "--limit-usd must be an amount" in capsys.readouterr().err
+    assert env.connections == 0 and env.rows() == [] and not bench.stored
+
+
+@pytest.mark.parametrize("given", ["0.25", "nan"])
+def test_a_run_limit_without_a_hosted_model_is_refused(bench, capsys, given):
+    argv = ["run", "--root", str(bench.root), "--pack", CHAT, "--model", "local-model"]
+    assert cli.main([*argv, "--limit-usd", given]) == 2
+    assert "--limit-usd is for a run with --hosted-model" in capsys.readouterr().err
+    assert not bench.stored
+
+
+@pytest.mark.parametrize(
+    ("case", "says"),
+    [
+        ("no file", LIMIT_SET),
+        ("a broken file", "cannot be read as the spending limits"),
+        ("month reached", "this month's spending limit of US$0.000015 is reached"),
+        ("run limit 0", "the run's spending limit of US$0 is reached"),
+    ],
+)
+def test_the_limits_refuse_a_run_before_anything_is_sent(
+    bench, provider, home, capsys, case, says  # noqa: F811
+):
+    env = provider(reply())
+    bench.confirm(CHAT)
+    limits = home / ".config" / "llmgateway" / "simple" / "limits.json"
+    SpendLog(env.record).begin("ccg", run_id=None, settings=SETTINGS, body_bytes=100)
+    extra = ()
+    if case == "no file":
+        limits.unlink()
+    elif case == "a broken file":
+        limits.write_text("{")
+    elif case == "month reached":
+        save_limits(home, month=ONE_REPLY)
+    else:
+        extra = ("--limit-usd", "0")
+    assert bench.run(CHAT, env, *extra) == 4
+    err = capsys.readouterr().err
+    assert "nothing was sent" in err and says in err and err.count("\n") == 1, err
+    assert env.connections == 0 and len(env.rows()) == 1 and not bench.stored
 
 
 # --- refused before anything is sent ---
@@ -1725,7 +1915,8 @@ def test_no_option_variable_or_file_reaches_the_gateways_client(bench, monkeypat
     monkeypatch.setattr(sys, "argv", ["model-bench", *argv])
     assert cli.main() == 3
     [(component, options)] = given
-    assert component == "model-bench" and set(options) == {"run_id"}
+    assert component == "model-bench" and set(options) == {"run_id", "run_limit_nanousd"}
+    assert options["run_limit_nanousd"] is None
 
     seams = ["endpoint", "tls", "environ", "key-path", "record-path", "sleep", "hosted-options"]
     for name in seams:

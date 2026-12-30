@@ -54,7 +54,7 @@ Do this in your own terminal, from the top folder of this repository, not throug
    Go on only if the agent says that the proof passed.
 
 3. **At Anthropic, create a key only for this.** Keep little credit there and turn automatic top-up
-   off: that credit is all that limits the spending. Never paste the key into a chat with an agent.
+   off: that credit is what bounds Anthropic's bill. Never paste the key into a chat with an agent.
 
 4. **Save the key.**
 
@@ -65,7 +65,16 @@ Do this in your own terminal, from the top folder of this repository, not throug
    Wait for `Paste the key and press Enter (nothing is shown while you do):`, paste the key and
    press Enter. You then see `The key is saved in` and the name of the file.
 
-5. **Say which test content may be sent to Anthropic.**
+5. **Set the spending limits.** Put your two amounts in US dollars in place of `<US$>`:
+
+   ```bash
+   llm-gateway/bin/simple-key limit --run <US$> --month <US$>
+   ```
+
+   Until you do, every hosted call is refused. [Spending limits](#spending-limits) says what each
+   amount covers.
+
+6. **Say which test content may be sent to Anthropic.**
 
    ```bash
    model-bench/run.sh confirm-content
@@ -78,7 +87,7 @@ Do this in your own terminal, from the top folder of this repository, not throug
    If it says that the LLM gateway `is not installed here`, ask an agent to run
    `model-bench/setup.sh --with-gateway`, then try again.
 
-6. **Run a pack, whenever you want.** Each run costs money.
+7. **Run a pack, whenever you want.** Each run costs money.
 
    ```bash
    model-bench/run.sh run --pack chat-responder-grounded-answers --hosted-model claude-haiku-5-5
@@ -88,7 +97,7 @@ Do this in your own terminal, from the top folder of this repository, not throug
    the result. If it stops, it says why, and no result is stored. `model-bench/README.md`, "Hosted
    runs", lists the other packs and says how to read a result.
 
-Only step 6 is repeated. Do step 5 again when a run says that a pack `is not confirmed`: it is new
+Only step 7 is repeated. Do step 6 again when a run says that a pack `is not confirmed`: it is new
 or has changed.
 
 ### Choose the model for ccg's questions
@@ -117,6 +126,32 @@ Run `llm-gateway/bin/simple-key setup` again when ccg says that its settings are
 used, or changed and are not applied. It does only what is missing and keeps your model; when it
 cannot tell which one you had, it says so and proposes Claude Haiku. If something is wrong with ccg's
 settings, `setup` still installs the guard, leaves ccg as it is, and says at the end what to do.
+
+### Spending limits
+
+There are two limits, on the cost this mode estimates, not on Anthropic's bill. You set both; there
+is no built-in amount.
+
+```bash
+llm-gateway/bin/simple-key limit --run <US$> --month <US$>   # set both
+llm-gateway/bin/simple-key limit --month <US$>               # change one, keep the other
+llm-gateway/bin/simple-key limit                             # show what is set
+```
+
+- **`--month`:** all hosted calls of this mode, model-bench's and ccg's together, in the calendar
+  month by this machine's clock. `0` stops them all.
+- **`--run`:** one model-bench run. For a single run, `--limit-usd <US$>` on the run command stands
+  in its place. ccg's questions have no run limit.
+
+A call is refused once what is already counted has reached the limit, so a total can pass it by one
+call. A call of unknown cost, such as after a timeout, counts as the most it can have cost. At a
+limit a run stops and stores no result; its replies so far are kept (`model-bench/README.md`,
+"Hosted runs"). At the month's limit ccg still answers what needs no model. Only you change a limit;
+the next month starts at zero.
+
+The counts are in the spending record, `~/.local/state/llmgateway/simple-key.sqlite3`. **If that file
+is damaged, all hosted use stops until you move it aside, and the month's count then starts again at
+zero.**
 
 ### See what it cost
 
@@ -170,8 +205,9 @@ llm-gateway/bin/simple-key guard --remove
 
 The second command refuses while a real key is saved. Then revoke the key at Anthropic.
 
-Some files stay. None of them holds the key you saved: the spending record, the list of packs you
-confirmed, ccg's settings, and copies of Claude Code's settings
+Some files stay. None of them holds the key you saved: the spending record, the spending limits
+(`~/.config/llmgateway/simple/limits.json`), the list of packs you confirmed, ccg's settings, and
+copies of Claude Code's settings
 (`~/.claude/settings.json.bak-simple-key-…`). A copy holds whatever your settings held at that time.
 
 ### The risk
@@ -183,8 +219,9 @@ confirmed, ccg's settings, and copies of Claude Code's settings
 - **If the guard breaks, agents can stop working in all your projects** until you repair it or take it
   out. It can also [stop without a sign](#when-agents-stop-working-or-to-check-the-guard).
 - **It covers only Claude Code.** Agents in other tools are not stopped.
-- **There is no spending limit yet.** Only the credit at Anthropic stops the spending. That is
-  why the key is a separate one, with little credit and no automatic top-up.
+- **The [spending limits](#spending-limits) work on an estimate.** Only the credit at Anthropic
+  bounds what Anthropic charges. That is why the key is a separate one, with little credit and no
+  automatic top-up.
 
 ### When to move to the key holder
 

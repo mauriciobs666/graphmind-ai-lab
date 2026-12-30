@@ -61,7 +61,7 @@ Semantics, refusals and exit codes are `docs/DESIGN.md` §2.
 ./run.sh models --tested [--pack <id>] [--role <role>]
 ./run.sh index rebuild                           # regenerate results/index.csv
 ./run.sh confirm-content                         # the owner: which packs may be sent to Anthropic
-./run.sh run --pack <id> --hosted-model claude-haiku-5-5 [--session <id>] [--request-timeout <s>]
+./run.sh run --pack <id> --hosted-model claude-haiku-5-5 [--session <id>] [--request-timeout <s>] [--limit-usd <US$>]
 ```
 
 A decision-point pack (`packs/*-synthetic/`) is run with `--candidate` and compared with
@@ -99,6 +99,26 @@ model-bench/run.sh side-by-side --pack <id>
 
 `side-by-side` shows the latest run of each chat model on the pack as it is now, and gives no pass or
 fail.
+
+### Spending limits
+
+Hosted runs are refused until the owner has set the two limits, once, in their own terminal:
+
+```bash
+llm-gateway/bin/simple-key limit --run <US$> --month <US$>     # from the repository root
+```
+
+`--limit-usd <US$>` on a run command stands in place of the stored run limit, for that run only. The
+month's limit, shared with ccg, still applies. Both work on the estimated cost, and a total can pass
+a limit by one call (`llm-gateway/README.md`, "Spending limits"). A damaged spending record stops all
+hosted runs until the owner moves it aside, which starts the month's count again at zero.
+
+At a limit reached before the first call, nothing is sent (exit code 4). A run that reaches one on
+the way stops (exit code 3), stores no result and writes the replies it has paid for to
+`model-bench/results/stopped/<runId>.txt`; its message names the file, or says that it could not be
+written. The file is plain text for you to read, marked `STOPPED RUN - NOT A RESULT`. No report reads
+it, git ignores it, and you delete it when you no longer want it. Running again starts from the first
+item.
 
 ### Read the missed items
 

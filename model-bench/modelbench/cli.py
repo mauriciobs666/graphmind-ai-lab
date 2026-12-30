@@ -240,6 +240,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="a hosted model, through the LLM gateway's simple key mode: only claude-haiku-5-5; "
         "sends the pack to Anthropic and costs money",
     )
+    run.add_argument(
+        "--limit-usd",
+        help="with --hosted-model: the spending limit of this run in US dollars, in place of the "
+        "owner's stored one",
+    )
     run.add_argument("--session")
     run.add_argument("--warmup", type=int, help="extra untimed warm-up calls, additive")
     run.add_argument("--first-call-timeout", type=float)
@@ -991,7 +996,20 @@ def _cmd_run_hosted(
         requestTimeoutSeconds=timeout,
     )
     try:
-        run, disclosures = _load_hosted().run_hosted_pack(pack, cfg, client_options=options)
+        hosted = _load_hosted()
+        limit = None
+        if args.limit_usd is not None:
+            try:
+                limit = hosted.parse_usd(args.limit_usd)
+            except ValueError:
+                print(
+                    "model-bench: --limit-usd must be an amount in US dollars, 0 or more",
+                    file=sys.stderr,
+                )
+                return EXIT_USAGE
+        run, disclosures = hosted.run_hosted_pack(
+            pack, cfg, root=root, run_limit_nanousd=limit, client_options=options
+        )
     except RunRefused as exc:
         print(f"model-bench: {exc}", file=sys.stderr)
         return exc.exitCode
@@ -1029,6 +1047,9 @@ def _cmd_run(args: argparse.Namespace, hosted_options: Mapping[str, Any] | None 
     dispatch-failure funnel onto §3.6a's exit codes.
     """
     hosted_run = args.hosted_model is not None
+    if args.limit_usd is not None and not hosted_run:
+        print("model-bench: --limit-usd is for a run with --hosted-model", file=sys.stderr)
+        return EXIT_USAGE
     root = _owner_root(args.root) if hosted_run else Path(args.root)
     try:
         pack = load_pack(_pack_root(root, args.pack))
